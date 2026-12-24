@@ -5,6 +5,7 @@
 set(_xspe_dev_usb_core_files
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core.lisp
+    ${XSPE_CORE_COMMANDS}
     ${CMAKE_CURRENT_LIST_DIR}/hidkbd.lisp
     ${CMAKE_CURRENT_LIST_DIR}/usbdev.lisp)
 foreach(_f IN LISTS _xspe_dev_usb_core_files)

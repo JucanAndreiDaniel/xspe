@@ -100,6 +100,37 @@
         (setf (aref cur (+ 2 n)) #x29) (setq n (+ n 1)))))
   nil)
 
+;;; SETUP's requests by their bRequest ([USB20] table 9-4; the class's [HID111] 7.2); WVAL is wValue, WLEN wLength.
+
+(defcommands uhk-standard
+  :width 8 :state (usb-hid-kbd k) :with ((wval u32) (wlen u32)) :unknown (nil)
+  :doc "the standard requests that the keyboard answers")
+(definsn uhk-standard get-status "00000000" (:doc "GET_STATUS")
+  (setf (aref (uhk-ep0 k) 0) 0 (aref (uhk-ep0 k) 1) 0 (uhk-ep0-len k) (min 2 wlen)))
+(definsn uhk-standard set-address "00000101" (:doc "SET_ADDRESS: taken at the status stage")
+  (setf (uhk-pend-addr k) (logand wval #x7F)))
+(definsn uhk-standard get-descriptor "00000110" (:doc "GET_DESCRIPTOR: type, then index")
+  (let ((dlen (uhk-load-desc k (ash wval -8) (logand wval #xFF))))
+    (declare (type u32 dlen))
+    (setf (uhk-ep0-len k) (min dlen wlen))))
+(definsn uhk-standard get-config "00001000" (:doc "GET_CONFIGURATION")
+  (setf (aref (uhk-ep0 k) 0) (logand (uhk-cfg k) #xFF) (uhk-ep0-len k) (min 1 wlen)))
+(definsn uhk-standard set-config "00001001" (:doc "SET_CONFIGURATION")
+  (setf (uhk-cfg k) (logand wval #xFF) (uhk-sent k) 0)
+  (when (= (uhk-enum-said k) 0)
+    (setf (uhk-enum-said k) 1)
+    (say 1 "usb: HID boot keyboard configured (addr " (udec (uhk-addr k)) ")")))
+(define-commands uhk-standard :run uhk-standard-request)
+
+(defcommands uhk-class
+  :width 8 :state (usb-hid-kbd k) :with ((wlen u32)) :unknown (nil)
+  :doc "the HID class requests that the keyboard answers: SET_REPORT, SET_IDLE and SET_PROTOCOL do nothing")
+(definsn uhk-class get-report "00000001" (:doc "GET_REPORT: the keys as they are now")
+  (uhk-sample k)
+  (dotimes (i 8) (setf (aref (uhk-ep0 k) i) (aref (uhk-cur k) i)))
+  (setf (uhk-ep0-len k) (min 8 wlen)))
+(define-commands uhk-class :run uhk-class-request)
+
 (defun usb-hid-kbd-setup (k setup-lo setup-hi)
   "handle an 8-byte EP0 SETUP packet (little-endian words SETUP-LO, SETUP-HI)"
   (declare (type usb-hid-kbd k) (type u32 setup-lo setup-hi))
@@ -109,32 +140,8 @@
         (wlen (usb-setup-wlength setup-hi)))
     (declare (type u32 b0 req wval wlen))
     (setf (uhk-ep0-len k) 0 (uhk-ep0-pos k) 0)
-    (cond
-      ;; Standard requests (bmRequestType[6:5] = 0)
-      ((= (logand b0 #x60) 0)
-       (case req
-         (#.+usb-req-get-status+
-          (setf (aref (uhk-ep0 k) 0) 0 (aref (uhk-ep0 k) 1) 0 (uhk-ep0-len k) (min 2 wlen)))
-         (#.+usb-req-set-address+
-          (setf (uhk-pend-addr k) (logand wval #x7F)))
-         (#.+usb-req-get-descriptor+
-          (let ((dlen (uhk-load-desc k (ash wval -8) (logand wval #xFF))))
-            (declare (type u32 dlen))
-            (setf (uhk-ep0-len k) (min dlen wlen))))
-         (#.+usb-req-get-config+
-          (setf (aref (uhk-ep0 k) 0) (logand (uhk-cfg k) #xFF) (uhk-ep0-len k) (min 1 wlen)))
-         (#.+usb-req-set-config+
-          (setf (uhk-cfg k) (logand wval #xFF) (uhk-sent k) 0)
-          (when (= (uhk-enum-said k) 0)
-            (setf (uhk-enum-said k) 1)
-            (say 1 "usb: HID boot keyboard configured (addr " (udec (uhk-addr k)) ")")))
-         (t nil)))
-      ;; HID class requests (bmRequestType[6:5] = 1): GET_REPORT(0x01), SET_REPORT(0x09), SET_IDLE(0x0A), SET_PROTOCOL(0x0B)
-      ((= (logand b0 #x60) #x20)
-       (when (= req 1)
-         (uhk-sample k)
-         (dotimes (i 8) (setf (aref (uhk-ep0 k) i) (aref (uhk-cur k) i)))
-         (setf (uhk-ep0-len k) (min 8 wlen))))))
+    (cond ((= (logand b0 #x60) 0) (uhk-standard-request k wval wlen req))      ; bmRequestType[6:5]
+          ((= (logand b0 #x60) #x20) (uhk-class-request k wlen req))))
   nil)
 
 (defun usb-hid-kbd-ep0-rem (k)

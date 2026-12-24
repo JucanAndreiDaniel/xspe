@@ -6,13 +6,10 @@
   (:export
     ;; Common host controller constants
     #:+usb-hc-never+ #:+usb-uframe-ticks+ #:+usb-hc-visits+
-    ;; Standard USB 2.0/3.0 protocol constants (PIDs, descriptor types, SETUP requests)
+    ;; Standard USB 2.0/3.0 protocol constants (PIDs, descriptor types)
     #:+usb-pid-out+ #:+usb-pid-in+ #:+usb-pid-setup+
     #:+usb-desc-device+ #:+usb-desc-config+ #:+usb-desc-string+
     #:+usb-desc-interface+ #:+usb-desc-endpoint+
-    #:+usb-req-get-status+ #:+usb-req-clear-feature+ #:+usb-req-set-feature+
-    #:+usb-req-set-address+ #:+usb-req-get-descriptor+ #:+usb-req-get-config+
-    #:+usb-req-set-config+ #:+usb-req-get-interface+ #:+usb-req-set-interface+
     #:usb-setup-bmrequesttype #:usb-setup-brequest #:usb-setup-wvalue
     #:usb-setup-windex #:usb-setup-wlength
     ;; Shared host controller base struct & accessors

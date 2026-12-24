@@ -20,16 +20,6 @@
 (defconstant +usb-desc-interface+ 4)
 (defconstant +usb-desc-endpoint+ 5)
 
-(defconstant +usb-req-get-status+ 0)
-(defconstant +usb-req-clear-feature+ 1)
-(defconstant +usb-req-set-feature+ 3)
-(defconstant +usb-req-set-address+ 5)
-(defconstant +usb-req-get-descriptor+ 6)
-(defconstant +usb-req-get-config+ 8)
-(defconstant +usb-req-set-config+ 9)
-(defconstant +usb-req-get-interface+ 10)
-(defconstant +usb-req-set-interface+ 11)
-
 ;; SETUP 8-byte packet decoders from little-endian 64-bit word (w0 = lo32, w1 = hi32)
 (defun usb-setup-bmrequesttype (setup-lo) (declare (type u32 setup-lo)) (logand setup-lo #xFF))
 (defun usb-setup-brequest (setup-lo) (declare (type u32 setup-lo)) (ldb (byte 8 8) setup-lo))

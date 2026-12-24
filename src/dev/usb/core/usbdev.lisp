@@ -45,19 +45,29 @@
         (usb-dev-n d) 0 (usb-dev-at d) 0 (usb-dev-stall d) 0)
   nil)
 
+;;; The standard requests ([USB20] table 9-4) by their bRequest; a class's or a vendor's goes to the machine's hooks.
+
+(defcommands usb-standard
+  :width 8 :state (usb-dev d) :with ((v u32)) :unknown (nil)
+  :doc "the standard requests of the control endpoint; V is wValue")
+(definsn usb-standard get-status "00000000" (:doc "GET_STATUS") (usb-dev-put d 0) (usb-dev-put d 0))
+(definsn usb-standard set-address "00000101" (:doc "SET_ADDRESS") (setf (usb-dev-new-addr d) (logand v 127)))
+(definsn usb-standard get-descriptor "00000110" (:doc "GET_DESCRIPTOR: type, then index")
+  (usb-dev-describe d (ash v -8) (logand v 255)))
+(definsn usb-standard get-config "00001000" (:doc "GET_CONFIGURATION") (usb-dev-put d (usb-dev-cfg d)))
+(definsn usb-standard set-config "00001001" (:doc "SET_CONFIGURATION") (setf (usb-dev-cfg d) v))
+(definsn usb-standard get-interface "00001010" (:doc "GET_INTERFACE") (usb-dev-put d 0))
+(define-commands usb-standard :run usb-standard-request)
+
 (defun usb-dev-setup (d lo hi)
   "a SETUP of the control endpoint: the answer made ready, or what is asked done, but for a request that brings bytes"
   (declare (type usb-dev d) (type u32 lo hi))
   (let ((in (logbitp 7 lo)) (kind (ldb (byte 2 5) lo)) (req (usb-setup-brequest lo)) (v (usb-setup-wvalue lo)) (len (usb-setup-wlength hi)))
     (declare (type u32 kind req v len))
     (setf (usb-dev-lo d) lo (usb-dev-hi d) hi (usb-dev-n d) 0 (usb-dev-at d) 0 (usb-dev-stall d) 0 (usb-dev-new-addr d) (usb-dev-addr d))
-    (cond ((/= kind 0) (cond (in (usb-dev-asked d lo hi)) ((= len 0) (usb-dev-told d lo hi 0 0))))
-          ((= req +usb-req-set-address+) (setf (usb-dev-new-addr d) (logand v 127)))
-          ((= req +usb-req-get-descriptor+) (usb-dev-describe d (ash v -8) (logand v 255)))
-          ((= req +usb-req-set-config+) (setf (usb-dev-cfg d) v))
-          ((= req +usb-req-get-config+) (usb-dev-put d (usb-dev-cfg d)))
-          ((= req +usb-req-get-status+) (usb-dev-put d 0) (usb-dev-put d 0))
-          ((= req +usb-req-get-interface+) (usb-dev-put d 0)))
+    (cond ((= kind 0) (usb-standard-request d v req))
+          (in (usb-dev-asked d lo hi))
+          ((= len 0) (usb-dev-told d lo hi 0 0)))
     (when (and in (/= len 0) (= (usb-dev-n d) 0)) (setf (usb-dev-stall d) 1))
     (setf (usb-dev-n d) (min (usb-dev-n d) len)))
   nil)
