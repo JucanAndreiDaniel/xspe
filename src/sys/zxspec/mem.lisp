@@ -1,6 +1,5 @@
 ;;;; mem.lisp - ZX Spectrum 48K memory map, ULA port FEh, keyboard matrix & Kempston joystick.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; Memory map:
 ;;;;   0000h-3FFFh   16 KiB ROM (read-only; writes ignored)
@@ -48,64 +47,25 @@
     (setq *kempston* k))
   nil)
 
-(defun zx-read8 (addr)
-  (declare (type u16 addr))
-  (if (< addr #x4000)
-      (mem-read 8 (+ +rom+ addr))
-      (mem-read 8 (+ +ram+ addr))))
+;; the ULA's read: each 0 bit of the port's high byte selects a half-row of the keyboard
+(defun zx-ula-read (hi)
+  (declare (type u8 hi))
+  (let ((res #x1F))
+    (declare (type u8 res))
+    (dotimes (row 8)
+      (when (not (logbitp row hi))
+        (setq res (logand res (aref *zx-keys* row)))))
+    (logior #xA0 (if (= *ula-ear* 1) #x40 0) res)))
 
-(defun zx-write8 (addr v)
-  (declare (type u16 addr) (type u8 v))
-  (when (>= addr #x4000)
-    (mem-write 8 (+ +ram+ addr) v))
-  nil)
+;;; ---- Z80 bus (src/isa/z80/bus.lisp): 64 KiB of memory, and the ports ------------------------------
 
-(defun zx-peek8 (addr)
-  (declare (type u16 addr))
-  (zx-read8 addr))
+(defbusmap zx (:bits 16 :sizes (8) :open #xFF :peek (8 (8 isa.z80::z80-rec-peek8))
+               :rom-p isa.z80::z80-rec-code-p :for ((isa.z80::z80-bus)))
+  (rom #x0000 #x4000 :rom +rom+)
+  (ram #x4000 #xC000 :ram (+ +ram+ #x4000)))
 
-;;; ---- Z80 bus callbacks (redefining src/isa/z80/bus.lisp) -------------------------------------
-
-(defun isa.z80::z80-bus-read8 (a)
-  (declare (type u32 a))
-  (zx-read8 (logand a #xFFFF)))
-
-(defun isa.z80::z80-bus-write8 (a v)
-  (declare (type u32 a) (type u8 v))
-  (zx-write8 (logand a #xFFFF) v)
-  nil)
-
-(defun isa.z80::z80-io-read8 (port)
-  (declare (type u32 port))
-  (let ((lo (logand port #xFF))
-        (hi (logand (ash port -8) #xFF)))
-    (declare (type u8 lo hi))
-    (cond
-      ((= (logand lo 1) 0)
-       ;; ULA keyboard scan: any bit=0 in HI enables that half-row
-       (let ((res #x1F))
-         (declare (type u8 res))
-         (dotimes (row 8)
-           (when (not (logbitp row hi))
-             (setq res (logand res (aref *zx-keys* row)))))
-         (logior #xA0 (if (= *ula-ear* 1) #x40 0) res)))
-      ((= (logand lo #x1F) #x1F)
-       ;; Kempston joystick
-       *kempston*)
-      (t #xFF))))
-
-(defun isa.z80::z80-io-write8 (port v)
-  (declare (type u32 port) (type u8 v))
-  (when (= (logand port 1) 0)
-    (setq *ula-border* (logand v 7)
-          *ula-mic* (if (logbitp 3 v) 1 0)
-          *ula-ear* (if (logbitp 4 v) 1 0)))
-  nil)
-
-(defun isa.z80::z80-rec-code-p (addr)
-  (declare (type u32 addr))
-  (< (logand addr #xFFFF) #x4000))
-
-(defun isa.z80::z80-rec-peek8 (addr)
-  (declare (type u32 addr))
-  (zx-peek8 (logand addr #xFFFF)))
+;; the ULA answers every even port, the Kempston joystick an odd one with its five low bits set
+(defbusmap isa.z80::z80-io (:bits 16 :sizes (8) :open #xFF)
+  (ula (:decode #x01 #x00) :read (zx-ula-read (ash a -8))
+       :write (setq *ula-border* (logand v 7) *ula-mic* (ldb (byte 1 3) v) *ula-ear* (ldb (byte 1 4) v)))
+  (kempston (:decode #x1F #x1F) :value *kempston* :access :ro))
