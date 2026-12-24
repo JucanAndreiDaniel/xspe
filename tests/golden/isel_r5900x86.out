@@ -645,12 +645,12 @@ swc1 register: proved
 sq address: proved
 sq register: proved
 r5900 -> x86-64, stores: 12 coverings, 12 proved, 0 refuted, 0 unknown, 0 unsupported
-r5900 -> x86-64: 276 of 418 instructions with a proved plan (412 variants), 3 of them partial; 6 with only plans that write nothing (6 variants); 136 refused; 14 proved given a case that is sampled, not proved: sign-bit spelling (10), finite results by the operands' facts (6), a product by a power of two (4)
+r5900 -> x86-64: 279 of 418 instructions with a proved plan (415 variants), 3 of them partial; 6 with only plans that write nothing (6 variants); 133 refused; 14 proved given a case that is sampled, not proved: sign-bit spelling (10), finite results by the operands' facts (6), a product by a power of two (4)
   72 no case: a write it cannot take: (:EFFECT ISA.MIPS::VU0-SET-MAC): vadd vaddi vaddq vaddx vaddy vaddz vaddw vadda vaddai vaddaq vaddax vadday vaddaz vaddaw vsub vsubi vsubq vsubx vsuby vsubz vsubw vsuba vsubai vsubaq vsubax vsubay vsubaz vsubaw vmul vmuli vmulq vmulx vmuly vmulz vmulw vmula vmulai vmulaq vmulax vmulay vmulaz vmulaw vmadd vmaddi vmaddq vmaddx vmaddy vmaddz vmaddw vmadda vmaddai vmaddaq vmaddax vmadday vmaddaz vmaddaw vmsub vmsubi vmsubq vmsubx vmsuby vmsubz vmsubw vmsuba vmsubai vmsubaq vmsubax vmsubay vmsubaz vmsubaw vopmula.xyz vopmsub.xyz
-  6 the cons container is full (its search or proof): mul.s mula.s madd.s msub.s madda.s msuba.s
   4 no case: a value symexec cannot follow: (:EFFECT ISA.MIPS:MIPS-BUS-WRITE32): viswr.x viswr.y viswr.z viswr.w
   4 warning: proved given a product by a power of two: vftoi0 vftoi4 vftoi12 vftoi15
   4 warning: proved given sign-bit spelling: c.eq.s c.lt.s c.le.s vclipw.xyz
+  4 past the effort budget of 40000000 search steps: madd.s msub.s madda.s msuba.s
   4 warning: proved given finite results by the operands' facts; sign-bit spelling: add.s sqrt.s rsqrt.s adda.s
   4 trivial: no covering of one of its cases: a write to (:RF ISA.MIPS::GPRQ ISA.MIPS::RD): qfsrv pmfhl.lw pmfhl.slw pmfhl.lh
   4 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-CPCOND0): bc0f bc0t bc0fl bc0tl
@@ -659,7 +659,6 @@ r5900 -> x86-64: 276 of 418 instructions with a proved plan (412 variants), 3 of
   3 partial: no covering of one of its cases: a write to (:RF ISA.MIPS::GPRQ ISA.MIPS::RD): pmulth pmaddh pmsubh
   3 no covering: the host's tiles cover none of its cases: pmthl.lw phmadh phmsbh
   3 no case: two writes to register file slots that may alias: mtc0 ctc2 ctc2.i
-  3 no case: a next pc other than the step's: bc1f bc1t eret
   3 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-BUS-WRITE64): sd sdl sdr
   3 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-BUS-READ32): lwl lwr lwc1
   2 trivial: no covering of one of its cases: a write to (:RF ISA.MIPS::GPRQ ISA.MIPS::RT): qmfc2 qmfc2.i
@@ -669,6 +668,7 @@ r5900 -> x86-64: 276 of 418 instructions with a proved plan (412 variants), 3 of
   2 no case: a write it cannot take: (:EFFECT ISA.MIPS::R5900-COUNTERS-SYNC): mfps mfpc
   2 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-BUS-WRITE128): sq sqc2
   2 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-BUS-READ128): lq lqc2
+  2 no case: a next pc other than the step's: bc1f bc1t
   2 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-BUS-READ64): ldl ldr
   2 no case: a write it cannot take: (:EFFECT RAISE): syscall break
   1 not proved: unknown (the counterexample is the model's: both sides give #xFFFE0001 when run at (((:RF): trunc.w.s
