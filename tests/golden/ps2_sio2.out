@@ -15,4 +15,5 @@ ok each transfer's bytes from its own block
 ok each answer in its own block
 ok SIO2out done; its flag in DICR2, DICR's master, line 3
 ok a 1 written to the flag clears it, and DICR's master
+ok SIO2out MADR wraps to 24 bits on wide BCR
 [exit 0]

@@ -31,3 +31,15 @@
 (format t "top frame buffer at ~8,'0X, bottom at ~8,'0X, shown ~D~%" (aref *lcd* 0) (aref *lcd* 4) present::*shown*)
 (dolist (p '((0 0) (399 239) (200 100) (1 1) (40 240) (359 479) (0 240)))
   (format t "picture (~D,~D) ~8,'0X~%" (first p) (second p) (aref present::*picture* (+ (first p) (* 400 (second p))))))
+
+;; gpu-ext-transfer: transfer-in/out are in 8-byte units; bits 29..31 wrap at 32 bits [3DBREW]
+(wr32 #x14000000 #xCAFEBABE)
+(wr32 #x14010000 0)
+(ctr-gpu-io-write32 #x1EF00C00 (logior #x20000000 (ash #x20000000 -3)))
+(ctr-gpu-io-write32 #x1EF00C04 (logior #x20000000 (ash #x20010000 -3)))
+(ctr-gpu-io-write32 #x1EF00C10 8)       ; bit 3: texture copy
+(ctr-gpu-io-write32 #x1EF00C20 16)      ; 16 bytes
+(ctr-gpu-io-write32 #x1EF00C24 0)
+(ctr-gpu-io-write32 #x1EF00C28 0)
+(ctr-gpu-io-write32 #x1EF00C18 1)       ; trigger
+(format t "transfer wrap32 ~8,'0X~%" (rd32 #x14010000))

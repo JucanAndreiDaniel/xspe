@@ -58,7 +58,7 @@
 (defmacro si-sr-bit (n k) `(ash 1 (+ (* 8 (- 3 ,n)) ,k)))
 
 ;; (no offset wraps: an offset with no register is counted)
-(defdevice si :size #x100000000 :aligned t
+(defdevice si :size #x100000000 :aligned t :order :be :lanes t
   :rest (progn (io-unknown +dev-si+ off 32 0 0) 0)
   :rest-write ((io-unknown +dev-si+ off 32 1 v)))
 (defdevreg si outbuf (#x00 :count 4 :stride 12) :place (aref *si-chan* (* 3 i))
@@ -72,14 +72,14 @@
 (defdevreg si comcsr #x34 :var *si-csr*
   :fields ((tstart 0 1 :w1s) (channel 1 2) (inlngth 8 7) (outlngth 16 7) (rdstintmsk 27) (rdstint 28 1 :ro)
            (comerr 29 1 :ro) (tcintmsk 30) (tcint 31 1 :w1c))
-  :write ((when (logbitp 0 v) (si-transfer))
+  :write ((when (logbitp 0 written) (si-transfer))
           (si-update-interrupts)))
 ;; per channel (0 in the high byte) the errors, WRST and RDST; a write of WR copies each output buffer to its shadow
 (defdevreg si sisr #x38 :var *si-sr*
   :fields ((error3 0 4 :w1c) (wrst3 4 1 :ro) (rdst3 5 1 :ro) (error2 8 4 :w1c) (wrst2 12 1 :ro) (rdst2 13 1 :ro)
            (error1 16 4 :w1c) (wrst1 20 1 :ro) (rdst1 21 1 :ro) (error0 24 4 :w1c) (wrst0 28 1 :ro) (rdst0 29 1 :ro))
   ;; (UNVERIFIED against live games)
-  :write ((when (logbitp 31 v)
+  :write ((when (logbitp 31 written)
             (dotimes (n 4)
               (setf (aref *si-out-shadow* n) (aref *si-chan* (* 3 n))))
             (setq *si-sr* (logandc2 *si-sr* (logior (si-sr-bit 0 4) (si-sr-bit 1 4) (si-sr-bit 2 4) (si-sr-bit 3 4)))))))
@@ -87,9 +87,12 @@
 (defdevreg si buffer (#x80 :count 32) :access :ro
   :read (logior (ash (aref *si-buffer* (* 4 i)) 24) (ash (aref *si-buffer* (+ (* 4 i) 1)) 16)
                 (ash (aref *si-buffer* (+ (* 4 i) 2)) 8) (aref *si-buffer* (+ (* 4 i) 3)))
-  :write ((setf (aref *si-buffer* (* 4 i)) (ldb (byte 8 24) v) (aref *si-buffer* (+ (* 4 i) 1)) (ldb (byte 8 16) v)
-                (aref *si-buffer* (+ (* 4 i) 2)) (ldb (byte 8 8) v) (aref *si-buffer* (+ (* 4 i) 3)) (ldb (byte 8 0) v))))
-(define-device-access si :read si-read32 :write si-write32)
+  :write ((when (logtest mask #xFF000000) (setf (aref *si-buffer* (* 4 i)) (ldb (byte 8 24) v)))
+          (when (logtest mask #x00FF0000) (setf (aref *si-buffer* (+ (* 4 i) 1)) (ldb (byte 8 16) v)))
+          (when (logtest mask #x0000FF00) (setf (aref *si-buffer* (+ (* 4 i) 2)) (ldb (byte 8 8) v)))
+          (when (logtest mask #x000000FF) (setf (aref *si-buffer* (+ (* 4 i) 3)) (ldb (byte 8 0) v)))))
+(define-device-access si :read si-read32 :write si-write-masked :parts (si-part-read si-part-write))
+(defun si-write32 (off v) (declare (type u32 off v)) (si-write-masked off v #xFFFFFFFF))
 
 (defun si-rdst-clear (n)
   (declare (type u32 n))

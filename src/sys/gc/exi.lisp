@@ -55,7 +55,7 @@
 (defmacro exi-reg (ch r) `(aref *exi-regs* (+ (* 5 ,ch) ,r)))
 
 ;; (no offset wraps: an offset with no register is counted)
-(defdevice exi :size #x100000000 :aligned t
+(defdevice exi :size #x100000000 :aligned t :order :be :lanes t
   :rest (progn (io-unknown +dev-exi+ off 32 0 0) 0)
   :rest-write ((io-unknown +dev-exi+ off 32 1 v)))
 ;; the masks, CLK and CS as written, a status bit written 1 cleared; EXT (bit 12) reads 0: nothing is in a slot
@@ -71,9 +71,10 @@
 (defdevreg exi mar    (#x04 :count 3 :stride #x14) :place (exi-reg i 1))
 (defdevreg exi length (#x08 :count 3 :stride #x14) :place (exi-reg i 2))
 (defdevreg exi cr     (#x0C :count 3 :stride #x14) :place (exi-reg i 3)
-  :write ((when (logbitp 0 v) (exi-transfer (wrap 8 i)))))
+  :write ((when (logbitp 0 written) (exi-transfer (wrap 8 i)))))
 (defdevreg exi data   (#x10 :count 3 :stride #x14) :place (exi-reg i 4))
-(define-device-access exi :read exi-read32 :write exi-write32)
+(define-device-access exi :read exi-read32 :write exi-write-masked :parts (exi-part-read exi-part-write))
+(defun exi-write32 (off v) (declare (type u32 off v)) (exi-write-masked off v #xFFFFFFFF))
 
 (defun sram-reset ()
   "[DOLPHIN]'s template: flags #x2C at 19, the checksum (#x2C) and its inverse (#xFFD0) at 0 and 2"

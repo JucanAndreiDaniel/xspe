@@ -35,4 +35,28 @@
 (gc-write16 #x0C000004 #x0002)
 (format t " clr1 ~4,'0X~%" (gc-read16 #x0C000000))
 
+;; Narrow writes beside W1C bits must not clear W1C bits in untouched lanes
+;; 32-bit PI_INTSR (0C003000h): bit 8 (+int-vi+) in byte 2, bit 7 (+int-mi+) in byte 3
+(setq *pi-cause* (logior +rsw-up+ +int-vi+ +int-mi+))
+(gc-write8 #x0C003000 #x00)              ; high byte (bits 24..31): leaves bits 7 and 8 intact
+(let ((after-hi (logand (gc-read32 #x0C003000) (logior +int-vi+ +int-mi+))))
+  (gc-write8 #x0C003003 #x80)            ; low byte (bits 0..7): clears bit 7, leaves bit 8 intact
+  (format t "pi-w1c-narrow: hi=~3,'0X lo=~3,'0X~%"
+          after-hi (logand (gc-read32 #x0C003000) (logior +int-vi+ +int-mi+))))
+
+;; 16-bit MI_ICR (0C00401Eh): bits 0, 2 in low byte, bit 8 in high byte
+(mi-raise-irq #x0105)
+(gc-write8 #x0C00401E #x01)              ; high byte: clears bit 8, leaves bits 0 and 2 intact
+(format t "mi-w1c-narrow: ~4,'0X~%" (gc-read16 #x0C00401E))
+
+;; 16-bit PE_INTERRUPT (0C00100Ah): token (bit 2), finish (bit 3) in low byte
+(setf (aref *pe-regs* 5) #x000C)
+(gc-write8 #x0C00100A #x00)              ; high byte: leaves bits 2 and 3 intact
+(format t "pe-w1c-narrow: ~4,'0X~%" (gc-read16 #x0C00100A))
+
+;; 16-bit DSP_CSR (0C00500Ah): aidint (bit 3), dspint (bit 7) in low byte
+(setq *dspcr* (logior *dspcr* #x0088))
+(gc-write8 #x0C00500A #x00)              ; high byte: leaves bits 3 and 7 intact
+(format t "dsp-w1c-narrow: ~2,'0X~%" (logand (gc-read16 #x0C00500A) #x88))
+
 (format t "unmapped: ~D~%" *gc-unmapped*)

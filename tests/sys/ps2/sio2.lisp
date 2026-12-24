@@ -97,6 +97,16 @@
   (check "a 1 written to the flag clears it, and DICR's master" (list (logbitp 29 (rd #x1F801574))
                                                                     (logbitp 31 (rd #x1F8010F4)))
          '(nil nil))
+  ;; ---- SIO2out MADR wraps to 24-bit IOP DMAC width when size * block-count exceeds 32 bits
+  (wr #x1F808268 (logior (rd #x1F808268) #xC))
+  (wr #x1F808200 (slot 1 4 4 0 1)) (wr #x1F808204 0)
+  (dolist (b '(1 2 3 4)) (wr #x1F808260 b))
+  (wr #x1F808268 (logior (rd #x1F808268) 1))
+  (wr #x1F801550 #x60200)
+  (wr #x1F801554 (logior #x4001 (ash #xFFFF 16)))  ; size=0x10004, blocks=0xFFFF -> product > 2^32
+  (wr #x1F801558 #x41000200)
+  (check "SIO2out MADR wraps to 24 bits on wide BCR" (rd #x1F801550)
+         (logand (+ #x60200 (* (* 4 #x4001) #xFFFF)) #xFFFFFF))
   nil)
 
 (sio2-test-main)

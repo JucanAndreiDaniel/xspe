@@ -243,7 +243,13 @@
   ;; the PCI_CFG window: 4 bytes at BAR 4 offset 14h, the status
   (status-w 0) (status-w 1)
   (cw #x94 4) (cw #x98 #x14) (cw #x9C 1)
-  (chk "4.1.4.9 PCI_CFG data: device_status through the window" (cr #xA0) 1))
+  (chk "4.1.4.9 PCI_CFG data: device_status through the window" (cr #xA0) 1)
+  ;; partial writes to pci_cfg_data preserve previously written bytes ([VIRTIO13] 4.1.4.9)
+  (cw #x94 4) (cw #x98 #x20) (cw #x9C 4)
+  (ev (vio-pci-cfg-write *d* #xA0 #x00000011 #x000000FF))
+  (ev (vio-pci-cfg-write *d* #xA0 #x00002200 #x0000FF00))
+  (ev (vio-pci-cfg-write *d* #xA0 #x44330000 #xFFFF0000))
+  (chk "4.1.4.9 PCI_CFG partial writes keep prior bytes" (br 4 #x20 #xFFFFFFFF) #x44332211))
 
 (defun test-pci-split ()
   (setq *test-be* 0)

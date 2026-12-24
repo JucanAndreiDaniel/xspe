@@ -197,6 +197,7 @@
   (pirq (make-pci-irq) :type pci-irq)
   (nvec 0 :type u32)
   (cap-pcicfg 0 :type u32)                  ; the PCI_CFG capability's offset, 0: none
+  (pcicfg-data 0 :type u32)                 ; pci_cfg_data[4] ([VIRTIO13] 4.1.4.9)
   (cap-first 0 :type u32)                   ; the first virtio capability's offset
   (vendor-cap 0 :type u32)                  ; a VENDOR_CFG capability's vendor ID, 0: none
   (iosize 0 :type u32)                      ; the legacy I/O BAR's size

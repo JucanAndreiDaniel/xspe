@@ -89,7 +89,7 @@
 (defparameter *aid-start* 0)
 
 ;;; The CPU's side, 0C005000h. (No offset wraps: one with no register, or inside a word, is counted.)
-(defdevice dsp :size #x100000000 :width 16 :aligned t
+(defdevice dsp :size #x100000000 :width 16 :aligned t :order :be :lanes t
   :rest (progn (io-unknown +dev-dsp+ off 16 0 0) 0)
   :rest-write ((io-unknown +dev-dsp+ off 16 1 v)))
 (defdevreg dsp mail-in-hi #x00 :place (ldb (byte 16 16) *dsp-cpu-mail*))
@@ -102,7 +102,7 @@
   :fields ((res 0 1 :act ((dsp-res))) (piint 1 1 :act ((when (/= *dsp-lle-active* 0) (gcdsp-request *dsp* 7))))
            (halt 2) (aidint 3 1 :w1c) (aidint-mask 4) (arint 5 1 :w1c) (arint-mask 6) (dspint 7 1 :w1c) (dspint-mask 8)
            (dma-busy 9 1 :ro) (initcode 10) (init 11))
-  :write ((dsp-control-written old v)))
+  :write ((dsp-control-written old v written)))
 (defdevreg dsp ar-info #x12 :var *ar-info* :keep #x7F)
 (defdevreg dsp ar-mode #x16 :var *ar-mode* :ones 1)
 (defdevreg dsp ar-refresh #x1A :var *ar-refresh* :keep #x7FF)
@@ -118,7 +118,8 @@
 (defdevreg dsp aid-start-lo #x32 :place (ldb (byte 16 0) *aid-start*) :keep #xFFE0)
 (defdevreg dsp aid-control #x36 :var *aid-control* :write ((aid-control-written old v)))
 (defdevreg dsp aid-left #x3A :var *aid-left* :access :ro :write ((io-unknown +dev-dsp+ off 16 1 v)))
-(define-device-access dsp :read dsp-read16 :write dsp-write16)
+(define-device-access dsp :read dsp-read16 :write dsp-write-masked :parts (dsp-part-read dsp-part-write))
+(defun dsp-write16 (off v) (declare (type u32 off) (type u16 v)) (dsp-write-masked off v #xFFFF))
 
 ;;; The DSP's own side, FFA0h up in its data memory: an address is a word's (:ports, so that no offset is doubled)
 (defdevice dsp-ifx :size #x10000 :width 16 :ports t)
@@ -251,10 +252,10 @@
   (sched-cancel ev-dsp-mail)
   nil)
 
-(defun dsp-control-written (old v)
+(defun dsp-control-written (old v written)
   "the control is stored: RES, or DSPInit going from 1 to 0, starts the init microcode"
-  (declare (type u16 old v))
-  (when (or (logbitp 0 v) (and (logbitp 11 old) (not (logbitp 11 v))))
+  (declare (type u16 old v written))
+  (when (or (logbitp 0 written) (and (logbitp 11 old) (not (logbitp 11 v))))
     (setq *dspcr* (logior *dspcr* #x400) *dsp-initcode-until* (+ (ppu-timebase) 130))
     (when (= *dsp-lle-active* 0)
       (setq *dsp-init-mail* 1)))

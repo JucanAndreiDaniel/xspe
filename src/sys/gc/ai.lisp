@@ -24,19 +24,20 @@
 (defparameter *ai-start* 0)            ; the cycle *AISCNT* was taken at
 
 ;; (no offset wraps: an offset with no register is counted)
-(defdevice ai :size #x100000000 :aligned t
+(defdevice ai :size #x100000000 :aligned t :order :be :lanes t
   :rest (progn (io-unknown +dev-ai+ off 32 0 0) 0)
   :rest-write ((io-unknown +dev-ai+ off 32 1 v)))
 (defdevreg ai aicr #x00 :var *aicr*
   :fields ((pstat 0) (aisfr 1) (aiintmsk 2) (aiint 3 1 :w1c) (aiintvld 4) (screset 5 1 :act ((setq *aiscnt* 0))) (aidfr 6))
-  :write ((unless (logbitp 5 v) (setq *aiscnt* (ai-count-of old)))
+  :write ((unless (logbitp 5 written) (setq *aiscnt* (ai-count-of old)))
           (setq *ai-start* *now*)
           (ai-schedule)
           (ai-update-interrupts)))
 (defdevreg ai aivr #x04 :var *aivr*)
 (defdevreg ai aiscnt #x08 :access :ro :read (ai-count) :moves t)
 (defdevreg ai aiit #x0C :var *aiit* :write ((ai-schedule)))
-(define-device-access ai :read ai-read32 :write ai-write32)
+(define-device-access ai :read ai-read32 :write ai-write-masked :parts (ai-part-read ai-part-write))
+(defun ai-write32 (off v) (declare (type u32 off v)) (ai-write-masked off v #xFFFFFFFF))
 
 (defun ai-rate () (if (logbitp 1 *aicr*) 48000 32000))
 

@@ -55,15 +55,15 @@
 
 ;; (no offset wraps: an offset with no register is counted). Below 80h a halfword that has no register here is kept
 ;; as written.
-(defdevice vi :size #x100000000 :aligned t :width 16
+(defdevice vi :size #x100000000 :aligned t :width 16 :order :be :lanes t
   :rest (if (< off #x80) (vi-reg off) (progn (io-unknown +dev-vi+ off 16 0 0) 0))
   :rest-write ((cond ((>= off #x80) (io-unknown +dev-vi+ off 16 1 v))
-               (t (setf (vi-reg off) v)
+               (t (setf (vi-reg off) (logior (logand (vi-reg off) (lognot mask)) (logand v mask)))
                   (when (and (>= off #x30) (<= off #x3E)) (vi-update-interrupts))))))
 (defdevreg vi vtr   #x00 :place (vi-reg #x00) :reset 6)
 (defdevreg vi dcr   #x02 :place (vi-reg #x02) :reset 1 :keep #xFFFD
   ;; RST clears every display interrupt and reads 0 ([DOLPHIN] VI_CONTROL_REGISTER)
-  :write ((when (logbitp 1 v)
+  :write ((when (logbitp 1 written)
             (dotimes (i 8) (setf (vi-reg (+ #x30 (* 2 i))) 0))
             (vi-update-interrupts))))
 (defdevreg vi htr0  #x04 :place (vi-reg #x04) :reset (logior (ash 71 8) 105))
@@ -89,7 +89,8 @@
 (defdevreg vi di3-l #x3E :place (vi-reg #x3E) :write ((vi-update-interrupts)))
 (defdevreg vi picture #x48 :place (vi-reg #x48) :reset (logior (ash 40 8) 40))  ; WPL, STD
 (defdevreg vi clock   #x6C :place (vi-reg #x6C) :reset 1)                      ; 1: 54 MHz
-(define-device-access vi :read vi-read16 :write vi-write16)
+(define-device-access vi :read vi-read16 :write vi-write-masked :parts (vi-part-read vi-part-write))
+(defun vi-write16 (off v) (declare (type u32 off) (type u16 v)) (vi-write-masked off v #xFFFF))
 
 (defun vi-equ () (logand (vi-reg #x00) #xF))
 (defun vi-acv () (logand (ash (vi-reg #x00) -4) #x3FF))

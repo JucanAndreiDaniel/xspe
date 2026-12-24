@@ -417,4 +417,12 @@
 (check "lle bios executes r0=42" (aref (sh-r *cpu*) 0) 42)
 (setq *bios-size* 0)
 
+;; 21. Side-effect-free dc-peek16 / dc-peek32 on registers with read side effects (GD-ROM status, AICA loop)
+(holly-raise-ext +ist-ext-gdrom+)
+(check "gdrom status peek16 returns 0" (dc-peek16 #xA05F709C) 0)
+(check "gdrom status peek16 keeps irq" (logand *sb-istext* +ist-ext-gdrom+) +ist-ext-gdrom+)
+(check "gdrom status peek32 returns 0" (dc-peek32 #xA05F709C) 0)
+(check "gdrom status peek32 keeps irq" (logand *sb-istext* +ist-ext-gdrom+) +ist-ext-gdrom+)
+(holly-clear-ext +ist-ext-gdrom+)
+
 (format t "dreamcast_dev: ~D failures~%" *fails*)

@@ -6,4 +6,5 @@ picture (1,1) FF000000
 picture (40,240) FF0000FF
 picture (359,479) FF00FF00
 picture (0,240) FF000000
+transfer wrap32 CAFEBABE
 [exit 0]

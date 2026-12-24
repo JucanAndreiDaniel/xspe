@@ -174,6 +174,7 @@
     (loop while (< size (+ 24 (vo-cfg-size d))) do (setq size (ash size 1)))
     (setf (vo-iosize d) size))
   (vio-offer-transport d)
+  (setf (vo-pcicfg-data d) 0)
   (pci-build d)
   (vio-reset d)
   nil)
@@ -445,7 +446,8 @@
   nil)
 
 (defdevice pcicfg :size #x20 :width 32 :order :le :lanes t :state (vio d :declared t))
-(defdevreg pcicfg data #x10 :keep 0 :read (pcicfg-data d) :read-acts t :write ((pcicfg-data-written d v)))
+;; pci_cfg_data[4] holds the 4-byte config space data window so narrow writes preserve prior bytes ([VIRTIO13] 4.1.4.9)
+(defdevreg pcicfg data #x10 :place (vo-pcicfg-data d) :read (pcicfg-data d) :read-acts t :write ((pcicfg-data-written d v)))
 (define-device-access pcicfg)
 
 (defun vio-pci-cfg-read (d off)

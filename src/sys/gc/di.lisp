@@ -364,7 +364,7 @@
   *wbfs-integrity-flags*)
 
 ;; (no offset wraps: an offset with no register is counted)
-(defdevice di :size #x100000000 :aligned t
+(defdevice di :size #x100000000 :aligned t :order :be :lanes t
   :rest (progn (io-unknown +dev-di+ off 32 0 0) 0)
   :rest-write ((io-unknown +dev-di+ off 32 1 v)))
 (defdevreg di disr #x00 :place (aref *di-regs* 0)
@@ -384,10 +384,11 @@
 (defdevreg di dimar     #x14 :place (aref *di-regs* 5) :access :ro
   :write ((setf (aref *di-regs* 5) (logand v (if (= +gc-wii+ 1) #x1FFFFFE0 #x03FFFFE0)))))
 (defdevreg di dilength  #x18 :place (aref *di-regs* 6) :keep #xFFFFFFE0)
-(defdevreg di dicr      #x1C :place (aref *di-regs* 7) :keep #x7 :write ((when (logbitp 0 v) (di-exec-cmd))))
+(defdevreg di dicr      #x1C :place (aref *di-regs* 7) :keep #x7 :write ((when (logbitp 0 written) (di-exec-cmd))))
 (defdevreg di diimmbuf  #x20 :place (aref *di-regs* 8))
 (defdevreg di dicfg     #x24 :place (aref *di-regs* 9) :access :ro :reset 1)     ; hardware default
-(define-device-access di :read di-read32 :write di-write32)
+(define-device-access di :read di-read32 :write di-write-masked :parts (di-part-read di-part-write))
+(defun di-write32 (off v) (declare (type u32 off v)) (di-write-masked off v #xFFFFFFFF))
 
 (defun di-disc-present-p ()
   "is a disc image currently mounted in the drive?"

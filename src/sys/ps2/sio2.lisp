@@ -151,7 +151,8 @@
     (declare (type (unsigned-byte 32) madr bcr size count n))
     (dotimes (k n) (setf (aref *sio2-din* k) (ram-read8 (iop-flat (+ madr k)))))
     (setq *sio2-din-n* n *sio2-din-block* size)
-    (setf (aref *iop-dma* 48) (+ madr n))
+    ;; IOP DMAC D*_MADR is 24 bits [PS2TEK] [PCSX2]
+    (setf (aref *iop-dma* 48) (wrap 24 (+ madr n)))
     (iop-dma-done 11))
   nil)
 
@@ -166,7 +167,7 @@
           (dotimes (k (min size 512))
             (ram-write8 (iop-flat (+ madr (* b size) k)) (aref *sio2-dout* (+ (* 512 b) k)))))
         (setq *sio2-out-wait* 0 *sio2-dout-slots* 0)
-        (setf (aref *iop-dma* 52) (+ madr (* size (ash bcr -16))))
+        (setf (aref *iop-dma* 52) (wrap 24 (+ madr (wrap 24 (* size (ash bcr -16))))))
         (iop-dma-done 12)))
   nil)
 

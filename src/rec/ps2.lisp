@@ -17,7 +17,7 @@
 ;;;;    may hold it before the next block runs (REC-CODE-CHECK), and a block
 ;;;;    that stores into one leaves.
 ;;;;  - Loads. A load whose address is in RAM through the segments 00000000h
-;;;;    and 20000000h (any of RAM's mirrors there, sys.ps2's EE-MAP) or in the
+;;;;    and 20000000h (any of RAM's mirrors there, sys.ps2's EE bus map) or in the
 ;;;;    scratchpad reads it natively (REC-MEM-READ); the registers and the
 ;;;;    other segments are the interpreter's, inside the block.
 ;;;;  - Stores. A store to the scratchpad or to RAM where a load reads it

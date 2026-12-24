@@ -192,14 +192,17 @@
 
 ;; (no offset wraps: an offset with no register is counted). Below 80h a halfword that has no register here is kept
 ;; as written.
-(defdevice cp :size #x100000000 :aligned t :width 16
+(defdevice cp :size #x100000000 :aligned t :width 16 :order :be :lanes t
   :rest (if (< off #x80) (aref *cp-regs* (ash off -1)) (progn (io-unknown +dev-cp+ off 16 0 0) 0))
-  :rest-write ((if (< off #x80) (setf (aref *cp-regs* (ash off -1)) v) (io-unknown +dev-cp+ off 16 1 v))))
+  :rest-write ((if (< off #x80)
+                   (setf (aref *cp-regs* (ash off -1))
+                         (logior (logand (aref *cp-regs* (ash off -1)) (lognot mask)) (logand v mask)))
+                   (io-unknown +dev-cp+ off 16 1 v))))
 (defdevreg cp sr #x00 :place (aref *cp-regs* 0) :access :ro :read (logior (aref *cp-regs* 0) #xC))
 (defdevreg cp cr #x02 :place (aref *cp-regs* 1) :access :ro :write ((cp-write-cr v)))
 ;; CP_CLEAR: bit 0 clears FIFO overflow, bit 1 clears FIFO underflow in CP_SR
 (defdevreg cp clear #x04 :place (aref *cp-regs* 2) :access :ro
-  :write ((setf (aref *cp-regs* 0) (logandc2 (aref *cp-regs* 0) (logand v 3)))
+  :write ((setf (aref *cp-regs* 0) (logandc2 (aref *cp-regs* 0) (logand written 3)))
           (cp-lines)))
 ;; the FIFO's pointers, low and high halves: base 20h, end 24h, watermarks 28h and 2Ch, distance 30h, write 34h, read
 ;; 38h, breakpoint 3Ch. A write of the high half of the distance, write pointer or breakpoint drains; a write
@@ -210,16 +213,21 @@
 (defdevreg cp wptr-hi     #x36 :place (aref *cp-regs* 27) :write ((cp-fifo-drain)))
 (defdevreg cp bp-lo       #x3C :place (aref *cp-regs* 30) :write ((cp-drain-unlinked)))
 (defdevreg cp bp-hi       #x3E :place (aref *cp-regs* 31) :write ((cp-fifo-drain)))
-(define-device-access cp :read cp-read16 :write cp-write16)
+(define-device-access cp :read cp-read16 :write cp-write-masked :parts (cp-part-read cp-part-write))
+(defun cp-write16 (off v) (declare (type u32 off) (type u16 v)) (cp-write-masked off v #xFFFF))
 
-(defdevice pe :size #x100000000 :aligned t :width 16
+(defdevice pe :size #x100000000 :aligned t :width 16 :order :be :lanes t
   :rest (if (< off #x80) (aref *pe-regs* (ash off -1)) (progn (io-unknown +dev-pe+ off 16 0 0) 0))
-  :rest-write ((if (< off #x80) (setf (aref *pe-regs* (ash off -1)) v) (io-unknown +dev-pe+ off 16 1 v))))
+  :rest-write ((if (< off #x80)
+                   (setf (aref *pe-regs* (ash off -1))
+                         (logior (logand (aref *pe-regs* (ash off -1)) (lognot mask)) (logand v mask)))
+                   (io-unknown +dev-pe+ off 16 1 v))))
 ;; the enables as written; a status written 1 is cleared
 (defdevreg pe interrupt #x0A :place (aref *pe-regs* 5)
   :fields ((token-enable 0) (finish-enable 1) (token 2 1 :w1c) (finish 3 1 :w1c))
   :write ((pe-lines)))
-(define-device-access pe :read pe-read16 :write pe-write16)
+(define-device-access pe :read pe-read16 :write pe-write-masked :parts (pe-part-read pe-part-write))
+(defun pe-write16 (off v) (declare (type u32 off) (type u16 v)) (pe-write-masked off v #xFFFF))
 
 (defun gx-fifo-write (bytes v)
   "BYTES (1, 2, 4 or 8) bytes V written to the write-gather pipe"

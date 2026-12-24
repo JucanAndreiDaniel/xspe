@@ -51,16 +51,17 @@
 (defparameter *bat-said* 0)
 
 ;; the memory interface (no offset wraps: the ones past its registers are counted). Only the interrupts' mask and causes
-;; do something, and a store at the odd address in either of them is kept and tells nobody
-(defdevice mi :size #x100000000 :width 16
+;; do something; narrow writes mask W1C lanes so untouched bits stay latched ([DOLPHIN])
+(defdevice mi :size #x100000000 :width 16 :aligned t :order :be :lanes t
   :rest (progn (io-unknown +dev-mi+ off 16 0 0) 0)
   :rest-write ((io-unknown +dev-mi+ off 16 1 v)))
 (defdevreg mi kept (#x00 :count 14 :stride 2) :place (aref *mi-regs* i) :reset 0)
-(defdevreg mi imr #x1C :place (aref *mi-regs* #x0E) :reset 0 :write ((when (evenp off) (mi-update-irq))))
+(defdevreg mi imr #x1C :place (aref *mi-regs* #x0E) :reset 0 :write ((mi-update-irq)))
 (defdevreg mi icr #x1E :place (aref *mi-regs* #x0F) :reset 0 :fields ((causes 0 16 :w1c))
-  :write ((if (evenp off) (mi-update-irq) (setf (aref *mi-regs* #x0F) v))))
+  :write ((mi-update-irq)))
 (defdevreg mi more (#x20 :count 48 :stride 2) :place (aref *mi-regs* (+ i #x10)) :reset 0)
-(define-device-access mi :read mi-read16 :write mi-write16)
+(define-device-access mi :read mi-read16 :write mi-write-masked :parts (mi-part-read mi-part-write))
+(defun mi-write16 (off v) (declare (type u32 off) (type u16 v)) (mi-write-masked off v #xFFFF))
 
 (defun mi-update-irq ()
   "drive PI +INT-MI+ (bit 7) from MI_IMR (1Ch) & MI_ICR (1Eh)"
@@ -196,23 +197,22 @@
         :before (isa.gx:gx-touch *gx* a bytes))
   (lc   #xE0000000 #x00004000 :ram +lc-mem+ :limit +lc-size+)
   (efb  #x08000000 #x04000000 :sizes (32) :read (efb-read32 a) :write (efb-write32 a v))
-  (cp   #x0C000000 #x1000 :width 16 :part t :read (cp-read16 off) :write (cp-write16 off v))
-  (pe   #x0C001000 #x1000 :width 16 :part t :read (pe-read16 off) :write (pe-write16 off v))
-  (vi   #x0C002000 #x1000 :width 16 :part t :read (vi-read16 off) :write (vi-write16 off v))
-  (pint #x0C003000 #x1000
-        :width 32 :part t :read (pi-read32 (logand off #xFFC)) :write (pi-write32 (logand off #xFFC) v))
-  (mi   #x0C004000 #x1000 :width 16 :part t :read (mi-read16 off) :write (mi-write16 off v))
-  (dsp  #x0C005000 #x1000 :width 16 :part t :read (dsp-read16 off) :write (dsp-write16 off v))
+  (cp   #x0C000000 #x1000 :width 16 :read (cp-part-read off bytes) :write (cp-part-write off bytes v))
+  (pe   #x0C001000 #x1000 :width 16 :read (pe-part-read off bytes) :write (pe-part-write off bytes v))
+  (vi   #x0C002000 #x1000 :width 16 :read (vi-part-read off bytes) :write (vi-part-write off bytes v))
+  (pint #x0C003000 #x1000 :width 32 :read (pi-part-read off bytes) :write (pi-part-write off bytes v))
+  (mi   #x0C004000 #x1000 :width 16 :read (mi-part-read off bytes) :write (mi-part-write off bytes v))
+  (dsp  #x0C005000 #x1000 :width 16 :read (dsp-part-read off bytes) :write (dsp-part-write off bytes v))
   (pipe #x0C008000 #x1000 :write (gx-fifo-write bytes v)) ; an access of any size is so many bytes
   ;; the Wii has these four at 0D006000h too
   (di   #x0C006000 #x400 :count 2 :stride #x1000000 :when (<= i +gc-wii+)
-        :width 32 :part t :read (di-read32 (logand off #x3FC)) :write (di-write32 (logand off #x3FC) v))
+        :width 32 :read (di-part-read off bytes) :write (di-part-write off bytes v))
   (si   #x0C006400 #x400 :count 2 :stride #x1000000 :when (<= i +gc-wii+)
-        :width 32 :part t :read (si-read32 (logand off #x3FC)) :write (si-write32 (logand off #x3FC) v))
+        :width 32 :read (si-part-read off bytes) :write (si-part-write off bytes v))
   (exi  #x0C006800 #x400 :count 2 :stride #x1000000 :when (<= i +gc-wii+)
-        :width 32 :part t :read (exi-read32 (logand off #x3FC)) :write (exi-write32 (logand off #x3FC) v))
+        :width 32 :read (exi-part-read off bytes) :write (exi-part-write off bytes v))
   (ai   #x0C006C00 #x400 :count 2 :stride #x1000000 :when (<= i +gc-wii+)
-        :width 32 :part t :read (ai-read32 (logand off #x3FC)) :write (ai-write32 (logand off #x3FC) v))
+        :width 32 :read (ai-part-read off bytes) :write (ai-part-write off bytes v))
   ;; Hollywood's nine pages, and again for the processor in it
   (hw   #x0D000000 #x1000 :count 9 :stride #x10000 :when (= +gc-wii+ 1)
         :width 32 :part t :read (hw-read32 (logand a #xFFFFC)) :write (hw-write32 (logand a #xFFFFC) v))

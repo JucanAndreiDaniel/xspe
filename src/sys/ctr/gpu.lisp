@@ -282,8 +282,9 @@
 (defun gpu-ext-transfer ()
   "the transfer engine from its registers, when its trigger's bit 0 starts it: a texture copy with bit 3 of the flags"
   (when (logbitp 0 (devreg gpu-ext transfer-trigger))
-    (let ((in (ctr-paddr->vaddr (* 8 (devreg gpu-ext transfer-in))))
-          (out (ctr-paddr->vaddr (* 8 (devreg gpu-ext transfer-out))))
+    ;; addresses are in units of 8 bytes and wrap within 32-bit physical space, as in gpu-ext-fill [3DBREW]
+    (let ((in (ctr-paddr->vaddr (wrap 32 (* 8 (devreg gpu-ext transfer-in)))))
+          (out (ctr-paddr->vaddr (wrap 32 (* 8 (devreg gpu-ext transfer-out)))))
           (flags (devreg gpu-ext transfer-flags)))
       (declare (type u32 in out flags))
       (if (logbitp 3 flags)
