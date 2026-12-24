@@ -10,8 +10,8 @@
     #:fm-reg-slot #:fm-sine #:fm-atten #:fm-sin-eval
     #:fm-feedback #:fm-mul-inc #:fm-clamp16
     #:fm-keycode #:fm-detune #:*fm-detune-tab*
-    ;; Shared 4-op key-on/off, ADSR envelope & algorithm routing
-    #:fm-key-slots #:fm-step-op-eg-val #:fm-step-op-eg #:fm-eval-4op-alg
+    ;; The OPM's and OPN's envelope & algorithm routing
+    #:fm-eg-rate #:fm-eg-inc #:fm-eg-next #:fm-step-op-eg #:fm-eval-4op-alg
     ;; A chip's operators, declared
     #:deffm #:fm-facts #:*fm-algorithms*
     ;; Shared OPM/OPN Timer A (10-bit) & Timer B (8-bit /16)

@@ -149,7 +149,7 @@
 (deffm f (ch 100 slot 4) (:algorithm 0))
   DEFFM F: 100 channels of 4 operators are more than 256
 (deffm f (ch 2 slot 4) (:algorithm 0) (:feedback 0 8 *a* *b*) (:phase *a* *b* 0) (:level 0 *c* 9) (:envelope *a* fm-step-op-eg 1 2 3))
-  DEFFM F: FM-STEP-OP-EG takes AR D1R D2R D1L RR, not (1 2 3)
+  DEFFM F: FM-STEP-OP-EG takes AR D1R D2R D1L RR SCALE COUNT, not (1 2 3)
 (deffm f (ch 2 slot 2) (:algorithm 0 (((1) (0)))) (:feedback 0 8 *a* *b*) (:phase *a* *b* 0) (:level 0 *c* 9) (:envelope *a* law 1))
   DEFFM F: in the row ((1) (0)) an operator is read before it has run
 (deffm f (ch 2 slot 2) (:algorithm 0 (((0) (1)) ((0)))) (:feedback 0 8 *a* *b*) (:phase *a* *b* 0) (:level 0 *c* 9) (:envelope *a* law 1))

@@ -31,6 +31,7 @@
          (type fm-timers *opm-timers*)
          (type u8 *opm-addr* *opm-status* *opm-ct* *opm-eg-div*
                *opm-noise-cnt* *opm-noise-out* *opm-pmd* *opm-amd*)
+         (type u16 *opm-eg-cnt*)
          (type u32 *opm-noise-lfsr*)
          (type s32 *opm-out-l* *opm-out-r*)
          (type u64 *opm-writes*))
@@ -56,6 +57,7 @@
 (defparameter *opm-status* 0)
 (defparameter *opm-ct* 0)
 (defparameter *opm-eg-div* 0)
+(defparameter *opm-eg-cnt* 0)                     ; the clocks of the envelopes
 (defparameter *opm-noise-cnt* 0)
 (defparameter *opm-noise-out* 1)
 (defparameter *opm-noise-lfsr* 1)
@@ -76,7 +78,7 @@
   (dotimes (ch 8)
     (setf (aref *opm-fb0* ch) 0 (aref *opm-fb1* ch) 0))
   (fm-timers-reset *opm-timers*)
-  (setq *opm-addr* 0 *opm-status* 0 *opm-ct* 0 *opm-eg-div* 0
+  (setq *opm-addr* 0 *opm-status* 0 *opm-ct* 0 *opm-eg-div* 0 *opm-eg-cnt* 0
         *opm-noise-cnt* 0 *opm-noise-out* 1 *opm-noise-lfsr* 1
         *opm-pmd* 0 *opm-amd* 0 *opm-out-l* 0 *opm-out-r* 0 *opm-writes* 0)
   nil)
@@ -123,7 +125,7 @@
     (setf (aref *opm-regs* r) v)
     (setq *opm-writes* (+ *opm-writes* 1))
     (cond
-      ((= r #x08) (fm-key-slots *opm-phase* *opm-eg-state* (logand v 7) v 3))
+      ((= r #x08) (opm-fm-key (logand v 7) (logand (ash v -3) 15)))
       ((= r #x10) (fm-timers-write-ta-hi *opm-timers* v))
       ((= r #x11) (fm-timers-write-ta-lo *opm-timers* v))
       ((= r #x12) (fm-timers-write-tb *opm-timers* v))
@@ -155,6 +157,12 @@
   "the register from BASE on for channel CH, operator SLOT"
   `(aref *opm-regs* (+ ,base (* (fm-reg-slot slot) 8) ch)))
 
+(defun opm-scale (ch slot)
+  "what the note of channel CH adds to twice the rates of operator SLOT: the upper 5 bits of its key code, shifted by KS
+(80h, bits 7-6; [MAME] 3rdparty/ymfm/src/ymfm_opm.cpp:273, 299)"
+  (declare (type u8 ch slot))
+  (ash (logand (ash (aref *opm-regs* (+ #x28 ch)) -2) #x1F) (- (ash (opm-op #x80) -6) 3)))
+
 (deffm opm-fm (ch 8 slot 4)
   (:algorithm (logand (aref *opm-regs* (+ #x20 ch)) 7))
   (:feedback (logand (ash (aref *opm-regs* (+ #x20 ch)) -3) 7) 8 *opm-fb0* *opm-fb1*)
@@ -162,11 +170,13 @@
   (:level (logand (opm-op #x60) #x7F) *opm-eg* 1000)
   (:envelope *opm-eg-state* fm-step-op-eg
              (logand (opm-op #x80) #x1F) (logand (opm-op #xA0) #x1F) (logand (opm-op #xC0) #x1F)
-             (logand (ash (opm-op #xE0) -4) #x0F) (logand (opm-op #xE0) #x0F)))
+             (logand (ash (opm-op #xE0) -4) #x0F) (logand (opm-op #xE0) #x0F)
+             (opm-scale ch slot) *opm-eg-cnt*))
 
 (defvoice opm-clocks ()                 ; the timers each step, the envelopes every third
   (:do (setq *opm-status* (fm-timers-step *opm-timers*)))
   (:every 3 :up *opm-eg-div*)
+  (:set *opm-eg-cnt* (logand (+ *opm-eg-cnt* 1) #xFFFF))
   (:do (opm-fm-envelopes)))
 
 (defvoice opm-noise ()

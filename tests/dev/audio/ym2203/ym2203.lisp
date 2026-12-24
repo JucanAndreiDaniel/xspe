@@ -24,6 +24,18 @@
           (when low (setq n (+ n 1) low nil))))
     n))
 
+(defun decay (multiple note ks d1r samples)
+  "one operator alone in its first decay: its peak in the last 256 of SAMPLES, in hundredths of that in the first 256"
+  (ym2203-reset)
+  (wr #xB0 #x07) (wr #x30 multiple) (wr #x40 0) (wr #x50 (logior (ash ks 6) #x1F)) (wr #x60 d1r) (wr #x80 #xFF)
+  (wr #xA4 note) (wr #xA0 #x6A) (wr #x28 #x10)
+  (let ((first 0) (last 0))
+    (dotimes (i samples)
+      (ym2203-step)
+      (when (< i 256) (setq first (max first (ym2203-sample))))
+      (when (>= i (- samples 256)) (setq last (max last (ym2203-sample)))))
+    (floor (* 100 last) first)))
+
 (defun env-cycle (period)
   "the SSG's steps between two returns to the top of the falling saw (shape 8) at PERIOD"
   (ym2203-reset)
@@ -83,6 +95,13 @@
   (chk "env-ep40000-before" (= dev.audio.ym2203::*opn-ssg-estep* 15))
   (dev.audio.ym2203::opn-ssg-step)
   (chk "env-ep40000-level" (= dev.audio.ym2203::*opn-ssg-estep* 14))
+  ;; 5. the envelope by its registers: rate 28 lowers it by 64 of 1024 steps, half the wave, in 2048 clocks of three samples
+  ;;    each, whether the rate is the register's alone (2 * 14) or 16 of it are the note's; the slowest rate takes 14 s
+  ;;    for the same and has moved by a step or two here ([MAME] 3rdparty/ymfm/src/ymfm_fm.ipp:147-166). The 256 samples
+  ;;    before the half begin at 62 of its 64 steps, so 50 or 51 by where the top of the wave falls
+  (chk "decay-rate-28" (= (decay 8 #x0A 0 14 6144) 51))
+  (chk "decay-key-16" (= (decay 1 #x22 3 6 6144) 51))
+  (chk "decay-slowest" (= (decay 8 #x0A 0 1 6144) 100))
   (format t "dev-ym2203: ~D failures~%" *fails*)
   (if (= *fails* 0) (format t "PASS~%") (format t "FAIL~%")))
 

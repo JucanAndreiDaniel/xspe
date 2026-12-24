@@ -122,71 +122,66 @@
         ((< v -32768) -32768)
         (t v)))
 
-;;; ---- Shared 4-op key-on/off, OPM/OPN ADSR envelope & phase stepping -------------------------
+;;; ---- the envelope of the OPM and the OPN -----------------------------------------------------
+;;;
+;;; [MAME] 3rdparty/ymfm/src/ymfm_fm.ipp:675-745. A rate R of 6 bits (0..63) says at which clocks the level moves and by how
+;;; much. The clocks are counted; below 48 only one in 2^(11 - R / 4) is a turn, and R's low two bits say in how many of
+;;; eight turns the level moves by 1: four, five, six or seven. From 48 on each clock is a turn and moves it by 1, 2, 4 or 8,
+;;; twice that in none, two, four or six of eight.
 
-(defmacro fm-key-slots (phase-arr eg-state-arr ch val bit-base)
-  "apply 4-slot Key On/Off bits at BIT-BASE..BIT-BASE+3 of VAL to channel CH"
-  (let ((c (gensym "CH")) (v (gensym "VAL")) (slot (gensym "SLOT")) (op (gensym "OP")))
-    `(let ((,c ,ch) (,v ,val))
-       (declare (type u8 ,c ,v))
-       (dotimes (,slot 4)
-         (let ((,op (+ (* ,c 4) ,slot)))
-           (declare (type u8 ,op))
-           (if (logbitp (+ ,slot ,bit-base) ,v)
-               (when (or (= (aref ,eg-state-arr ,op) 0) (= (aref ,eg-state-arr ,op) 4))
-                 (setf (aref ,phase-arr ,op) 0
-                       (aref ,eg-state-arr ,op) 1))
-               (when (and (/= (aref ,eg-state-arr ,op) 0) (/= (aref ,eg-state-arr ,op) 4))
-                 (setf (aref ,eg-state-arr ,op) 4)))))
-       nil)))
+(defun fm-eg-rate (raw scale)
+  "the 6-bit rate of RAW, twice a 5-bit register, with SCALE of the note's key code added; 0 stays"
+  (declare (type u8 raw scale))
+  (if (= raw 0) 0 (min 63 (+ raw scale))))
 
-(defun fm-step-op-eg-val (eg st ar d1r d2r d1l-raw rr)
-  "advance one OPM/OPN operator ADSR envelope -> packed (logior (ash next-st 16) next-eg)"
-  (declare (type u16 eg) (type u8 st ar d1r d2r d1l-raw rr))
-  (let ((d1l (if (= d1l-raw 15) 992 (* d1l-raw 32)))
-        (neg eg)
-        (nst st))
-    (declare (type u16 d1l neg) (type u8 nst))
-    (case st
-      (0 nil)
-      (1 ;; Attack (exponential toward 0)
-       (if (>= ar 31)
-           (setq neg 0 nst 2)
-           (when (> ar 0)
-             (let* ((rsh (- 5 (min 5 (ash ar -2))))
-                    (step (max 1 (ash (+ eg 16) (- rsh)))))
-               (declare (type u8 rsh) (type u16 step))
-               (setq neg (if (> eg step) (- eg step) 0))
-               (when (= neg 0) (setq nst 2))))))
-      (2 ;; Decay 1 (linear toward D1L)
-       (let ((inc (if (= d1r 0) 0 (max 1 (ash 1 (min 5 (ash d1r -2)))))))
-         (declare (type u16 inc))
-         (setq neg (min 1023 (+ eg inc)))
-         (when (>= neg d1l) (setq nst 3))))
-      (3 ;; Decay 2 / Sustain (linear toward 1023)
-       (when (> d2r 0)
-         (let ((inc (max 1 (ash 1 (min 5 (ash d2r -2))))))
-           (declare (type u16 inc))
-           (setq neg (min 1023 (+ eg inc)))
-           (when (>= neg 1023) (setq nst 0)))))
-      (t ;; Release (linear toward 1023)
-       (let ((inc (max 1 (ash 1 (min 5 (ash (+ (* rr 2) 1) -2))))))
-         (declare (type u16 inc))
-         (setq neg (min 1023 (+ eg inc)))
-         (when (>= neg 1023) (setq nst 0)))))
-    (logior (ash (the u32 nst) 16) neg)))
+(defun fm-eg-inc (rate count)
+  "what an envelope at RATE (0..63) moves by at its clock COUNT"
+  (declare (type u8 rate) (type u16 count))
+  (let* ((octave (ash rate -2))
+         (every (ash 1 (- 11 (min 11 octave)))))        ; clocks a turn
+    (declare (type u8 octave) (type u16 every))
+    (if (or (< rate 2) (/= (logand count (- every 1)) 0))
+        0
+        (let* ((turn (logand (floor count every) 7))
+               ;; the eight turns of each of the four, a bit a turn; below 8 the chip has only the first and the third
+               (at (+ turn (* 8 (cond ((>= rate 8) (logand rate 3)) ((>= rate 6) 2) (t 0))))))
+          (declare (type u8 turn at))
+          (cond ((< rate 48) (if (logbitp at #xFEEEBAAA) 1 0))
+                ((< rate 60) (ash (if (logbitp at #xEEAA8800) 2 1) (- octave 12)))
+                (t 8))))))
 
-(defmacro fm-step-op-eg (eg-arr eg-state-arr op ar d1r d2r d1l-raw rr)
-  "advance operator OP in EG-ARR / EG-STATE-ARR using OPM/OPN 4-state ADSR"
+(defun fm-eg-next (eg st count ar d1r d2r d1l rr scale)
+  "an envelope's level EG (0 full, 1023 silent) in state ST (0 off, 1 attack, 2 decay, 3 sustain, 4 release) after its clock
+COUNT, by the registers' rates and the key's SCALE: (logior (ash state 16) level)"
+  (declare (type u16 eg count) (type u8 st ar d1r d2r d1l rr scale))
+  (let ((sustain (if (= d1l 15) 992 (* d1l 32))))
+    (declare (type u16 sustain))
+    (when (and (= st 1) (= eg 0)) (setq st 2))
+    (when (and (= st 2) (>= eg sustain)) (setq st 3))
+    (let* ((rate (case st
+                   (1 (fm-eg-rate (* 2 ar) scale))
+                   (2 (fm-eg-rate (* 2 d1r) scale))
+                   (3 (fm-eg-rate (* 2 d2r) scale))
+                   (t (fm-eg-rate (+ (* 4 rr) 2) scale))))
+           (inc (fm-eg-inc rate count)))
+      (declare (type u8 rate inc))
+      (cond ((/= st 1) (setq eg (min 1023 (+ eg inc))))
+            ;; a sixteenth of what is left, INC times; the two highest rates are at 0 since the key went down
+            ((< rate 62) (setq eg (- eg (ash (+ (* (+ eg 1) inc) 15) -4)))))
+      (when (and (= st 4) (= eg 1023)) (setq st 0))
+      (logior (ash (the u32 st) 16) eg))))
+
+(defmacro fm-step-op-eg (levels states op ar d1r d2r d1l rr scale count)
+  "one clock of operator OP's envelope in LEVELS and STATES"
   (let ((i (gensym "OP")) (st (gensym "ST")) (r (gensym "RES")))
     `(let* ((,i ,op)
-            (,st (aref ,eg-state-arr ,i)))
+            (,st (aref ,states ,i)))
        (declare (type u8 ,i ,st))
        (when (/= ,st 0)
-         (let ((,r (fm-step-op-eg-val (aref ,eg-arr ,i) ,st ,ar ,d1r ,d2r ,d1l-raw ,rr)))
+         (let ((,r (fm-eg-next (aref ,levels ,i) ,st ,count ,ar ,d1r ,d2r ,d1l ,rr ,scale)))
            (declare (type u32 ,r))
-           (setf (aref ,eg-arr ,i) (logand ,r #xFFFF)
-                 (aref ,eg-state-arr ,i) (ash ,r -16))))
+           (setf (aref ,levels ,i) (logand ,r #xFFFF)
+                 (aref ,states ,i) (ash ,r -16))))
        nil)))
 
 ;; the OPM's and OPN's eight connections of four operators: for each, whose outputs modulate the operators 1, 2 and 3,
@@ -232,7 +227,7 @@
 ;;;     (:feedback (logand (ash (aref *opm-regs* (+ #x20 ch)) -3) 7) 8 *opm-fb0* *opm-fb1*)
 ;;;     (:phase *opm-phase* *opm-pinc* -6)
 ;;;     (:level (logand (opm-op #x60) #x7F) *opm-eg* 1000)
-;;;     (:envelope *opm-eg-state* fm-step-op-eg AR D1R D2R D1L RR))
+;;;     (:envelope *opm-eg-state* fm-step-op-eg AR D1R D2R D1L RR SCALE *opm-eg-cnt*))
 ;;;
 ;;;   :algorithm FORM [LIST]    how the operators are connected: which row of *FM-ALGORITHMS*, or of a list like it with a row
 ;;;                             of any number of operators: two, one after the other, are (((0) (1)))
@@ -241,21 +236,23 @@
 ;;;                             goes in shifted
 ;;;   :level TL EG SILENT [TREMOLO]   TL, 7 bits of 0.75 dB, on the envelope of 10 bits, an array or a form, and TREMOLO
 ;;;                             added to them; from SILENT on it gives 0
-;;;   :envelope STATE STEP RATE...    (STEP EG STATE OP RATE...) moves one envelope: FM-STEP-OP-EG by AR D1R D2R D1L RR. The
-;;;                             array EG is :level's, or STATE is (EG STATE)
+;;;   :envelope STATE STEP RATE...    (STEP EG STATE OP RATE...) moves one envelope: FM-STEP-OP-EG by AR D1R D2R D1L RR, what
+;;;                             the note adds to the rates, and the count of the envelopes' clocks. The array EG is
+;;;                             :level's, or STATE is (EG STATE)
 ;;;   and what not every chip has:
 ;;;   :wave (EVAL ARG...) BITS  an operator is (EVAL PHASE LEVEL SILENT ARG...) by its phase's top BITS; else FM-SIN-EVAL, 8
 ;;;   :envelope-while COND      the channel's envelopes move in its own step while COND holds, after its phases
 ;;;   :gate COND                looked at after them: while COND does not hold the channel gives 0 and its feedback stands
 ;;;
 ;;; The forms read the registers of channel CH, operator SLOT. Made are (OPM-FM CH), a step of the channel and what it gives:
-;;; a voice names it in a line :fm; (OPM-FM-ENVELOPES), a step of all envelopes, without :envelope-while; and
-;;; (OPM-FM-OPERATOR CH SLOT MODULATION).
+;;; a voice names it in a line :fm; (OPM-FM-ENVELOPES), a step of all envelopes, without :envelope-while;
+;;; (OPM-FM-OPERATOR CH SLOT MODULATION); and with FM-STEP-OP-EG (OPM-FM-KEY CH KEYS), the channel's keys as the chip's
+;;; register gives them, a bit an operator: one that goes down starts its operator, one that goes up lets it fade.
 ;;; The clauses are data: (FM-FACTS NAME WORD) gives them, in the names that (FM-FACTS NAME :INDEX) gives, to whoever plays
 ;;; the operators on a chip of its own.
 (defmacro deffm (name (ch channels slot slots) &rest clauses)
   (let ((operator (intern (format nil "~A-OPERATOR" name))) (envelopes (intern (format nil "~A-ENVELOPES" name)))
-        (op `(+ (* ,ch ,slots) ,slot)))
+        (key (intern (format nil "~A-KEY" name))) (op `(+ (* ,ch ,slots) ,slot)))
     (dolist (c clauses)
       (unless (member (first c) '(:algorithm :feedback :phase :level :envelope :wave :envelope-while :gate))
         (error "DEFFM ~S has no clause ~S" name c))
@@ -273,8 +270,8 @@
                   (rest (assoc :envelope-while clauses)) (rest (assoc :gate clauses)))
           (when (and (consp eg) (symbolp state))
             (error "DEFFM ~S: :level reads the envelope by ~S, so :envelope begins with (EG STATE), not ~S" name eg state))
-          (when (and (eq step 'fm-step-op-eg) (/= (length rates) 5))
-            (error "DEFFM ~S: FM-STEP-OP-EG takes AR D1R D2R D1L RR, not ~S" name rates))
+          (when (and (eq step 'fm-step-op-eg) (/= (length rates) 7))
+            (error "DEFFM ~S: FM-STEP-OP-EG takes AR D1R D2R D1L RR SCALE COUNT, not ~S" name rates))
           (dolist (row algorithms)
             (unless (= (length row) slots)
               (error "DEFFM ~S: ~D operators, but a row of :algorithm has ~D" name slots (length row)))
@@ -301,6 +298,18 @@
                    `((defun ,envelopes ()
                        (dotimes (,ch ,channels) ,(each envelope))
                        nil)))
+               ,@(when (eq step 'fm-step-op-eg)
+                   (destructuring-bind (levels states) (if (consp state) state (list eg state))
+                     `((defun ,key (,ch keys)
+                         (declare (type u8 ,ch keys))
+                         ,(each `(let ((st (aref ,states ,op)))
+                                   (declare (type u8 st))
+                                   (cond ((not (logbitp ,slot keys)) (when (/= st 0) (setf (aref ,states ,op) 4)))
+                                         ((or (= st 0) (= st 4))
+                                          (setf (aref ,phase ,op) 0 (aref ,states ,op) 1)
+                                          (when (>= (fm-eg-rate (* 2 ,(first rates)) ,(sixth rates)) 62)
+                                            (setf (aref ,levels ,op) 0))))))
+                         nil))))
                (defun ,name (,ch)
                  (declare (type u8 ,ch))
                  ,(each `(setf (aref ,phase ,op) (logand (+ (aref ,phase ,op) ,(operator-of inc)) #xFFFFF)))

@@ -34,9 +34,9 @@ AUDC 128: NOISE
 (WSG-VOICE 1000): 19 said, 20 counted
 (WSG-VOICE 65536): 20 said, 20 counted
 (WSG-VOICE 262143): 19 said, 20 counted
-rates (31 0 0 5 11): (OPM-OPERATOR 74 1 5): 31 said, 32 counted; amplitude 2656 said, level -2656 to 2656
-rates (31 0 0 5 11): (OPM-OPERATOR 93 3 40): 211 said, 212 counted; amplitude 128 said, level -128 to 128
-rates (31 0 0 5 11): (OPM-OPERATOR 80 15 12): 594 said, 595 counted; amplitude 1448 said, level -1448 to 1448
+rates (31 0 0 5 11 2): (OPM-OPERATOR 74 1 5): 31 said, 32 counted; amplitude 2656 said, level -2656 to 2656
+rates (31 0 0 5 11 2): (OPM-OPERATOR 93 3 40): 211 said, 212 counted; amplitude 128 said, level -128 to 128
+rates (31 0 0 5 11 2): (OPM-OPERATOR 80 15 12): 594 said, 595 counted; amplitude 1448 said, level -1448 to 1448
 (TOY 0): 10 said, 10 counted; amplitude 12 said, level 0 to 12
 (TOY 1): 10 said, 10 counted; amplitude 12 said, level 0 to 12
 (TOY 6): 10 said, 10 counted; amplitude 12 said, level 0 to 12
@@ -50,7 +50,7 @@ POKEY-POLYS hides nothing
 POKEY-BASE hides (KINDS NUM)
 POKEY-CHANNEL hides nothing
 WSG-VOICE hides nothing
-OPM-CLOCKS hides (KINDS NUM)
+OPM-CLOCKS hides (KINDS)
 OPM-NOISE hides nothing
 OPM-CHANNEL hides nothing
 MSM-CHANNEL hides nothing

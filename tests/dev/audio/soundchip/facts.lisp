@@ -105,13 +105,13 @@
 
 ;;; ---- the YM2151: the line names a call, and its operators' clauses give each one's pitch, level and envelope
 (defmacro operator-now (chip channel slot)
-  "of an operator of CHIP: what a step adds to its phase, its total level, and its rates"
+  "of an operator of CHIP: what a step adds to its phase, its total level, its rates and what the note adds to them"
   (let ((set (first (getf (voice-facts chip) :call))))
     `(let* ((,(first (dev.audio.fm:fm-facts set :index)) ,channel)
             (,(third (dev.audio.fm:fm-facts set :index)) ,slot)
             (op (+ (* ,channel 4) ,slot)))
        (list (aref ,(second (dev.audio.fm:fm-facts set :phase)) op) ,(first (dev.audio.fm:fm-facts set :level))
-             ,@(rest (rest (dev.audio.fm:fm-facts set :envelope)))))))
+             ,@(subseq (dev.audio.fm:fm-facts set :envelope) 2 8)))))
 
 (defun opm (reg v) (dev.audio.ym2151::ym2151-write-addr reg) (dev.audio.ym2151::ym2151-write-data v))
 (dev.audio.ym2151::ym2151-reset)

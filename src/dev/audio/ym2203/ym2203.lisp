@@ -20,6 +20,7 @@
          (type u8 *opn-addr* *opn-status* *opn-eg-div* *opn-ssg-ncnt* *opn-ssg-nout*
                *opn-ssg-estep* *opn-ssg-eatk* *opn-ssg-ehold* *opn-ssg-ealt*
                *opn-ssg-econt* *opn-ssg-eholding* *opn-ssg-halves* *opn-port-a-in* *opn-port-b-in*)
+         (type u16 *opn-eg-cnt*)
          (type u32 *opn-ssg-ecnt* *opn-ssg-lfsr*)
          (type s32 *opn-out*)
          (type u64 *opn-writes*))
@@ -51,6 +52,7 @@
 (defparameter *opn-addr* 0)
 (defparameter *opn-status* 0)
 (defparameter *opn-eg-div* 0)
+(defparameter *opn-eg-cnt* 0)                     ; the clocks of the envelopes
 (defparameter *opn-ssg-ncnt* 0)
 (defparameter *opn-ssg-nout* 1)
 (defparameter *opn-ssg-lfsr* 1)
@@ -78,7 +80,7 @@
     (setf (aref *opn-phase* op) 0 (aref *opn-pinc* op) 0
           (aref *opn-eg* op) 1023 (aref *opn-eg-state* op) 0))
   (fm-timers-reset *opn-timers*)
-  (setq *opn-addr* 0 *opn-status* 0 *opn-eg-div* 0
+  (setq *opn-addr* 0 *opn-status* 0 *opn-eg-div* 0 *opn-eg-cnt* 0
         *opn-ssg-ncnt* 0 *opn-ssg-nout* 1 *opn-ssg-lfsr* 1
         *opn-ssg-ecnt* 0 *opn-ssg-estep* 0 *opn-ssg-eatk* 0 *opn-ssg-ehold* 0
         *opn-ssg-ealt* 0 *opn-ssg-econt* 0 *opn-ssg-eholding* 0 *opn-ssg-halves* 0
@@ -138,7 +140,7 @@
              (let ((ch (logand v 3)))
                (declare (type u8 ch))
                (when (< ch 3)
-                 (fm-key-slots *opn-phase* *opn-eg-state* ch v 4))))
+                 (opn-fm-key ch (ash v -4)))))
             ((and (>= r #x30) (<= r #x3F))
              (let ((ch (logand r 3)))
                (declare (type u8 ch))
@@ -184,6 +186,12 @@
   "the register from BASE on for channel CH, operator SLOT"
   `(aref *opn-regs* (+ ,base (* (fm-reg-slot slot) 4) ch)))
 
+(defun opn-scale (ch slot)
+  "what the note of channel CH adds to twice the rates of operator SLOT: its key code, shifted by KS (50h, bits 7-6;
+[MAME] 3rdparty/ymfm/src/ymfm_opn.cpp:304, 338)"
+  (declare (type u8 ch slot))
+  (ash (fm-keycode (aref *opn-fnum* ch) (aref *opn-block* ch)) (- (ash (opn-op #x50) -6) 3)))
+
 (deffm opn-fm (ch 3 slot 4)
   (:algorithm (logand (aref *opn-regs* (+ #xB0 ch)) 7))
   (:feedback (logand (ash (aref *opn-regs* (+ #xB0 ch)) -3) 7) 8 *opn-fb0* *opn-fb1*)
@@ -191,7 +199,8 @@
   (:level (logand (opn-op #x40) #x7F) *opn-eg* 1000)
   (:envelope *opn-eg-state* fm-step-op-eg
              (logand (opn-op #x50) #x1F) (logand (opn-op #x60) #x1F) (logand (opn-op #x70) #x1F)
-             (logand (ash (opn-op #x80) -4) #x0F) (logand (opn-op #x80) #x0F)))
+             (logand (ash (opn-op #x80) -4) #x0F) (logand (opn-op #x80) #x0F)
+             (opn-scale ch slot) *opn-eg-cnt*))
 
 (defmacro opn-period (low mask)
   "the 16-bit period in registers LOW and LOW + 1, whose high byte has the bits MASK; 0 counts as 1"
@@ -200,6 +209,7 @@
 (defvoice opn-clocks ()                 ; the timers each step, the envelopes every third
   (:do (setq *opn-status* (fm-timers-step *opn-timers*)))
   (:every 3 :up *opn-eg-div*)
+  (:set *opn-eg-cnt* (logand (+ *opn-eg-cnt* 1) #xFFFF))
   (:do (opn-fm-envelopes)))
 
 (defvoice opn-noise ()                  ; 17 bits, taps at bits 0 and 3, at half the tones' clock

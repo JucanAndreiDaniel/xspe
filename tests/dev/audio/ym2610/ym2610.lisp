@@ -66,6 +66,18 @@
   (let ((got (rises #'ym2610-sample-l)))
     (chk name (if (<= (- want 1) got (+ want 1)) want got) want)))
 
+(defun decay (multiple note ks d1r samples)
+  "one operator alone in its first decay: its peak in the last 256 of SAMPLES, in hundredths of that in the first 256"
+  (ym2610-reset)
+  (wr-a #xB1 #x07) (wr-a #xB5 #xC0) (wr-a #x31 multiple) (wr-a #x41 0) (wr-a #x51 (logior (ash ks 6) #x1F))
+  (wr-a #x61 d1r) (wr-a #x81 #xFF) (wr-a #xA5 note) (wr-a #xA1 #x6A) (wr-a #x28 #x11)
+  (let ((first 0) (last 0))
+    (dotimes (i samples)
+      (ym2610-step)
+      (when (< i 256) (setq first (max first (ym2610-sample-l))))
+      (when (>= i (- samples 256)) (setq last (max last (ym2610-sample-l)))))
+    (floor (* 100 last) first)))
+
 (defun ssg-pitch (name period want)
   (ym2610-reset)
   (wr-a 0 (logand period #xFF)) (wr-a 1 (ash period -8)) (wr-a 7 #x3E) (wr-a 8 #x0F)
@@ -152,13 +164,10 @@
   (chk "pinc-dt0" (aref *opnb-pinc* 0) 4944)
   (chk "pinc-dt3" (aref *opnb-pinc* 2) 4952)          ; registers go slot 1, 3, 2, 4
   (chk "pinc-dt7" (aref *opnb-pinc* 1) 4936)
-  ;;    decay at rate 8: key code 16 is 2 at KS 0 and 16 at KS 3, so rate 9 and rate 16 (32 and 512 after 8 steps)
+  ;;    key code 16 adds 2 to a rate at KS 0 and 16 at KS 3
   (chk "ksr-ks0" (dev.audio.ym2610::opnb-ksr 0 0) 2)
   (wr-a #x51 #xC0)
   (chk "ksr-ks3" (dev.audio.ym2610::opnb-ksr 0 0) 16)
-  (chk "ksr-rate" (dev.audio.ym2610::opnb-rate 8 16) 16)
-  (chk "ksr-rate-0" (dev.audio.ym2610::opnb-rate 0 16) 0)
-  (chk "ksr-release" (dev.audio.ym2610::opnb-release 7 0) 7)
 
   ;; 7. the FM and ADPCM sum is held within 16 bits ([MAME] 3rdparty/ymfm/src/ymfm_opn.cpp:2188-2191), and the SSG
   ;;    is an output of its own, the three channels at full volume 32760 (ymfm_opn.cpp:488-500 gives 32764)
@@ -171,6 +180,14 @@
   (dotimes (i 8) (ym2610-step))
   (chk "ssg-full" (ym2610-ssg) 32760)
   (chk "ssg-not-in-fm" (ym2610-sample-l) 0)
+
+  ;; 8. the envelope by its registers: rate 28 lowers it by 64 of 1024 steps, half the wave, in 2048 clocks of three samples
+  ;;    each, whether the rate is the register's alone (2 * 14) or 16 of it are the note's; the slowest rate takes 14 s
+  ;;    for the same and has moved by a step or two here ([MAME] 3rdparty/ymfm/src/ymfm_fm.ipp:147-166). The 256 samples
+  ;;    before the half begin at 62 of its 64 steps, so 50 or 51 by where the top of the wave falls
+  (chk "decay-rate-28" (decay 8 #x0A 0 14 6144) 51)
+  (chk "decay-key-16" (decay 1 #x22 3 6 6144) 51)
+  (chk "decay-slowest" (decay 8 #x0A 0 1 6144) 100)
 
   (format t "dev_ym2610: ~D failures~%" *fails*)
   (when (> *fails* 0) (error "dev_ym2610 failed")))

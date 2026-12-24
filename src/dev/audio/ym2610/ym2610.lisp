@@ -37,7 +37,7 @@
          (type u8 *opnb-addr-a* *opnb-addr-b* *opnb-status0* *opnb-status1*
                *opnb-flag-mask* *opnb-eg-div* *opnb-aa-div* *opnb-aa-tl* *opnb-ssg-halves*
                *opnb-ab-on* *opnb-ab-rep* *opnb-ab-pan* *opnb-ab-vol* *opnb-ab-nib*)
-         (type u16 *opnb-ab-deltan*)
+         (type u16 *opnb-ab-deltan* *opnb-eg-cnt*)
          (type u32 *opnb-ab-pos* *opnb-ab-start* *opnb-ab-end* *opnb-ab-frac* *opnb-ab-step*)
          (type s32 *opnb-ab-acc* *opnb-out-l* *opnb-out-r*)
          (type u64 *opnb-writes*))
@@ -81,6 +81,7 @@
 (defparameter *opnb-status1* 0)
 (defparameter *opnb-flag-mask* 0)
 (defparameter *opnb-eg-div* 0)
+(defparameter *opnb-eg-cnt* 0)                    ; the clocks of the envelopes
 (defparameter *opnb-aa-div* 0)
 (defparameter *opnb-aa-tl* 0)
 (defparameter *opnb-ssg-halves* 0)
@@ -124,7 +125,7 @@
   (fm-timers-reset *opnb-timers*)
   (setq *opnb-addr-a* 0 *opnb-addr-b* 0 *opnb-status0* 0 *opnb-status1* 0
         *opnb-flag-mask* 0
-        *opnb-eg-div* 0 *opnb-aa-div* 0 *opnb-aa-tl* 0 *opnb-ssg-halves* 0
+        *opnb-eg-div* 0 *opnb-eg-cnt* 0 *opnb-aa-div* 0 *opnb-aa-tl* 0 *opnb-ssg-halves* 0
         *opnb-ab-on* 0 *opnb-ab-rep* 0 *opnb-ab-pan* 3 *opnb-ab-vol* 0
         *opnb-ab-nib* 0 *opnb-ab-deltan* 0 *opnb-ab-pos* 0 *opnb-ab-start* 0
         *opnb-ab-end* 0 *opnb-ab-frac* 0 *opnb-ab-step* 127 *opnb-ab-acc* 0
@@ -166,51 +167,8 @@
         (setf (aref *opnb-pinc* op) (logand (fm-mul-inc (fm-detune base dt kc) mul) #xFFFFF)))))
   nil)
 
-;; this chip's own envelope, moved as DEFFM asks: (STEP EG STATE OP AR D1R D2R D1L RR); a rate is read in its state alone
-(defmacro opnb-step-op-eg (egs states op ar d1r d2r d1l rr)
-  "one operator's envelope: attack, decay to the sustain level, sustain decay, release"
-  `(let* ((i ,op)
-          (st (aref ,states i))
-          (eg (aref ,egs i)))
-     (declare (type u8 i st) (type u16 eg))
-     (cond
-       ((= st 1)                        ; Attack
-        (let* ((ar ,ar)
-               (step (if (= ar 0) 0 (max 1 (ash (+ 4 (logand ar 3)) (max 0 (- (ash ar -2) 2)))))))
-          (declare (type u8 ar) (type u16 step))
-          (if (or (>= ar 30) (<= eg step))
-              (setf (aref ,egs i) 0 (aref ,states i) 2)
-              (setf (aref ,egs i) (- eg step)))))
-       ((= st 2)                        ; Decay 1 -> Sustain Level
-        (let* ((dr ,d1r)
-               (sl-raw ,d1l)
-               (sl (if (= sl-raw 15) 992 (ash sl-raw 5)))
-               (step (if (= dr 0) 0 (max 1 (ash 1 (max 0 (- (ash dr -2) 2)))))))
-          (declare (type u8 dr sl-raw) (type u16 sl step))
-          (let ((neg (+ eg step)))
-            (declare (type u16 neg))
-            (if (>= neg sl)
-                (setf (aref ,egs i) (min 1023 sl) (aref ,states i) 3)
-                (setf (aref ,egs i) neg)))))
-       ((= st 3)                        ; Sustain Decay (SR)
-        (let* ((sr ,d2r)
-               (step (if (= sr 0) 0 (max 1 (ash 1 (max 0 (- (ash sr -2) 3)))))))
-          (declare (type u8 sr) (type u16 step))
-          (when (> step 0)
-            (let ((neg (+ eg step)))
-              (setf (aref ,egs i) (min 1023 neg))
-              (when (>= neg 1023) (setf (aref ,states i) 0))))))
-       ((= st 4)                        ; Release
-        (let* ((rr ,rr)
-               (step (max 1 (ash 1 (max 0 (- (ash rr -1) 1))))))
-          (declare (type u8 rr) (type u16 step))
-          (let ((neg (+ eg step)))
-            (if (>= neg 1023)
-                (setf (aref ,egs i) 1023 (aref ,states i) 0)
-                (setf (aref ,egs i) neg))))))))
-
-;; key scaling: the key code, shifted by KS (bits 7-6 of 50h), is added to twice a rate; this envelope counts in the
-;; rate's 5 bits, so the half step is dropped ([MAME] 3rdparty/ymfm/src/ymfm_opn.cpp:344-350)
+;; key scaling: the key code, shifted by KS (bits 7-6 of 50h), is added to twice a rate ([MAME]
+;; 3rdparty/ymfm/src/ymfm_opn.cpp:304, 338)
 (defun opnb-ksr (ch slot)
   "what the note of channel CH adds to twice the rates of operator SLOT"
   (declare (type u8 ch slot))
@@ -218,16 +176,6 @@
     (declare (type u8 hi))
     (ash (fm-keycode (logior (opnb-ch-reg ch #xA0) (ash (logand hi 7) 8)) (logand (ash hi -3) 7))
          (- (logxor (ash (opnb-op-reg ch slot #x50) -6) 3)))))
-
-(defun opnb-rate (r ksr)
-  "the 5-bit rate R scaled by KSR; a rate of 0 stays"
-  (declare (type u8 r ksr))
-  (if (= r 0) 0 (min 31 (+ r (ash ksr -1)))))
-
-(defun opnb-release (rr ksr)
-  "the 4-bit release rate RR (in 5 bits 2 RR + 1) scaled by KSR, back in 4 bits"
-  (declare (type u8 rr ksr))
-  (ash (min 31 (+ (* rr 2) 1 (ash ksr -1))) -1))
 
 ;; the connections are this chip's own, not the OPM's eight: for each, what modulates the operators 1, 2 and 3, and
 ;; what is heard
@@ -244,12 +192,10 @@
   (:feedback (logand (ash (opnb-ch-reg ch #xB0) -3) 7) 9 *opnb-fb0* *opnb-fb1*)
   (:phase *opnb-phase* *opnb-pinc* -3)
   (:level (logand (opnb-op-reg ch slot #x40) #x7F) *opnb-eg* 1020)
-  (:envelope *opnb-eg-state* opnb-step-op-eg
-             (opnb-rate (logand (opnb-op-reg ch slot #x50) #x1F) (opnb-ksr ch slot))
-             (opnb-rate (logand (opnb-op-reg ch slot #x60) #x1F) (opnb-ksr ch slot))
-             (opnb-rate (logand (opnb-op-reg ch slot #x70) #x1F) (opnb-ksr ch slot))
-             (ash (opnb-op-reg ch slot #x80) -4)
-             (opnb-release (logand (opnb-op-reg ch slot #x80) #x0F) (opnb-ksr ch slot))))
+  (:envelope *opnb-eg-state* fm-step-op-eg
+             (logand (opnb-op-reg ch slot #x50) #x1F) (logand (opnb-op-reg ch slot #x60) #x1F)
+             (logand (opnb-op-reg ch slot #x70) #x1F) (ash (opnb-op-reg ch slot #x80) -4)
+             (logand (opnb-op-reg ch slot #x80) #x0F) (opnb-ksr ch slot) *opnb-eg-cnt*))
 
 ;;; ---- ADPCM-A (6 channels) & ADPCM-B (Delta-T 1 channel) ----------------------------------------
 
@@ -366,7 +312,7 @@
             (ch (case raw-ch (1 0) (2 1) (5 2) (6 3) (t 255))))
        (declare (type u8 raw-ch ch))
        (when (< ch 4)
-         (fm-key-slots *opnb-phase* *opnb-eg-state* ch val 4))))
+         (opnb-fm-key ch (ash val -4)))))
     ;; FM Bank A frequency/multiplier updates
     ((or (and (>= reg #x30) (<= reg #x3F)) (and (>= reg #xA0) (<= reg #xA7)))
      (opnb-update-pinc 0)
@@ -423,6 +369,7 @@
 (defvoice opnb-clocks ()                ; the timers each step, the envelopes every third
   (:do (setq *opnb-status0* (fm-timers-step *opnb-timers*)))
   (:every 3 :up *opnb-eg-div*)
+  (:set *opnb-eg-cnt* (logand (+ *opnb-eg-cnt* 1) #xFFFF))
   (:do (opnb-fm-envelopes)))
 
 (defvoice opnb-channel (ch 4)
