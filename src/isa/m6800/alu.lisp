@@ -3,31 +3,30 @@
 
 (in-package :isa.m6800)
 
-(defun m6800-add-cycles (cpu n)
-  (declare (type m6800 cpu) (type u32 n))
+(defsemantics m6800 m6800-add-cycles ((n u32))
   (setf (m6800-cycles cpu) (wrap 64 (+ (m6800-cycles cpu) n)))
   nil)
 
-(defun m6800-d (cpu)
-  (declare (type m6800 cpu))
-  (logior (ash (m6800-a cpu) 8) (m6800-b cpu)))
+(defsemantics m6800 m6800-d ()
+  (logior (ash (reg a) 8) (reg b)))
 
-(defun m6800-set-d (cpu v)
-  (declare (type m6800 cpu) (type u16 v))
-  (setf (m6800-a cpu) (logand (ash v -8) #xFF)
-        (m6800-b cpu) (logand v #xFF))
+(defsemantics m6800 m6800-set-d ((v u16))
+  (progn (set-reg a (logand (ash v -8) #xFF))
+         (set-reg b (logand v #xFF)))
   nil)
 
-(defun m6800-rd8 (a)
+(defun-in-place m6800-rd8 (a)
+  "the byte at A, through the machine's bus"
   (declare (type u16 a))
   (m6800-bus-read8 a))
 
-(defun m6800-wr8 (a v)
+(defun-in-place m6800-wr8 (a v)
+  "V to the byte at A, through the machine's bus"
   (declare (type u16 a) (type u8 v))
   (m6800-bus-write8 a v)
   nil)
 
-(defun m6800-rd16 (a)
+(defun-in-place m6800-rd16 (a)
   "big-endian 16-bit read at A"
   (declare (type u16 a))
   (let ((hi (m6800-rd8 a))
@@ -35,56 +34,51 @@
     (declare (type u8 hi lo))
     (logior (ash hi 8) lo)))
 
-(defun m6800-wr16 (a v)
+(defun-in-place m6800-wr16 (a v)
   "big-endian 16-bit write at A"
   (declare (type u16 a) (type u16 v))
   (m6800-wr8 a (logand (ash v -8) #xFF))
   (m6800-wr8 (wrap 16 (+ a 1)) (logand v #xFF))
   nil)
 
-(defun m6800-fetch8 (cpu)
-  (declare (type m6800 cpu))
+(defsemantics m6800 m6800-fetch8 ()
   (let ((pc (m6800-pc cpu)))
     (declare (type u16 pc))
     (setf (m6800-pc cpu) (wrap 16 (+ pc 1)))
     (m6800-rd8 pc)))
 
-(defun m6800-fetch16 (cpu)
-  (declare (type m6800 cpu))
+(defsemantics m6800 m6800-fetch16 ()
   (let ((hi (m6800-fetch8 cpu))
         (lo (m6800-fetch8 cpu)))
     (declare (type u8 hi lo))
     (logior (ash hi 8) lo)))
 
-(defun m6800-s8 (b)
+(defun-in-place m6800-s8 (b)
+  "the byte B read as a signed displacement"
   (declare (type u8 b))
   (if (logbitp 7 b) (- b 256) b))
 
 ;;; ---- Stack (SP points to next free byte: write-then-dec / inc-then-read) ----------------------
 
-(defun m6800-push8 (cpu v)
-  (declare (type m6800 cpu) (type u8 v))
-  (let ((sp (m6800-sp cpu)))
+(defsemantics m6800 m6800-push8 ((v u8))
+  (let ((sp (reg sp)))
     (declare (type u16 sp))
     (m6800-wr8 sp v)
-    (setf (m6800-sp cpu) (wrap 16 (- sp 1))))
+    (set-reg sp (wrap 16 (- sp 1))))
   nil)
 
-(defun m6800-push16 (cpu v)
-  (declare (type m6800 cpu) (type u16 v))
+(defsemantics m6800 m6800-push16 ((v u16))
   (m6800-push8 cpu (logand v #xFF))
   (m6800-push8 cpu (logand (ash v -8) #xFF))
   nil)
 
-(defun m6800-pull8 (cpu)
-  (declare (type m6800 cpu))
-  (let ((sp (wrap 16 (+ (m6800-sp cpu) 1))))
+(defsemantics m6800 m6800-pull8 ()
+  (let ((sp (wrap 16 (+ (reg sp) 1))))
     (declare (type u16 sp))
-    (setf (m6800-sp cpu) sp)
+    (set-reg sp sp)
     (m6800-rd8 sp)))
 
-(defun m6800-pull16 (cpu)
-  (declare (type m6800 cpu))
+(defsemantics m6800 m6800-pull16 ()
   (let ((hi (m6800-pull8 cpu))
         (lo (m6800-pull8 cpu)))
     (declare (type u8 hi lo))
@@ -92,24 +86,20 @@
 
 ;;; ---- Condition Code Flag Helpers --------------------------------------------------------------
 
-(defun m6800-set-cc (cpu mask bits)
-  (declare (type m6800 cpu) (type u8 mask bits))
-  (setf (m6800-cc cpu)
-        (logior +cc-fixed+
-                (logand (m6800-cc cpu) (logxor #xFF mask))
+(defsemantics m6800 m6800-set-cc ((mask u8) (bits u8))
+  (set-reg cc (logior +cc-fixed+
+                (logand (reg cc) (logxor #xFF mask))
                 (logand bits mask)))
   nil)
 
-(defun m6800-nzv0-8 (cpu v)
-  (declare (type m6800 cpu) (type u8 v))
+(defsemantics m6800 m6800-nzv0-8 ((v u8))
   (let ((fl (logior (if (logbitp 7 v) +cc-n+ 0)
                     (if (= v 0) +cc-z+ 0))))
     (declare (type u8 fl))
     (m6800-set-cc cpu (logior +cc-n+ +cc-z+ +cc-v+) fl))
   v)
 
-(defun m6800-nzv0-16 (cpu v)
-  (declare (type m6800 cpu) (type u16 v))
+(defsemantics m6800 m6800-nzv0-16 ((v u16))
   (let ((fl (logior (if (logbitp 15 v) +cc-n+ 0)
                     (if (= v 0) +cc-z+ 0))))
     (declare (type u8 fl))
@@ -118,8 +108,7 @@
 
 ;;; ---- 8-bit ALU --------------------------------------------------------------------------------
 
-(defun m6800-add8 (cpu a b cin)
-  (declare (type m6800 cpu) (type u8 a b cin))
+(defsemantics m6800 m6800-add8 ((a u8) (b u8) (cin u8))
   (let* ((sum (+ a b cin))
          (r (logand sum #xFF))
          (h (if (> (+ (logand a #x0F) (logand b #x0F) cin) #x0F) +cc-h+ 0))
@@ -132,8 +121,7 @@
                   (logior h n z v c))
     r))
 
-(defun m6800-sub8 (cpu a b cin)
-  (declare (type m6800 cpu) (type u8 a b cin))
+(defsemantics m6800 m6800-sub8 ((a u8) (b u8) (cin u8))
   (let* ((diff (- a b cin))
          (r (logand diff #xFF))
          (v (if (logbitp 7 (logand (logxor a b) (logxor a r))) +cc-v+ 0))
@@ -145,8 +133,7 @@
                   (logior n z v c))
     r))
 
-(defun m6800-neg8 (cpu v)
-  (declare (type m6800 cpu) (type u8 v))
+(defsemantics m6800 m6800-neg8 ((v u8))
   (let* ((r (logand (- 0 v) #xFF))
          (n (if (logbitp 7 r) +cc-n+ 0))
          (z (if (= r 0) +cc-z+ 0))
@@ -156,8 +143,7 @@
     (m6800-set-cc cpu (logior +cc-n+ +cc-z+ +cc-v+ +cc-c+) (logior n z ov c))
     r))
 
-(defun m6800-com8 (cpu v)
-  (declare (type m6800 cpu) (type u8 v))
+(defsemantics m6800 m6800-com8 ((v u8))
   (let* ((r (logxor v #xFF))
          (n (if (logbitp 7 r) +cc-n+ 0))
          (z (if (= r 0) +cc-z+ 0)))
@@ -165,8 +151,7 @@
     (m6800-set-cc cpu (logior +cc-n+ +cc-z+ +cc-v+ +cc-c+) (logior n z +cc-c+))
     r))
 
-(defun m6800-lsr8 (cpu v)
-  (declare (type m6800 cpu) (type u8 v))
+(defsemantics m6800 m6800-lsr8 ((v u8))
   (let* ((c (if (logbitp 0 v) +cc-c+ 0))
          (r (ash v -1))
          (z (if (= r 0) +cc-z+ 0))
@@ -175,9 +160,8 @@
     (m6800-set-cc cpu (logior +cc-n+ +cc-z+ +cc-v+ +cc-c+) (logior z ov c))
     r))
 
-(defun m6800-ror8 (cpu v)
-  (declare (type m6800 cpu) (type u8 v))
-  (let* ((cin (if (/= (logand (m6800-cc cpu) +cc-c+) 0) #x80 0))
+(defsemantics m6800 m6800-ror8 ((v u8))
+  (let* ((cin (if (/= (logand (reg cc) +cc-c+) 0) #x80 0))
          (c (if (logbitp 0 v) +cc-c+ 0))
          (r (logior cin (ash v -1)))
          (n (if (logbitp 7 r) +cc-n+ 0))
@@ -187,8 +171,7 @@
     (m6800-set-cc cpu (logior +cc-n+ +cc-z+ +cc-v+ +cc-c+) (logior n z ov c))
     r))
 
-(defun m6800-asr8 (cpu v)
-  (declare (type m6800 cpu) (type u8 v))
+(defsemantics m6800 m6800-asr8 ((v u8))
   (let* ((c (if (logbitp 0 v) +cc-c+ 0))
          (r (logior (logand v #x80) (ash v -1)))
          (n (if (logbitp 7 r) +cc-n+ 0))
@@ -198,8 +181,7 @@
     (m6800-set-cc cpu (logior +cc-n+ +cc-z+ +cc-v+ +cc-c+) (logior n z ov c))
     r))
 
-(defun m6800-asl8 (cpu v)
-  (declare (type m6800 cpu) (type u8 v))
+(defsemantics m6800 m6800-asl8 ((v u8))
   (let* ((c (if (logbitp 7 v) +cc-c+ 0))
          (r (logand (ash v 1) #xFF))
          (n (if (logbitp 7 r) +cc-n+ 0))
@@ -209,9 +191,8 @@
     (m6800-set-cc cpu (logior +cc-n+ +cc-z+ +cc-v+ +cc-c+) (logior n z ov c))
     r))
 
-(defun m6800-rol8 (cpu v)
-  (declare (type m6800 cpu) (type u8 v))
-  (let* ((cin (if (/= (logand (m6800-cc cpu) +cc-c+) 0) 1 0))
+(defsemantics m6800 m6800-rol8 ((v u8))
+  (let* ((cin (if (/= (logand (reg cc) +cc-c+) 0) 1 0))
          (c (if (logbitp 7 v) +cc-c+ 0))
          (r (logior (logand (ash v 1) #xFF) cin))
          (n (if (logbitp 7 r) +cc-n+ 0))
@@ -221,8 +202,7 @@
     (m6800-set-cc cpu (logior +cc-n+ +cc-z+ +cc-v+ +cc-c+) (logior n z ov c))
     r))
 
-(defun m6800-dec8 (cpu v)
-  (declare (type m6800 cpu) (type u8 v))
+(defsemantics m6800 m6800-dec8 ((v u8))
   (let* ((r (logand (- v 1) #xFF))
          (n (if (logbitp 7 r) +cc-n+ 0))
          (z (if (= r 0) +cc-z+ 0))
@@ -231,8 +211,7 @@
     (m6800-set-cc cpu (logior +cc-n+ +cc-z+ +cc-v+) (logior n z ov))
     r))
 
-(defun m6800-inc8 (cpu v)
-  (declare (type m6800 cpu) (type u8 v))
+(defsemantics m6800 m6800-inc8 ((v u8))
   (let* ((r (logand (+ v 1) #xFF))
          (n (if (logbitp 7 r) +cc-n+ 0))
          (z (if (= r 0) +cc-z+ 0))
@@ -241,24 +220,21 @@
     (m6800-set-cc cpu (logior +cc-n+ +cc-z+ +cc-v+) (logior n z ov))
     r))
 
-(defun m6800-tst8 (cpu v)
-  (declare (type m6800 cpu) (type u8 v))
+(defsemantics m6800 m6800-tst8 ((v u8))
   (let ((n (if (logbitp 7 v) +cc-n+ 0))
         (z (if (= v 0) +cc-z+ 0)))
     (declare (type u8 n z))
     (m6800-set-cc cpu (logior +cc-n+ +cc-z+ +cc-v+ +cc-c+) (logior n z)))
   v)
 
-(defun m6800-clr8 (cpu)
-  (declare (type m6800 cpu))
+(defsemantics m6800 m6800-clr8 ()
   (m6800-set-cc cpu (logior +cc-n+ +cc-z+ +cc-v+ +cc-c+) +cc-z+)
   0)
 
-(defun m6800-daa (cpu)
+(defsemantics m6800 m6800-daa ()
   "Motorola MC6800 decimal adjust accumulator A after ADD/ADC/ABA"
-  (declare (type m6800 cpu))
-  (let* ((a (m6800-a cpu))
-         (cc (m6800-cc cpu))
+  (let* ((a (reg a))
+         (cc (reg cc))
          (lo (logand a #x0F))
          (hi (logand (ash a -4) #x0F))
          (cf (if (/= (logand cc +cc-c+) 0) 1 0))
@@ -276,14 +252,13 @@
            (z (if (= r 0) +cc-z+ 0))
            (c (if (or (= new-c 1) (> sum #xFF)) +cc-c+ 0)))
       (declare (type u16 sum) (type u8 r n z c))
-      (setf (m6800-a cpu) r)
+      (set-reg a r)
       (m6800-set-cc cpu (logior +cc-n+ +cc-z+ +cc-c+) (logior n z c))))
   nil)
 
 ;;; ---- 16-bit ALU (MC6800 CPX + MC6801/MC6803 ADDD/SUBD/ASLD/LSRD/MUL) --------------------------
 
-(defun m6800-add16 (cpu a b)
-  (declare (type m6800 cpu) (type u16 a b))
+(defsemantics m6800 m6800-add16 ((a u16) (b u16))
   (let* ((sum (+ a b))
          (r (logand sum #xFFFF))
          (v (if (logbitp 15 (logand (logxor a r) (logxor b r))) +cc-v+ 0))
@@ -294,8 +269,7 @@
     (m6800-set-cc cpu (logior +cc-n+ +cc-z+ +cc-v+ +cc-c+) (logior n z v c))
     r))
 
-(defun m6800-sub16 (cpu a b)
-  (declare (type m6800 cpu) (type u16 a b))
+(defsemantics m6800 m6800-sub16 ((a u16) (b u16))
   (let* ((diff (- a b))
          (r (logand diff #xFFFF))
          (v (if (logbitp 15 (logand (logxor a b) (logxor a r))) +cc-v+ 0))
@@ -306,8 +280,7 @@
     (m6800-set-cc cpu (logior +cc-n+ +cc-z+ +cc-v+ +cc-c+) (logior n z v c))
     r))
 
-(defun m6800-lsrd (cpu)
-  (declare (type m6800 cpu))
+(defsemantics m6800 m6800-lsrd ()
   (let* ((d (m6800-d cpu))
          (c (if (logbitp 0 d) +cc-c+ 0))
          (r (ash d -1))
@@ -318,8 +291,7 @@
     (m6800-set-cc cpu (logior +cc-n+ +cc-z+ +cc-v+ +cc-c+) (logior z ov c)))
   nil)
 
-(defun m6800-asld (cpu)
-  (declare (type m6800 cpu))
+(defsemantics m6800 m6800-asld ()
   (let* ((d (m6800-d cpu))
          (c (if (logbitp 15 d) +cc-c+ 0))
          (r (logand (ash d 1) #xFFFF))
@@ -331,10 +303,9 @@
     (m6800-set-cc cpu (logior +cc-n+ +cc-z+ +cc-v+ +cc-c+) (logior n z ov c)))
   nil)
 
-(defun m6800-mul (cpu)
+(defsemantics m6800 m6800-mul ()
   "MC6801/MC6803 unsigned 8x8 -> 16-bit multiply: D = A * B; C = bit 7 of B"
-  (declare (type m6800 cpu))
-  (let* ((prod (* (m6800-a cpu) (m6800-b cpu)))
+  (let* ((prod (* (reg a) (reg b)))
          (c (if (logbitp 7 (logand prod #xFF)) +cc-c+ 0)))
     (declare (type u16 prod) (type u8 c))
     (m6800-set-d cpu prod)
@@ -343,7 +314,8 @@
 
 ;;; ---- Branch Conditions (20h..2Fh) -------------------------------------------------------------
 
-(defun m6800-branch-cond (cc cond-code)
+(defun-in-place m6800-branch-cond (cc cond-code)
+  "1 when branch condition COND-CODE holds in the flags CC"
   (declare (type u8 cc cond-code))
   (let ((c (if (/= (logand cc +cc-c+) 0) 1 0))
         (v (if (/= (logand cc +cc-v+) 0) 1 0))
