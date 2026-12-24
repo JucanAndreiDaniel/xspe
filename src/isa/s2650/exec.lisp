@@ -5,109 +5,97 @@
 
 ;;; ---- Register, Stack & Status Helpers ----------------------------------------------------
 
-(defun s2650-reg-slot (cpu r)
-  (declare (type s2650 cpu) (type u32 r))
+(defsemantics s2650 s2650-reg-slot ((r u32))
   (let ((rn (logand r 3)))
     (declare (type u32 rn))
     (if (= rn 0)
         0
-        (if (/= (logand (s2650-psl cpu) +psl-rs+) 0)
+        (if (/= (logand (reg psl) +psl-rs+) 0)
             (+ rn 3)
             rn))))
 
-(defun s2650-reg-read (cpu r)
-  (declare (type s2650 cpu) (type u32 r))
+(defsemantics s2650 s2650-reg-read ((r u32))
   (aref (s2650-reg cpu) (s2650-reg-slot cpu r)))
 
-(defun s2650-reg-write (cpu r v)
-  (declare (type s2650 cpu) (type u32 r) (type u8 v))
+(defsemantics s2650 s2650-reg-write ((r u32) (v u8))
   (setf (aref (s2650-reg cpu) (s2650-reg-slot cpu r)) v)
   nil)
 
-(defun s2650-set-cc (cpu cc)
-  (declare (type s2650 cpu) (type u8 cc))
-  (setf (s2650-psl cpu)
-        (logior (logand (s2650-psl cpu) #x3F) (ash (logand cc 3) 6)))
+(defsemantics s2650 s2650-set-cc ((cc u8))
+  (set-reg psl (logior (logand (reg psl) #x3F) (ash (logand cc 3) 6)))
   nil)
 
-(defun s2650-cc-from-val (cpu v)
+(defsemantics s2650 s2650-cc-from-val ((v u8))
   "set PSL CC: 0=zero, 1=positive (01h..7Fh), 2=negative (80h..FFh)"
-  (declare (type s2650 cpu) (type u8 v))
   (s2650-set-cc cpu (cond ((= v 0) 0) ((>= v #x80) 2) (t 1)))
   nil)
 
-(defun s2650-get-cc (cpu)
-  (declare (type s2650 cpu))
-  (logand (ash (s2650-psl cpu) -6) 3))
+(defsemantics s2650 s2650-get-cc ()
+  (logand (ash (reg psl) -6) 3))
 
-(defun s2650-cond-match-p (cpu cc)
-  (declare (type s2650 cpu) (type u32 cc))
+(defsemantics s2650 s2650-cond-match-p ((cc u32))
   (if (or (= cc 3) (= (s2650-get-cc cpu) cc)) 1 0))
 
-(defun s2650-get-psu (cpu)
-  (declare (type s2650 cpu))
+(defsemantics s2650 s2650-get-psu ()
   (let ((s (if (/= (s2650-sense-read) 0) +psu-s+ 0)))
     (declare (type u8 s))
-    (logior (logand (s2650-psu cpu) #x67) s)))
+    (logior (logand (reg psu) #x67) s)))
 
-(defun s2650-set-psu (cpu v)
-  (declare (type s2650 cpu) (type u8 v))
+(defsemantics s2650 s2650-set-psu ((v u8))
   (let ((nv (logand v #x67)))
     (declare (type u8 nv))
-    (setf (s2650-psu cpu) nv)
+    (set-reg psu nv)
     (s2650-flag-write (if (/= (logand nv +psu-f+) 0) 1 0)))
   nil)
 
-(defun s2650-push-pc (cpu)
-  (declare (type s2650 cpu))
-  (let* ((psu (s2650-psu cpu))
+(defsemantics s2650 s2650-push-pc ()
+  (let* ((psu (reg psu))
          (sp (logand psu +psu-sp-mask+)))
     (declare (type u8 psu sp))
     (setf (aref (s2650-ras cpu) sp) (logand (s2650-pc cpu) #x7FFF))
-    (setf (s2650-psu cpu) (logior (logand psu #xF8) (logand (+ sp 1) 7))))
+    (set-reg psu (logior (logand psu #xF8) (logand (+ sp 1) 7))))
   nil)
 
-(defun s2650-pop-pc (cpu)
-  (declare (type s2650 cpu))
-  (let* ((psu (s2650-psu cpu))
+(defsemantics s2650 s2650-pop-pc ()
+  (let* ((psu (reg psu))
          (sp (logand (- (logand psu +psu-sp-mask+) 1) 7)))
     (declare (type u8 psu sp))
-    (setf (s2650-psu cpu) (logior (logand psu #xF8) sp))
+    (set-reg psu (logior (logand psu #xF8) sp))
     (setf (s2650-pc cpu) (logand (aref (s2650-ras cpu) sp) #x7FFF)))
   nil)
 
 ;;; ---- Paged PC & Addressing Modes ---------------------------------------------------------
 
-(defun s2650-page-add (base delta)
+(defun-in-place s2650-page-add (base delta)
   "add signed DELTA to BASE within BASE's 8 KiB page"
   (declare (type u32 base) (type s32 delta))
   (logior (logand base #x6000)
           (logand (+ (logand base #x1FFF) delta) #x1FFF)))
 
-(defun s2650-fetch8 (cpu)
-  (declare (type s2650 cpu))
+(defsemantics s2650 s2650-fetch8 ()
   (let* ((pc (logand (s2650-pc cpu) #x7FFF))
          (b (s2650-read8 pc)))
     (declare (type u32 pc) (type u8 b))
     (setf (s2650-pc cpu) (s2650-page-add pc 1))
     b))
 
-(defun s2650-read-ptr15 (ea)
+(defun-in-place s2650-read-ptr15 (ea)
+  "the 15-bit pointer at EA, its high byte first, within EA's page"
   (declare (type u32 ea))
   (let ((hi (logand (s2650-read8 ea) #x7F))
         (lo (s2650-read8 (s2650-page-add ea 1))))
     (declare (type u32 hi lo))
     (logior (ash hi 8) lo)))
 
-(defun s2650-sext7 (b)
+(defun-in-place s2650-sext7 (b)
+  "the signed displacement in bits 6-0 of B"
   (declare (type u8 b))
   (let ((d (logand b #x7F)))
     (declare (type s32 d))
     (if (>= d 64) (- d 128) d)))
 
-(defun s2650-ea-rel (cpu)
+(defsemantics s2650 s2650-ea-rel ()
   "resolve relative (optional indirect) effective address"
-  (declare (type s2650 cpu))
   (let* ((b (s2650-fetch8 cpu))
          (ea (s2650-page-add (s2650-pc cpu) (s2650-sext7 b))))
     (declare (type u8 b) (type u32 ea))
@@ -115,7 +103,7 @@
         (s2650-read-ptr15 ea)
         ea)))
 
-(defun s2650-ea-zrel (b)
+(defun-in-place s2650-ea-zrel (b)
   "resolve zero-page relative (optional indirect) effective address from operand byte B"
   (declare (type u8 b))
   (let ((ea (logand (s2650-sext7 b) #x1FFF)))
@@ -124,9 +112,8 @@
         (s2650-read-ptr15 ea)
         ea)))
 
-(defun s2650-ea-branch-abs (cpu)
+(defsemantics s2650 s2650-ea-branch-abs ()
   "resolve 15-bit absolute (optional indirect) branch target"
-  (declare (type s2650 cpu))
   (let* ((b1 (s2650-fetch8 cpu))
          (b2 (s2650-fetch8 cpu))
          (ea (logior (ash (logand b1 #x7F) 8) b2)))
@@ -135,9 +122,8 @@
         (s2650-read-ptr15 ea)
         ea)))
 
-(defun s2650-ea-data-abs (cpu r)
+(defsemantics s2650 s2650-ea-data-abs ((r u32))
   "resolve absolute data addressing; returns (ea | (dest-reg << 16))"
-  (declare (type s2650 cpu) (type u32 r))
   (let* ((b1 (s2650-fetch8 cpu))
          (b2 (s2650-fetch8 cpu))
          (ind (logand (ash b1 -7) 1))
@@ -160,9 +146,8 @@
 
 ;;; ---- ALU Operations ----------------------------------------------------------------------
 
-(defun s2650-add (cpu a b)
-  (declare (type s2650 cpu) (type u8 a b))
-  (let* ((psl (s2650-psl cpu))
+(defsemantics s2650 s2650-add ((a u8) (b u8))
+  (let* ((psl (reg psl))
          (cin (if (and (/= (logand psl +psl-wc+) 0) (/= (logand psl +psl-c+) 0)) 1 0))
          (sum (+ a b cin))
          (res (logand sum #xFF))
@@ -174,16 +159,14 @@
                       0)
                   +psl-ovf+ 0)))
     (declare (type u32 psl cin sum res cy idc ovf))
-    (setf (s2650-psl cpu)
-          (logior (logand psl (logxor (logior +psl-c+ +psl-idc+ +psl-ovf+) #xFF))
+    (set-reg psl (logior (logand psl (logxor (logior +psl-c+ +psl-idc+ +psl-ovf+) #xFF))
                   cy idc ovf))
     (s2650-cc-from-val cpu res)
     res))
 
-(defun s2650-sub (cpu a b)
+(defsemantics s2650 s2650-sub ((a u8) (b u8))
   "compute A - B (with borrow if WC=1): A + (~B) + (WC ? C : 1)"
-  (declare (type s2650 cpu) (type u8 a b))
-  (let* ((psl (s2650-psl cpu))
+  (let* ((psl (reg psl))
          (cin (if (/= (logand psl +psl-wc+) 0)
                   (if (/= (logand psl +psl-c+) 0) 1 0)
                   1))
@@ -198,17 +181,15 @@
                       0)
                   +psl-ovf+ 0)))
     (declare (type u32 psl cin inv sum res cy idc ovf))
-    (setf (s2650-psl cpu)
-          (logior (logand psl (logxor (logior +psl-c+ +psl-idc+ +psl-ovf+) #xFF))
+    (set-reg psl (logior (logand psl (logxor (logior +psl-c+ +psl-idc+ +psl-ovf+) #xFF))
                   cy idc ovf))
     (s2650-cc-from-val cpu res)
     res))
 
-(defun s2650-cmp (cpu a b)
-  (declare (type s2650 cpu) (type u8 a b))
+(defsemantics s2650 s2650-cmp ((a u8) (b u8))
   (if (= a b)
       (s2650-set-cc cpu 0)
-      (if (/= (logand (s2650-psl cpu) +psl-com+) 0)
+      (if (/= (logand (reg psl) +psl-com+) 0)
           ;; Logical (unsigned) compare
           (s2650-set-cc cpu (if (> a b) 1 2))
           ;; Arithmetic (signed) compare
@@ -218,9 +199,8 @@
             (s2650-set-cc cpu (if (> sa sb) 1 2)))))
   nil)
 
-(defun s2650-rot-left (cpu v)
-  (declare (type s2650 cpu) (type u8 v))
-  (let* ((psl (s2650-psl cpu))
+(defsemantics s2650 s2650-rot-left ((v u8))
+  (let* ((psl (reg psl))
          (wc (/= (logand psl +psl-wc+) 0))
          (old-c (logand psl +psl-c+))
          (bit7 (logand (ash v -7) 1))
@@ -228,15 +208,13 @@
          (idc (if (/= (logand res #x20) 0) +psl-idc+ 0))
          (ovf (if (/= (logand (logxor v res) #x80) 0) +psl-ovf+ 0)))
     (declare (type u32 psl old-c bit7 res idc ovf))
-    (setf (s2650-psl cpu)
-          (logior (logand psl (logxor (logior +psl-c+ +psl-idc+ +psl-ovf+) #xFF))
+    (set-reg psl (logior (logand psl (logxor (logior +psl-c+ +psl-idc+ +psl-ovf+) #xFF))
                   bit7 idc ovf))
     (s2650-cc-from-val cpu res)
     res))
 
-(defun s2650-rot-right (cpu v)
-  (declare (type s2650 cpu) (type u8 v))
-  (let* ((psl (s2650-psl cpu))
+(defsemantics s2650 s2650-rot-right ((v u8))
+  (let* ((psl (reg psl))
          (wc (/= (logand psl +psl-wc+) 0))
          (old-c (logand psl +psl-c+))
          (bit0 (logand v 1))
@@ -244,16 +222,14 @@
          (idc (if (/= (logand res #x20) 0) +psl-idc+ 0))
          (ovf (if (/= (logand (logxor v res) #x80) 0) +psl-ovf+ 0)))
     (declare (type u32 psl old-c bit0 res idc ovf))
-    (setf (s2650-psl cpu)
-          (logior (logand psl (logxor (logior +psl-c+ +psl-idc+ +psl-ovf+) #xFF))
+    (set-reg psl (logior (logand psl (logxor (logior +psl-c+ +psl-idc+ +psl-ovf+) #xFF))
                   bit0 idc ovf))
     (s2650-cc-from-val cpu res)
     res))
 
-(defun s2650-dar (cpu v)
+(defsemantics s2650 s2650-dar ((v u8))
   "Decimal Adjust Register (2650 DAR: adds A0h if C=0, adds 0Ah to low nibble if IDC=0)"
-  (declare (type s2650 cpu) (type u8 v))
-  (let* ((psl (s2650-psl cpu))
+  (let* ((psl (reg psl))
          (hi (logand v #xF0))
          (lo (logand v #x0F)))
     (declare (type u32 psl hi lo))
@@ -293,9 +269,8 @@
 
 ;;; ---- Main Opcode Step --------------------------------------------------------------------
 
-(defun s2650-alu-op (cpu grp dest val)
+(defsemantics s2650 s2650-alu-op ((grp u32) (dest u32) (val u8))
   "apply ALU group GRP (0=LOD, 1=EOR, 2=AND, 3=IOR, 4=ADD, 5=SUB, 7=COM) to DEST and VAL"
-  (declare (type s2650 cpu) (type u32 grp dest) (type u8 val))
   (cond
     ((= grp 0) (s2650-reg-write cpu dest val) (s2650-cc-from-val cpu val))
     ((= grp 1)
@@ -599,8 +574,7 @@
           (s2650-reg-write cpu r nv)
           (/= nv 0)))
 
-(defun s2650-illegal (cpu insn)
-  (declare (type s2650 cpu) (type (unsigned-byte 8) insn) (ignore insn))
+(defsemantics s2650 s2650-illegal ((insn (unsigned-byte 8)))
   (setf (s2650-exc cpu) +exc-refused+
         (s2650-refused cpu) 1)
   2)
