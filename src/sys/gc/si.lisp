@@ -161,6 +161,44 @@
       (4 (logior (ash cy 16) (ash cx 24)))
       (t (logior (ash (ash tr -4) 8) (ash (ash tl -4) 12) (ash cy 16) (ash cx 24))))))
 
+;;; ---- the controller's commands ------------------------------------------------------------
+
+(defun si-pad-type ()
+  "the type, SI_GC_CONTROLLER's first 3 bytes"
+  (setf (aref *si-buffer* 0) #x09 (aref *si-buffer* 1) 0 (aref *si-buffer* 2) 0)
+  3)
+
+(defun si-pad-origin ()
+  "no buttons, both sticks centred, the triggers and the rest 0"
+  (dotimes (i 10) (setf (aref *si-buffer* i) 0))
+  (setf (aref *si-buffer* 2) #x80 (aref *si-buffer* 3) #x80 (aref *si-buffer* 4) #x80 (aref *si-buffer* 5) #x80)
+  10)
+
+(defcommands si-pad
+  :width 8 :with ((n u32) (len u32) (s u64)) :items ((k) (aref *si-buffer* k)) :answers (signed-byte 32)
+  :unknown ((when (= (logand *si-said* 1) 0)
+              (setq *si-said* (logior *si-said* 1))
+              (say 1 "si: the controller's command " (hex (item 0) 2) " is not described: no answer"))
+            -1)
+  :doc "a standard controller's commands: the bytes in the communication buffer; what a command gives is the answer's
+length, 0 for none and -1 when no device answers")
+
+(definsn si-pad status "00000000" (:doc "00h: the type") (si-pad-type))
+(definsn si-pad reset "11111111" (:doc "FFh: the type") (si-pad-type))
+(definsn si-pad poll "01000000 ----- mode:3" (:doc "40h: INBUFH and INBUFL in the analog mode that the second byte has")
+  (let* ((analog (if (>= len 2) mode 0))
+         (hi (pad-hi n s))
+         (lo (pad-lo n s analog)))
+    (declare (type u32 analog hi lo))
+    (dotimes (i 4)
+      (setf (aref *si-buffer* i) (ldb (byte 8 (- 24 (* 8 i))) hi)
+            (aref *si-buffer* (+ i 4)) (ldb (byte 8 (- 24 (* 8 i))) lo))))
+  8)
+(definsn si-pad origin "01000001" (:doc "41h: the origin") (si-pad-origin))
+(definsn si-pad recalibrate "01000010" (:doc "42h: the origin") (si-pad-origin))
+(definsn si-pad game-id "00011101" (:doc "1Dh: the game's ID: no answer") 0)
+(define-commands si-pad :run si-pad-command)
+
 (defun si-command (n len)
   "the command in the buffer's first LEN bytes to channel N's device, its answer at the buffer's start
    -> the answer's length, or 0 for none and -1 when no device answers"
@@ -169,31 +207,7 @@
     (declare (type u64 s))
     (if (not (logbitp 32 s))
         -1
-        (let ((cmd (aref *si-buffer* 0)))
-          (cond ((or (= cmd #x00) (= cmd #xFF))
-                 ;; the type, SI_GC_CONTROLLER's first 3 bytes
-                 (setf (aref *si-buffer* 0) #x09 (aref *si-buffer* 1) 0 (aref *si-buffer* 2) 0)
-                 3)
-                ((= cmd #x40)
-                 (let* ((mode (if (>= len 2) (logand (aref *si-buffer* 1) 7) 0))
-                        (hi (pad-hi n s))
-                        (lo (pad-lo n s mode)))
-                   (declare (type u32 mode hi lo))
-                   (dotimes (i 4)
-                     (setf (aref *si-buffer* i) (ldb (byte 8 (- 24 (* 8 i))) hi)
-                           (aref *si-buffer* (+ i 4)) (ldb (byte 8 (- 24 (* 8 i))) lo))))
-                 8)
-                ((or (= cmd #x41) (= cmd #x42))
-                 ;; the origin: no buttons, both sticks centred, the triggers and the rest 0
-                 (dotimes (i 10) (setf (aref *si-buffer* i) 0))
-                 (setf (aref *si-buffer* 2) #x80 (aref *si-buffer* 3) #x80
-                       (aref *si-buffer* 4) #x80 (aref *si-buffer* 5) #x80)
-                 10)
-                ((= cmd #x1D) 0)                    ; the game's ID: no answer
-                (t (when (= (logand *si-said* 1) 0)
-                     (setq *si-said* (logior *si-said* 1))
-                     (say 1 "si: the controller's command " (hex cmd 2) " is not described: no answer"))
-                   -1))))))
+        (si-pad-command n len s))))
 
 (defun si-transfer ()
   (let* ((ch (logand (ash *si-csr* -1) 3))
