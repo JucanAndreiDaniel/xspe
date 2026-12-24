@@ -45,7 +45,7 @@
   (:asm "loop_r" il jmpoffs rs2 rs2sel)
   (:doc "Hardware loop with register iteration count; if 0 jumps past loop")
   (let ((cnt (logand (pru-read-slice cpu rs2 rs2sel) #xFFFF))
-        (end-addr (pc-rel (ash jmpoffs 2))))
+        (end-addr (wrap 32 (pc-rel (ash jmpoffs 2)))))
     (if (= cnt 0)
         (branch-to end-addr)
         (setf (pru-loop-top cpu) (pru-npc cpu)
@@ -57,7 +57,7 @@
   (:asm "loop_i" il jmpoffs imm8)
   (:doc "Hardware loop with immediate iteration count imm8+1")
   (let ((cnt (+ imm8 1))
-        (end-addr (pc-rel (ash jmpoffs 2))))
+        (end-addr (wrap 32 (pc-rel (ash jmpoffs 2)))))
     (setf (pru-loop-top cpu) (pru-npc cpu)
           (pru-loop-end cpu) end-addr
           (pru-loop-cnt cpu) cnt
