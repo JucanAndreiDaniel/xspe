@@ -16,7 +16,8 @@
   (:number "--stereo" *opt-stereo* "MODE" "stereo mode: 0 mono red, 1 red/cyan anaglyph, 2 side-by-side (default 1)" :range (0 2))
   (:number "--cpi" *opt-cpi* "N" "V810 cycles per instruction, 1 to 64 (default 3)" :range (1 64)))
 
-(define-state :packages (:sys.vb))
+(define-state :packages (:sys.vb) :variables (*state-version*))
+(define-state-version 1)          ; 0: states without the clocks of the VSU's voices
 
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3)

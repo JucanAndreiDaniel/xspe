@@ -61,7 +61,7 @@
 ;;;;   (:add PLACE STEP BITS [WAVE])     a phase: STEP is added, in BITS bits; its lowest WAVE bits are one wave (BITS)
 ;;;;   (:ramp PLACE FIRST LAST :up UP :stopped FLAG (COND END) ...)     one step from FIRST to LAST while the bit UP is 1,
 ;;;;                             else from LAST to FIRST. A clock that finds it at the end takes the END of the first COND
-;;;;                             that holds: :again (from its start), :turn (UP turns over), :stay, :start or a value:
+;;;;                             that holds: :again (from its start), :turn (UP, a PLACE then, turns over), :stay, :start or a value:
 ;;;;                             there, and FLAG becomes 1
 ;;;;   (:choose PLACE (COND KIND [FORM]) ...)    a flip-flop that registers feed from several waves: the first COND that
 ;;;;                             holds says which, :square (it turns over), or :noise, :bits, :fm or :sample with the FORM
@@ -151,7 +151,7 @@
   (defun voice-ramp (who place first last words)
     "the forms of a :ramp of PLACE"
     (let ((up (getf words :up)) (flag (getf words :stopped))
-          (ends (loop for x on words when (consp (first x)) return x)))
+          (ends (loop with x = words while (keywordp (first x)) do (setf x (cddr x)) finally (return x))))
       (unless (and up ends (eq (first (first (last ends))) t))
         (error "DEFVOICE ~S: a :ramp needs :up and its ends, the last of them (T END)" who))
       (labels ((at (value) `((setf ,place ,value ,flag 1)))
