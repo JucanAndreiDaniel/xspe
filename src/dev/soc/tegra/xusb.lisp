@@ -1,6 +1,5 @@
 ;;;; xusb.lisp - Tegra X1's XUSB complex: the pad controller, the host's and the device's IPFS, PCI config and controller windows.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; [T210TRM] 22 (the USB complex) and its register chapters 22.16.7-22.16.15, whose reset values and writable
 ;;;; bits are generated (gen/xusb.lisp, tools/isagen/t210gen.lisp): a register reads its reset value until written, and a write
@@ -91,10 +90,13 @@
   (declare (type tegra-xusb x) (type u32 off))
   (logior (ash (logand (dev-reg (txusb-hcfg x) #x41C) #x7FFFFF) 9) (logand off #x1FF)))
 
-(defun txusb-csb-read (x a)
-  (declare (type tegra-xusb x) (type u32 a))
-  (cond ((= a #x100) (if (= (txusb-fw x) 1) 0 (dev-reg (txusb-csb x) #x100)))   ; FALCON_CPUCTL: running
-        (t (dev-reg (txusb-csb x) (logand a #x3FFF)))))
+(defun txusb-store (x b off v mask)
+  "the lanes MASK selects of V to the word at byte OFF of block B: its writable bits (gen/xusb.lisp)"
+  (declare (type tegra-xusb x) (type u32 b off v mask))
+  (let ((d (txusb-block x b))
+        (wm (logand mask (aref (txusb-wm x) (+ (* b +dev-words+) (logand (ash off -2) (- +dev-words+ 1)))))))
+    (setf (dev-reg d off) (dev-merge (dev-reg d off) v wm)))
+  nil)
 
 (defun txusb-firmware-up (x)
   "the host's firmware started (HLE): the xHCI ready, its capability registers as the firmware leaves them.
@@ -114,30 +116,6 @@
        " size " (hex (dev-reg (txusb-csb x) #x1A00) 8) " (HLE: not run; the xHCI made ready)")
   nil)
 
-(defun txusb-csb-write (x a v)
-  (declare (type tegra-xusb x) (type u32 a v))
-  (setf (dev-reg (txusb-csb x) (logand a #x3FFF)) v)
-  (cond ((= a #x101A14) (setf (dev-reg (txusb-csb x) #x1A18) (logior #x80000000 v)))   ; L2IMEMOP_RESULT VLD
-        ((and (= a #x100) (logbitp 1 v) (= (txusb-fw x) 0)) (txusb-firmware-up x)))
-  nil)
-
-(defun txusb-read (x b off)
-  "the word at byte OFF of block B"
-  (declare (type tegra-xusb x) (type u32 b off))
-  (if (or (>= b +xusb-blocks+) (>= off #x4000))
-      0
-      (let ((v (dev-reg (txusb-block x b) off)))
-        (cond ((and (= b 0) (or (= off #x360) (= off #x860)))
-               (logior (logand v (lognot #x8000)) (ash (ldb (byte 1 3) v) 15)))
-              ((and (= b 0) (or (= off #x364) (= off #x864)))
-               (logior (logand v (lognot 2)) (ash (ldb (byte 1 0) v) 1)))
-              ((and (= b 0) (or (= off #x37C) (= off #x87C)))
-               (logior (logand v #x7FFFFFFF) (ash (ldb (byte 1 12) v) 31)))
-              ((and (or (= b 1) (= b 4)) (= off #x180)) (logior v #x60E00))
-              ((and (= b 2) (>= off #x800) (< off #xA00)) (txusb-csb-read x (txusb-csb-addr x off)))
-              ((and (= b 6) (= off #x58)) 0)
-              (t v)))))
-
 (defun txusb-xhci-hcrst (x)
   "xHCI Host Controller Reset ([XHCI] 5.4.1): reset operational and runtime registers, clear HCRST, keep CNR ready if firmware is up"
   (declare (type tegra-xusb x))
@@ -155,72 +133,167 @@
     (loop for off from #xC00 to #xC80 by 4 do (setf (dev-reg h off) 0)))
   nil)
 
+;;; ---- the Falcon's CSB, by its own address (the page window below reaches it) --------------------------
+(defdevice txusb-csb-regs :size #x100000000 :width 32 :aligned t :state (tegra-xusb x :declared t)
+  :rest (dev-reg (txusb-csb x) (logand off #x3FFF))
+  :rest-write ((setf (dev-reg (txusb-csb x) (logand off #x3FFF)) v)))
+
+;; FALCON_CPUCTL: reads 0 (running) once the firmware is up; STARTCPU (1) starts it (HLE)
+(defdevreg txusb-csb-regs falcon-cpuctl #x100 :place (dev-reg (txusb-csb x) #x100)
+  :read (if (= (txusb-fw x) 1) 0 (devreg txusb-csb-regs falcon-cpuctl))
+  :write ((when (and (logbitp 1 v) (= (txusb-fw x) 0)) (txusb-firmware-up x))))
+;; L2IMEMOP_TRIG: its RESULT (101A18h) VLD (31) set at once
+(defdevreg txusb-csb-regs l2imemop-trig #x101A14 :place (dev-reg (txusb-csb x) #x1A14)
+  :write ((setf (dev-reg (txusb-csb x) #x1A18) (logior #x80000000 v))))
+
+(define-device-access txusb-csb-regs :read txusb-csb-read :write txusb-csb-write)
+
+;;; ---- the blocks' registers ------------------------------------------------------------------------
+;; XUSB_PADCTL: the UPHY PLLs P0 (360h) and S0 (860h), CTL_1, CTL_2 and CTL_8
+(defdevice txusb-padctl-regs :size #x4000 :width 32 :lanes t :aligned t :state (tegra-xusb x :declared t)
+  :rest (dev-reg (txusb-padctl x) off)
+  :rest-write ((txusb-store x 0 off v mask)))
+;; LOCKDET_STATUS (15) follows ENABLE (3)
+(defdevreg txusb-padctl-regs uphy-pll-ctl-1 (#x360 :count 2 :stride #x500) :access :ro
+  :read (let ((w (dev-reg (txusb-padctl x) off)))
+          (logior (logand w (lognot #x8000)) (ash (ldb (byte 1 3) w) 15)))
+  :write ((txusb-store x 0 off v mask)))
+;; CAL_DONE (1) follows CAL_EN (0)
+(defdevreg txusb-padctl-regs uphy-pll-ctl-2 (#x364 :count 2 :stride #x500) :access :ro
+  :read (let ((w (dev-reg (txusb-padctl x) off)))
+          (logior (logand w (lognot 2)) (ash (ldb (byte 1 0) w) 1)))
+  :write ((txusb-store x 0 off v mask)))
+;; RCAL_DONE (31) follows RCAL_EN (12)
+(defdevreg txusb-padctl-regs uphy-pll-ctl-8 (#x37C :count 2 :stride #x500) :access :ro
+  :read (let ((w (dev-reg (txusb-padctl x) off)))
+          (logior (logand w #x7FFFFFFF) (ash (ldb (byte 1 12) w) 31)))
+  :write ((txusb-store x 0 off v mask)))
+(define-device-access txusb-padctl-regs)
+
+;; the host's and the device's IPFS (blocks 1 and 4)
+(defdevice txusb-ipfs-regs :size #x4000 :width 32 :lanes t :aligned t :state (tegra-xusb x :declared t) :with ((b u32))
+  :rest (dev-reg (txusb-block x b) off)
+  :rest-write ((txusb-store x b off v mask)))
+;; CONFIGURATION: idle, nothing outstanding
+(defdevreg txusb-ipfs-regs configuration #x180 :access :ro :read (logior (dev-reg (txusb-block x b) #x180) #x60E00)
+  :write ((txusb-store x b off v mask)))
+(define-device-access txusb-ipfs-regs)
+
+(defun txusb-mbox-command (x v mask)
+  "ARU firmware mailbox (E4h CMD, E8h DATA_IN, ECh DATA_OUT, F0h OWNER): HLE answer when firmware is up
+   ([LINUXXHCITEGRA] tegra_xusb_mbox_handle; UNVERIFIED against live XUSB firmware). V is the word written to CMD"
+  (declare (type tegra-xusb x) (type u32 v mask))
+  (let* ((d (txusb-hcfg x))
+         (cmd-reg (dev-reg d #xE4)))
+    (cond ((and (= (txusb-fw x) 1) (logbitp 30 cmd-reg))
+           (let* ((msg (dev-reg d #xE8))
+                  (mcmd (ldb (byte 8 24) msg))
+                  (mdata (ldb (byte 24 0) msg))
+                  (ack (if (and (>= mcmd 1) (<= mcmd 12)) #x80 #x81)))
+             (setf (dev-reg d #xEC) (logior (ash ack 24) (if (= ack #x80) mdata 0))
+                   (dev-reg d #xE4) (logior (logand cmd-reg (lognot (ash 1 30))) (ash 1 29))
+                   (dev-reg d #xF0) 1)))
+          ((logbitp 29 (logand v mask))
+           (dev-clear-bits d #xE4 (ash 1 29)))
+          ((= (logand (txusb-said x) 1) 0)
+           (setf (txusb-said x) (logior (txusb-said x) 1))
+           (say 0 "tegra xusb: a message to the host's firmware, " (hex v 8) " (firmware not started: said once)"))))
+  nil)
+
+;; the host's PCI config space (block 2)
+(defdevice txusb-hcfg-regs :size #x4000 :width 32 :lanes t :aligned t :state (tegra-xusb x :declared t)
+  :rest (dev-reg (txusb-hcfg x) off)
+  :rest-write ((txusb-store x 2 off v mask)))
+(defdevreg txusb-hcfg-regs mbox-cmd #xE4 :access :ro :read (dev-reg (txusb-hcfg x) #xE4)
+  :write ((txusb-store x 2 off v mask) (txusb-mbox-command x v mask)))
+;; 800h-9FFh: the 512 bytes of the CSB's page that ARU_C11_CSBRANGE names
+(defdevreg txusb-hcfg-regs csb-page (#x800 :count 128) :access :ro :read (txusb-csb-read x (txusb-csb-addr x off))
+  :write ((let ((a (txusb-csb-addr x off)))
+            (txusb-csb-write x a (dev-merge (txusb-csb-read x a) v mask)))))
+(define-device-access txusb-hcfg-regs)
+
+(defun txusb-usbcmd-write (x v mask)
+  "xHCI USBCMD (20h): HCRST (1) completes at once and clears itself; RS (0) controls USBSTS.HCH (0)"
+  (declare (type tegra-xusb x) (type u32 v mask))
+  (let* ((d (txusb-xhci x))
+         (wm (logand mask (aref (txusb-wm x) (+ (* 3 +dev-words+) (ash #x20 -2)))))
+         (cmd (dev-merge (dev-reg d #x20) v wm)))
+    (if (logbitp 1 cmd)
+        (txusb-xhci-hcrst x)
+        (progn
+          (setf (dev-reg d #x20) cmd)
+          (if (logbitp 0 cmd) (dev-clear-bits d #x24 1) (dev-set-bits d #x24 1)))))
+  nil)
+
+(defun txusb-portsc-write (x off v mask)
+  "PORTSC at byte OFF: PED (1) and CSC..CEC (23:17) are RW1C ([XHCI] 5.4.8); PR (4) and WPR (31) clear at once when no
+   device is attached (CCS 0 = 0; UNVERIFIED)"
+  (declare (type tegra-xusb x) (type u32 off v mask))
+  (let ((d (txusb-xhci x)))
+    (dev-clear-bits d off (logand v mask #x00FE0002))
+    (let* ((wm (logand mask (aref (txusb-wm x) (+ (* 3 +dev-words+) (logand (ash off -2) (- +dev-words+ 1))))))
+           (cur (dev-reg d off))
+           (nxt (dev-merge cur v (logand wm (lognot #x00FE0002)))))
+      (when (= (logand nxt 1) 0)
+        (setq nxt (logand nxt (lognot #x80000010))))
+      (setf (dev-reg d off) nxt)))
+  nil)
+
+;; the host's xHCI (block 3)
+(defdevice txusb-xhci-regs :size #x4000 :width 32 :lanes t :aligned t :state (tegra-xusb x :declared t)
+  :rest (dev-reg (txusb-xhci x) off)
+  :rest-write ((txusb-store x 3 off v mask)))
+(defdevreg txusb-xhci-regs usbcmd #x20 :access :ro :read (dev-reg (txusb-xhci x) #x20)
+  :write ((txusb-usbcmd-write x v mask)))
+(defdevreg txusb-xhci-regs usbsts #x24 :place (dev-reg (txusb-xhci x) #x24)
+  :fields ((hse 2 1 :w1c) (eint 3 1 :w1c) (pcd 4 1 :w1c) (sre 10 1 :w1c)))
+(defdevreg txusb-xhci-regs portsc (#x420 :count 9 :stride 16) :access :ro :read (dev-reg (txusb-xhci x) off)
+  :write ((txusb-portsc-write x off v mask)))
+;; IMAN0: IP (0) is RW1C, IE (1) is RW ([XHCI] 5.5.2.1)
+(defdevreg txusb-xhci-regs iman-0 #x820 :access :ro :read (dev-reg (txusb-xhci x) #x820)
+  :write ((dev-clear-bits (txusb-xhci x) #x820 (logand v mask 1))
+          (txusb-store x 3 #x820 v (logand mask (lognot 1)))))
+;; ERDP0: EHB (3) is RW1C ([XHCI] 5.5.2.3.3)
+(defdevreg txusb-xhci-regs erdp-0 #x838 :access :ro :read (dev-reg (txusb-xhci x) #x838)
+  :write ((dev-clear-bits (txusb-xhci x) #x838 (logand v mask 8))
+          (txusb-store x 3 #x838 v (logand mask (lognot 8)))))
+(define-device-access txusb-xhci-regs)
+
+;; the device controller (block 6): a reload of an endpoint (EP_RELOAD) done at once; a halt or a pause changed
+;; (EP_HALT, EP_PAUSE) sets the endpoint's EP_STCHG bit, which a 1 clears
+(defdevice txusb-dctl-regs :size #x4000 :width 32 :lanes t :aligned t :state (tegra-xusb x :declared t)
+  :rest (dev-reg (txusb-dctl x) off)
+  :rest-write ((txusb-store x 6 off v mask)))
+(defdevreg txusb-dctl-regs ep-halt #x50 :place (dev-reg (txusb-dctl x) #x50)
+  :write ((dev-set-bits (txusb-dctl x) #x5C (logxor old v))))
+(defdevreg txusb-dctl-regs ep-pause #x54 :place (dev-reg (txusb-dctl x) #x54)
+  :write ((dev-set-bits (txusb-dctl x) #x5C (logxor old v))))
+(defdevreg txusb-dctl-regs ep-reload #x58 :access :ro :read 0)
+(defdevreg txusb-dctl-regs ep-stchg #x5C :place (dev-reg (txusb-dctl x) #x5C) :fields ((changed 0 32 :w1c)))
+(define-device-access txusb-dctl-regs)
+
+(defun txusb-read (x b off)
+  "the word at byte OFF of block B"
+  (declare (type tegra-xusb x) (type u32 b off))
+  (if (or (>= b +xusb-blocks+) (>= off #x4000))
+      0
+      (case b
+        (0 (txusb-padctl-regs-read x off))
+        ((1 4) (txusb-ipfs-regs-read x b off))
+        (2 (txusb-hcfg-regs-read x off))
+        (3 (txusb-xhci-regs-read x off))
+        (6 (txusb-dctl-regs-read x off))
+        (t (dev-reg (txusb-block x b) off)))))
+
 (defun txusb-write (x b off v mask)
   "the lanes MASK selects of V to the word at byte OFF of block B: its writable bits"
   (declare (type tegra-xusb x) (type u32 b off v mask))
   (when (and (< b +xusb-blocks+) (< off #x4000))
-    (let ((d (txusb-block x b)))
-    (cond ((and (= b 2) (>= off #x800) (< off #xA00))
-           (let ((a (txusb-csb-addr x off)))
-             (txusb-csb-write x a (dev-merge (txusb-csb-read x a) v mask))))
-          ;; the device controller's endpoints: a reload (EP_RELOAD, 58h) done at once; a halt or a pause
-          ;; changed (EP_HALT 50h, EP_PAUSE 54h) sets the endpoint's EP_STCHG (5Ch) bit, which a 1 clears
-          ((and (= b 6) (= off #x58)) nil)
-          ((and (= b 6) (= off #x5C)) (dev-clear-bits d #x5C (logand v mask)))
-          ((and (= b 6) (or (= off #x50) (= off #x54)))
-           (let* ((old (dev-reg d off)) (new (dev-merge old v mask)))
-             (setf (dev-reg d off) new)
-             (dev-set-bits d #x5C (logxor old new))))
-          ;; xHCI USBCMD (20h): HCRST (1) completes at once and clears itself; RS (0) controls USBSTS.HCH (0)
-          ((and (= b 3) (= off #x20))
-           (let* ((wm (logand mask (aref (txusb-wm x) (+ (* 3 +dev-words+) (ash #x20 -2)))))
-                  (cmd (dev-merge (dev-reg d #x20) v wm)))
-             (if (logbitp 1 cmd)
-                 (txusb-xhci-hcrst x)
-                 (progn
-                   (setf (dev-reg d #x20) cmd)
-                   (if (logbitp 0 cmd) (dev-clear-bits d #x24 1) (dev-set-bits d #x24 1))))))
-          ;; xHCI USBSTS (24h): HSE (2), EINT (3), PCD (4), SRE (10) are RW1C
-          ((and (= b 3) (= off #x24))
-           (dev-clear-bits d #x24 (logand v mask #x41C)))
-          ;; xHCI IMAN0 (820h): IP (0) is RW1C, IE (1) is RW ([XHCI] 5.5.2.1)
-          ((and (= b 3) (= off #x820))
-           (dev-clear-bits d #x820 (logand v mask 1))
-           (let ((wm (logand mask (aref (txusb-wm x) (+ (* 3 +dev-words+) (ash #x820 -2))) (lognot 1))))
-             (setf (dev-reg d #x820) (dev-merge (dev-reg d #x820) v wm))))
-          ;; xHCI ERDP0 (838h): EHB (3) is RW1C ([XHCI] 5.5.2.3.3)
-          ((and (= b 3) (= off #x838))
-           (dev-clear-bits d #x838 (logand v mask 8))
-           (let ((wm (logand mask (aref (txusb-wm x) (+ (* 3 +dev-words+) (ash #x838 -2))) (lognot 8))))
-             (setf (dev-reg d #x838) (dev-merge (dev-reg d #x838) v wm))))
-          ;; xHCI PORTSC (420h + 16*p, 0 <= p < 9): PED (1) and CSC..CEC (23:17) are RW1C ([XHCI] 5.4.8);
-          ;; PR (4) and WPR (31) clear at once when no device is attached (CCS 0 = 0; UNVERIFIED)
-          ((and (= b 3) (>= off #x420) (< off #x4B0) (= (logand off #xF) 0))
-           (dev-clear-bits d off (logand v mask #x00FE0002))
-           (let* ((wm (logand mask (aref (txusb-wm x) (+ (* 3 +dev-words+) (logand (ash off -2) (- +dev-words+ 1))))))
-                  (cur (dev-reg d off))
-                  (nxt (dev-merge cur v (logand wm (lognot #x00FE0002)))))
-             (when (= (logand nxt 1) 0)
-               (setq nxt (logand nxt (lognot #x80000010))))
-             (setf (dev-reg d off) nxt)))
-          (t
-           (let ((wm (logand mask (aref (txusb-wm x) (+ (* b +dev-words+) (logand (ash off -2) (- +dev-words+ 1)))))))
-             (setf (dev-reg d off) (dev-merge (dev-reg d off) v wm)))
-           ;; ARU firmware mailbox (E4h CMD, E8h DATA_IN, ECh DATA_OUT, F0h OWNER): HLE answer when firmware is up
-           ;; ([LINUXXHCITEGRA] tegra_xusb_mbox_handle; UNVERIFIED against live XUSB firmware)
-           (when (and (= b 2) (= off #xE4))
-             (let ((cmd-reg (dev-reg d #xE4)))
-               (cond ((and (= (txusb-fw x) 1) (logbitp 30 cmd-reg))
-                      (let* ((msg (dev-reg d #xE8))
-                             (mcmd (ldb (byte 8 24) msg))
-                             (mdata (ldb (byte 24 0) msg))
-                             (ack (if (and (>= mcmd 1) (<= mcmd 12)) #x80 #x81)))
-                        (setf (dev-reg d #xEC) (logior (ash ack 24) (if (= ack #x80) mdata 0))
-                              (dev-reg d #xE4) (logior (logand cmd-reg (lognot (ash 1 30))) (ash 1 29))
-                              (dev-reg d #xF0) 1)))
-                     ((logbitp 29 (logand v mask))
-                      (dev-clear-bits d #xE4 (ash 1 29)))
-                     ((= (logand (txusb-said x) 1) 0)
-                      (setf (txusb-said x) (logior (txusb-said x) 1))
-                      (say 0 "tegra xusb: a message to the host's firmware, " (hex v 8) " (firmware not started: said once)")))))))))
+    (case b
+      (0 (txusb-padctl-regs-write x off v mask))
+      ((1 4) (txusb-ipfs-regs-write x b off v mask))
+      (2 (txusb-hcfg-regs-write x off v mask))
+      (3 (txusb-xhci-regs-write x off v mask))
+      (6 (txusb-dctl-regs-write x off v mask))
+      (t (txusb-store x b off v mask))))
   nil)

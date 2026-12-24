@@ -1,6 +1,5 @@
 ;;;; se.lisp - Tegra's security engine (SE): AES with key slots (ECB, CBC, OFB, CTR), SHA-1/-224/-256/-384/-512, its random numbers.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; As [HEKATE] bdk/sec/se.c and se_t210.h drive it (the T210 TRM "Security
 ;;;; Engine", not read here: *unverified* beyond that use). An operation
@@ -924,78 +923,96 @@
 
 ;;; ---- registers -------------------------------------------------------------------------------
 
+(defun tse-keytable-read (s ns)
+  "KEYTABLE_DATA: the word of a key slot that KEYTABLE_ADDR (31Ch) names, 0 without the right"
+  (declare (type tegra-se s) (type u32 ns))
+  (let* ((a (tse-r s #x31C)) (slot (ldb (byte 4 4) a)) (w (ldb (byte 4 0) a)))
+    (if (and (or (= ns 0) (tse-key-ns-p s slot))
+             (tse-right s slot (tse-word-right w nil)))
+        (tse-slot-word s slot w)
+        0)))
+
+(defun tse-keytable-write (s ns v mask)
+  (declare (type tegra-se s) (type u32 ns v mask))
+  (let* ((a (tse-r s #x31C)) (slot (ldb (byte 4 4) a)) (w (ldb (byte 4 0) a)))
+    (when (and (or (= ns 0) (tse-key-ns-p s slot))
+               (tse-right s slot (tse-word-right w t)))
+      (setf (aref (tse-keys s) (+ (* 16 slot) w)) (dev-merge (tse-slot-word s slot w) v mask)))))
+
+(defun tse-rsa-keytable-read (s ns)
+  "RSA_KEYTABLE_DATA: the limb that RSA_KEYTABLE_ADDR (420h) names, 0 without the right"
+  (declare (type tegra-se s) (type u32 ns))
+  (let* ((a (tse-r s #x420))
+         (word (ldb (byte 6 0) a))
+         (ty (ldb (byte 1 6) a))
+         (slot (ldb (byte 1 7) a)))
+    (if (and (or (= ns 0) (tse-rsa-ns-p s slot))
+             (tse-rsa-right s slot 0))
+        (aref (tse-rsa-keys s) (+ (* 128 slot) (* 64 ty) word))
+        0)))
+
+(defun tse-rsa-keytable-write (s ns v mask)
+  (declare (type tegra-se s) (type u32 ns v mask))
+  (let* ((a (tse-r s #x420))
+         (word (ldb (byte 6 0) a))
+         (ty (ldb (byte 1 6) a))
+         (slot (ldb (byte 1 7) a))
+         (idx (+ (* 128 slot) (* 64 ty) word)))
+    (when (and (or (= ns 0) (tse-rsa-ns-p s slot))
+               (tse-rsa-right s slot 1))
+      (setf (aref (tse-rsa-keys s) idx) (dev-merge (aref (tse-rsa-keys s) idx) v mask)))))
+
+(defun tse-operation (s ns op)
+  "a write of OPERATION: 1 starts, 2 saves the context"
+  (declare (type tegra-se s) (type u32 ns op))
+  (cond ((= op 1) (tse-start s ns))
+        ((= op 2) (tse-ctx-save s ns))
+        ((= op 0) nil)
+        (t (dev-refuse s 5 "tegra se: unsupported SE operation")
+           (tse-fail s))))
+
+(defun tse-security-write (s v mask)
+  "SE_SECURITY: bits 16 and 1 as written, bits 2 and 0 only cleared"
+  (declare (type tegra-se s) (type u32 v mask))
+  (let ((n (dev-merge (tse-r s #x000) v mask)))
+    (setf (tse-r s #x000) (logior (logand n #x10002) (logand (tse-r s #x000) n 5)))))
+
+(defdevice tse :size #x4000 :order :le :lanes t :aligned t :state (tegra-se s :declared t) :with ((ns u32))
+  :rest (dev-read s off) :rest-write ((dev-store s off v mask)))
+
+;; the secure world's alone to write, and only towards less
+(defdevreg tse se-security          #x000 :access :wo :keep 0 :write ((when (= ns 0) (tse-security-write s v mask))))
+(defdevreg tse tzram-security       #x004 :access :wo :keep 0 :write ((when (= ns 0) (tse-sticky s off v mask 1))))
+(defdevreg tse operation            #x008 :access :wo :keep 0 :write ((tse-operation s ns (ldb (byte 3 0) (dev-merge 0 v mask)))))
+(defdevreg tse int-status           #x010 :place (dev-reg s #x010) :fields ((pending 0 32 :w1c)))
+(defdevreg tse crypto-security      #x280 :access :wo :keep 0 :write ((when (= ns 0) (tse-sticky s off v mask #xFFFF))))
+;; a key slot's rights, the non-secure world's to see and drop only where the slot is its
+(defdevreg tse keytable-access-r    (#x284 :count 16 :stride 4) :access :ro
+  :read (if (and (/= ns 0) (not (tse-key-ns-p s I))) 0 (dev-read s off)))
+(defdevreg tse keytable-access      (#x284 :count 16 :stride 4) :access :wo :keep 0
+  :write ((when (or (= ns 0) (tse-key-ns-p s I)) (tse-sticky s off v mask #x7F))))
+(defdevreg tse keytable-dst-r       #x320 :access :ro :read (tse-keytable-read s ns))
+(defdevreg tse keytable-data        #x320 :access :wo :keep 0 :write ((tse-keytable-write s ns v mask)))
+(defdevreg tse rsa-security         #x40C :access :wo :keep 0 :write ((when (= ns 0) (tse-sticky s off v mask 3))))
+(defdevreg tse rsa-keytable-access-r (#x410 :count 2 :stride 4) :access :ro
+  :read (if (and (/= ns 0) (not (tse-rsa-ns-p s I))) 0 (dev-read s off)))
+(defdevreg tse rsa-keytable-access  (#x410 :count 2 :stride 4) :access :wo :keep 0
+  :write ((when (or (= ns 0) (tse-rsa-ns-p s I)) (tse-sticky s off v mask 7))))
+(defdevreg tse rsa-keytable-data-r  #x424 :access :ro :read (tse-rsa-keytable-read s ns))
+(defdevreg tse rsa-keytable-data    #x424 :access :wo :keep 0 :write ((tse-rsa-keytable-write s ns v mask)))
+(defdevreg tse status               #x800 :access :ro :place (dev-reg s #x800))
+(defdevreg tse err-status           #x804 :place (dev-reg s #x804) :fields ((pending 0 32 :w1c)))
+(define-device-access tse :read tse-register-read :write tse-register-write :reset tse-registers-reset)
+
 (defun tse-read-ns (s off ns)
   "read SE register OFF with TrustZone security state NS (0=secure, /=0=non-secure)"
   (declare (type tegra-se s) (type u32 off ns))
-  (cond ((= off #x320)
-         (let* ((a (tse-r s #x31C)) (slot (ldb (byte 4 4) a)) (w (ldb (byte 4 0) a)))
-           (if (and (or (= ns 0) (tse-key-ns-p s slot))
-                    (tse-right s slot (tse-word-right w nil)))
-               (tse-slot-word s slot w)
-               0)))
-        ((= off #x424)
-         (let* ((a (tse-r s #x420))
-                (word (ldb (byte 6 0) a))
-                (ty (ldb (byte 1 6) a))
-                (slot (ldb (byte 1 7) a)))
-           (if (and (or (= ns 0) (tse-rsa-ns-p s slot))
-                    (tse-rsa-right s slot 0))
-               (aref (tse-rsa-keys s) (+ (* 128 slot) (* 64 ty) word))
-               0)))
-        ((and (>= off #x284) (< off #x2C4))
-         (if (and (/= ns 0) (not (tse-key-ns-p s (ash (- off #x284) -2))))
-             0
-             (dev-read s off)))
-        ((or (= off #x410) (= off #x414))
-         (if (and (/= ns 0) (not (tse-rsa-ns-p s (ash (- off #x410) -2))))
-             0
-             (dev-read s off)))
-        (t (dev-read s off))))
+  (tse-register-read s ns off))
 
 (defun tse-write-ns (s off v mask ns)
   "write V (byte lanes MASK) to SE register OFF with TrustZone security state NS (0=secure, /=0=non-secure)"
   (declare (type tegra-se s) (type u32 off v mask ns))
-  (cond ((= off #x08)
-         (let ((op (ldb (byte 3 0) (dev-merge 0 v mask))))
-           (cond ((= op 1) (tse-start s ns))
-                 ((= op 2) (tse-ctx-save s ns))
-                 ((= op 0) nil)
-                 (t (dev-refuse s 5 "tegra se: unsupported SE operation")
-                    (tse-fail s)))))
-        ((= off #x10) (dev-w1c s off v mask))
-        ((= off #x804) (dev-w1c s off v mask))
-        ((= off #x320)
-         (let* ((a (tse-r s #x31C)) (slot (ldb (byte 4 4) a)) (w (ldb (byte 4 0) a)))
-           (when (and (or (= ns 0) (tse-key-ns-p s slot))
-                      (tse-right s slot (tse-word-right w t)))
-             (setf (aref (tse-keys s) (+ (* 16 slot) w)) (dev-merge (tse-slot-word s slot w) v mask)))))
-        ((= off #x424)
-         (let* ((a (tse-r s #x420))
-                (word (ldb (byte 6 0) a))
-                (ty (ldb (byte 1 6) a))
-                (slot (ldb (byte 1 7) a))
-                (idx (+ (* 128 slot) (* 64 ty) word)))
-           (when (and (or (= ns 0) (tse-rsa-ns-p s slot))
-                      (tse-rsa-right s slot 1))
-             (setf (aref (tse-rsa-keys s) idx) (dev-merge (aref (tse-rsa-keys s) idx) v mask)))))
-        ((= off #x000)
-         (when (= ns 0)
-           (let ((n (dev-merge (tse-r s off) v mask)))
-             (setf (tse-r s off) (logior (logand n #x10002) (logand (tse-r s off) n 5))))))
-        ((= off #x004)
-         (when (= ns 0) (tse-sticky s off v mask 1)))
-        ((= off #x280)
-         (when (= ns 0) (tse-sticky s off v mask #xFFFF)))
-        ((and (>= off #x284) (< off #x2C4))
-         (when (or (= ns 0) (tse-key-ns-p s (ash (- off #x284) -2)))
-           (tse-sticky s off v mask #x7F)))
-        ((= off #x40C)
-         (when (= ns 0) (tse-sticky s off v mask 3)))
-        ((or (= off #x410) (= off #x414))
-         (when (or (= ns 0) (tse-rsa-ns-p s (ash (- off #x410) -2)))
-           (tse-sticky s off v mask 7)))
-        ((= off #x800) nil)
-        (t (dev-store s off v mask)))
+  (tse-register-write s ns off v mask)
   (setf (dev-irq s) (if (/= 0 (logand (tse-r s #x10) (tse-r s #x0C))) 1 0))
   nil)
 

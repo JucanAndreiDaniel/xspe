@@ -1,6 +1,5 @@
 ;;;; sdmmc.lisp - Tegra's SDMMC: the standard SD host controller with Tegra's capabilities and vendor registers 100h-1FFh.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; src/dev/storage/sdhci with what Tegra adds, as [HEKATE] bdk/storage/sdmmc_t210.h
 ;;;; and sdmmc_driver.c give it (the T210 TRM "SDMMC", not read here:
@@ -34,14 +33,6 @@
         (dev-reg s #x40) #x376CD08C (dev-reg s #x44) #x10002F73 (dev-reg s #xFC) (ash #x0303 16))
   nil)
 
-(defun tsdmmc-read (s off)
-  (declare (type tegra-sdmmc s) (type u32 off))
-  (cond ((>= off #x200) 0)
-        ((< off #x100) (sdhci-read s off))
-        ((= off #x1BC) (logand (dev-read s off) #x7FFFFFFF))
-        ((= off #x1EC) (logior (logand (dev-read s off) #x7FFFE0E0) #x1010))
-        (t (dev-read s off))))
-
 (defun tsdmmc-boot (s)
   "VENDOR_BOOT_CNTRL.BOOT_EN: trigger JEDEC eMMC boot-stream mode and stream via DMA or PIO"
   (declare (type tegra-sdmmc s))
@@ -54,18 +45,33 @@
             (sdhci-pio-start s)))))
   nil)
 
+;; the vendor registers, above the SDHCI's 00h..FFh: by the exact offset, and what is not listed reads back
+(defdevice tsdmmc-vendor :size #x200 :width 32 :lanes t :aligned t :state (tegra-sdmmc s :declared t)
+  :rest (dev-read s off) :rest-write ((dev-store s off v mask)))
+(defmacro deftsdmmcreg (name offset &rest options)
+  `(defdevreg tsdmmc-vendor ,name ,offset :place (dev-reg s ,offset) ,@options))
+;; VENDOR_BOOT_CNTRL: BOOT_EN (bit 0) is not kept
+(deftsdmmcreg boot-control #x104 :keep #xFFFFFFFE
+  :write ((when (logbitp 0 written)
+            (setf (dev-reg s #x108) 0)
+            (tsdmmc-boot s))))
+(deftsdmmcreg boot-status #x108 :fields ((pending 0 32 :w1c)))
+;; DLLCAL_CFG's and AUTO_CAL_CONFIG's start bits clear themselves
+(deftsdmmcreg dllcal-config   #x1B0 :keep #x7FFFFFFF)
+(deftsdmmcreg autocal-config  #x1E4 :keep #x7FFFFFFF)
+(deftsdmmcreg dllcal-status   #x1BC :access :ro :read (logand (dev-reg s #x1BC) #x7FFFFFFF))
+(deftsdmmcreg autocal-status  #x1EC :access :ro :read (logior (logand (dev-reg s #x1EC) #x7FFFE0E0) #x1010))
+(define-device-access tsdmmc-vendor)
+
+(defun tsdmmc-read (s off)
+  (declare (type tegra-sdmmc s) (type u32 off))
+  (cond ((>= off #x200) 0)
+        ((< off #x100) (sdhci-read s off))
+        (t (tsdmmc-vendor-read s off))))
+
 (defun tsdmmc-write (s off v mask)
   (declare (type tegra-sdmmc s) (type u32 off v mask))
   (cond ((>= off #x200) nil)
         ((< off #x100) (sdhci-write s off v mask))
-        ((= off #x104)
-         (dev-store s off (logand v (lognot 1)) mask)
-         (when (logbitp 0 (logand v mask))
-           (setf (dev-reg s #x108) 0)
-           (tsdmmc-boot s)))
-        ((= off #x108) (dev-w1c s off v mask))
-        ((or (= off #x1B0) (= off #x1E4))
-         (dev-store s off (logand v #x7FFFFFFF) mask))
-        ((or (= off #x1BC) (= off #x1EC)) nil)
-        (t (dev-store s off v mask)))
+        (t (tsdmmc-vendor-write s off v mask)))
   nil)

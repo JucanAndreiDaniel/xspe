@@ -52,37 +52,23 @@
 (defstruct (tegra-dfll (:include dev) (:conc-name tdfll-))
   (read-k 0 :type (unsigned-byte 64))     ; the sample at the last read of MONITOR_DATA
   (req-k 0 :type (unsigned-byte 64))      ; the sample in which the loop or its request last changed
-  (old 0 :type (unsigned-byte 32)))       ; the monitored value before that change
-
-(defun tdfll-reset (d)
-  "reset DFLL registers to Tegra X1 defaults (alula/tegra_slopemu dvfs.c; UNVERIFIED on live hardware)"
-  (declare (type tegra-dfll d))
-  (dev-reset d)
-  (setf (dev-reg d #x04) #x00000006
-        (dev-reg d #x08) #x000000F0
-        (dev-reg d #x14) #x0000FF40
-        (dev-reg d #x1C) #x00000810
-        (dev-reg d #x20) #x50200000
-        (dev-reg d #x40) #x0010F000
-        (dev-reg d #x64) #x00000006
-        (dev-reg d #x68) #xFF402000
-        (dev-reg d #x6C) #xFF402000
-        (dev-reg d #x70) #xFF402000
-        (dev-reg d #x74) #x00000101
-        (dev-reg d #x16C) #x00190001)
-  (setf (tdfll-read-k d) 0 (tdfll-req-k d) 0 (tdfll-old d) 0 (dev-irq d) 0)
-  nil)
+  (old 0 :type (unsigned-byte 32))        ; the monitored value before that change
+  (now 0 :type (unsigned-byte 64)))       ; the access's time, for the registers' forms
 
 (defun tdfll-sample (d now)
   "the index of the sample in progress at NOW (microseconds): the reference's cycles / (32 x DIV)"
   (declare (type tegra-dfll d) (type u64 now))
   (floor (* now +dfll-ref-mhz+) (* 32 (max 1 (ldb (byte 8 0) (dev-read d #x04))))))
 
+(defun tdfll-rate-of (ctrl req)
+  "the monitored value of the loop set as CTRL and FREQ_REQ say: 2 x MULT in the closed loop with a valid request, else 0"
+  (declare (type u32 ctrl req))
+  (if (and (= (ldb (byte 2 0) ctrl) 2) (logbitp 7 req)) (* 2 (ldb (byte 7 0) req)) 0))
+
 (defun tdfll-rate (d)
-  "the monitored value of the loop as it is set now: 2 x MULT in the closed loop with a valid request, else 0"
+  "the monitored value of the loop as it is set now"
   (declare (type tegra-dfll d))
-  (let ((req (dev-read d #x14)))
-    (if (and (= (ldb (byte 2 0) (dev-read d 0)) 2) (logbitp 7 req)) (* 2 (ldb (byte 7 0) req)) 0)))
+  (tdfll-rate-of (dev-read d 0) (dev-read d #x14)))
 
 (defun tdfll-output (d)
   "the output the loop sends: OUTPUT_FORCE's value when enabled, else OUTPUT_CFG's MIN"
@@ -102,28 +88,67 @@
     (setf (tdfll-read-k d) k)
     (logior (ash new 16) val)))
 
+;;; ---- the registers -----------------------------------------------------------------------
+
+(defun tdfll-relock (d before)
+  "after a write of CTRL or FREQ_REQ: a change of the rate from BEFORE starts a new lock, the rate before it kept until then"
+  (declare (type tegra-dfll d) (type u32 before))
+  (when (/= (tdfll-rate d) before)
+    (let ((k (tdfll-sample d (tdfll-now d))))
+      ;; the rate the monitor said: the old one until the lock
+      (setf (tdfll-old d) (if (>= k (+ (tdfll-req-k d) 2)) before (tdfll-old d))
+            (tdfll-req-k d) k)))
+  nil)
+
+;; what is only kept lies in DEV's words (DEV-REG); from 400h no register is described
+(defdevice tdfll :size #x10000 :width 32 :lanes t :state (tegra-dfll d :declared t)
+  :rest (if (>= off #x400)
+            (progn (dev-refuse d 0 "tegra dfll: read at undescribed offset " (hex off 4) " (>= 0400h): reads 0") 0)
+            (dev-read d off))
+  :rest-write ((if (>= off #x400)
+                   (dev-refuse d 1 "tegra dfll: write at undescribed offset " (hex off 4) " (>= 0400h): dropped")
+                   (dev-store d off v mask))))
+
+(defdevreg tdfll ctrl         #x00 :place (dev-reg d #x00)
+  :write ((tdfll-relock d (tdfll-rate-of old (dev-read d #x14)))))
+(defdevreg tdfll config       #x04 :place (dev-reg d #x04) :reset #x00000006)
+(defdevreg tdfll freq-req     #x14 :place (dev-reg d #x14) :reset #x0000FF40
+  :write ((tdfll-relock d (tdfll-rate-of (dev-read d 0) old))))
+(defdevreg tdfll output-cfg   #x20 :place (dev-reg d #x20) :reset #x50200000)
+(defdevreg tdfll output-force #x24 :place (dev-reg d #x24))
+(defdevreg tdfll monitor-ctrl #x28 :place (dev-reg d #x28))
+(defdevreg tdfll monitor-data #x2C :access :ro :read (tdfll-monitor d (tdfll-now d)) :read-acts t)
+(defdevreg tdfll i2c-sts      #x48 :access :ro
+  :read (if (and (/= (ldb (byte 2 0) (dev-read d 0)) 0) (logbitp 30 (dev-read d #x20))) (ash (tdfll-output d) 1) 0))
+
+(define-device-access tdfll :read tdfll-reg-read :write tdfll-reg-write)
+
+(defun tdfll-reset (d)
+  "reset DFLL registers to Tegra X1 defaults (alula/tegra_slopemu dvfs.c; UNVERIFIED on live hardware)"
+  (declare (type tegra-dfll d))
+  (dev-reset d)
+  (tdfll-registers-reset d)
+  ;; reset values of registers that the file does not describe
+  (setf (dev-reg d #x08) #x000000F0
+        (dev-reg d #x1C) #x00000810
+        (dev-reg d #x40) #x0010F000
+        (dev-reg d #x64) #x00000006
+        (dev-reg d #x68) #xFF402000
+        (dev-reg d #x6C) #xFF402000
+        (dev-reg d #x70) #xFF402000
+        (dev-reg d #x74) #x00000101
+        (dev-reg d #x16C) #x00190001)
+  (setf (tdfll-read-k d) 0 (tdfll-req-k d) 0 (tdfll-old d) 0 (tdfll-now d) 0 (dev-irq d) 0)
+  nil)
+
 (defun tdfll-read (d off now)
-  "read DFLL register at OFF (refuses offsets >= 0x400 by name, returning 0; UNVERIFIED)"
+  "read DFLL register at OFF at NOW microseconds"
   (declare (type tegra-dfll d) (type u32 off) (type u64 now))
-  (cond ((>= off #x400)
-         (dev-refuse d 0 "tegra dfll: read at undescribed offset " (hex off 4) " (>= 0400h): reads 0")
-         0)
-        ((= off #x2C) (tdfll-monitor d now))
-        ((= off #x48)
-         (if (and (/= (ldb (byte 2 0) (dev-read d 0)) 0) (logbitp 30 (dev-read d #x20))) (ash (tdfll-output d) 1) 0))
-        (t (dev-read d off))))
+  (setf (tdfll-now d) now)
+  (tdfll-reg-read d off))
 
 (defun tdfll-write (d off v mask now)
-  "a write; a change of CTRL's mode or of FREQ_REQ starts a new lock (the rate before it kept until then); refuses offsets >= 0x400 by name"
+  "write the lanes MASK of V to the DFLL register at OFF at NOW microseconds"
   (declare (type tegra-dfll d) (type u32 off v mask) (type u64 now))
-  (cond ((>= off #x400)
-         (dev-refuse d 1 "tegra dfll: write at undescribed offset " (hex off 4) " (>= 0400h): dropped"))
-        ((not (or (= off #x2C) (= off #x48)))
-         (let ((before (tdfll-rate d)))
-           (dev-store d off v mask)
-           (when (and (or (= off 0) (= off #x14)) (/= (tdfll-rate d) before))
-             (let ((k (tdfll-sample d now)))
-               ;; the rate the monitor said: the old one until the lock
-               (setf (tdfll-old d) (if (>= k (+ (tdfll-req-k d) 2)) before (tdfll-old d))
-                     (tdfll-req-k d) k))))))
-  nil)
+  (setf (tdfll-now d) now)
+  (tdfll-reg-write d off v mask))

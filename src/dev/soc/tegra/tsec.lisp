@@ -1,6 +1,5 @@
 ;;;; tsec.lisp - Tegra's TSEC: a Falcon microcontroller's host interface, its DMA into IMEM and DMEM, its mailboxes.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; As [HEKATE] bdk/sec/tsec.c and tsec_t210.h drive it (the T210 TRM "TSEC",
 ;;;; not read here: *unverified* beyond that use). Registers by byte:
@@ -68,36 +67,38 @@
         (dotimes (i n) (setf (aref (ttsec-dmem ts) (logand (+ dst i) #x3FFF)) (dev-dma-read8 (+ src i))))))
   nil)
 
-(defun ttsec-read (ts off)
-  (declare (type tegra-tsec ts) (type u32 off))
-  (cond ((= off #x1008) (ttsec-irqstat ts))
-        ((= off #x1018) (ttsec-irqmask ts))
-        ((= off #x104C) 0)                                  ; FALCON_IDLESTATE: idle (alula/tegra_slopemu tsec.c, UNVERIFIED)
-        ((= off #x1118) (logior (ttsec-r ts off) 2))
-        (t (dev-read ts off))))
+;;; ---- the registers: by the exact offset, what is not listed reads back ----------------------------------
 
-(defun ttsec-write (ts off v mask)
-  (declare (type tegra-tsec ts) (type u32 off v mask))
-  (let ((w (logand v mask)))
-    (declare (type u32 w))
-    (cond ((= off #x1000) (setf (ttsec-irqstat ts) (logior (ttsec-irqstat ts) w)) (ttsec-update-irq ts))
-          ((= off #x1004) (setf (ttsec-irqstat ts) (logand (ttsec-irqstat ts) (wrap 32 (lognot w)))) (ttsec-update-irq ts))
-          ((or (= off #x1008) (= off #x1018)) nil)
-          ((= off #x1010) (setf (ttsec-irqmask ts) (logior (ttsec-irqmask ts) w)) (ttsec-update-irq ts))
-          ((= off #x1014) (setf (ttsec-irqmask ts) (logand (ttsec-irqmask ts) (wrap 32 (lognot w)))) (ttsec-update-irq ts))
-          (t
-           (dev-store ts off v mask)
-           (cond ((= off #x1118) (ttsec-dma ts))
-                 ((and (= off #x1100) (logbitp 1 (ttsec-r ts off)) (= (ttsec-answer ts) 1))
-                  (dev-refuse ts 1 "tegra tsec: HLE: STARTCPU answered as a keygen firmware succeeds (MAILBOX0 0h, MAILBOX1 B0B0B0B0h), "
-                              "the firmware not run (an open issue)")
-                  (setf (ttsec-r ts #x1040) 0 (ttsec-r ts #x1044) #xB0B0B0B0 (ttsec-r ts off) #x10
-                        (ttsec-answered ts) (+ (ttsec-answered ts) 1)
-                        (ttsec-irqstat ts) (logior (ttsec-irqstat ts) #x10))
-                  (ttsec-update-irq ts))
-                 ((and (= off #x1100) (logbitp 1 (ttsec-r ts off)))
-                  (dev-refuse ts 0 "tegra tsec: the Falcon is not described (no ISA, signed firmware): it halts at once")
-                  (setf (ttsec-r ts off) #x10
-                        (ttsec-irqstat ts) (logior (ttsec-irqstat ts) #x10))
-                  (ttsec-update-irq ts))))))
-  nil)
+(defdevice ttsec :size #x100000000 :width 32 :lanes t :aligned t :state (tegra-tsec ts :declared t)
+  :rest (dev-read ts off) :rest-write ((dev-store ts off v mask)))
+
+;; IRQSTAT and IRQMASK: read at one offset, set and cleared by ones at two others
+(defmacro defttsecbits (name offset slot op)
+  `(defdevreg ttsec ,name ,offset :access :wo :keep 0
+     :write ((setf (,slot ts) ,(if (eq op :set) `(logior (,slot ts) written) `(logand (,slot ts) (wrap 32 (lognot written)))))
+             (ttsec-update-irq ts))))
+(defttsecbits irqsset #x1000 ttsec-irqstat :set)
+(defttsecbits irqsclr #x1004 ttsec-irqstat :clear)
+(defdevreg ttsec irqstat  #x1008 :access :ro :place (ttsec-irqstat ts))
+(defttsecbits irqmset #x1010 ttsec-irqmask :set)
+(defttsecbits irqmclr #x1014 ttsec-irqmask :clear)
+(defdevreg ttsec irqmask  #x1018 :access :ro :place (ttsec-irqmask ts))
+;; FALCON_IDLESTATE: idle (alula/tegra_slopemu tsec.c, UNVERIFIED)
+(defdevreg ttsec idlestate #x104C :place (dev-reg ts #x104C) :read 0)
+
+(defdevreg ttsec cpuctl #x1100 :place (dev-reg ts #x1100)
+  :write ((cond ((and (logbitp 1 (ttsec-r ts off)) (= (ttsec-answer ts) 1))
+                 (dev-refuse ts 1 "tegra tsec: HLE: STARTCPU answered as a keygen firmware succeeds (MAILBOX0 0h, MAILBOX1 B0B0B0B0h), "
+                             "the firmware not run (an open issue)")
+                 (setf (ttsec-r ts #x1040) 0 (ttsec-r ts #x1044) #xB0B0B0B0 (ttsec-r ts off) #x10
+                       (ttsec-answered ts) (+ (ttsec-answered ts) 1)
+                       (ttsec-irqstat ts) (logior (ttsec-irqstat ts) #x10))
+                 (ttsec-update-irq ts))
+                ((logbitp 1 (ttsec-r ts off))
+                 (dev-refuse ts 0 "tegra tsec: the Falcon is not described (no ISA, signed firmware): it halts at once")
+                 (setf (ttsec-r ts off) #x10
+                       (ttsec-irqstat ts) (logior (ttsec-irqstat ts) #x10))
+                 (ttsec-update-irq ts)))))
+;; IDLE (bit 1) reads 1: a transfer is done at its write
+(defdevreg ttsec dmatrfcmd #x1118 :place (dev-reg ts #x1118) :read (logior (dev-reg ts #x1118) 2) :write ((ttsec-dma ts)))
+(define-device-access ttsec)

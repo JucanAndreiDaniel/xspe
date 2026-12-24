@@ -100,17 +100,6 @@
 
 (defmacro tspi-r (c off) `(dev-reg ,c ,off))
 
-(defun tspi-reset (c)
-  "the controller at its reset values ([T210TRM] 37.3), the FIFOs empty, no chip select active"
-  (declare (type tegra-spi c))
-  (dev-reset c)
-  (setf (tspi-r c #x00) #x43D00000 (tspi-r c #x0C) #x20202020 (tspi-r c #x10) #x00FF0000
-        (tspi-r c #x190) #x0FFF0000)
-  (setf (tspi-txr c) 0 (tspi-txn c) 0 (tspi-rxr c) 0 (tspi-rxn c) 0 (tspi-err c) 0 (tspi-running c) 0
-        (tspi-left c) 0 (tspi-done c) 0 (tspi-txw c) 0 (tspi-txk c) 0 (tspi-rxk c) 0 (tspi-rxw c) 0)
-  (spi-deselect (tspi-bus c))
-  nil)
-
 (defun tspi-bits (c)
   "BIT_LEN + 1"
   (declare (type tegra-spi c))
@@ -254,63 +243,93 @@
               1 0)))
   nil)
 
+;;; ---- the registers -----------------------------------------------------------------------
+
+(defun tspi-go-written (c old reg)
+  "COMMAND or DMA_CTL (REG) written, OLD what it held: PIO or DMA cleared aborts, set starts a transfer"
+  (declare (type tegra-spi c) (type u32 old reg))
+  (let ((was-go (logbitp 31 old)) (go (logbitp 31 (tspi-r c reg))) (running (tspi-running c)))
+    (cond ((and was-go (not go) (= running 1)) (tspi-end c 0))
+          ((and (not was-go) go)
+           (if (= running 0)
+               (tspi-start c)
+               (dev-clear-bits c reg #x80000000)))          ; the other of PIO and DMA already active, UNVERIFIED
+          ((= reg #x00) (tspi-cs-update c))))
+  nil)
+
+(defun tspi-status-written (c w)
+  "FIFO_STATUS: the error bits written 1 cleared, the FIFOs flushed"
+  (declare (type tegra-spi c) (type u32 w))
+  (setf (tspi-err c) (logand (tspi-err c) (wrap 32 (lognot (logand w #xC00001F0)))))
+  (when (logbitp 15 w)
+    (setf (tspi-rxn c) 0 (tspi-rxr c) 0 (tspi-rxk c) 0 (tspi-rxw c) 0)
+    (when (= (tspi-running c) 1) (tspi-run c)))
+  (when (logbitp 14 w) (setf (tspi-txn c) 0 (tspi-txr c) 0 (tspi-txk c) 0))
+  nil)
+
+(defun tspi-tx-written (c w)
+  "a word into the TX FIFO; a running transfer goes on"
+  (declare (type tegra-spi c) (type u32 w))
+  (if (= (tspi-txn c) +tspi-fifo+)
+      (setf (tspi-err c) (logior (tspi-err c) #x180))
+      (setf (aref (tspi-tx c) (mod (+ (tspi-txr c) (tspi-txn c)) +tspi-fifo+)) w
+            (tspi-txn c) (+ (tspi-txn c) 1)))
+  (when (= (tspi-running c) 1) (tspi-run c))
+  nil)
+
+(defun tspi-rx-data (c)
+  "the RX FIFO's next word; reading it empty is an error. A running transfer goes on"
+  (declare (type tegra-spi c))
+  (if (= (tspi-rxn c) 0)
+      (progn (setf (tspi-err c) (logior (tspi-err c) #x110)) 0)
+      (let ((w (aref (tspi-rx c) (tspi-rxr c))))
+        (setf (tspi-rxr c) (mod (+ (tspi-rxr c) 1) +tspi-fifo+) (tspi-rxn c) (- (tspi-rxn c) 1))
+        (when (= (tspi-running c) 1) (tspi-run c))
+        w)))
+
+;; the other offsets are kept and no more (DEV-REG)
+(defdevice tspi :size #x200 :width 32 :lanes t :state (tegra-spi c :declared t)
+  :rest (dev-read c off)
+  :rest-write ((dev-store c off v mask)))
+
+(defdevreg tspi command      #x00 :place (dev-reg c #x00) :reset #x43D00000 :write ((tspi-go-written c old #x00)))
+(defdevreg tspi command2     #x04 :place (dev-reg c #x04))
+(defdevreg tspi timing-reg1  #x08 :place (dev-reg c #x08))
+(defdevreg tspi timing-reg2  #x0C :place (dev-reg c #x0C) :reset #x20202020)
+(defdevreg tspi transfer-status #x10 :place (dev-reg c #x10) :reset #x00FF0000
+  :fields ((block-count 0 16 :ro) (slv-idle-count 16 8) (rdy 30 1 :w1c)))
+(defdevreg tspi fifo-status  #x14 :keep 0 :read (tspi-fifo-status c) :write ((tspi-status-written c written)))
+(defdevreg tspi tx-data      #x18 :access :ro :place (dev-reg c #x18))
+(defdevreg tspi rx-data      #x1C :access :ro :place (dev-reg c #x1C))
+(defdevreg tspi dma-ctl      #x20 :place (dev-reg c #x20) :write ((tspi-go-written c old #x20)))
+(defdevreg tspi dma-blk-size #x24 :place (dev-reg c #x24))
+(defdevreg tspi tx-fifo      #x108 :keep 0 :read 0 :write ((tspi-tx-written c written)))
+(defdevreg tspi rx-fifo      #x188 :access :ro :read (tspi-rx-data c) :read-acts t)
+(defdevreg tspi intr-mask    #x18C :place (dev-reg c #x18C))
+(defdevreg tspi spare-ctlr   #x190 :place (dev-reg c #x190) :reset #x0FFF0000)
+
+(define-device-access tspi :read tspi-reg-read :write tspi-reg-write)
+
 (defun tspi-read (c off)
+  "a read, and the interrupt line as it leaves it"
   (declare (type tegra-spi c) (type u32 off))
-  (let ((r (cond ((= off #x14) (tspi-fifo-status c))
-                 ((= off #x108) 0)
-                 ((= off #x188)
-                  (if (= (tspi-rxn c) 0)
-                      (progn (setf (tspi-err c) (logior (tspi-err c) #x110)) 0)
-                      (let ((w (aref (tspi-rx c) (tspi-rxr c))))
-                        (setf (tspi-rxr c) (mod (+ (tspi-rxr c) 1) +tspi-fifo+) (tspi-rxn c) (- (tspi-rxn c) 1))
-                        (when (= (tspi-running c) 1) (tspi-run c))
-                        w)))
-                 (t (dev-read c off)))))
+  (let ((r (tspi-reg-read c off)))
     (tspi-line c)
     r))
 
 (defun tspi-write (c off v mask)
+  "a write, and the interrupt line as it leaves it"
   (declare (type tegra-spi c) (type u32 off v mask))
-  (cond ((= off #x00)
-         (let ((was-pio (logbitp 31 (tspi-r c #x00)))
-               (was (tspi-running c)))
-           (dev-store c off v mask)
-           (let ((now-pio (logbitp 31 (tspi-r c #x00))))
-             (cond ((and was-pio (not now-pio) (= was 1)) (tspi-end c 0))
-                   ((and (not was-pio) now-pio)
-                    (if (= was 0)
-                        (tspi-start c)
-                        (dev-clear-bits c #x00 #x80000000))) ; DMA already active, UNVERIFIED
-                   (t (tspi-cs-update c))))))
-        ((= off #x10)
-         ;; RDY write one to clear; SLV_IDLE_COUNT written; BLOCK_COUNT read only
-         (let ((old (tspi-r c off)) (w (logand v mask)))
-           (setf (tspi-r c off) (logior (logand old (if (logbitp 30 w) #xFFFF #x4000FFFF))
-                                        (logand (dev-merge old v mask) #x00FF0000)))))
-        ((= off #x14)
-         (setf (tspi-err c) (logand (tspi-err c) (wrap 32 (lognot (logand v mask #xC00001F0)))))
-         (when (logbitp 15 (logand v mask))
-           (setf (tspi-rxn c) 0 (tspi-rxr c) 0 (tspi-rxk c) 0 (tspi-rxw c) 0)
-           (when (= (tspi-running c) 1) (tspi-run c)))
-         (when (logbitp 14 (logand v mask)) (setf (tspi-txn c) 0 (tspi-txr c) 0 (tspi-txk c) 0)))
-        ((= off #x20)
-         ;; DMA_CTL: start/abort DMA transfer (UNVERIFIED against hardware APB-DMA pacing)
-         (let ((was-dma (logbitp 31 (tspi-r c #x20)))
-               (was (tspi-running c)))
-           (dev-store c off v mask)
-           (let ((now-dma (logbitp 31 (tspi-r c #x20))))
-             (cond ((and was-dma (not now-dma) (= was 1)) (tspi-end c 0))
-                   ((and (not was-dma) now-dma)
-                    (if (= was 0)
-                        (tspi-start c)
-                        (dev-clear-bits c #x20 #x80000000))))))) ; PIO already active, UNVERIFIED
-        ((= off #x108)
-         (if (= (tspi-txn c) +tspi-fifo+)
-             (setf (tspi-err c) (logior (tspi-err c) #x180))
-             (setf (aref (tspi-tx c) (mod (+ (tspi-txr c) (tspi-txn c)) +tspi-fifo+)) (dev-merge 0 v mask)
-                   (tspi-txn c) (+ (tspi-txn c) 1)))
-         (when (= (tspi-running c) 1) (tspi-run c)))
-        ((or (= off #x18) (= off #x1C) (= off #x188)) nil)  ; read only
-        (t (dev-store c off v mask)))
+  (tspi-reg-write c off v mask)
   (tspi-line c)
+  nil)
+
+(defun tspi-reset (c)
+  "the controller at its reset values ([T210TRM] 37.3), the FIFOs empty, no chip select active"
+  (declare (type tegra-spi c))
+  (dev-reset c)
+  (tspi-registers-reset c)
+  (setf (tspi-txr c) 0 (tspi-txn c) 0 (tspi-rxr c) 0 (tspi-rxn c) 0 (tspi-err c) 0 (tspi-running c) 0
+        (tspi-left c) 0 (tspi-done c) 0 (tspi-txw c) 0 (tspi-txk c) 0 (tspi-rxk c) 0 (tspi-rxw c) 0)
+  (spi-deselect (tspi-bus c))
   nil)

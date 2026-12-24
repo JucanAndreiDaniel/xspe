@@ -1,6 +1,5 @@
 ;;;; gm20b.lisp - Tegra X1's GPU, the GM20B: its register window (BAR0): its identity and its GPC PLL.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; The GPU's MMIO is 5700_0000h-5FFF_FFFFh ([T210TRM] 2.1, the GART
 ;;;; region and its note 1); Horizon's nvservices maps two 16 MiB windows of
@@ -131,20 +130,14 @@
 (defconstant +gm20b-boot0+ #x12B000A1)
 
 (defmacro tgm20b-word (off) `(dev-dma-read32 (+ +gm20b-bar0+ ,off)))
+(defmacro tgm20b-set (off v) `(dev-dma-write32 (+ +gm20b-bar0+ ,off) ,v))
+(defsetf tgm20b-word tgm20b-set)        ; a register is its word of guest memory
 
-(defun tgm20b-ptop (off)
-  "PTOP's word at byte offset OFF (2_2400h-2_27FFh), and 2390h PBDMA_MAP(0); 0 for one not described"
-  (declare (type u32 off))
-  (cond ((= off #x22430) 1) ((= off #x22434) 2) ((= off #x22438) 1)
-        ((= off #x22450) 1) ((= off #x22454) 1) ((= off #x2245C) 2)
-        ;; GR: ENUM (chained) engine 0 runlist 0 intr 12 reset 12; ENGINE_TYPE 0
-        ((= off #x22700) (logior #x80000000 (ash 0 26) (ash 0 21) (ash 12 15) (ash 12 9) #x3C 2))
-        ((= off #x22704) 3)
-        ;; CE2: ENUM (chained) engine 1 runlist 0 reset 21 (no intr); ENGINE_TYPE 3
-        ((= off #x22708) (logior #x80000000 (ash 1 26) (ash 0 21) (ash 21 9) #x34 2))
-        ((= off #x2270C) (logior (ash 3 2) 3))
-        ((= off #x2390) 1)
-        (t 0)))
+(defun tgm20b-store (off v mask)
+  "the lanes MASK selects of V written to the word at byte offset OFF"
+  (declare (type u32 off v mask))
+  (tgm20b-set off (dev-merge (tgm20b-word off) v mask))
+  nil)
 
 (defun tgm20b-ptop-p (off)
   (declare (type u32 off))
@@ -158,37 +151,112 @@
 (declaim (type u64 *gm20b-timer*))
 (defparameter *gm20b-timer* 0)
 
-(defun tgm20b-read (off)
-  "the word at byte offset OFF of BAR0 (24 bits, aligned)"
-  (declare (type u32 off))
-  (let ((v (tgm20b-word off)))
-    (cond ((or (= off 0) (= off #xA8)) +gm20b-boot0+)
-          ((= off #x110) (logand (tgm20b-word #x100) (tgm20b-word #x140)))
-          ((or (= off #x144) (= off #x148)) (tgm20b-word #x140))
-          ((= off #x9400)
-           (setq *gm20b-timer* (wrap 64 (+ *gm20b-timer* 1000)))
-           (ldb (byte 32 0) *gm20b-timer*))
-          ((= off #x9410) (ldb (byte 32 32) *gm20b-timer*))
-          ((tgm20b-ptop-p off) (tgm20b-ptop off))
-          ((= off #x137000)
-           (let ((lock (and (logbitp 0 v) (not (logbitp 1 v)) (not (logbitp 4 v)))))
-             (logior (logand v (lognot (ash 1 17))) (if lock (ash 1 17) 0))))
-          ((= off #x137014)
-           (logior (logand v #x7FFFFFFF) (ash (ldb (byte 1 30) v) 31)))
-          ((= off #x1328A0)
-           (logior (logand v (lognot (ash 1 24))) (ash (ldb (byte 1 31) (tgm20b-word #x13701C)) 24)))
-          ((or (= off #x70000) (= off #x70004) (= off #x7000C) (= off #x70010)) (logand v (lognot 3)))
-          ((= off #x100CD0) (logand v (lognot 4)))
-          ((= off #x100C80) (logior (logand v (lognot #xFF8000)) #x88000))
+;;; ---- BAR0's registers ----------------------------------------------------------------------------
+;; The rest of BAR0 is memory; PTOP's words that are not listed read 0 and drop writes.
+(defdevice tgm20b :size #x1000000 :width 32 :lanes t :aligned t
+  :rest (if (tgm20b-ptop-p off) 0 (tgm20b-word off))
+  :rest-write ((unless (tgm20b-ptop-p off) (tgm20b-store off v mask))))
+
+;; NV_PMC_BOOT_0 (0h; A8h reads the same): read only
+(defdevreg tgm20b pmc-boot-0 #x0 :access :ro :read +gm20b-boot0+)
+(defdevreg tgm20b pmc-boot-0-a8 #xA8 :access :ro :read +gm20b-boot0+)
+;; NV_PMC_INTR_0 (110h), EN_SET_0 (144h), EN_CLEAR_0 (148h), UNVERIFIED on GM20B; 140h is the enable word
+(defdevreg tgm20b pmc-intr-0 #x110 :access :ro :read (logand (tgm20b-word #x100) (tgm20b-word #x140)))
+(defdevreg tgm20b pmc-intr-en-set-0 #x144 :access :ro :read (tgm20b-word #x140)
+  :write ((tgm20b-set #x140 (logior (tgm20b-word #x140) v))))
+(defdevreg tgm20b pmc-intr-en-clear-0 #x148 :access :ro :read (tgm20b-word #x140)
+  :write ((tgm20b-set #x140 (logand (tgm20b-word #x140) (lognot v)))))
+;; the timer: a read of TIME_0 advances it, TIME_1 is its high word
+(defdevreg tgm20b ptimer-time-0 #x9400 :access :ro :read-acts t
+  :read (progn (setq *gm20b-timer* (wrap 64 (+ *gm20b-timer* 1000))) (ldb (byte 32 0) *gm20b-timer*))
+  :write ((tgm20b-store off v mask)))
+(defdevreg tgm20b ptimer-time-1 #x9410 :access :ro :read (ldb (byte 32 32) *gm20b-timer*)
+  :write ((tgm20b-store off v mask)))
+
+;; PTOP (read only) and PBDMA_MAP(0)
+(defdevreg tgm20b ptop-num-gpcs       #x22430 :access :ro :read 1)
+(defdevreg tgm20b ptop-tpc-per-gpc    #x22434 :access :ro :read 2)
+(defdevreg tgm20b ptop-num-fbps       #x22438 :access :ro :read 1)
+(defdevreg tgm20b ptop-ltc-per-fbp    #x22450 :access :ro :read 1)
+(defdevreg tgm20b ptop-num-ltcs       #x22454 :access :ro :read 1)
+(defdevreg tgm20b ptop-slices-per-ltc #x2245C :access :ro :read 2)
+;; DEVICE_INFO: GR: ENUM (chained) engine 0 runlist 0 intr 12 reset 12; ENGINE_TYPE 0.
+;; CE2: ENUM (chained) engine 1 runlist 0 reset 21 (no intr); ENGINE_TYPE 3
+(defdevreg tgm20b ptop-gr-enum #x22700 :access :ro :read (logior #x80000000 (ash 0 26) (ash 0 21) (ash 12 15) (ash 12 9) #x3C 2))
+(defdevreg tgm20b ptop-gr-type #x22704 :access :ro :read 3)
+(defdevreg tgm20b ptop-ce2-enum #x22708 :access :ro :read (logior #x80000000 (ash 1 26) (ash 0 21) (ash 21 9) #x34 2))
+(defdevreg tgm20b ptop-ce2-type #x2270C :access :ro :read (logior (ash 3 2) 3))
+(defdevreg tgm20b pbdma-map-0 #x2390 :access :ro :read 1)
+
+;; the flushes: PENDING (0) and OUTSTANDING (1) read 0
+(defdevreg tgm20b flush-fb-flush             #x70000 :place (tgm20b-word #x70000)
+  :read (logand (devreg tgm20b flush-fb-flush) (lognot 3)))
+(defdevreg tgm20b flush-l2-system-invalidate #x70004 :place (tgm20b-word #x70004)
+  :read (logand (devreg tgm20b flush-l2-system-invalidate) (lognot 3)))
+(defdevreg tgm20b flush-l2-clean-comptags    #x7000C :place (tgm20b-word #x7000C)
+  :read (logand (devreg tgm20b flush-l2-clean-comptags) (lognot 3)))
+(defdevreg tgm20b flush-l2-flush-dirty       #x70010 :place (tgm20b-word #x70010)
+  :read (logand (devreg tgm20b flush-l2-flush-dirty) (lognot 3)))
+;; MMU_CTRL: PRI_FIFO_EMPTY (15) 1, PRI_FIFO_SPACE (23:16) 8. MMU_VPR_INFO: FETCH (2) 0
+(defdevreg tgm20b mmu-ctrl #x100C80 :place (tgm20b-word #x100C80)
+  :read (logior (logand (devreg tgm20b mmu-ctrl) (lognot #xFF8000)) #x88000))
+(defdevreg tgm20b mmu-vpr-info #x100CD0 :place (tgm20b-word #x100CD0)
+  :read (logand (devreg tgm20b mmu-vpr-info) (lognot 4)))
+
 ;; the PRI ring master: a command done at once, the ring connected, the stations PTOP counts
-          ((= off #x12004C) (logand v (lognot #x3F)))
-          ((= off #x120050) (logior v 1))
-          ((= off #x12006C) +gm20b-ring-ltcs+)
-          ((= off #x120074) +gm20b-ring-fbps+)
-          ((= off #x120078) +gm20b-ring-gpcs+)
-          ;; FECS's ARB_CTX_CMD: the arbiter's command (4:0) done at once
-          ((= off #x409A10) (logand v (lognot #x1F)))
-          (t v))))
+(defdevreg tgm20b ringmaster-command #x12004C :place (tgm20b-word #x12004C)
+  :read (logand (devreg tgm20b ringmaster-command) (lognot #x3F)))
+(defdevreg tgm20b ringmaster-start-results #x120050 :place (tgm20b-word #x120050)
+  :read (logior (devreg tgm20b ringmaster-start-results) 1))
+(defdevreg tgm20b ringmaster-enum-ltc #x12006C :access :ro :read +gm20b-ring-ltcs+ :write ((tgm20b-store off v mask)))
+(defdevreg tgm20b ringmaster-enum-fbp #x120074 :access :ro :read +gm20b-ring-fbps+ :write ((tgm20b-store off v mask)))
+(defdevreg tgm20b ringmaster-enum-gpc #x120078 :access :ro :read +gm20b-ring-gpcs+ :write ((tgm20b-store off v mask)))
+
+;; the GPC PLL: LOCK (17) while ENABLE (0) is set, IDDQ (1) clear and LOCK_DET_OFF (4) clear
+(defdevreg tgm20b gpcpll-cfg #x137000 :place (tgm20b-word #x137000)
+  :read (let* ((cfg (devreg tgm20b gpcpll-cfg))
+               (lock (and (logbitp 0 cfg) (not (logbitp 1 cfg)) (not (logbitp 4 cfg)))))
+          (logior (logand cfg (lognot (ash 1 17))) (if lock (ash 1 17) 0))))
+;; GPCPLL_DVFS1: DFS_CAL_DONE (31) reads as EN_DFS_CAL (30)
+(defdevreg tgm20b gpcpll-dvfs1 #x137014 :place (tgm20b-word #x137014)
+  :read (let ((dvfs (devreg tgm20b gpcpll-dvfs1)))
+          (logior (logand dvfs #x7FFFFFFF) (ash (ldb (byte 1 30) dvfs) 31))))
+;; PLL_DYNRAMP_DONE_SYNCED (24) reads as GPCPLL_NDIV_SLOWDOWN's (13_701Ch) EN_DYNRAMP (31)
+(defdevreg tgm20b gpc-bcast-ndiv-slowdown-debug #x1328A0 :place (tgm20b-word #x1328A0)
+  :read (logior (logand (devreg tgm20b gpc-bcast-ndiv-slowdown-debug) (lognot (ash 1 24)))
+                (ash (ldb (byte 1 31) (tgm20b-word #x13701C)) 24)))
+
+;; the PMU Falcon's CPUCTL: STARTCPU (1), its firmware in HLE (the header): halted at once, MAILBOX0 0 (success)
+(defdevreg tgm20b pmu-falcon-cpuctl #x10A100 :place (tgm20b-word #x10A100)
+  :write ((when (logbitp 1 written)
+            (say 2 "tegra gm20b: the PMU Falcon started at " (hex (tgm20b-word #x10A104) 5)
+                 ": its firmware answered in HLE (halted, MAILBOX0 0)")
+            (tgm20b-set #x10A100 #x10)
+            (tgm20b-set #x10A040 0))))
+
+;; FECS: MAILBOX_CLEAR(i), MAILBOX_SET(i) clear and set bits of MAILBOX(i) (800h + 4i)
+(defdevreg tgm20b fecs-mailbox-clear (#x409840 :count 16) :place (tgm20b-word (+ #x409840 (* 4 i)))
+  :write ((tgm20b-set (+ #x409800 (* 4 i)) (logand (tgm20b-word (+ #x409800 (* 4 i))) (lognot written)))))
+(defdevreg tgm20b fecs-mailbox-set (#x4098C0 :count 16) :place (tgm20b-word (+ #x4098C0 (* 4 i)))
+  :write ((tgm20b-set (+ #x409800 (* 4 i)) (logior (tgm20b-word (+ #x409800 (* 4 i))) written))))
+;; FECS started (CPUCTL or CPUCTL_ALIAS STARTCPU): its firmware's handshake, InitComplete in MAILBOX(0)
+(defun tgm20b-fecs-start ()
+  (say 2 "tegra gm20b: FECS started: its firmware answered in HLE")
+  (tgm20b-set #x409100 #x10)
+  (tgm20b-set #x409130 #x10)
+  (tgm20b-set #x409800 1))
+(defdevreg tgm20b fecs-cpuctl #x409100 :place (tgm20b-word #x409100)
+  :write ((when (logbitp 1 written) (tgm20b-fecs-start))))
+(defdevreg tgm20b fecs-cpuctl-alias #x409130 :place (tgm20b-word #x409130)
+  :write ((when (logbitp 1 written) (tgm20b-fecs-start))))
+;; METHOD_PUSH: the method (11:0) is answered at once
+(defdevreg tgm20b fecs-method-push #x409504 :place (tgm20b-word #x409504)
+  :write ((tgm20b-fecs-method (logand (tgm20b-word #x409504) #xFFF))))
+;; ARB_CTX_CMD: the arbiter's command (4:0) done at once
+(defdevreg tgm20b fecs-arb-ctx-cmd #x409A10 :place (tgm20b-word #x409A10)
+  :read (logand (devreg tgm20b fecs-arb-ctx-cmd) (lognot #x1F)))
+
+(define-device-access tgm20b)           ; TGM20B-READ (off), TGM20B-WRITE (off word mask)
 
 ;;; ---- FECS's firmware (HLE) ----------------------------------------------------------------------
 ;; the sizes of the context images FECS's discover methods answer: *unverified*, the model's choice (no
@@ -197,8 +265,6 @@
 (defconstant +gm20b-zcull-size+ #x1000)
 (defconstant +gm20b-pm-size+ #x10000)
 (defconstant +gm20b-reglist-size+ #x1000)
-
-(defmacro tgm20b-set (off v) `(dev-dma-write32 (+ +gm20b-bar0+ ,off) ,v))
 
 ;;; ---- BAR1 ----------------------------------------------------------------------------------------
 
@@ -263,37 +329,6 @@
   (declare (type tegra-mc m) (type u64 off) (type u32 v mask))
   (let ((pa (tgm20b-bar1-pa m off)))
     (unless (= pa +gm20b-bar1-none+) (dev-dma-write32 pa (dev-merge (dev-dma-read32 pa) v mask))))
-  nil)
-
-(defun tgm20b-write (off v mask)
-  "the lanes MASK selects of V to byte offset OFF of BAR0 (NV_PMC_BOOT_0 read only)"
-  (declare (type u32 off v mask))
-  (cond
-    ;; NV_PMC_INTR_EN_SET_0 / CLEAR_0 (144h / 148h, UNVERIFIED on GM20B)
-    ((= off #x144) (tgm20b-set #x140 (logior (tgm20b-word #x140) (logand v mask))))
-    ((= off #x148) (tgm20b-set #x140 (logand (tgm20b-word #x140) (lognot (logand v mask)))))
-    ((not (or (= off 0) (= off #xA8) (= off #x110) (tgm20b-ptop-p off)))
-     (let ((pa (+ +gm20b-bar0+ off)))
-       (dev-dma-write32 pa (dev-merge (dev-dma-read32 pa) v mask)))))
-  (cond
-    ;; the PMU Falcon's STARTCPU: its firmware in HLE (the header): halted at once, MAILBOX0 0 (success)
-    ((and (= off #x10A100) (logbitp 1 (logand v mask)))
-     (say 2 "tegra gm20b: the PMU Falcon started at " (hex (tgm20b-word #x10A104) 5)
-          ": its firmware answered in HLE (halted, MAILBOX0 0)")
-     (tgm20b-set #x10A100 #x10)
-     (tgm20b-set #x10A040 0))
-    ;; FECS: MAILBOX_CLEAR(i), MAILBOX_SET(i) clear and set bits of MAILBOX(i)
-    ((and (>= off #x409840) (< off #x409880))
-     (tgm20b-set (- off #x40) (logand (tgm20b-word (- off #x40)) (lognot (logand v mask)))))
-    ((and (>= off #x4098C0) (< off #x409900))
-     (tgm20b-set (- off #xC0) (logior (tgm20b-word (- off #xC0)) (logand v mask))))
-    ;; FECS started (CPUCTL or CPUCTL_ALIAS STARTCPU): its firmware's handshake, InitComplete in MAILBOX(0)
-    ((and (or (= off #x409100) (= off #x409130)) (logbitp 1 (logand v mask)))
-     (say 2 "tegra gm20b: FECS started: its firmware answered in HLE")
-     (tgm20b-set #x409100 #x10)
-     (tgm20b-set #x409130 #x10)
-     (tgm20b-set #x409800 1))
-    ((= off #x409504) (tgm20b-fecs-method (logand (tgm20b-word #x409504) #xFFF))))
   nil)
 
 (defun tgm20b-fecs-method (adr)

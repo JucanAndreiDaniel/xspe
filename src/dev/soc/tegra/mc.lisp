@@ -1,6 +1,5 @@
 ;;;; mc.lisp - Tegra's memory controller (MC) and external memory controller (EMC) with its DRAM's mode registers.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; MC: the arbiter between the SoC's clients and DRAM. [HEKATE] bdk/mem/mc.c
 ;;;; and mc_t210.h (the T210 TRM "MC", not read here: *unverified* beyond
@@ -69,47 +68,69 @@
   (setf (tmc-tlb-flushes m) 0 (tmc-ptc-flushes m) 0 (dev-irq m) 0)
   nil)
 
-(defun tmc-read (m off)
-  (declare (type tegra-mc m) (type u32 off))
-  (cond ((= off #x20) (aref (tmc-ptb m) (ldb (byte 7 0) (dev-reg m #x1C))))
-        ;; CLIENT_HOTRESET_STATUS: bits 31-29, 22, 20-17, 15, 14, 11, 9-6, 3-0 ([T210TRM] 18.11.1.57)
-        ((= off #x204) #xE05ECBCF)
-        ;; CLIENT_HOTRESET_STATUS_1: bits 13-11, 8-5, 2-0 ([T210TRM] 18.11.1.115)
-        ((= off #x974) #x39E7)
-        ((= off #xAA8) (logand (dev-read m off) #x7FFFFFFF))
-        ((= off #xAAC) (logior (dev-read m off) #x80000000))
-        (t (dev-read m off))))
+(defun tmc-update-tlb (m)
+  (declare (type tegra-mc m))
+  (setf (tmc-tlb-flushes m) (wrap 32 (+ (tmc-tlb-flushes m) 1))))
+
+(defun tmc-update-ptc (m)
+  (declare (type tegra-mc m))
+  (setf (tmc-ptc-flushes m) (wrap 32 (+ (tmc-ptc-flushes m) 1))))
 
 ;; The carve-outs' locks: a REG_CTRL whose bit 0 set disables the writes to its registers ([HEKATE] bdk/mem/mc_t210.h and
 ;; [AMS] tegra_mc.hpp: the offsets and WRITE_ACCESS; that a set one stays set until the reset is *unverified*).
 ;; EMEM_CFG_ACCESS_CTRL (664h) is no lock of these; what it stops is not described
-(defun tmc-lock-of (off)
-  "the REG_CTRL that locks the MC register at OFF, or 0: VIDEO_PROTECT's, IRAM_BOM and _TOM's, SEC_CARVEOUT's, MTS_CARVEOUT's"
-  (declare (type u32 off))
-  (case off
-    ((#x648 #x64C #x978 #x650) #x650)
-    ((#x65C #x660 #x964) #x964)
-    ((#x670 #x674 #x9D4 #x678) #x678)
-    ((#x9A0 #x9A4 #x9A8 #x9AC) #x9AC)
-    (t 0)))
+(defun tmc-locked-store (m ctrl off v mask)
+  "the write of a carve-out's register at OFF, nothing while bit 0 of its REG_CTRL at CTRL is set"
+  (declare (type tegra-mc m) (type u32 ctrl off v mask))
+  (unless (logbitp 0 (dev-reg m ctrl))
+    (dev-store m off v mask)))
+
+(defdevice tmc :size #x4000 :order :le :lanes t :aligned t :state (tegra-mc m :declared t) :with ((ns u32))
+  :rest (dev-read m off) :rest-write ((dev-store m off v mask)))
+
+(defdevreg tmc intstatus      #x000 :place (dev-reg m #x000) :fields ((pending 0 32 :w1c)) :write ((tmc-update-irq m)))
+(defdevreg tmc intmask        #x004 :place (dev-reg m #x004) :write ((tmc-update-irq m)))
+(defdevreg tmc err-status     #x008 :access :ro :place (dev-reg m #x008))
+(defdevreg tmc err-adr        #x00C :access :ro :place (dev-reg m #x00C))
+(defdevreg tmc smmu-ptb-data  #x020 :place (aref (tmc-ptb m) (ldb (byte 7 0) (dev-reg m #x01C))))
+(defdevreg tmc smmu-tlb-flush #x030 :place (dev-reg m #x030) :write ((tmc-update-tlb m)))
+(defdevreg tmc smmu-ptc-flush-0 #x034 :place (dev-reg m #x034) :write ((tmc-update-ptc m)))
+(defdevreg tmc smmu-ptc-flush-1 #x9B8 :place (dev-reg m #x9B8) :write ((tmc-update-ptc m)))
+;; TZDRAM: its base (SECURITY_CFG0, bits 31-20), size (CFG1) and base above 4 GiB (CFG3), the secure world's to write
+(defdevreg tmc security-cfg0  #x070 :access :wo :keep 0 :write ((when (= ns 0) (dev-store m off v mask))))
+(defdevreg tmc security-cfg1  #x074 :access :wo :keep 0 :write ((when (= ns 0) (dev-store m off v mask))))
+(defdevreg tmc security-cfg3  #x9BC :access :wo :keep 0 :write ((when (= ns 0) (dev-store m off v mask))))
+;; CLIENT_HOTRESET_STATUS: bits 31-29, 22, 20-17, 15, 14, 11, 9-6, 3-0 ([T210TRM] 18.11.1.57)
+(defdevreg tmc client-hotreset-status   #x204 :place (dev-reg m #x204) :read #xE05ECBCF)
+;; CLIENT_HOTRESET_STATUS_1: bits 13-11, 8-5, 2-0 ([T210TRM] 18.11.1.115)
+(defdevreg tmc client-hotreset-status-1 #x974 :place (dev-reg m #x974) :read #x39E7)
+(defdevreg tmc gpu-asid       #xAA8 :place (dev-reg m #xAA8) :read (logand (dev-reg m #xAA8) #x7FFFFFFF))
+(defdevreg tmc gpub-asid      #xAAC :place (dev-reg m #xAAC) :read (logior (dev-reg m #xAAC) #x80000000))
+;; the carve-outs, each group behind its REG_CTRL
+(defdevreg tmc video-protect-bom      #x648 :access :wo :keep 0 :write ((tmc-locked-store m #x650 off v mask)))
+(defdevreg tmc video-protect-size-mb  #x64C :access :wo :keep 0 :write ((tmc-locked-store m #x650 off v mask)))
+(defdevreg tmc video-protect-bom-adr-hi #x978 :access :wo :keep 0 :write ((tmc-locked-store m #x650 off v mask)))
+(defdevreg tmc video-protect-reg-ctrl #x650 :access :wo :keep 0 :write ((tmc-locked-store m #x650 off v mask)))
+(defdevreg tmc iram-bom               #x65C :access :wo :keep 0 :write ((tmc-locked-store m #x964 off v mask)))
+(defdevreg tmc iram-tom               #x660 :access :wo :keep 0 :write ((tmc-locked-store m #x964 off v mask)))
+(defdevreg tmc iram-reg-ctrl          #x964 :access :wo :keep 0 :write ((tmc-locked-store m #x964 off v mask)))
+(defdevreg tmc sec-carveout-bom       #x670 :access :wo :keep 0 :write ((tmc-locked-store m #x678 off v mask)))
+(defdevreg tmc sec-carveout-size-mb   #x674 :access :wo :keep 0 :write ((tmc-locked-store m #x678 off v mask)))
+(defdevreg tmc sec-carveout-adr-hi    #x9D4 :access :wo :keep 0 :write ((tmc-locked-store m #x678 off v mask)))
+(defdevreg tmc sec-carveout-reg-ctrl  #x678 :access :wo :keep 0 :write ((tmc-locked-store m #x678 off v mask)))
+(defdevreg tmc mts-carveout-bom       #x9A0 :access :wo :keep 0 :write ((tmc-locked-store m #x9AC off v mask)))
+(defdevreg tmc mts-carveout-size-mb   #x9A4 :access :wo :keep 0 :write ((tmc-locked-store m #x9AC off v mask)))
+(defdevreg tmc mts-carveout-adr-hi    #x9A8 :access :wo :keep 0 :write ((tmc-locked-store m #x9AC off v mask)))
+(defdevreg tmc mts-carveout-reg-ctrl  #x9AC :access :wo :keep 0 :write ((tmc-locked-store m #x9AC off v mask)))
+(define-device-access tmc :read tmc-register-read :write tmc-register-write :reset tmc-registers-reset)
+
+(defun tmc-read (m off)
+  (declare (type tegra-mc m) (type u32 off))
+  (tmc-register-read m 0 off))
 
 (defun tmc-write-ns (m off v mask ns)
   (declare (type tegra-mc m) (type u32 off v mask ns))
-  (cond ((= off #x00) (dev-w1c m off v mask) (tmc-update-irq m))
-        ((= off #x04) (dev-store m off v mask) (tmc-update-irq m))
-        ((or (= off #x08) (= off #x0C)) nil)
-        ((= off #x20)
-         (let ((i (ldb (byte 7 0) (dev-reg m #x1C))))
-           (setf (aref (tmc-ptb m) i) (dev-merge (aref (tmc-ptb m) i) v mask))))
-        ((= off #x30) (dev-store m off v mask) (setf (tmc-tlb-flushes m) (wrap 32 (+ (tmc-tlb-flushes m) 1))))
-        ((or (= off #x34) (= off #x9B8))
-         (dev-store m off v mask)
-         (setf (tmc-ptc-flushes m) (wrap 32 (+ (tmc-ptc-flushes m) 1))))
-        ;; TZDRAM: its base (SECURITY_CFG0, bits 31-20), size (CFG1) and base above 4 GiB (CFG3), the secure world's to write
-        ((or (= off #x070) (= off #x074) (= off #x9BC)) (when (= ns 0) (dev-store m off v mask)))
-        ;; a carve-out whose lock is set takes no write, its lock neither
-        ((and (/= (tmc-lock-of off) 0) (logbitp 0 (dev-reg m (tmc-lock-of off)))) nil)
-        (t (dev-store m off v mask)))
+  (tmc-register-write m ns off v mask)
   nil)
 
 (defun tmc-write (m off v mask)
@@ -254,29 +275,31 @@
         ((= n 8) #x10)
         (t 0)))
 
-(defun temc-read (e off)
-  "the DRAM interface settled at once: INTSTATUS (00h) CLKCHANGE_COMPLETE (4); EMC_STATUS (2B4h) no timing
-   update stalled (23), no power-down (5:4), no self-refresh (9:8), the request FIFO empty (0); DIG_DLL_STATUS
-   (2C4h) the DLL locked (15) and its lock done (17) ([HEKATE] modules/hekate_libsys_minerva waits on these)"
-  (declare (type tegra-emc e) (type u32 off))
-  (cond ((= off #xEC)
-         (let ((v (dev-reg e off)))
-           (dev-clear-bits e #x2B4 (ash 1 20))
-           v))
-        ((= off #x28) 0)
-        ((= off #x00) (logior (dev-read e off) #x10))
-        ((= off #x2B4) (logior (logand (dev-read e off) (lognot (logior (ash 1 23) #x330))) 1))
-        ((= off #x2C4) (logior (dev-read e off) #x28000))
-        (t (dev-read e off))))
+(defun temc-take-mrr (e)
+  "a read of MRR gives its data and clears EMC_STATUS's MRR_DIVLD"
+  (declare (type tegra-emc e))
+  (let ((v (dev-reg e #xEC)))
+    (dev-clear-bits e #x2B4 (ash 1 20))
+    v))
 
-(defun temc-write (e off v mask)
-  (declare (type tegra-emc e) (type u32 off v mask))
-  (cond ((= off #xEC)
-         (let ((w (dev-merge (dev-reg e off) v mask)))
-           (setf (dev-reg e off) (logior (logand w #xFFFF0000) (temc-mode-register (ldb (byte 8 16) w))))
-           (dev-set-bits e #x2B4 (ash 1 20))))
-        ((= off #x2B4) nil)
-        ((= off #x00) (dev-w1c e off v mask) (temc-update-irq e))
-        ((= off #x04) (dev-store e off v mask) (temc-update-irq e))
-        (t (dev-store e off v mask)))
-  nil)
+(defun temc-do-mrr (e w)
+  "a write W of MRR: the mode register it names read into its data, MRR_DIVLD set"
+  (declare (type tegra-emc e) (type u32 w))
+  (setf (dev-reg e #xEC) (logior (logand w #xFFFF0000) (temc-mode-register (ldb (byte 8 16) w))))
+  (dev-set-bits e #x2B4 (ash 1 20)))
+
+;; The DRAM interface is settled at once: INTSTATUS (00h) CLKCHANGE_COMPLETE (4); EMC_STATUS (2B4h) no timing update
+;; stalled (23), no power-down (5:4), no self-refresh (9:8), the request FIFO empty (0); DIG_DLL_STATUS (2C4h) the DLL
+;; locked (15) and its lock done (17) ([HEKATE] modules/hekate_libsys_minerva waits on these)
+(defdevice temc :size #x4000 :order :le :lanes t :aligned t :state (tegra-emc e :declared t)
+  :rest (dev-read e off) :rest-write ((dev-store e off v mask)))
+
+(defdevreg temc intstatus       #x000 :place (dev-reg e #x000) :read (logior (dev-reg e #x000) #x10)
+  :fields ((pending 0 32 :w1c)) :write ((temc-update-irq e)))
+(defdevreg temc intmask         #x004 :place (dev-reg e #x004) :write ((temc-update-irq e)))
+(defdevreg temc timing-control  #x028 :place (dev-reg e #x028) :read 0)
+(defdevreg temc mrr             #x0EC :place (dev-reg e #x0EC) :read-acts t :read (temc-take-mrr e) :write ((temc-do-mrr e v)))
+(defdevreg temc emc-status      #x2B4 :access :ro :place (dev-reg e #x2B4)
+  :read (logior (logand (dev-reg e #x2B4) (lognot (logior (ash 1 23) #x330))) 1))
+(defdevreg temc dig-dll-status  #x2C4 :place (dev-reg e #x2C4) :read (logior (dev-reg e #x2C4) #x28000))
+(define-device-access temc :read temc-read :write temc-write :reset temc-registers-reset)

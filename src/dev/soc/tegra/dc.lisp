@@ -72,8 +72,6 @@
 
 (defmacro tdc-r (d n) `(dev-reg ,d (* 4 ,n)))
 
-(defun tdc-window-reg-p (n) (declare (type u32 n)) (and (>= n #x700) (< n #x900)))
-
 (defun tdc-first-window (d)
   "the first window the header selects, 0 (A) when none"
   (declare (type tegra-dc d))
@@ -134,75 +132,80 @@
   (setf (dev-irq d) (if (/= 0 (logand (tdc-r d #x37) (tdc-r d #x39))) 1 0))
   nil)
 
-(defun tdc-direct-win (n)
-  "the window index 0..2 for direct window alias word offsets (0xA00..0xFFF), or 4 if none (UNVERIFIED)"
-  (declare (type u32 n))
-  (cond ((and (>= n #xA00) (< n #xC00)) 0)
-        ((and (>= n #xC00) (< n #xE00)) 1)
-        ((and (>= n #xE00) (< n #x1000)) 2)
-        (t 4)))
+;;; ---- the registers -----------------------------------------------------------------------
+;;; A window's registers, words 700h-8FFh, are those of the windows that the header selects; the words A00h-FFFh
+;;; show windows A, B and C directly (UNVERIFIED), of each 200h words the ones from 180h (700h on) and 1C0h (800h on)
 
-(defun tdc-direct-reg (n)
-  "map direct window offset (0xA00..0xFFF) to canonical 0x700..0x8FF window register, or 0 if unmapped"
-  (declare (type u32 n))
-  (let ((sub (logand n #x1FF)))
-    (declare (type u32 sub))
-    (cond ((and (>= sub #x180) (<= sub #x199)) (+ #x700 (- sub #x180)))
-          ((and (>= sub #x1C0) (<= sub #x1F9)) (+ #x800 (- sub #x1C0)))
-          (t 0))))
+(defun tdc-window-word (d k)
+  "window register word K (windows of +DC-WIN-WORDS+ each) as CMD_STATE_ACCESS reads it: active with
+   READ_MUX_ACTIVE_MODE (bit 1), else assembly"
+  (declare (type tegra-dc d) (type u32 k))
+  (if (= (logand (tdc-r d #x40) 2) 2) (aref (tdc-act d) k) (aref (tdc-asm d) k)))
 
-(defun tdc-read (d off)
-  (declare (type tegra-dc d) (type u32 off))
-  (let* ((n (ash off -2))
-         (dw (tdc-direct-win n))
-         (dr (if (< dw 4) (tdc-direct-reg n) 0))
-         ;; CMD_STATE_ACCESS (40h) READ_MUX (bit 0): 1 assembly, 0 active; defaults assembly when 40h=0?
-         ;; Note: READ_MUX=0 reads active when CMD_STATE_ACCESS bit 1 (READ_MUX_ACTIVE_MODE) or READ_MUX=1 reads assembly
-         (use-act (and (logbitp 0 (tdc-r d #x40)) nil)))
-    (declare (ignore use-act))
-    (cond ((tdc-window-reg-p n)
-           (let ((idx (+ (* (tdc-first-window d) +dc-win-words+) (- n #x700))))
-             (if (= (logand (tdc-r d #x40) 2) 2) (aref (tdc-act d) idx) (aref (tdc-asm d) idx))))
-          ((and (< dw 4) (/= dr 0))
-           (let ((idx (+ (* dw +dc-win-words+) (- dr #x700))))
-             (if (= (logand (tdc-r d #x40) 2) 2) (aref (tdc-act d) idx) (aref (tdc-asm d) idx))))
-          (t (dev-read d off)))))
-
-(defun tdc-write (d off v mask)
-  (declare (type tegra-dc d) (type u32 off v mask))
-  (let* ((n (ash off -2))
-         (dw (tdc-direct-win n))
-         (dr (if (< dw 4) (tdc-direct-reg n) 0)))
-    (cond ((tdc-window-reg-p n)
-           (let ((h (ldb (byte 4 4) (tdc-r d #x42))))
-             (dotimes (w 4)
-               (when (logbitp w h)
-                 (let ((i (+ (* w +dc-win-words+) (- n #x700))))
-                   (setf (aref (tdc-asm d) i) (dev-merge (aref (tdc-asm d) i) v mask)))))))
-          ((and (< dw 4) (/= dr 0))
-           (let ((i (+ (* dw +dc-win-words+) (- dr #x700))))
-             (setf (aref (tdc-asm d) i) (dev-merge (aref (tdc-asm d) i) v mask))))
-          ((= n #x01)
-           ;; CMD_GENERAL_INCR_SYNCPT_CNTRL: SYNCPT_SOFT_RESET (bit 0) clears waiting FIFO and self-clears (UNVERIFIED)
-           (let ((w (dev-merge (tdc-r d #x01) v mask)))
-             (when (logbitp 0 w)
-               (setf (tdc-spt-n d) 0)
-               (dotimes (i 16) (setf (aref (tdc-spt d) i) 0)))
-             (setf (tdc-r d #x01) (logand w (lognot 1)))))
-          ((or (= n #x02) (= n #x0A) (= n #x12) (= n #x1A)) (dev-w1c d off v mask))
-          ((= n #x37) (dev-w1c d off v mask) (tdc-update-irq d))
-          ((= n #x41)
-           (let ((w (dev-merge 0 v mask)))
-             (dotimes (k 4)
-               (when (logbitp (+ k 1) w)
-                 (dotimes (i +dc-win-words+)
-                   (setf (aref (tdc-act d) (+ (* k +dc-win-words+) i)) (aref (tdc-asm d) (+ (* k +dc-win-words+) i))))))
-             ;; the requests are taken at once: they read 0, the update bits stay
-             (setf (tdc-r d #x41) (logand w (lognot #x9F)))
-             (tdc-scanout d)))
-          (t (dev-store d off v mask)
-             (when (or (= n #x32) (= n #x39)) (tdc-scanout d) (tdc-update-irq d)))))
+(defun tdc-window-write (d k v mask)
+  "assembly register word K written"
+  (declare (type tegra-dc d) (type u32 k v mask))
+  (setf (aref (tdc-asm d) k) (dev-merge (aref (tdc-asm d) k) v mask))
   nil)
+
+(defun tdc-selected-write (d i v mask)
+  "window register I written through the header: every window that it selects"
+  (declare (type tegra-dc d) (type u32 i v mask))
+  (let ((h (ldb (byte 4 4) (tdc-r d #x42))))
+    (dotimes (w 4)
+      (when (logbitp w h) (tdc-window-write d (+ (* w +dc-win-words+) i) v mask))))
+  nil)
+
+(defun tdc-syncpt-soft-reset (d)
+  "SYNCPT_SOFT_RESET: the waiting increments are dropped (UNVERIFIED)"
+  (declare (type tegra-dc d))
+  (setf (tdc-spt-n d) 0)
+  (dotimes (i 16) (setf (aref (tdc-spt d) i) 0))
+  nil)
+
+(defun tdc-state-control (d w)
+  "CMD_STATE_CONTROL written: the activation requests of W's windows taken at once, and the surface seen again"
+  (declare (type tegra-dc d) (type u32 w))
+  (dotimes (k 4)
+    (when (logbitp (+ k 1) w)
+      (dotimes (i +dc-win-words+)
+        (setf (aref (tdc-act d) (+ (* k +dc-win-words+) i)) (aref (tdc-asm d) (+ (* k +dc-win-words+) i))))))
+  ;; the requests read 0, the update bits stay
+  (setf (tdc-r d #x41) (logand w (lognot #x9F)))
+  (tdc-scanout d))
+
+(defun tdc-scanout-changed (d)
+  (declare (type tegra-dc d))
+  (tdc-scanout d)
+  (tdc-update-irq d))
+
+;; the other offsets are kept and no more (DEV-REG)
+(defdevice tdc :size #x40000 :width 32 :lanes t :state (tegra-dc d :declared t)
+  :rest (dev-read d off)
+  :rest-write ((dev-store d off v mask)))
+
+(defdevreg tdc general-syncpt-cntrl #x04 :place (tdc-r d #x01) :keep #xFFFFFFFE
+  :write ((when (logbitp 0 written) (tdc-syncpt-soft-reset d))))
+(defdevreg tdc general-syncpt-error #x08 :place (tdc-r d #x02) :fields ((latched 0 32 :w1c)))
+(defdevreg tdc win-a-syncpt-error   #x28 :place (tdc-r d #x0A) :fields ((latched 0 32 :w1c)))
+(defdevreg tdc win-b-syncpt-error   #x48 :place (tdc-r d #x12) :fields ((latched 0 32 :w1c)))
+(defdevreg tdc win-c-syncpt-error   #x68 :place (tdc-r d #x1A) :fields ((latched 0 32 :w1c)))
+(defdevreg tdc display-command      #xC8 :place (tdc-r d #x32) :write ((tdc-scanout-changed d)))
+(defdevreg tdc int-status           #xDC :place (tdc-r d #x37) :fields ((latched 0 32 :w1c))
+  :write ((tdc-update-irq d)))
+(defdevreg tdc int-enable           #xE4 :place (tdc-r d #x39) :write ((tdc-scanout-changed d)))
+(defdevreg tdc state-control        #x104 :keep 0 :read (tdc-r d #x41) :write ((tdc-state-control d written)))
+(defdevreg tdc window               (#x1C00 :count 512) :keep 0
+  :read (tdc-window-word d (+ (* (tdc-first-window d) +dc-win-words+) i))
+  :write ((tdc-selected-write d i written mask)))
+(defdevreg tdc direct-options       (#x2E00 :count (26 3) :stride (4 #x800)) :keep 0
+  :read (tdc-window-word d (+ (* i1 +dc-win-words+) i0))
+  :write ((tdc-window-write d (+ (* i1 +dc-win-words+) i0) written mask)))
+(defdevreg tdc direct-surface       (#x2F00 :count (58 3) :stride (4 #x800)) :keep 0
+  :read (tdc-window-word d (+ (* i1 +dc-win-words+) #x100 i0))
+  :write ((tdc-window-write d (+ (* i1 +dc-win-words+) #x100 i0) written mask)))
+
+(define-device-access tdc :read tdc-read :write tdc-write)
 
 (defun tdc-frame (d)
   "a frame's end: counted while the display runs, FRAME_END and V_BLANK latched; NC_DISPLAY stops after one frame (UNVERIFIED)"

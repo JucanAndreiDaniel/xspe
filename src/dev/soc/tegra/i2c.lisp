@@ -65,23 +65,6 @@
 
 (defmacro ti2c-r (c off) `(dev-reg ,c ,off))
 
-(defun ti2c-reset (c)
-  "reset the controller's registers, FIFOs, and attached slave table (T210 defaults per alula/tegra_slopemu i2c.c, UNVERIFIED)"
-  (declare (type tegra-i2c c))
-  (dev-reset c)
-  (setf (ti2c-r c #x20) #x00000004
-        (ti2c-r c #x6C) #x00190001
-        (ti2c-r c #x84) #x00090004)
-  (setf (ti2c-rxn c) 0 (ti2c-rxr c) 0 (ti2c-txn c) 0 (ti2c-stage c) 0 (ti2c-sent c) 0
-        (ti2c-open c) 0 (ti2c-cont c) 0 (ti2c-rleft c) 0 (ti2c-rsize c) 0 (dev-irq c) 0)
-  (dotimes (i 8) (setf (aref (ti2c-rx c) i) 0 (aref (ti2c-txq c) i) 0))
-  (dotimes (i 3) (setf (aref (ti2c-hdr c) i) 0))
-  (let ((bus (ti2c-bus c)))
-    (i2c-stop bus)
-    (dotimes (i +i2c-slaves+)
-      (setf (aref (i2c-addr bus) i) 0 (aref (i2c-kind bus) i) 0 (aref (i2c-ptr bus) i) 0)))
-  nil)
-
 (defun ti2c-noack (c)
   (declare (type tegra-i2c c))
   (setf (ti2c-r c #x1C) (logior (logand (ti2c-r c #x1C) (lognot #xF)) 1))
@@ -197,22 +180,6 @@
   (setf (dev-irq c) (if (/= 0 (logand (ti2c-status c) (ti2c-r c #x64))) 1 0))
   nil)
 
-(defun ti2c-read (c off)
-  (declare (type tegra-i2c c) (type u32 off))
-  (cond ((= off #x54)
-         (if (= (ti2c-rxn c) 0)
-             0
-             (let ((w (aref (ti2c-rx c) (ti2c-rxr c))))
-               (setf (ti2c-rxr c) (mod (+ (ti2c-rxr c) 1) 8) (ti2c-rxn c) (- (ti2c-rxn c) 1))
-               (ti2c-rx-fill c)
-               (ti2c-line c)
-               w)))
-        ((= off #x60) (logior (ti2c-rxn c) (ash (- 8 (ti2c-txn c)) 4)))
-        ((= off #x68) (ti2c-status c))
-        ((= off #x74) (logand (ti2c-status c) (ti2c-r c #x64)))
-        ((= off #x8C) 0)                                 ; the load is done at once
-        (t (dev-read c off))))
-
 (defun ti2c-drain-txq (c)
   "drain any TX FIFO words queued before PACKET_MODE_GO was set"
   (declare (type tegra-i2c c))
@@ -223,36 +190,104 @@
       (dotimes (i n) (ti2c-tx c (aref (ti2c-txq c) i)))))
   nil)
 
+;;; ---- the registers -----------------------------------------------------------------------
+
+(defun ti2c-cnfg-written (c)
+  "CNFG written: a GO starts, neither mode begins a new packet"
+  (declare (type tegra-i2c c))
+  (cond ((logbitp 9 (ti2c-r c #x00)) (ti2c-normal c))
+        ((logbitp 10 (ti2c-r c #x00)) (ti2c-drain-txq c))
+        (t (setf (ti2c-stage c) 0 (ti2c-sent c) 0 (ti2c-cont c) 0)))
+  nil)
+
+(defun ti2c-tx-written (c w)
+  "a word into the TX FIFO: sent in packet mode, else queued until it"
+  (declare (type tegra-i2c c) (type u32 w))
+  (if (logbitp 10 (ti2c-r c #x00))
+      (ti2c-tx c w)
+      (when (< (ti2c-txn c) 8)
+        (setf (aref (ti2c-txq c) (ti2c-txn c)) w (ti2c-txn c) (+ (ti2c-txn c) 1))))
+  nil)
+
+(defun ti2c-rx-data (c)
+  "the RX FIFO's next word, 0 when it is empty; the packet's later bytes follow"
+  (declare (type tegra-i2c c))
+  (if (= (ti2c-rxn c) 0)
+      0
+      (let ((w (aref (ti2c-rx c) (ti2c-rxr c))))
+        (setf (ti2c-rxr c) (mod (+ (ti2c-rxr c) 1) 8) (ti2c-rxn c) (- (ti2c-rxn c) 1))
+        (ti2c-rx-fill c)
+        (ti2c-line c)
+        w)))
+
+(defun ti2c-flush (c w)
+  "FIFO_CONTROL's flushes of RX (0) and TX (1), done at once"
+  (declare (type tegra-i2c c) (type u32 w))
+  (when (logbitp 0 w)
+    (when (> (ti2c-rleft c) 0)
+      (i2c-stop (ti2c-bus c))
+      (setf (ti2c-open c) 0 (ti2c-cont c) 0))
+    (setf (ti2c-rxn c) 0 (ti2c-rxr c) 0 (ti2c-rleft c) 0))
+  (when (logbitp 1 w) (setf (ti2c-txn c) 0 (ti2c-stage c) 0 (ti2c-sent c) 0 (ti2c-cont c) 0))
+  nil)
+
+(defun ti2c-config-load (c w)
+  "a configuration load with the bus clear enabled clears the bus: nine clocks, done"
+  (declare (type tegra-i2c c) (type u32 w))
+  (when (and (logbitp 0 w) (logbitp 0 (ti2c-r c #x84)))
+    (setf (ti2c-r c #x68) (logior (ti2c-r c #x68) #x800)
+          (ti2c-r c #x88) 1
+          (ti2c-r c #x84) (logand (ti2c-r c #x84) (lognot 1))))
+  nil)
+
+;; the other offsets are kept and no more (DEV-REG)
+(defdevice ti2c :size #x100 :width 32 :lanes t :state (tegra-i2c c :declared t)
+  :rest (dev-read c off)
+  :rest-write ((dev-store c off v mask)))
+
+(defdevreg ti2c cnfg         #x00 :place (dev-reg c #x00) :write ((ti2c-cnfg-written c)))
+(defdevreg ti2c cmd-addr0    #x04 :place (dev-reg c #x04))
+(defdevreg ti2c cmd-data1    #x0C :place (dev-reg c #x0C))
+(defdevreg ti2c cmd-data2    #x10 :place (dev-reg c #x10))
+(defdevreg ti2c status       #x1C :access :ro :place (dev-reg c #x1C))
+(defdevreg ti2c tx-fifo      #x50 :keep 0 :read (dev-read c #x50) :write ((ti2c-tx-written c written)))
+(defdevreg ti2c rx-fifo      #x54 :place (dev-reg c #x54) :read (ti2c-rx-data c) :read-acts t)
+(defdevreg ti2c packet-status #x58 :access :ro :place (dev-reg c #x58))
+(defdevreg ti2c fifo-control #x5C :place (dev-reg c #x5C) :keep #xFFFFFFFC      ; the flushes read 0, the triggers are kept
+  :write ((ti2c-flush c written)))
+(defdevreg ti2c fifo-status  #x60 :place (dev-reg c #x60) :read (logior (ti2c-rxn c) (ash (- 8 (ti2c-txn c)) 4)))
+(defdevreg ti2c int-mask     #x64 :place (dev-reg c #x64))
+(defdevreg ti2c int-status   #x68 :place (dev-reg c #x68) :fields ((latched 0 32 :w1c)) :read (ti2c-status c))
+(defdevreg ti2c int-source   #x74 :place (dev-reg c #x74) :read (logand (ti2c-status c) (ti2c-r c #x64)))
+(defdevreg ti2c int-set      #x78 :keep 0 :read (dev-read c #x78)   ; T210; alula/tegra_slopemu i2c.c, UNVERIFIED
+  :write ((dev-set-bits c #x68 written)))
+(defdevreg ti2c bus-clear    #x84 :place (dev-reg c #x84) :reset #x00090004)
+(defdevreg ti2c bus-clear-status #x88 :access :ro :place (dev-reg c #x88))
+(defdevreg ti2c config-load  #x8C :keep 0 :read 0 :write ((ti2c-config-load c written)))
+
+(define-device-access ti2c :read ti2c-read :write ti2c-reg-write)
+
 (defun ti2c-write (c off v mask)
+  "a write, and the interrupt line as it leaves it"
   (declare (type tegra-i2c c) (type u32 off v mask))
-  (cond ((= off #x00)
-         (dev-store c off v mask)
-         (cond ((logbitp 9 (ti2c-r c #x00)) (ti2c-normal c))
-               ((logbitp 10 (ti2c-r c #x00)) (ti2c-drain-txq c))
-               (t (setf (ti2c-stage c) 0 (ti2c-sent c) 0 (ti2c-cont c) 0))))
-        ((= off #x50)
-         (if (logbitp 10 (ti2c-r c #x00))
-             (ti2c-tx c v)
-             (when (< (ti2c-txn c) 8)
-               (setf (aref (ti2c-txq c) (ti2c-txn c)) v (ti2c-txn c) (+ (ti2c-txn c) 1)))))
-        ((= off #x5C)
-         ;; the flushes are done at once: the bits read 0; the triggers kept
-         (dev-store c off (logand v (lognot 3)) mask)
-         (when (logbitp 0 v)
-           (when (> (ti2c-rleft c) 0)
-             (i2c-stop (ti2c-bus c))
-             (setf (ti2c-open c) 0 (ti2c-cont c) 0))
-           (setf (ti2c-rxn c) 0 (ti2c-rxr c) 0 (ti2c-rleft c) 0))
-         (when (logbitp 1 v) (setf (ti2c-txn c) 0 (ti2c-stage c) 0 (ti2c-sent c) 0 (ti2c-cont c) 0)))
-        ((= off #x68) (dev-w1c c off v mask))
-        ((= off #x78) (dev-set-bits c #x68 (logand v mask)))  ; INTERRUPT_SET (T210; alula/tegra_slopemu i2c.c, UNVERIFIED)
-        ((= off #x8C)
-         ;; a configuration load with the bus clear enabled clears the bus: nine clocks, done
-         (when (and (logbitp 0 v) (logbitp 0 (ti2c-r c #x84)))
-           (setf (ti2c-r c #x68) (logior (ti2c-r c #x68) #x800)
-                 (ti2c-r c #x88) 1
-                 (ti2c-r c #x84) (logand (ti2c-r c #x84) (lognot 1)))))
-        ((or (= off #x1C) (= off #x58) (= off #x88)) nil)  ; read only
-        (t (dev-store c off v mask)))
+  (ti2c-reg-write c off v mask)
   (ti2c-line c)
+  nil)
+
+(defun ti2c-reset (c)
+  "reset the controller's registers, FIFOs, and attached slave table (T210 defaults per alula/tegra_slopemu i2c.c, UNVERIFIED)"
+  (declare (type tegra-i2c c))
+  (dev-reset c)
+  (ti2c-registers-reset c)
+  ;; reset values of registers that the file does not describe
+  (setf (ti2c-r c #x20) #x00000004
+        (ti2c-r c #x6C) #x00190001)
+  (setf (ti2c-rxn c) 0 (ti2c-rxr c) 0 (ti2c-txn c) 0 (ti2c-stage c) 0 (ti2c-sent c) 0
+        (ti2c-open c) 0 (ti2c-cont c) 0 (ti2c-rleft c) 0 (ti2c-rsize c) 0 (dev-irq c) 0)
+  (dotimes (i 8) (setf (aref (ti2c-rx c) i) 0 (aref (ti2c-txq c) i) 0))
+  (dotimes (i 3) (setf (aref (ti2c-hdr c) i) 0))
+  (let ((bus (ti2c-bus c)))
+    (i2c-stop bus)
+    (dotimes (i +i2c-slaves+)
+      (setf (aref (i2c-addr bus) i) 0 (aref (i2c-kind bus) i) 0 (aref (i2c-ptr bus) i) 0)))
   nil)
