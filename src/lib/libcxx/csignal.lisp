@@ -1,11 +1,13 @@
 ;;;; csignal.lisp - <csignal>: signals are the system's.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Checked against [N4950] [csignal.syn]: the names, signatures and macro list.
 
 (in-package :libcxx)
 
 (defcxx "csignal" (:clause "[csignal.syn]" :uses ("csignal"))
   (:namespace "std"
-    (:class "sig_atomic_t" (:clause "[csignal.syn]" :refused "atomics: a type that a signal handler can write"))
+    (:alias "sig_atomic_t" (:clause "[csignal.syn]" :refused "atomics: a type that a signal handler can write"))
     (:function "signal" ((sig :int) (func (:ptr (:fn :void :int)))) (:ptr (:fn :void :int))
       (:clause "[csignal.syn]" :refused "system: set a signal handler"))
     (:function "raise" ((sig :int)) :int

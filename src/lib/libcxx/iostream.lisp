@@ -1,5 +1,8 @@
 ;;;; iostream.lisp - <iostream>: the eight standard stream objects, which the system's files back.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Checked against [N4950] [iostream.syn] and [iostream.objects]: the eight objects and their clauses. Their
+;;;; construction and tying are the system's and are not drafted.
 
 (in-package :libcxx)
 

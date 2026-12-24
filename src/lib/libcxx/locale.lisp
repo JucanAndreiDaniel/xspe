@@ -1,6 +1,12 @@
 ;;;; locale.lisp - <locale>: the facets' public members call their virtuals; the locale object's facet table and
 ;;;; the conversions of numbers, money and time are not drafted.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Checked against [N4950] [localization], [depr.conversions] and [depr.locale.category]: the synopses' classes,
+;;;; template parameters, member signatures, access, noexcept and explicit, and the effects of the forwarding members,
+;;;; of ctype<char> and of time_get::get and time_put::put. Not checked: the effects of the refused virtuals and the
+;;;; named-locale classes' members (declared without members). The values of locale::category and ctype_base::mask are
+;;;; the implementation's.
 
 (in-package :libcxx)
 
@@ -26,12 +32,12 @@
           (:ctor ((refs :size :default 0)) (:explicit t) (:init ("refs_" refs)) (progn))
           (:dtor (:virtual t :defaulted t)))
          (:ctor ((f (:ref (:const "facet")))) (:deleted t))
-         (:method "operator=" ((f (:ref (:const "facet")))) (:ref "facet") (:deleted t))
+         (:method "operator=" ((f (:ref (:const "facet")))) :void (:deleted t))
          (:field "refs_" :size))
        (:class "id" (:clause "[locale.id]")
          (:ctor () (:defaulted t))
          (:ctor ((i (:ref (:const "id")))) (:deleted t))
-         (:method "operator=" ((i (:ref (:const "id")))) (:ref "id") (:deleted t)))
+         (:method "operator=" ((i (:ref (:const "id")))) :void (:deleted t)))
        (:ctor () (:noexcept t :refused "not drafted: the locale's facet table, shared between copies"))
        (:ctor ((other (:ref (:const "locale")))) (:noexcept t
                 :refused "not drafted: the locale's facet table, shared between copies"))
@@ -40,6 +46,8 @@
          (:init ("(delegate)" (mcall std_name "c_str"))) (progn))
        (:ctor ((other (:ref (:const "locale"))) (std_name (:ptr (:const :char))) (cat "category"))
                 (:refused "system: a named locale"))
+       (:ctor ((other (:ref (:const "locale"))) (std_name (:ref (:const "std::string"))) (cat "category")) ()
+         (:init ("(delegate)" other (mcall std_name "c_str") cat)) (progn))
        (:ctor ((other (:ref (:const "locale"))) (f (:ptr Facet))) (:template ((:type Facet))
                 :refused "not drafted: the locale's facet table, shared between copies"))
        (:ctor ((other (:ref (:const "locale"))) (one (:ref (:const "locale"))) (cats "category"))
@@ -132,7 +140,6 @@
        (:alias "char_type" () charT)
        (:alias "mask" () "ctype_base::mask")
        (:ctor ((refs :size :default 0)) (:explicit t) (:init (:base "locale::facet" refs)) (progn))
-       (:dtor (:virtual t :override t :defaulted t))
        (:variable "id" "locale::id" (:static t) (make "locale::id"))
        (:method "is" ((m "mask") (c charT)) :bool (:const t) (ret (mcall this "do_is" m c)))
        (:method "is" ((low (:ptr (:const charT))) (high (:ptr (:const charT))) (vec (:ptr "mask")))
@@ -156,6 +163,7 @@
                 "do_narrow" low high dfault to)))
 )
       (:protected
+       (:dtor (:virtual t :override t :defaulted t))
        (:method "do_is" ((m "mask") (c charT)) :bool (:const t :virtual t
                 :refused "not drafted: the classification of the C locale over the target's character set"))
        (:method "do_is" ((low (:ptr (:const charT))) (high (:ptr (:const charT))) (vec (:ptr "mask")))
@@ -199,8 +207,7 @@
        (:ctor ((tab (:ptr (:const "ctype_base::mask")) :default (null-ptr)) (del_ :bool :default nil) (refs
                 :size :default 0)) (:explicit t)
          (:init (:base "locale::facet" refs) ("tab_" (if (nullp tab) (mcall this "classic_table") tab))
-                  ("del_" del_)) (progn))
-       (:dtor (:virtual t :override t) (when (and (@ "del_") (not (nullp (@ "tab_")))) (deallocate (@ "tab_"))))
+                  ("del_" (and del_ (not (nullp tab))))) (progn))
        (:method "is" ((m "ctype_base::mask") (c :char)) :bool (:const t)
          (ret (op "!=" (op "&" (deref (p+ (mcall this "table") (to-uc c))) m) 0)))
        (:method "is" ((low (:ptr (:const :char))) (high (:ptr (:const :char))) (vec (:ptr "ctype_base::mask")))
@@ -240,6 +247,7 @@
        (:method "classic_table" () (:ptr (:const "ctype_base::mask")) (:static t :noexcept t
                 :refused "not drafted: the C locale's table over the target's character set")))
       (:protected
+       (:dtor (:virtual t :override t) (when (and (@ "del_") (not (nullp (@ "tab_")))) (deallocate (@ "tab_"))))
        (:method "do_toupper" ((c :char)) :char (:const t :virtual t
                 :refused "not drafted: the classification of the C locale over the target's character set"))
        (:method "do_toupper" ((low (:ptr :char)) (high (:ptr (:const :char)))) (:ptr (:const :char)) (:const t
@@ -285,13 +293,14 @@
        (:method "unshift" ((state (:ref stateT)) (to (:ptr externT)) (to_end (:ptr externT)) (to_next
                 (:ref (:ptr externT)))) "codecvt_base::result" (:const t) (ret (mcall this
                 "do_unshift" state to to_end to_next)))
-       (:method "encoding" () :int (:const t) (ret (mcall this "do_encoding")))
-       (:method "always_noconv" () :bool (:const t) (ret (mcall this "do_always_noconv")))
+       (:method "encoding" () :int (:const t :noexcept t) (ret (mcall this "do_encoding")))
+       (:method "always_noconv" () :bool (:const t :noexcept t) (ret (mcall this "do_always_noconv")))
        (:method "length" ((state (:ref stateT)) (from (:ptr (:const externT))) (end (:ptr (:const externT))) (most
                 :size)) :int (:const t) (ret (mcall this "do_length" state from end most)))
-       (:method "max_length" () :int (:const t) (ret (mcall this "do_max_length")))
+       (:method "max_length" () :int (:const t :noexcept t) (ret (mcall this "do_max_length")))
 )
       (:protected
+       (:dtor (:virtual t :override t :defaulted t))
        (:method "do_out" ((state (:ref stateT)) (from (:ptr (:const internT))) (from_end (:ptr (:const internT)))
                 (from_next (:ref (:ptr (:const internT)))) (to (:ptr externT)) (to_end (:ptr externT)) (to_next
                 (:ref (:ptr externT)))) "codecvt_base::result" (:const t :virtual t
@@ -303,11 +312,13 @@
        (:method "do_unshift" ((state (:ref stateT)) (to (:ptr externT)) (to_end (:ptr externT)) (to_next
                 (:ref (:ptr externT)))) "codecvt_base::result" (:const t :virtual t
                 :refused "not drafted: the encoding conversion"))
-       (:method "do_encoding" () :int (:const t :virtual t :refused "not drafted: the encoding conversion"))
-       (:method "do_always_noconv" () :bool (:const t :virtual t :refused "not drafted: the encoding conversion"))
+       (:method "do_encoding" () :int (:const t :noexcept t :virtual t :refused "not drafted: the encoding conversion"))
+       (:method "do_always_noconv" () :bool (:const t :noexcept t :virtual t :refused
+           "not drafted: the encoding conversion"))
        (:method "do_length" ((state (:ref stateT)) (from (:ptr (:const externT))) (end (:ptr (:const externT)))
                 (most :size)) :int (:const t :virtual t :refused "not drafted: the encoding conversion"))
-       (:method "do_max_length" () :int (:const t :virtual t :refused "not drafted: the encoding conversion"))))
+       (:method "do_max_length" () :int (:const t :noexcept t :virtual t :refused
+           "not drafted: the encoding conversion"))))
     (:class "codecvt" (:clause "[locale.codecvt]" :specializes (:char :char "mbstate_t")
               :bases ((:public "locale::facet") (:public "codecvt_base")))
       (:public
@@ -327,13 +338,14 @@
        (:method "unshift" ((state (:ref "mbstate_t")) (to (:ptr :char)) (to_end (:ptr :char)) (to_next
                 (:ref (:ptr :char)))) "codecvt_base::result" (:const t) (ret (mcall this
                 "do_unshift" state to to_end to_next)))
-       (:method "encoding" () :int (:const t) (ret (mcall this "do_encoding")))
-       (:method "always_noconv" () :bool (:const t) (ret (mcall this "do_always_noconv")))
+       (:method "encoding" () :int (:const t :noexcept t) (ret (mcall this "do_encoding")))
+       (:method "always_noconv" () :bool (:const t :noexcept t) (ret (mcall this "do_always_noconv")))
        (:method "length" ((state (:ref "mbstate_t")) (from (:ptr (:const :char))) (end (:ptr (:const :char))) (most
                 :size)) :int (:const t) (ret (mcall this "do_length" state from end most)))
-       (:method "max_length" () :int (:const t) (ret (mcall this "do_max_length")))
+       (:method "max_length" () :int (:const t :noexcept t) (ret (mcall this "do_max_length")))
 )
       (:protected
+       (:dtor (:virtual t :override t :defaulted t))
        (:method "do_out" ((state (:ref "mbstate_t")) (from (:ptr (:const :char))) (from_end
                 (:ptr (:const :char))) (from_next (:ref (:ptr (:const :char)))) (to (:ptr :char)) (to_end
                 (:ptr :char)) (to_next (:ref (:ptr :char)))) "codecvt_base::result" (:const t
@@ -345,12 +357,12 @@
        (:method "do_unshift" ((state (:ref "mbstate_t")) (to (:ptr :char)) (to_end (:ptr :char)) (to_next
                 (:ref (:ptr :char)))) "codecvt_base::result" (:const t
                 :virtual t) (op "=" to_next to) (ret "codecvt_base::result::noconv"))
-       (:method "do_encoding" () :int (:const t :virtual t) (ret 1))
-       (:method "do_always_noconv" () :bool (:const t :virtual t) (ret t))
+       (:method "do_encoding" () :int (:const t :noexcept t :virtual t) (ret 1))
+       (:method "do_always_noconv" () :bool (:const t :noexcept t :virtual t) (ret t))
        (:method "do_length" ((state (:ref "mbstate_t")) (from (:ptr (:const :char))) (end
                 (:ptr (:const :char))) (most :size)) :int (:const t :virtual t) (let ((n (p- end from))) (declare
                 (type :ptrdiff n)) (if (< (cast :size n) most) (ret (cast :int n)) (ret (cast :int most)))))
-       (:method "do_max_length" () :int (:const t :virtual t) (ret 1))))
+       (:method "do_max_length" () :int (:const t :noexcept t :virtual t) (ret 1))))
     (:class "codecvt" (:clause "[locale.codecvt]" :specializes (:char16 :char8 "mbstate_t")
               :bases ((:public "locale::facet") (:public "codecvt_base")))
       (:public
@@ -370,14 +382,15 @@
        (:method "unshift" ((state (:ref "mbstate_t")) (to (:ptr :char8)) (to_end (:ptr :char8)) (to_next
                 (:ref (:ptr :char8)))) "codecvt_base::result" (:const t) (ret (mcall this
                 "do_unshift" state to to_end to_next)))
-       (:method "encoding" () :int (:const t) (ret (mcall this "do_encoding")))
-       (:method "always_noconv" () :bool (:const t) (ret (mcall this "do_always_noconv")))
+       (:method "encoding" () :int (:const t :noexcept t) (ret (mcall this "do_encoding")))
+       (:method "always_noconv" () :bool (:const t :noexcept t) (ret (mcall this "do_always_noconv")))
        (:method "length" ((state (:ref "mbstate_t")) (from (:ptr (:const :char8))) (end
                 (:ptr (:const :char8))) (most :size)) :int (:const t) (ret (mcall this
                 "do_length" state from end most)))
-       (:method "max_length" () :int (:const t) (ret (mcall this "do_max_length")))
+       (:method "max_length" () :int (:const t :noexcept t) (ret (mcall this "do_max_length")))
 )
       (:protected
+       (:dtor (:virtual t :override t :defaulted t))
        (:method "do_out" ((state (:ref "mbstate_t")) (from (:ptr (:const :char16))) (from_end
                 (:ptr (:const :char16))) (from_next (:ref (:ptr (:const :char16)))) (to (:ptr :char8)) (to_end
                 (:ptr :char8)) (to_next (:ref (:ptr :char8)))) "codecvt_base::result" (:const t :virtual t
@@ -389,12 +402,14 @@
        (:method "do_unshift" ((state (:ref "mbstate_t")) (to (:ptr :char8)) (to_end (:ptr :char8)) (to_next
                 (:ref (:ptr :char8)))) "codecvt_base::result" (:const t :virtual t
                 :refused "not drafted: the encoding conversion"))
-       (:method "do_encoding" () :int (:const t :virtual t :refused "not drafted: the encoding conversion"))
-       (:method "do_always_noconv" () :bool (:const t :virtual t :refused "not drafted: the encoding conversion"))
+       (:method "do_encoding" () :int (:const t :noexcept t :virtual t :refused "not drafted: the encoding conversion"))
+       (:method "do_always_noconv" () :bool (:const t :noexcept t :virtual t :refused
+           "not drafted: the encoding conversion"))
        (:method "do_length" ((state (:ref "mbstate_t")) (from (:ptr (:const :char8))) (end
                 (:ptr (:const :char8))) (most :size)) :int (:const t :virtual t
                 :refused "not drafted: the encoding conversion"))
-       (:method "do_max_length" () :int (:const t :virtual t :refused "not drafted: the encoding conversion"))))
+       (:method "do_max_length" () :int (:const t :noexcept t :virtual t :refused
+           "not drafted: the encoding conversion"))))
     (:class "codecvt" (:clause "[locale.codecvt]" :specializes (:char32 :char8 "mbstate_t")
               :bases ((:public "locale::facet") (:public "codecvt_base")))
       (:public
@@ -414,14 +429,15 @@
        (:method "unshift" ((state (:ref "mbstate_t")) (to (:ptr :char8)) (to_end (:ptr :char8)) (to_next
                 (:ref (:ptr :char8)))) "codecvt_base::result" (:const t) (ret (mcall this
                 "do_unshift" state to to_end to_next)))
-       (:method "encoding" () :int (:const t) (ret (mcall this "do_encoding")))
-       (:method "always_noconv" () :bool (:const t) (ret (mcall this "do_always_noconv")))
+       (:method "encoding" () :int (:const t :noexcept t) (ret (mcall this "do_encoding")))
+       (:method "always_noconv" () :bool (:const t :noexcept t) (ret (mcall this "do_always_noconv")))
        (:method "length" ((state (:ref "mbstate_t")) (from (:ptr (:const :char8))) (end
                 (:ptr (:const :char8))) (most :size)) :int (:const t) (ret (mcall this
                 "do_length" state from end most)))
-       (:method "max_length" () :int (:const t) (ret (mcall this "do_max_length")))
+       (:method "max_length" () :int (:const t :noexcept t) (ret (mcall this "do_max_length")))
 )
       (:protected
+       (:dtor (:virtual t :override t :defaulted t))
        (:method "do_out" ((state (:ref "mbstate_t")) (from (:ptr (:const :char32))) (from_end
                 (:ptr (:const :char32))) (from_next (:ref (:ptr (:const :char32)))) (to (:ptr :char8)) (to_end
                 (:ptr :char8)) (to_next (:ref (:ptr :char8)))) "codecvt_base::result" (:const t :virtual t
@@ -433,12 +449,14 @@
        (:method "do_unshift" ((state (:ref "mbstate_t")) (to (:ptr :char8)) (to_end (:ptr :char8)) (to_next
                 (:ref (:ptr :char8)))) "codecvt_base::result" (:const t :virtual t
                 :refused "not drafted: the encoding conversion"))
-       (:method "do_encoding" () :int (:const t :virtual t :refused "not drafted: the encoding conversion"))
-       (:method "do_always_noconv" () :bool (:const t :virtual t :refused "not drafted: the encoding conversion"))
+       (:method "do_encoding" () :int (:const t :noexcept t :virtual t :refused "not drafted: the encoding conversion"))
+       (:method "do_always_noconv" () :bool (:const t :noexcept t :virtual t :refused
+           "not drafted: the encoding conversion"))
        (:method "do_length" ((state (:ref "mbstate_t")) (from (:ptr (:const :char8))) (end
                 (:ptr (:const :char8))) (most :size)) :int (:const t :virtual t
                 :refused "not drafted: the encoding conversion"))
-       (:method "do_max_length" () :int (:const t :virtual t :refused "not drafted: the encoding conversion"))))
+       (:method "do_max_length" () :int (:const t :noexcept t :virtual t :refused
+           "not drafted: the encoding conversion"))))
     (:class "codecvt" (:clause "[locale.codecvt]" :specializes (:wchar :char "mbstate_t")
               :bases ((:public "locale::facet") (:public "codecvt_base")))
       (:public
@@ -458,13 +476,14 @@
        (:method "unshift" ((state (:ref "mbstate_t")) (to (:ptr :char)) (to_end (:ptr :char)) (to_next
                 (:ref (:ptr :char)))) "codecvt_base::result" (:const t) (ret (mcall this
                 "do_unshift" state to to_end to_next)))
-       (:method "encoding" () :int (:const t) (ret (mcall this "do_encoding")))
-       (:method "always_noconv" () :bool (:const t) (ret (mcall this "do_always_noconv")))
+       (:method "encoding" () :int (:const t :noexcept t) (ret (mcall this "do_encoding")))
+       (:method "always_noconv" () :bool (:const t :noexcept t) (ret (mcall this "do_always_noconv")))
        (:method "length" ((state (:ref "mbstate_t")) (from (:ptr (:const :char))) (end (:ptr (:const :char))) (most
                 :size)) :int (:const t) (ret (mcall this "do_length" state from end most)))
-       (:method "max_length" () :int (:const t) (ret (mcall this "do_max_length")))
+       (:method "max_length" () :int (:const t :noexcept t) (ret (mcall this "do_max_length")))
 )
       (:protected
+       (:dtor (:virtual t :override t :defaulted t))
        (:method "do_out" ((state (:ref "mbstate_t")) (from (:ptr (:const :wchar))) (from_end
                 (:ptr (:const :wchar))) (from_next (:ref (:ptr (:const :wchar)))) (to (:ptr :char)) (to_end
                 (:ptr :char)) (to_next (:ref (:ptr :char)))) "codecvt_base::result" (:const t :virtual t
@@ -476,12 +495,108 @@
        (:method "do_unshift" ((state (:ref "mbstate_t")) (to (:ptr :char)) (to_end (:ptr :char)) (to_next
                 (:ref (:ptr :char)))) "codecvt_base::result" (:const t :virtual t
                 :refused "not drafted: the encoding conversion"))
-       (:method "do_encoding" () :int (:const t :virtual t :refused "not drafted: the encoding conversion"))
-       (:method "do_always_noconv" () :bool (:const t :virtual t :refused "not drafted: the encoding conversion"))
+       (:method "do_encoding" () :int (:const t :noexcept t :virtual t :refused "not drafted: the encoding conversion"))
+       (:method "do_always_noconv" () :bool (:const t :noexcept t :virtual t :refused
+           "not drafted: the encoding conversion"))
        (:method "do_length" ((state (:ref "mbstate_t")) (from (:ptr (:const :char))) (end
                 (:ptr (:const :char))) (most :size)) :int (:const t :virtual t
                 :refused "not drafted: the encoding conversion"))
-       (:method "do_max_length" () :int (:const t :virtual t :refused "not drafted: the encoding conversion"))))
+       (:method "do_max_length" () :int (:const t :noexcept t :virtual t :refused
+           "not drafted: the encoding conversion"))))
+    (:class "codecvt" (:clause "[depr.locale.category]" :specializes (:char16 :char "mbstate_t")
+              :bases ((:public "locale::facet") (:public "codecvt_base")))
+      (:public
+       (:alias "intern_type" () :char16)
+       (:alias "extern_type" () :char)
+       (:alias "state_type" () "mbstate_t")
+       (:ctor ((refs :size :default 0)) (:explicit t) (:init (:base "locale::facet" refs)) (progn))
+       (:variable "id" "locale::id" (:static t) (make "locale::id"))
+       (:method "out" ((state (:ref "mbstate_t")) (from (:ptr (:const :char16))) (from_end
+                (:ptr (:const :char16))) (from_next (:ref (:ptr (:const :char16)))) (to (:ptr :char)) (to_end
+                (:ptr :char)) (to_next (:ref (:ptr :char)))) "codecvt_base::result" (:const t) (ret (mcall this
+                "do_out" state from from_end from_next to to_end to_next)))
+       (:method "in" ((state (:ref "mbstate_t")) (from (:ptr (:const :char))) (from_end
+                (:ptr (:const :char))) (from_next (:ref (:ptr (:const :char)))) (to (:ptr :char16)) (to_end
+                (:ptr :char16)) (to_next (:ref (:ptr :char16)))) "codecvt_base::result" (:const t) (ret (mcall this
+                "do_in" state from from_end from_next to to_end to_next)))
+       (:method "unshift" ((state (:ref "mbstate_t")) (to (:ptr :char)) (to_end (:ptr :char)) (to_next
+                (:ref (:ptr :char)))) "codecvt_base::result" (:const t) (ret (mcall this
+                "do_unshift" state to to_end to_next)))
+       (:method "encoding" () :int (:const t :noexcept t) (ret (mcall this "do_encoding")))
+       (:method "always_noconv" () :bool (:const t :noexcept t) (ret (mcall this "do_always_noconv")))
+       (:method "length" ((state (:ref "mbstate_t")) (from (:ptr (:const :char))) (end
+                (:ptr (:const :char))) (most :size)) :int (:const t) (ret (mcall this
+                "do_length" state from end most)))
+       (:method "max_length" () :int (:const t :noexcept t) (ret (mcall this "do_max_length")))
+)
+      (:protected
+       (:dtor (:virtual t :override t :defaulted t))
+       (:method "do_out" ((state (:ref "mbstate_t")) (from (:ptr (:const :char16))) (from_end
+                (:ptr (:const :char16))) (from_next (:ref (:ptr (:const :char16)))) (to (:ptr :char)) (to_end
+                (:ptr :char)) (to_next (:ref (:ptr :char)))) "codecvt_base::result" (:const t :virtual t
+                :refused "not drafted: the encoding conversion"))
+       (:method "do_in" ((state (:ref "mbstate_t")) (from (:ptr (:const :char))) (from_end
+                (:ptr (:const :char))) (from_next (:ref (:ptr (:const :char)))) (to (:ptr :char16)) (to_end
+                (:ptr :char16)) (to_next (:ref (:ptr :char16)))) "codecvt_base::result" (:const t :virtual t
+                :refused "not drafted: the encoding conversion"))
+       (:method "do_unshift" ((state (:ref "mbstate_t")) (to (:ptr :char)) (to_end (:ptr :char)) (to_next
+                (:ref (:ptr :char)))) "codecvt_base::result" (:const t :virtual t
+                :refused "not drafted: the encoding conversion"))
+       (:method "do_encoding" () :int (:const t :noexcept t :virtual t :refused "not drafted: the encoding conversion"))
+       (:method "do_always_noconv" () :bool (:const t :noexcept t :virtual t :refused
+           "not drafted: the encoding conversion"))
+       (:method "do_length" ((state (:ref "mbstate_t")) (from (:ptr (:const :char))) (end
+                (:ptr (:const :char))) (most :size)) :int (:const t :virtual t
+                :refused "not drafted: the encoding conversion"))
+       (:method "do_max_length" () :int (:const t :noexcept t :virtual t :refused
+           "not drafted: the encoding conversion"))))
+    (:class "codecvt" (:clause "[depr.locale.category]" :specializes (:char32 :char "mbstate_t")
+              :bases ((:public "locale::facet") (:public "codecvt_base")))
+      (:public
+       (:alias "intern_type" () :char32)
+       (:alias "extern_type" () :char)
+       (:alias "state_type" () "mbstate_t")
+       (:ctor ((refs :size :default 0)) (:explicit t) (:init (:base "locale::facet" refs)) (progn))
+       (:variable "id" "locale::id" (:static t) (make "locale::id"))
+       (:method "out" ((state (:ref "mbstate_t")) (from (:ptr (:const :char32))) (from_end
+                (:ptr (:const :char32))) (from_next (:ref (:ptr (:const :char32)))) (to (:ptr :char)) (to_end
+                (:ptr :char)) (to_next (:ref (:ptr :char)))) "codecvt_base::result" (:const t) (ret (mcall this
+                "do_out" state from from_end from_next to to_end to_next)))
+       (:method "in" ((state (:ref "mbstate_t")) (from (:ptr (:const :char))) (from_end
+                (:ptr (:const :char))) (from_next (:ref (:ptr (:const :char)))) (to (:ptr :char32)) (to_end
+                (:ptr :char32)) (to_next (:ref (:ptr :char32)))) "codecvt_base::result" (:const t) (ret (mcall this
+                "do_in" state from from_end from_next to to_end to_next)))
+       (:method "unshift" ((state (:ref "mbstate_t")) (to (:ptr :char)) (to_end (:ptr :char)) (to_next
+                (:ref (:ptr :char)))) "codecvt_base::result" (:const t) (ret (mcall this
+                "do_unshift" state to to_end to_next)))
+       (:method "encoding" () :int (:const t :noexcept t) (ret (mcall this "do_encoding")))
+       (:method "always_noconv" () :bool (:const t :noexcept t) (ret (mcall this "do_always_noconv")))
+       (:method "length" ((state (:ref "mbstate_t")) (from (:ptr (:const :char))) (end
+                (:ptr (:const :char))) (most :size)) :int (:const t) (ret (mcall this
+                "do_length" state from end most)))
+       (:method "max_length" () :int (:const t :noexcept t) (ret (mcall this "do_max_length")))
+)
+      (:protected
+       (:dtor (:virtual t :override t :defaulted t))
+       (:method "do_out" ((state (:ref "mbstate_t")) (from (:ptr (:const :char32))) (from_end
+                (:ptr (:const :char32))) (from_next (:ref (:ptr (:const :char32)))) (to (:ptr :char)) (to_end
+                (:ptr :char)) (to_next (:ref (:ptr :char)))) "codecvt_base::result" (:const t :virtual t
+                :refused "not drafted: the encoding conversion"))
+       (:method "do_in" ((state (:ref "mbstate_t")) (from (:ptr (:const :char))) (from_end
+                (:ptr (:const :char))) (from_next (:ref (:ptr (:const :char)))) (to (:ptr :char32)) (to_end
+                (:ptr :char32)) (to_next (:ref (:ptr :char32)))) "codecvt_base::result" (:const t :virtual t
+                :refused "not drafted: the encoding conversion"))
+       (:method "do_unshift" ((state (:ref "mbstate_t")) (to (:ptr :char)) (to_end (:ptr :char)) (to_next
+                (:ref (:ptr :char)))) "codecvt_base::result" (:const t :virtual t
+                :refused "not drafted: the encoding conversion"))
+       (:method "do_encoding" () :int (:const t :noexcept t :virtual t :refused "not drafted: the encoding conversion"))
+       (:method "do_always_noconv" () :bool (:const t :noexcept t :virtual t :refused
+           "not drafted: the encoding conversion"))
+       (:method "do_length" ((state (:ref "mbstate_t")) (from (:ptr (:const :char))) (end
+                (:ptr (:const :char))) (most :size)) :int (:const t :virtual t
+                :refused "not drafted: the encoding conversion"))
+       (:method "do_max_length" () :int (:const t :noexcept t :virtual t :refused
+           "not drafted: the encoding conversion"))))
     (:needs :class "mbstate_t" (:header "cwchar" :clause "[cwchar.syn]"))
     (:class "codecvt_byname" (:clause "[locale.codecvt.byname]" :template ((:type internT) (:type externT)
              (:type stateT))
@@ -519,6 +634,7 @@
                 (:ref (:ptr :void)))) "iter_type" (:const t) (ret (mcall this "do_get" in end io err v)))
 )
       (:protected
+       (:dtor (:virtual t :override t :defaulted t))
        (:method "do_get" ((in "iter_type") (end "iter_type") (io (:ref "ios_base")) (err (:ref "ios_base::iostate"))
                 (v (:ref :bool))) "iter_type" (:const t :virtual t
                 :refused "not drafted: the conversion of the characters to a number"))
@@ -578,6 +694,7 @@
                 (:const t) (ret (mcall this "do_put" s io fill v)))
 )
       (:protected
+       (:dtor (:virtual t :override t :defaulted t))
        (:method "do_put" ((s "iter_type") (io (:ref "ios_base")) (fill charT) (v :bool)) "iter_type" (:const t
                 :virtual t :refused "not drafted: the conversion of a number to characters"))
        (:method "do_put" ((s "iter_type") (io (:ref "ios_base")) (fill charT) (v :long)) "iter_type" (:const t
@@ -610,6 +727,7 @@
        (:method "falsename" () ("basic_string" charT) (:const t) (ret (mcall this "do_falsename")))
 )
       (:protected
+       (:dtor (:virtual t :override t :defaulted t))
        (:method "do_decimal_point" () charT (:const t :virtual t) (ret (cast charT (deref (text ".")))))
        (:method "do_thousands_sep" () charT (:const t :virtual t) (ret (cast charT (deref (text ",")))))
        (:method "do_grouping" () "std::string" (:const t :virtual t) (ret (make "std::string")))
@@ -633,6 +751,7 @@
                 :long (:const t) (ret (mcall this "do_hash" low high)))
 )
       (:protected
+       (:dtor (:virtual t :override t :defaulted t))
        (:method "do_compare" ((low1 (:ptr (:const charT))) (high1 (:ptr (:const charT))) (low2
                 (:ptr (:const charT))) (high2 (:ptr (:const charT)))) :int (:const t :virtual t) 
          (let ((i 0) (n (p- high1 low1)) (k (p- high2 low2)))
@@ -669,8 +788,45 @@
                 "do_get_monthname" s end f err tmb)))
        (:method "get_year" ((s "iter_type") (end "iter_type") (f (:ref "ios_base")) (err (:ref "ios_base::iostate"))
                 (tmb (:ptr "tm"))) "iter_type" (:const t) (ret (mcall this "do_get_year" s end f err tmb)))
+       (:method "get" ((s "iter_type") (end "iter_type") (f (:ref "ios_base")) (err (:ref "ios_base::iostate")) (tm_
+           (:ptr "tm")) (format :char) (modifier :char :default 0)) "iter_type" (:const t)
+         (ret (mcall this "do_get" s end f err tm_ format modifier)))
+       (:method "get" ((s "iter_type") (end "iter_type") (f (:ref "ios_base")) (err (:ref "ios_base::iostate")) (tm_
+           (:ptr "tm")) (fmt (:ptr (:const "char_type"))) (fmtend (:ptr (:const "char_type")))) "iter_type"
+                (:const t)
+         (op "=" err "ios_base::goodbit")
+         (loop while (and (not (p= fmt fmtend)) (op "==" err "ios_base::goodbit")) do
+           (cond ((op "==" s end) (op "=" err (op "|" "ios_base::eofbit" "ios_base::failbit")))
+                 ((= (mcall (tcall "use_facet" (("std::ctype" charT)) (mcall f "getloc")) "narrow" (deref fmt) 0)
+                     (character "%" :char))
+                  (let ((at (p+ fmt 1)) (mod_ 0))
+                    (declare (type (:ptr (:const "char_type")) at) (type :char mod_))
+                    (when (not (p= at fmtend))
+                      (let ((c (mcall (tcall "use_facet" (("std::ctype" charT)) (mcall f "getloc")) "narrow" (deref
+                          at) 0)))
+                        (declare (type :char c))
+                        (when (or (= c (character "E" :char)) (= c (character "O" :char)))
+                          (setq mod_ c)
+                          (setq at (p+ at 1)))))
+                    (if (p= at fmtend)
+                        (op "=" err "ios_base::failbit")
+                        (progn
+                          (setq s (mcall this "do_get" s end f err tm_ (mcall (tcall "use_facet" (("std::ctype"
+                              charT)) (mcall f "getloc")) "narrow" (deref at) 0) mod_))
+                          (when (op "==" err "ios_base::goodbit") (setq fmt (p+ at 1)))))))
+                 (("std::isspace" (deref fmt) (mcall f "getloc"))
+                  (loop while (and (not (p= fmt fmtend)) ("std::isspace" (deref fmt) (mcall f "getloc"))) do
+                    (setq fmt (p+ fmt 1)))
+                  (loop while (and (op "!=" s end) ("std::isspace" (op "*" s) (mcall f "getloc"))) do (op "++" s)))
+                 ((op "==" (mcall (tcall "use_facet" (("std::ctype" charT)) (mcall f "getloc")) "toupper" (op "*"
+                     s)) (mcall (tcall "use_facet" (("std::ctype" charT)) (mcall f "getloc")) "toupper" (deref fmt)))
+                  (setq fmt (p+ fmt 1))
+                  (op "++" s))
+                 (t (op "=" err "ios_base::failbit"))))
+         (ret s))
 )
       (:protected
+       (:dtor (:virtual t :override t :defaulted t))
        (:method "do_date_order" () "time_base::dateorder" (:const t :virtual t
                 :refused "not drafted: the parsing of a date or a time"))
        (:method "do_get_time" ((s "iter_type") (end "iter_type") (f (:ref "ios_base")) (err
@@ -687,6 +843,9 @@
                 :refused "not drafted: the parsing of a date or a time"))
        (:method "do_get_year" ((s "iter_type") (end "iter_type") (f (:ref "ios_base")) (err
                 (:ref "ios_base::iostate")) (tmb (:ptr "tm"))) "iter_type" (:const t :virtual t
+                :refused "not drafted: the parsing of a date or a time"))
+       (:method "do_get" ((s "iter_type") (end "iter_type") (f (:ref "ios_base")) (err (:ref "ios_base::iostate"))
+           (tm_ (:ptr "tm")) (format :char) (modifier :char)) "iter_type" (:const t :virtual t
                 :refused "not drafted: the parsing of a date or a time"))))
     (:class "time_put" (:clause "[locale.time.put]" :template ((:type charT) (:type OutputIterator
              :default ("ostreambuf_iterator" charT)))
@@ -699,10 +858,34 @@
        (:method "put" ((s "iter_type") (f (:ref "ios_base")) (fill charT) (tmb (:ptr (:const "tm"))) (format
                 :char) (modifier :char :default 0)) "iter_type" (:const t) (ret (mcall this
                 "do_put" s f fill tmb format modifier)))
+       (:method "put" ((s "iter_type") (f (:ref "ios_base")) (fill charT) (tmb (:ptr (:const "tm")))
+                       (pattern (:ptr (:const charT))) (pat_end (:ptr (:const charT)))) "iter_type" (:const t)
+         (loop while (not (p= pattern pat_end)) do
+           (if (and (= (mcall (tcall "use_facet" (("std::ctype" charT)) (mcall f "getloc")) "narrow"
+                              (deref pattern) 0)
+                       (character "%" :char))
+                    (not (p= (p+ pattern 1) pat_end)))
+               (let ((spec (mcall (tcall "use_facet" (("std::ctype" charT)) (mcall f "getloc")) "narrow"
+                                  (deref (p+ pattern 1)) 0))
+                     (mod_ 0))
+                 (declare (type :char spec mod_))
+                 (when (and (or (= spec (character "E" :char)) (= spec (character "O" :char)))
+                            (not (p= (p+ pattern 2) pat_end)))
+                   (setq mod_ spec)
+                   (setq spec (mcall (tcall "use_facet" (("std::ctype" charT)) (mcall f "getloc")) "narrow"
+                                     (deref (p+ pattern 2)) 0))
+                   (setq pattern (p+ pattern 1)))
+                 (setq s (mcall this "do_put" s f fill tmb spec mod_))
+                 (setq pattern (p+ pattern 2)))
+               (progn (op "=" (op "*" s) (deref pattern))
+                      (op "++" s)
+                      (setq pattern (p+ pattern 1)))))
+         (ret s))
 )
       (:protected
+       (:dtor (:virtual t :override t :defaulted t))
        (:method "do_put" ((s "iter_type") (f (:ref "ios_base")) (fill charT) (tmb (:ptr (:const "tm"))) (format
-                :char) (modifier :char :default 0)) "iter_type" (:const t :virtual t
+                :char) (modifier :char)) "iter_type" (:const t :virtual t
                 :refused "not drafted: the text of a date or a time"))))
     (:class "money_base" (:clause "[locale.moneypunct]")
       (:enum "part" () "none" "space" "symbol" "sign" "value")
@@ -727,6 +910,7 @@
        (:method "neg_format" () "money_base::pattern" (:const t) (ret (mcall this "do_neg_format")))
 )
       (:protected
+       (:dtor (:virtual t :override t :defaulted t))
        (:method "do_decimal_point" () charT (:const t :virtual t :refused "system: the locale's money format"))
        (:method "do_thousands_sep" () charT (:const t :virtual t :refused "system: the locale's money format"))
        (:method "do_grouping" () "std::string" (:const t :virtual t :refused "system: the locale's money format"))
@@ -747,6 +931,7 @@
       (:public
        (:alias "char_type" () charT)
        (:alias "iter_type" () InputIterator)
+       (:alias "string_type" () ("basic_string" charT))
        (:ctor ((refs :size :default 0)) (:explicit t) (:init (:base "locale::facet" refs)) (progn))
        (:variable "id" "locale::id" (:static t) (make "locale::id"))
        (:method "get" ((s "iter_type") (end "iter_type") (intl :bool) (f (:ref "ios_base")) (err
@@ -757,6 +942,7 @@
                 (mcall this "do_get" s end intl f err digits)))
 )
       (:protected
+       (:dtor (:virtual t :override t :defaulted t))
        (:method "do_get" ((s "iter_type") (end "iter_type") (intl :bool) (f (:ref "ios_base")) (err
                 (:ref "ios_base::iostate")) (units (:ref :ldouble))) "iter_type" (:const t :virtual t
                 :refused "not drafted: the money format"))
@@ -769,6 +955,7 @@
       (:public
        (:alias "char_type" () charT)
        (:alias "iter_type" () OutputIterator)
+       (:alias "string_type" () ("basic_string" charT))
        (:ctor ((refs :size :default 0)) (:explicit t) (:init (:base "locale::facet" refs)) (progn))
        (:variable "id" "locale::id" (:static t) (make "locale::id"))
        (:method "put" ((s "iter_type") (intl :bool) (f (:ref "ios_base")) (fill charT) (units
@@ -778,6 +965,7 @@
                 "do_put" s intl f fill digits)))
 )
       (:protected
+       (:dtor (:virtual t :override t :defaulted t))
        (:method "do_put" ((s "iter_type") (intl :bool) (f (:ref "ios_base")) (fill charT) (units
                 :ldouble)) "iter_type" (:const t :virtual t :refused "not drafted: the money format"))
        (:method "do_put" ((s "iter_type") (intl :bool) (f (:ref "ios_base")) (fill charT) (digits
@@ -800,6 +988,7 @@
        (:method "close" ((c "messages_base::catalog")) :void (:const t) (ret (mcall this "do_close" c)))
 )
       (:protected
+       (:dtor (:virtual t :override t :defaulted t))
        (:method "do_open" ((fn (:ref (:const ("basic_string" :char)))) (loc (:ref (:const "locale"))))
                 "messages_base::catalog" (:const t :virtual t :refused "system: a message catalogue"))
        (:method "do_get" ((c "messages_base::catalog") (set_ :int) (msgid
@@ -807,13 +996,34 @@
                 :refused "system: a message catalogue"))
        (:method "do_close" ((c "messages_base::catalog")) :void (:const t :virtual t
                 :refused "system: a message catalogue"))))
-    (:class "collate_byname" (:clause "[locale.categories]" :refused "system: a named locale"))
-    (:class "numpunct_byname" (:clause "[locale.categories]" :refused "system: a named locale"))
-    (:class "messages_byname" (:clause "[locale.categories]" :refused "system: a named locale"))
-    (:class "moneypunct_byname" (:clause "[locale.categories]" :refused "system: a named locale"))
-    (:class "time_get_byname" (:clause "[locale.categories]" :refused "system: a named locale"))
-    (:class "time_put_byname" (:clause "[locale.categories]" :refused "system: a named locale"))
-    (:class "wstring_convert" (:clause "[depr.conversions]"
+    (:class "collate_byname" (:clause "[locale.collate.byname]" :template ((:type charT))
+             :bases ((:public ("collate" charT)))
+             :refused "system: a named locale"))
+    (:class "numpunct_byname" (:clause "[locale.numpunct.byname]" :template ((:type charT))
+             :bases ((:public ("numpunct" charT)))
+             :refused "system: a named locale"))
+    (:class "messages_byname" (:clause "[locale.messages.byname]" :template ((:type charT))
+             :bases ((:public ("messages" charT)))
+             :refused "system: a named locale"))
+    (:class "moneypunct_byname" (:clause "[locale.moneypunct.byname]" :template ((:type charT) (:value Intl :bool
+        :default nil))
+             :bases ((:public ("moneypunct" charT Intl)))
+             :refused "system: a named locale"))
+    (:class "time_get_byname" (:clause "[locale.time.get.byname]" :template ((:type charT) (:type InputIterator
+        :default ("istreambuf_iterator" charT)))
+             :bases ((:public ("time_get" charT InputIterator)))
+             :refused "system: a named locale"))
+    (:class "time_put_byname" (:clause "[locale.time.put.byname]" :template ((:type charT) (:type OutputIterator
+        :default ("ostreambuf_iterator" charT)))
+             :bases ((:public ("time_put" charT OutputIterator)))
+             :refused "system: a named locale"))
+    (:needs :class "char_traits" (:header "string" :arity 1 :clause "[char.traits]"))
+    (:needs :class "allocator" (:header "memory" :arity 1 :clause "[default.allocator]"))
+    (:class "wstring_convert" (:clause "[depr.conversions.string]"
+             :template ((:type Codecvt) (:type Elem :default :wchar) (:type WideAlloc :default ("allocator" Elem))
+                        (:type ByteAlloc :default ("allocator" :char)))
              :refused "not drafted: the deprecated conversion adaptors"))
-    (:class "wbuffer_convert" (:clause "[depr.conversions]"
+    (:class "wbuffer_convert" (:clause "[depr.conversions.buffer]"
+             :template ((:type Codecvt) (:type Elem :default :wchar) (:type Tr :default ("char_traits" Elem)))
+             :bases ((:public ("basic_streambuf" Elem Tr)))
              :refused "not drafted: the deprecated conversion adaptors"))))

@@ -1,5 +1,9 @@
 ;;;; print.lisp - <print>: formatting into a C stream.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Checked against [N4950] [print.syn] and [print.fun]: the signatures and the forwarding bodies. print to a stream
+;;;; uses vprint_unicode only: the draft takes vprint_nonunicode when the ordinary literal encoding is not UTF-8, and
+;;;; no word here names that encoding.
 
 (in-package :libcxx)
 
@@ -12,11 +16,11 @@
     (:needs :function "make_format_args" (:header "format" :clause "[format.arg.store]"))
     (:function "print" ((fmt ("format_string" (:pack Args))) (args (:pack (:rref Args)))) :void
       (:clause "[print.fun]" :template ((:pack Args)))
-      ("vprint_unicode" "stdout" (mcall fmt "get") ("make_format_args" (expand args))))
+      ("std::print" "stdout" fmt (expand (tcall "forward" (Args) args))))
     (:function "print" ((stream (:ptr "FILE")) (fmt ("format_string" (:pack Args))) (args (:pack (:rref Args))))
              :void
       (:clause "[print.fun]" :template ((:pack Args)))
-      ("vprint_unicode" stream (mcall fmt "get") ("make_format_args" (expand args))))
+      ("vprint_unicode" stream (mcall fmt "get") ("make_format_args" (expand (tcall "forward" (Args) args)))))
     (:function "println" ((fmt ("format_string" (:pack Args))) (args (:pack (:rref Args)))) :void
       (:clause "[print.fun]" :template ((:pack Args)))
       ("println" "stdout" fmt (expand (tcall "forward" (Args) args))))

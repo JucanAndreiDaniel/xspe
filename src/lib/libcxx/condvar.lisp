@@ -1,5 +1,7 @@
 ;;;; condvar.lisp - <condition_variable>: blocking and waking are the system's; the predicate waits are bodies.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;; Checked against [N4950]: synopses, declarations, noexcept, explicit, constexpr, nodiscard, clauses and bodies.
+;;;; Not checked: the synchronisation wording.
 
 (in-package :libcxx)
 

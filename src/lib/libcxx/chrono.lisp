@@ -1,10 +1,18 @@
 ;;;; chrono.lisp - <chrono>: durations, time points and the civil calendar as bodies; reading a clock and the time
 ;;;; zone database are holes.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;; Checked against N4950 [time]: the <chrono> synopsis, the declarations (names, parameters, constraints,
+;;;; noexcept, explicit, constexpr, nodiscard, clause names) and the effects of duration, time_point, the calendar,
+;;;; hh_mm_ss, the 12-hour functions, the clock conversions and clock_cast. Not checked: the effects of formatting,
+;;;; parsing and the stream operators, the members of tzdb_list and of the time zone classes beyond their
+;;;; declarations. Not expressed: "using namespace literals::chrono_literals" and the inline namespaces; the
+;;;; conversion ranking that constrains the months operators; the mandates of clock_cast and the conversions.
 
 (in-package :libcxx)
 
-(defcxx "chrono" (:clause "[time]" :uses ("chrono" "type_traits" "concepts" "ratio" "compare" "ctime"))
+(defcxx "chrono" (:clause "[time]" :uses ("chrono" "type_traits" "concepts" "ratio" "compare" "ctime" "cstdint"
+      "numeric" "limits"
+                                               "stdexcept"))
   (:namespace "std"
     (:needs :class "ratio" (:header "ratio" :clause "[ratio.ratio]"))
     (:needs :alias "ratio_multiply" (:header "ratio" :clause "[ratio.arithmetic]"))
@@ -17,15 +25,51 @@
     (:needs :variable "is_floating_point_v" (:header "type_traits" :clause "[meta.unary.cat]"))
 
     (:needs :class "numeric_limits" (:header "limits" :clause "[numeric.limits]"))
+    (:needs :class "basic_ostream" (:header "ostream" :clause "[ostream]"))
+    (:needs :class "basic_istream" (:header "istream" :clause "[istream]"))
+    (:needs :class "basic_string" (:header "string" :clause "[basic.string]"))
+    (:needs :alias "string" (:header "string" :clause "[string.syn]"))
+    (:needs :alias "string_view" (:header "string_view" :clause "[string.view.synop]"))
+    (:needs :class "allocator" (:header "memory" :arity 1 :clause "[default.allocator]"))
+    (:needs :class "vector" (:header "vector" :clause "[vector]"))
+    (:needs :class "formatter" (:header "format" :clause "[format.formatter]"))
+
+    ;; [time.traits.specializations]: the period is the greatest common divisor of the two
+    (:class "common_type" (:clause "[time.traits.specializations]" :key :struct
+              :template ((:type Rep1) (:type Period1) (:type Rep2) (:type Period2))
+              :specializes (("chrono::duration" Rep1 Period1) ("chrono::duration" Rep2 Period2)))
+      (:alias "type" ()
+        ("chrono::duration" ("common_type_t" Rep1 Rep2)
+          ("std::ratio" (cast "intmax_t" ("std::gcd" (static Period1 "num") (static Period2 "num")))
+                        (cast "intmax_t" ("std::lcm" (static Period1 "den") (static Period2 "den")))))))
+    (:class "common_type" (:clause "[time.traits.specializations]" :key :struct
+              :template ((:type Clock) (:type Duration1) (:type Duration2))
+              :specializes (("chrono::time_point" Clock Duration1) ("chrono::time_point" Clock Duration2)))
+      (:alias "type" () ("chrono::time_point" Clock ("common_type_t" Duration1 Duration2))))
 
     (:namespace "chrono"
-      (:class "duration_values" (:clause "[time.traits.duration.values]" :template ((:type Rep)) :key :struct)
-        (:method "zero" () Rep (:static t :constexpr t :noexcept t) (ret (make Rep 0)))
-        (:method "min" () Rep (:static t :constexpr t :noexcept t) (ret (min-of Rep)))
-        (:method "max" () Rep (:static t :constexpr t :noexcept t) (ret (max-of Rep))))
+      (:class "treat_as_floating_point" (:clause "[time.traits.is.fp]" :template ((:type Rep)) :key :struct
+               :bases ((:public ("bool_constant" ("is_floating_point_v" Rep))))))
       (:variable "treat_as_floating_point_v" :bool
         (:clause "[time.traits.is.fp]" :template ((:type Rep)) :constexpr t :inline t)
-        ("is_floating_point_v" Rep))
+        (static ("treat_as_floating_point" Rep) "value"))
+      (:class "duration_values" (:clause "[time.traits.duration.values]" :template ((:type Rep)) :key :struct)
+        (:method "zero" () Rep (:static t :constexpr t :noexcept t) (ret (make Rep 0)))
+        (:method "min" () Rep (:static t :constexpr t :noexcept t) (ret (scall ("numeric_limits" Rep) "lowest")))
+        (:method "max" () Rep (:static t :constexpr t :noexcept t) (ret (scall ("numeric_limits" Rep) "max"))))
+      (:class "is_clock" (:clause "[time.traits.is.clock]" :template ((:type T)) :key :struct
+               :bases ((:public ("bool_constant"
+                                  (requires ()
+                                    (:type (:dep T "rep")) (:type (:dep T "period")) (:type (:dep T "duration"))
+                                    (:type (:dep T "time_point")) (:expr (static T "is_steady"))
+                                    (:expr (scall T "now"))))))))
+      (:variable "is_clock_v" :bool (:clause "[time.syn]" :template ((:type T)) :constexpr t :inline t)
+        (static ("is_clock" T) "value"))
+      (:variable "__is_duration_v" :bool (:clause "[time.duration.general]" :template ((:type T)) :constexpr t) nil)
+      (:variable "__is_duration_v" :bool
+        (:clause "[time.duration.general]" :template ((:type Rep) (:type Period)) :specializes (("duration" Rep Period))
+         :constexpr t)
+        t)
 
       (:class "duration" (:clause "[time.duration]" :template ((:type Rep) (:type Period :default ("ratio" 1))))
         (:public
@@ -38,7 +82,11 @@
                            (or ("treat_as_floating_point_v" "rep") (not ("treat_as_floating_point_v" Rep2)))))
            (:init ("rep_" (cast "rep" r))) (progn))
          (:ctor ((d (:ref (:const ("duration" Rep2 Period2)))))
-           (:constexpr t :template ((:type Rep2) (:type Period2)))
+           (:constexpr t :template ((:type Rep2) (:type Period2))
+            ;; and no overflow is induced, which no expression here asks
+            :requires (or ("treat_as_floating_point_v" "rep")
+                          (and (= (static ("ratio_divide" Period2 "period") "den") 1)
+                               (not ("treat_as_floating_point_v" Rep2)))))
            (:init ("rep_" (mcall (tcall "duration_cast" ("duration" Rep2 Period2) d) "count"))) (progn))
          (:ctor ((d (:ref (:const "duration")))) (:constexpr t :defaulted t))
          (:dtor (:constexpr t :defaulted t))
@@ -47,7 +95,7 @@
          (:method "operator+" () ("common_type_t" "duration") (:constexpr t :const t)
            (ret (make ("common_type_t" "duration") (deref this))))
          (:method "operator-" () ("common_type_t" "duration") (:constexpr t :const t)
-           (ret (make ("common_type_t" "duration") (- 0 (@ "rep_")))))
+           (ret (make ("common_type_t" "duration") (op "-" (@ "rep_")))))
          (:method "operator++" () (:ref "duration") (:constexpr t) (op "++" (@ "rep_")) (ret (deref this)))
          (:method "operator++" ((postfix :int)) "duration" (:constexpr t)
            (let ((old (@ "rep_")))
@@ -131,31 +179,27 @@
         (ret (op "<" (mcall (make ("common_type_t" ("duration" Rep1 Period1) ("duration" Rep2 Period2)) lhs)
                  "count") (mcall (make ("common_type_t" ("duration" Rep1 Period1) ("duration" Rep2 Period2)) rhs)
                  "count"))))
-      (:function "operator>" ((lhs (:ref (:const ("duration" Rep1 Period1)))) (rhs
-               (:ref (:const ("duration" Rep2 Period2))))) :bool
+      (:function "operator>" ((lhs (:ref (:const ("duration" Rep1 Period1))))
+                                (rhs (:ref (:const ("duration" Rep2 Period2))))) :bool
         (:clause "[time.duration.comparisons]" :template ((:type Rep1) (:type Period1) (:type Rep2) (:type Period2))
          :constexpr t)
-        (ret (op ">" (mcall (make ("common_type_t" ("duration" Rep1 Period1) ("duration" Rep2 Period2)) lhs)
-                 "count") (mcall (make ("common_type_t" ("duration" Rep1 Period1) ("duration" Rep2 Period2)) rhs)
-                 "count"))))
-      (:function "operator<=" ((lhs (:ref (:const ("duration" Rep1 Period1)))) (rhs
-               (:ref (:const ("duration" Rep2 Period2))))) :bool
+        (ret (op "<" rhs lhs)))
+      (:function "operator<=" ((lhs (:ref (:const ("duration" Rep1 Period1))))
+                                (rhs (:ref (:const ("duration" Rep2 Period2))))) :bool
         (:clause "[time.duration.comparisons]" :template ((:type Rep1) (:type Period1) (:type Rep2) (:type Period2))
          :constexpr t)
-        (ret (op "<=" (mcall (make ("common_type_t" ("duration" Rep1 Period1) ("duration" Rep2 Period2)) lhs)
-                 "count") (mcall (make ("common_type_t" ("duration" Rep1 Period1) ("duration" Rep2 Period2)) rhs)
-                 "count"))))
-      (:function "operator>=" ((lhs (:ref (:const ("duration" Rep1 Period1)))) (rhs
-               (:ref (:const ("duration" Rep2 Period2))))) :bool
+        (ret (not (op "<" rhs lhs))))
+      (:function "operator>=" ((lhs (:ref (:const ("duration" Rep1 Period1))))
+                                (rhs (:ref (:const ("duration" Rep2 Period2))))) :bool
         (:clause "[time.duration.comparisons]" :template ((:type Rep1) (:type Period1) (:type Rep2) (:type Period2))
          :constexpr t)
-        (ret (op ">=" (mcall (make ("common_type_t" ("duration" Rep1 Period1) ("duration" Rep2 Period2)) lhs)
-                 "count") (mcall (make ("common_type_t" ("duration" Rep1 Period1) ("duration" Rep2 Period2)) rhs)
-                 "count"))))
+        (ret (not (op "<" lhs rhs))))
       (:function "operator<=>" ((lhs (:ref (:const ("duration" Rep1 Period1)))) (rhs
                (:ref (:const ("duration" Rep2 Period2))))) :auto
         (:clause "[time.duration.comparisons]" :template ((:type Rep1) (:type Period1) (:type Rep2) (:type Period2))
-         :constexpr t)
+         :constexpr t
+         :requires ("three_way_comparable" (:dep ("common_type_t" ("duration" Rep1 Period1) ("duration" Rep2 Period2))
+         "rep")))
         (ret (op "<=>" (mcall (make ("common_type_t" ("duration" Rep1 Period1) ("duration" Rep2 Period2)) lhs)
                  "count") (mcall (make ("common_type_t" ("duration" Rep1 Period1) ("duration" Rep2 Period2)) rhs)
                  "count"))))
@@ -165,49 +209,70 @@
          :requires ("is_convertible_v" (:ref (:const Rep2)) ("common_type_t" Rep1 Rep2)))
         (ret (make ("duration" ("common_type_t" Rep1 Rep2) Period) (op "*" (mcall (make ("duration"
                  ("common_type_t" Rep1 Rep2) Period) d) "count") s))))
-      (:function "operator*" ((s (:ref (:const Rep2))) (d (:ref (:const ("duration" Rep1 Period))))) ("duration"
-               ("common_type_t" Rep1 Rep2) Period)
-        (:clause "[time.duration.nonmember]" :template ((:type Rep1) (:type Period) (:type Rep2)) :constexpr t
-         :requires ("is_convertible_v" (:ref (:const Rep2)) ("common_type_t" Rep1 Rep2)))
-        (ret (make ("duration" ("common_type_t" Rep1 Rep2) Period) (op "*" (mcall (make ("duration"
-                 ("common_type_t" Rep1 Rep2) Period) d) "count") s))))
+      (:function "operator*" ((s (:ref (:const Rep1))) (d (:ref (:const ("duration" Rep2 Period)))))
+          ("duration" ("common_type_t" Rep1 Rep2) Period)
+        (:clause "[time.duration.nonmember]" :template ((:type Rep1) (:type Rep2) (:type Period)) :constexpr t
+         :requires ("is_convertible_v" (:ref (:const Rep1)) ("common_type_t" Rep1 Rep2)))
+        (ret (op "*" d s)))
       (:function "operator/" ((d (:ref (:const ("duration" Rep1 Period)))) (s (:ref (:const Rep2)))) ("duration"
                ("common_type_t" Rep1 Rep2) Period)
         (:clause "[time.duration.nonmember]" :template ((:type Rep1) (:type Period) (:type Rep2)) :constexpr t
-         :requires ("is_convertible_v" (:ref (:const Rep2)) ("common_type_t" Rep1 Rep2)))
+         :requires (and ("is_convertible_v" (:ref (:const Rep2)) ("common_type_t" Rep1 Rep2))
+                        (not ("__is_duration_v" Rep2))))
         (ret (make ("duration" ("common_type_t" Rep1 Rep2) Period) (op "/" (mcall (make ("duration"
                  ("common_type_t" Rep1 Rep2) Period) d) "count") s))))
       (:function "operator%" ((d (:ref (:const ("duration" Rep1 Period)))) (s (:ref (:const Rep2)))) ("duration"
                ("common_type_t" Rep1 Rep2) Period)
         (:clause "[time.duration.nonmember]" :template ((:type Rep1) (:type Period) (:type Rep2)) :constexpr t
-         :requires ("is_convertible_v" (:ref (:const Rep2)) ("common_type_t" Rep1 Rep2)))
+         :requires (and ("is_convertible_v" (:ref (:const Rep2)) ("common_type_t" Rep1 Rep2))
+                        (not ("__is_duration_v" Rep2))))
         (ret (make ("duration" ("common_type_t" Rep1 Rep2) Period) (op "%" (mcall (make ("duration"
                  ("common_type_t" Rep1 Rep2) Period) d) "count") s))))
       (:function "duration_cast" ((d (:ref (:const ("duration" Rep Period))))) ToDuration
         (:clause "[time.duration.cast]" :template ((:type ToDuration) (:type Rep) (:type Period))
-         :constexpr t :nodiscard t)
-        (let ((c (cast ("common_type_t" (:dep ToDuration "rep") Rep :llong) (mcall d "count"))))
-          (declare (type ("common_type_t" (:dep ToDuration "rep") Rep :llong) c))
-          ;; multiply by the ratio of the periods, the numerator first; a factor of 1 is no operation
-          (ret (make ToDuration (cast (:dep ToDuration "rep")
-                                      (op "/" (op "*" c (static ("ratio_divide" Period (:dep ToDuration
-                                               "period")) "num"))
-                                          (static ("ratio_divide" Period (:dep ToDuration "period")) "den")))))))
+         :constexpr t :requires ("__is_duration_v" ToDuration))
+        ;; CF is ratio_divide<Period, ToDuration::period> and CR the widest of the representations; a factor of 1
+        ;; is no operation
+        (if-constexpr (and (= (static ("ratio_divide" Period (:dep ToDuration "period")) "num") 1)
+                           (= (static ("ratio_divide" Period (:dep ToDuration "period")) "den") 1))
+          (ret (make ToDuration (cast (:dep ToDuration "rep") (mcall d "count"))))
+          (if-constexpr (= (static ("ratio_divide" Period (:dep ToDuration "period")) "den") 1)
+            (ret (make ToDuration
+                   (cast (:dep ToDuration "rep")
+                     (op "*" (cast ("common_type_t" (:dep ToDuration "rep") Rep "intmax_t") (mcall d "count"))
+                             (cast ("common_type_t" (:dep ToDuration "rep") Rep "intmax_t")
+                                   (static ("ratio_divide" Period (:dep ToDuration "period")) "num"))))))
+            (if-constexpr (= (static ("ratio_divide" Period (:dep ToDuration "period")) "num") 1)
+              (ret (make ToDuration
+                     (cast (:dep ToDuration "rep")
+                       (op "/" (cast ("common_type_t" (:dep ToDuration "rep") Rep "intmax_t") (mcall d "count"))
+                               (cast ("common_type_t" (:dep ToDuration "rep") Rep "intmax_t")
+                                     (static ("ratio_divide" Period (:dep ToDuration "period")) "den"))))))
+              (ret (make ToDuration
+                     (cast (:dep ToDuration "rep")
+                       (op "/"
+                         (op "*" (cast ("common_type_t" (:dep ToDuration "rep") Rep "intmax_t") (mcall d "count"))
+                                 (cast ("common_type_t" (:dep ToDuration "rep") Rep "intmax_t")
+                                       (static ("ratio_divide" Period (:dep ToDuration "period")) "num")))
+                         (cast ("common_type_t" (:dep ToDuration "rep") Rep "intmax_t")
+                               (static ("ratio_divide" Period (:dep ToDuration "period")) "den"))))))))))
       (:function "floor" ((d (:ref (:const ("duration" Rep Period))))) ToDuration
         (:clause "[time.duration.alg]" :template ((:type ToDuration) (:type Rep) (:type Period))
-         :constexpr t :nodiscard t)
+         :constexpr t :requires ("__is_duration_v" ToDuration))
         (let ((t_ (tcall "duration_cast" (ToDuration Rep Period) d)))
           (declare (type ToDuration t_))
           (if (op ">" t_ d) (ret (op "-" t_ (make ToDuration 1))) (ret t_))))
       (:function "ceil" ((d (:ref (:const ("duration" Rep Period))))) ToDuration
         (:clause "[time.duration.alg]" :template ((:type ToDuration) (:type Rep) (:type Period))
-         :constexpr t :nodiscard t)
+         :constexpr t :requires ("__is_duration_v" ToDuration))
         (let ((t_ (tcall "duration_cast" (ToDuration Rep Period) d)))
           (declare (type ToDuration t_))
           (if (op "<" t_ d) (ret (op "+" t_ (make ToDuration 1))) (ret t_))))
       (:function "round" ((d (:ref (:const ("duration" Rep Period))))) ToDuration
         (:clause "[time.duration.alg]" :template ((:type ToDuration) (:type Rep) (:type Period))
-         :constexpr t :nodiscard t)
+         :constexpr t
+         :requires (and ("__is_duration_v" ToDuration)
+                        (not ("treat_as_floating_point_v" (:dep ToDuration "rep")))))
         (let* ((t0 (tcall "floor" (ToDuration Rep Period) d))
                (t1 (op "+" t0 (make ToDuration 1))))
           (declare (type ToDuration t0 t1))
@@ -231,7 +296,8 @@
                (:dep "hours" "period"))))
       (:alias "weeks" (:clause "[time.syn]") ("duration" :llong ("std::ratio_multiply" ("std::ratio" 7) (:dep "days"
                "period"))))
-      (:alias "years" (:clause "[time.syn]") ("duration" :llong ("std::ratio_multiply" ("std::ratio" (draft 146097) (draft 400)) (:dep "days" "period"))))
+      (:alias "years" (:clause "[time.syn]") ("duration" :llong ("std::ratio_multiply" ("std::ratio" (draft 146097)
+            (draft 400)) (:dep "days" "period"))))
       (:alias "months" (:clause "[time.syn]") ("duration" :llong ("std::ratio_divide" (:dep "years" "period")
                ("std::ratio" 12))))
 
@@ -282,25 +348,26 @@
         (:clause "[time.point.comparisons]" :template ((:type Clock) (:type Duration1) (:type Duration2))
                  :constexpr t)
         (ret (op "<" (mcall lhs "time_since_epoch") (mcall rhs "time_since_epoch"))))
-      (:function "operator>" ((lhs (:ref (:const ("time_point" Clock Duration1)))) (rhs
-               (:ref (:const ("time_point" Clock Duration2))))) :bool
+      (:function "operator>" ((lhs (:ref (:const ("time_point" Clock Duration1))))
+                                (rhs (:ref (:const ("time_point" Clock Duration2))))) :bool
         (:clause "[time.point.comparisons]" :template ((:type Clock) (:type Duration1) (:type Duration2))
-                 :constexpr t)
-        (ret (op ">" (mcall lhs "time_since_epoch") (mcall rhs "time_since_epoch"))))
-      (:function "operator<=" ((lhs (:ref (:const ("time_point" Clock Duration1)))) (rhs
-               (:ref (:const ("time_point" Clock Duration2))))) :bool
+         :constexpr t)
+        (ret (op "<" rhs lhs)))
+      (:function "operator<=" ((lhs (:ref (:const ("time_point" Clock Duration1))))
+                                (rhs (:ref (:const ("time_point" Clock Duration2))))) :bool
         (:clause "[time.point.comparisons]" :template ((:type Clock) (:type Duration1) (:type Duration2))
-                 :constexpr t)
-        (ret (op "<=" (mcall lhs "time_since_epoch") (mcall rhs "time_since_epoch"))))
-      (:function "operator>=" ((lhs (:ref (:const ("time_point" Clock Duration1)))) (rhs
-               (:ref (:const ("time_point" Clock Duration2))))) :bool
+         :constexpr t)
+        (ret (not (op "<" rhs lhs))))
+      (:function "operator>=" ((lhs (:ref (:const ("time_point" Clock Duration1))))
+                                (rhs (:ref (:const ("time_point" Clock Duration2))))) :bool
         (:clause "[time.point.comparisons]" :template ((:type Clock) (:type Duration1) (:type Duration2))
-                 :constexpr t)
-        (ret (op ">=" (mcall lhs "time_since_epoch") (mcall rhs "time_since_epoch"))))
+         :constexpr t)
+        (ret (not (op "<" lhs rhs))))
       (:function "operator<=>" ((lhs (:ref (:const ("time_point" Clock Duration1)))) (rhs
                (:ref (:const ("time_point" Clock Duration2))))) :auto
-        (:clause "[time.point.comparisons]" :template ((:type Clock) (:type Duration1) (:type Duration2))
-                 :constexpr t)
+        (:clause "[time.point.comparisons]"
+         :template ((:type Clock) (:type Duration1) (:type Duration2 :is ("three_way_comparable_with" Duration1)))
+         :constexpr t)
         (ret (op "<=>" (mcall lhs "time_since_epoch") (mcall rhs "time_since_epoch"))))
       (:function "operator-" ((lhs (:ref (:const ("time_point" Clock Duration1)))) (rhs
                (:ref (:const ("time_point" Clock Duration2))))) ("common_type_t" Duration1 Duration2)
@@ -314,6 +381,12 @@
          :constexpr t)
         (ret (make ("time_point" Clock ("common_type_t" Duration1 ("duration" Rep2 Period2)))
                    (op "+" (mcall lhs "time_since_epoch") rhs))))
+      (:function "operator+" ((lhs (:ref (:const ("duration" Rep1 Period1))))
+                              (rhs (:ref (:const ("time_point" Clock Duration2)))))
+          ("time_point" Clock ("common_type_t" ("duration" Rep1 Period1) Duration2))
+        (:clause "[time.point.nonmember]" :template ((:type Rep1) (:type Period1) (:type Clock) (:type Duration2))
+         :constexpr t)
+        (ret (op "+" rhs lhs)))
       (:function "operator-" ((lhs (:ref (:const ("time_point" Clock Duration1)))) (rhs
                (:ref (:const ("duration" Rep2 Period2)))))
           ("time_point" Clock ("common_type_t" Duration1 ("duration" Rep2 Period2)))
@@ -323,26 +396,31 @@
                    (op "-" (mcall lhs "time_since_epoch") rhs))))
       (:function "floor" ((tp (:ref (:const ("time_point" Clock Duration))))) ("time_point" Clock ToDuration)
         (:clause "[time.point.cast]" :template ((:type ToDuration) (:type Clock) (:type Duration))
-         :constexpr t :nodiscard t)
+         :constexpr t
+         :requires ("__is_duration_v" ToDuration))
         (ret (make ("time_point" Clock ToDuration) (tcall "floor" (ToDuration (:dep Duration "rep") (:dep Duration
                  "period"))
                      (mcall tp "time_since_epoch")))))
       (:function "ceil" ((tp (:ref (:const ("time_point" Clock Duration))))) ("time_point" Clock ToDuration)
         (:clause "[time.point.cast]" :template ((:type ToDuration) (:type Clock) (:type Duration))
-         :constexpr t :nodiscard t)
+         :constexpr t
+         :requires ("__is_duration_v" ToDuration))
         (ret (make ("time_point" Clock ToDuration) (tcall "ceil" (ToDuration (:dep Duration "rep") (:dep Duration
                  "period"))
                      (mcall tp "time_since_epoch")))))
       (:function "round" ((tp (:ref (:const ("time_point" Clock Duration))))) ("time_point" Clock ToDuration)
         (:clause "[time.point.cast]" :template ((:type ToDuration) (:type Clock) (:type Duration))
-         :constexpr t :nodiscard t)
+         :constexpr t
+         :requires (and ("__is_duration_v" ToDuration)
+                        (not ("treat_as_floating_point_v" (:dep ToDuration "rep")))))
         (ret (make ("time_point" Clock ToDuration) (tcall "round" (ToDuration (:dep Duration "rep") (:dep Duration
                  "period"))
                      (mcall tp "time_since_epoch")))))
       (:function "time_point_cast" ((tp (:ref (:const ("time_point" Clock Duration)))))
                ("time_point" Clock ToDuration)
         (:clause "[time.point.cast]" :template ((:type ToDuration) (:type Clock) (:type Duration))
-         :constexpr t :nodiscard t)
+         :constexpr t
+         :requires ("__is_duration_v" ToDuration))
         (ret (make ("time_point" Clock ToDuration)
                    (tcall "duration_cast" (ToDuration (:dep Duration "rep") (:dep Duration "period"))
                           (mcall tp "time_since_epoch")))))
@@ -370,28 +448,59 @@
         (:alias "duration" () ("chrono::duration" "rep" "period"))
         (:alias "time_point" () ("chrono::time_point" "utc_clock"))
         (:variable "is_steady" :bool (:static t :constexpr t) nil)
-        (:method "now" () "time_point" (:static t :noexcept t :refused "system: read the clock")))
+        (:method "now" () "time_point" (:static t :refused "system: read the clock"))
+        (:method "to_sys" ((u (:ref (:const ("utc_time" Duration)))))
+            ("sys_time" ("common_type_t" Duration "seconds"))
+          (:static t :template ((:type Duration)) :refused "system: the leap second list"))
+        (:method "from_sys" ((t_ (:ref (:const ("sys_time" Duration)))))
+            ("utc_time" ("common_type_t" Duration "seconds"))
+          (:static t :template ((:type Duration)) :refused "system: the leap second list")))
       (:class "tai_clock" (:clause "[time.clock.tai]")
         (:alias "rep" () :llong)
         (:alias "period" () "std::nano")
         (:alias "duration" () ("chrono::duration" "rep" "period"))
         (:alias "time_point" () ("chrono::time_point" "tai_clock"))
         (:variable "is_steady" :bool (:static t :constexpr t) nil)
-        (:method "now" () "time_point" (:static t :noexcept t :refused "system: read the clock")))
+        (:method "now" () "time_point" (:static t :refused "system: read the clock"))
+        (:method "to_utc" ((t_ (:ref (:const ("tai_time" Duration)))))
+            ("utc_time" ("common_type_t" Duration "seconds"))
+          (:static t :noexcept t :template ((:type Duration)))
+          (ret (op "-" (make ("utc_time" ("common_type_t" Duration "seconds")) (mcall t_ "time_since_epoch"))
+                       (make "seconds" (draft 378691210)))))
+        (:method "from_utc" ((t_ (:ref (:const ("utc_time" Duration)))))
+            ("tai_time" ("common_type_t" Duration "seconds"))
+          (:static t :noexcept t :template ((:type Duration)))
+          (ret (op "+" (make ("tai_time" ("common_type_t" Duration "seconds")) (mcall t_ "time_since_epoch"))
+                       (make "seconds" (draft 378691210))))))
       (:class "gps_clock" (:clause "[time.clock.gps]")
         (:alias "rep" () :llong)
         (:alias "period" () "std::nano")
         (:alias "duration" () ("chrono::duration" "rep" "period"))
         (:alias "time_point" () ("chrono::time_point" "gps_clock"))
         (:variable "is_steady" :bool (:static t :constexpr t) nil)
-        (:method "now" () "time_point" (:static t :noexcept t :refused "system: read the clock")))
+        (:method "now" () "time_point" (:static t :refused "system: read the clock"))
+        (:method "to_utc" ((t_ (:ref (:const ("gps_time" Duration)))))
+            ("utc_time" ("common_type_t" Duration "seconds"))
+          (:static t :noexcept t :template ((:type Duration)))
+          (ret (op "+" (make ("utc_time" ("common_type_t" Duration "seconds")) (mcall t_ "time_since_epoch"))
+                       (make "seconds" (draft 315964809)))))
+        (:method "from_utc" ((t_ (:ref (:const ("utc_time" Duration)))))
+            ("gps_time" ("common_type_t" Duration "seconds"))
+          (:static t :noexcept t :template ((:type Duration)))
+          (ret (op "-" (make ("gps_time" ("common_type_t" Duration "seconds")) (mcall t_ "time_since_epoch"))
+                       (make "seconds" (draft 315964809))))))
       (:class "file_clock" (:clause "[time.clock.file]")
         (:alias "rep" () :llong)
         (:alias "period" () "std::nano")
         (:alias "duration" () ("chrono::duration" "rep" "period"))
         (:alias "time_point" () ("chrono::time_point" "file_clock"))
         (:variable "is_steady" :bool (:static t :constexpr t) nil)
-        (:method "now" () "time_point" (:static t :noexcept t :refused "system: read the clock")))
+        (:method "now" () "time_point" (:static t :noexcept t :refused "system: read the clock"))
+        ;; the draft lets the clock give to_sys and from_sys or to_utc and from_utc; these are the first
+        (:method "to_sys" ((t_ (:ref (:const ("file_time" Duration))))) ("sys_time" Duration)
+          (:static t :template ((:type Duration)) :refused "system: the file clock's epoch"))
+        (:method "from_sys" ((t_ (:ref (:const ("sys_time" Duration))))) ("file_time" Duration)
+          (:static t :template ((:type Duration)) :refused "system: the file clock's epoch")))
       (:alias "high_resolution_clock" (:clause "[time.clock.hires]") "steady_clock")
       (:class "local_t" (:clause "[time.clock.local]" :key :struct))
       (:alias "sys_time" (:clause "[time.clock.system.overview]" :template ((:type Duration)))
@@ -410,9 +519,95 @@
         ("time_point" "gps_clock" Duration))
       (:alias "file_time" (:clause "[time.clock.file.overview]" :template ((:type Duration)))
         ("time_point" "file_clock" Duration))
-      (:function "clock_cast" ((t_ (:ref (:const ("time_point" SourceClock Duration))))) (:decltype 0)
+      (:alias "utc_seconds" (:clause "[time.clock.utc.overview]") ("utc_time" "seconds"))
+      (:alias "tai_seconds" (:clause "[time.clock.tai.overview]") ("tai_time" "seconds"))
+      (:alias "gps_seconds" (:clause "[time.clock.gps.overview]") ("gps_time" "seconds"))
+      (:class "clock_time_conversion" (:clause "[time.clock.conv]" :key :struct
+               :template ((:type DestClock) (:type SourceClock))))
+      (:class "clock_time_conversion" (:clause "[time.clock.cast.id]" :key :struct :template ((:type Clock))
+            :specializes (Clock Clock))
+        (:method "operator()" ((t_ (:ref (:const ("time_point" Clock Duration))))) ("time_point" Clock Duration)
+          (:const t :template ((:type Duration)))
+          (ret t_)))
+      (:class "clock_time_conversion" (:clause "[time.clock.cast.id]" :key :struct :specializes ("system_clock"
+            "system_clock"))
+        (:method "operator()" ((t_ (:ref (:const ("sys_time" Duration))))) ("sys_time" Duration)
+          (:const t :template ((:type Duration)))
+          (ret t_)))
+      (:class "clock_time_conversion" (:clause "[time.clock.cast.id]" :key :struct :specializes ("utc_clock"
+            "utc_clock"))
+        (:method "operator()" ((t_ (:ref (:const ("utc_time" Duration))))) ("utc_time" Duration)
+          (:const t :template ((:type Duration)))
+          (ret t_)))
+      (:class "clock_time_conversion" (:clause "[time.clock.cast.sys.utc]" :key :struct :specializes ("utc_clock"
+            "system_clock"))
+        (:method "operator()" ((t_ (:ref (:const ("sys_time" Duration))))) ("utc_time" ("common_type_t" Duration
+              "seconds"))
+          (:const t :template ((:type Duration)))
+          (ret (scall "utc_clock" "from_sys" t_))))
+      (:class "clock_time_conversion" (:clause "[time.clock.cast.sys.utc]" :key :struct :specializes ("system_clock"
+            "utc_clock"))
+        (:method "operator()" ((t_ (:ref (:const ("utc_time" Duration))))) ("sys_time" ("common_type_t" Duration
+              "seconds"))
+          (:const t :template ((:type Duration)))
+          (ret (scall "utc_clock" "to_sys" t_))))
+      (:class "clock_time_conversion" (:clause "[time.clock.cast.sys]" :key :struct :template ((:type SourceClock))
+            :specializes ("system_clock" SourceClock))
+        (:method "operator()" ((t_ (:ref (:const ("time_point" SourceClock Duration))))) (:decltype (scall SourceClock
+              "to_sys" t_))
+          (:const t :template ((:type Duration))
+           :requires (requires () (:expr (scall SourceClock "to_sys" t_))))
+          (ret (scall SourceClock "to_sys" t_))))
+      (:class "clock_time_conversion" (:clause "[time.clock.cast.sys]" :key :struct :template ((:type DestClock))
+            :specializes (DestClock "system_clock"))
+        (:method "operator()" ((t_ (:ref (:const ("sys_time" Duration))))) (:decltype (scall DestClock "from_sys" t_))
+          (:const t :template ((:type Duration))
+           :requires (requires () (:expr (scall DestClock "from_sys" t_))))
+          (ret (scall DestClock "from_sys" t_))))
+      (:class "clock_time_conversion" (:clause "[time.clock.cast.utc]" :key :struct :template ((:type SourceClock))
+            :specializes ("utc_clock" SourceClock))
+        (:method "operator()" ((t_ (:ref (:const ("time_point" SourceClock Duration))))) (:decltype (scall SourceClock
+              "to_utc" t_))
+          (:const t :template ((:type Duration))
+           :requires (requires () (:expr (scall SourceClock "to_utc" t_))))
+          (ret (scall SourceClock "to_utc" t_))))
+      (:class "clock_time_conversion" (:clause "[time.clock.cast.utc]" :key :struct :template ((:type DestClock))
+            :specializes (DestClock "utc_clock"))
+        (:method "operator()" ((t_ (:ref (:const ("utc_time" Duration))))) (:decltype (scall DestClock "from_utc" t_))
+          (:const t :template ((:type Duration))
+           :requires (requires () (:expr (scall DestClock "from_utc" t_))))
+          (ret (scall DestClock "from_utc" t_))))
+      ;; the expression with the fewest conversions; that only one is the fewest is a mandate
+      (:function "clock_cast" ((t_ (:ref (:const ("time_point" SourceClock Duration))))) :auto
         (:clause "[time.clock.cast.fn]" :template ((:type DestClock) (:type SourceClock) (:type Duration))
-         :refused "not drafted: the clock_time_conversion chain"))
+         :requires (or (requires () (:expr (call (make ("clock_time_conversion" DestClock SourceClock)) t_)))
+                       (requires () (:expr (call (make ("clock_time_conversion" DestClock "system_clock")) (call (make
+                             ("clock_time_conversion" "system_clock" SourceClock)) t_))))
+                       (requires () (:expr (call (make ("clock_time_conversion" DestClock "utc_clock")) (call (make
+                             ("clock_time_conversion" "utc_clock" SourceClock)) t_))))
+                       (requires () (:expr (call (make ("clock_time_conversion" DestClock "utc_clock")) (call (make
+                             ("clock_time_conversion" "utc_clock" "system_clock")) (call (make ("clock_time_conversion"
+                             "system_clock" SourceClock)) t_)))))
+                       (requires () (:expr (call (make ("clock_time_conversion" DestClock "system_clock")) (call (make
+                             ("clock_time_conversion" "system_clock" "utc_clock")) (call (make ("clock_time_conversion"
+                             "utc_clock" SourceClock)) t_)))))))
+        (if-constexpr (requires () (:expr (call (make ("clock_time_conversion" DestClock SourceClock)) t_)))
+          (ret (call (make ("clock_time_conversion" DestClock SourceClock)) t_))
+          (if-constexpr (requires () (:expr (call (make ("clock_time_conversion" DestClock "system_clock")) (call (make
+                ("clock_time_conversion" "system_clock" SourceClock)) t_))))
+          (ret (call (make ("clock_time_conversion" DestClock "system_clock")) (call (make ("clock_time_conversion"
+                "system_clock" SourceClock)) t_)))
+          (if-constexpr (requires () (:expr (call (make ("clock_time_conversion" DestClock "utc_clock")) (call (make
+                ("clock_time_conversion" "utc_clock" SourceClock)) t_))))
+          (ret (call (make ("clock_time_conversion" DestClock "utc_clock")) (call (make ("clock_time_conversion"
+                "utc_clock" SourceClock)) t_)))
+          (if-constexpr (requires () (:expr (call (make ("clock_time_conversion" DestClock "utc_clock")) (call (make
+                ("clock_time_conversion" "utc_clock" "system_clock")) (call (make ("clock_time_conversion"
+                "system_clock" SourceClock)) t_)))))
+          (ret (call (make ("clock_time_conversion" DestClock "utc_clock")) (call (make ("clock_time_conversion"
+                "utc_clock" "system_clock")) (call (make ("clock_time_conversion" "system_clock" SourceClock)) t_))))
+          (ret (call (make ("clock_time_conversion" DestClock "system_clock")) (call (make ("clock_time_conversion"
+                "system_clock" "utc_clock")) (call (make ("clock_time_conversion" "utc_clock" SourceClock)) t_)))))))))
       (:function "get_leap_second_info" ((ut (:ref (:const ("utc_time" Duration))))) "leap_second_info"
         (:clause "[time.clock.utc.nonmembers]" :template ((:type Duration))
          :refused "system: the leap second list"))
@@ -562,6 +757,15 @@
         (:clause "[time.cal.year.nonmembers]" :constexpr t :noexcept t)
         (ret (make "years" (- (cast :int x) (cast :int y)))))
 
+      (:function "operator+" ((x (:ref (:const "days"))) (y (:ref (:const "day")))) "day"
+        (:clause "[time.cal.day.nonmembers]" :constexpr t :noexcept t)
+        (ret (op "+" y x)))
+      (:function "operator+" ((x (:ref (:const "months"))) (y (:ref (:const "month")))) "month"
+        (:clause "[time.cal.month.nonmembers]" :constexpr t :noexcept t)
+        (ret (op "+" y x)))
+      (:function "operator+" ((x (:ref (:const "years"))) (y (:ref (:const "year")))) "year"
+        (:clause "[time.cal.year.nonmembers]" :constexpr t :noexcept t)
+        (ret (op "+" y x)))
       (:class "weekday" (:clause "[time.cal.wd]")
         (:public
          (:ctor () (:defaulted t))
@@ -582,6 +786,16 @@
          (:method "operator--" () (:ref "weekday") (:constexpr t :noexcept t)
            (op "-=" (deref this) (make "days" 1))
            (ret (deref this)))
+         (:method "operator++" ((postfix :int)) "weekday" (:constexpr t :noexcept t)
+           (let ((old (deref this)))
+             (declare (type "weekday" old))
+             (op "++" (deref this))
+             (ret old)))
+         (:method "operator--" ((postfix :int)) "weekday" (:constexpr t :noexcept t)
+           (let ((old (deref this)))
+             (declare (type "weekday" old))
+             (op "--" (deref this))
+             (ret old)))
          (:method "operator+=" ((d (:ref (:const "days")))) (:ref "weekday") (:constexpr t :noexcept t)
            (op "=" (deref this) (op "+" (deref this) d))
            (ret (deref this)))
@@ -617,6 +831,9 @@
           (when (< r 0) (setq r (+ r 7)))
           (ret (make "days" r))))
 
+      (:function "operator+" ((x (:ref (:const "days"))) (y (:ref (:const "weekday")))) "weekday"
+        (:clause "[time.cal.wd.nonmembers]" :constexpr t :noexcept t)
+        (ret (op "+" y x)))
       (:class "last_spec" (:clause "[time.cal.last]" :key :struct)
         (:ctor () (:explicit t :defaulted t)))
       (:variable "last" "last_spec" (:clause "[time.cal.last]" :inline t :constexpr t) (make "last_spec"))
@@ -637,7 +854,8 @@
         (ret (and (op "==" (mcall x "weekday") (mcall y "weekday")) (= (mcall x "index") (mcall y "index")))))
       (:class "weekday_last" (:clause "[time.cal.wdlast]")
         (:public
-         (:ctor ((wd (:ref (:const "chrono::weekday")))) (:constexpr t :noexcept t) (:init ("weekday_" wd)) (progn))
+         (:ctor ((wd (:ref (:const "chrono::weekday")))) (:explicit t :constexpr t :noexcept t) (:init ("weekday_" wd))
+               (progn))
          (:method "weekday" () "chrono::weekday" (:constexpr t :const t :noexcept t) (ret (@ "weekday_")))
          (:method "ok" () :bool (:constexpr t :const t :noexcept t)
           (ret (mcall (@ "weekday_") "ok"))))
@@ -648,6 +866,7 @@
         (ret (op "==" (mcall x "weekday") (mcall y "weekday"))))
       (:class "month_day" (:clause "[time.cal.md]")
         (:public
+         (:ctor () (:defaulted t))
          (:ctor ((m (:ref (:const "chrono::month"))) (d (:ref (:const "chrono::day")))) (:constexpr t
                   :noexcept t) (:init ("month_" m) ("day_" d)) (progn))
          (:method "month" () "chrono::month" (:constexpr t :const t :noexcept t) (ret (@ "month_")))
@@ -665,9 +884,16 @@
       (:function "operator==" ((x (:ref (:const "month_day"))) (y (:ref (:const "month_day")))) :bool
         (:clause "[time.cal.md.nonmembers]" :constexpr t :noexcept t)
         (ret (and (op "==" (mcall x "month") (mcall y "month")) (op "==" (mcall x "day") (mcall y "day")))))
+      (:function "operator<=>" ((x (:ref (:const "month_day"))) (y (:ref (:const "month_day")))) "std::strong_ordering"
+        (:clause "[time.cal.md.nonmembers]" :constexpr t :noexcept t)
+        (let ((c (op "<=>" (mcall x "month") (mcall y "month"))))
+          (declare (type "std::strong_ordering" c))
+          (when (op "!=" c 0) (ret c)))
+        (ret (op "<=>" (mcall x "day") (mcall y "day"))))
       (:class "month_day_last" (:clause "[time.cal.mdlast]")
         (:public
-         (:ctor ((m (:ref (:const "chrono::month")))) (:constexpr t :noexcept t) (:init ("month_" m)) (progn))
+         (:ctor ((m (:ref (:const "chrono::month")))) (:explicit t :constexpr t :noexcept t) (:init ("month_" m))
+               (progn))
          (:method "month" () "chrono::month" (:constexpr t :const t :noexcept t) (ret (@ "month_")))
          (:method "ok" () :bool (:constexpr t :const t :noexcept t)
           (ret (mcall (@ "month_") "ok"))))
@@ -676,6 +902,10 @@
       (:function "operator==" ((x (:ref (:const "month_day_last"))) (y (:ref (:const "month_day_last")))) :bool
         (:clause "[time.cal.mdlast.nonmembers]" :constexpr t :noexcept t)
         (ret (op "==" (mcall x "month") (mcall y "month"))))
+      (:function "operator<=>" ((x (:ref (:const "month_day_last"))) (y (:ref (:const "month_day_last"))))
+            "std::strong_ordering"
+        (:clause "[time.cal.mdlast.nonmembers]" :constexpr t :noexcept t)
+        (ret (op "<=>" (mcall x "month") (mcall y "month"))))
       (:class "month_weekday" (:clause "[time.cal.mwd]")
         (:public
          (:ctor ((m (:ref (:const "chrono::month"))) (wdi (:ref (:const "chrono::weekday_indexed")))) (:constexpr t
@@ -711,10 +941,23 @@
                  "weekday_last")))))
       (:class "year_month" (:clause "[time.cal.ym]")
         (:public
+         (:ctor () (:defaulted t))
          (:ctor ((y (:ref (:const "chrono::year"))) (m (:ref (:const "chrono::month")))) (:constexpr t
                   :noexcept t) (:init ("year_" y) ("month_" m)) (progn))
          (:method "year" () "chrono::year" (:constexpr t :const t :noexcept t) (ret (@ "year_")))
          (:method "month" () "chrono::month" (:constexpr t :const t :noexcept t) (ret (@ "month_")))
+         (:method "operator+=" ((d (:ref (:const "months")))) (:ref "year_month") (:constexpr t :noexcept t)
+           (op "=" (deref this) (op "+" (deref this) d))
+           (ret (deref this)))
+         (:method "operator+=" ((d (:ref (:const "years")))) (:ref "year_month") (:constexpr t :noexcept t)
+           (op "=" (deref this) (op "+" (deref this) d))
+           (ret (deref this)))
+         (:method "operator-=" ((d (:ref (:const "months")))) (:ref "year_month") (:constexpr t :noexcept t)
+           (op "=" (deref this) (op "-" (deref this) d))
+           (ret (deref this)))
+         (:method "operator-=" ((d (:ref (:const "years")))) (:ref "year_month") (:constexpr t :noexcept t)
+           (op "=" (deref this) (op "-" (deref this) d))
+           (ret (deref this)))
          (:method "ok" () :bool (:constexpr t :const t :noexcept t)
           (ret (and (mcall (@ "year_") "ok") (mcall (@ "month_") "ok")))))
         (:private
@@ -723,8 +966,48 @@
       (:function "operator==" ((x (:ref (:const "year_month"))) (y (:ref (:const "year_month")))) :bool
         (:clause "[time.cal.ym.nonmembers]" :constexpr t :noexcept t)
         (ret (and (op "==" (mcall x "year") (mcall y "year")) (op "==" (mcall x "month") (mcall y "month")))))
+      (:function "operator+" ((x (:ref (:const "year_month"))) (dm (:ref (:const "months")))) "year_month"
+        (:clause "[time.cal.ym.nonmembers]" :constexpr t :noexcept t)
+        (let ((z (+ (- (cast :llong (cast :uint (mcall x "month"))) 1) (mcall dm "count")))
+              (y (cast :llong (cast :int (mcall x "year")))))
+          (declare (type :llong z y))
+          (let ((r (rem z 12))
+                (q (truncate z 12)))
+            (declare (type :llong r q))
+            ;; towards minus infinity, so that the month is in range
+            (when (< r 0) (setq r (+ r 12)) (setq q (- q 1)))
+            (ret (make "year_month" (make "chrono::year" (cast :int (+ y q)))
+                       (make "chrono::month" (cast :uint (+ r 1))))))))
+      (:function "operator+" ((dm (:ref (:const "months"))) (x (:ref (:const "year_month")))) "year_month"
+        (:clause "[time.cal.ym.nonmembers]" :constexpr t :noexcept t)
+        (ret (op "+" x dm)))
+      (:function "operator-" ((x (:ref (:const "year_month"))) (dm (:ref (:const "months")))) "year_month"
+        (:clause "[time.cal.ym.nonmembers]" :constexpr t :noexcept t)
+        (ret (op "+" x (op "-" dm))))
+      (:function "operator+" ((x (:ref (:const "year_month"))) (dy (:ref (:const "years")))) "year_month"
+        (:clause "[time.cal.ym.nonmembers]" :constexpr t :noexcept t)
+        (ret (op "/" (op "+" (mcall x "year") dy) (mcall x "month"))))
+      (:function "operator+" ((dy (:ref (:const "years"))) (x (:ref (:const "year_month")))) "year_month"
+        (:clause "[time.cal.ym.nonmembers]" :constexpr t :noexcept t)
+        (ret (op "+" x dy)))
+      (:function "operator-" ((x (:ref (:const "year_month"))) (dy (:ref (:const "years")))) "year_month"
+        (:clause "[time.cal.ym.nonmembers]" :constexpr t :noexcept t)
+        (ret (op "+" x (op "-" dy))))
+      (:function "operator-" ((x (:ref (:const "year_month"))) (y (:ref (:const "year_month")))) "months"
+        (:clause "[time.cal.ym.nonmembers]" :constexpr t :noexcept t)
+        (ret (op "+" (op "-" (mcall x "year") (mcall y "year"))
+                 (make "months" (- (cast :int (cast :uint (mcall x "month")))
+                                   (cast :int (cast :uint (mcall y "month"))))))))
+      (:function "operator<=>" ((x (:ref (:const "year_month"))) (y (:ref (:const "year_month"))))
+            "std::strong_ordering"
+        (:clause "[time.cal.ym.nonmembers]" :constexpr t :noexcept t)
+        (let ((c (op "<=>" (mcall x "year") (mcall y "year"))))
+          (declare (type "std::strong_ordering" c))
+          (when (op "!=" c 0) (ret c)))
+        (ret (op "<=>" (mcall x "month") (mcall y "month"))))
       (:class "year_month_day" (:clause "[time.cal.ymd]")
         (:public
+         (:ctor () (:defaulted t))
          (:ctor ((y (:ref (:const "chrono::year"))) (m (:ref (:const "chrono::month"))) (d
                   (:ref (:const "chrono::day")))) (:constexpr t :noexcept t) (:init ("year_" y) ("month_" m)
                   ("day_" d)) (progn))
@@ -745,14 +1028,18 @@
           (ret (deref this)))
          (:ctor ((dp (:ref (:const "sys_days")))) (:constexpr t :noexcept t
                   :refused "not drafted: the calendar arithmetic, which the draft leaves open"))
+         (:ctor ((ymdl (:ref (:const "year_month_day_last")))) (:constexpr t :noexcept t)
+           (:init ("year_" (mcall ymdl "year")) ("month_" (mcall ymdl "month")) ("day_" (mcall ymdl "day"))) (progn))
+         (:ctor ((dp (:ref (:const "local_days")))) (:explicit t :constexpr t :noexcept t)
+           (:init ("(delegate)" (make "sys_days" (mcall dp "time_since_epoch")))) (progn))
          (:method "ok" () :bool (:constexpr t :const t :noexcept t)
           (ret (and (mcall (@ "year_") "ok") (mcall (@ "month_") "ok") (op ">=" (@ "day_") (make "chrono::day" 1))
                     (op "<=" (@ "day_") (mcall (make "year_month_day_last" (@ "year_")
                                                      (make "month_day_last" (@ "month_"))) "day")))))
          (:method "operator sys_days" () "sys_days" (:constexpr t :const t :noexcept t
                   :refused "not drafted: the calendar arithmetic, which the draft leaves open"))
-         (:method "operator local_days" () "local_days" (:explicit t :constexpr t :const t :noexcept t
-                  :refused "not drafted: the calendar arithmetic, which the draft leaves open")))
+         (:method "operator local_days" () "local_days" (:explicit t :constexpr t :const t :noexcept t)
+          (ret (make "local_days" (mcall (make "sys_days" (deref this)) "time_since_epoch")))))
         (:private
          (:field "year_" "chrono::year")
          (:field "month_" "chrono::month")
@@ -761,11 +1048,51 @@
         (:clause "[time.cal.ymd.nonmembers]" :constexpr t :noexcept t)
         (ret (and (op "==" (mcall x "year") (mcall y "year")) (op "==" (mcall x "month") (mcall y "month")) (op "=="
                  (mcall x "day") (mcall y "day")))))
+      (:function "operator+" ((x (:ref (:const "year_month_day"))) (dm (:ref (:const "months")))) "year_month_day"
+        (:clause "[time.cal.ymd.nonmembers]" :constexpr t :noexcept t)
+        (ret (op "/" (op "+" (make "year_month" (mcall x "year") (mcall x "month")) dm) (mcall x "day"))))
+      (:function "operator+" ((dm (:ref (:const "months"))) (x (:ref (:const "year_month_day")))) "year_month_day"
+        (:clause "[time.cal.ymd.nonmembers]" :constexpr t :noexcept t)
+        (ret (op "+" x dm)))
+      (:function "operator-" ((x (:ref (:const "year_month_day"))) (dm (:ref (:const "months")))) "year_month_day"
+        (:clause "[time.cal.ymd.nonmembers]" :constexpr t :noexcept t)
+        (ret (op "+" x (op "-" dm))))
+      (:function "operator+" ((x (:ref (:const "year_month_day"))) (dy (:ref (:const "years")))) "year_month_day"
+        (:clause "[time.cal.ymd.nonmembers]" :constexpr t :noexcept t)
+        (ret (op "/" (op "/" (op "+" (mcall x "year") dy) (mcall x "month")) (mcall x "day"))))
+      (:function "operator+" ((dy (:ref (:const "years"))) (x (:ref (:const "year_month_day")))) "year_month_day"
+        (:clause "[time.cal.ymd.nonmembers]" :constexpr t :noexcept t)
+        (ret (op "+" x dy)))
+      (:function "operator-" ((x (:ref (:const "year_month_day"))) (dy (:ref (:const "years")))) "year_month_day"
+        (:clause "[time.cal.ymd.nonmembers]" :constexpr t :noexcept t)
+        (ret (op "+" x (op "-" dy))))
+      (:function "operator<=>" ((x (:ref (:const "year_month_day"))) (y (:ref (:const "year_month_day"))))
+            "std::strong_ordering"
+        (:clause "[time.cal.ymd.nonmembers]" :constexpr t :noexcept t)
+        (let ((c (op "<=>" (mcall x "year") (mcall y "year"))))
+          (declare (type "std::strong_ordering" c))
+          (when (op "!=" c 0) (ret c)))
+        (let ((c (op "<=>" (mcall x "month") (mcall y "month"))))
+          (declare (type "std::strong_ordering" c))
+          (when (op "!=" c 0) (ret c)))
+        (ret (op "<=>" (mcall x "day") (mcall y "day"))))
       (:class "year_month_day_last" (:clause "[time.cal.ymdlast]")
         (:public
          (:ctor ((y (:ref (:const "chrono::year"))) (mdl (:ref (:const "chrono::month_day_last")))) (:constexpr t
                   :noexcept t)
            (:init ("year_" y) ("mdl_" mdl)) (progn))
+         (:method "operator+=" ((d (:ref (:const "months")))) (:ref "year_month_day_last") (:constexpr t :noexcept t)
+           (op "=" (deref this) (op "+" (deref this) d))
+           (ret (deref this)))
+         (:method "operator+=" ((d (:ref (:const "years")))) (:ref "year_month_day_last") (:constexpr t :noexcept t)
+           (op "=" (deref this) (op "+" (deref this) d))
+           (ret (deref this)))
+         (:method "operator-=" ((d (:ref (:const "months")))) (:ref "year_month_day_last") (:constexpr t :noexcept t)
+           (op "=" (deref this) (op "-" (deref this) d))
+           (ret (deref this)))
+         (:method "operator-=" ((d (:ref (:const "years")))) (:ref "year_month_day_last") (:constexpr t :noexcept t)
+           (op "=" (deref this) (op "-" (deref this) d))
+           (ret (deref this)))
          (:method "year" () "chrono::year" (:constexpr t :const t :noexcept t) (ret (@ "year_")))
          (:method "month" () "chrono::month" (:constexpr t :const t :noexcept t) (ret (mcall (@ "mdl_") "month")))
          (:method "month_day_last" () "chrono::month_day_last" (:constexpr t :const t :noexcept t) (ret (@ "mdl_")))
@@ -776,13 +1103,54 @@
                    ((= m 2) (ret (make "chrono::day" 28)))
                    ((or (= m 4) (= m 6) (= m 9) (= m 11)) (ret (make "chrono::day" 30)))
                    (t (ret (make "chrono::day" 31))))))
+         (:method "operator sys_days" () "sys_days" (:constexpr t :const t :noexcept t)
+           (ret (make "sys_days" (make "year_month_day" (@ "year_") (mcall this "month") (mcall this "day")))))
+         (:method "operator local_days" () "local_days" (:explicit t :constexpr t :const t :noexcept t)
+           (ret (make "local_days" (mcall (make "sys_days" (deref this)) "time_since_epoch"))))
          (:method "ok" () :bool (:constexpr t :const t :noexcept t)
            (ret (and (mcall (@ "year_") "ok") (mcall (@ "mdl_") "ok")))))
         (:private
          (:field "year_" "chrono::year")
          (:field "mdl_" "chrono::month_day_last")))
+      (:function "operator==" ((x (:ref (:const "year_month_day_last"))) (y (:ref (:const "year_month_day_last"))))
+            :bool
+        (:clause "[time.cal.ymdlast.nonmembers]" :constexpr t :noexcept t)
+        (ret (and (op "==" (mcall x "year") (mcall y "year")) (op "==" (mcall x "month_day_last") (mcall y
+              "month_day_last")))))
+      (:function "operator<=>" ((x (:ref (:const "year_month_day_last"))) (y (:ref (:const "year_month_day_last"))))
+            "std::strong_ordering"
+        (:clause "[time.cal.ymdlast.nonmembers]" :constexpr t :noexcept t)
+        (let ((c (op "<=>" (mcall x "year") (mcall y "year"))))
+          (declare (type "std::strong_ordering" c))
+          (when (op "!=" c 0) (ret c)))
+        (ret (op "<=>" (mcall x "month_day_last") (mcall y "month_day_last"))))
+      (:function "operator+" ((x (:ref (:const "year_month_day_last"))) (dm (:ref (:const "months"))))
+            "year_month_day_last"
+        (:clause "[time.cal.ymdlast.nonmembers]" :constexpr t :noexcept t)
+        (ret (op "/" (op "+" (make "year_month" (mcall x "year") (mcall x "month")) dm) (make "last_spec"))))
+      (:function "operator+" ((dm (:ref (:const "months"))) (x (:ref (:const "year_month_day_last"))))
+            "year_month_day_last"
+        (:clause "[time.cal.ymdlast.nonmembers]" :constexpr t :noexcept t)
+        (ret (op "+" x dm)))
+      (:function "operator-" ((x (:ref (:const "year_month_day_last"))) (dm (:ref (:const "months"))))
+            "year_month_day_last"
+        (:clause "[time.cal.ymdlast.nonmembers]" :constexpr t :noexcept t)
+        (ret (op "+" x (op "-" dm))))
+      (:function "operator+" ((x (:ref (:const "year_month_day_last"))) (dy (:ref (:const "years"))))
+            "year_month_day_last"
+        (:clause "[time.cal.ymdlast.nonmembers]" :constexpr t :noexcept t)
+        (ret (make "year_month_day_last" (op "+" (mcall x "year") dy) (mcall x "month_day_last"))))
+      (:function "operator+" ((dy (:ref (:const "years"))) (x (:ref (:const "year_month_day_last"))))
+            "year_month_day_last"
+        (:clause "[time.cal.ymdlast.nonmembers]" :constexpr t :noexcept t)
+        (ret (op "+" x dy)))
+      (:function "operator-" ((x (:ref (:const "year_month_day_last"))) (dy (:ref (:const "years"))))
+            "year_month_day_last"
+        (:clause "[time.cal.ymdlast.nonmembers]" :constexpr t :noexcept t)
+        (ret (op "+" x (op "-" dy))))
       (:class "year_month_weekday" (:clause "[time.cal.ymwd]")
         (:public
+         (:ctor () (:defaulted t))
          (:ctor ((y (:ref (:const "chrono::year"))) (m (:ref (:const "chrono::month"))) (wd
                   (:ref (:const "chrono::weekday_indexed")))) (:constexpr t
                   :noexcept t) (:init ("year_" y) ("month_" m) ("weekday_indexed_" wd)) (progn))
@@ -790,12 +1158,43 @@
          (:method "month" () "chrono::month" (:constexpr t :const t :noexcept t) (ret (@ "month_")))
          (:method "weekday_indexed" () "chrono::weekday_indexed" (:constexpr t :const t
                   :noexcept t) (ret (@ "weekday_indexed_")))
-         (:method "operator sys_days" () "sys_days" (:constexpr t :const t :noexcept t
+         (:ctor ((dp (:ref (:const "sys_days")))) (:constexpr t :noexcept t
                   :refused "not drafted: the calendar arithmetic, which the draft leaves open"))
-         (:method "operator local_days" () "local_days" (:explicit t :constexpr t :const t :noexcept t
-                  :refused "not drafted: the calendar arithmetic, which the draft leaves open"))
-         (:method "ok" () :bool (:constexpr t :const t :noexcept t
-                  :refused "not drafted: needs the civil calendar")))
+         (:ctor ((dp (:ref (:const "local_days")))) (:explicit t :constexpr t :noexcept t)
+           (:init ("(delegate)" (make "sys_days" (mcall dp "time_since_epoch")))) (progn))
+         (:method "weekday" () "chrono::weekday" (:constexpr t :const t :noexcept t)
+           (ret (mcall (@ "weekday_indexed_") "weekday")))
+         (:method "index" () :uint (:constexpr t :const t :noexcept t) (ret (mcall (@ "weekday_indexed_") "index")))
+         (:method "operator+=" ((d (:ref (:const "months")))) (:ref "year_month_weekday") (:constexpr t :noexcept t)
+           (op "=" (deref this) (op "+" (deref this) d))
+           (ret (deref this)))
+         (:method "operator+=" ((d (:ref (:const "years")))) (:ref "year_month_weekday") (:constexpr t :noexcept t)
+           (op "=" (deref this) (op "+" (deref this) d))
+           (ret (deref this)))
+         (:method "operator-=" ((d (:ref (:const "months")))) (:ref "year_month_weekday") (:constexpr t :noexcept t)
+           (op "=" (deref this) (op "-" (deref this) d))
+           (ret (deref this)))
+         (:method "operator-=" ((d (:ref (:const "years")))) (:ref "year_month_weekday") (:constexpr t :noexcept t)
+           (op "=" (deref this) (op "-" (deref this) d))
+           (ret (deref this)))
+         (:method "operator sys_days" () "sys_days" (:constexpr t :const t :noexcept t)
+           ;; (index() - 1) * 7 days after the first weekday() of the month
+           (let ((first (make "sys_days" (op "/" (op "/" (@ "year_") (@ "month_")) 1))))
+             (declare (type "sys_days" first))
+             (ret (op "+" (op "+" first (op "-" (mcall this "weekday") (make "chrono::weekday" first)))
+                          (make "days" (* (- (cast :int (mcall this "index")) 1) 7))))))
+         (:method "operator local_days" () "local_days" (:explicit t :constexpr t :const t :noexcept t)
+          (ret (make "local_days" (mcall (make "sys_days" (deref this)) "time_since_epoch"))))
+         (:method "ok" () :bool (:constexpr t :const t :noexcept t)
+           (unless (and (mcall (@ "year_") "ok") (mcall (@ "month_") "ok") (mcall (@ "weekday_indexed_") "ok"))
+             (ret nil))
+           ;; every month has four of each weekday; a fifth must still fall in the month
+           (when (<= (mcall this "index") 4) (ret t))
+           (let ((first (make "chrono::weekday" (make "sys_days" (op "/" (op "/" (@ "year_") (@ "month_")) 1)))))
+             (declare (type "chrono::weekday" first))
+             (ret (<= (+ (mcall (op "-" (mcall this "weekday") first) "count") 29)
+                      (cast :int (cast :uint (mcall (op "/" (op "/" (@ "year_") (@ "month_")) (make "last_spec"))
+                                                    "day"))))))))
         (:private
          (:field "year_" "chrono::year")
          (:field "month_" "chrono::month")
@@ -805,6 +1204,30 @@
         (:clause "[time.cal.ymwd.nonmembers]" :constexpr t :noexcept t)
         (ret (and (op "==" (mcall x "year") (mcall y "year")) (op "==" (mcall x "month") (mcall y "month")) (op "=="
                  (mcall x "weekday_indexed") (mcall y "weekday_indexed")))))
+      (:function "operator+" ((x (:ref (:const "year_month_weekday"))) (dm (:ref (:const "months"))))
+            "year_month_weekday"
+        (:clause "[time.cal.ymwd.nonmembers]" :constexpr t :noexcept t)
+        (ret (op "/" (op "+" (make "year_month" (mcall x "year") (mcall x "month")) dm) (mcall x "weekday_indexed"))))
+      (:function "operator+" ((dm (:ref (:const "months"))) (x (:ref (:const "year_month_weekday"))))
+            "year_month_weekday"
+        (:clause "[time.cal.ymwd.nonmembers]" :constexpr t :noexcept t)
+        (ret (op "+" x dm)))
+      (:function "operator-" ((x (:ref (:const "year_month_weekday"))) (dm (:ref (:const "months"))))
+            "year_month_weekday"
+        (:clause "[time.cal.ymwd.nonmembers]" :constexpr t :noexcept t)
+        (ret (op "+" x (op "-" dm))))
+      (:function "operator+" ((x (:ref (:const "year_month_weekday"))) (dy (:ref (:const "years"))))
+            "year_month_weekday"
+        (:clause "[time.cal.ymwd.nonmembers]" :constexpr t :noexcept t)
+        (ret (make "year_month_weekday" (op "+" (mcall x "year") dy) (mcall x "month") (mcall x "weekday_indexed"))))
+      (:function "operator+" ((dy (:ref (:const "years"))) (x (:ref (:const "year_month_weekday"))))
+            "year_month_weekday"
+        (:clause "[time.cal.ymwd.nonmembers]" :constexpr t :noexcept t)
+        (ret (op "+" x dy)))
+      (:function "operator-" ((x (:ref (:const "year_month_weekday"))) (dy (:ref (:const "years"))))
+            "year_month_weekday"
+        (:clause "[time.cal.ymwd.nonmembers]" :constexpr t :noexcept t)
+        (ret (op "+" x (op "-" dy))))
       (:class "year_month_weekday_last" (:clause "[time.cal.ymwdlast]")
         (:public
          (:ctor ((y (:ref (:const "chrono::year"))) (m (:ref (:const "chrono::month"))) (wd
@@ -814,12 +1237,30 @@
          (:method "month" () "chrono::month" (:constexpr t :const t :noexcept t) (ret (@ "month_")))
          (:method "weekday_last" () "chrono::weekday_last" (:constexpr t :const t
                   :noexcept t) (ret (@ "weekday_last_")))
-         (:method "operator sys_days" () "sys_days" (:constexpr t :const t :noexcept t
-                  :refused "not drafted: the calendar arithmetic, which the draft leaves open"))
-         (:method "operator local_days" () "local_days" (:explicit t :constexpr t :const t :noexcept t
-                  :refused "not drafted: the calendar arithmetic, which the draft leaves open"))
-         (:method "ok" () :bool (:constexpr t :const t :noexcept t
-                  :refused "not drafted: needs the civil calendar")))
+         (:method "weekday" () "chrono::weekday" (:constexpr t :const t :noexcept t)
+           (ret (mcall (@ "weekday_last_") "weekday")))
+         (:method "operator+=" ((d (:ref (:const "months")))) (:ref "year_month_weekday_last") (:constexpr t :noexcept
+               t)
+           (op "=" (deref this) (op "+" (deref this) d))
+           (ret (deref this)))
+         (:method "operator+=" ((d (:ref (:const "years")))) (:ref "year_month_weekday_last") (:constexpr t :noexcept t)
+           (op "=" (deref this) (op "+" (deref this) d))
+           (ret (deref this)))
+         (:method "operator-=" ((d (:ref (:const "months")))) (:ref "year_month_weekday_last") (:constexpr t :noexcept
+               t)
+           (op "=" (deref this) (op "-" (deref this) d))
+           (ret (deref this)))
+         (:method "operator-=" ((d (:ref (:const "years")))) (:ref "year_month_weekday_last") (:constexpr t :noexcept t)
+           (op "=" (deref this) (op "-" (deref this) d))
+           (ret (deref this)))
+         (:method "operator sys_days" () "sys_days" (:constexpr t :const t :noexcept t)
+           (let ((end (make "sys_days" (op "/" (op "/" (@ "year_") (@ "month_")) (make "last_spec")))))
+             (declare (type "sys_days" end))
+             (ret (op "-" end (op "-" (make "chrono::weekday" end) (mcall this "weekday"))))))
+         (:method "operator local_days" () "local_days" (:explicit t :constexpr t :const t :noexcept t)
+          (ret (make "local_days" (mcall (make "sys_days" (deref this)) "time_since_epoch"))))
+         (:method "ok" () :bool (:constexpr t :const t :noexcept t)
+           (ret (and (mcall (@ "year_") "ok") (mcall (@ "month_") "ok") (mcall (@ "weekday_last_") "ok")))))
         (:private
          (:field "year_" "chrono::year")
          (:field "month_" "chrono::month")
@@ -830,12 +1271,214 @@
         (ret (and (op "==" (mcall x "year") (mcall y "year")) (op "==" (mcall x "month") (mcall y "month")) (op "=="
                  (mcall x "weekday_last") (mcall y "weekday_last")))))
 
+      (:function "operator+" ((x (:ref (:const "year_month_weekday_last"))) (dm (:ref (:const "months"))))
+            "year_month_weekday_last"
+        (:clause "[time.cal.ymwdlast.nonmembers]" :constexpr t :noexcept t)
+        (ret (op "/" (op "+" (make "year_month" (mcall x "year") (mcall x "month")) dm) (mcall x "weekday_last"))))
+      (:function "operator+" ((dm (:ref (:const "months"))) (x (:ref (:const "year_month_weekday_last"))))
+            "year_month_weekday_last"
+        (:clause "[time.cal.ymwdlast.nonmembers]" :constexpr t :noexcept t)
+        (ret (op "+" x dm)))
+      (:function "operator-" ((x (:ref (:const "year_month_weekday_last"))) (dm (:ref (:const "months"))))
+            "year_month_weekday_last"
+        (:clause "[time.cal.ymwdlast.nonmembers]" :constexpr t :noexcept t)
+        (ret (op "+" x (op "-" dm))))
+      (:function "operator+" ((x (:ref (:const "year_month_weekday_last"))) (dy (:ref (:const "years"))))
+            "year_month_weekday_last"
+        (:clause "[time.cal.ymwdlast.nonmembers]" :constexpr t :noexcept t)
+        (ret (make "year_month_weekday_last" (op "+" (mcall x "year") dy) (mcall x "month") (mcall x "weekday_last"))))
+      (:function "operator+" ((dy (:ref (:const "years"))) (x (:ref (:const "year_month_weekday_last"))))
+            "year_month_weekday_last"
+        (:clause "[time.cal.ymwdlast.nonmembers]" :constexpr t :noexcept t)
+        (ret (op "+" x dy)))
+      (:function "operator-" ((x (:ref (:const "year_month_weekday_last"))) (dy (:ref (:const "years"))))
+            "year_month_weekday_last"
+        (:clause "[time.cal.ymwdlast.nonmembers]" :constexpr t :noexcept t)
+        (ret (op "+" x (op "-" dy))))
+      (:function "operator/" ((x (:ref (:const "year"))) (y (:ref (:const "month")))) "year_month"
+        (:clause "[time.cal.operators]" :constexpr t :noexcept t)
+        (ret (make "year_month" x y)))
+      (:function "operator/" ((x (:ref (:const "year"))) (y :int)) "year_month"
+        (:clause "[time.cal.operators]" :constexpr t :noexcept t)
+        (ret (op "/" x (make "chrono::month" (cast :uint y)))))
+      (:function "operator/" ((x (:ref (:const "month"))) (y (:ref (:const "day")))) "month_day"
+        (:clause "[time.cal.operators]" :constexpr t :noexcept t)
+        (ret (make "month_day" x y)))
+      (:function "operator/" ((x (:ref (:const "month"))) (y :int)) "month_day"
+        (:clause "[time.cal.operators]" :constexpr t :noexcept t)
+        (ret (op "/" x (make "chrono::day" (cast :uint y)))))
+      (:function "operator/" ((x :int) (y (:ref (:const "day")))) "month_day"
+        (:clause "[time.cal.operators]" :constexpr t :noexcept t)
+        (ret (op "/" (make "chrono::month" (cast :uint x)) y)))
+      (:function "operator/" ((x (:ref (:const "day"))) (y (:ref (:const "month")))) "month_day"
+        (:clause "[time.cal.operators]" :constexpr t :noexcept t)
+        (ret (op "/" y x)))
+      (:function "operator/" ((x (:ref (:const "day"))) (y :int)) "month_day"
+        (:clause "[time.cal.operators]" :constexpr t :noexcept t)
+        (ret (op "/" (make "chrono::month" (cast :uint y)) x)))
+      (:function "operator/" ((x (:ref (:const "month"))) (y "last_spec")) "month_day_last"
+        (:clause "[time.cal.operators]" :constexpr t :noexcept t)
+        (ret (make "month_day_last" x)))
+      (:function "operator/" ((x :int) (y "last_spec")) "month_day_last"
+        (:clause "[time.cal.operators]" :constexpr t :noexcept t)
+        (ret (op "/" (make "chrono::month" (cast :uint x)) (make "last_spec"))))
+      (:function "operator/" ((x "last_spec") (y (:ref (:const "month")))) "month_day_last"
+        (:clause "[time.cal.operators]" :constexpr t :noexcept t)
+        (ret (op "/" y (make "last_spec"))))
+      (:function "operator/" ((x "last_spec") (y :int)) "month_day_last"
+        (:clause "[time.cal.operators]" :constexpr t :noexcept t)
+        (ret (op "/" (make "chrono::month" (cast :uint y)) (make "last_spec"))))
+      (:function "operator/" ((x (:ref (:const "month"))) (y (:ref (:const "weekday_indexed")))) "month_weekday"
+        (:clause "[time.cal.operators]" :constexpr t :noexcept t)
+        (ret (make "month_weekday" x y)))
+      (:function "operator/" ((x :int) (y (:ref (:const "weekday_indexed")))) "month_weekday"
+        (:clause "[time.cal.operators]" :constexpr t :noexcept t)
+        (ret (op "/" (make "chrono::month" (cast :uint x)) y)))
+      (:function "operator/" ((x (:ref (:const "weekday_indexed"))) (y (:ref (:const "month")))) "month_weekday"
+        (:clause "[time.cal.operators]" :constexpr t :noexcept t)
+        (ret (op "/" y x)))
+      (:function "operator/" ((x (:ref (:const "weekday_indexed"))) (y :int)) "month_weekday"
+        (:clause "[time.cal.operators]" :constexpr t :noexcept t)
+        (ret (op "/" (make "chrono::month" (cast :uint y)) x)))
+      (:function "operator/" ((x (:ref (:const "month"))) (y (:ref (:const "weekday_last")))) "month_weekday_last"
+        (:clause "[time.cal.operators]" :constexpr t :noexcept t)
+        (ret (make "month_weekday_last" x y)))
+      (:function "operator/" ((x :int) (y (:ref (:const "weekday_last")))) "month_weekday_last"
+        (:clause "[time.cal.operators]" :constexpr t :noexcept t)
+        (ret (op "/" (make "chrono::month" (cast :uint x)) y)))
+      (:function "operator/" ((x (:ref (:const "weekday_last"))) (y (:ref (:const "month")))) "month_weekday_last"
+        (:clause "[time.cal.operators]" :constexpr t :noexcept t)
+        (ret (op "/" y x)))
+      (:function "operator/" ((x (:ref (:const "weekday_last"))) (y :int)) "month_weekday_last"
+        (:clause "[time.cal.operators]" :constexpr t :noexcept t)
+        (ret (op "/" (make "chrono::month" (cast :uint y)) x)))
+      (:function "operator/" ((x (:ref (:const "year_month"))) (y (:ref (:const "day")))) "year_month_day"
+        (:clause "[time.cal.operators]" :constexpr t :noexcept t)
+        (ret (make "year_month_day" (mcall x "year") (mcall x "month") y)))
+      (:function "operator/" ((x (:ref (:const "year_month"))) (y :int)) "year_month_day"
+        (:clause "[time.cal.operators]" :constexpr t :noexcept t)
+        (ret (op "/" x (make "chrono::day" (cast :uint y)))))
+      (:function "operator/" ((x (:ref (:const "year"))) (y (:ref (:const "month_day")))) "year_month_day"
+        (:clause "[time.cal.operators]" :constexpr t :noexcept t)
+        (ret (op "/" (op "/" x (mcall y "month")) (mcall y "day"))))
+      (:function "operator/" ((x :int) (y (:ref (:const "month_day")))) "year_month_day"
+        (:clause "[time.cal.operators]" :constexpr t :noexcept t)
+        (ret (op "/" (make "chrono::year" x) y)))
+      (:function "operator/" ((x (:ref (:const "month_day"))) (y (:ref (:const "year")))) "year_month_day"
+        (:clause "[time.cal.operators]" :constexpr t :noexcept t)
+        (ret (op "/" y x)))
+      (:function "operator/" ((x (:ref (:const "month_day"))) (y :int)) "year_month_day"
+        (:clause "[time.cal.operators]" :constexpr t :noexcept t)
+        (ret (op "/" (make "chrono::year" y) x)))
+      (:function "operator/" ((x (:ref (:const "year_month"))) (y "last_spec")) "year_month_day_last"
+        (:clause "[time.cal.operators]" :constexpr t :noexcept t)
+        (ret (make "year_month_day_last" (mcall x "year") (make "month_day_last" (mcall x "month")))))
+      (:function "operator/" ((x (:ref (:const "year"))) (y (:ref (:const "month_day_last")))) "year_month_day_last"
+        (:clause "[time.cal.operators]" :constexpr t :noexcept t)
+        (ret (make "year_month_day_last" x y)))
+      (:function "operator/" ((x :int) (y (:ref (:const "month_day_last")))) "year_month_day_last"
+        (:clause "[time.cal.operators]" :constexpr t :noexcept t)
+        (ret (op "/" (make "chrono::year" x) y)))
+      (:function "operator/" ((x (:ref (:const "month_day_last"))) (y (:ref (:const "year")))) "year_month_day_last"
+        (:clause "[time.cal.operators]" :constexpr t :noexcept t)
+        (ret (op "/" y x)))
+      (:function "operator/" ((x (:ref (:const "month_day_last"))) (y :int)) "year_month_day_last"
+        (:clause "[time.cal.operators]" :constexpr t :noexcept t)
+        (ret (op "/" (make "chrono::year" y) x)))
+      (:function "operator/" ((x (:ref (:const "year_month"))) (y (:ref (:const "weekday_indexed"))))
+            "year_month_weekday"
+        (:clause "[time.cal.operators]" :constexpr t :noexcept t)
+        (ret (make "year_month_weekday" (mcall x "year") (mcall x "month") y)))
+      (:function "operator/" ((x (:ref (:const "year"))) (y (:ref (:const "month_weekday")))) "year_month_weekday"
+        (:clause "[time.cal.operators]" :constexpr t :noexcept t)
+        (ret (make "year_month_weekday" x (mcall y "month") (mcall y "weekday_indexed"))))
+      (:function "operator/" ((x :int) (y (:ref (:const "month_weekday")))) "year_month_weekday"
+        (:clause "[time.cal.operators]" :constexpr t :noexcept t)
+        (ret (op "/" (make "chrono::year" x) y)))
+      (:function "operator/" ((x (:ref (:const "month_weekday"))) (y (:ref (:const "year")))) "year_month_weekday"
+        (:clause "[time.cal.operators]" :constexpr t :noexcept t)
+        (ret (op "/" y x)))
+      (:function "operator/" ((x (:ref (:const "month_weekday"))) (y :int)) "year_month_weekday"
+        (:clause "[time.cal.operators]" :constexpr t :noexcept t)
+        (ret (op "/" (make "chrono::year" y) x)))
+      (:function "operator/" ((x (:ref (:const "year_month"))) (y (:ref (:const "weekday_last"))))
+            "year_month_weekday_last"
+        (:clause "[time.cal.operators]" :constexpr t :noexcept t)
+        (ret (make "year_month_weekday_last" (mcall x "year") (mcall x "month") y)))
+      (:function "operator/" ((x (:ref (:const "year"))) (y (:ref (:const "month_weekday_last"))))
+            "year_month_weekday_last"
+        (:clause "[time.cal.operators]" :constexpr t :noexcept t)
+        (ret (make "year_month_weekday_last" x (mcall y "month") (mcall y "weekday_last"))))
+      (:function "operator/" ((x :int) (y (:ref (:const "month_weekday_last")))) "year_month_weekday_last"
+        (:clause "[time.cal.operators]" :constexpr t :noexcept t)
+        (ret (op "/" (make "chrono::year" x) y)))
+      (:function "operator/" ((x (:ref (:const "month_weekday_last"))) (y (:ref (:const "year"))))
+            "year_month_weekday_last"
+        (:clause "[time.cal.operators]" :constexpr t :noexcept t)
+        (ret (op "/" y x)))
+      (:function "operator/" ((x (:ref (:const "month_weekday_last"))) (y :int)) "year_month_weekday_last"
+        (:clause "[time.cal.operators]" :constexpr t :noexcept t)
+        (ret (op "/" (make "chrono::year" y) x)))
+      (:variable "Sunday" "chrono::weekday" (:clause "[time.syn]" :inline t :constexpr t) (make "chrono::weekday" 0))
+      (:variable "Monday" "chrono::weekday" (:clause "[time.syn]" :inline t :constexpr t) (make "chrono::weekday" 1))
+      (:variable "Tuesday" "chrono::weekday" (:clause "[time.syn]" :inline t :constexpr t) (make "chrono::weekday" 2))
+      (:variable "Wednesday" "chrono::weekday" (:clause "[time.syn]" :inline t :constexpr t) (make "chrono::weekday" 3))
+      (:variable "Thursday" "chrono::weekday" (:clause "[time.syn]" :inline t :constexpr t) (make "chrono::weekday" 4))
+      (:variable "Friday" "chrono::weekday" (:clause "[time.syn]" :inline t :constexpr t) (make "chrono::weekday" 5))
+      (:variable "Saturday" "chrono::weekday" (:clause "[time.syn]" :inline t :constexpr t) (make "chrono::weekday" 6))
+      (:variable "January" "chrono::month" (:clause "[time.syn]" :inline t :constexpr t) (make "chrono::month" 1))
+      (:variable "February" "chrono::month" (:clause "[time.syn]" :inline t :constexpr t) (make "chrono::month" 2))
+      (:variable "March" "chrono::month" (:clause "[time.syn]" :inline t :constexpr t) (make "chrono::month" 3))
+      (:variable "April" "chrono::month" (:clause "[time.syn]" :inline t :constexpr t) (make "chrono::month" 4))
+      (:variable "May" "chrono::month" (:clause "[time.syn]" :inline t :constexpr t) (make "chrono::month" 5))
+      (:variable "June" "chrono::month" (:clause "[time.syn]" :inline t :constexpr t) (make "chrono::month" 6))
+      (:variable "July" "chrono::month" (:clause "[time.syn]" :inline t :constexpr t) (make "chrono::month" 7))
+      (:variable "August" "chrono::month" (:clause "[time.syn]" :inline t :constexpr t) (make "chrono::month" 8))
+      (:variable "September" "chrono::month" (:clause "[time.syn]" :inline t :constexpr t) (make "chrono::month" 9))
+      (:variable "October" "chrono::month" (:clause "[time.syn]" :inline t :constexpr t) (make "chrono::month" 10))
+      (:variable "November" "chrono::month" (:clause "[time.syn]" :inline t :constexpr t) (make "chrono::month" 11))
+      (:variable "December" "chrono::month" (:clause "[time.syn]" :inline t :constexpr t) (make "chrono::month" 12))
+
+      (:function "__fractional_width" ((num "intmax_t") (den "intmax_t")) :uint
+        (:clause "[time.hms.members]" :constexpr t)
+        ;; the decimal digits that num/den takes, or 6 when 18 do not end it
+        (let ((r (rem num den))
+              (w 0))
+          (declare (type "intmax_t" r) (type :uint w))
+          (loop while (and (< w 18) (/= r 0)) do (setq r (rem (* r 10) den)) (setq w (+ w 1)))
+          (if (/= r 0) (ret 6) (ret w))))
+      (:function "__pow10" ((n :uint)) "intmax_t" (:clause "[time.hms.members]" :constexpr t)
+        (let ((p 1)
+              (i 0))
+          (declare (type "intmax_t" p) (type :uint i))
+          (loop while (< i n) do (setq p (* p 10)) (setq i (+ i 1)))
+          (ret p)))
       (:class "hh_mm_ss" (:clause "[time.hms]" :template ((:type Duration)))
         (:public
-         (:alias "precision" () Duration)
+         (:variable "fractional_width" :uint (:static t :constexpr t)
+           ("__fractional_width" (static (:dep Duration "period") "num") (static (:dep Duration "period") "den")))
+         (:alias "precision" ()
+           ("chrono::duration" ("common_type_t" (:dep Duration "rep") (:dep "chrono::seconds" "rep"))
+             ("std::ratio" 1 (cast "intmax_t" ("__pow10" "fractional_width")))))
          (:ctor () (:constexpr t :noexcept t) (:init ("(delegate)" (scall Duration "zero"))) (progn))
-         (:ctor ((d Duration)) (:constexpr t :explicit t
-                                :refused "not drafted: fractional_width of the period"))
+         (:ctor ((d Duration)) (:constexpr t :explicit t)
+           (:init ("neg_" (op "<" d (scall Duration "zero"))))
+           ;; what is left of the magnitude after each field
+           (let ((left ("chrono::abs" d)))
+             (declare (type ("common_type_t" Duration "chrono::seconds") left))
+             (op "=" (@ "h_") (tcall "duration_cast" ("chrono::hours" (:dep ("common_type_t" Duration "chrono::seconds")
+                   "rep") (:dep ("common_type_t" Duration "chrono::seconds") "period")) left))
+             (op "=" left (op "-" left (@ "h_")))
+             (op "=" (@ "m_") (tcall "duration_cast" ("chrono::minutes" (:dep ("common_type_t" Duration
+                   "chrono::seconds") "rep") (:dep ("common_type_t" Duration "chrono::seconds") "period")) left))
+             (op "=" left (op "-" left (@ "m_")))
+             (op "=" (@ "s_") (tcall "duration_cast" ("chrono::seconds" (:dep ("common_type_t" Duration
+                   "chrono::seconds") "rep") (:dep ("common_type_t" Duration "chrono::seconds") "period")) left))
+             (op "=" left (op "-" left (@ "s_")))
+             (if-constexpr ("treat_as_floating_point_v" (:dep "precision" "rep"))
+               (op "=" (@ "ss_") left)
+               (op "=" (@ "ss_") (tcall "duration_cast" ("precision" (:dep ("common_type_t" Duration "chrono::seconds")
+                     "rep") (:dep ("common_type_t" Duration "chrono::seconds") "period")) left)))))
          (:method "is_negative" () :bool (:constexpr t :const t :noexcept t) (ret (@ "neg_")))
          (:method "hours" () "chrono::hours" (:constexpr t :const t :noexcept t) (ret (@ "h_")))
          (:method "minutes" () "chrono::minutes" (:constexpr t :const t :noexcept t) (ret (@ "m_")))
@@ -869,30 +1512,563 @@
           (when is_pm_ (setq n (+ n 12)))
           (ret (make "hours" n))))
 
-      (:class "tzdb" (:clause "[time.zone.db.tzdb]" :key :struct :refused "system: the time zone database"))
-      (:class "tzdb_list" (:clause "[time.zone.db.list]" :refused "system: the time zone database"))
-      (:class "time_zone" (:clause "[time.zone.timezone]" :refused "system: the time zone database"))
-      (:class "time_zone_link" (:clause "[time.zone.link]" :refused "system: the time zone database"))
-      (:class "leap_second" (:clause "[time.zone.leap]" :refused "system: the time zone database"))
-      (:class "sys_info" (:clause "[time.zone.info.sys]" :key :struct :refused "system: the time zone database"))
-      (:class "local_info" (:clause "[time.zone.info.local]"
-               :key :struct :refused "system: the time zone database"))
+      (:class "sys_info" (:clause "[time.zone.info.sys]" :key :struct)
+        (:field "begin" "sys_seconds")
+        (:field "end" "sys_seconds")
+        (:field "offset" "seconds")
+        (:field "save" "minutes")
+        (:field "abbrev" "std::string"))
+      (:class "local_info" (:clause "[time.zone.info.local]" :key :struct)
+        (:variable "unique" :int (:static t :constexpr t) 0)
+        (:variable "nonexistent" :int (:static t :constexpr t) 1)
+        (:variable "ambiguous" :int (:static t :constexpr t) 2)
+        (:field "result" :int)
+        (:field "first" "sys_info")
+        (:field "second" "sys_info"))
+      (:class "nonexistent_local_time" (:clause "[time.zone.exception.nonexist]" :bases ((:public "runtime_error")))
+        (:public
+         (:ctor ((tp (:ref (:const ("local_time" Duration)))) (i (:ref (:const "local_info"))))
+           (:template ((:type Duration)) :refused "needs: the text is an ostringstream's"))))
+      (:class "ambiguous_local_time" (:clause "[time.zone.exception.ambig]" :bases ((:public "runtime_error")))
+        (:public
+         (:ctor ((tp (:ref (:const ("local_time" Duration)))) (i (:ref (:const "local_info"))))
+           (:template ((:type Duration)) :refused "needs: the text is an ostringstream's"))))
+      (:enum "choose" (:clause "[time.syn]" :scoped t) "earliest" "latest")
+      (:class "time_zone" (:clause "[time.zone.timezone]")
+        (:public
+         (:ctor ((z (:rref "time_zone"))) (:defaulted t))
+         (:method "operator=" ((z (:rref "time_zone"))) (:ref "time_zone") (:defaulted t))
+         (:method "name" () "std::string_view" (:const t :noexcept t :refused "system: the time zone database"))
+         (:method "get_info" ((st (:ref (:const ("sys_time" Duration))))) "sys_info"
+           (:const t :template ((:type Duration)) :refused "system: the time zone database"))
+         (:method "get_info" ((tp (:ref (:const ("local_time" Duration))))) "local_info"
+           (:const t :template ((:type Duration)) :refused "system: the time zone database"))
+         (:method "to_sys" ((tp (:ref (:const ("local_time" Duration)))))
+             ("sys_time" ("common_type_t" Duration "seconds"))
+           (:const t :template ((:type Duration)) :refused "system: the time zone database"))
+         (:method "to_sys" ((tp (:ref (:const ("local_time" Duration)))) (z "choose"))
+             ("sys_time" ("common_type_t" Duration "seconds"))
+           (:const t :template ((:type Duration)) :refused "system: the time zone database"))
+         (:method "to_local" ((tp (:ref (:const ("sys_time" Duration)))))
+             ("local_time" ("common_type_t" Duration "seconds"))
+           (:const t :template ((:type Duration)) :refused "system: the time zone database"))))
+      (:function "operator==" ((x (:ref (:const "time_zone"))) (y (:ref (:const "time_zone")))) :bool
+        (:clause "[time.zone.nonmembers]" :noexcept t)
+        (ret (op "==" (mcall x "name") (mcall y "name"))))
+      (:function "operator<=>" ((x (:ref (:const "time_zone"))) (y (:ref (:const "time_zone")))) "std::strong_ordering"
+        (:clause "[time.zone.nonmembers]" :noexcept t)
+        (ret (op "<=>" (mcall x "name") (mcall y "name"))))
+      (:class "time_zone_link" (:clause "[time.zone.link]")
+        (:public
+         (:ctor ((z (:rref "time_zone_link"))) (:defaulted t))
+         (:method "operator=" ((z (:rref "time_zone_link"))) (:ref "time_zone_link") (:defaulted t))
+         (:method "name" () "std::string_view" (:const t :noexcept t :refused "system: the time zone database"))
+         (:method "target" () "std::string_view" (:const t :noexcept t :refused "system: the time zone database"))))
+      (:function "operator==" ((x (:ref (:const "time_zone_link"))) (y (:ref (:const "time_zone_link")))) :bool
+        (:clause "[time.zone.link.nonmembers]")
+        (ret (op "==" (mcall x "name") (mcall y "name"))))
+      (:function "operator<=>" ((x (:ref (:const "time_zone_link"))) (y (:ref (:const "time_zone_link"))))
+          "std::strong_ordering"
+        (:clause "[time.zone.link.nonmembers]")
+        (ret (op "<=>" (mcall x "name") (mcall y "name"))))
+      (:class "leap_second" (:clause "[time.zone.leap]")
+        (:public
+         (:ctor ((x (:ref (:const "leap_second")))) (:defaulted t))
+         (:method "operator=" ((x (:ref (:const "leap_second")))) (:ref "leap_second") (:defaulted t))
+         (:method "date" () "sys_seconds" (:constexpr t :const t :noexcept t :refused "system: the time zone database"))
+         (:method "value" () "seconds" (:constexpr t :const t :noexcept t :refused "system: the time zone database"))))
+      (:function "operator==" ((x (:ref (:const "leap_second"))) (y (:ref (:const "leap_second")))) :bool
+        (:clause "[time.zone.leap.nonmembers]" :constexpr t :noexcept t)
+        (ret (op "==" (mcall x "date") (mcall y "date"))))
+      (:function "operator<=>" ((x (:ref (:const "leap_second"))) (y (:ref (:const "leap_second"))))
+            "std::strong_ordering"
+        (:clause "[time.zone.leap.nonmembers]" :constexpr t :noexcept t)
+        (ret (op "<=>" (mcall x "date") (mcall y "date"))))
+      (:function "operator==" ((x (:ref (:const "leap_second"))) (y (:ref (:const ("sys_time" Duration))))) :bool
+        (:clause "[time.zone.leap.nonmembers]" :constexpr t :noexcept t :template ((:type Duration)))
+        (ret (op "==" (mcall x "date") y)))
+      (:function "operator<" ((x (:ref (:const "leap_second"))) (y (:ref (:const ("sys_time" Duration))))) :bool
+        (:clause "[time.zone.leap.nonmembers]" :constexpr t :noexcept t :template ((:type Duration)))
+        (ret (op "<" (mcall x "date") y)))
+      (:function "operator<" ((x (:ref (:const ("sys_time" Duration)))) (y (:ref (:const "leap_second")))) :bool
+        (:clause "[time.zone.leap.nonmembers]" :constexpr t :noexcept t :template ((:type Duration)))
+        (ret (op "<" x (mcall y "date"))))
+      (:function "operator>" ((x (:ref (:const "leap_second"))) (y (:ref (:const ("sys_time" Duration))))) :bool
+        (:clause "[time.zone.leap.nonmembers]" :constexpr t :noexcept t :template ((:type Duration)))
+        (ret (op "<" y x)))
+      (:function "operator>" ((x (:ref (:const ("sys_time" Duration)))) (y (:ref (:const "leap_second")))) :bool
+        (:clause "[time.zone.leap.nonmembers]" :constexpr t :noexcept t :template ((:type Duration)))
+        (ret (op "<" y x)))
+      (:function "operator<=" ((x (:ref (:const "leap_second"))) (y (:ref (:const ("sys_time" Duration))))) :bool
+        (:clause "[time.zone.leap.nonmembers]" :constexpr t :noexcept t :template ((:type Duration)))
+        (ret (not (op "<" y x))))
+      (:function "operator<=" ((x (:ref (:const ("sys_time" Duration)))) (y (:ref (:const "leap_second")))) :bool
+        (:clause "[time.zone.leap.nonmembers]" :constexpr t :noexcept t :template ((:type Duration)))
+        (ret (not (op "<" y x))))
+      (:function "operator>=" ((x (:ref (:const "leap_second"))) (y (:ref (:const ("sys_time" Duration))))) :bool
+        (:clause "[time.zone.leap.nonmembers]" :constexpr t :noexcept t :template ((:type Duration)))
+        (ret (not (op "<" x y))))
+      (:function "operator>=" ((x (:ref (:const ("sys_time" Duration)))) (y (:ref (:const "leap_second")))) :bool
+        (:clause "[time.zone.leap.nonmembers]" :constexpr t :noexcept t :template ((:type Duration)))
+        (ret (not (op "<" x y))))
+      (:function "operator<=>" ((x (:ref (:const "leap_second"))) (y (:ref (:const ("sys_time" Duration))))) :auto
+        (:clause "[time.zone.leap.nonmembers]" :constexpr t :noexcept t :template ((:type Duration)) :requires
+              ("three_way_comparable_with" "sys_seconds" ("sys_time" Duration)))
+        (ret (op "<=>" (mcall x "date") y)))
+      (:class "tzdb" (:clause "[time.zone.db.tzdb]" :key :struct)
+        (:field "version" "std::string")
+        (:field "zones" ("vector" "time_zone"))
+        (:field "links" ("vector" "time_zone_link"))
+        (:field "leap_seconds" ("vector" "leap_second"))
+        (:method "locate_zone" ((tz_name "std::string_view")) (:ptr (:const "time_zone")) (:const t :refused
+              "system: the time zone database"))
+        (:method "current_zone" () (:ptr (:const "time_zone")) (:const t :refused "system: the time zone database")))
+      (:class "tzdb_list" (:clause "[time.zone.db.list]")
+        (:public
+         (:class "const_iterator" (:refused "system: an iterator of the time zone database"))
+         (:ctor ((x (:ref (:const "tzdb_list")))) (:deleted t))
+         (:method "operator=" ((x (:ref (:const "tzdb_list")))) (:ref "tzdb_list") (:deleted t))
+         (:method "front" () (:ref (:const "tzdb")) (:const t :noexcept t :refused "system: the time zone database"))
+         (:method "erase_after" ((p "const_iterator")) "const_iterator" (:refused "system: the time zone database"))
+         (:method "begin" () "const_iterator" (:const t :noexcept t :refused "system: the time zone database"))
+         (:method "end" () "const_iterator" (:const t :noexcept t :refused "system: the time zone database"))
+         (:method "cbegin" () "const_iterator" (:const t :noexcept t :refused "system: the time zone database"))
+         (:method "cend" () "const_iterator" (:const t :noexcept t :refused "system: the time zone database"))))
+      (:function "get_tzdb_list" () (:ref "tzdb_list") (:clause "[time.zone.db.access]" :refused
+            "system: the time zone database"))
+      (:function "get_tzdb" () (:ref (:const "tzdb")) (:clause "[time.zone.db.access]")
+        (ret (mcall ("get_tzdb_list") "front")))
+      (:function "locate_zone" ((tz_name "std::string_view")) (:ptr (:const "time_zone")) (:clause
+            "[time.zone.db.access]")
+        (ret (mcall ("get_tzdb") "locate_zone" tz_name)))
+      (:function "current_zone" () (:ptr (:const "time_zone")) (:clause "[time.zone.db.access]")
+        (ret (mcall ("get_tzdb") "current_zone")))
+      (:function "reload_tzdb" () (:ref (:const "tzdb")) (:clause "[time.zone.db.remote]" :refused
+            "system: the time zone database"))
+      (:function "remote_version" () "std::string" (:clause "[time.zone.db.remote]" :refused
+            "system: the time zone database"))
+      (:class "zoned_traits" (:clause "[time.zone.zonedtraits]" :template ((:type T)) :key :struct))
+      (:class "zoned_traits" (:clause "[time.zone.zonedtraits]" :specializes ((:ptr (:const "time_zone"))) :key :struct)
+        (:method "default_zone" () (:ptr (:const "time_zone")) (:static t) (ret ("chrono::locate_zone" (text "UTC"))))
+        (:method "locate_zone" ((name "std::string_view")) (:ptr (:const "time_zone")) (:static t)
+          (ret ("chrono::locate_zone" name))))
+      (:alias "__time_zone_representation" (:clause "[time.zone.zonedtime.overview]" :template ((:type T)))
+        ("conditional_t" ("is_convertible_v" T "std::string_view") (:ptr (:const "time_zone")) ("remove_cvref_t" T)))
       (:class "zoned_time" (:clause "[time.zone.zonedtime]"
-                            :template ((:type Duration) (:type TimeZonePtr :default (:ptr "time_zone")))
-                            :refused "system: the time zone database"))
-      (:function "get_tzdb" () (:ref (:const "tzdb")) (:clause "[time.zone.db.access]"
-               :refused "system: the time zone database"))
-      (:function "get_tzdb_list" () (:ref "tzdb_list") (:clause "[time.zone.db.access]"
-               :refused "system: the time zone database"))
-      (:function "current_zone" () (:ptr (:const "time_zone")) (:clause "[time.zone.db.access]"
-               :refused "system: the time zone database"))
-      (:function "reload_tzdb" () (:ref (:const "tzdb")) (:clause "[time.zone.db.remote]"
-               :refused "system: the time zone database"))
-      (:function "remote_version" () (:ptr (:const :char)) (:clause "[time.zone.db.remote]"
-               :refused "system: the time zone database"))
+               :template ((:type Duration) (:type TimeZonePtr :default (:ptr (:const "time_zone")))))
+        (:public
+         (:alias "duration" () ("common_type_t" Duration "chrono::seconds"))
+         (:ctor () (:requires (requires () (:expr (scall "traits" "default_zone"))))
+           (:init ("zone_" (scall "traits" "default_zone"))) (progn))
+         (:ctor ((y (:ref (:const "zoned_time")))) (:defaulted t))
+         (:method "operator=" ((y (:ref (:const "zoned_time")))) (:ref "zoned_time") (:defaulted t))
+         (:ctor ((st (:ref (:const ("sys_time" Duration))))) ()
+           (:init ("zone_" (scall "traits" "default_zone")) ("tp_" st)) (progn))
+         (:ctor ((z TimeZonePtr)) (:explicit t)
+           (:init ("zone_" z)) (progn))
+         (:ctor ((name "std::string_view")) (:explicit t)
+           (:init ("zone_" (scall "traits" "locate_zone" name))) (progn))
+         (:ctor ((y (:ref (:const ("zoned_time" Duration2 TimeZonePtr))))) (:template ((:type Duration2)))
+           (:init ("zone_" (mcall y "get_time_zone")) ("tp_" (mcall y "get_sys_time"))) (progn))
+         (:ctor ((z TimeZonePtr) (st (:ref (:const ("sys_time" Duration))))) ()
+           (:init ("zone_" z) ("tp_" st)) (progn))
+         (:ctor ((name "std::string_view") (st (:ref (:const ("sys_time" Duration))))) ()
+           (:init ("zone_" (scall "traits" "locate_zone" name)) ("tp_" st)) (progn))
+         (:ctor ((z TimeZonePtr) (tp (:ref (:const ("local_time" Duration))))) ()
+           (:init ("zone_" z) ("tp_" (mcall (deref z) "to_sys" tp))) (progn))
+         (:ctor ((name "std::string_view") (tp (:ref (:const ("local_time" Duration))))) ()
+           (:init ("zone_" (scall "traits" "locate_zone" name)) ("tp_" (mcall (deref (@ "zone_")) "to_sys" tp)))
+                 (progn))
+         (:ctor ((z TimeZonePtr) (tp (:ref (:const ("local_time" Duration)))) (c "choose")) ()
+           (:init ("zone_" z) ("tp_" (mcall (deref z) "to_sys" tp c))) (progn))
+         (:ctor ((name "std::string_view") (tp (:ref (:const ("local_time" Duration)))) (c "choose")) ()
+           (:init ("zone_" (scall "traits" "locate_zone" name)) ("tp_" (mcall (deref (@ "zone_")) "to_sys" tp c)))
+                 (progn))
+         (:ctor ((z TimeZonePtr) (y (:ref (:const ("zoned_time" Duration2 TimeZonePtr2))))) (:template ((:type
+               Duration2) (:type TimeZonePtr2)) :refused
+         "not drafted: converts another zoned_time through local or system time"))
+         (:ctor ((z TimeZonePtr) (y (:ref (:const ("zoned_time" Duration2 TimeZonePtr2)))) (c "choose")) (:template
+               ((:type Duration2) (:type TimeZonePtr2)) :refused
+               "not drafted: converts another zoned_time through local or system time"))
+         (:ctor ((name "std::string_view") (y (:ref (:const ("zoned_time" Duration2 TimeZonePtr2))))) (:template ((:type
+               Duration2) (:type TimeZonePtr2)) :refused
+         "not drafted: converts another zoned_time through local or system time"))
+         (:ctor ((name "std::string_view") (y (:ref (:const ("zoned_time" Duration2 TimeZonePtr2)))) (c "choose"))
+               (:template ((:type Duration2) (:type TimeZonePtr2)) :refused
+               "not drafted: converts another zoned_time through local or system time"))
+         (:method "operator=" ((st (:ref (:const ("sys_time" Duration))))) (:ref "zoned_time") () (op "=" (@ "tp_") st)
+               (ret (deref this)))
+         (:method "operator=" ((tp (:ref (:const ("local_time" Duration))))) (:ref "zoned_time") ()
+           (op "=" (@ "tp_") (mcall (deref (@ "zone_")) "to_sys" tp))
+           (ret (deref this)))
+         (:method "operator sys_time" () ("sys_time" "duration") (:const t) (ret (@ "tp_")))
+         (:method "operator local_time" () ("local_time" "duration") (:explicit t :const t)
+           (ret (mcall this "get_local_time")))
+         (:method "get_time_zone" () TimeZonePtr (:const t) (ret (@ "zone_")))
+         (:method "get_local_time" () ("local_time" "duration") (:const t)
+           (ret (mcall (deref (@ "zone_")) "to_local" (@ "tp_"))))
+         (:method "get_sys_time" () ("sys_time" "duration") (:const t) (ret (@ "tp_")))
+         (:method "get_info" () "sys_info" (:const t) (ret (mcall (deref (@ "zone_")) "get_info" (@ "tp_")))))
+        (:private
+         (:field "zone_" TimeZonePtr)
+         (:field "tp_" ("sys_time" "duration"))
+         (:alias "traits" () ("zoned_traits" TimeZonePtr))))
+      (:guide "zoned_time" () ("zoned_time" "chrono::seconds") (:clause "[time.zone.zonedtime.overview]"))
+      (:guide "zoned_time" ((st ("sys_time" Duration))) ("zoned_time" ("common_type_t" Duration "chrono::seconds"))
+            (:clause "[time.zone.zonedtime.overview]" :template ((:type Duration))))
+      (:guide "zoned_time" ((name (:rref TimeZonePtrOrName))) ("zoned_time" "chrono::seconds"
+            ("__time_zone_representation" TimeZonePtrOrName)) (:clause "[time.zone.zonedtime.overview]" :template
+            ((:type TimeZonePtrOrName))))
+      (:guide "zoned_time" ((name (:rref TimeZonePtrOrName)) (st ("sys_time" Duration))) ("zoned_time" ("common_type_t"
+            Duration "chrono::seconds") ("__time_zone_representation" TimeZonePtrOrName)) (:clause
+      "[time.zone.zonedtime.overview]" :template ((:type TimeZonePtrOrName) (:type Duration))))
+      (:guide "zoned_time" ((name (:rref TimeZonePtrOrName)) (tp ("local_time" Duration)) (c "choose" :default (static
+            "choose" "earliest"))) ("zoned_time" ("common_type_t" Duration "chrono::seconds")
+      ("__time_zone_representation" TimeZonePtrOrName)) (:clause "[time.zone.zonedtime.overview]" :template ((:type
+            TimeZonePtrOrName) (:type Duration))))
+      (:guide "zoned_time" ((name (:rref TimeZonePtrOrName)) (y ("zoned_time" Duration TimeZonePtr2)) (c "choose"
+            :default (static "choose" "earliest"))) ("zoned_time" ("common_type_t" Duration "chrono::seconds")
+      ("__time_zone_representation" TimeZonePtrOrName)) (:clause "[time.zone.zonedtime.overview]" :template ((:type
+            TimeZonePtrOrName) (:type Duration) (:type TimeZonePtr2))))
+      (:alias "zoned_seconds" (:clause "[time.syn]") ("zoned_time" "chrono::seconds"))
+      (:function "operator==" ((x (:ref (:const ("zoned_time" Duration1 TimeZonePtr))))
+                              (y (:ref (:const ("zoned_time" Duration2 TimeZonePtr))))) :bool
+        (:clause "[time.zone.zonedtime.nonmembers]"
+         :template ((:type Duration1) (:type Duration2) (:type TimeZonePtr)))
+        (ret (and (op "==" (mcall x "get_time_zone") (mcall y "get_time_zone"))
+                  (op "==" (mcall x "get_sys_time") (mcall y "get_sys_time")))))
+      (:class "__local_time_format_t" (:clause "[time.format]" :template ((:type Duration)) :key :struct))
+      (:function "local_time_format" ((time ("local_time" Duration))
+                                      (abbrev (:ptr (:const "std::string")) :default (null-ptr))
+                                      (offset_sec (:ptr (:const "chrono::seconds")) :default (null-ptr)))
+          ("__local_time_format_t" Duration)
+        (:clause "[time.format]" :template ((:type Duration)) :refused "needs: the formatter of the pair"))
+      (:function "operator<<" ((os (:ref ("basic_ostream" CharT Traits))) (x (:ref (:const ("duration" Rep Period)))))
+          (:ref ("basic_ostream" CharT Traits))
+        (:clause "[time.duration.io]" :template ((:type CharT) (:type Traits) (:type Rep) (:type Period))
+         :refused "needs: <format> with the stream's character type"))
+      (:function "from_stream" ((is (:ref ("basic_istream" CharT Traits))) (fmt (:ptr (:const CharT)))
+                                (x (:ref ("duration" Rep Period)))
+                                (abbrev (:ptr ("basic_string" CharT Traits Alloc)) :default (null-ptr))
+                                (offset (:ptr "minutes") :default (null-ptr)))
+          (:ref ("basic_istream" CharT Traits))
+        (:clause "[time.duration.io]" :template ((:type CharT) (:type Traits) (:type Rep) (:type Period) (:type Alloc
+              :default ("allocator" CharT)))
+         :refused "not drafted: the parse conversion specifiers"))
+      (:function "operator<<" ((os (:ref ("basic_ostream" CharT Traits))) (x (:ref (:const ("sys_time" Duration)))))
+          (:ref ("basic_ostream" CharT Traits))
+        (:clause "[time.clock.system.nonmembers]" :template ((:type CharT) (:type Traits) (:type Duration))
+         :requires (and (not ("treat_as_floating_point_v" (:dep Duration "rep"))) (op "<" (make Duration 1) (make "days"
+         1)))
+         :refused "needs: <format> with the stream's character type"))
+      (:function "operator<<" ((os (:ref ("basic_ostream" CharT Traits))) (x (:ref (:const "sys_days"))))
+          (:ref ("basic_ostream" CharT Traits))
+        (:clause "[time.clock.system.nonmembers]" :template ((:type CharT) (:type Traits))
+         :refused "needs: <format> with the stream's character type"))
+      (:function "from_stream" ((is (:ref ("basic_istream" CharT Traits))) (fmt (:ptr (:const CharT)))
+                                (x (:ref ("sys_time" Duration)))
+                                (abbrev (:ptr ("basic_string" CharT Traits Alloc)) :default (null-ptr))
+                                (offset (:ptr "minutes") :default (null-ptr)))
+          (:ref ("basic_istream" CharT Traits))
+        (:clause "[time.clock.system.nonmembers]" :template ((:type CharT) (:type Traits) (:type Duration) (:type Alloc
+              :default ("allocator" CharT)))
+         :refused "not drafted: the parse conversion specifiers"))
+      (:function "operator<<" ((os (:ref ("basic_ostream" CharT Traits))) (x (:ref (:const ("utc_time" Duration)))))
+          (:ref ("basic_ostream" CharT Traits))
+        (:clause "[time.clock.utc.nonmembers]" :template ((:type CharT) (:type Traits) (:type Duration))
+         :refused "needs: <format> with the stream's character type"))
+      (:function "from_stream" ((is (:ref ("basic_istream" CharT Traits))) (fmt (:ptr (:const CharT)))
+                                (x (:ref ("utc_time" Duration)))
+                                (abbrev (:ptr ("basic_string" CharT Traits Alloc)) :default (null-ptr))
+                                (offset (:ptr "minutes") :default (null-ptr)))
+          (:ref ("basic_istream" CharT Traits))
+        (:clause "[time.clock.utc.nonmembers]" :template ((:type CharT) (:type Traits) (:type Duration) (:type Alloc
+              :default ("allocator" CharT)))
+         :refused "not drafted: the parse conversion specifiers"))
+      (:function "operator<<" ((os (:ref ("basic_ostream" CharT Traits))) (x (:ref (:const ("tai_time" Duration)))))
+          (:ref ("basic_ostream" CharT Traits))
+        (:clause "[time.clock.tai.nonmembers]" :template ((:type CharT) (:type Traits) (:type Duration))
+         :refused "needs: <format> with the stream's character type"))
+      (:function "from_stream" ((is (:ref ("basic_istream" CharT Traits))) (fmt (:ptr (:const CharT)))
+                                (x (:ref ("tai_time" Duration)))
+                                (abbrev (:ptr ("basic_string" CharT Traits Alloc)) :default (null-ptr))
+                                (offset (:ptr "minutes") :default (null-ptr)))
+          (:ref ("basic_istream" CharT Traits))
+        (:clause "[time.clock.tai.nonmembers]" :template ((:type CharT) (:type Traits) (:type Duration) (:type Alloc
+              :default ("allocator" CharT)))
+         :refused "not drafted: the parse conversion specifiers"))
+      (:function "operator<<" ((os (:ref ("basic_ostream" CharT Traits))) (x (:ref (:const ("gps_time" Duration)))))
+          (:ref ("basic_ostream" CharT Traits))
+        (:clause "[time.clock.gps.nonmembers]" :template ((:type CharT) (:type Traits) (:type Duration))
+         :refused "needs: <format> with the stream's character type"))
+      (:function "from_stream" ((is (:ref ("basic_istream" CharT Traits))) (fmt (:ptr (:const CharT)))
+                                (x (:ref ("gps_time" Duration)))
+                                (abbrev (:ptr ("basic_string" CharT Traits Alloc)) :default (null-ptr))
+                                (offset (:ptr "minutes") :default (null-ptr)))
+          (:ref ("basic_istream" CharT Traits))
+        (:clause "[time.clock.gps.nonmembers]" :template ((:type CharT) (:type Traits) (:type Duration) (:type Alloc
+              :default ("allocator" CharT)))
+         :refused "not drafted: the parse conversion specifiers"))
+      (:function "operator<<" ((os (:ref ("basic_ostream" CharT Traits))) (x (:ref (:const ("file_time" Duration)))))
+          (:ref ("basic_ostream" CharT Traits))
+        (:clause "[time.clock.file.nonmembers]" :template ((:type CharT) (:type Traits) (:type Duration))
+         :refused "needs: <format> with the stream's character type"))
+      (:function "from_stream" ((is (:ref ("basic_istream" CharT Traits))) (fmt (:ptr (:const CharT)))
+                                (x (:ref ("file_time" Duration)))
+                                (abbrev (:ptr ("basic_string" CharT Traits Alloc)) :default (null-ptr))
+                                (offset (:ptr "minutes") :default (null-ptr)))
+          (:ref ("basic_istream" CharT Traits))
+        (:clause "[time.clock.file.nonmembers]" :template ((:type CharT) (:type Traits) (:type Duration) (:type Alloc
+              :default ("allocator" CharT)))
+         :refused "not drafted: the parse conversion specifiers"))
+      (:function "operator<<" ((os (:ref ("basic_ostream" CharT Traits))) (x (:ref (:const ("local_time" Duration)))))
+          (:ref ("basic_ostream" CharT Traits))
+        (:clause "[time.clock.local]" :template ((:type CharT) (:type Traits) (:type Duration))
+         :refused "needs: <format> with the stream's character type"))
+      (:function "from_stream" ((is (:ref ("basic_istream" CharT Traits))) (fmt (:ptr (:const CharT)))
+                                (x (:ref ("local_time" Duration)))
+                                (abbrev (:ptr ("basic_string" CharT Traits Alloc)) :default (null-ptr))
+                                (offset (:ptr "minutes") :default (null-ptr)))
+          (:ref ("basic_istream" CharT Traits))
+        (:clause "[time.clock.local]" :template ((:type CharT) (:type Traits) (:type Duration) (:type Alloc :default
+              ("allocator" CharT)))
+         :refused "not drafted: the parse conversion specifiers"))
+      (:function "operator<<" ((os (:ref ("basic_ostream" CharT Traits))) (x (:ref (:const "chrono::day"))))
+          (:ref ("basic_ostream" CharT Traits))
+        (:clause "[time.cal.day.nonmembers]" :template ((:type CharT) (:type Traits))
+         :refused "needs: <format> with the stream's character type"))
+      (:function "from_stream" ((is (:ref ("basic_istream" CharT Traits))) (fmt (:ptr (:const CharT)))
+                                (x (:ref "chrono::day"))
+                                (abbrev (:ptr ("basic_string" CharT Traits Alloc)) :default (null-ptr))
+                                (offset (:ptr "minutes") :default (null-ptr)))
+          (:ref ("basic_istream" CharT Traits))
+        (:clause "[time.cal.day.nonmembers]" :template ((:type CharT) (:type Traits) (:type Alloc :default ("allocator"
+              CharT)))
+         :refused "not drafted: the parse conversion specifiers"))
+      (:function "operator<<" ((os (:ref ("basic_ostream" CharT Traits))) (x (:ref (:const "chrono::month"))))
+          (:ref ("basic_ostream" CharT Traits))
+        (:clause "[time.cal.month.nonmembers]" :template ((:type CharT) (:type Traits))
+         :refused "needs: <format> with the stream's character type"))
+      (:function "from_stream" ((is (:ref ("basic_istream" CharT Traits))) (fmt (:ptr (:const CharT)))
+                                (x (:ref "chrono::month"))
+                                (abbrev (:ptr ("basic_string" CharT Traits Alloc)) :default (null-ptr))
+                                (offset (:ptr "minutes") :default (null-ptr)))
+          (:ref ("basic_istream" CharT Traits))
+        (:clause "[time.cal.month.nonmembers]" :template ((:type CharT) (:type Traits) (:type Alloc :default
+              ("allocator" CharT)))
+         :refused "not drafted: the parse conversion specifiers"))
+      (:function "operator<<" ((os (:ref ("basic_ostream" CharT Traits))) (x (:ref (:const "chrono::year"))))
+          (:ref ("basic_ostream" CharT Traits))
+        (:clause "[time.cal.year.nonmembers]" :template ((:type CharT) (:type Traits))
+         :refused "needs: <format> with the stream's character type"))
+      (:function "from_stream" ((is (:ref ("basic_istream" CharT Traits))) (fmt (:ptr (:const CharT)))
+                                (x (:ref "chrono::year"))
+                                (abbrev (:ptr ("basic_string" CharT Traits Alloc)) :default (null-ptr))
+                                (offset (:ptr "minutes") :default (null-ptr)))
+          (:ref ("basic_istream" CharT Traits))
+        (:clause "[time.cal.year.nonmembers]" :template ((:type CharT) (:type Traits) (:type Alloc :default ("allocator"
+              CharT)))
+         :refused "not drafted: the parse conversion specifiers"))
+      (:function "operator<<" ((os (:ref ("basic_ostream" CharT Traits))) (x (:ref (:const "chrono::weekday"))))
+          (:ref ("basic_ostream" CharT Traits))
+        (:clause "[time.cal.wd.nonmembers]" :template ((:type CharT) (:type Traits))
+         :refused "needs: <format> with the stream's character type"))
+      (:function "from_stream" ((is (:ref ("basic_istream" CharT Traits))) (fmt (:ptr (:const CharT)))
+                                (x (:ref "chrono::weekday"))
+                                (abbrev (:ptr ("basic_string" CharT Traits Alloc)) :default (null-ptr))
+                                (offset (:ptr "minutes") :default (null-ptr)))
+          (:ref ("basic_istream" CharT Traits))
+        (:clause "[time.cal.wd.nonmembers]" :template ((:type CharT) (:type Traits) (:type Alloc :default ("allocator"
+              CharT)))
+         :refused "not drafted: the parse conversion specifiers"))
+      (:function "operator<<" ((os (:ref ("basic_ostream" CharT Traits))) (x (:ref (:const "chrono::weekday_indexed"))))
+          (:ref ("basic_ostream" CharT Traits))
+        (:clause "[time.cal.wdidx.nonmembers]" :template ((:type CharT) (:type Traits))
+         :refused "needs: <format> with the stream's character type"))
+      (:function "operator<<" ((os (:ref ("basic_ostream" CharT Traits))) (x (:ref (:const "chrono::weekday_last"))))
+          (:ref ("basic_ostream" CharT Traits))
+        (:clause "[time.cal.wdlast.nonmembers]" :template ((:type CharT) (:type Traits))
+         :refused "needs: <format> with the stream's character type"))
+      (:function "operator<<" ((os (:ref ("basic_ostream" CharT Traits))) (x (:ref (:const "chrono::month_day"))))
+          (:ref ("basic_ostream" CharT Traits))
+        (:clause "[time.cal.md.nonmembers]" :template ((:type CharT) (:type Traits))
+         :refused "needs: <format> with the stream's character type"))
+      (:function "from_stream" ((is (:ref ("basic_istream" CharT Traits))) (fmt (:ptr (:const CharT)))
+                                (x (:ref "chrono::month_day"))
+                                (abbrev (:ptr ("basic_string" CharT Traits Alloc)) :default (null-ptr))
+                                (offset (:ptr "minutes") :default (null-ptr)))
+          (:ref ("basic_istream" CharT Traits))
+        (:clause "[time.cal.md.nonmembers]" :template ((:type CharT) (:type Traits) (:type Alloc :default ("allocator"
+              CharT)))
+         :refused "not drafted: the parse conversion specifiers"))
+      (:function "operator<<" ((os (:ref ("basic_ostream" CharT Traits))) (x (:ref (:const "chrono::month_day_last"))))
+          (:ref ("basic_ostream" CharT Traits))
+        (:clause "[time.cal.mdlast]" :template ((:type CharT) (:type Traits))
+         :refused "needs: <format> with the stream's character type"))
+      (:function "operator<<" ((os (:ref ("basic_ostream" CharT Traits))) (x (:ref (:const "chrono::month_weekday"))))
+          (:ref ("basic_ostream" CharT Traits))
+        (:clause "[time.cal.mwd.nonmembers]" :template ((:type CharT) (:type Traits))
+         :refused "needs: <format> with the stream's character type"))
+      (:function "operator<<" ((os (:ref ("basic_ostream" CharT Traits))) (x (:ref (:const
+            "chrono::month_weekday_last"))))
+          (:ref ("basic_ostream" CharT Traits))
+        (:clause "[time.cal.mwdlast.nonmembers]" :template ((:type CharT) (:type Traits))
+         :refused "needs: <format> with the stream's character type"))
+      (:function "operator<<" ((os (:ref ("basic_ostream" CharT Traits))) (x (:ref (:const "chrono::year_month"))))
+          (:ref ("basic_ostream" CharT Traits))
+        (:clause "[time.cal.ym.nonmembers]" :template ((:type CharT) (:type Traits))
+         :refused "needs: <format> with the stream's character type"))
+      (:function "from_stream" ((is (:ref ("basic_istream" CharT Traits))) (fmt (:ptr (:const CharT)))
+                                (x (:ref "chrono::year_month"))
+                                (abbrev (:ptr ("basic_string" CharT Traits Alloc)) :default (null-ptr))
+                                (offset (:ptr "minutes") :default (null-ptr)))
+          (:ref ("basic_istream" CharT Traits))
+        (:clause "[time.cal.ym.nonmembers]" :template ((:type CharT) (:type Traits) (:type Alloc :default ("allocator"
+              CharT)))
+         :refused "not drafted: the parse conversion specifiers"))
+      (:function "operator<<" ((os (:ref ("basic_ostream" CharT Traits))) (x (:ref (:const "chrono::year_month_day"))))
+          (:ref ("basic_ostream" CharT Traits))
+        (:clause "[time.cal.ymd.nonmembers]" :template ((:type CharT) (:type Traits))
+         :refused "needs: <format> with the stream's character type"))
+      (:function "from_stream" ((is (:ref ("basic_istream" CharT Traits))) (fmt (:ptr (:const CharT)))
+                                (x (:ref "chrono::year_month_day"))
+                                (abbrev (:ptr ("basic_string" CharT Traits Alloc)) :default (null-ptr))
+                                (offset (:ptr "minutes") :default (null-ptr)))
+          (:ref ("basic_istream" CharT Traits))
+        (:clause "[time.cal.ymd.nonmembers]" :template ((:type CharT) (:type Traits) (:type Alloc :default ("allocator"
+              CharT)))
+         :refused "not drafted: the parse conversion specifiers"))
+      (:function "operator<<" ((os (:ref ("basic_ostream" CharT Traits))) (x (:ref (:const
+            "chrono::year_month_day_last"))))
+          (:ref ("basic_ostream" CharT Traits))
+        (:clause "[time.cal.ymdlast.nonmembers]" :template ((:type CharT) (:type Traits))
+         :refused "needs: <format> with the stream's character type"))
+      (:function "operator<<" ((os (:ref ("basic_ostream" CharT Traits))) (x (:ref (:const
+            "chrono::year_month_weekday"))))
+          (:ref ("basic_ostream" CharT Traits))
+        (:clause "[time.cal.ymwd.nonmembers]" :template ((:type CharT) (:type Traits))
+         :refused "needs: <format> with the stream's character type"))
+      (:function "operator<<" ((os (:ref ("basic_ostream" CharT Traits))) (x (:ref (:const
+            "chrono::year_month_weekday_last"))))
+          (:ref ("basic_ostream" CharT Traits))
+        (:clause "[time.cal.ymwdlast.nonmembers]" :template ((:type CharT) (:type Traits))
+         :refused "needs: <format> with the stream's character type"))
+      (:function "operator<<" ((os (:ref ("basic_ostream" CharT Traits))) (x (:ref (:const ("hh_mm_ss" Duration)))))
+          (:ref ("basic_ostream" CharT Traits))
+        (:clause "[time.hms.nonmembers]" :template ((:type CharT) (:type Traits) (:type Duration))
+         :refused "needs: <format> with the stream's character type"))
+      (:function "operator<<" ((os (:ref ("basic_ostream" CharT Traits))) (x (:ref (:const "sys_info"))))
+          (:ref ("basic_ostream" CharT Traits))
+        (:clause "[time.zone.info.sys]" :template ((:type CharT) (:type Traits))
+         :refused "needs: <format> with the stream's character type"))
+      (:function "operator<<" ((os (:ref ("basic_ostream" CharT Traits))) (x (:ref (:const "local_info"))))
+          (:ref ("basic_ostream" CharT Traits))
+        (:clause "[time.zone.info.local]" :template ((:type CharT) (:type Traits))
+         :refused "needs: <format> with the stream's character type"))
+      (:function "operator<<" ((os (:ref ("basic_ostream" CharT Traits))) (x (:ref (:const ("zoned_time" Duration
+            TimeZonePtr)))))
+          (:ref ("basic_ostream" CharT Traits))
+        (:clause "[time.zone.zonedtime.nonmembers]" :template ((:type CharT) (:type Traits) (:type Duration) (:type
+              TimeZonePtr))
+         :refused "needs: <format> with the stream's character type"))
       (:function "parse" ((fmt (:ptr (:const CharT))) (tp (:ref Parsable))) :auto
         (:clause "[time.parse]" :template ((:type CharT) (:type Parsable))
+         :refused "not drafted: the parse conversion specifiers"))
+      (:function "parse" ((fmt (:ref (:const ("basic_string" CharT Traits Alloc)))) (tp (:ref Parsable))) :auto
+        (:clause "[time.parse]" :template ((:type CharT) (:type Traits) (:type Alloc) (:type Parsable))
+         :refused "not drafted: the parse conversion specifiers"))
+      (:function "parse" ((fmt (:ptr (:const CharT))) (tp (:ref Parsable)) (abbrev (:ref ("basic_string" CharT Traits
+            Alloc)))) :auto
+        (:clause "[time.parse]" :template ((:type CharT) (:type Traits) (:type Alloc) (:type Parsable))
+         :refused "not drafted: the parse conversion specifiers"))
+      (:function "parse" ((fmt (:ref (:const ("basic_string" CharT Traits Alloc)))) (tp (:ref Parsable)) (abbrev (:ref
+            ("basic_string" CharT Traits Alloc)))) :auto
+        (:clause "[time.parse]" :template ((:type CharT) (:type Traits) (:type Alloc) (:type Parsable))
+         :refused "not drafted: the parse conversion specifiers"))
+      (:function "parse" ((fmt (:ptr (:const CharT))) (tp (:ref Parsable)) (offset (:ref "minutes"))) :auto
+        (:clause "[time.parse]" :template ((:type CharT) (:type Parsable))
+         :refused "not drafted: the parse conversion specifiers"))
+      (:function "parse" ((fmt (:ref (:const ("basic_string" CharT Traits Alloc)))) (tp (:ref Parsable)) (offset (:ref
+            "minutes"))) :auto
+        (:clause "[time.parse]" :template ((:type CharT) (:type Traits) (:type Alloc) (:type Parsable))
+         :refused "not drafted: the parse conversion specifiers"))
+      (:function "parse" ((fmt (:ptr (:const CharT))) (tp (:ref Parsable)) (abbrev (:ref ("basic_string" CharT Traits
+            Alloc))) (offset (:ref "minutes"))) :auto
+        (:clause "[time.parse]" :template ((:type CharT) (:type Traits) (:type Alloc) (:type Parsable))
+         :refused "not drafted: the parse conversion specifiers"))
+      (:function "parse" ((fmt (:ref (:const ("basic_string" CharT Traits Alloc)))) (tp (:ref Parsable)) (abbrev (:ref
+            ("basic_string" CharT Traits Alloc))) (offset (:ref "minutes"))) :auto
+        (:clause "[time.parse]" :template ((:type CharT) (:type Traits) (:type Alloc) (:type Parsable))
          :refused "not drafted: the parse conversion specifiers")))
+    (:class "formatter" (:clause "[time.format]" :key :struct :template ((:type Rep) (:type Period) (:type charT))
+              :specializes (("chrono::duration" Rep Period) charT) :refused
+              "not drafted: the chrono conversion specifiers"))
+    (:class "formatter" (:clause "[time.format]" :key :struct :template ((:type Duration) (:type charT))
+              :specializes (("chrono::sys_time" Duration) charT) :refused
+              "not drafted: the chrono conversion specifiers"))
+    (:class "formatter" (:clause "[time.format]" :key :struct :template ((:type Duration) (:type charT))
+              :specializes (("chrono::utc_time" Duration) charT) :refused
+              "not drafted: the chrono conversion specifiers"))
+    (:class "formatter" (:clause "[time.format]" :key :struct :template ((:type Duration) (:type charT))
+              :specializes (("chrono::tai_time" Duration) charT) :refused
+              "not drafted: the chrono conversion specifiers"))
+    (:class "formatter" (:clause "[time.format]" :key :struct :template ((:type Duration) (:type charT))
+              :specializes (("chrono::gps_time" Duration) charT) :refused
+              "not drafted: the chrono conversion specifiers"))
+    (:class "formatter" (:clause "[time.format]" :key :struct :template ((:type Duration) (:type charT))
+              :specializes (("chrono::file_time" Duration) charT) :refused
+              "not drafted: the chrono conversion specifiers"))
+    (:class "formatter" (:clause "[time.format]" :key :struct :template ((:type Duration) (:type charT))
+              :specializes (("chrono::local_time" Duration) charT) :refused
+              "not drafted: the chrono conversion specifiers"))
+    (:class "formatter" (:clause "[time.format]" :key :struct :template ((:type Duration) (:type charT))
+              :specializes (("chrono::__local_time_format_t" Duration) charT) :refused
+              "not drafted: the chrono conversion specifiers"))
+    (:class "formatter" (:clause "[time.format]" :key :struct :template ((:type charT))
+              :specializes ("chrono::day" charT) :refused "not drafted: the chrono conversion specifiers"))
+    (:class "formatter" (:clause "[time.format]" :key :struct :template ((:type charT))
+              :specializes ("chrono::month" charT) :refused "not drafted: the chrono conversion specifiers"))
+    (:class "formatter" (:clause "[time.format]" :key :struct :template ((:type charT))
+              :specializes ("chrono::year" charT) :refused "not drafted: the chrono conversion specifiers"))
+    (:class "formatter" (:clause "[time.format]" :key :struct :template ((:type charT))
+              :specializes ("chrono::weekday" charT) :refused "not drafted: the chrono conversion specifiers"))
+    (:class "formatter" (:clause "[time.format]" :key :struct :template ((:type charT))
+              :specializes ("chrono::weekday_indexed" charT) :refused "not drafted: the chrono conversion specifiers"))
+    (:class "formatter" (:clause "[time.format]" :key :struct :template ((:type charT))
+              :specializes ("chrono::weekday_last" charT) :refused "not drafted: the chrono conversion specifiers"))
+    (:class "formatter" (:clause "[time.format]" :key :struct :template ((:type charT))
+              :specializes ("chrono::month_day" charT) :refused "not drafted: the chrono conversion specifiers"))
+    (:class "formatter" (:clause "[time.format]" :key :struct :template ((:type charT))
+              :specializes ("chrono::month_day_last" charT) :refused "not drafted: the chrono conversion specifiers"))
+    (:class "formatter" (:clause "[time.format]" :key :struct :template ((:type charT))
+              :specializes ("chrono::month_weekday" charT) :refused "not drafted: the chrono conversion specifiers"))
+    (:class "formatter" (:clause "[time.format]" :key :struct :template ((:type charT))
+              :specializes ("chrono::month_weekday_last" charT) :refused
+              "not drafted: the chrono conversion specifiers"))
+    (:class "formatter" (:clause "[time.format]" :key :struct :template ((:type charT))
+              :specializes ("chrono::year_month" charT) :refused "not drafted: the chrono conversion specifiers"))
+    (:class "formatter" (:clause "[time.format]" :key :struct :template ((:type charT))
+              :specializes ("chrono::year_month_day" charT) :refused "not drafted: the chrono conversion specifiers"))
+    (:class "formatter" (:clause "[time.format]" :key :struct :template ((:type charT))
+              :specializes ("chrono::year_month_day_last" charT) :refused
+              "not drafted: the chrono conversion specifiers"))
+    (:class "formatter" (:clause "[time.format]" :key :struct :template ((:type charT))
+              :specializes ("chrono::year_month_weekday" charT) :refused
+              "not drafted: the chrono conversion specifiers"))
+    (:class "formatter" (:clause "[time.format]" :key :struct :template ((:type charT))
+              :specializes ("chrono::year_month_weekday_last" charT) :refused
+              "not drafted: the chrono conversion specifiers"))
+    (:class "formatter" (:clause "[time.format]" :key :struct :template ((:type charT))
+              :specializes ("chrono::sys_info" charT) :refused "not drafted: the chrono conversion specifiers"))
+    (:class "formatter" (:clause "[time.format]" :key :struct :template ((:type charT))
+              :specializes ("chrono::local_info" charT) :refused "not drafted: the chrono conversion specifiers"))
+    (:class "formatter" (:clause "[time.format]" :key :struct :template ((:type Rep) (:type Period) (:type charT))
+              :specializes (("chrono::hh_mm_ss" ("chrono::duration" Rep Period)) charT) :refused
+              "not drafted: the chrono conversion specifiers"))
+    (:class "formatter" (:clause "[time.format]" :key :struct :template ((:type Duration) (:type TimeZonePtr) (:type
+          charT))
+              :specializes (("chrono::zoned_time" Duration TimeZonePtr) charT) :refused
+              "not drafted: the chrono conversion specifiers"))
 
     (:namespace "literals"
       (:namespace "chrono_literals"
@@ -914,6 +2090,24 @@
         (:function "operator\"\"ns" ((v :ullong)) "std::chrono::nanoseconds"
           (:clause "[time.duration.literals]" :constexpr t)
           (ret (make "std::chrono::nanoseconds" v)))
+        (:function "operator\"\"h" ((v :ldouble)) ("std::chrono::duration" :ldouble ("std::ratio" (draft 3600) 1))
+          (:clause "[time.duration.literals]" :constexpr t)
+          (ret (make ("std::chrono::duration" :ldouble ("std::ratio" (draft 3600) 1)) v)))
+        (:function "operator\"\"min" ((v :ldouble)) ("std::chrono::duration" :ldouble ("std::ratio" 60 1))
+          (:clause "[time.duration.literals]" :constexpr t)
+          (ret (make ("std::chrono::duration" :ldouble ("std::ratio" 60 1)) v)))
+        (:function "operator\"\"s" ((v :ldouble)) ("std::chrono::duration" :ldouble)
+          (:clause "[time.duration.literals]" :constexpr t)
+          (ret (make ("std::chrono::duration" :ldouble) v)))
+        (:function "operator\"\"ms" ((v :ldouble)) ("std::chrono::duration" :ldouble "std::milli")
+          (:clause "[time.duration.literals]" :constexpr t)
+          (ret (make ("std::chrono::duration" :ldouble "std::milli") v)))
+        (:function "operator\"\"us" ((v :ldouble)) ("std::chrono::duration" :ldouble "std::micro")
+          (:clause "[time.duration.literals]" :constexpr t)
+          (ret (make ("std::chrono::duration" :ldouble "std::micro") v)))
+        (:function "operator\"\"ns" ((v :ldouble)) ("std::chrono::duration" :ldouble "std::nano")
+          (:clause "[time.duration.literals]" :constexpr t)
+          (ret (make ("std::chrono::duration" :ldouble "std::nano") v)))
         (:function "operator\"\"y" ((v :ullong)) "std::chrono::year" (:clause "[time.cal.year.nonmembers]"
                  :constexpr t :noexcept t)
           (ret (make "std::chrono::year" (cast :int v))))

@@ -1,9 +1,11 @@
 ;;;; stoptokn.lisp - <stop_token>: a shared stop state with callbacks; the state is atomic.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;; Checked against [N4950]: synopses, declarations, noexcept, explicit, constexpr, nodiscard, clauses and bodies.
+;;;; Not checked: the Mandates and the synchronisation wording; no body of the shared state exists.
 
 (in-package :libcxx)
 
-(defcxx "stop_token" (:clause "[thread.stoptoken]" :uses ("stop_token" "utility" "type_traits"))
+(defcxx "stop_token" (:clause "[thread.stoptoken]" :uses ("stop_token" "utility" "type_traits" "concepts"))
   (:namespace "std"
     (:class "stop_state" (:clause "[stoptoken.intro]" :refused "atomics: the shared stop state and its callbacks"))
     (:class "nostopstate_t" (:clause "[thread.stoptoken.syn]" :key :struct)
@@ -31,7 +33,7 @@
        (:method "stop_possible" () :bool (:const t :noexcept t :nodiscard t :refused "atomics: read the state"))
        (:friend (:function "operator==" ((lhs (:ref (:const "stop_token"))) (rhs (:ref (:const "stop_token"))))
                 :bool
-                  (:noexcept t)
+                  (:noexcept t :nodiscard t)
                   (ret (p= (field lhs "state_") (field rhs "state_")))))
        (:friend (:function "swap" ((lhs (:ref "stop_token")) (rhs (:ref "stop_token"))) :void
                   (:noexcept t)
@@ -63,7 +65,7 @@
        (:method "request_stop" () :bool (:noexcept t :refused "atomics: set the request and run the callbacks"))
        (:friend (:function "operator==" ((lhs (:ref (:const "stop_source"))) (rhs (:ref (:const "stop_source"))))
                 :bool
-                  (:noexcept t)
+                  (:noexcept t :nodiscard t)
                   (ret (p= (field lhs "state_") (field rhs "state_")))))
        (:friend (:function "swap" ((lhs (:ref "stop_source")) (rhs (:ref "stop_source"))) :void
                   (:noexcept t)
@@ -75,9 +77,13 @@
       (:public
        (:alias "callback_type" () Callback)
        (:ctor ((st (:ref (:const "stop_token"))) (cb (:rref C)))
-         (:template ((:type C)) :explicit t :refused "atomics: register the callback or run it"))
+         (:template ((:type C)) :explicit t :requires ("constructible_from" Callback C)
+          :noexcept ("is_nothrow_constructible_v" Callback C)
+          :refused "atomics: register the callback or run it"))
        (:ctor ((st (:rref "stop_token")) (cb (:rref C)))
-         (:template ((:type C)) :explicit t :refused "atomics: register the callback or run it"))
+         (:template ((:type C)) :explicit t :requires ("constructible_from" Callback C)
+          :noexcept ("is_nothrow_constructible_v" Callback C)
+          :refused "atomics: register the callback or run it"))
        (:dtor (:refused "atomics: deregister, waiting for a running callback"))
        (:ctor ((c (:ref (:const "stop_callback")))) (:deleted t))
        (:ctor ((c (:rref "stop_callback"))) (:deleted t))

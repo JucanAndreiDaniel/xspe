@@ -1,5 +1,7 @@
 ;;;; shrmutex.lisp - <shared_mutex>: the shared mutex types are the system's; shared_lock is bodies.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;; Checked against [N4950]: synopses, declarations, noexcept, explicit, constexpr, nodiscard, clauses and bodies.
+;;;; Not checked: the lockable requirements and the synchronisation wording.
 
 (in-package :libcxx)
 

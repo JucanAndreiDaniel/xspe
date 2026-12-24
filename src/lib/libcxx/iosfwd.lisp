@@ -1,11 +1,15 @@
 ;;;; iosfwd.lisp - <iosfwd>: the typedef names of the stream classes; the classes are their headers'.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Checked against [N4950] [iosfwd.syn]: every alias and every class named. Not checked: the default template
+;;;; arguments, which a promise (:needs) cannot say.
 
 (in-package :libcxx)
 
 (defcxx "iosfwd" (:clause "[iosfwd]" :uses ("iosfwd" "memory"))
   (:namespace "std"
     (:needs :class "char_traits" (:header "string" :arity 1 :clause "[char.traits]"))
+    (:needs :class "allocator" (:header "memory" :arity 1 :clause "[default.allocator]"))
     (:needs :class "basic_ios" (:header "ios" :clause "[ios]"))
     (:needs :class "basic_streambuf" (:header "streambuf" :clause "[streambuf]"))
     (:needs :class "basic_istream" (:header "istream" :clause "[istream]"))

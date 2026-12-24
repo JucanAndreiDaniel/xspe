@@ -1,5 +1,7 @@
 ;;;; cerrno.lisp - <cerrno>: errno and its values, all macros of the system's numbers.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Checked against [N4950] [cerrno.syn] and [depr.cerrno]: the macro list.
 
 (in-package :libcxx)
 
@@ -45,7 +47,7 @@
   (:macro "ENETUNREACH" :constant (:clause "[cerrno.syn]" :refused "system: the error numbers are the system's"))
   (:macro "ENFILE" :constant (:clause "[cerrno.syn]" :refused "system: the error numbers are the system's"))
   (:macro "ENOBUFS" :constant (:clause "[cerrno.syn]" :refused "system: the error numbers are the system's"))
-  (:macro "ENODATA" :constant (:clause "[cerrno.syn]" :refused "system: the error numbers are the system's"))
+  (:macro "ENODATA" :constant (:clause "[depr.cerrno]" :refused "system: the error numbers are the system's"))
   (:macro "ENODEV" :constant (:clause "[cerrno.syn]" :refused "system: the error numbers are the system's"))
   (:macro "ENOENT" :constant (:clause "[cerrno.syn]" :refused "system: the error numbers are the system's"))
   (:macro "ENOEXEC" :constant (:clause "[cerrno.syn]" :refused "system: the error numbers are the system's"))
@@ -55,8 +57,8 @@
   (:macro "ENOMSG" :constant (:clause "[cerrno.syn]" :refused "system: the error numbers are the system's"))
   (:macro "ENOPROTOOPT" :constant (:clause "[cerrno.syn]" :refused "system: the error numbers are the system's"))
   (:macro "ENOSPC" :constant (:clause "[cerrno.syn]" :refused "system: the error numbers are the system's"))
-  (:macro "ENOSR" :constant (:clause "[cerrno.syn]" :refused "system: the error numbers are the system's"))
-  (:macro "ENOSTR" :constant (:clause "[cerrno.syn]" :refused "system: the error numbers are the system's"))
+  (:macro "ENOSR" :constant (:clause "[depr.cerrno]" :refused "system: the error numbers are the system's"))
+  (:macro "ENOSTR" :constant (:clause "[depr.cerrno]" :refused "system: the error numbers are the system's"))
   (:macro "ENOSYS" :constant (:clause "[cerrno.syn]" :refused "system: the error numbers are the system's"))
   (:macro "ENOTCONN" :constant (:clause "[cerrno.syn]" :refused "system: the error numbers are the system's"))
   (:macro "ENOTDIR" :constant (:clause "[cerrno.syn]" :refused "system: the error numbers are the system's"))
@@ -78,7 +80,7 @@
   (:macro "EROFS" :constant (:clause "[cerrno.syn]" :refused "system: the error numbers are the system's"))
   (:macro "ESPIPE" :constant (:clause "[cerrno.syn]" :refused "system: the error numbers are the system's"))
   (:macro "ESRCH" :constant (:clause "[cerrno.syn]" :refused "system: the error numbers are the system's"))
-  (:macro "ETIME" :constant (:clause "[cerrno.syn]" :refused "system: the error numbers are the system's"))
+  (:macro "ETIME" :constant (:clause "[depr.cerrno]" :refused "system: the error numbers are the system's"))
   (:macro "ETIMEDOUT" :constant (:clause "[cerrno.syn]" :refused "system: the error numbers are the system's"))
   (:macro "ETXTBSY" :constant (:clause "[cerrno.syn]" :refused "system: the error numbers are the system's"))
   (:macro "EWOULDBLOCK" :constant (:clause "[cerrno.syn]" :refused "system: the error numbers are the system's"))

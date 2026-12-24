@@ -1,9 +1,11 @@
 ;;;; mutex.lisp - <mutex>: the mutex types are the system's; the lock holders are bodies.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;; Checked against [N4950]: synopses, declarations, noexcept, explicit, constexpr, nodiscard, clauses and bodies.
+;;;; Not checked: the lockable requirements and the synchronisation wording. std::lock has no body.
 
 (in-package :libcxx)
 
-(defcxx "mutex" (:clause "[thread.mutex]" :uses ("mutex" "utility" "memory" "chrono"))
+(defcxx "mutex" (:clause "[thread.mutex]" :uses ("mutex" "utility" "memory" "chrono" "tuple"))
   (:namespace "std"
     (:needs :class "system_error" (:header "system_error" :clause "[syserr.syserr]"))
     (:needs :function "make_error_code" (:header "system_error" :clause "[syserr.errc.nonmembers]"))
@@ -16,8 +18,8 @@
       (:ctor ((m (:ref (:const "mutex")))) (:deleted t))
       (:method "operator=" ((m (:ref (:const "mutex")))) (:ref "mutex") (:deleted t))
       (:method "lock" () :void (:throws ("system_error") :refused "system: take the mutex, blocking"))
-      (:method "try_lock" () :bool (:noexcept t :refused "system: take the mutex without blocking"))
-      (:method "unlock" () :void (:noexcept t :refused "system: release the mutex")))
+      (:method "try_lock" () :bool (:refused "system: take the mutex without blocking"))
+      (:method "unlock" () :void (:refused "system: release the mutex")))
 
     (:class "recursive_mutex" (:clause "[thread.mutex.recursive]")
       (:ctor () (:refused "system: a recursive mutex object"))
@@ -26,7 +28,7 @@
       (:method "operator=" ((m (:ref (:const "recursive_mutex")))) (:ref "recursive_mutex") (:deleted t))
       (:method "lock" () :void (:throws ("system_error") :refused "system: take the mutex, blocking"))
       (:method "try_lock" () :bool (:noexcept t :refused "system: take the mutex without blocking"))
-      (:method "unlock" () :void (:noexcept t :refused "system: release the mutex")))
+      (:method "unlock" () :void (:refused "system: release the mutex")))
 
     (:class "timed_mutex" (:clause "[thread.timedmutex.class]")
       (:ctor () (:refused "system: a timed mutex object"))
@@ -34,12 +36,12 @@
       (:ctor ((m (:ref (:const "timed_mutex")))) (:deleted t))
       (:method "operator=" ((m (:ref (:const "timed_mutex")))) (:ref "timed_mutex") (:deleted t))
       (:method "lock" () :void (:throws ("system_error") :refused "system: take the mutex, blocking"))
-      (:method "try_lock" () :bool (:noexcept t :refused "system: take the mutex without blocking"))
+      (:method "try_lock" () :bool (:refused "system: take the mutex without blocking"))
       (:method "try_lock_for" ((rel_time (:ref (:const ("chrono::duration" Rep Period))))) :bool
         (:template ((:type Rep) (:type Period)) :refused "system: take the mutex within a duration"))
       (:method "try_lock_until" ((abs_time (:ref (:const ("chrono::time_point" Clock Duration))))) :bool
         (:template ((:type Clock) (:type Duration)) :refused "system: take the mutex before a time"))
-      (:method "unlock" () :void (:noexcept t :refused "system: release the mutex")))
+      (:method "unlock" () :void (:refused "system: release the mutex")))
 
     (:class "recursive_timed_mutex" (:clause "[thread.timedmutex.recursive]")
       (:ctor () (:refused "system: a recursive timed mutex object"))
@@ -53,7 +55,7 @@
         (:template ((:type Rep) (:type Period)) :refused "system: take the mutex within a duration"))
       (:method "try_lock_until" ((abs_time (:ref (:const ("chrono::time_point" Clock Duration))))) :bool
         (:template ((:type Clock) (:type Duration)) :refused "system: take the mutex before a time"))
-      (:method "unlock" () :void (:noexcept t :refused "system: release the mutex")))
+      (:method "unlock" () :void (:refused "system: release the mutex")))
 
     (:class "defer_lock_t" (:clause "[thread.lock]" :key :struct)
       (:ctor () (:explicit t :defaulted t)))
@@ -79,12 +81,29 @@
 
     (:class "scoped_lock" (:clause "[thread.lock.scoped]" :template ((:pack MutexTypes)))
       (:public
-       (:ctor ((m (:pack (:ref MutexTypes)))) (:explicit t :refused "not drafted: std::lock over the pack's tuple"))
-       (:ctor ((tag "adopt_lock_t") (m (:pack (:ref MutexTypes))))
-         (:explicit t :refused "needs: std::tuple of the references (group 2)"))
-       (:dtor (:refused "needs: std::tuple of the references (group 2)"))
+       (:ctor ((m (:pack (:ref MutexTypes)))) (:explicit t)
+         (:init ("pm_" ("std::tie" (expand m))))
+         (if-constexpr (= (sizeof-pack MutexTypes) 1)
+           (expand (mcall m "lock"))
+           (if-constexpr (> (sizeof-pack MutexTypes) 1) ("std::lock" (expand m)) (progn))))
+       (:ctor ((tag "adopt_lock_t") (m (:pack (:ref MutexTypes)))) (:explicit t)
+         (:init ("pm_" ("std::tie" (expand m)))) (progn))
+       (:dtor (:refused "form: no index pack to call unlock on each element of the tuple"))
        (:ctor ((other (:ref (:const "scoped_lock")))) (:deleted t))
-       (:method "operator=" ((other (:ref (:const "scoped_lock")))) (:ref "scoped_lock") (:deleted t))))
+       (:method "operator=" ((other (:ref (:const "scoped_lock")))) (:ref "scoped_lock") (:deleted t)))
+      (:private
+       (:field "pm_" ("tuple" (:pack (:ref MutexTypes))))))
+    ;; one mutex has mutex_type, which the primary template lacks
+    (:class "scoped_lock" (:clause "[thread.lock.scoped]" :template ((:type Mutex)) :specializes (Mutex))
+      (:public
+       (:alias "mutex_type" () Mutex)
+       (:ctor ((m (:ref Mutex))) (:explicit t) (:init ("pm_" m)) (mcall m "lock"))
+       (:ctor ((tag "adopt_lock_t") (m (:ref Mutex))) (:explicit t) (:init ("pm_" m)) (progn))
+       (:dtor () (mcall (@ "pm_") "unlock"))
+       (:ctor ((other (:ref (:const "scoped_lock")))) (:deleted t))
+       (:method "operator=" ((other (:ref (:const "scoped_lock")))) (:ref "scoped_lock") (:deleted t)))
+      (:private
+       (:field "pm_" (:ref Mutex))))
 
     (:class "unique_lock" (:clause "[thread.lock.unique]" :template ((:type Mutex)))
       (:public
@@ -116,7 +135,7 @@
          (:init ("pm_" (field u "pm_")) ("owns_" (field u "owns_")))
          (op "=" (field u "pm_") (null-ptr))
          (op "=" (field u "owns_") nil))
-       (:method "operator=" ((u (:rref "unique_lock"))) (:ref "unique_lock") (:noexcept t)
+       (:method "operator=" ((u (:rref "unique_lock"))) (:ref "unique_lock") ()
          (unless (p= ("addressof" u) this)
            (when (@ "owns_") (mcall (deref (@ "pm_")) "unlock"))
            (op "=" (@ "pm_") (field u "pm_"))
@@ -172,8 +191,21 @@
       (mcall x "swap" y))
 
     (:function "try_lock" ((l1 (:ref L1)) (l2 (:ref L2)) (l3 (:pack (:ref L3)))) :int
-      (:clause "[thread.lock.algorithm]" :template ((:type L1) (:type L2) (:pack L3))
-       :refused "form: a pack cannot be walked with an index and undone"))
+      (:clause "[thread.lock.algorithm]" :template ((:type L1) (:type L2) (:pack L3)))
+      ;; each held lock is let go when a later try fails or throws; all are kept only when every one succeeds
+      (let ((first_lock (make ("unique_lock" L1) l1 "try_to_lock")))
+        (declare (type ("unique_lock" L1) first_lock))
+        (unless (mcall first_lock "owns_lock") (ret 0))
+        (if-constexpr (= (sizeof-pack L3) 0)
+          (let ((second_lock (make ("unique_lock" L2) l2 "try_to_lock")))
+            (declare (type ("unique_lock" L2) second_lock))
+            (unless (mcall second_lock "owns_lock") (ret 1))
+            (mcall second_lock "release"))
+          (let ((failed ("std::try_lock" l2 (expand l3))))
+            (declare (type :int failed))
+            (when (/= failed -1) (ret (+ failed 1)))))
+        (mcall first_lock "release")
+        (ret -1)))
     (:function "lock" ((l1 (:ref L1)) (l2 (:ref L2)) (l3 (:pack (:ref L3)))) :void
       (:clause "[thread.lock.algorithm]" :template ((:type L1) (:type L2) (:pack L3))
        :refused "not drafted: the deadlock-avoidance algorithm over a pack"))

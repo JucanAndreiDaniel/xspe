@@ -1,10 +1,15 @@
 ;;;; fstream.lisp - <fstream>: file streams; the file is the system's, the stream classes are bodies.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Checked against [N4950] [file.streams]: names, parameters, explicit, defaults, constraints and behaviour. Not
+;;;; checked: anything by a C++ compiler; the open mode table, which the refused open would follow. Not declared: the
+;;;; overloads of const filesystem::path::value_type*, which only a target with a wide native path has.
 
 (in-package :libcxx)
 
 (defcxx "fstream" (:clause "[file.streams]"
-              :uses ("fstream" "ios" "streambuf" "istream" "ostream" "iosfwd" "utility" "memory" "filesystem"))
+              :uses ("fstream" "ios" "streambuf" "istream" "ostream" "iosfwd" "utility" "memory" "filesystem"
+                     "type_traits"))
   (:namespace "std"
     (:needs :class "basic_string" (:header "string" :clause "[basic.string]"))
     (:needs :alias "string" (:header "string" :clause "[string.syn]"))
@@ -17,12 +22,10 @@
        (:alias "pos_type" () (:dep traits "pos_type"))
        (:alias "off_type" () (:dep traits "off_type"))
        (:alias "traits_type" () traits)
-       (:alias "native_handle_type" () "filebuf_handle")
        (:ctor () (:refused "system: a file of the system"))
        (:ctor ((rhs (:ref (:const "basic_filebuf")))) (:deleted t))
        (:ctor ((rhs (:rref "basic_filebuf"))) (:refused "system: a file of the system"))
-       (:dtor (:virtual t :override t
-                :refused "system: a file of the system, closed here with no exception leaving"))
+       (:dtor (:virtual t :override t) (try (mcall this "close") (:catch :all)))
        (:method "operator=" ((rhs (:ref (:const "basic_filebuf")))) (:ref "basic_filebuf") (:deleted t))
        (:method "operator=" ((rhs (:rref "basic_filebuf"))) (:ref "basic_filebuf")
                 (:refused "system: a file of the system"))
@@ -35,9 +38,7 @@
        (:method "open" ((s (:ref (:const "filesystem::path"))) (mode "ios_base::openmode")) (:ptr "basic_filebuf")
                 ()
          (ret (mcall this "open" (mcall s "c_str") mode)))
-       (:method "close" () (:ptr "basic_filebuf") (:refused "system: a file of the system"))
-       (:method "native_handle" () "native_handle_type" (:const t :noexcept t
-                :refused "system: a file of the system")))
+       (:method "close" () (:ptr "basic_filebuf") (:refused "system: a file of the system")))
       (:protected
        (:method "showmanyc" () "streamsize" (:override t :refused "system: a file of the system"))
        (:method "underflow" () "int_type" (:override t :refused "system: a file of the system"))
@@ -48,14 +49,15 @@
                 :refused "system: a file of the system"))
        (:method "setbuf" ((s (:ptr "char_type")) (n "streamsize")) (:ptr ("basic_streambuf" charT traits))
          (:override t :refused "system: a file of the system"))
-       (:method "seekoff" ((off "off_type") (way "ios_base::seekdir") (which "ios_base::openmode")) "pos_type"
+       (:method "seekoff" ((off "off_type") (way "ios_base::seekdir")
+                           (which "ios_base::openmode" :default (op "|" "ios_base::in" "ios_base::out"))) "pos_type"
          (:override t :refused "system: a file of the system"))
-       (:method "seekpos" ((sp "pos_type") (which "ios_base::openmode")) "pos_type" (:override t
+       (:method "seekpos" ((sp "pos_type") (which "ios_base::openmode" :default
+                                            (op "|" "ios_base::in" "ios_base::out"))) "pos_type" (:override t
                 :refused "system: a file of the system"))
        (:method "sync" () :int (:override t :refused "system: a file of the system"))
        (:method "imbue" ((loc (:ref (:const "locale")))) :void (:override t
                 :refused "system: a file of the system"))))
-    (:class "filebuf_handle" (:clause "[filebuf.members]" :refused "system: a file of the system: its handle"))
     (:function "swap" ((x (:ref ("basic_filebuf" charT traits))) (y (:ref ("basic_filebuf" charT traits)))) :void
       (:clause "[filebuf.assign]" :template ((:type charT) (:type traits :default ("char_traits" charT))))
       (mcall x "swap" y))
@@ -75,20 +77,21 @@
        (:ctor ((s (:ref (:const "string"))) (mode "ios_base::openmode" :default "ios_base::in")) (:explicit t)
          (:init (:base ("basic_istream" charT traits) ("addressof" (@ "sb_"))))
          (mcall this "open" s mode))
-       (:ctor ((s (:ref (:const "filesystem::path"))) (mode "ios_base::openmode"
-                :default "ios_base::in")) (:explicit t)
+       (:ctor ((s (:ref (:const T))) (mode "ios_base::openmode" :default "ios_base::in"))
+              (:template ((:type T)) :explicit t :requires ("is_same_v" T "filesystem::path"))
          (:init (:base ("basic_istream" charT traits) ("addressof" (@ "sb_"))))
          (mcall this "open" s mode))
-       (:ctor ((rhs (:rref "basic_ifstream"))) (:refused "system: a file of the system"))
+       (:ctor ((rhs (:rref "basic_ifstream"))) ()
+         (:init (:base ("basic_istream" charT traits) ("move" rhs)) ("sb_" ("move" (field rhs "sb_"))))
+         (mcall this "set_rdbuf" ("addressof" (@ "sb_"))))
        (:ctor ((rhs (:ref (:const "basic_ifstream")))) (:deleted t))
        (:method "operator=" ((rhs (:ref (:const "basic_ifstream")))) (:ref "basic_ifstream") (:deleted t))
-       (:method "operator=" ((rhs (:rref "basic_ifstream"))) (:ref "basic_ifstream")
-                (:refused "system: a file of the system"))
+       (:method "operator=" ((rhs (:rref "basic_ifstream"))) (:ref "basic_ifstream") ()
+         (mcall this "swap_input" rhs)
+         (op "=" (@ "sb_") ("move" (field rhs "sb_")))
+         (ret (deref this)))
        (:method "rdbuf" () (:ptr ("basic_filebuf" charT traits)) (:const t)
          (ret (cast (:ptr ("basic_filebuf" charT traits)) ("addressof" (@ "sb_")))))
-       (:alias "native_handle_type" () (:dep ("basic_filebuf" charT traits) "native_handle_type"))
-       (:method "native_handle" () "native_handle_type" (:const t :noexcept t) (ret (mcall (@ "sb_")
-                "native_handle")))
        (:method "is_open" () :bool (:const t) (ret (mcall (@ "sb_") "is_open")))
        (:method "open" ((s (:ptr (:const :char))) (mode "ios_base::openmode" :default "ios_base::in")) :void ()
          (if (not (nullp (mcall (@ "sb_") "open" s (op "|" mode "ios_base::in"))))
@@ -107,10 +110,9 @@
          (when (nullp (mcall (@ "sb_") "close"))
            (mcall this "setstate" "ios_base::failbit")))
        (:method "swap" ((rhs (:ref "basic_ifstream"))) :void ()
-         (mcall this "swap_state" rhs)
+         (mcall this "swap_input" rhs)
          (mcall (@ "sb_") "swap" (field rhs "sb_"))))
       (:private
-       (:method "swap_state" ((rhs (:ref "basic_ifstream"))) :void (:refused "not drafted: basic_ios::swap"))
        (:field "sb_" ("basic_filebuf" charT traits))))
     (:function "swap" ((x (:ref ("basic_ifstream" charT traits))) (y (:ref ("basic_ifstream" charT traits)))) :void
       (:clause "[ifstream.swap]" :template ((:type charT) (:type traits :default ("char_traits" charT))))
@@ -131,20 +133,21 @@
        (:ctor ((s (:ref (:const "string"))) (mode "ios_base::openmode" :default "ios_base::out")) (:explicit t)
          (:init (:base ("basic_ostream" charT traits) ("addressof" (@ "sb_"))))
          (mcall this "open" s mode))
-       (:ctor ((s (:ref (:const "filesystem::path"))) (mode "ios_base::openmode"
-                :default "ios_base::out")) (:explicit t)
+       (:ctor ((s (:ref (:const T))) (mode "ios_base::openmode" :default "ios_base::out"))
+              (:template ((:type T)) :explicit t :requires ("is_same_v" T "filesystem::path"))
          (:init (:base ("basic_ostream" charT traits) ("addressof" (@ "sb_"))))
          (mcall this "open" s mode))
-       (:ctor ((rhs (:rref "basic_ofstream"))) (:refused "system: a file of the system"))
+       (:ctor ((rhs (:rref "basic_ofstream"))) ()
+         (:init (:base ("basic_ostream" charT traits) ("move" rhs)) ("sb_" ("move" (field rhs "sb_"))))
+         (mcall this "set_rdbuf" ("addressof" (@ "sb_"))))
        (:ctor ((rhs (:ref (:const "basic_ofstream")))) (:deleted t))
        (:method "operator=" ((rhs (:ref (:const "basic_ofstream")))) (:ref "basic_ofstream") (:deleted t))
-       (:method "operator=" ((rhs (:rref "basic_ofstream"))) (:ref "basic_ofstream")
-                (:refused "system: a file of the system"))
+       (:method "operator=" ((rhs (:rref "basic_ofstream"))) (:ref "basic_ofstream") ()
+         (mcall this "swap_state" rhs)
+         (op "=" (@ "sb_") ("move" (field rhs "sb_")))
+         (ret (deref this)))
        (:method "rdbuf" () (:ptr ("basic_filebuf" charT traits)) (:const t)
          (ret (cast (:ptr ("basic_filebuf" charT traits)) ("addressof" (@ "sb_")))))
-       (:alias "native_handle_type" () (:dep ("basic_filebuf" charT traits) "native_handle_type"))
-       (:method "native_handle" () "native_handle_type" (:const t :noexcept t) (ret (mcall (@ "sb_")
-                "native_handle")))
        (:method "is_open" () :bool (:const t) (ret (mcall (@ "sb_") "is_open")))
        (:method "open" ((s (:ptr (:const :char))) (mode "ios_base::openmode" :default "ios_base::out")) :void ()
          (if (not (nullp (mcall (@ "sb_") "open" s (op "|" mode "ios_base::out"))))
@@ -166,7 +169,6 @@
          (mcall this "swap_state" rhs)
          (mcall (@ "sb_") "swap" (field rhs "sb_"))))
       (:private
-       (:method "swap_state" ((rhs (:ref "basic_ofstream"))) :void (:refused "not drafted: basic_ios::swap"))
        (:field "sb_" ("basic_filebuf" charT traits))))
     (:function "swap" ((x (:ref ("basic_ofstream" charT traits))) (y (:ref ("basic_ofstream" charT traits)))) :void
       (:clause "[ofstream.swap]" :template ((:type charT) (:type traits :default ("char_traits" charT))))
@@ -189,20 +191,21 @@
                 :default (op "|" "ios_base::in" "ios_base::out"))) (:explicit t)
          (:init (:base ("basic_iostream" charT traits) ("addressof" (@ "sb_"))))
          (mcall this "open" s mode))
-       (:ctor ((s (:ref (:const "filesystem::path"))) (mode "ios_base::openmode"
-                :default (op "|" "ios_base::in" "ios_base::out"))) (:explicit t)
+       (:ctor ((s (:ref (:const T))) (mode "ios_base::openmode" :default (op "|" "ios_base::in" "ios_base::out")))
+              (:template ((:type T)) :explicit t :requires ("is_same_v" T "filesystem::path"))
          (:init (:base ("basic_iostream" charT traits) ("addressof" (@ "sb_"))))
          (mcall this "open" s mode))
-       (:ctor ((rhs (:rref "basic_fstream"))) (:refused "system: a file of the system"))
+       (:ctor ((rhs (:rref "basic_fstream"))) ()
+         (:init (:base ("basic_iostream" charT traits) ("move" rhs)) ("sb_" ("move" (field rhs "sb_"))))
+         (mcall this "set_rdbuf" ("addressof" (@ "sb_"))))
        (:ctor ((rhs (:ref (:const "basic_fstream")))) (:deleted t))
        (:method "operator=" ((rhs (:ref (:const "basic_fstream")))) (:ref "basic_fstream") (:deleted t))
-       (:method "operator=" ((rhs (:rref "basic_fstream"))) (:ref "basic_fstream")
-                (:refused "system: a file of the system"))
+       (:method "operator=" ((rhs (:rref "basic_fstream"))) (:ref "basic_fstream") ()
+         (mcall this "swap_input" rhs)
+         (op "=" (@ "sb_") ("move" (field rhs "sb_")))
+         (ret (deref this)))
        (:method "rdbuf" () (:ptr ("basic_filebuf" charT traits)) (:const t)
          (ret (cast (:ptr ("basic_filebuf" charT traits)) ("addressof" (@ "sb_")))))
-       (:alias "native_handle_type" () (:dep ("basic_filebuf" charT traits) "native_handle_type"))
-       (:method "native_handle" () "native_handle_type" (:const t :noexcept t) (ret (mcall (@ "sb_")
-                "native_handle")))
        (:method "is_open" () :bool (:const t) (ret (mcall (@ "sb_") "is_open")))
        (:method "open" ((s (:ptr (:const :char))) (mode "ios_base::openmode"
                 :default (op "|" "ios_base::in" "ios_base::out"))) :void ()
@@ -223,10 +226,9 @@
          (when (nullp (mcall (@ "sb_") "close"))
            (mcall this "setstate" "ios_base::failbit")))
        (:method "swap" ((rhs (:ref "basic_fstream"))) :void ()
-         (mcall this "swap_state" rhs)
+         (mcall this "swap_input" rhs)
          (mcall (@ "sb_") "swap" (field rhs "sb_"))))
       (:private
-       (:method "swap_state" ((rhs (:ref "basic_fstream"))) :void (:refused "not drafted: basic_ios::swap"))
        (:field "sb_" ("basic_filebuf" charT traits))))
     (:function "swap" ((x (:ref ("basic_fstream" charT traits))) (y (:ref ("basic_fstream" charT traits)))) :void
       (:clause "[fstream.swap]" :template ((:type charT) (:type traits :default ("char_traits" charT))))

@@ -1,15 +1,19 @@
 ;;;; cstdio.lisp - <cstdio>: the C streams; all of them are the system's or wait for libc.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Checked against [N4950] [cstdio.syn]: the names, signatures, parameter names and macro list. FILE and va_list
+;;;; stay opaque classes because <cwchar> promises them as classes (the draft's aliases). NULL is <cstddef>'s macro.
 
 (in-package :libcxx)
 
 (defcxx "cstdio" (:clause "[cstdio.syn]" :uses ("cstdio" "cstdarg"))
   (:namespace "std"
+    (:needs :alias "size_t" (:header "cstddef" :clause "[support.types.layout]"))
     (:class "FILE" (:clause "[cstdio.syn]" :refused "system: a stream of the system"))
-    (:class "fpos_t" (:clause "[cstdio.syn]" :refused "system: a stream's position"))
+    (:alias "fpos_t" (:clause "[cstdio.syn]" :refused "system: a stream's position"))
     (:function "remove" ((filename (:ptr (:const :char)))) :int
       (:clause "[cstdio.syn]" :refused "system: a stream or a file of the system, and libc declares no remove"))
-    (:function "rename" ((from (:ptr (:const :char))) (to (:ptr (:const :char)))) :int
+    (:function "rename" ((old_p (:ptr (:const :char))) (new_p (:ptr (:const :char)))) :int
       (:clause "[cstdio.syn]" :refused "system: a stream or a file of the system, and libc declares no rename"))
     (:function "tmpfile" () (:ptr "FILE")
       (:clause "[cstdio.syn]" :refused "system: a stream or a file of the system, and libc declares no tmpfile"))
@@ -32,7 +36,7 @@
       (:clause "[cstdio.syn]" :refused "system: a stream or a file of the system, and libc declares no fgetc"))
     (:function "fgets" ((s (:ptr :char)) (n :int) (stream (:ptr "FILE"))) (:ptr :char)
       (:clause "[cstdio.syn]" :refused "system: a stream or a file of the system, and libc declares no fgets"))
-    (:function "fputc" ((ch :int) (stream (:ptr "FILE"))) :int
+    (:function "fputc" ((c :int) (stream (:ptr "FILE"))) :int
       (:clause "[cstdio.syn]" :refused "system: a stream or a file of the system, and libc declares no fputc"))
     (:function "fputs" ((s (:ptr (:const :char))) (stream (:ptr "FILE"))) :int
       (:clause "[cstdio.syn]" :refused "system: a stream or a file of the system, and libc declares no fputs"))
@@ -40,17 +44,17 @@
       (:clause "[cstdio.syn]" :refused "system: a stream or a file of the system, and libc declares no getc"))
     (:function "getchar" () :int
       (:clause "[cstdio.syn]" :refused "system: a stream or a file of the system, and libc declares no getchar"))
-    (:function "putc" ((ch :int) (stream (:ptr "FILE"))) :int
+    (:function "putc" ((c :int) (stream (:ptr "FILE"))) :int
       (:clause "[cstdio.syn]" :refused "system: a stream or a file of the system, and libc declares no putc"))
-    (:function "putchar" ((ch :int)) :int
+    (:function "putchar" ((c :int)) :int
       (:clause "[cstdio.syn]" :refused "system: a stream or a file of the system, and libc declares no putchar"))
     (:function "puts" ((s (:ptr (:const :char)))) :int
       (:clause "[cstdio.syn]" :refused "system: a stream or a file of the system, and libc declares no puts"))
-    (:function "ungetc" ((ch :int) (stream (:ptr "FILE"))) :int
+    (:function "ungetc" ((c :int) (stream (:ptr "FILE"))) :int
       (:clause "[cstdio.syn]" :refused "system: a stream or a file of the system, and libc declares no ungetc"))
-    (:function "fread" ((ptr (:ptr :void)) (size :size) (n :size) (stream (:ptr "FILE"))) :size
+    (:function "fread" ((ptr (:ptr :void)) (size :size) (nmemb :size) (stream (:ptr "FILE"))) :size
       (:clause "[cstdio.syn]" :refused "system: a stream or a file of the system, and libc declares no fread"))
-    (:function "fwrite" ((ptr (:ptr (:const :void))) (size :size) (n :size) (stream (:ptr "FILE"))) :size
+    (:function "fwrite" ((ptr (:ptr (:const :void))) (size :size) (nmemb :size) (stream (:ptr "FILE"))) :size
       (:clause "[cstdio.syn]" :refused "system: a stream or a file of the system, and libc declares no fwrite"))
     (:function "fgetpos" ((stream (:ptr "FILE")) (pos (:ptr "fpos_t"))) :int
       (:clause "[cstdio.syn]" :refused "system: a stream or a file of the system, and libc declares no fgetpos"))
@@ -111,7 +115,8 @@
   (:macro "BUFSIZ" :constant (:clause "[cstdio.syn]" :refused "system: the C streams and their limits are libc's"))
   (:macro "EOF" :constant (:clause "[cstdio.syn]" :refused "system: the C streams and their limits are libc's"))
   (:macro "FOPEN_MAX" :constant (:clause "[cstdio.syn]" :refused "system: the C streams and their limits are libc's"))
-  (:macro "FILENAME_MAX" :constant (:clause "[cstdio.syn]" :refused "system: the C streams and their limits are libc's"))
+  (:macro "FILENAME_MAX" :constant (:clause "[cstdio.syn]" :refused
+      "system: the C streams and their limits are libc's"))
   (:macro "L_tmpnam" :constant (:clause "[cstdio.syn]" :refused "system: the C streams and their limits are libc's"))
   (:macro "SEEK_CUR" :constant (:clause "[cstdio.syn]" :refused "system: the C streams and their limits are libc's"))
   (:macro "SEEK_END" :constant (:clause "[cstdio.syn]" :refused "system: the C streams and their limits are libc's"))

@@ -16,10 +16,21 @@ together. It is not a type checker. A declaration that passes it can still be wr
 | `check.lisp` | `(cxx-check)`: the refusals as strings, and the number of names still promised; `(cxx-count)` |
 | `choices.lisp` | the choices of xcc's library (`libc-choose`, names `:cxx-...`) |
 | `files.cmake` | `XSPE_LIBCXX`, the files in load order, one line for each group |
-| one file a header | `typetrt concepts except new initlist utility memory optional iterator ranges algorith vector cstring` |
+| `typetrt concepts except new initlist cstddef cstdint climits cfloat limits version stdfloat compare corout typeinfo srcloc ratio` | group 1: language support and meta |
+| `tuple utility memory optional bit variant any expected function memres scopedal typeidx syserr charconv` | group 2: utilities and memory |
+| `iterator ranges algorith numeric execpol generatr numbers cmath complex random valarray` | group 3: iterators, ranges, algorithms, numerics |
+| `array vector deque list fwdlist map set umap uset flatmap flatset stack queue bitset span mdspan strview string format cstring cctype cwchar cwctype cuchar cstdlib` | group 4: containers and text |
+| `thread mutex shrmutex condvar future semaphor latch barrier stoptokn atomic chrono` | group 5: threads and time |
+| `iosfwd ios streambf istream ostream iostream iomanip sstream fstream spanstrm syncstrm strstrm filesys locale codecvt regex print stacktrc` | group 5: streams and text of the system |
+| `cstdio clocale ctime cinttype cassert cerrno cfenv csetjmp csignal cstdarg` | group 5: the C headers that are left |
 
-Each header file is a worked example and is partial: it declares what the examples need. Test: `lib_libcxx`
-(`tests/lib/libcxx.lisp`) checks the headers and 29 planted faults. It has not run under ECL.
+Every header of [headers] has a file, and each is partial. A declaration that the draft makes can still be missing,
+and many functions have `:refused` and its reason in place of a body: the system, the atomics, the ABI or the form
+cannot say them yet. `lib_libcxx` counts the declarations and the refusals. A file's header comment says what was
+checked against the text of [N4950] and what was not; a file that says nothing was not checked. Known gaps of the
+form: a member function cannot be `volatile`.
+
+Test: `lib_libcxx` (`tests/lib/libcxx.lisp`) checks the headers and the planted faults. It has not run under ECL.
 
 ## The form
 

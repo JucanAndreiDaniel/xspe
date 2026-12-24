@@ -1,5 +1,7 @@
 ;;;; clocale.lisp - <clocale>: the program's locale, which is the system's.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Checked against [N4950] [clocale.syn]: the names, signatures and macro list. NULL is <cstddef>'s macro.
 
 (in-package :libcxx)
 

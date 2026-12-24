@@ -1,5 +1,8 @@
 ;;;; streambf.lisp - <streambuf>: the get and put areas and the virtuals' default behaviour.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Checked against [N4950] [stream.buffers]: names, parameters, defaults, virtuals and each function's behaviour.
+;;;; Not checked: anything by a C++ compiler. assign_base and swap_base are exposition names.
 
 (in-package :libcxx)
 
@@ -80,6 +83,10 @@
        (:ctor ((rhs (:ref (:const "basic_streambuf")))) (:defaulted t))
        (:method "operator=" ((rhs (:ref (:const "basic_streambuf")))) (:ref "basic_streambuf") (:defaulted t))
        (:method "swap" ((rhs (:ref "basic_streambuf"))) :void ()
+         (mcall this "swap_base" rhs))
+       ;; exposition: the protected assignment and swap under names that a derived class does not hide
+       (:method "assign_base" ((rhs (:ref (:const "basic_streambuf")))) :void () (op "=" (deref this) rhs))
+       (:method "swap_base" ((rhs (:ref "basic_streambuf"))) :void ()
          ("std::swap" (@ "eback_") (field rhs "eback_"))
          ("std::swap" (@ "gptr_") (field rhs "gptr_"))
          ("std::swap" (@ "egptr_") (field rhs "egptr_"))
@@ -105,10 +112,12 @@
          (op "=" (@ "epptr_") pend))
        (:method "imbue" ((loc (:ref (:const "locale")))) :void (:virtual t) (progn))
        (:method "setbuf" ((s (:ptr "char_type")) (n "streamsize")) (:ptr "basic_streambuf") (:virtual t) (ret this))
-       (:method "seekoff" ((off "off_type") (way "ios_base::seekdir") (which "ios_base::openmode")) "pos_type"
+       (:method "seekoff" ((off "off_type") (way "ios_base::seekdir")
+                           (which "ios_base::openmode" :default (op "|" "ios_base::in" "ios_base::out"))) "pos_type"
          (:virtual t)
          (ret (make "pos_type" (make "off_type" (- 0 1)))))
-       (:method "seekpos" ((sp "pos_type") (which "ios_base::openmode")) "pos_type" (:virtual t)
+       (:method "seekpos" ((sp "pos_type") (which "ios_base::openmode" :default
+                                            (op "|" "ios_base::in" "ios_base::out"))) "pos_type" (:virtual t)
          (ret (make "pos_type" (make "off_type" (- 0 1)))))
        (:method "sync" () :int (:virtual t) (ret 0))
        (:method "showmanyc" () "streamsize" (:virtual t) (ret 0))

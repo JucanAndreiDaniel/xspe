@@ -1,5 +1,7 @@
 ;;;; latch.lisp - <latch>: a count that threads wait to reach 0.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;; Checked against [N4950]: synopses, declarations, noexcept, explicit, constexpr, nodiscard, clauses and bodies.
+;;;; Not checked: the synchronisation wording; the preconditions are not written.
 
 (in-package :libcxx)
 

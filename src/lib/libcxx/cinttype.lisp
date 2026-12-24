@@ -1,5 +1,8 @@
 ;;;; cinttype.lisp - <cinttypes>: intmax_t's functions and the format macros.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Checked against [N4950] [cinttypes.syn]: the names, signatures, constexpr and the 154 format macros. Not
+;;;; declared: abs and div of intmax_t, which exist only where intmax_t is an extended type.
 
 (in-package :libcxx)
 
@@ -7,11 +10,11 @@
   (:namespace "std"
     (:needs :alias "intmax_t" (:header "cstdint" :clause "[cstdint.syn]"))
     (:needs :alias "uintmax_t" (:header "cstdint" :clause "[cstdint.syn]"))
-    (:class "imaxdiv_t" (:clause "[cinttypes.syn]" :refused "libc: libc declares no imaxdiv"))
+    (:alias "imaxdiv_t" (:clause "[cinttypes.syn]" :refused "libc: libc declares no imaxdiv"))
     (:function "imaxabs" ((j "intmax_t")) "intmax_t"
-      (:clause "[cinttypes.syn]" :refused "libc: libc declares no imaxabs"))
+      (:clause "[cinttypes.syn]" :constexpr t :refused "libc: libc declares no imaxabs"))
     (:function "imaxdiv" ((numer "intmax_t") (denom "intmax_t")) "imaxdiv_t"
-      (:clause "[cinttypes.syn]" :refused "libc: libc declares no imaxdiv"))
+      (:clause "[cinttypes.syn]" :constexpr t :refused "libc: libc declares no imaxdiv"))
     (:function "strtoimax" ((nptr (:ptr (:const :char))) (endptr (:ptr (:ptr :char))) (base :int)) "intmax_t"
       (:clause "[cinttypes.syn]" :refused "libc: libc declares no strtoimax"))
     (:function "strtoumax" ((nptr (:ptr (:const :char))) (endptr (:ptr (:ptr :char))) (base :int)) "uintmax_t"

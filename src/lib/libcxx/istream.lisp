@@ -1,11 +1,22 @@
-;;;; istream.lisp - <istream>: input; the formatted and unformatted functions catch, so are refused.
+;;;; istream.lisp - <istream>: input, formatted and unformatted, over the stream buffer.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Checked against [N4950] [istream], [iostreamclass], [istream.rvalue]: names, parameters, explicit, defaults,
+;;;; clauses and bodies. Not checked: anything by a C++ compiler; the arguments of the num_get facet call against
+;;;; locale.lisp. The form cannot say the virtual base. extract, extract_narrow, extract_char, extract_word and
+;;;; swap_input are exposition names, not the draft's; set_quiet (ios.lisp) sets a bit without a failure.
 
 (in-package :libcxx)
 
 (defcxx "istream" (:clause "[input.streams]"
               :uses ("istream" "ostream" "ios" "streambuf" "iosfwd" "utility" "type_traits"))
   (:namespace "std"
+    (:needs :class "num_get" (:header "locale" :clause "[locale.num.get]"))
+    (:needs :alias "float16_t" (:header "stdfloat" :clause "[basic.extended.fp]"))
+    (:needs :alias "float32_t" (:header "stdfloat" :clause "[basic.extended.fp]"))
+    (:needs :alias "float64_t" (:header "stdfloat" :clause "[basic.extended.fp]"))
+    (:needs :alias "float128_t" (:header "stdfloat" :clause "[basic.extended.fp]"))
+    (:needs :alias "bfloat16_t" (:header "stdfloat" :clause "[basic.extended.fp]"))
     (:class "basic_istream" (:clause "[istream]" :template ((:type charT) (:type traits
              :default ("char_traits" charT)))
                              :bases ((:public ("basic_ios" charT traits))))
@@ -19,16 +30,31 @@
          (mcall this "init" sb))
        (:dtor (:virtual t :override t :defaulted t))
        (:class "sentry" (:clause "[istream.sentry]")
-         (:ctor ((is (:ref "basic_istream")) (noskipws :bool :default nil)) (:explicit t
-           :refused "not drafted: skipping white space reads the buffer, which can throw"))
+         (:ctor ((is (:ref "basic_istream")) (noskipws :bool :default nil)) (:explicit t)
+           (:init ("ok_" nil))
+           (if (not (mcall is "good"))
+               (mcall is "setstate" "ios_base::failbit")
+               (progn
+                 (unless (nullp (mcall is "tie")) (mcall (deref (mcall is "tie")) "flush"))
+                 (when (and (not noskipws) (op "!=" (op "&" (mcall is "flags") "ios_base::skipws") 0))
+                   (let ((ct (tcall "use_facet" (("ctype" charT)) (mcall is "getloc")))
+                         (c (mcall (mcall is "rdbuf") "sgetc")))
+                     (declare (type (:ref (:const ("ctype" charT))) ct) (type (:dep traits "int_type") c))
+                     (loop while (and (not (scall traits "eq_int_type" c (scall traits "eof")))
+                                      (mcall ct "is" (static ("ctype" charT) "space")
+                                       (scall traits "to_char_type" c)))
+                           do (setq c (mcall (mcall is "rdbuf") "snextc")))
+                     (when (scall traits "eq_int_type" c (scall traits "eof"))
+                       (mcall is "setstate" (op "|" "ios_base::failbit" "ios_base::eofbit")))))))
+           (op "=" (@ "ok_") (mcall is "good")))
+         (:dtor (:defaulted t))
          (:method "operator bool" () :bool (:explicit t :const t) (ret (@ "ok_")))
          (:ctor ((s (:ref (:const "sentry")))) (:deleted t))
          (:method "operator=" ((s (:ref (:const "sentry")))) (:ref "sentry") (:deleted t))
          (:field "ok_" :bool))
        (:method "operator>>" ((pf (:ptr (:fn (:ref "basic_istream") (:ref "basic_istream")))))
                 (:ref "basic_istream") ()
-         (call pf (deref this))
-         (ret (deref this)))
+         (ret (call pf (deref this))))
        (:method "operator>>" ((pf (:ptr (:fn (:ref ("basic_ios" charT traits)) (:ref ("basic_ios" charT traits))))))
                 (:ref "basic_istream") ()
          (call pf (deref this))
@@ -36,117 +62,409 @@
        (:method "operator>>" ((pf (:ptr (:fn (:ref "ios_base") (:ref "ios_base"))))) (:ref "basic_istream") ()
          (call pf (deref this))
          (ret (deref this)))
-       (:method "operator>>" ((n (:ref :bool))) (:ref "basic_istream")
-                (:refused
-                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
-       (:method "operator>>" ((n (:ref :short))) (:ref "basic_istream")
-                (:refused
-                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
-       (:method "operator>>" ((n (:ref :ushort))) (:ref "basic_istream")
-                (:refused
-                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
-       (:method "operator>>" ((n (:ref :int))) (:ref "basic_istream")
-                (:refused
-                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
-       (:method "operator>>" ((n (:ref :uint))) (:ref "basic_istream")
-                (:refused
-                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
-       (:method "operator>>" ((n (:ref :long))) (:ref "basic_istream")
-                (:refused
-                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
-       (:method "operator>>" ((n (:ref :ulong))) (:ref "basic_istream")
-                (:refused
-                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
-       (:method "operator>>" ((n (:ref :llong))) (:ref "basic_istream")
-                (:refused
-                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
-       (:method "operator>>" ((n (:ref :ullong))) (:ref "basic_istream")
-                (:refused
-                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
-       (:method "operator>>" ((n (:ref :float))) (:ref "basic_istream")
-                (:refused
-                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
-       (:method "operator>>" ((n (:ref :double))) (:ref "basic_istream")
-                (:refused
-                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
-       (:method "operator>>" ((n (:ref :ldouble))) (:ref "basic_istream")
-                (:refused
-                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
+       (:method "operator>>" ((n (:ref :bool))) (:ref "basic_istream") () (ret (mcall this "extract" n)))
+       (:method "operator>>" ((n (:ref :ushort))) (:ref "basic_istream") () (ret (mcall this "extract" n)))
+       (:method "operator>>" ((n (:ref :uint))) (:ref "basic_istream") () (ret (mcall this "extract" n)))
+       (:method "operator>>" ((n (:ref :long))) (:ref "basic_istream") () (ret (mcall this "extract" n)))
+       (:method "operator>>" ((n (:ref :ulong))) (:ref "basic_istream") () (ret (mcall this "extract" n)))
+       (:method "operator>>" ((n (:ref :llong))) (:ref "basic_istream") () (ret (mcall this "extract" n)))
+       (:method "operator>>" ((n (:ref :ullong))) (:ref "basic_istream") () (ret (mcall this "extract" n)))
+       (:method "operator>>" ((n (:ref :float))) (:ref "basic_istream") () (ret (mcall this "extract" n)))
+       (:method "operator>>" ((n (:ref :double))) (:ref "basic_istream") () (ret (mcall this "extract" n)))
+       (:method "operator>>" ((n (:ref :ldouble))) (:ref "basic_istream") () (ret (mcall this "extract" n)))
+       (:method "operator>>" ((n (:ref :short))) (:ref "basic_istream") () (ret (mcall this "extract_narrow" n)))
+       (:method "operator>>" ((n (:ref :int))) (:ref "basic_istream") () (ret (mcall this "extract_narrow" n)))
        (:method "operator>>" ((n (:ref "float16_t"))) (:ref "basic_istream")
-                (:refused "not drafted: <stdfloat> names are group 1's"))
+                (:refused
+                 "form: the standard type of the same conversion rank is chosen by rank, which no word says"))
        (:method "operator>>" ((n (:ref "float32_t"))) (:ref "basic_istream")
-                (:refused "not drafted: <stdfloat> names are group 1's"))
+                (:refused
+                 "form: the standard type of the same conversion rank is chosen by rank, which no word says"))
        (:method "operator>>" ((n (:ref "float64_t"))) (:ref "basic_istream")
-                (:refused "not drafted: <stdfloat> names are group 1's"))
+                (:refused
+                 "form: the standard type of the same conversion rank is chosen by rank, which no word says"))
        (:method "operator>>" ((n (:ref "float128_t"))) (:ref "basic_istream")
-                (:refused "not drafted: <stdfloat> names are group 1's"))
+                (:refused
+                 "form: the standard type of the same conversion rank is chosen by rank, which no word says"))
        (:method "operator>>" ((n (:ref "bfloat16_t"))) (:ref "basic_istream")
-                (:refused "not drafted: <stdfloat> names are group 1's"))
-       (:method "operator>>" ((p (:ref (:ptr :void)))) (:ref "basic_istream")
                 (:refused
-                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
-       (:method "operator>>" ((sb (:ptr ("basic_streambuf" "char_type" traits)))) (:ref "basic_istream")
-                (:refused
-                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
+                 "form: the standard type of the same conversion rank is chosen by rank, which no word says"))
+       (:method "operator>>" ((p (:ref (:ptr :void)))) (:ref "basic_istream") () (ret (mcall this "extract" p)))
+       (:method "operator>>" ((sb (:ptr ("basic_streambuf" "char_type" traits)))) (:ref "basic_istream") ()
+         (when (nullp sb)
+           (op "=" (@ "gcount_") 0)
+           (mcall this "setstate" "ios_base::failbit")
+           (ret (deref this)))
+         (op "=" (@ "gcount_") 0)
+         (let ((state "ios_base::goodbit") (ok (make "sentry" (deref this) t)))
+           (declare (type "ios_base::iostate" state) (type "sentry" ok))
+           (when (cast :bool ok)
+             (try
+              (let ((c (mcall (mcall this "rdbuf") "sgetc")) (more t))
+                (declare (type "int_type" c) (type :bool more))
+                (loop while more do
+                  (cond
+                   ((scall traits "eq_int_type" c (scall traits "eof")) (setq state "ios_base::eofbit")
+                    (setq more nil))
+                   (t
+                    (try
+                     (when (scall traits "eq_int_type" (mcall (deref sb) "sputc" (scall traits "to_char_type" c))
+                                  (scall traits "eof"))
+                       (setq more nil))
+                     (:catch :all (setq more nil)))
+                    (when more
+                      (when (< (@ "gcount_") (max-of "streamsize")) (op "+=" (@ "gcount_") 1))
+                      (setq c (mcall (mcall this "rdbuf") "snextc")))))))
+              (:catch :all
+            (mcall this "set_quiet" (op "|" state "ios_base::badbit"))
+            (when (op "!=" (op "&" (mcall this "exceptions") "ios_base::badbit") 0) (rethrow)))))
+           (when (= (@ "gcount_") 0) (setq state (op "|" state "ios_base::failbit")))
+           (mcall this "setstate" state)
+           (ret (deref this))))
        (:method "gcount" () "streamsize" (:const t) (ret (@ "gcount_")))
-       (:method "get" () "int_type"
-                (:refused
-                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
-       (:method "get" ((c (:ref "char_type"))) (:ref "basic_istream")
-                (:refused
-                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
-       (:method "get" ((s (:ptr "char_type")) (n "streamsize")) (:ref "basic_istream")
-                (:refused
-                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
-       (:method "get" ((s (:ptr "char_type")) (n "streamsize") (delim "char_type")) (:ref "basic_istream")
-                (:refused
-                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
-       (:method "get" ((sb (:ref ("basic_streambuf" "char_type" traits)))) (:ref "basic_istream")
-                (:refused
-                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
+       (:method "get" () "int_type" ()
+         (op "=" (@ "gcount_") 0)
+         (let ((state "ios_base::goodbit") (c (scall traits "eof")) (ok (make "sentry" (deref this) t)))
+           (declare (type "ios_base::iostate" state) (type "int_type" c) (type "sentry" ok))
+           (when (cast :bool ok)
+             (try
+              (progn
+                (setq c (mcall (mcall this "rdbuf") "sbumpc"))
+                (if (scall traits "eq_int_type" c (scall traits "eof"))
+                    (setq state (op "|" "ios_base::failbit" "ios_base::eofbit"))
+                    (op "=" (@ "gcount_") 1)))
+              (:catch :all
+            (mcall this "set_quiet" (op "|" state "ios_base::badbit"))
+            (when (op "!=" (op "&" (mcall this "exceptions") "ios_base::badbit") 0) (rethrow)))))
+           (mcall this "setstate" state)
+           (ret c)))
+       (:method "get" ((c_ (:ref "char_type"))) (:ref "basic_istream") ()
+         (op "=" (@ "gcount_") 0)
+         (let ((state "ios_base::goodbit") (ok (make "sentry" (deref this) t)))
+           (declare (type "ios_base::iostate" state) (type "sentry" ok))
+           (when (cast :bool ok)
+             (try
+              (let ((c (mcall (mcall this "rdbuf") "sbumpc")))
+                (declare (type "int_type" c))
+                (if (scall traits "eq_int_type" c (scall traits "eof"))
+                    (setq state (op "|" "ios_base::failbit" "ios_base::eofbit"))
+                    (progn
+                      (op "=" c_ (scall traits "to_char_type" c))
+                      (op "=" (@ "gcount_") 1))))
+              (:catch :all
+            (mcall this "set_quiet" (op "|" state "ios_base::badbit"))
+            (when (op "!=" (op "&" (mcall this "exceptions") "ios_base::badbit") 0) (rethrow)))))
+           (mcall this "setstate" state)
+           (ret (deref this))))
+       (:method "get" ((s (:ptr "char_type")) (n "streamsize")) (:ref "basic_istream") ()
+         (ret (mcall this "get" s n (mcall this "widen" (character "
+" :char)))))
+       (:method "get" ((s (:ptr "char_type")) (n "streamsize") (delim "char_type")) (:ref "basic_istream") ()
+         (op "=" (@ "gcount_") 0)
+         (let ((state "ios_base::goodbit") (i 0) (ok (make "sentry" (deref this) t)))
+           (declare (type "ios_base::iostate" state) (type "streamsize" i) (type "sentry" ok))
+           (when (cast :bool ok)
+             (try
+              (let ((c (mcall (mcall this "rdbuf") "sgetc")) (more t))
+                (declare (type "int_type" c) (type :bool more))
+                (loop while (and more (< i (- n 1))) do
+                  (cond
+                   ((scall traits "eq_int_type" c (scall traits "eof")) (setq state "ios_base::eofbit")
+                    (setq more nil))
+                   ((scall traits "eq" (scall traits "to_char_type" c) delim) (setq more nil))
+                   (t
+                    (op "=" (deref (p+ s i)) (scall traits "to_char_type" c))
+                    (setq i (+ i 1))
+                    (op "=" (@ "gcount_") i)
+                    (setq c (mcall (mcall this "rdbuf") "snextc"))))))
+              (:catch :all
+            (mcall this "set_quiet" (op "|" state "ios_base::badbit"))
+            (when (op "!=" (op "&" (mcall this "exceptions") "ios_base::badbit") 0) (rethrow)))))
+           (when (= i 0) (setq state (op "|" state "ios_base::failbit")))
+           (when (> n 0) (op "=" (deref (p+ s i)) (make "char_type")))
+           (mcall this "setstate" state)
+           (ret (deref this))))
+       (:method "get" ((sb (:ref ("basic_streambuf" "char_type" traits)))) (:ref "basic_istream") ()
+         (ret (mcall this "get" sb (mcall this "widen" (character "
+" :char)))))
        (:method "get" ((sb (:ref ("basic_streambuf" "char_type" traits))) (delim "char_type"))
-                (:ref "basic_istream")
-                (:refused
-                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
-       (:method "getline" ((s (:ptr "char_type")) (n "streamsize")) (:ref "basic_istream")
-                (:refused
-                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
-       (:method "getline" ((s (:ptr "char_type")) (n "streamsize") (delim "char_type")) (:ref "basic_istream")
-                (:refused
-                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
-       (:method "ignore" ((n "streamsize" :default 1) (delim "int_type"
-                :default (scall traits "eof"))) (:ref "basic_istream")
-                (:refused
-                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
-       (:method "peek" () "int_type"
-                (:refused
-                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
-       (:method "read" ((s (:ptr "char_type")) (n "streamsize")) (:ref "basic_istream")
-                (:refused
-                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
-       (:method "readsome" ((s (:ptr "char_type")) (n "streamsize")) "streamsize"
-                (:refused
-                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
-       (:method "putback" ((c "char_type")) (:ref "basic_istream")
-                (:refused
-                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
-       (:method "unget" () (:ref "basic_istream")
-                (:refused
-                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
-       (:method "sync" ()
-                :int (:refused
-                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
-       (:method "tellg" () "pos_type"
-                (:refused
-                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
-       (:method "seekg" ((pos "pos_type")) (:ref "basic_istream")
-                (:refused
-                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
-       (:method "seekg" ((off "off_type") (dir "ios_base::seekdir")) (:ref "basic_istream")
-                (:refused
-                "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
-       )
+        (:ref "basic_istream") ()
+         (op "=" (@ "gcount_") 0)
+         (let ((state "ios_base::goodbit") (ok (make "sentry" (deref this) t)))
+           (declare (type "ios_base::iostate" state) (type "sentry" ok))
+           (when (cast :bool ok)
+             (try
+              (let ((c (mcall (mcall this "rdbuf") "sgetc")) (more t))
+                (declare (type "int_type" c) (type :bool more))
+                (loop while more do
+                  (cond
+                   ((scall traits "eq_int_type" c (scall traits "eof")) (setq state "ios_base::eofbit")
+                    (setq more nil))
+                   ((scall traits "eq" (scall traits "to_char_type" c) delim) (setq more nil))
+                  (t
+                    (try
+                     (when (scall traits "eq_int_type" (mcall sb "sputc" (scall traits "to_char_type" c))
+                                  (scall traits "eof"))
+                       (setq more nil))
+                     (:catch :all (setq more nil)))
+                    (when more
+                      (when (< (@ "gcount_") (max-of "streamsize")) (op "+=" (@ "gcount_") 1))
+                      (setq c (mcall (mcall this "rdbuf") "snextc")))))))
+              (:catch :all
+            (mcall this "set_quiet" (op "|" state "ios_base::badbit"))
+            (when (op "!=" (op "&" (mcall this "exceptions") "ios_base::badbit") 0) (rethrow)))))
+           (when (= (@ "gcount_") 0) (setq state (op "|" state "ios_base::failbit")))
+           (mcall this "setstate" state)
+           (ret (deref this))))
+       (:method "getline" ((s (:ptr "char_type")) (n "streamsize")) (:ref "basic_istream") ()
+         (ret (mcall this "getline" s n (mcall this "widen" (character "
+" :char)))))
+       (:method "getline" ((s (:ptr "char_type")) (n "streamsize") (delim "char_type")) (:ref "basic_istream") ()
+         (op "=" (@ "gcount_") 0)
+         (let ((state "ios_base::goodbit") (i 0) (ok (make "sentry" (deref this) t)))
+           (declare (type "ios_base::iostate" state) (type "streamsize" i) (type "sentry" ok))
+           (when (cast :bool ok)
+             (try
+              (let ((c (mcall (mcall this "rdbuf") "sgetc")) (more t))
+                (declare (type "int_type" c) (type :bool more))
+                (loop while more do
+                  (cond
+                   ((scall traits "eq_int_type" c (scall traits "eof")) (setq state "ios_base::eofbit")
+                    (setq more nil))
+                   ((scall traits "eq" (scall traits "to_char_type" c) delim)
+                    (mcall (mcall this "rdbuf") "sbumpc")
+                    (op "+=" (@ "gcount_") 1)
+                    (setq more nil))
+                   ((or (< n 1) (= i (- n 1)))
+                    (setq state (op "|" state "ios_base::failbit"))
+                    (setq more nil))
+                   (t
+                    (op "=" (deref (p+ s i)) (scall traits "to_char_type" c))
+                    (setq i (+ i 1))
+                    (op "+=" (@ "gcount_") 1)
+                    (setq c (mcall (mcall this "rdbuf") "snextc"))))))
+              (:catch :all
+            (mcall this "set_quiet" (op "|" state "ios_base::badbit"))
+            (when (op "!=" (op "&" (mcall this "exceptions") "ios_base::badbit") 0) (rethrow)))))
+           (when (= (@ "gcount_") 0) (setq state (op "|" state "ios_base::failbit")))
+           (when (> n 0) (op "=" (deref (p+ s i)) (make "char_type")))
+           (mcall this "setstate" state)
+           (ret (deref this))))
+       (:method "ignore" ((n "streamsize" :default 1) (delim "int_type" :default (scall traits "eof")))
+        (:ref "basic_istream") ()
+         (op "=" (@ "gcount_") 0)
+         (let ((state "ios_base::goodbit") (ok (make "sentry" (deref this) t)))
+           (declare (type "ios_base::iostate" state) (type "sentry" ok))
+           (when (cast :bool ok)
+             (try
+              (let ((more t))
+                (declare (type :bool more))
+                (loop while more do
+                  (if (and (/= n (max-of "streamsize")) (>= (@ "gcount_") n))
+                      (setq more nil)
+                      (let ((c (mcall (mcall this "rdbuf") "sbumpc")))
+                        (declare (type "int_type" c))
+                        (if (scall traits "eq_int_type" c (scall traits "eof"))
+                            (progn (setq state "ios_base::eofbit") (setq more nil))
+                            (progn
+                              (when (< (@ "gcount_") (max-of "streamsize")) (op "+=" (@ "gcount_") 1))
+                              (when (scall traits "eq_int_type" c delim) (setq more nil))))))))
+              (:catch :all
+            (mcall this "set_quiet" (op "|" state "ios_base::badbit"))
+            (when (op "!=" (op "&" (mcall this "exceptions") "ios_base::badbit") 0) (rethrow)))))
+           (mcall this "setstate" state)
+           (ret (deref this))))
+       (:method "peek" () "int_type" ()
+         (op "=" (@ "gcount_") 0)
+         (let ((state "ios_base::goodbit") (c (scall traits "eof")) (ok (make "sentry" (deref this) t)))
+           (declare (type "ios_base::iostate" state) (type "int_type" c) (type "sentry" ok))
+           (when (cast :bool ok)
+             (try
+              (when (mcall this "good")
+                (setq c (mcall (mcall this "rdbuf") "sgetc"))
+                (when (scall traits "eq_int_type" c (scall traits "eof")) (setq state "ios_base::eofbit")))
+              (:catch :all
+            (mcall this "set_quiet" (op "|" state "ios_base::badbit"))
+            (when (op "!=" (op "&" (mcall this "exceptions") "ios_base::badbit") 0) (rethrow)))))
+           (mcall this "setstate" state)
+           (ret c)))
+       (:method "read" ((s (:ptr "char_type")) (n "streamsize")) (:ref "basic_istream") ()
+         (op "=" (@ "gcount_") 0)
+         (let ((state "ios_base::goodbit") (ok (make "sentry" (deref this) t)))
+           (declare (type "ios_base::iostate" state) (type "sentry" ok))
+           (when (cast :bool ok)
+             (try
+              (let ((more t))
+                (declare (type :bool more))
+                (loop while (and more (< (@ "gcount_") n)) do
+                  (let ((c (mcall (mcall this "rdbuf") "sbumpc")))
+                    (declare (type "int_type" c))
+                    (if (scall traits "eq_int_type" c (scall traits "eof"))
+                        (progn (setq state (op "|" "ios_base::failbit" "ios_base::eofbit")) (setq more nil))
+                        (progn
+                          (op "=" (deref (p+ s (@ "gcount_"))) (scall traits "to_char_type" c))
+                          (op "+=" (@ "gcount_") 1))))))
+              (:catch :all
+            (mcall this "set_quiet" (op "|" state "ios_base::badbit"))
+            (when (op "!=" (op "&" (mcall this "exceptions") "ios_base::badbit") 0) (rethrow)))))
+           (mcall this "setstate" state)
+           (ret (deref this))))
+       (:method "readsome" ((s (:ptr "char_type")) (n "streamsize")) "streamsize" ()
+         (op "=" (@ "gcount_") 0)
+         (let ((state "ios_base::goodbit") (ok (make "sentry" (deref this) t)))
+           (declare (type "ios_base::iostate" state) (type "sentry" ok))
+           (when (cast :bool ok)
+             (try
+              (let ((avail (mcall (mcall this "rdbuf") "in_avail")))
+                (declare (type "streamsize" avail))
+                (cond
+                 ((= avail (- 0 1)) (setq state "ios_base::eofbit"))
+                 ((> avail 0)
+                  (op "=" (@ "gcount_") (mcall (mcall this "rdbuf") "sgetn" s (if (< avail n) avail n))))))
+              (:catch :all
+            (mcall this "set_quiet" (op "|" state "ios_base::badbit"))
+            (when (op "!=" (op "&" (mcall this "exceptions") "ios_base::badbit") 0) (rethrow)))))
+           (mcall this "setstate" state)
+           (ret (@ "gcount_"))))
+       (:method "putback" ((c "char_type")) (:ref "basic_istream") ()
+         (mcall this "clear" (op "&" (mcall this "rdstate") (op "~" "ios_base::eofbit")))
+         (op "=" (@ "gcount_") 0)
+         (let ((state "ios_base::goodbit") (ok (make "sentry" (deref this) t)))
+           (declare (type "ios_base::iostate" state) (type "sentry" ok))
+           (when (cast :bool ok)
+             (try
+              (when (mcall this "good")
+                (when (or (nullp (mcall this "rdbuf"))
+                          (scall traits "eq_int_type" (mcall (mcall this "rdbuf") "sputbackc" c)
+                           (scall traits "eof")))
+                  (setq state "ios_base::badbit")))
+              (:catch :all
+            (mcall this "set_quiet" (op "|" state "ios_base::badbit"))
+            (when (op "!=" (op "&" (mcall this "exceptions") "ios_base::badbit") 0) (rethrow)))))
+           (mcall this "setstate" state)
+           (ret (deref this))))
+       (:method "unget" () (:ref "basic_istream") ()
+         (mcall this "clear" (op "&" (mcall this "rdstate") (op "~" "ios_base::eofbit")))
+         (op "=" (@ "gcount_") 0)
+         (let ((state "ios_base::goodbit") (ok (make "sentry" (deref this) t)))
+           (declare (type "ios_base::iostate" state) (type "sentry" ok))
+           (when (cast :bool ok)
+             (try
+              (when (mcall this "good")
+                (when (or (nullp (mcall this "rdbuf"))
+                          (scall traits "eq_int_type" (mcall (mcall this "rdbuf") "sungetc") (scall traits "eof")))
+                  (setq state "ios_base::badbit")))
+              (:catch :all
+            (mcall this "set_quiet" (op "|" state "ios_base::badbit"))
+            (when (op "!=" (op "&" (mcall this "exceptions") "ios_base::badbit") 0) (rethrow)))))
+           (mcall this "setstate" state)
+           (ret (deref this))))
+       (:method "sync" () :int ()
+         (let ((state "ios_base::goodbit") (r (- 0 1)) (ok (make "sentry" (deref this) t)))
+           (declare (type "ios_base::iostate" state) (type :int r) (type "sentry" ok))
+           (when (cast :bool ok)
+             (try
+              (unless (nullp (mcall this "rdbuf"))
+                (if (= (mcall (mcall this "rdbuf") "pubsync") (- 0 1))
+                    (setq state "ios_base::badbit")
+                    (setq r 0)))
+              (:catch :all
+            (mcall this "set_quiet" (op "|" state "ios_base::badbit"))
+            (when (op "!=" (op "&" (mcall this "exceptions") "ios_base::badbit") 0) (rethrow)))))
+           (mcall this "setstate" state)
+           (ret r)))
+       (:method "tellg" () "pos_type" ()
+         (let ((state "ios_base::goodbit") (r (make "pos_type" (- 0 1))) (ok (make "sentry" (deref this) t)))
+           (declare (type "ios_base::iostate" state) (type "pos_type" r) (type "sentry" ok))
+           (progn
+             (try
+              (unless (mcall this "fail")
+                (setq r (mcall (mcall this "rdbuf") "pubseekoff" 0 "ios_base::cur" "ios_base::in")))
+              (:catch :all
+            (mcall this "set_quiet" (op "|" state "ios_base::badbit"))
+            (when (op "!=" (op "&" (mcall this "exceptions") "ios_base::badbit") 0) (rethrow)))))
+           (mcall this "setstate" state)
+           (ret r)))
+       (:method "seekg" ((pos "pos_type")) (:ref "basic_istream") ()
+         (mcall this "clear" (op "&" (mcall this "rdstate") (op "~" "ios_base::eofbit")))
+         (let ((state "ios_base::goodbit") (ok (make "sentry" (deref this) t)))
+           (declare (type "ios_base::iostate" state) (type "sentry" ok))
+           (progn
+             (try
+              (unless (mcall this "fail")
+                (when (op "==" (mcall (mcall this "rdbuf") "pubseekpos" pos "ios_base::in")
+                       (make "pos_type" (make "off_type" (- 0 1))))
+                  (setq state "ios_base::failbit")))
+              (:catch :all
+            (mcall this "set_quiet" (op "|" state "ios_base::badbit"))
+            (when (op "!=" (op "&" (mcall this "exceptions") "ios_base::badbit") 0) (rethrow)))))
+           (mcall this "setstate" state)
+           (ret (deref this))))
+       (:method "seekg" ((off "off_type") (dir "ios_base::seekdir")) (:ref "basic_istream") ()
+         (mcall this "clear" (op "&" (mcall this "rdstate") (op "~" "ios_base::eofbit")))
+         (let ((state "ios_base::goodbit") (ok (make "sentry" (deref this) t)))
+           (declare (type "ios_base::iostate" state) (type "sentry" ok))
+           (progn
+             (try
+              (unless (mcall this "fail")
+                (when (op "==" (mcall (mcall this "rdbuf") "pubseekoff" off dir "ios_base::in")
+                       (make "pos_type" (make "off_type" (- 0 1))))
+                  (setq state "ios_base::failbit")))
+              (:catch :all
+            (mcall this "set_quiet" (op "|" state "ios_base::badbit"))
+            (when (op "!=" (op "&" (mcall this "exceptions") "ios_base::badbit") 0) (rethrow)))))
+           (mcall this "setstate" state)
+           (ret (deref this))))
+      
+       ;; exposition: the non-member extractors reach these
+       (:method "extract_char" ((val (:ref C))) :void (:template ((:type C)))
+         (let ((state "ios_base::goodbit") (ok (make "sentry" (deref this))))
+           (declare (type "ios_base::iostate" state) (type "sentry" ok))
+           (when (cast :bool ok)
+             (try
+              (let ((c (mcall (mcall this "rdbuf") "sbumpc")))
+                (declare (type "int_type" c))
+                (if (scall traits "eq_int_type" c (scall traits "eof"))
+                    (setq state (op "|" "ios_base::failbit" "ios_base::eofbit"))
+                    (op "=" val (cast C (scall traits "to_char_type" c)))))
+              (:catch :all
+            (mcall this "set_quiet" (op "|" state "ios_base::badbit"))
+            (when (op "!=" (op "&" (mcall this "exceptions") "ios_base::badbit") 0) (rethrow)))))
+           (mcall this "setstate" state)
+           (ret)))
+       (:method "extract_word" ((s (:ref (:array C n)))) :void (:template ((:type C) (:value n :size)))
+         (let ((state "ios_base::goodbit") (i 0) (ok (make "sentry" (deref this))))
+           (declare (type "ios_base::iostate" state) (type "streamsize" i) (type "sentry" ok))
+           (when (cast :bool ok)
+             (try
+              (let ((ct (tcall "use_facet" (("ctype" charT)) (mcall this "getloc")))
+                    (max (if (> (mcall this "width") 0)
+                             (if (< (mcall this "width") n) (mcall this "width") (cast "streamsize" n))
+                             (cast "streamsize" n)))
+                    (c (mcall (mcall this "rdbuf") "sgetc"))
+                    (more t))
+                (declare (type (:ref (:const ("ctype" charT))) ct) (type "streamsize" max) (type "int_type" c)
+                         (type :bool more))
+                (loop while (and more (< i (- max 1))) do
+                  (cond
+                   ((scall traits "eq_int_type" c (scall traits "eof")) (setq state "ios_base::eofbit")
+                    (setq more nil))
+                   ((mcall ct "is" (static ("ctype" charT) "space") (scall traits "to_char_type" c))
+                    (setq more nil))
+                   (t
+                    (op "=" (op "[]" s i) (cast C (scall traits "to_char_type" c)))
+                    (setq i (+ i 1))
+                    (setq c (mcall (mcall this "rdbuf") "snextc")))))
+                (op "=" (op "[]" s i) (make C))
+                (mcall this "width" 0))
+              (:catch :all
+            (mcall this "set_quiet" (op "|" state "ios_base::badbit"))
+            (when (op "!=" (op "&" (mcall this "exceptions") "ios_base::badbit") 0) (rethrow)))))
+           (when (= i 0) (setq state (op "|" state "ios_base::failbit")))
+           (mcall this "setstate" state)
+           (ret))))
       (:protected
+       (:field "gcount_" "streamsize" :default 0)
        (:ctor ((is (:ref (:const "basic_istream")))) (:deleted t))
        (:ctor ((rhs (:rref "basic_istream"))) ()
          (:init ("gcount_" (field rhs "gcount_")))
@@ -156,42 +474,96 @@
        (:method "operator=" ((rhs (:rref "basic_istream"))) (:ref "basic_istream") ()
          (mcall this "swap" rhs)
          (ret (deref this)))
-       (:method "swap" ((rhs (:ref "basic_istream"))) :void ()
+       (:method "swap" ((rhs (:ref "basic_istream"))) :void () (mcall this "swap_input" rhs))
+       ;; exposition: the same under a name that a derived stream's own swap does not hide
+       (:method "swap_input" ((rhs (:ref "basic_istream"))) :void ()
          (mcall this "swap_state" rhs)
-         ("std::swap" (@ "gcount_") (field rhs "gcount_")))
-       (:method "swap_state" ((rhs (:ref "basic_istream"))) :void (:refused "not drafted: basic_ios::swap")))
+         ("std::swap" (@ "gcount_") (field rhs "gcount_"))))
       (:private
-       (:field "gcount_" "streamsize" :default 0)))
+       ;; exposition: [istream.formatted], [istream.extractors]; the functions outside the class reach them too
+       (:method "extract" ((val (:ref T))) (:ref "basic_istream") (:template ((:type T)))
+         (let ((state "ios_base::goodbit") (ok (make "sentry" (deref this))))
+           (declare (type "ios_base::iostate" state) (type "sentry" ok))
+           (when (cast :bool ok)
+             (try
+              (mcall (tcall "use_facet" (("num_get" charT ("istreambuf_iterator" charT traits)))
+                      (mcall this "getloc")) "get" (deref this) 0 (deref this) state val)
+              (:catch :all
+            (mcall this "set_quiet" (op "|" state "ios_base::badbit"))
+            (when (op "!=" (op "&" (mcall this "exceptions") "ios_base::badbit") 0) (rethrow)))))
+           (mcall this "setstate" state)
+           (ret (deref this))))
+       (:method "extract_narrow" ((val (:ref T))) (:ref "basic_istream") (:template ((:type T)))
+         (let ((state "ios_base::goodbit") (ok (make "sentry" (deref this))))
+           (declare (type "ios_base::iostate" state) (type "sentry" ok))
+           (when (cast :bool ok)
+             (try
+              (let ((l 0))
+                (declare (type :long l))
+                (mcall (tcall "use_facet" (("num_get" charT ("istreambuf_iterator" charT traits)))
+                        (mcall this "getloc")) "get" (deref this) 0 (deref this) state l)
+                (cond
+                 ((< l (min-of T)) (setq state (op "|" state "ios_base::failbit")) (op "=" val (min-of T)))
+                 ((< (max-of T) l) (setq state (op "|" state "ios_base::failbit")) (op "=" val (max-of T)))
+                 (t (op "=" val (cast T l)))))
+              (:catch :all
+            (mcall this "set_quiet" (op "|" state "ios_base::badbit"))
+            (when (op "!=" (op "&" (mcall this "exceptions") "ios_base::badbit") 0) (rethrow)))))
+           (mcall this "setstate" state)
+           (ret (deref this))))))
     (:function "operator>>" ((in (:ref ("basic_istream" charT traits))) (c (:ref charT)))
-             (:ref ("basic_istream" charT traits))
-      (:clause "[istream.extractors]" :template ((:type charT) (:type traits))
-       :refused "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
+     (:ref ("basic_istream" charT traits))
+      (:clause "[istream.extractors]" :template ((:type charT) (:type traits)))
+      (mcall in "extract_char" c)
+      (ret in))
     (:function "operator>>" ((in (:ref ("basic_istream" charT traits))) (s (:ref (:array charT n))))
-             (:ref ("basic_istream" charT traits))
-      (:clause "[istream.extractors]" :template ((:type charT) (:type traits) (:value n :size))
-       :refused "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
-    (:function "operator>>" ((in (:ref ("basic_istream" :char traits))) (c (:ref :uchar))) (:ref ("basic_istream"
-             :char traits))
-      (:clause "[istream.extractors]" :template ((:type traits))
-       :refused "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
+     (:ref ("basic_istream" charT traits))
+      (:clause "[istream.extractors]" :template ((:type charT) (:type traits) (:value n :size)))
+      (mcall in "extract_word" s)
+      (ret in))
+    (:function "operator>>" ((in (:ref ("basic_istream" :char traits))) (c (:ref :uchar)))
+     (:ref ("basic_istream" :char traits))
+      (:clause "[istream.extractors]" :template ((:type traits)))
+      (mcall in "extract_char" c)
+      (ret in))
     (:function "operator>>" ((in (:ref ("basic_istream" :char traits))) (s (:ref (:array :uchar n))))
-             (:ref ("basic_istream" :char traits))
-      (:clause "[istream.extractors]" :template ((:type traits) (:value n :size))
-       :refused "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
-    (:function "operator>>" ((in (:ref ("basic_istream" :char traits))) (c
-             (:ref :signed-char))) (:ref ("basic_istream" :char traits))
-      (:clause "[istream.extractors]" :template ((:type traits))
-       :refused "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
+     (:ref ("basic_istream" :char traits))
+      (:clause "[istream.extractors]" :template ((:type traits) (:value n :size)))
+      (mcall in "extract_word" s)
+      (ret in))
+    (:function "operator>>" ((in (:ref ("basic_istream" :char traits))) (c (:ref :signed-char)))
+     (:ref ("basic_istream" :char traits))
+      (:clause "[istream.extractors]" :template ((:type traits)))
+      (mcall in "extract_char" c)
+      (ret in))
     (:function "operator>>" ((in (:ref ("basic_istream" :char traits))) (s (:ref (:array :signed-char n))))
-             (:ref ("basic_istream" :char traits))
-      (:clause "[istream.extractors]" :template ((:type traits) (:value n :size))
-       :refused "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
+     (:ref ("basic_istream" :char traits))
+      (:clause "[istream.extractors]" :template ((:type traits) (:value n :size)))
+      (mcall in "extract_word" s)
+      (ret in))
     (:function "ws" ((is (:ref ("basic_istream" charT traits)))) (:ref ("basic_istream" charT traits))
-      (:clause "[istream.manip]" :template ((:type charT) (:type traits))
-       :refused "not drafted: an exception of the input sets badbit, and is rethrown only if exceptions() has it"))
+      (:clause "[istream.manip]" :template ((:type charT) (:type traits)))
+      (let ((state "ios_base::goodbit")
+            (ok (make (:dep ("basic_istream" charT traits) "sentry") is t)))
+        (declare (type "ios_base::iostate" state) (type (:dep ("basic_istream" charT traits) "sentry") ok))
+        (when (cast :bool ok)
+          (try
+           (let ((ct (tcall "use_facet" (("ctype" charT)) (mcall is "getloc")))
+                 (c (mcall (mcall is "rdbuf") "sgetc")))
+             (declare (type (:ref (:const ("ctype" charT))) ct) (type (:dep traits "int_type") c))
+             (loop while (and (not (scall traits "eq_int_type" c (scall traits "eof")))
+                              (mcall ct "is" (static ("ctype" charT) "space") (scall traits "to_char_type" c)))
+                   do (setq c (mcall (mcall is "rdbuf") "snextc")))
+             (when (scall traits "eq_int_type" c (scall traits "eof")) (setq state "ios_base::eofbit")))
+           (:catch :all
+            (mcall is "set_quiet" (op "|" state "ios_base::badbit"))
+            (when (op "!=" (op "&" (mcall is "exceptions") "ios_base::badbit") 0) (rethrow)))))
+        (mcall is "setstate" state)
+        (ret is)))
     (:function "operator>>" ((is (:rref Istream)) (x (:rref T))) (:rref Istream)
       (:clause "[istream.rvalue]" :template ((:type Istream) (:type T))
-       :requires (requires ((i (:ref Istream)) (v (:ref T))) (:expr (op ">>" i v))))
+       :requires (and ("is_convertible_v" (:ptr Istream) (:ptr "ios_base"))
+                      (requires ((i (:ref Istream)) (v (:ref T))) (:expr (op ">>" i (tcall "forward" (T) v))))))
       (op ">>" is (tcall "forward" (T) x))
       (ret ("move" is)))
     (:class "basic_iostream" (:clause "[iostreamclass]" :template ((:type charT) (:type traits
@@ -215,5 +587,7 @@
        (:method "operator=" ((rhs (:rref "basic_iostream"))) (:ref "basic_iostream") ()
          (mcall this "swap" rhs)
          (ret (deref this)))
-       (:method "swap" ((rhs (:ref "basic_iostream"))) :void () (mcall this "swap_state" rhs))
-       (:method "swap_state" ((rhs (:ref "basic_iostream"))) :void (:refused "not drafted: basic_ios::swap"))))))
+       (:method "swap" ((rhs (:ref "basic_iostream"))) :void () (mcall this "swap_input" rhs))
+       (:method "swap_input" ((rhs (:ref "basic_iostream"))) :void ()
+         (mcall this "swap_state" rhs)
+         ("std::swap" (field (deref this) "gcount_") (field rhs "gcount_")))))))

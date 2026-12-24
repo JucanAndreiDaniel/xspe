@@ -1,10 +1,17 @@
 ;;;; ios.lisp - <ios>: fpos, ios_base's formatting state and basic_ios's stream state.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Checked against [N4950] [iostreams.base]: names, parameters, explicit, noexcept, the bitmask constants, the
+;;;; manipulators, the flags functions and the failure condition of clear. Not checked: anything by a C++ compiler; the
+;;;; trivial copies of fpos. The form cannot say an enumerator's value (io_errc::stream is 1) or the virtual base.
+;;;; ios_base::imbue, copyfmt, the callbacks and iword/pword are not drafted; move and swap exchange the state that
+;;;; is declared here. set_quiet and swap_state are exposition names.
 
 (in-package :libcxx)
 
 (defcxx "ios" (:clause "[iostreams.base]" :uses ("ios" "iosfwd" "system_error" "utility" "memory" "type_traits"))
   (:namespace "std"
+    (:needs :alias "string" (:header "string" :clause "[string.syn]"))
     (:needs :class "system_error" (:header "system_error" :clause "[syserr.syserr]"))
     (:needs :class "error_code" (:header "system_error" :clause "[syserr.errcode]"))
     (:needs :class "error_category" (:header "system_error" :clause "[syserr.errcat]"))
@@ -19,8 +26,8 @@
 
     (:class "fpos" (:clause "[fpos]" :template ((:type stateT)))
       (:public
-       (:ctor ((off "streamoff" :default 0)) (:constexpr t)
-         (:init ("off_" off)) (progn))
+       (:ctor ((off "streamoff" :default 0)) ()
+         (:init ("off_" off) ("state_" (make stateT))) (progn))
        (:method "state" () stateT (:const t) (ret (@ "state_")))
        (:method "state" ((s stateT)) :void () (op "=" (@ "state_") s))
        (:method "operator streamoff" () "streamoff" (:const t) (ret (@ "off_")))
@@ -42,6 +49,9 @@
        (:method "operator!=" ((q (:ref (:const "fpos")))) :bool (:const t) (ret (/= (@ "off_") (field q "off_")))))
       (:private
        (:field "off_" "streamoff")
+       (:friend (:function "operator+" ((o "streamoff") (p (:ref (:const "fpos")))) "fpos"
+                 (:clause "[fpos.operations]")
+                  (ret (op "+" p o))))
        (:field "state_" stateT)))
 
     (:enum "io_errc" (:clause "[error.reporting]" :scoped t) "stream")
@@ -58,6 +68,9 @@
     (:class "ios_base" (:clause "[ios.base]")
       (:public
        (:class "failure" (:clause "[ios.failure]" :bases ((:public "system_error")))
+         (:ctor ((msg (:ref (:const "string"))) (ec (:ref (:const "error_code")) :default "io_errc::stream"))
+           (:explicit t)
+           (:init (:base "system_error" ec msg)) (progn))
          (:ctor ((msg (:ptr (:const :char))) (ec (:ref (:const "error_code")) :default "io_errc::stream"))
            (:explicit t)
            (:init (:base "system_error" ec msg)) (progn)))
@@ -100,6 +113,8 @@
        (:variable "trunc" "openmode" (:static t :constexpr t) 64)
        (:class "Init" (:clause "[ios.init]")
          (:ctor () (:refused "system: make the standard streams once, over the system's files"))
+         (:ctor ((other (:ref (:const "Init")))) (:defaulted t))
+         (:method "operator=" ((other (:ref (:const "Init")))) (:ref "Init") (:defaulted t))
          (:dtor (:refused "system: flush the standard streams at the end of the program")))
 
        (:method "flags" () "fmtflags" (:const t) (ret (@ "flags_")))
@@ -203,7 +218,14 @@
            (declare (type "char_type" old))
            (op "=" (@ "fill_") ch)
            (ret old)))
-       (:method "imbue" ((loc (:ref (:const "locale")))) "locale" (:refused "not drafted: ios_base::imbue"))
+       ;; exposition: a bit set with no failure thrown, as the input and output functions' handlers need
+       (:method "set_quiet" ((state "ios_base::iostate")) :void (:noexcept t)
+         (op "=" (@ "state_") (op "|" (@ "state_") state)))
+       (:method "imbue" ((loc (:ref (:const "locale")))) "locale" ()
+         (let ((prior (mcall (cast (:ref "ios_base") (deref this)) "imbue" loc)))
+           (declare (type "locale" prior))
+           (unless (nullp (@ "sb_")) (mcall (@ "sb_") "pubimbue" loc))
+           (ret prior)))
        (:method "narrow" ((c "char_type") (dfault :char)) :char (:const t)
          (ret (mcall (tcall "use_facet" (("ctype" "char_type")) (mcall this "getloc")) "narrow" c dfault)))
        (:method "widen" ((c :char)) "char_type" (:const t)
@@ -221,10 +243,30 @@
          (mcall this "width" 0)
          (mcall this "precision" 6)
          (op "=" (@ "fill_") (mcall this "widen" (deref (text " ")))))
-       (:method "move" ((rhs (:ref "basic_ios"))) :void (:refused "not drafted: the state of ios_base moves too"))
-       (:method "move" ((rhs (:rref "basic_ios"))) :void (:refused "not drafted: the state of ios_base moves too"))
-       (:method "swap" ((rhs (:ref "basic_ios"))) :void
-         (:noexcept t :refused "not drafted: the state of ios_base swaps too"))
+       (:method "move" ((rhs (:ref "basic_ios"))) :void ()
+         (op "=" (@ "flags_") (field rhs "flags_"))
+         (op "=" (@ "precision_") (field rhs "precision_"))
+         (op "=" (@ "width_") (field rhs "width_"))
+         (op "=" (@ "loc_") (field rhs "loc_"))
+         (op "=" (@ "state_") (field rhs "state_"))
+         (op "=" (@ "except_") (field rhs "except_"))
+         (op "=" (@ "fill_") (field rhs "fill_"))
+         (op "=" (@ "tie_") (field rhs "tie_"))
+         (op "=" (field rhs "tie_") (null-ptr))
+         (op "=" (@ "sb_") (null-ptr)))
+       (:method "move" ((rhs (:rref "basic_ios"))) :void () (mcall this "move" rhs))
+       (:method "swap" ((rhs (:ref "basic_ios"))) :void (:noexcept t)
+         (mcall this "swap_state" rhs))
+       ;; exposition: the same under a name that a derived stream's own swap does not hide
+       (:method "swap_state" ((rhs (:ref "basic_ios"))) :void (:noexcept t)
+         ("std::swap" (@ "flags_") (field rhs "flags_"))
+         ("std::swap" (@ "precision_") (field rhs "precision_"))
+         ("std::swap" (@ "width_") (field rhs "width_"))
+         ("std::swap" (@ "loc_") (field rhs "loc_"))
+         ("std::swap" (@ "state_") (field rhs "state_"))
+         ("std::swap" (@ "except_") (field rhs "except_"))
+         ("std::swap" (@ "fill_") (field rhs "fill_"))
+         ("std::swap" (@ "tie_") (field rhs "tie_")))
        (:method "set_rdbuf" ((sb (:ptr ("basic_streambuf" charT traits)))) :void () (op "=" (@ "sb_") sb)))
       (:private
        (:field "sb_" (:ptr ("basic_streambuf" charT traits)))
