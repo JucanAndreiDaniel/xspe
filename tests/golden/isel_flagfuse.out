@@ -55,12 +55,12 @@ x86 ADD64; ADC64 (SW carry) [rv64]: insns 80 -> 4 (live-only 5, -95%) | flag-mat
 x86 CMP64; JE; JL (lazy, 0 flags) [rv64]: insns 43 -> 2 (live-only 14, -95%) | flag-mats 6 -> 0 (-100%) | fused=0 lazy=1 | SAT 2/2
 === 6. MOS 6502 -> CDC 6600 ===
 6502 CMP; BEQ [cdc6600]: insns 23 -> 2 (live-only 15, -91%) | flag-mats 3 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
-6502 CMP; BCC [cdc6600]: insns 23 -> 8 (live-only 9, -65%) | flag-mats 3 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
-6502 CMP; BCS [cdc6600]: insns 23 -> 6 (live-only 9, -73%) | flag-mats 3 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
+6502 CMP; BCC [cdc6600]: insns 23 -> 2 (live-only 9, -91%) | flag-mats 3 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
+6502 CMP; BCS [cdc6600]: insns 23 -> 2 (live-only 9, -91%) | flag-mats 3 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
 6502 LDA; BNE [cdc6600]: insns 17 -> 2 (live-only 16, -88%) | flag-mats 2 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
 6502 CLC; ADC [cdc6600]: insns 35 -> 1 (live-only 10, -97%) | flag-mats 5 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
 6502 CLC; ADC; BNE (chained) [cdc6600]: insns 37 -> 2 (live-only 25, -94%) | flag-mats 5 -> 0 (-100%) | fused=2 lazy=0 | SAT 2/2
-6502 ADC; ADC (carry chain) [cdc6600]: insns 56 -> 7 (live-only 13, -87%) | flag-mats 8 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
+6502 ADC; ADC (carry chain) [cdc6600]: insns 56 -> 5 (live-only 13, -91%) | flag-mats 8 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
 === 7. Cross-ISA Generality & Native Eager Selection ===
 A64 ANDS; B.EQ [rv64]: insns 13 -> 2 (live-only 5, -84%) | flag-mats 4 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
 x86 ADD64; SUB64 (native eager) [x86]: insns 2 -> 2 (live-only 2, -0%) | flag-mats 12 -> 6 (-50%) | fused=0 lazy=0 | SAT 0/0
@@ -84,5 +84,5 @@ x86 SUB8; JB [a64]: insns 30 -> 2 (live-only 6, -93%) | flag-mats 6 -> 0 (-100%)
 x86 CMP8; JL [ppc]: insns 28 -> 4 (live-only 11, -85%) | flag-mats 6 -> 0 (-100%) | fused=1 lazy=0 | SAT 1/1
 x86 CMP64 (exit-live=:all, one conflict) [ppc]: insns 26 -> 26 (live-only 26, -0%) | flag-mats 6 -> 6 (-0%) | fused=0 lazy=0 | SAT 0/0 | undecided kinds ((isa.x86::cmp.r/m64.r64 :cmp))
 === Summary ===
-Total SAT proofs: 149/149 proved | Fused pairs: 38 | Insns: 1551 -> 114 (-92%) | Flag-mats: 296 -> 6 (-97%)
+Total SAT proofs: 149/149 proved | Fused pairs: 38 | Insns: 1551 -> 102 (-93%) | Flag-mats: 296 -> 6 (-97%)
 [exit 0]

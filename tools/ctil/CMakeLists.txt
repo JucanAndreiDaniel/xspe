@@ -331,6 +331,7 @@ set(kernplan_lisp_base
     ${PROJECT_SOURCE_DIR}/src/core/vec.lisp
     ${PROJECT_SOURCE_DIR}/src/core/dag.lisp
     ${PROJECT_SOURCE_DIR}/src/core/flagbits.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/flagform.lisp
     ${PROJECT_SOURCE_DIR}/src/core/lanebits.lisp
     ${PROJECT_SOURCE_DIR}/src/core/crypto/aes.lisp
     ${PROJECT_SOURCE_DIR}/src/core/crypto/crc.lisp
@@ -416,6 +417,7 @@ set(kernplan_lisp_base
     ${PROJECT_SOURCE_DIR}/src/isel/placesat.lisp
     ${PROJECT_SOURCE_DIR}/src/core/laneplan.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/tile.lisp
+    ${PROJECT_SOURCE_DIR}/src/isel/ranged.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/subadd.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/flagarith.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/fclass.lisp

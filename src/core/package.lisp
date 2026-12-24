@@ -4,6 +4,8 @@
 (defpackage :core
   (:use :cl)
   (:export
+    ;; flags and predicates of two operands (flagform.lisp)
+    #:flag-formulas #:predicate-spellings #:normalize-bool-expr #:flag-fusion-candidates
     ;; the abstract audio state (audio/audio.lisp), shared by the machines' sound and the audio hosts
     #:defaudenum #:aud-code #:*aud-enums* #:aud-enum-code #:aud-sat16 #:aud-q15 #:aud-f32-s16 #:aud-s16-s8 #:aud-s16-u8 #:aud-clock-sample
     #:defadpcm #:adpcm-decode #:adpcm-last #:with-adpcm #:adpcm-next #:*aud-gauss-spu* #:aud-gauss4 #:*aud-sinc* #:*aud-pan*

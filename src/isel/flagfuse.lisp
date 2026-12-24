@@ -152,48 +152,72 @@
            (unit (car (host-cover host '(logand (:reg a) (:reg b)) w))))
       (max 1 (floor (+ cost (floor unit 2)) unit))))
 
+  (defun branch-holds-p (host br xs pred width)
+    "does BR's condition, its registers the expressions XS over (:reg a) and (:reg b) of WIDTH bits, SAT-prove
+     equal to PRED?"
+    (let ((gpr (getf host :gpr-width)))
+      (eq (car (prove-same `(b2i ,(sublis (mapcar #'cons (second br) xs) (third br) :test #'equal)) `(b2i ,pred)
+                           :reg-width gpr :isa (getf host :isa)
+                           :assume (and (< width gpr) `(and (< (:reg a) ,(ash 1 width)) (< (:reg b) ,(ash 1 width))))))
+          :proved)))
+
+  (defun value-tiles (host)
+    "((cost name body params) ...): the instructions of HOST that make a register of two registers by arithmetic
+     alone, the cheapest first"
+    (with-isel-host ((host-table host))
+      (labels ((arith-p (x)
+                 (or (atom x)
+                     (and (member (car x) '(wrap sext logand logior logxor lognot + - ash b2i < = if rotl))
+                          (every #'arith-p (cdr x))))))
+        (stable-sort (loop for tl in (funcall *tile-source*)
+                           when (and (equal (getf tl :okinds) '(:i64 :i64)) (eq (getf tl :rkind) :i64)
+                                     (not (getf tl :traps)) (arith-p (getf tl :body)))
+                             collect (list (funcall *tile-cost* (getf tl :op) :i64) (getf tl :op) (getf tl :body)
+                                           (getf tl :params)))
+                     #'< :key #'first))))
+
   (defun host-branch (host pred width)
     "-> (values count names) of a branch on PRED, a predicate over (:reg a) and (:reg b) of WIDTH bits: a branch
      whose own condition SAT-proves equal to it; else, on a host with flags, the compare of PRED's cover (a
-     subtraction where the cover names none, a logical AND for a test of one) and a branch on flags; else, and for
-     a carry or an overflow where a compare does not leave it, PRED in a register and a branch on it, or nil where
-     the host has no cover of PRED. A branch or a compare counts one: no host table prices them"
+     subtraction where the cover names none, a logical AND for a test of one) and a branch on flags; else, on a
+     host with no flags, one instruction of the operands and a branch on its result; else, and for a carry or an
+     overflow where a compare does not leave it, PRED in a register and a branch on it, or nil where the host has
+     no cover of PRED. A branch or a compare counts one: no host table prices them"
     (let* ((isa (getf host :isa))
            (args '((:reg a) (:reg b) 0))
-           (direct (dolist (br (getf host :branches))
-                     (unless (or (eq (second br) :flags)
-                                 (notevery (lambda (r) (gpr-operand-p isa r)) (second br)))
-                       (let ((hit (some (lambda (xs)
-                                          (and (eq (car (prove-same `(b2i ,(sublis (mapcar #'cons (second br) xs)
-                                                                                 (third br) :test #'equal))
-                                                                    `(b2i ,pred)
-                                                                    :reg-width (getf host :gpr-width) :isa isa
-                                                                    :assume (and (< width (getf host :gpr-width))
-                                                                                 `(and (< (:reg a) ,(ash 1 width))
-                                                                                       (< (:reg b) ,(ash 1 width))))))
-                                                   :proved)))
-                                        (if (cdr (second br))
-                                            (loop for x in args
-                                                  nconc (loop for y in args collect (list x y)))
-                                            (mapcar #'list args)))))
-                         (when hit (return (first br))))))))
-      (if direct
-          (values 1 (list direct))
+           (branches (remove-if (lambda (br) (or (eq (second br) :flags)
+                                                 (notevery (lambda (r) (gpr-operand-p isa r)) (second br))))
+                                (getf host :branches)))
+           (direct (dolist (br branches)
+                     (when (some (lambda (xs) (branch-holds-p host br xs pred width))
+                                 (if (cdr (second br))
+                                     (loop for x in args nconc (loop for y in args collect (list x y)))
+                                     (mapcar #'list args)))
+                       (return (first br)))))
+           (made (and (not direct) (not (getf host :has-flags-p))
+                      (dolist (tl (value-tiles host))
+                        (destructuring-bind (cost name body params) tl
+                          (let ((br (some (lambda (xs)
+                                            (let ((v (sublis (mapcar #'cons params xs) body)))
+                                              (find-if (lambda (br) (and (not (cdr (second br)))
+                                                                         (branch-holds-p host br (list v) pred width)))
+                                                       branches)))
+                                          '(((:reg a) (:reg b)) ((:reg b) (:reg a))))))
+                            (when br (return (list (host-count host cost) name (first br))))))))))
+      (cond
+        (direct (values 1 (list direct)))
+        (made (values (1+ (first made)) (rest made)))
+        (t
           (let* ((flag-br (find :flags (getf host :branches) :key #'second))
                  (br (if flag-br (first flag-br) :branch))
                  (set (and (getf host :has-flags-p)
-                           (cdr (host-spellings host (predicate-spellings host pred width) width t))))
+                           (cdr (host-spellings host (predicate-spellings pred width (getf host :gpr-width)) width t))))
                  (cc (car (last set)))
                  (own (mentions-p pred '(carry-out borrow-out add-overflow sub-overflow)))
                  ;; do the codes of a sum or a difference of WIDTH bits answer every predicate?
                  (sum-cc (and (getf host :unified-cc-p) (member width (getf host :hw-carry-widths)))))
-            (cond ((and (not (getf host :has-flags-p)) (not own) (member (car pred) '(= /=)) (not (eql (third pred) 0)))
-                   ;; no branch compares two registers: a zero test of their exclusive or
-                   (let ((c (host-cover host `(wrap ,width (logxor ,(second pred) ,(third pred))) width)))
-                     (multiple-value-bind (n names) (host-branch host `(,(car pred) (:reg a) 0) width)
-                       (values (+ n (host-count host (car c))) (append (cdr c) names)))))
-                  ((or (not (getf host :has-flags-p)) (and own (not sum-cc)))
-                   (let ((c (host-spellings host (predicate-spellings host pred width) width t)))
+            (cond ((or (not (getf host :has-flags-p)) (and own (not sum-cc)))
+                   (let ((c (host-spellings host (predicate-spellings pred width (getf host :gpr-width)) width t)))
                      (when c
                        (multiple-value-bind (n names) (if (equal pred '(/= (:reg a) 0))
                                                           (values 1 (list br))
@@ -208,44 +232,13 @@
                                                       `(wrap ,width (+ (:reg a) (:reg b))))
                                                      (t `(wrap ,width (- (:reg a) (:reg b)))))
                                           width)))
-                       (values (1+ (host-count host (car c))) (append (cdr c) (list br))))))))))
+                       (values (1+ (host-count host (car c))) (append (cdr c) (list br)))))))))))
 
-  (defun flag-formulas (flag w)
-    "spellings of FLAG of W-bit (:reg r), the sum of (:reg a) and (:reg b): what materialising it costs a host"
-    (let* ((r '(:reg r)) (a '(:reg a)) (b '(:reg b))
-           (m (1- (ash 1 w)))
-           (n (symbol-name flag)))
-      (flet ((is (&rest names) (member n names :test #'string=)))
-        (cond ((is "ZF" "Z") (list `(b2i (= ,r 0))))
-              ((is "SF" "N") (list `(bit-at ,r ,(1- w))))
-              ((is "CF" "C") (list `(b2i (< ,r ,a))
-                                   `(bit-at (logior (logand ,a ,b) (logand (logior ,a ,b) (logxor ,r ,m))) ,(1- w))))
-              ((is "OF" "V") (list `(bit-at (logand (logxor ,a ,r) (logxor ,b ,r)) ,(1- w))))
-              ((is "AF") (list `(bit-at (logxor ,a ,b ,r) 4)))
-              ((is "PF") (let* ((q `(logxor (wrap 8 ,r) (ash (wrap 8 ,r) -4)))
-                                (p `(logxor ,q (ash ,q -2)))
-                                (bit `(logand (logxor ,p (ash ,p -1)) 1)))
-                           (list `(logxor ,bit 1) `(b2i (= ,bit 0))
-                                 ;; the parity of a nibble, a bit of #x9669 for an even one
-                                 `(logand (ash #x9669 (- (logand ,q 15))) 1))))
-              (t (error "flagfuse: no formula for flag ~A" flag))))))
-
-  (defun predicate-spellings (host pred w)
-    "(b2i PRED) of W-bit operands, and, where HOST's registers are wider, an unsigned order as the borrow of their
-     difference and a signed one as the order of the operands shifted to the register's top"
-    (let ((b `(b2i ,pred)) (gpr (getf host :gpr-width)))
-      (cond ((or (>= w gpr) (not (member (car pred) '(< >= <= >)))) (list b))
-            ((some (lambda (x) (and (consp x) (eq (car x) 'sext))) (cdr pred))
-             (list b `(b2i (,(car pred)
-                            ,@(mapcar (lambda (x)
-                                        (if (and (consp x) (eq (car x) 'sext))
-                                            `(sext ,gpr (wrap ,gpr (ash ,(third x) ,(- gpr w))))
-                                            x))
-                                      (cdr pred))))))
-            ((member (car pred) '(< >=))
-             (let ((bit `(bit-at (wrap ,(1+ w) (- ,(second pred) ,(third pred))) ,w)))
-               (list b (if (eq (car pred) '<) bit `(logxor 1 ,bit)))))
-            (t (list b)))))
+  (defun software-carry-extra (host sw w)
+    "what SW, the cover of a high half with its carry computed, costs over the plain sum of the high half and
+     the low sum, the producer's own instruction"
+    (let ((plain (car (host-cover host `(wrap ,w (+ (:reg c) (:reg d))) w))))
+      (max 0 (- (host-count host (car sw)) (host-count host plain) 1))))
 
   (defun flag-atom-name (atom)
     "Canonical flag field symbol (in :isel) of ATOM (:flag R f [i]), or nil."
@@ -605,74 +598,6 @@
              (if hit (cdr hit) expr)))
           (t (cons (car expr) (mapcar (lambda (sub) (subst-flag-exprs sub flag-writes)) (cdr expr))))))
 
-  (defun normalize-bool-expr (expr)
-    "Normalize a boolean predicate expression into (b2i pred) for SAT equivalence."
-    (cond ((and (consp expr) (eq (car expr) 'b2i)) expr)
-          ((and (consp expr) (eq (car expr) 'if) (= (length expr) 4)
-                (eql (third expr) 1) (eql (fourth expr) 0))
-           `(b2i ,(second expr)))
-          (t `(b2i ,expr))))
-
-  (defun flag-fusion-candidates (w lhs rhs &optional res)
-    "Universal ordered list of (kind . canonical-predicate-expr) candidates at width W
-     over producer operands LHS, RHS and optional result RES. Ordered simplest-first
-     so the SAT-verified matcher always selects the cleanest canonical form."
-    (let* ((ua (and lhs `(wrap ,w ,lhs)))
-           (ub (and rhs `(wrap ,w ,rhs)))
-           (sa (and ua `(sext ,w ,ua)))
-           (sb (and ub `(sext ,w ,ub)))
-           (ur (and res `(wrap ,w ,res)))
-           (sr (and ur `(sext ,w ,ur)))
-           (same-op (and lhs rhs (equal lhs rhs)))
-           (out nil))
-      (flet ((add (kind pred) (push (cons kind pred) out)))
-        ;; 1. Simplest zero/sign tests on result or self-operand (e.g. TEST a,a; JZ -> (= a 0))
-        (when ur
-          (add :res-eq0 `(= ,ur 0))
-          (add :res-ne0 `(/= ,ur 0))
-          (add :res-lt0 `(< ,sr 0))
-          (add :res-ge0 `(>= ,sr 0)))
-        (when (and ua (or same-op (null ub)))
-          (add :self-eq0 `(= ,ua 0))
-          (add :self-ne0 `(/= ,ua 0))
-          (add :self-lt0 `(< ,sa 0))
-          (add :self-ge0 `(>= ,sa 0)))
-        ;; 2. Direct binary equality and signed/unsigned comparisons
-        (when (and ua ub (not same-op))
-          (add :eq `(= ,ua ,ub))
-          (add :ne `(/= ,ua ,ub))
-          (add :slt `(< ,sa ,sb))
-          (add :sge `(>= ,sa ,sb))
-          (add :sle `(<= ,sa ,sb))
-          (add :sgt `(> ,sa ,sb))
-          (add :ult `(< ,ua ,ub))
-          (add :uge `(>= ,ua ,ub))
-          (add :ule `(<= ,ua ,ub))
-          (add :ugt `(> ,ua ,ub))
-          ;; 3. Bitwise AND test predicates (TEST a, b; JZ/JNZ/JS/JNS)
-          (let ((ab `(logand ,ua ,ub)))
-            (add :and-eq0 `(= ,ab 0))
-            (add :and-ne0 `(/= ,ab 0))
-            (add :and-lt0 `(< (sext ,w ,ab) 0))
-            (add :and-ge0 `(>= (sext ,w ,ab) 0)))
-          ;; 4. A sum's carry: the result is below an operand (RHS: the result overwrites LHS where they share one)
-          (when ur
-            (add :sum-lt `(< ,ur ,ub))
-            (add :sum-ge `(>= ,ur ,ub)))
-          ;; 5. Direct carry / borrow / overflow predicates
-          (add :carry1 `(= (carry-out ,w ,ua ,ub) 1))
-          (add :carry0 `(= (carry-out ,w ,ua ,ub) 0))
-          (add :borrow1 `(= (borrow-out ,w ,ua ,ub) 1))
-          (add :borrow0 `(= (borrow-out ,w ,ua ,ub) 0))
-          (add :add-ov1 `(= (add-overflow ,w ,ua ,ub) 1))
-          (add :add-ov0 `(= (add-overflow ,w ,ua ,ub) 0))
-          (add :sub-ov1 `(= (sub-overflow ,w ,ua ,ub) 1))
-          (add :sub-ov0 `(= (sub-overflow ,w ,ua ,ub) 0)))
-        ;; 6. Constant predicates (e.g. TEST; JC -> false, CLC; BCC -> true)
-        (add :const-true '(= 0 0))
-        (add :const-false '(= 0 1)))
-      (nreverse out)))
-
   (defun collect-proof-leaves (expr fields)
     "Collect unique (:reg ...) and field-symbol leaves in EXPR for quick sample filtering."
     (let ((regs (expr-reg-leaves expr))
@@ -848,21 +773,19 @@
                     (chain (and hw-p (find-host-carry-chain (host-carry-chains (getf host :name))
                                                             (if is-sub :sub :add) w nil)))
                     ;; without a chain: the carry in a register, then added: what that costs over the two sums
-                    ;; (a narrower operation's operands are zero-extended, so a host priced in whole registers
-                    ;; takes them; one with no whole-register add, the 6600, in the operation's width)
+                    ;; (the sum before its shift in whole registers where the host adds them, the operands being
+                    ;; zero-extended; one with no whole-register add, the 6600, in one bit over the operation's)
                     (sw (and (not chain)
-                             (flet ((spell (n m)
-                                      `(wrap ,n (,(if is-sub '- '+) (:reg c) (:reg d)
+                             (flet ((spell (m)
+                                      `(wrap ,w (,(if is-sub '- '+) (:reg c) (:reg d)
                                                  ,(cond ((>= w gpr-w)
                                                          (if is-sub
                                                              '(b2i (< (:reg a) (:reg b)))
                                                              `(b2i (< (wrap ,w (+ (:reg a) (:reg b))) (:reg a)))))
                                                         (is-sub `(bit-at (wrap ,m (- (:reg a) (:reg b))) ,(1- m)))
                                                         (t `(ash (wrap ,m (+ (:reg a) (:reg b))) ,(- w))))))))
-                               (let ((narrow (if (< w gpr-w) (1+ w) w)))
-                                 (or (host-cover host (spell (if (< w gpr-w) gpr-w w) (if (< w gpr-w) gpr-w w))
-                                                 (if (< w gpr-w) gpr-w w) t)
-                                     (host-cover host (spell w narrow) w))))))
+                               (or (and (< w gpr-w) (host-cover host (spell gpr-w) w t))
+                                   (host-cover host (spell (if (< w gpr-w) (1+ w) w)) w)))))
                     (host-ops (if chain (list (getf chain :lo-op) (getf chain :hi-op)) (cdr sw)))
                     (proof (if verify
                                (prove-flag-expr-same composed-hi host-hi-expr
@@ -878,7 +801,7 @@
                           :host-ops host-ops
                           :derived-chain (and chain host-ops)
                           ;; a chain's halves are the two operations' own; without one, what SW costs over them
-                          :extra-cost (if chain 0 (max 0 (- (host-count host (car sw)) 2)))
+                          :extra-cost (if chain 0 (software-carry-extra host sw w))
                           :eliminates-producer nil
                           :proved t
                           :proof proof)))))
@@ -1221,7 +1144,7 @@
                                     names))))))
            (t (host-branch host (subst '(:reg a) '(:reg r) pred :test #'equal) w))))
         (:fused-setcc
-         (let ((c (host-spellings host (predicate-spellings host pred w) w t)))
+         (let ((c (host-spellings host (predicate-spellings pred w (getf host :gpr-width)) w t)))
            (and c (values (host-count host (car c)) (cdr c)))))
         (:fused-cmov
          ;; a select, or on a host with none the flag's mask (branchsel.lisp)

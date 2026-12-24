@@ -98,6 +98,14 @@
         (assert-ff (and (= (getf rv64 :gpr-width) 64) (not (getf rv64 :has-flags-p))) "RV64 model mismatch")
         (assert-ff (and (= (getf c60 :gpr-width) 60) (not (getf c60 :has-flags-p))) "CDC 6600 model mismatch")
         (assert-ff (and (= (getf x86 :gpr-width) 64) (getf x86 :has-flags-p)) "x86-64 model mismatch")
+;; a 32-bit add and a sum's high half in 64-bit registers: the 6600's range rewrites are loaded beside
+        ;; them, and applied below themselves without end these covers overflowed the evaluator (ranged.lisp)
+        (flet ((cost (expr)
+                 (with-isel-host ((isel-host :ppc))
+                   (let ((*uwidth-leaf* (lambda (x) (and (consp x) (eq (car x) :reg) 32))))
+                     (values (cover (simp expr) :i64 nil (make-hash-table :test 'equal)))))))
+          (let ((got (list (cost '(wrap 32 (+ (:reg c) (:reg d)))) (cost '(ash (+ (:reg a) (:reg b)) -32)))))
+            (assert-ff (equal got '(2 2)) "PPU covers of a 32-bit sum and its high half ~S" got)))
 
         ;;; ====================================================================
         ;;; 2. SAT-Proved Lazy Flag Materialisation Matrix (x86-64, 6502, A64)
@@ -195,8 +203,8 @@
                      "CMP64;SETL on PPU failed"))
         (let ((r (record-opt "x86 CMP64; CMOVL" 'isa.x86::x86
                              '((:form isa.x86::cmp.r/m64.r64) (:form isa.x86::cmovl.r64.r/m64)) ppu)))
-          ;; the PPU's description has no select the cover uses: the compare's mask
-          (assert-ff (and (< 2 (getf r :optimized-insns) 8)
+          ;; the PPE has no select instruction (isel): the compare's mask
+          (assert-ff (and (= (getf r :optimized-insns) 7)
                           (eq (getf (first (getf r :fused-pairs)) :fusion-kind) :fused-cmov))
                      "CMP64;CMOVL on PPU failed"))
         ;; 64-bit hardware carry chain: ADDC + ADDE (2 insns total!)
@@ -352,14 +360,14 @@
                      "6502 CMP;BEQ on CDC 6600 failed"))
         (let ((r (record-opt "6502 CMP; BCC" 'isa.m6502::mos6502
                              '(isa.m6502::cmp-imm isa.m6502::bcc-rel) c60 :static-flags d0)))
-          ;; an unsigned order of 6600 registers: no branch compares them, so the borrow is computed
-          (assert-ff (and (< (getf r :optimized-insns) (getf r :liveness-only-insns))
+          ;; an unsigned order of bytes in 6600 registers: the sign of their difference, and a branch on it
+          (assert-ff (and (= (getf r :optimized-insns) 2)
                           (eq (getf (first (getf r :fused-pairs)) :pred-kind) :ult))
                      "6502 CMP;BCC on CDC 6600 expected :ult"))
         (let ((r (record-opt "6502 CMP; BCS" 'isa.m6502::mos6502
                              '(isa.m6502::cmp-imm isa.m6502::bcs-rel) c60 :static-flags d0)))
-          ;; an unsigned order of 6600 registers: no branch compares them, so the borrow is computed
-          (assert-ff (and (< (getf r :optimized-insns) (getf r :liveness-only-insns))
+          ;; an unsigned order of bytes in 6600 registers: the sign of their difference, and a branch on it
+          (assert-ff (and (= (getf r :optimized-insns) 2)
                           (eq (getf (first (getf r :fused-pairs)) :pred-kind) :uge))
                      "6502 CMP;BCS on CDC 6600 expected :uge"))
         (let ((r (record-opt "6502 LDA; BNE" 'isa.m6502::mos6502
@@ -380,7 +388,7 @@
                      "6502 CLC;ADC;BNE on CDC 6600 expected 2 fused pairs, 2 insns"))
         (let ((r (record-opt "6502 ADC; ADC (carry chain)" 'isa.m6502::mos6502
                              '(isa.m6502::adc-imm isa.m6502::adc-imm) c60 :static-flags d0)))
-          (assert-ff (and (= (length (getf r :fused-pairs)) 1)
+          (assert-ff (and (= (getf r :optimized-insns) 5)
                           (eq (getf (first (getf r :fused-pairs)) :fusion-kind) :fused-sw-carry-chain))
                      "6502 ADC;ADC on CDC 6600 expected SW carry chain"))
 
