@@ -4,6 +4,7 @@
 # A machine lists dev/dev, dev/bus/isa and dev/audio/opl before it.
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
+    ${XSPE_CORE_COMMANDS}
     ${CMAKE_CURRENT_LIST_DIR}/dsp.lisp
     ${XSPE_CORE_DEVREG}
     ${CMAKE_CURRENT_LIST_DIR}/mixer.lisp

@@ -21,39 +21,10 @@
 ;;;;         before the SB16)
 ;;;;   2xFh  read: the SB16's acknowledge of the 16-bit IRQ
 ;;;;
-;;;; The commands (parameter bytes in brackets), each refused by name before
-;;;; the version that has it:
-;;;;
-;;;;   10h [v]        direct DAC: V is the output until the next
-;;;;   14h [lo hi]    8-bit single-cycle DMA, LEN + 1 bytes, the IRQ at the end
-;;;;   1Ch            8-bit auto-initialised DMA, blocks of 48h's size (2.01)
-;;;;   16h 17h 74h 75h 76h 77h [lo hi]
-;;;;                  2-, 4- and 2.6-bit ADPCM (the odd ones read a reference
-;;;;                  byte first); 1Fh 7Dh 7Fh their auto-initialised forms
-;;;;   20h 24h 2Ch 98h 99h, Bxh Cxh with bit 3: input; there is no input
-;;;;                  device: the DMA writes silence at the rate (counted)
-;;;;   38h [b]        MIDI out of a byte (to the MPU's MIDI out path)
-;;;;   40h [tc]       the time constant: 1000000 / (256 - TC) Hz
-;;;;   41h 42h [hi lo] the SB16's output and input rate in Hz
-;;;;   48h [lo hi]    the auto-initialised block's size - 1
-;;;;   80h [lo hi]    silence for LEN + 1 samples, then the 8-bit IRQ
-;;;;   90h 91h        high-speed 8-bit DMA, auto-initialised and single (2.01)
-;;;;   Bxh Cxh [mode lo hi]  the SB16's 16-bit (Bx, its 16-bit channel) and
-;;;;                  8-bit (Cx) DMA: bit 2 auto-initialise, bit 3 input; the
-;;;;                  mode's bit 4 signed, bit 5 stereo; LEN + 1 samples (a
-;;;;                  stereo frame is two)
-;;;;   D0h D4h D5h D6h  pause and continue 8-bit and 16-bit DMA
-;;;;   D1h D3h D8h    speaker on, off, its status (FFh, 00h); on the SB16 the
-;;;;                  speaker does not mute the DMA's output
-;;;;   D9h DAh        the 16-bit and 8-bit auto-initialised DMA ends at the
-;;;;                  end of its block
-;;;;   E0h [b]        answers B's complement; E1h the version, two bytes
-;;;;   E3h            the SB16's copyright string, then 0
-;;;;   E4h [b] E8h    the test register written and read
-;;;;   F2h F3h        an 8-bit and a 16-bit IRQ at once
-;;;;
-;;;; A command not in the list (the ASP's 0xh, E2h's DMA identification,
-;;;; MIDI's read modes 30h-37h) is refused once by its number.
+;;;; The commands are declared below (SB-DSP), each with its parameter bytes; one is refused by name before the version
+;;;; that has it. There is no input device: an input transfer writes silence at the rate (counted). On the SB16 the
+;;;; speaker does not mute the DMA's output. A command not declared (the ASP's 0xh, E2h's DMA identification, MIDI's
+;;;; read modes 30h-37h) is refused once by its number.
 ;;;;
 ;;;; Time: the DSP takes a sample (a frame of a stereo SB16 transfer) at each
 ;;;; tick of its rate, from the time the rate was set or the DMA started
@@ -363,23 +334,6 @@
   (declare (type sb b))
   (case (sb-version b) (1 #x105) (2 #x201) (3 #x300) (4 #x302) (t #x405)))
 
-(defun cmd-args (b c)
-  "the parameter bytes of command C, or 255: not this DSP's command"
-  (declare (type sb b) (type u32 c))
-  (let ((v (sb-version b)))
-    (declare (type u32 v))
-    (cond ((or (= c #x10) (= c #x38) (= c #x40) (= c #xE0) (= c #xE4)) 1)
-          ((or (= c #x14) (= c #x16) (= c #x17) (= c #x24) (= c #x74) (= c #x75) (= c #x76) (= c #x77) (= c #x80)) 2)
-          ((or (= c #x48)) (if (>= v +sb-v2+) 2 255))
-          ((or (= c #x41) (= c #x42)) (if (= v +sb-16+) 2 255))
-          ((and (>= c #xB0) (<= c #xCF)) (if (= v +sb-16+) 3 255))
-          ((or (= c #x1C) (= c #x1F) (= c #x2C) (= c #x7D) (= c #x7F) (= c #x90) (= c #x91) (= c #x98) (= c #x99))
-           (if (>= v +sb-v2+) 0 255))
-          ((or (= c #x20) (= c #xD0) (= c #xD1) (= c #xD3) (= c #xD4) (= c #xD8) (= c #xDA) (= c #xE1) (= c #xE8)
-               (= c #xF2)) 0)
-          ((or (= c #xD5) (= c #xD6) (= c #xD9) (= c #xE3) (= c #xF3) (= c #x45) (= c #x47)) (if (= v +sb-16+) 0 255))
-          (t 254))))
-
 (defun start8 (b now fmt len auto out)
   "the 8-bit DMA started: FMT, LEN + 1 samples (or bytes of ADPCM), auto-initialised or not, output or input"
   (declare (type sb b) (type u64 now) (type u32 fmt auto out) (type s32 len))
@@ -418,62 +372,96 @@
                  :initial-contents '(67 79 80 89 82 73 71 72 84 32 40 67 41 32 67 82 69 65 84 73 86 69 32 84 69 67 72 78 79 76 79 71 89 32 76 84 68 44 32 49 57 57 50 46)))
 (declaim (type (simple-array (unsigned-byte 8) (44)) *sb-copyright*))
 
-(defun dsp-exec (b dma now)
-  "the command SB-CMD with its parameter bytes SB-ARGS"
-  (declare (type sb b) (type isadma dma) (type u64 now))
-  (let* ((c (sb-cmd b)) (a0 (aref (sb-args b) 0)) (a1 (aref (sb-args b) 1)) (a2 (aref (sb-args b) 2))
-         (len01 (logior a0 (ash a1 8))))
-    (declare (type u32 c a0 a1 a2 len01))
-    (cond
-      ((= c #x10) (put-mono b (u8-s16 a0)))
-      ((= c #x14) (start8 b now +f-u8+ len01 0 1))
-      ((= c #x91) (start8 b now +f-u8+ (sb-block b) 0 1))
-      ((or (= c #x1C) (= c #x90)) (start8 b now +f-u8+ (sb-block b) 1 1))
-      ((= c #x24) (start8 b now +f-u8+ len01 0 0))
-      ((= c #x99) (start8 b now +f-u8+ (sb-block b) 0 0))
-      ((or (= c #x2C) (= c #x98)) (start8 b now +f-u8+ (sb-block b) 1 0))
-      ((= c #x20) (rq-put b #x80))
-      ((or (= c #x74) (= c #x75)) (start-adpcm b dma now +f-adpcm4+ len01 0 (logand c 1)))
-      ((or (= c #x76) (= c #x77)) (start-adpcm b dma now +f-adpcm26+ len01 0 (logand c 1)))
-      ((or (= c #x16) (= c #x17)) (start-adpcm b dma now +f-adpcm2+ len01 0 (logand c 1)))
-      ((= c #x7D) (start-adpcm b dma now +f-adpcm4+ (sb-block b) 1 1))
-      ((= c #x7F) (start-adpcm b dma now +f-adpcm26+ (sb-block b) 1 1))
-      ((= c #x1F) (start-adpcm b dma now +f-adpcm2+ (sb-block b) 1 1))
-      ((= c #x38) (midi-out b a0))
-      ((= c #x40)
-       (setf (sb-rate b) (floor 1000000 (- 256 a0)))
-       (dsp-retime b now))
-      ((= c #x41) (setf (sb-rate b) (max 5000 (min 45000 (logior (ash a0 8) a1)))) (dsp-retime b now))
-      ((= c #x42) nil)                                   ; the input rate: no input device
-      ((= c #x48) (setf (sb-block b) len01))
-      ((= c #x80) (setf (sb-silence b) len01) (dsp-retime b now))
-      ((and (>= c #xB0) (<= c #xCF))
-       (let ((auto (ldb (byte 1 2) c)) (out (- 1 (ldb (byte 1 3) c))) (signed (ldb (byte 1 4) a0))
-             (stereo (ldb (byte 1 5) a0)) (len (logior a1 (ash a2 8))))
-         (declare (type u32 auto out signed stereo len))
-         (if (< c #xC0)
-             (start16 b now signed stereo len auto out)
-             (start8 b now (+ (if (= signed 1) 1 0) (if (= stereo 1) 2 0)) len auto out))))
-      ((= c #xD0) (setf (sb-pause8 b) 1))
-      ((= c #xD4) (setf (sb-pause8 b) 0))
-      ((= c #xD5) (setf (sb-pause16 b) 1))
-      ((= c #xD6) (setf (sb-pause16 b) 0))
-      ((= c #xD1) (setf (sb-speaker b) 1))
-      ((= c #xD3) (setf (sb-speaker b) 0))
-      ((= c #xD8) (rq-put b (if (= (sb-speaker b) 1) #xFF 0)))
-      ((= c #xD9) (setf (sb-exit16 b) 1))
-      ((= c #xDA) (setf (sb-exit8 b) 1))
-      ((= c #x45) (setf (sb-exit8 b) 0))
-      ((= c #x47) (setf (sb-exit16 b) 0))
-      ((= c #xE0) (rq-put b (logxor a0 #xFF)))
-      ((= c #xE1) (let ((w (dsp-version-word b))) (declare (type u32 w)) (rq-put b (ash w -8)) (rq-put b (logand w #xFF))))
-      ((= c #xE3) (dotimes (k 44) (rq-put b (aref *sb-copyright* k))) (rq-put b 0))
-      ((= c #xE4) (setf (sb-test b) a0))
-      ((= c #xE8) (rq-put b (sb-test b)))
-      ((= c #xF2) (setf (sb-irq8 b) 1))
-      ((= c #xF3) (setf (sb-irq16 b) 1))
-      (t nil)))
+;;; ---- the command set ------------------------------------------------------------------------------------
+;;; A command byte and its parameter bytes, a 16-bit one the low byte first (41h's and 42h's rate the high one).
+
+(defun sb-time-constant (b now tc)
+  (declare (type sb b) (type u64 now) (type u32 tc))
+  (setf (sb-rate b) (floor 1000000 (- 256 tc)))
+  (dsp-retime b now))
+
+(defun sb-silent (b now len)
+  (declare (type sb b) (type u64 now) (type u32 len))
+  (setf (sb-silence b) len)
+  (dsp-retime b now))
+
+(defcommands sb-dsp
+  :width 8 :order :le :state (sb b) :with ((dma isadma) (now u64)) :items ((k) (aref (sb-args b) (- k 1)))
+  :word (sb-cmd b) :left (sb-need b) :at (sb-nargs b) :item byte
+  :unknown ((sb-refuse b 0 insn))
+  :doc "the Sound Blaster's DSP commands")
+
+;; a command that the DSP has from version SINCE on; before it the byte is refused, and takes nothing
+(defmacro sb-since (since name opcode operands (&rest options) &body body)
+  `(progn
+     (definsn sb-dsp ,name ,(format nil "~A ~A" opcode operands)
+       ,@options (:when (>= (sb-version b) ,since))
+       ,@body)
+     (definsn sb-dsp ,(intern (format nil "~A-REFUSED" name)) ,opcode (:doc "not in this model's DSP")
+       (sb-refuse b 1 insn))))
+
+;; all models
+(definsn sb-dsp direct-dac "00010000 v:8" (:doc "10h: V is the output until the next") (put-mono b (u8-s16 v)))
+(definsn sb-dsp dma-8 "00010100 length:16" (:doc "14h: 8-bit single-cycle DMA, LENGTH + 1 bytes")
+  (start8 b now +f-u8+ length 0 1))
+(definsn sb-dsp dma-8-input "00100100 length:16" (:doc "24h") (start8 b now +f-u8+ length 0 0))
+(definsn sb-dsp adpcm-4 "0111010 ref:1 length:16" (:doc "74h, 75h: with REF a reference byte first")
+  (start-adpcm b dma now +f-adpcm4+ length 0 ref))
+(definsn sb-dsp adpcm-26 "0111011 ref:1 length:16" (:doc "76h, 77h") (start-adpcm b dma now +f-adpcm26+ length 0 ref))
+(definsn sb-dsp adpcm-2 "0001011 ref:1 length:16" (:doc "16h, 17h") (start-adpcm b dma now +f-adpcm2+ length 0 ref))
+(definsn sb-dsp direct-adc "00100000" (:doc "20h") (rq-put b #x80))
+(definsn sb-dsp midi-write "00111000 v:8" (:doc "38h: a byte out of the MPU's MIDI path") (midi-out b v))
+(definsn sb-dsp time-constant "01000000 tc:8" (:doc "40h: 1000000 / (256 - TC) Hz") (sb-time-constant b now tc))
+(definsn sb-dsp silence "10000000 length:16" (:doc "80h: silence for LENGTH + 1 samples, then the 8-bit IRQ")
+  (sb-silent b now length))
+(definsn sb-dsp pause-8 "11010000" (:doc "D0h") (setf (sb-pause8 b) 1))
+(definsn sb-dsp continue-8 "11010100" (:doc "D4h") (setf (sb-pause8 b) 0))
+(definsn sb-dsp speaker-on "11010001" (:doc "D1h") (setf (sb-speaker b) 1))
+(definsn sb-dsp speaker-off "11010011" (:doc "D3h") (setf (sb-speaker b) 0))
+(definsn sb-dsp speaker-status "11011000" (:doc "D8h") (rq-put b (if (= (sb-speaker b) 1) #xFF 0)))
+(definsn sb-dsp exit-auto-8 "11011010" (:doc "DAh: the 8-bit auto-initialised DMA ends with its block")
+  (setf (sb-exit8 b) 1))
+(definsn sb-dsp identify "11100000 v:8" (:doc "E0h: V's complement") (rq-put b (logxor v #xFF)))
+(definsn sb-dsp version "11100001" (:doc "E1h: two bytes")
+  (let ((w (dsp-version-word b))) (declare (type u32 w)) (rq-put b (ash w -8)) (rq-put b (logand w #xFF))))
+(definsn sb-dsp write-test "11100100 v:8" (:doc "E4h") (setf (sb-test b) v))
+(definsn sb-dsp read-test "11101000" (:doc "E8h") (rq-put b (sb-test b)))
+(definsn sb-dsp irq-8 "11110010" (:doc "F2h") (setf (sb-irq8 b) 1))
+
+;; from the SB 2.0 on
+(sb-since +sb-v2+ block-size "01001000" "length:16" ((:doc "48h: the auto-initialised block's size - 1"))
+  (setf (sb-block b) length))
+(sb-since +sb-v2+ dma-8-auto "00011100" "" ((:doc "1Ch")) (start8 b now +f-u8+ (sb-block b) 1 1))
+(sb-since +sb-v2+ dma-8-high-auto "10010000" "" ((:doc "90h")) (start8 b now +f-u8+ (sb-block b) 1 1))
+(sb-since +sb-v2+ dma-8-high "10010001" "" ((:doc "91h")) (start8 b now +f-u8+ (sb-block b) 0 1))
+(sb-since +sb-v2+ input-auto "00101100" "" ((:doc "2Ch")) (start8 b now +f-u8+ (sb-block b) 1 0))
+(sb-since +sb-v2+ input-high-auto "10011000" "" ((:doc "98h")) (start8 b now +f-u8+ (sb-block b) 1 0))
+(sb-since +sb-v2+ input-high "10011001" "" ((:doc "99h")) (start8 b now +f-u8+ (sb-block b) 0 0))
+(sb-since +sb-v2+ adpcm-4-auto "01111101" "" ((:doc "7Dh")) (start-adpcm b dma now +f-adpcm4+ (sb-block b) 1 1))
+(sb-since +sb-v2+ adpcm-26-auto "01111111" "" ((:doc "7Fh")) (start-adpcm b dma now +f-adpcm26+ (sb-block b) 1 1))
+(sb-since +sb-v2+ adpcm-2-auto "00011111" "" ((:doc "1Fh")) (start-adpcm b dma now +f-adpcm2+ (sb-block b) 1 1))
+
+;; the SB16's
+(sb-since +sb-16+ output-rate "01000001" "hi:8 lo:8" ((:doc "41h: the output rate in Hz"))
+  (setf (sb-rate b) (max 5000 (min 45000 (logior (ash hi 8) lo))))
+  (dsp-retime b now))
+(sb-since +sb-16+ input-rate "01000010" "-------- --------" ((:doc "42h: the input rate; there is no input device"))
   nil)
+(sb-since +sb-16+ dma-16 "1011 in:1 auto:1 --" "-- stereo:1 signed:1 ---- length:16"
+    ((:doc "Bxh: 16-bit DMA on the 16-bit channel, LENGTH + 1 samples (a stereo frame is two)"))
+  (start16 b now signed stereo length auto (- 1 in)))
+(sb-since +sb-16+ dma-8-16 "1100 in:1 auto:1 --" "-- stereo:1 signed:1 ---- length:16" ((:doc "Cxh: 8-bit DMA"))
+  (start8 b now (+ (if (= signed 1) 1 0) (if (= stereo 1) 2 0)) length auto (- 1 in)))
+(sb-since +sb-16+ pause-16 "11010101" "" ((:doc "D5h")) (setf (sb-pause16 b) 1))
+(sb-since +sb-16+ continue-16 "11010110" "" ((:doc "D6h")) (setf (sb-pause16 b) 0))
+(sb-since +sb-16+ exit-auto-16 "11011001" "" ((:doc "D9h")) (setf (sb-exit16 b) 1))
+(sb-since +sb-16+ continue-auto-8 "01000101" "" ((:doc "45h")) (setf (sb-exit8 b) 0))
+(sb-since +sb-16+ continue-auto-16 "01000111" "" ((:doc "47h")) (setf (sb-exit16 b) 0))
+(sb-since +sb-16+ copyright "11100011" "" ((:doc "E3h: the copyright string, then 0"))
+  (dotimes (k 44) (rq-put b (aref *sb-copyright* k)))
+  (rq-put b 0))
+(sb-since +sb-16+ irq-16 "11110011" "" ((:doc "F3h")) (setf (sb-irq16 b) 1))
+(define-commands sb-dsp :take sb-dsp-take)
 
 (defun dsp-reset (b)
   "the DSP's reset: transfers stopped, the queue emptied, AAh to read"
@@ -487,14 +475,5 @@
 (defun dsp-write (b dma now v)
   "a byte V written to 2xCh: a command or its next parameter"
   (declare (type sb b) (type isadma dma) (type u64 now) (type u32 v))
-  (if (> (sb-need b) 0)
-      (progn
-        (setf (aref (sb-args b) (sb-nargs b)) (logand v #xFF) (sb-nargs b) (+ (sb-nargs b) 1) (sb-need b) (- (sb-need b) 1))
-        (when (= (sb-need b) 0) (dsp-exec b dma now)))
-      (let ((n (cmd-args b (logand v #xFF))))
-        (declare (type u32 n))
-        (cond ((= n 254) (sb-refuse b 0 v))
-              ((= n 255) (sb-refuse b 1 v))
-              (t (setf (sb-cmd b) (logand v #xFF) (sb-nargs b) 0 (sb-need b) n)
-                 (when (= n 0) (dsp-exec b dma now))))))
+  (sb-dsp-take b dma now (logand v #xFF))
   nil)
