@@ -803,11 +803,12 @@ typedef struct spec {
 	lt **plt;  /* parameter types */
 	lt *ret;
 	char *cname;
-	int state; /* 0 new, 1 lowering, 2 done */
-	int ret_used_while_lowering;
-	int iters;      /* iterations of lower_spec done (a BOT return after one is real) */
-	int redo;       /* a callee lowered inside this iteration took its unknown return */
-	int provisional; /* lowered with the unknown return of an outer spec in progress */
+	int state; /* 0 new, 1 lowering its body, 2 done, 3 lowered, in a cycle of calls still open */
+	int ret_used_while_lowering; /* this pass used the spec's own return */
+	int unknown;    /* this pass used a return that no pass has found yet */
+	int iters;      /* passes of lower_body done */
+	int index, low; /* the order of discovery, and the least it reaches by calls (Tarjan) */
+	struct spec *below; /* the stack of specs not done */
 	uint32_t id;    /* from 1: its entries' owner in the type store */
 	char *code;
 	char *proto;
@@ -1835,6 +1836,8 @@ static char *conv(fctx *c, cv v, lt *t, L form)
 	(void)c;
 	if (!t)
 		ctil_error(form, "no runtime type");
+	if (t->k == LT_BOT)
+		return "0"; /* into a variable of unknown type (declare_bound) */
 	if (v.t && v.t->k == LT_BOT)
 		return fmt("((%s)0)", lt_ctype(t));
 	switch (t->k) {
@@ -1932,6 +1935,15 @@ static char *conv(fctx *c, cv v, lt *t, L form)
 	default:
 		ctil_error(form, "value of type %s cannot be stored", lt_str(t));
 	}
+}
+
+/* declare a variable NAME of type T bound to V. T unknown (a recursive call's return that no pass has
+ * found yet): the variable stays of unknown type, so that no type made up for it reaches another; the C
+ * of this pass is not kept */
+static void declare_bound(fctx *c, const char *name, lt *t, cv v, L form)
+{
+	lt *st = t->k == LT_BOT ? lt_int(0, 1) : t;
+	emit(c, "%s %s = %s;", lt_ctype(st), name, conv(c, v, st, form));
 }
 
 /* materialise v into a temporary (when a later operand has side effects) */
@@ -3795,9 +3807,7 @@ static cv lw_let(fctx *c, L form, int seq)
 						store_join(c, form, syms[i], t);
 					t = lt_clamp(t);
 				}
-				if (t->k == LT_BOT && (c->changed || (c->sp && c->sp->provisional)))
-					t = lt_int(0, 1); /* a recursive call's result, not known yet: a later pass has it */
-				if (t->k == LT_NONE || t->k == LT_BOT)
+				if (t->k == LT_NONE || (t->k == LT_BOT && !c->changed && !(c->sp && c->sp->unknown)))
 					ctil_error(form, "cannot infer a runtime type for %s", SYM_NAME(syms[i]));
 				v = bind_local(c, syms[i], t, dt != ABSENT, form);
 				if (t->k == LT_NIL)
@@ -3807,7 +3817,7 @@ static cv lw_let(fctx *c, L form, int seq)
 				if (CONSP(CAR(b)))
 					v->ep_name = gpu_epoch_of_form(c, car(CDR(CAR(b))), c->fenv);
 				note_const(c, v, CONSP(CAR(b)) ? car(CDR(CAR(b))) : NIL, form);
-				emit(c, "%s %s = %s;", lt_ctype(t), v->c, conv(c, vals[i], t, form));
+				declare_bound(c, v->c, t, vals[i], form);
 			}
 		}
 		if (!seq)
@@ -3828,16 +3838,14 @@ static cv lw_let(fctx *c, L form, int seq)
 				}
 				if (t->k == LT_NIL)
 					t = lt_k(LT_BOOL);
-				if (t->k == LT_BOT && (c->changed || (c->sp && c->sp->provisional)))
-					t = lt_int(0, 1); /* a recursive call's result, not known yet: a later pass has it */
-				if (t->k == LT_NONE || t->k == LT_BOT)
+				if (t->k == LT_NONE || (t->k == LT_BOT && !c->changed && !(c->sp && c->sp->unknown)))
 					ctil_error(form, "cannot infer a runtime type for %s", SYM_NAME(syms[i]));
 				v = bind_local(c, syms[i], t, dt != ABSENT, form);
 				if (indep_is_memo_arr(c, inits[i], c->fenv))
 					v->memo_arr = 1;
 				v->ep_name = gpu_epoch_of_form(c, inits[i], c->fenv);
 				note_const(c, v, inits[i], form);
-				emit(c, "%s %s = %s;", lt_ctype(t), v->c, conv(c, vals[i], t, form));
+				declare_bound(c, v->c, t, vals[i], form);
 			}
 	}
 	r = lw_progn(c, body, want);
@@ -4277,7 +4285,7 @@ static cv lw_return_from(fctx *c, L form)
 			lt *st;
 			if (v.e && v.t->k != LT_NONE)
 				store_join(c, b->key, NIL, lt_clamp(v.t));
-			else
+			else if (!v.t || v.t->k != LT_BOT) /* a value not found yet says nothing of the block's type */
 				store_join(c, b->key, NIL, lt_k(LT_NONE));
 			st = store_get(c, b->key, NIL);
 			if (st && st->k != LT_NONE && st->k != LT_BOT && st->k != LT_NIL && v.e && v.t->k != LT_BOT)
@@ -4842,7 +4850,10 @@ static cv lw_call(fctx *c, L fsym, L argforms, L form)
 			iv k;
 			if (dt != ABSENT)
 				plt[i] = lt_parse(dt, form);
-			else {
+			else if (v[i].t && v[i].t->k == LT_BOT && c->sp && c->sp->unknown) {
+				/* an argument of a type not found yet: nor is the callee's return */
+				return CV("0", lt_k(LT_BOT));
+			} else {
 				if (!v[i].t || v[i].t->k == LT_NONE || v[i].t->k == LT_BOT)
 					ctil_error(form, "argument %d of %s has no runtime value", i + 1, SYM_NAME(fsym));
 				plt[i] = lt_storage(lt_clamp(v[i].t->k == LT_NIL ? lt_k(LT_BOOL) : v[i].t));
@@ -4863,6 +4874,8 @@ static cv lw_call(fctx *c, L fsym, L argforms, L form)
 	s = get_spec(fsym, fn, plt, n, form);
 	if (s->state == 0)
 		lower_spec(s);
+	if (c->sp && s->state != 2 && s->low < c->sp->low)
+		c->sp->low = s->low; /* the caller is in the callee's cycle */
 	if (pf_cur) {
 		/* the facts: the call, and what the callee does (none known yet while it is being lowered) */
 		pf_add(PF_CALL, 1);
@@ -4878,29 +4891,13 @@ static cv lw_call(fctx *c, L fsym, L argforms, L form)
 			sb_add(&b, conv(c, v[i], plt[i], form));
 		}
 		sb_add(&b, ")");
-		if (s->state == 1) {
+		if (s == c->sp)
 			s->ret_used_while_lowering = 1;
-			if (!s->ret || s->ret->k == LT_BOT) {
-				if (s == c->sp)
-					c->changed = 1;  /* recursion: this spec's next iteration knows it */
-				else if (s->iters == 0) {
-					/* mutual recursion: an outer spec in progress, its return not
-					 * known yet. Iterating this one cannot learn it; the outer one
-					 * iterates again and lowers this one again then. */
-					s->redo = 1;
-					if (c->sp)
-						c->sp->provisional = 1;
-				}
-				emit(c, "%s;", sb_take(&b));
-				return CV("0", lt_k(LT_BOT));
-			}
-		}
-		if (s->ret && s->ret->k == LT_BOT && s->provisional) {
-			/* a callee left provisional (it called an outer spec in progress, mutual
-			 * recursion through it): its return is not known yet, nor this caller's,
-			 * which is lowered again with it */
+		if (s->state != 2 && s->ret->k == LT_BOT) {
+			/* recursion: no pass has found this return yet. A later one has it: this
+			 * spec's next pass, or the next round of its cycle (lower_spec) */
 			if (c->sp)
-				c->sp->provisional = 1;
+				c->sp->unknown = 1;
 			emit(c, "%s;", sb_take(&b));
 			return CV("0", lt_k(LT_BOT));
 		}
@@ -10869,9 +10866,12 @@ static spec *get_spec(L sym, L fn, lt **plt, int n, L form)
 	return s;
 }
 
-static void lower_spec(spec *s)
+/* lower S's body until its own types settle, with the returns found so far of the specs it calls:
+ * 1 when its return is not the one found before */
+static int lower_body(spec *s)
 {
 	int iter;
+	lt *before = s->ret;
 	L params = FN_PARAMS(s->fn), body;
 	L save_pkg = code_pkg;
 	const char *save_fn = lowering_fn;
@@ -10908,8 +10908,7 @@ static void lower_spec(spec *s)
 		c.sp = s;
 		c.fenv = FN_FENV(s->fn);
 		s->ret_used_while_lowering = 0;
-		s->redo = 0;
-		s->provisional = 0;
+		s->unknown = 0;
 		for (i = 0, p = params; i < s->nargs; i++, p = CDR(p)) {
 			lt *pt = s->plt[i];
 			int assigned = 0;
@@ -10941,7 +10940,7 @@ static void lower_spec(spec *s)
 		if (r.e && r.t->k != LT_NONE && r.t->k != LT_BOT && ret->k != LT_NONE && ret->k != LT_NIL)
 			emit(&c, "return %s;", conv(&c, r, ret, s->fn));
 		{
-			int changed = c.changed || (s->ret_used_while_lowering && !lt_same(ret, s->ret)) || s->redo;
+			int changed = c.changed || (s->ret_used_while_lowering && !lt_same(ret, s->ret));
 			s->iters++;
 			s->ret = ret;
 			if (changed) {
@@ -10964,11 +10963,7 @@ static void lower_spec(spec *s)
 	}
 	if (iter == 32)
 		ctil_error(s->fn, "types of %s do not settle", SYM_NAME(s->sym));
-	if (s->ret->k == LT_BOT && !s->provisional)
-		s->ret = lt_k(LT_NONE);
-	/* lowered with an outer spec's unknown return: lowered again at its next call
-	 * (the outer spec's next iteration) or at the end (lower_pending) */
-	s->state = s->provisional ? 0 : 2;
+	s->state = 3;
 	code_pkg = save_pkg;
 	lowering_fn = save_fn;
 	par_out = save_par;
@@ -10978,6 +10973,45 @@ static void lower_spec(spec *s)
 	pf_depth = save_pfd;
 	pf_mult = save_pfm;
 	pf_const_next = save_pfc;
+	return !lt_same(before, s->ret);
+}
+
+/* Lower S, and with it each spec it reaches that is not done. The return types of the specs of one
+ * cycle of calls follow from one another, so none is done before all are: the cycles are the call
+ * graph's strongly connected components (R. Tarjan, "Depth-first search and linear graph algorithms",
+ * SIAM J. Comput. 1(2), 1972) *(unverified: from memory)*, found as the calls are met. The first spec
+ * of a cycle lowers all of it again, in rounds, until no return changes and no spec joins it. */
+static void lower_spec(spec *s)
+{
+	static spec *top; /* the specs not done, the last found first */
+	static int found;
+	spec *m, *first;
+	int round, changed;
+	s->index = s->low = ++found;
+	s->below = top;
+	top = s;
+	lower_body(s);
+	if (s->low < s->index)
+		return; /* in the cycle of a spec found before it */
+	if (top != s) {
+		for (round = 0;; round++) {
+			if (round == 32)
+				ctil_error(s->fn, "types of %s do not settle", SYM_NAME(s->sym));
+			changed = 0;
+			first = top;
+			for (m = first; m != s->below; m = m->below)
+				changed |= lower_body(m);
+			if (!changed && top == first)
+				break;
+		}
+	}
+	do {
+		m = top;
+		top = m->below;
+		m->state = 2;
+		if (m->ret->k == LT_BOT)
+			m->ret = lt_k(LT_NONE); /* no pass found a value: it never returns */
+	} while (m != s);
 }
 
 /* ---- globals and data ------------------------------------------------------------- */
@@ -12703,17 +12737,6 @@ void lower_program(FILE *out, const char *resolutes, const char *engine)
 		if (sp->state == 0)
 			lower_spec(sp);
 		esyms[k] = sym, ecnames[k] = cname, esps[k] = sp, eplts[k] = plt;
-	}
-	/* specs left provisional (state 0) are lowered again, now that what they call is known */
-	for (;;) {
-		spec *q;
-		for (q = specs; q && q->state != 0; q = q->next)
-			;
-		if (!q)
-			break;
-		lower_spec(q);
-		if (q->state == 0)
-			ctil_error(q->fn, "types of %s do not settle", SYM_NAME(q->sym));
 	}
 	/* Ensure every DEFINE-HOST-VAR global is typed and emitted so C resolutes can link against it. */
 	if (!engine) {

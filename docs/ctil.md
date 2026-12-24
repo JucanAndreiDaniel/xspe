@@ -666,6 +666,12 @@ package `CORE` (or `CL-USER`).
   the C would have two storages, so that a write to one would not be seen in the other. A macro that names the
   place is the way to write it: `(defmacro the-inner () '(outer-i *o*))` (`tests/reject/gshare*.lisp`,
   `tests/lower/gplace.lisp`).
+* A function's return type is found by lowering it. The functions of a cycle of
+  calls (a strongly connected component of the call graph: Tarjan, SIAM J.
+  Comput. 1(2), 1972, *(unverified: from memory)*) are
+  lowered again, all of them, until no return in the cycle changes
+  (`lower_spec`, `lower.c`; `tests/lower/mutrec.lisp`). A return not found yet
+  has no type: ctil makes none up for it.
 * The types of `let` variables and `block` results grow to a fixpoint. A
   variable that keeps growing is widened to 64 (or 128) bits and frozen.
   Expansions are memoised per form, so each pass sees the same forms.

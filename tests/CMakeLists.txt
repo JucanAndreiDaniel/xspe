@@ -1766,6 +1766,8 @@ add_test(NAME lower_vmapfuse_c
 xspe_lower_test(dropeff ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/dropeff.lisp)
 # an IF whose branches both leave the code around it (a RETURN, a RETURN-FROM): no void result variable (lower_ifbot)
 xspe_lower_test(ifbot ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/ifbot.lisp)
+# functions that call one another keep their values: a cycle's returns are solved together (lower_mutrec)
+xspe_lower_test(mutrec ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/mutrec.lisp)
 # an IF with one branch an endless LOOP left only by RETURN-FROM: the other branch's value kept (lower_loopbot)
 xspe_lower_test(loopbot ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/loopbot.lisp)
 # a comparison whose answer its own types already settle is folded, which keeps the
