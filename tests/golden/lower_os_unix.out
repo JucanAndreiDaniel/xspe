@@ -1,0 +1,21 @@
+write: hi-> 2 (host flags 000000)
+exit_group: 1 7
+-> 3 (host flags 001101)
+-> 3 (host flags 001101)
+-> 3 (host flags 001101)
+-> 3 (host flags 000100)
+linux-x86-64: call fork (57) is declared but not served
+-> -38 (host flags 000000)
+linux-x86-64: call socket (41) is not described
+-> -38 (host flags 000000)
+linux-i386: call mmap (90) is refused: takes a pointer to its six arguments (old_mmap)
+-> -38 (host flags 000000)
+unix: open flags 10000 are not described
+-> -22 (host flags 000000)
+freebsd-x86-64: no call number 4095
+-> -78 (host flags 000000)
+linux-o32: call mmap (4090) is declared but not served
+-> -89 (host flags 000000)
+word FFFFFFFFFFFFFFF7 flag 0
+word 0000000000000009 flag 1
+word 0000000000000009 flag 1

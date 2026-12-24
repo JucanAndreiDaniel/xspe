@@ -1442,6 +1442,7 @@ foreach(area
         sys/ps4
         sys/ps5
         os/orbis
+        os/unix
         sys/ps3
         os/horizon
         sys/ounce

@@ -143,6 +143,7 @@
 * [The archives of the GUI (tools/dist)](#the-archives-of-the-gui-toolsdist)
 * [The cross-bar GUI (tools/gui/xmb.c)](#the-cross-bar-gui-toolsguixmbc)
 * [Where state goes (tools/state)](#where-state-goes-toolsstate)
+* [Unix and POSIX systems (src/os/unix, src/os/linux, src/os/freebsd)](#unix-and-posix-systems-srcosunix-srcoslinux-srcosfreebsd)
 
 xspe cites its sources. **Rule:** every fact, algorithm or table taken
 from somewhere else is cited here, and the code or document that uses it
@@ -10229,6 +10230,26 @@ code is never translated or copied. Cite the file and the commit.
   (cpmfile.json `gcc-testsuite`, its SHA-512, that of the release's
   `sha512.sum`; fetched 2026-12-24). GPL-3.0-or-later. Test data only: never
   in git, and no code from it in xspe (tests/xcc/torture.cmake).
+
+## Unix and POSIX systems (src/os/unix, src/os/linux, src/os/freebsd)
+
+- **[OSGEN-LINUX]** The Linux kernel, tag v6.12 (commit adc218676eef25575469234709c2d87185ca223a), read
+  2026-12-24. GPL-2.0-only; the UAPI headers and tables GPL-2.0 WITH Linux-syscall-note. Read for facts only:
+  `syscall*.tbl` (numbers and names), the `Makefile.asm-headers` and `Makefile.syscalls` ABI lists, the constant
+  values of the UAPI `errno`, `fcntl`, `mman` and `signal` headers (tools/osgen writes them as src/os/linux/gen,
+  in xspe's own form; no text of the kernel is in the tree), and the layouts of `struct stat` (`arch/x86` and
+  `asm-generic` `stat.h`, src/os/linux/struct.lisp). Each file's URL and SHA-512 are in cpmfile.json
+  (`osgen-linux:*`).
+- **[OSGEN-FREEBSD]** The FreeBSD Project. freebsd-src, release/15.0.0 (commit
+  7aedc8de6446ad5a10d553b926423c689f0a3363), read 2026-12-24. BSD-3-Clause (the headers, whose notices are in
+  src/os/freebsd/gen) and the tree's BSD licence (`sys/kern/syscalls.master`): the numbers, names, argument counts
+  and constants, and the layout of `sys/sys/stat.h` (src/os/freebsd/struct.lisp). Each file's URL and SHA-512 are
+  in cpmfile.json (`osgen-freebsd:*`).
+- **[FREEBSDTRAP]** freebsd-src at the same commit, BSD-2-Clause, facts only: `cpu_fetch_syscall_args` and
+  `cpu_set_syscall_retval` of `sys/amd64/amd64/{trap,vm_machdep}.c` and `sys/arm64/arm64/{trap,vm_machdep}.c`
+  (the registers of a system call, the carry flag and the errno).
+- **[MANSYSCALL]** Linux man-pages 6.20 (2026-02-02), syscall(2), "Architecture calling conventions":
+  https://man7.org/linux/man-pages/man2/syscall.2.html, read 2026-12-24. Facts only.
 
 ## Where state goes (tools/state)
 
