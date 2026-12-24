@@ -158,10 +158,8 @@
     (setf (aref (avr-r cpu) (+ base i)) (logand (ash v (* -8 (- 7 i))) #xFF)))
   nil)
 
-(defun avr-des-round (cpu k)
-  "Execute one AVR XMEGA DES round K (0..15) in place on r0..r7 (data) and r8..r15 (key)."
-  (declare (type avr cpu) (type (unsigned-byte 8) k))
-  (let* ((dec (/= (bit-at (avr-sreg cpu) 5) 0))
+(defavr des (:asm "des" k) (:doc "Data Encryption Standard Round")
+  (let* ((dec (/= (bit-at (reg sreg) 5) 0))
          (data (avr-des-read64 cpu 0))
          (key (avr-des-read64 cpu 8)))
     (declare (type (unsigned-byte 64) data key))
@@ -191,6 +189,3 @@
                       (logior (ash r 32) new-r))))
         (avr-des-write64 cpu 0 out)
         (avr-des-write64 cpu 8 cd)))))
-
-(defavr des (:asm "des" k) (:doc "Data Encryption Standard Round")
-  (avr-des-round cpu k))

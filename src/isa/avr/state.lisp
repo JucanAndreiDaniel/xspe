@@ -87,44 +87,41 @@
 
 ;;; ---- I/O and data memory accessors ----------------------------------------
 
-(defun avr-io-read (cpu io-addr)
+(defsemantics avr avr-io-read ((io-addr (unsigned-byte 8)))
   "Read 8-bit I/O register IO-ADDR (0..63)."
-  (declare (type avr cpu) (type (unsigned-byte 8) io-addr))
   (let ((a (logand io-addr #x3F)))
     (case a
-      (#x38 (avr-rampd cpu))
-      (#x39 (avr-rampx cpu))
-      (#x3A (avr-rampy cpu))
-      (#x3B (avr-rampz cpu))
-      (#x3C (avr-eind cpu))
-      (#x3D (bit-field (avr-sp cpu) 0 8))
-      (#x3E (bit-field (avr-sp cpu) 8 8))
-      (#x3F (avr-sreg cpu))
+      (#x38 (reg rampd))
+      (#x39 (reg rampx))
+      (#x3A (reg rampy))
+      (#x3B (reg rampz))
+      (#x3C (reg eind))
+      (#x3D (bit-field (reg sp) 0 8))
+      (#x3E (bit-field (reg sp) 8 8))
+      (#x3F (reg sreg))
       (t (with-isa (avr)
            (mem 8 (+ +avr-data-base+
                      (feature-case (:tiny a) (t (+ #x20 a))))))))))
 
-(defun avr-io-write (cpu io-addr val)
+(defsemantics avr avr-io-write ((io-addr (unsigned-byte 8)) (val (unsigned-byte 8)))
   "Write 8-bit I/O register IO-ADDR (0..63)."
-  (declare (type avr cpu) (type (unsigned-byte 8) io-addr) (type (unsigned-byte 8) val))
   (let ((a (logand io-addr #x3F)) (v (wrap 8 val)))
     (case a
-      (#x38 (setf (avr-rampd cpu) v))
-      (#x39 (setf (avr-rampx cpu) v))
-      (#x3A (setf (avr-rampy cpu) v))
-      (#x3B (setf (avr-rampz cpu) v))
-      (#x3C (setf (avr-eind cpu) v))
-      (#x3D (setf (avr-sp cpu) (logior (logand (avr-sp cpu) #xFF00) v)))
-      (#x3E (setf (avr-sp cpu) (logior (ash v 8) (logand (avr-sp cpu) #x00FF))))
-      (#x3F (setf (avr-sreg cpu) v))
+      (#x38 (set-reg rampd v))
+      (#x39 (set-reg rampx v))
+      (#x3A (set-reg rampy v))
+      (#x3B (set-reg rampz v))
+      (#x3C (set-reg eind v))
+      (#x3D (set-reg sp (logior (logand (reg sp) #xFF00) v)))
+      (#x3E (set-reg sp (logior (ash v 8) (logand (reg sp) #x00FF))))
+      (#x3F (set-reg sreg v))
       (t (with-isa (avr)
            (set-mem 8 (+ +avr-data-base+
                          (feature-case (:tiny a) (t (+ #x20 a)))) v)))))
   nil)
 
-(defun avr-data-read (cpu addr)
+(defsemantics avr avr-data-read ((addr (unsigned-byte 32)))
   "Read 8-bit value from AVR data address space."
-  (declare (type avr cpu) (type (unsigned-byte 32) addr))
   (with-isa (avr)
     (let ((a (logand addr #xFFFFFF)))
       (feature-case
@@ -133,13 +130,12 @@
              (avr-io-read cpu (wrap 8 a))
              (mem 8 (+ +avr-data-base+ a))))
         (t
-         (cond ((< a #x20) (aref (avr-r cpu) a))
+         (cond ((< a #x20) (reg gpr a))
                ((< a #x60) (avr-io-read cpu (wrap 8 (- a #x20))))
                (t (mem 8 (+ +avr-data-base+ a)))))))))
 
-(defun avr-data-write (cpu addr val)
+(defsemantics avr avr-data-write ((addr (unsigned-byte 32)) (val (unsigned-byte 8)))
   "Write 8-bit value to AVR data address space."
-  (declare (type avr cpu) (type (unsigned-byte 32) addr) (type (unsigned-byte 8) val))
   (with-isa (avr)
     (let ((a (logand addr #xFFFFFF)) (v (wrap 8 val)))
       (feature-case
@@ -148,7 +144,7 @@
              (avr-io-write cpu (wrap 8 a) v)
              (set-mem 8 (+ +avr-data-base+ a) v)))
         (t
-         (cond ((< a #x20) (setf (aref (avr-r cpu) a) v))
+         (cond ((< a #x20) (set-reg gpr a v))
                ((< a #x60) (avr-io-write cpu (wrap 8 (- a #x20)) v))
                (t (set-mem 8 (+ +avr-data-base+ a) v)))))))
   nil)
@@ -194,9 +190,8 @@
       (t nil)))
   nil)
 
-(defun avr-pop-pc (cpu)
+(defsemantics avr avr-pop-pc ()
   "Pop return word address from stack (high byte first, [AVRISAM] RET/RETI)."
-  (declare (type avr cpu))
   (with-isa (avr)
     (feature-case
       (:eind
