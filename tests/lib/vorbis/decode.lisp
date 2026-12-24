@@ -7,8 +7,11 @@
 ;;;; - cut N FILE: that line for the file without its last N bytes;
 ;;;; - fuzz SEED FILE ROUNDS: each round changes bytes of a copy of the file
 ;;;;   (chosen by xorshift from SEED), puts the pages' CRCs right again so
-;;;;   that the decoder sees the change, and decodes it. Every round must
-;;;;   end: a trap or a loop fails the test.
+;;;;   that the decoder sees the change, and decodes it.
+;;;; Every stream must end: a trap, or more faults than a stream of the tests
+;;;; can hold, fails. With guard.lisp before the decoder (vorbis_fuzz), an
+;;;; access outside the file, the packet or the samples fails too, and so does
+;;;; a floor with more posts than its row of the tables holds.
 
 (in-package :lib.vorbis)
 
@@ -16,6 +19,7 @@
 (defconstant +t-out+ #x20000000)       ; wide
 (defconstant +t-cap+ #x1000000)
 (defconstant +t-max+ 8192)
+(defconstant +t-faults+ 1000)          ; each one passes over a page or a packet, and no stream here has as many
 
 (declaim (type vorbis-ogg *vs*))
 (defparameter *vs* (make-vorbis-ogg))
@@ -40,10 +44,42 @@
     (setq *at* (- *stage-top* (* 64 (ceiling size 64))) *size* size)
     size))
 
-(defun decode-all (mode)
-  "decode the file at *AT* -> the samples a channel; MODE 0 writes f32, 1 s16, 2 nothing"
-  (declare (type u32 mode))
-  (let ((r (vorbis-ogg-open *vs* *at* *size* +t-packet+ +t-cap+))
+(defmacro guarded (&rest body)
+  "BODY in the build that has guard.lisp, else nothing"
+  (when (fboundp 'guard-access) `(progn ,@body)))
+
+(defun fail (what)
+  "the test fails: say WHAT"
+  (host-write-string what) (host-newline)
+  (host-exit-status 1))
+
+(defun check-floors ()
+  "a floor 1 with a post past its row writes over the next floor's: 7.2.2 allows 65"
+  (let ((fl (vd-floors (vog-dec *vs*))))
+    (dotimes (f (fl-count fl))
+      (when (and (= (aref (fl-type fl) f) 1) (> (aref (fl-posts fl) f) +vb-posts+))
+        (fail "a floor has more posts than its row holds")))))
+
+(defun decode-next (max format)
+  "VORBIS-OGG-DECODE, and what it wrote is what it says"
+  (declare (type u32 max format))
+  (guarded (setq *guard-out* +t-out+ *guard-written* 0))
+  (let ((links (vog-links *vs*))
+        (n (vorbis-ogg-decode *vs* +t-out+ max format)))
+    (declare (type u32 links) (type s32 n))
+    (guarded
+     (unless (= *guard-written* (* (max n 0) (vorbis-channels (vog-dec *vs*)) (if (= format +vorbis-s16+) 2 4)))
+       (fail "the samples written are not as many as VORBIS-DECODE says")))
+    (when (and (> n 0) (> n max)) (fail "more samples than the buffer holds"))
+    (unless (= links (vog-links *vs*)) (check-floors))
+    n))
+
+(defun decode-all (mode max cap)
+  "decode the file at *AT* through a packet buffer of CAP bytes and a sample buffer of MAX -> the samples a
+channel; MODE 0 writes f32, 1 s16, 2 nothing"
+  (declare (type u32 mode max cap))
+  (guarded (setq *guard-file* *at* *guard-file-size* *size*))
+  (let ((r (vorbis-ogg-open *vs* *at* *size* +t-packet+ cap))
         (total 0)
         (faults 0)
         (buf (stage-alloc (* +t-max+ 8 4))))
@@ -52,13 +88,14 @@
       (when (= mode 3)
         (host-write-string "refused: ") (host-write-udec (- r)) (host-newline))
       (return-from decode-all 0))
+    (check-floors)
     (loop
-      (let ((n (vorbis-ogg-decode *vs* +t-out+ +t-max+ (if (= mode 1) +vorbis-s16+ +vorbis-f32+))))
+      (let ((n (decode-next max (if (= mode 1) +vorbis-s16+ +vorbis-f32+))))
         (declare (type s32 n))
         (cond ((= n +vorbis-end+) (return))
               ((< n 0)
                (incf faults)
-               (when (> faults 1000) (return)))
+               (when (> faults +t-faults+) (fail "the stream does not end") (return)))
               (t
                (incf total n)
                (when (< mode 2)
@@ -129,9 +166,11 @@
             (declare (type u32 at))
             (mem-write 8 at (logxor (mem-read 8 at) (ash 1 (rnd 8)))))))
       (when (= (rnd 8) 0) (setq *size* (+ 27 (rnd (- size 27)))))   ; cut short
+      (guarded (setq *guard-file* *at* *guard-file-size* *size*))
       (fix-crcs)
       (setq *stage-top* top)
-      (incf decoded (decode-all 2)))
+      ;; some rounds have too little room for a packet or for its samples
+      (incf decoded (decode-all 2 (if (= (rnd 4) 0) (rnd +t-max+) +t-max+) (if (= (rnd 8) 0) (rnd 4096) +t-cap+))))
     (host-write-udec rounds) (host-write-string " changed streams decoded to their end, ")
     (host-write-udec decoded) (host-write-string " samples") (host-newline)))
 
@@ -148,9 +187,9 @@
           ((and (= c 99) (= c1 117))               ; cut
            (when (> (load-file 2) 0)
              (decf *size* (min *size* (arg-number 1)))
-             (decode-all 3)))
+             (decode-all 3 +t-max+ +t-cap+)))
           ((> (load-file 1) 0)
-           (decode-all (cond ((= c 102) 0) ((= c 115) 1) (t 3)))))))
+           (decode-all (cond ((= c 102) 0) ((= c 115) 1) (t 3)) +t-max+ +t-cap+)))))
 
 (define-entry main "main" ()
   (host-wmem-reserve 39)

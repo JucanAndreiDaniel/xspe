@@ -92,6 +92,6 @@ tests do not compare such a chunk. The 16-bit output rounds half to even, satura
 |---|---|---|
 | `vorbis_units` | the transform against its direct sum, the codewords of 3.2.1, VQ, the lines of floor 1, each refusal, the position rules, the Ogg reader | |
 | `vorbis_random` | 400 streams of `gen.py` (random setups and packets) against libvorbis | Python, libvorbis, libogg |
-| `vorbis_fuzz` | changed streams end without a trap | Python |
+| `vorbis_fuzz` | streams with changed bits, and with header fields at an edge (0, 1, the largest, one off), end without a trap; each access of the file, the packet and the samples is inside it (`guard.lisp`) | Python |
 | `vorbis_encoded` | streams of libvorbis's encoder, and their chain, against libvorbis | ffmpeg, libvorbis |
 | `vorbis_fate` | FFmpeg's FATE samples: counts, libvorbis, FATE's 16-bit PCM within 1 | `-DXSPE_VORBIS_VECTORS=ON` |

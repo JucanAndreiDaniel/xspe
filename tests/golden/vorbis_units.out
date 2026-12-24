@@ -77,6 +77,28 @@ setup fault 9: -9
 setup fault 10: -10
 setup fault 11: -11
 setup fault 12: -3
+floor 0, two books: 0
+  order 0: -8
+  rate 0: -8
+  bark map of 0: -8
+  amplitude of 33 bits: -8
+  a book that is not there: -8
+  a book without values: -8
+floor 1, two books: 0
+  a master book that is not there: -8
+  66 posts: -8
+residue, more classes than its class book tells apart: -9
+  a good one with two books again: 0
+  a book that is not there: -9
+  a book without values: -9
+  a partition that is not a whole number of vectors: -9
+mapping, a channel coupled to itself: -10
+  a magnitude channel that is not there: -10
+  an angle channel that is not there: -10
+  a submap that is not there: -10
+  a floor that is not there: -10
+  a residue that is not there: -10
+mode, a mapping that is not there: -11
 the setup header cut at any byte is refused ok
 audio before the headers: -2
 an empty packet: -12

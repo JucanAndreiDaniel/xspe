@@ -211,8 +211,111 @@
   (put 0 1) (put (if (= fault 11) 1 0) 16) (put 0 16) (put 0 8)
   (put (if (= fault 12) 0 1) 1))
 
+;; a setup header of its own for each condition of the floors, residues, mappings and modes that SETUP-PACKET's
+;; floor 1 and mono mapping cannot break. Without the condition the packet is a good one
+
+(defun put-book (lookup)
+  "a codebook of 4 entries of 2 bits with dimension 2; LOOKUP 1: with a value mapping"
+  (declare (type u32 lookup))
+  (put #x564342 24) (put 2 16) (put 4 24) (put 0 1) (put 0 1)
+  (dotimes (i 4) (put 1 5))
+  (put lookup 4)
+  (when (= lookup 1)
+    (put 0 32) (put (logior (ash 787 21) 1) 32) (put 3 4) (put 0 1) (put 0 4) (put 1 4)))
+
+(defun put-floor0 (fault book)
+  (declare (type u32 fault book))
+  (put 0 16)
+  (put (if (= fault 1) 0 2) 8) (put (if (= fault 2) 0 8000) 16) (put (if (= fault 3) 0 64) 16)
+  (put (if (= fault 4) 33 8) 6) (put 20 8)
+  (put 0 4) (put book 8))
+
+(defun put-floor1 (fault)
+  "fault 7: a master book that is not there; 8: 66 posts, all different"
+  (declare (type u32 fault))
+  (put 1 16)
+  (let ((parts (if (= fault 8) 8 1)) (dim (if (= fault 8) 8 2)))
+    (declare (type u32 parts dim))
+    (put parts 5) (dotimes (i parts) (put 0 4))
+    (put (- dim 1) 3) (put (if (= fault 7) 1 0) 2)
+    (when (= fault 7) (put 9 8) (put 1 8))
+    (put 1 8)
+    (put 0 2) (put 7 4)
+    (dotimes (i (* parts dim)) (put (+ i 1) 7))))
+
+(defun put-residue (fault book)
+  "fault 9: 3 classes need 9 entries of the class book of dimension 2, which has 4; 12: a partition of 15"
+  (declare (type u32 fault book))
+  (let ((classes (if (= fault 9) 3 1)))
+    (declare (type u32 classes))
+    (put 1 16)
+    (put 0 24) (put 30 24) (put (if (= fault 12) 14 15) 24) (put (- classes 1) 6) (put 0 8)
+    (dotimes (i classes) (put 1 3) (put 0 1))
+    (dotimes (i classes) (put book 8))))
+
+(defun put-mapping (fault)
+  "three channels in two submaps, the first coupled to the second"
+  (declare (type u32 fault))
+  (put 0 16)
+  (put 1 1) (put 1 4)
+  (put 1 1) (put 0 8)
+  (put (case fault (13 1) (14 3) (otherwise 0)) 2) (put (if (= fault 15) 3 1) 2)
+  (put 0 2)
+  (dotimes (i 3) (put (if (and (= fault 16) (= i 2)) 2 1) 4))
+  (put 0 8) (put 0 8) (put 0 8)
+  (put 0 8) (put (if (= fault 17) 1 0) 8) (put (if (= fault 18) 1 0) 8))
+
+(defun parts-packet (fault books lookup floor0 book)
+  "a setup header of BOOKS codebooks, the first with a value mapping and the others with one when LOOKUP is 1; a
+floor of type 0 (FLOOR0 1) or 1 and a residue, whose book is BOOK; a mapping and a mode. FAULT 0 is a good one"
+  (declare (type u32 fault books lookup floor0 book))
+  (head 5)
+  (put (- books 1) 8)
+  (dotimes (i books) (put-book (if (= i 0) 1 lookup)))
+  (put 0 6) (put 0 16)
+  (put 0 6) (if (= floor0 1) (put-floor0 fault book) (put-floor1 fault))
+  (put 0 6) (put-residue fault (if (= floor0 1) 0 book))
+  (put 0 6) (put-mapping fault)
+  (put 0 6) (put 0 1) (put 0 16) (put 0 16) (put (if (= fault 19) 1 0) 8)
+  (put 1 1))
+
 (defun feed ()
   (vorbis-header *vd* +w+ (size)))
+
+(defun parts (what fault books lookup floor0 book)
+  "say what the decoder makes of that header, for three channels"
+  (declare (type u32 fault books lookup floor0 book))
+  (vorbis-init *vd*)
+  (ident 0 3 8000 6 7 1) (feed)
+  (comment) (feed)
+  (parts-packet fault books lookup floor0 book)
+  (say-code what (feed)))
+
+(defun check-parts ()
+  ;; two books with a value mapping: the faults below that name a second book find it in the tables, though it is
+  ;; of the header before, and only its number can refuse it
+  (parts "floor 0, two books:" 0 2 1 1 1)
+  (parts "  order 0:" 1 1 1 1 0)
+  (parts "  rate 0:" 2 1 1 1 0)
+  (parts "  bark map of 0:" 3 1 1 1 0)
+  (parts "  amplitude of 33 bits:" 4 1 1 1 0)
+  (parts "  a book that is not there:" 5 1 1 1 1)
+  (parts "  a book without values:" 6 2 0 1 1)
+  (parts "floor 1, two books:" 0 2 1 0 1)
+  (parts "  a master book that is not there:" 7 1 1 0 0)
+  (parts "  66 posts:" 8 1 1 0 0)
+  (parts "residue, more classes than its class book tells apart:" 9 1 1 0 0)
+  (parts "  a good one with two books again:" 0 2 1 0 1)
+  (parts "  a book that is not there:" 10 1 1 0 1)
+  (parts "  a book without values:" 11 2 0 0 1)
+  (parts "  a partition that is not a whole number of vectors:" 12 1 1 0 0)
+  (parts "mapping, a channel coupled to itself:" 13 1 1 0 0)
+  (parts "  a magnitude channel that is not there:" 14 1 1 0 0)
+  (parts "  an angle channel that is not there:" 15 1 1 0 0)
+  (parts "  a submap that is not there:" 16 1 1 0 0)
+  (parts "  a floor that is not there:" 17 1 1 0 0)
+  (parts "  a residue that is not there:" 18 1 1 0 0)
+  (parts "mode, a mapping that is not there:" 19 1 1 0 0))
 
 (defun headers ()
   "the three good headers, mono with blocks of 64 and 128"
@@ -255,6 +358,7 @@
     (setup-packet (+ f 1))
     (host-write-string "setup fault ") (host-write-udec (+ f 1))
     (say-code ":" (feed)))
+  (check-parts)
   ;; the setup header cut at every byte before its end
   (let ((refused 0) (cuts 0))
     (declare (type u32 refused cuts))

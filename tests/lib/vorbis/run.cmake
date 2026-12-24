@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # decode.lisp lowered and compiled once, as lowcmp.cmake does it, then run on streams: MODE random (gen.py's seeds
 # FIRST to LAST) and encoded (ffmpeg's libvorbis) judge the samples with vbcmp against libvorbis; fuzz decodes
-# changed copies of gen.py's streams; fate decodes the FATE files (STREAMS, PCM: lists joined by "+"), whose lines of
-# counts are the golden file.
+# changed copies of gen.py's streams, and EDGES streams with headers at an edge; fate decodes the FATE files
+# (STREAMS, PCM: lists joined by "+"), whose lines of counts are the golden file.
 #
 # The tolerances. The samples are floats of full scale 1. libvorbis computes the same sums in another order (its own
 # MDCT, and where it is built so, -ffast-math), so the results differ by the rounding of single floats. A type 1
@@ -115,6 +115,30 @@ elseif(MODE STREQUAL "fuzz")
         decode(out "" fuzz ${seed} ${dir}/s.ogg 500)
         if(NOT out MATCHES "^500 changed streams decoded to their end")
             message(FATAL_ERROR "seed ${seed}: ${out}")
+        endif()
+    endforeach()
+    # headers at an edge: the refusals that a changed bit seldom reaches
+    execute_process(COMMAND ${PYTHON} -I ${GEN} ${FIRST} ${dir}/edge ${EDGES} ERROR_VARIABLE err RESULT_VARIABLE rc)
+    if(NOT rc EQUAL 0)
+        message(FATAL_ERROR "gen.py ${FIRST} ${EDGES} failed: ${err}")
+    endif()
+    math(EXPR last "${EDGES} - 1")
+    set(seen "")
+    foreach(i RANGE ${last})
+        decode(out "" info ${dir}/edge${i}.ogg)
+        if(out MATCHES "^refused: ([0-9]+)")
+            list(APPEND seen ${CMAKE_MATCH_1})
+        elseif(out MATCHES " samples, ")
+            list(APPEND seen decoded)
+        else()
+            message(FATAL_ERROR "edge${i}.ogg: ${out}")
+        endif()
+        file(REMOVE ${dir}/edge${i}.ogg)
+    endforeach()
+    # the codes of src/lib/vorbis/bits.lisp for a header, a version, a codebook, a floor, a residue, a mapping
+    foreach(want decoded 3 4 6 8 9 10)
+        if(NOT want IN_LIST seen)
+            message(FATAL_ERROR "none of the ${EDGES} streams with an edge gave ${want}")
         endif()
     endforeach()
     message(STATUS "${NAME}: every changed stream decoded to its end")
