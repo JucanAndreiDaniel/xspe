@@ -8,6 +8,7 @@
 ;;;;   81000000h..8101FFFFh  128 KiB Sprite RAM
 ;;;;   C2000000h..C203FFFFh  256 KiB Font ROM
 ;;;;   C2180000h..C2180FFFh  4 KiB CMOS NVRAM
+;;;;   C2200000h..C2200FFFh  the PCM's wave RAM, a bank of 4 KiB; the Marty's 24-bit bus has it at 00F80000h too
 ;;;;   FFFC0000h..FFFFFFFFh  256 KiB System ROM (including FFFE0000h trap page)
 
 (in-package :sys.towns)
@@ -43,6 +44,8 @@
      (aref *font-rom* (- pa +font-base+)))
     ((and (>= pa +cmos-base+) (< pa (+ +cmos-base+ +cmos-size+)))
      (aref *cmos* (- pa +cmos-base+)))
+    ((or (= (logand pa #xFFFFF000) +wave-base+) (= (logand pa #xFFFFF000) +wave-marty-base+))
+     (rf5c68-mem-read (logand pa #xFFF)))
     ((>= pa +sysrom-base+)
      (aref *sys-rom* (- pa +sysrom-base+)))
     (t
@@ -59,6 +62,9 @@
      (setf (aref *sram* (- pa +sram-base+)) v))
     ((and (>= pa +cmos-base+) (< pa (+ +cmos-base+ +cmos-size+)))
      (setf (aref *cmos* (- pa +cmos-base+)) v))
+    ((or (= (logand pa #xFFFFF000) +wave-base+) (= (logand pa #xFFFFF000) +wave-marty-base+))
+     (towns-audio-catch-up)
+     (rf5c68-mem-write (logand pa #xFFF) v))
     ((or (and (>= pa +font-base+) (< pa (+ +font-base+ +font-size+)))
          (>= pa +sysrom-base+))
      nil)

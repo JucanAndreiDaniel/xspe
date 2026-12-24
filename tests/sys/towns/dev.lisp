@@ -12,8 +12,23 @@
 (defun check (name ok)
   (unless ok
     (setq *fails* (+ *fails* 1))
-    (say 0 "FAIL " name))
+    (format t "FAIL ~A~%" name))
   nil)
+
+(defun pcm (reg v) (hw-port-out (+ #x04F0 reg) 8 v))
+
+(defun pcm-heard (frames)
+  "advance by FRAMES frames at 48 kHz -> how many times the left side came up through zero, and frames not zero"
+  (setq lib::*got* nil)
+  (let ((up 0) (loud 0) (low nil))
+    (setq *ticks* (+ *ticks* (floor (* frames +cpu-hz+) 48000)))
+    (towns-audio-catch-up)
+    (dolist (f (reverse lib::*got*))
+      (let ((l (car f)))
+        (unless (= (logand l #x7FFFFFFF) 0) (setq loud (+ loud 1)))
+        (cond ((logbitp 31 l) (setq low t))
+              ((and low (/= l 0)) (setq up (+ up 1) low nil)))))
+    (values up loud)))
 
 (defun run-tests ()
   (towns-reset)
@@ -86,8 +101,33 @@
     (check "mp-fmt" (= *image-fmt* 1))
     (check "mp-byte" (= (phys-read #x00010000 1) #x90)))
 
+  ;; 6. the PCM through the bus: a square of 32 samples, one a step of the chip's 8 MHz / 384, in the wave window
+  (towns-reset)
+  (pcm 7 #x80)                               ; on, wave bank 0
+  (dotimes (i 16)
+    (phys-write (+ +wave-base+ i) 1 #xD0)
+    (phys-write (+ +wave-marty-base+ 16 i) 1 #x50))
+  (check "wave-rw" (and (= (phys-read +wave-marty-base+ 1) #xD0) (= (phys-read (+ +wave-base+ 31) 1) #x50)))
+  (pcm 7 #xC0)                               ; voice 0
+  (pcm 0 #xFF) (pcm 1 #xFF) (pcm 2 0) (pcm 3 #x08) (pcm 4 0) (pcm 5 0) (pcm 6 0)
+  (pcm 8 #xFE)
+  (multiple-value-bind (up loud) (pcm-heard 4800)
+    (check "pcm-period" (<= 61 up 63))       ; 8000000 / 384 / 32 = 651 Hz over 4608 frames, the whole blocks
+    (check "pcm-heard" (> loud 4000)))
+  (pcm 0 0)
+  (pcm-heard 480)
+  (multiple-value-bind (up loud) (pcm-heard 480)
+    (declare (ignore up))
+    (check "pcm-volume-0" (= loud 0)))
+  (pcm 0 #xFF)
+  (pcm 4 32)                                 ; the loop goes to the FFh after the square: the voice stops there
+  (pcm-heard 480)
+  (multiple-value-bind (up loud) (pcm-heard 480)
+    (declare (ignore up))
+    (check "pcm-end" (= loud 0)))
+
   (check "zero-unmapped" (= (+ *unmapped-reads* *unmapped-writes* *port-unmapped*) 0))
-  (say 0 "towns_dev: " (udec *fails*) " failures")
+  (format t "towns_dev: ~D failures~%" *fails*)
   nil)
 
 (run-tests)

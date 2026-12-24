@@ -2,12 +2,12 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (defpackage :sys.towns
-  (:use :cl :core :lib :isa.i386)
+  (:use :cl :core :lib :isa.i386 :dev.audio.rf5c68)
   (:export
    ;; constants & memory map
    #:+cpu-hz+ #:+frame-hz+ #:+frame-ticks+
    #:+ram-size+ #:+vram-size+ #:+sram-size+ #:+font-size+ #:+sysrom-size+ #:+cmos-size+
-   #:+vram-base+ #:+sram-base+ #:+font-base+ #:+cmos-base+ #:+sysrom-base+
+   #:+vram-base+ #:+sram-base+ #:+font-base+ #:+cmos-base+ #:+sysrom-base+ #:+wave-base+ #:+wave-marty-base+
    #:+trap-base+ #:+trap-count+
    #:+screen-w+ #:+screen-h+ #:+screen-pixels+
    ;; scheduler & state
@@ -22,6 +22,8 @@
    #:*pal-r* #:*pal-g* #:*pal-b*
    #:grb555-to-xrgb8888 #:video-reset #:video-render #:video-fb-hash #:video-fb-pixel
    #:towns-size #:towns-screen-rgb #:towns-frame-hash #:towns-show #:towns-present-frame
+   ;; sound
+   #:towns-audio-catch-up #:towns-audio-power-on #:towns-sound-advance #:*audio-on* #:*audio-samples* #:*audio-nonzero*
    ;; hardware & I/O ports
    #:*pad1* #:*pad2* #:*power-off*
    #:hw-reset #:hw-port-in #:hw-port-out #:hw-set-pad

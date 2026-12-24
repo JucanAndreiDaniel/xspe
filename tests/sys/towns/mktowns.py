@@ -45,6 +45,25 @@ PROG = bytes([
 ])
 
 
+# "sound": a byte of the PCM's wave RAM (C2200100h) holds 5Ah for 30 frames, then 0; each frame copies it to 00020000h.
+# For tests/run/statesnd.cmake: the byte comes back with a state only if the chip is in it
+SOUND = bytes([
+    0xC6, 0x05, 0x00, 0x01, 0x20, 0xC2, 0x5A,      # MOV BYTE [C2200100h], 5Ah
+    0xB9, 0x1E, 0x00, 0x00, 0x00,                  # MOV ECX, 30
+    0xF4,                                          # HLT (to the next frame)
+    0xA0, 0x00, 0x01, 0x20, 0xC2,                  # MOV AL, [C2200100h]
+    0x0F, 0xB6, 0xC0,                              # MOVZX EAX, AL
+    0xA3, 0x00, 0x00, 0x02, 0x00,                  # MOV [00020000h], EAX
+    0x49, 0x75, 0xEF,                              # DEC ECX; JNZ to the HLT
+    0xC6, 0x05, 0x00, 0x01, 0x20, 0xC2, 0x00,      # MOV BYTE [C2200100h], 0
+    0xF4,
+    0xA0, 0x00, 0x01, 0x20, 0xC2,
+    0x0F, 0xB6, 0xC0,
+    0xA3, 0x00, 0x00, 0x02, 0x00,
+    0xEB, 0xF0,                                    # JMP to the HLT
+])
+
+
 def build_mp(code: bytes) -> bytes:
     hdr_size = 32
     total = hdr_size + len(code)
@@ -93,8 +112,13 @@ def build_elf32(code: bytes, load_addr: int = 0x00010000) -> bytes:
 
 
 def main() -> int:
+    if len(sys.argv) == 3 and sys.argv[1] == "sound":
+        os.makedirs(os.path.dirname(os.path.abspath(sys.argv[2])), exist_ok=True)
+        with open(sys.argv[2], "wb") as f:
+            f.write(build_mp(SOUND))
+        return 0
     if len(sys.argv) != 3:
-        sys.stderr.write("usage: mktowns.py <out.exp> <out.elf>\n")
+        sys.stderr.write("usage: mktowns.py <out.exp> <out.elf> | sound <out.exp>\n")
         return 1
     out_exp, out_elf = sys.argv[1], sys.argv[2]
     os.makedirs(os.path.dirname(os.path.abspath(out_exp)), exist_ok=True)

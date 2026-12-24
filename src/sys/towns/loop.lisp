@@ -8,6 +8,7 @@
   (sched-reset)
   (video-reset)
   (hw-reset)
+  (towns-audio-power-on)
   (bus-reset)
   (dos-reset)
   (i386-cache-flush)
@@ -74,6 +75,7 @@
              (return))
             ((>= *ticks* *next-vblank*)
              (setq *frame-done* 1))))
+      (towns-audio-catch-up)
       (setq *next-vblank* (+ *next-vblank* +frame-ticks+))
       ;; If TBIOS INT 90h didn't already present a frame during this slice, present now
       (when (and (= *frames* before-frames) (/= *towns-stop* 3))

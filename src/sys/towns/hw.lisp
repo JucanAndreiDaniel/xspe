@@ -7,10 +7,9 @@
 
 (declaim (type u8 *sys-ctrl* *power-off* *pic0-imr* *pic1-imr* *pic0-irr* *pic1-irr*
                *timer-irq* *pad1* *pad2* *pad-com*
-               *ym-addr0* *ym-addr1* *rf-ctrl* *cd-status* *cd-cmd*)
+               *ym-addr0* *ym-addr1* *cd-status* *cd-cmd*)
          (type (simple-array u8 (4)) *pit-regs*)
          (type (simple-array u8 (256)) *ym-bank0* *ym-bank1*)
-         (type (simple-array u8 (16)) *rf-regs*)
          (type (simple-array u8 (16)) *cd-param*)
          (type u8 *cd-param-idx*))
 
@@ -29,8 +28,6 @@
 (defparameter *ym-addr1* 0)
 (defparameter *ym-bank0* (make-array 256 :element-type 'u8 :initial-element 0))
 (defparameter *ym-bank1* (make-array 256 :element-type 'u8 :initial-element 0))
-(defparameter *rf-ctrl* 0)
-(defparameter *rf-regs* (make-array 16 :element-type 'u8 :initial-element 0))
 (defparameter *cd-status* #x01)              ; bit 0 = ready
 (defparameter *cd-cmd* 0)
 (defparameter *cd-param* (make-array 16 :element-type 'u8 :initial-element 0))
@@ -40,15 +37,14 @@
   (setq *sys-ctrl* 0 *power-off* 0
         *pic0-imr* #xFF *pic1-imr* #xFF *pic0-irr* 0 *pic1-irr* 0
         *timer-irq* 0 *pad1* #xFF *pad2* #xFF *pad-com* 0
-        *ym-addr0* 0 *ym-addr1* 0 *rf-ctrl* 0
+        *ym-addr0* 0 *ym-addr1* 0
         *cd-status* #x01 *cd-cmd* 0 *cd-param-idx* 0)
   (dotimes (i 4) (setf (aref *pit-regs* i) 0))
   (dotimes (i 256)
     (setf (aref *ym-bank0* i) 0
           (aref *ym-bank1* i) 0))
   (dotimes (i 16)
-    (setf (aref *rf-regs* i) 0
-          (aref *cd-param* i) 0))
+    (setf (aref *cd-param* i) 0))
   nil)
 
 (defun hw-set-pad (port mask)
@@ -117,8 +113,6 @@
       ((= p #x04DA) (aref *ym-bank0* *ym-addr0*))
       ((= p #x04DC) 0)
       ((= p #x04DE) (aref *ym-bank1* *ym-addr1*))
-      ;; RF5C68 PCM (04F0h..04F7h)
-      ((and (>= p #x04F0) (<= p #x04F7)) (aref *rf-regs* (- p #x04F0)))
       ;; 256-colour palette DAC (FD90h..FD96h) and Video output mode (FDA0h)
       ((= p #xFD90) *pal-idx*)
       ((= p #xFD92) (aref *pal-b* *pal-idx*))
@@ -181,8 +175,9 @@
       ((= p #x04DC) (setq *ym-addr1* val))
       ((= p #x04DE) (setf (aref *ym-bank1* *ym-addr1*) val))
       ;; RF5C68 PCM
-      ((and (>= p #x04F0) (<= p #x04F7))
-       (setf (aref *rf-regs* (- p #x04F0)) val))
+      ((and (>= p #x04F0) (<= p #x04F8))
+       (towns-audio-catch-up)
+       (rf5c68-write (- p #x04F0) val))
       ;; Palette & Video output mode
       ((= p #xFD90) (setq *pal-idx* val))
       ((= p #xFD92) (setf (aref *pal-b* *pal-idx*) val))

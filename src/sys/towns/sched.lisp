@@ -18,6 +18,8 @@
 (defconstant +sram-base+   #x81000000)
 (defconstant +font-base+   #xC2000000)
 (defconstant +cmos-base+   #xC2180000)
+(defconstant +wave-base+   #xC2200000)     ; the PCM's wave RAM window, 4 KiB
+(defconstant +wave-marty-base+ #x00F80000)
 (defconstant +sysrom-base+ #xFFFC0000)
 
 ;; Trap page for IDT HLE interrupt gates (256 vectors x 4 bytes at FFFE0000h)
