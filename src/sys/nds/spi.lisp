@@ -75,16 +75,17 @@
 (defdevreg nds-power-chip power-rest (5 :count 3) :place (aref *pm-regs* (+ 5 i)) :access :ro)
 (define-device-access nds-power-chip :read power-read :write power-write)
 
-(defun pm-write (v)
-  "a byte to the power chip"
-  (declare (type u8 v))
-  (if (= *spi-pos* 0)
-      (setq *pm-index* v *spi-data* 0)
-      (let ((r (logand *pm-index* 7)))
-        (cond ((/= *spi-pos* 1) (setq *spi-data* 0))
-              ((logbitp 7 *pm-index*) (setq *spi-data* (power-read r)))
-              (t (power-write r v)))))
-  nil)
+;; the power chip: the index byte, bit 7 a read, then the register's byte; the set's step is the SPI bus's *SPI-POS*
+(defcommands pm-command
+  :width 8 :word *pm-index* :step *spi-pos* :item v :answers u8
+  :doc "the power chip's index byte")
+(definsn pm-command pm-read "1---- reg:3"
+  (:then ((power-read reg)) (:times t 0))
+  0)
+(definsn pm-command pm-set "0---- reg:3"
+  (:then ((power-write reg v) *spi-data*) (:times t 0))
+  0)
+(define-commands pm-command :take pm-take)
 
 (defun fw-put (at v)
   "a byte of a page write at guest AT"
@@ -96,26 +97,44 @@
               "): that lasts for this run only")))
   nil)
 
-(defun fw-write (v)
-  "a byte to the firmware's flash"
-  (declare (type u8 v))
-  (if (= *spi-pos* 0)
-      (progn (setq *fw-cmd* v *fw-addr* 0 *spi-data* 0)
-             (case v (4 (setq *fw-status* (logand *fw-status* (lognot 2)))) (6 (setq *fw-status* (logior *fw-status* 2)))))
-      (case *fw-cmd*
-        ((3 #x0A)
-         (if (< *spi-pos* 4)
-             (setq *fw-addr* (logior (ash (logand *fw-addr* #xFFFF) 8) v) *spi-data* 0)
-             (let ((at (+ +flash-store+ (logand *fw-addr* (- +flash-size+ 1)))))
-               (if (= *fw-cmd* 3)
-                   (setq *spi-data* (mem-read 8 at))
-                   (progn (when (logbitp 1 *fw-status*) (fw-put at v)) (setq *spi-data* v)))
-               (setq *fw-addr* (+ *fw-addr* 1)))))
-        (5 (setq *spi-data* *fw-status*))
-        (#x9F (setq *spi-data* (case *spi-pos* (1 #x20) (2 #x40) (3 #x12) (t 0))))
-        (t (when (once 5) (say 0 "nds: the firmware's flash takes command " (hex *fw-cmd* 2) ", not described: it answers FFh"))
-           (setq *spi-data* #xFF))))
-  nil)
+;; the firmware's flash
+(defmacro fw-address-byte ()
+  '(progn (setq *fw-addr* (logior (ash (logand *fw-addr* #xFFFF) 8) v)) 0))
+(defmacro fw-data-at () '(+ +flash-store+ (logand *fw-addr* (- +flash-size+ 1))))
+(defmacro fw-not-described ()
+  '(progn (when (once 5)
+            (say 0 "nds: the firmware's flash takes command " (hex *fw-cmd* 2) ", not described: it answers FFh"))
+    #xFF))
+
+(defcommands fw-command
+  :width 8 :word *fw-cmd* :step *spi-pos* :item v :answers u8
+  :begin ((setq *fw-addr* 0))
+  ;; the command's own byte answers 0
+  :unknown ((if (= *spi-pos* 1) 0 (fw-not-described)))
+  :doc "the firmware flash's commands")
+;; after these two, another byte of the same select is not described
+(definsn fw-command fw-write-disable "00000100"
+  (:then (:times t (fw-not-described)))
+  (setq *fw-status* (logand *fw-status* #xFD)) 0)
+(definsn fw-command fw-write-enable "00000110"
+  (:then (:times t (fw-not-described)))
+  (setq *fw-status* (logior *fw-status* 2)) 0)
+(definsn fw-command fw-read "00000011"
+  (:then (:times 3 (fw-address-byte))
+         (:times t (let ((b (mem-read 8 (fw-data-at)))) (setq *fw-addr* (+ *fw-addr* 1)) b)))
+  0)
+(definsn fw-command fw-page-write "00001010" (:doc "taken with writes enabled, which its end ends")
+  (:then (:times 3 (fw-address-byte))
+         (:times t (progn (when (logbitp 1 *fw-status*) (fw-put (fw-data-at) v)) (setq *fw-addr* (+ *fw-addr* 1)) v))
+         (:end (setq *fw-status* (logand *fw-status* #xFD))))
+  0)
+(definsn fw-command fw-status-read "00000101"
+  (:then (:times t *fw-status*))
+  0)
+(definsn fw-command fw-id "10011111"
+  (:then #x20 #x40 #x12 (:times t 0))
+  0)
+(define-commands fw-command :take fw-take :release fw-end)
 
 (defun settings-whole (s)
   "the copy of the user settings at S has the CRC its 72h says"
@@ -154,22 +173,27 @@
 (defdevreg nds-touch mic  #xC :access :ro :read #x800)
 (define-device-access nds-touch :read touch-read)
 
+;; the touch screen's control byte: bit 7 starts a conversion, at any byte; bits 4-6 the channel, 3 eight bits
+(defcommands tsc-control
+  :width 8
+  :unknown ((setq *tsc-pos* (+ *tsc-pos* 1)))
+  :doc "the touch screen's control byte")
+(definsn tsc-control tsc-convert "1 channel:3 eight:1 ---"
+  (setq *tsc-control* insn *tsc-pos* 1)
+  (setq *tsc-result* (touch-read (ash channel 1)))
+  (when (= eight 1) (setq *tsc-result* (logand *tsc-result* #xFF0))))
+(define-commands tsc-control :run tsc-command)
+
 (defun tsc-write (v)
   "a byte to the touch screen's controller"
   (declare (type u8 v))
   (setq *spi-data* (case *tsc-pos* (1 (logand (ash *tsc-result* -5) #x7F)) (2 (logand (ash *tsc-result* 3) #xFF)) (t 0)))
-  (if (logbitp 7 v)
-      (progn
-        (setq *tsc-control* v *tsc-pos* 1)
-        (setq *tsc-result* (touch-read (ash (logand v #x70) -3)))
-        (when (logbitp 3 v) (setq *tsc-result* (logand *tsc-result* #xFF0))))
-      (setq *tsc-pos* (+ *tsc-pos* 1)))
+  (tsc-command v)
   nil)
 
 (defun spi-release ()
-  "the chip select goes up: after a page write the write enable ends"
-  (when (and (> *spi-pos* 0) (= *fw-cmd* #x0A))
-    (setq *fw-status* (logand *fw-status* (lognot 2))))
+  "the chip select goes up: the command ends, and what it does then is done"
+  (fw-end)
   (setq *spi-hold* 0 *spi-pos* 0)
   nil)
 
@@ -190,8 +214,11 @@
   (when (and (logbitp 15 *spicnt*) (>= *arm7-cycles* *spi-busy-until*))
     (let ((dev (ldb (byte 2 8) *spicnt*)))
       (unless (= *spi-hold* 1) (setq *spi-hold* 1 *spi-pos* 0))
-      (case dev (0 (pm-write v)) (1 (fw-write v)) (2 (tsc-write v)) (t (setq *spi-data* 0)))
-      (setq *spi-pos* (+ *spi-pos* 1))
+      (case dev
+        (0 (setq *spi-data* (pm-take v)))
+        (1 (setq *spi-data* (fw-take v)))
+        (t (if (= dev 2) (tsc-write v) (setq *spi-data* 0))
+           (setq *spi-pos* (+ *spi-pos* 1))))
       (unless (logbitp 11 *spicnt*) (spi-release))
       (setq *spi-busy-until* (+ *arm7-cycles* (* 8 (ash 8 (logand *spicnt* 3)))))
       (when (logbitp 14 *spicnt*) (board-irq-raise-cpu 1 +irq-spi+))))
