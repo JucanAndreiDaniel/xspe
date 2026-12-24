@@ -7,4 +7,5 @@ include(${CMAKE_CURRENT_LIST_DIR}/../core/files.cmake)
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${XSPE_CORE_DEVREG}
+    ${XSPE_CORE_COMMANDS}
     ${CMAKE_CURRENT_LIST_DIR}/xhci.lisp)

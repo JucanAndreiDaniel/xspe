@@ -338,29 +338,49 @@
     (unless (= s 0) (setf (xhci-slots o) (logior (xhci-slots o) (ash 1 (- s 1)))))
     s))
 
-(defun command (o d3)
-  "the command whose fourth word is D3 done ([XHCI] 4.6) -> its completion code and slot, CC + 256 x slot, or 0
-   when it is refused"
-  (declare (type xhci o) (type u32 d3))
-  (let ((ty (ldb (byte 6 10) d3)) (s (ldb (byte 8 24) d3)))
-    (declare (type u32 ty s))
-    (cond ((= ty 23) +cc-success+)                                            ; No Op
-          ((= ty 9) (let ((k (enable-slot o)))                                ; Enable Slot
-                      (declare (type u32 k))
-                      (if (= k 0) +cc-no-slots+ (logior +cc-success+ (ash k 8)))))
-          ((and (>= ty 10) (<= ty 17) (not (slot-on-p o s))) (logior +cc-slot-not-enabled+ (ash s 8)))
-          ((= ty 10)                                                          ; Disable Slot
-           (setf (xhci-slots o) (logand (xhci-slots o) (lognot (ash 1 (- s 1)))))
-           (logior +cc-success+ (ash s 8)))
-          ((and (= ty 11) (logbitp 9 d3))
-           (dev-refuse o 4 "xhci: Address Device with BSR set is refused (a slot in the Default state is not described): the command ring stops there")
-           0)
-          ((= ty 11) (logior +cc-transaction+ (ash s 8)))                     ; Address Device: no device answers
-          ((and (>= ty 12) (<= ty 17)) (logior +cc-context-state+ (ash s 8))) ; the slot only Enabled
-          ((= ty 21)
-           (dev-refuse o 5 "xhci: Get Port Bandwidth is refused (the ports' bandwidth is not described): the command ring stops there")
-           0)
-          (t +cc-trb+))))
+(defun slot-answer (o slot cc)
+  "completion code CC and SLOT, for a command of an enabled slot; Slot Not Enabled for another"
+  (declare (type xhci o) (type u32 slot cc))
+  (logior (if (slot-on-p o slot) cc +cc-slot-not-enabled+) (ash slot 8)))
+
+(defcommands trb
+  :width 32 :state (xhci o) :answers u32 :unknown (+cc-trb+)
+  :doc "the command TRBs, by their fourth word ([XHCI] 6.4.3) -> the completion code + 256 x slot, 0 when it is
+        refused. The Link TRB is the ring's (RING-COMMANDS)")
+
+(definsn trb no-op "---------------- 010111 ----------"
+  +cc-success+)
+(definsn trb enable-slot "---------------- 001001 ----------"
+  (let ((k (enable-slot o)))
+    (declare (type u32 k))
+    (if (= k 0) +cc-no-slots+ (logior +cc-success+ (ash k 8)))))
+(definsn trb disable-slot "slot:8 -------- 001010 ----------"
+  (if (slot-on-p o slot)
+      (progn (setf (xhci-slots o) (logand (xhci-slots o) (lognot (ash 1 (- slot 1)))))
+             (logior +cc-success+ (ash slot 8)))
+      (slot-answer o slot +cc-success+)))
+(definsn trb address-device "slot:8 -------- 001011 bsr:1 ---------" (:doc "no device answers")
+  (cond ((not (slot-on-p o slot)) (slot-answer o slot +cc-transaction+))
+        ((= bsr 1)
+         (dev-refuse o 4 "xhci: Address Device with BSR set is refused (a slot in the Default state is not described): the command ring stops there")
+         0)
+        (t (slot-answer o slot +cc-transaction+))))
+(definsn trb configure-endpoint "slot:8 -------- 001100 ----------" (:doc "the slot only Enabled, here and below")
+  (slot-answer o slot +cc-context-state+))
+(definsn trb evaluate-context "slot:8 -------- 001101 ----------"
+  (slot-answer o slot +cc-context-state+))
+(definsn trb reset-endpoint "slot:8 -------- 001110 ----------"
+  (slot-answer o slot +cc-context-state+))
+(definsn trb stop-endpoint "slot:8 -------- 001111 ----------"
+  (slot-answer o slot +cc-context-state+))
+(definsn trb set-tr-dequeue-pointer "slot:8 -------- 010000 ----------"
+  (slot-answer o slot +cc-context-state+))
+(definsn trb reset-device "slot:8 -------- 010001 ----------"
+  (slot-answer o slot +cc-context-state+))
+(definsn trb get-port-bandwidth "---------------- 010101 ----------"
+  (dev-refuse o 5 "xhci: Get Port Bandwidth is refused (the ports' bandwidth is not described): the command ring stops there")
+  0)
+(define-commands trb :run command)
 
 (defun ring-commands (o)
   "the command ring served from its dequeue pointer while the TRBs' cycle bit is RCS ([XHCI] 4.9.3)"
