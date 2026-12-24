@@ -11,4 +11,4 @@
     #:+isadma-tc+ #:+isadma-none+
     ;; a card's place on the bus (bus.lisp)
     #:isa-card #:make-isa-card #:isa-card-present #:isa-card-iobase #:isa-card-irq #:isa-card-dma
-    #:isa-card-dma16 #:isa-card-hit))
+    #:isa-card-dma16))

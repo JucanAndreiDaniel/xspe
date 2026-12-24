@@ -8,6 +8,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/types.lisp
     ${CMAKE_CURRENT_LIST_DIR}/virtio.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ring.lisp
+    ${XSPE_CORE_DEVREG}
     ${CMAKE_CURRENT_LIST_DIR}/pci.lisp
     ${CMAKE_CURRENT_LIST_DIR}/mmio.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ccw.lisp

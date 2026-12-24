@@ -18,10 +18,3 @@
   (irq 0 :type u32)
   (dma 0 :type u32)
   (dma16 0 :type u32))
-
-(defun isa-card-hit (c port base span)
-  "1 when the card C is present and PORT is in the SPAN ports from its I/O base plus BASE"
-  (declare (type isa-card c) (type u32 port base span))
-  (if (and (= (isa-card-present c) 1) (>= port (+ (isa-card-iobase c) base)) (< port (+ (isa-card-iobase c) base span)))
-      1 0))
-

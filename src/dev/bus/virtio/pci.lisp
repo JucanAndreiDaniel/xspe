@@ -1,6 +1,5 @@
 ;;;; pci.lisp - virtio over PCI: the legacy I/O BAR (0.9.5), the vendor capabilities (1.0+), MSI-X and INTx.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; A virtio device as a PCI function ([VIRTIO13] 4.1, [VIRTIO095] 2), over
 ;;;; src/dev/bus/pci's type 0 header (cfg.lisp) and interrupts (irq.lisp).
@@ -241,75 +240,22 @@
                          (udec (vo-nvec d)) " of the table: NO_VECTOR")
              +vio-no-vector+)))
 
-;;; ---- the common configuration (modern) ------------------------------------------------------
+;;; ---- what the registers of the transports share ------------------------------------------------
 
-(defun common-read (d r)
-  (declare (type vio d) (type u32 r))
-  (let* ((q (vo-qsel d)) (qv (< q (vo-nq d))))
-    (declare (type u32 q))
-    (if (>= r (pci-common-len d))
-        0
-        (case r
-          (#x00 (vo-dfsel d))
-          (#x04 (vio-feature-word d (vo-dfsel d) 0))
-          (#x08 (vo-gfsel d))
-          (#x0C (if (< (vo-gfsel d) +vio-fwords+) (aref (vo-drv d) (vo-gfsel d)) 0))
-          (#x10 (logior (vo-cfg-vec d) (ash (vo-nq d) 16)))
-          (#x14 (logior (vo-status d) (ash (logand (vo-gen d) #xFF) 8) (ash q 16)))
-          (#x18 (if qv (logior (aref (vo-q-size d) q) (ash (aref (vo-q-vec d) q) 16)) (ash +vio-no-vector+ 16)))
-          (#x1C (if qv (logior (aref (vo-q-on d) q) (ash q 16)) 0))
-          (#x20 (if qv (wrap 32 (aref (vo-q-desc d) q)) 0))
-          (#x24 (if qv (wrap 32 (ash (aref (vo-q-desc d) q) -32)) 0))
-          (#x28 (if qv (wrap 32 (aref (vo-q-drv d) q)) 0))
-          (#x2C (if qv (wrap 32 (ash (aref (vo-q-drv d) q) -32)) 0))
-          (#x30 (if qv (wrap 32 (aref (vo-q-dev d) q)) 0))
-          (#x34 (if qv (wrap 32 (ash (aref (vo-q-dev d) q) -32)) 0))
-          (#x38 (if qv q 0))              ; queue_notif_config_data: the index; queue_reset 0 (done at once)
-          (t 0)))))                        ; 3Ch: admin_queue_index, admin_queue_num 0 (no ADMIN_VQ)
+(defun queue-p (d) "queue_select names a queue that the device has" (declare (type vio d)) (< (vo-qsel d) (vo-nq d)))
 
-(defun set-half (old v mask hi)
-  "the 64-bit OLD with its low (HI 0) or high (HI 1) word merged from V in lanes MASK"
-  (declare (type u64 old) (type u32 v mask hi))
-  (if (= hi 0)
-      (logior (logand old #xFFFFFFFF00000000) (dev-merge (wrap 32 old) v mask))
-      (logior (logand old #xFFFFFFFF) (wrap 64 (ash (dev-merge (wrap 32 (ash old -32)) v mask) 32)))))
+(defmacro of-queue (slot)
+  "the selected queue's element of SLOT"
+  `(aref (,slot d) (vo-qsel d)))
 
-(defun common-write (d r v mask)
-  "-> the event"
-  (declare (type vio d) (type u32 r v mask))
-  (let* ((q (vo-qsel d)) (qv (< q (vo-nq d))) (lo (/= (logand mask #xFFFF) 0)) (hi (/= (logand mask #xFFFF0000) 0))
-         (m (dev-merge (common-read d r) v mask)) (ev +vio-ev-none+))
-    (declare (type u32 q m ev))
-    (when (< r (pci-common-len d))
-      (case r
-        (#x00 (setf (vo-dfsel d) m))
-        (#x08 (setf (vo-gfsel d) m))
-        (#x0C (vio-driver-features d (vo-gfsel d) m 0))
-        (#x10 (when lo (setf (vo-cfg-vec d) (pci-vector d (logand m #xFFFF)))))
-        (#x14 (when (/= (logand mask #xFF) 0)
-                (vio-status-write d (logand m #xFF))
-                (setq ev (vio-take-event d)))
-              (when hi (setf (vo-qsel d) (ash m -16))))
-        (#x18 (when qv
-                (when (and lo (vio-queue-size-ok-p d q (logand m #xFFFF)))
-                  (setf (aref (vo-q-size d) q) (logand m #xFFFF)))
-                (when hi (setf (aref (vo-q-vec d) q) (pci-vector d (ash m -16))))))
-        (#x1C (when (and qv lo)
-                (if (= (logand m #xFFFF) 1)
-                    (when (= (aref (vo-q-on d) q) 0) (vio-queue-enable d q))
-                    (vio-refuse d +rf-qenable+ "the driver wrote " (udec (logand m #xFFFF)) " to queue_enable of queue "
-                                (udec q) " ([VIRTIO13] 4.1.4.3.2: only 1): ignored"))))
-        (#x20 (when qv (setf (aref (vo-q-desc d) q) (set-half (aref (vo-q-desc d) q) v mask 0))))
-        (#x24 (when qv (setf (aref (vo-q-desc d) q) (set-half (aref (vo-q-desc d) q) v mask 1))))
-        (#x28 (when qv (setf (aref (vo-q-drv d) q) (set-half (aref (vo-q-drv d) q) v mask 0))))
-        (#x2C (when qv (setf (aref (vo-q-drv d) q) (set-half (aref (vo-q-drv d) q) v mask 1))))
-        (#x30 (when qv (setf (aref (vo-q-dev d) q) (set-half (aref (vo-q-dev d) q) v mask 0))))
-        (#x34 (when qv (setf (aref (vo-q-dev d) q) (set-half (aref (vo-q-dev d) q) v mask 1))))
-        (#x38 (when (and qv hi (logbitp 16 m)) (setq ev (vio-queue-reset d q))))
-        (t nil)))
-    ev))
+(defmacro half (old low v mask)
+  "the 16-bit register OLD, at bit LOW of its word, after a write of V in lanes MASK"
+  `(dev-merge ,old (ldb (byte 16 ,low) ,v) (ldb (byte 16 ,low) ,mask)))
 
-;;; ---- the BARs ----------------------------------------------------------------------------
+(defun driver-word (d)
+  "the word of the driver's features that driver_feature_select names"
+  (declare (type vio d))
+  (if (< (vo-gfsel d) +vio-fwords+) (aref (vo-drv d) (vo-gfsel d)) 0))
 
 (defun cfg-lanes-read (d base o mask legacy)
   "the configuration space's bytes in the lanes MASK of the word at O, the space starting at BASE"
@@ -332,71 +278,96 @@
         (setq n (+ n (vio-cfg-write8 d (- (+ o k) base) (logand (ash v (- (* 8 k))) #xFF) legacy)))))
     (if (> n 0) +vio-ev-config+ +vio-ev-none+)))
 
+;;; ---- the modern registers (BAR 4) ----------------------------------------------------------------
+;;; A write's event is left in VO-EV, as a status write's (VIO-TAKE-EVENT)
+
+(defdevice modern :size #x4000 :width 32 :order :le :lanes :both :state (vio d :declared t))
+
+(defdevreg modern device-feature-select #x00 :place (vo-dfsel d))
+(defdevreg modern device-feature #x04 :access :ro :read (vio-feature-word d (vo-dfsel d) 0))
+(defdevreg modern driver-feature-select #x08 :place (vo-gfsel d))
+(defdevreg modern driver-feature #x0C :keep 0 :read (driver-word d)
+  :write ((vio-driver-features d (vo-gfsel d) (dev-merge (driver-word d) v mask) 0)))
+;; config_msix_vector, num_queues
+(defdevreg modern config-vector #x10 :keep 0 :read (logior (vo-cfg-vec d) (ash (vo-nq d) 16))
+  :write ((when (logtest mask #xFFFF) (setf (vo-cfg-vec d) (pci-vector d (half (vo-cfg-vec d) 0 v mask))))))
+;; device_status, config_generation, queue_select. A reset by the status leaves the queue written beside it
+(defdevreg modern status #x14 :keep 0 :read (logior (vo-status d) (ash (logand (vo-gen d) #xFF) 8) (ash (vo-qsel d) 16))
+  :write ((let ((queue (half (vo-qsel d) 16 v mask)))
+            (declare (type u32 queue))
+            (when (logtest mask #xFF) (vio-status-write d (logand v #xFF)))
+            (when (logtest mask #xFFFF0000) (setf (vo-qsel d) queue)))))
+;; queue_size, queue_msix_vector
+(defdevreg modern queue-size #x18 :when (queue-p d) :keep 0 :read (logior (of-queue vo-q-size) (ash (of-queue vo-q-vec) 16))
+  :write ((when (and (logtest mask #xFFFF) (vio-queue-size-ok-p d (vo-qsel d) (half (of-queue vo-q-size) 0 v mask)))
+            (setf (of-queue vo-q-size) (half (of-queue vo-q-size) 0 v mask)))
+          (when (logtest mask #xFFFF0000) (setf (of-queue vo-q-vec) (pci-vector d (half (of-queue vo-q-vec) 16 v mask))))))
+(defdevreg modern no-queue-size #x18 :access :ro :read (ash +vio-no-vector+ 16))
+;; queue_enable, queue_notify_off (the index)
+(defdevreg modern queue-enable #x1C :when (queue-p d) :keep 0 :read (logior (of-queue vo-q-on) (ash (vo-qsel d) 16))
+  :write ((when (logtest mask #xFFFF)
+            (if (= (half (of-queue vo-q-on) 0 v mask) 1)
+                (when (= (of-queue vo-q-on) 0) (vio-queue-enable d (vo-qsel d)))
+                (vio-refuse d +rf-qenable+ "the driver wrote " (udec (half (of-queue vo-q-on) 0 v mask)) 
+                            " to queue_enable of queue " (udec (vo-qsel d)) " ([VIRTIO13] 4.1.4.3.2: only 1): ignored")))))
+(defdevreg modern queue-desc-low    #x20 :when (queue-p d) :place (ldb (byte 32 0) (of-queue vo-q-desc)))
+(defdevreg modern queue-desc-high   #x24 :when (queue-p d) :place (ldb (byte 32 32) (of-queue vo-q-desc)))
+(defdevreg modern queue-driver-low  #x28 :when (queue-p d) :place (ldb (byte 32 0) (of-queue vo-q-drv)))
+(defdevreg modern queue-driver-high #x2C :when (queue-p d) :place (ldb (byte 32 32) (of-queue vo-q-drv)))
+(defdevreg modern queue-device-low  #x30 :when (queue-p d) :place (ldb (byte 32 0) (of-queue vo-q-dev)))
+(defdevreg modern queue-device-high #x34 :when (queue-p d) :place (ldb (byte 32 32) (of-queue vo-q-dev)))
+;; queue_notif_config_data: the index; queue_reset: 0 (done at once). Not in 1.0 and 1.1 (PCI-COMMON-LEN). At 3Ch
+;; admin_queue_index and admin_queue_num read 0 (no ADMIN_VQ)
+(defdevreg modern queue-reset #x38 :when (and (queue-p d) (> (pci-common-len d) #x38)) :keep 0 :read (vo-qsel d)
+  :write ((when (logbitp 16 v) (setf (vo-ev d) (vio-queue-reset d (vo-qsel d))))))
+;; the capabilities say where these are: +REG-ISR+, +REG-DEVICE+, +REG-NOTIFY+
+(defdevreg modern isr #x1000 :access :ro :read-acts t :read (isr-take d (logand mask #xFF)))
+(defdevreg modern device (#x2000 :count 1024 :stride 4) :read-acts t :keep 0 :read (cfg-lanes-read d 0 (* 4 i) mask 0)
+  :write ((setf (vo-ev d) (cfg-lanes-write d 0 (* 4 i) v mask 0))))
+(defdevreg modern notify (#x3000 :count 1024 :stride 4) :access :wo :keep 0
+  :write ((setf (vo-ev d) (vio-notified d (if (vio-has d +vio-f-notification-data+) v (logand v #xFFFF))))))
+
+(define-device-access modern)
+
+;;; ---- the legacy header and the space after it (I/O BAR 0) -----------------------------------------
+
 (defun legacy-hdr (d)
   "the legacy header's length: 24 with MSI-X enabled, else 20 ([VIRTIO13] 4.1.4.10)"
   (declare (type vio d))
   (if (pci-irq-msix-enabled-p (vo-pirq d)) 24 20))
 
-(defun legacy-read (d o mask)
-  (declare (type vio d) (type u32 o mask))
-  (let* ((q (vo-qsel d)) (qv (< q (vo-nq d))) (hdr (legacy-hdr d)))
-    (declare (type u32 q hdr))
-    (cond ((= o 0) (vio-feature-word d 0 1))
-          ((= o 4) (aref (vo-drv d) 0))
-          ((= o 8) (if qv (aref (vo-q-pfn d) q) 0))
-          ((= o 12) (logior (if qv (aref (vo-q-max d) q) 0) (ash q 16)))
-          ((= o 16) (logior (ash (vo-status d) 16)
-                            (ash (if (/= (logand mask #xFF000000) 0) (isr-take d 1) (logand (vo-isr d) #xFF)) 24)))
-          ((and (= o 20) (= hdr 24))
-           (logior (vo-cfg-vec d) (ash (if qv (aref (vo-q-vec d) q) +vio-no-vector+) 16)))
-          (t (cfg-lanes-read d hdr o mask 1)))))
+(defdevice legacy :size #x200 :width 32 :order :le :lanes :both :state (vio d :declared t)
+  :rest (cfg-lanes-read d (legacy-hdr d) off mask 1)
+  :rest-write ((setf (vo-ev d) (cfg-lanes-write d (legacy-hdr d) off v mask 1))))
 
-(defun legacy-write (d o v mask)
-  "-> the event"
-  (declare (type vio d) (type u32 o v mask))
-  (let* ((q (vo-qsel d)) (qv (< q (vo-nq d))) (hdr (legacy-hdr d)) (ev +vio-ev-none+))
-    (declare (type u32 q hdr ev))
-    (cond ((= o 4) (vio-driver-features d 0 (dev-merge (aref (vo-drv d) 0) v mask) 1))
-          ((= o 8) (when qv
-                     (let ((pfn (dev-merge (aref (vo-q-pfn d) q) v mask)))
-                       (declare (type u32 pfn))
-                       (setf (aref (vo-q-size d) q) (aref (vo-q-max d) q))
-                       (vio-queue-legacy d q (wrap 64 (ash pfn 12)) 4096)
-                       (setf (aref (vo-q-pfn d) q) pfn))))
-          ((= o 12) (when (/= (logand mask #xFFFF0000) 0) (setf (vo-qsel d) (logand (ash v -16) #xFFFF))))
-          ((= o 16)
-           (when (/= (logand mask #xFFFF) 0) (setq ev (vio-notified d (logand v #xFFFF))))
-           (when (/= (logand mask #xFF0000) 0)
-             (vio-status-write d (logand (ash v -16) #xFF))
-             (let ((e (vio-take-event d))) (declare (type u32 e)) (unless (= e +vio-ev-none+) (setq ev e)))))
-          ((and (= o 20) (= hdr 24))
-           (when (/= (logand mask #xFFFF) 0) (setf (vo-cfg-vec d) (pci-vector d (logand v #xFFFF))))
-           (when (and qv (/= (logand mask #xFFFF0000) 0))
-             (setf (aref (vo-q-vec d) q) (pci-vector d (logand (ash v -16) #xFFFF)))))
-          ((>= o hdr) (setq ev (cfg-lanes-write d hdr o v mask 1)))
-          (t nil))
-    ev))
+(defdevreg legacy device-features 0 :access :ro :read (vio-feature-word d 0 1))
+(defdevreg legacy driver-features 4 :keep 0 :read (aref (vo-drv d) 0)
+  :write ((vio-driver-features d 0 (dev-merge (aref (vo-drv d) 0) v mask) 1)))
+(defdevreg legacy queue-address 8 :when (queue-p d) :place (of-queue vo-q-pfn)
+  :write ((setf (of-queue vo-q-size) (of-queue vo-q-max))
+          (vio-queue-legacy d (vo-qsel d) (wrap 64 (ash v 12)) 4096)))
+(defdevreg legacy no-queue-address 8 :access :ro :read 0)
+;; the queue's size, queue select
+(defdevreg legacy queue-size 12 :keep 0 :read (logior (if (queue-p d) (of-queue vo-q-max) 0) (ash (vo-qsel d) 16))
+  :write ((when (logtest mask #xFFFF0000) (setf (vo-qsel d) (ash v -16)))))
+;; queue notify, device status, ISR status (a read of its byte clears it). Of two events the status's is told
+(defdevreg legacy status 16 :read-acts t
+  :keep 0 :read (logior (ash (vo-status d) 16) (ash (isr-take d (ash mask -24)) 24))
+  :write ((when (logtest mask #xFFFF) (setf (vo-ev d) (vio-notified d (logand v #xFFFF))))
+          (when (logtest mask #xFF0000)
+            (let ((notified (vo-ev d)))
+              (declare (type u32 notified))
+              (vio-status-write d (logand (ash v -16) #xFF))
+              (when (= (vo-ev d) +vio-ev-none+) (setf (vo-ev d) notified))))))
+;; the configuration vector, the queue's vector
+(defdevreg legacy vectors 20 :when (= (legacy-hdr d) 24)
+  :keep 0 :read (logior (vo-cfg-vec d) (ash (if (queue-p d) (of-queue vo-q-vec) +vio-no-vector+) 16))
+  :write ((when (logtest mask #xFFFF) (setf (vo-cfg-vec d) (pci-vector d (logand v #xFFFF))))
+          (when (and (queue-p d) (logtest mask #xFFFF0000)) (setf (of-queue vo-q-vec) (pci-vector d (ash v -16))))))
 
-(defun modern-read (d o mask)
-  (declare (type vio d) (type u32 o mask))
-  (let ((r (logand o #xFFF)))
-    (declare (type u32 r))
-    (case (ash o -12)
-      (0 (common-read d r))
-      (1 (if (= r 0) (isr-take d (logand mask #xFF)) 0))
-      (2 (cfg-lanes-read d 0 r mask 0))
-      (t 0))))
+(define-device-access legacy)
 
-(defun modern-write (d o v mask)
-  "-> the event"
-  (declare (type vio d) (type u32 o v mask))
-  (let ((r (logand o #xFFF)))
-    (declare (type u32 r))
-    (case (ash o -12)
-      (0 (common-write d r v mask))
-      (2 (cfg-lanes-write d 0 r v mask 0))
-      (3 (vio-notified d (if (vio-has d +vio-f-notification-data+) v (logand v #xFFFF))))
-      (t +vio-ev-none+))))
+;;; ---- the BARs ----------------------------------------------------------------------------
 
 (defun vio-pci-read (d bar off mask)
   "the word at byte OFF of BAR (0 the legacy I/O BAR, 1 MSI-X, 4 the modern registers), lanes MASK read"
@@ -414,12 +385,16 @@
   (declare (type vio d) (type u32 bar off v mask))
   (let ((o (logand off #xFFFFFFFC)))
     (declare (type u32 o))
-    (cond ((and (= bar 0) (= (vo-legacy d) 1) (< o (vo-iosize d))) (legacy-write d o v mask))
+    (cond ((and (= bar 0) (= (vo-legacy d) 1) (< o (vo-iosize d)))
+           (legacy-write d o v mask)
+           (vio-take-event d))
           ((and (= bar 1) (< o #x800))
            (pci-irq-table-write (vo-pirq d) o v mask)
            (pci-irq-update d)
            +vio-ev-none+)
-          ((and (= bar 4) (= (vo-modern d) 1) (< o +bar-modern-size+)) (modern-write d o v mask))
+          ((and (= bar 4) (= (vo-modern d) 1) (< o +bar-modern-size+))
+           (modern-write d o v mask)
+           (vio-take-event d))
           (t +vio-ev-none+))))
 
 ;;; ---- the configuration space's accesses ---------------------------------------------------
@@ -445,6 +420,7 @@
     (declare (type u32 p len))
     (cond ((= len 1) #xFF) ((= len 2) #xFFFF) (t #xFFFFFFFF))))
 
+;;; BY HAND (#4131): the PCI_CFG capability's data word lies where PCI-BUILD puts it, and a DEFDEVREG's offset is a constant.
 (defun vio-pci-cfg-read (d off)
   "the configuration word at byte OFF"
   (declare (type vio d) (type u32 off))

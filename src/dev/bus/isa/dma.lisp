@@ -108,71 +108,74 @@
     (setf (aref (isadma-flip d) k) (logxor f 1))
     f))
 
-(defun ctl-read (d k reg)
-  "controller K's register REG (0-15) read"
-  (declare (type isadma d) (type u32 k reg))
-  (cond ((< reg 8)
-         (let* ((ch (+ (* 4 k) (ash reg -1)))
-                (v (if (logbitp 0 reg) (aref (isadma-cur-count d) ch) (aref (isadma-cur-addr d) ch))))
-           (declare (type u32 ch v))
-           (if (= (flip-next d k) 1) (ldb (byte 8 8) v) (ldb (byte 8 0) v))))
-        ((= reg 8)
-         (let ((s (aref (isadma-status d) k)))
-           (setf (aref (isadma-status d) k) (logand s #xF0))
-           s))
-        ((= reg 13) (aref (isadma-temp d) k))
-        ((= reg 15) (logior #xF0 (aref (isadma-mask d) k)))
-        (t #xFF)))
+;;; ---- the ports: both controllers' registers and the page registers --------------------------------
 
-(defun ctl-write (d k reg v)
-  "controller K's register REG (0-15) written the byte V"
-  (declare (type isadma d) (type u32 k reg v))
-  (cond ((< reg 8)
-         (let ((ch (+ (* 4 k) (ash reg -1))) (hi (flip-next d k)))
-           (declare (type u32 ch hi))
-           (if (logbitp 0 reg)
-               (let ((n (if (= hi 1) (dpb v (byte 8 8) (aref (isadma-base-count d) ch))
-                            (dpb v (byte 8 0) (aref (isadma-base-count d) ch)))))
-                 (declare (type u32 n))
-                 ;; a write sets the base and the current register at once ([8237A])
-                 (setf (aref (isadma-base-count d) ch) n (aref (isadma-cur-count d) ch) n))
-               (let ((a (if (= hi 1) (dpb v (byte 8 8) (aref (isadma-base-addr d) ch))
-                            (dpb v (byte 8 0) (aref (isadma-base-addr d) ch)))))
-                 (declare (type u32 a))
-                 (setf (aref (isadma-base-addr d) ch) a (aref (isadma-cur-addr d) ch) a)))))
-        ((= reg 8)
-         (when (logbitp 0 v) (refuse-once d +rf-m2m+ "memory-to-memory transfers (command bit 0) are not described"))
-         (setf (aref (isadma-command d) k) v))
-        ((= reg 9)
-         (when (logbitp 2 v) (refuse-once d +rf-request+ "a software request (register 9) is not described: a card's DREQ starts a transfer")))
-        ((= reg 10)
-         (let ((bit (ash 1 (logand v 3))))
-           (declare (type u32 bit))
-           (setf (aref (isadma-mask d) k)
-                 (if (logbitp 2 v) (logior (aref (isadma-mask d) k) bit) (logand (aref (isadma-mask d) k) (logxor bit #xF))))))
-        ((= reg 11) (setf (aref (isadma-modereg d) (+ (* 4 k) (logand v 3))) v))
-        ((= reg 12) (setf (aref (isadma-flip d) k) 0))
-        ((= reg 13) (master-clear d k))
-        ((= reg 14) (setf (aref (isadma-mask d) k) 0))
-        (t (setf (aref (isadma-mask d) k) (logand v #xF))))
-  nil)
+(defun half-read (d k v)
+  "the half of V that controller K's byte pointer names"
+  (declare (type isadma d) (type u32 k v))
+  (if (= (flip-next d k) 1) (ldb (byte 8 8) v) (ldb (byte 8 0) v)))
+
+(defun half-write (d k v old)
+  "OLD with the half that controller K's byte pointer names replaced by V"
+  (declare (type isadma d) (type u32 k v old))
+  (if (= (flip-next d k) 1) (dpb v (byte 8 8) old) (dpb v (byte 8 0) old)))
+
+(defun status-read (d k)
+  "controller K's status; the read clears the TC bits"
+  (declare (type isadma d) (type u32 k))
+  (let ((s (aref (isadma-status d) k)))
+    (setf (aref (isadma-status d) k) (logand s #xF0))
+    s))
+
+(defdevice isadma-ports :size #x100 :width 8 :state (isadma d :declared t) :rest #xFF)
+;; a channel's address (even) and count (odd) are two bytes each; a write sets the base and the current register at once
+(defdevreg isadma-ports address0 (#x00 :count 4 :stride 2) :keep 0 :read-acts t
+  :read (half-read d 0 (aref (isadma-cur-addr d) i))
+  :write ((let ((a (half-write d 0 v (aref (isadma-base-addr d) i))))
+            (setf (aref (isadma-base-addr d) i) a (aref (isadma-cur-addr d) i) a))))
+(defdevreg isadma-ports count0 (#x01 :count 4 :stride 2) :keep 0 :read-acts t
+  :read (half-read d 0 (aref (isadma-cur-count d) i))
+  :write ((let ((n (half-write d 0 v (aref (isadma-base-count d) i))))
+            (setf (aref (isadma-base-count d) i) n (aref (isadma-cur-count d) i) n))))
+(defdevreg isadma-ports address1 (#xC0 :count 4 :stride 4) :keep 0 :read-acts t
+  :read (half-read d 1 (aref (isadma-cur-addr d) (+ 4 i)))
+  :write ((let ((a (half-write d 1 v (aref (isadma-base-addr d) (+ 4 i)))))
+            (setf (aref (isadma-base-addr d) (+ 4 i)) a (aref (isadma-cur-addr d) (+ 4 i)) a))))
+(defdevreg isadma-ports count1 (#xC2 :count 4 :stride 4) :keep 0 :read-acts t
+  :read (half-read d 1 (aref (isadma-cur-count d) (+ 4 i)))
+  :write ((let ((n (half-write d 1 v (aref (isadma-base-count d) (+ 4 i)))))
+            (setf (aref (isadma-base-count d) (+ 4 i)) n (aref (isadma-cur-count d) (+ 4 i)) n))))
+(defdevreg isadma-ports status (#x08 :count 2 :stride #xC8) :access :ro :read-acts t :read (status-read d i))
+(defdevreg isadma-ports command (#x08 :count 2 :stride #xC8) :access :wo :place (aref (isadma-command d) i)
+  :write ((when (logbitp 0 v) (refuse-once d +rf-m2m+ "memory-to-memory transfers (command bit 0) are not described"))))
+(defdevreg isadma-ports request (#x09 :count 2 :stride #xC9) :access :wo :keep 0
+  :write ((when (logbitp 2 v) (refuse-once d +rf-request+ "a software request (register 9) is not described: a card's DREQ starts a transfer"))))
+(defdevreg isadma-ports mask-one (#x0A :count 2 :stride #xCA) :access :wo :keep 0
+  :write ((let ((bit (ash 1 (logand v 3))))
+            (declare (type u32 bit))
+            (setf (aref (isadma-mask d) i)
+                  (if (logbitp 2 v) (logior (aref (isadma-mask d) i) bit) (logand (aref (isadma-mask d) i) (logxor bit #xF)))))))
+(defdevreg isadma-ports mode (#x0B :count 2 :stride #xCB) :access :wo :keep 0
+  :write ((setf (aref (isadma-modereg d) (+ (* 4 i) (logand v 3))) v)))
+(defdevreg isadma-ports clear-flip-flop (#x0C :count 2 :stride #xCC) :access :wo :keep 0
+  :write ((setf (aref (isadma-flip d) i) 0)))
+(defdevreg isadma-ports temporary (#x0D :count 2 :stride #xCD) :access :ro :place (aref (isadma-temp d) i))
+(defdevreg isadma-ports master-clear (#x0D :count 2 :stride #xCD) :access :wo :keep 0 :write ((master-clear d i)))
+(defdevreg isadma-ports clear-mask (#x0E :count 2 :stride #xCE) :access :wo :keep 0
+  :write ((setf (aref (isadma-mask d) i) 0)))
+(defdevreg isadma-ports masks (#x0F :count 2 :stride #xCF) :place (aref (isadma-mask d) i) :keep #x0F :ones #xF0)
+(defdevreg isadma-ports page (#x80 :count 16) :place (aref (isadma-page d) i))
+(define-device-access isadma-ports :read isadma-ports-read :write isadma-ports-write)
 
 (defun isadma-port-read (d port)
-  "the byte at PC port PORT: 00h-0Fh controller 1, C0h-DFh controller 2 (even ports), 81h-8Fh the page registers"
+  "the byte at PC port PORT: 00h-0Fh controller 1, C0h-DFh controller 2 (even ports), 80h-8Fh the page registers"
   (declare (type isadma d) (type u32 port))
-  (cond ((< port #x10) (ctl-read d 0 port))
-        ((and (>= port #xC0) (<= port #xDF)) (if (logbitp 0 port) #xFF (ctl-read d 1 (ash (- port #xC0) -1))))
-        ((and (>= port #x80) (<= port #x8F)) (aref (isadma-page d) (- port #x80)))
-        (t #xFF)))
+  (if (< port #x100) (isadma-ports-read d port) #xFF))
 
 (defun isadma-port-write (d port v)
+  "V's low byte written to PC port PORT"
   (declare (type isadma d) (type u32 port v))
-  (let ((b (logand v #xFF)))
-    (declare (type u32 b))
-    (cond ((< port #x10) (ctl-write d 0 port b))
-          ((and (>= port #xC0) (<= port #xDF)) (unless (logbitp 0 port) (ctl-write d 1 (ash (- port #xC0) -1) b)))
-          ((and (>= port #x80) (<= port #x8F)) (setf (aref (isadma-page d) (- port #x80)) b))
-          (t nil)))
+  (when (< port #x100) (isadma-ports-write d port (logand v #xFF)))
   nil)
 
 ;;; ---- a card's transfers -----------------------------------------------------------------------------

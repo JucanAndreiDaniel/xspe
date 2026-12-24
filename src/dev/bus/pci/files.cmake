@@ -7,5 +7,6 @@
 # it after src/dev/dev and before them.
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
+    ${XSPE_CORE_DEVREG}
     ${CMAKE_CURRENT_LIST_DIR}/irq.lisp
     ${CMAKE_CURRENT_LIST_DIR}/cfg.lisp)
