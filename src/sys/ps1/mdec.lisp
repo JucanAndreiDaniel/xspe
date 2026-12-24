@@ -151,51 +151,56 @@
             (progn (mdec-put-byte (* 3 p) rr) (mdec-put-byte (+ (* 3 p) 1) gg) (mdec-put-byte (+ (* 3 p) 2) bb))))))
   nil)
 
-(defun mdec-decode ()
-  "MDEC(1): every macroblock of the parameters to the out FIFO"
-  (let* ((cmd *mdec-cmd*) (depth (bit-field cmd 27 2)) (signed (bit-at cmd 26)) (bit15 (bit-at cmd 25)))
-    (setq *mdec-src* 0
-          *mdec-word-cycles* (case depth (0 (floor 512 8)) (1 (floor 512 16)) (2 (floor 3072 192)) (t (floor 3072 128))))
-    (loop
-      (if (>= depth 2)
-          (progn
-            (when (= (mdec-rl-block *mdec-cr* 64) 1) (return))
-            (when (= (mdec-rl-block *mdec-cb* 64) 1) (return))
-            (dotimes (b 4)
-              (when (= (mdec-rl-block *mdec-blk* 0) 1) (return-from mdec-decode nil))
-              (mdec-yuv (* 8 (logand b 1)) (* 8 (ash b -1)) depth signed bit15))
-            (mdec-flush-pixels (if (= depth 3) 512 768)))
-          (progn
-            (when (= (mdec-rl-block *mdec-blk* 0) 1) (return))
-            ;; y_to_mono: 9 bits, saturated to 8, unsigned by 80h; at 4 bits
-            ;; the upper halves, the first pixel in the low nibble
-            (dotimes (i 64)
-              (let ((v (clamp8s (sext 9 (logand (aref *mdec-blk* i) #x1FF)))))
-                (setf (aref *mdec-tmp* i) (if (= signed 0) (logxor (logand v #xFF) #x80) (logand v #xFF)))))
-            (dotimes (i (if (= depth 1) 64 32))
-              (mdec-put-byte i (if (= depth 1)
-                                   (aref *mdec-tmp* i)
-                                   (logior (ash (aref *mdec-tmp* (* 2 i)) -4)
-                                           (logand (aref *mdec-tmp* (+ (* 2 i) 1)) #xF0)))))
-            (mdec-flush-pixels (if (= depth 1) 64 32))))))
+(defun mdec-decode (depth signed bit15)
+  "every macroblock of the parameters to the out FIFO"
+  (declare (type u32 depth signed bit15))
+  (setq *mdec-src* 0
+        *mdec-word-cycles* (case depth (0 (floor 512 8)) (1 (floor 512 16)) (2 (floor 3072 192)) (t (floor 3072 128))))
+  (loop
+    (if (>= depth 2)
+        (progn
+          (when (= (mdec-rl-block *mdec-cr* 64) 1) (return))
+          (when (= (mdec-rl-block *mdec-cb* 64) 1) (return))
+          (dotimes (b 4)
+            (when (= (mdec-rl-block *mdec-blk* 0) 1) (return-from mdec-decode nil))
+            (mdec-yuv (* 8 (logand b 1)) (* 8 (ash b -1)) depth signed bit15))
+          (mdec-flush-pixels (if (= depth 3) 512 768)))
+        (progn
+          (when (= (mdec-rl-block *mdec-blk* 0) 1) (return))
+          ;; y_to_mono: 9 bits, saturated to 8, unsigned by 80h; at 4 bits
+          ;; the upper halves, the first pixel in the low nibble
+          (dotimes (i 64)
+            (let ((v (clamp8s (sext 9 (logand (aref *mdec-blk* i) #x1FF)))))
+              (setf (aref *mdec-tmp* i) (if (= signed 0) (logxor (logand v #xFF) #x80) (logand v #xFF)))))
+          (dotimes (i (if (= depth 1) 64 32))
+            (mdec-put-byte i (if (= depth 1)
+                                 (aref *mdec-tmp* i)
+                                 (logior (ash (aref *mdec-tmp* (* 2 i)) -4)
+                                         (logand (aref *mdec-tmp* (+ (* 2 i) 1)) #xF0)))))
+          (mdec-flush-pixels (if (= depth 1) 64 32)))))
   nil)
 
+(defcommands mdec :width 32 :doc "[PSXSPX] \"MDEC Commands\": a word, and its parameters, that are kept in *MDEC-IN*")
+(definsn mdec decode "001 depth:2 signed:1 bit15:1 --------- words:16" (:doc "macroblocks") (:takes words)
+  (let ((before *mdec-out-n*))
+    (setq *mdec-dropped* 0)
+    (mdec-decode depth signed bit15)
+    (when (> *mdec-dropped* 0)
+      (say 0 "mdec: the out FIFO is full (131072 words): decode " (hex *mdec-cmd* 8) " made "
+           (udec (+ (- *mdec-out-n* before) *mdec-dropped*)) " words, " (udec (- *mdec-out-n* before))
+           " taken, " (udec *mdec-dropped*) " dropped")))
+  (dma-retry 1))
+(definsn mdec quant "010 ---------------------------- colour:1" (:doc "the quantisation tables, the second one if COLOUR")
+  (:takes (if (= colour 1) 32 16))
+  (dotimes (i (if (= colour 1) 128 64))
+    (setf (aref *mdec-iq* i) (logand (ash (aref *mdec-in* (ash i -2)) (* -8 (logand i 3))) #xFF))))
+(definsn mdec scale "011 -----------------------------" (:doc "the IDCT's table") (:takes 32)
+  (dotimes (i 64)
+    (setf (aref *mdec-scale* i) (sext 16 (mdec-half i)))))
+(define-commands mdec :takes mdec-takes :run mdec-run)
+
 (defun mdec-command-done ()
-  (let ((cmd *mdec-cmd*))
-    (case (ash cmd -29)
-      (1 (let ((before *mdec-out-n*))
-           (setq *mdec-dropped* 0)
-           (mdec-decode)
-           (when (> *mdec-dropped* 0)
-             (say 0 "mdec: the out FIFO is full (131072 words): decode " (hex cmd 8) " made "
-                  (udec (+ (- *mdec-out-n* before) *mdec-dropped*)) " words, " (udec (- *mdec-out-n* before))
-                  " taken, " (udec *mdec-dropped*) " dropped")))
-         (dma-retry 1))
-      (2 (dotimes (i (if (logbitp 0 cmd) 128 64))
-           (setf (aref *mdec-iq* i) (logand (ash (aref *mdec-in* (ash i -2)) (* -8 (logand i 3))) #xFF))))
-      (3 (dotimes (i 64)
-           (setf (aref *mdec-scale* i) (sext 16 (mdec-half i)))))
-      (t nil)))
+  (mdec-run *mdec-cmd*)
   (setq *mdec-need* 0 *mdec-have* 0)
   nil)
 
@@ -234,7 +239,7 @@
       ;; a command word: a transfer into the MDEC that stopped for want of one goes on
       (progn
         (setq *mdec-cmd* v *mdec-have* 0
-              *mdec-need* (case (ash v -29) (1 (logand v #xFFFF)) (2 (if (logbitp 0 v) 32 16)) (3 32) (t 0)))
+              *mdec-need* (mdec-takes v))
         (when (= *mdec-need* 0) (mdec-command-done))
         (when (and (logbitp 24 (aref *dma-chcr* 0)) (= (aref *dma-done-at* 0) ev-never)) (dma-retry 0))))
   nil)
