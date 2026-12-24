@@ -158,7 +158,8 @@
     "((set . rewrite) ...): the rewrites that only who names their set tries, each as IDENTITY-COVER-REWRITES gives them")
 
   (defvar *own-rewrites-memo* nil
-    "((rewrites sets . result) ...): what REWRITES-WITH-SETS made, so that an index of a list meets the same list again")
+    "((rewrites own sets . result) ...): what REWRITES-WITH-SETS made of OWN, *OWN-REWRITES* then, so that an index of a list
+     meets the same list again")
 
   (defun rewrites-with-sets (rewrites sets)
     "REWRITES with those of *OWN-REWRITES* that are of SETS and without the other own ones; REWRITES itself where
@@ -169,13 +170,14 @@
     (flet ((own-p (r) (rassoc r *own-rewrites* :test #'eq)))
       (if (and (null sets) (notany #'own-p rewrites))
           rewrites
-          (let ((hit (find-if (lambda (m) (and (eq (first m) rewrites) (equal (second m) sets))) *own-rewrites-memo*)))
+          (let ((hit (find-if (lambda (m) (and (eq (first m) rewrites) (eq (second m) *own-rewrites*) (equal (third m) sets)))
+                            *own-rewrites-memo*)))
             (unless hit
-              (setq hit (list* rewrites sets
+              (setq hit (list* rewrites *own-rewrites* sets
                                (append (remove-if #'own-p rewrites)
                                        (loop for (s . r) in *own-rewrites* when (member s sets) collect r))))
               (push hit *own-rewrites-memo*))
-            (cddr hit)))))
+            (cdddr hit)))))
 
   (defun identity-mask-within-p (w m)
     "is M a non-negative integer whose bits all lie below bit W (0 <= M < 2^W)?"

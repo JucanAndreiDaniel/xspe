@@ -12,4 +12,9 @@ ppc (wrap 8 (- (:reg a) (:reg b))): (isa.ppc::andi. isa.ppc::subf)
 ppc (wrap 8 (+ (:reg a) (:reg b))): (isa.ppc::andi. isa.ppc::add)
 ppc (wrap 32 (- (:reg a) (:reg b))): ((:clrlwi 32) isa.ppc::subf)
 ppc (bit-at (wrap 9 (- (:reg a) (:reg b))) 8): (isa.ppc::andi. (:srwi) isa.ppc::andi. isa.ppc::subf)
+cdc6600, one more declared: (oc-add-60 oc-add-18 add-three-as-two oc-ge-60 late-of-cdc)
+no set: none
+:cdc-adder: (oc-add-60 oc-add-18 add-three-as-two oc-ge-60 late-of-cdc)
+:another-adder: (of-another-set)
+:another-adder, :cdc-adder: (oc-add-60 oc-add-18 add-three-as-two oc-ge-60 late-of-cdc of-another-set)
 [exit 0]

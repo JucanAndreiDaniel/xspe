@@ -38,3 +38,13 @@
               (multiple-value-bind (cost plan) (cover (simp goal) :i64 nil (make-hash-table :test 'equal))
                 (assert cost)
                 (format t "~(~A ~S~): ~(~S~)~%" h goal (ops plan))))))))))
+
+;; an own rewrite that is declared after a host's covers is tried at its next one, and of two sets each name gives its own
+(defrewrite late-of-cdc (a) (- (- a)) a :own :cdc-adder)
+(defrewrite of-another-set (a) (- (- a)) a :own :another-adder)
+(let ((own (mapcar #'cadr *own-rewrites*)))
+  (flet ((own-of (rewrites) (loop for r in rewrites when (member (first r) own) collect (first r))))
+    (with-isel-host ((c60-host 'isa.cdc60::cdc6600))
+      (format t "cdc6600, one more declared: ~(~S~)~%" (own-of *rewrites*)))
+    (dolist (sets '(() (:cdc-adder) (:another-adder) (:another-adder :cdc-adder)))
+      (format t "~(~:[no set~;~:*~{~S~^, ~}~]~): ~(~:[none~;~:*~S~]~)~%" sets (own-of (rewrites-with-sets *rewrites* sets))))))
