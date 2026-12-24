@@ -27,7 +27,7 @@
   (setq *lcg* (logand (+ (* *lcg* 1103515245) 12345) #x7FFFFFFF))
   (logand (ash *lcg* -16) #xFF))
 
-(defun sw (off v) "a halfword to the SPU register at 1F801C00h + OFF" (bus-store16 (+ #x1F801C00 off) v))
+(defun sw (off v) "a halfword to the SPU register at 1F801C00h + OFF" (bus-write16 (+ #x1F801C00 off) v))
 (defun sr (off) (mips-bus-read16 (+ #x1F801C00 off)))
 
 (defun stream (addr blocks)

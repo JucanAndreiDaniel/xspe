@@ -125,7 +125,8 @@
 
 (defun sio-reset ()
   "the port's reset (CR bit 6): the pad behind it keeps its mode"
-  (setq *sio-ctrl* 0 *sio-mode* 0 *sio-baud* #x88 *sio-stat* 0 *sio-rx* #xFF *sio-rx-full* 0
+  (sio0-registers-reset)
+  (setq *sio-stat* 0 *sio-rx* #xFF *sio-rx-full* 0
         *sio-step* 0 *sio-dev* 0 *sio-done-at* ev-never *sio-ack-at* ev-never)
   nil)
 
@@ -179,33 +180,40 @@
       (irq-raise +irq-sio+)))
   (sio-schedule))
 
+;;; The registers, 16 bits each ([PSXSPX] "SIO0 Registers"): the data register is read and written as two, what
+;;; is received and what is sent
+(defdevice sio0 :size #x10 :width 16)
+(defdevreg sio0 data #x0 :access :ro :read-acts t
+  :read (progn (setq *sio-rx-full* 0) (logior *sio-rx* #xFF00)))
+(defdevreg sio0 transmit #x0 :access :wo :place *sio-tx* :keep #x00FF
+  :write ((setq *sio-done-at* (+ *now* (* 8 (max 1 *sio-baud*))))
+          (sio-schedule)))
+(defdevreg sio0 data-high #x2 :access :ro :read #xFFFF)
+(defdevreg sio0 status #x4 :access :ro
+  :fields ((tx-ready 0 1 :is 1)
+           (rx-not-empty 1 1 :is *sio-rx-full*)
+           (tx-finished 2 1 :is (if (= *sio-done-at* ev-never) 1 0))
+           (parity-error 3 1 :is (ldb (byte 1 3) *sio-stat*))
+           (ack-level 7 1 :is (if (< *sio-ack-at* ev-never) 1 0))
+           (irq 9 1 :is (ldb (byte 1 9) *sio-stat*))))
+(defdevreg sio0 mode #x8 :place *sio-mode* :reset 0 :keep #x01FF)
+(defdevreg sio0 control #xA :place *sio-ctrl* :reset 0 :keep #x3F2F
+  :write ((when (logbitp 4 v) (setq *sio-stat* (logand *sio-stat* (lognot #x208))))
+          (when (logbitp 6 v) (sio-reset))
+          ;; deselected (DTR off) or another port: the next byte starts a new sequence
+          (when (or (not (logbitp 1 *sio-ctrl*)) (/= (logand old #x2000) (logand *sio-ctrl* #x2000)))
+            (setq *sio-step* 0 *sio-dev* 0))))
+(defdevreg sio0 baud #xE :place *sio-baud* :reset #x88)
+(define-device-access sio0 :read sio-reg-read :write sio-reg-write)
+
 (defun sio-read (o)
   "the port at offset O (40h-4Fh) as 32 bits"
   (declare (type u32 o))
-  (case (logand o #xC)
-    (0 (let ((v *sio-rx*))
-         (setq *sio-rx-full* 0)
-         (logior v (* #x01010100 #xFF))))
-    (4 (logior (logand *sio-stat* #x208)
-               (if (= *sio-done-at* ev-never) 5 1)
-               (ash *sio-rx-full* 1)
-               (if (< *sio-ack-at* ev-never) #x80 0)))
-    (8 (logior *sio-mode* (ash *sio-ctrl* 16)))
-    (t (ash *sio-baud* 16))))
+  (let ((a (logand o #xC)))
+    (declare (type u32 a))
+    (logior (sio-reg-read a) (ash (sio-reg-read (+ a 2)) 16))))
 
 (defun sio-write (o v)
   (declare (type u32 o v))
-  (case (logand o #xE)
-    (0 (setq *sio-tx* (logand v #xFF) *sio-done-at* (+ *now* (* 8 (max 1 *sio-baud*))))
-       (sio-schedule))
-    (8 (setq *sio-mode* (logand v #x1FF)))
-    (#xA (let ((old *sio-ctrl*))
-           (setq *sio-ctrl* (logand v #x3F2F))
-           (when (logbitp 4 v) (setq *sio-stat* (logand *sio-stat* (lognot #x208))))
-           (when (logbitp 6 v) (sio-reset))
-           ;; deselected (DTR off) or another port: the next byte starts a new sequence
-           (when (or (not (logbitp 1 *sio-ctrl*)) (/= (logand old #x2000) (logand *sio-ctrl* #x2000)))
-             (setq *sio-step* 0 *sio-dev* 0))))
-    (#xE (setq *sio-baud* (logand v #xFFFF)))
-    (t nil))
+  (sio-reg-write (logand o #xE) (logand v #xFFFF))
   nil)

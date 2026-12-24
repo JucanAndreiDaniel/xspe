@@ -66,7 +66,7 @@
   ;; 2); a channel's LEN takes just the bytes stored
   (mips-bus-write32 #x1F8010F4 #x7F000000)      ; the flags cleared
   (mips-bus-write32 #x1F801070 #xFFFFFFF7)      ; IRQ3 acknowledged
-  (bus-store8 #x1F8010F6 #x80)                     ; byte 2: the master enable alone, channel 6 off
+  (bus-write8 #x1F8010F6 #x80)                     ; byte 2: the master enable alone, channel 6 off
   (say-hex "DICR after a byte store of 80h to its byte 2" (mips-bus-read32 #x1F8010F4))
   (mips-bus-write32 #x1F8010E0 #x80001000)
   (mips-bus-write32 #x1F8010E4 8)
@@ -74,31 +74,31 @@
   (advance 100)
   (say-hex "OTC again with channel 6 off: CHCR, DICR flag 30 and 31, IRQ3"
            (list (bit-at (mips-bus-read32 #x1F8010E8) 24) (bit-field (mips-bus-read32 #x1F8010F4) 30 2) (bit-at *i-stat* 3)))
-  (bus-store16 #x1F8010F6 #x00C0)                  ; the upper half: channel 6 and the master enable again
+  (bus-write16 #x1F8010F6 #x00C0)                  ; the upper half: channel 6 and the master enable again
   (say-hex "DICR after a halfword store of C0h to its upper half" (mips-bus-read32 #x1F8010F4))
   (mips-bus-write32 #x1F8010E4 #x12345678)
-  (bus-store8 #x1F8010E5 #xAB)
-  (bus-store16 #x1F8010E6 #xCDEF)
+  (bus-write8 #x1F8010E5 #xAB)
+  (bus-write16 #x1F8010E6 #xCDEF)
   (say-hex "LEN 12345678h after a byte ABh at its byte 1 and a halfword CDEFh at its upper half" (mips-bus-read32 #x1F8010E4))
   ;; ---- the CD-ROM controller without a disc: GetStat answers, Setloc fails (INT5 80h)
-  (bus-store8 #x1F801800 1)
-  (bus-store8 #x1F801802 #x1F)             ; HINTMSK
-  (bus-store8 #x1F801800 0)
-  (bus-store8 #x1F801801 1)                ; GetStat
+  (bus-write8 #x1F801800 1)
+  (bus-write8 #x1F801802 #x1F)             ; HINTMSK
+  (bus-write8 #x1F801800 0)
+  (bus-write8 #x1F801801 1)                ; GetStat
   (say-hex "HSTS while busy (bit 7)" (bit-at (mips-bus-read8 #x1F801800) 7))
   (advance 60000)
-  (bus-store8 #x1F801800 1)
+  (bus-write8 #x1F801800 1)
   (say-hex "HINTSTS INT3, IRQ2" (list (logand (mips-bus-read8 #x1F801803) 7) (bit-at *i-stat* 2)))
   (say-hex "response stat (no motor)" (mips-bus-read8 #x1F801801))
-  (bus-store8 #x1F801803 7)                ; acknowledge
-  (bus-store8 #x1F801800 0)
-  (bus-store8 #x1F801802 0) (bus-store8 #x1F801802 2) (bus-store8 #x1F801802 0)
-  (bus-store8 #x1F801801 2)                ; Setloc 00:02:00
+  (bus-write8 #x1F801803 7)                ; acknowledge
+  (bus-write8 #x1F801800 0)
+  (bus-write8 #x1F801802 0) (bus-write8 #x1F801802 2) (bus-write8 #x1F801802 0)
+  (bus-write8 #x1F801801 2)                ; Setloc 00:02:00
   (advance 60000)
-  (bus-store8 #x1F801800 1)
+  (bus-write8 #x1F801800 1)
   (say-hex "Setloc without a disc: INT5, stat, error" (list (logand (mips-bus-read8 #x1F801803) 7)
                                                             (mips-bus-read8 #x1F801801) (mips-bus-read8 #x1F801801)))
-  (bus-store8 #x1F801803 7)
+  (bus-write8 #x1F801803 7)
   ;; ---- where a read's sectors go ([PSXSPX] "Data/ADPCM Sector Filtering/Delivery"): 2 the XA decoder, 1 the CPU,
   ;; 0 nowhere; submode 64h is real-time audio, 0 and 80h (the end of file) data
   (setq *cd-mode* #xE8 *cd-filter-file* 1 *cd-filter-chan* 13)
@@ -117,20 +117,20 @@
   ;; the buffer goes on where it is
   (dotimes (i 2352) (mem-write 8 (+ *cd-sector* i) (logand i #xFF)))
   (cd-take-sector *cd-sector*)
-  (bus-store8 #x1F801800 0)
-  (bus-store8 #x1F801803 #x80)
+  (bus-write8 #x1F801800 0)
+  (bus-write8 #x1F801803 #x80)
   (say-hex "Data Request: RDDATA bytes 0 and 1 (the sector's from 18h)"
            (list (mips-bus-read8 #x1F801802) (mips-bus-read8 #x1F801802)))
   (dotimes (i 2352) (mem-write 8 (+ *cd-sector* i) (logand (+ i #x40) #xFF)))
   (cd-take-sector *cd-sector*)
-  (bus-store8 #x1F801803 #x80)
+  (bus-write8 #x1F801803 #x80)
   (say-hex "the next sector, BFRD still 1: RDDATA byte 0" (mips-bus-read8 #x1F801802))
-  (bus-store8 #x1F801803 #x80)
+  (bus-write8 #x1F801803 #x80)
   (say-hex "a Data Request again, no sector since: byte 1" (mips-bus-read8 #x1F801802))
   (dotimes (i #x7FE) (mips-bus-read8 #x1F801802))
-  (bus-store8 #x1F801803 #x80)
+  (bus-write8 #x1F801803 #x80)
   (say-hex "the sector read out, a Data Request again: byte 0 of it" (mips-bus-read8 #x1F801802))
-  (bus-store8 #x1F801803 0)
+  (bus-write8 #x1F801803 0)
   ;; ---- CD-DA with Setmode's report (bit 2): a position report (INT1) every 10th sector, for as long as the track
   ;; plays (300 sectors here: past 255, the report count's old limit)
   (setq *cd-mode* 4 *cd-npend* 0 *cd-report-n* 0)
@@ -156,10 +156,10 @@
   ;; last; with a Setloc it seeks there; reading, it goes on; after SeekL it starts at the seek's sector
   (setq *disc-open* 1 *cd-state* 0 *cd-mode* 0 *cd-npend* 0 *cd-if* 0)
   (flet ((command (c &rest params)
-           (bus-store8 #x1F801800 1) (bus-store8 #x1F801803 #x1F)   ; acknowledge what came before
-           (bus-store8 #x1F801800 0)
-           (dolist (p params) (bus-store8 #x1F801802 p))
-           (bus-store8 #x1F801801 c)
+           (bus-write8 #x1F801800 1) (bus-write8 #x1F801803 #x1F)   ; acknowledge what came before
+           (bus-write8 #x1F801800 0)
+           (dolist (p params) (bus-write8 #x1F801802 p))
+           (bus-write8 #x1F801801 c)
            (advance 60000)))
     (command 2 #x00 #x20 #x00)                    ; Setloc 00:20:00, sector 1500
     (command 6)                                   ; ReadN
@@ -184,14 +184,14 @@
   ;; ---- interrupts in the order they fall due: GetStat sent while Init's second response (INT2, 81102 cycles after
   ;; its INT3) is still to come gets its INT3 at its own time, before that INT2 (a program that reads GetTN and
   ;; GetTD right after Init took Init's INT2 for GetTN's answer, and each answer after for the command before it)
-  (flet ((ack () (bus-store8 #x1F801800 1) (bus-store8 #x1F801803 #x1F) (bus-store8 #x1F801800 0))
-         (int-type () (bus-store8 #x1F801800 1) (prog1 (logand (mips-bus-read8 #x1F801803) 7) (bus-store8 #x1F801800 0))))
+  (flet ((ack () (bus-write8 #x1F801800 1) (bus-write8 #x1F801803 #x1F) (bus-write8 #x1F801800 0))
+         (int-type () (bus-write8 #x1F801800 1) (prog1 (logand (mips-bus-read8 #x1F801803) 7) (bus-write8 #x1F801800 0))))
     (ack)
-    (bus-store8 #x1F801801 #x0A)                  ; Init
+    (bus-write8 #x1F801801 #x0A)                  ; Init
     (advance 81200)
     (let ((init3 (int-type)))
       (ack)
-      (bus-store8 #x1F801801 #x01)                ; GetStat
+      (bus-write8 #x1F801801 #x01)                ; GetStat
       (advance 53000)
       (let ((stat3 (int-type)))
         (ack)
@@ -202,11 +202,11 @@
     ;; Setloc's answer and sent SeekL before the Setloc ran)
     (setq *disc-open* 1 *cd-state* 2 *cd-mode* #x80 *cd-npend* 0 *cd-if* 0 *cd-int-free-at* 0)
     (ack)
-    (bus-store8 #x1F801801 #x09)                  ; Pause
+    (bus-write8 #x1F801801 #x09)                  ; Pause
     (advance 60000)
     (let ((pause3 (int-type)))
       (ack)
-      (bus-store8 #x1F801801 #x0A)                ; Init
+      (bus-write8 #x1F801801 #x0A)                ; Init
       (advance 81200)
       (let ((init3 (int-type)))
         (ack)
@@ -220,11 +220,11 @@
     (dolist (c '(#x09 #x08))
       (setq *cd-state* 2 *cd-mode* 0 *cd-motor* 1 *cd-npend* 0 *cd-if* 0 *cd-int-free-at* 0)
       (ack)
-      (bus-store8 #x1F801801 c)
+      (bus-write8 #x1F801801 c)
       (advance 60000)
       (let ((first (int-type)))
         (ack)
-        (bus-store8 #x1F801801 #x01)              ; GetStat
+        (bus-write8 #x1F801801 #x01)              ; GetStat
         (advance 60000)
         (let ((stat3 (int-type)))
           (ack)
@@ -234,13 +234,13 @@
                    (list first stat3 (int-type)))))))
   ;; ---- Pause's second response at [PSXSPX]'s measured averages ("Response Timings"): 010BD93h cycles after its
   ;; first while reading at double speed, 021181Ch at single speed, 0001DF2h when the drive is already paused
-  (flet ((ack () (bus-store8 #x1F801800 1) (bus-store8 #x1F801803 #x1F) (bus-store8 #x1F801800 0))
-         (int-type () (bus-store8 #x1F801800 1) (prog1 (logand (mips-bus-read8 #x1F801803) 7) (bus-store8 #x1F801800 0))))
+  (flet ((ack () (bus-write8 #x1F801800 1) (bus-write8 #x1F801803 #x1F) (bus-write8 #x1F801800 0))
+         (int-type () (bus-write8 #x1F801800 1) (prog1 (logand (mips-bus-read8 #x1F801803) 7) (bus-write8 #x1F801800 0))))
     (dolist (c (list (list #x80 2 #x10BD93) (list 0 2 #x21181C) (list 0 0 #x1DF2)))
       (destructuring-bind (mode state due) c
         (setq *cd-mode* mode *cd-state* state *cd-npend* 0 *cd-if* 0 *cd-int-free-at* 0)
         (ack)
-        (bus-store8 #x1F801801 #x09)              ; Pause
+        (bus-write8 #x1F801801 #x09)              ; Pause
         (advance cd-ack-delay)                    ; its INT3
         (let ((first (int-type)))
           (ack)
@@ -259,9 +259,9 @@
                                          #x3C011F80 #xA4201074                   ; I_MASK = 0
                                          #x1000FFFF 0)))                         ; here for ever
     (loop for w in words for i from 0 do (mips-bus-write32 (+ code (* 4 i)) w))
-    (bus-store8 #x1F801800 1) (bus-store8 #x1F801803 #x1F) (bus-store8 #x1F801800 0)
+    (bus-write8 #x1F801800 1) (bus-write8 #x1F801803 #x1F) (bus-write8 #x1F801800 0)
     (setq *cd-state* 2 *cd-mode* #x80 *cd-npend* 0 *cd-if* 0 *cd-int-free-at* 0)
-    (bus-store8 #x1F801801 #x09)                  ; Pause, then the new program
+    (bus-write8 #x1F801801 #x09)                  ; Pause, then the new program
     (setf (aref (mips-cop0 *cpu*) 12) 0)          ; interrupts off: the run reads the queue, takes none
     (mips-bus-write32 #xFFFE0130 #x0001E988)      ; the instruction cache on, as the BIOS leaves it
     (mips-reset *cpu* code)
@@ -292,7 +292,7 @@
       (let* ((cold (pass code)) (warm (pass code)) (uncached (pass (+ code #x20000000))))
         (say-hex "63 instructions from an empty cache, from the cache, through KSEG1 (7F 3F 1B9)"
                  (list cold warm uncached)))))
-  ;; ---- a load's wait beyond its instruction's cycle (bus.lisp LOAD-CYCLES), from the cache: a loop of 63 (the
+  ;; ---- a load's wait beyond its instruction's cycle (bus.lisp LOAD-WAIT), from the cache: a loop of 63 (the
   ;; decrement, 30 loads of a word each with an add of its register, the branch and its slot) at the scratchpad (63:
   ;; none), RAM (243: 6 a load), the BIOS ROM through KSEG1 with the BIOS's Delay/Size 0013243Fh and COM_DELAY
   ;; 00031125h (903: 28) and I_STAT (123: 2); and 4 stores and 56 NOPs to RAM (63: a store waits for nothing). The
@@ -400,16 +400,16 @@
                  (progn (setq *cd-last-rt* 0) (cd-read-period 3))))
   (setq *cd-read-speed* 4 *cd-mode* #x80 *cd-last-rt* 0 *cd-state* 0 *cd-npend* 0 *cd-if* 0 *cd-int-free-at* 0)
   (flet ((command (c &rest params)
-           (bus-store8 #x1F801800 1) (bus-store8 #x1F801803 #x1F) (bus-store8 #x1F801800 0)
-           (dolist (p params) (bus-store8 #x1F801802 p))
-           (bus-store8 #x1F801801 c)
+           (bus-write8 #x1F801800 1) (bus-write8 #x1F801803 #x1F) (bus-write8 #x1F801800 0)
+           (dolist (p params) (bus-write8 #x1F801802 p))
+           (bus-write8 #x1F801801 c)
            (advance 60000)))
     (command 2 #x00 #x20 #x00)                    ; Setloc 00:20:00
     (command 6)                                   ; ReadN
-    (bus-store8 #x1F801800 1) (bus-store8 #x1F801803 #x1F) (bus-store8 #x1F801800 0)   ; its INT3
+    (bus-write8 #x1F801800 1) (bus-write8 #x1F801803 #x1F) (bus-write8 #x1F801800 0)   ; its INT3
     (loop repeat 2000 until (= (logand *cd-if* 7) 1) do (advance 1000))
-    (bus-store8 #x1F801800 1) (bus-store8 #x1F801803 #x1F) (bus-store8 #x1F801800 0)
-    (bus-store8 #x1F801803 #x80)                  ; BFRD
+    (bus-write8 #x1F801800 1) (bus-write8 #x1F801803 #x1F) (bus-write8 #x1F801800 0)
+    (bus-write8 #x1F801803 #x80)                  ; BFRD
     (let ((before (- *cd-next-sector* *now*)))
       (dotimes (i #x800) (mips-bus-read8 #x1F801802))
       (say-hex "max: the next sector more than 2000 cycles on before the data is read (1), and after it"
@@ -418,14 +418,14 @@
     ;; that sector waits for the command, which stops the read, so none comes
     (setq *cd-read-speed* 3)
     (loop repeat 2000 until (= (logand *cd-if* 7) 1) do (advance 1000))
-    (bus-store8 #x1F801800 1) (bus-store8 #x1F801803 #x1F) (bus-store8 #x1F801800 0)
+    (bus-write8 #x1F801800 1) (bus-write8 #x1F801803 #x1F) (bus-write8 #x1F801800 0)
     (let ((n *cd-ready-n*))
-      (bus-store8 #x1F801801 #x09)                ; Pause
+      (bus-write8 #x1F801801 #x09)                ; Pause
       (loop repeat 60 do (advance 1000))          ; by steps, so a sector due first runs first
       (say-hex "at 8, a Pause sent after a sector: sectors that came before it executed, the drive's state then (0 0)"
                (list (- *cd-ready-n* n) *cd-state*))))
   (setq *cd-read-speed* 0)
-  (bus-store8 #x1F801800 1) (bus-store8 #x1F801803 #x1F) (bus-store8 #x1F801800 0)
+  (bus-write8 #x1F801800 1) (bus-write8 #x1F801803 #x1F) (bus-write8 #x1F801800 0)
   (setq *disc-open* 0 *cd-state* 0 *cd-mode* 0 *cd-motor* 1 *cd-next-sector* ev-never *cd-npend* 0 *cd-if* 0)
   (sched-at ev-cdrom ev-never)
   ;; ---- DMA4 into the SPU takes the access time of the SPU's Delay/Size register ([PSXSPX] "Memory Control"): 15
@@ -508,38 +508,38 @@
   ;; ---- the next interrupt waits 2000 cycles after an acknowledge: MotorOn's INT2, due while its INT3 is
   ;; unacknowledged, comes then, so a handler that clears I_STAT after HINTSTS sees it as a new edge
   (setq *disc-open* 1 *cd-state* 0 *cd-npend* 0 *cd-if* 0 *cd-int-free-at* 0)
-  (bus-store8 #x1F801800 1) (bus-store8 #x1F801803 #x1F)
-  (bus-store8 #x1F801800 0) (bus-store8 #x1F801801 7)     ; MotorOn
+  (bus-write8 #x1F801800 1) (bus-write8 #x1F801803 #x1F)
+  (bus-write8 #x1F801800 0) (bus-write8 #x1F801801 7)     ; MotorOn
   (advance 200000)                                         ; its INT3
   (advance 100000)                                         ; and its INT2 due behind it
   (let ((first (logand *cd-if* 7)))
-    (bus-store8 #x1F801800 1) (bus-store8 #x1F801803 7)
+    (bus-write8 #x1F801800 1) (bus-write8 #x1F801803 7)
     (let ((at-once (logand *cd-if* 7)))
       (advance 1999)
       (let ((before (logand *cd-if* 7)))
         (advance 1)
         (say-hex "MotorOn: its INT, then after the acknowledge at once, 1999 cycles on, 2000 on"
                  (list first at-once before (logand *cd-if* 7))))))
-  (bus-store8 #x1F801800 1) (bus-store8 #x1F801803 #x1F)
+  (bus-write8 #x1F801800 1) (bus-write8 #x1F801803 #x1F)
   (setq *disc-open* 0 *cd-state* 0 *cd-next-sector* ev-never *cd-npend* 0 *cd-if* 0)
   (sched-at ev-cdrom ev-never)
   ;; ---- SIO0: the pad's sequence 01h 42h 00h 00h 00h -> FFh 41h 5Ah switches
-  (bus-store16 #x1F80104A #x40)            ; reset
-  (bus-store16 #x1F80104E #x88)
-  (bus-store16 #x1F80104A #x1003)          ; TX enable, DTR (port 1), DSR IRQ
+  (bus-write16 #x1F80104A #x40)            ; reset
+  (bus-write16 #x1F80104E #x88)
+  (bus-write16 #x1F80104A #x1003)          ; TX enable, DTR (port 1), DSR IRQ
   (let ((answers 0))
     (dolist (b '(1 #x42 0 0 0))
-      (bus-store8 #x1F801040 b)
+      (bus-write8 #x1F801040 b)
       (advance 2000)
       (setq answers (logior (ash answers 8) (mips-bus-read8 #x1F801040))))
     (say-hex "pad answers (nothing pressed: switches FFFFh)" answers))
   ;; the analog pad's config mode ([PSXSPX] "Controllers - Configuration Commands"): 43h 01h enters it, 45h
   ;; gives the type and the LED, 44h 01h turns analog on, 43h 00h leaves it; then 42h answers 73h and the sticks
   (flet ((transfer (bytes)
-           (bus-store16 #x1F80104A 0) (bus-store16 #x1F80104A #x1003)
+           (bus-write16 #x1F80104A 0) (bus-write16 #x1F80104A #x1003)
            (let ((got '()))
              (dolist (b bytes)
-               (bus-store8 #x1F801040 b)
+               (bus-write8 #x1F801040 b)
                (advance 2000)
                (push (mips-bus-read8 #x1F801040) got))
              (reverse got))))
@@ -554,13 +554,13 @@
   (card-insert 0)
   (flet ((xfer (bytes)
            (let ((out nil))
-             (bus-store16 #x1F80104A 0)            ; deselected: a new sequence
-             (bus-store16 #x1F80104A #x1003)
+             (bus-write16 #x1F80104A 0)            ; deselected: a new sequence
+             (bus-write16 #x1F80104A #x1003)
              (dolist (b bytes)
-               (bus-store8 #x1F801040 b)
+               (bus-write8 #x1F801040 b)
                (advance 2000)
                (push (mips-bus-read8 #x1F801040) out))
-             (bus-store16 #x1F80104A 0)
+             (bus-write16 #x1F80104A 0)
              (nreverse out))))
     (let ((r (xfer (append '(#x81 #x52 0 0 0 0 0 0 0 0) (make-list 130 :initial-element 0)))))
       (say-hex "card read frame 0: FLAG ID1 ID2, ack, the data's first bytes, end byte"
@@ -572,31 +572,31 @@
     (let ((r (xfer (append '(#x81 #x52 0 0 0 5 0 0 0 0) (make-list 130 :initial-element 0)))))
       (say-hex "read back frame 5: FLAG (no longer new), data 1 2, checksum" (list (nth 1 r) (nth 11 r) (nth 12 r) (nth 138 r)))))
   ;; ---- the SPU: an ADPCM block written by the FIFO, keyed on
-  (bus-store16 #x1F801DAC 4)
-  (bus-store16 #x1F801DAA #xC000)          ; on, unmuted, transfers stopped
-  (bus-store16 #x1F801DA6 #x200)           ; byte 1000h
+  (bus-write16 #x1F801DAC 4)
+  (bus-write16 #x1F801DAA #xC000)          ; on, unmuted, transfers stopped
+  (bus-write16 #x1F801DA6 #x200)           ; byte 1000h
   ;; a block: shift 0 filter 0, loop end + repeat (flags 3), samples 7 -8 alternating
-  (bus-store16 #x1F801DA8 #x0300)
-  (dotimes (k 7) (bus-store16 #x1F801DA8 #x8787))
+  (bus-write16 #x1F801DA8 #x0300)
+  (dotimes (k 7) (bus-write16 #x1F801DA8 #x8787))
   (say-hex "SPU RAM at 1000h" (list (aref *spu-ram* #x1000) (aref *spu-ram* #x1001) (aref *spu-ram* #x1002)))
-  (bus-store16 #x1F801C06 #x200)           ; voice 0 start 1000h
-  (bus-store16 #x1F801C04 #x1000)          ; 44100 Hz
-  (bus-store16 #x1F801C08 #x0000)          ; attack linear, fastest
-  (bus-store16 #x1F801C0A #x0000)
-  (bus-store16 #x1F801C00 #x3FFF)
-  (bus-store16 #x1F801C02 #x3FFF)
-  (bus-store16 #x1F801D88 1)               ; key on
+  (bus-write16 #x1F801C06 #x200)           ; voice 0 start 1000h
+  (bus-write16 #x1F801C04 #x1000)          ; 44100 Hz
+  (bus-write16 #x1F801C08 #x0000)          ; attack linear, fastest
+  (bus-write16 #x1F801C0A #x0000)
+  (bus-write16 #x1F801C00 #x3FFF)
+  (bus-write16 #x1F801C02 #x3FFF)
+  (bus-write16 #x1F801D88 1)               ; key on
   (advance (* 768 40))
   (say-hex "voice 0's ENVX after 40 samples, ENDX" (list (mips-bus-read16 #x1F801C0C) (mips-bus-read16 #x1F801D9C)))
   (say-hex "decoded samples 0 1 (7 << 12, -8 << 12)" (list (logand (aref (spuv-buf *spu-voices*) 3) #xFFFF) (logand (aref (spuv-buf *spu-voices*) 4) #xFFFF)))
   ;; ---- reverb: voice 0 into a work area at 40000h, written with ATTR.7
-  (bus-store16 #x1F801DA2 #x8000)          ; ESA 40000h
+  (bus-write16 #x1F801DA2 #x8000)          ; ESA 40000h
   (dolist (rv '((#x1DD4 #x100) (#x1DD6 #x200) (#x1DE4 #x300) (#x1DE6 #x400) (#x1DD8 #x80) (#x1DDA #x180)
                 (#x1DC4 #x4000) (#x1DC6 #x4000) (#x1DFC #x7FFF) (#x1DFE #x7FFF) (#x1D84 #x7FFF) (#x1D86 #x7FFF)))
-    (bus-store16 (+ #x1F800000 (first rv)) (second rv)))
-  (bus-store16 #x1F801D98 1)               ; EON voice 0
-  (bus-store16 #x1F801DAA #xC080)          ; reverb master enable
-  (bus-store16 #x1F801D88 1)
+    (bus-write16 (+ #x1F800000 (first rv)) (second rv)))
+  (bus-write16 #x1F801D98 1)               ; EON voice 0
+  (bus-write16 #x1F801DAA #xC080)          ; reverb master enable
+  (bus-write16 #x1F801D88 1)
   (advance (* 768 3000))
   (let ((n 0))
     (loop for a from #x40000 below #x80000 do (unless (= (aref *spu-ram* a) 0) (setq n (+ n 1))))

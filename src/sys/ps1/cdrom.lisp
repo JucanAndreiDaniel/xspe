@@ -43,7 +43,7 @@
 (defconstant cd-init-delay 81102)
 (defconstant cd-int-gap 2000)
 
-(declaim (type u8 *cd-bank* *cd-ie* *cd-if* *cd-pcount* *cd-rcount* *cd-rpos* *cd-busy* *cd-cmd*
+(declaim (type u8 *cd-pcount* *cd-rcount* *cd-rpos* *cd-busy*
                *cd-mode* *cd-state* *cd-motor* *cd-bfrd* *cd-filter-file* *cd-filter-chan* *cd-mute*
                *cd-shell* *cd-npend* *cd-report-n* *cd-setloc-new* *cd-exec*)
          (type u32 *cd-lba* *cd-setloc* *cd-data-pos* *cd-data-size* *cd-sector* *cd-data*
@@ -53,16 +53,12 @@
          (type (simple-array (unsigned-byte 8) (4)) *cd-pend-type* *cd-pend-len* *cd-pend-cmd*)
          (type (simple-array (unsigned-byte 64) (4)) *cd-pend-at*)
          (type (simple-array (unsigned-byte 8) (64)) *cd-pend-bytes*))
-(defparameter *cd-bank* 0)
-(defparameter *cd-ie* 0)               ; HINTMSK
-(defparameter *cd-if* 0)               ; HINTSTS bits 0-4
 (defparameter *cd-param* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *cd-pcount* 0)
 (defparameter *cd-resp* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *cd-rcount* 0)
 (defparameter *cd-rpos* 0)
 (defparameter *cd-busy* 0)
-(defparameter *cd-cmd* 0)
 (defparameter *cd-ack-at* #xFFFFFFFFFFFFFFFF)
 (defparameter *cd-int-free-at* 0)       ; the next interrupt no sooner (CD-INT-GAP after an acknowledge)
 (defparameter *cd-mode* 0)
@@ -105,6 +101,43 @@
 (defparameter *cd-atvn1* 0)
 (defparameter *cd-atvn2* #x80)
 (defparameter *cd-atvn3* 0)
+
+;;; The registers ([PSXSPX] "CDROM Controller I/O Ports"): one byte each at four addresses, and the bank that the first
+;;; one keeps says which answers. The sound map (bank 1's 1, bank 2's 1) is not modelled: a write there is lost.
+
+(defdevice cdrom :size 4 :width 8)
+(defdevreg cdrom status    0 :var *cd-bank*                                        ; HSTS, ADDRESS
+  :fields ((bank 0 2)
+           (parameters-empty 3 1 :is (if (= *cd-pcount* 0) 1 0))
+           (parameters-room  4 1 :is (if (< *cd-pcount* 16) 1 0))
+           (response-ready   5 1 :is (if (< *cd-rpos* *cd-rcount*) 1 0))
+           (data-ready       6 1 :is (if (< *cd-data-pos* *cd-data-size*) 1 0))
+           (busy             7 1 :is *cd-busy*)))
+(defdevreg cdrom result    1 :access :ro :read (cd-result-byte) :read-acts t)      ; RESULT
+(defdevreg cdrom data      2 :access :ro :read (cd-data-byte) :read-acts t)        ; RDDATA
+(defdevreg cdrom flags     3 :access :ro :when (logbitp 0 *cd-bank*) :var *cd-if* :ones #xE0)       ; HINTSTS
+(defdevreg cdrom enabled   3 :access :ro :when (not (logbitp 0 *cd-bank*)) :place *cd-ie* :ones #xE0) ; HINTMSK
+(defdevreg cdrom command   1 :access :wo :when (= *cd-bank* 0) :var *cd-cmd*       ; COMMAND
+  :write ((setq *cd-busy* 1 *cd-ack-at* (+ *now* (if (= v #x0A) cd-init-delay cd-ack-delay)))
+          (cd-schedule)))
+(defdevreg cdrom parameter 2 :access :wo :when (= *cd-bank* 0) :keep 0 :write ((cd-parameter v)))   ; PARAMETER
+(defdevreg cdrom request   3 :access :wo :when (= *cd-bank* 0) :keep 0             ; HCHPCTL: bit 7 is BFRD
+  :write ((if (logbitp 7 v) (cd-data-request) (setq *cd-bfrd* 0 *cd-data-size* 0 *cd-data-pos* 0))))
+(defdevreg cdrom enable    2 :access :wo :when (= *cd-bank* 1) :var *cd-ie* :keep #x1F :write ((cd-irq-check))) ; HINTMSK
+(defdevreg cdrom clear     3 :access :wo :when (= *cd-bank* 1) :place *cd-if*      ; HCLRCTL
+  :fields ((flags 0 5 :w1c) (parameters 6 1 :act ((setq *cd-pcount* 0))))
+  :write ((when (= (logand *cd-if* 7) 0)
+            (when (/= (logand old 7) 0) (setq *cd-int-free-at* (+ *now* cd-int-gap)))
+            (setq *cd-rcount* 0 *cd-rpos* 0))
+          (cd-deliver)
+          (cd-schedule)))
+(defdevreg cdrom atv0      2 :access :wo :when (= *cd-bank* 2) :place *cd-atvn0*)
+(defdevreg cdrom atv1      3 :access :wo :when (= *cd-bank* 2) :place *cd-atvn1*)
+(defdevreg cdrom atv2      1 :access :wo :when (= *cd-bank* 3) :place *cd-atvn2*)
+(defdevreg cdrom atv3      2 :access :wo :when (= *cd-bank* 3) :place *cd-atvn3*)
+(defdevreg cdrom volumes   3 :access :wo :when (= *cd-bank* 3)                     ; ADPCTL
+  :fields ((apply 5 1 :act ((setq *cd-atv0* *cd-atvn0* *cd-atv1* *cd-atvn1* *cd-atv2* *cd-atvn2* *cd-atv3* *cd-atvn3*)))))
+(define-device-access cdrom :read cdrom-read8 :write cdrom-write8)
 
 (declaim (notinline xa-sector cdda-sector))
 (defun xa-sector (ea) (declare (type u32 ea) (ignore ea)) nil)       ; spu.lisp
@@ -448,7 +481,7 @@
   (cd-deliver)
   (cd-schedule))
 
-;;; ---- the registers -------------------------------------------------------------------------
+;;; ---- what the registers do ------------------------------------------------------------------
 
 (defun cd-data-taken ()
   "max: the program has read the sector's data (800h bytes, or the header and them with Setmode bit 5), so the next
@@ -472,59 +505,28 @@
 (defun cdrom-dma-read ()
   (logior (cd-data-byte) (ash (cd-data-byte) 8) (ash (cd-data-byte) 16) (ash (cd-data-byte) 24)))
 
-(defun cdrom-read8 (a)
-  (declare (type u32 a))
-  (case (logand a 3)
-    (0 (logior *cd-bank* (ash (if (= *cd-pcount* 0) 1 0) 3) (ash (if (< *cd-pcount* 16) 1 0) 4)
-               (ash (if (< *cd-rpos* *cd-rcount*) 1 0) 5)
-               (ash (if (and (> *cd-data-size* 0) (< *cd-data-pos* *cd-data-size*)) 1 0) 6)
-               (ash *cd-busy* 7)))
-    (1 (let ((v (aref *cd-resp* (logand *cd-rpos* 15))))
-         (setq *cd-rpos* (logand (+ *cd-rpos* 1) 31))
-         (when (>= *cd-rpos* 16) (setq *cd-rpos* 16))
-         v))
-    (2 (cd-data-byte))
-    (t (if (logbitp 0 *cd-bank*) (logior *cd-if* #xE0) (logior *cd-ie* #xE0)))))
+(defun cd-result-byte ()
+  "the next byte of the response (past the sixteenth it stays there)"
+  (let ((v (aref *cd-resp* (logand *cd-rpos* 15))))
+    (setq *cd-rpos* (logand (+ *cd-rpos* 1) 31))
+    (when (>= *cd-rpos* 16) (setq *cd-rpos* 16))
+    v))
 
-(defun cdrom-write8 (a v)
-  (declare (type u32 a) (type u8 v))
-  (let ((r (logand a 3)) (b *cd-bank*))
-    (cond
-      ((= r 0) (setq *cd-bank* (logand v 3)))
-      ((and (= r 1) (= b 0))                                ; COMMAND
-       (setq *cd-cmd* v *cd-busy* 1
-             *cd-ack-at* (+ *now* (if (= v #x0A) cd-init-delay cd-ack-delay)))
-       (cd-schedule))
-      ((and (= r 2) (= b 0))                                ; PARAMETER
-       (when (< *cd-pcount* 16)
-         (setf (aref *cd-param* *cd-pcount*) v)
-         (setq *cd-pcount* (+ *cd-pcount* 1))))
-      ((and (= r 3) (= b 0))                                ; HCHPCTL
-       ;; [PSXSPX] "CDROM Incoming Data": a Data Request (BFRD 1) "accepts the data for the currently pending
-       ;; interrupt", so one written with BFRD already 1 takes the sector delivered since, or the last one again
-       ;; when the buffer was read out; for the same sector with bytes left it goes on where it is
-       (if (logbitp 7 v)
-           (when (or (= *cd-bfrd* 0) (/= *cd-data-n* *cd-ready-n*) (>= *cd-data-pos* *cd-data-size*))
-             (setq *cd-bfrd* 1 *cd-data-n* *cd-ready-n*)
-             (let ((whole (logbitp 5 *cd-mode*)))
-               (guest-move *cd-data* (+ *cd-ready* (if whole 12 24)) (if whole #x924 #x800))
-               (setq *cd-data-size* (if whole #x924 #x800) *cd-data-pos* 0)))
-           (setq *cd-bfrd* 0 *cd-data-size* 0 *cd-data-pos* 0)))
-      ((and (= r 2) (= b 1)) (setq *cd-ie* (logand v #x1F)) (cd-irq-check))   ; HINTMSK
-      ((and (= r 3) (= b 1))                                ; HCLRCTL
-       (when (and (/= (logand *cd-if* 7) 0) (= (logand *cd-if* (lognot v) 7) 0))
-         (setq *cd-int-free-at* (+ *now* cd-int-gap)))
-       (setq *cd-if* (logand *cd-if* (lognot (logand v #x1F))))
-       (when (logbitp 6 v) (setq *cd-pcount* 0))
-       (when (= (logand *cd-if* 7) 0) (setq *cd-rcount* 0 *cd-rpos* 0))
-       (cd-deliver)
-       (cd-schedule))
-      ((and (= r 2) (= b 2)) (setq *cd-atvn0* v))
-      ((and (= r 3) (= b 2)) (setq *cd-atvn1* v))
-      ((and (= r 1) (= b 3)) (setq *cd-atvn2* v))
-      ((and (= r 2) (= b 3)) (setq *cd-atvn3* v))
-      ((and (= r 3) (= b 3))                                ; ADPCTL: bit 5 applies the volumes
-       (when (logbitp 5 v)
-         (setq *cd-atv0* *cd-atvn0* *cd-atv1* *cd-atvn1* *cd-atv2* *cd-atvn2* *cd-atv3* *cd-atvn3*)))
-      (t nil)))                                            ; the sound map is not modelled
+(defun cd-parameter (v)
+  (declare (type u8 v))
+  (when (< *cd-pcount* 16)
+    (setf (aref *cd-param* *cd-pcount*) v)
+    (setq *cd-pcount* (+ *cd-pcount* 1)))
+  nil)
+
+(defun cd-data-request ()
+  "the last sector delivered goes into the sector buffer. [PSXSPX] \"CDROM Incoming Data\": a Data Request (BFRD 1)
+   \"accepts the data for the currently pending interrupt\", so one written with BFRD already 1 takes the sector
+   delivered since, or the last one again when the buffer was read out; for the same sector with bytes left it goes
+   on where it is"
+  (when (or (= *cd-bfrd* 0) (/= *cd-data-n* *cd-ready-n*) (>= *cd-data-pos* *cd-data-size*))
+    (setq *cd-bfrd* 1 *cd-data-n* *cd-ready-n*)
+    (let ((whole (logbitp 5 *cd-mode*)))
+      (guest-move *cd-data* (+ *cd-ready* (if whole 12 24)) (if whole #x924 #x800))
+      (setq *cd-data-size* (if whole #x924 #x800) *cd-data-pos* 0)))
   nil)

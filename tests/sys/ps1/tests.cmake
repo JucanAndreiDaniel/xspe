@@ -30,6 +30,8 @@ if(XSPE_MACHINE STREQUAL "ps1")
     xspe_eval_test(ps1_reverb ${ps1_lisp} ${ps1_t}/reverb.lisp)
     # the CPU's instruction fetches through the memory map: the scratchpad, a port, nothing
     xspe_eval_test(ps1_fetch ${ps1_lisp} ${ps1_t}/fetch.lisp)
+    # a store over code that a recompiler has read
+    xspe_eval_test(ps1_codewatch ${ps1_lisp} ${ps1_t}/codewatch.lisp)
     # the HLE BIOS's functions on hand-made calls: the memory card sector functions with and without a card
     xspe_eval_test(ps1_bios ${ps1_lisp} ${XSPE_BIOS} ${ps1_t}/bios.lisp)
     # the memory cards' files: none, a card, one of another size, and when a change is written

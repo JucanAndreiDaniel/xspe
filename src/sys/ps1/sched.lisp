@@ -40,7 +40,7 @@
 (defparameter *cpi* 0)                 ; 0: each instruction its fetch's cycles; N: N each (--cpi)
 (declaim (type u32 *fetch-cycles* *data-cycles* *fetch-word*) (type u64 *muldiv-free* *gte-free*))
 (defparameter *fetch-cycles* 1)         ; the cycles the instruction just fetched takes (bus.lisp FETCH-CYCLES)
-(defparameter *data-cycles* 0)          ; the cycles its loads wait beyond that (bus.lisp LOAD-CYCLES)
+(defparameter *data-cycles* 0)          ; the cycles its loads wait beyond that (bus.lisp LOAD-WAIT)
 (defparameter *fetch-word* 0)           ; the instruction just fetched (0, a NOP, when an interrupt came instead)
 (defparameter *muldiv-free* 0)          ; when the multiplier, and the GTE, end what they run (isa timing3k.lisp)
 (defparameter *gte-free* 0)

@@ -31,7 +31,7 @@ the BIOS is `SYS.PS1.BIOS`, the binary's entry `SYS.PS1.MAIN`.
 | `sio.lisp` | SIO0: the controller and memory card ports, a digital pad on port 1 |
 | `spu.lisp` | the SPU: its 24 voices a bank of src/dev/audio/spu (ADPCM, ADSR, noise, pitch modulation: shared with the PS2's SPU2), SPU RAM and transfers, IRQ9, the capture buffers, reverb, CD audio (CD-DA, XA-ADPCM) mixing, audio out through the audio state at the host's rate |
 | `mdec.lisp` | the MDEC: run-length decoding, IDCT, YUV to RGB, monochrome; DMA0/DMA1 |
-| `bus.lisp` | the memory map: RAM mirrors, scratchpad, I/O ports, the BIOS ROM, bus errors, cache isolation; the CPU's loads, stores and fetches (`mips-bus-*`) |
+| `bus.lisp` | the memory map as three tables (`defbusmap`): the CPU's loads and stores (RAM mirrors, scratchpad, the BIOS ROM, bus errors, cache isolation, what each region costs), its fetches, the I/O ports; Memory Control, the interrupt controller and the GPU's ports |
 | `present.lisp` | showing the display area of VRAM through Vulkan at each vblank; frame hashes |
 | `main.lisp` | the emulator binary's entry: options, boot, the run, the summary |
 | `bios/` | the HLE BIOS (below) |

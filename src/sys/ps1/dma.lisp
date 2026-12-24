@@ -1,6 +1,5 @@
 ;;;; dma.lisp - the DMA controller: seven channels between RAM and the devices, at 1F801080h.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; [PSXSPX] "DMA Channels": channel n has MADR (1F801080h + 10h n), BCR and
 ;;;; CHCR; DPCR (1F8010F0h, a master enable bit per channel, bit 4n+3) and
@@ -39,16 +38,30 @@
 
 (in-package :sys.ps1)
 
-(declaim (type (simple-array (unsigned-byte 32) (7)) *dma-madr* *dma-bcr* *dma-chcr*)
+(declaim (type (simple-array (unsigned-byte 32) (7)) *dma-chcr*)
          (type (simple-array (unsigned-byte 64) (7)) *dma-done-at*)
-         (type u32 *dpcr* *dicr* *dma-min-cycles*))
-(defparameter *dma-madr* (make-array 7 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *dma-bcr* (make-array 7 :element-type '(unsigned-byte 32) :initial-element 0))
+         (type u32 *dma-min-cycles*))
 (defparameter *dma-chcr* (make-array 7 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *dma-done-at* (make-array 7 :element-type '(unsigned-byte 64) :initial-element #xFFFFFFFFFFFFFFFF))
-(defparameter *dpcr* #x07654321)
-(defparameter *dicr* 0)
 (defparameter *dma-min-cycles* 64)
+
+;; the registers: the window's offsets are from 1F801080h
+(defdevice dma :size #x80)
+(defdevreg dma madr     (#x00 :count 7 :stride #x10) :var *dma-madr* :keep #xFFFFFF)
+(defdevreg dma bcr      (#x04 :count 7 :stride #x10) :var *dma-bcr*)
+(defdevreg dma chcr     (#x08 :count 6 :stride #x10) :place (aref *dma-chcr* i) :keep #x717F0703
+  :write ((dma-chcr-written i (devreg dma chcr i))))
+;; channel 6 (OTC) has its own bits, and its step is down (bit 1)
+(defdevreg dma otc-chcr #x68 :place (aref *dma-chcr* 6) :keep #x51000000
+  :write ((dma-chcr-written 6 (logior (devreg dma otc-chcr) 2))))
+(defdevreg dma dpcr     #x70 :var *dpcr* :reset #x07654321
+  :write ((dotimes (c 7) (dma-kick c))))
+(defdevreg dma dicr     #x74 :var *dicr*
+  :fields ((unknown 0 7) (force 15) (enable 16 7) (irq-enable 23) (flags 24 7 :w1c) (master 31 1 :ro))
+  :write ((dicr-written old)))
+(defdevreg dma x78      #x78 :access :ro :read #x7FFAC68B)
+(defdevreg dma x7c      #x7C :access :ro :read #x00FFFFF7)
+(define-device-access dma :read dma-read :write dma-write)
 
 ;; the devices' ends of the channels (defined in their files)
 (declaim (notinline cdrom-dma-read mdec-dma-write mdec-dma-read spu-dma-write spu-dma-read))
@@ -61,18 +74,16 @@
 (declaim (notinline dma-word-cycles))
 (defun dma-word-cycles (ch to-dev) (declare (type u8 ch to-dev) (ignore ch to-dev)) 1)
 
-(defun dicr-master ()
-  (let ((d *dicr*))
-    (if (or (logbitp 15 d) (and (logbitp 23 d) (/= (logand d #x7F000000) 0))) 1 0)))
+(defun dicr-master (d)
+  "DICR.31 of the word D"
+  (declare (type u32 d))
+  (if (or (logbitp 15 d) (and (logbitp 23 d) (/= (logand d #x7F000000) 0))) 1 0))
 
-(defun dicr-write (v)
-  (declare (type u32 v))
-  (let ((old (dicr-master)))
-    (setq *dicr* (logand (logior (logand v #x00FF807F)
-                                 (logand *dicr* (logand (lognot v) #x7F000000)))
-                         #x7FFFFFFF))
-    (setq *dicr* (logior *dicr* (ash (dicr-master) 31)))
-    (when (and (= old 0) (= (dicr-master) 1)) (irq-raise +irq-dma+)))
+(defun dicr-written (old)
+  "DICR was written over OLD: bit 31 follows, and its rise raises the interrupt"
+  (declare (type u32 old))
+  (setq *dicr* (logior (logand *dicr* #x7FFFFFFF) (ash (dicr-master *dicr*) 31)))
+  (when (and (= (dicr-master old) 0) (= (dicr-master *dicr*) 1)) (irq-raise +irq-dma+))
   nil)
 
 (defun dma-finish (ch)
@@ -80,10 +91,10 @@
   (declare (type u8 ch))
   (setf (aref *dma-chcr* ch) (logand (aref *dma-chcr* ch) (lognot #x11000000)))
   (when (and (logbitp (+ 16 ch) *dicr*) (logbitp 23 *dicr*))
-    (let ((old (dicr-master)))
+    (let ((old (dicr-master *dicr*)))
       (setq *dicr* (logior *dicr* (ash 1 (+ 24 ch))))
-      (setq *dicr* (logior (logand *dicr* #x7FFFFFFF) (ash (dicr-master) 31)))
-      (when (and (= old 0) (= (dicr-master) 1)) (irq-raise +irq-dma+))))
+      (setq *dicr* (logior (logand *dicr* #x7FFFFFFF) (ash (dicr-master *dicr*) 31)))
+      (when (and (= old 0) (= (dicr-master *dicr*) 1)) (irq-raise +irq-dma+))))
   nil)
 
 (declaim (type u32 *dma-retry*))
@@ -257,35 +268,14 @@
         (dma-schedule))))
   nil)
 
-(defun dma-read (a)
-  "the register at A (1F801080h-1F8010FFh)"
-  (declare (type u32 a))
-  (let ((ch (logand (ash a -4) 7)) (r (logand a 15)))
-    (if (= ch 7)
-        (case r (0 *dpcr*) (4 *dicr*) (8 #x7FFAC68B) (t #x00FFFFF7))
-        (case r
-          (0 (aref *dma-madr* ch))
-          (4 (aref *dma-bcr* ch))
-          (8 (aref *dma-chcr* ch))
-          (t 0)))))
-
-(defun dma-write (a v)
-  (declare (type u32 a v))
-  (let ((ch (logand (ash a -4) 7)) (r (logand a 15)))
-    (if (= ch 7)
-        (case r
-          (0 (setq *dpcr* v) (dotimes (c 7) (dma-kick c)))
-          (4 (dicr-write v)))
-        (case r
-          (0 (setf (aref *dma-madr* ch) (logand v #xFFFFFF)))
-          (4 (setf (aref *dma-bcr* ch) v))
-          (8 (when (and (logbitp 24 v) (/= (aref *dma-done-at* ch) ev-never))
-               ;; started while its last transfer's end is pending: those words moved, and the program came to
-               ;; this store through loads, which wait for that end ([PSXSPX] "CPU Operation during DMA")
-               (setf (aref *dma-done-at* ch) ev-never)
-               (dma-finish ch)
-               (dma-schedule))
-             (setf (aref *dma-chcr* ch)
-                   (if (= ch 6) (logior (logand v #x51000000) 2) (logand v #x717F0703)))
-             (dma-kick ch)))))
-  nil)
+(defun dma-chcr-written (ch c)
+  "CHCR of channel CH was written, and C is what it keeps"
+  (declare (type u8 ch) (type u32 c))
+  (when (and (logbitp 24 c) (/= (aref *dma-done-at* ch) ev-never))
+    ;; started while its last transfer's end is pending: those words moved, and the program came to
+    ;; this store through loads, which wait for that end ([PSXSPX] "CPU Operation during DMA")
+    (setf (aref *dma-done-at* ch) ev-never)
+    (dma-finish ch)
+    (dma-schedule))
+  (setf (aref *dma-chcr* ch) c)          ; after the end, which clears the start bits
+  (dma-kick ch))

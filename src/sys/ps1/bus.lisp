@@ -1,6 +1,5 @@
 ;;;; bus.lisp - the PS1's memory map: RAM mirrors, the scratchpad, I/O ports, the BIOS ROM, bus errors.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; [PSXSPX] "Memory Map": KUSEG (0000_0000h), KSEG0 (8000_0000h) and KSEG1
 ;;;; (A000_0000h) all see the same 512 MiB of physical addresses (the PS1's
@@ -26,14 +25,15 @@
 ;;;; valid bits in the instruction cache (the BIOS flushes it that way). Memory here is the core's flat guest
 ;;;; memory (src/core/mem.lisp) at the physical address: RAM at 0, the
 ;;;; scratchpad at 1F800000h, the ROM at 1FC00000h, the bytes in the PS1's
-;;;; order (MIPS-LOAD byte-swaps the core's big-endian reads, as the
-;;;; ISA's flat default does). The functions of src/isa/mips/bus.lisp are
-;;;; defined again here: every load, store and fetch of the CPU comes here.
+;;;; order. Three tables (DEFBUSMAP): BUS, what the CPU's loads and stores see, whose functions are the CPU's bus
+;;;; (src/isa/mips/bus.lisp); FETCH, what its fetches see; IO, the ports, which the HLE BIOS uses too.
 ;;;;
-;;;; I/O ports are 32, 16 or 8 bits wide; an access of another width to a
-;;;; 32-bit port reads the port and takes its part, or writes the aligned
-;;;; port (a 16-bit write to its low half writes it, to the high half is
-;;;; dropped); the CD-ROM's ports are 8-bit, the SPU's 16-bit.
+;;;; I/O ports are 32, 16 or 8 bits wide ([PSXSPX] "Unpredictable Things", I/O Write Datasize). A narrower load takes
+;;;; its part of the port's word. A narrower store is one of four: the whole word, V in its byte lanes and 0 in the
+;;;; others (:part :lines), as the document's (w32) ports take it; just the bytes stored (a DMA channel's LEN); the whole
+;;;; word from its first byte alone (the GPU's and the MDEC's); or the port's own (the CD-ROM's 8 bits, the SPU's 16,
+;;;; SIO's). The hardware puts the rest of the CPU's register on the bus too, which is not modelled: the bus passes
+;;;; the bytes stored.
 
 (in-package :sys.ps1)
 
@@ -49,6 +49,24 @@
 (defparameter *ram-size* #x00000B88)
 (defparameter *cache-ctl* 0)
 
+;; [PSXSPX] "Memory Control"; 1F801024h-1F80103Fh have no register there and keep what is written
+(defdevice memctl :size #x40 :width 32
+  :rest (aref *memctl* (logand (ash off -2) 15)) :rest-write ((setf (aref *memctl* (logand (ash off -2) 15)) v)))
+(defdevreg memctl exp1-base #x00 :place (aref *memctl* 0))
+(defdevreg memctl exp2-base #x04 :place (aref *memctl* 1))
+(defdevreg memctl delay (#x08 :count 6 :stride 4) :place (aref *memctl* (+ i 2))        ; Delay/Size
+  :fields ((write-delay 0 4) (read-delay 4 4) (recovery 8) (hold 9) (floating 10) (pre-strobe 11) (bits-16 12) (increment 13)
+           (bits-14 14 2) (window 16 5) (bits-21 21 3) (dma-timing 24 4) (address-error 28) (dma-select 29) (bits-32 30) (wait 31)))
+(defdevreg memctl com-delay #x20 :place (aref *memctl* 8)
+  :fields ((recovery 0 4) (hold 4 4) (floating 8 4) (strobe 12 4) (bits-16 16 16)))
+(define-device-access memctl)
+;; whose Delay/Size the DELAYs are; the second is expansion region 3's
+(defconstant +dev-exp1+ 0)
+(defconstant +dev-bios+ 2)
+(defconstant +dev-spu+ 3)
+(defconstant +dev-cdrom+ 4)
+(defconstant +dev-exp2+ 5)
+
 ;;; ---- the time an instruction takes -----------------------------------------------------------
 ;;; [PSXSPX]: the R3000A runs an instruction a cycle from its instruction cache (src/isa/mips/icache3k.lisp, the
 ;;; tags here), which serves KUSEG and KSEG0 while FFFE0130h's bit 11 (IS1) has it on; a miss refills its words
@@ -59,68 +77,42 @@
 (declaim (type (simple-array (unsigned-byte 32) (256)) *itag*))
 (defparameter *itag* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
 
-(defun dev-access-cycles (delay com to-dev bytes)
-  "the cycles an access of BYTES (1, 2 or 4) takes through a device whose Delay/Size register is DELAY, COM_DELAY
-   COM ([PSXSPX] \"Memory Control\"): its access time is DELAY's bits 24-27 when bit 29 selects them for DMA, else
-   the write (TO-DEV 1) or the read delay, each one more than its field; the first and the sequential access come
-   from 1F801020h's formula, and BYTES take the first and then a sequential access for each more bus width they
-   need: 16 bits (bit 12), 32 (bit 30), else 8"
-  (declare (type u32 delay com) (type u8 to-dev bytes))
-  (let ((at (+ 1 (cond ((logbitp 29 delay) (bit-field delay 24 4))
-                       ((= to-dev 1) (bit-field delay 0 4))
-                       (t (bit-field delay 4 4)))))
+(defun dev-access-cycles (dev dma to-dev bytes)
+  "the cycles an access of BYTES (1, 2 or 4) takes through the device DEV (+DEV-BIOS+ ...), by its Delay/Size register
+   and COM_DELAY ([PSXSPX] \"Memory Control\"): its access time is the DMA timing field when the register selects it
+   (a DMA alone, DMA 1), else the write (TO-DEV 1) or the read delay, each one more than its field; the first and the
+   sequential access come from 1F801020h's formula, and BYTES take the first and then a sequential access for each more
+   bus width they need: 16 bits, 32, else 8"
+  (declare (type u32 dev) (type u8 dma to-dev bytes))
+  (let ((at (+ 1 (cond ((and (= dma 1) (= (devfield memctl delay dma-select dev) 1)) (devfield memctl delay dma-timing dev))
+                       ((= to-dev 1) (devfield memctl delay write-delay dev))
+                       (t (devfield memctl delay read-delay dev)))))
         (first 0) (seq 0) (least 0))
     (declare (type s32 at first seq least))
-    (when (logbitp 8 delay)                       ; recovery: COM0
-      (setq first (+ first (bit-field com 0 4) -1) seq (+ seq (bit-field com 0 4) -1)))
-    (when (logbitp 10 delay)                      ; floating: COM2
-      (setq first (+ first (bit-field com 8 4)) seq (+ seq (bit-field com 8 4))))
-    (when (logbitp 11 delay)                      ; pre-strobe: COM3
-      (setq least (bit-field com 12 4)))
+    (when (= (devfield memctl delay recovery dev) 1)      ; COM0
+      (setq first (+ first (devfield memctl com-delay recovery) -1) seq (+ seq (devfield memctl com-delay recovery) -1)))
+    (when (= (devfield memctl delay floating dev) 1)      ; COM2
+      (setq first (+ first (devfield memctl com-delay floating)) seq (+ seq (devfield memctl com-delay floating))))
+    (when (= (devfield memctl delay pre-strobe dev) 1)    ; COM3
+      (setq least (devfield memctl com-delay strobe)))
     (when (< first 6) (setq first (+ first 1)))
     (setq first (+ first at 2) seq (+ seq at 2))
     (when (< first (+ least 6)) (setq first (+ least 6)))
     (when (< seq (+ least 2)) (setq seq (+ least 2)))
-    (+ first (* seq (- (cond ((logbitp 30 delay) 1) ((logbitp 12 delay) (ash (+ bytes 1) -1)) (t bytes)) 1)))))
+    (+ first (* seq (- (cond ((= (devfield memctl delay bits-32 dev) 1) 1)
+                             ((= (devfield memctl delay bits-16 dev) 1) (ash (+ bytes 1) -1))
+                             (t bytes))
+                       1)))))
 
-(defun dev-word-cycles (delay com to-dev)
-  "the cycles a 32-bit word takes through the device of DEV-ACCESS-CYCLES"
-  (declare (type u32 delay com) (type u8 to-dev))
-  (dev-access-cycles delay com to-dev 4))
+(defun dev-word-cycles (dev)
+  "the cycles the CPU's fetch of a word takes through DEV"
+  (declare (type u32 dev))
+  (dev-access-cycles dev 0 0 4))
 
-(defun dev-load-cycles (i bytes)
-  "the cycles a CPU load of BYTES waits beyond its instruction's through the device whose Delay/Size is Memory
-   Control's register I: its access time less that cycle, bit 29's DMA timing aside"
-  (declare (type u32 i) (type u8 bytes))
-  (- (dev-access-cycles (logand (aref *memctl* i) #xDFFFFFFF) (aref *memctl* 8) 0 bytes) 1))
-
-(defun port-load-cycles (p bytes)
-  "the cycles a load of BYTES from the port at physical P (1F801000h-1F802FFFh) waits beyond its instruction's: the
-   CD-ROM's (1F801800h-1F80180Fh) and the SPU's (1F801C00h-1F801FFFh) their access time less that cycle, by their
-   Delay/Size (1F801018h, 1F801014h) and COM_DELAY, as the CPU reads them (bit 29's DMA timing aside); expansion
-   region 2 (1F802000h on) by DEV8's (1F80101Ch); every other port 2 *(unverified)*: no document gives one; it is
-   DuckStation's (its bus.cpp, \"BUS_CYCLES(2)\"), and Amberlith's ps1cycles measures I_STAT's"
-  (declare (type u32 p) (type u8 bytes))
-  (cond ((and (>= p #x1F801800) (< p #x1F801810)) (dev-load-cycles 6 bytes))
-        ((and (>= p #x1F801C00) (< p #x1F802000)) (dev-load-cycles 5 bytes))
-        ((>= p #x1F802000) (dev-load-cycles 7 bytes))
-        (t 2)))
-
-(defun load-cycles (p bytes)
-  "the cycles a CPU load of BYTES from physical P waits beyond its instruction's one ([PSXSPX] \"DMA Channels\", a
-   CPU DRAM access \"takes 1 opcode cycle plus 6 waitstates, ie. 7 cycles in total\"; \"Memory Map\", the scratchpad
-   is the data cache used as fast RAM): 6 from RAM, which no data cache serves; none from the scratchpad; the BIOS
-   ROM's and expansion region 1's access time less that cycle, by their Delay/Size (1F801010h, 1F801008h); a port's
-   PORT-LOAD-CYCLES. A store waits for nothing: the write queue takes four words, and how fast it empties, which a
-   run of more would wait for, no document gives"
-  (declare (type u32 p) (type u8 bytes))
-  (cond ((< p #x800000) 6)
-        ((< p #x1F000000) 0)                            ; a bus error
-        ((< p #x1F800000) (dev-load-cycles 2 bytes))
-        ((< p #x1F801000) 0)
-        ((< p #x1F803000) (port-load-cycles p bytes))
-        ((and (>= p #x1FC00000) (< p #x1FC80000)) (dev-load-cycles 4 bytes))
-        (t 0)))
+(defun dev-load-cycles (dev bytes)
+  "the cycles a CPU load of BYTES waits beyond its instruction's through DEV: its access time less that cycle"
+  (declare (type u32 dev) (type u8 bytes))
+  (- (dev-access-cycles dev 0 0 bytes) 1))
 
 (defun dma-word-cycles (ch to-dev)
   "the cycles a word of channel CH's transfer takes: the SPU's (DEV4, 1F801014h) by its access time; [PSXSPX]
@@ -130,17 +122,17 @@
   (declare (type u8 ch to-dev))
   (case ch
     (1 *mdec-word-cycles*)
-    (4 (dev-word-cycles (aref *memctl* 5) (aref *memctl* 8) to-dev))
+    (4 (dev-access-cycles +dev-spu+ 1 to-dev 4))
     (t 1)))
 
 (defun fetch-cycles (a p)
   "the cycles to fetch and run the instruction at virtual A, physical P: uncached, RAM's 7 (1 and 6 waitstates), the
-   ROM's and expansion region 1's access time, which holds the instruction's cycle as a load's does (LOAD-CYCLES),
+   ROM's and expansion region 1's access time, which holds the instruction's cycle as a load's does (DEV-LOAD-CYCLES),
    a port's 2; through the cache, 1 and each refilled word at a cycle from RAM, at the access time from the ROM"
   (declare (type u32 a p))
   (let ((word (cond ((< p #x800000) 6)
-                    ((>= p #x1FC00000) (dev-word-cycles (logand (aref *memctl* 4) #xDFFFFFFF) (aref *memctl* 8) 0))
-                    ((< p #x1F800000) (dev-word-cycles (logand (aref *memctl* 2) #xDFFFFFFF) (aref *memctl* 8) 0))
+                    ((>= p #x1FC00000) (dev-word-cycles +dev-bios+))
+                    ((< p #x1F800000) (dev-word-cycles +dev-exp1+))
                     (t 1))))
     (declare (type u32 word))
     (if (and (< a #xA0000000) (logbitp 11 *cache-ctl*) (or (< p #x800000) (>= p #x1FC00000)))
@@ -169,131 +161,81 @@
   (setf (mips-exc *cpu*) +exc-ibe+)
   0)
 
+;;; ---- the devices that are kept here ------------------------------------------------------------
+
 (defun gpu-stat-read ()
   "GPUSTAT with the beam's bits: 31 the odd line, 13 the interlace field; 26 low while the GPU draws (dma.lisp)"
   (logior (logand (gpu-status *gpu*) (if (< *now* *gpu-busy-until*) #x7BFFDFFF #x7FFFDFFF))
           (ash *odd-line* 31) (ash *field* 13)))
 
-(defun io-read32 (p)
-  "the 32-bit port at physical P (1F801000h-1F802FFFh, aligned)"
-  (declare (type u32 p))
-  (let ((o (logand (- p #x1F801000) #x1FFC)))
-    (cond ((< o #x40) (aref *memctl* (ash o -2)))
-          ((< o #x50) (sio-read o))
-          ((< o #x60) 0)                                  ; SIO1
-          ((= o #x60) *ram-size*)
-          ((= o #x70) (irq-stat-read))
-          ((= o #x74) *i-mask*)
-          ((and (>= o #x80) (< o #x100)) (dma-read o))
-          ((and (>= o #x100) (< o #x130)) (rcnt-read o))
-          ((= o #x800) (let ((b (cdrom-read8 p))) (* b #x01010101)))
-          ((= o #x810) (gpu-read *gpu*))
-          ((= o #x814) (gpu-stat-read))
-          ((or (= o #x820) (= o #x824)) (mdec-read o))
-          ((and (>= o #xC00) (< o #x1000))
-           (logior (spu-read16 o) (ash (spu-read16 (+ o 2)) 16)))
-          (t 0))))
+(defun gp1-command (v)
+  "GP1's command V: a reset ends the drawing, and a new display mode moves the beam's clock"
+  (declare (type u32 v))
+  (let ((command (logand (ash v -24) #x3F)))
+    (host-ps1-gpu-record 1 v)
+    (when (< command 2) (setq *gpu-busy-until* (min *gpu-busy-until* *now*)))
+    (when (= command 8) (video-rebase))
+    (gp1-write *gpu* v)
+    (when (= command 8) (video-schedule)))
+  nil)
+
+(defdevice gpu-port :size 8 :width 32)
+(defdevreg gpu-port gp0     0 :access :wo :write ((host-ps1-gpu-record 0 v) (gp0-write *gpu* v) (gpu-drawing-time)))
+(defdevreg gpu-port gpuread 0 :access :ro :read (gpu-read *gpu*) :read-acts t)
+(defdevreg gpu-port gp1     4 :access :wo :write ((gp1-command v)))
+(defdevreg gpu-port gpustat 4 :access :ro :read (gpu-stat-read) :moves t)
+(define-device-access gpu-port)
+
+;; the interrupt controller: a line each (sched.lisp, +IRQ-VBLANK+ ...); a 0 written to I_STAT acknowledges
+(defdevice intc :size 8 :width 32)
+(defdevreg intc i-stat 0 :place *i-stat* :fields ((lines 0 11 :w0c)) :read (irq-stat-read) :read-acts t :write ((irq-update)))
+(defdevreg intc i-mask 4 :place *i-mask* :keep #x7FF :write ((irq-update)))
+(define-device-access intc)
+
+;;; ---- the I/O ports ----------------------------------------------------------------------------
 
 (declaim (type u8 *io-trace*))
-(defparameter *io-trace* 0)            ; 1: every port access but GP0's is logged
+(defparameter *io-trace* 0)            ; 1: every store to a port but GP0 is logged, and the CPU's narrow loads
 
-(defun io-write32 (p v)
-  (declare (type u32 p v))
-  (when (and (= *io-trace* 1) (/= (logand (- p #x1F801000) #x1FFC) #x810))
-    (say 0 "io: w32 " (hex p 8) " " (hex v 8) " pc " (hex (mips-pc *cpu*) 8)))
-  (let ((o (logand (- p #x1F801000) #x1FFC)))
-    (cond ((< o #x40) (setf (aref *memctl* (ash o -2)) v))
-          ((< o #x50) (sio-write o v))
-          ((< o #x60) nil)
-          ((= o #x60) (setq *ram-size* v))
-          ((= o #x70) (setq *i-stat* (logand *i-stat* v #x7FF)) (irq-update))
-          ((= o #x74) (setq *i-mask* (logand v #x7FF)) (irq-update))
-          ((and (>= o #x80) (< o #x100)) (dma-write o v))
-          ((and (>= o #x100) (< o #x130)) (rcnt-write o v))
-          ((= o #x800) (cdrom-write8 p (logand v #xFF)))
-          ((= o #x810) (host-ps1-gpu-record 0 v) (gp0-write *gpu* v) (gpu-drawing-time))
-          ((= o #x814)
-           (host-ps1-gpu-record 1 v)
-           (when (< (logand (ash v -24) #x3F) 2) (setq *gpu-busy-until* (min *gpu-busy-until* *now*)))
-           (when (= (logand (ash v -24) #x3F) 8) (video-rebase))
-           (gp1-write *gpu* v)
-           (when (= (logand (ash v -24) #x3F) 8) (video-schedule)))
-          ((or (= o #x820) (= o #x824)) (mdec-write o v))
-          ((and (>= o #xC00) (< o #x1000))
-           (spu-write16 o (logand v #xFFFF)) (spu-write16 (+ o 2) (ash v -16)))
-          (t nil)))
+(defun io-log-store (a bytes v)
+  (declare (type u32 a bytes v))
+  (say 0 "io: w" (dec (* 8 bytes)) " " (hex a 8) " " (hex v (* 2 bytes)) " pc " (hex (mips-pc *cpu*) 8))
   nil)
 
-(defun io-read16 (p)
-  (declare (type u32 p))
-  (when (= *io-trace* 1)
-    (say 0 "io: r16 " (hex p 8) " pc " (hex (mips-pc *cpu*) 8)))
-  (let ((o (logand (- p #x1F801000) #x1FFE)))
-    (cond ((and (>= o #xC00) (< o #x1000)) (spu-read16 o))
-          ((and (>= o #x800) (< o #x804))
-           (if (= (logand o 3) 2)
-               (logior (cdrom-read8 p) (ash (cdrom-read8 p) 8))
-               (cdrom-read8 p)))
-          (t (ldb (byte 16 (* 8 (logand p 2))) (io-read32 (logand p #xFFFFFFFC)))))))
-
-(defun io-full-word-p (o)
-  "the ports at O (the offset from 1F801000h) that take an 8- or 16-bit store as a full 32-bit write, the value in
-   its byte lane ([PSXSPX] \"Unpredictable Things\", I/O Write Datasize: (w32)): memory control, RAM size, the
-   interrupt controller, the DMA channels' address and control, DPCR and DICR, the timers"
-  (declare (type u32 o))
-  (or (< o #x24) (and (>= o #x60) (< o #x64)) (and (>= o #x70) (< o #x78))
-      (and (>= o #x80) (< o #xF0) (/= (logand o #xC) 4)) (and (>= o #xF0) (< o #xF8))
-      (and (>= o #x100) (< o #x12C))))
-
-(defun io-write-narrow (p v bits)
-  "an 8- or 16-bit store (BITS) of V at port P, as the ports take it: a (w32) port the whole word, V shifted to
-   its lane; a DMA channel's LEN just the bytes stored. The bus passes the bytes stored: the rest of the CPU
-   register, which the hardware puts on the bus too, is not modelled. -> nil when P is neither"
-  (declare (type u32 p v) (type u8 bits))
-  (let ((o (logand (- p #x1F801000) #x1FFF)) (a (logand p #xFFFFFFFC)) (sh (* 8 (logand p 3))))
-    (cond ((io-full-word-p o) (io-write32 a (wrap 32 (ash v sh))) t)
-          ((and (>= o #x80) (< o #xF0) (= (logand o #xC) 4))
-           (io-write32 a (logior (logand (io-read32 a) (wrap 32 (lognot (ash (if (= bits 8) #xFF #xFFFF) sh))))
-                                 (wrap 32 (ash v sh))))
-           t)
-          (t nil))))
-
-(defun io-write16 (p v)
-  (declare (type u32 p) (type u16 v))
-  (when (= *io-trace* 1)
-    (say 0 "io: w16 " (hex p 8) " " (hex v 4) " pc " (hex (mips-pc *cpu*) 8)))
-  (let ((o (logand (- p #x1F801000) #x1FFE)))
-    (cond ((and (>= o #xC00) (< o #x1000)) (spu-write16 o v))
-          ((and (>= o #x800) (< o #x804)) (cdrom-write8 p (logand v #xFF)))
-          ((and (>= o #x40) (< o #x50)) (sio-write o v))
-          ((io-write-narrow p v 16))
-          ((= (logand p 2) 0) (io-write32 p v))
-          (t nil)))
+(defun io-log-load (a bytes v)
+  (declare (type u32 a bytes v))
+  (when (and (= *io-trace* 1) (< bytes 4))
+    (say 0 "io: r" (dec (* 8 bytes)) " " (hex a 8) " -> " (hex v (* 2 bytes)) " pc " (hex (mips-pc *cpu*) 8)))
   nil)
 
-(defun io-read8 (p)
-  (declare (type u32 p))
-  (let* ((o (logand (- p #x1F801000) #x1FFF))
-         (v (cond ((and (>= o #x800) (< o #x804)) (cdrom-read8 p))
-                  ((and (>= o #xC00) (< o #x1000)) (ldb (byte 8 (* 8 (logand p 1))) (spu-read16 (logand o #x1FFE))))
-                  ((and (>= o #x40) (< o #x50)) (ldb (byte 8 (* 8 (logand p 3))) (sio-read (logand o #x1FFC))))
-                  (t (ldb (byte 8 (* 8 (logand p 3))) (io-read32 (logand p #xFFFFFFFC)))))))
-    (when (= *io-trace* 1)
-      (say 0 "io: r8 " (hex p 8) " -> " (hex v 2) " pc " (hex (mips-pc *cpu*) 8)))
-    v))
-
-(defun io-write8 (p v)
-  (declare (type u32 p) (type u8 v))
-  (when (= *io-trace* 1)
-    (say 0 "io: w8 " (hex p 8) " " (hex v 2) " pc " (hex (mips-pc *cpu*) 8)))
-  (let ((o (logand (- p #x1F801000) #x1FFF)))
-    (cond ((and (>= o #x800) (< o #x804)) (cdrom-write8 p v))
-          ((and (>= o #x40) (< o #x50)) (sio-write o v))
-          ((and (>= o #xC00) (< o #x1000)) nil)
-          ((io-write-narrow p v 8))
-          ((= (logand p 3) 0) (io-write32 p v))
-          (t nil)))
-  nil)
+;; the devices know their ports by the offset from 1F801000h
+(defbusmap io (:bits 29 :order :le :sizes (8 16 32) :aligned t :open 0)
+  (gp0            #x1F801810 1 :write (gpu-port-write 0 v))
+  (log            #x1F801000 #x2000 :access :wo :when (= *io-trace* 1) :write (io-log-store a bytes v) :also t)
+  (memory-control #x1F801000 #x24 :width 32 :part :lines :read (memctl-read off) :write (memctl-write off v))
+  (no-register    (:decode #x1FFFFFE3 #x1F801020) :access :wo :write (memctl-write (logand a #x3F) v))
+  (no-register    #x1F801024 #x1C :width 32 :part :read :read (memctl-read (+ #x24 off)))
+  (sio0           #x1F801040 #x10 :width 32 :part :read :read (sio-read (logand a #xFFF)) :write (sio-write (logand a #xFFF) v))
+  (ram-size       #x1F801060 4 :width 32 :part :lines :value *ram-size*)
+  (interrupts     #x1F801070 8 :width 32 :part :lines :read (intc-read off) :write (intc-write off v))
+  (dma-length     #x1F801084 4 :count 7 :stride #x10 :sizes (8 16) :access :wo :width 32 :part t
+                  :read (dma-read (logand a #xFFF)) :write (dma-write (logand a #xFFF) v))
+  (dma            #x1F801080 #x80 :width 32 :part :lines
+                  :read (dma-read (logand a #xFFF)) :write (dma-write (logand a #xFFF) v))
+  (timers         #x1F801100 #x30 :width 32 :part :lines
+                  :read (rcnt-read (logand a #xFFF)) :write (rcnt-write (logand a #xFFF) v))
+  (cdrom          #x1F801800 4 :sizes (8) :read (cdrom-read8 a) :write (cdrom-write8 a v))
+  ;; two bytes of its FIFO
+  (cdrom-data     #x1F801802 2 :sizes (16) :access :ro :read (logior (cdrom-read8 a) (ash (cdrom-read8 a) 8)))
+  (cdrom-16       #x1F801800 4 :sizes (16) :read (cdrom-read8 a) :write (cdrom-write8 a (logand v #xFF)))
+  (cdrom-32       #x1F801800 4 :read (* (cdrom-read8 a) #x01010101) :write (cdrom-write8 a (logand v #xFF)))
+  (gp1            #x1F801814 1 :write (gpu-port-write 4 v))
+  (gpu            #x1F801810 8 :width 32 :part :read :read (gpu-port-read off))
+  (mdec-first     (:decode #x1FFFFFFB #x1F801820) :write (mdec-write (logand a #xFFF) v))
+  (mdec           #x1F801820 8 :width 32 :part :read :read (mdec-read (logand a #xFFF)))
+  (spu-byte       #x1F801C00 #x400 :sizes (8) :access :wo :write :ignored)
+  (spu            #x1F801C00 #x400 :width 16 :part :read
+                  :read (spu-read16 (logand a #xFFF)) :write (spu-write16 (logand a #xFFF) v)))
 
 ;;; ---- the CPU's accesses -----------------------------------------------------------------------
 
@@ -309,121 +251,75 @@
 (defun isolated-p ()
   (logbitp 16 (aref (mips-cop0 *cpu*) 12)))
 
-(defun mips-bus-read32 (a)
-  (declare (type u32 a))
-  (if (>= a #xC0000000)
-      (if (= a #xFFFE0130) *cache-ctl* (bus-error))
-      (let ((p (logand a #x1FFFFFFF)))
-        (when (or (< p #x800000) (and (>= p #x1F801000) (< p #x1F803000))) (dma-wait))
-        (setq *data-cycles* (+ *data-cycles* (load-cycles p 4)))
-        (cond ((< p #x800000) (ram-read32 (logand p #x1FFFFC)))
-              ((and (>= p #x1F801000) (< p #x1F803000)) (io-read32 p))
-              ((and (>= p #x1F800000) (< p #x1F800400) (< a #xA0000000)) (ram-read32 p))
-              ((and (>= p #x1FC00000) (< p #x1FC80000)) (ram-read32 p))
-              ((and (>= p #x1F000000) (< p #x1F800000)) #xFFFFFFFF)
-              (t (bus-error))))))
-
-;; an instruction fetch: the map of a 32-bit load without the scratchpad
-;; and without the cache control register, and its bus error is IBE
-(defun mips-bus-fetch32 (a)
-  (declare (type u32 a))
-  (if (>= a #xC0000000)
-      (fetch-error)                                       ; KSEG2 *(unverified)*: nothing there is known to be code
-      (let ((p (logand a #x1FFFFFFF)))
-        (setq *fetch-cycles* (fetch-cycles a p))
-        (when (> *fetch-cycles* 1) (dma-wait))             ; no cache hit: the fetch reads memory
-        (setq *fetch-word* (cond ((< p #x800000) (ram-read32 (logand p #x1FFFFC)))
-                                 ((and (>= p #x1F801000) (< p #x1F803000)) (io-read32 p))
-                                 ((and (>= p #x1FC00000) (< p #x1FC80000)) (ram-read32 p))
-                                 ((and (>= p #x1F000000) (< p #x1F800000)) #xFFFFFFFF)
-                                 (t (fetch-error))))
-        *fetch-word*)))
-
-(defun mips-bus-read16 (a)
-  (declare (type u32 a))
-  (if (>= a #xC0000000)
-      (bus-error)
-      (let ((p (logand a #x1FFFFFFF)))
-        (when (or (< p #x800000) (and (>= p #x1F801000) (< p #x1F803000))) (dma-wait))
-        (setq *data-cycles* (+ *data-cycles* (load-cycles p 2)))
-        (cond ((< p #x800000) (ram-read16 (logand p #x1FFFFE)))
-              ((and (>= p #x1F801000) (< p #x1F803000)) (io-read16 p))
-              ((and (>= p #x1F800000) (< p #x1F800400) (< a #xA0000000)) (ram-read16 p))
-              ((and (>= p #x1FC00000) (< p #x1FC80000)) (ram-read16 p))
-              ((and (>= p #x1F000000) (< p #x1F800000)) #xFFFF)
-              (t (bus-error))))))
-
-(defun mips-bus-read8 (a)
-  (declare (type u32 a))
-  (if (>= a #xC0000000)
-      (bus-error)
-      (let ((p (logand a #x1FFFFFFF)))
-        (when (or (< p #x800000) (and (>= p #x1F801000) (< p #x1F803000))) (dma-wait))
-        (setq *data-cycles* (+ *data-cycles* (load-cycles p 1)))
-        (cond ((< p #x800000) (ram-read8 (logand p #x1FFFFF)))
-              ((and (>= p #x1F801000) (< p #x1F803000)) (io-read8 p))
-              ((and (>= p #x1F800000) (< p #x1F800400) (< a #xA0000000)) (ram-read8 p))
-              ((and (>= p #x1FC00000) (< p #x1FC80000)) (ram-read8 p))
-              ((and (>= p #x1F000000) (< p #x1F800000)) #xFF)
-              (t (bus-error))))))
-
-(defun mips-bus-write32 (a v)
-  (declare (type u32 a v))
-  (cond ((>= a #xC0000000)
-         (if (= a #xFFFE0130) (setq *cache-ctl* v) (bus-error)))
-        ((isolated-p) (when (< a #xA0000000) (r3k-icache-invalidate *itag* (logand a #x1FFFFFFF))))
-        (t (let ((p (logand a #x1FFFFFFF)))
-             (cond ((< p #x800000) (ram-write32 (logand p #x1FFFFC) v))
-                   ((and (>= p #x1F801000) (< p #x1F803000)) (io-write32 p v))
-                   ((and (>= p #x1F800000) (< p #x1F800400) (< a #xA0000000)) (ram-write32 p v))
-                   ((and (>= p #x1F000000) (< p #x1F800000)) nil)
-                   ((and (>= p #x1FC00000) (< p #x1FC80000)) nil)
-                   (t (bus-error))))))
+(defun load-wait (cycles)
+  "a CPU load waits CYCLES beyond its instruction's one. A store waits for nothing: the write queue takes four words, and
+   how fast it empties, which a run of more would wait for, no document gives"
+  (declare (type u32 cycles))
+  (setq *data-cycles* (+ *data-cycles* cycles))
   nil)
 
-(defun bus-store16 (a v)
-  "the CPU's halfword V to A"
-  (declare (type u32 a) (type u16 v))
-  (cond ((>= a #xC0000000) (bus-error))
-        ((isolated-p) (when (< a #xA0000000) (r3k-icache-invalidate *itag* (logand a #x1FFFFFFF))))
-        (t (let ((p (logand a #x1FFFFFFF)))
-             (cond ((< p #x800000) (ram-write16 (logand p #x1FFFFE) v))
-                   ((and (>= p #x1F801000) (< p #x1F803000)) (io-write16 p v))
-                   ((and (>= p #x1F800000) (< p #x1F800400) (< a #xA0000000)) (ram-write16 p v))
-                   ((and (>= p #x1F000000) (< p #x1F800000)) nil)
-                   ((and (>= p #x1FC00000) (< p #x1FC80000)) nil)
-                   (t (bus-error))))))
+(defun load-wait-dma (cycles)
+  "the same of RAM or a port, which a DMA burst keeps from the CPU"
+  (declare (type u32 cycles))
+  (dma-wait)
+  (load-wait cycles))
+
+(defun fetch-wait (a)
+  "the time the fetch at virtual A takes; one that is no cache hit reads memory, so it waits for a DMA burst"
+  (declare (type u32 a))
+  (setq *fetch-cycles* (fetch-cycles a (logand a #x1FFFFFFF)))
+  (when (> *fetch-cycles* 1) (dma-wait))
   nil)
 
-(defun bus-store8 (a v)
-  "the CPU's byte V to A"
-  (declare (type u32 a) (type u8 v))
-  (cond ((>= a #xC0000000) (bus-error))
-        ((isolated-p) (when (< a #xA0000000) (r3k-icache-invalidate *itag* (logand a #x1FFFFFFF))))
-        (t (let ((p (logand a #x1FFFFFFF)))
-             (cond ((< p #x800000) (ram-write8 (logand p #x1FFFFF) v))
-                   ((and (>= p #x1F801000) (< p #x1F803000)) (io-write8 p v))
-                   ((and (>= p #x1F800000) (< p #x1F800400) (< a #xA0000000)) (ram-write8 p v))
-                   ((and (>= p #x1F000000) (< p #x1F800000)) nil)
-                   ((and (>= p #x1FC00000) (< p #x1FC80000)) nil)
-                   (t (bus-error))))))
-  nil)
+(defmacro port-read (bytes a) (list (ecase bytes (1 'io-read8) (2 'io-read16) (4 'io-read32)) a))
+(defmacro port-write (bytes a v) (list (ecase bytes (1 'io-write8) (2 'io-write16) (4 'io-write32)) a v))
 
-;; SB and SH give the bus the data lines (src/isa/mips/bus.lisp): the PS1
-;; takes the halfword or byte of the access's lanes (little-endian)
-(defun mips-bus-write16 (a lines)
-  (declare (type u32 a lines))
-  (bus-store16 a (ldb (byte 16 (* 8 (logand a 2))) lines)))
+;; What a load waits: RAM's "1 opcode cycle plus 6 waitstates" ([PSXSPX] "DMA Channels"), which no data cache serves;
+;; nothing at the scratchpad, the data cache as fast RAM ("Memory Map"); the ROM, the expansion regions, the CD-ROM and
+;; the SPU their access time less the instruction's cycle; every other port 2 *(unverified)*: no document gives one; it
+;; is DuckStation's (its bus.cpp, "BUS_CYCLES(2)"), and Amberlith's ps1cycles measures I_STAT's
+(defbusmap bus (:bits 32 :order :le :sizes (8 16 32) :aligned t :default (:read (bus-error) :write (bus-error))
+                :for ((isa.mips::mips-bus :none ((64 128) (bus-error))))) ; accesses that the R3000A has not
+  (cache-control  #xFFFE0130 4 :sizes (32) :value *cache-ctl*)
+  (kseg2          #xC0000000 #x40000000 :read (bus-error) :write (bus-error))
+  (isolated       #x00000000 #xA0000000 :access :wo :when (isolated-p)
+                  :write (r3k-icache-invalidate *itag* (logand a #x1FFFFFFF)))
+  (isolated-kseg1 #xA0000000 #x20000000 :access :wo :when (isolated-p) :write :ignored)
+  (ram            (:decode #x1F800000 #x00000000) :ram 0 :mirror #x200000
+                  :before-read (load-wait-dma 6) :after-write (code-write off))
+  (no-scratchpad  #xBF800000 #x400 :read (bus-error) :write (bus-error))
+  (scratchpad     (:decode #x1FFFFC00 #x1F800000) :ram #x1F800000 :mirror #x400 :after-write nil) ; no code there: FETCH
+  (cdrom          (:decode #x1FFFFFF0 #x1F801800) :read (port-read bytes a) :write (port-write bytes a v)
+                  :before-read (load-wait-dma (dev-load-cycles +dev-cdrom+ bytes)) :after-read (io-log-load a bytes v))
+  (spu            (:decode #x1FFFFC00 #x1F801C00) :read (port-read bytes a) :write (port-write bytes a v)
+                  :before-read (load-wait-dma (dev-load-cycles +dev-spu+ bytes)) :after-read (io-log-load a bytes v))
+  (ports          (:decode #x1FFFF000 #x1F801000) :read (port-read bytes a) :write (port-write bytes a v)
+                  :before-read (load-wait-dma 2) :after-read (io-log-load a bytes v))
+  (expansion-2    (:decode #x1FFFF000 #x1F802000) :read (port-read bytes a) :write (port-write bytes a v)
+                  :before-read (load-wait-dma (dev-load-cycles +dev-exp2+ bytes)) :after-read (io-log-load a bytes v))
+  (rom            (:decode #x1FF80000 #x1FC00000) :rom #x1FC00000 :mirror #x80000
+                  :before-read (load-wait (dev-load-cycles +dev-bios+ bytes)))
+  (rom-store      (:decode #x1FF80000 #x1FC00000) :write :ignored)
+  (expansion-1    (:decode #x1F800000 #x1F000000) :read #xFFFFFFFF :write :ignored
+                  :before-read (load-wait (dev-load-cycles +dev-exp1+ bytes))))
 
-(defun mips-bus-write8 (a lines)
-  (declare (type u32 a lines))
-  (bus-store8 a (ldb (byte 8 (* 8 (logand a 3))) lines)))
+;; an instruction fetch: neither the scratchpad nor the cache control register, and its bus error is IBE
+(defbusmap fetch (:bits 32 :order :le :sizes (32) :aligned t :access :ro :default (:read (fetch-error)))
+  (kseg2       #xC0000000 #x40000000 :read (fetch-error))       ; *(unverified)*: nothing there is known to be code
+  (ram         (:decode #x1F800000 #x00000000) :rom 0 :mirror #x200000
+               :before-read (fetch-wait a) :after-read (setq *fetch-word* v))
+  (ports       (:decode #x1FFFF000 #x1F801000) :read (io-read32 a)
+               :before-read (fetch-wait a) :after-read (setq *fetch-word* v))
+  (expansion-2 (:decode #x1FFFF000 #x1F802000) :read (io-read32 a)
+               :before-read (fetch-wait a) :after-read (setq *fetch-word* v))
+  (rom         (:decode #x1FF80000 #x1FC00000) :rom #x1FC00000 :mirror #x80000
+               :before-read (fetch-wait a) :after-read (setq *fetch-word* v))
+  (expansion-1 (:decode #x1F800000 #x1F000000) :read #xFFFFFFFF
+               :before-read (fetch-wait a) :after-read (setq *fetch-word* v))
+  (nothing     #x00000000 #xC0000000 :read (fetch-error)
+               :before-read (fetch-wait a) :after-read (setq *fetch-word* v)))
 
-;; the R3000A has no 64- or 128-bit accesses
-(defun mips-bus-read64 (a) (declare (type u32 a) (ignore a)) (bus-error))
-(defun mips-bus-read128 (a) (declare (type u32 a) (ignore a)) (bus-error))
-(defun mips-bus-write64 (a v) (declare (type u32 a) (type u64 v) (ignore a v)) (bus-error) nil)
-(defun mips-bus-write128 (a v) (declare (type u32 a) (type u128 v) (ignore a v)) (bus-error) nil)
+(defun mips-bus-fetch32 (a) (declare (type u32 a)) (fetch-read32 a))
 
 ;;; ---- the machine's reset ----------------------------------------------------------------------
 

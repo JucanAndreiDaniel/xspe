@@ -222,35 +222,48 @@
         v)
       0))
 
+;;; The two ports ([PSXSPX] "MDEC I/O Ports"): command, parameters and data at 0; status and control at 4
+(defun mdec-param-write (v)
+  "a word at the command port: the next parameter, or a command"
+  (declare (type u32 v))
+  (if (< *mdec-have* *mdec-need*)
+      (progn
+        (setf (aref *mdec-in* (logand *mdec-have* #xFFFF)) v)
+        (setq *mdec-have* (+ *mdec-have* 1))
+        (when (= *mdec-have* *mdec-need*) (mdec-command-done)))
+      ;; a command word: a transfer into the MDEC that stopped for want of one goes on
+      (progn
+        (setq *mdec-cmd* v *mdec-have* 0
+              *mdec-need* (case (ash v -29) (1 (logand v #xFFFF)) (2 (if (logbitp 0 v) 32 16)) (3 32) (t 0)))
+        (when (= *mdec-need* 0) (mdec-command-done))
+        (when (and (logbitp 24 (aref *dma-chcr* 0)) (= (aref *dma-done-at* 0) ev-never)) (dma-retry 0))))
+  nil)
+
+(defun mdec-busy-p () (< *mdec-have* *mdec-need*))
+
+(defdevice mdec :size #x8 :width 32)
+(defdevreg mdec data #x0 :access :ro :read-acts t :read (mdec-dma-read) :write ((mdec-param-write v)))
+;; bit 29, "Busy receiving or processing parameters" ([PSXSPX] "MDEC Status Register"): the console's MDEC
+;; processes a decode until its last macroblock leaves the small out FIFO, so it stays busy while the output
+;; decoded here at once is not read out (a movie player ends its frame when it drops)
+(defdevreg mdec status #x4 :access :ro
+  :fields ((words-left 0 16 :is (- (if (mdec-busy-p) (- *mdec-need* *mdec-have*) 0) 1))
+           (command-bits 23 4 :is (bit-field *mdec-cmd* 25 4))     ; bit 15, signed, depth, as the command has them
+           (data-out-request 27 1 :is (if (and (/= *mdec-out-n* 0) (logbitp 29 *mdec-ctrl*)) 1 0))
+           (data-in-request 28 1 :is (if (mdec-dreq0) 1 0))
+           (busy 29 1 :is (if (or (mdec-busy-p) (/= *mdec-out-n* 0)) 1 0))
+           (data-out-empty 31 1 :is (if (= *mdec-out-n* 0) 1 0))))
+(defdevreg mdec control #x4 :access :wo :place *mdec-ctrl* :keep #x60000000
+  :write ((when (logbitp 31 v)
+            (mdec-reset)
+            (setq *mdec-ctrl* (logand v #x60000000)))))  ; the reset cleared what was just stored
+(define-device-access mdec :read mdec-reg-read :write mdec-reg-write)
+
 (defun mdec-read (o)
   (declare (type u32 o))
-  (if (= o #x820)
-      (mdec-dma-read)
-      ;; bit 29, "Busy receiving or processing parameters" ([PSXSPX] "MDEC Status Register"): the console's
-      ;; MDEC processes a decode until its last macroblock leaves the small out FIFO, so it stays busy while
-      ;; the output decoded here at once is not read out (a movie player ends its frame when it drops)
-      (let* ((cmd *mdec-cmd*) (empty (= *mdec-out-n* 0)) (busy (< *mdec-have* *mdec-need*)))
-        (logior (if empty #x80000000 0) (if (or busy (not empty)) #x20000000 0)
-                (if (mdec-dreq0) #x10000000 0)
-                (if (and (not empty) (logbitp 29 *mdec-ctrl*)) #x08000000 0)
-                (ash (bit-field cmd 25 4) 23)
-                (logand (- (if busy (- *mdec-need* *mdec-have*) 0) 1) #xFFFF)))))
+  (mdec-reg-read (if (= o #x820) 0 4)))
 
 (defun mdec-write (o v)
   (declare (type u32 o v))
-  (if (= o #x820)
-      (if (< *mdec-have* *mdec-need*)
-          (progn
-            (setf (aref *mdec-in* (logand *mdec-have* #xFFFF)) v)
-            (setq *mdec-have* (+ *mdec-have* 1))
-            (when (= *mdec-have* *mdec-need*) (mdec-command-done)))
-          ;; a command word: a transfer into the MDEC that stopped for want of one goes on
-          (progn
-            (setq *mdec-cmd* v *mdec-have* 0
-                  *mdec-need* (case (ash v -29) (1 (logand v #xFFFF)) (2 (if (logbitp 0 v) 32 16)) (3 32) (t 0)))
-            (when (= *mdec-need* 0) (mdec-command-done))
-            (when (and (logbitp 24 (aref *dma-chcr* 0)) (= (aref *dma-done-at* 0) ev-never)) (dma-retry 0))))
-      (progn
-        (when (logbitp 31 v) (mdec-reset))
-        (setq *mdec-ctrl* (logand v #x60000000))))
+  (mdec-reg-write (if (= o #x820) 0 4) v)
   nil)
