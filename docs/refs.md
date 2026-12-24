@@ -6929,6 +6929,10 @@ documents, read for facts.
   atomic `CAXI`, IEEE 754 single-precision FPU (`ADDF.S`, `SUBF.S`, `MULF.S`,
   `DIVF.S`, `CMPF.S`, `CVT.WS`, `CVT.SW`, `TRNC.SW`), and VUE extensions
   (`XB`, `XH`, `REV`, `MPYHW`) (`src/isa/v810`).
+- **[BEETLE-VB]** Mednafen's core of the machine as libretro carries it, *beetle-vb-libretro*,
+  https://github.com/libretro/beetle-vb-libretro, commit `3d8052cfee21bf3987545edc684c37f150155d4f`, GPL-2.0-or-later. Read for
+  behaviour only: the VSU's noise (`mednafen/vb/vsu.c`: when the shift register is loaded, its clock, its eight taps)
+  (src/sys/vb/vsu.lisp).
 - **[MAME-V810]** MAME (`mame0274`, `cpmfile.json`, BSD-3-Clause):
   `src/devices/cpu/v810/v810dasm.cpp` and `src/devices/cpu/v810/v810.cpp`.
   `tools/isagen/v810.lisp` generates `src/isa/v810/gen/opcodes.lisp` (91

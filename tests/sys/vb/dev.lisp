@@ -77,6 +77,45 @@
 (check "vsu positive pcm L" (if (> *vsu-last-l* 0) 1 0) 1)
 (check "vsu positive pcm R" (if (> *vsu-last-r* 0) 1 0) 1)
 
+;; 5b. the noise, started through the bus: it goes both ways, its clock is 500 kHz / (2048 - frequency), and for each of
+;;     the eight taps (counted from 1: 15 11 14 5 9 7 10 12) the register is what the feedback bit 7 xor tap xor 1 makes
+(defun noise-start (tap freq)
+  (vb-write8 #x01000554 (ash tap 4))       ; S6EV1
+  (vb-write8 #x01000548 (logand freq #xFF)) (vb-write8 #x0100054C (ash freq -8))
+  (vb-write8 #x01000540 #x80))             ; S6INT = enable
+(defun noise-moves (samples)
+  "how many of SAMPLES samples changed the shift register"
+  (let ((n 0))
+    (dotimes (i samples)
+      (let ((before *vsu-lfsr*)) (vsu-sample-event) (unless (= before *vsu-lfsr*) (setq n (+ n 1)))))
+    n))
+(defun noise-wrong (tap)
+  "the samples of 3000 whose register is not the one worked out here; at frequency 2037 a shift is 440 cycles"
+  (let ((reg 1) (cycles 0) (wrong 0) (bit (- (nth tap '(15 11 14 5 9 7 10 12)) 1)))
+    (noise-start tap 2037)
+    (dotimes (i 3000)
+      (vsu-sample-event)
+      (setq cycles (+ cycles 453))
+      (loop while (>= cycles 440) do
+        (setq cycles (- cycles 440)
+              reg (logior (logand (* reg 2) #x7FFF) (if (eq (logbitp 7 reg) (logbitp bit reg)) 1 0))))
+      (unless (= reg *vsu-lfsr*) (setq wrong (+ wrong 1))))
+    wrong))
+(vb-write8 #x01000400 0)                 ; the wave is off
+(vb-write8 #x01000544 #xF1) (vb-write8 #x01000550 #xF0) ; S6LRV = L15/R1, S6EV0 = 15
+(noise-start 0 2037)
+(let ((low 0) (high 0))
+  (dotimes (i 100)
+    (vsu-sample-event)
+    (cond ((> *vsu-last-l* 0) (setq high (+ high 1))) ((< *vsu-last-l* 0) (setq low (+ low 1)))))
+  (check "noise goes both ways" (if (and (> low 20) (> high 20) (= (+ low high) 100)) 1 0) 1)
+  (check "noise L is 15 times R" (floor (abs *vsu-last-l*) (max 1 (abs *vsu-last-r*))) 15))
+(noise-start 0 0)                        ; 81920 cycles a shift
+(check "noise clock f=0" (noise-moves 4000) (floor (* 4000 453) (* 40 2048)))
+(noise-start 0 1948)                     ; 4000 cycles a shift
+(check "noise clock f=1948" (noise-moves 4000) (floor (* 4000 453) (* 40 100)))
+(dotimes (tap 8) (check "noise register" (noise-wrong tap) 0))
+
 ;; 6. Hardware Timer & IRQ level 1 + V810 interrupt vector FFFFFE10h
 (vb-write8 #x02000018 2)                 ; TLR = 2
 (vb-write8 #x0200001C 0)                 ; THR = 0

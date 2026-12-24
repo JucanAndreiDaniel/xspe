@@ -39,8 +39,9 @@
 (declaim (type (simple-array u16 (6)) *vsu-env-tick*))
 (defparameter *vsu-env-tick* (make-array 6 :element-type 'u16 :initial-element 0))
 
+;; the noise: 0 at power-on, 1 when its voice starts or its tap is written ([BEETLE-VB] vsu.c:127, 187, 233)
 (declaim (type u32 *vsu-lfsr*))
-(defparameter *vsu-lfsr* #x7FFF)
+(defparameter *vsu-lfsr* 0)
 
 (declaim (type (simple-array u8 (8)) *vsu-taps*))
 (defparameter *vsu-taps* (make-array 8 :element-type 'u8 :initial-contents '(14 10 13 4 8 6 9 11)))
@@ -64,7 +65,7 @@
     (setf (aref *vsu-env* i) 0)
     (setf (aref *vsu-env-tick* i) 0))
   (setq *vsu-sweep* 0)
-  (setq *vsu-lfsr* #x7FFF)
+  (setq *vsu-lfsr* 0)
   (setq *vsu-out* 0)
   (sched-in +ev-vsu+ +vsu-sample-cycles+)
   nil)
@@ -74,7 +75,8 @@
 (defdevice vsu :size #x800 :width 8)
 (defdevreg vsu wave      (#x000 :count #x280 :stride 1) :access :wo :place (aref *vsu-wave* (ash i -2)) :keep #x3F)
 (defdevreg vsu mod       (#x280 :count #x180 :stride 1) :access :wo :place (aref *vsu-mod* (logand (ash i -2) #x1F)))
-(defdevreg vsu intl      (#x400 :count 6 :stride #x40) :access :wo :place (aref *vsu-intl* i))
+(defdevreg vsu intl      (#x400 :count 6 :stride #x40) :access :wo :place (aref *vsu-intl* i)
+  :write ((when (and (= i 5) (logbitp 7 v)) (setq *vsu-lfsr* 1) (setf (aref *vsu-phase* 5) 0))))
 (defdevreg vsu lrv       (#x404 :count 6 :stride #x40) :access :wo :place (aref *vsu-lrv* i))
 ;; a frequency is 11 bits, in two bytes
 (defdevreg vsu freq-low  (#x408 :count 6 :stride #x40) :access :wo :place (ldb (byte 8 0) (aref *vsu-freq* i))
@@ -82,7 +84,8 @@
 (defdevreg vsu freq-high (#x40C :count 6 :stride #x40) :access :wo :place (ldb (byte 8 8) (aref *vsu-freq* i)) :keep #x07)
 (defdevreg vsu ev0       (#x410 :count 6 :stride #x40) :access :wo :place (aref *vsu-ev0* i)
   :write ((setf (aref *vsu-env* i) (ash v -4))))
-(defdevreg vsu ev1       (#x414 :count 6 :stride #x40) :access :wo :place (aref *vsu-ev1* i) :keep #x73)
+(defdevreg vsu ev1       (#x414 :count 6 :stride #x40) :access :wo :place (aref *vsu-ev1* i) :keep #x73
+  :write ((when (= i 5) (setq *vsu-lfsr* 1))))
 (defdevreg vsu ram       (#x418 :count 6 :stride #x40) :access :wo :place (aref *vsu-ram* i) :keep #x0F)
 ;; channel 5 alone has the sweep and modulation control
 (defdevreg vsu sweep     #x51C :access :wo :place *vsu-sweep*)
@@ -103,10 +106,9 @@
          (* (logand (aref *vsu-lrv* ch) #xF) (aref *vsu-env* ch))
          :shift -1))
 
-(defvoice vsu-noise ()                  ; channel 5: a shift at each sample; its phase moves and nothing reads it
+(defvoice vsu-noise ()                  ; channel 5: a shift every 40 * (2048 - frequency) cycles ([BEETLE-VB] vsu.c:343)
   (:while (logbitp 7 (aref *vsu-intl* 5)) :silent)
-  (:let (period u32 (max 1 (- 2048 (aref *vsu-freq* 5)))))
-  (:add (aref *vsu-phase* 5) (floor (* #x10000 +vsu-sample-cycles+) (* 4 period)) 32)
+  (:every (* 40 (- 2048 (aref *vsu-freq* 5))) :by +vsu-sample-cycles+ (aref *vsu-phase* 5))
   (:shift *vsu-lfsr* :left 15
           (logxor (logand (ash *vsu-lfsr* -7) 1)
                   (logand (ash *vsu-lfsr* (- (aref *vsu-taps* (logand (ash (aref *vsu-ev1* 5) -4) 7)))) 1)
