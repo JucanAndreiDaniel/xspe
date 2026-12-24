@@ -30,29 +30,17 @@
   (ay-write-addr 0)
   nil)
 
-(defun ym-read8 (off)
-  (declare (type u8 off))
-  (if (= (logand off 3) 0)
-      (ay-read-data)
-      #xFF))
+;; the PSG's two places by address bits 1..0: the selected register's number (which reads that register back), then its
+;; data. The odd ones are not the chip's
+(defdevice st-ym :size 4 :width 8 :rest #xFF)
+(defdevreg st-ym select 0 :read (ay-read-data) :write ((ay-write-addr v)))
+(defdevreg st-ym data   2 :access :wo :write ((ay-write-data v)))
+(define-device-access st-ym :read ym-read8 :write ym-write8)
 
-(defun ym-write8 (off v)
-  (declare (type u8 off v))
-  (case (logand off 3)
-    (0 (ay-write-addr v))
-    (2 (ay-write-data v)))
-  nil)
-
-(defun acia-read8 (off)
-  (declare (type u8 off))
-  (case off
-    (0 #x02)                            ; keyboard ACIA status: TX data register empty
-    (4 #x02)                            ; MIDI ACIA status: TX data register empty
-    (t 0)))
-
-(defun acia-write8 (off v)
-  (declare (type u8 off v))
-  (case off
-    (0 (setq *acia-kbd-ctrl* v))
-    (4 (setq *acia-midi-ctrl* v)))
-  nil)
+;; the two ACIAs: a status that says that the transmit register is empty (bit 1), and the control written over it
+(defdevice st-acia :size #x100 :width 8)
+(defdevreg st-acia keyboard-status  0 :access :ro :read #x02)
+(defdevreg st-acia keyboard-control 0 :access :wo :place *acia-kbd-ctrl*)
+(defdevreg st-acia midi-status      4 :access :ro :read #x02)
+(defdevreg st-acia midi-control     4 :access :wo :place *acia-midi-ctrl*)
+(define-device-access st-acia :read acia-read8 :write acia-write8)

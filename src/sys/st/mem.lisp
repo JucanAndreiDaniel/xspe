@@ -1,6 +1,5 @@
 ;;;; mem.lisp - Atari ST 24-bit memory map, bus errors, cycle clock and M68K bus hooks.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; 24-bit Atari ST address map:
 ;;;;   $000000-$000007  reset vectors (ROM overlay on read when TOS ROM loaded)
@@ -59,136 +58,64 @@
           (m68k-exc *cpu*) (if (= write-p 1) isa.m68k::+exc-bus-write+ isa.m68k::+exc-bus-read+)))
   0)
 
-(defun st-rom-hit (a)
-  "return byte offset into loaded TOS ROM if A hits it, else #xFFFFFFFF"
-  (declare (type u32 a))
-  (if (and (> *rom-size* 0) (>= a *rom-base*) (< a (+ *rom-base* *rom-size*)))
-      (- a *rom-base*)
-      #xFFFFFFFF))
+;; the Shifter's two entries, by the access's width
+(defun st-shifter-read (off bytes)
+  (declare (type u8 off bytes))
+  (if (= bytes 1) (shifter-read8 off) (shifter-read16 off)))
 
-(defun st-peek8 (a)
-  "side-effect-free 8-bit read from 24-bit Atari ST address A"
+(defun st-shifter-write (off bytes v)
+  (declare (type u8 off bytes) (type u16 v))
+  (if (= bytes 1) (shifter-write8 off v) (shifter-write16 off v)))
+
+;; TOS 1.x lies at FC0000h and TOS 2.x at E00000h (prg.lisp). The devices are a byte wide to a word access,
+;; the Shifter's words apart, and what nothing decodes is a Bus Error. A word chooses its line by its first
+;; byte (:aligned).
+(defbusmap st-map (:bits 24 :sizes (8 16) :order :be :open 0 :aligned t :stop (/= (m68k-exc *cpu*) 0)
+                   :peek ((8 st-peek8)))
+  (overlay  #x000000 #x000008 :rom +rom+ :when (> *rom-size* 0))
+  (ram      #x000000 #x1000000 :ram +ram+ :limit *ram-size*)
+  ;; a word is read from a ROM by its first byte, the second may lie one past the image
+  (tos1-w   #xFC0000 #x030000 :rom +rom+ :sizes (16) :limit (+ *rom-size* 1) :when (= *rom-base* #x00FC0000))
+  (tos2-w   #xE00000 #x040000 :rom +rom+ :sizes (16) :limit (+ *rom-size* 1) :when (= *rom-base* #x00E00000))
+  (tos1     #xFC0000 #x030000 :rom +rom+ :limit *rom-size* :when (= *rom-base* #x00FC0000))
+  (tos2     #xE00000 #x040000 :rom +rom+ :limit *rom-size* :when (= *rom-base* #x00E00000))
+  (memconf  #xFF8001 1 :value *mmu-memconf* :store-mask #x0F :width 8)
+  (shift-w  #xFF8200 #x64 :sizes (16) :read st-shifter-read :quiet t)
+  (shifter  #xFF8200 #x63 :read st-shifter-read :write st-shifter-write :quiet t)
+  (shift-63 #xFF8263 1 :read (shifter-read8 #x63) :write (shifter-write8 #x63 v) :width 8 :quiet t)
+  (psg      #xFF8800 #x100 :read (ym-read8 (logand off 3)) :write (ym-write8 (logand off 3) v) :width 8 :quiet t)
+  (mfp      (:decode #xFFFFE1 #xFFFA01) :read (mfp-read8 (ash (- a #xFFFA01) -1))
+                                        :write (mfp-write8 (ash (- a #xFFFA01) -1) v) :width 8 :quiet t)
+  (mfp-high (:decode #xFFFFF1 #xFFFA21) :read (mfp-read8 (ash (- a #xFFFA01) -1))
+                                        :write (mfp-write8 (ash (- a #xFFFA01) -1) v) :width 8 :quiet t)
+  (mfp-even #xFFFA00 #x30 :read #xFF :write :ignored :width 8 :quiet t)
+  (acia     #xFFFC00 #x8 :read (acia-read8 off) :write (acia-write8 off v) :width 8 :quiet t)
+  (nothing  #x000000 #x1000000 :read (st-bus-error a 0) :write (st-bus-error a 1) :width 8))
+
+(defun st-read8 (a)
+  "8-bit bus read at 24-bit address A (may raise Bus Error)"
   (declare (type u32 a))
-  (let ((addr (logand a #xFFFFFF)))
-    (declare (type u32 addr))
-    (cond
-      ;; Reset-vector ROM overlay at $000000-$000007 when TOS ROM is loaded
-      ((and (< addr 8) (> *rom-size* 0))
-       (mem-read 8 (+ +rom+ addr)))
-      ((< addr *ram-size*)
-       (mem-read 8 (+ +ram+ addr)))
-      ((/= (st-rom-hit addr) #xFFFFFFFF)
-       (mem-read 8 (+ +rom+ (st-rom-hit addr))))
-      ((= addr #xFF8001) *mmu-memconf*)
-      ((and (>= addr #xFF8200) (<= addr #xFF8263))
-       (shifter-read8 (- addr #xFF8200)))
-      ((and (>= addr #xFF8800) (<= addr #xFF88FF))
-       (ym-read8 (logand addr 3)))
-      ((and (>= addr #xFFFA00) (<= addr #xFFFA2F))
-       (if (= (logand addr 1) 1)
-           (mfp-read8 (ash (- addr #xFFFA01) -1))
-           #xFF))
-      ((and (>= addr #xFFFC00) (<= addr #xFFFC07))
-       (acia-read8 (- addr #xFFFC00)))
-      (t 0))))
+  (st-map-read8 a))
+
+(defun st-write8 (a v)
+  "8-bit bus write at 24-bit address A"
+  (declare (type u32 a) (type u8 v))
+  (st-map-write8 a v))
+
+(defun st-write16 (a v)
+  "16-bit big-endian bus write at 24-bit address A"
+  (declare (type u32 a) (type u16 v))
+  (st-map-write16 a v))
+
+(defun st-read16 (a)
+  "16-bit big-endian bus read at 24-bit address A"
+  (declare (type u32 a))
+  (st-map-read16 a))
 
 (defun st-peek16 (a)
   (declare (type u32 a))
   (logior (ash (st-peek8 a) 8)
           (st-peek8 (logand (+ a 1) #xFFFFFF))))
-
-(defun st-read8 (a)
-  "8-bit bus read at 24-bit address A (may raise Bus Error)"
-  (declare (type u32 a))
-  (let ((addr (logand a #xFFFFFF)))
-    (declare (type u32 addr))
-    (cond
-      ((and (< addr 8) (> *rom-size* 0))
-       (mem-read 8 (+ +rom+ addr)))
-      ((< addr *ram-size*)
-       (mem-read 8 (+ +ram+ addr)))
-      ((/= (st-rom-hit addr) #xFFFFFFFF)
-       (mem-read 8 (+ +rom+ (st-rom-hit addr))))
-      ((= addr #xFF8001) *mmu-memconf*)
-      ((and (>= addr #xFF8200) (<= addr #xFF8263))
-       (shifter-read8 (- addr #xFF8200)))
-      ((and (>= addr #xFF8800) (<= addr #xFF88FF))
-       (ym-read8 (logand addr 3)))
-      ((and (>= addr #xFFFA00) (<= addr #xFFFA2F))
-       (if (= (logand addr 1) 1)
-           (mfp-read8 (ash (- addr #xFFFA01) -1))
-           #xFF))
-      ((and (>= addr #xFFFC00) (<= addr #xFFFC07))
-       (acia-read8 (- addr #xFFFC00)))
-      (t (st-bus-error addr 0)))))
-
-(defun st-read16 (a)
-  "16-bit big-endian bus read at 24-bit address A"
-  (declare (type u32 a))
-  (let ((addr (logand a #xFFFFFF)))
-    (declare (type u32 addr))
-    (cond
-      ((and (< addr 8) (> *rom-size* 0))
-       (logior (ash (mem-read 8 (+ +rom+ addr)) 8)
-               (mem-read 8 (+ +rom+ addr 1))))
-      ((< (+ addr 1) *ram-size*)
-       (logior (ash (mem-read 8 (+ +ram+ addr)) 8)
-               (mem-read 8 (+ +ram+ addr 1))))
-      ((/= (st-rom-hit addr) #xFFFFFFFF)
-       (let ((off (st-rom-hit addr)))
-         (declare (type u32 off))
-         (logior (ash (mem-read 8 (+ +rom+ off)) 8)
-                 (mem-read 8 (+ +rom+ off 1)))))
-      ((and (>= addr #xFF8200) (<= addr #xFF8262))
-       (shifter-read16 (- addr #xFF8200)))
-      (t
-       (let ((hi (st-read8 addr)))
-         (declare (type u8 hi))
-         (if (/= (m68k-exc *cpu*) 0)
-             0
-             (logior (ash hi 8) (st-read8 (logand (+ addr 1) #xFFFFFF)))))))))
-
-(defun st-write8 (a v)
-  "8-bit bus write at 24-bit address A"
-  (declare (type u32 a) (type u8 v))
-  (let ((addr (logand a #xFFFFFF)))
-    (declare (type u32 addr))
-    (cond
-      ((< addr *ram-size*)
-       (mem-write 8 (+ +ram+ addr) v))
-      ((/= (st-rom-hit addr) #xFFFFFFFF)
-       ;; Writes to ROM raise Bus Error on ST
-       (st-bus-error addr 1))
-      ((= addr #xFF8001)
-       (setq *mmu-memconf* (logand v #x0F)))
-      ((and (>= addr #xFF8200) (<= addr #xFF8263))
-       (shifter-write8 (- addr #xFF8200) v))
-      ((and (>= addr #xFF8800) (<= addr #xFF88FF))
-       (ym-write8 (logand addr 3) v))
-      ((and (>= addr #xFFFA00) (<= addr #xFFFA2F))
-       (when (= (logand addr 1) 1)
-         (mfp-write8 (ash (- addr #xFFFA01) -1) v)))
-      ((and (>= addr #xFFFC00) (<= addr #xFFFC07))
-       (acia-write8 (- addr #xFFFC00) v))
-      (t (st-bus-error addr 1))))
-  nil)
-
-(defun st-write16 (a v)
-  "16-bit big-endian bus write at 24-bit address A"
-  (declare (type u32 a) (type u16 v))
-  (let ((addr (logand a #xFFFFFF)))
-    (declare (type u32 addr))
-    (cond
-      ((< (+ addr 1) *ram-size*)
-       (mem-write 8 (+ +ram+ addr) (logand (ash v -8) #xFF))
-       (mem-write 8 (+ +ram+ addr 1) (logand v #xFF)))
-      ((and (>= addr #xFF8200) (<= addr #xFF8262))
-       (shifter-write16 (- addr #xFF8200) v))
-      (t
-       (st-write8 addr (logand (ash v -8) #xFF))
-       (when (= (m68k-exc *cpu*) 0)
-         (st-write8 (logand (+ addr 1) #xFFFFFF) (logand v #xFF))))))
-  nil)
 
 ;;; ---- M68K bus callbacks (src/isa/m68k/bus.lisp) -------------------------------------
 

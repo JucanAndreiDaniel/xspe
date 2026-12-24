@@ -60,60 +60,29 @@
         (logand (+ *vid-base* (* y stride)) #xFFFFFF))
       *vid-base*))
 
-(defun shifter-read8 (off)
-  "read a byte from Shifter offset OFF (0..#x63)"
-  (declare (type u8 off))
-  (cond
-    ((= off #x01) (logand (ash *vid-base* -16) #xFF))
-    ((= off #x03) (logand (ash *vid-base* -8) #xFF))
-    ((= off #x05) (logand (ash (shifter-counter) -16) #xFF))
-    ((= off #x07) (logand (ash (shifter-counter) -8) #xFF))
-    ((= off #x09) (logand (shifter-counter) #xFF))
-    ((= off #x0A) *vid-sync*)
-    ((and (>= off #x40) (< off #x60))
-     (let* ((idx (ash (- off #x40) -1))
-            (w (aref *vid-palette* idx)))
-       (declare (type u8 idx) (type u16 w))
-       (if (= (logand off 1) 0) (logand (ash w -8) #xFF) (logand w #xFF))))
-    ((= off #x60) *vid-mode*)
-    (t 0)))
+;; the sixteen palette words at 40h..5Fh, three bits a colour
+(defdevice st-pal :size #x20 :width 16 :order :be :lanes t)
+(defdevreg st-pal colour (0 :count 16) :place (aref *vid-palette* i) :keep #x0777)
+(define-device-access st-pal :parts (st-pal-read-part st-pal-write-part))
 
-(defun shifter-write8 (off v)
-  "write a byte to Shifter offset OFF (0..#x63)"
-  (declare (type u8 off v))
-  (cond
-    ((= off #x01)
-     (setq *vid-base* (logior (logand *vid-base* #x00FF00) (ash (logand v #x3F) 16))))
-    ((= off #x03)
-     (setq *vid-base* (logior (logand *vid-base* #xFF0000) (ash v 8))))
-    ((= off #x0A)
-     (setq *vid-sync* (logand v #x03)))
-    ((and (>= off #x40) (< off #x60))
-     (let* ((idx (ash (- off #x40) -1))
-            (w (aref *vid-palette* idx)))
-       (declare (type u8 idx) (type u16 w))
-       (setf (aref *vid-palette* idx)
-             (if (= (logand off 1) 0)
-                 (logior (logand w #x0077) (ash (logand v #x07) 8))
-                 (logior (logand w #x0700) (logand v #x77))))))
-    ((= off #x60)
-     (setq *vid-mode* (logand v #x03))))
-  nil)
+;; the byte registers; the video base keeps no low byte, and the counter is where the beam's DMA is
+(defdevice st-shf :size #x100 :width 8)
+(defdevreg st-shf base-high #x01 :keep 0 :read (logand (ash *vid-base* -16) #xFF)
+  :write ((setq *vid-base* (logior (logand *vid-base* #x00FF00) (ash (logand v #x3F) 16)))))
+(defdevreg st-shf base-mid  #x03 :keep 0 :read (logand (ash *vid-base* -8) #xFF)
+  :write ((setq *vid-base* (logior (logand *vid-base* #xFF0000) (ash v 8)))))
+(defdevreg st-shf count-high #x05 :access :ro :read (logand (ash (shifter-counter) -16) #xFF))
+(defdevreg st-shf count-mid  #x07 :access :ro :read (logand (ash (shifter-counter) -8) #xFF))
+(defdevreg st-shf count-low  #x09 :access :ro :read (logand (shifter-counter) #xFF))
+(defdevreg st-shf sync       #x0A :place *vid-sync* :keep #x03)
+(defdevreg st-shf resolution #x60 :place *vid-mode* :keep #x03)
+(define-device-access st-shf)
 
-(defun shifter-read16 (off)
-  (declare (type u8 off))
-  (if (and (>= off #x40) (< off #x60))
-      (aref *vid-palette* (ash (- off #x40) -1))
-      (logior (ash (shifter-read8 off) 8) (shifter-read8 (wrap 8 (+ off 1))))))
-
-(defun shifter-write16 (off v)
-  (declare (type u8 off) (type u16 v))
-  (if (and (>= off #x40) (< off #x60))
-      (setf (aref *vid-palette* (ash (- off #x40) -1)) (logand v #x0777))
-      (progn
-        (shifter-write8 off (logand (ash v -8) #xFF))
-        (shifter-write8 (wrap 8 (+ off 1)) (logand v #xFF))))
-  nil)
+;; SHIFTER-READ8 to SHIFTER-WRITE16, by the offset from $FF8200: the palette is words and takes a byte's lanes, the
+;; rest is bytes and a word is two of them.
+(defbusmap shifter (:bits 8 :sizes (8 16) :order :be :aligned t :open 0)
+  (palette   #x40 #x20  :read (st-pal-read-part off bytes) :write (st-pal-write-part off bytes v))
+  (registers #x00 #x100 :width 8 :read (st-shf-read off) :write (st-shf-write off v)))
 
 (defun shifter-ram16 (addr)
   "read a big-endian 16-bit word from ST RAM for Shifter DMA (0 if out of RAM)"

@@ -176,65 +176,65 @@
               (setf (aref *mfp-tpre* idx) (wrap 16 acc))))))))
   nil)
 
+;; the MC68901's 24 registers by their numbers (+MFP-...+)
+(defdevice mfp :size 32 :width 8)
+;; bit 7 reads the monitor's kind: 0 in mono (mode 2), 1 in the colour modes
+(defdevreg mfp gpip   0 :place (aref *mfp-regs* 0)
+  :read (if (= *vid-mode* 2) (logand (aref *mfp-regs* 0) #x7F) (logior (aref *mfp-regs* 0) #x80)))
+(defdevreg mfp aer    1 :place (aref *mfp-regs* 1))
+(defdevreg mfp ddr    2 :place (aref *mfp-regs* 2))
+(defdevreg mfp iera   3 :place (aref *mfp-regs* 3)
+  :write ((setf (aref *mfp-regs* 5) (logand (aref *mfp-regs* 5) v))
+          (st-update-irq)))
+(defdevreg mfp ierb   4 :place (aref *mfp-regs* 4)
+  :write ((setf (aref *mfp-regs* 6) (logand (aref *mfp-regs* 6) v))
+          (st-update-irq)))
+;; pending and in service: a 0 written clears the bit, a 1 leaves it
+(defdevreg mfp ipra   5 :place (aref *mfp-regs* 5) :fields ((channels 0 8 :w0c))
+  :write ((st-update-irq)))
+(defdevreg mfp iprb   6 :place (aref *mfp-regs* 6) :fields ((channels 0 8 :w0c))
+  :write ((st-update-irq)))
+(defdevreg mfp isra   7 :place (aref *mfp-regs* 7) :fields ((channels 0 8 :w0c))
+  :write ((st-update-irq)))
+(defdevreg mfp isrb   8 :place (aref *mfp-regs* 8) :fields ((channels 0 8 :w0c))
+  :write ((st-update-irq)))
+(defdevreg mfp imra   9 :place (aref *mfp-regs* 9)
+  :write ((st-update-irq)))
+(defdevreg mfp imrb  10 :place (aref *mfp-regs* 10)
+  :write ((st-update-irq)))
+;; bit 3 = 0, automatic end of interrupt, clears the in-service registers
+(defdevreg mfp vr    11 :place (aref *mfp-regs* 11) :keep #xF8
+  :write ((when (= (logand v #x08) 0)
+            (setf (aref *mfp-regs* 7) 0
+                  (aref *mfp-regs* 8) 0))
+          (st-update-irq)))
+(defdevreg mfp tacr  12 :place (aref *mfp-regs* 12) :keep #x1F
+  :write ((setf (aref *mfp-tpre* 0) 0)))
+(defdevreg mfp tbcr  13 :place (aref *mfp-regs* 13) :keep #x1F
+  :write ((setf (aref *mfp-tpre* 1) 0)))
+(defdevreg mfp tcdcr 14 :place (aref *mfp-regs* 14) :keep #x77
+  :write ((setf (aref *mfp-tpre* 2) 0
+                (aref *mfp-tpre* 3) 0)))
+;; TADR to TDDR: a write is the latch, and the live counter too while the timer is stopped; a read is the counter
+(defdevreg mfp tdr   (15 :count 4) :place (aref *mfp-tlatch* i) :read (aref *mfp-tcnt* i)
+  :write ((when (= (mfp-timer-mode i) 0)
+            (setf (aref *mfp-tcnt* i) v))))
+(defdevreg mfp scr   19 :place (aref *mfp-regs* 19))
+(defdevreg mfp ucr   20 :place (aref *mfp-regs* 20))
+(defdevreg mfp rsr   21 :place (aref *mfp-regs* 21))
+(defdevreg mfp tsr   22 :place (aref *mfp-regs* 22))
+(defdevreg mfp udr   23 :place (aref *mfp-regs* 23))
+(define-device-access mfp)
+
 (defun mfp-read8 (reg)
   "read MC68901 register REG (0..23)"
   (declare (type u8 reg))
-  (cond
-    ((= reg +mfp-gpip+)
-     (let ((g (aref *mfp-regs* +mfp-gpip+)))
-       (declare (type u8 g))
-       ;; Bit 7 reflects monitor type (0 in mono mode 2, 1 in colour modes 0/1)
-       (if (= *vid-mode* 2) (logand g #x7F) (logior g #x80))))
-    ((and (>= reg +mfp-tadr+) (<= reg +mfp-tddr+))
-     (aref *mfp-tcnt* (- reg +mfp-tadr+)))
-    ((< reg 24) (aref *mfp-regs* reg))
-    (t 0)))
+  (if (< reg 24) (mfp-read reg) 0))
 
 (defun mfp-write8 (reg v)
   "write MC68901 register REG (0..23)"
   (declare (type u8 reg v))
-  (cond
-    ((= reg +mfp-iera+)
-     (setf (aref *mfp-regs* +mfp-iera+) v
-           (aref *mfp-regs* +mfp-ipra+) (logand (aref *mfp-regs* +mfp-ipra+) v))
-     (st-update-irq))
-    ((= reg +mfp-ierb+)
-     (setf (aref *mfp-regs* +mfp-ierb+) v
-           (aref *mfp-regs* +mfp-iprb+) (logand (aref *mfp-regs* +mfp-iprb+) v))
-     (st-update-irq))
-    ;; Writing IPR/ISR clears bits where written value has 0 (AND-clear on MC68901)
-    ((or (= reg +mfp-ipra+) (= reg +mfp-iprb+) (= reg +mfp-isra+) (= reg +mfp-isrb+))
-     (setf (aref *mfp-regs* reg) (logand (aref *mfp-regs* reg) v))
-     (st-update-irq))
-    ((or (= reg +mfp-imra+) (= reg +mfp-imrb+))
-     (setf (aref *mfp-regs* reg) v)
-     (st-update-irq))
-    ((= reg +mfp-vr+)
-     (setf (aref *mfp-regs* +mfp-vr+) (logand v #xF8))
-     ;; Switching to automatic EOI (bit 3 = 0) clears ISR
-     (when (= (logand v #x08) 0)
-       (setf (aref *mfp-regs* +mfp-isra+) 0
-             (aref *mfp-regs* +mfp-isrb+) 0))
-     (st-update-irq))
-    ((= reg +mfp-tacr+)
-     (setf (aref *mfp-regs* +mfp-tacr+) (logand v #x1F)
-           (aref *mfp-tpre* 0) 0))
-    ((= reg +mfp-tbcr+)
-     (setf (aref *mfp-regs* +mfp-tbcr+) (logand v #x1F)
-           (aref *mfp-tpre* 1) 0))
-    ((= reg +mfp-tcdcr+)
-     (setf (aref *mfp-regs* +mfp-tcdcr+) (logand v #x77)
-           (aref *mfp-tpre* 2) 0
-           (aref *mfp-tpre* 3) 0))
-    ((and (>= reg +mfp-tadr+) (<= reg +mfp-tddr+))
-     (let ((idx (- reg +mfp-tadr+)))
-       (declare (type u8 idx))
-       (setf (aref *mfp-tlatch* idx) v)
-       ;; Reload live counter immediately when timer is stopped
-       (when (= (mfp-timer-mode idx) 0)
-         (setf (aref *mfp-tcnt* idx) v))))
-    ((< reg 24)
-     (setf (aref *mfp-regs* reg) v)))
+  (when (< reg 24) (mfp-write reg v))
   nil)
 
 (defun mfp-iack ()
