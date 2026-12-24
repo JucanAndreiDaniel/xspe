@@ -325,6 +325,48 @@
                           (setf (gethash w memos) (make-hash-table :test 'eq)))))))
         (under x nil))))
 
+  (defun modular-width (var form)
+    "w when every use of VAR in FORM is under a (wrap v ...), (sext v ...),
+     carry-out/borrow-out/add-overflow/sub-overflow at width v (v <= w), or
+     masked by a non-negative integer of v bits, through + - *, the logic
+     operations and left shifts only (the largest such v); else nil. The mask
+     is STRIP-OPERAND-WRAPS's: x86's SHR r/m32, CL reads (logand cl 31) once
+     CL's own wrap is gone, a count used modulo 2^5. One failure ends the walk,
+     so a list that passed at a width is not walked at that width again"
+    (let ((most 0) (passed (make-hash-table)))
+      (labels ((walk (x m)
+                 (cond ((equal x var) (if m (progn (setq most (max most m)) t) nil))
+                       ((atom x) t)
+                       ((eq (car x) 'quote) t)
+                       (t (let ((at (or (gethash m passed) (setf (gethash m passed) (make-hash-table :test 'eq)))))
+                            (or (gethash x at) (setf (gethash x at) (parts x m)))))))
+               (parts (x m)
+                 (cond ((and (member (car x) '(wrap sext)) (integerp (second x)))
+                        (walk (third x) (if m (min m (second x)) (second x))))
+                       ((and (member (car x) '(carry-out borrow-out add-overflow sub-overflow))
+                             (integerp (second x)) (> (second x) 0) (<= 4 (length x) 5))
+                        (and (walk (third x) (second x))
+                             (walk (fourth x) (second x))
+                             (or (null (fifth x)) (walk (fifth x) nil))))
+                       ((and (eq (car x) 'bit-field) (integerp (third x)) (integerp (fourth x))
+                             (>= (third x) 0) (>= (fourth x) 0))
+                        (walk (second x) (max 1 (+ (third x) (fourth x)))))
+                       ((and (eq (car x) 'bit-at) (integerp (third x)) (>= (third x) 0))
+                        (walk (second x) (1+ (third x))))
+                       ((eq (car x) 'logand)
+                        (let ((mw m))
+                          (dolist (y (cdr x))
+                            (when (and (integerp y) (>= y 0))
+                              (let ((uw (integer-length y)))
+                                (setq mw (if mw (min mw uw) uw)))))
+                          (every (lambda (y) (walk y mw)) (cdr x))))
+                       ((member (car x) '(+ - * logior logxor lognot))
+                        (every (lambda (y) (walk y m)) (cdr x)))
+                       ((and (eq (car x) 'ash) (integerp (third x)) (>= (third x) 0))
+                        (walk (second x) m))
+                       (t (every (lambda (y) (walk y nil)) (cdr x))))))
+        (and (walk form nil) (> most 0) most))))
+
   (defun decide-comparison-from-bounds (op l1 h1 l2 h2)
     "Decide comparison OP (< <= > >= = /=) between possibly one-sided bounds [L1, H1] and [L2, H2]; returns t, nil, or :unknown."
     (case op

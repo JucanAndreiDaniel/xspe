@@ -1673,6 +1673,8 @@ xspe_eval_test(isel_softf ${XSPE_CORE} ${XSPE_RV64} ${isel_softf_c60} ${XSPE_X86
 # what the cover knows of an exact expression's width, and the widths a choice's test gives to what
 # its branches read (match.lisp's UWIDTH, tile.lisp's CONST-RANGE, TEST-RANGES, RANGE-ASSUME)
 xspe_eval_test(isel_ranges ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/ranges.lisp)
+# modular-width (src/core/analysis.lisp) on expressions that share their lists: the same answer, a list walked once a width
+xspe_eval_test(isel_modwidth ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/modwidth.lisp)
 # SPU single precision on x86-64 in a PS3 build (hle, its default isel switches): the count of every
 # instruction covered there, the float coverings proved, each plan run by the x86 model on edge operands
 # against the interpreter

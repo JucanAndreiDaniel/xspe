@@ -312,44 +312,6 @@
                      (t (every (lambda (y) (walk y nil)) (cdr x))))))
       (walk form nil)))
 
-  (defun modular-width (var form)
-    "w when every use of VAR in FORM is under a (wrap v ...), (sext v ...),
-     carry-out/borrow-out/add-overflow/sub-overflow at width v (v <= w), or
-     masked by a non-negative integer of v bits, through + - *, the logic
-     operations and left shifts only (the largest such v); else nil. The mask
-     is STRIP-OPERAND-WRAPS's: x86's SHR r/m32, CL reads (logand cl 31) once
-     CL's own wrap is gone, a count used modulo 2^5"
-    (let ((most 0))
-      (labels ((walk (x m)
-                 (cond ((equal x var) (if m (progn (setq most (max most m)) t) nil))
-                       ((atom x) t)
-                       ((eq (car x) 'quote) t)
-                       ((and (member (car x) '(wrap sext)) (integerp (second x)))
-                        (walk (third x) (if m (min m (second x)) (second x))))
-                       ((and (member (car x) '(carry-out borrow-out add-overflow sub-overflow))
-                             (integerp (second x)) (> (second x) 0) (<= 4 (length x) 5))
-                        (and (walk (third x) (second x))
-                             (walk (fourth x) (second x))
-                             (or (null (fifth x)) (walk (fifth x) nil))))
-                       ((and (eq (car x) 'bit-field) (integerp (third x)) (integerp (fourth x))
-                             (>= (third x) 0) (>= (fourth x) 0))
-                        (walk (second x) (max 1 (+ (third x) (fourth x)))))
-                       ((and (eq (car x) 'bit-at) (integerp (third x)) (>= (third x) 0))
-                        (walk (second x) (1+ (third x))))
-                       ((eq (car x) 'logand)
-                        (let ((mw m))
-                          (dolist (y (cdr x))
-                            (when (and (integerp y) (>= y 0))
-                              (let ((uw (integer-length y)))
-                                (setq mw (if mw (min mw uw) uw)))))
-                          (every (lambda (y) (walk y mw)) (cdr x))))
-                       ((member (car x) '(+ - * logior logxor lognot))
-                        (every (lambda (y) (walk y m)) (cdr x)))
-                       ((and (eq (car x) 'ash) (integerp (third x)) (>= (third x) 0))
-                        (walk (second x) m))
-                       (t (every (lambda (y) (walk y nil)) (cdr x))))))
-        (and (walk form nil) (> most 0) most))))
-
   (defun modular-wrap-fit-p (subject w)
     "true when non-static SUBJECT is read only modulo 2^W in *UNIFY-EXPR*
      (MODULAR-WIDTH <= W)"

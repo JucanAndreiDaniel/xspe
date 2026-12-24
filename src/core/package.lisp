@@ -537,7 +537,7 @@
     #:field-position #:merge-field-writes #:guest-scratch-registers
     #:join-views #:join-part #:join-part-p #:join-view-fold #:join-view-unfold #:join-view-write
     #:mentions-slot-p #:seed #:seed-fold #:seed-guard-p #:seeds-read-p
-    #:state-leaves #:division-by-state-p #:register-count-shift
+    #:state-leaves #:division-by-state-p #:register-count-shift #:modular-width
     #:guest-flag-field-p #:load-delay-place #:guest-mode-field-p #:guest-mode-field-modes
     #:guest-insn-bytes #:guest-default-npc
     #:guest-predicate-field #:guest-predicate-own-p #:guest-predicate-carried-field-p
