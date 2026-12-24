@@ -3,11 +3,29 @@
 ;;;;
 ;;;; The names of other groups that <iterator> asks for are promised here (:needs). Specialisations that differ only
 ;;;; by their requires-clause have different parameter names, because the checker names a specialisation by its
-;;;; arguments and parameters.
+;;;; arguments and parameters. A name that begins __ is one the draft gives for exposition only, or one added here
+;;;; to say a case that the draft writes as "see below".
+;;;;
+;;;; Checked against the text of [N4950], source file iterators.tex: [iterator.synopsis]; [incrementable.traits],
+;;;; [readable.traits], [iterator.traits]; [iterator.cust]; [iterator.concepts]; [indirectcallable], [projected];
+;;;; [alg.req]; [std.iterator.tags], [iterator.operations], [range.iter.ops]; [reverse.iterators],
+;;;; [insert.iterators], [const.iterators], [move.iterators], [iterators.common], [default.sentinel],
+;;;; [iterators.counted], [unreachable.sentinel]; [stream.iterators]; [iterator.range].
+;;;;
+;;;; Not checked: [iterator.requirements.general] and the Cpp17 requirement tables ([iterator.cpp17]) beyond what the
+;;;; declarations use (they state requirements on user types and declare nothing); the semantic requirements of the
+;;;; concepts; the expression-equivalence of the customisation points beyond their trials and noexcept; and the types
+;;;; that names of other headers have (the checker is not a type checker).
+;;;;
+;;;; Not said, because the form has no word for it: whether iterator_traits<I> is the primary template
+;;;; (__iter_traits, __iter_concept, and iter_value_t and iter_difference_t of a specialised iterator_traits);
+;;;; integer-class types (this library has none); a member template call with template arguments
+;;;; (common_iterator::operator= where the alternative changes).
 
 (in-package :libcxx)
 
-(defcxx "iterator" (:clause "[iterators]" :uses ("type_traits" "concepts" "utility" "memory" "initializer_list"))
+(defcxx "iterator" (:clause "[iterators]" :uses ("type_traits" "concepts" "utility" "memory"
+                             "initializer_list" "variant" "compare"))
   (:namespace "std"
     ;; group 1: <concepts>, <type_traits>, <compare>
     (:needs :concept "integral" (:header "concepts" :arity 1 :clause "[concepts.arithmetic]"))
@@ -36,6 +54,12 @@
     (:needs :class "basic_streambuf" (:header "streambuf" :clause "[streambuf]"))
     (:needs :function "to_address" (:header "memory" :clause "[pointer.conversion]"))
 
+    ;; [iterator.synopsis]: exposition only
+    (:concept "__can_reference" (:clause "[iterator.synopsis]" :template ((:type T)))
+      (requires () (:type (:ref T))))
+    (:concept "__dereferenceable" (:clause "[iterator.synopsis]" :template ((:type T)))
+      (requires ((t (:ref T))) (:expr (deref t) :returns "__can_reference")))
+
     ;; [iterator.assoc.types]
     (:class "incrementable_traits" (:clause "[incrementable.traits]" :template ((:type I)) :key :struct))
     (:class "incrementable_traits"
@@ -58,44 +82,156 @@
         ("make_signed_t" (:decltype (op "-" (tcall "declval" (U)) (tcall "declval" (U)))))))
     ;; the draft takes iterator_traits<I> instead where its primary template is specialised, which no word here asks
     (:alias "iter_difference_t" (:clause "[incrementable.traits]" :template ((:type I)))
-      (:dep ("incrementable_traits" I) "difference_type"))
+      (:dep ("incrementable_traits" ("remove_cvref_t" I)) "difference_type"))
 
+    (:class "__cond_value_type" (:clause "[readable.traits]" :template ((:type I)) :key :struct))
+    (:class "__cond_value_type"
+      (:clause "[readable.traits]" :template ((:type T)) :specializes (T) :key :struct :requires ("is_object_v" T))
+      (:alias "value_type" () ("remove_cv_t" T)))
+    (:concept "__has_member_value_type" (:clause "[readable.traits]" :template ((:type T)))
+      (requires () (:type (:dep T "value_type"))))
+    (:concept "__has_member_element_type" (:clause "[readable.traits]" :template ((:type T)))
+      (requires () (:type (:dep T "element_type"))))
     (:class "indirectly_readable_traits" (:clause "[readable.traits]" :template ((:type I)) :key :struct))
     (:class "indirectly_readable_traits"
       (:clause "[readable.traits]" :template ((:type T)) :specializes ((:ptr T)) :key :struct
-       :requires ("is_object_v" T))
-      (:alias "value_type" () ("remove_cv_t" T)))
+       :bases ((:public ("__cond_value_type" T)))))
     (:class "indirectly_readable_traits"
-      (:clause "[readable.traits]" :template ((:type I)) :specializes ((:array I)) :key :struct)
-      (:alias "value_type" () ("remove_cv_t" I)))
+      (:clause "[readable.traits]" :template ((:type A)) :specializes (A) :key :struct :requires ("is_array_v" A))
+      (:alias "value_type" () ("remove_cv_t" ("remove_extent_t" A))))
     (:class "indirectly_readable_traits"
       (:clause "[readable.traits]" :template ((:type I)) :specializes ((:const I)) :key :struct
        :bases ((:public ("indirectly_readable_traits" I)))))
     (:class "indirectly_readable_traits"
-      (:clause "[readable.traits]" :template ((:type T)) :specializes (T) :key :struct
-       :requires (requires () (:type (:dep T "value_type"))))
-      (:alias "value_type" () ("remove_cv_t" (:dep T "value_type"))))
+      (:clause "[readable.traits]" :template ((:type T :is "__has_member_value_type")) :specializes (T) :key :struct
+       :bases ((:public ("__cond_value_type" (:dep T "value_type"))))))
     (:class "indirectly_readable_traits"
-      (:clause "[readable.traits]" :template ((:type U)) :specializes (U) :key :struct
-       :requires (requires () (:type (:dep U "element_type"))))
-      (:alias "value_type" () ("remove_cv_t" (:dep U "element_type"))))
+      (:clause "[readable.traits]" :template ((:type U :is "__has_member_element_type")) :specializes (U) :key :struct
+       :bases ((:public ("__cond_value_type" (:dep U "element_type"))))))
+    ;; both members: no value type, unless they name the same type
+    (:class "indirectly_readable_traits"
+      (:clause "[readable.traits]" :template ((:type V :is "__has_member_value_type")) :specializes (V) :key :struct
+       :requires ("__has_member_element_type" V)))
+    (:class "indirectly_readable_traits"
+      (:clause "[readable.traits]" :template ((:type W :is "__has_member_value_type")) :specializes (W) :key :struct
+       :requires (and ("__has_member_element_type" W)
+                      ("same_as" ("remove_cv_t" (:dep W "element_type")) ("remove_cv_t" (:dep W "value_type"))))
+       :bases ((:public ("__cond_value_type" (:dep W "value_type"))))))
     (:alias "iter_value_t" (:clause "[readable.traits]" :template ((:type I)))
-      (:dep ("indirectly_readable_traits" I) "value_type"))
-    (:alias "iter_reference_t" (:clause "[iterator.synopsis]" :template ((:type I)))
+      (:dep ("indirectly_readable_traits" ("remove_cvref_t" I)) "value_type"))
+    (:alias "iter_reference_t" (:clause "[iterator.synopsis]" :template ((:type I :is "__dereferenceable")))
       (:decltype (deref (tcall "declval" ((:ref I))))))
 
-    ;; [iterator.traits]: the case of all the member types, and pointers; the cases that deduce types are not said
+    ;; [iterator.traits]: the primary template's computed members are written as constrained specialisations
+    (:concept "__cpp17_iterator" (:clause "[iterator.traits]" :template ((:type I)))
+      (and (requires ((i I))
+             (:expr (deref i) :returns "__can_reference")
+             (:expr (op "++" i) :returns ("same_as" (:ref I)))
+             (:expr (deref (op "++" i 0)) :returns "__can_reference"))
+           ("copyable" I)))
+    (:concept "__cpp17_input_iterator" (:clause "[iterator.traits]" :template ((:type I)))
+      (and ("__cpp17_iterator" I) ("equality_comparable" I)
+           (requires ((i I))
+             (:type (:dep ("incrementable_traits" I) "difference_type"))
+             (:type (:dep ("indirectly_readable_traits" I) "value_type"))
+             (:type ("common_reference_t" (:rref ("iter_reference_t" I))
+                      (:ref (:dep ("indirectly_readable_traits" I) "value_type"))))
+             (:type ("common_reference_t" (:rref (:decltype (deref (op "++" (tcall "declval" ((:ref I))) 0))))
+                      (:ref (:dep ("indirectly_readable_traits" I) "value_type"))))
+             (:nested ("signed_integral" (:dep ("incrementable_traits" I) "difference_type"))))))
+    (:concept "__cpp17_forward_iterator" (:clause "[iterator.traits]" :template ((:type I)))
+      (and ("__cpp17_input_iterator" I) ("constructible_from" I) ("is_reference_v" ("iter_reference_t" I))
+           ("same_as" ("remove_cvref_t" ("iter_reference_t" I)) (:dep ("indirectly_readable_traits" I) "value_type"))
+           (requires ((i I))
+             (:expr (op "++" i 0) :returns ("convertible_to" (:ref (:const I))))
+             (:expr (deref (op "++" i 0)) :returns ("same_as" ("iter_reference_t" I))))))
+    (:concept "__cpp17_bidirectional_iterator" (:clause "[iterator.traits]" :template ((:type I)))
+      (and ("__cpp17_forward_iterator" I)
+           (requires ((i I))
+             (:expr (op "--" i) :returns ("same_as" (:ref I)))
+             (:expr (op "--" i 0) :returns ("convertible_to" (:ref (:const I))))
+             (:expr (deref (op "--" i 0)) :returns ("same_as" ("iter_reference_t" I))))))
+    (:concept "__cpp17_random_access_iterator" (:clause "[iterator.traits]" :template ((:type I)))
+      (and ("__cpp17_bidirectional_iterator" I) ("totally_ordered" I)
+           (requires ((i I) (n (:dep ("incrementable_traits" I) "difference_type")))
+             (:expr (op "+=" i n) :returns ("same_as" (:ref I)))
+             (:expr (op "-=" i n) :returns ("same_as" (:ref I)))
+             (:expr (op "+" i n) :returns ("same_as" I))
+             (:expr (op "+" n i) :returns ("same_as" I))
+             (:expr (op "-" i n) :returns ("same_as" I))
+             (:expr (op "-" i i) :returns ("same_as" (:decltype n)))
+             (:expr (op "[]" i n) :returns ("convertible_to" ("iter_reference_t" I))))))
+    ;; the choices that depend on which members I has
+    (:class "__member_pointer" (:clause "[iterator.traits]" :template ((:type I)) :key :struct)
+      (:alias "type" () :void))
+    (:class "__member_pointer"
+      (:clause "[iterator.traits]" :template ((:type T)) :specializes (T) :key :struct
+       :requires (requires () (:type (:dep T "pointer"))))
+      (:alias "type" () (:dep T "pointer")))
+    (:class "__traits_pointer" (:clause "[iterator.traits]" :template ((:type I)) :key :struct)
+      (:alias "type" () :void))
+    (:class "__traits_pointer"
+      (:clause "[iterator.traits]" :template ((:type T)) :specializes (T) :key :struct
+       :requires (requires () (:type (:dep T "pointer"))))
+      (:alias "type" () (:dep T "pointer")))
+    (:class "__traits_pointer"
+      (:clause "[iterator.traits]" :template ((:type U)) :specializes (U) :key :struct
+       :requires (and (not (requires () (:type (:dep U "pointer"))))
+                      (requires ((i (:ref U))) (:expr (mcall i "operator->")))))
+      (:alias "type" () (:decltype (mcall (tcall "declval" ((:ref U))) "operator->"))))
+    (:class "__traits_reference" (:clause "[iterator.traits]" :template ((:type I)) :key :struct)
+      (:alias "type" () ("iter_reference_t" I)))
+    (:class "__traits_reference"
+      (:clause "[iterator.traits]" :template ((:type T)) :specializes (T) :key :struct
+       :requires (requires () (:type (:dep T "reference"))))
+      (:alias "type" () (:dep T "reference")))
+    (:class "__traits_category" (:clause "[iterator.traits]" :template ((:type I)) :key :struct)
+      (:alias "type" ()
+        ("conditional_t" ("__cpp17_random_access_iterator" I) "random_access_iterator_tag"
+          ("conditional_t" ("__cpp17_bidirectional_iterator" I) "bidirectional_iterator_tag"
+            ("conditional_t" ("__cpp17_forward_iterator" I) "forward_iterator_tag" "input_iterator_tag")))))
+    (:class "__traits_category"
+      (:clause "[iterator.traits]" :template ((:type T)) :specializes (T) :key :struct
+       :requires (requires () (:type (:dep T "iterator_category"))))
+      (:alias "type" () (:dep T "iterator_category")))
+    (:class "__traits_difference" (:clause "[iterator.traits]" :template ((:type I)) :key :struct)
+      (:alias "type" () :void))
+    (:class "__traits_difference"
+      (:clause "[iterator.traits]" :template ((:type T)) :specializes (T) :key :struct
+       :requires (requires () (:type (:dep ("incrementable_traits" T) "difference_type"))))
+      (:alias "type" () (:dep ("incrementable_traits" T) "difference_type")))
+
     (:class "iterator_traits" (:clause "[iterator.traits]" :template ((:type I)) :key :struct))
     (:class "iterator_traits"
       (:clause "[iterator.traits]" :template ((:type I)) :specializes (I) :key :struct
        :requires (requires () (:type (:dep I "difference_type")) (:type (:dep I "value_type"))
-                   (:type (:dep I "reference")) (:type (:dep I "iterator_category"))))
+                        (:type (:dep I "reference")) (:type (:dep I "iterator_category"))))
       (:alias "iterator_category" () (:dep I "iterator_category"))
       (:alias "value_type" () (:dep I "value_type"))
       (:alias "difference_type" () (:dep I "difference_type"))
-      ;; :void where I has no pointer is another case of the draft
-      (:alias "pointer" () (:dep I "pointer"))
+      (:alias "pointer" () (:dep ("__member_pointer" I) "type"))
       (:alias "reference" () (:dep I "reference")))
+    (:class "iterator_traits"
+      (:clause "[iterator.traits]" :template ((:type J)) :specializes (J) :key :struct
+       :requires (and (not (requires () (:type (:dep J "difference_type")) (:type (:dep J "value_type"))
+                        (:type (:dep J "reference")) (:type (:dep J "iterator_category"))))
+                      ("__cpp17_input_iterator" J)))
+      (:alias "iterator_category" () (:dep ("__traits_category" J) "type"))
+      (:alias "value_type" () (:dep ("indirectly_readable_traits" J) "value_type"))
+      (:alias "difference_type" () (:dep ("incrementable_traits" J) "difference_type"))
+      (:alias "pointer" () (:dep ("__traits_pointer" J) "type"))
+      (:alias "reference" () (:dep ("__traits_reference" J) "type")))
+    (:class "iterator_traits"
+      (:clause "[iterator.traits]" :template ((:type K)) :specializes (K) :key :struct
+       :requires (and (not (requires () (:type (:dep K "difference_type")) (:type (:dep K "value_type"))
+                        (:type (:dep K "reference")) (:type (:dep K "iterator_category"))))
+                      (not ("__cpp17_input_iterator" K))
+                      ("__cpp17_iterator" K)))
+      (:alias "iterator_category" () "output_iterator_tag")
+      (:alias "value_type" () :void)
+      (:alias "difference_type" () (:dep ("__traits_difference" K) "type"))
+      (:alias "pointer" () :void)
+      (:alias "reference" () :void))
     (:class "iterator_traits"
       (:clause "[iterator.traits]" :template ((:type T)) :specializes ((:ptr T)) :key :struct
        :requires ("is_object_v" T))
@@ -121,88 +257,140 @@
     (:namespace "ranges"
       (:object "iter_move" (:clause "[iterator.cust.move]")
         (:call ((i (:rref I))) :decltype-auto
-          (:template ((:type I)) :constexpr t
+          (:template ((:type I)) :constexpr t :noexcept (noexcept-p (adl "iter_move" () (cast (:rref I) i)))
            :requires (and (or (intrinsic :is-class ("remove_cvref_t" I)) (intrinsic :is-union ("remove_cvref_t" I))
                               (intrinsic :is-enum ("remove_cvref_t" I)))
-                          (requires ((x (:rref I))) (:expr (adl "iter_move" () x)))))
+                          (requires ((x (:rref I))) (:expr (adl "iter_move" () (cast (:rref I) x))))))
           (ret (adl "iter_move" () (cast (:rref I) i))))
         (:call ((i (:rref I))) :decltype-auto
-          (:template ((:type I)) :constexpr t
-           :requires (and (not (requires ((x (:rref I))) (:expr (adl "iter_move" () x))))
-                          (requires ((x (:rref I))) (:expr (deref x)))
+          (:template ((:type I)) :constexpr t :noexcept (noexcept-p ("std::move" (deref (cast (:rref I) i))))
+           :requires (and (not (and (or (intrinsic :is-class ("remove_cvref_t" I))
+                                        (intrinsic :is-union ("remove_cvref_t" I))
+                              (intrinsic :is-enum ("remove_cvref_t" I)))
+                               (requires ((x (:rref I))) (:expr (adl "iter_move" () (cast (:rref I) x))))))
+                          (requires ((x (:rref I))) (:expr (deref (cast (:rref I) x))))
                           ("is_lvalue_reference_v" (:decltype (deref (tcall "declval" (I)))))))
           (ret ("std::move" (deref (cast (:rref I) i)))))
         (:call ((i (:rref I))) :decltype-auto
-          (:template ((:type I)) :constexpr t
-           :requires (and (not (requires ((x (:rref I))) (:expr (adl "iter_move" () x))))
-                          (requires ((x (:rref I))) (:expr (deref x)))
+          (:template ((:type I)) :constexpr t :noexcept (noexcept-p (deref (cast (:rref I) i)))
+           :requires (and (not (and (or (intrinsic :is-class ("remove_cvref_t" I))
+                                        (intrinsic :is-union ("remove_cvref_t" I))
+                              (intrinsic :is-enum ("remove_cvref_t" I)))
+                               (requires ((x (:rref I))) (:expr (adl "iter_move" () (cast (:rref I) x))))))
+                          (requires ((x (:rref I))) (:expr (deref (cast (:rref I) x))))
                           (not ("is_lvalue_reference_v" (:decltype (deref (tcall "declval" (I))))))))
           (ret (deref (cast (:rref I) i)))))
       (:object "iter_swap" (:clause "[iterator.cust.swap]")
         (:call ((a (:rref I1)) (b (:rref I2))) :void
           (:template ((:type I1) (:type I2)) :constexpr t
+           :noexcept (noexcept-p (adl "iter_swap" (:template ((:type X1) (:type X2)) :deleted (X1 X2))
+                                      (cast (:rref I1) a) (cast (:rref I2) b)))
            :requires (and (or (intrinsic :is-class ("remove_cvref_t" I1)) (intrinsic :is-class ("remove_cvref_t" I2))
                               (intrinsic :is-union ("remove_cvref_t" I1)) (intrinsic :is-union ("remove_cvref_t" I2))
                               (intrinsic :is-enum ("remove_cvref_t" I1)) (intrinsic :is-enum ("remove_cvref_t" I2)))
                           (requires ((x (:rref I1)) (y (:rref I2)))
-                            (:expr (adl "iter_swap" (:template ((:type X1) (:type X2)) :deleted (X1 X2)) x y)))))
+                            (:expr (adl "iter_swap" (:template ((:type X1) (:type X2)) :deleted (X1 X2))
+                                        (cast (:rref I1) x) (cast (:rref I2) y))))))
           (adl "iter_swap" (:template ((:type X1) (:type X2)) :deleted (X1 X2))
                (cast (:rref I1) a) (cast (:rref I2) b)))
         (:call ((a (:rref I1)) (b (:rref I2))) :void
-          (:template ((:type I1) (:type I2)) :constexpr t
-           :requires (and (not (requires ((x (:rref I1)) (y (:rref I2)))
-                                 (:expr (adl "iter_swap" (:template ((:type X1) (:type X2)) :deleted (X1 X2)) x y))))
-                          ("indirectly_readable" ("remove_cvref_t" I1))
-                          ("indirectly_readable" ("remove_cvref_t" I2))
-                          ("swappable_with" ("iter_reference_t" I1) ("iter_reference_t" I2))))
+          (:template ((:type I1) (:type I2)) :constexpr t :noexcept (noexcept-p ("ranges::swap" (deref a) (deref b)))
+           :requires (and (not (and (or (intrinsic :is-class ("remove_cvref_t" I1))
+                                        (intrinsic :is-class ("remove_cvref_t" I2))
+                              (intrinsic :is-union ("remove_cvref_t" I1)) (intrinsic :is-union ("remove_cvref_t" I2))
+                              (intrinsic :is-enum ("remove_cvref_t" I1)) (intrinsic :is-enum ("remove_cvref_t" I2)))
+                                    (requires ((x (:rref I1)) (y (:rref I2)))
+                            (:expr (adl "iter_swap" (:template ((:type X1) (:type X2)) :deleted (X1 X2))
+                                        (cast (:rref I1) x) (cast (:rref I2) y))))))
+                          (and ("indirectly_readable" I1) ("indirectly_readable" I2)
+                               ("swappable_with" ("iter_reference_t" I1) ("iter_reference_t" I2)))))
           ("ranges::swap" (deref a) (deref b)))
         (:call ((a (:rref I1)) (b (:rref I2))) :void
           (:template ((:type I1) (:type I2)) :constexpr t
-           :requires (and (not (requires ((x (:rref I1)) (y (:rref I2)))
-                                 (:expr (adl "iter_swap" (:template ((:type X1) (:type X2)) :deleted (X1 X2)) x y))))
-                          (not ("swappable_with" ("iter_reference_t" I1) ("iter_reference_t" I2)))
+           :noexcept (noexcept-p (op "=" (deref a) ("__iter_exchange_move" b a)))
+           :requires (and (not (and (or (intrinsic :is-class ("remove_cvref_t" I1))
+                                        (intrinsic :is-class ("remove_cvref_t" I2))
+                              (intrinsic :is-union ("remove_cvref_t" I1)) (intrinsic :is-union ("remove_cvref_t" I2))
+                              (intrinsic :is-enum ("remove_cvref_t" I1)) (intrinsic :is-enum ("remove_cvref_t" I2)))
+                                    (requires ((x (:rref I1)) (y (:rref I2)))
+                            (:expr (adl "iter_swap" (:template ((:type X1) (:type X2)) :deleted (X1 X2))
+                                        (cast (:rref I1) x) (cast (:rref I2) y))))))
+                          (not (and ("indirectly_readable" I1) ("indirectly_readable" I2)
+                               ("swappable_with" ("iter_reference_t" I1) ("iter_reference_t" I2))))
                           ("indirectly_movable_storable" I1 I2) ("indirectly_movable_storable" I2 I1)))
-          (let ((old ("ranges::iter_move" b)))
-            (declare (type ("iter_value_t" ("remove_cvref_t" I2)) old))
-            (op "=" (deref b) ("ranges::iter_move" a))
-            (op "=" (deref a) ("std::move" old))))))
-    (:alias "iter_rvalue_reference_t" (:clause "[iterator.synopsis]" :template ((:type I)))
+          (op "=" (deref a) ("__iter_exchange_move" b a)))))
+    (:function "__iter_exchange_move" ((x (:rref X)) (y (:rref Y))) ("iter_value_t" ("remove_cvref_t" X))
+      (:clause "[iterator.cust.swap]" :template ((:type X) (:type Y)) :constexpr t
+       :noexcept (and (noexcept-p (make ("iter_value_t" ("remove_cvref_t" X)) ("ranges::iter_move" x)))
+                      (noexcept-p (op "=" (deref x) ("ranges::iter_move" y)))))
+      (let ((old ("ranges::iter_move" x)))
+        (declare (type ("iter_value_t" ("remove_cvref_t" X)) old))
+        (op "=" (deref x) ("ranges::iter_move" y))
+        (ret old)))
+    (:alias "iter_rvalue_reference_t"
+      (:clause "[iterator.synopsis]" :template ((:type I :is "__dereferenceable"))
+       :requires (requires ((t (:ref I))) (:expr ("ranges::iter_move" t) :returns "__can_reference")))
       (:decltype ("ranges::iter_move" (tcall "declval" ((:ref I))))))
-    (:alias "iter_common_reference_t" (:clause "[iterator.synopsis]" :template ((:type I)))
-      ("common_reference_t" ("iter_reference_t" I) (:ref ("iter_value_t" I))))
 
-    ;; [iterator.concepts]
-    (:concept "indirectly_readable" (:clause "[iterator.concept.readable]" :template ((:type I)))
-      (and (requires ((in (:ref (:const I))))
-             (:type ("iter_value_t" I))
-             (:type ("iter_reference_t" I))
-             (:type ("iter_rvalue_reference_t" I))
-             (:expr (deref in) :returns ("same_as" ("iter_reference_t" I)))
-             (:expr ("ranges::iter_move" in) :returns ("same_as" ("iter_rvalue_reference_t" I))))
-           ("common_reference_with" (:rref ("iter_reference_t" I)) (:ref ("iter_value_t" I)))
-           ("common_reference_with" (:rref ("iter_reference_t" I)) (:rref ("iter_rvalue_reference_t" I)))
-           ("common_reference_with" (:rref ("iter_rvalue_reference_t" I)) (:ref (:const ("iter_value_t" I))))))
+    ;; [indirectcallable.traits]: what iter_value_t<T>& is, and what a projected type gives instead
+    (:class "__indirect_value" (:clause "[indirectcallable.traits]" :template ((:type T)) :key :struct)
+      (:alias "type" () (:ref ("iter_value_t" T))))
+    (:class "__indirect_value"
+      (:clause "[indirectcallable.traits]" :template ((:type I) (:type Proj))
+       :specializes (("projected" I Proj)) :key :struct)
+      (:alias "type" () ("invoke_result_t" (:ref Proj) (:dep ("__indirect_value" I) "type"))))
+    (:alias "__indirect_value_t" (:clause "[indirectcallable.traits]" :template ((:type T :is "indirectly_readable")))
+      (:dep ("__indirect_value" T) "type"))
+    (:alias "iter_common_reference_t"
+      (:clause "[iterator.synopsis]" :template ((:type I :is "indirectly_readable")))
+      ("common_reference_t" ("iter_reference_t" I) ("__indirect_value_t" I)))
+
+    ;; [iterator.concepts]: __iter_traits(I) is I where iterator_traits<I> is the primary template
+    (:alias "__iter_traits" (:clause "[iterator.concepts.general]" :template ((:type I))
+                             :refused "whether iterator_traits<I> is the primary template is no word of the form"))
+    (:alias "__iter_concept" (:clause "[iterator.concepts.general]" :template ((:type I))
+                              :refused "whether iterator_traits<I> is the primary template is no word of the form"))
+    (:concept "__indirectly_readable_impl" (:clause "[iterator.concept.readable]" :template ((:type In)))
+      (and (requires ((in (:const In)))
+             (:type ("iter_value_t" In))
+             (:type ("iter_reference_t" In))
+             (:type ("iter_rvalue_reference_t" In))
+             (:expr (deref in) :returns ("same_as" ("iter_reference_t" In)))
+             (:expr ("ranges::iter_move" in) :returns ("same_as" ("iter_rvalue_reference_t" In))))
+           ("common_reference_with" (:rref ("iter_reference_t" In)) (:ref ("iter_value_t" In)))
+           ("common_reference_with" (:rref ("iter_reference_t" In)) (:rref ("iter_rvalue_reference_t" In)))
+           ("common_reference_with" (:rref ("iter_rvalue_reference_t" In)) (:ref (:const ("iter_value_t" In))))))
+
+    (:concept "indirectly_readable" (:clause "[iterator.concept.readable]" :template ((:type In)))
+      ("__indirectly_readable_impl" ("remove_cvref_t" In)))
     (:concept "indirectly_writable" (:clause "[iterator.concept.writable]" :template ((:type Out) (:type T)))
       (requires ((o (:rref Out)) (x (:rref T)))
         (:expr (op "=" (deref o) (tcall "std::forward" (T) x)))
         (:expr (op "=" (deref (tcall "std::forward" (Out) o)) (tcall "std::forward" (T) x)))
-        (:expr (op "=" (cast (:rref (:const ("iter_reference_t" Out))) (deref o)) (tcall "std::forward" (T) x)))
-        (:expr (op "=" (cast (:rref (:const ("iter_reference_t" Out))) (deref (tcall "std::forward" (Out) o)))
+        (:expr (op "=" (const-cast (:rref (:const ("iter_reference_t" Out))) (deref o)) (tcall "std::forward" (T) x)))
+        (:expr (op "=" (const-cast (:rref (:const ("iter_reference_t" Out))) (deref (tcall "std::forward" (Out) o)))
                    (tcall "std::forward" (T) x)))))
+    ;; [iterator.concept.winc]: there is no integer-class type here, so integer-like means integral but not bool
+    (:variable "__is_integer_like" :bool (:clause "[iterator.concept.winc]" :template ((:type T)) :constexpr t)
+      (and ("integral" T) (not ("same_as" ("remove_cv_t" T) :bool))))
+    (:variable "__is_signed_integer_like" :bool
+      (:clause "[iterator.concept.winc]" :template ((:type T)) :constexpr t)
+      ("signed_integral" T))
     (:concept "weakly_incrementable" (:clause "[iterator.concept.winc]" :template ((:type I)))
       (and ("movable" I)
            (requires ((i I))
-             (:type (:dep ("incrementable_traits" I) "difference_type"))
+             (:type ("iter_difference_t" I))
+             (:nested ("__is_signed_integer_like" ("iter_difference_t" I)))
              (:expr (op "++" i) :returns ("same_as" (:ref I)))
              (:expr (op "++" i 0)))))
     (:concept "incrementable" (:clause "[iterator.concept.inc]" :template ((:type I)))
       (and ("regular" I) ("weakly_incrementable" I)
            (requires ((i I)) (:expr (op "++" i 0) :returns ("same_as" I)))))
     (:concept "input_or_output_iterator" (:clause "[iterator.concept.iterator]" :template ((:type I)))
-      (and (requires ((i I)) (:expr (deref i))) ("weakly_incrementable" I)))
+      (and (requires ((i I)) (:expr (deref i) :returns "__can_reference")) ("weakly_incrementable" I)))
     (:concept "sentinel_for" (:clause "[iterator.concept.sentinel]" :template ((:type S) (:type I)))
       (and ("semiregular" S) ("input_or_output_iterator" I)
-           (requires ((s (:ref (:const S))) (i (:ref (:const I)))) (:expr (op "==" i s)))))
+           ("__weakly_equality_comparable_with" S I)))
     (:variable "disable_sized_sentinel_for" :bool
       (:clause "[iterator.concept.sizedsentinel]" :template ((:type S) (:type I)) :inline t :constexpr t) nil)
     (:concept "sized_sentinel_for" (:clause "[iterator.concept.sizedsentinel]" :template ((:type S) (:type I)))
@@ -213,19 +401,22 @@
              (:expr (op "-" i s) :returns ("same_as" ("iter_difference_t" I))))))
     (:concept "input_iterator" (:clause "[iterator.concept.input]" :template ((:type I)))
       (and ("input_or_output_iterator" I) ("indirectly_readable" I)
-           (requires () (:type ("iter_value_t" I)) (:type ("iter_reference_t" I)))))
+           (requires () (:type ("__iter_concept" I)))
+           ("derived_from" ("__iter_concept" I) "input_iterator_tag")))
     (:concept "output_iterator" (:clause "[iterator.concept.output]" :template ((:type I) (:type T)))
       (and ("input_or_output_iterator" I) ("indirectly_writable" I T)
            (requires ((i I) (x (:rref T))) (:expr (op "=" (deref (op "++" i 0)) (tcall "std::forward" (T) x))))))
     (:concept "forward_iterator" (:clause "[iterator.concept.forward]" :template ((:type I)))
-      (and ("input_iterator" I) ("incrementable" I) ("sentinel_for" I I)))
+      (and ("input_iterator" I) ("derived_from" ("__iter_concept" I) "forward_iterator_tag")
+           ("incrementable" I) ("sentinel_for" I I)))
     (:concept "bidirectional_iterator" (:clause "[iterator.concept.bidir]" :template ((:type I)))
-      (and ("forward_iterator" I)
+      (and ("forward_iterator" I) ("derived_from" ("__iter_concept" I) "bidirectional_iterator_tag")
            (requires ((i I))
              (:expr (op "--" i) :returns ("same_as" (:ref I)))
              (:expr (op "--" i 0) :returns ("same_as" I)))))
     (:concept "random_access_iterator" (:clause "[iterator.concept.random.access]" :template ((:type I)))
-      (and ("bidirectional_iterator" I) ("totally_ordered" I) ("sized_sentinel_for" I I)
+      (and ("bidirectional_iterator" I) ("derived_from" ("__iter_concept" I) "random_access_iterator_tag")
+           ("totally_ordered" I) ("sized_sentinel_for" I I)
            (requires ((i I) (j (:ref (:const I))) (n (:const ("iter_difference_t" I))))
              (:expr (op "+=" i n) :returns ("same_as" (:ref I)))
              (:expr (op "+" j n) :returns ("same_as" I))
@@ -234,7 +425,7 @@
              (:expr (op "-" j n) :returns ("same_as" I))
              (:expr (op "[]" j n) :returns ("same_as" ("iter_reference_t" I))))))
     (:concept "contiguous_iterator" (:clause "[iterator.concept.contiguous]" :template ((:type I)))
-      (and ("random_access_iterator" I)
+      (and ("random_access_iterator" I) ("derived_from" ("__iter_concept" I) "contiguous_iterator_tag")
            ("is_lvalue_reference_v" ("iter_reference_t" I))
            ("same_as" ("iter_value_t" I) ("remove_cvref_t" ("iter_reference_t" I)))
            (requires ((i (:ref (:const I))))
@@ -242,52 +433,66 @@
 
     ;; [indirectcallable]
     (:concept "indirectly_unary_invocable" (:clause "[indirectcallable.indirectinvocable]"
-                                            :template ((:type F) (:type I)))
+                                           :template ((:type F) (:type I)))
       (and ("indirectly_readable" I) ("copy_constructible" F)
-           ("invocable" (:ref F) (:ref ("iter_value_t" I)))
+           ("invocable" (:ref F) ("__indirect_value_t" I))
            ("invocable" (:ref F) ("iter_reference_t" I))
-           ("invocable" (:ref F) ("iter_common_reference_t" I))))
+           ("invocable" (:ref F) ("iter_common_reference_t" I))
+           ("common_reference_with" ("invoke_result_t" (:ref F) ("__indirect_value_t" I))
+                                    ("invoke_result_t" (:ref F) ("iter_reference_t" I)))))
     (:concept "indirectly_regular_unary_invocable" (:clause "[indirectcallable.indirectinvocable]"
-                                                    :template ((:type F) (:type I)))
+                                                   :template ((:type F) (:type I)))
       (and ("indirectly_readable" I) ("copy_constructible" F)
-           ("regular_invocable" (:ref F) (:ref ("iter_value_t" I)))
+           ("regular_invocable" (:ref F) ("__indirect_value_t" I))
            ("regular_invocable" (:ref F) ("iter_reference_t" I))
-           ("regular_invocable" (:ref F) ("iter_common_reference_t" I))))
+           ("regular_invocable" (:ref F) ("iter_common_reference_t" I))
+           ("common_reference_with" ("invoke_result_t" (:ref F) ("__indirect_value_t" I))
+                                    ("invoke_result_t" (:ref F) ("iter_reference_t" I)))))
     (:concept "indirect_unary_predicate" (:clause "[indirectcallable.indirectinvocable]"
-                                          :template ((:type F) (:type I)))
+                                         :template ((:type F) (:type I)))
       (and ("indirectly_readable" I) ("copy_constructible" F)
-           ("predicate" (:ref F) (:ref ("iter_value_t" I)))
+           ("predicate" (:ref F) ("__indirect_value_t" I))
            ("predicate" (:ref F) ("iter_reference_t" I))
            ("predicate" (:ref F) ("iter_common_reference_t" I))))
     (:concept "indirect_binary_predicate" (:clause "[indirectcallable.indirectinvocable]"
-                                           :template ((:type F) (:type I1) (:type I2)))
+      :template ((:type F) (:type I1) (:type I2)))
       (and ("indirectly_readable" I1) ("indirectly_readable" I2) ("copy_constructible" F)
-           ("predicate" (:ref F) (:ref ("iter_value_t" I1)) (:ref ("iter_value_t" I2)))
-           ("predicate" (:ref F) (:ref ("iter_value_t" I1)) ("iter_reference_t" I2))
-           ("predicate" (:ref F) ("iter_reference_t" I1) (:ref ("iter_value_t" I2)))
-           ("predicate" (:ref F) ("iter_reference_t" I1) ("iter_reference_t" I2))))
+           ("predicate" (:ref F) ("__indirect_value_t" I1) ("__indirect_value_t" I2))
+           ("predicate" (:ref F) ("__indirect_value_t" I1) ("iter_reference_t" I2))
+           ("predicate" (:ref F) ("iter_reference_t" I1) ("__indirect_value_t" I2))
+           ("predicate" (:ref F) ("iter_reference_t" I1) ("iter_reference_t" I2))
+           ("predicate" (:ref F) ("iter_common_reference_t" I1) ("iter_common_reference_t" I2))))
     (:concept "indirect_equivalence_relation" (:clause "[indirectcallable.indirectinvocable]"
-                                               :template ((:type F) (:type I1) (:type I2 :default I1)))
+      :template ((:type F) (:type I1) (:type I2 :default I1)))
       (and ("indirectly_readable" I1) ("indirectly_readable" I2) ("copy_constructible" F)
-           ("equivalence_relation" (:ref F) (:ref ("iter_value_t" I1)) (:ref ("iter_value_t" I2)))
-           ("equivalence_relation" (:ref F) (:ref ("iter_value_t" I1)) ("iter_reference_t" I2))
-           ("equivalence_relation" (:ref F) ("iter_reference_t" I1) (:ref ("iter_value_t" I2)))
-           ("equivalence_relation" (:ref F) ("iter_reference_t" I1) ("iter_reference_t" I2))))
+           ("equivalence_relation" (:ref F) ("__indirect_value_t" I1) ("__indirect_value_t" I2))
+           ("equivalence_relation" (:ref F) ("__indirect_value_t" I1) ("iter_reference_t" I2))
+           ("equivalence_relation" (:ref F) ("iter_reference_t" I1) ("__indirect_value_t" I2))
+           ("equivalence_relation" (:ref F) ("iter_reference_t" I1) ("iter_reference_t" I2))
+           ("equivalence_relation" (:ref F) ("iter_common_reference_t" I1) ("iter_common_reference_t" I2))))
     (:concept "indirect_strict_weak_order" (:clause "[indirectcallable.indirectinvocable]"
-                                            :template ((:type F) (:type I1) (:type I2 :default I1)))
+      :template ((:type F) (:type I1) (:type I2 :default I1)))
       (and ("indirectly_readable" I1) ("indirectly_readable" I2) ("copy_constructible" F)
-           ("strict_weak_order" (:ref F) (:ref ("iter_value_t" I1)) (:ref ("iter_value_t" I2)))
-           ("strict_weak_order" (:ref F) (:ref ("iter_value_t" I1)) ("iter_reference_t" I2))
-           ("strict_weak_order" (:ref F) ("iter_reference_t" I1) (:ref ("iter_value_t" I2)))
-           ("strict_weak_order" (:ref F) ("iter_reference_t" I1) ("iter_reference_t" I2))))
-    (:alias "indirect_result_t" (:clause "[indirectcallable.indirectinvocable]" :template ((:type F) (:pack Is)))
+           ("strict_weak_order" (:ref F) ("__indirect_value_t" I1) ("__indirect_value_t" I2))
+           ("strict_weak_order" (:ref F) ("__indirect_value_t" I1) ("iter_reference_t" I2))
+           ("strict_weak_order" (:ref F) ("iter_reference_t" I1) ("__indirect_value_t" I2))
+           ("strict_weak_order" (:ref F) ("iter_reference_t" I1) ("iter_reference_t" I2))
+           ("strict_weak_order" (:ref F) ("iter_common_reference_t" I1) ("iter_common_reference_t" I2))))
+    (:alias "indirect_result_t"
+      (:clause "[iterator.synopsis]" :template ((:type F) (:pack Is))
+       :requires (and (fold "&&" ("indirectly_readable" Is)) ("invocable" F (:pack ("iter_reference_t" Is)))))
       ("invoke_result_t" F (:pack ("iter_reference_t" Is))))
 
     ;; [projected]: the draft wraps projected in a helper so that ADL does not look at Proj
-    (:class "projected" (:clause "[projected]" :template ((:type I) (:type Proj)) :key :struct)
+    (:class "projected"
+      (:clause "[projected]" :key :struct
+       :template ((:type I :is "indirectly_readable") (:type Proj :is ("indirectly_regular_unary_invocable" I))))
       (:alias "value_type" () ("remove_cvref_t" ("indirect_result_t" (:ref Proj) I)))
-      (:alias "difference_type" () ("iter_difference_t" I))
       (:method "operator*" () ("indirect_result_t" (:ref Proj) I) (:const t :unevaluated t)))
+    (:class "incrementable_traits"
+      (:clause "[projected]" :template ((:type I :is "weakly_incrementable") (:type Proj))
+       :specializes (("projected" I Proj)) :key :struct)
+      (:alias "difference_type" () ("iter_difference_t" I)))
 
     ;; [alg.req]
     (:concept "indirectly_movable" (:clause "[alg.req.ind.move]" :template ((:type In) (:type Out)))
@@ -354,18 +559,19 @@
           (loop while (op "!=" first last) do (op "++" first) (op "++" n))
           (ret n))))
     (:function "next" ((x It) (n (:dep ("iterator_traits" It) "difference_type") :default 1)) It
-      (:clause "[iterator.operations]" :template ((:type It)) :constexpr t :nodiscard t)
+      (:clause "[iterator.operations]" :template ((:type It)) :constexpr t)
       ("std::advance" x n)
       (ret x))
     (:function "prev" ((x It) (n (:dep ("iterator_traits" It) "difference_type") :default 1)) It
-      (:clause "[iterator.operations]" :template ((:type It)) :constexpr t :nodiscard t)
+      (:clause "[iterator.operations]" :template ((:type It)) :constexpr t)
       ("std::advance" x (op "-" n))
       (ret x))
 
-    ;; [range.iter.ops]: the draft's function objects, which argument-dependent lookup does not find
+    ;; [range.iter.ops]: function templates that argument-dependent lookup does not find, written as objects
     (:namespace "ranges"
       (:needs :concept "range" (:header "ranges" :arity 1 :clause "[range.range]"))
       (:needs :concept "sized_range" (:header "ranges" :arity 1 :clause "[range.sized]"))
+      (:needs :alias "iterator_t" (:header "ranges" :arity 1 :clause "[ranges.syn]"))
       (:needs :alias "range_difference_t" (:header "ranges" :arity 1 :clause "[ranges.syn]"))
       (:needs :object "size" (:header "ranges" :clause "[range.prim.size]"))
       (:needs :object "begin" (:header "ranges" :clause "[range.access.begin]"))
@@ -392,7 +598,9 @@
           (if-constexpr ("sized_sentinel_for" S I)
             (let ((m (op "-" bound i)))
               (declare (type ("iter_difference_t" I) m))
-              (if (or (and (op ">=" n 0) (op ">=" n m)) (and (op "<" n 0) (op "<=" n m)))
+              ;; |n| >= |bound - i|
+                  (if (or (and (op ">=" n 0) (op ">=" n m) (op ">=" n (op "-" m)))
+                          (and (op "<" n 0) (op "<=" n m) (op "<=" n (op "-" m))))
                   (progn ("ranges::advance" i bound) (ret (op "-" n m)))
                   (progn ("ranges::advance" i n) (ret 0))))
             (progn
@@ -409,7 +617,7 @@
             (declare (type ("iter_difference_t" I) n))
             (loop while (op "!=" first last) do (op "++" first) (op "++" n))
             (ret n)))
-        (:call ((first I) (last S)) ("iter_difference_t" ("decay_t" I))
+        (:call ((first (:rref I)) (last S)) ("iter_difference_t" ("decay_t" I))
           (:template ((:type I) (:type S :is ("sized_sentinel_for" ("decay_t" I)))) :constexpr t)
           (ret (op "-" last (cast (:ref (:const ("decay_t" I))) first))))
         (:call ((r (:rref R))) ("range_difference_t" R)
@@ -516,50 +724,69 @@
          (op "+=" (@ "current") n)
          (ret (deref this)))
        (:method "operator[]" ((n "difference_type")) "reference" (:constexpr t :const t)
-         (ret (op "[]" (deref this) n)))
+         (ret (op "[]" (@ "current") (op "-" (op "-" n) 1))))
        (:friend (:function "iter_move" ((i (:ref (:const "reverse_iterator")))) ("iter_rvalue_reference_t" It)
-                  (:clause "[reverse.iter.cust]" :constexpr t)
+                  (:clause "[reverse.iter.cust]" :constexpr t
+                   :noexcept (and ("is_nothrow_copy_constructible_v" It)
+                                  (noexcept-p ("ranges::iter_move" (op "--" (tcall "declval" ((:ref It))))))))
                   (let ((tmp (mcall i "base")))
                     (declare (type It tmp))
-                    (op "--" tmp)
-                    (ret ("ranges::iter_move" tmp)))))
+                    (ret ("ranges::iter_move" (op "--" tmp))))))
        (:friend (:function "iter_swap" ((x (:ref (:const "reverse_iterator")))
                                         (y (:ref (:const ("reverse_iterator" It2))))) :void
-                  (:clause "[reverse.iter.cust]" :template ((:type It2)) :constexpr t
-                   :requires ("indirectly_swappable" It It2))
+                  (:clause "[reverse.iter.cust]" :template ((:type It2 :is ("indirectly_swappable" It))) :constexpr t
+                   :noexcept (and ("is_nothrow_copy_constructible_v" It) ("is_nothrow_copy_constructible_v" It2)
+                                  (noexcept-p ("ranges::iter_swap" (op "--" (tcall "declval" ((:ref It))))
+                                                                   (op "--" (tcall "declval" ((:ref It2))))))))
                   (let ((a (mcall x "base")) (b (mcall y "base")))
                     (declare (type It a) (type It2 b))
-                    (op "--" a)
-                    (op "--" b)
-                    ("ranges::iter_swap" a b))))))
-    (:function "operator==" ((x (:ref (:const ("reverse_iterator" I1)))) (y (:ref (:const ("reverse_iterator" I2)))))
-        :bool
-      (:clause "[reverse.iter.cmp]" :template ((:type I1) (:type I2)) :constexpr t)
+                    ("ranges::iter_swap" (op "--" a) (op "--" b)))))))
+    (:function "operator==" ((x (:ref (:const ("reverse_iterator" I1))))
+                             (y (:ref (:const ("reverse_iterator" I2))))) :bool
+      (:clause "[reverse.iter.cmp]" :template ((:type I1) (:type I2)) :constexpr t
+       :requires (requires ((x (:ref (:const ("reverse_iterator" I1)))) (y (:ref (:const ("reverse_iterator" I2)))))
+                   (:expr (op "==" (mcall x "base") (mcall y "base"))
+                          :returns ("convertible_to" :bool))))
       (ret (op "==" (mcall x "base") (mcall y "base"))))
-    (:function "operator!=" ((x (:ref (:const ("reverse_iterator" I1)))) (y (:ref (:const ("reverse_iterator" I2)))))
-        :bool
-      (:clause "[reverse.iter.cmp]" :template ((:type I1) (:type I2)) :constexpr t)
+    (:function "operator!=" ((x (:ref (:const ("reverse_iterator" I1))))
+                             (y (:ref (:const ("reverse_iterator" I2))))) :bool
+      (:clause "[reverse.iter.cmp]" :template ((:type I1) (:type I2)) :constexpr t
+       :requires (requires ((x (:ref (:const ("reverse_iterator" I1)))) (y (:ref (:const ("reverse_iterator" I2)))))
+                   (:expr (op "!=" (mcall x "base") (mcall y "base"))
+                          :returns ("convertible_to" :bool))))
       (ret (op "!=" (mcall x "base") (mcall y "base"))))
-    (:function "operator<" ((x (:ref (:const ("reverse_iterator" I1)))) (y (:ref (:const ("reverse_iterator" I2)))))
-        :bool
-      (:clause "[reverse.iter.cmp]" :template ((:type I1) (:type I2)) :constexpr t)
+    (:function "operator<" ((x (:ref (:const ("reverse_iterator" I1))))
+                            (y (:ref (:const ("reverse_iterator" I2))))) :bool
+      (:clause "[reverse.iter.cmp]" :template ((:type I1) (:type I2)) :constexpr t
+       :requires (requires ((x (:ref (:const ("reverse_iterator" I1)))) (y (:ref (:const ("reverse_iterator" I2)))))
+                   (:expr (op ">" (mcall x "base") (mcall y "base"))
+                          :returns ("convertible_to" :bool))))
       (ret (op ">" (mcall x "base") (mcall y "base"))))
-    (:function "operator>" ((x (:ref (:const ("reverse_iterator" I1)))) (y (:ref (:const ("reverse_iterator" I2)))))
-        :bool
-      (:clause "[reverse.iter.cmp]" :template ((:type I1) (:type I2)) :constexpr t)
+    (:function "operator>" ((x (:ref (:const ("reverse_iterator" I1))))
+                            (y (:ref (:const ("reverse_iterator" I2))))) :bool
+      (:clause "[reverse.iter.cmp]" :template ((:type I1) (:type I2)) :constexpr t
+       :requires (requires ((x (:ref (:const ("reverse_iterator" I1)))) (y (:ref (:const ("reverse_iterator" I2)))))
+                   (:expr (op "<" (mcall x "base") (mcall y "base"))
+                          :returns ("convertible_to" :bool))))
       (ret (op "<" (mcall x "base") (mcall y "base"))))
-    (:function "operator<=" ((x (:ref (:const ("reverse_iterator" I1)))) (y (:ref (:const ("reverse_iterator" I2)))))
-        :bool
-      (:clause "[reverse.iter.cmp]" :template ((:type I1) (:type I2)) :constexpr t)
+    (:function "operator<=" ((x (:ref (:const ("reverse_iterator" I1))))
+                             (y (:ref (:const ("reverse_iterator" I2))))) :bool
+      (:clause "[reverse.iter.cmp]" :template ((:type I1) (:type I2)) :constexpr t
+       :requires (requires ((x (:ref (:const ("reverse_iterator" I1)))) (y (:ref (:const ("reverse_iterator" I2)))))
+                   (:expr (op ">=" (mcall x "base") (mcall y "base"))
+                          :returns ("convertible_to" :bool))))
       (ret (op ">=" (mcall x "base") (mcall y "base"))))
-    (:function "operator>=" ((x (:ref (:const ("reverse_iterator" I1)))) (y (:ref (:const ("reverse_iterator" I2)))))
-        :bool
-      (:clause "[reverse.iter.cmp]" :template ((:type I1) (:type I2)) :constexpr t)
+    (:function "operator>=" ((x (:ref (:const ("reverse_iterator" I1))))
+                             (y (:ref (:const ("reverse_iterator" I2))))) :bool
+      (:clause "[reverse.iter.cmp]" :template ((:type I1) (:type I2)) :constexpr t
+       :requires (requires ((x (:ref (:const ("reverse_iterator" I1)))) (y (:ref (:const ("reverse_iterator" I2)))))
+                   (:expr (op "<=" (mcall x "base") (mcall y "base"))
+                          :returns ("convertible_to" :bool))))
       (ret (op "<=" (mcall x "base") (mcall y "base"))))
     (:function "operator<=>" ((x (:ref (:const ("reverse_iterator" I1)))) (y (:ref (:const ("reverse_iterator" I2)))))
-        ("compare_three_way_result_t" I2 I1)
-      (:clause "[reverse.iter.cmp]" :template ((:type I1) (:type I2)) :constexpr t
-       :requires ("three_way_comparable_with" I2 I1))
+        ("compare_three_way_result_t" I1 I2)
+      (:clause "[reverse.iter.cmp]" :template ((:type I1) (:type I2 :is ("three_way_comparable_with" I1)))
+       :constexpr t)
       (ret (op "<=>" (mcall y "base") (mcall x "base"))))
     (:function "operator-" ((x (:ref (:const ("reverse_iterator" I1)))) (y (:ref (:const ("reverse_iterator" I2)))))
         (:decltype (op "-" (mcall y "base") (mcall x "base")))
@@ -573,16 +800,23 @@
       (:clause "[reverse.iter.nonmember]" :template ((:type It)) :constexpr t)
       (ret (make ("reverse_iterator" It) i)))
 
+    (:variable "disable_sized_sentinel_for" :bool
+      (:clause "[iterator.synopsis]" :template ((:type I1) (:type I2))
+       :specializes (("reverse_iterator" I1) ("reverse_iterator" I2))
+       :requires (not ("sized_sentinel_for" I1 I2)) :inline t :constexpr t)
+      t)
+
     ;; [insert.iterators]
     (:class "back_insert_iterator" (:clause "[back.insert.iterator]" :template ((:type Container)))
       (:alias "iterator_category" () "output_iterator_tag")
       (:alias "value_type" () :void)
       (:alias "difference_type" () :ptrdiff)
+      (:alias "pointer" () :void)
+      (:alias "reference" () :void)
       (:alias "container_type" () Container)
       (:protected
-       (:field "container" (:ptr Container) :default (null-ptr)))
+       (:field "container" (:ptr Container)))
       (:public
-       (:ctor () (:constexpr t :noexcept t) (progn))
        (:ctor ((x (:ref Container))) (:constexpr t :explicit t) (:init ("container" ("std::addressof" x))))
        (:method "operator=" ((value (:ref (:const (:dep Container "value_type"))))) (:ref "back_insert_iterator")
          (:constexpr t)
@@ -603,11 +837,12 @@
       (:alias "iterator_category" () "output_iterator_tag")
       (:alias "value_type" () :void)
       (:alias "difference_type" () :ptrdiff)
+      (:alias "pointer" () :void)
+      (:alias "reference" () :void)
       (:alias "container_type" () Container)
       (:protected
-       (:field "container" (:ptr Container) :default (null-ptr)))
+       (:field "container" (:ptr Container)))
       (:public
-       (:ctor () (:constexpr t :noexcept t) (progn))
        (:ctor ((x (:ref Container))) (:constexpr t :explicit t) (:init ("container" ("std::addressof" x))))
        (:method "operator=" ((value (:ref (:const (:dep Container "value_type"))))) (:ref "front_insert_iterator")
          (:constexpr t)
@@ -628,13 +863,14 @@
       (:alias "iterator_category" () "output_iterator_tag")
       (:alias "value_type" () :void)
       (:alias "difference_type" () :ptrdiff)
+      (:alias "pointer" () :void)
+      (:alias "reference" () :void)
       (:alias "container_type" () Container)
       (:protected
-       (:field "container" (:ptr Container) :default (null-ptr))
-       (:field "iter" (:dep Container "iterator")))
+       (:field "container" (:ptr Container))
+       (:field "iter" ("ranges::iterator_t" Container)))
       (:public
-       (:ctor () (:defaulted t))
-       (:ctor ((x (:ref Container)) (i (:dep Container "iterator"))) (:constexpr t)
+       (:ctor ((x (:ref Container)) (i ("ranges::iterator_t" Container))) (:constexpr t)
          (:init ("container" ("std::addressof" x)) ("iter" i)))
        (:method "operator=" ((value (:ref (:const (:dep Container "value_type"))))) (:ref "insert_iterator")
          (:constexpr t)
@@ -649,25 +885,205 @@
        (:method "operator*" () (:ref "insert_iterator") (:constexpr t) (ret (deref this)))
        (:method "operator++" () (:ref "insert_iterator") (:constexpr t) (ret (deref this)))
        (:method "operator++" ((post :int)) (:ref "insert_iterator") (:constexpr t) (ret (deref this)))))
-    (:function "inserter" ((x (:ref Container)) (i (:dep Container "iterator"))) ("insert_iterator" Container)
+    (:function "inserter" ((x (:ref Container)) (i ("ranges::iterator_t" Container))) ("insert_iterator" Container)
       (:clause "[inserter]" :template ((:type Container)) :constexpr t)
       (ret (make ("insert_iterator" Container) x i)))
 
     ;; [const.iterators]
-    (:alias "iter_const_reference_t" (:clause "[const.iterators.alias]" :template ((:type It)))
+    (:alias "iter_const_reference_t"
+      (:clause "[const.iterators.alias]" :template ((:type It :is "indirectly_readable")))
       ("common_reference_t" (:rref (:const ("iter_value_t" It))) ("iter_reference_t" It)))
-    (:class "basic_const_iterator" (:clause "[const.iterators.iterator]" :template ((:type It))
-                                    :refused "the members of the constant adaptor are not drafted"))
-    (:alias "const_iterator" (:clause "[const.iterators.alias]" :template ((:type I)))
-      ("conditional_t" ("same_as" ("iter_const_reference_t" I) ("iter_reference_t" I)) I
-        ("basic_const_iterator" I)))
-    (:alias "const_sentinel" (:clause "[const.iterators.alias]" :template ((:type S)))
-      ("conditional_t" ("input_iterator" S) ("const_iterator" S) S))
+    (:concept "__constant_iterator" (:clause "[const.iterators.alias]" :template ((:type It)))
+      (and ("input_iterator" It) ("same_as" ("iter_const_reference_t" It) ("iter_reference_t" It))))
+    (:concept "__different_from" (:clause "[range.utility.helpers]" :template ((:type T) (:type U)))
+      (not ("same_as" ("remove_cvref_t" T) ("remove_cvref_t" U))))
+    (:variable "__is_basic_const_iterator" :bool
+      (:clause "[const.iterators.iterator]" :template ((:type I)) :constexpr t) nil)
+    (:concept "__not_a_const_iterator" (:clause "[const.iterators.iterator]" :template ((:type I)))
+      (not ("__is_basic_const_iterator" I)))
+    (:alias "__iter_const_rvalue_reference_t"
+      (:clause "[const.iterators.iterator]" :template ((:type I :is "indirectly_readable")))
+      ("common_reference_t" (:rref (:const ("iter_value_t" I))) ("iter_rvalue_reference_t" I)))
+    (:class "basic_const_iterator"
+      (:clause "[const.iterators.iterator]" :template ((:type It :is "input_iterator")))
+      (:private
+       (:field "current_" It :default (make It))
+       (:alias "__reference" () ("iter_const_reference_t" It))
+       (:alias "__rvalue_reference" () ("__iter_const_rvalue_reference_t" It)))
+      (:public
+       (:alias "iterator_concept" ()
+         ("conditional_t" ("contiguous_iterator" It) "contiguous_iterator_tag"
+           ("conditional_t" ("random_access_iterator" It) "random_access_iterator_tag"
+             ("conditional_t" ("bidirectional_iterator" It) "bidirectional_iterator_tag"
+               ("conditional_t" ("forward_iterator" It) "forward_iterator_tag" "input_iterator_tag")))))
+       (:alias "iterator_category" (:requires ("forward_iterator" It))
+         (:dep ("iterator_traits" It) "iterator_category"))
+       (:alias "value_type" () ("iter_value_t" It))
+       (:alias "difference_type" () ("iter_difference_t" It))
+       (:ctor () (:requires ("default_initializable" It) :defaulted t))
+       (:ctor ((current It)) (:constexpr t) (:init ("current_" ("std::move" current))))
+       (:ctor ((current ("basic_const_iterator" U)))
+         (:template ((:type U :is ("convertible_to" It))) :constexpr t)
+         (:init ("current_" ("std::move" (field current "current_")))))
+       (:ctor ((current (:rref T)))
+         (:template ((:type T :is ("__different_from" "basic_const_iterator"))) :constexpr t
+          :requires ("convertible_to" T It))
+         (:init ("current_" (tcall "std::forward" (T) current))))
+       (:method "base" () (:ref (:const It)) (:constexpr t :const t :ref :lvalue :noexcept t) (ret (@ "current_")))
+       (:method "base" () It (:constexpr t :ref :rvalue) (ret ("std::move" (@ "current_"))))
+       (:method "operator*" () "__reference" (:constexpr t :const t)
+         (ret (cast "__reference" (deref (@ "current_")))))
+       (:method "operator->" () (:ptr (:const :auto))
+         (:constexpr t :const t
+          :requires (and ("is_lvalue_reference_v" ("iter_reference_t" It))
+                         ("same_as" ("remove_cvref_t" ("iter_reference_t" It)) "value_type")))
+         (if-constexpr ("contiguous_iterator" It)
+           (ret ("std::to_address" (@ "current_")))
+           (ret ("std::addressof" (deref (@ "current_"))))))
+       (:method "operator++" () (:ref "basic_const_iterator") (:constexpr t)
+         (op "++" (@ "current_"))
+         (ret (deref this)))
+       (:method "operator++" ((post :int)) :void (:constexpr t) (op "++" (@ "current_")))
+       (:method "operator++" ((post :int)) "basic_const_iterator" (:constexpr t :requires ("forward_iterator" It))
+         (let ((tmp (deref this)))
+           (declare (type "basic_const_iterator" tmp))
+           (op "++" (deref this))
+           (ret tmp)))
+       (:method "operator--" () (:ref "basic_const_iterator")
+         (:constexpr t :requires ("bidirectional_iterator" It))
+         (op "--" (@ "current_"))
+         (ret (deref this)))
+       (:method "operator--" ((post :int)) "basic_const_iterator"
+         (:constexpr t :requires ("bidirectional_iterator" It))
+         (let ((tmp (deref this)))
+           (declare (type "basic_const_iterator" tmp))
+           (op "--" (deref this))
+           (ret tmp)))
+       (:method "operator+=" ((n "difference_type")) (:ref "basic_const_iterator")
+         (:constexpr t :requires ("random_access_iterator" It))
+         (op "+=" (@ "current_") n)
+         (ret (deref this)))
+       (:method "operator-=" ((n "difference_type")) (:ref "basic_const_iterator")
+         (:constexpr t :requires ("random_access_iterator" It))
+         (op "-=" (@ "current_") n)
+         (ret (deref this)))
+       (:method "operator[]" ((n "difference_type")) "__reference"
+         (:constexpr t :const t :requires ("random_access_iterator" It))
+         (ret (cast "__reference" (op "[]" (@ "current_") n))))
+       (:method "operator==" ((s (:ref (:const S)))) :bool
+         (:template ((:type S :is ("sentinel_for" It))) :constexpr t :const t)
+         (ret (op "==" (@ "current_") s)))
+       (:method "operator<" ((y (:ref (:const "basic_const_iterator")))) :bool
+         (:constexpr t :const t :requires ("random_access_iterator" It))
+         (ret (op "<" (@ "current_") (field y "current_"))))
+       (:method "operator<" ((y (:ref (:const I)))) :bool
+         (:template ((:type I :is ("__different_from" "basic_const_iterator"))) :constexpr t :const t
+          :requires (and ("random_access_iterator" It) ("totally_ordered_with" It I)))
+         (ret (op "<" (@ "current_") y)))
+       (:friend (:function "operator<" ((x (:ref (:const I))) (y (:ref (:const "basic_const_iterator")))) :bool
+                  (:clause "[const.iterators.ops]" :template ((:type I :is "__not_a_const_iterator")) :constexpr t
+                   :requires (and ("random_access_iterator" It) ("totally_ordered_with" It I)))
+                  (ret (op "<" x (field y "current_")))))
+       (:method "operator>" ((y (:ref (:const "basic_const_iterator")))) :bool
+         (:constexpr t :const t :requires ("random_access_iterator" It))
+         (ret (op ">" (@ "current_") (field y "current_"))))
+       (:method "operator>" ((y (:ref (:const I)))) :bool
+         (:template ((:type I :is ("__different_from" "basic_const_iterator"))) :constexpr t :const t
+          :requires (and ("random_access_iterator" It) ("totally_ordered_with" It I)))
+         (ret (op ">" (@ "current_") y)))
+       (:friend (:function "operator>" ((x (:ref (:const I))) (y (:ref (:const "basic_const_iterator")))) :bool
+                  (:clause "[const.iterators.ops]" :template ((:type I :is "__not_a_const_iterator")) :constexpr t
+                   :requires (and ("random_access_iterator" It) ("totally_ordered_with" It I)))
+                  (ret (op ">" x (field y "current_")))))
+       (:method "operator<=" ((y (:ref (:const "basic_const_iterator")))) :bool
+         (:constexpr t :const t :requires ("random_access_iterator" It))
+         (ret (op "<=" (@ "current_") (field y "current_"))))
+       (:method "operator<=" ((y (:ref (:const I)))) :bool
+         (:template ((:type I :is ("__different_from" "basic_const_iterator"))) :constexpr t :const t
+          :requires (and ("random_access_iterator" It) ("totally_ordered_with" It I)))
+         (ret (op "<=" (@ "current_") y)))
+       (:friend (:function "operator<=" ((x (:ref (:const I))) (y (:ref (:const "basic_const_iterator")))) :bool
+                  (:clause "[const.iterators.ops]" :template ((:type I :is "__not_a_const_iterator")) :constexpr t
+                   :requires (and ("random_access_iterator" It) ("totally_ordered_with" It I)))
+                  (ret (op "<=" x (field y "current_")))))
+       (:method "operator>=" ((y (:ref (:const "basic_const_iterator")))) :bool
+         (:constexpr t :const t :requires ("random_access_iterator" It))
+         (ret (op ">=" (@ "current_") (field y "current_"))))
+       (:method "operator>=" ((y (:ref (:const I)))) :bool
+         (:template ((:type I :is ("__different_from" "basic_const_iterator"))) :constexpr t :const t
+          :requires (and ("random_access_iterator" It) ("totally_ordered_with" It I)))
+         (ret (op ">=" (@ "current_") y)))
+       (:friend (:function "operator>=" ((x (:ref (:const I))) (y (:ref (:const "basic_const_iterator")))) :bool
+                  (:clause "[const.iterators.ops]" :template ((:type I :is "__not_a_const_iterator")) :constexpr t
+                   :requires (and ("random_access_iterator" It) ("totally_ordered_with" It I)))
+                  (ret (op ">=" x (field y "current_")))))
+       (:method "operator<=>" ((y (:ref (:const "basic_const_iterator")))) :auto
+         (:constexpr t :const t
+          :requires (and ("random_access_iterator" It) ("three_way_comparable" It)))
+         (ret (op "<=>" (@ "current_") (field y "current_"))))
+       (:method "operator<=>" ((y (:ref (:const I)))) :auto
+         (:template ((:type I :is ("__different_from" "basic_const_iterator"))) :constexpr t :const t
+          :requires (and ("random_access_iterator" It) ("totally_ordered_with" It I)
+                         ("three_way_comparable_with" It I)))
+         (ret (op "<=>" (@ "current_") y)))
+       (:friend (:function "operator+" ((i (:ref (:const "basic_const_iterator"))) (n "difference_type"))
+                    "basic_const_iterator"
+                  (:clause "[const.iterators.ops]" :constexpr t :requires ("random_access_iterator" It))
+                  (ret (make "basic_const_iterator" (op "+" (field i "current_") n)))))
+       (:friend (:function "operator+" ((n "difference_type") (i (:ref (:const "basic_const_iterator"))))
+                    "basic_const_iterator"
+                  (:clause "[const.iterators.ops]" :constexpr t :requires ("random_access_iterator" It))
+                  (ret (make "basic_const_iterator" (op "+" (field i "current_") n)))))
+       (:friend (:function "operator-" ((i (:ref (:const "basic_const_iterator"))) (n "difference_type"))
+                    "basic_const_iterator"
+                  (:clause "[const.iterators.ops]" :constexpr t :requires ("random_access_iterator" It))
+                  (ret (make "basic_const_iterator" (op "-" (field i "current_") n)))))
+       (:method "operator-" ((y (:ref (:const S)))) "difference_type"
+         (:template ((:type S :is ("sized_sentinel_for" It))) :constexpr t :const t)
+         (ret (op "-" (@ "current_") y)))
+       (:friend (:function "operator-" ((x (:ref (:const S))) (y (:ref (:const "basic_const_iterator"))))
+                    "difference_type"
+                  (:clause "[const.iterators.ops]" :template ((:type S :is "__not_a_const_iterator")) :constexpr t
+                   :requires ("sized_sentinel_for" S It))
+                  (ret (op "-" x (field y "current_")))))
+       (:friend (:function "iter_move" ((i (:ref (:const "basic_const_iterator")))) "__rvalue_reference"
+                  (:clause "[const.iterators.iterator]" :constexpr t
+                   :noexcept (noexcept-p (cast "__rvalue_reference" ("ranges::iter_move" (field i "current_")))))
+                  (ret (cast "__rvalue_reference" ("ranges::iter_move" (field i "current_"))))))))
+    (:variable "__is_basic_const_iterator" :bool
+      (:clause "[const.iterators.iterator]" :template ((:type I))
+       :specializes (("basic_const_iterator" I)) :constexpr t)
+      t)
+    (:class "common_type"
+      (:clause "[iterator.synopsis]" :template ((:type T) (:type U :is ("common_with" T)))
+                                     :specializes (("basic_const_iterator" T) U) :key :struct
+       :requires ("input_iterator" ("common_type_t" T U)))
+      (:alias "type" () ("basic_const_iterator" ("common_type_t" T U))))
+    (:class "common_type"
+      (:clause "[iterator.synopsis]" :template ((:type T) (:type U :is ("common_with" T)))
+                                     :specializes (U ("basic_const_iterator" T)) :key :struct
+       :requires ("input_iterator" ("common_type_t" T U)))
+      (:alias "type" () ("basic_const_iterator" ("common_type_t" T U))))
+    (:class "common_type"
+      (:clause "[iterator.synopsis]" :template ((:type T) (:type U :is ("common_with" T)))
+                                     :specializes (("basic_const_iterator" T) ("basic_const_iterator" U)) :key :struct
+       :requires ("input_iterator" ("common_type_t" T U)))
+      (:alias "type" () ("basic_const_iterator" ("common_type_t" T U))))
+    (:alias "const_iterator" (:clause "[const.iterators.alias]" :template ((:type I :is "input_iterator")))
+      ("conditional_t" ("__constant_iterator" I) I ("basic_const_iterator" I)))
+    ;; a class, so that const_iterator<S> is named only for an iterator
+    (:class "__const_sentinel" (:clause "[const.iterators.alias]" :template ((:type S)) :key :struct)
+      (:alias "type" () S))
+    (:class "__const_sentinel"
+      (:clause "[const.iterators.alias]" :template ((:type I :is "input_iterator")) :specializes (I) :key :struct)
+      (:alias "type" () ("const_iterator" I)))
+    (:alias "const_sentinel" (:clause "[const.iterators.alias]" :template ((:type S :is "semiregular")))
+      (:dep ("__const_sentinel" S) "type"))
     (:function "make_const_iterator" ((it I)) ("const_iterator" I)
-      (:clause "[const.iterators.alias]" :template ((:type I)) :constexpr t)
+      (:clause "[iterator.synopsis]" :template ((:type I :is "input_iterator")) :constexpr t)
       (ret it))
     (:function "make_const_sentinel" ((s S)) ("const_sentinel" S)
-      (:clause "[const.iterators.alias]" :template ((:type S)) :constexpr t)
+      (:clause "[iterator.synopsis]" :template ((:type S :is "semiregular")) :constexpr t)
       (ret s))
 
     ;; [move.iterators]
@@ -677,6 +1093,10 @@
         ("conditional_t" ("random_access_iterator" It) "random_access_iterator_tag"
           ("conditional_t" ("bidirectional_iterator" It) "bidirectional_iterator_tag"
             ("conditional_t" ("forward_iterator" It) "forward_iterator_tag" "input_iterator_tag"))))
+      (:alias "iterator_category" (:requires (requires () (:type (:dep ("iterator_traits" It) "iterator_category"))))
+        ("conditional_t" ("derived_from" (:dep ("iterator_traits" It) "iterator_category")
+                                         "random_access_iterator_tag")
+          "random_access_iterator_tag" (:dep ("iterator_traits" It) "iterator_category")))
       (:alias "value_type" () ("iter_value_t" It))
       (:alias "difference_type" () ("iter_difference_t" It))
       (:alias "pointer" () It)
@@ -731,33 +1151,64 @@
          (ret (deref this)))
        (:method "operator[]" ((n "difference_type")) "reference" (:constexpr t :const t)
          (ret ("ranges::iter_move" (op "+" (@ "current") n))))
+       (:friend (:function "operator==" ((x (:ref (:const "move_iterator"))) (y (:ref (:const ("move_sentinel" S)))))
+                    :bool
+                  (:clause "[move.iter.op.comp]" :template ((:type S :is ("sentinel_for" It))) :constexpr t
+                   :requires (requires ((x (:ref (:const "move_iterator"))) (y (:ref (:const ("move_sentinel" S)))))
+                               (:expr (op "==" (mcall x "base") (mcall y "base"))
+                                      :returns ("convertible_to" :bool))))
+                  (ret (op "==" (mcall x "base") (mcall y "base")))))
+       (:friend (:function "operator-" ((x (:ref (:const ("move_sentinel" S)))) (y (:ref (:const "move_iterator"))))
+                    ("iter_difference_t" It)
+                  (:clause "[move.iter.nonmember]" :template ((:type S :is ("sized_sentinel_for" It))) :constexpr t)
+                  (ret (op "-" (mcall x "base") (mcall y "base")))))
+       (:friend (:function "operator-" ((x (:ref (:const "move_iterator"))) (y (:ref (:const ("move_sentinel" S)))))
+                    ("iter_difference_t" It)
+                  (:clause "[move.iter.nonmember]" :template ((:type S :is ("sized_sentinel_for" It))) :constexpr t)
+                  (ret (op "-" (mcall x "base") (mcall y "base")))))
        (:friend (:function "iter_move" ((i (:ref (:const "move_iterator")))) ("iter_rvalue_reference_t" It)
-                  (:clause "[move.iter.cust]" :constexpr t)
-                  (ret ("ranges::iter_move" (mcall i "base")))))
+                  (:clause "[move.iter.cust]" :constexpr t
+                   :noexcept (noexcept-p ("ranges::iter_move" (field i "current"))))
+                  (ret ("ranges::iter_move" (field i "current")))))
        (:friend (:function "iter_swap" ((x (:ref (:const "move_iterator")))
                                         (y (:ref (:const ("move_iterator" It2))))) :void
-                  (:clause "[move.iter.cust]" :template ((:type It2)) :constexpr t
-                   :requires ("indirectly_swappable" It It2))
-                  ("ranges::iter_swap" (mcall x "base") (mcall y "base"))))))
+                  (:clause "[move.iter.cust]" :template ((:type It2 :is ("indirectly_swappable" It))) :constexpr t
+                   :noexcept (noexcept-p ("ranges::iter_swap" (field x "current") (field y "current"))))
+                  ("ranges::iter_swap" (field x "current") (field y "current"))))))
     (:function "operator==" ((x (:ref (:const ("move_iterator" I1)))) (y (:ref (:const ("move_iterator" I2))))) :bool
-      (:clause "[move.iter.op.comp]" :template ((:type I1) (:type I2)) :constexpr t)
+      (:clause "[move.iter.op.comp]" :template ((:type I1) (:type I2)) :constexpr t
+       :requires (requires ((x (:ref (:const ("move_iterator" I1)))) (y (:ref (:const ("move_iterator" I2)))))
+                   (:expr (op "==" (mcall x "base") (mcall y "base"))
+                          :returns ("convertible_to" :bool))))
       (ret (op "==" (mcall x "base") (mcall y "base"))))
     (:function "operator<" ((x (:ref (:const ("move_iterator" I1)))) (y (:ref (:const ("move_iterator" I2))))) :bool
-      (:clause "[move.iter.op.comp]" :template ((:type I1) (:type I2)) :constexpr t)
+      (:clause "[move.iter.op.comp]" :template ((:type I1) (:type I2)) :constexpr t
+       :requires (requires ((x (:ref (:const ("move_iterator" I1)))) (y (:ref (:const ("move_iterator" I2)))))
+                   (:expr (op "<" (mcall x "base") (mcall y "base"))
+                          :returns ("convertible_to" :bool))))
       (ret (op "<" (mcall x "base") (mcall y "base"))))
     (:function "operator>" ((x (:ref (:const ("move_iterator" I1)))) (y (:ref (:const ("move_iterator" I2))))) :bool
-      (:clause "[move.iter.op.comp]" :template ((:type I1) (:type I2)) :constexpr t)
+      (:clause "[move.iter.op.comp]" :template ((:type I1) (:type I2)) :constexpr t
+       :requires (requires ((x (:ref (:const ("move_iterator" I1)))) (y (:ref (:const ("move_iterator" I2)))))
+                   (:expr (op "<" (mcall y "base") (mcall x "base"))
+                          :returns ("convertible_to" :bool))))
       (ret (op "<" (mcall y "base") (mcall x "base"))))
     (:function "operator<=" ((x (:ref (:const ("move_iterator" I1)))) (y (:ref (:const ("move_iterator" I2))))) :bool
-      (:clause "[move.iter.op.comp]" :template ((:type I1) (:type I2)) :constexpr t)
+      (:clause "[move.iter.op.comp]" :template ((:type I1) (:type I2)) :constexpr t
+       :requires (requires ((x (:ref (:const ("move_iterator" I1)))) (y (:ref (:const ("move_iterator" I2)))))
+                   (:expr (op "<" (mcall y "base") (mcall x "base"))
+                          :returns ("convertible_to" :bool))))
       (ret (not (op "<" (mcall y "base") (mcall x "base")))))
     (:function "operator>=" ((x (:ref (:const ("move_iterator" I1)))) (y (:ref (:const ("move_iterator" I2))))) :bool
-      (:clause "[move.iter.op.comp]" :template ((:type I1) (:type I2)) :constexpr t)
+      (:clause "[move.iter.op.comp]" :template ((:type I1) (:type I2)) :constexpr t
+       :requires (requires ((x (:ref (:const ("move_iterator" I1)))) (y (:ref (:const ("move_iterator" I2)))))
+                   (:expr (op "<" (mcall x "base") (mcall y "base"))
+                          :returns ("convertible_to" :bool))))
       (ret (not (op "<" (mcall x "base") (mcall y "base")))))
     (:function "operator<=>" ((x (:ref (:const ("move_iterator" I1)))) (y (:ref (:const ("move_iterator" I2)))))
         ("compare_three_way_result_t" I1 I2)
-      (:clause "[move.iter.op.comp]" :template ((:type I1) (:type I2)) :constexpr t
-       :requires ("three_way_comparable_with" I1 I2))
+      (:clause "[move.iter.op.comp]" :template ((:type I1) (:type I2 :is ("three_way_comparable_with" I1)))
+       :constexpr t)
       (ret (op "<=>" (mcall x "base") (mcall y "base"))))
     (:function "operator-" ((x (:ref (:const ("move_iterator" I1)))) (y (:ref (:const ("move_iterator" I2)))))
         (:decltype (op "-" (mcall x "base") (mcall y "base")))
@@ -765,13 +1216,15 @@
       (ret (op "-" (mcall x "base") (mcall y "base"))))
     (:function "operator+" ((n ("iter_difference_t" It)) (x (:ref (:const ("move_iterator" It)))))
         ("move_iterator" It)
-      (:clause "[move.iter.nonmember]" :template ((:type It)) :constexpr t)
+      (:clause "[move.iter.nonmember]" :template ((:type It)) :constexpr t
+       :requires (requires ((x (:ref (:const ("move_iterator" It)))) (n ("iter_difference_t" It)))
+                   (:expr (op "+" (mcall x "base") n) :returns ("same_as" It))))
       (ret (op "+" x n)))
     (:function "make_move_iterator" ((i It)) ("move_iterator" It)
       (:clause "[move.iter.nonmember]" :template ((:type It)) :constexpr t)
       (ret (make ("move_iterator" It) ("std::move" i))))
 
-    (:class "move_sentinel" (:clause "[move.sentinel]" :template ((:type S)))
+    (:class "move_sentinel" (:clause "[move.sentinel]" :template ((:type S :is "semiregular")))
       (:private
        (:field "last" S))
       (:public
@@ -786,41 +1239,200 @@
          (ret (deref this)))
        (:method "base" () S (:constexpr t :const t) (ret (@ "last")))))
 
+    (:variable "disable_sized_sentinel_for" :bool
+      (:clause "[iterator.synopsis]" :template ((:type I1) (:type I2))
+       :specializes (("move_iterator" I1) ("move_iterator" I2))
+       :requires (not ("sized_sentinel_for" I1 I2)) :inline t :constexpr t)
+      t)
+
     ;; [iterators.common]: the storage is a variant of the two
-    (:class "common_iterator" (:clause "[common.iterator]" :template ((:type I) (:type S))
-                               :refused "the storage is a variant of the two"))
+    (:class "common_iterator"
+      (:clause "[common.iterator]"
+       :template ((:type I :is "input_or_output_iterator") (:type S :is ("sentinel_for" I)))
+       :requires (and (not ("same_as" I S)) ("copyable" I)))
+      (:private
+       (:class "__proxy" (:key :class)
+         (:field "keep_" ("iter_value_t" I))
+         (:ctor ((x (:rref ("iter_reference_t" I)))) (:constexpr t) (:init ("keep_" ("std::move" x))))
+         (:public
+          (:method "operator->" () (:ptr (:const ("iter_value_t" I))) (:constexpr t :const t :noexcept t)
+            (ret ("std::addressof" (@ "keep_"))))))
+       (:class "__postfix_proxy" (:key :class)
+         (:field "keep_" ("iter_value_t" I))
+         (:ctor ((x (:rref ("iter_reference_t" I)))) (:constexpr t)
+           (:init ("keep_" (tcall "std::forward" (("iter_reference_t" I)) x))))
+         (:public
+          (:method "operator*" () (:ref (:const ("iter_value_t" I))) (:constexpr t :const t :noexcept t)
+            (ret (@ "keep_")))))
+       (:field "v_" ("variant" I S)))
+      (:public
+       (:ctor () (:requires ("default_initializable" I) :defaulted t))
+       (:ctor ((i I)) (:constexpr t) (:init ("v_" (tcall "in_place_type" (I)) ("std::move" i))))
+       (:ctor ((s S)) (:constexpr t) (:init ("v_" (tcall "in_place_type" (S)) ("std::move" s))))
+       (:ctor ((x (:ref (:const ("common_iterator" I2 S2)))))
+         (:template ((:type I2) (:type S2)) :constexpr t
+          :requires (and ("convertible_to" (:ref (:const I2)) I) ("convertible_to" (:ref (:const S2)) S)))
+         (:init ("v_" (if (= (mcall (field x "v_") "index") 0)
+                          (make ("variant" I S) (tcall "in_place_index" (0)) (tcall "std::get" (0) (field x "v_")))
+                          (make ("variant" I S) (tcall "in_place_index" (1)) (tcall "std::get" (1) (field x "v_")))))))
+       (:method "operator=" ((x (:ref (:const ("common_iterator" I2 S2))))) (:ref "common_iterator")
+         (:template ((:type I2) (:type S2)) :constexpr t
+          :requires (and ("convertible_to" (:ref (:const I2)) I) ("convertible_to" (:ref (:const S2)) S)
+                         ("assignable_from" (:ref I) (:ref (:const I2)))
+                         ("assignable_from" (:ref S) (:ref (:const S2))))
+          :refused "another alternative takes v_.emplace<i>, and mcall gives no template argument"))
+       (:method "operator*" () :decltype-auto (:constexpr t) (ret (deref (tcall "std::get" (I) (@ "v_")))))
+       (:method "operator*" () :decltype-auto
+         (:constexpr t :const t :requires ("__dereferenceable" (:const I)))
+         (ret (deref (tcall "std::get" (I) (@ "v_")))))
+       (:method "operator->" () :auto
+         (:constexpr t :const t
+          :requires (and ("indirectly_readable" (:const I))
+                         (or (requires ((i (:ref (:const I)))) (:expr (mcall i "operator->")))
+                             ("is_reference_v" ("iter_reference_t" I))
+                             ("constructible_from" ("iter_value_t" I) ("iter_reference_t" I)))))
+         (if-constexpr (or ("is_pointer_v" I)
+                           (requires ((i (:ref (:const I)))) (:expr (mcall i "operator->"))))
+           (ret (tcall "std::get" (I) (@ "v_")))
+           (if-constexpr ("is_reference_v" ("iter_reference_t" I))
+             (let ((tmp (deref (tcall "std::get" (I) (@ "v_")))))
+               (declare (type (:rref :auto) tmp))
+               (ret ("std::addressof" tmp)))
+             (ret (make "__proxy" (deref (tcall "std::get" (I) (@ "v_"))))))))
+       (:method "operator++" () (:ref "common_iterator") (:constexpr t)
+         (op "++" (tcall "std::get" (I) (@ "v_")))
+         (ret (deref this)))
+       (:method "operator++" ((post :int)) :decltype-auto (:constexpr t)
+         (if-constexpr ("forward_iterator" I)
+           (let ((tmp (deref this)))
+             (declare (type "common_iterator" tmp))
+             (op "++" (deref this))
+             (ret tmp))
+           (if-constexpr (or (requires ((i (:ref I))) (:expr (deref (op "++" i 0)) :returns "__can_reference"))
+                             (not (and ("indirectly_readable" I)
+                                       ("constructible_from" ("iter_value_t" I) ("iter_reference_t" I))
+                                       ("move_constructible" ("iter_value_t" I)))))
+             (ret (op "++" (tcall "std::get" (I) (@ "v_")) 0))
+             (let ((p (make "__postfix_proxy" (deref (deref this)))))
+               (declare (type "__postfix_proxy" p))
+               (op "++" (deref this))
+               (ret p)))))
+       (:friend (:function "operator==" ((x (:ref (:const "common_iterator")))
+                                         (y (:ref (:const ("common_iterator" I2 S2))))) :bool
+                  (:clause "[common.iter.cmp]" :constexpr t
+                   :template ((:type I2) (:type S2 :is ("sentinel_for" I)))
+                   :requires ("sentinel_for" S I2))
+                  (let ((i (mcall (field x "v_") "index")) (j (mcall (field y "v_") "index")))
+                    (declare (type :size i) (type :size j))
+                    (when (= i j) (ret t))
+                    (if (= i 0)
+                        (ret (op "==" (tcall "std::get" (0) (field x "v_")) (tcall "std::get" (1) (field y "v_"))))
+                        (ret (op "==" (tcall "std::get" (1) (field x "v_")) (tcall "std::get" (0) (field y "v_"))))))))
+       (:friend (:function "operator==" ((x (:ref (:const "common_iterator")))
+                                         (y (:ref (:const ("common_iterator" I2 S2))))) :bool
+                  (:clause "[common.iter.cmp]" :constexpr t
+                   :template ((:type I2) (:type S2 :is ("sentinel_for" I)))
+                   :requires (and ("sentinel_for" S I2) ("equality_comparable_with" I I2)))
+                  (let ((i (mcall (field x "v_") "index")) (j (mcall (field y "v_") "index")))
+                    (declare (type :size i) (type :size j))
+                    (when (and (= i 1) (= j 1)) (ret t))
+                    (when (and (= i 0) (= j 0))
+                      (ret (op "==" (tcall "std::get" (0) (field x "v_")) (tcall "std::get" (0) (field y "v_")))))
+                    (if (= i 0)
+                        (ret (op "==" (tcall "std::get" (0) (field x "v_")) (tcall "std::get" (1) (field y "v_"))))
+                        (ret (op "==" (tcall "std::get" (1) (field x "v_")) (tcall "std::get" (0) (field y "v_"))))))))
+       (:friend (:function "operator-" ((x (:ref (:const "common_iterator")))
+                                        (y (:ref (:const ("common_iterator" I2 S2))))) ("iter_difference_t" I2)
+                  (:clause "[common.iter.cmp]" :constexpr t
+                   :template ((:type I2 :is ("sized_sentinel_for" I)) (:type S2 :is ("sized_sentinel_for" I)))
+                   :requires ("sized_sentinel_for" S I2))
+                  (let ((i (mcall (field x "v_") "index")) (j (mcall (field y "v_") "index")))
+                    (declare (type :size i) (type :size j))
+                    (when (and (= i 1) (= j 1)) (ret 0))
+                    (when (and (= i 0) (= j 0))
+                      (ret (op "-" (tcall "std::get" (0) (field x "v_")) (tcall "std::get" (0) (field y "v_")))))
+                    (if (= i 0)
+                        (ret (op "-" (tcall "std::get" (0) (field x "v_")) (tcall "std::get" (1) (field y "v_"))))
+                        (ret (op "-" (tcall "std::get" (1) (field x "v_")) (tcall "std::get" (0) (field y "v_"))))))))
+       (:friend (:function "iter_move" ((i (:ref (:const "common_iterator")))) ("iter_rvalue_reference_t" I)
+                  (:clause "[common.iter.cust]" :constexpr t :requires ("input_iterator" I)
+                   :noexcept (noexcept-p ("ranges::iter_move" (tcall "declval" ((:ref (:const I)))))))
+                  (ret ("ranges::iter_move" (tcall "std::get" (I) (field i "v_"))))))
+       (:friend (:function "iter_swap" ((x (:ref (:const "common_iterator")))
+                                        (y (:ref (:const ("common_iterator" I2 S2))))) :void
+                  (:clause "[common.iter.cust]" :template ((:type I2 :is ("indirectly_swappable" I)) (:type S2))
+                   :constexpr t
+                   :noexcept (noexcept-p ("ranges::iter_swap" (tcall "declval" ((:ref (:const I))))
+                                                              (tcall "declval" ((:ref (:const I2)))))))
+                  ("ranges::iter_swap" (tcall "std::get" (I) (field x "v_"))
+                                       (tcall "std::get" (I2) (field y "v_")))))))
+    (:class "incrementable_traits"
+      (:clause "[common.iterator]" :template ((:type I) (:type S)) :specializes (("common_iterator" I S))
+       :key :struct)
+      (:alias "difference_type" () ("iter_difference_t" I)))
+    (:class "__common_iter_category" (:clause "[common.iter.types]" :template ((:type I)) :key :struct)
+      (:alias "type" () "input_iterator_tag"))
+    (:class "__common_iter_category"
+      (:clause "[common.iter.types]" :template ((:type T)) :specializes (T) :key :struct
+       :requires (and (requires () (:type (:dep ("iterator_traits" T) "iterator_category")))
+                      ("derived_from" (:dep ("iterator_traits" T) "iterator_category") "forward_iterator_tag")))
+      (:alias "type" () "forward_iterator_tag"))
+    (:class "__common_iter_pointer" (:clause "[common.iter.types]" :template ((:type C)) :key :struct)
+      (:alias "type" () :void))
+    (:class "__common_iter_pointer"
+      (:clause "[common.iter.types]" :template ((:type D)) :specializes (D) :key :struct
+       :requires (requires ((a (:ref (:const D)))) (:expr (mcall a "operator->"))))
+      (:alias "type" () (:decltype (mcall (tcall "declval" ((:ref (:const D)))) "operator->"))))
+    (:class "iterator_traits"
+      (:clause "[common.iter.types]" :template ((:type I :is "input_iterator") (:type S))
+       :specializes (("common_iterator" I S)) :key :struct)
+      (:alias "iterator_concept" ()
+        ("conditional_t" ("forward_iterator" I) "forward_iterator_tag" "input_iterator_tag"))
+      (:alias "iterator_category" () (:dep ("__common_iter_category" I) "type"))
+      (:alias "value_type" () ("iter_value_t" I))
+      (:alias "difference_type" () ("iter_difference_t" I))
+      (:alias "pointer" () (:dep ("__common_iter_pointer" ("common_iterator" I S)) "type"))
+      (:alias "reference" () ("iter_reference_t" I)))
 
     ;; [default.sentinel], [iterators.counted]
     (:class "default_sentinel_t" (:clause "[default.sentinel]" :key :struct))
     (:variable "default_sentinel" "default_sentinel_t" (:clause "[default.sentinel]" :inline t :constexpr t)
       (make "default_sentinel_t"))
 
-    (:class "counted_iterator" (:clause "[counted.iterator]" :template ((:type I)))
+    (:class "counted_iterator"
+      (:clause "[counted.iterator]" :template ((:type I :is "input_or_output_iterator")))
       (:alias "iterator_type" () I)
-      (:alias "value_type" () ("iter_value_t" I))
+      (:alias "value_type" (:requires ("indirectly_readable" I)) ("iter_value_t" I))
       (:alias "difference_type" () ("iter_difference_t" I))
+      (:alias "iterator_concept" (:requires (requires () (:type (:dep I "iterator_concept"))))
+        (:dep I "iterator_concept"))
+      (:alias "iterator_category" (:requires (requires () (:type (:dep I "iterator_category"))))
+        (:dep I "iterator_category"))
       (:private
-       (:field "current" I)
+       (:field "current" I :default (make I))
        (:field "length" ("iter_difference_t" I) :default 0))
       (:public
-       (:ctor () (:constexpr t) (:init ("current")))
+       (:ctor () (:requires ("default_initializable" I) :defaulted t))
        (:ctor ((x I) (n ("iter_difference_t" I))) (:constexpr t)
          (:init ("current" ("std::move" x)) ("length" n)))
        (:ctor ((x (:ref (:const ("counted_iterator" I2)))))
          (:template ((:type I2)) :constexpr t :requires ("convertible_to" (:ref (:const I2)) I))
-         (:init ("current" (mcall x "base")) ("length" (mcall x "count"))))
+         (:init ("current" (field x "current")) ("length" (field x "length"))))
        (:method "operator=" ((x (:ref (:const ("counted_iterator" I2))))) (:ref "counted_iterator")
          (:template ((:type I2)) :constexpr t :requires ("assignable_from" (:ref I) (:ref (:const I2))))
-         (op "=" (@ "current") (mcall x "base"))
-         (op "=" (@ "length") (mcall x "count"))
+         (op "=" (@ "current") (field x "current"))
+         (op "=" (@ "length") (field x "length"))
          (ret (deref this)))
        (:method "base" () (:ref (:const I)) (:constexpr t :const t :ref :lvalue :noexcept t) (ret (@ "current")))
        (:method "base" () I (:constexpr t :ref :rvalue) (ret ("std::move" (@ "current"))))
        (:method "count" () ("iter_difference_t" I) (:constexpr t :const t :noexcept t) (ret (@ "length")))
        (:method "operator*" () :decltype-auto (:constexpr t) (ret (deref (@ "current"))))
        (:method "operator*" () :decltype-auto
-         (:constexpr t :const t :requires ("indirectly_readable" (:const I)))
+         (:constexpr t :const t :requires ("__dereferenceable" (:const I)))
          (ret (deref (@ "current"))))
+       (:method "operator->" () :auto
+         (:constexpr t :const t :noexcept t :requires ("contiguous_iterator" I))
+         (ret ("std::to_address" (@ "current"))))
        (:method "operator++" () (:ref "counted_iterator") (:constexpr t)
          (op "++" (@ "current"))
          (op "--" (@ "length"))
@@ -848,6 +1460,10 @@
        (:method "operator+" ((n ("iter_difference_t" I))) "counted_iterator"
          (:constexpr t :const t :requires ("random_access_iterator" I))
          (ret (make "counted_iterator" (op "+" (@ "current") n) (op "-" (@ "length") n))))
+       (:friend (:function "operator+" ((n ("iter_difference_t" I)) (x (:ref (:const "counted_iterator"))))
+                    "counted_iterator"
+                  (:clause "[counted.iter.nav]" :constexpr t :requires ("random_access_iterator" I))
+                  (ret (op "+" x n))))
        (:method "operator+=" ((n ("iter_difference_t" I))) (:ref "counted_iterator")
          (:constexpr t :requires ("random_access_iterator" I))
          (op "+=" (@ "current") n)
@@ -856,6 +1472,18 @@
        (:method "operator-" ((n ("iter_difference_t" I))) "counted_iterator"
          (:constexpr t :const t :requires ("random_access_iterator" I))
          (ret (make "counted_iterator" (op "-" (@ "current") n) (op "+" (@ "length") n))))
+       (:friend (:function "operator-" ((x (:ref (:const "counted_iterator")))
+                                        (y (:ref (:const ("counted_iterator" I2))))) ("iter_difference_t" I2)
+                  (:clause "[counted.iter.nav]" :template ((:type I2 :is ("common_with" I))) :constexpr t)
+                  (ret (op "-" (field y "length") (field x "length")))))
+       (:friend (:function "operator-" ((x (:ref (:const "counted_iterator"))) (y "default_sentinel_t"))
+                    ("iter_difference_t" I)
+                  (:clause "[counted.iter.nav]" :constexpr t)
+                  (ret (op "-" (field x "length")))))
+       (:friend (:function "operator-" ((x "default_sentinel_t") (y (:ref (:const "counted_iterator"))))
+                    ("iter_difference_t" I)
+                  (:clause "[counted.iter.nav]" :constexpr t)
+                  (ret (field y "length"))))
        (:method "operator-=" ((n ("iter_difference_t" I))) (:ref "counted_iterator")
          (:constexpr t :requires ("random_access_iterator" I))
          (op "-=" (@ "current") n)
@@ -864,43 +1492,33 @@
        (:method "operator[]" ((n ("iter_difference_t" I))) :decltype-auto
          (:constexpr t :const t :requires ("random_access_iterator" I))
          (ret (op "[]" (@ "current") n)))
+       (:friend (:function "operator==" ((x (:ref (:const "counted_iterator")))
+                                         (y (:ref (:const ("counted_iterator" I2))))) :bool
+                  (:clause "[counted.iter.cmp]" :template ((:type I2 :is ("common_with" I))) :constexpr t)
+                  (ret (op "==" (field x "length") (field y "length")))))
        (:friend (:function "operator==" ((x (:ref (:const "counted_iterator"))) (y "default_sentinel_t")) :bool
                   (:clause "[counted.iter.cmp]" :constexpr t)
-                  (ret (op "==" (mcall x "count") 0))))
-       (:friend (:function "operator-" ((x (:ref (:const "counted_iterator"))) (y "default_sentinel_t"))
-                    ("iter_difference_t" I)
-                  (:clause "[counted.iter.nav]" :constexpr t)
-                  (ret (op "-" (mcall x "count")))))
-       (:friend (:function "operator-" ((x "default_sentinel_t") (y (:ref (:const "counted_iterator"))))
-                    ("iter_difference_t" I)
-                  (:clause "[counted.iter.nav]" :constexpr t)
-                  (ret (mcall y "count"))))
-       (:friend (:function "iter_move" ((i (:ref (:const "counted_iterator")))) :decltype-auto
-                  (:clause "[counted.iter.cust]" :constexpr t)
-                  (ret ("ranges::iter_move" (mcall i "base")))))
+                  (ret (op "==" (field x "length") 0))))
+       ;; the length counts down: the order is the other way round
+       (:friend (:function "operator<=>" ((x (:ref (:const "counted_iterator")))
+                                          (y (:ref (:const ("counted_iterator" I2))))) "strong_ordering"
+                  (:clause "[counted.iter.cmp]" :template ((:type I2 :is ("common_with" I))) :constexpr t)
+                  (ret (op "<=>" (field y "length") (field x "length")))))
+       (:friend (:function "iter_move" ((i (:ref (:const "counted_iterator")))) ("iter_rvalue_reference_t" I)
+                  (:clause "[counted.iter.cust]" :constexpr t :requires ("input_iterator" I)
+                   :noexcept (noexcept-p ("ranges::iter_move" (field i "current"))))
+                  (ret ("ranges::iter_move" (field i "current")))))
        (:friend (:function "iter_swap" ((x (:ref (:const "counted_iterator")))
                                         (y (:ref (:const ("counted_iterator" I2))))) :void
-                  (:clause "[counted.iter.cust]" :template ((:type I2)) :constexpr t
-                   :requires ("indirectly_swappable" I I2))
-                  ("ranges::iter_swap" (mcall x "base") (mcall y "base"))))))
-    ;; the length counts down: the counted distance is the other way round
-    (:function "operator==" ((x (:ref (:const ("counted_iterator" I)))) (y (:ref (:const ("counted_iterator" I2)))))
-        :bool
-      (:clause "[counted.iter.cmp]" :template ((:type I) (:type I2)) :constexpr t)
-      (ret (op "==" (mcall x "count") (mcall y "count"))))
-    (:function "operator<=>" ((x (:ref (:const ("counted_iterator" I)))) (y (:ref (:const ("counted_iterator" I2)))))
-        :auto
-      (:clause "[counted.iter.cmp]" :template ((:type I) (:type I2)) :constexpr t)
-      (ret (op "<=>" (mcall y "count") (mcall x "count"))))
-    (:function "operator-" ((x (:ref (:const ("counted_iterator" I)))) (y (:ref (:const ("counted_iterator" I2)))))
-        ("iter_difference_t" I2)
-      (:clause "[counted.iter.nav]" :template ((:type I) (:type I2)) :constexpr t)
-      (ret (op "-" (mcall y "count") (mcall x "count"))))
-    (:function "operator+" ((n ("iter_difference_t" I)) (x (:ref (:const ("counted_iterator" I)))))
-        ("counted_iterator" I)
-      (:clause "[counted.iter.nav]" :template ((:type I)) :constexpr t
-       :requires ("random_access_iterator" I))
-      (ret (op "+" x n)))
+                  (:clause "[counted.iter.cust]" :template ((:type I2 :is ("indirectly_swappable" I))) :constexpr t
+                   :noexcept (noexcept-p ("ranges::iter_swap" (field x "current") (field y "current"))))
+                  ("ranges::iter_swap" (field x "current") (field y "current"))))))
+    (:class "iterator_traits"
+      (:clause "[counted.iterator]" :template ((:type I :is "input_iterator")) :specializes (("counted_iterator" I))
+       :key :struct :requires ("same_as" ("__iter_traits" I) ("iterator_traits" I))
+       :bases ((:public ("iterator_traits" I))))
+      (:alias "pointer" ()
+        ("conditional_t" ("contiguous_iterator" I) ("add_pointer_t" ("iter_reference_t" I)) :void)))
 
     ;; [unreachable.sentinel]
     (:class "unreachable_sentinel_t" (:clause "[unreachable.sentinel]" :key :struct)
@@ -926,42 +1544,44 @@
       (:alias "istream_type" () ("basic_istream" CharT Traits))
       (:private
        (:field "in_stream" (:ptr "istream_type") :default (null-ptr))
-       (:field "value" T)
-       (:method "read" () :void ()
-         (unless (op ">>" (deref (@ "in_stream")) (@ "value"))
-           (op "=" (@ "in_stream") (null-ptr)))))
+       (:field "value" T))
       (:public
        (:ctor () (:constexpr t) (:init ("value")))
        (:ctor ((s "default_sentinel_t")) (:constexpr t) (:init ("value")))
        (:ctor ((s (:ref "istream_type"))) ()
          (:init ("in_stream" ("std::addressof" s)) ("value"))
-         (mcall this "read"))
-       (:ctor ((x (:ref (:const "istream_iterator")))) (:constexpr t :defaulted t))
+         (op "++" (deref this)))
+       (:ctor ((x (:ref (:const "istream_iterator"))))
+         (:constexpr t :noexcept ("is_nothrow_copy_constructible_v" T))
+         (:init ("in_stream" (field x "in_stream")) ("value" (field x "value"))))
        (:dtor (:defaulted t))
        (:method "operator=" ((x (:ref (:const "istream_iterator")))) (:ref "istream_iterator") (:defaulted t))
        (:method "operator*" () (:ref (:const T)) (:const t) (ret (@ "value")))
        (:method "operator->" () (:ptr (:const T)) (:const t) (ret ("std::addressof" (@ "value"))))
        (:method "operator++" () (:ref "istream_iterator") ()
-         (mcall this "read")
+         (unless (op ">>" (deref (@ "in_stream")) (@ "value"))
+           (op "=" (@ "in_stream") (null-ptr)))
          (ret (deref this)))
        (:method "operator++" ((post :int)) "istream_iterator" ()
          (let ((tmp (deref this)))
            (declare (type "istream_iterator" tmp))
-           (mcall this "read")
+           (op "++" (deref this))
            (ret tmp)))
-       (:friend (:function "operator==" ((x (:ref (:const "istream_iterator")))
-                                         (y (:ref (:const "istream_iterator")))) :bool
-                  (:clause "[istream.iterator.ops]")
-                  (ret (p= (field x "in_stream") (field y "in_stream")))))
        (:friend (:function "operator==" ((i (:ref (:const "istream_iterator"))) (s "default_sentinel_t")) :bool
                   (:clause "[istream.iterator.ops]")
                   (ret (nullp (field i "in_stream")))))))
+    (:function "operator==" ((x (:ref (:const ("istream_iterator" T CharT Traits Distance))))
+                             (y (:ref (:const ("istream_iterator" T CharT Traits Distance))))) :bool
+      (:clause "[istream.iterator.ops]" :template ((:type T) (:type CharT) (:type Traits) (:type Distance)))
+      (ret (p= (field x "in_stream") (field y "in_stream"))))
     (:class "ostream_iterator"
       (:clause "[ostream.iterator]"
        :template ((:type T) (:type CharT :default :char) (:type Traits :default ("char_traits" CharT))))
       (:alias "iterator_category" () "output_iterator_tag")
       (:alias "value_type" () :void)
       (:alias "difference_type" () :ptrdiff)
+      (:alias "pointer" () :void)
+      (:alias "reference" () :void)
       (:alias "char_type" () CharT)
       (:alias "traits_type" () Traits)
       (:alias "ostream_type" () ("basic_ostream" CharT Traits))
@@ -972,6 +1592,9 @@
        (:ctor ((s (:ref "ostream_type"))) () (:init ("out_stream" ("std::addressof" s))))
        (:ctor ((s (:ref "ostream_type")) (delimiter (:ptr (:const CharT)))) ()
          (:init ("out_stream" ("std::addressof" s)) ("delim" delimiter)))
+       (:ctor ((x (:ref (:const "ostream_iterator")))) (:defaulted t))
+       (:dtor (:defaulted t))
+       (:method "operator=" ((x (:ref (:const "ostream_iterator")))) (:ref "ostream_iterator") (:defaulted t))
        (:method "operator=" ((value (:ref (:const T)))) (:ref "ostream_iterator") ()
          (op "<<" (deref (@ "out_stream")) value)
          (unless (nullp (@ "delim")) (op "<<" (deref (@ "out_stream")) (@ "delim")))
@@ -984,48 +1607,75 @@
       (:alias "iterator_category" () "input_iterator_tag")
       (:alias "value_type" () CharT)
       (:alias "difference_type" () (:dep Traits "off_type"))
+      (:alias "pointer" (:refused "the draft leaves it unspecified"))
       (:alias "reference" () CharT)
       (:alias "char_type" () CharT)
       (:alias "traits_type" () Traits)
       (:alias "int_type" () (:dep Traits "int_type"))
       (:alias "streambuf_type" () ("basic_streambuf" CharT Traits))
       (:alias "istream_type" () ("basic_istream" CharT Traits))
+      (:class "__proxy" (:key :class)
+        (:field "keep_" CharT)
+        (:field "sbuf_" (:ptr "streambuf_type"))
+        (:ctor ((c CharT) (sbuf (:ptr "streambuf_type"))) () (:init ("keep_" c) ("sbuf_" sbuf)))
+        (:public
+         (:method "operator*" () CharT () (ret (@ "keep_")))))
       (:private
        (:field "sbuf_" (:ptr "streambuf_type") :default (null-ptr)))
       (:public
        (:ctor () (:constexpr t :noexcept t) (progn))
        (:ctor ((s "default_sentinel_t")) (:constexpr t :noexcept t) (progn))
+       (:ctor ((x (:ref (:const "istreambuf_iterator")))) (:noexcept t :defaulted t))
+       (:dtor (:defaulted t))
        (:ctor ((s (:ref "istream_type"))) (:noexcept t) (:init ("sbuf_" (mcall s "rdbuf"))))
        (:ctor ((s (:ptr "streambuf_type"))) (:noexcept t) (:init ("sbuf_" s)))
+       (:ctor ((p (:ref (:const "__proxy")))) (:noexcept t) (:init ("sbuf_" (field p "sbuf_"))))
+       (:method "operator=" ((x (:ref (:const "istreambuf_iterator")))) (:ref "istreambuf_iterator")
+         (:noexcept t :defaulted t))
        (:method "operator*" () CharT (:const t) (ret (mcall (deref (@ "sbuf_")) "sgetc")))
        (:method "operator++" () (:ref "istreambuf_iterator") ()
          (mcall (deref (@ "sbuf_")) "sbumpc")
          (ret (deref this)))
-       (:method "operator++" ((post :int)) :auto (:refused "the proxy of the old character is not drafted"))
-       (:method "equal" ((b (:ref (:const "istreambuf_iterator")))) :bool (:const t :refused
-                                                        "needs the traits' end-of-file test"))
-       (:friend (:function "operator==" ((a (:ref (:const "istreambuf_iterator")))
-                                         (b (:ref (:const "istreambuf_iterator")))) :bool
+       (:method "operator++" ((post :int)) "__proxy" ()
+         (ret (make "__proxy" (mcall (deref (@ "sbuf_")) "sbumpc") (@ "sbuf_"))))
+       ;; end of stream: no stream buffer, or sgetc gives eof
+       (:method "equal" ((b (:ref (:const "istreambuf_iterator")))) :bool (:const t)
+         (let ((x (or (nullp (@ "sbuf_"))
+                         (scall Traits "eq_int_type" (mcall (deref (@ "sbuf_")) "sgetc") (scall Traits "eof"))))
+               (y (or (nullp (field b "sbuf_"))
+                         (scall Traits "eq_int_type" (mcall (deref (field b "sbuf_")) "sgetc") (scall Traits "eof")))))
+           (declare (type :bool x) (type :bool y))
+           (ret (= x y))))
+       (:friend (:function "operator==" ((i (:ref (:const "istreambuf_iterator"))) (s "default_sentinel_t")) :bool
                   (:clause "[istreambuf.iterator.ops]")
-                  (ret (mcall a "equal" b))))))
+                  (ret (mcall i "equal" s))))))
+    (:function "operator==" ((a (:ref (:const ("istreambuf_iterator" CharT Traits))))
+                             (b (:ref (:const ("istreambuf_iterator" CharT Traits))))) :bool
+      (:clause "[istreambuf.iterator.ops]" :template ((:type CharT) (:type Traits)))
+      (ret (mcall a "equal" b)))
     (:class "ostreambuf_iterator"
       (:clause "[ostreambuf.iterator]" :template ((:type CharT) (:type Traits :default ("char_traits" CharT))))
       (:alias "iterator_category" () "output_iterator_tag")
       (:alias "value_type" () :void)
       (:alias "difference_type" () :ptrdiff)
+      (:alias "pointer" () :void)
+      (:alias "reference" () :void)
       (:alias "char_type" () CharT)
       (:alias "traits_type" () Traits)
       (:alias "streambuf_type" () ("basic_streambuf" CharT Traits))
       (:alias "ostream_type" () ("basic_ostream" CharT Traits))
       (:private
-       (:field "sbuf_" (:ptr "streambuf_type") :default (null-ptr))
+       (:field "sbuf_" (:ptr "streambuf_type"))
+       ;; what failed() answers
        (:field "failed_" :bool :default nil))
       (:public
-       (:ctor () (:constexpr t :noexcept t) (progn))
        (:ctor ((s (:ref "ostream_type"))) (:noexcept t) (:init ("sbuf_" (mcall s "rdbuf"))))
        (:ctor ((s (:ptr "streambuf_type"))) (:noexcept t) (:init ("sbuf_" s)))
-       (:method "operator=" ((c CharT)) (:ref "ostreambuf_iterator")
-         (:refused "needs the traits' end-of-file test"))
+       (:method "operator=" ((c CharT)) (:ref "ostreambuf_iterator") ()
+         (unless (@ "failed_")
+           (when (scall Traits "eq_int_type" (mcall (deref (@ "sbuf_")) "sputc" c) (scall Traits "eof"))
+             (op "=" (@ "failed_") t)))
+         (ret (deref this)))
        (:method "operator*" () (:ref "ostreambuf_iterator") () (ret (deref this)))
        (:method "operator++" () (:ref "ostreambuf_iterator") () (ret (deref this)))
        (:method "operator++" ((post :int)) (:ref "ostreambuf_iterator") () (ret (deref this)))

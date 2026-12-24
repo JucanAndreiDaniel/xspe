@@ -1,5 +1,10 @@
 ;;;; numeric.lisp - <numeric>: the generalised sums, the scans, gcd, lcm, midpoint.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Checked against [N4950]: [numeric.ops.overview] and each subclause of [numeric.ops] (signatures, constraints,
+;;;; effects). Not checked: [algorithms.parallel] beyond the overload rule, the complexity clauses. Each Mandates that
+;;;; is said here is a :requires, because the form has no static assertion. Not said: the other Mandates and the
+;;;; preconditions; that gcd and lcm refuse character types.
 
 (in-package :libcxx)
 
@@ -7,6 +12,8 @@
   (:namespace "std"
     (:needs :variable "is_execution_policy_v" (:header "execution" :arity 1 :clause "[execpol.type]"))
     (:needs :class "plus" (:header "functional" :clause "[arithmetic.operations.plus]"))
+    (:needs :class "multiplies" (:header "functional" :clause "[arithmetic.operations.multiplies]"))
+    (:needs :class "iterator_traits" (:header "iterator" :clause "[iterator.traits]"))
     (:needs :alias "common_type_t" (:header "type_traits" :clause "[meta.trans.other]"))
     (:needs :alias "make_unsigned_t" (:header "type_traits" :arity 1 :clause "[meta.trans.sign]"))
     (:needs :concept "integral" (:header "concepts" :arity 1 :clause "[concepts.arithmetic]"))
@@ -30,13 +37,8 @@
         (ret acc)))
     (:function "transform_reduce" ((first1 I) (last1 I) (first2 I2) (init T)) T
       (:clause "[transform.reduce]" :template ((:type I) (:type I2) (:type T)) :constexpr t)
-      (let ((acc ("std::move" init)))
-        (declare (type T acc))
-        (loop while (op "!=" first1 last1) do
-          (op "=" acc (op "+" ("std::move" acc) (op "*" (deref first1) (deref first2))))
-          (op "++" first1)
-          (op "++" first2))
-        (ret acc)))
+      (ret ("std::transform_reduce" first1 last1 first2 ("std::move" init) (make ("plus" :void))
+             (make ("multiplies" :void)))))
     (:function "transform_reduce" ((exec (:rref EP)) (first1 I) (last1 I) (first2 I2) (init T)) T
       (:clause "[transform.reduce]" :template ((:type EP) (:type I) (:type I2) (:type T)) :requires
         ("is_execution_policy_v" ("remove_cvref_t" EP)))
@@ -45,12 +47,12 @@
       (:clause "[adjacent.difference]" :template ((:type I) (:type O)) :constexpr t)
       (when (op "==" first last) (ret result))
       (let ((acc (deref first)))
-        (declare (type ("iter_value_t" I) acc))
+        (declare (type (:dep ("iterator_traits" I) "value_type") acc))
         (op "=" (deref result) acc)
         (op "++" first)
         (loop while (op "!=" first last) do
           (let ((value (deref first)))
-            (declare (type ("iter_value_t" I) value))
+            (declare (type (:dep ("iterator_traits" I) "value_type") value))
             (op "++" result)
             (op "=" (deref result) (op "-" value ("std::move" acc)))
             (op "=" acc ("std::move" value)))
@@ -60,12 +62,24 @@
     (:function "adjacent_difference" ((exec (:rref EP)) (first I) (last I) (result O)) O
       (:clause "[adjacent.difference]" :template ((:type EP) (:type I) (:type O)) :requires
         ("is_execution_policy_v" ("remove_cvref_t" EP)))
-      (terminate-on-throw (ret ("std::adjacent_difference" first last result))))
+      (terminate-on-throw
+        (when (op "==" first last) (ret result))
+        (op "=" (deref result) (deref first))
+        (let ((previous first))
+          (declare (type I previous))
+          (op "++" first)
+          (loop while (op "!=" first last) do
+            (op "++" result)
+            (op "=" (deref result) (op "-" (deref first) (deref previous)))
+            (op "=" previous first)
+            (op "++" first)))
+        (op "++" result)
+        (ret result)))
     (:function "partial_sum" ((first I) (last I) (result O)) O
       (:clause "[partial.sum]" :template ((:type I) (:type O)) :constexpr t)
       (when (op "==" first last) (ret result))
       (let ((acc (deref first)))
-        (declare (type ("iter_value_t" I) acc))
+        (declare (type (:dep ("iterator_traits" I) "value_type") acc))
         (op "=" (deref result) acc)
         (op "++" first)
         (loop while (op "!=" first last) do
@@ -116,12 +130,12 @@
       (:clause "[adjacent.difference]" :template ((:type I) (:type O) (:type BinaryOp)) :constexpr t)
       (when (op "==" first last) (ret result))
       (let ((acc (deref first)))
-        (declare (type ("iter_value_t" I) acc))
+        (declare (type (:dep ("iterator_traits" I) "value_type") acc))
         (op "=" (deref result) acc)
         (op "++" first)
         (loop while (op "!=" first last) do
           (let ((value (deref first)))
-            (declare (type ("iter_value_t" I) value))
+            (declare (type (:dep ("iterator_traits" I) "value_type") value))
             (op "++" result)
             (op "=" (deref result) (op "invoke" binary_op value ("std::move" acc)))
             (op "=" acc ("std::move" value)))
@@ -131,12 +145,24 @@
     (:function "adjacent_difference" ((exec (:rref EP)) (first I) (last I) (result O) (binary_op BinaryOp)) O
       (:clause "[adjacent.difference]" :template ((:type EP) (:type I) (:type O) (:type BinaryOp)) :requires
         ("is_execution_policy_v" ("remove_cvref_t" EP)))
-      (terminate-on-throw (ret ("std::adjacent_difference" first last result binary_op))))
+      (terminate-on-throw
+        (when (op "==" first last) (ret result))
+        (op "=" (deref result) (deref first))
+        (let ((previous first))
+          (declare (type I previous))
+          (op "++" first)
+          (loop while (op "!=" first last) do
+            (op "++" result)
+            (op "=" (deref result) (op "invoke" binary_op (deref first) (deref previous)))
+            (op "=" previous first)
+            (op "++" first)))
+        (op "++" result)
+        (ret result)))
     (:function "partial_sum" ((first I) (last I) (result O) (binary_op BinaryOp)) O
       (:clause "[partial.sum]" :template ((:type I) (:type O) (:type BinaryOp)) :constexpr t)
       (when (op "==" first last) (ret result))
       (let ((acc (deref first)))
-        (declare (type ("iter_value_t" I) acc))
+        (declare (type (:dep ("iterator_traits" I) "value_type") acc))
         (op "=" (deref result) acc)
         (op "++" first)
         (loop while (op "!=" first last) do
@@ -146,10 +172,10 @@
           (op "++" first))
         (op "++" result)
         (ret result)))
-    (:function "reduce" ((first I) (last I)) ("iter_value_t" I)
+    (:function "reduce" ((first I) (last I)) (:dep ("iterator_traits" I) "value_type")
       (:clause "[reduce]" :template ((:type I)) :constexpr t)
-      (ret ("std::reduce" first last (make ("iter_value_t" I)) (make ("plus" :void)))))
-    (:function "reduce" ((exec (:rref EP)) (first I) (last I)) ("iter_value_t" I)
+      (ret ("std::reduce" first last (make (:dep ("iterator_traits" I) "value_type")) (make ("plus" :void)))))
+    (:function "reduce" ((exec (:rref EP)) (first I) (last I)) (:dep ("iterator_traits" I) "value_type")
       (:clause "[reduce]" :template ((:type EP) (:type I)) :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
       (terminate-on-throw (ret ("std::reduce" first last))))
     (:function "reduce" ((first I) (last I) (init T)) T
@@ -191,7 +217,7 @@
       (:clause "[inclusive.scan]" :template ((:type I) (:type O) (:type BinaryOp)) :constexpr t)
       (when (op "==" first last) (ret result))
       (let ((acc (deref first)))
-        (declare (type ("iter_value_t" I) acc))
+        (declare (type (:dep ("iterator_traits" I) "value_type") acc))
         (op "=" (deref result) acc)
         (op "++" result)
         (op "++" first)
@@ -268,7 +294,7 @@
         :constexpr t)
       (when (op "==" first last) (ret result))
       (let ((acc (op "invoke" unary_op (deref first))))
-        (declare (type ("iter_value_t" I) acc))
+        (declare (type (:dep ("iterator_traits" I) "value_type") acc))
         (op "=" (deref result) acc)
         (op "++" result)
         (op "++" first)
@@ -308,12 +334,14 @@
         (op "++" value)))
     (:function "gcd" ((m M) (n N)) ("common_type_t" M N)
       (:clause "[numeric.ops.gcd]" :template ((:type M) (:type N)) :constexpr t :requires
-        (and ("integral" M) ("integral" N)))
-      ;; the magnitudes; the draft asks that both are representable
+        (and ("integral" M) ("integral" N) (not ("same_as" ("remove_cv_t" M) :bool))
+             (not ("same_as" ("remove_cv_t" N) :bool))))
+      ;; the magnitudes, which the draft asks to be representable. The argument's sign decides: the common type of a
+      ;; signed and an unsigned type is unsigned, and its negation is then the magnitude
       (let ((a (cast ("common_type_t" M N) m)) (b (cast ("common_type_t" M N) n)))
         (declare (type ("common_type_t" M N) a b))
-        (when (< a 0) (setq a (- a)))
-        (when (< b 0) (setq b (- b)))
+        (when (< m 0) (setq a (- a)))
+        (when (< n 0) (setq b (- b)))
         (loop while (/= b 0) do
           (let ((remainder (rem a b)))
             (declare (type ("common_type_t" M N) remainder))
@@ -322,22 +350,36 @@
         (ret a)))
     (:function "lcm" ((m M) (n N)) ("common_type_t" M N)
       (:clause "[numeric.ops.lcm]" :template ((:type M) (:type N)) :constexpr t :requires
-        (and ("integral" M) ("integral" N)))
+        (and ("integral" M) ("integral" N) (not ("same_as" ("remove_cv_t" M) :bool))
+             (not ("same_as" ("remove_cv_t" N) :bool))))
       (when (or (= m 0) (= n 0)) (ret 0))
       (let ((a (cast ("common_type_t" M N) m)) (b (cast ("common_type_t" M N) n)))
         (declare (type ("common_type_t" M N) a b))
-        (when (< a 0) (setq a (- a)))
-        (when (< b 0) (setq b (- b)))
+        (when (< m 0) (setq a (- a)))
+        (when (< n 0) (setq b (- b)))
         (ret (* (truncate a ("std::gcd" a b)) b))))
     (:function "midpoint" ((a T) (b T)) T
-      (:clause "[numeric.ops.midpoint]" :template ((:type T :is "integral")) :constexpr t :noexcept t)
-      ;; the distance as an unsigned number cannot overflow; the half is taken towards a
+      (:clause "[numeric.ops.midpoint]" :template ((:type T :is "integral")) :constexpr t :noexcept t :requires
+        (not ("same_as" ("remove_cv_t" T) :bool)))
+      ;; the distance as an unsigned number cannot overflow; a narrow type's difference is promoted to int, so it is
+      ;; converted back before the half is taken, towards a
       (if (> a b)
-          (ret (- a (cast T (truncate (- (cast ("make_unsigned_t" T) a) (cast ("make_unsigned_t" T) b)) 2))))
-          (ret (+ a (cast T (truncate (- (cast ("make_unsigned_t" T) b) (cast ("make_unsigned_t" T) a)) 2))))))
+          (ret (- a (cast T (truncate (cast ("make_unsigned_t" T)
+                                       (- (cast ("make_unsigned_t" T) a) (cast ("make_unsigned_t" T) b))) 2))))
+          (ret (+ a (cast T (truncate (cast ("make_unsigned_t" T)
+                                       (- (cast ("make_unsigned_t" T) b) (cast ("make_unsigned_t" T) a))) 2))))))
     (:function "midpoint" ((a T) (b T)) T
-      (:clause "[numeric.ops.midpoint]" :template ((:type T :is "floating_point")) :constexpr t :noexcept t :refused
-        "one inexact operation needs the least normal value"))
+      (:clause "[numeric.ops.midpoint]" :template ((:type T :is "floating_point")) :constexpr t :noexcept t)
+      ;; one inexact operation: the sum is halved where it cannot overflow, and no number below twice the least
+      ;; normal one is halved
+      (let ((x (if (< a 0) (- a) a)) (y (if (< b 0) (- b) b))
+            (least (op "*" (intrinsic :float-limit T (text "min")) (cast T 2)))
+            (greatest (op "/" (max-of T) (cast T 2))))
+        (declare (type T x y least greatest))
+        (cond ((and (<= x greatest) (<= y greatest)) (ret (op "/" (+ a b) (cast T 2))))
+              ((< x least) (ret (+ a (op "/" b (cast T 2)))))
+              ((< y least) (ret (+ (op "/" a (cast T 2)) b)))
+              (t (ret (+ (op "/" a (cast T 2)) (op "/" b (cast T 2))))))))
     (:function "midpoint" ((a (:ptr T)) (b (:ptr T))) (:ptr T)
       (:clause "[numeric.ops.midpoint]" :template ((:type T)) :constexpr t :requires ("is_object_v" T))
       (ret (p+ a (truncate (p- b a) 2))))
@@ -346,12 +388,15 @@
         ("out_value_result" O T))
       (:object "iota" (:clause "[numeric.iota]")
         (:call ((first O) (last S) (value T)) ("iota_result" O T)
-          (:template ((:type O) (:type S :is ("sentinel_for" O)) (:type T)) :constexpr t)
+          (:template ((:type O :is "input_or_output_iterator") (:type S :is ("sentinel_for" O))
+                      (:type T :is "weakly_incrementable"))
+            :requires ("indirectly_writable" O (:ref (:const T))) :constexpr t)
           (loop while (op "!=" first last) do
-            (op "=" (deref first) value)
+            (op "=" (deref first) ("std::as_const" value))
             (op "++" first)
             (op "++" value))
           (ret (make ("iota_result" O T) ("std::move" first) ("std::move" value))))
         (:call ((r (:rref R)) (value T)) ("iota_result" ("borrowed_iterator_t" R) T)
-          (:template ((:type R) (:type T)) :constexpr t)
+          (:template ((:type T :is "weakly_incrementable") (:type R :is ("output_range" (:ref (:const T)))))
+            :constexpr t)
           (ret ("ranges::iota" ("ranges::begin" r) ("ranges::end" r) ("std::move" value))))))))
