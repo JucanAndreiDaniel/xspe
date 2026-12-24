@@ -4,9 +4,10 @@
 # must be EXPECTED. The frame is left in OUT/present.ppm (and .png when
 # a converter is installed). Prints "SKIP: ..." when there is no device.
 # With -DVALIDATE=ON it runs under the Khronos validation layer where that
-# is installed, and any message of the layer fails it.
+# is installed, and any message of the layer fails it. With -DVALIDATE=SYNC also
+# under its synchronization validation, what the shaders read and write counted.
 # cmake -DCTIL=... -DCC=... -DRT=<resolute dir> -DVKINC=... -DVKLIB=... -DINPUT="files"
-#       -DEXPECTED=gpu.out -DOUT=dir [-DACCEPT=ON] [-DVALIDATE=ON] [-DUNORM_TOL=1 -DUNORM_LINES=REGEX] [-DTEXEL_TOL=N]
+#       -DEXPECTED=gpu.out -DOUT=dir [-DACCEPT=ON] [-DVALIDATE=ON|SYNC] [-DUNORM_TOL=1 -DUNORM_LINES=REGEX] [-DTEXEL_TOL=N]
 #       [-DRUN_CACHE=dir -DRUN_CACHE_MAX=mib] [-DCC_LAUNCHER="..."] [-DRES_DIR=dir]
 #       [-DBUILD_ONLY=ON] [-DRUN_ONLY=ON -DBIN=path [-DARGS=args]] -P gpu.cmake
 # With -DRES_DIR=dir, the presenter links the resolute objects the build made there (xspe_vk_resolute_objs,
@@ -368,7 +369,11 @@ if(VALIDATE)
         endif()
     endforeach()
     if(layer)
-        set(run ${CMAKE_COMMAND} -E env VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation ${run})
+        set(venv VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation)
+        if("${VALIDATE}" STREQUAL "SYNC")
+            list(APPEND venv VK_LAYER_VALIDATE_SYNC=1 VK_LAYER_SYNCVAL_SHADER_ACCESSES_HEURISTIC=1)
+        endif()
+        set(run ${CMAKE_COMMAND} -E env ${venv} ${run})
     else()
         message("NOTE: no Khronos validation layer (VkLayer_khronos_validation.json) in ${dirs}: run without it")
     endif()

@@ -571,8 +571,8 @@
   "Vulkan extensions and commands turned off, a comma list, as the driver table turns them off (default: none)")
 (define-host-setting "VK_UPLOAD_CHUNK" "MB"
   "the upload buffer in allocations of at most MB megabytes (default: the driver's limit)")
-(define-host-setting "VK_UPLOAD_HOST" "1"
-  "keep the upload buffer in host RAM instead of device-local host-visible memory (default 0: device-local when available)")
+(define-host-setting "VK_UPLOAD_HOST" "1|cached"
+  "keep the upload buffer in host RAM instead of device-local host-visible memory, cached: in RAM that the CPU caches (default 0: device-local when available)")
 (define-host-setting "VK_PIPELINE_RECORDS" "DIR"
   "write each graphics pipeline's state and SPIR-V to DIR before driver creation, keeping failures for replay (default: off)")
 (define-host-setting "VK_SYNC_WRITEBACK" "1"

@@ -60,7 +60,8 @@
  * Settings (the options, setting.h): --vk-device <n> picks a physical device (default: the
  * build's device by identity, gpupick.h; with none, the first discrete GPU); --vk-upload-chunk <MB> splits the upload buffer into chunks of
  * at most that size (a test of the split); --vk-upload-host 1 keeps it in host memory when
- * device memory was asked for (a test of the fallback); --vk-off <key>,... turns keys off as the
+ * device memory was asked for (a test of the fallback), cached in host memory that the CPU
+ * caches, where the host copies into images itself (a test of that way); --vk-off <key>,... turns keys off as the
  * driver table does (a test of the other plans); --dump-frames <dir> writes every
  * headless frame as <dir>/frame-NNNNN.ppm.
  */
@@ -356,6 +357,8 @@ static struct {
 	uint32_t up_want_local;           /* host_vkp_open's mode 16: the description never reads it back */
 	uint32_t up_local;                /* 1: it is DEVICE_LOCAL memory the host writes (never reads) */
 	uint32_t up_cached;               /* 1: the upload memory type has VK_MEMORY_PROPERTY_HOST_CACHED_BIT */
+	uint32_t up_gpu_end;              /* the frame's dispatches may write the upload space below this offset: they run
+	                                     after the frame is recorded, so the host does not read there (0: none yet) */
 	/* CPU-cached scratch for texture staging when up_cached == 0 (avoids scattered WC writes & HIC WC reads) */
 	uint8_t *tex_cpu_buf;
 	uint32_t tex_cpu_cap;
@@ -529,7 +532,7 @@ static int make_upload(void)
 	const char *why = NULL, *local_why = NULL;
 	const VkMemoryPropertyFlags bar = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
 		VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
-	VkMemoryPropertyFlags local = 0;
+	VkMemoryPropertyFlags local = 0, cached = 0;
 	VkBufferUsageFlags usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT |
 		VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
 	memset(&m3, 0, sizeof m3);
@@ -593,6 +596,24 @@ static int make_upload(void)
 		else
 			local = bar, local_t = t;
 	}
+	/* --vk-upload-host cached: the host memory that the CPU caches, which few devices list first */
+	if (up_host && strcmp(up_host, "cached") == 0 && vkCreateBuffer(P.dev, &bi, NULL, &probe) == VK_SUCCESS) {
+		vkGetBufferMemoryRequirements(P.dev, probe, &req);
+		vkDestroyBuffer(P.dev, probe, NULL);
+		cached = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT |
+			VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
+		t = memory_type(req.memoryTypeBits, cached);
+		if (t < 0) {
+			cached = 0;
+			t = memory_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+			fprintf(stderr, "present: %s cached: no HOST_VISIBLE | HOST_COHERENT | HOST_CACHED memory type; the upload "
+				"buffer is in memory type %d, not cached\n", CTIL_N(setting_said)("VK_UPLOAD_HOST"), (int)t);
+		} else {
+			host_t = t;
+			fprintf(stderr, "present: %s cached: the upload buffer is in cached host memory (memory type %d)\n",
+				CTIL_N(setting_said)("VK_UPLOAD_HOST"), (int)t);
+		}
+	}
 	/* the heap the upload memory comes from: one allocation at most a sixteenth of it */
 	if (!local && chunk == UPLOAD_SIZE && vkCreateBuffer(P.dev, &bi, NULL, &probe) == VK_SUCCESS) {
 		vkGetBufferMemoryRequirements(P.dev, probe, &req);
@@ -608,7 +629,7 @@ static int make_upload(void)
 		VKP_STATE_SYNC();
 		P.up_n = UPLOAD_SIZE / chunk;
 		for (k = 0; k < P.up_n; k++)
-			if (make_buffer_in(chunk, usage, local, &P.up_buf[k], &P.up_mem[k], &P.up_ptr[k]))
+			if (make_buffer_in(chunk, usage, local ? local : cached, &P.up_buf[k], &P.up_mem[k], &P.up_ptr[k]))
 				break;
 		if (k == P.up_n)
 			break;
@@ -638,7 +659,7 @@ static int make_upload(void)
 		int32_t ut, bt;
 		vkGetBufferMemoryRequirements(P.dev, P.up_buf[0], &ureq);
 		ut = memory_type(ureq.memoryTypeBits,
-			local ? local : (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT));
+			local ? local : cached ? cached : (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT));
 		P.up_cached = (ut >= 0 && (mp.memoryTypes[ut].propertyFlags & VK_MEMORY_PROPERTY_HOST_CACHED_BIT)) ? 1u : 0u;
 		VKP_STATE_SYNC();
 		bt = memory_type(ureq.memoryTypeBits, bar);
@@ -3431,6 +3452,7 @@ uint64_t CTIL_N(host_vkp_frame_begin)(void)
 	bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
 	vkBeginCommandBuffer(P.cb[s], &bi);
 	CTIL_N(vk_cmd_state_reset)((uint64_t)(uintptr_t)P.cb[s]);
+	P.up_gpu_end = 0u;
 	P.pending_img_barrier_n = 0u;
 	P.pending_barrier_cb = VK_NULL_HANDLE;
 	P.pending_barrier_src_stage = 0;
@@ -4810,8 +4832,10 @@ void CTIL_N(host_vkp_texture_copy_box)(uint32_t image, uint32_t level, uint32_t 
 #if defined(VK_EXT_host_image_copy)
 	/* Direct host-to-image copy for newly allocated (UNDEFINED) eligible 2D textures,
 	   skipping the GPU staging buffer copy and command-buffer barrier.
-	   Only run when the source pointer is CPU-cached (never read back Write-Combined ReBAR VRAM). */
-	if ((P.up_cached || from_cpu) && t->host_transfer && P.host_image_copy && !t->depth && !aspect &&
+	   Only run when the source pointer is CPU-cached (never read back Write-Combined ReBAR VRAM), and never
+	   where a dispatch of this frame may write (a decoded or detiled texture): it has not run yet, and the
+	   host would read what the slot's last frame left there. The copy in the command buffer comes after it. */
+	if (((P.up_cached && offset >= P.up_gpu_end) || from_cpu) && t->host_transfer && P.host_image_copy && !t->depth && !aspect &&
 	    !(t->flags & 3u) && eff_d == 1u && t->levels == 1u && t->layers == 1u &&
 	    t->layout == VK_IMAGE_LAYOUT_UNDEFINED) {
 		const uint8_t *src_ptr =
@@ -6126,7 +6150,7 @@ void CTIL_N(host_vkp_compute_dispatch)(uint64_t pipeline, uint32_t offset, uint3
 	VkDescriptorSetAllocateInfo ai;
 	VkDescriptorSet set;
 	VkMemoryBarrier mb;
-	uint32_t offsets[3], i;
+	uint32_t offsets[3], end, i;
 	if (!P.open || !P.comp_layout || !pipeline || gx == 0 || gy == 0 || gz == 0 ||
 	    (n > 0 && !w) || n > TEXTURE_BINDINGS + STORAGE_BINDINGS ||
 	    P.up_chunk == 0 || (offset / P.up_chunk) >= P.up_n)
@@ -6155,6 +6179,12 @@ void CTIL_N(host_vkp_compute_dispatch)(uint64_t pipeline, uint32_t offset, uint3
 	CTIL_N(host_vk_cmd_bind_pipeline)((uint64_t)(uintptr_t)P.cb[P.slot], VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
 	vkCmdBindDescriptorSets(P.cb[P.slot], VK_PIPELINE_BIND_POINT_COMPUTE, P.comp_layout, 0, 1, &set, 0, NULL);
 	bind_program_set(P.cb[P.slot], VK_PIPELINE_BIND_POINT_COMPUTE, P.comp_layout, offsets, up_index(offset));
+	/* binding 2's window, which ends with the chunk at the latest */
+	end = (up_index(offset) + 1u) * P.up_chunk;
+	if (end - offset > GCN_DATA_BYTES)
+		end = offset + GCN_DATA_BYTES;
+	if (end > P.up_gpu_end)
+		P.up_gpu_end = end;
 	flush_img_barriers(P.cb[P.slot]);
 	vkCmdDispatch(P.cb[P.slot], gx, gy, gz);
 	memset(&mb, 0, sizeof mb);

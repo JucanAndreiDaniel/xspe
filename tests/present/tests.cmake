@@ -306,14 +306,19 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB AND present_rsx)
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/texgpu_dynoff -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
     set_tests_properties(present_texgpu_dynoff PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
     # the DXT formats with random interpolated blocks: the GPU decode under the pinned spec limits with BC turned off
-    # via --vk-off, bit-exact (texbc.lisp; present_texgpu samples BC1..3 natively on endpoint-only blocks)
+    # via --vk-off, bit-exact (texbc.lisp; present_texgpu samples BC1..3 natively on endpoint-only blocks). The
+    # upload buffer in memory that the CPU caches (--vk-upload-host cached), as few devices have it by themselves:
+    # there a device with VK_EXT_host_image_copy copies new textures while the frame is recorded, and a decoded
+    # one read so is what the buffer held two frames before (present_texgpu_dynoff: the device's own choice).
+    # Under synchronization validation: the copy waits for the decode's dispatch on every device
     add_test(NAME present_texbc
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/present_texbc.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_VK_PINNED_CC_ARG}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB}
             "-DINPUT=${present_lisp_pinned};${present_t}/texbc.lisp;${present_t}/texgpu.lisp"
-            "-DARGS=--vk-off;VK_FORMAT_BC1_RGBA_UNORM_BLOCK,VK_FORMAT_BC2_UNORM_BLOCK,VK_FORMAT_BC3_UNORM_BLOCK"
+            "-DARGS=--vk-off;VK_FORMAT_BC1_RGBA_UNORM_BLOCK,VK_FORMAT_BC2_UNORM_BLOCK,VK_FORMAT_BC3_UNORM_BLOCK;--vk-upload-host;cached"
+            "-DEXPECT_ERR=--vk-upload-host cached: (the upload buffer is in cached host memory|no HOST_VISIBLE)"
             -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/present_texbc.out
-            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/texbc -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/texbc -DVALIDATE=SYNC -DACCEPT=${XSPE_ACCEPT} -P ${present_t}/gpu.cmake)
     set_tests_properties(present_texbc PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
     # the same blocks sampled natively (VK_FORMAT_BC1..3 on, as on any device with BC): the device's own decoder
     # rounds the interpolated texels its way within the Khronos Data Format / D3D10-D3D12 BC1-BC3 spec bound

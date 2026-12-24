@@ -293,7 +293,11 @@ HOST_VISIBLE | HOST_COHERENT memory type on a heap of 4 GB or more
 memory the host writes, write-combined, which the shaders read locally.
 Which one it got is said at open; a 256 MB BAR is not taken, and a refused
 allocation falls back to host memory. `KIT_VK_UPLOAD_HOST=1` keeps it in
-host memory for a test. A range the description uses lies in one chunk:
+host memory for a test, `KIT_VK_UPLOAD_HOST=cached` in host memory that the
+CPU caches. From cached memory a device with `VK_EXT_host_image_copy` takes a
+new texture by the host's own copy, while the frame is recorded; so not what
+a dispatch of the same frame writes (a decoded or detiled texture), which the
+command buffer copies after it. A range the description uses lies in one chunk:
 `pr-upload-size` is the end of the chunk being filled, so a range that
 does not fit fails as before; `present-frame` moves to the next chunk when
 a draw begins with less than a quarter of a chunk (at most 32 MB) left, and
