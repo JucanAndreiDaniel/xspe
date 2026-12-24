@@ -20,8 +20,7 @@
          (type u8 *opn-addr* *opn-status* *opn-eg-div* *opn-ssg-ncnt* *opn-ssg-nout*
                *opn-ssg-estep* *opn-ssg-eatk* *opn-ssg-ehold* *opn-ssg-ealt*
                *opn-ssg-econt* *opn-ssg-eholding* *opn-ssg-halves* *opn-port-a-in* *opn-port-b-in*)
-         (type u16 *opn-ssg-ecnt*)
-         (type u32 *opn-ssg-lfsr*)
+         (type u32 *opn-ssg-ecnt* *opn-ssg-lfsr*)
          (type s32 *opn-out*)
          (type u64 *opn-writes*))
 
@@ -210,7 +209,9 @@
 
 (defvoice opn-envelope ()               ; the ten shapes, by register 13's bits: continue, attack, alternate, hold
   (:while (= *opn-ssg-eholding* 0))
-  (:every (opn-period 11 #xFF) :up *opn-ssg-ecnt*)
+  ;; 16 levels a cycle at clock / (256 EP) of the SSG's clock: a level lasts 2 EP steps of 8 of it, and EP 0 is EP 1
+  ;; ([MAME] 3rdparty/ymfm/src/ymfm_ssg.cpp:158-165)
+  (:every (* 2 (opn-period 11 #xFF)) :up *opn-ssg-ecnt*)
   (:ramp *opn-ssg-estep* 0 15 :up *opn-ssg-eatk* :stopped *opn-ssg-eholding*
          ((= *opn-ssg-econt* 0) 0)
          ((and (= *opn-ssg-ehold* 1) (= *opn-ssg-ealt* 1)) :start)

@@ -24,6 +24,19 @@
           (when low (setq n (+ n 1) low nil))))
     n))
 
+(defun env-cycle (period)
+  "the SSG's steps between two returns to the top of the falling saw (shape 8) at PERIOD"
+  (ym2203-reset)
+  (wr 11 (logand period #xFF)) (wr 12 (ash period -8)) (wr 13 #x08)
+  (let ((n 0) (last 15) (first -1) (got -1))
+    (loop while (and (< got 0) (< n 40000)) do
+      (dev.audio.ym2203::opn-ssg-step)
+      (setq n (+ n 1))
+      (when (and (= dev.audio.ym2203::*opn-ssg-estep* 15) (/= last 15))
+        (if (< first 0) (setq first n) (setq got (- n first))))
+      (setq last dev.audio.ym2203::*opn-ssg-estep*))
+    got))
+
 (defun run ()
   (ym2203-reset)
   ;; 1. Integrated SSG register readback & Port A input
@@ -61,6 +74,15 @@
   ;;    ymfm_opn.cpp:452 and 914, ymfm_ssg.cpp:131-144)
   (chk "ssg-tp125" (<= 359 (ssg-rises 125) 361))        ; 20000 * 72 / (32 * 125) = 360
   (chk "ssg-tp400" (<= 112 (ssg-rises 400) 113))        ; 112.5
+  ;; 4. the envelope, by the SSG's own steps: 16 levels a cycle at (M / 2) / (256 EP), so a level lasts 2 EP steps and
+  ;;    EP 0 is EP 1 ([MAME] 3rdparty/ymfm/src/ymfm_ssg.cpp:158-165, its 32 levels of EP steps each)
+  (chk "env-ep300" (= (env-cycle 300) 9600))            ; 16 * 2 * 300
+  (chk "env-ep0" (= (env-cycle 0) 32))
+  (wr 11 #x40) (wr 12 #x9C) (wr 13 #x08)                ; EP 40000: a level lasts 80000 steps, past 16 bits
+  (dotimes (i 79999) (dev.audio.ym2203::opn-ssg-step))
+  (chk "env-ep40000-before" (= dev.audio.ym2203::*opn-ssg-estep* 15))
+  (dev.audio.ym2203::opn-ssg-step)
+  (chk "env-ep40000-level" (= dev.audio.ym2203::*opn-ssg-estep* 14))
   (format t "dev-ym2203: ~D failures~%" *fails*)
   (if (= *fails* 0) (format t "PASS~%") (format t "FAIL~%")))
 
