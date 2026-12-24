@@ -412,7 +412,8 @@
                               (java-static "halfToIntBits" (java-field "value")))))))))
   (:method "hashCode" "()I" () (:public) (java-return (java-static "halfToIntBits" (java-field "value"))))
   (:method "toString" "()~String;" () (:public)
-    (java-return (dex-invoke-static :self "toString" "(S)~String;" (java-field "value")))))
+    (java-return (dex-invoke-static :self "toString" "(S)~String;" (java-field "value"))))
+  (:bridge "compareTo" "(~Object;)I" "(~Half;)I"))
 (java-class "~JsonReader;"
   (:super "~Object;" :interfaces ("~Closeable;") :access (:public :final) :source t)
   (:field "in" "~Reader;" (:private :final))
@@ -1626,7 +1627,8 @@
   (:method "longValue" "()J" () (:public) (java-return (dex-int-to-long (java-self "intValue" this))))
   (:method "compareTo" "(~Rational;)I" (o) (:public)
     (java-return (dex-invoke-static "~Double;" "compare" "(DD)I" (java-self "doubleValue" this)
-                   (java-self "doubleValue" o)))))
+                   (java-self "doubleValue" o))))
+  (:bridge "compareTo" "(~Object;)I" "(~Rational;)I"))
 (java-class "~Size;"
   (:super "~Object;" :access (:public :final) :source t)
   (:fields "I" (:private :final) "width" "height")
@@ -1813,7 +1815,8 @@
             (dex-aget-object (java-field "values") i))))
       (java-return (dex-invoke-virtual
                      (dex-invoke-virtual b "~StringBuilder;" "append" "(C)~StringBuilder;" 125)
-                     "~StringBuilder;" "toString" "()~String;")))))
+                     "~StringBuilder;" "toString" "()~String;"))))
+  (:bridge "clone" "()~Object;" "()~SparseArray;"))
 (java-class "~SparseBooleanArray;"
   (:super "~Object;" :interfaces ("~Cloneable;") :access (:public) :source t)
   (:field "keys" "[I" (:private))
@@ -1900,7 +1903,8 @@
   (:method "copyKeys" "()[I" () (:public)
     (java-return (if (dex-if-eqz (java-field "size"))
                    0
-                   (dex-invoke-static "~Arrays;" "copyOf" "([II)[I" (java-field "keys") (java-field "size"))))))
+                   (dex-invoke-static "~Arrays;" "copyOf" "([II)[I" (java-field "keys") (java-field "size")))))
+  (:bridge "clone" "()~Object;" "()~SparseBooleanArray;"))
 (java-class "Landroid/util/SparseBooleanArray$booleanDefault;"
   (:super "~Object;" :access (:private :static :final) :source t :outer "~SparseBooleanArray;")
   (:field "VALUE" "Z" (:static :final) 0)
@@ -1990,7 +1994,8 @@
   (:method "copyKeys" "()[I" () (:public)
     (java-return (if (dex-if-eqz (java-field "size"))
                    0
-                   (dex-invoke-static "~Arrays;" "copyOf" "([II)[I" (java-field "keys") (java-field "size"))))))
+                   (dex-invoke-static "~Arrays;" "copyOf" "([II)[I" (java-field "keys") (java-field "size")))))
+  (:bridge "clone" "()~Object;" "()~SparseIntArray;"))
 (java-class "Landroid/util/SparseIntArray$intDefault;"
   (:super "~Object;" :access (:private :static :final) :source t :outer "~SparseIntArray;")
   (:field "VALUE" "I" (:static :final) 0)
@@ -2080,7 +2085,8 @@
   (:method "copyKeys" "()[I" () (:public)
     (java-return (if (dex-if-eqz (java-field "size"))
                    0
-                   (dex-invoke-static "~Arrays;" "copyOf" "([II)[I" (java-field "keys") (java-field "size"))))))
+                   (dex-invoke-static "~Arrays;" "copyOf" "([II)[I" (java-field "keys") (java-field "size")))))
+  (:bridge "clone" "()~Object;" "()~SparseLongArray;"))
 (java-class "Landroid/util/SparseLongArray$longDefault;"
   (:super "~Object;" :access (:private :static :final) :source t :outer "~SparseLongArray;")
   (:field "VALUE" "J" (:static :final) 0)

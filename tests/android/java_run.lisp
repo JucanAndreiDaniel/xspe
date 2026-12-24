@@ -120,4 +120,19 @@
                                    (dex-invoke-virtual factory class "newPullParser"
                                                        "()Lorg/xmlpull/v1/XmlPullParser;")))))))
 
+;;; compareTo(Object), which a caller that knows a Comparable calls, is the bridge of compareTo(Rational) [JLS21]
+;;; 15.12.4.5: it casts its argument.
+(flet ((rational (n d)
+         (let ((r (dex-new-instance "Landroid/util/Rational;")))
+           (dex-invoke-direct r "Landroid/util/Rational;" "<init>" "(II)V" n d)
+           r)))
+  (dolist (c '((3 1) (2 0) (1 -1)))
+    (java-check-run (format nil "~D compared with 4/2" (car c)) (cadr c)
+                    (lambda () (dex-invoke-virtual (rational (* 3 (car c)) 3) "Landroid/util/Rational;" "compareTo"
+                                                   "(Ljava/lang/Object;)I" (rational 4 2)))))
+  (java-check-run "a rational compared with a string"
+                  '(:bad "a check-cast to Landroid/util/Rational; of Ljava/lang/String;")
+                  (lambda () (dex-invoke-virtual (rational 1 1) "Landroid/util/Rational;" "compareTo"
+                                                 "(Ljava/lang/Object;)I" "1"))))
+
 (format t "android_java_run: ~D runs, ~D failures~%" *java-run-count* *java-run-fail*)

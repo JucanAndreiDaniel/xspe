@@ -131,15 +131,32 @@
 
 (defstruct view desc options members fields methods super)
 
+(defun bridge-p (m) (and (not (equal (car m) ":field")) (member ":bridge" (nth 4 m) :test #'equal)))
+
+(defun bridge-method (name sig to access call owner &optional cast)
+  "The method NAME of the descriptor SIG that casts its arguments and does CALL, an instruction, of OWNER's NAME of the
+descriptor TO; CAST: the result too (all quoted)."
+  (let* ((i -1)
+         (args (mapcar (lambda (p) (declare (ignore p)) (format nil "a~D" (incf i))) (sig-params (unq sig))))
+         (form (list* call "this" owner name to
+                      (mapcar (lambda (a from as) (if (string= from as) a (L "dex-check-cast" (q as) a)))
+                              args (sig-params (unq sig)) (sig-params (unq to)))))
+         (ret (subseq sig (1+ (position #\) sig)) (1- (length sig)))))
+    (L ":method" name sig args access
+       (cond ((string= ret "V") form)
+             (cast (L "java-return" (L "dex-check-cast" (q ret) form)))
+             (t (L "java-return" form))))))
+
 (defun make-class-of (form)
   (destructuring-bind (desc options &rest members) (cdr form)
     (let ((fields nil) (methods nil) (seen (make-hash-table :test 'equal)) (super nil))
       (dolist (m members)
         (if (equal (car m) ":field")
             (push (cons (cadr m) (caddr m)) fields)
-            (incf (gethash (cadr m) seen 0))))
+            ;; the short forms never mean a bridge
+            (unless (bridge-p m) (incf (gethash (cadr m) seen 0)))))
       (dolist (m members)
-        (when (and (not (equal (car m) ":field")) (= (gethash (cadr m) seen) 1))
+        (when (and (not (equal (car m) ":field")) (not (bridge-p m)) (= (gethash (cadr m) seen) 1))
           (push (list (cadr m) (caddr m) (nth 4 m)) methods)))
       (do ((o options (cddr o))) ((null o))
         (when (equal (car o) ":super") (setq super (cadr o))))
@@ -191,6 +208,16 @@
          (if (and (= (length args) (length (sig-params (unq sig))))
                   (every (lambda (a) (incf i) (string= a (format nil "a~D" i))) args))
              (list* ":stub" name sig (if access (L access) nil))
+             m))))
+    ((bridge-p m)
+     (destructuring-bind (name sig args access body) (cdr m)
+       (declare (ignore args))
+       (let* ((call (if (equal (car body) "java-return") (cadr body) body))
+              (head (cdr (assoc-s (car call) '(("dex-invoke-virtual" . ":bridge")
+                                               ("dex-invoke-interface" . ":bridge-i"))))))
+         (if (and head (equal m (bridge-method name sig (nth 4 call) access (car call) ":self")))
+             (list* head name sig (nth 4 call)
+                    (if (equal access '(":public" ":bridge" ":synthetic")) nil (L access)))
              m))))
     (t
      (destructuring-bind (head name sig args access &rest body) m

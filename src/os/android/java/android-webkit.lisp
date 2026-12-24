@@ -561,7 +561,8 @@
   (:method "getSize" "()I" () (:public :synchronized)
     (java-return (dex-invoke-virtual (java-field "items") "~ArrayList;" "size" "()I")))
   (:method "clone" "()~WebBackForwardList;" () (:protected :synchronized)
-    (java-return (java-new :self "(~List;I)V" (java-field "items") (java-field "current")))))
+    (java-return (java-new :self "(~List;I)V" (java-field "items") (java-field "current"))))
+  (:bridge "clone" "()~Object;" "()~WebBackForwardList;" (:protected :bridge :synthetic)))
 (java-class "~WebChromeClient;"
   (:super "~Object;" :access (:public) :source t)
   (:super-init "()V" ())
@@ -618,7 +619,8 @@
   (:method "getFavicon" "()~Bitmap;" () (:public) (java-return 0))
   (:method "clone" "()~WebHistoryItem;" () (:protected)
     (java-return (java-new :self "(~String;~String;~String;)V" (java-field "url") (java-field "originalUrl")
-                   (java-field "title")))))
+                   (java-field "title"))))
+  (:bridge "clone" "()~Object;" "()~WebHistoryItem;" (:protected :bridge :synthetic)))
 (java-class "~WebMessage;"
   (:super "~Object;" :access (:public) :source t)
   (:field "data" "~String;" (:private :final))

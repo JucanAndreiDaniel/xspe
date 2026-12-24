@@ -132,7 +132,9 @@
                    (dex-invoke-virtual in "~Parcel;" "readInt" "()I")
                    (dex-invoke-virtual in "~Parcel;" "readInt" "()I"))))
   (:method "newArray" "(I)[~AudioAttributes;" (size) (:public)
-    (java-return (dex-new-array "[~AudioAttributes;" size))))
+    (java-return (dex-new-array "[~AudioAttributes;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~AudioAttributes;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~AudioAttributes;"))
 (java-class "~AudioAttributes$Builder;"
   (:super "~Object;" :access (:public :static) :source t :outer "~AudioAttributes;")
   (:fields "I" (:private) "usage" "contentType" "flags" "legacyStream")
@@ -430,7 +432,9 @@
                    (dex-invoke-virtual in "~Parcel;" "readInt" "()I")
                    (dex-invoke-virtual in "~Parcel;" "readInt" "()I"))))
   (:method "newArray" "(I)[~AudioFormat;" (size) (:public)
-    (java-return (dex-new-array "[~AudioFormat;" size))))
+    (java-return (dex-new-array "[~AudioFormat;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~AudioFormat;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~AudioFormat;"))
 (java-class "~AudioFormat$Builder;"
   (:super "~Object;" :access (:public :static) :source t :outer "~AudioFormat;")
   (:fields "I" (:private) "encoding" "sampleRate" "channelMask" "channelIndexMask")
@@ -1410,7 +1414,9 @@
                    (dex-check-cast "~Uri;" (dex-invoke-virtual in "~Parcel;" "readValue"
                                              "(~ClassLoader;)~Object;" 0)))))
   (:method "newArray" "(I)[~MediaDescription;" (size) (:public)
-    (java-return (dex-new-array "[~MediaDescription;" size))))
+    (java-return (dex-new-array "[~MediaDescription;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~MediaDescription;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~MediaDescription;"))
 (java-class "~MediaDescription$Builder;"
   (:super "~Object;" :access (:public :static) :source t :outer "~MediaDescription;")
   (:field "mediaId" "~String;" (:private))
@@ -1779,7 +1785,9 @@
     (java-return (java-new "~MediaMetadata;" "(~Bundle;)V"
                    (dex-invoke-virtual in "~Parcel;" "readBundle" "()~Bundle;"))))
   (:method "newArray" "(I)[~MediaMetadata;" (size) (:public)
-    (java-return (dex-new-array "[~MediaMetadata;" size))))
+    (java-return (dex-new-array "[~MediaMetadata;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~MediaMetadata;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~MediaMetadata;"))
 (java-class "~MediaMetadata$Builder;"
   (:super "~Object;" :access (:public :static :final) :source t :outer "~MediaMetadata;")
   (:field "bundle" "~Bundle;" (:private :final))
@@ -2372,7 +2380,9 @@
   (:method "createFromParcel" "(~Parcel;)~Rating;" (in) (:public)
     (java-return (java-new "~Rating;" "(IF)V" (dex-invoke-virtual in "~Parcel;" "readInt" "()I")
                    (dex-invoke-virtual in "~Parcel;" "readFloat" "()F"))))
-  (:method "newArray" "(I)[~Rating;" (size) (:public) (java-return (dex-new-array "[~Rating;" size))))
+  (:method "newArray" "(I)[~Rating;" (size) (:public) (java-return (dex-new-array "[~Rating;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~Rating;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~Rating;"))
 (java-class "~RemoteControlClient;"
   (:super "~Object;" :access (:public) :source t)
   (:consts ("PLAYSTATE_STOPPED" 1) ("PLAYSTATE_PAUSED" 2) ("PLAYSTATE_PLAYING" 3)
@@ -2441,7 +2451,11 @@
   (:method "clear" "()V" () (:public :synchronized)
     (dex-invoke-super this "~MediaMetadataEditor;" "clear" "()V"))
   (:method "apply" "()V" () (:public :synchronized)
-    (dex-iput-boolean this "~MediaMetadataEditor;" "mApplied" "Z" 1)))
+    (dex-iput-boolean this "~MediaMetadataEditor;" "mApplied" "Z" 1))
+  (:bridge "putString" "(I~String;)~MediaMetadataEditor;" "(I~String;)~RemoteControlClient$MetadataEditor;")
+  (:bridge "putLong" "(IJ)~MediaMetadataEditor;" "(IJ)~RemoteControlClient$MetadataEditor;")
+  (:bridge "putBitmap" "(I~Bitmap;)~MediaMetadataEditor;" "(I~Bitmap;)~RemoteControlClient$MetadataEditor;")
+  (:bridge "putObject" "(I~Object;)~MediaMetadataEditor;" "(I~Object;)~RemoteControlClient$MetadataEditor;"))
 (java-class "Landroid/media/RingtoneManager;"
   (:super "~Object;" :access (:public) :source t)
   (:consts ("TYPE_RINGTONE" 1) ("TYPE_NOTIFICATION" 2) ("TYPE_ALARM" 4) ("TYPE_ALL" 7))
@@ -2922,7 +2936,9 @@
                          (dex-sget-object "~MediaDescription;" "CREATOR" "~Parcelable$Creator;")
                          "~Parcelable$Creator;" "createFromParcel" "(~Parcel;)~Object;" in)) f))))
   (:method "newArray" "(I)[~MediaBrowser$MediaItem;" (size) (:public)
-    (java-return (dex-new-array "[~MediaBrowser$MediaItem;" size))))
+    (java-return (dex-new-array "[~MediaBrowser$MediaItem;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~MediaBrowser$MediaItem;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~MediaBrowser$MediaItem;"))
 (java-class "~MediaBrowser$ConnectionCallback;"
   (:super "~Object;" :access (:public :static) :source t :outer "~MediaBrowser;")
   (:super-init "()V" ())
@@ -3328,7 +3344,9 @@
     (java-return (dex-check-cast "~MediaController$PlaybackInfo;"
                    (dex-invoke-virtual in "~Parcel;" "readValue" "(~ClassLoader;)~Object;" 0))))
   (:method "newArray" "(I)[~MediaController$PlaybackInfo;" (size) (:public)
-    (java-return (dex-new-array "[~MediaController$PlaybackInfo;" size))))
+    (java-return (dex-new-array "[~MediaController$PlaybackInfo;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~MediaController$PlaybackInfo;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~MediaController$PlaybackInfo;"))
 (java-class "~MediaSession;"
   (:super "~Object;" :access (:public :final) :source t)
   (:consts ("FLAG_HANDLES_MEDIA_BUTTONS" 1) ("FLAG_HANDLES_TRANSPORT_CONTROLS" 2))
@@ -3547,7 +3565,9 @@
     (java-return (dex-check-cast "~MediaSession$Token;"
                    (dex-invoke-virtual in "~Parcel;" "readValue" "(~ClassLoader;)~Object;" 0))))
   (:method "newArray" "(I)[~MediaSession$Token;" (size) (:public)
-    (java-return (dex-new-array "[~MediaSession$Token;" size))))
+    (java-return (dex-new-array "[~MediaSession$Token;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~MediaSession$Token;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~MediaSession$Token;"))
 (java-class "~MediaSession$Callback;"
   (:super "~Object;" :access (:public :static :abstract) :source t :outer "~MediaSession;")
   (:field "session" "~MediaSession;")
@@ -3723,7 +3743,9 @@
                        "~Parcelable$Creator;" "createFromParcel" "(~Parcel;)~Object;" in))
                    (dex-invoke-virtual in "~Parcel;" "readLong" "()J"))))
   (:method "newArray" "(I)[~MediaSession$QueueItem;" (size) (:public)
-    (java-return (dex-new-array "[~MediaSession$QueueItem;" size))))
+    (java-return (dex-new-array "[~MediaSession$QueueItem;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~MediaSession$QueueItem;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~MediaSession$QueueItem;"))
 (java-class "~MediaSessionManager;"
   (:super "~Object;" :access (:public :final) :source t)
   (:super-init "()V" ())
@@ -3850,7 +3872,9 @@
     (java-return (dex-check-cast "~PlaybackState;"
                    (dex-invoke-virtual in "~Parcel;" "readValue" "(~ClassLoader;)~Object;" 0))))
   (:method "newArray" "(I)[~PlaybackState;" (size) (:public)
-    (java-return (dex-new-array "[~PlaybackState;" size))))
+    (java-return (dex-new-array "[~PlaybackState;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~PlaybackState;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~PlaybackState;"))
 (java-class "~PlaybackState$CustomAction;"
   (:super "~Object;" :interfaces ("~Parcelable;") :access (:public :static :final) :source t
     :outer "~PlaybackState;")
@@ -3881,7 +3905,9 @@
     (java-return (dex-check-cast "~PlaybackState$CustomAction;"
                    (dex-invoke-virtual in "~Parcel;" "readValue" "(~ClassLoader;)~Object;" 0))))
   (:method "newArray" "(I)[~PlaybackState$CustomAction;" (size) (:public)
-    (java-return (dex-new-array "[~PlaybackState$CustomAction;" size))))
+    (java-return (dex-new-array "[~PlaybackState$CustomAction;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~PlaybackState$CustomAction;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~PlaybackState$CustomAction;"))
 (java-class "~PlaybackState$CustomAction$Builder;"
   (:super "~Object;" :access (:public :static :final) :source t :outer "~PlaybackState$CustomAction;")
   (:field "action" "~String;" (:private :final))

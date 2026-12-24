@@ -13,7 +13,8 @@
 (defparameter *java-run-classes*
   '("Landroid/util/SparseBooleanArray;" "Landroid/util/SparseBooleanArray$booleanDefault;"
     "Landroid/util/SparseIntArray;" "Landroid/util/SparseIntArray$intDefault;"
-    "Landroid/util/SparseLongArray;" "Landroid/util/SparseLongArray$longDefault;" "Landroid/icu/text/PluralRules;"
+    "Landroid/util/SparseLongArray;" "Landroid/util/SparseLongArray$longDefault;" "Landroid/util/Rational;"
+    "Landroid/icu/text/PluralRules;"
     "Landroid/content/ContentResolver;" "Landroid/content/ContentValues;" "Landroid/database/sqlite/SQLiteDatabase;"
     "Landroid/util/Xml$TextSerializer;" "Lorg/xmlpull/v1/XmlPullParser;" "Lorg/xmlpull/v1/XmlPullParserFactory;")
   "the classes whose methods are kept")
@@ -159,6 +160,7 @@
 (defun dex-cmpl-double (a b) (signum (- (java-whole a) (java-whole b))))
 (defun dex-cmpg-double (a b) (dex-cmpl-double a b))
 (defun dex-rem-double (a b) (list :double (rem (java-whole a) (java-whole b))))
+(defun dex-div-double (a b) (list :double (/ (java-whole a) (java-whole b))))
 
 (defun dex-if-eq (a b) (eql a b))
 (defun dex-if-ne (a b) (not (eql a b)))
@@ -177,6 +179,7 @@
 ;;; ---- the JDK's methods -----------------------------------------------------------------------
 
 (defjdk "Ljava/lang/Object;" "<init>" "()V" (this) this)
+(defjdk "Ljava/lang/Number;" "<init>" "()V" (this) this)
 
 (defmacro java-boxes (&rest boxes)
   "valueOf and the way back of each (BOX PRIMITIVE NAME)."
@@ -283,3 +286,4 @@
   (java-hold this (concatenate 'string (java-all this) s)))
 (defjdk "Ljava/util/concurrent/locks/ReentrantLock;" "lock" "()V" (this) this)
 (defjdk "Ljava/util/concurrent/locks/ReentrantLock;" "unlock" "()V" (this) this)
+(defjdk "Ljava/lang/Double;" "compare" "(DD)I" (:static a b) (dex-cmpl-double a b))

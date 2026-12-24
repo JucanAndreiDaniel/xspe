@@ -37,4 +37,6 @@
     (java-return (dex-check-cast "~AccessibilityServiceInfo;"
                    (dex-invoke-virtual in "~Parcel;" "readValue" "(Ljava/lang/ClassLoader;)~Object;" 0))))
   (:method "newArray" "(I)[~AccessibilityServiceInfo;" (size) (:public)
-    (java-return (dex-new-array "[~AccessibilityServiceInfo;" size))))
+    (java-return (dex-new-array "[~AccessibilityServiceInfo;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~AccessibilityServiceInfo;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~AccessibilityServiceInfo;"))

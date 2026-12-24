@@ -636,7 +636,9 @@
   (:super-init "()V" () (:constructor))
   (:method "createFromParcel" "(~Parcel;)~Bundle;" (in) (:public)
     (java-return (dex-invoke-virtual in "~Parcel;" "readBundle" "()~Bundle;")))
-  (:method "newArray" "(I)[~Bundle;" (size) (:public) (java-return (dex-new-array "[~Bundle;" size))))
+  (:method "newArray" "(I)[~Bundle;" (size) (:public) (java-return (dex-new-array "[~Bundle;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~Bundle;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~Bundle;"))
 (java-class "~CancellationSignal;"
   (:super "~Object;" :access (:public :final) :source t)
   (:field "canceled" "Z" (:private))
@@ -725,7 +727,9 @@
     (java-return (dex-check-cast "~CombinedVibration;"
                    (dex-invoke-virtual in "~Parcel;" "readValue" "(~ClassLoader;)~Object;" 0))))
   (:method "newArray" "(I)[~CombinedVibration;" (size) (:public)
-    (java-return (dex-new-array "[~CombinedVibration;" size))))
+    (java-return (dex-new-array "[~CombinedVibration;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~CombinedVibration;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~CombinedVibration;"))
 (java-class "Landroid/os/ConditionVariable;"
   (:super "~Object;" :access (:public) :source t)
   (:field "condition" "Z" (:private :volatile))
@@ -1440,7 +1444,9 @@
   (:method "createFromParcel" "(~Parcel;)~LocaleList;" (in) (:public)
     (java-return (dex-invoke-static "~LocaleList;" "forLanguageTags" "(~String;)~LocaleList;"
                    (dex-invoke-virtual in "~Parcel;" "readString" "()~String;"))))
-  (:method "newArray" "(I)[~LocaleList;" (size) (:public) (java-return (dex-new-array "[~LocaleList;" size))))
+  (:method "newArray" "(I)[~LocaleList;" (size) (:public) (java-return (dex-new-array "[~LocaleList;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~LocaleList;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~LocaleList;"))
 (java-class "~Looper;"
   (:super "~Object;" :access (:public :final) :source t)
   (:field "threadLocal" "~ThreadLocal;" (:static :final))
@@ -1636,7 +1642,9 @@
       (dex-iput-object m "~Message;" "data" "~Bundle;"
         (dex-invoke-virtual in "~Parcel;" "readBundle" "(~ClassLoader;)~Bundle;" 0))
       (java-return m)))
-  (:method "newArray" "(I)[~Message;" (size) (:public) (java-return (dex-new-array "[~Message;" size))))
+  (:method "newArray" "(I)[~Message;" (size) (:public) (java-return (dex-new-array "[~Message;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~Message;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~Message;"))
 (java-class "~MessageQueue;"
   (:super "~Object;" :access (:public :final) :source t)
   (:field "MONITOR" "~MessageQueue$Waiter;" (:static :final))
@@ -2074,7 +2082,9 @@
   (:method "createFromParcel" "(~Parcel;)~Messenger;" (in) (:public)
     (let ((b (dex-invoke-virtual in "~Parcel;" "readStrongBinder" "()~IBinder;")))
       (java-return (if (dex-if-nez b) (java-new "~Messenger;" "(~IBinder;)V" b) 0))))
-  (:method "newArray" "(I)[~Messenger;" (size) (:public) (java-return (dex-new-array "[~Messenger;" size))))
+  (:method "newArray" "(I)[~Messenger;" (size) (:public) (java-return (dex-new-array "[~Messenger;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~Messenger;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~Messenger;"))
 (java-class "Landroid/os/NetworkOnMainThreadException;"
   (:super "~AndroidRuntimeException;" :access (:public) :source t)
   (:super-init "()V" ())
@@ -2808,7 +2818,9 @@
   (:method "createFromParcel" "(~Parcel;)~ParcelFileDescriptor;" (in) (:public)
     (java-return (dex-invoke-virtual in "~Parcel;" "readFileDescriptor" "()~ParcelFileDescriptor;")))
   (:method "newArray" "(I)[~ParcelFileDescriptor;" (size) (:public)
-    (java-return (dex-new-array "[~ParcelFileDescriptor;" size))))
+    (java-return (dex-new-array "[~ParcelFileDescriptor;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~ParcelFileDescriptor;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~ParcelFileDescriptor;"))
 (java-class "~Parcelable;"
   (:super "~Object;" :access (:public :abstract :interface) :source t)
   (:consts ("PARCELABLE_WRITE_RETURN_VALUE" 1) ("CONTENTS_FILE_DESCRIPTOR" 1))
@@ -2853,7 +2865,9 @@
     (java-return (dex-check-cast "~PersistableBundle;"
                    (dex-invoke-virtual in "~Parcel;" "readValue" "(~ClassLoader;)~Object;" 0))))
   (:method "newArray" "(I)[~PersistableBundle;" (size) (:public)
-    (java-return (dex-new-array "[~PersistableBundle;" size))))
+    (java-return (dex-new-array "[~PersistableBundle;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~PersistableBundle;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~PersistableBundle;"))
 (java-class "~PowerManager;"
   (:super "~Object;" :access (:public :final) :source t)
   (:consts ("PARTIAL_WAKE_LOCK" 1) ("SCREEN_DIM_WAKE_LOCK" 6) ("SCREEN_BRIGHT_WAKE_LOCK" 10)
@@ -3109,7 +3123,9 @@
     (java-return (dex-check-cast "~ResultReceiver;"
                    (dex-invoke-virtual in "~Parcel;" "readValue" "(~ClassLoader;)~Object;" 0))))
   (:method "newArray" "(I)[~ResultReceiver;" (size) (:public)
-    (java-return (dex-new-array "[~ResultReceiver;" size))))
+    (java-return (dex-new-array "[~ResultReceiver;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~ResultReceiver;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~ResultReceiver;"))
 (java-class "~StatFs;"
   (:super "~Object;" :access (:public) :source t)
   (:field "BLOCK" "J" (:private :static :final) 4096)
@@ -3401,7 +3417,9 @@
   (:method "createFromParcel" "(~Parcel;)~UserHandle;" (in) (:public)
     (java-return (dex-invoke-static "~UserHandle;" "of" "(I)~UserHandle;"
                    (dex-invoke-virtual in "~Parcel;" "readInt" "()I"))))
-  (:method "newArray" "(I)[~UserHandle;" (size) (:public) (java-return (dex-new-array "[~UserHandle;" size))))
+  (:method "newArray" "(I)[~UserHandle;" (size) (:public) (java-return (dex-new-array "[~UserHandle;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~UserHandle;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~UserHandle;"))
 (java-class "Landroid/os/UserManager;"
   (:super "~Object;" :access (:public) :source t)
   (:super-init "()V" ())
@@ -3505,7 +3523,9 @@
     (java-return (dex-check-cast "~VibrationEffect;"
                    (dex-invoke-virtual in "~Parcel;" "readValue" "(~ClassLoader;)~Object;" 0))))
   (:method "newArray" "(I)[~VibrationEffect;" (size) (:public)
-    (java-return (dex-new-array "[~VibrationEffect;" size))))
+    (java-return (dex-new-array "[~VibrationEffect;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~VibrationEffect;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~VibrationEffect;"))
 (java-class "~Vibrator;"
   (:super "~Object;" :access (:public :abstract) :source t)
   (:consts ("VIBRATION_EFFECT_SUPPORT_UNKNOWN" 0) ("VIBRATION_EFFECT_SUPPORT_YES" 1)
@@ -3624,7 +3644,9 @@
       (let ((u (dex-invoke-virtual in "~Parcel;" "createIntArray" "()[I")))
         (when (dex-if-nez u) (dex-iput-object w "~WorkSource;" "uids" "[I" u))
         (java-return w))))
-  (:method "newArray" "(I)[~WorkSource;" (size) (:public) (java-return (dex-new-array "[~WorkSource;" size))))
+  (:method "newArray" "(I)[~WorkSource;" (size) (:public) (java-return (dex-new-array "[~WorkSource;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~WorkSource;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~WorkSource;"))
 (java-class "Landroid/os/ext/SdkExtensions;"
   (:super "~Object;" :access (:public) :source t)
   (:const "AD_SERVICES" 1000000)
@@ -3699,5 +3721,7 @@
   (:method "createFromParcel" "(~Parcel;)~StorageVolume;" (in) (:public)
     (java-return (java-new "~StorageVolume;" "()V")))
   (:method "newArray" "(I)[~StorageVolume;" (size) (:public)
-    (java-return (dex-new-array "[~StorageVolume;" size))))
+    (java-return (dex-new-array "[~StorageVolume;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~StorageVolume;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~StorageVolume;"))
 (java-class "~AsyncTask$1;" (:foreign 1) (:stub "get" "()~Object;"))

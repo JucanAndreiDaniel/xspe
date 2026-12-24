@@ -587,7 +587,9 @@
     (java-return (dex-check-cast "~CursorWindow;"
                    (dex-invoke-virtual in "~Parcel;" "readValue" "(Ljava/lang/ClassLoader;)~Object;" 0))))
   (:method "newArray" "(I)[~CursorWindow;" (size) (:public)
-    (java-return (dex-new-array "[~CursorWindow;" size))))
+    (java-return (dex-new-array "[~CursorWindow;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~CursorWindow;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~CursorWindow;"))
 (java-class "~CursorWrapper;"
   (:super "~Object;" :interfaces ("~Cursor;") :access (:public) :source t)
   (:field "mCursor" "~Cursor;" (:protected :final))

@@ -4,14 +4,16 @@
 ;;;; javac reads these from the JDK; the generator reads them here: each class with its supertypes, and the members
 ;;;; the sources name, as Java declarations with no bodies [JAVASE21]. They were written from memory and from the
 ;;;; descriptors of the classes marked :foreign, then compared (2026-12-24) with the signatures that javac itself has
-;;;; for Java SE 21 (--release 21): each of the 322 classes and 1309 members is there with this descriptor, these
+;;;; for Java SE 21 (--release 21): each of the 322 classes and 1312 members is there with this descriptor, these
 ;;;; generic types and this static. A supertype that no source needs is not said (MessageDigestSpi,
 ;;;; AbstractStringBuilder).
 ;;;;
 ;;;; A class or a member's name that is not here is refused by name: add it here, with every overload that the class
 ;;;; has of it. Two faults are not noticed: a wrong declaration (the call written from it names a method that the class
 ;;;; does not have, or misses a cast), and an overload left out, since another that fits takes its calls
-;;;; (append(char[]) would become append(Object)). So an added one is read from the API's pages, not from memory.
+;;;; (append(char[]) would become append(Object)). So an added one is read from the API's pages, not from memory. And
+;;;; a method that a source's class overrides with another return type or a type argument is said here too, called or
+;;;; not: without it the class gets no bridge (bridge.lisp).
 
 (in-package :dexpar)
 
@@ -189,6 +191,9 @@ public abstract class Writer implements Appendable, Closeable, Flushable {
 ")
 ("java.lang" "
 public interface Appendable {
+    java.lang.Appendable append(char x0);
+    java.lang.Appendable append(java.lang.CharSequence x0);
+    java.lang.Appendable append(java.lang.CharSequence x0, int x1, int x2);
 }
 public class ArrayIndexOutOfBoundsException extends IndexOutOfBoundsException {
     ArrayIndexOutOfBoundsException();

@@ -1566,7 +1566,9 @@
         (b2i (dex-if-nez (dex-invoke-virtual in "~Parcel;" "readInt" "()I"))))
       (java-return r)))
   (:method "newArray" "(I)[~ApplicationErrorReport;" (size) (:public)
-    (java-return (dex-new-array "[~ApplicationErrorReport;" size))))
+    (java-return (dex-new-array "[~ApplicationErrorReport;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~ApplicationErrorReport;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~ApplicationErrorReport;"))
 (java-class "Landroid/app/ApplicationExitInfo;"
   (:super "~Object;" :access (:public :final) :source t)
   (:consts ("REASON_UNKNOWN" 0) ("REASON_EXIT_SELF" 1) ("REASON_SIGNALED" 2) ("REASON_LOW_MEMORY" 3)
@@ -2747,7 +2749,9 @@
     (java-return (dex-check-cast "~Notification;"
                    (dex-invoke-virtual in "~Parcel;" "readValue" "(~ClassLoader;)~Object;" 0))))
   (:method "newArray" "(I)[~Notification;" (size) (:public)
-    (java-return (dex-new-array "[~Notification;" size))))
+    (java-return (dex-new-array "[~Notification;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~Notification;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~Notification;"))
 (java-class "~Notification$Action;"
   (:super "~Object;" :interfaces ("~Parcelable;") :access (:public :static) :source t :outer "~Notification;")
   (:consts ("SEMANTIC_ACTION_NONE" 0) ("SEMANTIC_ACTION_REPLY" 1) ("SEMANTIC_ACTION_MARK_AS_READ" 2)
@@ -3834,7 +3838,9 @@
     (java-return (dex-check-cast "~PendingIntent;"
                    (dex-invoke-virtual in "~Parcel;" "readValue" "(~ClassLoader;)~Object;" 0))))
   (:method "newArray" "(I)[~PendingIntent;" (size) (:public)
-    (java-return (dex-new-array "[~PendingIntent;" size))))
+    (java-return (dex-new-array "[~PendingIntent;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~PendingIntent;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~PendingIntent;"))
 (java-class "~Person;"
   (:super "~Object;" :interfaces ("~Parcelable;") :access (:public :final) :source t)
   (:field "name" "~CharSequence;" (:private :final))
@@ -4035,7 +4041,8 @@
       (java-return a)))
   (:method "describeContents" "()I" () (:public) (java-return 0))
   (:method "writeToParcel" "(~Parcel;I)V" (out flags) (:public)
-    (dex-invoke-virtual out "~Parcel;" "writeValue" "(~Object;)V" this)))
+    (dex-invoke-virtual out "~Parcel;" "writeValue" "(~Object;)V" this))
+  (:bridge "clone" "()~Object;" "()~RemoteAction;"))
 (java-class "~RemoteInput;"
   (:super "~Object;" :interfaces ("~Parcelable;") :access (:public :final) :source t)
   (:field "RESULTS_CLIP_LABEL" "~String;" (:public :static :final)

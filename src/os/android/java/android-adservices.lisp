@@ -119,7 +119,9 @@
     (java-return (dex-check-cast "~AdSelectionConfig;"
                    (dex-invoke-virtual in "~Parcel;" "readValue" "(~ClassLoader;)~Object;" 0))))
   (:method "newArray" "(I)[~AdSelectionConfig;" (size) (:public)
-    (java-return (dex-new-array "[~AdSelectionConfig;" size))))
+    (java-return (dex-new-array "[~AdSelectionConfig;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~AdSelectionConfig;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~AdSelectionConfig;"))
 (java-class "~AdSelectionConfig$Builder;"
   (:super "~Object;" :access (:public :static :final) :source t :outer "~AdSelectionConfig;")
   (:field "seller" "~AdTechIdentifier;" (:private))
@@ -261,7 +263,9 @@
   (:method "createFromParcel" "(~Parcel;)~AdData;" (in) (:public)
     (java-return (dex-check-cast "~AdData;"
                    (dex-invoke-virtual in "~Parcel;" "readValue" "(~ClassLoader;)~Object;" 0))))
-  (:method "newArray" "(I)[~AdData;" (size) (:public) (java-return (dex-new-array "[~AdData;" size))))
+  (:method "newArray" "(I)[~AdData;" (size) (:public) (java-return (dex-new-array "[~AdData;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~AdData;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~AdData;"))
 (java-class "~AdData$Builder;"
   (:super "~Object;" :access (:public :static :final) :source t :outer "~AdData;")
   (:field "renderUri" "~Uri;" (:private))
@@ -310,7 +314,9 @@
     (java-return (dex-check-cast "~AdSelectionSignals;"
                    (dex-invoke-virtual in "~Parcel;" "readValue" "(~ClassLoader;)~Object;" 0))))
   (:method "newArray" "(I)[~AdSelectionSignals;" (size) (:public)
-    (java-return (dex-new-array "[~AdSelectionSignals;" size))))
+    (java-return (dex-new-array "[~AdSelectionSignals;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~AdSelectionSignals;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~AdSelectionSignals;"))
 (java-class "~AdTechIdentifier;"
   (:super "~Object;" :interfaces ("~Parcelable;") :access (:public :final) :source t)
   (:field "id" "~String;" (:private :final))
@@ -344,7 +350,9 @@
     (java-return (dex-check-cast "~AdTechIdentifier;"
                    (dex-invoke-virtual in "~Parcel;" "readValue" "(~ClassLoader;)~Object;" 0))))
   (:method "newArray" "(I)[~AdTechIdentifier;" (size) (:public)
-    (java-return (dex-new-array "[~AdTechIdentifier;" size))))
+    (java-return (dex-new-array "[~AdTechIdentifier;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~AdTechIdentifier;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~AdTechIdentifier;"))
 (java-class "~CustomAudience;"
   (:super "~Object;" :interfaces ("~Parcelable;") :access (:public :final) :source t)
   (:field "buyer" "~AdTechIdentifier;" (:private :final))
@@ -392,7 +400,9 @@
     (java-return (dex-check-cast "~CustomAudience;"
                    (dex-invoke-virtual in "~Parcel;" "readValue" "(~ClassLoader;)~Object;" 0))))
   (:method "newArray" "(I)[~CustomAudience;" (size) (:public)
-    (java-return (dex-new-array "[~CustomAudience;" size))))
+    (java-return (dex-new-array "[~CustomAudience;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~CustomAudience;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~CustomAudience;"))
 (java-class "~CustomAudience$Builder;"
   (:super "~Object;" :access (:public :static :final) :source t :outer "~CustomAudience;")
   (:field "buyer" "~AdTechIdentifier;" (:private))
@@ -519,7 +529,9 @@
     (java-return (dex-check-cast "~TrustedBiddingData;"
                    (dex-invoke-virtual in "~Parcel;" "readValue" "(~ClassLoader;)~Object;" 0))))
   (:method "newArray" "(I)[~TrustedBiddingData;" (size) (:public)
-    (java-return (dex-new-array "[~TrustedBiddingData;" size))))
+    (java-return (dex-new-array "[~TrustedBiddingData;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~TrustedBiddingData;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~TrustedBiddingData;"))
 (java-class "~TrustedBiddingData$Builder;"
   (:super "~Object;" :access (:public :static :final) :source t :outer "~TrustedBiddingData;")
   (:field "uri" "~Uri;" (:private))
@@ -656,7 +668,9 @@
     (java-return (dex-check-cast "~WebSourceParams;"
                    (dex-invoke-virtual in "~Parcel;" "readValue" "(~ClassLoader;)~Object;" 0))))
   (:method "newArray" "(I)[~WebSourceParams;" (size) (:public)
-    (java-return (dex-new-array "[~WebSourceParams;" size))))
+    (java-return (dex-new-array "[~WebSourceParams;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~WebSourceParams;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~WebSourceParams;"))
 (java-class "~WebSourceParams$Builder;"
   (:super "~Object;" :access (:public :static :final) :source t :outer "~WebSourceParams;")
   (:field "registrationUri" "~Uri;" (:private :final))
@@ -708,7 +722,9 @@
     (java-return (dex-check-cast "~WebSourceRegistrationRequest;"
                    (dex-invoke-virtual in "~Parcel;" "readValue" "(~ClassLoader;)~Object;" 0))))
   (:method "newArray" "(I)[~WebSourceRegistrationRequest;" (size) (:public)
-    (java-return (dex-new-array "[~WebSourceRegistrationRequest;" size))))
+    (java-return (dex-new-array "[~WebSourceRegistrationRequest;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~WebSourceRegistrationRequest;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~WebSourceRegistrationRequest;"))
 (java-class "~WebSourceRegistrationRequest$Builder;"
   (:super "~Object;" :access (:public :static :final) :source t :outer "~WebSourceRegistrationRequest;")
   (:field "params" "~List;" (:private :final))
@@ -757,7 +773,9 @@
     (java-return (dex-check-cast "~WebTriggerParams;"
                    (dex-invoke-virtual in "~Parcel;" "readValue" "(~ClassLoader;)~Object;" 0))))
   (:method "newArray" "(I)[~WebTriggerParams;" (size) (:public)
-    (java-return (dex-new-array "[~WebTriggerParams;" size))))
+    (java-return (dex-new-array "[~WebTriggerParams;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~WebTriggerParams;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~WebTriggerParams;"))
 (java-class "~WebTriggerParams$Builder;"
   (:super "~Object;" :access (:public :static :final) :source t :outer "~WebTriggerParams;")
   (:field "registrationUri" "~Uri;" (:private :final))
@@ -794,7 +812,9 @@
     (java-return (dex-check-cast "~WebTriggerRegistrationRequest;"
                    (dex-invoke-virtual in "~Parcel;" "readValue" "(~ClassLoader;)~Object;" 0))))
   (:method "newArray" "(I)[~WebTriggerRegistrationRequest;" (size) (:public)
-    (java-return (dex-new-array "[~WebTriggerRegistrationRequest;" size))))
+    (java-return (dex-new-array "[~WebTriggerRegistrationRequest;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~WebTriggerRegistrationRequest;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~WebTriggerRegistrationRequest;"))
 (java-class "Landroid/adservices/measurement/WebTriggerRegistrationRequest$Builder;"
   (:super "~Object;" :access (:public :static :final) :source t :outer "~WebTriggerRegistrationRequest;")
   (:field "params" "~List;" (:private :final))

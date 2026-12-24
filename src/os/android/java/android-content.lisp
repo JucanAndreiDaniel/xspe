@@ -111,7 +111,9 @@
                    (dex-invoke-virtual in "~Parcel;" "readString" "()~String;")
                    (dex-invoke-virtual in "~Parcel;" "readString" "()~String;"))))
   (:method "newArray" "(I)[~AttributionSource;" (size) (:public)
-    (java-return (dex-new-array "[~AttributionSource;" size))))
+    (java-return (dex-new-array "[~AttributionSource;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~AttributionSource;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~AttributionSource;"))
 (java-class "~AttributionSource$Builder;"
   (:super "~Object;" :access (:public :static :final) :source t :outer "~AttributionSource;")
   (:field "uid" "I" (:private :final))
@@ -479,6 +481,8 @@
   (:method "writeToParcel" "(~Parcel;I)V" (out flags) (:public)
     (dex-invoke-virtual out "~Parcel;" "writeString" "(~String;)V" (java-field "pkg"))
     (dex-invoke-virtual out "~Parcel;" "writeString" "(~String;)V" (java-field "cls")))
+  (:bridge "clone" "()~Object;" "()~ComponentName;")
+  (:bridge "compareTo" "(~Object;)I" "(~ComponentName;)I")
   (:method "<clinit>" "()V" () (:static :constructor)
     (java-sput "CREATOR" (java-new "~ComponentName$1;" "()V"))))
 (java-class "~ComponentName$1;"
@@ -489,7 +493,9 @@
                    (dex-invoke-virtual in "~Parcel;" "readString" "()~String;")
                    (dex-invoke-virtual in "~Parcel;" "readString" "()~String;"))))
   (:method "newArray" "(I)[~ComponentName;" (size) (:public)
-    (java-return (dex-new-array "[~ComponentName;" size))))
+    (java-return (dex-new-array "[~ComponentName;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~ComponentName;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~ComponentName;"))
 (java-class "~ContentProvider;"
   (:super "~Object;" :interfaces ("~ComponentCallbacks2;") :access (:public :abstract) :source t)
   (:field "context" "~Context;" (:private))
@@ -2076,14 +2082,18 @@
         (dex-invoke-virtual in "~Parcel;" "readString" "()~String;"))
       (java-return r)))
   (:method "newArray" "(I)[~Intent$ShortcutIconResource;" (size) (:public)
-    (java-return (dex-new-array "[~Intent$ShortcutIconResource;" size))))
+    (java-return (dex-new-array "[~Intent$ShortcutIconResource;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~Intent$ShortcutIconResource;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~Intent$ShortcutIconResource;"))
 (java-class "~Intent$1;"
   (:super "~Object;" :interfaces ("~Parcelable$Creator;") :source t)
   (:super-init "()V" () (:constructor))
   (:method "createFromParcel" "(~Parcel;)~Intent;" (in) (:public)
     (java-return (dex-check-cast "~Intent;"
                    (dex-invoke-virtual in "~Parcel;" "readValue" "(~ClassLoader;)~Object;" 0))))
-  (:method "newArray" "(I)[~Intent;" (size) (:public) (java-return (dex-new-array "[~Intent;" size))))
+  (:method "newArray" "(I)[~Intent;" (size) (:public) (java-return (dex-new-array "[~Intent;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~Intent;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~Intent;"))
 (java-class "~IntentFilter;"
   (:super "~Object;" :interfaces ("~Parcelable;") :access (:public) :source t)
   (:consts ("SYSTEM_HIGH_PRIORITY" 1000) ("SYSTEM_LOW_PRIORITY" -1000) ("MATCH_CATEGORY_EMPTY" 1048576)
@@ -2599,7 +2609,9 @@
     (java-return (dex-check-cast "~PackageInstaller$SessionInfo;"
                    (dex-invoke-virtual in "~Parcel;" "readValue" "(~ClassLoader;)~Object;" 0))))
   (:method "newArray" "(I)[~PackageInstaller$SessionInfo;" (size) (:public)
-    (java-return (dex-new-array "[~PackageInstaller$SessionInfo;" size))))
+    (java-return (dex-new-array "[~PackageInstaller$SessionInfo;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~PackageInstaller$SessionInfo;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~PackageInstaller$SessionInfo;"))
 (java-class "~PackageItemInfo;"
   (:super "~Object;" :access (:public) :source t)
   (:fields "~String;" (:public) "name" "packageName")
@@ -3056,7 +3068,9 @@
     (java-return (dex-check-cast "~ShortcutInfo;"
                    (dex-invoke-virtual source "~Parcel;" "readValue" "(~ClassLoader;)~Object;" 0))))
   (:method "newArray" "(I)[~ShortcutInfo;" (size) (:public)
-    (java-return (dex-new-array "[~ShortcutInfo;" size))))
+    (java-return (dex-new-array "[~ShortcutInfo;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~ShortcutInfo;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~ShortcutInfo;"))
 (java-class "~ShortcutInfo$Builder;"
   (:super "~Object;" :access (:public :static) :source t :outer "~ShortcutInfo;")
   (:field "info" "~ShortcutInfo;" (:private :final))
@@ -4060,7 +4074,8 @@
                    ("I" (java-field "screenWidthDp")) "x" ("I" (java-field "screenHeightDp")) "dp "
                    ("I" (java-field "densityDpi")) "dpi uiMode=0x"
                    ("~String;" (dex-invoke-static "~Integer;" "toHexString" "(I)~String;"
-                                 (java-field "uiMode"))) " orientation=" ("I" (java-field "orientation")) "}"))))
+                                 (java-field "uiMode"))) " orientation=" ("I" (java-field "orientation")) "}")))
+  (:bridge "compareTo" "(~Object;)I" "(~Configuration;)I"))
 (java-class "~Resources;"
   (:super "~Object;" :access (:public) :source t)
   (:const "ID_NULL" 0)

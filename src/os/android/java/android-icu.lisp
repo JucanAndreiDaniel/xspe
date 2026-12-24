@@ -581,6 +581,7 @@
   (:method "compareTo" "(~ULocale;)I" (other) (:public)
     (java-return (dex-invoke-virtual (java-self "toString" this) "~String;" "compareTo" "(~String;)I"
                    (java-self "toString" other))))
+  (:bridge "compareTo" "(~Object;)I" "(~ULocale;)I")
   (:method "<clinit>" "()V" () (:static :constructor)
     (java-sput "LIKELY" (dex-invoke-static "~Map;" "ofEntries" "([~Map$Entry;)~Map;"
                           (java-array "[~Map$Entry;"

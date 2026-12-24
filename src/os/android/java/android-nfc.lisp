@@ -79,7 +79,9 @@
   (:method "createFromParcel" "(~Parcel;)~Tag;" (in) (:public)
     (java-return (dex-check-cast "~Tag;" (dex-invoke-virtual in "~Parcel;" "readValue"
                                            "(Ljava/lang/ClassLoader;)~Object;" 0))))
-  (:method "newArray" "(I)[~Tag;" (size) (:public) (java-return (dex-new-array "[~Tag;" size))))
+  (:method "newArray" "(I)[~Tag;" (size) (:public) (java-return (dex-new-array "[~Tag;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~Tag;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~Tag;"))
 (java-class "~NfcA;"
   (:super "~Object;" :interfaces ("Ljava/io/Closeable;") :access (:public :final) :source t)
   (:field "tag" "~Tag;" (:private :final))

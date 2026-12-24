@@ -278,7 +278,9 @@
     (java-return (dex-check-cast "~LinkProperties;"
                    (dex-invoke-virtual in "~Parcel;" "readValue" "(~ClassLoader;)~Object;" 0))))
   (:method "newArray" "(I)[~LinkProperties;" (size) (:public)
-    (java-return (dex-new-array "[~LinkProperties;" size))))
+    (java-return (dex-new-array "[~LinkProperties;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~LinkProperties;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~LinkProperties;"))
 (java-class "~Network;"
   (:super "~Object;" :interfaces ("~Parcelable;") :access (:public) :source t)
   (:field "HOST" "~Network;" (:public :static :final))
@@ -698,6 +700,7 @@
               (dex-invoke-virtual out "~ByteArrayOutputStream;" "write" "([BII)V" b 0 (dex-array-length b))))))
       (java-return (dex-invoke-virtual out "~ByteArrayOutputStream;" "toString" "(~Charset;)~String;"
                      (dex-sget-object "~StandardCharsets;" "UTF_8" "~Charset;")))))
+  (:bridge "compareTo" "(~Object;)I" "(~Uri;)I")
   (:method "<clinit>" "()V" () (:static :constructor)
     (dex-sput-object :self "EMPTY" :self (java-new "~Uri$StringUri;" "(~String;)V" (dex-const-string "")))
     (java-sput "CREATOR" (java-new "~Uri$1;" "()V"))))
@@ -707,7 +710,9 @@
   (:method "createFromParcel" "(~Parcel;)~Uri;" (in) (:public)
     (let ((s (dex-invoke-virtual in "~Parcel;" "readString" "()~String;")))
       (java-return (if (dex-if-nez s) (dex-invoke-static "~Uri;" "parse" "(~String;)~Uri;" s) 0))))
-  (:method "newArray" "(I)[~Uri;" (size) (:public) (java-return (dex-new-array "[~Uri;" size))))
+  (:method "newArray" "(I)[~Uri;" (size) (:public) (java-return (dex-new-array "[~Uri;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~Uri;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~Uri;"))
 (java-class "~Uri$StringUri;"
   (:super "~Uri;" :access (:private :static :final) :source t :outer "~Uri;")
   (:field "s" "~String;" (:private :final))
@@ -860,7 +865,9 @@
           (java-self "getEncodedSchemeSpecificPart" this)))
       (java-return (dex-invoke-virtual b "~Uri$Builder;" "encodedFragment" "(~String;)~Uri$Builder;"
                      (java-self "getEncodedFragment" this)))))
-  (:get "toString" "s"))
+  (:get "toString" "s")
+  (:method "compareTo" "(~Object;)I" (a0) (:public :bridge :synthetic)
+    (java-return (dex-invoke-super this "~Uri;" "compareTo" "(~Uri;)I" (dex-check-cast "~Uri;" a0)))))
 (java-class "~Uri$Builder;"
   (:super "~Object;" :access (:public :static :final) :source t :outer "~Uri;")
   (:fields "~String;" (:private) "scheme" "authority" "path" "query" "fragment" "opaque")
@@ -1338,7 +1345,9 @@
     (java-return (dex-check-cast "~NsdServiceInfo;"
                    (dex-invoke-virtual in "~Parcel;" "readValue" "(~ClassLoader;)~Object;" 0))))
   (:method "newArray" "(I)[~NsdServiceInfo;" (size) (:public)
-    (java-return (dex-new-array "[~NsdServiceInfo;" size))))
+    (java-return (dex-new-array "[~NsdServiceInfo;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~NsdServiceInfo;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~NsdServiceInfo;"))
 (java-class "~SSLSockets;"
   (:super "~Object;" :access (:public) :source t)
   (:super-init "()V" () (:private :constructor))
@@ -1373,7 +1382,9 @@
   (:super-init "()V" () (:constructor))
   (:method "createFromParcel" "(~Parcel;)~WifiInfo;" (in) (:public)
     (java-return (java-new "~WifiInfo;" "()V")))
-  (:method "newArray" "(I)[~WifiInfo;" (size) (:public) (java-return (dex-new-array "[~WifiInfo;" size))))
+  (:method "newArray" "(I)[~WifiInfo;" (size) (:public) (java-return (dex-new-array "[~WifiInfo;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~WifiInfo;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~WifiInfo;"))
 (java-class "~WifiManager;"
   (:super "~Object;" :access (:public) :source t)
   (:consts ("WIFI_STATE_DISABLING" 0) ("WIFI_STATE_DISABLED" 1) ("WIFI_STATE_ENABLING" 2)

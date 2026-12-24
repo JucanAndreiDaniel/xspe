@@ -684,6 +684,33 @@
                         (progn (setq c (dex-check-cast "Lp/C;" %object-1)) t))))))))))
 
 ;;; The comparison itself: only the number of a made name may differ, and only where both name the same binding.
+;;; a bridge calls the class's own method of the same name and another descriptor
+
+(java-check
+  '(java-class "Lp/Key;"
+     (:super "Ljava/lang/Object;" :interfaces ("Ljava/lang/Comparable;"))
+     (:method "compareTo" "(Lp/Key;)I" (o) (:public) (java-return 0))
+     (:bridge "compareTo" "(Ljava/lang/Object;)I" "(Lp/Key;)I")
+     (:bridge "put" "(J[Ljava/lang/Object;)V" "(J[Lp/Key;)V" (:protected :bridge :synthetic))
+     (:bridge-i "get" "()Ljava/lang/Object;" "()Lp/Key;")
+     (:method "again" "()I" () () (java-return (java-self "compareTo" this this))))
+  '((defjava-class "Lp/Key;" :super "Ljava/lang/Object;" :interfaces ("Ljava/lang/Comparable;"))
+    (defjava "Lp/Key;" "compareTo" "(Lp/Key;)I" :ret :jint :args ((o :jobject)) :access (:public)
+      (block method (return-from method 0)))
+    (defjava "Lp/Key;" "compareTo" "(Ljava/lang/Object;)I" :ret :jint :args ((a0 :jobject))
+      :access (:public :bridge :synthetic)
+      (block method
+        (return-from method
+          (dex-invoke-virtual this "Lp/Key;" "compareTo" "(Lp/Key;)I" (dex-check-cast "Lp/Key;" a0)))))
+    (defjava "Lp/Key;" "put" "(J[Ljava/lang/Object;)V" :ret :void :args ((a0 :jlong) (a1 :jarray))
+      :access (:protected :bridge :synthetic)
+      (block method
+        (dex-invoke-virtual this "Lp/Key;" "put" "(J[Lp/Key;)V" a0 (dex-check-cast "[Lp/Key;" a1))))
+    (defjava "Lp/Key;" "get" "()Ljava/lang/Object;" :ret :jobject :args () :access (:public :bridge :synthetic)
+      (block method (return-from method (dex-invoke-interface this "Lp/Key;" "get" "()Lp/Key;"))))
+    (defjava "Lp/Key;" "again" "()I" :ret :jint :args ()
+      (block method (return-from method (dex-invoke-virtual this "Lp/Key;" "compareTo" "(Lp/Key;)I" this))))))
+
 (java-check-differ "a variable" '(f x) '(f y))
 (java-check-differ "an instruction" '(dex-iget-object this "La;" "f" "La;") '(dex-iget this "La;" "f" "La;"))
 (java-check-differ "a form more" '(progn (f) (g)) '(progn (f)))

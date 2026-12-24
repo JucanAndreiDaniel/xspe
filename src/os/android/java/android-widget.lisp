@@ -434,7 +434,11 @@
   (:set "setSelectedChildViewEnabled" "selectedChildViewEnabled" selected-child-view-enabled)
   (:method "layoutChildren" "()V" () (:protected) (dex-invoke-virtual this :self "requestLayout" "()V"))
   (:method "getAccessibilityClassName" "()~CharSequence;" () (:public)
-    (java-return (dex-invoke-virtual (dex-const-class :self) "~Class;" "getName" "()~String;"))))
+    (java-return (dex-invoke-virtual (dex-const-class :self) "~Class;" "getName" "()~String;")))
+  (:bridge "getAdapter" "()~Adapter;" "()~ListAdapter;")
+  (:bridge "setAdapter" "(~Adapter;)V" "(~ListAdapter;)V")
+  (:bridge "generateLayoutParams" "(~AttributeSet;)~ViewGroup$LayoutParams;"
+    "(~AttributeSet;)~AbsListView$LayoutParams;"))
 (java-class "~AbsListView$1;"
   (:super "~DataSetObserver;" :source t)
   (:field "this$0" "~AbsListView;" (:final :synthetic))
@@ -770,7 +774,9 @@
           (dex-invoke-virtual this :self "setSelection" "(I)V"
             (dex-iget s "~AbsSpinner$SavedState;" "position" "I"))))))
   (:method "getAccessibilityClassName" "()~CharSequence;" () (:public)
-    (java-return (dex-invoke-virtual (dex-const-class :self) "~Class;" "getName" "()~String;"))))
+    (java-return (dex-invoke-virtual (dex-const-class :self) "~Class;" "getName" "()~String;")))
+  (:bridge "getAdapter" "()~Adapter;" "()~SpinnerAdapter;")
+  (:bridge "setAdapter" "(~Adapter;)V" "(~SpinnerAdapter;)V"))
 (java-class "~AbsSpinner$1;"
   (:super "~DataSetObserver;" :source t)
   (:field "this$0" "~AbsSpinner;" (:final :synthetic))
@@ -802,7 +808,9 @@
   (:method "createFromParcel" "(~Parcel;)~AbsSpinner$SavedState;" (in) (:public)
     (java-return (java-new "~AbsSpinner$SavedState;" "(~Parcel;)V" in)))
   (:method "newArray" "(I)[~AbsSpinner$SavedState;" (size) (:public)
-    (java-return (dex-new-array "[~AbsSpinner$SavedState;" size))))
+    (java-return (dex-new-array "[~AbsSpinner$SavedState;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~AbsSpinner$SavedState;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~AbsSpinner$SavedState;"))
 (java-class "~Adapter;"
   (:super "~Object;" :access (:public :abstract :interface) :source t)
   (:consts ("IGNORE_ITEM_VIEW_TYPE" -1) ("NO_SELECTION" -2147483648))
@@ -2142,7 +2150,8 @@
         (dex-invoke-static "~Selection;" "setSelection" "(~Spannable;II)V" e
           (if (dex-if-ltz start) index start) index))))
   (:method "getAccessibilityClassName" "()~CharSequence;" () (:public)
-    (java-return (dex-invoke-virtual (dex-const-class :self) "~Class;" "getName" "()~String;"))))
+    (java-return (dex-invoke-virtual (dex-const-class :self) "~Class;" "getName" "()~String;")))
+  (:bridge "getText" "()~CharSequence;" "()~Editable;"))
 (java-class "Landroid/widget/ExpandableListView;"
   (:super "~ListView;" :access (:public) :source t)
   (:consts ("PACKED_POSITION_TYPE_GROUP" 0) ("PACKED_POSITION_TYPE_CHILD" 1) ("PACKED_POSITION_TYPE_NULL" 2))
@@ -2488,7 +2497,11 @@
     (java-return (dex-invoke-virtual this :self "getHeight" "()I")))
   (:method "onFinishInflate" "()V" () (:protected))
   (:method "getAccessibilityClassName" "()~CharSequence;" () (:public)
-    (java-return (dex-invoke-virtual (dex-const-class :self) "~Class;" "getName" "()~String;"))))
+    (java-return (dex-invoke-virtual (dex-const-class :self) "~Class;" "getName" "()~String;")))
+  (:bridge "generateDefaultLayoutParams" "()~ViewGroup$LayoutParams;" "()~FrameLayout$LayoutParams;"
+    (:protected :bridge :synthetic))
+  (:bridge "generateLayoutParams" "(~AttributeSet;)~ViewGroup$LayoutParams;"
+    "(~AttributeSet;)~FrameLayout$LayoutParams;"))
 (java-class "~FrameLayout$LayoutParams;"
   (:super "~ViewGroup$MarginLayoutParams;" :access (:public :static) :source t :outer "~FrameLayout;")
   (:const "UNSPECIFIED_GRAVITY" -1)
@@ -3759,7 +3772,11 @@
                                       (dex-add-int y h)))))))))))))))))))
   (:method "shouldDelayChildPressedState" "()Z" () (:public) (java-return 0))
   (:method "getAccessibilityClassName" "()~CharSequence;" () (:public)
-    (java-return (dex-invoke-virtual (dex-const-class :self) "~Class;" "getName" "()~String;"))))
+    (java-return (dex-invoke-virtual (dex-const-class :self) "~Class;" "getName" "()~String;")))
+  (:bridge "generateDefaultLayoutParams" "()~ViewGroup$LayoutParams;" "()~LinearLayout$LayoutParams;"
+    (:protected :bridge :synthetic))
+  (:bridge "generateLayoutParams" "(~AttributeSet;)~ViewGroup$LayoutParams;"
+    "(~AttributeSet;)~LinearLayout$LayoutParams;"))
 (java-class "~LinearLayout$LayoutParams;"
   (:super "~ViewGroup$MarginLayoutParams;" :access (:public :static) :source t :outer "~LinearLayout;")
   (:field "weight" "F" (:public))
@@ -4356,7 +4373,9 @@
             (dex-add-int y (java-field "dividerHeight")))
           (dex-invoke-virtual (java-field "divider") "~Drawable;" "draw" "(~Canvas;)V" canvas)))))
   (:method "getAccessibilityClassName" "()~CharSequence;" () (:public)
-    (java-return (dex-invoke-virtual (dex-const-class :self) "~Class;" "getName" "()~String;"))))
+    (java-return (dex-invoke-virtual (dex-const-class :self) "~Class;" "getName" "()~String;")))
+  (:bridge "getAdapter" "()~Adapter;" "()~ListAdapter;")
+  (:bridge "setAdapter" "(~Adapter;)V" "(~ListAdapter;)V"))
 (java-class "~ListView$FixedViewInfo;"
   (:super "~Object;" :access (:public) :source t :outer "~ListView;")
   (:field "this$0" "~ListView;" (:final :synthetic))
@@ -5989,6 +6008,8 @@
               (dex-iget lp "~RelativeLayout$LayoutParams;" "bottom" "I")))))))
   (:method "getAccessibilityClassName" "()~CharSequence;" () (:public)
     (java-return (dex-invoke-virtual (dex-const-class :self) "~Class;" "getName" "()~String;")))
+  (:bridge "generateLayoutParams" "(~AttributeSet;)~ViewGroup$LayoutParams;"
+    "(~AttributeSet;)~RelativeLayout$LayoutParams;")
   (:method "<clinit>" "()V" () (:static :constructor)
     (java-sput "RULE_ATTRS" (java-array "[~String;" (dex-const-string "layout_toLeftOf")
                               (dex-const-string "layout_toRightOf") (dex-const-string "layout_above")
@@ -6217,6 +6238,7 @@
   (:method "writeToParcel" "(~Parcel;I)V" (dest flags) (:public)
     (dex-invoke-virtual dest "~Parcel;" "writeString" "(~String;)V" (java-field "packageName"))
     (dex-invoke-virtual dest "~Parcel;" "writeInt" "(I)V" (java-field "layoutId")))
+  (:bridge "clone" "()~Object;" "()~RemoteViews;")
   (:method "<clinit>" "()V" () (:static :constructor)
     (java-sput "CREATOR" (java-new "~RemoteViews$1;" "()V")))
   (:method "lambda$add$0" "(I~Consumer;~View;~Context;)V" (view-id action root context)
@@ -6375,7 +6397,9 @@
   (:method "createFromParcel" "(~Parcel;)~RemoteViews;" (parcel) (:public)
     (java-return (java-new "~RemoteViews;" "(~Parcel;)V" parcel)))
   (:method "newArray" "(I)[~RemoteViews;" (size) (:public)
-    (java-return (dex-new-array "[~RemoteViews;" size))))
+    (java-return (dex-new-array "[~RemoteViews;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~RemoteViews;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~RemoteViews;"))
 (java-class "~RemoteViewsService;"
   (:super "~Service;" :access (:public :abstract) :source t)
   (:super-init "()V" ())
@@ -7368,7 +7392,8 @@
                                  (dex-invoke-virtual this :self "getPaddingBottom" "()I")) h) 2))))
                   (dex-invoke-virtual v "~View;" "layout" "(IIII)V" x y (dex-add-int x w) (dex-add-int y h))))))))))
   (:method "getAccessibilityClassName" "()~CharSequence;" () (:public)
-    (java-return (dex-invoke-virtual (dex-const-class :self) "~Class;" "getName" "()~String;"))))
+    (java-return (dex-invoke-virtual (dex-const-class :self) "~Class;" "getName" "()~String;")))
+  (:bridge "setAdapter" "(~Adapter;)V" "(~SpinnerAdapter;)V"))
 (java-class "~SpinnerAdapter;"
   (:super "~Object;" :interfaces ("~Adapter;") :access (:public :abstract :interface) :source t)
   (:method "getDropDownView" "(I~View;~ViewGroup;)~View;" (position convert-view parent) (:public :abstract)))
@@ -7740,7 +7765,9 @@
   (:method "createFromParcel" "(~Parcel;)~TabHost$SavedState;" (in) (:public)
     (java-return (java-new "~TabHost$SavedState;" "(~Parcel;)V" in)))
   (:method "newArray" "(I)[~TabHost$SavedState;" (size) (:public)
-    (java-return (dex-new-array "[~TabHost$SavedState;" size))))
+    (java-return (dex-new-array "[~TabHost$SavedState;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~TabHost$SavedState;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~TabHost$SavedState;"))
 (java-class "~TabWidget;"
   (:super "~LinearLayout;" :access (:public) :source t)
   (:field "selectedTab" "I" (:private))

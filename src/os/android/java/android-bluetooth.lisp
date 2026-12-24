@@ -45,7 +45,9 @@
     (java-return (dex-check-cast "~BluetoothDevice;"
                    (dex-invoke-virtual in "~Parcel;" "readValue" "(Ljava/lang/ClassLoader;)~Object;" 0))))
   (:method "newArray" "(I)[~BluetoothDevice;" (size) (:public)
-    (java-return (dex-new-array "[~BluetoothDevice;" size))))
+    (java-return (dex-new-array "[~BluetoothDevice;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~BluetoothDevice;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~BluetoothDevice;"))
 (java-class "Landroid/bluetooth/BluetoothManager;"
   (:super "~Object;" :access (:public :final) :source t)
   (:super-init "()V" () (:private :constructor))

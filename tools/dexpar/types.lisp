@@ -8,7 +8,7 @@
 
 (defstruct cls
   name bin kind mods tparams super ifaces fields methods classes encl nest source file ast pkg env
-  (state 0) outer captures (lambdas 0) extra line)
+  (state 0) outer captures (lambdas 0) extra line (bridges :none))
 (defstruct mth name cls mods tparams params ret varargs ast line)
 (defstruct fld name cls mods type (const :none) ast enumc env)
 (defstruct lv name type ast cls init env) ; cls: the class whose body it is in; init, env: a final one's value

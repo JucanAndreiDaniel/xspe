@@ -31,8 +31,8 @@
                ((string= desc "Ljava/lang/Class;") :jclass)
                (t :jobject)))))
 
-  (defun java-sig-types (sig)
-    "The kinds of a method descriptor's parameters, and after them its return type's."
+  (defun java-sig-descs (sig)
+    "The type descriptors of a method descriptor's parameters, and after them its return type's."
     (let ((i 1) (n (length sig)) (out nil))
       (loop while (< i n) do
         (if (char= (char sig i) #\))
@@ -40,9 +40,19 @@
             (let ((j i))
               (loop while (char= (char sig j) #\[) do (setq j (+ j 1)))
               (when (char= (char sig j) #\L) (setq j (position #\; sig :start j)))
-              (push (java-type (subseq sig i (+ j 1))) out)
+              (push (subseq sig i (+ j 1)) out)
               (setq i (+ j 1)))))
       (nreverse out)))
+
+  (defun java-sig-types (sig)
+    "The kinds of a method descriptor's parameters, and after them its return type's."
+    (mapcar #'java-type (java-sig-descs sig)))
+
+  (defun java-stub-args (types)
+    "a0, a1, ... for each of TYPES but the last, a method's return type."
+    (let ((i -1))
+      (mapcar (lambda (k) (declare (ignore k)) (setq i (+ i 1)) (intern (format nil "A~D" i) :os.android))
+              (butlast types))))
 
   (defun java-op (op desc)
     "OP (dex-iget, dex-aput, ...) with the suffix the instruction has for a value of type DESC."
@@ -101,10 +111,10 @@
         (when (eq (car m) :field) (push (list (cadr m) (caddr m)) out)))))
 
   (defun java-methods-of (members)
-    "(NAME TYPE ACCESS) of each method of MEMBERS."
+    "(NAME TYPE ACCESS) of each method of MEMBERS but the bridges, which the short forms never mean."
     (let ((out nil))
       (dolist (m members (nreverse out))
-        (unless (eq (car m) :field)
+        (unless (or (eq (car m) :field) (member :bridge (nth 4 m)))
           (push (list (cadr m) (caddr m) (nth 4 m)) out)))))
 
   (defun java-type-of (fields name)
@@ -155,7 +165,9 @@
   (:set NAME FIELD ARG [ACCESS])                 the setter of FIELD
   (:super-init TYPE ARGS [ACCESS])               the constructor that only calls SUPER's of the same TYPE
   (:delegate NAME TYPE ARGS FIELD [ACCESS])      NAME called on FIELD's object; :delegate-i, an interface's
-  (:stub NAME TYPE [ACCESS])                     a :todo whose arguments are a0, a1, ..."
+  (:stub NAME TYPE [ACCESS])                     a :todo whose arguments are a0, a1, ...
+  (:bridge NAME TYPE TO [ACCESS])                the bridge of TYPE that calls this class's NAME of the type TO, its
+                                                 arguments a0, a1, ... cast; :bridge-i, an interface's"
     (let ((fields (java-fields-of (java-plain-fields desc members))) (out nil))
       (dolist (m members (nreverse out))
         (case (car m)
@@ -202,12 +214,16 @@
                      out))))
           (:stub
            (destructuring-bind (name type &optional access) (cdr m)
-             (let ((i -1))
-               (push (list :todo name type
-                           (mapcar (lambda (k) (declare (ignore k)) (setq i (+ i 1))
-                                     (intern (format nil "A~D" i) :os.android))
-                                   (butlast (java-sig-types (java-name type imports))))
-                           access)
+             (push (list :todo name type (java-stub-args (java-sig-descs (java-name type imports))) access) out)))
+          ((:bridge :bridge-i)
+           (destructuring-bind (name type to &optional (access '(:public :bridge :synthetic))) (cdr m)
+             (let* ((from (java-sig-descs (java-name type imports)))
+                    (args (java-stub-args from))
+                    (call `(,(if (eq (car m) :bridge) 'dex-invoke-virtual 'dex-invoke-interface) this :self ,name ,to
+                            ,@(mapcar (lambda (a d as) (if (string= d as) a `(dex-check-cast ,as ,a)))
+                                      args from (java-sig-descs (java-name to imports))))))
+               (push (java-accessor name type args access
+                                    (list (if (string= (car (last from)) "V") call `(java-return ,call))))
                      out))))
           (t (push m out))))))
 

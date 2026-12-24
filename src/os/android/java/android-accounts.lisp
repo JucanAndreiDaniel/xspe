@@ -54,7 +54,9 @@
   (:super-init "()V" () (:constructor))
   (:method "createFromParcel" "(~Parcel;)~Account;" (in) (:public)
     (java-return (java-new "~Account;" "(~Parcel;)V" in)))
-  (:method "newArray" "(I)[~Account;" (size) (:public) (java-return (dex-new-array "[~Account;" size))))
+  (:method "newArray" "(I)[~Account;" (size) (:public) (java-return (dex-new-array "[~Account;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~Account;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~Account;"))
 (java-class "~AccountManager;"
   (:super "~Object;" :access (:public) :source t)
   (:field "KEY_ACCOUNT_NAME" "~String;" (:public :static :final) (dex-const-string "authAccount"))

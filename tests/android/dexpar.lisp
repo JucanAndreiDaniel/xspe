@@ -675,6 +675,70 @@ class Least {
       (dolist (e says)
         (check (search e flat) (format nil "~A: no ~A" name e))))))
 
+;;;; ---- bridge methods [JLS21] 15.12.4.5: javac's own for these sources, no more and no fewer ----
+
+(defparameter *base*
+  "package a;
+class Hidden { public int shown() { return 1; } public final int last() { return 2; } int own() { return 3; } }
+public class Base<T> extends Hidden {
+    protected T val(T t) { return t; }
+    T pack(T t) { return t; }
+    public Object made(long l, T[] t) { return null; }
+}
+")
+(defparameter *sub*
+  "package b;
+import java.util.function.Supplier;
+class Sub extends a.Base<String> implements Comparable<Sub> {
+    protected String val(String t) { return t; }
+    String pack(String t) { return t; }
+    public String made(long l, String[] t) { return null; }
+    public int compareTo(Sub o) { return 0; }
+    static class Inner extends Sub { public int compareTo(Sub o) { return 1; } }
+    interface Num extends Supplier<Number> { Number get(); }
+    static class Word { public int compareTo(Word o) { return 0; } }
+    static class Late extends Word implements Comparable<Word> { }
+    enum Unit implements Supplier<String> { ONE; public String get() { return \"one\"; } }
+    java.util.Comparator<String> diamond() {
+        return new java.util.Comparator<>() { public int compare(String a, String b) { return 0; } };
+    }
+}
+class Far extends Sub { public int compareTo(Sub o) { return 2; } }
+")
+;; the class, the name with its descriptor, the access, the call, the class called and the descriptor there. Sub has none
+;; of pack, whose access is a's package. Inner, which stands in its superclass, has val and made again, and Far has not
+(defparameter *bridges-say*
+  '("La/Base; shown()I public super La/Hidden;()I"
+    "Lb/Far; compareTo(Ljava/lang/Object;)I public virtual :self(Lb/Sub;)I"
+    "Lb/Sub$1; compare(Ljava/lang/Object;Ljava/lang/Object;)I public virtual :self(Ljava/lang/String;Ljava/lang/String;)I"
+    "Lb/Sub$Inner; compareTo(Ljava/lang/Object;)I public virtual :self(Lb/Sub;)I"
+    "Lb/Sub$Inner; made(J[Ljava/lang/Object;)Ljava/lang/Object; public super Lb/Sub;(J[Ljava/lang/String;)Ljava/lang/String;"
+    "Lb/Sub$Inner; val(Ljava/lang/Object;)Ljava/lang/Object; protected super Lb/Sub;(Ljava/lang/String;)Ljava/lang/String;"
+    "Lb/Sub$Late; compareTo(Ljava/lang/Object;)I public super Lb/Sub$Word;(Lb/Sub$Word;)I"
+    "Lb/Sub$Num; get()Ljava/lang/Object; public interface :self()Ljava/lang/Number;"
+    "Lb/Sub$Unit; get()Ljava/lang/Object; public virtual :self()Ljava/lang/String;"
+    "Lb/Sub; compareTo(Ljava/lang/Object;)I public virtual :self(Lb/Sub;)I"
+    "Lb/Sub; made(J[Ljava/lang/Object;)Ljava/lang/Object; public virtual :self(J[Ljava/lang/String;)Ljava/lang/String;"
+    "Lb/Sub; val(Ljava/lang/Object;)Ljava/lang/Object; protected virtual :self(Ljava/lang/String;)Ljava/lang/String;"))
+
+(defun bridges-test ()
+  (let ((out nil)
+        (libs (lower-classes (compile-units (list (cons "a/Base.java" (parse-string *base* "a/Base.java"))
+                                                  (cons "b/Sub.java" (parse-string *sub* "b/Sub.java")))))))
+    (dolist (lib libs)
+      (dolist (form (cdr lib))
+        (dolist (m (cdddr form))
+          (when (bridge-p m)
+            (let* ((body (nth 5 m)) (call (if (equal (car body) "java-return") (cadr body) body)))
+              (when (equal (car call) "dex-check-cast") (setq call (caddr call)))
+              (check (equal (cdr (nth 4 m)) '(":bridge" ":synthetic")) (format nil "the flags of ~A" (cadr m)))
+              (push (format nil "~A ~A~A ~A ~A ~A~A" (unq (cadr form)) (unq (cadr m)) (unq (caddr m))
+                            (subseq (car (nth 4 m)) 1) (subseq (car call) (length "dex-invoke-"))
+                            (if (equal (caddr call) ":self") ":self" (unq (caddr call))) (unq (nth 4 call)))
+                    out))))))
+    (setq out (sort out #'string<))
+    (check (equal out *bridges-say*) (format nil "bridges: ~{~%  ~A~}" out))))
+
 ;;;; ---- the shapes: a class with each in it ----
 
 (defparameter *long*
@@ -697,6 +761,15 @@ class Least {
     (java-return (dex-invoke-virtual (java-field \"that\" \"Lp/q/Box;\") \"Lp/q/Box;\" \"size\" \"(I)I\" n)))
   (:method \"run\" \"()V\" () (:public)
     (dex-invoke-interface (java-field \"that\" \"Lp/q/Box;\") \"Lp/q/Box;\" \"run\" \"()V\"))
+  (:method \"size\" \"(J)Ljava/lang/Object;\" (a0) (:public :bridge :synthetic)
+    (java-return (dex-invoke-virtual this :self \"size\" \"(J)Ljava/lang/String;\" a0)))
+  (:method \"take\" \"(Ljava/lang/Object;J[Ljava/lang/Object;)V\" (a0 a1 a2) (:protected :bridge :synthetic)
+    (dex-invoke-virtual this :self \"take\" \"(Lp/q/Box;J[Lp/q/Box;)V\" (dex-check-cast \"Lp/q/Box;\" a0) a1
+      (dex-check-cast \"[Lp/q/Box;\" a2)))
+  (:method \"get\" \"()Ljava/lang/Object;\" () (:public :bridge :synthetic)
+    (java-return (dex-invoke-interface this :self \"get\" \"()Lp/q/Box;\")))
+  (:method \"far\" \"(Ljava/lang/Object;)I\" (a0) (:public :bridge :synthetic)
+    (java-return (dex-invoke-super this \"Lp/q/Base;\" \"far\" \"(Lp/q/Box;)I\" (dex-check-cast \"Lp/q/Box;\" a0))))
   (:method \"use\" \"(Ljava/lang/Object;)V\" (o) (:public :static)
     (let ((c (dex-sget :self \"count\" \"I\")))
       (dex-sput :self \"count\" \"I\" (dex-add-int c 1))
@@ -728,6 +801,7 @@ class Least {
 (defparameter *short-says*
   '("(java-imports" ":source t" "(:consts" "(:sconsts" "(:fields" "(:super-init" "(:get " "(:set " "(:delegate "
     "(:delegate-i " "(java-sget " "(java-sput " "(java-static " "(java-self " "(:stub " "(:enums" "(:enum-methods"
+    "(:bridge " "(:bridge-i "
     "~Box;"))
 
 (defun replace-once (text old new)
@@ -836,6 +910,7 @@ class " (car c) " { " (cdr c) " }") path))))
 (fix-test "supers" (list (cons "u/Out.java" *supers*)) *supers-say*)
 (fix-test "access" (list (cons "a/Own.java" *private*) (cons "b/Use.java" *other*)) *access-say*)
 (fix-test "least" (list (cons "m/Least.java" *least*)) *least-say*)
+(bridges-test)
 (shapes-test)
 (refusals-test)
 (format t "dexpar: ~D failures~%" *failures*)

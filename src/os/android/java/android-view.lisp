@@ -2017,7 +2017,9 @@
       (dex-iput-object k "~KeyEvent;" "characters" "~String;"
         (dex-invoke-virtual in "~Parcel;" "readString" "()~String;"))
       (java-return k)))
-  (:method "newArray" "(I)[~KeyEvent;" (size) (:public) (java-return (dex-new-array "[~KeyEvent;" size))))
+  (:method "newArray" "(I)[~KeyEvent;" (size) (:public) (java-return (dex-new-array "[~KeyEvent;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~KeyEvent;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~KeyEvent;"))
 (java-class "~LayoutInflater;"
   (:super "~Object;" :access (:public :abstract) :source t)
   (:field "mContext" "~Context;" (:protected :final))
@@ -6041,7 +6043,9 @@
     (java-return (dex-check-cast "~Float;"
                    (dex-invoke-interface (java-field "val$get") "~Function;" "apply" "(~Object;)~Object;" v))))
   (:method "set" "(~View;~Float;)V" (v value) (:public)
-    (dex-invoke-interface (java-field "val$set") "~BiConsumer;" "accept" "(~Object;~Object;)V" v value)))
+    (dex-invoke-interface (java-field "val$set") "~BiConsumer;" "accept" "(~Object;~Object;)V" v value))
+  (:bridge "set" "(~Object;~Object;)V" "(~View;~Float;)V")
+  (:bridge "get" "(~Object;)~Object;" "(~View;)~Float;"))
 (java-class "~View$OnClickListener;"
   (:super "~Object;" :access (:public :static :abstract :interface) :source t :outer "~View;")
   (:method "onClick" "(~View;)V" (v) (:public :abstract)))
@@ -7165,6 +7169,7 @@
     (dex-invoke-super this "~View;" "jumpDrawablesToCurrentState" "()V")
     (java-for-each (c "~ArrayList;" (java-field "children") :as "~View;" :by dex-invoke-virtual)
       (dex-invoke-virtual c "~View;" "jumpDrawablesToCurrentState" "()V")))
+  (:bridge "getOverlay" "()~ViewOverlay;" "()~ViewGroupOverlay;")
   (:method "lambda$dispatchDraw$0" "(~View;~View;)I" (a b) (:private :static :synthetic)
     (java-return (dex-invoke-static "~Float;" "compare" "(FF)I" (dex-invoke-virtual a "~View;" "getZ" "()F")
                    (dex-invoke-virtual b "~View;" "getZ" "()F"))))
@@ -10046,7 +10051,8 @@
   (:method "clone" "()~Animation;" () (:protected)
     (let ((a (dex-check-cast :self (dex-invoke-super this "~Object;" "clone" "()~Object;"))))
       (java-self "reset" a)
-      (java-return a))))
+      (java-return a)))
+  (:bridge "clone" "()~Object;" "()~Animation;" (:protected :bridge :synthetic)))
 (java-class "~Animation$AnimationListener;"
   (:super "~Object;" :access (:public :static :abstract :interface) :source t :outer "~Animation;")
   (:method "onAnimationStart" "(~Animation;)V" (animation) (:public :abstract))
@@ -10231,7 +10237,9 @@
       (java-for-each (a "~ArrayList;" (java-field "animations") :as "~Animation;" :by dex-invoke-virtual)
         (dex-invoke-virtual (dex-iget-object s :self "animations" "~ArrayList;") "~ArrayList;" "add"
           "(~Object;)Z" (dex-invoke-virtual a "~Animation;" "clone" "()~Animation;")))
-      (java-return s))))
+      (java-return s)))
+  (:bridge "clone" "()~Animation;" "()~AnimationSet;" (:protected :bridge :synthetic))
+  (:bridge "clone" "()~Object;" "()~AnimationSet;" (:protected :bridge :synthetic)))
 (java-class "~AnimationUtils;"
   (:super "~Object;" :access (:public) :source t)
   (:super-init "()V" ())

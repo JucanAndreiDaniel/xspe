@@ -386,7 +386,9 @@
       (dex-iput-object l "~Location;" "extras" "~Bundle;"
         (dex-invoke-virtual in "~Parcel;" "readBundle" "()~Bundle;"))
       (java-return l)))
-  (:method "newArray" "(I)[~Location;" (size) (:public) (java-return (dex-new-array "[~Location;" size))))
+  (:method "newArray" "(I)[~Location;" (size) (:public) (java-return (dex-new-array "[~Location;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~Location;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~Location;"))
 (java-class "~LocationListener;"
   (:super "~Object;" :access (:public :abstract :interface) :source t)
   (:method "onLocationChanged" "(~Location;)V" (location) (:public :abstract))
@@ -591,7 +593,9 @@
     (java-return (dex-check-cast "~LocationRequest;"
                    (dex-invoke-virtual in "~Parcel;" "readValue" "(Ljava/lang/ClassLoader;)~Object;" 0))))
   (:method "newArray" "(I)[~LocationRequest;" (size) (:public)
-    (java-return (dex-new-array "[~LocationRequest;" size))))
+    (java-return (dex-new-array "[~LocationRequest;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~LocationRequest;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~LocationRequest;"))
 (java-class "~LocationRequest$Builder;"
   (:super "~Object;" :access (:public :static :final) :source t :outer "~LocationRequest;")
   (:field "IMPLICIT_MIN_UPDATE_INTERVAL" "J" (:private :static :final) -1)

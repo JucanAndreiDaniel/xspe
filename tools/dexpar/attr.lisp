@@ -972,20 +972,28 @@ one that A is given to: A is a generic call with a lambda or such a call as an a
            (diamond (diamond-p type))
            (types (attr-args args env)))
       (if (and body (interface-p c))
-          (progn (attr-anon node env tt nil)
-                 (note node (class-type (gethash node *anon*))))
+          (let ((made (make-ct :cls c :args (cls-tparams c)))
+                (vars (cls-tparams c)))
+            (attr-anon node env
+                       (if diamond (diamond-type made (settle vars (infer-below made target vars nil))) tt) nil)
+            (note node (class-type (gethash node *anon*))))
           (let ((cands (accessible (methods-of-ctor tt) env nil (and body t))))
             (multiple-value-bind (cand phase) (select-method cands args types (constructor-name tt))
               (let ((vars (append (and diamond (cls-tparams c)) (mth-tparams (cand-m cand))))
                     (ret (if diamond (make-ct :cls c :args (cls-tparams c)) tt)))
                 (when diamond (setf (cand-env cand) nil))
                 (multiple-value-bind (r bound open) (finish-call cand args types phase vars nil env target ret)
-                  (declare (ignore bound))
                   (setf (gethash node *open*) open)
                   (cond (body
-                         (attr-anon node env (if diamond r tt) (cand-m cand))
+                         (attr-anon node env (if diamond (diamond-type ret bound) tt) (cand-m cand))
                          (note node (class-type (gethash node *anon*)) (cand-m cand)))
                         (t (note node r (cand-m cand))))))))))))
+
+(defun diamond-type (made bound)
+  "the superclass or interface MADE, C<its variables>, of an anonymous class with what BOUND says of them [JLS21] 15.9.5"
+  (dolist (v (ct-args made))
+    (unless (assoc v bound) (cannot "~A<> { } whose ~A nothing gives" (type-text made) (tv-name v))))
+  (subst-type made bound))
 
 (defun attr-anon (node env super ctor)
   "give the anonymous class of NODE its supertype and members, and attribute it"
@@ -1012,7 +1020,8 @@ one that A is given to: A is a generic call with a lambda or such a call as an a
          (call (list :ctor-call :super nil nil (mapcar (lambda (n) (list :name n)) names) line))
          (node (list :method nil nil nil "<init>" params nil (list :block (list (list :expr call line))) line)))
     (let ((m (make-mth :name "<init>" :cls c :mods nil :ast node :line line :ret :void
-                       :params (and ctor (mth-params ctor)) :varargs (and ctor (mth-varargs ctor)))))
+                       :params (and ctor (mapcar (lambda (p) (subst-type p (type-env (cls-super c)))) (mth-params ctor)))
+                       :varargs (and ctor (mth-varargs ctor)))))
       (setf (gethash node *decl*) m)
       m)))
 

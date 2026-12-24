@@ -50,7 +50,7 @@ HLE, ELF64 `ET_EXEC`/`ET_DYN` dynamic loader, and display surface scan-out layer
   `:self` is the class's own descriptor. A repeated shape is said once: a file's imported classes are
   in its `java-imports` form and are `~Name;` in descriptors; a member can be `:get`, `:set`,
   `:super-init`, `:delegate`, `:delegate-i`, `:stub`, `:const`, `:consts`, `:sconsts`, `:fields`,
-  `:enums` or `:enum-methods`; and `java-self`, `java-static`, `java-sget` and `java-sput` take the
+  `:enums`, `:enum-methods`, `:bridge` or `:bridge-i`; and `java-self`, `java-static`, `java-sget` and `java-sput` take the
   signature or type of a member from the class (`java-field` too). A `java-class` expands to a `defjava-class`,
   `defjava-field`s, `defjava`s and `defjava-todo`s (`dex.lisp`); the last are stubs for the hooks:
   the native methods, and those the framework only calls (the JDK's). No kit loads these files yet:
@@ -59,20 +59,21 @@ HLE, ELF64 `ET_EXEC`/`ET_DYN` dynamic loader, and display surface scan-out layer
   their methods, and `android_dexpar` runs `tools/dexpar` on sources the test writes.
 - **The generator (`tools/dexpar`)** is Lisp that ctil runs: it parses Java (`lex.lisp`, `parse.lisp`),
   attributes each name and type as a compiler does (`enter.lisp`, `attr.lisp`, [JLS21]), lowers each body
-  (`lower.lisp`) and writes the short forms (`emit.lisp`). It needs no JDK: the declarations of the Java SE
+  (`lower.lisp`), adds the same bridge methods as javac (`bridge.lisp`) and writes the short forms
+  (`emit.lisp`). It needs no JDK: the declarations of the Java SE
   API that the sources use are in `jdk.lisp` (compared with javac's own for Java SE 21; a wrong one added
   later, or an overload left out, is not noticed, see its head). It takes for granted that the sources
   compile: an ill-typed one is translated without a word. A class or a member's name that is not there, or
   a construct that it does not parse, is refused by name. A call that it cannot translate becomes a
   `dex-todo` and is counted. The files of `java/` are written again by it, never by hand, from
   `SRC` = ScarletNX's `src/android/framework` and `LIST`, a file with one `.java` path under `SRC` a line.
-  Before a source is added or changed, read #4581: what the generator still does otherwise than javac.
+  Before a source is added or changed, read #4540: a member that `jdk.lisp` lacks is not always refused.
 
   ```sh
   D=$PWD/tools/dexpar
   build/tools/ctil/ctil --set src=SRC --set files=LIST --set out=$PWD/src/os/android/java \
     --set "source=ScarletNX's src/android/framework, commit 0f2475458 [SCARLETNX-ANDROID]" \
-    --eval $D/{package,lex,parse,types,enter,jdk,attr,emit,lower,main,run}.lisp
+    --eval $D/{package,lex,parse,types,enter,jdk,attr,emit,bridge,lower,main,run}.lisp
   ```
 
   `--set form=long` writes each method without the shapes and `--set keep=1` says every refusal of a run.

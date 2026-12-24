@@ -264,7 +264,8 @@
                    ("~String;" (dex-invoke-virtual (dex-invoke-virtual this :self "getClass" "()~Class;")
                                  "~Class;" "getSimpleName" "()~String;")) "@"
                    ("~String;" (dex-invoke-static "~Integer;" "toHexString" "(I)~String;"
-                                 (dex-invoke-virtual this :self "hashCode" "()I")))))))
+                                 (dex-invoke-virtual this :self "hashCode" "()I"))))))
+  (:bridge "clone" "()~Object;" "()~Transition;"))
 (java-class "~Transition$TransitionListener;"
   (:super "~Object;" :access (:public :static :abstract :interface) :source t :outer "~Transition;")
   (:method "onTransitionStart" "(~Transition;)V" (transition) (:public :abstract))
@@ -443,7 +444,24 @@
       (java-for-each (t% "~ArrayList;" (java-field "transitions") :as "~Transition;" :by dex-invoke-virtual)
         (dex-invoke-virtual (dex-iget-object s :self "transitions" "~ArrayList;") "~ArrayList;" "add"
           "(~Object;)Z" (dex-invoke-virtual t% "~Transition;" "clone" "()~Transition;")))
-      (java-return s))))
+      (java-return s)))
+  (:bridge "setDuration" "(J)~Transition;" "(J)~TransitionSet;")
+  (:bridge "setStartDelay" "(J)~Transition;" "(J)~TransitionSet;")
+  (:bridge "setInterpolator" "(~TimeInterpolator;)~Transition;" "(~TimeInterpolator;)~TransitionSet;")
+  (:bridge "addTarget" "(I)~Transition;" "(I)~TransitionSet;")
+  (:bridge "addTarget" "(~String;)~Transition;" "(~String;)~TransitionSet;")
+  (:bridge "addTarget" "(~Class;)~Transition;" "(~Class;)~TransitionSet;")
+  (:bridge "addTarget" "(~View;)~Transition;" "(~View;)~TransitionSet;")
+  (:bridge "removeTarget" "(I)~Transition;" "(I)~TransitionSet;")
+  (:bridge "removeTarget" "(~String;)~Transition;" "(~String;)~TransitionSet;")
+  (:bridge "removeTarget" "(~Class;)~Transition;" "(~Class;)~TransitionSet;")
+  (:bridge "removeTarget" "(~View;)~Transition;" "(~View;)~TransitionSet;")
+  (:bridge "addListener" "(~Transition$TransitionListener;)~Transition;"
+    "(~Transition$TransitionListener;)~TransitionSet;")
+  (:bridge "removeListener" "(~Transition$TransitionListener;)~Transition;"
+    "(~Transition$TransitionListener;)~TransitionSet;")
+  (:bridge "clone" "()~Transition;" "()~TransitionSet;")
+  (:bridge "clone" "()~Object;" "()~TransitionSet;"))
 (java-class "~Visibility;"
   (:super "~Transition;" :access (:public :abstract) :source t)
   (:consts ("MODE_IN" 1) ("MODE_OUT" 2))

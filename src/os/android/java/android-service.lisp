@@ -281,7 +281,9 @@
   (:method "createFromParcel" "(~Parcel;)~Action;" (in) (:public)
     (java-return (dex-check-cast "~Action;"
                    (dex-invoke-virtual in "~Parcel;" "readValue" "(~ClassLoader;)~Object;" 0))))
-  (:method "newArray" "(I)[~Action;" (size) (:public) (java-return (dex-new-array "[~Action;" size))))
+  (:method "newArray" "(I)[~Action;" (size) (:public) (java-return (dex-new-array "[~Action;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~Action;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~Action;"))
 (java-class "~BeginCreateCredentialRequest;"
   (:super "~Object;" :interfaces ("~Parcelable;") :access (:public) :source t)
   (:field "type" "~String;" (:private :final))
@@ -310,7 +312,9 @@
     (java-return (dex-check-cast "~BeginCreateCredentialRequest;"
                    (dex-invoke-virtual in "~Parcel;" "readValue" "(~ClassLoader;)~Object;" 0))))
   (:method "newArray" "(I)[~BeginCreateCredentialRequest;" (size) (:public)
-    (java-return (dex-new-array "[~BeginCreateCredentialRequest;" size))))
+    (java-return (dex-new-array "[~BeginCreateCredentialRequest;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~BeginCreateCredentialRequest;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~BeginCreateCredentialRequest;"))
 (java-class "~BeginCreateCredentialResponse;"
   (:super "~Object;" :interfaces ("~Parcelable;") :access (:public :final) :source t)
   (:field "createEntries" "~List;" (:private :final))
@@ -337,7 +341,9 @@
     (java-return (dex-check-cast "~BeginCreateCredentialResponse;"
                    (dex-invoke-virtual in "~Parcel;" "readValue" "(~ClassLoader;)~Object;" 0))))
   (:method "newArray" "(I)[~BeginCreateCredentialResponse;" (size) (:public)
-    (java-return (dex-new-array "[~BeginCreateCredentialResponse;" size))))
+    (java-return (dex-new-array "[~BeginCreateCredentialResponse;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~BeginCreateCredentialResponse;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~BeginCreateCredentialResponse;"))
 (java-class "~BeginCreateCredentialResponse$Builder;"
   (:super "~Object;" :access (:public :static :final) :source t :outer "~BeginCreateCredentialResponse;")
   (:field "entries" "~List;" (:private :final))
@@ -385,7 +391,9 @@
     (java-return (dex-check-cast "~BeginGetCredentialOption;"
                    (dex-invoke-virtual in "~Parcel;" "readValue" "(~ClassLoader;)~Object;" 0))))
   (:method "newArray" "(I)[~BeginGetCredentialOption;" (size) (:public)
-    (java-return (dex-new-array "[~BeginGetCredentialOption;" size))))
+    (java-return (dex-new-array "[~BeginGetCredentialOption;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~BeginGetCredentialOption;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~BeginGetCredentialOption;"))
 (java-class "~BeginGetCredentialRequest;"
   (:super "~Object;" :interfaces ("~Parcelable;") :access (:public :final) :source t)
   (:field "options" "~List;" (:private :final))
@@ -409,7 +417,9 @@
     (java-return (dex-check-cast "~BeginGetCredentialRequest;"
                    (dex-invoke-virtual in "~Parcel;" "readValue" "(~ClassLoader;)~Object;" 0))))
   (:method "newArray" "(I)[~BeginGetCredentialRequest;" (size) (:public)
-    (java-return (dex-new-array "[~BeginGetCredentialRequest;" size))))
+    (java-return (dex-new-array "[~BeginGetCredentialRequest;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~BeginGetCredentialRequest;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~BeginGetCredentialRequest;"))
 (java-class "~BeginGetCredentialRequest$Builder;"
   (:super "~Object;" :access (:public :static :final) :source t :outer "~BeginGetCredentialRequest;")
   (:field "options" "~List;" (:private :final))
@@ -467,7 +477,9 @@
     (java-return (dex-check-cast "~BeginGetCredentialResponse;"
                    (dex-invoke-virtual in "~Parcel;" "readValue" "(~ClassLoader;)~Object;" 0))))
   (:method "newArray" "(I)[~BeginGetCredentialResponse;" (size) (:public)
-    (java-return (dex-new-array "[~BeginGetCredentialResponse;" size))))
+    (java-return (dex-new-array "[~BeginGetCredentialResponse;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~BeginGetCredentialResponse;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~BeginGetCredentialResponse;"))
 (java-class "~BeginGetCredentialResponse$Builder;"
   (:super "~Object;" :access (:public :static :final) :source t :outer "~BeginGetCredentialResponse;")
   (:fields "~List;" (:private :final) "entries" "actions" "authenticationActions")
@@ -527,7 +539,9 @@
     (java-return (dex-check-cast "~CallingAppInfo;"
                    (dex-invoke-virtual in "~Parcel;" "readValue" "(~ClassLoader;)~Object;" 0))))
   (:method "newArray" "(I)[~CallingAppInfo;" (size) (:public)
-    (java-return (dex-new-array "[~CallingAppInfo;" size))))
+    (java-return (dex-new-array "[~CallingAppInfo;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~CallingAppInfo;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~CallingAppInfo;"))
 (java-class "~ClearCredentialStateRequest;"
   (:super "~Object;" :interfaces ("~Parcelable;") :access (:public :final) :source t)
   (:field "callingAppInfo" "~CallingAppInfo;" (:private :final))
@@ -551,7 +565,9 @@
     (java-return (dex-check-cast "~ClearCredentialStateRequest;"
                    (dex-invoke-virtual in "~Parcel;" "readValue" "(~ClassLoader;)~Object;" 0))))
   (:method "newArray" "(I)[~ClearCredentialStateRequest;" (size) (:public)
-    (java-return (dex-new-array "[~ClearCredentialStateRequest;" size))))
+    (java-return (dex-new-array "[~ClearCredentialStateRequest;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~ClearCredentialStateRequest;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~ClearCredentialStateRequest;"))
 (java-class "~CreateCredentialRequest;"
   (:super "~Object;" :interfaces ("~Parcelable;") :access (:public :final) :source t)
   (:field "callingAppInfo" "~CallingAppInfo;" (:private :final))
@@ -578,7 +594,9 @@
     (java-return (dex-check-cast "~CreateCredentialRequest;"
                    (dex-invoke-virtual in "~Parcel;" "readValue" "(~ClassLoader;)~Object;" 0))))
   (:method "newArray" "(I)[~CreateCredentialRequest;" (size) (:public)
-    (java-return (dex-new-array "[~CreateCredentialRequest;" size))))
+    (java-return (dex-new-array "[~CreateCredentialRequest;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~CreateCredentialRequest;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~CreateCredentialRequest;"))
 (java-class "~CreateEntry;"
   (:super "~Object;" :interfaces ("~Parcelable;") :access (:public :final) :source t)
   (:field "slice" "~Slice;" (:private :final))
@@ -599,7 +617,9 @@
     (java-return (dex-check-cast "~CreateEntry;"
                    (dex-invoke-virtual in "~Parcel;" "readValue" "(~ClassLoader;)~Object;" 0))))
   (:method "newArray" "(I)[~CreateEntry;" (size) (:public)
-    (java-return (dex-new-array "[~CreateEntry;" size))))
+    (java-return (dex-new-array "[~CreateEntry;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~CreateEntry;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~CreateEntry;"))
 (java-class "~CredentialEntry;"
   (:super "~Object;" :interfaces ("~Parcelable;") :access (:public :final) :source t)
   (:fields "~String;" (:private :final) "optionId" "type")
@@ -632,7 +652,9 @@
     (java-return (dex-check-cast "~CredentialEntry;"
                    (dex-invoke-virtual in "~Parcel;" "readValue" "(~ClassLoader;)~Object;" 0))))
   (:method "newArray" "(I)[~CredentialEntry;" (size) (:public)
-    (java-return (dex-new-array "[~CredentialEntry;" size))))
+    (java-return (dex-new-array "[~CredentialEntry;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~CredentialEntry;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~CredentialEntry;"))
 (java-class "Landroid/service/credentials/CredentialProviderService;"
   (:super "~Service;" :access (:public :abstract) :source t)
   (:field "SERVICE_INTERFACE" "~String;" (:public :static :final)
@@ -675,7 +697,9 @@
     (java-return (dex-check-cast "~GetCredentialRequest;"
                    (dex-invoke-virtual in "~Parcel;" "readValue" "(~ClassLoader;)~Object;" 0))))
   (:method "newArray" "(I)[~GetCredentialRequest;" (size) (:public)
-    (java-return (dex-new-array "[~GetCredentialRequest;" size))))
+    (java-return (dex-new-array "[~GetCredentialRequest;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~GetCredentialRequest;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~GetCredentialRequest;"))
 (java-class "~RemoteEntry;"
   (:super "~Object;" :interfaces ("~Parcelable;") :access (:public :final) :source t)
   (:field "slice" "~Slice;" (:private :final))
@@ -696,7 +720,9 @@
     (java-return (dex-check-cast "~RemoteEntry;"
                    (dex-invoke-virtual in "~Parcel;" "readValue" "(~ClassLoader;)~Object;" 0))))
   (:method "newArray" "(I)[~RemoteEntry;" (size) (:public)
-    (java-return (dex-new-array "[~RemoteEntry;" size))))
+    (java-return (dex-new-array "[~RemoteEntry;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~RemoteEntry;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~RemoteEntry;"))
 (java-class "~MediaBrowserService;"
   (:super "~Service;" :access (:public :abstract) :source t)
   (:field "SERVICE_INTERFACE" "~String;" (:public :static :final)

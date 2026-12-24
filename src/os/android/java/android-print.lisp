@@ -65,7 +65,9 @@
   (:method "createFromParcel" "(~Parcel;)~PageRange;" (in) (:public)
     (java-return (dex-check-cast "~PageRange;"
                    (dex-invoke-virtual in "~Parcel;" "readValue" "(~ClassLoader;)~Object;" 0))))
-  (:method "newArray" "(I)[~PageRange;" (size) (:public) (java-return (dex-new-array "[~PageRange;" size))))
+  (:method "newArray" "(I)[~PageRange;" (size) (:public) (java-return (dex-new-array "[~PageRange;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~PageRange;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~PageRange;"))
 (java-class "~PrintAttributes;"
   (:super "~Object;" :interfaces ("~Parcelable;") :access (:public :final) :source t)
   (:consts ("COLOR_MODE_MONOCHROME" 1) ("COLOR_MODE_COLOR" 2) ("DUPLEX_MODE_NONE" 1)
@@ -120,7 +122,9 @@
     (java-return (dex-check-cast "~PrintAttributes;"
                    (dex-invoke-virtual in "~Parcel;" "readValue" "(~ClassLoader;)~Object;" 0))))
   (:method "newArray" "(I)[~PrintAttributes;" (size) (:public)
-    (java-return (dex-new-array "[~PrintAttributes;" size))))
+    (java-return (dex-new-array "[~PrintAttributes;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~PrintAttributes;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~PrintAttributes;"))
 (java-class "~PrintAttributes$MediaSize;"
   (:super "~Object;" :access (:public :static :final) :source t :outer "~PrintAttributes;")
   (:fields "~PrintAttributes$MediaSize;" (:public :static :final) "UNKNOWN_PORTRAIT" "UNKNOWN_LANDSCAPE")
@@ -327,7 +331,9 @@
     (java-return (dex-check-cast "~PrintDocumentInfo;"
                    (dex-invoke-virtual in "~Parcel;" "readValue" "(~ClassLoader;)~Object;" 0))))
   (:method "newArray" "(I)[~PrintDocumentInfo;" (size) (:public)
-    (java-return (dex-new-array "[~PrintDocumentInfo;" size))))
+    (java-return (dex-new-array "[~PrintDocumentInfo;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~PrintDocumentInfo;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~PrintDocumentInfo;"))
 (java-class "~PrintDocumentInfo$Builder;"
   (:super "~Object;" :access (:public :static :final) :source t :outer "~PrintDocumentInfo;")
   (:field "name" "~String;" (:private :final))

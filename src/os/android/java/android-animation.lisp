@@ -66,7 +66,8 @@
     (dex-try
       (java-return (dex-check-cast :self (dex-invoke-super this "~Object;" "clone" "()~Object;")))
       (:catch ("Ljava/lang/CloneNotSupportedException;") e
-        (dex-throw (java-new "~AssertionError;" "(~Object;)V" e))))))
+        (dex-throw (java-new "~AssertionError;" "(~Object;)V" e)))))
+  (:bridge "clone" "()~Object;" "()~Animator;"))
 (java-class "~Animator$AnimatorListener;"
   (:super "~Object;" :access (:public :static :abstract :interface) :source t :outer "~Animator;")
   (:method "onAnimationStart" "(~Animator;Z)V" (animation is-reverse) (:public)
@@ -549,7 +550,10 @@
               (dex-invoke-virtual (dex-iget-object s :self "nodes" "~ArrayList;") "~ArrayList;" "get"
                 "(I)~Object;" (dex-invoke-virtual (java-field "nodes") "~ArrayList;" "indexOf" "(~Object;)I" d)))
             0)))
-      (java-return s))))
+      (java-return s)))
+  (:bridge "setDuration" "(J)~Animator;" "(J)~AnimatorSet;")
+  (:bridge "clone" "()~Animator;" "()~AnimatorSet;")
+  (:bridge "clone" "()~Object;" "()~AnimatorSet;"))
 (java-class "~AnimatorSet$1;"
   (:super "~AnimatorListenerAdapter;" :source t)
   (:field "this$0" "~AnimatorSet;" (:final :synthetic))
@@ -652,7 +656,8 @@
       (java-return (dex-invoke-static "~Float;" "valueOf" "(F)~Float;"
                      (dex-add-float start (dex-mul-float fraction (dex-sub-float
                                                                     (dex-invoke-virtual end-value "~Number;"
-                                                                      "floatValue" "()F") start))))))))
+                                                                      "floatValue" "()F") start)))))))
+  (:bridge "evaluate" "(F~Object;~Object;)~Object;" "(F~Number;~Number;)~Float;"))
 (java-class "~IntEvaluator;"
   (:super "~Object;" :interfaces ("~TypeEvaluator;") :access (:public) :source t)
   (:super-init "()V" ())
@@ -663,7 +668,8 @@
                                          (dex-mul-float fraction (dex-int-to-float (dex-sub-int
                                                                                      (dex-invoke-virtual
                                                                                        end-value "~Integer;"
-                                                                                       "intValue" "()I") start))))))))))
+                                                                                       "intValue" "()I") start)))))))))
+  (:bridge "evaluate" "(F~Object;~Object;)~Object;" "(F~Integer;~Integer;)~Integer;"))
 (java-class "~Keyframe;"
   (:super "~Object;" :interfaces ("~Cloneable;") :access (:public :abstract) :source t)
   (:field "fraction" "F")
@@ -694,7 +700,8 @@
   (:get "getInterpolator" "interpolator")
   (:set "setInterpolator" "interpolator" interpolator)
   (:get "getType" "type")
-  (:method "clone" "()~Keyframe;" () (:public :abstract)))
+  (:method "clone" "()~Keyframe;" () (:public :abstract))
+  (:bridge "clone" "()~Object;" "()~Keyframe;"))
 (java-class "~Keyframe$Simple;"
   (:super "~Keyframe;" :access (:private :static :final) :source t :outer "~Keyframe;")
   (:field "value" "~Object;" (:private))
@@ -732,7 +739,8 @@
                (dex-iget-object this "~Keyframe;" "type" "~Class;") (java-field "value"))))
       (dex-invoke-virtual k :self "setInterpolator" "(~TimeInterpolator;)V"
         (dex-invoke-virtual this :self "getInterpolator" "()~TimeInterpolator;"))
-      (java-return k))))
+      (java-return k)))
+  (:bridge "clone" "()~Object;" "()~Keyframe;"))
 (java-class "Landroid/animation/LayoutTransition;"
   (:super "~Object;" :access (:public) :source t)
   (:consts ("CHANGE_APPEARING" 0) ("CHANGE_DISAPPEARING" 1) ("APPEARING" 2) ("DISAPPEARING" 3) ("CHANGING" 4))
@@ -965,6 +973,11 @@
     (java-return (dex-check-cast :self (dex-invoke-super this "~ValueAnimator;" "clone" "()~ValueAnimator;"))))
   (:method "toString" "()~String;" () (:public)
     (java-return (java-string "ObjectAnimator{" ("~String;" (java-self "getPropertyName" this)) "}")))
+  (:bridge "setDuration" "(J)~ValueAnimator;" "(J)~ObjectAnimator;")
+  (:bridge "clone" "()~ValueAnimator;" "()~ObjectAnimator;")
+  (:bridge "setDuration" "(J)~Animator;" "(J)~ObjectAnimator;")
+  (:bridge "clone" "()~Animator;" "()~ObjectAnimator;")
+  (:bridge "clone" "()~Object;" "()~ObjectAnimator;")
   (:method "<clinit>" "()V" () (:static :constructor)
     (java-sput "autoCancelled"
       (dex-invoke-static "Ljava/util/Collections;" "newSetFromMap" "(~Map;)~Set;"
@@ -987,7 +1000,8 @@
                                            (dex-iget start-value "~PointF;" "y" "F"))))))
         (when (dex-if-eqz (java-field "reuse")) (java-return (java-new "~PointF;" "(FF)V" x y)))
         (dex-invoke-virtual (java-field "reuse") "~PointF;" "set" "(FF)V" x y)
-        (java-return (java-field "reuse"))))))
+        (java-return (java-field "reuse")))))
+  (:bridge "evaluate" "(F~Object;~Object;)~Object;" "(F~PointF;~PointF;)~PointF;"))
 (java-class "~PropertyValuesHolder;"
   (:super "~Object;" :interfaces ("~Cloneable;") :access (:public) :source t)
   (:field "propertyName" "~String;" (:private))
@@ -1345,6 +1359,7 @@
   (:method "toString" "()~String;" () (:public)
     (java-return (java-string ("~String;" (java-field "propertyName")) ": "
                    ("I" (dex-array-length (java-field "keyframes"))) " keyframes")))
+  (:bridge "clone" "()~Object;" "()~PropertyValuesHolder;")
   (:method "lambda$setFloatValues$0" "([FI)~Keyframe;" (values i) (:private :static :synthetic)
     (java-return (dex-invoke-static "~Keyframe;" "ofFloat" "(FF)~Keyframe;" (dex-int-to-float 0)
                    (dex-aget values i))))
@@ -1386,7 +1401,8 @@
                                          fraction)))))
             (when (dex-if-eqz (java-field "reuse")) (java-return (java-new "~Rect;" "(IIII)V" l t% r b)))
             (dex-invoke-virtual (java-field "reuse") "~Rect;" "set" "(IIII)V" l t% r b)
-            (java-return (java-field "reuse"))))))))
+            (java-return (java-field "reuse")))))))
+  (:bridge "evaluate" "(F~Object;~Object;)~Object;" "(F~Rect;~Rect;)~Rect;"))
 (java-class "~StateListAnimator;"
   (:super "~Object;" :interfaces ("~Cloneable;") :access (:public) :source t)
   (:fields "~ArrayList;" (:private) "specs" "animators")
@@ -1412,7 +1428,8 @@
               (dex-check-cast "~Animator;"
                 (dex-invoke-virtual (java-field "animators") "~ArrayList;" "get" "(I)~Object;" i))
               "~Animator;" "clone" "()~Animator;"))))
-      (java-return s))))
+      (java-return s)))
+  (:bridge "clone" "()~Object;" "()~StateListAnimator;"))
 (java-class "~TimeInterpolator;"
   (:super "~Object;" :access (:public :abstract :interface) :source t)
   (:method "getInterpolation" "(F)F" (input) (:public :abstract)))
@@ -1652,6 +1669,9 @@
                   (dex-invoke-virtual (dex-aget-object (java-field "values") i) "~PropertyValuesHolder;"
                     "clone" "()~PropertyValuesHolder;")))))))
       (java-return a)))
+  (:bridge "setDuration" "(J)~Animator;" "(J)~ValueAnimator;")
+  (:bridge "clone" "()~Animator;" "()~ValueAnimator;")
+  (:bridge "clone" "()~Object;" "()~ValueAnimator;")
   (:method "<clinit>" "()V" () (:static :constructor) (java-sput "durationScale" (dex-int-to-float 1)))
   (:method "lambda$new$0" "(F)F" (t%) (:private :static :synthetic)
     (java-return (dex-add-float

@@ -227,7 +227,9 @@
     (java-return (dex-check-cast "~HardwareBuffer;"
                    (dex-invoke-virtual in "~Parcel;" "readValue" "(Ljava/lang/ClassLoader;)~Object;" 0))))
   (:method "newArray" "(I)[~HardwareBuffer;" (size) (:public)
-    (java-return (dex-new-array "[~HardwareBuffer;" size))))
+    (java-return (dex-new-array "[~HardwareBuffer;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~HardwareBuffer;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~HardwareBuffer;"))
 (java-class "~Sensor;"
   (:super "~Object;" :access (:public :final) :source t)
   (:consts ("TYPE_ACCELEROMETER" 1) ("TYPE_MAGNETIC_FIELD" 2) ("TYPE_ORIENTATION" 3) ("TYPE_GYROSCOPE" 4)

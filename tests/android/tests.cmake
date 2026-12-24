@@ -47,7 +47,7 @@ xspe_eval_test(android_java_run ${xspe_android_java_lisp} ${CMAKE_CURRENT_LIST_D
     ${PROJECT_SOURCE_DIR}/src/os/android/java/android-util.lisp
     ${PROJECT_SOURCE_DIR}/src/os/android/java/org-xmlpull.lisp ${CMAKE_CURRENT_LIST_DIR}/java_run.lisp)
 set(xspe_dexpar)
-foreach(f package lex parse types enter jdk attr emit lower main forms)
+foreach(f package lex parse types enter jdk attr emit bridge lower main forms)
     list(APPEND xspe_dexpar ${PROJECT_SOURCE_DIR}/tools/dexpar/${f}.lisp)
 endforeach()
 xspe_eval_test(android_dexpar ${xspe_android_java_lisp} ${xspe_dexpar} ${CMAKE_CURRENT_LIST_DIR}/dexpar.lisp)

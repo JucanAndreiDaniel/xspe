@@ -462,7 +462,9 @@
   (:method "createFromParcel" "(~Parcel;)~Bitmap;" (in) (:public)
     (java-return (dex-check-cast "~Bitmap;"
                    (dex-invoke-virtual in "~Parcel;" "readValue" "(Ljava/lang/ClassLoader;)~Object;" 0))))
-  (:method "newArray" "(I)[~Bitmap;" (size) (:public) (java-return (dex-new-array "[~Bitmap;" size))))
+  (:method "newArray" "(I)[~Bitmap;" (size) (:public) (java-return (dex-new-array "[~Bitmap;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~Bitmap;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~Bitmap;"))
 (java-class "~BitmapFactory;"
   (:super "~Object;" :access (:public) :source t)
   (:super-init "()V" ())
@@ -5375,7 +5377,9 @@
     (let ((p (java-new "~Point;" "()V")))
       (dex-invoke-virtual p "~Point;" "readFromParcel" "(~Parcel;)V" in)
       (java-return p)))
-  (:method "newArray" "(I)[~Point;" (size) (:public) (java-return (dex-new-array "[~Point;" size))))
+  (:method "newArray" "(I)[~Point;" (size) (:public) (java-return (dex-new-array "[~Point;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~Point;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~Point;"))
 (java-class "~PointF;"
   (:super "~Object;" :interfaces ("~Parcelable;") :access (:public) :source t)
   (:fields "F" (:public) "x" "y")
@@ -5799,7 +5803,9 @@
                    (dex-invoke-virtual in "~Parcel;" "readInt" "()I")
                    (dex-invoke-virtual in "~Parcel;" "readInt" "()I")
                    (dex-invoke-virtual in "~Parcel;" "readInt" "()I"))))
-  (:method "newArray" "(I)[~Rect;" (size) (:public) (java-return (dex-new-array "[~Rect;" size))))
+  (:method "newArray" "(I)[~Rect;" (size) (:public) (java-return (dex-new-array "[~Rect;" size)))
+  (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~Rect;")
+  (:bridge "newArray" "(I)[~Object;" "(I)[~Rect;"))
 (java-class "~RectF;"
   (:super "~Object;" :interfaces ("~Parcelable;") :access (:public) :source t)
   (:fields "F" (:public) "left" "top" "right" "bottom")
@@ -11657,7 +11663,10 @@
   (:method "onResize" "(FF)V" (width height) (:protected)
     (dex-invoke-super this "~RectShape;" "onResize" "(FF)V" width height))
   (:method "clone" "()~OvalShape;" () (:public)
-    (java-return (dex-check-cast :self (dex-invoke-super this "~RectShape;" "clone" "()~RectShape;")))))
+    (java-return (dex-check-cast :self (dex-invoke-super this "~RectShape;" "clone" "()~RectShape;"))))
+  (:bridge "clone" "()~RectShape;" "()~OvalShape;")
+  (:bridge "clone" "()~Shape;" "()~OvalShape;")
+  (:bridge "clone" "()~Object;" "()~OvalShape;"))
 (java-class "~RectShape;"
   (:super "~Shape;" :access (:public) :source t)
   (:field "rect" "~RectF;" (:private))
@@ -11683,7 +11692,9 @@
   (:method "clone" "()~RectShape;" () (:public)
     (let ((s (dex-check-cast :self (dex-invoke-super this "~Shape;" "clone" "()~Shape;"))))
       (dex-iput-object s :self "rect" "~RectF;" (java-new "~RectF;" "(~RectF;)V" (java-field "rect")))
-      (java-return s))))
+      (java-return s)))
+  (:bridge "clone" "()~Shape;" "()~RectShape;")
+  (:bridge "clone" "()~Object;" "()~RectShape;"))
 (java-class "~RoundRectShape;"
   (:super "~RectShape;" :access (:public) :source t)
   (:fields "[F" (:private :final) "outerRadii" "innerRadii")
@@ -11759,7 +11770,10 @@
   (:method "clone" "()~RoundRectShape;" () (:public)
     (let ((s (dex-check-cast :self (dex-invoke-super this "~RectShape;" "clone" "()~RectShape;"))))
       (dex-iput-object s :self "path" "~Path;" (java-new "~Path;" "(~Path;)V" (java-field "path")))
-      (java-return s))))
+      (java-return s)))
+  (:bridge "clone" "()~RectShape;" "()~RoundRectShape;")
+  (:bridge "clone" "()~Shape;" "()~RoundRectShape;")
+  (:bridge "clone" "()~Object;" "()~RoundRectShape;"))
 (java-class "~Shape;"
   (:super "~Object;" :interfaces ("Ljava/lang/Cloneable;") :access (:public :abstract) :source t)
   (:fields "F" (:private) "width" "height")
@@ -11781,7 +11795,8 @@
   (:method "onResize" "(FF)V" (width height) (:protected))
   (:method "getOutline" "(~Outline;)V" (outline) (:public))
   (:method "clone" "()~Shape;" () (:public)
-    (java-return (dex-check-cast :self (dex-invoke-super this "~Object;" "clone" "()~Object;")))))
+    (java-return (dex-check-cast :self (dex-invoke-super this "~Object;" "clone" "()~Object;"))))
+  (:bridge "clone" "()~Object;" "()~Shape;"))
 (java-class "~Font;"
   (:super "~Object;" :access (:public :final) :source t)
   (:field "handle" "I" (:private :final))

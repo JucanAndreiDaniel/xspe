@@ -1450,6 +1450,7 @@ classes being looked at, which may make themselves"
     ;; methods
     (dolist (m (cls-methods ci))
       (when (mth-ast m) (push (lower-method ci m instance-init) members)))
+    (dolist (b (bridges ci)) (push (bridge-member ci b) members))
     (when isenum
       (dolist (m (enum-statics (q desc))) (push m members))
       (foreign-method "Ljava/lang/Enum;" "valueOf" "(Ljava/lang/Class;Ljava/lang/String;)Ljava/lang/Enum;")
