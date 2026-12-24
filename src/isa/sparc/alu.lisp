@@ -146,12 +146,11 @@ BODY sees A = (rget rs1), B = op2, and RD."
     (sparc-logic-cc cpu prod)
     (rset rd res)))
 
-(defun sparc-do-udiv (cpu rd a b set-cc)
+(defsemantics sparc sparc-do-udiv ((rd (unsigned-byte 5)) (a (unsigned-byte 64)) (b (unsigned-byte 64)) (set-cc (unsigned-byte 1)))
   "64-bit (Y:rs1) unsigned divide by 32-bit B with 32-bit saturation; writes RD or raises :divide-zero."
-  (declare (type sparc cpu) (type (unsigned-byte 8) rd set-cc) (type (unsigned-byte 64) a b))
   (let ((d (wrap 32 b)))
     (if (= d 0)
-        (with-isa (sparc) (raise :divide-zero))
+        (raise :divide-zero)
         (let* ((num (logior (ash (wrap 32 (sparc-y cpu)) 32) (wrap 32 a)))
                (q (truncate num d))
                (ov (b2i (> q #xFFFFFFFF)))
@@ -163,12 +162,11 @@ BODY sees A = (rget rs1), B = op2, and RD."
           (sparc-rset cpu rd r32))))
   nil)
 
-(defun sparc-do-sdiv (cpu rd a b set-cc)
+(defsemantics sparc sparc-do-sdiv ((rd (unsigned-byte 5)) (a (unsigned-byte 64)) (b (unsigned-byte 64)) (set-cc (unsigned-byte 1)))
   "64-bit (Y:rs1) signed divide by 32-bit B with 32-bit saturation; writes RD or raises :divide-zero."
-  (declare (type sparc cpu) (type (unsigned-byte 8) rd set-cc) (type (unsigned-byte 64) a b))
   (let ((d (sext 32 b)))
     (if (= d 0)
-        (with-isa (sparc) (raise :divide-zero))
+        (raise :divide-zero)
         (let* ((num (sext 64 (logior (ash (wrap 32 (sparc-y cpu)) 32) (wrap 32 a))))
                (q (truncate num d))
                (ov 0)
@@ -198,15 +196,14 @@ BODY sees A = (rget rs1), B = op2, and RD."
 
 ;;; ---- Tagged Arithmetic & Multiply Step (v7/v8/v9) --------------------------
 
-(defun sparc-do-tadd (cpu rd a b trap-on-ov)
-  (declare (type sparc cpu) (type (unsigned-byte 8) rd trap-on-ov) (type (unsigned-byte 64) a b))
+(defsemantics sparc sparc-do-tadd ((rd (unsigned-byte 5)) (a (unsigned-byte 64)) (b (unsigned-byte 64)) (trap-on-ov (unsigned-byte 1)))
   (let* ((sum (+ a b))
          (r32 (wrap 32 sum))
          (r64 (wrap 64 sum))
          (tag-ov (or (/= (logand a 3) 0) (/= (logand b 3) 0)))
          (v32 (if (or (/= (add-overflow 32 a b 0) 0) tag-ov) 1 0)))
     (if (and (/= trap-on-ov 0) (/= v32 0))
-        (with-isa (sparc) (raise :tag-overflow))
+        (raise :tag-overflow)
         (progn
           (sparc-set-ccr cpu
                          (sparc-pack-nzvc (bit-at r32 31) (b2i (= r32 0)) v32 (carry-out 32 a b 0))
@@ -215,15 +212,14 @@ BODY sees A = (rget rs1), B = op2, and RD."
           (sparc-rset cpu rd (sparc-mask-val sum)))))
   nil)
 
-(defun sparc-do-tsub (cpu rd a b trap-on-ov)
-  (declare (type sparc cpu) (type (unsigned-byte 8) rd trap-on-ov) (type (unsigned-byte 64) a b))
+(defsemantics sparc sparc-do-tsub ((rd (unsigned-byte 5)) (a (unsigned-byte 64)) (b (unsigned-byte 64)) (trap-on-ov (unsigned-byte 1)))
   (let* ((diff (wrap 64 (- a b)))
          (r32 (wrap 32 diff))
          (r64 (wrap 64 diff))
          (tag-ov (or (/= (logand a 3) 0) (/= (logand b 3) 0)))
          (v32 (if (or (/= (sub-overflow 32 a b 0) 0) tag-ov) 1 0)))
     (if (and (/= trap-on-ov 0) (/= v32 0))
-        (with-isa (sparc) (raise :tag-overflow))
+        (raise :tag-overflow)
         (progn
           (sparc-set-ccr cpu
                          (sparc-pack-nzvc (bit-at r32 31) (b2i (= r32 0)) v32 (borrow-out 32 a b 0))
@@ -244,29 +240,25 @@ BODY sees A = (rget rs1), B = op2, and RD."
 (defsparc-alu2 tsubcctv "tsubcctv" "tsubcctvi" "Tagged Subtract, Modify CC and Trap on Overflow"
   (sparc-do-tsub cpu rd a b 1))
 
-(defun sparc-do-mulscc (cpu a b)
-  "SPARC Multiply Step (MULScc): shifts (N^V : rs1[31:1]) and adds op2 if Y[0]=1, shifting rs1[0] into Y[31]."
-  (declare (type sparc cpu) (type (unsigned-byte 64) a b))
-  (let* ((icc (bit-field (sparc-ccr cpu) 0 4))
-         (nxv (logxor (bit-at icc 3) (bit-at icc 1)))
-         (a32 (wrap 32 a))
-         (op1 (logior (ash nxv 31) (ash a32 -1)))
-         (yold (wrap 32 (sparc-y cpu)))
-         (op2 (if (/= (logand yold 1) 0) (wrap 32 b) 0))
-         (ynew (logior (ash (logand a32 1) 31) (ash yold -1)))
-         (sum (+ op1 op2))
-         (r32 (wrap 32 sum))
-         (r64 (wrap 64 sum)))
-    (setf (sparc-y cpu) ynew)
-    (sparc-set-ccr cpu
-                   (sparc-pack-nzvc (bit-at r32 31) (b2i (= r32 0))
-                                    (add-overflow 32 op1 op2 0) (carry-out 32 op1 op2 0))
-                   (sparc-pack-nzvc (bit-at r64 63) (b2i (= r64 0))
-                                    (add-overflow 64 op1 op2 0) (carry-out 64 op1 op2 0)))
-    r32))
-
 (defsparc-alu2 mulscc "mulscc" "mulscci" "Multiply Step and Modify CC"
-  (rset rd (sparc-do-mulscc cpu a b)))
+  ;; shifts (N^V : rs1[31:1]) and adds op2 if Y[0] = 1, shifting rs1[0] into Y[31]
+  (rset rd (let* ((icc (bit-field (sparc-ccr cpu) 0 4))
+                  (nxv (logxor (bit-at icc 3) (bit-at icc 1)))
+                  (a32 (wrap 32 a))
+                  (op1 (logior (ash nxv 31) (ash a32 -1)))
+                  (yold (wrap 32 (sparc-y cpu)))
+                  (op2 (if (/= (logand yold 1) 0) (wrap 32 b) 0))
+                  (ynew (logior (ash (logand a32 1) 31) (ash yold -1)))
+                  (sum (+ op1 op2))
+                  (r32 (wrap 32 sum))
+                  (r64 (wrap 64 sum)))
+             (setf (sparc-y cpu) ynew)
+             (sparc-set-ccr cpu
+                            (sparc-pack-nzvc (bit-at r32 31) (b2i (= r32 0))
+                                             (add-overflow 32 op1 op2 0) (carry-out 32 op1 op2 0))
+                            (sparc-pack-nzvc (bit-at r64 63) (b2i (= r64 0))
+                                             (add-overflow 64 op1 op2 0) (carry-out 64 op1 op2 0)))
+             r32)))
 
 ;;; ---- Shifts (32-bit SLL/SRL/SRA and v9 64-bit SLLX/SRLX/SRAX) --------------
 
@@ -338,9 +330,8 @@ BODY sees A = (rget rs1), B = op2, and RD."
 
 ;;; ---- Ancillary State Registers (ASR), Barriers & Window Ops ----------------
 
-(defun sparc-read-asr (cpu asr)
+(defsemantics sparc sparc-read-asr ((asr (unsigned-byte 5)))
   "Read Ancillary State Register ASR: 0=Y, 2=CCR, 3=ASI, 4=TICK, 5=PC, 6=FPRS, 15=STBAR/NOP."
-  (declare (type sparc cpu) (type (unsigned-byte 8) asr))
   (case asr
     (0 (sparc-y cpu))
     (2 (if (sparc-v9-p) (sparc-ccr cpu) 0))
@@ -350,9 +341,8 @@ BODY sees A = (rget rs1), B = op2, and RD."
     (6 (if (sparc-v9-p) (sparc-fprs cpu) 0))
     (t 0)))
 
-(defun sparc-write-asr (cpu asr val)
+(defsemantics sparc sparc-write-asr ((asr (unsigned-byte 5)) (val (unsigned-byte 64)))
   "Write Ancillary State Register ASR: 0=Y, 2=CCR, 3=ASI, 6=FPRS."
-  (declare (type sparc cpu) (type (unsigned-byte 8) asr) (type (unsigned-byte 64) val))
   (case asr
     (0 (setf (sparc-y cpu) (wrap 32 val)))
     (2 (when (sparc-v9-p) (setf (sparc-ccr cpu) (wrap 8 val))))
@@ -386,8 +376,7 @@ BODY sees A = (rget rs1), B = op2, and RD."
 (defsparc rdtbr (:asm "rdtbr" rd) (:doc "Read Trap Base Register (v8)")
   (rset rd (sparc-tbr cpu)))
 
-(defun sparc-write-psr (cpu val)
-  (declare (type sparc cpu) (type (unsigned-byte 32) val))
+(defsemantics sparc sparc-write-psr ((val (unsigned-byte 32)))
   (let ((cwp (logand val 7)))
     (setf (sparc-psr cpu) (logior (logand val #xFFFFFFE0) cwp)
           (sparc-cwp cpu) cwp
@@ -420,32 +409,8 @@ BODY sees A = (rget rs1), B = op2, and RD."
 
 ;;; ---- SPARC v9 Privileged Registers (RDPR / WRPR) ---------------------------
 
-(defun sparc-read-pr (cpu pr)
-  "Read SPARC v9 Privileged Register PR (0..31)."
-  (declare (type sparc cpu) (type (unsigned-byte 8) pr))
-  (let ((ti (if (> (sparc-tl cpu) 0) (- (sparc-tl cpu) 1) 0)))
-    (case pr
-      (0  (if (> (sparc-tl cpu) 0) (aref (sparc-tpc cpu) ti) 0))
-      (1  (if (> (sparc-tl cpu) 0) (aref (sparc-tnpc cpu) ti) 0))
-      (2  (if (> (sparc-tl cpu) 0) (aref (sparc-tstate cpu) ti) 0))
-      (3  (if (> (sparc-tl cpu) 0) (aref (sparc-tt cpu) ti) 0))
-      (4  (sparc-tick cpu))
-      (5  (sparc-tba cpu))
-      (6  (sparc-pstate cpu))
-      (7  (sparc-tl cpu))
-      (8  (sparc-pil cpu))
-      (9  (sparc-cwp cpu))
-      (10 (sparc-cansave cpu))
-      (11 (sparc-canrestore cpu))
-      (12 (sparc-cleanwin cpu))
-      (13 (sparc-otherwin cpu))
-      (14 (sparc-wstate cpu))
-      (31 (sparc-ver cpu))
-      (t  0))))
-
-(defun sparc-write-pr (cpu pr val)
+(defsemantics sparc sparc-write-pr ((pr (unsigned-byte 5)) (val (unsigned-byte 64)))
   "Write SPARC v9 Privileged Register PR (0..14)."
-  (declare (type sparc cpu) (type (unsigned-byte 8) pr) (type (unsigned-byte 64) val))
   (let ((ti (if (> (sparc-tl cpu) 0) (- (sparc-tl cpu) 1) 0)))
     (case pr
       (0  (when (> (sparc-tl cpu) 0) (setf (aref (sparc-tpc cpu) ti) (wrap 64 val))))
@@ -467,7 +432,26 @@ BODY sees A = (rget rs1), B = op2, and RD."
   nil)
 
 (defsparc rdpr (:asm "rdpr" pr rd) (:doc "Read Privileged Register (v9)")
-  (rset rd (sparc-read-pr cpu pr)))
+  ;; PR 0..31; TPC, TNPC, TSTATE and TT are the trap level's own, 0 at TL = 0
+  (rset rd (let ((ti (if (> (sparc-tl cpu) 0) (- (sparc-tl cpu) 1) 0)))
+             (case pr
+               (0  (if (> (sparc-tl cpu) 0) (aref (sparc-tpc cpu) ti) 0))
+               (1  (if (> (sparc-tl cpu) 0) (aref (sparc-tnpc cpu) ti) 0))
+               (2  (if (> (sparc-tl cpu) 0) (aref (sparc-tstate cpu) ti) 0))
+               (3  (if (> (sparc-tl cpu) 0) (aref (sparc-tt cpu) ti) 0))
+               (4  (sparc-tick cpu))
+               (5  (sparc-tba cpu))
+               (6  (sparc-pstate cpu))
+               (7  (sparc-tl cpu))
+               (8  (sparc-pil cpu))
+               (9  (sparc-cwp cpu))
+               (10 (sparc-cansave cpu))
+               (11 (sparc-canrestore cpu))
+               (12 (sparc-cleanwin cpu))
+               (13 (sparc-otherwin cpu))
+               (14 (sparc-wstate cpu))
+               (31 (sparc-ver cpu))
+               (t  0)))))
 
 (defsparc wrpr-r (:asm "wrpr" rs1 rs2 pr) (:doc "Write Privileged Register (register, v9)")
   (sparc-write-pr cpu pr (logxor (rget rs1) (rget rs2))))
