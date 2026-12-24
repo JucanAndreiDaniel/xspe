@@ -7,23 +7,8 @@
 ;;;; sectors of 512 bytes and 16 spare ones (the ECC mcman writes), erased to
 ;;;; FFh a block of 16 sectors at a time, written as flash is, a write only
 ;;;; clearing bits. A card's transfer is 81h, its command, its bytes; the
-;;;; answer is 00h 00h, then the command's, which ends with 2Bh and the
-;;;; terminator (55h at reset; mcman sets 5Ah):
-;;;;   11h probe, 12h, 81h the end of a read or write: 2Bh, the terminator
-;;;;   21h, 22h, 23h the sector of an erase, a write, a read (4 bytes from
-;;;;       the lowest, and their xor): the place to read or write is its start
-;;;;   26h the card's size: 2Bh, 512, 16 and 16384 from their lowest byte,
-;;;;       their xor (52h), the terminator
-;;;;   27h a new terminator: 00h, 2Bh, it
-;;;;   28h: 2Bh, the terminator, the terminator again
-;;;;   42h N bytes written at the place: 00h, 2Bh, 00h for each, their xor,
-;;;;       the terminator; the place moves on N
-;;;;   43h N bytes read there: 00h, 2Bh, the bytes, their xor, the terminator
-;;;;   82h the sector's block erased; BFh, F7h; F3h, the terminator back to
-;;;;       55h: 2Bh, the terminator, at the transfer's end
-;;;;   F0h, SECRMAN's xor step: modes 01h 02h 04h 0Fh 11h 13h answer 00h,
-;;;;       2Bh, 00h for each of 8 bytes, their xor, the terminator; 06h 07h
-;;;;       0Bh, and the others, 2Bh and the terminator at the transfer's end
+;;;; answer is 00h 00h, then the command's (the commands: MCARD, below), which
+;;;; ends with 2Bh and the terminator (55h at reset; mcman sets 5Ah).
 ;;;; With --cards, the cards are the files ps2/mcard0.bin and mcard1.bin of the
 ;;;; platform's file system root (--fs-root), each 16384 sectors of 528
 ;;;; bytes, made blank when absent (MCMAN's format of an empty card,
@@ -161,65 +146,90 @@
     (setf (aref *sio2-ans* (- n 2)) #x2B (aref *sio2-ans* (- n 1)) (aref *mc-term* slot)))
   nil)
 
+;;; ---- the commands -------------------------------------------------------------------------
+
+(defun mc-sector-given (slot sector n)
+  "21h, 22h and 23h: the sector of the erase, write or read that follows; the place to read or write is its start"
+  (declare (type (unsigned-byte 32) slot sector n))
+  (setf (aref *mc-sec* slot) (logand sector #x3FFF) (aref *mc-place* slot) (* (logand sector #x3FFF) +mc-sector+))
+  (mc-end slot n))
+
+(defcommands mcard
+  :width 8 :order :le :with ((slot u32) (n u32)) :items ((k) (aref *sio2-cmd* (+ 1 k)))
+  :unknown ((setq *mc-said* (+ *mc-said* 1))
+            (when (= *mc-said* 1)
+              (say 0 "mcard: command " (hex (item 0) 2) " has no description here: the card answers its first two bytes "
+                   "alone (said once, counted)")))
+  :doc "a PS2 memory card's commands: the byte after the card's address (81h), and the bytes of the transfer after it")
+
+(definsn mcard probe "00010001" (:doc "11h: 2Bh, the terminator") (mc-end slot n))
+(definsn mcard probe-12 "00010010" (:doc "12h: 2Bh, the terminator") (mc-end slot n))
+(definsn mcard set-erase-sector "00100001 sector:32" (:doc "21h: the sector, from its lowest byte, and their xor")
+  (mc-sector-given slot sector n))
+(definsn mcard set-write-sector "00100010 sector:32" (:doc "22h") (mc-sector-given slot sector n))
+(definsn mcard set-read-sector "00100011 sector:32" (:doc "23h") (mc-sector-given slot sector n))
+(definsn mcard get-specs "00100110"
+  (:doc "26h: 2Bh, 512 bytes a sector, 16 sectors a block and 16384 sectors, each from its lowest byte, their xor, the terminator")
+  (setf (aref *sio2-ans* 2) #x2B
+        (aref *sio2-ans* 3) 0 (aref *sio2-ans* 4) 2
+        (aref *sio2-ans* 5) 16 (aref *sio2-ans* 6) 0
+        (aref *sio2-ans* 7) 0 (aref *sio2-ans* 8) #x40 (aref *sio2-ans* 9) 0 (aref *sio2-ans* 10) 0
+        (aref *sio2-ans* 11) #x52 (aref *sio2-ans* 12) (aref *mc-term* slot)))
+(definsn mcard set-terminator "00100111 term:8" (:doc "27h: a new terminator: 00h, 2Bh, it")
+  (setf (aref *mc-term* slot) term
+        (aref *sio2-ans* 2) 0 (aref *sio2-ans* 3) #x2B (aref *sio2-ans* 4) (aref *mc-term* slot)))
+(definsn mcard get-terminator "00101000" (:doc "28h: 2Bh, the terminator, the terminator again")
+  (setf (aref *sio2-ans* 2) #x2B (aref *sio2-ans* 3) (aref *mc-term* slot) (aref *sio2-ans* 4) (aref *mc-term* slot)))
+(definsn mcard write-data "01000010 len:8"
+  (:doc "42h: LEN bytes written at the place: 00h, 2Bh, 00h for each, their xor, the terminator; the place moves on LEN")
+  (let ((x 0) (place (aref *mc-place* slot)) (base (* slot +mc-bytes+)))
+    (declare (type (unsigned-byte 32) x place base))
+    (setf (aref *sio2-ans* 2) 0 (aref *sio2-ans* 3) #x2B)
+    (dotimes (k len)
+      (let ((b (item (+ 2 k))) (at (+ base (mod (+ place k) +mc-bytes+))))
+        (setq x (logxor x b))
+        (setf (aref *mc-data* at) (logand (aref *mc-data* at) b) (aref *sio2-ans* (+ 4 k)) 0)))
+    (setf (aref *sio2-ans* (+ 4 len)) x (aref *sio2-ans* (+ 5 len)) (aref *mc-term* slot)
+          (aref *mc-place* slot) (+ place len))
+    (mc-save slot (floor place +mc-sector+) 1)))
+(definsn mcard read-data "01000011 len:8" (:doc "43h: LEN bytes read there: 00h, 2Bh, the bytes, their xor, the terminator")
+  (let ((x 0) (place (aref *mc-place* slot)) (base (* slot +mc-bytes+)))
+    (declare (type (unsigned-byte 32) x place base))
+    (setf (aref *sio2-ans* 2) 0 (aref *sio2-ans* 3) #x2B)
+    (dotimes (k len)
+      (let ((b (aref *mc-data* (+ base (mod (+ place k) +mc-bytes+)))))
+        (setq x (logxor x b))
+        (setf (aref *sio2-ans* (+ 4 k)) b)))
+    (setf (aref *sio2-ans* (+ 4 len)) x (aref *sio2-ans* (+ 5 len)) (aref *mc-term* slot)
+          (aref *mc-place* slot) (+ place len))))
+(definsn mcard end-access "10000001" (:doc "81h, the end of a read or write: 2Bh, the terminator") (mc-end slot n))
+(definsn mcard erase-block "10000010" (:doc "82h: the sector's block of 16 erased")
+  (let ((first (* 16 (floor (aref *mc-sec* slot) 16))) (base (* slot +mc-bytes+)))
+    (declare (type (unsigned-byte 32) base))
+    (dotimes (i (* 16 +mc-sector+)) (setf (aref *mc-data* (+ base (* first +mc-sector+) i)) #xFF))
+    (mc-save slot first 16)
+    (mc-end slot n)))
+(definsn mcard command-bf "10111111" (:doc "BFh: 2Bh, the terminator") (mc-end slot n))
+(definsn mcard xor-step "11110000 mode:8"
+  (:doc "F0h, SECRMAN's xor step, the modes that send 8 bytes: 00h, 2Bh, 00h for each, their xor, the terminator")
+  (:when (or (= mode 1) (= mode 2) (= mode 4) (= mode #x0F) (= mode #x11) (= mode #x13)))
+  (let ((x 0))
+    (declare (type (unsigned-byte 32) x))
+    (setf (aref *sio2-ans* 2) 0 (aref *sio2-ans* 3) #x2B)
+    (dotimes (k 8) (setq x (logxor x (item (+ 2 k)))) (setf (aref *sio2-ans* (+ 4 k)) 0))
+    (setf (aref *sio2-ans* 12) x (aref *sio2-ans* 13) (aref *mc-term* slot))))
+(definsn mcard xor-step-end "11110000" (:doc "F0h, the other modes (06h, 07h, 0Bh): 2Bh, the terminator") (mc-end slot n))
+(definsn mcard auth-reset "11110011" (:doc "F3h: the terminator back to 55h, 2Bh, it")
+  (setf (aref *mc-term* slot) #x55) (mc-end slot n))
+(definsn mcard command-f7 "11110111" (:doc "F7h: 2Bh, the terminator") (mc-end slot n))
+(define-commands mcard :run mc-command)
+
 (defun mc-answer (slot n)
   "the card in SLOT (0 or 1) answers the N bytes of *SIO2-CMD* in *SIO2-ANS* (already FFh) -> 1, or 0 with no card
    there or a transfer that is not a card's"
   (declare (type (unsigned-byte 32) slot n))
   (if (or (< n 4) (= (aref *mc-on* slot) 0) (/= (aref *sio2-cmd* 0) #x81))
       0
-      (let ((cmd (aref *sio2-cmd* 1)) (base (* slot +mc-bytes+)))
-        (declare (type (unsigned-byte 32) cmd base))
-        (setf (aref *sio2-ans* 0) 0 (aref *sio2-ans* 1) 0)
-        (case cmd
-          ((#x11 #x12 #x81 #xBF #xF7) (mc-end slot n))
-          (#xF3 (setf (aref *mc-term* slot) #x55) (mc-end slot n))
-          ((#x21 #x22 #x23)
-           (let ((sec (logior (aref *sio2-cmd* 2) (ash (aref *sio2-cmd* 3) 8) (ash (aref *sio2-cmd* 4) 16)
-                              (ash (aref *sio2-cmd* 5) 24))))
-             (setf (aref *mc-sec* slot) (logand sec #x3FFF) (aref *mc-place* slot) (* (logand sec #x3FFF) +mc-sector+))
-             (mc-end slot n)))
-          (#x26 (setf (aref *sio2-ans* 2) #x2B
-                      (aref *sio2-ans* 3) 0 (aref *sio2-ans* 4) 2                       ; 512 bytes a sector
-                      (aref *sio2-ans* 5) 16 (aref *sio2-ans* 6) 0                      ; 16 sectors a block
-                      (aref *sio2-ans* 7) 0 (aref *sio2-ans* 8) #x40 (aref *sio2-ans* 9) 0 (aref *sio2-ans* 10) 0
-                      (aref *sio2-ans* 11) #x52 (aref *sio2-ans* 12) (aref *mc-term* slot)))
-          (#x27 (setf (aref *mc-term* slot) (aref *sio2-cmd* 2)
-                      (aref *sio2-ans* 2) 0 (aref *sio2-ans* 3) #x2B (aref *sio2-ans* 4) (aref *mc-term* slot)))
-          (#x28 (setf (aref *sio2-ans* 2) #x2B (aref *sio2-ans* 3) (aref *mc-term* slot)
-                      (aref *sio2-ans* 4) (aref *mc-term* slot)))
-          (#x42 (let ((len (aref *sio2-cmd* 2)) (x 0) (place (aref *mc-place* slot)))
-                  (declare (type (unsigned-byte 32) len x place))
-                  (setf (aref *sio2-ans* 2) 0 (aref *sio2-ans* 3) #x2B)
-                  (dotimes (k len)
-                    (let ((b (aref *sio2-cmd* (+ 3 k))) (at (+ base (mod (+ place k) +mc-bytes+))))
-                      (setq x (logxor x b))
-                      (setf (aref *mc-data* at) (logand (aref *mc-data* at) b) (aref *sio2-ans* (+ 4 k)) 0)))
-                  (setf (aref *sio2-ans* (+ 4 len)) x (aref *sio2-ans* (+ 5 len)) (aref *mc-term* slot)
-                        (aref *mc-place* slot) (+ place len))
-                  (mc-save slot (floor place +mc-sector+) 1)))
-          (#x43 (let ((len (aref *sio2-cmd* 2)) (x 0) (place (aref *mc-place* slot)))
-                  (declare (type (unsigned-byte 32) len x place))
-                  (setf (aref *sio2-ans* 2) 0 (aref *sio2-ans* 3) #x2B)
-                  (dotimes (k len)
-                    (let ((b (aref *mc-data* (+ base (mod (+ place k) +mc-bytes+)))))
-                      (setq x (logxor x b))
-                      (setf (aref *sio2-ans* (+ 4 k)) b)))
-                  (setf (aref *sio2-ans* (+ 4 len)) x (aref *sio2-ans* (+ 5 len)) (aref *mc-term* slot)
-                        (aref *mc-place* slot) (+ place len))))
-          (#x82 (let ((first (* 16 (floor (aref *mc-sec* slot) 16))))
-                  (dotimes (i (* 16 +mc-sector+)) (setf (aref *mc-data* (+ base (* first +mc-sector+) i)) #xFF))
-                  (mc-save slot first 16)
-                  (mc-end slot n)))
-          (#xF0 (let ((mode (aref *sio2-cmd* 2)))
-                  (if (or (= mode 1) (= mode 2) (= mode 4) (= mode #x0F) (= mode #x11) (= mode #x13))
-                      (let ((x 0))
-                        (declare (type (unsigned-byte 32) x))
-                        (setf (aref *sio2-ans* 2) 0 (aref *sio2-ans* 3) #x2B)
-                        (dotimes (k 8) (setq x (logxor x (aref *sio2-cmd* (+ 3 k)))) (setf (aref *sio2-ans* (+ 4 k)) 0))
-                        (setf (aref *sio2-ans* 12) x (aref *sio2-ans* 13) (aref *mc-term* slot)))
-                      (mc-end slot n))))
-          (t (setq *mc-said* (+ *mc-said* 1))
-             (when (= *mc-said* 1)
-               (say 0 "mcard: command " (hex cmd 2) " has no description here: the card answers its first two bytes "
-                    "alone (said once, counted)"))))
-        1)))
+      (progn (setf (aref *sio2-ans* 0) 0 (aref *sio2-ans* 1) 0)
+             (mc-command slot n)
+             1)))
