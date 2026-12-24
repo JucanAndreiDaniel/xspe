@@ -4,8 +4,6 @@ commands src/isa/rsx/fifo.lisp
 commands src/isa/spu/mfc.lisp
 commands src/isa/vu/vif.lisp
 commands src/sys/n64/cart.lisp
-commands src/sys/n64/gfx/task.lisp
-commands src/sys/n64/interfaces.lisp
 commands src/sys/nds/card.lisp
 commands src/sys/nds/rtc.lisp
 commands src/sys/nds/save.lisp

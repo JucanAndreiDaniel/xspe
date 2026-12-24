@@ -222,29 +222,22 @@
 ;;;; buffer; byte 63 is the PIF's control byte. When an SI DMA writes it
 ;;;; (the SI, below) with bit 0 set, the rest is a command block, and the PIF
 ;;;; runs it again at every read back (libultra writes its "read the pads"
-;;;; block once and then only reads). The block is, channel by channel
-;;;; (0-3 the controller ports, 4 the cartridge's EEPROM):
-;;;;
-;;;;   [tx length] [rx length] [tx bytes ...] [rx bytes ...]
-;;;;
-;;;; with tx length 00h (skip to the next channel), FDh (a channel reset,
-;;;; skipped), FEh (the end) and FFh (padding). A device that does not
-;;;; answer sets bit 7 of the rx length byte. Bit 1 of the control byte is
-;;;; the CIC-NUS-6105's challenge (30 nibbles before the control byte
+;;;; block once and then only reads). The block, channel by channel (0-3 the
+;;;; controller ports, 4 the cartridge's EEPROM), is PIF-BLOCK's below: a
+;;;; mark, or an exchange with the channel's device. A device that does not
+;;;; answer sets bit 7 of the exchange's second byte. Bit 1 of the control
+;;;; byte is the CIC-NUS-6105's challenge (30 nibbles before the control byte
 ;;;; replaced by the answer; only that CIC answers); bit 3 says boot ended.
 ;;;;
-;;;; Controller commands: 00h and FFh (info, reset: type 0005h and the
+;;;; The devices' commands are the sets JOYBUS-PAD and JOYBUS-EEPROM. An
 ;;;; accessory's status: 01h present, 02h absent, 03h newly inserted until
-;;;; asked, plus 04h after a bad address checksum), 01h (the buttons and
-;;;; the stick), 02h and 03h (read and write 32 bytes of the accessory at a
-;;;; 16-bit address whose low 5 bits are a checksum of the rest, the data
-;;;; followed by its CRC-8, inverted when nothing answers). A Controller
-;;;; Pak is 32 KiB of SRAM at 0; a Rumble Pak identifies itself at 8000h
-;;;; (80h after 80h was written there) and drives its motor from C000h.
-;;;; EEPROM commands: 00h and FFh (info: 0080h 4 Kbit, 00C0h 16 Kbit), 04h
-;;;; and 05h (read and write an 8-byte block; a 4 Kbit part ignores the
-;;;; block number's top two bits). There is no real-time clock (none in
-;;;; [AETHER64]).
+;;;; asked, plus 04h after a bad address checksum. Its addresses have 16
+;;;; bits, the low 5 a checksum of the rest, and its data is followed by
+;;;; its CRC-8, inverted when nothing answers. A Controller Pak is 32 KiB
+;;;; of SRAM at 0; a Rumble Pak identifies itself at 8000h (80h after 80h
+;;;; was written there) and drives its motor from C000h. A 4 Kbit EEPROM
+;;;; ignores the block number's top two bits. There is no real-time clock
+;;;; (none in [AETHER64]).
 ;;;;
 ;;;; The pads: port N's buttons and stick are taken from the platform
 ;;;; (HOST-HID-SAMPLE, N64-PAD) at each vertical blank (pad-update):
@@ -404,88 +397,96 @@
 
 ;;; ---- the joybus ----------------------------------------------------------------------------------
 
-(defun controller-command (port tx txn rx rxn)
-  "a controller command at guest TX (TXN bytes), its answer to RX (RXN bytes) -> 1, or 0 when nothing answers"
-  (declare (type u8 port) (type u32 tx txn rx rxn))
-  (if (or (= (aref *pad-on* port) 0) (= txn 0))
-      0
-      (let ((cmd (mem-read 8 tx)))
-        (cond ((or (= cmd #x00) (= cmd #xFF))           ; info, reset
-               (if (< rxn 3)
-                   0
-                   (let ((status (cond ((= (aref *pak* port) pak-none) 2)
-                                       ((= (aref *pak-seen* port) 1) 1)
-                                       (t 3))))
-                     (when (= (aref *pak-addr-error* port) 1) (setq status (logior status 4)))
-                     (setf (aref *pak-seen* port) 1 (aref *pak-addr-error* port) 0)
-                     (when (= cmd #xFF) (setf (aref *pad-x* port) 0 (aref *pad-y* port) 0))
-                     (mem-write 8 rx 5) (mem-write 8 (+ rx 1) 0) (mem-write 8 (+ rx 2) status)
-                     1)))
-              ((= cmd #x01)                             ; the buttons and the stick
-               (if (< rxn 4)
-                   0
-                   (progn
-                     (mem-write 16 rx (aref *pad-buttons* port))
-                     (mem-write 8 (+ rx 2) (logand (aref *pad-x* port) #xFF))
-                     (mem-write 8 (+ rx 3) (logand (aref *pad-y* port) #xFF))
-                     1)))
-              ((= cmd #x02)                             ; read the accessory
-               (if (or (< txn 3) (< rxn 33))
-                   0
-                   (progn (pak-read port (mem-read 16 (+ tx 1)) rx) 1)))
-              ((= cmd #x03)                             ; write the accessory
-               (if (or (< txn 35) (< rxn 1))
-                   0
-                   (progn (mem-write 8 rx (pak-write port (mem-read 16 (+ tx 1)) (+ tx 3))) 1)))
-              (t (say 2 "pif: unknown controller command " (hex cmd 2)) 0)))))
+;;; A device's command, TXN bytes at guest TX, is answered at RX when there is room (RXN) for all of the answer: 1, or 0 when
+;;; nothing answers. A command that is sent without all of its bytes is not one.
+(defmacro joybus-answer (n &rest body)
+  "BODY writes an answer of N bytes"
+  `(if (< rxn ,n) 0 (progn ,@body 1)))
 
-(defun eeprom-command (tx txn rx rxn)
-  "a command to the cartridge's EEPROM (channel 4) -> 1, or 0 when nothing answers"
-  (declare (type u32 tx txn rx rxn))
-  (if (or (= *eeprom-size* 0) (= txn 0))
-      0
-      (let ((cmd (mem-read 8 tx)) (blocks (ash *eeprom-size* -3)))
-        (cond ((or (= cmd #x00) (= cmd #xFF))
-               (if (< rxn 3)
-                   0
-                   (progn (mem-write 8 rx 0) (mem-write 8 (+ rx 1) (if (= *eeprom-size* 2048) #xC0 #x80))
-                          (mem-write 8 (+ rx 2) 0)              ; not busy: writes complete at once
-                          1)))
-              ((= cmd #x04)
-               (if (or (< txn 2) (< rxn 8))
-                   0
-                   (progn (guest-move rx (+ +eeprom-mem+ (* 8 (mod (mem-read 8 (+ tx 1)) blocks))) 8) 1)))
-              ((= cmd #x05)
-               (if (or (< txn 10) (< rxn 1))
-                   0
-                   (progn (guest-move (+ +eeprom-mem+ (* 8 (mod (mem-read 8 (+ tx 1)) blocks))) (+ tx 2) 8)
-                          (setq *eeprom-dirty* 1)
-                          (mem-write 8 rx 0)
-                          1)))
-              (t (say 2 "pif: unknown cartridge command " (hex cmd 2)) 0)))))
+(defcommands joybus-pad :width 8 :with ((port u8) (tx u32) (rx u32) (rxn u32)) :items ((k) (mem-read 8 (+ tx k)))
+  :answers u32 :unknown ((say 2 "pif: unknown controller command " (hex insn 2)) 0) :doc "a controller and what is in its slot")
+(defun pad-info (port rx)
+  "type 0005h and the accessory's status"
+  (declare (type u8 port) (type u32 rx))
+  (let ((status (cond ((= (aref *pak* port) pak-none) 2)
+                      ((= (aref *pak-seen* port) 1) 1)
+                      (t 3))))
+    (when (= (aref *pak-addr-error* port) 1) (setq status (logior status 4)))
+    (setf (aref *pak-seen* port) 1 (aref *pak-addr-error* port) 0)
+    (mem-write 8 rx 5) (mem-write 8 (+ rx 1) 0) (mem-write 8 (+ rx 2) status))
+  nil)
+(definsn joybus-pad info "00000000" (joybus-answer 3 (pad-info port rx)))
+(definsn joybus-pad reset "11111111" (:doc "the same, and the stick is centred")
+  (joybus-answer 3
+    (setf (aref *pad-x* port) 0 (aref *pad-y* port) 0)
+    (pad-info port rx)))
+(definsn joybus-pad sample "00000001" (:doc "the buttons and the stick")
+  (joybus-answer 4
+    (mem-write 16 rx (aref *pad-buttons* port))
+    (mem-write 8 (+ rx 2) (logand (aref *pad-x* port) #xFF))
+    (mem-write 8 (+ rx 3) (logand (aref *pad-y* port) #xFF))))
+(definsn joybus-pad read-pak "00000010 address:16" (:doc "32 bytes of the accessory")
+  (joybus-answer 33 (pak-read port address rx)))
+(definsn joybus-pad write-pak "00000011 address:16 data:256"
+  (joybus-answer 1 (mem-write 8 rx (pak-write port address (+ tx 3)))))
+(define-commands joybus-pad :run joybus-pad-run :takes joybus-pad-takes)
+
+(defcommands joybus-eeprom :width 8 :with ((tx u32) (rx u32) (rxn u32)) :items ((k) (mem-read 8 (+ tx k)))
+  :answers u32 :unknown ((say 2 "pif: unknown cartridge command " (hex insn 2)) 0) :doc "the cartridge's EEPROM")
+(defun eeprom-info (rx)
+  "0080h 4 Kbit, 00C0h 16 Kbit, and not busy: writes complete at once"
+  (declare (type u32 rx))
+  (mem-write 8 rx 0) (mem-write 8 (+ rx 1) (if (= *eeprom-size* 2048) #xC0 #x80)) (mem-write 8 (+ rx 2) 0)
+  nil)
+(defun eeprom-block (n)
+  "the address of block N, 8 bytes"
+  (declare (type u32 n))
+  (+ +eeprom-mem+ (* 8 (mod n (ash *eeprom-size* -3)))))
+(definsn joybus-eeprom info  "00000000" (joybus-answer 3 (eeprom-info rx)))
+(definsn joybus-eeprom reset "11111111" (joybus-answer 3 (eeprom-info rx)))
+(definsn joybus-eeprom read  "00000100 number:8" (joybus-answer 8 (guest-move rx (eeprom-block number) 8)))
+(definsn joybus-eeprom write "00000101 number:8 data:64"
+  (joybus-answer 1
+    (guest-move (eeprom-block number) (+ tx 2) 8)
+    (setq *eeprom-dirty* 1)
+    (mem-write 8 rx 0)))
+(define-commands joybus-eeprom :run joybus-eeprom-run :takes joybus-eeprom-takes)
+
+(defun joybus-exchange (channel tx txn rx rxn)
+  "the command of TXN bytes at guest TX to CHANNEL's device, its answer to RX (RXN bytes) -> 1, or 0 when nothing answers"
+  (declare (type u32 channel tx txn rx rxn))
+  (let ((port (logand channel 3)) (command (mem-read 8 tx)))
+    (cond ((= txn 0) 0)
+          ((= channel 4)
+           (if (or (= *eeprom-size* 0) (>= (joybus-eeprom-takes tx rx rxn command) txn)) 0 (joybus-eeprom-run tx rx rxn)))
+          ((or (= (aref *pad-on* port) 0) (>= (joybus-pad-takes port tx rx rxn command) txn)) 0)
+          (t (joybus-pad-run port tx rx rxn)))))
+
+;;; The command block in PIF RAM: what is at AT, 64 for each channel before it plus its byte -> the next one's AT. The block ends
+;;; at byte 63, the control byte, and after channel 4.
+(defcommands pif-block :width 8 :with ((at u32)) :items ((k) (pif-ram (+ (logand at 63) k))) :answers u32)
+(definsn pif-block skip  "00000000" (:doc "nothing for this channel") (+ at 65))
+(definsn pif-block reset "11111101" (:doc "a channel's reset: passed over") (+ at 1))
+(definsn pif-block pad   "11111111" (+ at 1))
+(definsn pif-block end   "11111110" (* 5 64))
+(definsn pif-block exchange "-- send:6" (:doc "the bytes sent, the bytes of the answer (the last run's error bits go), then both")
+  (let* ((i (logand at 63)) (tx (+ +pif-ram+ i 2)) (answer 0) (next (* 5 64)))
+    (declare (type u32 i tx answer next))
+    (when (< (+ i 1) 63)
+      (setq answer (logand (pif-ram (+ i 1)) #x3F))
+      (set-pif-ram (+ i 1) answer)
+      (when (<= (+ i 2 send answer) 63)
+        (when (= (joybus-exchange (ash at -6) tx send (+ tx send) answer) 0) (set-pif-ram (+ i 1) (logior answer #x80)))
+        (setq next (+ at 66 send answer))))
+    next))
+(define-commands pif-block :run pif-block-run)
 
 (defun run-joybus ()
   "the command block in PIF RAM, channel by channel"
-  (let ((channel 0) (i 0) (done 0))
-    (declare (type u32 channel i) (type u8 done))
-    (loop while (and (= done 0) (< i 63) (< channel 5)) do
-      (let ((txl (pif-ram i)))
-        (cond ((= txl #xFE) (setq done 1))
-              ((or (= txl #xFF) (= txl #xFD)) (setq i (+ i 1)))
-              ((= txl 0) (setq channel (+ channel 1) i (+ i 1)))
-              ((>= (+ i 1) 63) (setq done 1))
-              (t
-               (set-pif-ram (+ i 1) (logand (pif-ram (+ i 1)) #x3F))     ; the last run's error bits
-               (let* ((txn (logand txl #x3F)) (rxn (pif-ram (+ i 1))))
-                 (if (> (+ i 2 txn rxn) 63)
-                     (setq done 1)
-                     (let* ((tx (+ +pif-ram+ i 2)) (rx (+ tx txn))
-                            (ok (if (< channel 4)
-                                    (controller-command channel tx txn rx rxn)
-                                    (eeprom-command tx txn rx rxn))))
-                       (when (= ok 0) (set-pif-ram (+ i 1) (logior (pif-ram (+ i 1)) #x80)))
-                       (setq i (+ i 2 txn rxn) channel (+ channel 1)))))))))
-    nil))
+  (let ((at 0))
+    (declare (type u32 at))
+    (loop while (and (< (logand at 63) 63) (< at (* 5 64))) do (setq at (pif-block-run at))))
+  nil)
 
 (defun pif-poll ()
   "PIF RAM is about to be read back: the command block runs, if one is in place"

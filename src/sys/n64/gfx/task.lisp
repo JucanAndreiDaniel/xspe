@@ -113,44 +113,52 @@
 
 ;;; ---- the display list loop --------------------------------------------------------------------
 
-(defun gfx-command ()
-  "the command in w0 w1, its routine by command byte; the label next"
-  (let ((c (ash (r cmdw0) -24)))
-    (case c
-      (#x00 (rdp-cmd 0))
-      (#x01 (g-vtx))
-      (#x02 (g-modifyvtx))
-      (#x03 (g-culldl))
-      (#x04 (g-branch-wz))
-      (#x05 (g-tri1))
-      ((#x06 #x07) (g-tri2))
-      ((#x08 #xD3 #xD4 #xE0) go-next)
-      (#xD5 (if (uc +uc-special-1-mvp+) (g-special-1) go-next))
-      (#xD6 (g-dma-io))
-      (#xD7 (save-words dm-texsettings1 dm-texsettings2))
-      (#xD8 (g-popmtx))
-      (#xD9 (g-geometrymode))
-      (#xDA (g-mtx))
-      (#xDB (g-moveword))
-      (#xDC (g-movemem))
-      (#xDD go-ovl0)                                ; G_LOAD_UCODE: $1 is 0
-      (#xDE (g-dl))
-      (#xDF (g-enddl))
-      (#xE1 (save-words 0 dm-rdphalf1val))
-      (#xE2 (g-setothermode 0))
-      (#xE3 (g-setothermode 1))
-      ((#xE4 #xE5) (save-words dm-texrectword1 (+ dm-texrectword1 4)))
-      ((#xE6 #xE7 #xE8 #xE9) (rdp-cmd 0))
-      (#xED (set-dmem32 dm-scissor (r cmdw0)) (set-dmem32 (+ dm-scissor 4) (r cmdw1)) (rdp-cmd 1))
-      (#xEF (set-dmem32 dm-othermode0 (r cmdw0)) (set-dmem32 dm-othermode1 (r cmdw1)) (rdp-cmd 1))
-      (#xF1 (g-rdphalf-2))
-      ((#xFD #xFE #xFF) (segmented-to-physical) (rdp-cmd 1))
-      ((#xEA #xEB #xEC #xEE #xF0 #xF2 #xF3 #xF4 #xF5 #xF6 #xF7 #xF8 #xF9 #xFA #xFB #xFC) (rdp-cmd 1))
-      (t
-       ;; the jump table's halfword for this byte: not one of the microcode's commands
-       (setq *handoff-pc* (logand (dmem16 (+ dm-cmdjumptable (* 2 (sext 8 c)))) #xFFC))
-       (gfx-name-command c)
-       go-rsp))))
+;;; the display list's commands, by the first of their two words (both in the registers, where the routines take their fields);
+;;; each gives the label next
+(defcommands gfx-list :width 32 :answers u8 :items ((k) (r (- cmdw0 k)))
+  :unknown ((setq *handoff-pc* (logand (dmem16 (+ dm-cmdjumptable (* 2 (sext 8 (ash insn -24))))) #xFFC)) ; from the jump table
+            (gfx-name-command (ash insn -24))
+            go-rsp))
+(defmacro def-gfx (name code &body body)
+  "the command NAME of CODE, 8 bits"
+  `(definsn gfx-list ,name ,(format nil "~A ------------------------" code) ,@body))
+(def-gfx noop           "00000000" (rdp-cmd 0))
+(def-gfx vtx            "00000001" (g-vtx))
+(def-gfx modifyvtx      "00000010" (g-modifyvtx))
+(def-gfx culldl         "00000011" (g-culldl))
+(def-gfx branch-z       "00000100" (g-branch-wz))
+(def-gfx tri1           "00000101" (g-tri1))
+(def-gfx tri2           "0000011-" (g-tri2))                  ; TRI2, QUAD
+(def-gfx line3d         "00001000" go-next)
+(def-gfx special-3      "11010011" go-next)
+(def-gfx special-2      "11010100" go-next)
+(def-gfx special-1      "11010101" (if (uc +uc-special-1-mvp+) (g-special-1) go-next))
+(def-gfx dma-io         "11010110" (g-dma-io))
+(def-gfx texture        "11010111" (save-words dm-texsettings1 dm-texsettings2))
+(def-gfx popmtx         "11011000" (g-popmtx))
+(def-gfx geometrymode   "11011001" (g-geometrymode))
+(def-gfx mtx            "11011010" (g-mtx))
+(def-gfx moveword       "11011011" (g-moveword))
+(def-gfx movemem        "11011100" (g-movemem))
+(def-gfx load-ucode     "11011101" go-ovl0)                   ; $1 is 0
+(def-gfx dl             "11011110" (g-dl))
+(def-gfx enddl          "11011111" (g-enddl))
+(def-gfx spnoop         "11100000" go-next)
+(def-gfx rdphalf-1      "11100001" (save-words 0 dm-rdphalf1val))
+(def-gfx setothermode-l "11100010" (g-setothermode 0))
+(def-gfx setothermode-h "11100011" (g-setothermode 1))
+(def-gfx texrect        "1110010-" (save-words dm-texrectword1 (+ dm-texrectword1 4))) ; TEXRECT, TEXRECTFLIP
+(def-gfx load-pipe-sync "1110011-" (rdp-cmd 0))
+(def-gfx tile-full-sync "1110100-" (rdp-cmd 0))
+(def-gfx rdp            "111-----" (rdp-cmd 1))               ; the RDP's others, as they are
+(def-gfx setscissor     "11101101"
+  (set-dmem32 dm-scissor (r cmdw0)) (set-dmem32 (+ dm-scissor 4) (r cmdw1)) (rdp-cmd 1))
+(def-gfx rdpsetothermode "11101111"
+  (set-dmem32 dm-othermode0 (r cmdw0)) (set-dmem32 dm-othermode1 (r cmdw1)) (rdp-cmd 1))
+(def-gfx rdphalf-2      "11110001" (g-rdphalf-2))
+(def-gfx settimg        "11111101" (segmented-to-physical) (rdp-cmd 1))
+(def-gfx setimg         "1111111-" (segmented-to-physical) (rdp-cmd 1)) ; SETZIMG, SETCIMG
+(define-commands gfx-list :run gfx-command)
 
 ;; run_next_DL_command and what follows, to the end of the task; the
 ;; address the RSP goes on at, or 0 (the RSP halts)
