@@ -17,11 +17,7 @@ cmake_minimum_required(VERSION 3.28)
 set(failed "")
 set(tail "; kit --help lists the options\n")
 # CASE: the arguments | the line wanted, a regex after "kit: "
-# The kit's words for its build name the plan set that the build took, when it took one (cmake/planset.cmake): any, or none
-function(without_set var)
-    string(REGEX REPLACE "((run|this build): machine [^,;\n]+, mode [a-z]+), plans of the set [^,;( \n]+" "\\1" out "${${var}}")
-    set(${var} "${out}" PARENT_SCOPE)
-endfunction()
+include(${CMAKE_CURRENT_LIST_DIR}/without_set.cmake)
 
 foreach(case
         "--bioses;x;no-such-image|unknown option --bioses( [(]did you mean --bios[0-9a-z-]*[?][)])?"

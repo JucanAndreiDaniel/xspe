@@ -183,7 +183,9 @@ endif()
 message("a control log that does not open: ${err}")
 
 # --help: exit 0, on stdout, the build's line, the groups, a setting's variable beside its option
+include(${CMAKE_CURRENT_LIST_DIR}/without_set.cmake)
 execute_process(COMMAND ${OUT}/options --help OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT 60)
+without_set(out)
 foreach(want
         "^usage: kit [[]options[]] IMAGE\nthis build: machine none, mode none [(]the build's, -DXSPE_MODE; the machine's modes: none[)]\n"
         "\na run's first line says them, its CPU, its time and its scheduler: run: machine none, mode none; cpu interpreted [(]no recompiler in this build[)]; time paced; guest threads on the deterministic scheduler\n"
@@ -225,6 +227,7 @@ foreach(case "paced||time paced" "deterministic|--deterministic|time determinist
     execute_process(COMMAND ${OUT}/options --no-gpu --frames 2 ${arg} image
         OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT 60)
     set(line "run: machine none, mode none; cpu interpreted (no recompiler in this build); ${time}; guest threads on the deterministic scheduler\n")
+    without_set(out)
     string(FIND "${out}" "${line}" at)
     if(NOT rc EQUAL 0 OR NOT at EQUAL 0)
         string(APPEND failed "\n  ${name}: exit ${rc}; the output does not start with [${line}]:\n${out}${err}")
