@@ -467,7 +467,9 @@ void CTIL_N(host_mem_outside)(uint32_t ea)
 	CTIL_N(host_fresh_line)();
 	text_puts(CTIL_NAME ": guest memory offset ");
 	put_num(ea, 16, 8);
-	text_puts(" is past the window\n");
+	text_puts(" is past the window of ");
+	put_num(CTIL_MEM_SIZE, 10, 1);
+	text_puts(" bytes (XSPE_HOST_MEM_WINDOW)\n");
 	hz_fatal("an access outside guest memory", "host_mem_outside");
 }
 

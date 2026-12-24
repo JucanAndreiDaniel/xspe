@@ -9,3 +9,6 @@ set(XSPE_MACHINE_KIND program)
 set(XSPE_GUESTS subleq)
 set(XSPE_MACHINE_MODES lle)
 set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/main.lisp)
+# for a host that gives guest memory a window of addresses: the cells start at 256 MiB (+sq-base+), 128 MiB of them at
+# most (sq64), and staging is the window's top sixteenth (src/lib/util.lisp)
+set(XSPE_MACHINE_MEM_WINDOW 536870912)

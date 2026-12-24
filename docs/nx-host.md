@@ -16,7 +16,9 @@ cmake --build build-hz --target kit
 ```
 
 `XSPE_HOST` is `a64`. Guest memory is a window (`XSPE_HOST_MEM_WINDOW`, default 256 MiB or the machine's
-`XSPE_MACHINE_MEM_WINDOW`). The window is taken from the heap.
+`XSPE_MACHINE_MEM_WINDOW`). The window is taken from the heap, so a kit whose window is past 256 MiB (`subleq` has
+512 MiB) is for the loader started over an application: applet mode has about 400 MiB in
+all (unverified).
 
 ## The calls come from the descriptions
 
