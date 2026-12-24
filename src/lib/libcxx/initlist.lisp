@@ -1,5 +1,6 @@
 ;;;; initlist.lisp - <initializer_list>. How a braced list makes one is the compiler's.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;; Written from memory of [N4950] and not checked against its text (unverified).
 
 (in-package :libcxx)
 

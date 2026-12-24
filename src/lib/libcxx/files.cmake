@@ -4,7 +4,8 @@
 # one line for each group of headers (README.md, "Drafting in parallel"), so that each group adds to its own
 set(libc ../libc/package ../libc/form ../libc/glibc ../libc/string ../libc/strsys ../libc/posix)
 set(form package choices form check)
-set(g1 typetrt concepts except new initlist)
+set(g1 typetrt concepts except new initlist cstddef cstdint climits cfloat limits version stdfloat compare corout
+       typeinfo srcloc ratio)
 set(g2 utility memory optional)
 set(g3 iterator ranges algorith)
 set(g4 vector cstring)
