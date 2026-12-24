@@ -203,9 +203,8 @@
 (defmacro set-ar24 (v) `(set-reg gpr 0 (wrap 24 ,v)))
 (defmacro set-qr24 (v) `(set-reg gpr 1 (wrap 24 ,v)))
 
-(defun cdc48-translate24 (cpu a is-inst)
+(defcdc48sem cdc48-translate24 ((a (unsigned-byte 32)) (is-inst (unsigned-byte 8)))
   "translate 15-bit logical word address A to 18-bit physical address (0..262143) via PIF or OB/IB bank"
-  (declare (type cdc48 cpu) (type (unsigned-byte 32) a) (type (unsigned-byte 8) is-inst))
   (let ((la (logand a #x7FFF)))
     (declare (type (unsigned-byte 32) la))
     (if (/= (cdc48-reloc cpu) 0)
@@ -216,9 +215,8 @@
           (declare (type (unsigned-byte 8) bank))
           (the (unsigned-byte 32) (logior (ash bank 15) la))))))
 
-(defun cdc48-pif-check (cpu a write-p)
+(defcdc48sem cdc48-pif-check ((a (unsigned-byte 32)) (write-p (unsigned-byte 8)))
   "verify PIF present/write-protect (when reloc=1) or storage-protect bounds (when reloc=0) -> 1 ok, 0 fault"
-  (declare (type cdc48 cpu) (type (unsigned-byte 32) a) (type (unsigned-byte 8) write-p))
   (let ((la (logand a #x7FFF)))
     (declare (type (unsigned-byte 32) la))
     (cond

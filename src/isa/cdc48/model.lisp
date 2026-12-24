@@ -32,3 +32,7 @@
      (defmodel ,name :family cdc48 ,@props)
      (defisa ,name :width 24 :endian :big :state cdc48
        :doc ,(format nil "CDC 48-bit line, the model ~(~A~)" name))))
+
+(defmacro defcdc48sem (name (&rest params) &body body)
+  "DEFSEMANTICS for the models' one state, in the first model's ISA"
+  `(defsemantics ,(cdc48-model-isa (first (cdc48-models))) ,name ,params ,@body))
