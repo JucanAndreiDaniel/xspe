@@ -194,9 +194,11 @@ typedef struct {
 	L params;
 	L body;
 	L pkg;
+	L macro_fenv;
 	uint32_t sub_proto_id;
 	uint16_t ncaps;
 	uint16_t cap_slots[BC_MAX_CAPS];
+	uint8_t cap_is_fn[BC_MAX_CAPS];
 } bc_closure_desc;
 
 typedef struct {
@@ -228,6 +230,7 @@ typedef struct {
 	bc_ins *code;
 	L *forms;
 	L *upval_syms;
+	uint8_t *upval_is_fn;
 	bc_param *params;
 	bc_tcheck *tchecks;
 	bc_closure_desc *closures;
@@ -373,6 +376,7 @@ static void bc_proto_free(bc_proto *p)
 	free(p->code);
 	free(p->forms);
 	free(p->upval_syms);
+	free(p->upval_is_fn);
 	free(p->params);
 	free(p->tchecks);
 	free(p->closures);
@@ -997,15 +1001,33 @@ static void bc_compile_qq(bc_comp *c, L x, int depth, L form)
 	}
 }
 
+static L bc_extract_macro_fenv(L fenv)
+{
+	L rev = NIL, out = NIL, e;
+	for (e = fenv; CONSP(e); e = CDR(e)) {
+		L entry = CAR(e);
+		if (CONSP(entry) && CONSP(CDR(entry)) && CAR(CDR(entry)) == S_MACRO_MARK &&
+		    fenv_lookup(fenv, CAR(entry)) == CDR(entry))
+			rev = cons(entry, rev);
+	}
+	for (; CONSP(rev); rev = CDR(rev))
+		out = cons(CAR(rev), out);
+	return out;
+}
+
 static void bc_emit_closure(bc_comp *c, L name, L params, L body, L form)
 {
 	bc_closure_desc desc;
-	uint32_t sub_id = bc_compile_fn_inner(name, params, body, NIL, c->fenv, c->pkg, c, &desc);
+	L macro_fenv = bc_extract_macro_fenv(c->fenv);
+	uint32_t sub_id;
 	uint16_t idx;
+	bc_add_ref(c, macro_fenv);
+	sub_id = bc_compile_fn_inner(name, params, body, NIL, c->fenv, c->pkg, c, &desc);
 	if (sub_id == BC_UNCOMPILABLE || c->failed) {
 		c->failed = 1;
 		return;
 	}
+	desc.macro_fenv = macro_fenv;
 	if (c->nclosures == c->closures_cap) {
 		c->closures_cap = c->closures_cap ? c->closures_cap * 2 : 8;
 		c->closures = realloc(c->closures, c->closures_cap * sizeof(bc_closure_desc));
@@ -2215,10 +2237,13 @@ static uint32_t bc_compile_fn_proto(bc_comp *cp, L name, L params, L body, L env
 	}
 	{
 		bc_proto *pr = &bc_protos[pid];
-		int any_boxed_param = 0;
+		int any_boxed_param = 0, has_fn_upvals = 0;
 		for (i = 0; i < c.npdesc; i++)
 			if (c.pdesc[i].boxed || c.pdesc[i].svar_boxed)
 				any_boxed_param = 1;
+		for (i = 0; i < c.nupvals; i++)
+			if (c.upval_is_fn[i])
+				has_fn_upvals = 1;
 		pr->epoch = g_eval_epoch;
 		pr->nupvals = c.nupvals;
 		pr->upval_from_alist = c.upval_from_alist;
@@ -2250,10 +2275,12 @@ static uint32_t bc_compile_fn_proto(bc_comp *cp, L name, L params, L body, L env
 		if (c.nupvals > 0) {
 			pr->upval_syms = malloc(c.nupvals * sizeof(L));
 			memcpy(pr->upval_syms, c.upval_syms, c.nupvals * sizeof(L));
+			pr->upval_is_fn = malloc(c.nupvals * sizeof(uint8_t));
+			memcpy(pr->upval_is_fn, c.upval_is_fn, c.nupvals * sizeof(uint8_t));
 		}
 		{
 			int all_const_optkey = (!has_rest && !has_special_param && !any_boxed_param &&
-						!c.upval_from_alist && c.ntchecks == 0);
+						!c.upval_from_alist && !has_fn_upvals && c.ntchecks == 0);
 			if (all_const_optkey) {
 				for (i = 0; i < c.npdesc; i++) {
 					if (c.pdesc[i].kind == BCP_REQ)
@@ -2266,7 +2293,7 @@ static uint32_t bc_compile_fn_proto(bc_comp *cp, L name, L params, L body, L env
 				}
 			}
 			if (nopt == 0 && !has_rest && !has_key && c.npdesc == nreq && !has_special_param &&
-			    !any_boxed_param && c.ntchecks == 0) {
+			    !any_boxed_param && !has_fn_upvals && c.ntchecks == 0) {
 				if (c.nupvals == 0)
 					pr->fast_entry = 1;
 				else if (!c.upval_from_alist)
@@ -2301,7 +2328,9 @@ static uint32_t bc_compile_fn_proto(bc_comp *cp, L name, L params, L body, L env
 		c.pdesc = NULL;
 		c.tchecks = NULL;
 		c.closures = NULL;
+		c.nclosures = 0;
 		c.gc_refs = NULL;
+		c.ngc_refs = 0;
 	}
 
 	if (out_desc) {
@@ -2309,10 +2338,13 @@ static uint32_t bc_compile_fn_proto(bc_comp *cp, L name, L params, L body, L env
 		out_desc->params = params;
 		out_desc->body = body;
 		out_desc->pkg = pkg;
+		out_desc->macro_fenv = NIL;
 		out_desc->sub_proto_id = pid;
 		out_desc->ncaps = c.nupvals;
-		for (i = 0; i < c.nupvals; i++)
+		for (i = 0; i < c.nupvals; i++) {
 			out_desc->cap_slots[i] = c.upval_parent_slots[i];
+			out_desc->cap_is_fn[i] = c.upval_is_fn[i];
+		}
 	}
 	return pid;
 #undef c
@@ -2593,12 +2625,19 @@ static void vm_enter_slow(L fn, uint32_t pid, uint32_t arg_base, uint32_t argc, 
 	memset(&vm_stk[arg_base], 0, p->nframeslots * sizeof(L));
 	vm_vsp = arg_base + p->nframeslots;
 
-	/* 1. Populate upvalues from FN_ENV(fn) at fp[p->upval_base + i] */
+	/* 1. Populate upvalues from FN_ENV(fn) / FN_FENV(fn) at fp[p->upval_base + i] */
 	if (p->nupvals > 0) {
 		if (!p->upval_from_alist) {
-			L e = FN_ENV(fn);
-			for (i = 0; i < p->nupvals; i++, e = CDR(e))
-				vm_stk[arg_base + p->upval_base + i] = CAR(e);
+			L ve = FN_ENV(fn), fe = FN_FENV(fn);
+			for (i = 0; i < p->nupvals; i++) {
+				if (p->upval_is_fn[i]) {
+					vm_stk[arg_base + p->upval_base + i] = CAR(fe);
+					fe = CDR(fe);
+				} else {
+					vm_stk[arg_base + p->upval_base + i] = CAR(ve);
+					ve = CDR(ve);
+				}
+			}
 		} else {
 			L env = FN_ENV(fn);
 			for (i = 0; i < p->nupvals; i++)
@@ -3417,16 +3456,24 @@ static L vm_run(uint32_t stop_csp, uint32_t sub_start_pc)
 		}
 		VM_CASE(OP_MAKE_CLOSURE) {
 			bc_closure_desc *d = &pr->closures[ins.b];
-			L env = closed_env, clo, sf = ctil_cur_form;
+			L env = closed_env, fenv = d->macro_fenv, clo, sf = ctil_cur_form;
 			uint32_t k;
+			int has_var_cap = 0;
 			vm_vsp = vsp;
 			bc_set_cur(VM_CUR_FORM());
 			if (d->ncaps > 0) {
-				env = NIL;
 				for (k = d->ncaps; k > 0; k--) {
 					uint16_t cs = d->cap_slots[k - 1];
 					uint16_t rs = (cs & 0x8000u) ? (uint16_t)(pr->upval_base + (cs & 0x7FFFu)) : cs;
-					env = cons(fp[rs], env);
+					if (d->cap_is_fn[k - 1]) {
+						fenv = cons(fp[rs], fenv);
+					} else {
+						if (!has_var_cap) {
+							env = NIL;
+							has_var_cap = 1;
+						}
+						env = cons(fp[rs], env);
+					}
 				}
 			}
 			clo = obj_new(K_FN);
@@ -3440,7 +3487,7 @@ static L vm_run(uint32_t stop_csp, uint32_t sub_start_pc)
 			FN_PARAMS(clo) = d->params;
 			FN_BODY(clo) = d->body;
 			FN_ENV(clo) = env;
-			FN_FENV(clo) = NIL;
+			FN_FENV(clo) = fenv;
 			FN_BC(clo) = d->sub_proto_id;
 			vm_stk[vsp++] = clo;
 			VM_CLR_MV();

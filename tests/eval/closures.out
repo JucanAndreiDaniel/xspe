@@ -9,4 +9,9 @@ shadowing INNER
 backquote (P 1 Q 2)
 macro lambda 81
 per iteration (0 10 20)
+epoch flet 15
+epoch labels (7 0)
+epoch lisp2 (3 7 7)
+epoch nested flet 26
+epoch macrolet 39
 [exit 0]
