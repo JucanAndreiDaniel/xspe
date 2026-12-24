@@ -70,8 +70,8 @@
   "the body D, in its scopes, as the child of its node"
   (declare (type (unsigned-byte 32) d))
   (let ((pos *pos*) (nss *nss*) (sp *sp*) (nmk *nmk*) (at (aref *def-ss* d)) (n (aref *def-nss* d))
-        (ncls *ncls*) (node (aref *def-node* d)) (base *defbase*) (save *npool*))
-    (declare (type (unsigned-byte 32) pos nss sp nmk at n ncls node base save))
+        (ncls *ncls*) (node (aref *def-node* d)) (base *defbase*) (save *npool*) (ncx *ncx*) (nop *nop*))
+    (declare (type (unsigned-byte 32) pos nss sp nmk at n ncls node base save ncx nop))
     ;; on the pool: a local class of the body holds back bodies of its own, and comes here again
     (if (> (+ save nss) +pool-cap+)
         (refuse +why-tree-full+)
@@ -90,7 +90,8 @@
                   (aref *nd-t1* node) (aref *nd-t1* body))
             (setq *nlst* (+ f 1)))
           (setq *dfail* 1)))
-    (cx-pop)
+    ;; a body that fails leaves what it opened: the parse outside goes on in its own context
+    (setq *ncx* ncx *nop* nop)
     (setq *sp* sp *nmk* nmk *pos* pos *nss* nss *ncls* ncls *defbase* base *npool* save)
     (dotimes (i nss) (setf (aref *ss* i) (aref *pool* (+ save i))))))
 

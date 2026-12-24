@@ -98,8 +98,8 @@
   (declare (type (unsigned-byte 32) i))
   (if (< i *ntk*) (aref *tk-kind* i) +k-eof+))
 
-(defun cur () (tk *pos*))
-(defun nxt () (tk (+ *pos* 1)))
+(defun cur () (if (/= *fatal* 0) +k-eof+ (tk *pos*)))   ; a full capacity ends every loop
+(defun nxt () (if (/= *fatal* 0) +k-eof+ (tk (+ *pos* 1))))
 (defun match-of (i) (declare (type (unsigned-byte 32) i)) (if (< i *ntk*) (aref *tk-match* i) 0))
 (defun joint (i) (declare (type (unsigned-byte 32) i)) (and (< i *ntk*) (/= (aref *tk-flags* i) 0)))
 (defun sym-at (i) (declare (type (unsigned-byte 32) i)) (xcc::tk xcc::sym (aref *tk-pp* i)))
