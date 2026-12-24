@@ -1,11 +1,11 @@
-;;;; spvms.lisp - the fetch of one sample as SPIR-V: the image's MS and the fetch's operand agree, for float, uint and sint textures.
+;;;; spvms.lisp - the fetch of one sample as SPIR-V: the image's MS and the fetch's operand agree, for each numeric type.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; SM53's TLDS and TLD that name a sample, through the run-time translator (src/isel/grvxl.lisp, grvspv.lisp) and then the
 ;;;; presenter's rewrite for integer textures (src/present/spvadapt.lisp), as a Switch build makes them at run time. [SPIRV]
 ;;;; 3.14: the image operand Sample is only for an image whose MS is 1, and an OpImageFetch of such an image must have it;
 ;;;; a driver may end the process at a module that breaks this. Two ways: images that hold their samples (MS-IMAGES 1),
-;;;; and the presenter's, which hold one a pixel (0): there no module declares MS.
+;;;; and the presenter's, which hold one (0): there no module declares MS, and the level is 0 and not the sample's index.
 ;;;; Two tests: isel_spvms prints what each module declares; isel_spvms_val gives each module to spirv-val (usseval.cmake
 ;;;; binds *USSEVAL-DIR*).
 
@@ -30,17 +30,25 @@
                    (isa.nvsass::txq :rd 0 :ra 2 :offset 0 :mask 15 :query 1 :pred 7))))
 
 (defun spvms-look (words n)
-  "the MS of each image type that a sampled image has, in order, and of each OpImageFetch its operand: Sample or Lod"
-  (let ((ms nil) (operands nil) (images nil))
+  "the MS of each image type that a sampled image has, in order, and of each OpImageFetch its operand: Sample, Lod 0
+   where the level is the constant 0, or Lod"
+  (let ((ms nil) (operands nil) (images nil) (zeros nil))
     (loop with at = 5 while (< at n)
           for op = (logand (aref words at) #xFFFF)
-          do (cond ((= op (isa.spirv::spv-opcode OpTypeImage)) (push (list (aref words (+ at 1)) (aref words (+ at 6))) images))
+          do (cond ((= op (isa.spirv::spv-opcode OpTypeImage))
+                    (push (list (aref words (+ at 1)) (aref words (+ at 6))) images))
+                   ((and (= op (isa.spirv::spv-opcode OpConstant)) (= (aref words (+ at 3)) 0))
+                    (push (aref words (+ at 2)) zeros))
                    ((= op (isa.spirv::spv-opcode OpImage))
                     (push (second (assoc (aref words (+ at 1)) images)) ms))
                    ((= op (isa.spirv::spv-opcode OpImageFetch))
-                    (push (case (aref words (+ at 5)) (2 "Lod") (#x40 "Sample") (t (aref words (+ at 5)))) operands)))
+                    (push (case (aref words (+ at 5))
+                            (2 (if (member (aref words (+ at 6)) zeros) "Lod 0" "Lod"))
+                            (#x40 "Sample")
+                            (t (aref words (+ at 5))))
+                          operands)))
              (incf at (ash (aref words at) -16)))
-    (format nil "MS ~{~D~^ ~}, fetch ~{~A~^ ~}" (reverse ms) (reverse operands))))
+    (format nil "MS ~{~D~^ ~}, fetch ~{~A~^, ~}" (reverse ms) (reverse operands))))
 
 (let ((x (make-spvms-xl)))
   (dolist (ms-images '(1 0))
