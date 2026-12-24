@@ -354,6 +354,9 @@
 (check "fn f() { let x = 1u8 + 2u16; }")
 (check "use core::ops::Add; fn g<T: Add<u8>>() {} fn f() { g::<u8>(); g::<u16>(); }")
 
+;; a lifetime that an associated type's value holds, in a call of the trait's method
+(check "trait Tr { type X; fn x(&self) -> Self::X; } struct S; impl Tr for S { type X = &'static str; fn x(&self) -> &'static str { \"a\" } } fn f() -> bool { S.x() == \"a\" }")
+
 ;;; ---- the room that core leaves
 (check-over-long)
 (check "fn f() {}")

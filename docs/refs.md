@@ -8019,6 +8019,11 @@ to FFmpeg's reading of the same streams (tests/media/fmt.c), which is how a tran
   2024, commit `e88e83147c199adbf35ebf3619278fb20d310037`
   (github.com/rust-lang/reference). MIT or Apache-2.0. The lexical structure, the
   grammar, names, types and patterns that `tools/xcc/rust` follows.
+- **[RUSTCDEV]** The Rust Project Developers. *Rust Compiler Development
+  Guide* (github.com/rust-lang/rustc-dev-guide, MIT or Apache-2.0): the MIR
+  borrow check, region inference and two-phase borrows that the borrow checker
+  of `tools/xcc/rust` follows. From memory, not read for this work
+  *(unverified)*; the verdicts were compared with rustc 1.100.1.
 - **[RUSTSTD]** The Rust Project Developers. *The Rust standard library*,
   documentation of `core`, release 1.100.1 (commit
   `20ddd01716a87c0fcf06ae4752d85a4abc15bcdf`, github.com/rust-lang/rust). MIT or

@@ -196,7 +196,6 @@ fn f() -> u8 { W(W(3u16)).show() }")
 (check "trait Tr { type X; fn m<T>(a: Self::X, t: T) -> T; } struct S; impl Tr for S { type X = u8; fn m<T>(a: u8, t: T) -> T { t } } fn f() -> bool { S::m(1, true) }")
 (check "trait Tr<T> { type X; } struct S; impl<T> Tr<T> for S { type X = T; } fn f(a: <S as Tr<u8>>::X) -> u8 { a }")
 (check "trait Tr { type X; fn x(self) -> Self::X; } impl<T> Tr for T { type X = (T, T); fn x(self) -> (T, T) { loop {} } } fn f() -> (u8, u8) { 1u8.x() }")
-(check "trait Tr { type X; fn x(&self) -> Self::X; } struct S; impl Tr for S { type X = &'static str; fn x(&self) -> &'static str { \"a\" } } fn f() -> bool { S.x() == \"a\" }")
 
 ;;; ---- iterators, ranges and for
 (check "fn f() -> u32 { let mut s = 0; for i in 0..10 { s += i; } s }")

@@ -2,12 +2,12 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; The caller puts the source in *SRC* and its length in *NSRC*, then calls RS-CHECK. The crate is
-;;;; checked as a library: that a binary has a main is the link's question. No borrow checker runs, so
-;;;; +CK-OK+ says that the program is typed, not that rustc would accept it.
+;;;; checked as a library: that a binary has a main is the link's question. After the types, each
+;;;; function's body is borrow checked (borrow.lisp).
 
 (in-package :xcc.rust)
 
-(defconstant +ck-ok+ 0 "typed; not borrow checked")
+(defconstant +ck-ok+ 0 "typed and borrow checked")
 (defconstant +ck-error+ 1 "rustc refuses it: REASON-CODE of *BAD*")
 (defconstant +ck-refused+ 2 "not checked yet: *BAD*")
 (defconstant +ck-syntax+ 3 "RS-PARSE did not give +RS-OK+: see RS-REPORT")
@@ -188,6 +188,7 @@
       (setq *ret-ty* (targ sig (- (tn sig) 1)) *params* 1 *pat-mark* 0 *pat-mut* 1)
       (when (df-is d +df-unsafe+) (setq *unsafe* 1))
       (when (/= body 0)
+        (setq *wf-on* 1 *wf-owner* d)
         (need-sized *ret-ty* node)
         (dotimes (i (nn params))
           (let ((p (unwrap (kid params i))))
@@ -694,11 +695,11 @@ crate, or for a type of the crate [RUSTREF trait implementation coherence, overl
              (check-trait-impl (aref *impls* i))))
   (setq *body* 0))
 
-(defun check-written ()
-  "the bounds of each struct or enum type that was written"
-  (dotimes (i *nwf*)
-    (when (= *bad* 0)
-      (let ((ty (aref *wf-ty* i)) (item (aref *wf-item* i)))
+(defun check-written (first)
+  "the bounds of each struct or enum type that was written, from the entry FIRST"
+  (loop for i from first below *nwf*
+    do (when (= *bad* 0)
+      (let ((ty (zonk (aref *wf-ty* i))) (item (aref *wf-item* i)))
         (declare (type (unsigned-byte 32) ty item))
         (body-reset)
         (if (= (dk item) +d-impl+) (impl-env item) (item-env item))
@@ -735,7 +736,7 @@ crate, or for a type of the crate [RUSTREF trait implementation coherence, overl
   (types-reset)
   (when (> *nnodes* *high*) (setq *high* *nnodes*))
   (loop for i from (if (= *core-ready* 0) 0 *nnodes-base*) below *high*
-        do (setf (aref *nt* i) 0 (aref *nr* i) 0 (aref *na* i) 0 (aref *ng* i) 0 (aref *ns* i) 0
+        do (setf (aref *nt* i) 0 (aref *nr* i) 0 (aref *na* i) 0 (aref *ng* i) 0 (aref *ns* i) 0 (aref *nc* i) 0
                  (aref *nd-def* i) 0))
   (setq *nbn* *nbn0* *nenv* 0 *nwf* 0 *nlc* 0 *ngs* 0 *nls* 0 *nob* 0 *neq* 0 *body* 0 *proj-depth* 0))
 
@@ -749,7 +750,9 @@ crate, or for a type of the crate [RUSTREF trait implementation coherence, overl
   (when (= *bad* 0) (used-params))
   (when (= *bad* 0) (check-impls))
   (when (= *bad* 0) (check-types))
-  (when (= *bad* 0) (check-written))
+  (when (= *bad* 0) (check-written 0))
+  (let ((written *nwf*))
+    (declare (type (unsigned-byte 32) written))
   (loop for i from *nitems0* below *nitems*
         do (let ((d (aref *items* i)))
              (declare (type (unsigned-byte 32) d))
@@ -757,10 +760,14 @@ crate, or for a type of the crate [RUSTREF trait implementation coherence, overl
                (cond ((= (dk d) +d-fn+) (check-fn d))
                      ((or (= (dk d) +d-const+) (= (dk d) +d-static+)) (check-const d))
                      (t nil)))))
+    ;; the types that the bodies wrote
+    (when (= *bad* 0) (check-written written)))
   (loop for i from *nitems0* below *nitems*
         do (let ((d (aref *items* i)))
              (declare (type (unsigned-byte 32) d))
-             (when (and (= *bad* 0) (= (dk d) +d-const+)) (const-cycle d 0)))))
+             (when (and (= *bad* 0) (= (dk d) +d-const+)) (const-cycle d 0))))
+  ;; core is not borrow checked: a body of it that a program calls is taken by its signature
+  (when (and (= *bad* 0) (= *core-ready* 1)) (borrowck-crate)))
 
 (defun marks-clear ()
   "no core: the next check makes it"
@@ -812,7 +819,7 @@ crate, or for a type of the crate [RUSTREF trait implementation coherence, overl
   "one line: the verdict, or the line, the column and the reason"
   (declare (type (unsigned-byte 32) status))
   (cond
-    ((= status +ck-ok+) (host-write-string "typed, not borrow checked"))
+    ((= status +ck-ok+) (host-write-string "typed and borrow checked"))
     (t (let ((pos (tok-start *bad-tok*)))
          (declare (type (unsigned-byte 32) pos))
          (host-write-dec (line-of pos))
@@ -968,7 +975,7 @@ arguments of generic items"
               (type-write (pl at i)))
             (host-write-string ">")
             (host-newline)))))
-    (when (and (/= a 0) (/= k +n-pat-path+) (< k +n-pat-wild+))
+    (when (and (/= (logand a (logxor +ad-reborrow+ #xFFFFFFFF)) 0) (/= k +n-pat-path+) (< k +n-pat-wild+))
       (host-write-string "    adjust ")
       (text-write (aref *tk-start* (aref *nd-t0* n)) (aref *tk-len* (aref *nd-t0* n)))
       (host-write-string ":")

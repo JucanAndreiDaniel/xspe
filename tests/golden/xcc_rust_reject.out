@@ -283,7 +283,7 @@
 %% fn f(x: i32) { match x { ..0 => {} 1.. => {} } }
   ! 1:26: not checked: this literal
 %% fn f(o: Option<u8>) {}
-  = typed, not borrow checked
+  = typed and borrow checked
   f: fn(Option<u8>) -> ()
     o: Option<u8>
 %% mod m { pub trait Tr { fn m(&self) {} } impl Tr for u8 {} } fn f() { 1u8.m() }
@@ -301,13 +301,15 @@
 %% fn f() { let c = |x| x; }
   ! 1:18: not checked: a closure
 %% fn f() { for i in 0..3 {} }
-  = typed, not borrow checked
+  = typed and borrow checked
   f: fn() -> ()
     i: i32
 %% fn f(x: &dyn Tr) {}
   ! 1:10: not checked: a trait object (dyn)
 %% fn f() { let x; x = 1; }
-  ! 1:10: not checked: a let without a value (it needs the initialisation analysis of the borrow checker)
+  = typed and borrow checked
+  f: fn() -> ()
+    x: i32
 %% async fn f() {}
   ! 1:1: not checked: async and await
 %% use std::fmt;
@@ -329,7 +331,7 @@
 %% trait T {} impl<A> T for A where Vec<A>: T {}
   ! 1:34: not checked: a name of core or std (they are not in xcc yet) `Vec`
 %% trait T {} trait U {} impl<A: U> T for A {} struct S; impl T for S {}
-  = typed, not borrow checked
+  = typed and borrow checked
 %% fn f() { let a = [1, 2]; let x = a[2]; }
   ! 1:36: not checked: an operation that always panics (rustc's deny lints)
 %% fn f(x: u8) -> u8 { x / 0 }
@@ -341,7 +343,7 @@
 %% trait T { fn u(); } struct S; impl T for S { fn u() {} } fn f() { <S as T>::u() }
   ! 1:67: not checked: a qualified path <T as Trait>
 %% struct S<T: Copy>(T);
-  = typed, not borrow checked
+  = typed and borrow checked
 %% fn f(x: u64) { match x { 0..=18446744073709551615 => {} } }
   ! 1:26: not checked: a pattern value of more than 63 bits
 %% fn f() { let x = 1e400; }
@@ -563,7 +565,7 @@
 %% trait Tr { type X; } struct U; impl Tr for U { type X = u8; } struct S<T: Tr> { a: T::X, b: T } fn f() -> S<U> { S { a: 1u16, b: U } }
   ! 1:121: error E0308: mismatched types
 %% trait Tr { type X; } struct U; struct S<T: Tr>(T::X, T); fn f() { let x: S<U>; }
-  ! 1:67: not checked: a let without a value (it needs the initialisation analysis of the borrow checker)
+  ! 1:58: error E0277: a trait bound is not satisfied `Tr`
 %% trait Tr { type X; fn x(&self) -> Self::X; } fn f<A: Tr, B: Tr>(a: A, b: B) -> A::X { b.x() }
   ! 1:87: error E0308: mismatched types
 %% trait Tr { type X; fn x(&self) -> Self::X; } fn f<T: Tr>(a: T) -> u8 where T::X: Into { 0 }
@@ -577,7 +579,7 @@
 %% trait Tr { type X; } struct S; impl Tr<X = u8> for S {}
   ! 1:40: error E0229: a constraint on an associated type is not allowed here
 %% trait Tr { type X; } fn f(x: u8) { let a: <u8 as Tr>::X; }
-  ! 1:36: not checked: a let without a value (it needs the initialisation analysis of the borrow checker)
+  ! 1:43: error E0277: a trait bound is not satisfied `Tr`
 %% trait Tr { type X; } struct S; impl Tr for S { type X = u8; } fn f() { let a: <S as Tr>::X = 1u16; }
   ! 1:94: error E0308: mismatched types
 %% trait Tr { type X; } struct S; impl Tr for S {type X = u8;} impl S { fn f(a: Self::X) {} }
@@ -676,9 +678,11 @@
   ! 1:18: error E0308: mismatched types
 %% use core::ops::Add; fn g<T: Add<u8>>() {} fn f() { g::<u8>(); g::<u16>(); }
   ! 1:63: not checked: an impl of core that libcore does not declare
+%% trait Tr { type X; fn x(&self) -> Self::X; } struct S; impl Tr for S { type X = &'static str; fn x(&self) -> &'static str { "a" } } fn f() -> bool { S.x() == "a" }
+  ! 1:133: not checked: a borrow through an associated type or a trait's method
 %% (a source over the room that core leaves)
   ! 1:1: not checked: the program is too large for the checker's tables
 %% fn f() {}
-  = typed, not borrow checked
+  = typed and borrow checked
   f: fn() -> ()
 [exit 0]

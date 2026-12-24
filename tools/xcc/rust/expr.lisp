@@ -21,6 +21,11 @@
 (defconstant +ad-unsize+ 1024 "an array to a slice")
 (defconstant +ad-reify+ 2048 "a function item to a pointer")
 (defconstant +ad-ptr+ 4096 "a reference to a raw pointer")
+(defconstant +ad-reborrow+ 8192 "a reference goes where a reference is wanted: it is borrowed again")
+
+;; the type that a coercion gave the node, for the borrow checker
+(declaim (type (simple-array (unsigned-byte 32) (1048576)) *nc*))
+(def-u32s +node-cap+ *nc*)
 
 ;; *NR* of a path: a local's number with this bit, else a definition
 (defconstant +res-local+ #x80000000)
@@ -42,6 +47,7 @@
 (defconstant +lc-cap+ 65536)
 (defconstant +lc-mut+ 1)
 (defconstant +lc-ref+ 2 "a binding by reference")
+(defconstant +lc-late+ 4 "a let without a value: its one assignment may come later")
 (defconstant +lp-cap+ 1024)
 
 (declaim (type (simple-array (unsigned-byte 32) (65536)) *lc-sym* *lc-ty* *lc-flags* *lc-node* *lc-mod* *sc*)
@@ -164,13 +170,14 @@
       ((and (= (tk y) +ty-ref+) (= (ta y) 1) (= (tk x) +ty-ref+) (= (ta x) 1) (behind-shared n))
        (check-fail +r-borrow-mut+ n)
        t)
+      ((and (= (tk y) +ty-ref+) (= (tk x) +ty-ref+))
+       (cond ((or (= x y) (coerce-ref n x y)) (adjust n +ad-reborrow+) (setf (aref *nc* n) y))
+             (t (type-mismatch n x y))))
       ((= x y) t)
       ((= x +ty-never+) t)
-      ((and (= (tk y) +ty-ref+) (= (tk x) +ty-ref+))
-       (unless (coerce-ref n x y) (type-mismatch n x y)))
       ((and (= (tk y) +ty-ptr+) (or (= (tk x) +ty-ref+) (= (tk x) +ty-ptr+)))
        (if (and (or (= (ta y) 0) (= (ta x) 1)) (try-unify (elem x) (elem y)))
-           (when (= (tk x) +ty-ref+) (adjust n +ad-ptr+))
+           (when (= (tk x) +ty-ref+) (adjust n +ad-ptr+) (setf (aref *nc* n) y))
            (type-mismatch n x y)))
       ((and (= (tk y) +ty-fnptr+) (= (tk x) +ty-fnitem+))
        (let ((sig (shallow (targ x 0))))
@@ -182,7 +189,7 @@
              (dotimes (i (tn sig)) (tmp-push (targ sig i)))
              (setq sig (mk-type +ty-fnptr+ (logior (ta sig) 1) from-at))))
          (if (try-unify sig y)
-             (adjust n +ad-reify+)
+             (progn (adjust n +ad-reify+) (setf (aref *nc* n) y))
              (type-mismatch n x y))))
       (t (expect n x y)))
     nil))
@@ -268,6 +275,15 @@
                    ((= through 1) (not (behind-shared (kid n 0))))
                    (t (place-mut (kid n 0)))))))
       (t t))))
+
+(defun late-local (node)
+  (declare (type (unsigned-byte 32) node))
+  (let ((n (peel-paren node)))
+    (declare (type (unsigned-byte 32) n))
+    (and (= (nk n) +n-path+)
+         (let ((r (aref *nr* n)))
+           (declare (type (unsigned-byte 32) r))
+           (and (>= r +res-local+) (/= (logand (aref *lc-flags* (- r +res-local+)) +lc-late+) 0))))))
 
 (defun place-p (node)
   "is NODE a place that can be assigned"
@@ -817,7 +833,7 @@
            ((not (place-p lhs)) (check-fail +r-not-place+ n))
            ;; a compound assignment of no primitive borrows its left side
            ((and (not (place-mut lhs)) (/= op +k-eq+) (not (scalar-p l))) (check-fail +r-borrow-mut+ n))
-           ((not (place-mut lhs))
+           ((and (not (place-mut lhs)) (not (and (= op +k-eq+) (late-local lhs))))
             (let ((r (aref *nr* (peel-paren lhs))))
               (declare (type (unsigned-byte 32) r))
               (check-fail (if (>= r +res-local+) +r-assign-twice+ +r-assign-place+) n)))
@@ -1570,7 +1586,7 @@ else <E's type as IntoIterator>::Item [RUSTREF iterator loops]"
     (when (flag-p n +fl-body+) (setq init (kid n at) at (- at 1)))
     (when (> at 0) (setq written (kid n at)))
     (cond
-      ((= init 0) (check-fail +r-uninit+ n))
+      ((= init 0) (late-let pat written))
       (t
        (when (/= written 0)
          (setq *infer-ok* 1)
@@ -1590,6 +1606,21 @@ else <E's type as IntoIterator>::Item [RUSTREF iterator loops]"
            (setq *div* before)))
        (check-pattern pat ty mutable)
        (when (= other 0) (later-match pat ty 2))))))
+
+(defun late-let (pat written)
+  "let without a value: the type is what is written or what the uses give"
+  (declare (type (unsigned-byte 32) pat written))
+  (let ((ty 0) (first (+ *nlc* 1)))
+    (declare (type (unsigned-byte 32) ty first))
+    (when (/= written 0)
+      (setq *infer-ok* 1)
+      (setq ty (lower-ty written))
+      (setq *infer-ok* 0))
+    (when (= ty 0) (setq ty (new-var +var-any+ pat)))
+    (push-sized ty pat)
+    (check-pattern pat ty 1)
+    (loop for l from first to *nlc*
+          do (setf (aref *lc-flags* l) (logior (aref *lc-flags* l) +lc-late+)))))
 
 (defun statement-kid (c)
   "the statement of a block's child, or 0 for an item, a doc or an empty one"

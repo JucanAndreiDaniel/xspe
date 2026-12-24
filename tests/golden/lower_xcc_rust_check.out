@@ -1,4 +1,4 @@
-typed, not borrow checked
+typed and borrow checked
   S::get: fn(&S) -> i32
     self: &S
     adjust self: deref
@@ -7,7 +7,7 @@ typed, not borrow checked
     y: i32
     .get = S::get Self=S : i32
     adjust s: &
-typed, not borrow checked
+typed and borrow checked
   Area::area: fn(&Self) -> u32
   Area::twice: fn(&Self) -> u32
     self: &Self
@@ -21,7 +21,7 @@ typed, not borrow checked
     .twice = Area::twice Self=T : u32
   f: fn() -> u32
     total::<Sq>
-typed, not borrow checked
+typed and borrow checked
   f: fn(E) -> u8
     e: E
     n: u8
@@ -30,13 +30,13 @@ typed, not borrow checked
 1:22: error: a literal out of its type's range (deny lint overflowing_literals)
 1:13: error E0277: a trait bound is not satisfied `Tr`
 1:10: not checked: a macro (macros are not expanded)
-typed, not borrow checked
+typed and borrow checked
   half: fn(u8) -> Option<u8>
     x: u8
   f: fn(u8) -> Option<u16>
     x: u8
     h: u8
-typed, not borrow checked
+typed and borrow checked
   P::eq: fn(&P, &P) -> bool
     self: &P
     o: &P
@@ -46,7 +46,7 @@ typed, not borrow checked
     a: P
     b: P
 1:11: error E0277: a trait bound is not satisfied `Clone`
-typed, not borrow checked
+typed and borrow checked
   C::next: fn(&mut C) -> Option<u8>
     self: &mut C
   f: fn() -> u8
@@ -54,13 +54,13 @@ typed, not borrow checked
     x: u8
     i: u8
 1:19: error E0277: a trait bound is not satisfied `Iterator`
-typed, not borrow checked
+typed and borrow checked
   P::add: fn(P, P) -> P
     self: P
     o: P
   f: fn() -> u8
 1:28: error E0368: this compound assignment does not take these types
-typed, not borrow checked
+typed and borrow checked
   Tr::x: fn(&Self) -> <Self as Tr>::X
   S::x: fn(&S) -> u8
     self: &S
@@ -70,7 +70,7 @@ typed, not borrow checked
     adjust t: &
   f: fn() -> u8
     g::<S>
-typed, not borrow checked
+typed and borrow checked
   Tr::x: fn(&Self) -> <Self as Tr>::X
   f: fn(T) -> ()
     t: T
@@ -85,7 +85,29 @@ typed, not borrow checked
     adjust t: &
     adjust t: &
 1:32: error E0046: not all trait items are implemented `X`
-typed, not borrow checked
+typed and borrow checked
   f: fn() -> ()
     x: u8
     y: u8
+1:60: error E0382: used after a move
+1:37: error E0506: cannot assign while it is borrowed
+1:17: error E0597: a borrowed value does not live long enough
+1:1: error: lifetime may not live long enough
+typed and borrow checked
+  f: fn(&u8) -> W
+    a: &u8
+typed and borrow checked
+  V::len: fn(&V) -> u8
+    self: &V
+    adjust self: deref
+  V::push: fn(&mut V, u8) -> ()
+    self: &mut V
+    x: u8
+    adjust self: deref
+  f: fn(V) -> ()
+    mut v: V
+    .push = V::push Self=V : ()
+    adjust v: &mut
+    .len = V::len Self=V : u8
+    adjust v: &
+1:28: not checked: an operation on constants that may panic (rustc's deny lints)

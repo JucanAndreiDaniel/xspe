@@ -1,9 +1,10 @@
-# The Rust front end: parser and checker
+# The Rust front end: parser, checker and borrow checker
 
 Rust, **edition 2024**, after the Rust Reference [RUSTREF](../../../docs/refs.md).
-It parses, resolves names and checks types. There is no macro expansion, borrow
-check or lowering, and the `xcc` binary does not take `.rs` files yet. Everything is in
-the static subset ([docs/lisp.md](../../../docs/lisp.md#the-static-subset)).
+It parses, resolves names, checks types and checks borrows. There is no macro
+expansion or lowering, and the `xcc` binary does not take `.rs` files yet.
+Everything is in the static subset
+([docs/lisp.md](../../../docs/lisp.md#the-static-subset)).
 
 | File | What it does |
 | --- | --- |
@@ -20,6 +21,12 @@ the static subset ([docs/lisp.md](../../../docs/lisp.md#the-static-subset)).
 | `expr.lisp` | Expressions, statements, coercions |
 | `pat.lisp` | Patterns, default binding modes, exhaustiveness |
 | `core.lisp` | `core` as Rust text, from [src/lib/libcore](../../../src/lib/libcore/README.md) |
+| `region.lisp` | Lifetimes: written types, signatures, variance, implied outlives |
+| `mir.lisp` | The flow graph: locals, places, statements, region constraints |
+| `build.lisp` | From the typed tree to the flow graph |
+| `flow.lisp` | Initialisation and moves, liveness, regions |
+| `borrow.lisp` | Loans, conflicts, and the borrow check of each function |
+| `konst.lisp` | Arithmetic on constants that rustc's deny lints may refuse |
 | `check.lisp` | Bodies, constants, items and impls as a whole; `rs-check` |
 
 The caller puts the source in `*src*` and its length in `*nsrc*`. `rs-parse`
@@ -27,8 +34,7 @@ gives `+rs-ok+` with the file's node in `*root*`, `+rs-refused+` with `*why*`
 and `*why-pos*`, or `+rs-syntax+` with `*fail-pos*` and `*fail-id*`.
 `rs-report` writes one line: `ok`, or the line, the column and the reason.
 
-**Rule: xcc compiles no `.rs` file until a borrow checker exists.** A program
-that the checker types can still break the borrow rules.
+**Rule: xcc compiles no `.rs` file that the borrow checker did not pass.**
 
 ## The checker
 
@@ -37,13 +43,13 @@ library. It stops at the first reason. `rs-check-report` writes one line.
 
 | Result | Meaning |
 | --- | --- |
-| `+ck-ok+` | `typed, not borrow checked`. rustc can still refuse it: see the gaps |
+| `+ck-ok+` | `typed and borrow checked` |
 | `+ck-error+` | `error Ennnn:`, a rule that the program breaks, with rustc's code; `error:` with no code for a deny lint |
 | `+ck-refused+` | `not checked:`, something that this checker does not do yet |
 | `+ck-syntax+` | `rs-parse` did not take it |
 
 A thing that the checker cannot check is refused by name. The aim is that rustc
-takes each program that gets `+ck-ok+`, borrow check apart. One body is
+takes each program that gets `+ck-ok+`. One body is
 checked in source order, as rustc infers: a field or a method needs its
 receiver's type at that point.
 
@@ -63,7 +69,45 @@ indexing with a range, `dyn`, `impl Trait`, associated constants in traits, cons
 generic associated types, `<T as Trait>` in an expression, `const fn`,
 constant expressions beyond literals and names, `async`,
 `where` bounds on a type that is not a parameter, slice patterns, or-patterns
-that bind, and `let` without a value.
+that bind, and `let` without a value whose pattern is not one name.
+
+## The borrow checker
+
+After the types, `borrowck-crate` checks each function of the source, in the
+way of rustc's checker on MIR [RUSTCDEV](../../../docs/refs.md). Core's bodies
+are not checked: a call takes their signatures.
+
+1. `build.lisp` makes blocks of statements. A statement is a point. It names
+   places (a local and its fields, dereferences, variants and elements), and
+   it records which regions must outlive which.
+2. `flow.lisp` finds the places that may hold nothing at each point (E0381,
+   E0382, E0384, E0507, E0508), the locals that are live, and each region as
+   the set of points and universal ends that it holds.
+3. `borrow.lisp` follows each loan while its region holds the point, and
+   compares each access with it (E0499, E0502, E0503, E0505, E0506, E0515,
+   E0597, E0716). A two-phase borrow counts as shared until its call.
+
+No type of the checked subset has a destructor (`Drop` is not declared), so
+the end of a scope only ends the storage of its locals.
+
+The signatures give the universal regions: lifetime parameters, elided
+lifetimes, what the types of the parameters imply, and `'a: 'b`.
+
+It refuses by name what it does not follow, among others: a lifetime written
+in an expression's generic arguments, a function pointer type that borrows, a
+borrow through an associated type, a lifetime through a type alias, a bound
+`T: 'a`, an impl method whose lifetimes differ from the trait's, a binding
+inside a binding, a guard with a binding that moves, a guard that changes the
+matched place, and arithmetic on constants that may panic (rustc's deny lints;
+this refuses more than rustc does).
+
+Lifetimes of a program that rustc and this checker both refuse can get another
+code: E0621 is reported as `lifetime may not live long enough`, and some E0597
+as E0515.
+
+The check is sound only as far as it was tested. `tests/xcc/rust/borrow.lisp`
+holds programs that were compared with rustc 1.100.1; a program that rustc
+refuses and this checker takes is a bug.
 
 ## What lowering reads
 
@@ -135,12 +179,8 @@ it and does not report an error. Still to declare:
 
 ## Known gaps of the checker
 
-- **No borrow check.** Moves of a moved value, two `&mut`, a reference that
-  outlives its value, lifetimes' bounds and a part of the `mut` rules pass.
 - No macro expansion.
-- The deny lints are partly checked: a literal out of range, a literal index or
-  divisor or shift that panics. Other constant arithmetic that rustc refuses
-  passes.
+- The deny lints give a refusal, not rustc's error.
 - A few errors have another code than rustc's: an outer local or generic used
   in an inner `fn` (E0425, E0412 for E0434, E0401), and `Trait::f()` with no
   `Self` (E0282 for E0790).
@@ -210,7 +250,8 @@ repetitions of a macro's matcher (`$( )` needs `*`, `+` or `?`).
 `tests/xcc/rust/`: `xcc_rust_parse` (a tree for each production),
 `xcc_rust_refuse` (each refusal and each recursion's cap) and `lower_xcc_rust`
 (the parser lowered to C). For the checker: `xcc_rust_accept` (programs with
-their inferred types), `xcc_rust_reject` (errors and refusals) and
+their inferred types), `xcc_rust_reject` (errors and refusals),
+`xcc_rust_borrow` (the borrow checker's verdicts) and
 `lower_xcc_rust_check` (the checker lowered to C).
 
 When they were written, the sources of `accept.lisp` and the errors of
