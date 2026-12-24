@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""tools/ci/body-sweep.py CTIL on a toy ISA (test ci_body_sweep): the same functions as DEFSEMANTICS pass, each planted
+fault is found, also those that only the edge of a comparison shows, and what no state meets or varies is no pass.
+Prints OK, or each case that went another way."""
+import concurrent.futures
+import importlib.util
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+sys.dont_write_bytecode = True  # the source tree stays as it is
+HERE = Path(__file__).resolve().parent
+
+HEAD = """(defpackage :isa.toy (:use :cl :core))
+(in-package :isa.toy)
+(defstruct (toy (:conc-name toy-))
+  (regs (make-array 8 :element-type 'u32 :initial-element 0) :type (simple-array u32 (8)))
+  (ctl (make-array 4 :element-type 'u32 :initial-element 0) :type (simple-array u32 (4)))
+  (acc 0 :type u32) (flag 0 :type u32)
+  (bank (make-array 4 :element-type 'u32 :initial-element 0) :type (simple-array u32 (4))))
+(defisa toy :width 16 :endian :big :state toy)
+(defparameter *shift* (make-array 4 :element-type 'u8 :initial-contents '(0 4 8 12)))
+(declaim (type (simple-array u8 (4)) *shift*))
+(defparameter *model* 0)
+(declaim (type u8 *model*))
+"""
+OLD = HEAD + """
+(defun toy-sat (cpu v)
+  (declare (type toy cpu) (type (signed-byte 64) v))
+  (cond ((> v #x7FFFFFFF) (setf (toy-flag cpu) (logior (toy-flag cpu) 1)) #x7FFFFFFF)
+        ((< v #x-80000000) (setf (toy-flag cpu) (logior (toy-flag cpu) 2)) #x-80000000)
+        (t v)))
+(defun toy-mac (cpu a b sh)
+  (declare (type toy cpu) (type (unsigned-byte 3) a b) (type (unsigned-byte 2) sh))
+  (let ((p (* (sext 32 (aref (toy-regs cpu) a)) (sext 32 (aref (toy-regs cpu) b)))))
+    (setf (toy-acc cpu) (wrap 32 (toy-sat cpu (ash p (- (aref *shift* sh))))))))
+(defun toy-put (cpu n v)
+  (declare (type toy cpu) (type (unsigned-byte 3) n) (type u32 v))
+  (case n
+    ((0 1) (setf (aref (toy-ctl cpu) n) (wrap 16 v)))
+    (2 (setf (aref (toy-ctl cpu) 2) (aref (toy-ctl cpu) 3) (aref (toy-ctl cpu) 3) v))
+    (7 (host-mem-write32 (logand v #xFFFFFFFC) (toy-acc cpu)))
+    (t (setf (aref (toy-regs cpu) n) v))))
+(definsn toy mac "0001 a:3 b:3 sh:2 ...." (toy-mac cpu a b sh))
+(definsn toy put "0010 n:3 b:3 ......" (toy-put cpu n (aref (toy-regs cpu) b)))
+(definsn toy lim "0011 a:3 b:3 ......"
+  (setf (toy-acc cpu) (min #x12345678 (aref (toy-regs cpu) a))))
+(definsn toy nop "0100 ............" nil)
+"""
+NEW = HEAD + """
+(defsemantics toy toy-sat ((v (signed-byte 64)))
+  "V as 32 bits hold it"
+  (cond ((> v #x7FFFFFFF) (setf (toy-flag cpu) (logior (toy-flag cpu) 1)) #x7FFFFFFF)
+        ((< v #x-80000000) (setf (toy-flag cpu) (logior (toy-flag cpu) 2)) #x-80000000)
+        (t v)))
+(definsn toy mac "0001 a:3 b:3 sh:2 ...."
+  (let ((p (* (sext 32 (aref (toy-regs cpu) a)) (sext 32 (aref (toy-regs cpu) b)))))
+    (setf (toy-acc cpu) (wrap 32 (toy-sat cpu (ash p (- (aref *shift* sh))))))))
+(defsemantics toy toy-put ((n (unsigned-byte 3)) (v u32))
+  "V into register N"
+  (case n
+    ((0 1) (setf (aref (toy-ctl cpu) n) (wrap 16 v)))
+    (2 (setf (aref (toy-ctl cpu) 2) (aref (toy-ctl cpu) 3)) (setf (aref (toy-ctl cpu) 3) v))
+    (7 (host-mem-write32 (logand v #xFFFFFFFC) (toy-acc cpu)))
+    (t (setf (aref (toy-regs cpu) n) v))))
+(definsn toy put "0010 n:3 b:3 ......" (toy-put cpu n (aref (toy-regs cpu) b)))
+(definsn toy lim "0011 a:3 b:3 ......"
+  (let ((x (aref (toy-regs cpu) a))) (setf (toy-acc cpu) (min #x12345678 x))))
+(definsn toy nop "0100 ............" nil)
+"""
+LIM = '(let ((x (aref (toy-regs cpu) a))) (setf (toy-acc cpu) (min #x12345678 x)))'
+SET_LIMIT = '(defun toy-reset () (setf *model* 1))\n'
+
+
+def both(*pairs):
+    """OLD and NEW with each PAIR's text put in place on both sides"""
+    def put(t):
+        for a, b in pairs:
+            assert a in t, a
+            t = t.replace(a, b)
+        return t
+    return put
+
+
+# name, the old file, the new file, options, exit code, what the output has to say
+CASES = [
+    ('the same', OLD, NEW, [], 0, ['3 instructions', ' 0 differ', 'PASS']),
+    ('nothing changed', NEW, NEW, [], 2, ['nothing to compare']),
+    ('upper limit one less', OLD, NEW.replace('(> v #x7FFFFFFF)', '(> v #x7FFFFFFE)'), [], 1, ['differ', 'MAC', 'FLAG']),
+    ('lower limit one more', OLD, NEW.replace('(< v #x-80000000)', '(< v #x-7FFFFFFF)'), [], 1, ['differ', 'MAC', 'FLAG']),
+    ('the other flag', OLD, NEW.replace('(toy-flag cpu) 2)', '(toy-flag cpu) 4)'), [], 1, ['differ', 'FLAG']),
+    ('two moves the wrong way round', OLD, NEW.replace(
+        '(setf (aref (toy-ctl cpu) 2) (aref (toy-ctl cpu) 3)) (setf (aref (toy-ctl cpu) 3) v)',
+        '(setf (aref (toy-ctl cpu) 3) v) (setf (aref (toy-ctl cpu) 2) (aref (toy-ctl cpu) 3))'), [], 1, ['differ', 'PUT', 'CTL 2']),
+    ('a key less', OLD, NEW.replace('((0 1) (setf', '((0) (setf'), [], 1, ['differ', 'PUT']),
+    ('another address', OLD, NEW.replace('#xFFFFFFFC) (toy-acc', '#xFFFFFFFE) (toy-acc'), [], 1, ['differ', 'PUT', 'event']),
+    ('a register one off', OLD, NEW.replace('(sext 32 (aref (toy-regs cpu) b))', '(sext 32 (aref (toy-regs cpu) (logxor b 1)))'), [], 1,
+     ['differ', 'MAC']),
+    ('one number of 32 bits', OLD, NEW.replace(LIM, f'(if (= (aref (toy-regs cpu) a) #x7654321) (setf (toy-acc cpu) 0) {LIM})'), [], 1,
+     ['differ', 'LIM']),
+    ('an instruction gone', OLD, NEW.replace('(definsn toy nop "0100 ............" nil)\n', ''), [], 0, ['gone, not compared: ', 'NOP']),
+]
+never = both(('(min #x12345678 (aref (toy-regs cpu) a))', '(min #x12345678 (logand 255 (aref (toy-regs cpu) a)))'))(OLD)
+never_new = NEW.replace('(min #x12345678 x)', '(min #x12345678 (logand 255 x))')
+CASES += [
+    ('an edge that nothing meets', never, never_new, [], 1, [' 0 differ', 'NO PASS: TOY/LIM 0', 'FAIL']),
+    ('that edge taken as given', never, never_new, ['--never', 'TOY/LIM 0'], 0, ['taken as given', "given: --never 'TOY/LIM 0'", 'PASS']),
+]
+model = OLD.replace('(min #x12345678 ', '(min (+ *model* #x12345678) ') + SET_LIMIT
+model_new = NEW.replace('(min #x12345678 ', '(min (+ *model* #x12345678) ') + SET_LIMIT
+CASES += [
+    ('a variable that is set', model, model_new, [], 1, [' 0 differ', 'NO PASS: *MODEL* is set', 'FAIL']),
+    ('that variable as it is', model, model_new, ['--fixed', '*model*'], 0, [' 0 differ', '(--fixed)', 'PASS']),
+    ('a table with another number', OLD, NEW.replace("'(0 4 8 12)", "'(0 4 8 13)"), [], 1, ['differ', 'MAC']),
+]
+rare = OLD.replace('(toy-put cpu n (aref (toy-regs cpu) b))', '(if (= (* (aref (toy-regs cpu) b) 3) #x1FFFFFFF7) (toy-put cpu n 5) (toy-put cpu n 6))')
+rare_new = NEW.replace('(toy-put cpu n (aref (toy-regs cpu) b))', '(if (= (* 3 (aref (toy-regs cpu) b)) #x1FFFFFFF7) (toy-put cpu n 5) (toy-put cpu n 6))')
+CASES += [
+    ('a state that only its caller knows', rare, rare_new.replace('(toy-put cpu n 5)', '(toy-put cpu n 4)'),
+     ['--efforts', '0', '--with', 'put ' + ' '.join(f'REGS.{i}=AAAAAAA7' for i in range(8))], 1, ['differ', 'PUT']),
+]
+
+
+def main() -> int:
+    ctil = Path(sys.argv[1]).resolve()
+    spec = importlib.util.spec_from_file_location('body_sweep', HERE / 'body-sweep.py')
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    with tempfile.TemporaryDirectory(prefix='test-body-sweep-') as tmp:
+        tmp = Path(tmp)
+        core = [f for f in tool.isa_files(tool.ROOT, 'ixp', 'sms', tmp) if '/src/core/' in f]
+
+        def run(k):
+            name, old, new, options, code, says = CASES[k]
+            there = tmp / str(k)
+            (there / 'was').mkdir(parents=True)
+            (there / 'toy.lisp').write_text(new, encoding='utf-8')
+            (there / 'was/toy.lisp').write_text(old, encoding='utf-8')
+            r = subprocess.run([sys.executable, str(HERE / 'body-sweep.py'), 'toy', '--ctil', str(ctil), '--jobs', '1', '--count', '300',
+                                '--was', str(there / 'was/toy.lisp'), *options, '--lisp', *core, str(there / 'toy.lisp')],
+                               capture_output=True, text=True, timeout=900)
+            out = r.stdout + r.stderr
+            missing = [s for s in says if s not in out]
+            return None if r.returncode == code and not missing else f'{name}: exit {r.returncode}, not {code}; missing {missing}\n{out}'
+
+        with concurrent.futures.ThreadPoolExecutor(int(sys.argv[2]) if len(sys.argv) > 2 else 4) as pool:
+            wrong = [w for w in pool.map(run, range(len(CASES))) if w]
+    print('\n'.join(wrong) if wrong else f'OK, {len(CASES)} cases')
+    return 1 if wrong else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

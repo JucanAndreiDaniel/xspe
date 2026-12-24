@@ -23,6 +23,7 @@
 * [The host functions check](#the-host-functions-check)
 * [The src/hostisa/ boundary check](#the-srchostisa-boundary-check)
 * [A kit's C before and after a change](#a-kits-c-before-and-after-a-change)
+* [An instruction's body before and after a change](#an-instructions-body-before-and-after-a-change)
 
 The tests are configured only in a tree given `-DXSPE_ENABLE_TESTING=ON`: a new tree takes OFF, so a
 user's build makes no test target and registers no test (configure says so once). A tree configured before
@@ -648,3 +649,23 @@ A case of `check-machines.py` that leaves files out names them in the answer.
 | Test | |
 |---|---|
 | `ci_kit_c_compare` | the script itself (`tools/ci/test-kit-c-compare.py`): small texts of C with one change each, folders in parts, and a tiny machine in a git repository, whose files are merged, whose entries change places and whose code is changed |
+
+## An instruction's body before and after a change
+
+A function behind instructions becomes a `DEFSEMANTICS`, or its body moves into the `DEFINSN`, and nothing that the
+instructions do changes. `tools/ci/body-sweep.py` shows it in `ctil`'s evaluator, with no kit and no configured build:
+
+```sh
+tools/ci/body-sweep.py mips --machine ps1 --ctil build/tools/ctil/ctil      # against origin/main
+```
+
+It finds the instructions whose code differs, their own or that of a function they reach, and runs both revisions on the
+same states: every slot afterwards and each access to guest memory are compared. It also reads every comparison in that
+code and looks for states on its edge (`a - b` = -1, 0 and 1, each key of a `CASE`), since a limit that is off by one shows
+nowhere else. An edge that no state meets is no pass, and so is a variable that some function sets. What a reader then has
+to take as given is an option, repeated in the output (`--never`, `--fixed`, `--stored`), and `--with` names a state.
+The script's head has the rest.
+
+| Test | |
+|---|---|
+| `ci_body_sweep` | the script itself (`tools/ci/test-body-sweep.py`): a toy ISA's functions as `DEFSEMANTICS`, and the same with one planted fault each |
