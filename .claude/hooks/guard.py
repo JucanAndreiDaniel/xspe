@@ -12,11 +12,13 @@ and a rule's word inside a quoted string (grep 'a|sudo') doesn't trip it. Here-d
 text, not commands.
 """
 
+import ipaddress
 import json
 import os
 import re
 import shlex
 import sys
+import urllib.parse
 
 # Files that belong to a game's or a console's owner, or are made from them (docs/design.md, "Game content"): never
 # staged or uploaded. Disc and package images, executables and modules, keys and licences, frame dumps
@@ -24,6 +26,30 @@ GAME_EXT = re.compile(
     r'\.(iso|cue|chd|bin|pkg|self|sprx|sdat|edat|rap|dkey|keys|xci|nsp|nca|nso|nro|npdm|tik|mcr|ppm|pmc)$', re.I
 )
 GAME_DIR = re.compile(r'(^|/)(keys|dumps|kit-fs|frames|PS3_GAME|USRDIR|app_home|exefs|romfs)(/|$)')
+# Built console executables and packages that xspe's own tools produce (lv2pack.py, Switch homebrew): allowed to a
+# literal RFC 1918, loopback or link-local address on the owner's LAN, never off-LAN and never from a game directory.
+LOCAL_DEPLOY_EXT = re.compile(r'\.(pkg|self|nro)$', re.I)
+LOCAL_NETS = (
+    ipaddress.ip_network('10.0.0.0/8'),
+    ipaddress.ip_network('172.16.0.0/12'),
+    ipaddress.ip_network('192.168.0.0/16'),
+    ipaddress.ip_network('127.0.0.0/8'),
+    ipaddress.ip_network('169.254.0.0/16'),
+    ipaddress.ip_network('::1/128'),
+    ipaddress.ip_network('fc00::/7'),
+    ipaddress.ip_network('fe80::/10'),
+)
+LOCAL_SCHEMES = {'ftp', 'ftps', 'http', 'https', 'tftp'}
+CURL_SHORT_FLAGS = set('sSfvkg46NOiI')
+CURL_SHORT_OPTS = set('TumHXowFd')
+CURL_LONG_FLAGS = {
+    '--silent', '--show-error', '--fail', '--fail-with-body', '--verbose', '--insecure', '--globoff', '--ipv4',
+    '--ipv6', '--ftp-create-dirs', '--ftp-pasv', '--disable-epsv', '--no-buffer', '--no-progress-meter',
+}
+CURL_LONG_OPTS = {
+    '--upload-file', '--user', '--max-time', '--connect-timeout', '--header', '--request', '--output', '--write-out',
+    '--url', '--form', '--data', '--data-binary', '--data-urlencode', '--json',
+}
 
 # Generated or fetched trees: change the generator or the pin that produces them instead
 PROTECTED_PATHS = re.compile(r'(^|/)(\.cache|build[^/]*)/|(^|/)src/isa/[^/]+/gen/')
@@ -196,6 +222,114 @@ def option_values(args, names):
                 yield a[len(n) :]
 
 
+def is_local_ip(host):
+    if not host:
+        return False
+    try:
+        ip = ipaddress.ip_address(host.split('%', 1)[0])
+    except ValueError:
+        return False
+    return any(ip in net for net in LOCAL_NETS)
+
+
+def is_local_deploy_file(arg):
+    return bool(LOCAL_DEPLOY_EXT.search(arg)) and not GAME_DIR.search(arg)
+
+
+def is_local_url(url):
+    p = urllib.parse.urlparse(url)
+    return p.scheme.lower() in LOCAL_SCHEMES and is_local_ip(p.hostname)
+
+
+def curl_local_only(args):
+    """Fail-closed check that curl targets only literal local-LAN IP URLs with no proxy, redirect or config file."""
+    urls, i, opts_done = [], 0, False
+    while i < len(args):
+        a = args[i]
+        i += 1
+        if opts_done:
+            urls.append(a)
+            continue
+        if a == '--':
+            opts_done = True
+            continue
+        if a.startswith('--'):
+            k, eq, v = a.partition('=')
+            if k == '--url':
+                if eq:
+                    urls.append(v)
+                elif i < len(args):
+                    urls.append(args[i])
+                    i += 1
+                else:
+                    return False
+            elif k in CURL_LONG_FLAGS and not eq:
+                continue
+            elif k in CURL_LONG_OPTS:
+                if not eq:
+                    if i >= len(args):
+                        return False
+                    i += 1
+            else:
+                return False
+        elif a.startswith('-') and a != '-':
+            for n, ch in enumerate(a[1:]):
+                if ch in CURL_SHORT_OPTS:
+                    if n == len(a) - 2:
+                        if i >= len(args):
+                            return False
+                        i += 1
+                    break
+                if ch not in CURL_SHORT_FLAGS:
+                    return False
+        else:
+            urls.append(a)
+    return bool(urls) and all(is_local_url(u) for u in urls)
+
+
+def scp_local_only(args):
+    """Fail-closed check that scp/rsync copies to a literal local-LAN IP with no SSH proxy or config override."""
+    positionals, i = [], 0
+    while i < len(args):
+        a = args[i]
+        i += 1
+        if a == '--':
+            positionals.extend(args[i:])
+            break
+        if a.startswith('-'):
+            if a in ('-J', '-o', '-F', '-e') or a.startswith(('-J', '-o', '-F', '-e', '--rsh', '--config')):
+                return False
+            if a in ('-P', '-i', '-l', '-c', '-S', '--port'):
+                if i >= len(args):
+                    return False
+                i += 1
+            continue
+        positionals.append(a)
+    if len(positionals) < 2 or any(':' in p for p in positionals[:-1]):
+        return False
+    dest = positionals[-1]
+    if '@' in dest.split(':', 1)[0]:
+        dest = dest.split('@', 1)[1]
+    if dest.startswith('['):
+        end = dest.find(']:')
+        if end < 0:
+            return False
+        host = dest[1:end]
+    elif ':' in dest:
+        host = dest.split(':', 1)[0]
+    else:
+        return False
+    return is_local_ip(host)
+
+
+def is_local_deploy_target(word, args):
+    if word == 'curl':
+        return curl_local_only(args)
+    if word in ('scp', 'rsync'):
+        return scp_local_only(args)
+    return False
+
+
 def check_upload(word, args):
     """Whether a command sends a game file somewhere else."""
     if word == 'curl':
@@ -212,7 +346,12 @@ def check_upload(word, args):
         sent = [a for k, a in enumerate(args[2:], 2) if not a.startswith('-') and not args[k - 1].startswith('-')]
     else:
         return False
-    return any(' ' not in s and is_game_path(s) for s in sent)
+    game_sent = [s for s in sent if ' ' not in s and is_game_path(s)]
+    if not game_sent:
+        return False
+    if all(is_local_deploy_file(s) for s in game_sent) and is_local_deploy_target(word, args):
+        return False
+    return True
 
 
 CTEST_SELECT = ('-R', '--tests-regex', '-L', '--label-regex', '-I', '--tests-information', '--tests-from-file',
