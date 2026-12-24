@@ -1,6 +1,5 @@
 ;;;; vsu.lisp - the VSU: 6-channel wavetable + noise audio synthesizer (core:audio out).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 (in-package :sys.vb)
 
 ;;; ---- State arrays ----
@@ -70,53 +69,27 @@
   (sched-in +ev-vsu+ +vsu-sample-cycles+)
   nil)
 
-;;; ---- Register write ----
-(defun vsu-write8 (pa v)
-  (declare (type u32 pa) (type u8 v))
-  (let ((off (logand pa #x7FF)))
-    (declare (type u32 off))
-    (cond
-      ((< off #x280)
-       (setf (aref *vsu-wave*
-                    (logior (ash (ash off -7) 5)
-                            (logand (ash off -2) #x1F)))
-             (logand v #x3F)))
-      ((< off #x400)
-       (setf (aref *vsu-mod* (logand (ash off -2) #x1F)) v))
-      ((= off #x580)
-       (when (logbitp 0 v)
-         (dotimes (ch 6)
-           (setf (aref *vsu-intl* ch) (logandc2 (aref *vsu-intl* ch) #x80)))))
-      ((and (>= off #x400) (< off #x580))
-       (let* ((base (- off #x400))
-              (ch   (ash base -6))
-              (reg  (logand base #x3F)))
-         (declare (type u32 base ch reg))
-         (cond
-           ((= reg #x00) (setf (aref *vsu-intl* ch) v))
-           ((= reg #x04) (setf (aref *vsu-lrv* ch) v))
-           ((= reg #x08) (setf (aref *vsu-freq* ch)
-                               (logior (logand (aref *vsu-freq* ch) #x700) v)))
-           ((= reg #x0C) (setf (aref *vsu-freq* ch)
-                               (logior (logand (aref *vsu-freq* ch) #xFF)
-                                       (ash (logand v 7) 8))))
-           ((= reg #x10) (setf (aref *vsu-ev0* ch) v)
-                          (setf (aref *vsu-env* ch) (ash v -4)))
-           ((= reg #x14) (setf (aref *vsu-ev1* ch) (logand v #x73)))
-           ((= reg #x18) (setf (aref *vsu-ram* ch) (logand v #xF)))
-           ((= reg #x1C) (when (= ch 4) (setq *vsu-sweep* v))))))
-      (t nil)))
-  nil)
-
-(defun vsu-write16 (pa v)
-  (declare (type u32 pa) (type u16 v))
-  (vsu-write8 pa (ldb (byte 8 0) v))
-  nil)
-
-(defun vsu-write32 (pa v)
-  (declare (type u32 pa) (type u32 v))
-  (vsu-write8 pa (ldb (byte 8 0) v))
-  nil)
+;;; ---- The registers: bytes, all of them write-only ----
+;; wave and modulation RAM take a byte at every address of a word; a channel's registers are every 40h
+(defdevice vsu :size #x800 :width 8)
+(defdevreg vsu wave      (#x000 :count #x280 :stride 1) :access :wo :place (aref *vsu-wave* (ash i -2)) :keep #x3F)
+(defdevreg vsu mod       (#x280 :count #x180 :stride 1) :access :wo :place (aref *vsu-mod* (logand (ash i -2) #x1F)))
+(defdevreg vsu intl      (#x400 :count 6 :stride #x40) :access :wo :place (aref *vsu-intl* i))
+(defdevreg vsu lrv       (#x404 :count 6 :stride #x40) :access :wo :place (aref *vsu-lrv* i))
+;; a frequency is 11 bits, in two bytes
+(defdevreg vsu freq-low  (#x408 :count 6 :stride #x40) :access :wo :place (ldb (byte 8 0) (aref *vsu-freq* i))
+  :write ((setf (aref *vsu-freq* i) (logand (aref *vsu-freq* i) #x7FF))))
+(defdevreg vsu freq-high (#x40C :count 6 :stride #x40) :access :wo :place (ldb (byte 8 8) (aref *vsu-freq* i)) :keep #x07)
+(defdevreg vsu ev0       (#x410 :count 6 :stride #x40) :access :wo :place (aref *vsu-ev0* i)
+  :write ((setf (aref *vsu-env* i) (ash v -4))))
+(defdevreg vsu ev1       (#x414 :count 6 :stride #x40) :access :wo :place (aref *vsu-ev1* i) :keep #x73)
+(defdevreg vsu ram       (#x418 :count 6 :stride #x40) :access :wo :place (aref *vsu-ram* i) :keep #x0F)
+;; channel 5 alone has the sweep and modulation control
+(defdevreg vsu sweep     #x51C :access :wo :place *vsu-sweep*)
+(defdevreg vsu stop      #x580 :access :wo
+  :fields ((all 0 1 :act ((dotimes (ch 6)
+                            (setf (aref *vsu-intl* ch) (logandc2 (aref *vsu-intl* ch) #x80)))))))
+(define-device-access vsu :write vsu-write8)
 
 ;;; ---- The six voices ----
 (defvoice vsu-wave-voice (ch 5)         ; a phase whose bits 16..20 are the place in a wave of 32
