@@ -7,6 +7,7 @@
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/object.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/wire.lisp
     ${CMAKE_CURRENT_LIST_DIR}/hipc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/cmif.lisp
     ${CMAKE_CURRENT_LIST_DIR}/iface.lisp

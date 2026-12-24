@@ -44,6 +44,14 @@
 (defparameter *horizon-ran* 0)
 
 (defconstant +hbl-config-base+ #x05FF0000)
+;; the loader's config entries (the homebrew loader's ABI [SWITCHBREW]): key u32, flags u32, two u64 values
+(defconstant hbl-entry-size #x18)
+(defconstant hbl-key-end 0)
+(defconstant hbl-key-main-thread 1)
+(defconstant hbl-key-override-heap 3)
+(defconstant hbl-key-argv 5)
+(defconstant hbl-key-syscall-hint 6)
+(defconstant hbl-key-applet-type 7)
 
 (defun hbl-put-entry (addr key flags val0 val1)
   (declare (type (unsigned-byte 64) addr val0 val1)
@@ -73,11 +81,11 @@
           (ww8 (+ +hbl-config-base+ #x206 i) (aref *nro-sd-path* i)))
         (ww8 (+ +hbl-config-base+ #x206 *nro-sd-path-len*) 0))
       (hbl-put-string (+ +hbl-config-base+ #x206) "switch/app.nro"))
-  (hbl-put-entry (+ +hbl-config-base+ #x00) 1 0 main-handle 0)
-  (hbl-put-entry (+ +hbl-config-base+ #x18) 5 0 0 (+ +hbl-config-base+ #x200))
-  (hbl-put-entry (+ +hbl-config-base+ #x30) 6 0 #xFFFFFFFFFFFFFFFF #xFFFFFFFFFFFFFFFF)
-  (hbl-put-entry (+ +hbl-config-base+ #x48) 7 0 0 0)
-  (hbl-put-entry (+ +hbl-config-base+ #x60) 0 0 0 0)
+  (hbl-put-entry (+ +hbl-config-base+ #x00) hbl-key-main-thread 0 main-handle 0)
+  (hbl-put-entry (+ +hbl-config-base+ #x18) hbl-key-argv 0 0 (+ +hbl-config-base+ #x200))
+  (hbl-put-entry (+ +hbl-config-base+ #x30) hbl-key-syscall-hint 0 #xFFFFFFFFFFFFFFFF #xFFFFFFFFFFFFFFFF)
+  (hbl-put-entry (+ +hbl-config-base+ #x48) hbl-key-applet-type 0 0 0)
+  (hbl-put-entry (+ +hbl-config-base+ #x60) hbl-key-end 0 0 0)
   (setf (aref *k-arg* 0) +hbl-config-base+
         *k-hbl* 1)
   nil)

@@ -68,6 +68,13 @@
 (defconstant dir-path-max 1040)           ; a root, "/" and a path
 (defconstant fs-chunk #x200000)           ; a read or a write's piece, through the staging area (2 MiB)
 (defconstant dir-entry-size #x310)        ; nn::fs::DirectoryEntry
+(defconstant dir-entry-type-at #x304)     ; its DirectoryEntryType: 0 a directory, 1 a file
+(defconstant dir-entry-size-at #x308)     ; its file's size
+(defconstant fs-open-read 1)              ; nn::fs::OpenMode
+(defconstant fs-open-write 2)
+(defconstant fs-open-append 4)
+(defconstant fs-list-directories 1)       ; nn::fs::OpenDirectoryMode
+(defconstant fs-list-files 2)
 (defconstant fs-free-space #x100000000)
 (defconstant fs-total-space #x200000000)
 (defconstant save-root-max 160)           ; custom --save root prefix max length
@@ -1139,10 +1146,10 @@
               (setf (aref *dir-next* d) (+ (wrap 32 *fs-out*) 1))
               (zero-wide at dir-entry-size)
               (dotimes (i nl) (ww8 (+ at i) (mem-read 8 (+ p len 1 i))))
-              (ww8 (+ at #x304) (if dir 0 1))
+              (ww8 (+ at dir-entry-type-at) (if dir 0 1))
               (unless (or dir (logbitp 31 (aref *dir-mode* d)))
                 (mem-write 8 (+ p len) 47)
-                (ww64 (+ at #x308) (wrap 64 (max 0 (host-fs-stat p (+ len 1 (logand e #xFFFF)))))))
+                (ww64 (+ at dir-entry-size-at) (wrap 64 (max 0 (host-fs-stat p (+ len 1 (logand e #xFFFF)))))))
               (setq n (+ n 1))))))
     (setq *stage-top* top)
     n))
