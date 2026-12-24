@@ -3,6 +3,18 @@
 # SeaBIOS's bios-256k.bin (QEMU installs one in share/qemu) and registers q35_seabios_post.
 xspe_test_input(XSPE_Q35_BIOS FILEPATH "SeaBIOS's bios-256k.bin, as QEMU 11.1.2 installs it ([SEABIOS], docs/refs.md)"
     q35_seabios_post q35_state q35_long64 q35_pm86)
+# - q35_mem, in every build: the memory map alone (mem.lisp here, on a bus with no devices): accesses that cross A0000h
+#   and 100000h. It compares with its own values and ends with an error when one is wrong
+set(xspe_q35_saved ${XSPE_LISP})
+set(XSPE_LISP)
+include(${PROJECT_SOURCE_DIR}/src/dev/dev/files.cmake)
+include(${PROJECT_SOURCE_DIR}/src/dev/storage/pflash/files.cmake)
+set(xspe_q35_files ${XSPE_LISP})
+set(XSPE_LISP ${xspe_q35_saved})
+add_test(NAME q35_mem
+    COMMAND $<TARGET_FILE:ctil> --eval ${xspe_ctil_cache_args} ${XSPE_CORE} ${XSPE_LIB} ${xspe_q35_files}
+        ${CMAKE_CURRENT_LIST_DIR}/memhead.lisp ${PROJECT_SOURCE_DIR}/src/sys/q35/params.lisp ${XSPE_CORE_BUSMAP}
+        ${PROJECT_SOURCE_DIR}/src/sys/q35/mem.lisp ${CMAKE_CURRENT_LIST_DIR}/mem.lisp)
 if(NOT XSPE_MACHINE STREQUAL "q35" OR NOT TARGET ${XSPE_PREFIX})
     return()
 endif()

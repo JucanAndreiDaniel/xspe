@@ -1,6 +1,5 @@
 ;;;; fwcfg.lisp - the Q35 machine's fw_cfg: its ports and the items it gives the firmware.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; The device is src/dev/misc/fwcfg's, at QEMU's x86 ports ([QEMU-FWCFG]: the
 ;;;; selector 510h, the data 511h, the DMA address 514h-51Bh). The items,
@@ -26,21 +25,15 @@
 
 (define-q35-ports fwcfg (#x510 #x511) (#x514 #x51B))
 
-(defun fwcfg-port-read (port size)
-  (declare (type u32 port size))
-  (cond ((= port #x511) (fwcfg-data-read *fwcfg*))
-        ((and (= port #x514) (= size 4)) (fwcfg-dma-read *fwcfg* 0))
-        ((and (= port #x518) (= size 4)) (fwcfg-dma-read *fwcfg* 1))
-        (t 0)))
-
-(defun fwcfg-port-write (port size v)
-  (declare (type u32 port size v))
-  (cond ((and (= port #x510) (>= size 2)) (fwcfg-select *fwcfg* (logand v #xFFFF)))
-        ((and (= port #x514) (= size 4)) (fwcfg-dma-write *fwcfg* 0 v))
-        ;; the low half starts the operation: what it writes is memory the CPU may run (the decode cache)
-        ((and (= port #x518) (= size 4)) (fwcfg-dma-write *fwcfg* 1 v) (map-changed))
-        (t nil))
-  nil)
+;; a port is taken modulo 16: 510h is offset 0. The selector takes a word or more, the DMA address's halves four bytes
+(defdevice fwcfg-ports :size #x10 :width 32 :ports t)
+(defdevreg fwcfg-ports selector 0 :sizes (2 4) :access :wo :keep 0 :write ((fwcfg-select *fwcfg* (logand v #xFFFF))))
+(defdevreg fwcfg-ports data 1 :access :ro :read (fwcfg-data-read *fwcfg*) :read-acts t)
+(defdevreg fwcfg-ports dma-high 4 :sizes (4) :keep 0 :read (fwcfg-dma-read *fwcfg* 0) :write ((fwcfg-dma-write *fwcfg* 0 v)))
+;; the low half starts the operation: what it writes is memory the CPU may run (the decode cache)
+(defdevreg fwcfg-ports dma-low 8 :sizes (4) :keep 0 :read (fwcfg-dma-read *fwcfg* 1)
+  :write ((fwcfg-dma-write *fwcfg* 1 v) (map-changed)))
+(define-device-access fwcfg-ports :read fwcfg-port-read :write fwcfg-port-write)
 
 (defmacro stage-string (s)
   "the NUL-terminated bytes of literal S in the staging area -> their flat address"

@@ -146,18 +146,19 @@
     (declare (type u32 b))
     (and (pci-cfg-io-p *smb-cfg*) (/= b 0) (>= port b) (< port (+ b 64)))))
 
+;; the 32 ports of the SMBus host: HST_STS and HST_CNT (no device answers, so START ends at once with DEV_ERR)
+(defdevice smbus :size 32 :width 8)
+(defdevreg smbus hst-sts 0 :place *smb-sts* :fields ((device-error 2 1 :w1c)))
+(defdevreg smbus hst-cnt 2 :access :wo :keep 0 :write ((when (logbitp 6 v) (setq *smb-sts* (logior *smb-sts* #x04)))))
+(define-device-access smbus :read smbus-read :write smbus-write)
+
 (defun smb-io-read (port size)
   (declare (type u32 port size) (ignorable size))
-  (if (= (logand port 31) 0) *smb-sts* 0))
+  (smbus-read port))
 
 (defun smb-io-write (port size v)
   (declare (type u32 port size v) (ignorable size))
-  (case (logand port 31)
-    ;; HST_STS: a 1 written clears
-    (0 (setq *smb-sts* (logand *smb-sts* (wrap 32 (lognot v)))))
-    ;; HST_CNT with START (bit 6): no device answers: DEV_ERR (2) and INTR... done
-    (2 (when (logbitp 6 v) (setq *smb-sts* (logior *smb-sts* #x04))))
-    (otherwise nil))
+  (smbus-write port (logand v #xFF))
   nil)
 
 ;;; ---- the root complex register block (RCBA): kept words, read back ----------------------------------

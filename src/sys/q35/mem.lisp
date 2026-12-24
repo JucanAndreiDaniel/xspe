@@ -1,6 +1,5 @@
 ;;;; mem.lisp - the Q35 machine's physical memory: RAM, the BIOS at the top of 4 GiB and below 1 MiB, PAM, the A20 gate, code pages.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; RAM is the wide space at its physical address (params.lisp): from 0 to
 ;;;; *RAM-TOP* below 4 GiB and from 4 GiB to *RAM-HIGH*. QEMU 11.1.2's q35
@@ -80,26 +79,17 @@
   (setq *code-gen* (wrap 32 (+ *code-gen* 1)))
   nil)
 
-(defun pam-segment (pa)
-  "the PAM segment of PA in C0000h-FFFFFh: 0-11 the 16 KiB ones from C0000h, 12 F0000h"
-  (declare (type u32 pa))
-  (if (>= pa #xF0000) 12 (ash (- pa #xC0000) -14)))
-
 (defun bios-byte-at (off)
   "byte OFF of the BIOS image (0 past it)"
   (declare (type u32 off))
   (if (< off *bios-size*) (mem-read 8 (+ *bios-ea* off)) #xFF))
 
-(defun rom-low-read8 (pa)
-  "PA in C0000h-FFFFFh as the ROM: the BIOS's last 128 KiB at E0000h, zeros below"
-  (declare (type u32 pa))
-  (if (and (>= pa #xE0000) (>= *bios-size* #x20000))
-      (bios-byte-at (+ (- *bios-size* #x20000) (- pa #xE0000)))
-      0))
-
-(defmacro ram-p (pa size)
-  "PA's SIZE bytes are plain RAM (not in a hole, below the top)"
-  `(or (<= (+ ,pa ,size) #xA0000) (and (>= ,pa #x100000) (<= (+ ,pa ,size) *ram-top*))))
+(defun bios-read (off bytes)
+  (declare (type u32 off bytes))
+  (let ((v 0))
+    (declare (type u32 v))
+    (dotimes (k bytes) (setq v (logior v (ash (bios-byte-at (+ off k)) (* 8 k)))))
+    v))
 
 (defun code-touched (pa)
   "a write to PA: the page's version changes when code was read from it"
@@ -118,67 +108,50 @@
     (declare (type u32 c))
     (and (logbitp 3 c) (or (logbitp 6 c) (= (i386-smm *cpu*) 1)))))
 
-(defun low-read8 (pa)
-  "a byte below 1 MiB outside RAM: the video window (or SMRAM) or PAM"
-  (declare (type u32 pa))
-  (cond ((< pa #xC0000) (if (smram-p) (wmem-read 8 pa) (vga-read pa 1)))
-        ((logbitp 0 (aref *pam* (pam-segment pa))) (wmem-read 8 pa))
-        (t (rom-low-read8 pa))))
-
-(defun low-write8 (pa v)
-  (declare (type u32 pa v))
-  (cond ((< pa #xC0000) (if (smram-p) (progn (code-touched pa) (wmem-write 8 pa (wrap 8 v))) (vga-write pa 1 v)))
-        ((logbitp 1 (aref *pam* (pam-segment pa))) (code-touched pa) (wmem-write 8 pa (wrap 8 v)))
-        (t nil))
+(defun ram-touched (pa bytes)
+  "a write of BYTES at PA: its page, and the next one's when it goes on there"
+  (declare (type u64 pa) (type u32 bytes))
+  (code-touched pa)
+  (when (/= (ash pa -12) (ash (+ pa bytes -1) -12)) (code-touched (+ pa bytes -1)))
   nil)
+
+;; x86's physical addresses, 52 bits at most. An access has no alignment: below 1 MiB one that touches a hole goes byte by
+;; byte, each to its own region; elsewhere it goes whole to where its first byte lies, and one that passes RAM's end to MMIO
+(defbusmap phys (:bits 52 :sizes (8 16 32) :order :le :aligned t
+                 :default (:read (mmio-read a bytes) :write (mmio-write a bytes v)))
+  (ram-640k  0 #xA0000 :ram 0 :wide t :limit #xA0000 :before-write (ram-touched a bytes))
+  (ram-edge  0 #xA0000 :ram 0 :wide t :width 8 :before-write (code-touched a))
+  (smram     #xA0000 #x20000 :ram #xA0000 :wide t :width 8 :when (smram-p) :before-write (code-touched a))
+  (vga       #xA0000 #x20000 :width 8 :read (vga-read a 1) :write (vga-write a 1 v))
+  (pam-c     #xC0000 #x4000 :count 12 :ram (+ #xC0000 (* #x4000 i)) :wide t :access :ro :width 8 :when (logbitp 0 (aref *pam* i)))
+  (pam-f     #xF0000 #x10000 :ram #xF0000 :wide t :access :ro :width 8 :when (logbitp 0 (aref *pam* 12)))
+  (pam-c-w   #xC0000 #x4000 :count 12 :ram (+ #xC0000 (* #x4000 i)) :wide t :access :wo :width 8 :when (logbitp 1 (aref *pam* i))
+             :before-write (code-touched a))
+  (pam-f-w   #xF0000 #x10000 :ram #xF0000 :wide t :access :wo :width 8 :when (logbitp 1 (aref *pam* 12))
+             :before-write (code-touched a))
+  (bios-128k #xE0000 #x20000 :rom (+ *bios-ea* (- *bios-size* #x20000)) :width 8 :when (>= *bios-size* #x20000))
+  (no-rom    #xC0000 #x40000 :read 0 :write :ignored :width 8)
+  (ram-1m    #x100000 #xFFF00000 :ram #x100000 :wide t :limit (- *ram-top* #x100000) :before-write (ram-touched a bytes))
+  (vars      0 #x100000000 :window (*vars-base* (dev.storage.pflash:pflash-size *vars*))
+             :read (dev.storage.pflash:pflash-read *vars* off bytes) :write (dev.storage.pflash:pflash-write *vars* off bytes v))
+  (bios      0 #x100000000 :window ((- #x100000000 *bios-size*) *bios-size*) :read (bios-read off bytes) :write :ignored)
+  (ram-4g    #x100000000 #xFFFFF00000000 :ram #x100000000 :wide t :limit (- *ram-high* #x100000000)
+             :before-write (ram-touched a bytes)))
+
+(defun a20 (pa)
+  "PA behind the A20 gate, which the addresses from 4 GiB do not pass"
+  (declare (type u64 pa))
+  (if (> pa #xFFFFFFFF) pa (logand pa *a20-mask*)))
 
 (defun q35-phys-read (pa size)
   "SIZE bytes (1, 2, 4) at physical address PA, little-endian, through the whole map"
   (declare (type u64 pa) (type u32 size))
-  (let ((a (wrap 32 (logand pa *a20-mask*))))
-    (declare (type u32 a))
-    (cond ((> pa #xFFFFFFFF)
-           (if (<= (+ pa size) *ram-high*)
-               (case size (1 (wmem-read 8 pa)) (2 (wmem-read 16 pa :le)) (otherwise (wmem-read 32 pa :le)))
-               (mmio-read pa size)))
-          ((ram-p a size)
-           (case size (1 (wmem-read 8 a)) (2 (wmem-read 16 a :le)) (otherwise (wmem-read 32 a :le))))
-          ((< a #x100000)
-           (let ((v 0))
-             (declare (type u32 v))
-             (dotimes (k size) (setq v (logior v (ash (low-read8 (+ a k)) (* 8 k)))))
-             v))
-          ((and (>= a *vars-base*) (< a (+ *vars-base* (dev.storage.pflash:pflash-size *vars*))))
-           (dev.storage.pflash:pflash-read *vars* (- a *vars-base*) size))
-          ((and (>= a (- #x100000000 *bios-size*)) (> *bios-size* 0))
-           (let ((v 0) (off (- a (- #x100000000 *bios-size*))))
-             (declare (type u32 v off))
-             (dotimes (k size) (setq v (logior v (ash (bios-byte-at (+ off k)) (* 8 k)))))
-             v))
-          (t (mmio-read a size)))))
+  (case size (1 (phys-read8 (a20 pa))) (2 (phys-read16 (a20 pa))) (otherwise (phys-read32 (a20 pa)))))
 
 (defun q35-phys-write (pa size v)
   "SIZE bytes (1, 2, 4) at physical address PA written V"
   (declare (type u64 pa) (type u32 size v))
-  (let ((a (wrap 32 (logand pa *a20-mask*))))
-    (declare (type u32 a))
-    (cond ((> pa #xFFFFFFFF)
-           (if (<= (+ pa size) *ram-high*)
-               (progn
-                 (code-touched pa)
-                 (when (/= (ash pa -12) (ash (+ pa size -1) -12)) (code-touched (+ pa size -1)))
-                 (case size (1 (wmem-write 8 pa (wrap 8 v))) (2 (wmem-write 16 pa (wrap 16 v) :le))
-                   (otherwise (wmem-write 32 pa v :le))))
-               (mmio-write pa size v)))
-          ((ram-p a size)
-           (code-touched a)
-           (when (/= (ash a -12) (ash (+ a size -1) -12)) (code-touched (+ a size -1)))
-           (case size (1 (wmem-write 8 a (wrap 8 v))) (2 (wmem-write 16 a (wrap 16 v) :le)) (otherwise (wmem-write 32 a v :le))))
-          ((< a #x100000) (dotimes (k size) (low-write8 (+ a k) (ldb (byte 8 (* 8 k)) v))))
-          ((and (>= a *vars-base*) (< a (+ *vars-base* (dev.storage.pflash:pflash-size *vars*))))
-           (dev.storage.pflash:pflash-write *vars* (- a *vars-base*) size v))
-          ((and (>= a (- #x100000000 *bios-size*)) (> *bios-size* 0)) nil)
-          (t (mmio-write a size v))))
+  (case size (1 (phys-write8 (a20 pa) (wrap 8 v))) (2 (phys-write16 (a20 pa) (wrap 16 v))) (otherwise (phys-write32 (a20 pa) v)))
   nil)
 
 (defun pam-set (i v)

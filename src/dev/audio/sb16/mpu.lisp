@@ -31,27 +31,36 @@
   nil)
 
 
-(defun sb-mpu-read (b port)
-  "a read of the MPU's port PORT (0 data, 1 status)"
-  (declare (type sb b) (type u32 port))
-  (if (= port 0)
-      (if (> (sb-mpu-ack b) 0)
-          (progn (setf (sb-mpu-ack b) (- (sb-mpu-ack b) 1))
-                 (when (= (sb-mpu-ack b) 0) (setf (sb-irqmpu b) 0))
-                 #xFE)
-          #xFF)
-      (logior (if (> (sb-mpu-ack b) 0) 0 #x80) #x3F)))
+;;; ---- the two ports --------------------------------------------------------------------------------
+
+(defun mpu-data-read (b)
+  "the acknowledge FEh while one waits, the last one taken with the MPU's interrupt source; else FFh"
+  (declare (type sb b))
+  (if (> (sb-mpu-ack b) 0)
+      (progn (setf (sb-mpu-ack b) (- (sb-mpu-ack b) 1))
+             (when (= (sb-mpu-ack b) 0) (setf (sb-irqmpu b) 0))
+             #xFE)
+      #xFF))
+
+(defun mpu-command (b c)
+  (declare (type sb b) (type u32 c))
+  (cond ((= c #xFF) (setf (sb-mpu-uart b) 0))
+        ((= c #x3F) (setf (sb-mpu-uart b) 1))
+        (t (sb-refuse b 3 c)))
+  ;; in UART mode only the reset is answered *unverified*
+  (when (or (= (sb-mpu-uart b) 0) (= c #x3F))
+    (setf (sb-mpu-ack b) (min 4 (+ (sb-mpu-ack b) 1)) (sb-irqmpu b) 1))
+  nil)
+
+(defdevice mpu :size 2 :width 8 :state (sb b :declared t))
+(defdevreg mpu data     0 :access :ro :read-acts t :read (mpu-data-read b))
+(defdevreg mpu data-out 0 :access :wo :keep 0 :write ((when (= (sb-mpu-uart b) 1) (midi-out b v))))
+(defdevreg mpu status   1 :access :ro
+  :fields ((low 0 6 :is #x3F) (dsr 7 1 :is (if (> (sb-mpu-ack b) 0) 0 1))))   ; bit 6, DRR: always 0
+(defdevreg mpu command  1 :access :wo :keep 0 :write ((mpu-command b v)))
+(define-device-access mpu :read sb-mpu-read :write mpu-byte-write)
 
 (defun sb-mpu-write (b port v)
+  "V, its low byte, written to the MPU's port PORT (0 data, 1 command)"
   (declare (type sb b) (type u32 port v))
-  (if (= port 0)
-      (when (= (sb-mpu-uart b) 1) (midi-out b v))
-      (let ((c (logand v #xFF)))
-        (declare (type u32 c))
-        (cond ((= c #xFF) (setf (sb-mpu-uart b) 0))
-              ((= c #x3F) (setf (sb-mpu-uart b) 1))
-              (t (sb-refuse b 3 c)))
-        ;; in UART mode only the reset is answered *unverified*
-        (when (or (= (sb-mpu-uart b) 0) (= c #x3F))
-          (setf (sb-mpu-ack b) (min 4 (+ (sb-mpu-ack b) 1)) (sb-irqmpu b) 1))))
-  nil)
+  (mpu-byte-write b port (logand v #xFF)))

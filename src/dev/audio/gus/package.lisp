@@ -5,4 +5,4 @@
   (:use :cl :core :lib :dev :dev.bus.isa)
   (:export
     #:gus #:make-gus #:gus-reset #:gus-card #:gus-read #:gus-write #:gus-catch-up #:gus-line #:gus-next #:gus-take
-    #:gus-port-p #:gus-wt #:gus-src #:gus-irqstatus #:gus-voices #:gus-rate #:gus-ram-size #:gus-refused))
+    #:gus-wt #:gus-src #:gus-irqstatus #:gus-voices #:gus-rate #:gus-ram-size #:gus-refused))

@@ -1,6 +1,5 @@
 ;;;; mixer.lisp - the Sound Blaster's mixers: the Pro's CT1345 and the SB16's CT1745, their volumes on the output.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; 2x4h selects a register, 2x5h reads and writes it ([SB16HW]). Register
 ;;;; 00h resets the mixer to its defaults.
@@ -81,51 +80,54 @@
           (aref (sb-mixreg b) (+ new 1)) (ash (+ 1 (* 2 (logand v #xF))) 3)))
   nil)
 
+;;; The registers behind the index at 2x4h, from the Pro on. One with no line here keeps the byte written; the SB16's own
+;;; are there only while it is one, and another card keeps that byte as any.
+(defdevice mixer :size #x100 :width 8 :state (sb b :declared t)
+  :rest (aref (sb-mixreg b) off) :rest-write ((setf (aref (sb-mixreg b) off) v)))
+
+(defmacro def-pro-view (name reg pair)
+  "the Pro's register REG: the SB16 reads it from the levels of its PAIR (left, right), and writes both"
+  `(defdevreg mixer ,name ,reg :place (aref (sb-mixreg b) ,reg)
+     :read (if (= (sb-version b) +sb-16+)
+               (logior (ash (ash (aref (sb-mixreg b) ,pair) -4) 4) (ash (aref (sb-mixreg b) ,(+ pair 1)) -4))
+               (aref (sb-mixreg b) ,reg))
+     :write ((when (= (sb-version b) +sb-16+) (pro-pair b ,reg ,pair)))))
+
+(defdevreg mixer reset #x00 :access :wo :keep 0 :write ((mixer-defaults b)))
+(def-pro-view voice  #x04 #x32)
+(def-pro-view master #x22 #x30)
+(def-pro-view fm     #x26 #x34)
+(defdevreg mixer cd   #x28 :place (aref (sb-mixreg b) #x28)
+  :write ((when (= (sb-version b) +sb-16+) (pro-pair b #x28 #x36))))
+(defdevreg mixer line #x2E :place (aref (sb-mixreg b) #x2E)
+  :write ((when (= (sb-version b) +sb-16+) (pro-pair b #x2E #x38))))
+;; the switches, gains, AGC, treble and bass: kept, not applied
+(defdevreg mixer tone (#x3C :count 12 :stride 1) :place (aref (sb-mixreg b) (+ #x3C i))
+  :write ((when (= (sb-version b) +sb-16+) (sb-refuse b 5 (+ #x3C i)))))
+(defdevreg mixer irq-select #x80 :when (= (sb-version b) +sb-16+) :keep 0
+  :read (logior #xF0 (irq-bits (isa-card-irq (sb-card b))))
+  :write ((let ((irq (cond ((logbitp 0 v) 9) ((logbitp 1 v) 5) ((logbitp 2 v) 7) ((logbitp 3 v) 10) (t 0))))
+            (declare (type u32 irq))
+            (unless (= irq 0) (setf (isa-card-irq (sb-card b)) irq)))))
+(defdevreg mixer dma-select #x81 :when (= (sb-version b) +sb-16+) :keep 0
+  :read (logior (dma-bits (isa-card-dma (sb-card b))) (dma-bits (isa-card-dma16 (sb-card b))))
+  :write ((cond ((logbitp 0 v) (setf (isa-card-dma (sb-card b)) 0))
+                ((logbitp 1 v) (setf (isa-card-dma (sb-card b)) 1))
+                ((logbitp 3 v) (setf (isa-card-dma (sb-card b)) 3))
+                (t nil))
+          (cond ((logbitp 5 v) (setf (isa-card-dma16 (sb-card b)) 5))
+                ((logbitp 6 v) (setf (isa-card-dma16 (sb-card b)) 6))
+                ((logbitp 7 v) (setf (isa-card-dma16 (sb-card b)) 7))
+                (t nil))))
+(defdevreg mixer irq-status #x82 :keep 0
+  :read (if (= (sb-version b) +sb-16+) (logior #x40 (sb-irq-status b)) (aref (sb-mixreg b) #x82)))
+(define-device-access mixer :read mixer-reg-read :write mixer-reg-write)
+
 (defun mixer-read (b)
   (declare (type sb b))
-  (let ((r (sb-mixidx b)))
-    (declare (type u32 r))
-    (cond ((< (sb-version b) +sb-pro+) #xFF)
-          ((and (= (sb-version b) +sb-16+) (= r #x80)) (logior #xF0 (irq-bits (isa-card-irq (sb-card b)))))
-          ((and (= (sb-version b) +sb-16+) (= r #x81))
-           (logior (dma-bits (isa-card-dma (sb-card b))) (dma-bits (isa-card-dma16 (sb-card b)))))
-          ((and (= (sb-version b) +sb-16+) (= r #x82)) (logior #x40 (sb-irq-status b)))
-          ((and (= (sb-version b) +sb-16+) (or (= r #x04) (= r #x22) (= r #x26)))
-           (let ((n (case r (4 #x32) (#x22 #x30) (t #x34))))
-             (declare (type u32 n))
-             (logior (ash (ash (aref (sb-mixreg b) n) -4) 4) (ash (aref (sb-mixreg b) (+ n 1)) -4))))
-          (t (aref (sb-mixreg b) r)))))
+  (if (< (sb-version b) +sb-pro+) #xFF (mixer-reg-read b (sb-mixidx b))))
 
 (defun mixer-write (b v)
   (declare (type sb b) (type u32 v))
-  (let ((r (sb-mixidx b)) (x (logand v #xFF)))
-    (declare (type u32 r x))
-    (unless (< (sb-version b) +sb-pro+)
-      (cond
-        ((= r 0) (mixer-defaults b))
-        ((and (= (sb-version b) +sb-16+) (= r #x80))
-         (let ((irq (cond ((logbitp 0 x) 9) ((logbitp 1 x) 5) ((logbitp 2 x) 7) ((logbitp 3 x) 10) (t 0))))
-           (declare (type u32 irq))
-           (unless (= irq 0) (setf (isa-card-irq (sb-card b)) irq))))
-        ((and (= (sb-version b) +sb-16+) (= r #x81))
-         (cond ((logbitp 0 x) (setf (isa-card-dma (sb-card b)) 0))
-               ((logbitp 1 x) (setf (isa-card-dma (sb-card b)) 1))
-               ((logbitp 3 x) (setf (isa-card-dma (sb-card b)) 3))
-               (t nil))
-         (cond ((logbitp 5 x) (setf (isa-card-dma16 (sb-card b)) 5))
-               ((logbitp 6 x) (setf (isa-card-dma16 (sb-card b)) 6))
-               ((logbitp 7 x) (setf (isa-card-dma16 (sb-card b)) 7))
-               (t nil)))
-        ((= r #x82) nil)
-        (t
-         (setf (aref (sb-mixreg b) r) x)
-         (when (= (sb-version b) +sb-16+)
-           (case r
-             (4 (pro-pair b r #x32))
-             (#x22 (pro-pair b r #x30))
-             (#x26 (pro-pair b r #x34))
-             (#x28 (pro-pair b r #x36))
-             (#x2E (pro-pair b r #x38))
-             (t nil))
-           (when (and (>= r #x3C) (<= r #x47)) (sb-refuse b 5 r)))))))
+  (unless (< (sb-version b) +sb-pro+) (mixer-reg-write b (sb-mixidx b) (logand v #xFF)))
   nil)

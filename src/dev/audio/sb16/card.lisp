@@ -1,6 +1,5 @@
 ;;;; card.lisp - the Sound Blaster card: its ports from its base, its IRQ line, its time, its output.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; The ports from the base 2x0h ([SB16HW]):
 ;;;;
@@ -43,54 +42,46 @@
   (opl-catch-up (sb-opl b) (aud-clock-sample now (sb-hz b) +opl-rate+))
   nil)
 
-(defun sb-port-p (b port)
-  "1 when PORT is one of the card's (its 16 from the base)"
-  (declare (type sb b) (type u32 port))
-  (isa-card-hit (sb-card b) port 0 16))
-
-(defun sb-mpu-p (b port base)
-  "1 when PORT is the SB16's MPU-401 at BASE"
-  (declare (type sb b) (type u32 port base))
-  (if (and (= (sb-version b) +sb-16+) (= (isa-card-present (sb-card b)) 1) (>= port base) (<= port (+ base 1))) 1 0))
+;;; The ports from the base. The window is all of an offset, so a port outside the card's 16 does not wrap into it.
+;; a write of the DSP's data port may start a DMA at the time of the write: the accesses take both
+(defdevice card :size #x100000000 :width 8 :state (sb b :declared t) :with ((dma isadma) (now u64)) :rest #xFF)
+(defdevreg card fm (0 :count 4 :stride 1) :keep 0
+  :read (if (or (>= (sb-version b) +sb-pro2+) (< i 2)) (opl-read (sb-opl b) i) #xFF)
+  :write ((if (or (>= (sb-version b) +sb-pro2+) (< i 2))
+              (opl-write (sb-opl b) i v)
+              (when (= (sb-version b) +sb-pro+) (sb-refuse b 6 i)))))
+(defdevreg card mixer-index #x4 :access :wo :place (sb-mixidx b))
+(defdevreg card mixer-data  #x5 :keep 0 :read (mixer-read b) :write ((mixer-write b v)))
+(defdevreg card dsp-reset-port #x6 :access :wo :keep 0
+  :write ((let ((bit (logand v 1)))
+            (declare (type u32 bit))
+            (when (and (= (sb-reset-latch b) 1) (= bit 0)) (dsp-reset b))
+            (setf (sb-reset-latch b) bit))))
+(defdevreg card opl2 (#x8 :count 2 :stride 1) :keep 0 :read (opl-read (sb-opl b) i) :write ((opl-write (sb-opl b) i v)))
+(defdevreg card dsp-data #xA :access :ro :read (rq-get b) :read-acts t)
+(defdevreg card dsp-command #xC :access :wo :keep 0 :write ((dsp-write b dma now v)))
+(defdevreg card dsp-write-status #xC :access :ro :read (if (= (sb-version b) +sb-16+) #x7F #x2A))
+(defdevreg card dsp-read-status #xE :access :ro :read-acts t
+  :read (let ((new (if (= (sb-version b) +sb-16+) 1 0)))
+          (declare (type u32 new))
+          (setf (sb-irq8 b) 0)
+          (when (= new 0) (setf (sb-irq16 b) 0))
+          (if (> (sb-rn b) 0) (if (= new 1) #xFF #xAA) (if (= new 1) #x7F #x2A))))
+(defdevreg card dsp-ack16 #xF :access :ro :read-acts t
+  :read (progn (when (= (sb-version b) +sb-16+) (setf (sb-irq16 b) 0)) #xFF))
+(define-device-access card :read card-read :write card-write)
 
 (defun sb-read (b dma port now)
   "a byte read at PORT"
   (declare (type sb b) (type isadma dma) (type u32 port) (type u64 now))
   (sb-catch-up b dma now)
-  (let ((r (- port (isa-card-iobase (sb-card b)))) (new (if (= (sb-version b) +sb-16+) 1 0)))
-    (declare (type u32 r new))
-    (case r
-      ((0 1 2 3) (if (or (>= (sb-version b) +sb-pro2+) (< r 2)) (opl-read (sb-opl b) r) #xFF))
-      ((8 9) (opl-read (sb-opl b) (- r 8)))
-      (5 (mixer-read b))
-      (#xA (rq-get b))
-      (#xC (if (= new 1) #x7F #x2A))
-      (#xE (setf (sb-irq8 b) 0)
-           (when (= new 0) (setf (sb-irq16 b) 0))
-           (if (> (sb-rn b) 0) (if (= new 1) #xFF #xAA) (if (= new 1) #x7F #x2A)))
-      (#xF (when (= new 1) (setf (sb-irq16 b) 0)) #xFF)
-      (t #xFF))))
+  (card-read b dma now (wrap 32 (- port (isa-card-iobase (sb-card b))))))
 
 (defun sb-write (b dma port v now)
   "a byte V written at PORT"
   (declare (type sb b) (type isadma dma) (type u32 port v) (type u64 now))
   (sb-catch-up b dma now)
-  (let ((r (- port (isa-card-iobase (sb-card b)))))
-    (declare (type u32 r))
-    (case r
-      ((0 1 2 3)
-       (if (or (>= (sb-version b) +sb-pro2+) (< r 2))
-           (opl-write (sb-opl b) r v)
-           (when (= (sb-version b) +sb-pro+) (sb-refuse b 6 r))))
-      ((8 9) (opl-write (sb-opl b) (- r 8) v))
-      (4 (setf (sb-mixidx b) (logand v #xFF)))
-      (5 (mixer-write b v))
-      (6 (let ((bit (logand v 1)))
-           (declare (type u32 bit))
-           (when (and (= (sb-reset-latch b) 1) (= bit 0)) (dsp-reset b))
-           (setf (sb-reset-latch b) bit)))
-      (#xC (dsp-write b dma now v))
-      (t nil)))
+  (card-write b dma now (wrap 32 (- port (isa-card-iobase (sb-card b)))) (logand v #xFF))
   nil)
 
 (defun sb-line (b)

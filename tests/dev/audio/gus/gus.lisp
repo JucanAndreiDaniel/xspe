@@ -23,7 +23,7 @@
   (host-newline))
 
 (defun at (us) (declare (type u64 us)) (setq *now* (+ *now* us)) (gus-catch-up *g* *now*))
-(defun rd (port) (declare (type u32 port)) (gus-read *g* port *now*))
+(defun rd (port) (declare (type u32 port)) (gus-read *g* *dma* port *now*))
 (defun wr (port v) (declare (type u32 port v)) (gus-write *g* *dma* port v *now*))
 (defun reg8 (r v) (declare (type u32 r v)) (wr #x343 r) (wr #x345 v))
 (defun reg16 (r v) (declare (type u32 r v)) (wr #x343 r) (wr #x344 (logand v #xFF)) (wr #x345 (ash v -8)))

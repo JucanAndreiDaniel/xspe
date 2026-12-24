@@ -1,6 +1,5 @@
 ;;;; board.lisp - the Q35 board: the decode made from the declared devices, the PCI host, the interrupt routing, the timers.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; Loaded after every glue file (files.cmake): the macros at the end expand
 ;;;; the declarations of attach.lisp into the board's functions:
@@ -206,33 +205,23 @@
       (logand *cf8* #xFFFC)
       #xFFFFFFFF))
 
-(defun pcihost-port-read (port size)
-  (declare (type u32 port size))
-  (cond ((and (= port #xCF8) (= size 4)) *cf8*)
-        ((and (= port #xCF9) (= size 1)) *rst-cnt*)
-        ((>= port #xCFC)
-         (let ((tg (cf8-target)))
-           (declare (type u32 tg))
-           (if (= tg #xFFFFFFFF)
-               (ldb (byte (* 8 size) 0) #xFFFFFFFF)
-               (ldb (byte (* 8 size) (* 8 (logand port 3)))
-                    (cfg-read (ash tg -8) (logand tg #xFC))))))
-        (t (ldb (byte (* 8 size) 0) #xFFFFFFFF))))
-
-(defun pcihost-port-write (port size v)
-  (declare (type u32 port size v))
-  (cond ((and (= port #xCF8) (= size 4)) (setq *cf8* (logand v #x80FFFFFC)))
-        ((and (= port #xCF9) (= size 1))
-         ;; Reset Control: RST_CPU (bit 2) written 1 resets ([ICH9] 13.7.5 *unverified*)
-         (setq *rst-cnt* (logand v #x0A))
-         (when (logbitp 2 v) (setq *reset-req* 1)))
-        ((>= port #xCFC)
-         (let ((tg (cf8-target)))
-           (declare (type u32 tg))
-           (unless (= tg #xFFFFFFFF)
-             (cfg-write (ash tg -8) (logand tg #xFC) (wrap 32 (ash v (* 8 (logand port 3)))) (dev-lane-mask port size)))))
-        (t nil))
-  nil)
+;; a port is taken modulo 8: CF8h is offset 0, four bytes alone; CF9h one byte alone; CFCh..CFFh the addressed register
+(defdevice pcihost-ports :size 8 :width 32 :ports t :rest #xFFFFFFFF)
+(defdevreg pcihost-ports config-address 0 :sizes (4) :place *cf8* :keep #x80FFFFFC)
+;; Reset Control: RST_CPU (bit 2) written 1 resets ([ICH9] 13.7.5 *unverified*)
+(defdevreg pcihost-ports reset-control 1 :sizes (1) :place *rst-cnt* :keep #x0A
+  :write ((when (logbitp 2 v) (setq *reset-req* 1))))
+(defdevreg pcihost-ports config-data (4 :count 4 :stride 1) :keep 0
+  :read (let ((tg (cf8-target)))
+          (declare (type u32 tg))
+          (if (= tg #xFFFFFFFF)
+              #xFFFFFFFF
+              (ash (cfg-read (ash tg -8) (logand tg #xFC)) (- (* 8 i)))))
+  :write ((let ((tg (cf8-target)))
+            (declare (type u32 tg))
+            (unless (= tg #xFFFFFFFF)
+              (cfg-write (ash tg -8) (logand tg #xFC) (wrap 32 (ash v (* 8 i))) (dev-lane-mask i size))))))
+(define-device-access pcihost-ports :read pcihost-port-read :write pcihost-port-write)
 
 (defun ecam-read (off size)
   "SIZE bytes at offset OFF of the ECAM window: bus 27:20, device and function 19:12, register 11:0"
