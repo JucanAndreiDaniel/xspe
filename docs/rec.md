@@ -17,6 +17,7 @@ leaf frames, intrusive vtables, cold exceptions, ...) is listed in [relaxations.
 * [Links between blocks](#links-between-blocks)
   * [The table probe](#the-table-probe)
   * [A guest through block.lisp's hooks](#a-guest-through-blocklisps-hooks)
+  * [The machine's half](#the-machines-half)
 * [Running](#running)
 * [Coverage](#coverage)
 * [Tests](#tests)
@@ -939,6 +940,23 @@ started gives its interpreter entries their place in the run
 (`rec-step-pos-p`: a third argument, the instructions the run ran before
 the instruction, the blocks it went through and the block's own).
 
+### The machine's half
+
+What a machine adds to its CPU's recompiler is a declaration
+(`src/rec/guest.lisp`): where a block may start, how the machine counts
+time, and what an interpreted instruction may leave that only the
+interpreter can go on from.
+
+| Form | Says | Used by |
+|---|---|---|
+| `define-rec-machine` | the machine's step and run function, its count of instructions, its clock, and one list, `:pending`: no block starts while an entry of it holds, and none goes on after an interpreted instruction that made it hold | PSP, PS2 (EE), Dreamcast |
+| `define-rec-code-views` | `rec-phys` and `rec-fetch` from the machine's `define-code-watch` and the state's `defcontrol`; `define-rec-machine` has it inside | the same |
+| `define-rec-timed-step` | the machine's step where each instruction takes one price and the clock runs up to the next event (`:clock`) | Dreamcast |
+| `define-rec-prefix-run` | the run of a block that may stop before any of its instructions, where the native ones take one price and an interpreted one ends the block | the 68000 boards, the Z80 boards |
+
+A machine whose instructions each have their own cost (the PS1) or whose bus
+counts the fetches (the GBA, the DS) has no form yet: its glue is by hand.
+
 ## Running
 
 * `(rec-run cpu stop max)` is a drop-in for `(ppu-run cpu stop max)` with the
@@ -999,6 +1017,7 @@ native whichever way its test takes.
 | `rec_blkreuse_threads` | the same table with one host thread that writes it while three look blocks up: the blocks behind some that move from slot to slot, then blocks published into slots that held others |
 | `rec_lcode` | the table of code in a guest's own memory on SPU local stores (golden output): jobs over each other, writes told and not told, `rec-reset` |
 | `rec_recplans` | the plans `src/isel/recplans.lisp` keeps before the recompiler: each pair's variable holds them, and the recompiler's call gives that same list, with no second search (golden output) |
+| `lower_rec_sh4_dreamcast` (a Dreamcast build) | 32 programs drawn from the SH-4's description, on the machine itself with its events: interrupts, traps, SLEEP, delay slots, stores into the program's own code, at the cached and the uncached address; interpreted and recompiled end in the same state at the same time |
 | `rec_a64_x86`, `rec_a64_a64` | A64 recompiled against its interpreter, on an x86-64 and on an AArch64 host (below, "A64") |
 | `rec_indbr` | the table probe ("The table probe"): returns to four call sites and a jump table, A64 on x86-64, against the interpreter whole and in small budgets; the warm loop one run from C; code written over and gone reached |
 

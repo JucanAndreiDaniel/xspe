@@ -109,133 +109,19 @@
 (defmacro define-ps2-iop-rec ()
   (when (ps2-iop-p)
     '(progn
-       (defconstant +iop-key+ #x100000000 "the IOP's bit in a block's key (REC-KEY-CPU)")
-
-       ;; its traps are addresses in the kernel's own part, which the run loop dispatches: no block starts there
-       (define-rec-code-views :sys.ps2.iopram isa.mips::r3000a :prefix iop :at 0 :from sys.ps2::+iop-trap-end+)
-
        ;; the RAM is #x1C000000 into guest memory (sys.ps2's +IOP-FLAT+): the offset is the physical address and that
        (define-rec-ram-read-of iop :align (:range #x1FFFFFFF #xE4000000 #x1C200000))
        (define-rec-lines-at :sys.ps2.iopram :host host-rec-also-lines-at)
        (define-rec-ram-write-of iop :align (:range #x1FFFFFFF #xE4000000 #x1C200000) (:code :sys.ps2.iopram))
 
-       (declaim (type u64 *iop-rec-clock* *iop-rec-next* *iop-rec-ran* *iop-rec-native* *iop-rec-entered*
-                      *iop-rec-linked* *iop-rec-calls* *iop-rec-fit-steps* *iop-rec-steps*))
-       (defparameter *iop-rec-clock* 0 "the IOP's clock as the running run of blocks started")
-       (defparameter *iop-rec-next* 0 "and the next thing due then (*ICNT-NEXT*)")
-       (defparameter *iop-rec-ran* 0 "instructions the IOP's blocks ran")
-       (defparameter *iop-rec-native* 0 "of those, natively")
-       (defparameter *iop-rec-entered* 0 "runs of blocks")
-       (defparameter *iop-rec-linked* 0 "of those, gone on through a link")
-       (defparameter *iop-rec-calls* 0 "interpreter calls the blocks made")
-       (defparameter *iop-rec-steps* 0 "steps of the interpreter between them")
-       (defparameter *iop-rec-fit-steps* 0 "of those, because a block did not fit in the time left")
-
-       ;; the interpreter for one instruction, called from the IOP's code: as the EE's (above); true when the block
-       ;; must be left (the header)
-       (defmacro iop-step-body (form)
-         `(let ((pc (isa.mips::mips-pc cpu)))
-            (declare (type u32 pc))
-            (setq sys.ps2::*iop-cycles* (wrap 64 (+ *iop-rec-clock* pos))
-                  *iop-rec-calls* (+ *iop-rec-calls* 1))
-            ,form
-            (or (/= (isa.mips::mips-exc cpu) 0) (/= (isa.mips::mips-pc cpu) (wrap 32 (+ pc 4)))
-                ;; a store into translated code (the next instruction may be new)
-                (/= sys.ps2.iopram::*code-ndirty* 0) (/= sys.ps2.iopram::*code-overflow* 0)
-                (/= sys.ps2::*icnt-next* *iop-rec-next*)
-                (isa.mips::r3000a-interrupt-pending-p cpu))))
-
-       (define-entry iop-step "iop_step" (cpu insn pos)
-         (declare (type isa.mips::mips cpu) (type u32 insn pos) (ignore insn))
-         (iop-step-body (isa.mips::r3000a-step cpu)))
-
-       (define-mips-rec-steps :r3000a iop-step iop-step-body :prefix "IOP-STEP")
-
-       (define-rec-reference-links isa.mips::mips (isa.mips::mips-pc cpu)
-         (iop-step cpu (iop-fetch (isa.mips::mips-pc cpu)) n)
-         nil k iop-reference-links (logior +iop-key+ (isa.mips::mips-pc cpu)))
-
-       (define-rec-code-check :sys.ps2.iopram isa.mips::mips :prefix iop :at 0 :key #x100000000)
-
-       (defun iop-may-run-p (cpu)
-         "may a block of the IOP's run at its pc (the header)?"
-         (declare (type isa.mips::mips cpu))
-         (and (rec-boundary-clear-p isa.mips::mips cpu)
-              ;; lfv is the step's copy of ldv: they differ only after a load to r0, which the next step evens
-              (rec-load-boundary cpu)
-              (/= (iop-phys (isa.mips::mips-pc cpu)) #xFFFFFFFF)
-              (not (isa.mips::r3000a-interrupt-pending-p cpu))))
-
-       (defun iop-run-blocks (cpu max)
-         "the block at the IOP's pc and those it links to, at most MAX instructions -> how many ran; 0, none: it does
-          not fit, or the instruction there is one no block holds"
-         (declare (type isa.mips::mips cpu) (type u32 max))
-         (iop-code-check)
-         (let* ((pc (isa.mips::mips-pc cpu)) (key (logior +iop-key+ pc)) (slot (rec-lookup-key pc key))
-                (len (aref *rec-len* slot)))
-           (declare (type u32 pc slot len) (type u64 key))
-           (setq *rec-cpu* 0)
-           (rec-link-after pc slot len key)
-           (cond ((= len 0) 0)
-                 ((> len max) (setq *iop-rec-fit-steps* (+ *iop-rec-fit-steps* 1)) 0)
-                 (t
-                  (setq *iop-rec-clock* sys.ps2::*iop-cycles* *iop-rec-next* sys.ps2::*icnt-next*
-                        *iop-rec-entered* (+ *iop-rec-entered* 1))
-                  (let ((n (host-code-run-chain (aref *rec-entry* slot) cpu max)))
-                    (declare (type u32 n))
-                    (setq sys.ps2::*iop-cycles* *iop-rec-clock*
-                          *iop-rec-ran* (+ *iop-rec-ran* n)
-                          *iop-rec-native* (+ *iop-rec-native* (host-code-chain-native)))
-                    (when (> n len) (setq *iop-rec-linked* (+ *iop-rec-linked* 1)))
-                    (rec-link-pend (logior +iop-key+ (isa.mips::mips-pc cpu)))
-                    (unless (= (isa.mips::mips-exc cpu) 0) (isa.mips::r3000a-take-exception cpu))
-                    n)))))
-
-       ;; sys.ps2's IOP-BLOCK-STEPS (iopcpu.lisp): blocks where one may run; where none may, the run loop steps
-       (defun sys.ps2::iop-block-steps (cpu max)
-         (declare (type isa.mips::mips cpu) (type u32 max))
-         (let ((n (if (iop-may-run-p cpu) (iop-run-blocks cpu max) 0)))
-           (declare (type u32 n))
-           (when (= n 0)
-             (setq *iop-rec-steps* (+ *iop-rec-steps* 1))
-             (rec-link-forget))
-           n))
-
-       (defun iop-rec-options (enabled)
-         "the IOP through blocks (ENABLED 1) or the interpreter"
-         (declare (type u8 enabled))
-         (setq sys.ps2::*iop-blocks* enabled)
-         nil)
-
-       (defun iop-rec-summary ()
-         "the IOP's recompiler's counts, after the EE's"
-         (when (/= (+ *iop-rec-ran* *iop-rec-steps*) 0)
-           (host-write-string "rec: iop entered blocks ") (host-write-udec *iop-rec-entered*)
-           (host-write-string " times (") (host-write-udec *iop-rec-linked*)
-           (host-write-string " went on through links), ran ") (host-write-udec *iop-rec-ran*)
-           (host-write-string " instructions (") (host-write-udec *iop-rec-native*)
-           (host-write-string " native), interpreter calls ") (host-write-udec *iop-rec-calls*)
-           (host-write-string ", stepped ") (host-write-udec *iop-rec-steps*)
-           (host-write-string " (a block too long for the time left ") (host-write-udec *iop-rec-fit-steps*)
-           (host-write-string ")")
-           (rec-say-mips-code :cpu 1 :dropped *iop-dropped*)
-           (host-newline))
-         nil))))
+       (define-rec-machine :sys.ps2.iopram isa.mips::r3000a :second iop
+         :step isa.mips::r3000a-step :steps sys.ps2::iop-block-steps
+         :on sys.ps2::*iop-blocks* :running (= sys.ps2::*iop-bus* 1)
+         :retired sys.ps2::*iop-cycles* :moves (sys.ps2::*icnt-next*) :takes isa.mips::r3000a-take-exception
+         :pending ((isa.mips::r3000a-interrupt-pending-p cpu))
+         ;; its traps are addresses in the kernel's own part, which the run loop dispatches: no block starts there
+         :at 0 :from sys.ps2::+iop-trap-end+))))
 
 (define-ps2-iop-rec)
 
-;; the hooks of the translator, each the CPU's whose block is being written (mips.lisp, DEFINE-REC-BY-CPU)
-(define-rec-by-cpu rec-fetch (ee-fetch iop-fetch) (addr) (declare (type u64 addr)))
-(define-rec-by-cpu rec-step-address (ee-step-address iop-step-address) (insn) (declare (type u32 insn)))
-(define-rec-by-cpu rec-mem-read (ee-mem-read iop-mem-read) (n high) (declare (type u32 n high)))
-(define-rec-by-cpu rec-mem-write (ee-mem-write iop-mem-write) (n high) (declare (type u32 n high)))
-(define-rec-by-cpu rec-ram-writes-p (ee-ram-writes-p iop-ram-writes-p) ())
-(define-rec-by-cpu rec-ram-write-temps (ee-ram-write-temps iop-ram-write-temps) ())
-
-(defmacro rec-reference-run-chain ()
-  (if (ps2-iop-p)
-      '(if (= sys.ps2::*iop-bus* 1) (iop-reference-links entry cpu left) (rec-reference-links entry cpu left))
-      '(rec-reference-links entry cpu left)))
-
-(defhost host-code-run-chain ((entry u32) (cpu isa.mips::mips) (left u32)) u32
-  (rec-reference-run-chain))
+(define-rec-cpus isa.mips::mips ee iop)
