@@ -1,6 +1,5 @@
 ;;;; board.lisp - the XPS H266's decode: the physical map, the I/O ports, PCI configuration, the timers, the reset.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; The host bus to the 82441FX ([440FX] 4.1, 4.3): a memory access goes to
 ;;;; the DRAM (mem.lisp's map) or to PCI; on PCI the card's BARs and ROM
@@ -23,12 +22,16 @@
 
 (in-package :sys.xpsh266)
 
-(declaim (type u32 *cf8* *unassigned* *mem-unassigned*)
+(declaim (type u32 *unassigned* *mem-unassigned*)
          (type (simple-array u8 (8192)) *port-seen*))
-(defparameter *cf8* 0)
 (defparameter *unassigned* 0)           ; port accesses nothing answered
 (defparameter *mem-unassigned* 0)       ; memory accesses nothing answered
 (defparameter *port-seen* (make-array 8192 :element-type 'u8 :initial-element 0))   ; a bit a port: said once
+
+;; CONFADD (CF8h, 32 bits only): PORT-READ and PORT-WRITE send its accesses here, the offset 0
+(defdevice confadd :size 4)
+(defdevreg confadd confadd 0 :var *cf8* :keep #x80FFFFFC)
+(define-device-access confadd :read confadd-read :write confadd-write)
 
 (defun port-unassigned (port write v)
   "a port nothing answers: counted, said the first time (--log 2)"
@@ -63,13 +66,6 @@
 (declaim (type lapic *lapic*))
 (defparameter *lapic* (make-lapic))
 
-(defun lapic-at-p (pa)
-  "PA is in the local APIC's window: IA32_APIC_BASE's, while its global enable (bit 11) is set"
-  (declare (type u64 pa))
-  (let ((b (i386-apicbase *cpu*)))
-    (declare (type u64 b))
-    (and (logbitp 11 b) (>= pa (logand b #xFFFFF000)) (< pa (+ (logand b #xFFFFF000) #x1000)))))
-
 (defun lapicw-read (pa size)
   (declare (type u64 pa) (type u32 size))
   (lapic-advance *lapic* *ticks*)
@@ -84,65 +80,72 @@
 
 ;;; ---- memory --------------------------------------------------------------------------------------
 
-(defun pci-read (a size)
-  "a memory read the 82441FX sends to PCI: the card, else the PIIX3 to ISA (the flash)"
+(defun nobody-read (a size)
+  "a memory read of SIZE bytes that nothing on ISA answers: the bus floats"
   (declare (type u32 a size))
-  (cond ((and (>= a #xA0000) (< a #xC0000)) (vgacard-window-read (- a #xA0000) size))
-        ((vgacard-mem-p a) (vgacard-mem-read a size))
-        ((vgacard-rom-p a) (vgacard-rom-read a size))
-        ((flash-at-p a) (flash-read a size))
-        (t (mem-unassigned a 0) (all-ones size))))
+  (mem-unassigned a 0)
+  (all-ones size))
 
-(defun pci-write (a size v)
-  (declare (type u32 a size v))
-  (cond ((and (>= a #xA0000) (< a #xC0000)) (vgacard-window-write (- a #xA0000) size v))
-        ((vgacard-mem-p a) (vgacard-mem-write a size v))
-        ((vgacard-rom-p a) nil)
-        ((flash-at-p a) (flash-write a size v))
-        (t (mem-unassigned a 1)))
-  nil)
-
-(defun dram-at-p (a)
-  "A goes to the DRAM: below DRB7's top, not in the FDHC hole, and in A0000h-FFFFFh only by SMRAM and PAM"
-  (declare (type u32 a))
-  (cond ((>= a *dram-top*) nil)
-        ((dram-hole-p a) nil)
-        ((< a #xA0000) t)
-        ((< a #xC0000) (smram-dram-p 0))
-        ((< a #x100000) nil)
-        (t t)))
+;; what the CPU's local APIC does not take, the 82441FX sends to the DRAM (below DRB7's top, not in the hole FDHC enables,
+;; [440FX] 3.2.20: 512-640 KiB or 15-16 MiB; in A0000h-FFFFFh by SMRAM and PAM) or to PCI: the VGA card's windows, else the
+;; PIIX3 passes it to ISA (the flash). An access goes whole to where its first byte lies, across an edge too. DRAM-PLACE is
+;; the cell that a read at A ends in, for the decode cache
+(defbusmap phys (:bits 32 :sizes (8 16 32) :order :le :aligned t :flat (dram-place +no-cell+)
+                 :default (:read (nobody-read a bytes) :write (mem-unassigned a 1)))
+  (lapic     0 #x100000000 :window ((logand (i386-apicbase *cpu*) #xFFFFF000) #x1000) :when (logbitp 11 (i386-apicbase *cpu*))
+             :read (lapicw-read a bytes) :write (lapicw-write a bytes v))
+  (pam-c     #xC0000 #x4000 :count 12 :flat (dram-cell a (dram-row a)) :read (dram-read a bytes) :when (logbitp 0 (aref *pam* i)))
+  (pam-f     #xF0000 #x10000 :flat (dram-cell a (dram-row a)) :read (dram-read a bytes) :when (logbitp 0 (aref *pam* 12)))
+  (pam-c-w   #xC0000 #x4000 :count 12 :write (dram-write a bytes v) :when (logbitp 1 (aref *pam* i)))
+  (pam-f-w   #xF0000 #x10000 :write (dram-write a bytes v) :when (logbitp 1 (aref *pam* 12)))
+  (dram      0 #x80000 :window (0 *dram-top*)
+             :flat (dram-cell a (dram-row a)) :read (dram-read a bytes) :write (dram-write a bytes v))
+  (dram-512k #x80000 #x20000 :window (0 *dram-top*) :when (/= (ldb (byte 2 6) *fdhc*) 1)
+             :flat (dram-cell a (dram-row a)) :read (dram-read a bytes) :write (dram-write a bytes v))
+  (smram     #xA0000 #x20000 :window (0 *dram-top*) :when (smram-dram-p 0)
+             :flat (dram-cell a (dram-row a)) :read (dram-read a bytes) :write (dram-write a bytes v))
+  (dram-1m   #x100000 #xE00000 :window (0 *dram-top*)
+             :flat (dram-cell a (dram-row a)) :read (dram-read a bytes) :write (dram-write a bytes v))
+  (dram-15m  #xF00000 #x100000 :window (0 *dram-top*) :when (/= (ldb (byte 2 6) *fdhc*) 2)
+             :flat (dram-cell a (dram-row a)) :read (dram-read a bytes) :write (dram-write a bytes v))
+  (dram-16m  #x1000000 #x7F000000 :window (0 *dram-top*)
+             :flat (dram-cell a (dram-row a)) :read (dram-read a bytes) :write (dram-write a bytes v))
+  ;; the VGA card
+  (vga       #xA0000 #x20000 :read vgacard-window-read :write vgacard-window-write)
+  (vga-lfb   0 #x100000000 :window ((dev.video.vga:vga-bar0 *vga*) (dev.video.vga::vga-vsize *vga*))
+             :when (/= (dev.video.vga:vga-bar0 *vga*) 0)
+             :read (dev.video.vga:vga-lfb-read *vga* off bytes) :write (dev.video.vga:vga-lfb-write *vga* off bytes v))
+  (vga-regs  0 #x100000000 :window ((dev.video.vga:vga-bar2 *vga*) #x1000) :when (/= (dev.video.vga:vga-bar2 *vga*) 0)
+             :read (dev.video.vga:vga-mmio-read *vga* off bytes) :write (dev.video.vga:vga-mmio-write *vga* off bytes v))
+  (vga-rom   0 #x100000000 :window ((logand (dev.video.vga:vga-cfg-read *vga* #x30) #xFFFFF800) dev.video.vga:+vga-rom-bytes+)
+             :when (and (logbitp 0 (dev.video.vga:vga-cfg-read *vga* #x30)) (logbitp 1 (dev.video.vga:vga-cfg-read *vga* 4)))
+             :read vgacard-rom-read :write :ignored)
+  ;; the flash, by the PIIX3's XBCS ([PIIX3] 3.1.3)
+  (flash-f    #xF0000 #x10000 :read (flash-read a bytes) :write (flash-write a bytes v))
+  (flash-e    #xE0000 #x10000 :read (flash-read a bytes) :write (flash-write a bytes v) :when (logbitp 6 *xbcs*))
+  (flash-ffff #xFFFF0000 #x10000 :read (flash-read a bytes) :write (flash-write a bytes v))
+  (flash-fffe #xFFFE0000 #x10000 :read (flash-read a bytes) :write (flash-write a bytes v) :when (logbitp 6 *xbcs*))
+  (flash-fff8 #xFFF80000 #x60000 :read (flash-read a bytes) :write (flash-write a bytes v) :when (logbitp 7 *xbcs*)))
 
 (defun phys-read (pa size)
-  "SIZE bytes (1, 2, 4) at physical PA, little-endian, through the whole map"
+  "SIZE bytes (1, 2, 4) at physical PA, little-endian, through the whole map and the A20 gate"
   (declare (type u64 pa) (type u32 size))
   (let ((a (wrap 32 (logand pa *a20-mask*))))
     (declare (type u32 a))
-    (cond ((lapic-at-p a) (lapicw-read a size))
-          ((and (>= a #xC0000) (< a #x100000))
-           (if (logbitp 0 (aref *pam* (pam-segment a))) (dram-read a size) (pci-read a size)))
-          ((dram-at-p a) (dram-read a size))
-          (t (pci-read a size)))))
+    (case size (1 (phys-read8 a)) (2 (phys-read16 a)) (otherwise (phys-read32 a)))))
 
 (defun phys-write (pa size v)
   (declare (type u64 pa) (type u32 size v))
   (let ((a (wrap 32 (logand pa *a20-mask*))))
     (declare (type u32 a))
-    (cond ((lapic-at-p a) (lapicw-write a size v))
-          ((and (>= a #xC0000) (< a #x100000))
-           (if (logbitp 1 (aref *pam* (pam-segment a))) (dram-write a size v) (pci-write a size v)))
-          ((dram-at-p a) (dram-write a size v))
-          (t (pci-write a size v))))
+    (case size (1 (phys-write8 a (wrap 8 v))) (2 (phys-write16 a (wrap 16 v))) (otherwise (phys-write32 a v))))
   nil)
 
 (defun code-page (pa)
   "the version of the page at physical PA for the decode cache: a DRAM page's own count with the map's, else the
    page's number with the map's"
   (declare (type u64 pa))
-  (let* ((a (wrap 32 (logand pa *a20-mask*)))
-         (dram (if (and (>= a #xC0000) (< a #x100000))
-                   (logbitp 0 (aref *pam* (pam-segment a)))
-                   (dram-at-p a)))
-         (w (if dram (dram-cell a (dram-row a)) +no-cell+)))
+  (let* ((a (wrap 32 (logand pa *a20-mask*))) (w (dram-place a)))
     (declare (type u32 a) (type u64 w))
     (if (= w +no-cell+)
         (logior (ash (ash a -12) 39) (ash (logand *code-gen* #x7FFFF) 20))
@@ -188,7 +191,7 @@
 (defun port-read (port size)
   "SIZE bytes (1, 2, 4) at I/O port PORT"
   (declare (type u32 port size))
-  (cond ((and (= port #xCF8) (= size 4)) *cf8*)
+  (cond ((and (= port #xCF8) (= size 4)) (confadd-read 0))
         ((and (>= port #xCFC) (<= port #xCFF))
          (let ((tg (cf8-target)))
            (declare (type u32 tg))
@@ -211,7 +214,7 @@
 
 (defun port-write (port size v)
   (declare (type u32 port size v))
-  (cond ((and (= port #xCF8) (= size 4)) (setq *cf8* (logand v #x80FFFFFC)))
+  (cond ((and (= port #xCF8) (= size 4)) (confadd-write 0 v))
         ((and (>= port #xCFC) (<= port #xCFF))
          (let ((tg (cf8-target)))
            (declare (type u32 tg))
@@ -264,7 +267,8 @@
   (ide-reset)
   (vgacard-reset)
   (lapic-reset *lapic* 0)
-  (setq *cf8* 0 *reset-req* 0)
+  (confadd-registers-reset)
+  (setq *reset-req* 0)
   (i386-reset *cpu*)
   (setf (i386-apicbase *cpu*) #xFEE00900)
   nil)

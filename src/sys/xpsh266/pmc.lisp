@@ -76,57 +76,63 @@
 
 ;;; ---- the 82441FX --------------------------------------------------------------------------------
 
-(declaim (type cfg8 *pmc*) (type u32 *reset-req*))
-(defparameter *pmc* (make-cfg8))
 ;; a reset the program asked for: 0 none, 1 hard (the machine), 2 INIT (the CPU only)
+(declaim (type u32 *reset-req*))
 (defparameter *reset-req* 0)
 
+(defun trc-write (old v)
+  "TRC written V over OLD: RCPU from 0 to 1 ([440FX] 3.2.26) resets, hard when SHRE says so, else INIT"
+  (declare (type u32 old v))
+  (when (and (not (logbitp 2 old)) (logbitp 2 v))
+    (setq *reset-req* (if (logbitp 1 v) 1 2)))
+  nil)
+
+;; the 256 bytes of 00:00.0; a byte with no register reads 0 and takes no write
+(defdevice pmc-regs :size 256 :width 8)
+(defdevreg pmc-regs vid-low #x00 :access :ro :reset #x86)           ; 8086h
+(defdevreg pmc-regs vid-high #x01 :access :ro :reset #x80)
+(defdevreg pmc-regs did-low #x02 :access :ro :reset #x37)           ; 1237h
+(defdevreg pmc-regs did-high #x03 :access :ro :reset #x12)
+(defdevreg pmc-regs pcicmd-low #x04 :keep #x40 :reset 0 :ones #x06)  ; PERRE; bus master and memory always on
+(defdevreg pmc-regs pcicmd-high #x05 :keep #x01 :reset 0)           ; SERRE
+(defdevreg pmc-regs pcists-low #x06 :access :ro :reset #x80)
+(defdevreg pmc-regs pcists-high #x07 :reset #x02 :fields ((devsel 1 1 :ro) (errors 4 4 :w1c)))
+(defdevreg pmc-regs rid #x08 :access :ro :reset #x02)
+(defdevreg pmc-regs class-base #x0B :access :ro :reset #x06)         ; 060000h, a host bridge
+(defdevreg pmc-regs mlt #x0D :keep #xF8 :reset 0)
+(defdevreg pmc-regs pmccfg-low #x50 :keep #x70 :reset 0 :ones #x04)  ; IOQD 2: a depth of 4
+(defdevreg pmc-regs pmccfg-high #x51 :keep #x80 :reset 0 :ones #x02) ; HFS 10b: 66 MHz; WPE
+(defdevreg pmc-regs deturbo #x52 :reset 0)
+(defdevreg pmc-regs dbc #x53 :reset #x80)
+(defdevreg pmc-regs axc #x54 :reset 0)
+(defdevreg pmc-regs drt #x55 :reset 0)
+(defdevreg pmc-regs drt-high #x56 :reset 0)
+(defdevreg pmc-regs dramc #x57 :reset #x01)
+(defdevreg pmc-regs dramt #x58 :reset #x10)
+(defdevreg pmc-regs pam (#x59 :count 7) :keep 0 :read (pam-get i) :write ((pam-set i v)))
+(defdevreg pmc-regs drb (#x60 :count 8) :keep 0 :read (aref *drb* i) :write ((drb-set i v)))
+(defdevreg pmc-regs fdhc #x68 :place *fdhc* :keep #xC0 :write ((map-changed)))
+(defdevreg pmc-regs mtt #x70 :reset 0)
+(defdevreg pmc-regs clt #x71 :reset #x10)
+(defdevreg pmc-regs smram #x72 :keep 0 :read *smram* :write ((smram-set v)))
+(defdevreg pmc-regs errcmd #x90 :reset 0)
+(defdevreg pmc-regs errsts #x91 :reset 0 :fields ((errors 0 8 :w1c)))
+(defdevreg pmc-regs trc #x93 :keep #x0B :reset 0 :write ((trc-write old v)))
+(define-device-access pmc-regs :read pmc-regs-read :write pmc-regs-write)
+
 (defun pmc-reset ()
-  (let ((c *pmc*))
-    (c8-clear c)
-    (c8-ids c #x8086 #x1237 #x02 #x060000 0)
-    (c8-set c 4 2 #x0006 #x0140)
-    (c8-set c 6 2 #x0280 0) (c8-w1c-set c 6 2 #xF000)
-    (c8-set c #xD 1 0 #xF8)
-    (c8-set c #x50 2 #x0204 #x8070)
-    (c8-set c #x52 1 0 #xFF) (c8-set c #x53 1 #x80 #xFF) (c8-set c #x54 1 0 #xFF)
-    (c8-set c #x55 2 0 #xFFFF) (c8-set c #x57 1 #x01 #xFF) (c8-set c #x58 1 #x10 #xFF)
-    (c8-set c #x70 1 0 #xFF) (c8-set c #x71 1 #x10 #xFF)
-    (c8-set c #x90 1 0 #xFF) (c8-set c #x91 1 0 0) (c8-w1c-set c #x91 1 #xFF)
-    (c8-set c #x93 1 0 #x0B))
+  (pmc-regs-registers-reset)
   nil)
 
 (defun pmc-cfg-read (reg)
-  "the dword at REG: the live registers from the memory map's state"
+  "the dword at REG (aligned)"
   (declare (type u32 reg))
-  (cond ((= reg #x58) (logior (c8-byte *pmc* #x58) (ash (pam-get 0) 8) (ash (pam-get 1) 16) (ash (pam-get 2) 24)))
-        ((= reg #x5C) (logior (pam-get 3) (ash (pam-get 4) 8) (ash (pam-get 5) 16) (ash (pam-get 6) 24)))
-        ((= reg #x60) (logior (aref *drb* 0) (ash (aref *drb* 1) 8) (ash (aref *drb* 2) 16) (ash (aref *drb* 3) 24)))
-        ((= reg #x64) (logior (aref *drb* 4) (ash (aref *drb* 5) 8) (ash (aref *drb* 6) 16) (ash (aref *drb* 7) 24)))
-        ((= reg #x68) (logand *fdhc* #xC0))
-        ((= reg #x70) (logior (c8-byte *pmc* #x70) (ash (c8-byte *pmc* #x71) 8) (ash *smram* 16)))
-        (t (c8-read *pmc* reg))))
-
-(defun pmc-put (off b)
-  "byte OFF of the 82441FX written B"
-  (declare (type u32 off b))
-  (cond ((and (>= off #x59) (<= off #x5F)) (pam-set (- off #x59) b))
-        ((and (>= off #x60) (<= off #x67)) (drb-set (- off #x60) b))
-        ((= off #x68) (setq *fdhc* (logand b #xC0)) (map-changed))
-        ((= off #x72) (smram-set b))
-        ((= off #x93)
-         (let ((old (c8-byte *pmc* #x93)))
-           (declare (type u32 old))
-           (c8-put *pmc* off b)
-           ;; RCPU from 0 to 1 ([440FX] 3.2.26): SHRE says hard, else INIT
-           (when (and (not (logbitp 2 old)) (logbitp 2 b))
-             (setq *reset-req* (if (logbitp 1 b) 1 2)))))
-        (t (c8-put *pmc* off b)))
-  nil)
+  (logior (pmc-regs-read reg) (ash (pmc-regs-read (+ reg 1)) 8)
+          (ash (pmc-regs-read (+ reg 2)) 16) (ash (pmc-regs-read (+ reg 3)) 24)))
 
 (defun pmc-cfg-write (reg v mask)
   "the dword at REG written V in the byte lanes MASK (dev-lane-mask: FFh a byte)"
   (declare (type u32 reg v mask))
   (dotimes (k 4)
-    (when (logbitp (* 8 k) mask) (pmc-put (+ reg k) (ldb (byte 8 (* 8 k)) v))))
+    (when (logbitp (* 8 k) mask) (pmc-regs-write (+ reg k) (ldb (byte 8 (* 8 k)) v))))
   nil)

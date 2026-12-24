@@ -49,37 +49,11 @@
   (dev.video.vga:vga-reset *vga*)
   nil)
 
-(defun vgacard-mem-p (pa)
-  "PA is one of the card's BARs (the frame buffer, the registers)"
-  (declare (type u64 pa))
-  (or (dev.video.vga:vga-lfb-p *vga* pa) (dev.video.vga:vga-mmio-p *vga* pa)))
-
-(defun vgacard-mem-read (pa size)
-  (declare (type u64 pa) (type u32 size))
-  (if (dev.video.vga:vga-lfb-p *vga* pa)
-      (dev.video.vga:vga-lfb-read *vga* (wrap 32 (- pa (dev.video.vga:vga-bar0 *vga*))) size)
-      (dev.video.vga:vga-mmio-read *vga* (wrap 32 (- pa (dev.video.vga:vga-bar2 *vga*))) size)))
-
-(defun vgacard-mem-write (pa size v)
-  (declare (type u64 pa) (type u32 size v))
-  (if (dev.video.vga:vga-lfb-p *vga* pa)
-      (dev.video.vga:vga-lfb-write *vga* (wrap 32 (- pa (dev.video.vga:vga-bar0 *vga*))) size v)
-      (dev.video.vga:vga-mmio-write *vga* (wrap 32 (- pa (dev.video.vga:vga-bar2 *vga*))) size v))
-  nil)
-
-(defun vgacard-rom-p (pa)
-  "PA is in the card's expansion ROM, enabled (30h bit 0) with memory decode on"
-  (declare (type u64 pa))
-  (let ((w (dev.video.vga:vga-cfg-read *vga* #x30)) (cmd (dev.video.vga:vga-cfg-read *vga* 4)))
-    (declare (type u32 w cmd))
-    (and (logbitp 0 w) (logbitp 1 cmd) (>= pa (logand w #xFFFFF800))
-         (< pa (+ (logand w #xFFFFF800) dev.video.vga:+vga-rom-bytes+)))))
-
-(defun vgacard-rom-read (pa size)
-  (declare (type u64 pa) (type u32 size))
-  (let ((base (logand (dev.video.vga:vga-cfg-read *vga* #x30) #xFFFFF800)) (v 0))
-    (declare (type u32 base v))
-    (dotimes (i size) (setq v (logior v (ash (dev.video.vga:vga-rom-read *vga* (wrap 32 (+ (- pa base) i))) (* 8 i)))))
+(defun vgacard-rom-read (off size)
+  (declare (type u32 off size))
+  (let ((v 0))
+    (declare (type u32 v))
+    (dotimes (i size) (setq v (logior v (ash (dev.video.vga:vga-rom-read *vga* (+ off i)) (* 8 i)))))
     v))
 
 (defun vgacard-window-read (off size)

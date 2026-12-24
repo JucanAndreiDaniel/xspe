@@ -5,6 +5,8 @@
 # XSPE_MACHINE_MAIN.
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
+    ${XSPE_CORE_DEVREG}
+    ${XSPE_CORE_BUSMAP}
     ${CMAKE_CURRENT_LIST_DIR}/params.lisp
     ${CMAKE_CURRENT_LIST_DIR}/mem.lisp
     ${CMAKE_CURRENT_LIST_DIR}/pmc.lisp

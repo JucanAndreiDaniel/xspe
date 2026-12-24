@@ -99,26 +99,35 @@
   (setq *sio-index* 0 *sio-ldn-sel* 0 *pm-index* 0)
   nil)
 
-(defun sio-cfg-read ()
-  (let ((i *sio-index*))
-    (declare (type u32 i))
-    (cond ((= i 7) *sio-ldn-sel*)
-          ((and (>= i #x20) (< i #x30)) (aref *sio-glob* (- i #x20)))
-          ((and (>= i #x30) (< *sio-ldn-sel* 9)) (ldn-reg *sio-ldn-sel* i))
-          (t 0))))
+;; the configuration registers, by index; the read-only ones (SID, 27h, the DMA of the devices without one) keep theirs
+(defun ldn-read (i) (declare (type u32 i)) (ldn-reg *sio-ldn-sel* i))
+(defun ldn-write (i v) (declare (type u32 i v)) (ldn-set *sio-ldn-sel* i v))
 
-(defun sio-cfg-write (v)
-  "a configuration register written: the read-only ones (SID, 27h, the DMA of the devices without one) keep theirs"
+(defun dma0-write (v)
   (declare (type u32 v))
-  (let ((i *sio-index*))
-    (declare (type u32 i))
-    (cond ((= i 7) (setq *sio-ldn-sel* (logand v #xFF)))
-          ((and (>= i #x21) (<= i #x24)) (setf (aref *sio-glob* (- i #x20)) (logand v #xFF)))
-          ((and (>= i #x30) (< *sio-ldn-sel* 9) (/= i #x75) (not (and (= i #x74) (= (ldn-reg *sio-ldn-sel* #x74) 4))))
-           (ldn-set *sio-ldn-sel* i v)
-           (when (and (= *sio-ldn-sel* 0) (= i #x30)) (pic-update)))
-          (t nil)))
+  (unless (= (ldn-reg *sio-ldn-sel* #x74) 4) (ldn-set *sio-ldn-sel* #x74 v))
   nil)
+
+(defun activate-write (v)
+  (declare (type u32 v))
+  (ldn-set *sio-ldn-sel* #x30 v)
+  (when (= *sio-ldn-sel* 0) (pic-update))
+  nil)
+
+(defdevice sio-cfg :size 256 :width 8)
+(defdevreg sio-cfg ldn #x07 :place *sio-ldn-sel*)
+(defdevreg sio-cfg sid #x20 :access :ro :read (aref *sio-glob* 0))
+(defdevreg sio-cfg sioc (#x21 :count 4) :place (aref *sio-glob* (+ i 1)))
+(defdevreg sio-cfg shared (#x25 :count 11) :access :ro :read (aref *sio-glob* (+ i 5)))
+;; 30h-FFh are the selected logical device's, 0-8
+(defdevreg sio-cfg activate #x30 :when (< *sio-ldn-sel* 9) :keep 0 :read (ldn-read #x30) :write ((activate-write v)))
+(defdevreg sio-cfg device-low (#x31 :count 67) :when (< *sio-ldn-sel* 9) :keep 0 :read (ldn-read (+ i #x31))
+  :write ((ldn-write (+ i #x31) v)))
+(defdevreg sio-cfg dma-0 #x74 :when (< *sio-ldn-sel* 9) :keep 0 :read (ldn-read #x74) :write ((dma0-write v)))
+(defdevreg sio-cfg dma-1 #x75 :when (< *sio-ldn-sel* 9) :access :ro :read (ldn-read #x75))
+(defdevreg sio-cfg device-high (#x76 :count 138) :when (< *sio-ldn-sel* 9) :keep 0 :read (ldn-read (+ i #x76))
+  :write ((ldn-write (+ i #x76) v)))
+(define-device-access sio-cfg :read sio-cfg-read :write sio-cfg-write)
 
 ;;; ---- the RTC and its banks ----------------------------------------------------------------------
 
@@ -126,49 +135,83 @@
   "the bank CRA's DV2-0 select ([PC87307] Table 4-3): 0, 1, 2, or 3 for the undefined test setting"
   (case (ldb (byte 3 4) (rtc-cmos *rtc* #xA)) (3 1) (4 2) (5 3) (otherwise 0)))
 
-(defun rtc-index-read (i)
-  (declare (type u32 i))
-  (if (< i #x40)
-      (rtc-read *rtc* i)
-      (case (rtc-bank)
-        (0 (rtc-cmos *rtc* i))
-        (1 (cond ((= i #x48) *rtc-century*)
-                 ((= i #x50) *rtc-uaddr*)
-                 ((= i #x53) (rtc-cmos *rtc* (logior #x80 *rtc-uaddr*)))
-                 (t 0)))
-        (2 (aref *rtc-apc* (- i #x40)))
-        (otherwise #xFF))))
+;; the RTC's indexes: 00h-3Fh the clock and dev.timer.rtc's RAM in every bank, 40h-7Fh what the bank says (0 where
+;; bank 1 has nothing)
+;; bank 1 from 40h: the century (48h) and the upper 128 bytes through an address (50h) and data (53h)
+(defdevice sio-rtc-bank1 :size 64 :width 8)
+(defdevreg sio-rtc-bank1 century #x08 :place *rtc-century*)
+(defdevreg sio-rtc-bank1 upper-address #x10 :place *rtc-uaddr* :keep #x7F)
+(defdevreg sio-rtc-bank1 upper-data #x13 :keep 0 :read-acts t :read (rtc-cmos *rtc* (logior #x80 *rtc-uaddr*))
+  :write ((rtc-set-cmos *rtc* (logior #x80 *rtc-uaddr*) v)))
+(define-device-access sio-rtc-bank1 :read sio-rtc-bank1-read :write sio-rtc-bank1-write)
 
-(defun rtc-index-write (i v)
-  (declare (type u32 i v))
-  (if (< i #x40)
-      (rtc-write *rtc* i v)
-      (case (rtc-bank)
-        (0 (rtc-set-cmos *rtc* i v))
-        (1 (cond ((= i #x48) (setq *rtc-century* (logand v #xFF)))
-                 ((= i #x50) (setq *rtc-uaddr* (logand v #x7F)))
-                 ((= i #x53) (rtc-set-cmos *rtc* (logior #x80 *rtc-uaddr*) v))
-                 (t nil)))
-        (2 (unless (= i #x42) (setf (aref *rtc-apc* (- i #x40)) (logand v #xFF))))
-        (otherwise nil)))
-  nil)
+(defdevice sio-rtc-index :size 128 :width 8)
+(defdevreg sio-rtc-index clock (0 :count 64) :keep 0 :read-acts t :moves t :read (rtc-read *rtc* i)
+  :write ((rtc-write *rtc* i v)))
+(defdevreg sio-rtc-index battery (#x40 :count 64) :when (= (rtc-bank) 0) :keep 0 :read (rtc-cmos *rtc* (+ i #x40))
+  :write ((rtc-set-cmos *rtc* (+ i #x40) v)))
+(defdevreg sio-rtc-index bank-1 (#x40 :count 64) :when (= (rtc-bank) 1) :keep 0 :read-acts t :read (sio-rtc-bank1-read i)
+  :write ((sio-rtc-bank1-write i v)))
+;; bank 2, the APC's: kept; 42h is read only
+(defdevreg sio-rtc-index apc (#x40 :count 64) :when (= (rtc-bank) 2) :keep 0 :read (aref *rtc-apc* i)
+  :write ((unless (= i 2) (setf (aref *rtc-apc* i) v))))
+(defdevreg sio-rtc-index test (#x40 :count 64) :when (= (rtc-bank) 3) :access :ro :read #xFF)
+(define-device-access sio-rtc-index :read rtc-index-read :write rtc-index-write)
+
+;; base and base + 1: the index (read/write on the PC87307) and the data
+(defdevice sio-rtc-ports :size 2 :width 8)
+(defdevreg sio-rtc-ports index 0 :place *rtc-index* :keep #x7F)
+(defdevreg sio-rtc-ports data 1 :keep 0 :read-acts t :moves t :read (rtc-index-read *rtc-index*)
+  :write ((rtc-index-write *rtc-index* v)))
+(define-device-access sio-rtc-ports :read sio-rtc-ports-read :write sio-rtc-ports-write)
 
 (defun rtc-port-read (port)
-  "the RTC's index (read/write on the PC87307) or data register"
+  "the RTC's index or data register"
   (declare (type u32 port))
   (rtc-advance *rtc* (rtc-now))
-  (let ((v (if (= port (ldn-base 2 0)) *rtc-index* (rtc-index-read *rtc-index*))))
+  (let ((v (sio-rtc-ports-read (if (= port (ldn-base 2 0)) 0 1))))
     (declare (type u32 v))
     (isa-line (ldn-reg 2 #x70) (rtc-line *rtc*))
     v))
 
 (defun rtc-port-write (port v)
   (declare (type u32 port v))
-  (if (= port (ldn-base 2 0))
-      (setq *rtc-index* (logand v #x7F))
-      (rtc-index-write *rtc-index* (logand v #xFF)))
+  (sio-rtc-ports-write (if (= port (ldn-base 2 0)) 0 1) (logand v #xFF))
   (isa-line (ldn-reg 2 #x70) (rtc-line *rtc*))
   nil)
+
+;;; ---- power management and the GPIO ports -----------------------------------------------------------
+
+(defdevice sio-pm :size 2 :width 8)
+(defdevreg sio-pm index 0 :place *pm-index*)
+(defdevreg sio-pm data 1 :place (aref *pm-regs* *pm-index*))
+(define-device-access sio-pm :read sio-pm-read :write sio-pm-write)
+
+(declaim (type u32 *gpio15*))
+(defparameter *gpio15* 1)                ; GPIO15's level, SMI# (1 high)
+
+(defun gpio-pins (k)
+  "port K's (0, 1) pins: an output's latch, an input's level; no input has a wire, so each reads its pull-up's 1"
+  (declare (type u32 k))
+  (let ((latch (aref *gpio* (* 4 k))) (dir (aref *gpio* (+ 1 (* 4 k)))))
+    (declare (type u32 latch dir))
+    (logand #xFF (logior (logand latch dir) (lognot dir)))))
+
+(defun gpio15-sync ()
+  "GPIO15 drives SMI#: a fall from high to low raises an SMI (*unverified*, the header)"
+  (let ((now (ldb (byte 1 5) (gpio-pins 0))))
+    (declare (type u32 now))
+    (when (and (= *gpio15* 1) (= now 0)) (setq *smi-pending* 1))
+    (setq *gpio15* now))
+  nil)
+
+;; a port's four registers, two ports (Table 8-1); a data read gives the pins
+(defdevice sio-gpio :size 8 :width 8)
+(defdevreg sio-gpio data (0 :count 2 :stride 4) :place (aref *gpio* (* 4 i)) :read (gpio-pins i) :write ((gpio15-sync)))
+(defdevreg sio-gpio direction (1 :count 2 :stride 4) :place (aref *gpio* (+ 1 (* 4 i))) :write ((gpio15-sync)))
+(defdevreg sio-gpio output-type (2 :count 2 :stride 4) :place (aref *gpio* (+ 2 (* 4 i))) :write ((gpio15-sync)))
+(defdevreg sio-gpio pull-up (3 :count 2 :stride 4) :place (aref *gpio* (+ 3 (* 4 i))) :write ((gpio15-sync)))
+(define-device-access sio-gpio :read sio-gpio-read :write sio-gpio-write)
 
 ;;; ---- the decode ----------------------------------------------------------------------------------
 
@@ -182,56 +225,25 @@
       (and (ldn-active-p 7) (/= (ldn-base 7 1) 0) (>= port (ldn-base 7 1)) (< port (+ (ldn-base 7 1) 4)))
       (and (ldn-active-p 8) (/= (ldn-base 8 0) 0) (>= port (ldn-base 8 0)) (<= port (+ (ldn-base 8 0) 1)))))
 
-(defun gpio-slot (port)
-  (declare (type u32 port))
-  (if (and (>= port (ldn-base 7 0)) (< port (+ (ldn-base 7 0) 4)))
-      (- port (ldn-base 7 0))
-      (+ 4 (- port (ldn-base 7 1)))))
-
-(declaim (type u32 *gpio15*))
-(defparameter *gpio15* 1)                ; GPIO15's level, SMI# (1 high)
-
-(defun gpio-pins (k)
-  "port K's (0, 1) pins: an output's latch, an input's level; no input has a wire, so each reads its pull-up's 1"
-  (declare (type u32 k))
-  (let ((latch (aref *gpio* (* 4 k))) (dir (aref *gpio* (+ 1 (* 4 k)))))
-    (declare (type u32 latch dir))
-    (logand #xFF (logior (logand latch dir) (lognot dir)))))
-
-(defun gpio-read (slot)
-  "a GPIO register: the data registers (slots 0, 4) give the pins, the others their bytes"
-  (declare (type u32 slot))
-  (if (= (logand slot 3) 0) (gpio-pins (ash slot -2)) (aref *gpio* slot)))
-
-(defun gpio15-sync ()
-  "GPIO15 drives SMI#: a fall from high to low raises an SMI (*unverified*, the header)"
-  (let ((now (ldb (byte 1 5) (gpio-pins 0))))
-    (declare (type u32 now))
-    (when (and (= *gpio15* 1) (= now 0)) (setq *smi-pending* 1))
-    (setq *gpio15* now))
-  nil)
+;; where each of the chip's registers lies now; a port that SIO-P took reaches one of these
+(defbusmap sio-bus (:bits 16 :sizes (8) :open #xFF)
+  (config-index #x2E 1 :value *sio-index*)
+  (config-data #x2F 1 :read (sio-cfg-read *sio-index*) :write (sio-cfg-write *sio-index* v))
+  (kbc-data 0 #x10000 :window ((ldn-base 0 0) 1) :when (ldn-active-p 0) :read (i8042-read #x60) :write (i8042-write #x60 v))
+  (kbc-command 0 #x10000 :window ((ldn-base 0 1) 1) :when (ldn-active-p 0) :read (i8042-read #x64) :write (i8042-write #x64 v))
+  (rtc 0 #x10000 :window ((ldn-base 2 0) 2) :when (ldn-active-p 2) :read (rtc-port-read a) :write (rtc-port-write a v))
+  (power 0 #x10000 :window ((ldn-base 8 0) 2) :when (and (ldn-active-p 8) (/= (ldn-base 8 0) 0))
+    :read (sio-pm-read off) :write (sio-pm-write off v))
+  (gpio-1 0 #x10000 :window ((ldn-base 7 0) 4) :when (and (ldn-active-p 7) (/= (ldn-base 7 0) 0))
+    :read (sio-gpio-read off) :write (sio-gpio-write off v))
+  (gpio-2 0 #x10000 :window ((ldn-base 7 1) 4) :when (and (ldn-active-p 7) (/= (ldn-base 7 1) 0))
+    :read (sio-gpio-read (+ off 4)) :write (sio-gpio-write (+ off 4) v)))
 
 (defun sio-read8 (port)
   (declare (type u32 port))
-  (cond ((= port #x2E) *sio-index*)
-        ((= port #x2F) (sio-cfg-read))
-        ((and (or (= port (ldn-base 0 0)) (= port (ldn-base 0 1))) (ldn-active-p 0))
-         (i8042-read (if (= port (ldn-base 0 0)) #x60 #x64)))
-        ((and (ldn-active-p 2) (>= port (ldn-base 2 0)) (<= port (+ (ldn-base 2 0) 1))) (rtc-port-read port))
-        ((and (ldn-active-p 8) (/= (ldn-base 8 0) 0) (>= port (ldn-base 8 0)) (<= port (+ (ldn-base 8 0) 1)))
-         (if (= port (ldn-base 8 0)) *pm-index* (aref *pm-regs* *pm-index*)))
-        (t (gpio-read (gpio-slot port)))))
+  (sio-bus-read8 port))
 
 (defun sio-write8 (port v)
   (declare (type u32 port v))
-  (cond ((= port #x2E) (setq *sio-index* (logand v #xFF)))
-        ((= port #x2F) (sio-cfg-write v))
-        ((and (or (= port (ldn-base 0 0)) (= port (ldn-base 0 1))) (ldn-active-p 0))
-         (i8042-write (if (= port (ldn-base 0 0)) #x60 #x64) v))
-        ((and (ldn-active-p 2) (>= port (ldn-base 2 0)) (<= port (+ (ldn-base 2 0) 1))) (rtc-port-write port v))
-        ((and (ldn-active-p 8) (/= (ldn-base 8 0) 0) (>= port (ldn-base 8 0)) (<= port (+ (ldn-base 8 0) 1)))
-         (if (= port (ldn-base 8 0))
-             (setq *pm-index* (logand v #xFF))
-             (setf (aref *pm-regs* *pm-index*) (logand v #xFF))))
-        (t (setf (aref *gpio* (gpio-slot port)) (logand v #xFF)) (gpio15-sync)))
+  (sio-bus-write8 port (logand v #xFF))
   nil)

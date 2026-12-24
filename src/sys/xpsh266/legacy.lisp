@@ -1,6 +1,5 @@
 ;;;; legacy.lisp - the PIIX3's ISA-side devices: the 8259 pair and ELCR, the 8254 and port 61h, the RTC, the 8237 pair, APM, F0h, CF9h; port 92h; the i8042.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; The PIIX3's own I/O registers ([PIIX3] Table 5, 2.4-2.9) over the models
 ;;;; of src/dev:
@@ -39,7 +38,7 @@
 
 (declaim (type i8259 *pic-m* *pic-s*) (type i8254 *pit*) (type rtc *rtc*) (type isadma *isadma*)
          (type dev.input.ps2:kbc *kbc*)
-         (type u32 *rtc-index* *rtc-index2* *portb* *post* *apms* *rc* *isa-lines* *kbc-lines* *posts*))
+         (type u32 *rtc-index* *rtc-index2* *post* *isa-lines* *kbc-lines* *posts*))
 (defparameter *pic-m* (make-i8259))
 (defparameter *pic-s* (make-i8259 :slave-p 1))
 (defparameter *pit* (make-i8254))
@@ -48,11 +47,8 @@
 (defparameter *kbc* (dev.input.ps2:make-kbc))
 (defparameter *rtc-index* 0)
 (defparameter *rtc-index2* 0)
-(defparameter *portb* 0)
 (defparameter *post* 0)
 (defparameter *posts* 0)              ; POST codes written
-(defparameter *apms* 0)
-(defparameter *rc* 0)                 ; CF9h
 (defparameter *isa-lines* 0)          ; ISA IRQ 0-15 from the devices, a bit each
 (defparameter *kbc-lines* 0)
 
@@ -94,6 +90,36 @@
 
 ;;; ---- the PIIX3's registers ------------------------------------------------------------------------
 
+;; the 8-bit ports of this file (LEGACY-P), the port number the offset; a write of F0h does nothing, a read is all ones
+(defdevice legacy-ports :size #x1000 :width 8 :rest #xFF)
+(defdevreg legacy-ports dma0 (#x00 :count 16) :keep 0
+  :read (isadma-port-read *isadma* i) :read-acts t :write ((isadma-port-write *isadma* i v)))
+(defdevreg legacy-ports pic-m (#x20 :count 2) :keep 0
+  :read (pic-port-read (+ #x20 i)) :read-acts t :write ((pic-port-write (+ #x20 i) v)))
+(defdevreg legacy-ports pit (#x40 :count 4) :keep 0
+  :read (i8254-read *pit* i (pit-now)) :read-acts t :write ((i8254-write *pit* i (logand v #xFF) (pit-now))))
+(defdevreg legacy-ports portb #x61 :var *portb* :keep #x0F   ; bit 0 is counter 2's GATE
+  :read (portb-read) :write ((i8254-set-gate *pit* 2 (logand v 1) (pit-now))))
+(defdevreg legacy-ports post #x80 :place *post*              ; also the DMA page register 80h
+  :write ((post-write v) (isadma-port-write *isadma* #x80 v)))
+(defdevreg legacy-ports dma-page (#x81 :count 15) :keep 0
+  :read (isadma-port-read *isadma* (+ #x81 i)) :read-acts t :write ((isadma-port-write *isadma* (+ #x81 i) v)))
+(defdevreg legacy-ports port92 #x92 :keep 0                  ; bit 1 the A20 gate, bit 0 a write of 1 an INIT
+  :read (if (= *a20-mask* #xFFFFFFFF) 2 0)
+  :write ((a20-set (ldb (byte 1 1) v)) (when (logbitp 0 v) (setq *reset-req* 2))))
+(defdevreg legacy-ports pic-s (#xA0 :count 2) :keep 0
+  :read (pic-port-read (+ #xA0 i)) :read-acts t :write ((pic-port-write (+ #xA0 i) v)))
+(defdevreg legacy-ports apmc #xB2 :keep 0 :read (c8-byte *isab* #xAA) :write ((apmc-written)))
+(defdevreg legacy-ports apms #xB3 :var *apms*)
+(defdevreg legacy-ports dma1 (#xC0 :count 32) :keep 0
+  :read (isadma-port-read *isadma* (+ #xC0 i)) :read-acts t :write ((isadma-port-write *isadma* (+ #xC0 i) v)))
+(defdevreg legacy-ports elcr1 #x4D0 :place (i8259-level-mask *pic-m*) :keep #xF8)
+(defdevreg legacy-ports elcr2 #x4D1 :place (i8259-level-mask *pic-s*) :keep #xDE)
+;; Reset Control: RCPU from 0 to 1 resets, hard with SRST (bit 1), else INIT; SRST alone reads back
+(defdevreg legacy-ports rc #xCF9 :var *rc* :keep #x02
+  :write ((when (and (not (logbitp 2 old)) (logbitp 2 v)) (setq *reset-req* (if (logbitp 1 v) 1 2)))))
+(define-device-access legacy-ports :read legacy-read8 :write legacy-write8)
+
 (defun pic-port-read (port)
   (declare (type u32 port))
   (prog1 (i8259-read (if (< port #x80) *pic-m* *pic-s*) (logand port 1)) (pic-update)))
@@ -104,27 +130,10 @@
   (pic-update)
   nil)
 
-(defun elcr-port-read (port)
-  (declare (type u32 port))
-  (if (= port #x4D0) (i8259-level-mask *pic-m*) (i8259-level-mask *pic-s*)))
-
-(defun elcr-port-write (port v)
-  (declare (type u32 port v))
-  (if (= port #x4D0)
-      (setf (i8259-level-mask *pic-m*) (logand v #xF8))
-      (setf (i8259-level-mask *pic-s*) (logand v #xDE)))
-  nil)
-
 (defun portb-read ()
   (let ((refresh (logand (floor *ticks* (floor +cpu-hz+ 66666)) 1)))
     (declare (type u32 refresh))
     (logior (logand *portb* 3) (ash refresh 4) (ash (i8254-out *pit* 2 (pit-now)) 5))))
-
-(defun portb-write (v)
-  (declare (type u32 v))
-  (setq *portb* (logand v #x0F))
-  (i8254-set-gate *pit* 2 (logand v 1) (pit-now))
-  nil)
 
 (defun post-write (v)
   (declare (type u32 v))
@@ -140,13 +149,6 @@
     (declare (type u32 n))
     (dotimes (k n)
       (say 2 "xpsh266: POST trail " (hex (aref *post-trail* (logand (+ (- *posts* n) k) 63)) 2))))
-  nil)
-
-(defun rc-write (v)
-  "CF9h: RCPU from 0 to 1 resets, hard with SRST (bit 1), else INIT"
-  (declare (type u32 v))
-  (when (and (not (logbitp 2 *rc*)) (logbitp 2 v)) (setq *reset-req* (if (logbitp 1 v) 1 2)))
-  (setq *rc* (logand v 2))
   nil)
 
 ;;; ---- the i8042 ------------------------------------------------------------------------------------
@@ -202,44 +204,12 @@
       (and (>= port #xB2) (<= port #xB3)) (and (>= port #xC0) (<= port #xDF)) (= port #xF0)
       (and (>= port #x4D0) (<= port #x4D1)) (= port #xCF9)))
 
-(defun legacy-read8 (port)
-  (declare (type u32 port))
-  (cond ((= port #xF0) #xFF)
-        ((= port #xCF9) *rc*)
-        ((or (= port #x4D0) (= port #x4D1)) (elcr-port-read port))
-        ((= port #x80) *post*)
-        ((or (< port #x10) (and (>= port #x81) (<= port #x8F)) (and (>= port #xC0) (<= port #xDF)))
-         (isadma-port-read *isadma* port))
-        ((or (= port #x20) (= port #x21) (= port #xA0) (= port #xA1)) (pic-port-read port))
-        ((<= port #x43) (if (>= port #x40) (i8254-read *pit* (- port #x40) (pit-now)) #xFF))
-        ((= port #x61) (portb-read))
-        ((= port #x92) (if (= *a20-mask* #xFFFFFFFF) 2 0))
-        ((= port #xB2) (c8-byte *isab* #xAA))
-        ((= port #xB3) *apms*)
-        (t #xFF)))
-
-(defun legacy-write8 (port v)
-  (declare (type u32 port v))
-  (cond ((= port #xF0) nil)
-        ((= port #xCF9) (rc-write v))
-        ((or (= port #x4D0) (= port #x4D1)) (elcr-port-write port v))
-        ((or (< port #x10) (and (>= port #x80) (<= port #x8F)) (and (>= port #xC0) (<= port #xDF)))
-         (when (= port #x80) (post-write v))
-         (isadma-port-write *isadma* port v))
-        ((or (= port #x20) (= port #x21) (= port #xA0) (= port #xA1)) (pic-port-write port v))
-        ((and (>= port #x40) (<= port #x43)) (i8254-write *pit* (- port #x40) (logand v #xFF) (pit-now)))
-        ((= port #x61) (portb-write v))
-        ((= port #x92) (a20-set (ldb (byte 1 1) v)) (when (logbitp 0 v) (setq *reset-req* 2)))
-        ((= port #xB2) (apmc-written))
-        ((= port #xB3) (setq *apms* (logand v #xFF)))
-        (t nil))
-  nil)
-
 (defun legacy-reset ()
   (i8259-reset *pic-m*) (i8259-reset *pic-s*)
   (i8254-reset *pit*)
   (rtc-reset *rtc*) (rtc-set-epoch *rtc* 1767225600)   ; 2026-01-01 00:00 UTC: a fixed start, the run the same each time
   (isadma-reset *isadma*)
   (dev.input.ps2:kbc-reset *kbc*)
-  (setq *rtc-index* 0 *rtc-index2* 0 *portb* 0 *apms* 0 *rc* 0 *isa-lines* 0 *kbc-lines* 0 *pci-lines* 0)
+  (legacy-ports-registers-reset)
+  (setq *rtc-index* 0 *rtc-index2* 0 *isa-lines* 0 *kbc-lines* 0 *pci-lines* 0)
   nil)

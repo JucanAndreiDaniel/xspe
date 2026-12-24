@@ -1,6 +1,5 @@
 ;;;; mem.lisp - the XPS H266's physical memory: the SIMM rows the 82441FX decodes, PAM, SMRAM, the holes, A20, the flash.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; The DRAM ([440FX] 3.2.19, 4.3.3; the board [XPSHJMP] "DRAM CONFIGURATION").
 ;;;; The board has two banks of two 72-pin EDO SIMMs (x32, no parity), 64 bits
@@ -156,14 +155,6 @@
           (declare (type u32 base ra ca cell))
           (+ (* row +row-span+) (* cell 8) (logand pa 7))))))
 
-(defun dram-hole-p (pa)
-  "PA is in the hole FDHC enables ([440FX] 3.2.20): 512-640 KiB (bits 7:6 01b) or 15-16 MiB (10b)"
-  (declare (type u32 pa))
-  (case (ldb (byte 2 6) *fdhc*)
-    (1 (and (>= pa #x80000) (< pa #xA0000)))
-    (2 (and (>= pa #xF00000) (< pa #x1000000)))
-    (otherwise nil)))
-
 (defun code-version (w)
   "the version of the DRAM page at wide-space address W, the page marked as holding code"
   (declare (type u64 w))
@@ -220,16 +211,6 @@
               (wmem-write 8 w (ldb (byte 8 (* 8 k)) v)))))))
   nil)
 
-(defun dram-page (pa)
-  "the wide-space page of DRAM address PA for the decode cache, or +NO-CELL+ (not DRAM, or no DRAM there)"
-  (declare (type u32 pa))
-  (if (and (< pa *dram-top*) (not (dram-hole-p pa))
-           (or (< pa #xA0000) (>= pa #x100000)))
-      (let ((w (dram-cell pa (dram-row pa))))
-        (declare (type u64 w))
-        (if (= w +no-cell+) +no-cell+ (ash w -12)))
-      +no-cell+))
-
 ;;; ---- SMRAM and PAM ------------------------------------------------------------------------------------
 
 (defun smram-dram-p (fetch)
@@ -251,11 +232,6 @@
   (map-changed)
   nil)
 
-(defun pam-segment (pa)
-  "the PAM segment of PA in C0000h-FFFFFh: 0-11 the 16 KiB ones from C0000h, 12 F0000h"
-  (declare (type u32 pa))
-  (if (>= pa #xF0000) 12 (ash (- pa #xC0000) -14)))
-
 (defun pam-set (i v)
   "PAM register I (0-6, 59h-5Fh) written V ([440FX] Table 3: PAM0's high nibble is F0000h, its low one reserved)"
   (declare (type u32 i v))
@@ -273,16 +249,6 @@
       (logior (aref *pam* (* 2 (- i 1))) (ash (aref *pam* (+ (* 2 (- i 1)) 1)) 4))))
 
 ;;; ---- the flash on ISA ---------------------------------------------------------------------------------
-
-(defun flash-at-p (pa)
-  "PA is the flash's on ISA ([PIIX3] 3.1.3): F0000h-FFFFFh and FFFF0000h up always, E0000h-EFFFFh and FFFE0000h-
-   FFFEFFFFh with XBCS bit 6, FFF80000h-FFFDFFFFh with bit 7"
-  (declare (type u32 pa))
-  (cond ((and (>= pa #xF0000) (< pa #x100000)) t)
-        ((>= pa #xFFFF0000) t)
-        ((or (and (>= pa #xE0000) (< pa #xF0000)) (and (>= pa #xFFFE0000) (< pa #xFFFF0000))) (logbitp 6 *xbcs*))
-        ((and (>= pa #xFFF80000) (< pa #xFFFE0000)) (logbitp 7 *xbcs*))
-        (t nil)))
 
 (defun flash-read (pa size)
   (declare (type u32 pa size))
