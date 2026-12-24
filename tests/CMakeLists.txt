@@ -2542,6 +2542,7 @@ if(Python3_Interpreter_FOUND)
                 --ctil $<TARGET_FILE:ctil> --cmake ${CMAKE_COMMAND}
                 --work-dir ${PROJECT_BINARY_DIR}/check-machines/${_cm_part}
                 --jobs ${XSPE_CTIL_WORKERS} ${_cm_cache_args})
+            set_tests_properties(${_cm_name} PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
         endforeach()
         add_test(NAME ci_check_machines_selftest COMMAND ${Python3_EXECUTABLE}
             ${PROJECT_SOURCE_DIR}/tools/ci/test-check-machines.py $<TARGET_FILE:ctil>)

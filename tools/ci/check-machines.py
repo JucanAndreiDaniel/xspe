@@ -33,7 +33,7 @@ The default cases are the list below, of the cards, platforms and recompilers th
 case of their own, and every machine in every mode: its modes are those that its machine.cmake
 sets (XSPE_MACHINE_MODES) and its card is the one that a build on a Linux with Vulkan takes for
 that mode, so neither is written here and a new machine or mode has its case at once. A mode that
-the list has already, with the recompiler or +default, is not checked twice. --which has a part of
+the list has with that card and its recompiler or +default is not checked twice. --which has a part of
 them (plain and rec: the list's, without and with a recompiler; modes: the machines' own), and
 --part K/N one of N equal parts of what is left, the largest cases dealt out first.
 
@@ -388,10 +388,12 @@ def resolve(root: Path, cmake: str, work_dir: Path, script: Path, machine: str, 
 
 
 def every_mode(root: Path, cmake: str, work_dir: Path, script: Path, timeout: int, jobs: int):
-    """a case for each mode of each machine that DEFAULT_CASES has not as a build is (+rec or +default, and nothing else that
-    changes it), the machine with the most files first; ValueError when a machine does not say its modes"""
+    """a case for each mode of each machine that DEFAULT_CASES has not as a build is (the mode's card, +rec or +default, and
+    nothing else that changes it), the machine with the most files first; ValueError when a machine does not say its modes"""
     sys_dir = root / 'src/sys'
     machines = sorted(p.parent.relative_to(sys_dir).as_posix() for p in sys_dir.rglob('machine.cmake'))
+    if not machines:
+        raise ValueError(f'no machine.cmake under {sys_dir}')
     with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
         said = list(pool.map(lambda m: resolve(root, cmake, work_dir, script, m, 'auto', timeout, modes=True), machines))
     cases = []
@@ -402,10 +404,10 @@ def every_mode(root: Path, cmake: str, work_dir: Path, script: Path, timeout: in
         modes = [x.split(':') for x in modes]
         have = set()
         for machine, gpu, _ in DEFAULT_CASES:
-            options = gpu.split('+')[1:]
+            card, *options = gpu.split('+')
             if machine == m and may_recompile(gpu) and not set(options) - {'rec', 'default', 'hle', 'mle', 'lle'}:
-                have.add(next((o for o in options if o in ('hle', 'mle', 'lle')), modes[0][0]))
-        cases += [(int(count), m, f'{card}+{mode}+default', left_out_of(m, card)) for mode, card in modes if mode not in have]
+                have.add((next((o for o in options if o in ('hle', 'mle', 'lle')), modes[0][0]), card))
+        cases += [(int(count), m, f'{card}+{mode}+default', left_out_of(m, card)) for mode, card in modes if (mode, card) not in have]
     return tuple(c[1:] for c in sorted(cases, key=lambda c: (-c[0], *c[1:3])))
 
 
@@ -630,7 +632,8 @@ def run_case(
         if missing:
             msg = 'host functions with neither a body in a layer nor a C function: ' + ' '.join(missing)
             return (machine, gpu, False, len(files), t1 - t0, t2 - t1, msg)
-    return (machine, gpu, True, len(files), t1 - t0, t2 - t1, '')
+    said = 'left out: ' + ' '.join(os.path.basename(f) for f in left_out) if left_out else ''
+    return (machine, gpu, True, len(files), t1 - t0, t2 - t1, said)
 
 
 def parse_case_arg(spec: str):
@@ -714,6 +717,8 @@ def main() -> int:
                 cases += every_mode(root, args.cmake, work_dir, resolve_script, args.timeout, max(1, args.jobs))
         part, parts = args.part
         cases = cases[part - 1 :: parts]
+        if not cases:
+            raise ValueError(f'--which {args.which} --part {part}/{parts} has no case')
         jobs = max(1, min(args.jobs, len(cases)))
         failures = []
         floor = not args.cases and names is None and args.which in ('all', 'plain') and part == 1

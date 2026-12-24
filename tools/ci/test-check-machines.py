@@ -82,34 +82,49 @@ def check_names(ctil: Path, core, td: Path) -> str:
     return 'a line of the list with no reason is taken'
 
 
-# two machines of small files: aa is in two modes, the second named by a list(APPEND) and with a card of its own; its lle
-# has a type that no run time holds, which only a case of that mode can see
+# three machines of small files, two by names that DEFAULT_CASES has:
+# - psp is in three modes, two named by a list(APPEND), and its lle has a card of its own; the lle has a type that no run
+#   time holds, which only a case of that mode can see. DEFAULT_CASES has psp interpreted with vk and recompiled with sw,
+#   and neither is its hle as a build is, so that is a case;
+# - gc is in one mode, which DEFAULT_CASES has as a build is: no case;
+# - bb/cc takes a card by itself that is not its first, and its entry calls what only the recompiler's file defines.
 MODES_TREE = {
-    'src/files.cmake': '''if(NOT DEFINED XSPE_MACHINE_INTERP)
+    'src/files.cmake': '''include("${SRC}/src/core/list.cmake")
+include("${SRC}/src/sys/${XSPE_MACHINE}/machine.cmake")
+if(NOT DEFINED XSPE_MACHINE_INTERP AND NOT XSPE_MACHINE_REC_PAIRS)
     set(XSPE_MACHINE_INTERP ON)
 endif()
-include("${SRC}/src/core/list.cmake")
-include("${SRC}/src/sys/${XSPE_MACHINE}/machine.cmake")
 if(NOT XSPE_MODE)
     list(GET XSPE_MACHINE_MODES 0 XSPE_MODE)
 endif()
 set(XSPE_LISP ${CORE_LISP})
+if(NOT XSPE_MACHINE_INTERP)
+    list(APPEND XSPE_LISP ${SRC}/src/isel/recplans.lisp)
+endif()
 set(XSPE_MAIN ${SRC}/src/sys/${XSPE_MACHINE}/${XSPE_MODE}.lisp)
 ''',
-    'src/sys/aa/machine.cmake': '''set(XSPE_MACHINE_MODES hle)
-list(APPEND XSPE_MACHINE_MODES lle)
+    'src/sys/psp/machine.cmake': '''set(XSPE_MACHINE_MODES hle)
+list(APPEND XSPE_MACHINE_MODES mle lle)
 set(XSPE_MACHINE_GPUS vk sw)
 if(XSPE_MODE STREQUAL "lle")
     set(XSPE_MACHINE_GPUS sw)
 endif()
 ''',
-    'src/sys/bb/cc/machine.cmake': 'set(XSPE_MACHINE_MODES mle)\n',
-    'src/sys/aa/hle.lisp': '(in-package :core)\n(define-entry main "main" () (wrap 32 1))\n',
-    'src/sys/aa/lle.lisp': '(in-package :core)\n(define-entry main "main" () (let ((x 0)) (declare (type i64 x)) (wrap 32 x)))\n',
-    'src/sys/bb/cc/mle.lisp': '(in-package :core)\n(define-entry main "main" () (wrap 32 2))\n',
+    'src/sys/gc/machine.cmake': 'set(XSPE_MACHINE_MODES hle)\n',
+    'src/sys/bb/cc/machine.cmake': '''set(XSPE_MACHINE_MODES mle)
+set(XSPE_MACHINE_GPUS vk sw)
+set(XSPE_MACHINE_AUTO_GPUS sw)
+set(XSPE_MACHINE_REC_PAIRS aabb)
+''',
+    'src/sys/psp/hle.lisp': '(in-package :core)\n(define-entry main "main" () (wrap 32 1))\n',
+    'src/sys/psp/mle.lisp': '(in-package :core)\n(define-entry main "main" () (wrap 32 3))\n',
+    'src/sys/psp/lle.lisp': '(in-package :core)\n(define-entry main "main" () (let ((x 0)) (declare (type i64 x)) (wrap 32 x)))\n',
+    'src/sys/bb/cc/mle.lisp': '(in-package :core)\n(define-entry main "main" () (wrap 32 (only-recompiled)))\n',
+    'src/isel/recplans.lisp': '(in-package :core)\n(defun only-recompiled () 2)\n',
     'src/hostisa/body.lisp': '(in-package :core)\n',
     'src/hostisa/platform/unixbody.lisp': '(in-package :core)\n',
     'src/hostisa/gpu/vkbody.lisp': '(in-package :core)\n',
+    'tools/ci/sample-plans.lisp': '(defpackage :isel (:use :cl))\n',
     'tools/ci/undefined-names-ok.txt': '',
 }
 # with the two files whose functions CORE_FILES call: such a case walks every function
@@ -134,17 +149,20 @@ def check_modes(ctil: Path, td: Path) -> str:
         cases = [' '.join(line.split()[:3]) for line in r.stdout.splitlines() if line.startswith(('PASS', 'FAIL'))]
         return r.returncode, sorted(cases), r.stdout + r.stderr
 
-    red = 'FAIL aa gpu=sw+lle+default'
-    green = ['PASS aa gpu=vk+hle+default', 'PASS bb/cc gpu=vk+mle+default']
+    rc, cases, said = run('--root', str(td / 'nothing'))
+    if rc != 1 or 'no machine.cmake under' not in said:
+        return f'a tree without a machine (rc={rc}): {said}'
+    red = 'FAIL psp gpu=sw+lle+default'
+    green = ['PASS bb/cc gpu=sw+mle+default', 'PASS psp gpu=vk+hle+default', 'PASS psp gpu=vk+mle+default']
     rc, cases, said = run()
     if rc != 1 or cases != [red, *green] or 'no fixed-width runtime representation' not in said:
         return f'every mode (rc={rc}): {said}'
     parts = [run('--part', p) for p in ('1/2', '2/2')]
     if sorted(parts[0][1] + parts[1][1]) != [red, *green] or not parts[0][1] or not parts[1][1]:
         return f'two parts: {parts}'
-    (root / 'src/sys/aa/lle.lisp').write_text(MODES_TREE['src/sys/aa/hle.lisp'], encoding='utf-8')
+    (root / 'src/sys/psp/lle.lisp').write_text(MODES_TREE['src/sys/psp/hle.lisp'], encoding='utf-8')
     rc, cases, said = run()
-    if rc != 0 or cases != [red.replace('FAIL', 'PASS'), *green]:
+    if rc != 0 or cases != sorted([red.replace('FAIL', 'PASS'), *green]):
         return f'the mode mended (rc={rc}): {said}'
     (root / 'src/sys/bb/cc/machine.cmake').write_text('message(FATAL_ERROR "bb/cc names no mode")\n', encoding='utf-8')
     rc, cases, said = run()
