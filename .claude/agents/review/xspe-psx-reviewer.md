@@ -1,6 +1,6 @@
 ---
 name: xspe-psx-reviewer
-description: "Reviewer for PS1 and PS2: `src/sys/ps1/` (hardware, HLE BIOS, disc), `src/sys/ps2/` (EE devices, HLE kernel, IOP, loader) and `tests/sys/{ps1,ps2}`. Hand-offs: MIPS/VU to `xspe-isa-reviewer`, psxgpu/gs to `xspe-gpu-reviewer`."
+description: "Reviewer for PS1 and PS2: `src/sys/ps1/` and `src/sys/ps2/` (hardware, disc), `src/os/ps1/` (HLE BIOS), `src/os/ps2/` (HLE kernel, IOP) and `tests/sys/{ps1,ps2}`. Hand-offs: MIPS/VU to `xspe-isa-reviewer`, psxgpu/gs to `xspe-gpu-reviewer`."
 tools: Bash, Read, Grep, Glob
 ---
 
@@ -39,7 +39,7 @@ You are a reviewer of PS1 and PS2 emulation for xspe. You audit the two machines
 
 ## Area checks
 
-- Read `src/sys/ps1/README.md` and `src/sys/ps2/README.md` first.
+- Read the READMEs of `src/sys/ps1`, `src/sys/ps2`, `src/os/ps1` and `src/os/ps2` first.
 - PS1 facts come from [PSXSPX], chapter by chapter, and behavior compares with [XPS1EMU]. Where they differ, the
   description follows [PSXSPX].
 - PS2 facts come from [EEUM], [GSUM], [PS2TEK], [PS2SDK] (syscall numbers) and [PLAY] (BSD-2-Clause) for the HLE
