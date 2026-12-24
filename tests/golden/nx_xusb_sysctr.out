@@ -8,7 +8,9 @@ ok SYSCTR0 CNTCV0/1 software write carries across 32-bit boundary
 ok SYSCTR0 CNTCV0 byte-lane mask write
 ok soc-reset clears SYSCTR0 registers and counter base
 ok sysctr test unmapped count is 0
-ok soc-xusb-block-p and soc-xusb-block map all 7 windows and reject hole
+nx soc: no device described at 7009A000: its registers hold what is written
+nx soc: no device described at 700DA000: its registers hold what is written
+ok an address beside the 7 windows is no block of XUSB's
 ok XUSB_PADCTL/IPFS/CFG/xHCI/DEV reset defaults match TRM
 ok XUSB host/dev PCI CFG_0 and dev SPARAM are RO
 ok XUSB_PADCTL UPHY PLL P0 lock and calibration status bits follow enable

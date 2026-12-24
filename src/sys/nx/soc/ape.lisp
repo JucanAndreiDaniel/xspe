@@ -1,6 +1,5 @@
 ;;;; ape.lisp - the T210's Audio Processing Engine as its two masters see it: AMISC, the AMC's EVP and ARAM, the AGIC, the ADSP's private peripherals.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; The APE ([T210TRM] 23, its map 2.2 Table 2) holds the ADSP, a Cortex-A9 (sys/nx/adsp runs it), and the
 ;;;; blocks it shares with the CCPLEX at 702C_0000h-702F_FFFFh. Both masters reach that window: the CCPLEX
@@ -133,41 +132,50 @@
     (dotimes (k 8) (when (= (ldb (byte 2 (* 2 k)) *ape-sema-owner*) side) (setq v (logior v (ash 1 k)))))
     v))
 
-(defun amisc-read (off)
-  (declare (type u32 off))
-  (cond ((= off #x14) (logior #x80000000 (ash *ape-adsp-wfi* 30)))      ; ADSP_STATUS: L2_IDLE, L2_CLKSTOPPED
-        ((= off #x28) (ape-sema-held 1))
-        ((= off #x34) (ape-sema-held 2))
-        ((= off #x40) *ape-sema-adsp-req*)
-        ((= off #x44) *ape-sema-cpu-req*)
-        ;; the TSC: the high word read first takes the count, the low word after it ([T210TRM] 23.3.21.19-20)
-        ((= off #x48)
-         (if (logbitp 31 (dev-reg *amisc* #x4C))
-             (progn (dev-clear-bits *amisc* #x4C #x80000000) *ape-tsc-lo*)
-             (let ((c (soc-counter)))
-               (dev-set-bits *amisc* #x4C #x80000000)
-               (setq *ape-tsc-lo* (ldb (byte 32 0) c))
-               (ldb (byte 24 32) c))))
-        ((or (= off #x2C) (= off #x30) (= off #x38) (= off #x3C) (= off #x20) (= off #x24)) 0)
-        (t (dev-read *amisc* off))))
+(defun amisc-take-tsc ()
+  "the TSC: the high word read first takes the count, the low word after it ([T210TRM] 23.3.21.19-20)"
+  (if (logbitp 31 (dev-reg *amisc* #x4C))
+      (progn (dev-clear-bits *amisc* #x4C #x80000000) *ape-tsc-lo*)
+      (let ((c (soc-counter)))
+        (dev-set-bits *amisc* #x4C #x80000000)
+        (setq *ape-tsc-lo* (ldb (byte 32 0) c))
+        (ldb (byte 24 32) c))))
 
-(defun amisc-write (off v mask)
-  (declare (type u32 off v mask))
-  (let ((x (logand v mask)))
-    (cond ((= off #x20) (dev-set-bits *amisc* #x1C (logand x #xFF)))
-          ((= off #x24) (dev-clear-bits *amisc* #x1C (logand x #xFF)))
-          ((= off #x2C) (ape-sema-get 1 (logand x #xFF)))
-          ((= off #x30) (ape-sema-put 1 (logand x #xFF)))
-          ((= off #x38) (ape-sema-get 2 (logand x #xFF)))
-          ((= off #x3C) (ape-sema-put 2 (logand x #xFF)))
-          ((or (= off #x14) (= off #x28) (= off #x34) (= off #x40) (= off #x44) (= off #x48) (= off #x4C)) nil)
-          (t (dev-store *amisc* off v mask))))
-  (when (and (>= off #x58) (< off #x68))
-    (if (= *ape-master* 1)
-        (say 2 "nx soc: APE mailbox " (udec (ash (- off #x58) -2)) " <- " (hex (dev-reg *amisc* off) 8) " by the ADSP")
-        (say 2 "nx soc: APE mailbox " (udec (ash (- off #x58) -2)) " <- " (hex (dev-reg *amisc* off) 8) " by the CPU"))
-    (ape-lines))
-  nil)
+(defun amisc-mbox-written (n)
+  "mailbox N written: said, and the AGIC's lines told"
+  (declare (type u32 n))
+  (if (= *ape-master* 1)
+      (say 2 "nx soc: APE mailbox " (udec n) " <- " (hex (dev-reg *amisc* (+ #x58 (* 4 n))) 8) " by the ADSP")
+      (say 2 "nx soc: APE mailbox " (udec n) " <- " (hex (dev-reg *amisc* (+ #x58 (* 4 n))) 8) " by the CPU"))
+  (ape-lines))
+
+(defdevice amisc :size #x800 :order :le :lanes t :aligned t
+  :rest (dev-reg *amisc* off) :rest-write ((dev-store *amisc* off v mask)))
+
+;; ADSP_STATUS: L2_IDLE, L2_CLKSTOPPED, and the ADSP in WFI
+(defdevreg amisc adsp-status      #x14 :access :ro :read (logior #x80000000 (ash *ape-adsp-wfi* 30)))
+(defdevreg amisc shrd-smp-set-r   #x20 :access :ro :read 0)
+(defdevreg amisc shrd-smp-set     #x20 :access :wo :keep 0 :write ((dev-set-bits *amisc* #x1C (logand v mask #xFF))))
+(defdevreg amisc shrd-smp-clr-r   #x24 :access :ro :read 0)
+(defdevreg amisc shrd-smp-clr     #x24 :access :wo :keep 0 :write ((dev-clear-bits *amisc* #x1C (logand v mask #xFF))))
+;; the arbitrated semaphores: the CPU's status, get and put, then the ADSP's
+(defdevreg amisc arb-smp-cpu-status  #x28 :access :ro :read (ape-sema-held 1))
+(defdevreg amisc arb-smp-cpu-get-r   #x2C :access :ro :read 0)
+(defdevreg amisc arb-smp-cpu-get     #x2C :access :wo :keep 0 :write ((ape-sema-get 1 (logand v mask #xFF))))
+(defdevreg amisc arb-smp-cpu-put-r   #x30 :access :ro :read 0)
+(defdevreg amisc arb-smp-cpu-put     #x30 :access :wo :keep 0 :write ((ape-sema-put 1 (logand v mask #xFF))))
+(defdevreg amisc arb-smp-adsp-status #x34 :access :ro :read (ape-sema-held 2))
+(defdevreg amisc arb-smp-adsp-get-r  #x38 :access :ro :read 0)
+(defdevreg amisc arb-smp-adsp-get    #x38 :access :wo :keep 0 :write ((ape-sema-get 2 (logand v mask #xFF))))
+(defdevreg amisc arb-smp-adsp-put-r  #x3C :access :ro :read 0)
+(defdevreg amisc arb-smp-adsp-put    #x3C :access :wo :keep 0 :write ((ape-sema-put 2 (logand v mask #xFF))))
+(defdevreg amisc arb-smp-adsp-req #x40 :access :ro :read *ape-sema-adsp-req*)
+(defdevreg amisc arb-smp-cpu-req  #x44 :access :ro :read *ape-sema-cpu-req*)
+(defdevreg amisc tsc              #x48 :access :ro :read-acts t :moves t :read (amisc-take-tsc))
+(defdevreg amisc tsc-debug        #x4C :access :ro :place (dev-reg *amisc* #x4C))
+(defdevreg amisc shrd-mbox        (#x58 :count 4 :stride 4) :place (dev-reg *amisc* (+ #x58 (* 4 I)))
+  :write ((amisc-mbox-written I)))
+(define-device-access amisc :read amisc-read :write amisc-write :reset amisc-registers-reset)
 
 ;;; ---- AMC: the EVP, ARAM ------------------------------------------------------------------------------
 
@@ -188,84 +196,76 @@
   (declare (type u32 off))
   (+ (logand (dev-reg *amc* #x28) #x1FF800) (- off #x800)))
 
+;; AMC: INT_CLEAR clears INT_STATUS (4h); APERTURE_DATA (800h-FFFh) is ARAM, the rest registers kept
+(defdevice amc :size #x1000 :order :le :lanes t :aligned t
+  :rest (dev-reg *amc* off) :rest-write ((dev-store *amc* off v mask)))
+
+(defdevreg amc int-status       #x04 :access :ro :place (dev-reg *amc* #x04))
+(defdevreg amc int-clear        #x10 :access :wo :keep 0 :write ((dev-clear-bits *amc* 4 (logand v mask))))
+(defdevreg amc error-addr       #x14 :access :ro :place (dev-reg *amc* #x14))
+(define-device-access amc :read amc-register-read :write amc-register-write :reset amc-registers-reset)
+
 (defun amc-read (off)
   (declare (type u32 off))
-  (if (>= off #x800) (aram-read32 (amc-aperture off)) (dev-read *amc* off)))
+  (if (>= off #x800) (aram-read32 (amc-aperture off)) (amc-register-read off)))
 
 (defun amc-write (off v mask)
   (declare (type u32 off v mask))
-  (cond ((>= off #x800) (aram-write32 (amc-aperture off) v mask))
-        ((= off #x10) (dev-clear-bits *amc* 4 (logand v mask)))      ; INT_CLEAR
-        ((or (= off #x04) (= off #x14)) nil)
-        (t (dev-store *amc* off v mask)))
+  (if (>= off #x800)
+      (aram-write32 (amc-aperture off) v mask)
+      (amc-register-write off v mask))
   nil)
 
 ;;; ---- ADMA --------------------------------------------------------------------------------------------
 
-(defun adma-read (off)
-  "T210 ADMA (702E_2000h..702E_3FFFh): 22 channels (0..21, stride 80h) and global regs at C00h..C3Fh (UNVERIFIED live boot)"
-  (declare (type u32 off))
-  (cond ((< off #xB00)
-         (let ((base (logand off #xFFFFFF80))
-               (loc (logand off #x7F)))
-           (declare (type u32 base loc))
-           (cond ((= loc #x04) 0)
-                 ((= loc #x0C) (logand (dev-reg *adma* base) 1))
-                 ((or (= loc #x14) (= loc #x18)) 0)
-                 (t (dev-read *adma* off)))))
-        ((and (>= off #xC00) (< off #xC40))
-         (cond ((or (= off #xC04) (= off #xC10) (= off #xC28) (= off #xC2C)) 0)
-               ((= off #xC20) (logand (dev-read *adma* #xC20) #x3FFFFF))
-               (t (dev-read *adma* off))))
-        (t (dev-read *adma* off))))
+;; T210 ADMA (702E_2000h..702E_3FFFh): 22 channels (0..21, stride 80h) and the global registers at C00h..C3Fh
+;; (UNVERIFIED live boot): per channel soft reset and INT_SET/CLEAR kept in step with GLOBAL_INT_STATUS (C20h), a global
+;; soft reset and INT_SET/CLEAR
+(defun adma-ch-reset (ch v)
+  (declare (type u32 ch v))
+  (when (logbitp 0 v)
+    (dev-clear-bits *adma* (ash ch 7) 1)
+    (dev-clear-bits *adma* (+ (ash ch 7) #x10) 1)
+    (dev-clear-bits *adma* #xC20 (ash 1 ch))))
 
-(defun adma-write (off v mask)
-  "T210 ADMA write: per-channel soft reset & INT_SET/CLEAR synced with GLOBAL_INT_STATUS, global soft reset & INT_SET/CLEAR (UNVERIFIED live boot)"
-  (declare (type u32 off v mask))
-  (cond ((< off #xB00)
-         (let ((ch (ash off -7))
-               (base (logand off #xFFFFFF80))
-               (loc (logand off #x7F)))
-           (declare (type u32 ch base loc))
-           (cond ((= loc #x04)
-                  (when (logbitp 0 (logand v mask))
-                    (dev-clear-bits *adma* base 1)
-                    (dev-clear-bits *adma* (+ base #x10) 1)
-                    (dev-clear-bits *adma* #xC20 (ash 1 ch))))
-                 ((or (= loc #x0C) (= loc #x10) (= loc #x48)) nil)
-                 ((= loc #x14)
-                  (when (logbitp 0 (logand v mask))
-                    (dev-set-bits *adma* (+ base #x10) 1)
-                    (dev-set-bits *adma* #xC20 (ash 1 ch))))
-                 ((= loc #x18)
-                  (when (logbitp 0 (logand v mask))
-                    (dev-clear-bits *adma* (+ base #x10) 1)
-                    (dev-clear-bits *adma* #xC20 (ash 1 ch))))
-                 (t (dev-store *adma* off v mask)))))
-        ((and (>= off #xC00) (< off #xC40))
-         (cond ((= off #xC04)
-                (when (logbitp 0 (logand v mask))
-                  (dev-reset *adma*)))
-               ((or (= off #xC10) (= off #xC20)) nil)
-               ((= off #xC28)
-                (let ((bits (logand (logand v mask) #x3FFFFF)))
-                  (declare (type u32 bits))
-                  (when (/= bits 0)
-                    (dev-set-bits *adma* #xC20 bits)
-                    (dotimes (ch 22)
-                      (when (logbitp ch bits)
-                        (dev-set-bits *adma* (+ (ash ch 7) #x10) 1))))))
-               ((= off #xC2C)
-                (let ((bits (logand (logand v mask) #x3FFFFF)))
-                  (declare (type u32 bits))
-                  (when (/= bits 0)
-                    (dev-clear-bits *adma* #xC20 bits)
-                    (dotimes (ch 22)
-                      (when (logbitp ch bits)
-                        (dev-clear-bits *adma* (+ (ash ch 7) #x10) 1))))))
-               (t (dev-store *adma* off v mask))))
-        (t (dev-store *adma* off v mask)))
-  nil)
+(defun adma-ch-int (ch on v)
+  "channel CH's INT_SET (ON 1) or INT_CLEAR (ON 0)"
+  (declare (type u32 ch on v))
+  (when (logbitp 0 v)
+    (if (= on 1)
+        (progn (dev-set-bits *adma* (+ (ash ch 7) #x10) 1) (dev-set-bits *adma* #xC20 (ash 1 ch)))
+        (progn (dev-clear-bits *adma* (+ (ash ch 7) #x10) 1) (dev-clear-bits *adma* #xC20 (ash 1 ch))))))
+
+(defun adma-global-int (on bits)
+  "GLOBAL_INT_SET (ON 1) or CLEAR (ON 0) of the channels in BITS"
+  (declare (type u32 on bits))
+  (when (/= bits 0)
+    (if (= on 1) (dev-set-bits *adma* #xC20 bits) (dev-clear-bits *adma* #xC20 bits))
+    (dotimes (ch 22)
+      (when (logbitp ch bits)
+        (if (= on 1) (dev-set-bits *adma* (+ (ash ch 7) #x10) 1) (dev-clear-bits *adma* (+ (ash ch 7) #x10) 1))))))
+
+(defdevice adma :size #x4000 :order :le :lanes t :aligned t
+  :rest (dev-reg *adma* off) :rest-write ((dev-store *adma* off v mask)))
+
+(defdevreg adma ch-soft-reset-r  (#x04 :count 22 :stride #x80) :access :ro :read 0)
+(defdevreg adma ch-soft-reset    (#x04 :count 22 :stride #x80) :access :wo :keep 0 :write ((adma-ch-reset I (logand v mask))))
+(defdevreg adma ch-status        (#x0C :count 22 :stride #x80) :access :ro :read (logand (dev-reg *adma* (* #x80 I)) 1))
+(defdevreg adma ch-int-status    (#x10 :count 22 :stride #x80) :access :ro :place (dev-reg *adma* (+ #x10 (* #x80 I))))
+(defdevreg adma ch-int-set-r     (#x14 :count 22 :stride #x80) :access :ro :read 0)
+(defdevreg adma ch-int-set       (#x14 :count 22 :stride #x80) :access :wo :keep 0 :write ((adma-ch-int I 1 (logand v mask))))
+(defdevreg adma ch-int-clear-r   (#x18 :count 22 :stride #x80) :access :ro :read 0)
+(defdevreg adma ch-int-clear     (#x18 :count 22 :stride #x80) :access :wo :keep 0 :write ((adma-ch-int I 0 (logand v mask))))
+(defdevreg adma ch-transfer-status (#x48 :count 22 :stride #x80) :access :ro :place (dev-reg *adma* (+ #x48 (* #x80 I))))
+(defdevreg adma global-soft-reset-r #xC04 :access :ro :read 0)
+(defdevreg adma global-soft-reset   #xC04 :access :wo :keep 0 :write ((when (logbitp 0 (logand v mask)) (dev-reset *adma*))))
+(defdevreg adma global-int-mask-r   #xC10 :access :ro :read 0)
+(defdevreg adma global-int-status   #xC20 :access :ro :place (dev-reg *adma* #xC20) :read (logand (dev-reg *adma* #xC20) #x3FFFFF))
+(defdevreg adma global-int-set-r    #xC28 :access :ro :read 0)
+(defdevreg adma global-int-set      #xC28 :access :wo :keep 0 :write ((adma-global-int 1 (logand v mask #x3FFFFF))))
+(defdevreg adma global-int-clear-r  #xC2C :access :ro :read 0)
+(defdevreg adma global-int-clear    #xC2C :access :wo :keep 0 :write ((adma-global-int 0 (logand v mask #x3FFFFF))))
+(define-device-access adma :read adma-read :write adma-write :reset adma-registers-reset)
 
 ;;; ---- the window ---------------------------------------------------------------------------------------
 

@@ -65,12 +65,10 @@
 
 (defun test-xusb-blocks ()
   (soc-reset)
-  (check "soc-xusb-block-p and soc-xusb-block map all 7 windows and reject hole"
-         (list (soc-xusb-block #x7009F000) (soc-xusb-block #x70099000)
-               (soc-xusb-block #x70098000) (soc-xusb-block #x70090000)
-               (soc-xusb-block #x700D9000) (soc-xusb-block #x700D8000)
-               (soc-xusb-block #x700D0000) (soc-xusb-block-p #x7009A000))
-         '(0 1 2 3 4 5 6 nil))
+  (check "an address beside the 7 windows is no block of XUSB's"
+         (list (soc-read32 #x7009A000) (soc-read32 #x700DA000) *soc-unmapped*)
+         '(0 0 2))
+  (soc-reset)
   ;; Reset defaults across all 7 blocks
   (check "XUSB_PADCTL/IPFS/CFG/xHCI/DEV reset defaults match TRM"
          (list (soc-read32 #x7009F024) (soc-read32 #x70099000) (soc-read32 #x70099180)

@@ -1,6 +1,5 @@
 ;;;; adsp.lisp - the APE's ADSP: a Cortex-A9 running audio's firmware from DRAM, its bus, its private timers, its interrupts.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; The ADSP ([T210TRM] 23.1.1) is a single Cortex-A9 (src/isa/a32, the model a9sys: every mode, CP15's VMSA
 ;;;; registers, VFPv3-D32 and NEON), interpreted. It runs what the CCPLEX loads: audio maps its firmware for the
@@ -126,38 +125,58 @@
                   (when (< nlo clo) (setq nhi (wrap 32 (+ nhi 1))))
                   (setf (dev-reg *adsp-scu* #x210) nlo (dev-reg *adsp-scu* #x214) nhi))))))))))
 
+;; The A9's private region but its two interrupt controllers: the SCU (registers kept), the timers. The timers'
+;; status registers and the watchdog's reset status are cleared by a 1.
+(defun adsp-wdog-magic (w)
+  "WATCHDOG_DISABLE: 0x12345678 then 0x87654321 (UNVERIFIED) turns the watchdog's mode off"
+  (declare (type u32 w))
+  (cond ((= w #x12345678) (setq *adsp-wdog-dis* 1))
+        ((and (= *adsp-wdog-dis* 1) (= w #x87654321))
+         (setq *adsp-wdog-dis* 0)
+         (dev-clear-bits *adsp-scu* #x628 8))
+        (t (setq *adsp-wdog-dis* 0))))
+
+(defdevice adsp-scu :size #x2000 :order :le :lanes t :aligned t
+  :rest (dev-reg *adsp-scu* off) :rest-write ((dev-store *adsp-scu* off v mask)))
+
+(defdevreg adsp-scu scu-config   #x004 :place (dev-reg *adsp-scu* #x004) :read 0)   ; one CPU, not in SMP mode
+(defdevreg adsp-scu gtmr-status  #x20C :place (dev-reg *adsp-scu* #x20C) :fields ((event 0 1 :w1c) (kept 1 31 :ro)))
+;; the load writes the counter too
+(defdevreg adsp-scu ptmr-load    #x600 :place (dev-reg *adsp-scu* #x600) :write ((dev-store *adsp-scu* #x604 v mask)))
+(defdevreg adsp-scu ptmr-status  #x60C :place (dev-reg *adsp-scu* #x60C) :fields ((event 0 1 :w1c) (kept 1 31 :ro)))
+(defdevreg adsp-scu wdog-load    #x620 :place (dev-reg *adsp-scu* #x620) :write ((dev-store *adsp-scu* #x624 v mask)))
+(defdevreg adsp-scu wdog-status  #x62C :place (dev-reg *adsp-scu* #x62C) :fields ((event 0 1 :w1c) (kept 1 31 :ro)))
+(defdevreg adsp-scu wdog-reset-status #x630 :place (dev-reg *adsp-scu* #x630) :fields ((reset 0 1 :w1c) (kept 1 31 :ro)))
+(defdevreg adsp-scu wdog-disable #x634 :access :wo :keep 0 :write ((adsp-wdog-magic (dev-merge 0 v mask))))
+(define-device-access adsp-scu :read adsp-scu-read :write adsp-scu-write :reset adsp-scu-registers-reset)
+
 (defun adsp-periph-read (off)
   (declare (type u32 off))
   (cond ((and (>= off #x100) (< off #x200)) (gic-cpu-read *adsp-gic* 0 0 (- off #x100)))
         ((and (>= off #x1000) (< off #x2000)) (gic-dist-read *adsp-gic* 0 0 (- off #x1000)))
-        ((= off #x04) 0)                                   ; SCU_CONFIG: one CPU, not in SMP mode
-        (t (dev-reg *adsp-scu* off))))
+        (t (adsp-scu-read off))))
 
 (defun adsp-periph-write (off v mask)
   (declare (type u32 off v mask))
   (cond ((and (>= off #x100) (< off #x200)) (gic-cpu-write *adsp-gic* 0 0 (- off #x100) v mask))
         ((and (>= off #x1000) (< off #x2000)) (gic-dist-write *adsp-gic* 0 0 (- off #x1000) v mask))
-        ((or (= off #x60C) (= off #x62C) (= off #x20C) (= off #x630)) ; the timers'/watchdog status: a 1 clears
-         (dev-clear-bits *adsp-scu* off (logand v mask 1)))
-        ((= off #x634)                                     ; WATCHDOG_DISABLE magic 0x12345678 then 0x87654321 (UNVERIFIED)
-         (let ((w (dev-merge 0 v mask)))
-           (cond ((= w #x12345678) (setq *adsp-wdog-dis* 1))
-                 ((and (= *adsp-wdog-dis* 1) (= w #x87654321))
-                  (setq *adsp-wdog-dis* 0)
-                  (dev-clear-bits *adsp-scu* #x628 8))
-                 (t (setq *adsp-wdog-dis* 0)))))
-        ((= off #x600)                                     ; the load writes the counter too
-         (dev-store *adsp-scu* #x600 v mask) (dev-store *adsp-scu* #x604 v mask))
-        ((= off #x620)
-         (dev-store *adsp-scu* #x620 v mask) (dev-store *adsp-scu* #x624 v mask))
-        (t (dev-store *adsp-scu* off v mask)))
+        (t (adsp-scu-write off v mask)))
   nil)
 
-(defun pl310-read (off)
-  (declare (type u32 off))
-  ;; the maintenance by way and the sync complete at once: nothing pending
-  (if (or (= off #x730) (= off #x77C) (= off #x7BC) (= off #x7FC) (= off #x7F0) (= off #x7B0) (= off #x770)) 0
-      (dev-reg *pl310* off)))
+;; The PL310: the ID and type kept, the maintenance by way and the sync done at once (they read 0, nothing pending)
+(defdevice pl310 :size #x1000 :order :le :lanes t :aligned t
+  :rest (dev-reg *pl310* off) :rest-write ((dev-store *pl310* off v mask)))
+
+(defdevreg pl310 cache-id    #x000 :access :ro :place (dev-reg *pl310* #x000))
+(defdevreg pl310 cache-type  #x004 :access :ro :place (dev-reg *pl310* #x004))
+(defdevreg pl310 cache-sync           #x730 :place (dev-reg *pl310* #x730) :read 0)
+(defdevreg pl310 invalidate-pa        #x770 :place (dev-reg *pl310* #x770) :read 0)
+(defdevreg pl310 invalidate-way       #x77C :place (dev-reg *pl310* #x77C) :read 0)
+(defdevreg pl310 clean-pa             #x7B0 :place (dev-reg *pl310* #x7B0) :read 0)
+(defdevreg pl310 clean-way            #x7BC :place (dev-reg *pl310* #x7BC) :read 0)
+(defdevreg pl310 clean-invalidate-pa  #x7F0 :place (dev-reg *pl310* #x7F0) :read 0)
+(defdevreg pl310 clean-invalidate-way #x7FC :place (dev-reg *pl310* #x7FC) :read 0)
+(define-device-access pl310 :read pl310-read :write pl310-write :reset pl310-registers-reset)
 
 ;;; ---- the bus ----------------------------------------------------------------------------------------
 
@@ -181,10 +200,7 @@
   (cond ((< a #x40) (ape-write32 (+ #x702EF700 a) v mask))
         ((< a #xC00000) (aram-write32 a v mask))
         ((< a #xC02000) (adsp-periph-write (logand a #x1FFC) v mask))
-        ((< a #xC03000)
-         (let ((off (logand a #xFFC)))
-           (unless (or (= off #x000) (= off #x004))
-             (dev-store *pl310* off v mask))))
+        ((< a #xC03000) (pl310-write (logand a #xFFC) v mask))
         ((and (>= a #x702C0000) (< a #x70300000)) (ape-write32 a v mask)))
   nil)
 
