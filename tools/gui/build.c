@@ -1137,6 +1137,24 @@ static int find_sdl3_bundle(const char *self, char *out, size_t size)
 	return 1;
 }
 
+/* the processor's name as CMake asks for it (its CMakeDetermineSystem.cmake): `uname -m` on Linux and macOS, `arch -s`
+   on OpenBSD, and elsewhere `uname -p`, or -m where that fails. uname() has -m's alone, which FreeBSD on ppc64 gives as
+   powerpc and NetBSD on arm64 as evbarm */
+static void system_processor(const struct utsname *u, char *out, size_t size)
+{
+	char *text = NULL;
+	snprintf(out, size, "%s", u->machine);
+	if (!strcmp(u->sysname, "Darwin") && !strcmp(out, "Power Macintosh"))
+		snprintf(out, size, "powerpc");
+	if (strcmp(u->sysname, "Linux") && strcmp(u->sysname, "Darwin") && strcmp(u->sysname, "Windows")) {
+		int openbsd = !strcmp(u->sysname, "OpenBSD");
+		char *argv[] = {openbsd ? "arch" : "uname", openbsd ? "-s" : "-p", NULL};
+		if (run_capture(argv, NULL, &text, NULL, 1) == 0 && text && text[0] > ' ')
+			snprintf(out, size, "%.*s", (int)strcspn(text, "\r\n"), text);
+	}
+	free(text);
+}
+
 static Cmk *configure(const BuildOpts *o, char **ccp)
 {
 	char tmp[PATH_MAX];
@@ -1216,7 +1234,9 @@ static Cmk *configure(const BuildOpts *o, char **ccp)
 	cmk_set(m, "CMAKE_SYSTEM_NAME", u.sysname);
 	cmk_set(m, "CMAKE_HOST_SYSTEM_NAME", u.sysname);
 	cmk_set(m, "CMAKE_SYSTEM_VERSION", u.release);
-	cmk_set(m, "CMAKE_SYSTEM_PROCESSOR", u.machine);
+	system_processor(&u, tmp, sizeof tmp);
+	cmk_set(m, "CMAKE_SYSTEM_PROCESSOR", tmp);
+	cmk_set(m, "CMAKE_HOST_SYSTEM_PROCESSOR", tmp);
 	cmk_host(m, u.sysname);
 	cmk_set(m, "CMAKE_VERSION", "3.28.0");
 	cmk_set(m, "CMAKE_C_FLAGS", "");

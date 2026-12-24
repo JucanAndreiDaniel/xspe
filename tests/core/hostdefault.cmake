@@ -23,11 +23,11 @@ foreach(c "x86_64;x86" "amd64;x86" "AMD64;x86" "mips64;" "armv7l;" "s390x;" "spa
         string(APPEND failed "\n  ${proc}: ${got}, not ${want}")
     endif()
 endforeach()
-# and src/files.cmake refuses such a processor, naming it, instead of building for another one
+# and src/files.cmake refuses such a processor, naming it and the hosts there are, instead of building for another one
 execute_process(COMMAND ${CMAKE_COMMAND} -DSRC=${SRC} -DFILES=ON -P ${CMAKE_CURRENT_LIST_FILE}
     OUTPUT_VARIABLE out ERROR_VARIABLE out RESULT_VARIABLE rc)
 string(REGEX REPLACE "[ \n]+" " " out "${out}")
-if(rc EQUAL 0 OR NOT out MATCHES "no CPU host for CMAKE_SYSTEM_PROCESSOR='mips64'")
+if(rc EQUAL 0 OR NOT out MATCHES "no CPU host for CMAKE_SYSTEM_PROCESSOR='mips64'.*one of a64, .*x86, i386")
     string(APPEND failed "\n  src/files.cmake on mips64: exit ${rc}: ${out}")
 endif()
 if(failed)

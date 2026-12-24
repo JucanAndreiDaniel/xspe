@@ -21,7 +21,8 @@
 # (XSPE_ANDROID_ABI, as src/files.cmake resolves XSPE_HOST; cmake/androidapi.cmake).
 # An Android kit runs on a device, never taken to be the building machine, also
 # when the CPUs match: it takes the ABI's baseline [ANDROIDABI] unless
-# XSPE_A64_FEATURES or XSPE_X86_FEATURES names the device's features.
+# XSPE_A64_FEATURES or XSPE_X86_FEATURES names the device's features. An iOS kit
+# made on an arm64 Mac is the same: the baseline, never the Mac's features.
 #
 # Writes <build>/gen/hostcpu.lisp (XSPE_HOST_CPU_LISP: (defmodel host ...),
 # loaded by src/isa/x86/files.cmake or src/isa/arm/files.cmake; instruction
@@ -30,7 +31,9 @@
 # XSPE_HOST_COST_CPU on x86: the cost model of src/isa/x86/cost that matches
 # the building CPU's core (an Android kit's: XSPE_ANDROID_CPU's), or generic (core's generic-cpu,
 # src/core/cost/generic.lisp) when it is none of theirs, for
-# XSPE_COST_CPU=auto (src/isa/x86/files.cmake).
+# XSPE_COST_CPU=auto (src/isa/x86/files.cmake). Sets XSPE_BUILD_COST_CPU: the
+# model of the CPU that runs ctil, for ctil's own loops (tools/ctil/CMakeLists.txt);
+# another than XSPE_HOST_COST_CPU only for an Android kit, whose CPU is the device's.
 include_guard(GLOBAL)
 set(XSPE_X86_FEATURES native CACHE STRING
     "x86-64 features instruction selection may use: native (CPUID of the building CPU), all, or a list")
@@ -61,7 +64,7 @@ if((xspe_hc_isa STREQUAL "a64" AND xspe_hc_build_proc MATCHES "^(arm64|ARM64|aar
    OR (xspe_hc_isa STREQUAL "i386" AND xspe_hc_build_proc MATCHES "^(i[3-6]86|x86|x86_64|amd64|AMD64)$"))
     set(xspe_hc_can_run ON)
 endif()
-if(XSPE_PLATFORM STREQUAL "android")
+if(XSPE_PLATFORM STREQUAL "android" OR CMAKE_SYSTEM_NAME STREQUAL "iOS")
     set(xspe_hc_can_run OFF)
 endif()
 
@@ -128,9 +131,15 @@ elseif(xspe_hc_isa STREQUAL "a64")
     if(XSPE_A64_FEATURES STREQUAL "native")
         # the kit is for another CPU than the building one: the probe cannot run here. The
         # arm64-v8a baseline is FP and AdvSIMD (NEON), which the A64 model needs no keyword for.
-        set(xspe_hc_source "baseline (cross build: pass XSPE_A64_FEATURES from tools/android/hostfacts.sh)")
-        message(STATUS "hostcpu: an A64 kit built on ${xspe_hc_build_proc}: the probe cannot run here, so the "
-            "arm64-v8a baseline; pass -DXSPE_A64_FEATURES=<features> (tools/android/hostfacts.sh) for the device's")
+        if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+            set(xspe_hc_source "baseline (iOS: pass XSPE_A64_FEATURES for the device's)")
+            message(STATUS "hostcpu: an iOS kit runs on a device, not on this machine, so the A64 baseline; pass "
+                "-DXSPE_A64_FEATURES=<features> for the device's")
+        else()
+            set(xspe_hc_source "baseline (cross build: pass XSPE_A64_FEATURES from tools/android/hostfacts.sh)")
+            message(STATUS "hostcpu: an A64 kit built on ${xspe_hc_build_proc}: the probe cannot run here, so the "
+                "arm64-v8a baseline; pass -DXSPE_A64_FEATURES=<features> (tools/android/hostfacts.sh) for the device's")
+        endif()
     else()
         set(xspe_hc_source "${XSPE_A64_FEATURES}")
         set(xspe_hc_features ${XSPE_A64_FEATURES})
@@ -159,40 +168,60 @@ if(NOT xspe_hc_probe_out STREQUAL "")
     endforeach()
 endif()
 
-set(xspe_hc_march "")
-if(xspe_hc_isa STREQUAL "x86" AND XSPE_PLATFORM STREQUAL "android")
-    # the device's core is XSPE_ANDROID_CPU's (cmake/android.cmake); none named: the ABI's level, which has core's
-    # generic cost model
-    set(xspe_hc_march x86-64-v2)
-    if(XSPE_ANDROID_CPU)
-        set(xspe_hc_march ${XSPE_ANDROID_CPU})
-    endif()
-    include(${CMAKE_CURRENT_LIST_DIR}/costauto.cmake)
-    xspe_cost_cpu_for(XSPE_HOST_COST_CPU "${xspe_hc_march}")
-elseif(xspe_hc_isa STREQUAL "x86")
-    # The core the C compiler resolves the build's -march to (clang: -target-cpu of
-    # -###; gcc: -march= of -Q --help=target), for the cost model: -march=native,
-    # or the level XSPE_CPU_MODEL names (cmake/buildmodel.cmake).
+# The core the C compiler resolves the build's -march to (clang: -target-cpu of
+# -###; gcc: -march= of -Q --help=target), for the cost model: -march=native,
+# or the level XSPE_CPU_MODEL names (cmake/buildmodel.cmake).
+function(xspe_hc_compiler_march out)
+    set(march "")
     execute_process(COMMAND ${CMAKE_C_COMPILER} ${XSPE_NATIVE_CFLAGS} "-###" -x c -c /dev/null
         OUTPUT_VARIABLE o1 ERROR_VARIABLE o2 RESULT_VARIABLE rc)
     if("${o1}${o2}" MATCHES "\"-target-cpu\" \"([^\"]+)\"")
-        set(xspe_hc_march ${CMAKE_MATCH_1})
+        set(march ${CMAKE_MATCH_1})
     else()
         execute_process(COMMAND ${CMAKE_C_COMPILER} ${XSPE_NATIVE_CFLAGS} -Q --help=target
             OUTPUT_VARIABLE o1 ERROR_QUIET RESULT_VARIABLE rc)
         if(o1 MATCHES "-march=[ \t]+([a-z0-9_.-]+)")
-            set(xspe_hc_march ${CMAKE_MATCH_1})
+            set(march ${CMAKE_MATCH_1})
         endif()
     endif()
-    # that core's cost model (src/isa/x86/cost/<model>.lisp, cmake/costauto.cmake):
-    # the closest microarchitecture a model of the same core exists for; generic
-    # when none
-    include(${CMAKE_CURRENT_LIST_DIR}/costauto.cmake)
+    set(${out} "${march}" PARENT_SCOPE)
+endfunction()
+# a core's cost model (src/isa/x86/cost/<model>.lisp): the closest microarchitecture
+# a model of the same core exists for; generic when none
+include(${CMAKE_CURRENT_LIST_DIR}/costauto.cmake)
+set(xspe_hc_march "")
+set(xspe_hc_march_of "")
+if(xspe_hc_isa STREQUAL "x86" AND XSPE_PLATFORM STREQUAL "android")
+    # the device's core is XSPE_ANDROID_CPU's (cmake/android.cmake); none named: the level that XSPE_CPU_MODEL names,
+    # else the ABI's
+    if(XSPE_ANDROID_CPU)
+        set(xspe_hc_march ${XSPE_ANDROID_CPU})
+        set(xspe_hc_march_of "XSPE_ANDROID_CPU")
+    elseif(XSPE_CPU_LEVEL AND NOT XSPE_CPU_LEVEL STREQUAL "native")
+        set(xspe_hc_march ${XSPE_CPU_LEVEL})
+        set(xspe_hc_march_of "XSPE_CPU_MODEL")
+    else()
+        set(xspe_hc_march x86-64-v2)
+        set(xspe_hc_march_of "the ABI's level")
+    endif()
+    xspe_cost_cpu_for(XSPE_HOST_COST_CPU "${xspe_hc_march}")
+elseif(xspe_hc_isa STREQUAL "x86")
+    xspe_hc_compiler_march(xspe_hc_march)
+    list(JOIN XSPE_NATIVE_CFLAGS " " xspe_hc_march_of)
     xspe_cost_cpu_for(XSPE_HOST_COST_CPU "${xspe_hc_march}")
 else()
     # a host ISA with no x86 cost models of its own: the core's generic one
     set(xspe_hc_march "${xspe_hc_proc}")
     set(XSPE_HOST_COST_CPU generic)
+endif()
+set(XSPE_BUILD_COST_CPU ${XSPE_HOST_COST_CPU})
+if(XSPE_PLATFORM STREQUAL "android")
+    # (the build's own compiler makes ctil here, and the NDK's the kit: cmake/android.cmake)
+    set(XSPE_BUILD_COST_CPU generic)
+    if(xspe_hc_build_proc MATCHES "^(x86_64|amd64|AMD64)$")
+        xspe_hc_compiler_march(xspe_hc_build_march)
+        xspe_cost_cpu_for(XSPE_BUILD_COST_CPU "${xspe_hc_build_march}")
+    endif()
 endif()
 set(XSPE_HOST_MARCH "${xspe_hc_march}")
 # what the probe says of the processor this build is made on and for, a fact each (cmake/hostisa.cmake); none when the
@@ -274,11 +303,10 @@ set(xspe_hc_cost ${XSPE_HOST_COST_CPU})
 if(DEFINED XSPE_COST_CPU AND NOT XSPE_COST_CPU STREQUAL "auto")
     set(xspe_hc_cost "${XSPE_COST_CPU} (XSPE_COST_CPU)")
 endif()
-list(JOIN XSPE_NATIVE_CFLAGS " " xspe_hc_flags)
 if(xspe_hc_isa STREQUAL "a64")
     message(STATUS "Build CPU: ${xspe_hc_vendor} family ${xspe_hc_family} model ${xspe_hc_model}, "
         "${xspe_hc_isa}, ${nfeat} features (XSPE_A64_FEATURES=${XSPE_A64_FEATURES}), cost model ${xspe_hc_cost}")
 else()
-    message(STATUS "Build CPU: ${xspe_hc_vendor} family ${xspe_hc_family} model ${xspe_hc_model}, ${xspe_hc_flags} is "
+    message(STATUS "Build CPU: ${xspe_hc_vendor} family ${xspe_hc_family} model ${xspe_hc_model}, ${xspe_hc_march_of} is "
         "'${xspe_hc_march}', ${nfeat} x86 features (XSPE_X86_FEATURES=${XSPE_X86_FEATURES}), cost model ${xspe_hc_cost}")
 endif()

@@ -90,9 +90,14 @@ cmake -S . -B build-android -G Ninja -DXSPE_PLATFORM=android -DXSPE_ANDROID_NDK=
 | Cache variable | Meaning |
 |---|---|
 | `XSPE_A64_FEATURES` | an arm64-v8a kit's features: `native` (the ABI's baseline, FP and AdvSIMD, also when the building CPU is an A64 one), `all`, or a list such as the script's `fp16;...;sve2;i8mm;bf16;mte` |
-| `XSPE_X86_FEATURES` | an x86 or x86_64 kit's features: `native` (the ABI's baseline: SSE to SSE4.2 and POPCNT [ANDROIDABI]), `all`, or a list; its cost model is that of the core which `XSPE_ANDROID_CPU` names, `generic` when none is named |
+| `XSPE_X86_FEATURES` | an x86 or x86_64 kit's features: `native` (the ABI's baseline: SSE to SSE4.2 and POPCNT [ANDROIDABI]), `all`, or a list; its cost model is that of the core which `XSPE_ANDROID_CPU` names, that of the level which `XSPE_CPU_MODEL` names, or `generic`, when none is named |
 | `XSPE_CPU_SYSFS` | where `cmake/cputopo.cmake` reads the processor's clusters: empty (the building CPU), a pulled tree's path, or `adb` (the attached device) |
 | `XSPE_HOSTISA_DEVICE` | a device's measured rows over its host's table (`src/hostisa/<option>/<host>-<device>.lisp`), e.g. `tensor-g4` |
+
+An x86_64 kit has no published plan set at that baseline (`Plan set: none, every plan is searched here`). For a device
+or an emulator with AVX2, `-DXSPE_CPU_MODEL=x86-64-v3` builds for that level and takes its set
+([build-models.md](build-models.md)); `-DXSPE_ANDROID_CPU=x86-64-v3` with it lets the NDK's clang use the level in the
+kit's C as well.
 
 On the Pixel 9 the script reports HWCAP `0xefffffff`, HWCAP2 `0x805ef3ff`, SVE at a 128-bit vector length, three
 clusters (Cortex-A520 at 1.95 GHz, A720 at 2.6, X4 at 3.105) and the Tensor G4 rows.

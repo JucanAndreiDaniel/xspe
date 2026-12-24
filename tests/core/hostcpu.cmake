@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # hostcpu.cmake: cmake/hostcpu.cmake for an Android A64 kit with the device's features named, in script mode:
-# the model is ISA.A64's, the features are the list's, and no x86 cost model is chosen. cmake -DSRC=<source>
-# -P hostcpu.cmake
+# the model is ISA.A64's, the features are the list's, and no x86 cost model is chosen; and for kits with no
+# features named, whose device is never the building machine. cmake -DSRC=<source> -P hostcpu.cmake
 cmake_minimum_required(VERSION 3.28)
 set(PROJECT_BINARY_DIR ${CMAKE_CURRENT_BINARY_DIR}/hostcpu)
 set(XSPE_GEN_DIR ${PROJECT_BINARY_DIR}/gen)
@@ -17,8 +17,13 @@ if(CASE)
     set(CMAKE_C_COMPILER cc)
     set(XSPE_ANDROID_ABI ${ABI})
     set(XSPE_ANDROID_CPU ${CORE})
+    set(XSPE_CPU_LEVEL ${LEVEL})
+    if(ABI STREQUAL "iOS")
+        set(XSPE_PLATFORM unix)
+        set(CMAKE_SYSTEM_NAME iOS)
+    endif()
     set(XSPE_A64_FEATURES native)
-    set(XSPE_NATIVE_CFLAGS -march=native)
+    set(XSPE_NATIVE_CFLAGS -march=skylake)
     set(PROJECT_BINARY_DIR ${PROJECT_BINARY_DIR}-${CASE})
     set(XSPE_GEN_DIR ${PROJECT_BINARY_DIR}/gen)
     file(MAKE_DIRECTORY ${XSPE_GEN_DIR} ${PROJECT_BINARY_DIR}/CMakeFiles)
@@ -26,6 +31,10 @@ if(CASE)
     file(READ ${XSPE_GEN_DIR}/hostcpu.lisp lisp)
     if(NOT lisp MATCHES "${WANT}" OR NOT XSPE_HOST_COST_CPU STREQUAL "${COST}" OR XSPE_HOST_FACTS)
         message(FATAL_ERROR "cost ${XSPE_HOST_COST_CPU}, facts '${XSPE_HOST_FACTS}', want ${COST}, no fact and ${WANT}:\n${lisp}")
+    endif()
+    # ctil's own loops: the core that the building machine's compiler makes programs for, here -march=skylake's
+    if(NOT XSPE_BUILD_COST_CPU STREQUAL "${BUILD_COST}")
+        message(FATAL_ERROR "ctil's cost model: ${XSPE_BUILD_COST_CPU}, not ${BUILD_COST}")
     endif()
     return()
 endif()
@@ -56,12 +65,19 @@ want_match("the C feature" "${h}" "#define KIT_A64_HAS_MTE 1")
 # Android kits with no features named: x86_64's baseline on an x86 PC, at the price of the core that XSPE_ANDROID_CPU
 # names, and arm64-v8a's on both, also in the first configure of a build that names no ABI
 set(x86_sse ".*:features .:sse :sse2 :sse3 :ssse3 :sse4-1 :sse4-2 :popcnt..")
+cmake_host_system_information(RESULT machine QUERY OS_PLATFORM)
+set(level native)
 macro(check_kit name builder abi core cost want)
+    # (a compiler of another machine knows no skylake)
+    set(build_cost generic)
+    if("${builder}" STREQUAL "x86_64" AND machine MATCHES "^(x86_64|amd64|AMD64)$")
+        set(build_cost skl)
+    endif()
     execute_process(COMMAND ${CMAKE_COMMAND} -DSRC=${SRC} -DCASE=${name} -DBUILDER=${builder} "-DABI=${abi}" "-DCORE=${core}"
-            -DCOST=${cost} "-DWANT=${want}" -P ${CMAKE_CURRENT_LIST_FILE}
+            -DLEVEL=${level} -DCOST=${cost} -DBUILD_COST=${build_cost} "-DWANT=${want}" -P ${CMAKE_CURRENT_LIST_FILE}
         OUTPUT_VARIABLE out ERROR_VARIABLE out RESULT_VARIABLE rc)
     if(NOT rc EQUAL 0)
-        message(SEND_ERROR "the ${name} Android kit: ${out}")
+        message(SEND_ERROR "the ${name} kit: ${out}")
         math(EXPR fails "${fails} + 1")
     endif()
 endmacro()
@@ -71,6 +87,12 @@ foreach(builder x86_64 aarch64)
     check_kit(arm64-${builder} ${builder} arm64-v8a "" generic ":isa a64 .*:source \"baseline.*:features ....")
 endforeach()
 check_kit(no-abi x86_64 "" "" generic ":isa a64 .*:source \"baseline.*:features ....")
+# an iOS kit's on an arm64 Mac, whose compiler could run the probe
+check_kit(ios arm64 iOS "" generic ":isa a64 .*:source \"baseline .iOS.*:features ....")
+# the level that XSPE_CPU_MODEL names, and the device's core before it
+set(level x86-64-v3)
+check_kit(x86_64-level x86_64 x86_64 "" generic ":march \"x86-64-v3\" :source \"baseline${x86_sse}")
+check_kit(x86_64-level-core x86_64 x86_64 skylake skl ":march \"skylake\" :source \"baseline${x86_sse}")
 
 if(fails GREATER 0)
     message(FATAL_ERROR "hostcpu: ${fails} failed")
