@@ -94,12 +94,32 @@
 (defparameter *sbpic-edge* 0)                 ; bit n: an edge source's latch
 (defparameter *sbpic-packets* 0)              ; the packets sent
 
+;;; The registers, as the head of this file lists them. A write that enables, masks or clears sends what is pending now;
+;;; a write that no document describes is named once and changes nothing.
+(defdevice sbpic :size #x1000 :rest-write ((sbpic-name off v)))
+(defdevreg sbpic tir-den    #x004 :place (aref *sbpic* #x001) :write ((sbpic-send)))
+(defdevreg sbpic tir-msk    #x084 :place (aref *sbpic* #x021) :write ((sbpic-send)))
+(defdevreg sbpic tir-edc    #x0C0 :keep 0 :write ((sbpic-edge-clear v) (sbpic-send)))
+(defdevreg sbpic tir-pnda   #x100 :access :ro :read (sbpic-pending-word 0) :write ((sbpic-name #x100 v)))
+(defdevreg sbpic tir-pndb   #x104 :access :ro :read (sbpic-pending-word 1) :write ((sbpic-name #x104 v)))
+(defdevreg sbpic tir-cs     #x144 :access :ro :read (ash (sbpic-current) 24) :write ((sbpic-name #x144 v)))
+(defdevreg sbpic tir-cfga   (#x200 :count 64 :stride 8) :place (aref *sbpic* (+ #x080 (* 2 i))) :write ((sbpic-send)))
+(defdevreg sbpic tir-cfgb   (#x204 :count 64 :stride 8) :place (aref *sbpic* (+ #x081 (* 2 i))) :write ((sbpic-send)))
+(defdevreg sbpic tir-ppnda  #x400 :keep 0)   ; a 1 written clears a packet pending bit, and none is held: each packet
+(defdevreg sbpic tir-ppndb  #x404 :keep 0)   ; is taken at once
+(defdevreg sbpic tir-pien   #x444 :place (aref *sbpic* #x111) :write ((sbpic-send)))
+(defdevreg sbpic tirdid     #x484 :place (aref *sbpic* #x121) :write ((sbpic-send)))
+(defdevreg sbpic reistim    #x500 :place (aref *sbpic* #x140) :write ((sbpic-send)))
+(defdevreg sbpic reistimen  #x504 :place (aref *sbpic* #x141) :write ((sbpic-send)))
+(defdevreg sbpic reiswaiten #x508 :place (aref *sbpic* #x142) :write ((sbpic-send)))
+(defdevreg sbpic clock      #xFF0 :place (aref *sbpic* #x3FC) :write ((sbpic-send)))
+
 (defun sbpic-reset ()
   (dotimes (i 1024) (setf (aref *sbpic* i) 0 (aref *sbpic-named* i) 0))
   (setq *sbpic-in* 0 *sbpic-driven* 0 *sbpic-edge* 0 *sbpic-packets* 0 *sbpic-was* 0)
   nil)
 
-(defun sbpic-cfga (n) (declare (type u32 n)) (aref *sbpic* (+ #x80 (* 2 n))))
+(defun sbpic-cfga (n) (declare (type u32 n)) (devreg sbpic tir-cfga n))
 
 (defun sbpic-word-bit (n)
   "source N's bit in its 32-bit pending word: LSB-0 bit N mod 32"
@@ -136,7 +156,8 @@
   (dotimes (n 64)
     (let ((p (sbpic-pending-p n)))
       (declare (type u32 p))
-      (when (and (= p 1) (not (logbitp n *sbpic-was*)) (logbitp 0 (aref *sbpic* 1)) (logbitp 0 (aref *sbpic* #x111)))
+      (when (and (= p 1) (not (logbitp n *sbpic-was*)) (logbitp 0 (devreg sbpic tir-den))
+                 (logbitp 0 (devreg sbpic tir-pien)))
           (setq *sbpic-packets* (+ *sbpic-packets* 1))
           (when (<= *sbpic-packets* 8)
             (say 2 "ps3: sb pic: source " (udec n) " sends a packet to " (hex (logand (sbpic-cfga n) #xFF) 2)))
@@ -161,53 +182,38 @@
   (declare (type u64 pa size))
   (if (and (>= pa +sbpic-base+) (< pa (+ +sbpic-base+ #x1000)) (= size 4) (= (logand pa 3) 0)) 1 0))
 
-(defun sbpic-kept-p (o)
-  "1 when the register at offset O keeps what is written"
-  (declare (type u64 o))
-  (if (or (= o #x004) (= o #x084) (and (>= o #x200) (< o #x400)) (= o #x444) (= o #x484)
-          (= o #x500) (= o #x504) (= o #x508) (= o #xFF0))
-      1 0))
-
-(defun sbpic-read (pa)
-  (declare (type u64 pa))
-  (let ((o (- pa +sbpic-base+)))
-    (declare (type u64 o))
-    (cond ((= o #x144) (ash (sbpic-current) 24))
-          ((= o #x100) (sbpic-pending-word 0))
-          ((= o #x104) (sbpic-pending-word 1))
-          ((= (sbpic-kept-p o) 1) (aref *sbpic* (ash o -2)))
-          (t 0))))
-
-(defun sbpic-write (pa v)
-  (declare (type u64 pa v))
-  (let ((o (- pa +sbpic-base+)))
-    (declare (type u64 o))
-    (cond ((= (sbpic-kept-p o) 1) (setf (aref *sbpic* (ash o -2)) (logand v #xFFFFFFFF)) (sbpic-send))
-          ;; the edge clear: 0x100 | (source AND 0xF) for 47 to 50 (47's low four are 15)
-          ((= o #x0C0)
-           (when (logbitp 8 v)
-             (let ((n (if (= (logand v 15) 15) 47 (+ 48 (logand v 15)))))
-               (declare (type u32 n))
-               (when (<= n 50) (setq *sbpic-edge* (logand *sbpic-edge* (lognot (ash 1 n)))))))
-           (sbpic-send))
-          ;; a 1 written to a packet pending bit: none is held (each packet is taken at once)
-          ((or (= o #x400) (= o #x404)) nil)
-          ((= (aref *sbpic-named* (ash o -2)) 0)
-           (setf (aref *sbpic-named* (ash o -2)) 1)
-           (say 1 "ps3: sb pic: a write of " (hex v 8) " at +" (hex o 3) " is not described (pc " (hex *pc-now* 8)
-                ")"))))
+(defun sbpic-edge-clear (v)
+  "V written to TIR_EDC: 0x100 | (source AND 0xF) clears the latch of source 47 to 50 (47's low four are 15)"
+  (declare (type u32 v))
+  (when (logbitp 8 v)
+    (let ((n (if (= (logand v 15) 15) 47 (+ 48 (logand v 15)))))
+      (declare (type u32 n))
+      (when (<= n 50) (setq *sbpic-edge* (logand *sbpic-edge* (lognot (ash 1 n)))))))
   nil)
+
+(defun sbpic-name (off v)
+  "a write of V at OFF that is not described: said once"
+  (declare (type u32 off v))
+  (when (= (aref *sbpic-named* (ash off -2)) 0)
+    (setf (aref *sbpic-named* (ash off -2)) 1)
+    (say 1 "ps3: sb pic: a write of " (hex v 8) " at +" (hex off 3) " is not described (pc " (hex *pc-now* 8) ")"))
+  nil)
+
+(define-device-access sbpic :read sbpic-word :write sbpic-set-word)
+
+(defun sbpic-read (pa) (declare (type u64 pa)) (sbpic-word (wrap 32 (- pa +sbpic-base+))))
+(defun sbpic-write (pa v) (declare (type u64 pa v)) (sbpic-set-word (wrap 32 (- pa +sbpic-base+)) (wrap 32 v)) nil)
 
 (defun say-sbpic ()
   "the controller as LV1 left it: TIR_DEN, TIR_MSK, TIR_PIEN, and each source whose CFGA enable bits (29:28) are set"
   (say 1 "ps3: sb pic: " (udec *sbpic-packets*) " packets sent; TIR_PNDA " (hex (sbpic-pending-word 0) 8) " TIR_PNDB "
        (hex (sbpic-pending-word 1) 8) )
-  (say 1 "ps3: sb pic: TIR_DEN " (hex (aref *sbpic* 1) 8) " TIR_MSK " (hex (aref *sbpic* #x21) 8) " TIR_PIEN "
-       (hex (aref *sbpic* #x111) 8))
+  (say 1 "ps3: sb pic: TIR_DEN " (hex (devreg sbpic tir-den) 8) " TIR_MSK " (hex (devreg sbpic tir-msk) 8) " TIR_PIEN "
+       (hex (devreg sbpic tir-pien) 8))
   (dotimes (n 64)
-    (let ((a (aref *sbpic* (+ #x80 (* 2 n)))))
+    (let ((a (sbpic-cfga n)))
       (declare (type u32 a))
       (unless (= (logand a #x30000000) 0)
         (say 1 "ps3: sb pic: source " (udec n) " enabled: CFGA " (hex a 8) " CFGB "
-             (hex (aref *sbpic* (+ #x81 (* 2 n))) 8)))))
+             (hex (devreg sbpic tir-cfgb n) 8)))))
   nil)

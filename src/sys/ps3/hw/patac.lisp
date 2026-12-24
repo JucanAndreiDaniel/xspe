@@ -84,7 +84,6 @@
 (defconstant +patac-bm+ #x24003800000)     ; controller 1's bus master block; controller 2's is 0x1000 on
 (defconstant +patac-prd-le+ 0)             ; 1: the PRD words little-endian (*(unverified)*: see above)
 (defconstant +patac-no-arg+ #xFFFFFFFF)    ; main.lisp's arg-none (the run package's, not used here)
-(defconstant +pa-intst-w1c+ #xD100001D)    ; INTST's bits a write of 1 clears: 31, 30, 28, 24, 4, 3, 2, 0
 (defconstant +pa-said-reg+ 0)              ; the undescribed registers, once
 (defconstant +pa-said-flush+ 1)            ; the flush (+01C) read, once
 (defconstant +pa-said-dir+ 2)              ; a DMA phase of the wrong direction, once
@@ -141,48 +140,42 @@
   (declare (type u64 pa size))
   (if (and (= size 4) (= (logand pa 3) 0) (or (= (patac-ctl-p pa) 1) (= (patac-bm-p pa) 1))) 1 0))
 
-(defun patac-n (pa base)
-  "the controller of PA in the two blocks at BASE (PA at or above BASE)"
-  (declare (type u64 pa base))
-  (ldb (byte 1 12) (- pa base)))
+;;; Each block is one device for both controllers, controller I's registers 0x1000 I on ([LINUX37] SCC_CTL_*, SCC_DMA_*).
+(defdevice patac-ctl :size #x2000 :rest (patac-undescribed (+ +patac-ctl+ off))
+  :rest-write ((patac-undescribed (+ +patac-ctl+ off))))
+(defmacro def-patac-ctl (&rest registers)
+  `(progn ,@(loop for (name at) in registers
+                  collect `(defdevreg patac-ctl ,name (,at :count 2 :stride #x1000)
+                             :place (aref *patac-ctl* (+ (* 1024 i) ,(ash at -2)))))))
+(def-patac-ctl (piosht #x000) (pioct #x004) (mdmact #x008) (mcrcst #x00C) (sdmact #x010) (scrcst #x014) (udenvt #x018)
+  (tdvhsel #x020) (modereg #x024) (ecmode #xF00) (maea0 #xF50) (maec0 #xF54))
 
-(defun pa-ctl-idx (n o)
-  "the word of controller N's control block at offset O"
-  (declare (type u32 n) (type u64 o))
-  (+ (* n 1024) (ash o -2)))
-
-(defun pa-bm-idx (n o)
-  "the word of controller N's bus master block at offset O"
-  (declare (type u32 n) (type u64 o))
-  (+ (* n 1024) (ash o -2)))
-
-(defun pa-bm-ref (n o)
-  (declare (type u32 n) (type u64 o))
-  (aref *patac-bm* (pa-bm-idx n o)))
-
-(defun pa-bm-set (n o v)
-  (declare (type u32 n) (type u64 o) (type u32 v))
-  (setf (aref *patac-bm* (pa-bm-idx n o)) v)
-  nil)
-
-(defun patac-ctl-known (o)
-  "1 when offset O of a control block is one of the registers described ([LINUX37] SCC_CTL_*)"
-  (declare (type u64 o))
-  (cond ((and (<= o #x18) (= (logand o 3) 0)) 1)
-        ((or (= o #x20) (= o #x24) (= o #xF00) (= o #xF50) (= o #xF54)) 1)
-        (t 0)))
-
-(defun patac-bm-known (o)
-  "1 when offset O of a bus master block is one of the registers described ([LINUX37] SCC_DMA_*)"
-  (declare (type u64 o))
-  (if (or (= o 0) (= o 4) (= o 8) (= o #x10) (= o #x14) (= o #x18)) 1 0))
+(defdevice patac-bm :size #x2000 :rest (patac-undescribed (+ +patac-bm+ off))
+  :rest-write ((patac-undescribed (+ +patac-bm+ off))))
+(defdevreg patac-bm cmd      (#x00 :count 2 :stride #x1000) :place (aref *patac-bm* (+ (* 1024 i) 0))
+  :write ((patac-command i old v)))
+(defdevreg patac-bm status   (#x04 :count 2 :stride #x1000) :place (aref *patac-bm* (+ (* 1024 i) 1))
+  :fields ((active 0 1 :ro) (error 1 1 :w1c) (intr 2 1 :w1c) (kept 5 2)))
+(defdevreg patac-bm table    (#x08 :count 2 :stride #x1000) :place (aref *patac-bm* (+ (* 1024 i) 2)) :keep #xFFFFFFFC
+  :write ((patac-sync i)))
+(defdevreg patac-bm intmask  (#x10 :count 2 :stride #x1000) :place (aref *patac-bm* (+ (* 1024 i) 4)) :write ((patac-sync i)))
+(defdevreg patac-bm intst    (#x14 :count 2 :stride #x1000) :place (aref *patac-bm* (+ (* 1024 i) 5))
+  :fields ((acteint 0 1 :w1c) (intrq 1 1 :ro) (ioirqs 2 1 :w1c) (bmhe 3 1 :w1c) (bmsint 4 1 :w1c) (icerr 24 1 :w1c)
+           (rerr 28 1 :w1c) (prerr 30 1 :w1c) (serror 31 1 :w1c)
+           (unnamed-5 5 19 :ro) (unnamed-25 25 3 :ro) (unnamed-29 29 1 :ro))
+  :write ((patac-sync i)))
+(defdevreg patac-bm pteradd  (#x18 :count 2 :stride #x1000) :place (aref *patac-bm* (+ (* 1024 i) 6)) :write ((patac-sync i)))
+(defdevreg patac-bm flush    (#x1C :count 2 :stride #x1000) :access :ro :read (patac-flush off)
+  :write ((patac-undescribed (+ +patac-bm+ off))))
+(defdevreg patac-bm taskfile (#x20 :count (9 2) :stride (4 #x1000)) :keep 0 :read (patac-tf-read i1 i0) :read-acts t
+  :write ((patac-tf-write i1 i0 v)))
 
 ;;; ---- the interrupt ---------------------------------------------------------------------------
 
 (defun patac-out (n)
   "the output line of controller N: (INTST AND INTMASK) not 0, which drives its Southbridge interrupt source"
   (declare (type u32 n))
-  (let ((o (if (/= (logand (pa-bm-ref n #x14) (pa-bm-ref n #x10)) 0) 1 0)))
+  (let ((o (if (/= (logand (devreg patac-bm intst n) (devreg patac-bm intmask n)) 0) 1 0)))
     (declare (type u32 o))
     (unless (= o (aref *pa-out* n))
       (sbpic-input (if (= n 0) 12 13) o))
@@ -195,9 +188,9 @@
   (let ((l (dev.storage.ata:ata-line (patac-chan n))) (last (aref *pa-line* n)))
     (declare (type u32 l last))
     (when (and (= l 1) (= last 0))
-      (pa-bm-set n #x14 (logior (pa-bm-ref n #x14) 4))
-      (pa-bm-set n 4 (logior (pa-bm-ref n 4) 4)))
-    (pa-bm-set n #x14 (logior (logand (pa-bm-ref n #x14) #xFFFFFFFD) (ash l 1)))
+      (set-devfield patac-bm intst ioirqs 1 n)
+      (set-devfield patac-bm status intr 1 n))
+    (set-devfield patac-bm intst intrq l n)
     (setf (aref *pa-line* n) l)
     (patac-out n))
   nil)
@@ -207,14 +200,14 @@
 (defun patac-stop (n)
   "ACTIVE cleared: the engine of controller N stops"
   (declare (type u32 n))
-  (pa-bm-set n 4 (logand (pa-bm-ref n 4) #xFFFFFFFE))
+  (set-devfield patac-bm status active 0 n)
   nil)
 
 (defun patac-fault (n)
   "a translation the IOC refuses: PRERR and ERROR, the run stops; named once"
   (declare (type u32 n))
-  (pa-bm-set n #x14 (logior (pa-bm-ref n #x14) #x40000000))
-  (pa-bm-set n 4 (logior (pa-bm-ref n 4) 2))
+  (set-devfield patac-bm intst prerr 1 n)
+  (set-devfield patac-bm status error 1 n)
   (patac-stop n)
   (when (= (patac-once +pa-said-fault+) 1)
     (say 1 "ps3: patac: controller " (udec (+ n 1)) ": a DMA address the IOC refuses (an I/O fault): the run stops, PRERR set"))
@@ -223,7 +216,7 @@
 (defun patac-end (n)
   "the device's DMA phase ended: ACTEINT set, the run stops"
   (declare (type u32 n))
-  (pa-bm-set n #x14 (logior (pa-bm-ref n #x14) 1))
+  (set-devfield patac-bm intst acteint 1 n)
   (patac-stop n)
   nil)
 
@@ -261,7 +254,7 @@
   "one step of controller N's engine: the end of a region (the next PRD, or the run's end at EOT), or one byte -> 1
    to go on, 0 when the run stops"
   (declare (type u32 n wr))
-  (let* ((bus (+ (pa-bm-ref n 8) (* 8 (aref *pa-prd* n))))
+  (let* ((bus (+ (devreg patac-bm table n) (* 8 (aref *pa-prd* n))))
          (w0 (patac-prd-word n bus))
          (w1 (patac-prd-word n (+ bus 4))))
     (declare (type u64 bus w0 w1))
@@ -284,8 +277,8 @@
   (declare (type u32 n))
   (let ((c (patac-chan n)))
     (loop
-      (unless (and (logbitp 0 (pa-bm-ref n 0)) (logbitp 0 (pa-bm-ref n 4))) (return))
-      (let* ((wr (if (logbitp 3 (pa-bm-ref n 0)) 1 0))
+      (unless (and (logbitp 0 (devreg patac-bm cmd n)) (= (devfield patac-bm status active n) 1)) (return))
+      (let* ((wr (ldb (byte 1 3) (devreg patac-bm cmd n)))
              (want (if (= wr 1) dev.storage.ata:+ata-dma-in+ dev.storage.ata:+ata-dma-out+))
              (dir (dev.storage.ata:ata-dma-dir c)))
         (declare (type u32 wr want dir))
@@ -298,35 +291,16 @@
   (patac-sync n)
   nil)
 
-(defun patac-cmd-write (n v)
-  "CMD: START 1 (from 0) sets ACTIVE and the PRD index and bytes to 0; START 0 clears ACTIVE; then the engine runs"
-  (declare (type u32 n v))
-  (let ((old (pa-bm-ref n 0)))
-    (declare (type u32 old))
-    (pa-bm-set n 0 v)
-    (cond ((and (logbitp 0 v) (not (logbitp 0 old)))
-           (pa-bm-set n 4 (logior (pa-bm-ref n 4) 1))
-           (setf (aref *pa-prd* n) 0 (aref *pa-done* n) 0))
-          ((not (logbitp 0 v)) (patac-stop n))
-          (t nil))
-    (patac-run n))
-  nil)
-
-(defun patac-status-write (n v)
-  "STATUS: ERROR and INTR clear where written 1, bits 5 and 6 keep the value, ACTIVE is read only"
-  (declare (type u32 n v))
-  (let ((old (pa-bm-ref n 4)))
-    (declare (type u32 old))
-    (pa-bm-set n 4 (logior (logand old 1)
-                           (logand old (logand #x6 (logxor v #xFFFFFFFF)))
-                           (logand v #x60))))
-  nil)
-
-(defun patac-intst-write (n v)
-  "INTST: the bits of +pa-intst-w1c+ that V has clear; INTRQ is the line's (patac-sync)"
-  (declare (type u32 n v))
-  (pa-bm-set n #x14 (logand (pa-bm-ref n #x14) (logxor (logand v +pa-intst-w1c+) #xFFFFFFFF)))
-  (patac-sync n)
+(defun patac-command (n old v)
+  "CMD had OLD and has V: START 1 (from 0) sets ACTIVE and the PRD index and bytes to 0; START 0 clears ACTIVE; then the
+   engine runs"
+  (declare (type u32 n old v))
+  (cond ((and (logbitp 0 v) (not (logbitp 0 old)))
+         (set-devfield patac-bm status active 1 n)
+         (setf (aref *pa-prd* n) 0 (aref *pa-done* n) 0))
+        ((not (logbitp 0 v)) (patac-stop n))
+        (t nil))
+  (patac-run n)
   nil)
 
 ;;; ---- the taskfile ----------------------------------------------------------------------------
@@ -384,51 +358,36 @@
 ;;; ---- the registers ---------------------------------------------------------------------------
 
 (defun patac-undescribed (pa)
-  "an undescribed register: read 0, a write dropped, named once"
+  "an undescribed register at PA: 0, a write dropped, named once"
   (declare (type u64 pa))
   (when (= (patac-once +pa-said-reg+) 1)
     (say 1 "ps3: patac: the register at " (hex pa 11) " is not described: it reads 0, a write is dropped"))
-  nil)
+  0)
+
+(defun patac-flush (off)
+  "the flush that LV1 reads, at OFF of the bus master blocks: 0, said once"
+  (declare (type u32 off))
+  (when (= (patac-once +pa-said-flush+) 1)
+    (say 1 "ps3: patac: the flush at " (hex (+ +patac-bm+ off) 11) " (+01C) is not described: it reads 0"))
+  0)
+
+(define-device-access patac-ctl)
+(define-device-access patac-bm)
 
 (defun patac-read (pa)
   "the 32-bit word at PA, a controller's control or bus master block (patac-p)"
   (declare (type u64 pa))
   (if (= (patac-ctl-p pa) 1)
-      (let ((o (logand pa #xFFF)))
-        (declare (type u64 o))
-        (if (= (patac-ctl-known o) 1)
-            (aref *patac-ctl* (pa-ctl-idx (patac-n pa +patac-ctl+) o))
-            (progn (patac-undescribed pa) 0)))
-      (let ((n (patac-n pa +patac-bm+)) (o (logand pa #xFFF)))
-        (declare (type u32 n) (type u64 o))
-        (cond ((= o #x1C)
-               (when (= (patac-once +pa-said-flush+) 1)
-                 (say 1 "ps3: patac: the flush at " (hex pa 11) " (+01C) is not described: it reads 0"))
-               0)
-              ((and (>= o #x20) (<= o #x40)) (patac-tf-read n (ash (- o #x20) -2)))
-              ((= (patac-bm-known o) 1) (pa-bm-ref n o))
-              (t (patac-undescribed pa) 0)))))
+      (patac-ctl-read (wrap 32 (- pa +patac-ctl+)))
+      (patac-bm-read (wrap 32 (- pa +patac-bm+)))))
 
 (defun patac-write (pa v)
   "the 32-bit word at PA of V (patac-p)"
   (declare (type u64 pa v))
-  (let ((w (wrap 32 v)))
-    (declare (type u32 w))
-    (if (= (patac-ctl-p pa) 1)
-        (let ((o (logand pa #xFFF)))
-          (declare (type u64 o))
-          (if (= (patac-ctl-known o) 1)
-              (setf (aref *patac-ctl* (pa-ctl-idx (patac-n pa +patac-ctl+) o)) w)
-              (patac-undescribed pa)))
-        (let ((n (patac-n pa +patac-bm+)) (o (logand pa #xFFF)))
-          (declare (type u32 n) (type u64 o))
-          (cond ((and (>= o #x20) (<= o #x40)) (patac-tf-write n (ash (- o #x20) -2) w))
-                ((= o 0) (patac-cmd-write n w))
-                ((= o 4) (patac-status-write n w))
-                ((= o #x14) (patac-intst-write n w))
-                ((= o 8) (pa-bm-set n 8 (logand w #xFFFFFFFC)) (patac-sync n))
-                ((or (= o #x10) (= o #x18)) (pa-bm-set n o w) (patac-sync n))
-                (t (patac-undescribed pa)))))))
+  (if (= (patac-ctl-p pa) 1)
+      (patac-ctl-write (wrap 32 (- pa +patac-ctl+)) (wrap 32 v))
+      (patac-bm-write (wrap 32 (- pa +patac-bm+)) (wrap 32 v)))
+  nil)
 
 ;;; ---- the drives and the reset ----------------------------------------------------------------
 

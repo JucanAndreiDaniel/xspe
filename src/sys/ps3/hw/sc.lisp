@@ -72,8 +72,12 @@
 (defparameter *sc-out* (make-array 264 :element-type 'u8 :initial-element 0)) ; the reply's body
 (defparameter *sc-out-n* 0)
 (defparameter *sc-packets* 0)              ; the Cell's packets taken
-(declaim (type u32 *sc-enable*))
-(defparameter *sc-enable* 0)               ; +E000 as written
+;;; The four words after the two pages.
+(defdevice sc :size #x200)
+(defdevreg sc enable    #x000 :var *sc-enable* :write ((sc-irq)))
+(defdevreg sc attention #x004 :access :ro :fields ((up 0 1 :is 1) (waiting 1 1 :is (sc-waiting))))
+(defdevreg sc ring      #x100 :keep 0 :write ((sc-take)))
+(defdevreg sc taken     #x104 :keep 0)     ; LV0 writes 1 after it read a packet
 (defparameter *sc-line* 0)                 ; a staged line for the console service's text
 (defparameter *sc-line-n* 0)
 
@@ -363,28 +367,27 @@
           (= pa +sc-ie+) (= pa +sc-attn+) (= pa +sc-ring+) (= pa +sc-taken+))
       1 0))
 
+(define-device-access sc :read sc-word :write sc-set-word)
+
 (defun sc-read (pa size)
   (declare (type u64 pa) (type u32 size))
   (cond ((< pa +sc-d+) (page-get *sc-c* (wrap 32 (- pa +sc-c+)) size))
-        ((< pa (+ +sc-d+ #x1000)) (page-get *sc-d* (wrap 32 (- pa +sc-d+)) size))
-        ((= pa +sc-ie+) *sc-enable*)
-        ((= pa +sc-attn+) (logior 1 (ash (sc-waiting) 1)))
-        (t 0)))
+        ((< pa +sc-ie+) (page-get *sc-d* (wrap 32 (- pa +sc-d+)) size))
+        (t (sc-word (wrap 32 (- pa +sc-ie+))))))
 
 (defun sc-write (pa size v)
   (declare (type u64 pa v) (type u32 size))
   (cond ((< pa +sc-d+) (page-put *sc-c* (wrap 32 (- pa +sc-c+)) size v))
-        ((< pa (+ +sc-d+ #x1000))
+        ((< pa +sc-ie+)
          (page-put *sc-d* (wrap 32 (- pa +sc-d+)) size v)
          (when (>= (wrap 32 (- pa +sc-d+)) #xFF4) (sc-irq)))          ; the Cell's taken count
-        ((= pa +sc-ie+) (setq *sc-enable* (wrap 32 v)) (sc-irq))
-        ((= pa +sc-ring+) (sc-take))
-        (t nil))
+        (t (sc-set-word (wrap 32 (- pa +sc-ie+)) (wrap 32 v))))
   nil)
 
 (defun sc-reset ()
   (dotimes (i 4096) (setf (aref *sc-c* i) 0 (aref *sc-d* i) 0))
   (dotimes (i 1280) (setf (aref *sc-nvs* i) (if (< i 1024) #xFF 0)))
   (setf (aref *sc-nvs* +sc-nvs-flash-ext+) 0)
-  (setq *sc-named-n* 0 *sc-out-n* 0 *sc-packets* 0 *sc-line* (stage-alloc +sc-line-max+) *sc-line-n* 0 *sc-wake* 0 *sc-33-named* 0 *sc-enable* 0)
+  (setq *sc-named-n* 0 *sc-out-n* 0 *sc-packets* 0 *sc-line* (stage-alloc +sc-line-max+) *sc-line-n* 0 *sc-wake* 0 *sc-33-named* 0)
+  (sc-registers-reset)
   nil)

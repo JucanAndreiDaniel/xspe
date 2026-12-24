@@ -75,35 +75,49 @@
       (rsx-say-first o write v))             ; rsxregs.lisp: the line, with the register's name
     k))
 
-(defun rsx-value (o)
-  "the register at offset O as the RSX sees it"
-  (declare (type u32 o))
-  (cond ((= o 0) +rsx-id+)
-        ((= o 4) (if (= *rsx-be* 1) #x01000001 0))
-        (t (let ((k (rsx-slot o 0 0)))
-             (declare (type u32 k))
-             (if (= k +rsx-max+) 0 (aref *rsx-v* k))))))
+(defun rsx-kept (off)
+  "the register at OFF as it was written, 0 before that"
+  (declare (type u32 off))
+  (let ((k (rsx-slot off 0 0)))
+    (declare (type u32 k))
+    (if (= k +rsx-max+) 0 (aref *rsx-v* k))))
+
+(defun rsx-keep (off v)
+  (declare (type u32 off v))
+  (let ((k (rsx-slot off 1 v)))
+    (declare (type u32 k))
+    (unless (= k +rsx-max+) (setf (aref *rsx-v* k) v)))
+  nil)
+
+(defun rsx-command (v)
+  "V written at +C000: done at once, so its bit 0 reads 0"
+  (declare (type u32 v))
+  (setq *rsx-cmds* (+ *rsx-cmds* 1))
+  (when (<= *rsx-cmds* 8)
+    (say 2 "ps3: rsx: command " (hex v 8) " at +C000: not described, done at once (pc " (hex *pc-now* 8) ")"))
+  (let ((k (rsx-slot #xC000 1 v)))
+    (declare (type u32 k))
+    (unless (= k +rsx-max+) (setf (aref *rsx-v* k) (logand v #xFFFFFFFE))))
+  nil)
+
+;;; The registers as the RSX sees them, whatever the processor's byte order is set to (RSX-READ, RSX-WRITE). All others
+;;; keep what is written, each named on its first access.
+(defdevice rsx :size #x1000000 :rest (rsx-kept off) :rest-write ((rsx-keep off v)))
+(defdevreg rsx pmc-id  #x0000 :access :ro :read +rsx-id+)
+(defdevreg rsx endian  #x0004                ; it reads 01000001 when big-endian; a 1 at bit 24 turns the order over
+  :fields ((big-low 0 1 :is *rsx-be*) (big 24 1 :is *rsx-be*) (turn 24 1 :act ((setq *rsx-be* (- 1 *rsx-be*))))))
+(defdevreg rsx command #xC000 :keep 0 :read (rsx-kept #xC000) :write ((rsx-command v)))
+(define-device-access rsx :read rsx-word :write rsx-set-word)
 
 (defun rsx-read (pa)
   (declare (type u64 pa))
-  (let ((v (rsx-value (wrap 32 (- pa +rsx-base+)))))
-    (declare (type u64 v))
+  (let ((v (rsx-word (wrap 32 (- pa +rsx-base+)))))
+    (declare (type u32 v))
     (if (= *rsx-be* 1) v (bswap 32 v))))
 
 (defun rsx-write (pa v)
   (declare (type u64 pa v))
-  (let ((o (wrap 32 (- pa +rsx-base+))) (w (if (= *rsx-be* 1) (logand v #xFFFFFFFF) (bswap 32 (logand v #xFFFFFFFF)))))
-    (declare (type u32 o) (type u64 w))
-    (cond ((= o 0) nil)                      ; PMC.ID is read only
-          ((= o 4) (when (logbitp 24 w) (setq *rsx-be* (- 1 *rsx-be*))))
-          ((= o #xC000)
-           (setq *rsx-cmds* (+ *rsx-cmds* 1))
-           (when (<= *rsx-cmds* 8)
-             (say 2 "ps3: rsx: command " (hex w 8) " at +C000: not described, done at once (pc " (hex *pc-now* 8) ")"))
-           (let ((k (rsx-slot o 1 w)))
-             (declare (type u32 k))
-             (unless (= k +rsx-max+) (setf (aref *rsx-v* k) (logand w #xFFFFFFFE)))))
-          (t (let ((k (rsx-slot o 1 w)))
-               (declare (type u32 k))
-               (unless (= k +rsx-max+) (setf (aref *rsx-v* k) w))))))
+  (let ((w (wrap 32 v)))
+    (declare (type u32 w))
+    (rsx-set-word (wrap 32 (- pa +rsx-base+)) (if (= *rsx-be* 1) w (bswap 32 w))))
   nil)

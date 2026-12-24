@@ -64,14 +64,12 @@
 
 (declaim (type (simple-array u32 (2)) *iic-ext* *iic-igp* *iic-cpl*)
          (type (simple-array u32 (32)) *iic-src*)
-         (type u64 *iic-ir* *iic-is* *iic-lost*)
+         (type u64 *iic-lost*)
          (type (simple-array u32 (16)) *iic-held*) (type u32 *iic-nheld* *iic-retried*) (type u64 *iic-reissues*))
 (defparameter *iic-ext* (make-array 2 :element-type 'u32 :initial-element 0))   ; bit p: an entry of priority p
 (defparameter *iic-igp* (make-array 2 :element-type 'u32 :initial-element 0))   ; bit p: an IGP latch of priority p
 (defparameter *iic-src* (make-array 32 :element-type 'u32 :initial-element 0))  ; [t*16+p]: class<<8 | ISRC
 (defparameter *iic-cpl* (make-array 2 :element-type 'u32 :initial-element 0))
-(defparameter *iic-ir* 0)
-(defparameter *iic-is* 0)
 (defparameter *iic-lost* 0)                  ; packets that found the held table full
 (defconstant +iic-held-max+ 16)
 (defparameter *iic-held* (make-array 16 :element-type 'u32 :initial-element 0))   ; dest<<16 | prio<<12 | class<<8 | isrc
@@ -79,10 +77,22 @@
 (defparameter *iic-retried* 0)               ; 1: a retry given since the last interrupt-reissue
 (defparameter *iic-reissues* 0)
 
+;;; The registers, thread I's four 0x20 I on. The pending ports are read only: a write has no effect. What a read of IGP
+;;; gives, 0, is our choice.
+(defdevice iic :size #x80 :width 64)
+(defdevreg iic ipp      (#x00 :count 2 :stride #x20) :access :ro :read (iic-ipp i))
+(defdevreg iic ipp-take (#x08 :count 2 :stride #x20) :access :ro :read (iic-take i) :read-acts t)
+(defdevreg iic igp      (#x10 :count 2 :stride #x20) :keep 0
+  :write ((setf (aref *iic-igp* i) (logior (aref *iic-igp* i) (ash 1 (ldb (byte 4 4) v))))))
+(defdevreg iic cpl      (#x18 :count 2 :stride #x20) :place (aref *iic-cpl* i) :keep #xF8)
+(defdevreg iic ir       #x40 :keep #xF0FF)
+(defdevreg iic is       #x48 :fields ((conditions 0 5 :w1c)))
+
 (defun iic-reset ()
   (dotimes (k 2) (setf (aref *iic-ext* k) 0 (aref *iic-igp* k) 0 (aref *iic-cpl* k) 0))
   (dotimes (i 32) (setf (aref *iic-src* i) 0))
-  (setq *iic-ir* 0 *iic-is* 0 *iic-lost* 0 *iic-nheld* 0 *iic-retried* 0 *iic-reissues* 0)
+  (iic-registers-reset)
+  (setq *iic-lost* 0 *iic-nheld* 0 *iic-retried* 0 *iic-reissues* 0)
   nil)
 
 (defun iic-retry (dest prio class isrc)
@@ -181,24 +191,13 @@
   (declare (type u64 pa size))
   (if (and (>= pa +iic-lo+) (< pa +iic-hi+) (= (logand pa 7) 0) (= size 8)) 1 0))
 
+(define-device-access iic :read iic-word :write iic-set-word)
+
 (defun iic-read (pa)
   (declare (type u64 pa))
-  (let* ((o (- pa +iic-lo+)) (k (ash o -5)) (r (logand o #x1F)))
-    (declare (type u64 o k r))
-    (cond ((= o #x40) *iic-ir*)
-          ((= o #x48) *iic-is*)
-          ((= r 0) (iic-ipp k))
-          ((= r 8) (iic-take k))
-          ((= r #x10) 0)                     ; IGP is write only *(what a read gives is our choice)*
-          (t (aref *iic-cpl* k)))))
+  (iic-word (wrap 32 (- pa +iic-lo+))))
 
 (defun iic-write (pa v)
   (declare (type u64 pa v))
-  (let* ((o (- pa +iic-lo+)) (k (ash o -5)) (r (logand o #x1F)))
-    (declare (type u64 o k r))
-    (cond ((= o #x40) (setq *iic-ir* (logand v #xF0FF)))
-          ((= o #x48) (setq *iic-is* (logand *iic-is* (lognot v))))
-          ((= r #x10) (setf (aref *iic-igp* k) (logior (aref *iic-igp* k) (ash 1 (ldb (byte 4 4) v)))))
-          ((= r #x18) (setf (aref *iic-cpl* k) (logand v #xF8)))
-          (t nil)))                          ; the pending ports are read only: a write has no effect
+  (iic-set-word (wrap 32 (- pa +iic-lo+)) v)
   nil)

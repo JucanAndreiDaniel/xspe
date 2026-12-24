@@ -1,12 +1,12 @@
-;;;; mem.lisp - the PS3's real address space: XDR, and the decode of what is not described yet.
+;;;; mem.lisp - the PS3's real address space as two maps: XDR, and the units behind it.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; A real address (what the PPU's translation gives: [PPCISA] Book III
 ;;;; 4.4, 4.5) below +XDR-SIZE+ is XDR, big-endian bytes in the wide space
-;;;; at the same offset. The NOR flash (flash.lisp), syscon's mailbox
-;;;; (sc.lisp) and the Southbridge's windows and serial port (sb.lisp, their
-;;;; 32-bit accesses) answer theirs. Every other real address is a unit of the Cell
-;;;; (its MMIO), the Southbridge's or the RSX's, not described yet: a read gives 0 and a write is dropped, and each one is counted
+;;;; at the same offset (the map HW-REAL). Every other real address goes, under
+;;;; the hardware's lock, to a unit of the Cell, the Southbridge or the RSX by
+;;;; the lines of the map HW-UNIT. An address that no line covers is not
+;;;; described yet: a read gives 0 and a write is dropped, and each one is counted
 ;;;; and named once (address, size, the thread's pc) so that a run shows
 ;;;; which unit LV1 needs next (CLAUDE.md: refuse, count or name).
 
@@ -80,13 +80,16 @@
   nil)
 
 (defun hw-code-stored (pa size)
-  (declare (type u64 pa) (type u32 size))
-  (when (< pa +xdr-size+)
-    (let ((ln0 (wrap 32 (ash pa -8)))
-          (ln1 (wrap 32 (ash (+ pa (- size 1)) -8))))
-      (declare (type u32 ln0 ln1))
-      (hw-code-mark-dirty ln0)
-      (unless (= ln1 ln0) (hw-code-mark-dirty ln1))))
+  "SIZE bytes were stored at PA: nothing to do where only the interpreter runs"
+  (declare (type u64 pa) (type u32 size) (ignorable pa size))
+  (build-case
+    (:interp nil)
+    (t (when (< pa +xdr-size+)
+         (let ((ln0 (wrap 32 (ash pa -8)))
+               (ln1 (wrap 32 (ash (+ pa (- size 1)) -8))))
+           (declare (type u32 ln0 ln1))
+           (hw-code-mark-dirty ln0)
+           (unless (= ln1 ln0) (hw-code-mark-dirty ln1))))))
   nil)
 
 (defun hw-code-read (ea)
@@ -146,68 +149,89 @@
   (say 1 "ps3: " (udec *unassigned*) " accesses to " (udec *unassigned-n*) " addresses no unit answers; the last at "
        (hex *unassigned-last* 11) " pc " (hex *unassigned-last-pc* 8)))
 
+;;; ---- the real addresses ----------------------------------------------------------------------------
+;;;
+;;; Two maps: the memory, and behind it, under the hardware's lock, the units. A unit answers accesses of its registers'
+;;; size at their own place: the mask of a :decode has the two bits (or three) inside a register, so an access that is not
+;;; aligned is no unit's, and is named. The flash, syscon, the SPEs, the windows and the serial port take any place.
+
+(defun be-unit-read (pa size)
+  "the Cell's units by their table (be.lisp); a place there that is no register's, at another size, is no unit's"
+  (declare (type u64 pa) (type u32 size))
+  (if (= (be-p pa size) 1) (be-read pa size) (progn (unassigned pa size 0 0) 0)))
+
+(defun be-unit-write (pa size v)
+  (declare (type u64 pa v) (type u32 size))
+  (when (or (= (be-p pa size) 0) (= (be-write pa size v) 0)) (unassigned pa size 1 v))
+  nil)
+
+(defbusmap hw-unit (:bits 60 :order :be :sizes (8 16 32 64) :aligned t
+                    :default (:read (progn (unassigned a bytes 0 0) 0) :write (unassigned a bytes 1 v)))
+  (ohci      #x12000000 #x1000 :sizes (32) :when (= *lv1-active* 1) :read (lv1-ohci-read a) :write (lv1-ohci-write a v))
+  ;; the Cell: the IIC's two threads and its two registers, the SPEs, the other units
+  (iic       (:decode #xFFFFFFFFFFFFFC7 #x20000508400) :sizes (64) :read (iic-read a) :write (iic-write a v))
+  (iic-ir    (:decode #xFFFFFFFFFFFFFF7 #x20000508440) :sizes (64) :read (iic-read a) :write (iic-write a v))
+  (spe       #x20000000000 #x410000 :read (spe-read a bytes) :write (spe-write a bytes v))
+  (be        #x20000410000 #x3F0000 :read (be-unit-read a bytes) :write (be-unit-write a bytes v))
+  ;; the Southbridge
+  (sbpic     (:decode #xFFFFFFFFFFFF003 #x24000008000) :sizes (32) :read (sbpic-read a) :write (sbpic-write a v))
+  (flash     #x2401F000000 #x1000000 :read (flash-read a bytes) :write (flash-write a bytes v))
+  (sc        #x2400008C000 #x2000 :read (sc-read a bytes) :write (sc-write a bytes v))
+  (sc-words  (:decode #xFFFFFFFFFFFFEFB #x2400008E000) :read (sc-read a bytes) :write (sc-write a bytes v))
+  (win       #x24000FFF020 128 :sizes (32) :read (win-read a) :write (win-write a v))
+  (sio       #x24000FFF300 32 :sizes (32) :read (sio-read a) :write (sio-write a v))
+  (patac-bm  (:decode #xFFFFFFFFFFFE003 #x24003800000) :sizes (32) :read (patac-read a) :write (patac-write a v))
+  (encdec    (:decode #xFFFFFFFFFFFF003 #x24003005000) :sizes (32) :read (encdec-read a) :write (encdec-write a v))
+  (encdec-2  (:decode #xFFFFFFFFFFFF003 #x24003006000) :sizes (32) :read (encdec-read a) :write (encdec-write a v))
+  ;; the clock control of each block of 4 KiB lies over Gelic's and the ATA control blocks' last words
+  (clocks    (:decode #xFFFFFFFFF000FFF #x24003000FF0) :sizes (32) :read (sbregs-read a) :write (sbregs-write a v))
+  (gelic     (:decode #xFFFFFFFFFFFF003 #x24003004000) :sizes (32) :read (gelic-read a) :write (gelic-write a v))
+  (patac-ctl (:decode #xFFFFFFFFFFFE003 #x24003000000) :sizes (32) :read (patac-read a) :write (patac-write a v))
+  (sb-ports  (:decode #xFFFFFFFFFFFFFC3 #x24000080200) :sizes (32) :read (sb-port-read a) :write (sb-port-write a v))
+  ;; the areas of sbregs.lisp: +1800..+2FFF, +D000..+DFFF, +80000..+8BFFF, +FFF500..+FFF5FF
+  (sbregs-1  (:decode #xFFFFFFFFFFFF803 #x24000001800) :sizes (32) :read (sbregs-read a) :write (sbregs-write a v))
+  (sbregs-2  (:decode #xFFFFFFFFFFFF003 #x24000002000) :sizes (32) :read (sbregs-read a) :write (sbregs-write a v))
+  (sbregs-d  (:decode #xFFFFFFFFFFFF003 #x2400000D000) :sizes (32) :read (sbregs-read a) :write (sbregs-write a v))
+  (sbregs-80 (:decode #xFFFFFFFFFFF8003 #x24000080000) :sizes (32) :read (sbregs-read a) :write (sbregs-write a v))
+  (sbregs-88 (:decode #xFFFFFFFFFFFC003 #x24000088000) :sizes (32) :read (sbregs-read a) :write (sbregs-write a v))
+  (sbregs-f5 (:decode #xFFFFFFFFFFFFF03 #x24000FFF500) :sizes (32) :read (sbregs-read a) :write (sbregs-write a v))
+  (rsx       (:decode #xFFFFFFFFF000003 #x28000000000) :sizes (32) :read (rsx-read a) :write (rsx-write a v)))
+
+(defun hw-device-read (pa size)
+  (declare (type u64 pa) (type u32 size))
+  (with-hw-lock-u64
+    ;; a read may raise an interrupt too (the last word of an ATA sector): the block is left after it as well
+    (build-case (:interp nil) (t (setq *hw-mmio-written* 1)))
+    (case size
+      (1 (hw-unit-read8 pa)) (2 (hw-unit-read16 pa)) (4 (hw-unit-read32 pa)) (t (hw-unit-read64 pa)))))
+
+(defun hw-device-write (pa size v)
+  (declare (type u64 pa v) (type u32 size))
+  (build-case (:interp nil) (t (setq *hw-mmio-written* 1)))
+  (with-hw-lock
+    (case size
+      (1 (hw-unit-write8 pa v)) (2 (hw-unit-write16 pa v)) (4 (hw-unit-write32 pa v)) (t (hw-unit-write64 pa v))))
+  nil)
+
+(defun ram-end ()
+  "the bytes of memory from real address 0: the XDR, and with --otheros the RSX's memory after it"
+  (if (= *lv1-active* 1) (+ +lv1-vram-pa+ +lv1-vram-size+) +xdr-size+))
+
+(defbusmap hw-real (:bits 60 :order :be :sizes (8 16 32 64)
+                    :default (:read (hw-device-read a bytes) :write (hw-device-write a bytes v)))
+  ;; after the store: a block the other thread makes from now on is of the new word
+  (ram 0 #x1000000000000000 :ram 0 :wide t :limit (ram-end) :after-write (hw-code-stored a bytes)))
+
 (defun phys-read (pa size)
   "SIZE bytes (1, 2, 4, 8) at real address PA, big-endian"
   (declare (type u64 pa) (type u32 size))
-  (let ((lim (if (= *lv1-active* 1) (+ +lv1-vram-pa+ +lv1-vram-size+) +xdr-size+)))
-    (declare (type u64 lim))
-    (if (and (< pa lim) (<= (+ pa size) lim))
-        (case size
-          (1 (host-wmem-read8 pa))
-          (2 (bswap 16 (host-wmem-read16 pa)))
-          (4 (bswap 32 (host-wmem-read32 pa)))
-          (t (bswap 64 (host-wmem-read64 pa))))
-        (with-hw-lock-u64
-          ;; a read may raise an interrupt too (the last word of an ATA sector): the block is left after it as well
-          (build-case (:interp nil) (t (setq *hw-mmio-written* 1)))
-          (cond ((= (lv1-ohci-p pa size) 1) (lv1-ohci-read pa))
-                ((= (iic-p pa size) 1) (iic-read pa))
-                ((= (be-p pa size) 1) (be-read pa size))
-                ((/= (spe-p pa) 0) (spe-read pa size))
-                ((= (sbpic-p pa size) 1) (sbpic-read pa))
-                ((= (flash-p pa) 1) (flash-read pa size))
-                ((= (sc-p pa) 1) (sc-read pa size))
-                ((and (= (win-p pa) 1) (= size 4)) (win-read pa))
-                ((and (= (sio-p pa) 1) (= size 4)) (sio-read pa))
-                ((= (gelic-p pa size) 1) (gelic-read pa))
-                ((= (patac-p pa size) 1) (patac-read pa))
-                ((= (sb-port-p pa size) 1) (sb-port-read pa))
-                ((= (encdec-p pa size) 1) (encdec-read pa))
-                ((= (sbregs-p pa size) 1) (sbregs-read pa))
-                ((= (rsx-p pa size) 1) (rsx-read pa))
-                (t (unassigned pa size 0 0) 0))))))
+  (case size
+    (1 (hw-real-read8 pa)) (2 (hw-real-read16 pa)) (4 (hw-real-read32 pa)) (t (hw-real-read64 pa))))
 
 (defun phys-write (pa size v)
   "SIZE bytes (1, 2, 4, 8) of V at real address PA, big-endian"
   (declare (type u64 pa v) (type u32 size))
-  (let ((lim (if (= *lv1-active* 1) (+ +lv1-vram-pa+ +lv1-vram-size+) +xdr-size+)))
-    (declare (type u64 lim))
-    (if (and (< pa lim) (<= (+ pa size) lim))
-        (progn
-          (case size
-            (1 (host-wmem-write8 pa (ldb (byte 8 0) v)))
-            (2 (host-wmem-write16 pa (bswap 16 (ldb (byte 16 0) v))))
-            (4 (host-wmem-write32 pa (bswap 32 (ldb (byte 32 0) v))))
-            (t (host-wmem-write64 pa (bswap 64 v))))
-          ;; after the store: a block the other thread makes from now on is of the new word
-          (build-case (:interp nil) (t (hw-code-stored pa size))))
-        (progn
-          (build-case (:interp nil) (t (setq *hw-mmio-written* 1)))
-          (with-hw-lock
-            (cond ((= (lv1-ohci-p pa size) 1) (lv1-ohci-write pa v))
-                  ((= (iic-p pa size) 1) (iic-write pa v))
-                  ((= (be-p pa size) 1) (when (= (be-write pa size v) 0) (unassigned pa size 1 v)))
-                  ((/= (spe-p pa) 0) (spe-write pa size v))
-                  ((= (sbpic-p pa size) 1) (sbpic-write pa v))
-                  ((= (flash-p pa) 1) (flash-write pa size v))
-                  ((= (sc-p pa) 1) (sc-write pa size v))
-                  ((and (= (win-p pa) 1) (= size 4)) (win-write pa v))
-                  ((and (= (sio-p pa) 1) (= size 4)) (sio-write pa v))
-                  ((= (gelic-p pa size) 1) (gelic-write pa v))
-                  ((= (patac-p pa size) 1) (patac-write pa v))
-                  ((= (sb-port-p pa size) 1) (sb-port-write pa v))
-                  ((= (encdec-p pa size) 1) (encdec-write pa v))
-                  ((= (sbregs-p pa size) 1) (sbregs-write pa v))
-                  ((= (rsx-p pa size) 1) (rsx-write pa v))
-                  (t (unassigned pa size 1 v)))))))
+  (case size
+    (1 (hw-real-write8 pa (wrap 8 v))) (2 (hw-real-write16 pa (wrap 16 v))) (4 (hw-real-write32 pa (wrap 32 v)))
+    (t (hw-real-write64 pa v)))
   nil)

@@ -66,6 +66,13 @@
 (defparameter *ed-said* 0)                 ; bits: 0 lengths, 1 command, 2 fault, 3 chain length
 (defparameter *ed-modes* 0)                ; bit m: mode m named
 
+;;; The registers that the head of this file gives a meaning; every other word of the two regions keeps what is written.
+(defdevice encdec :size #x2000 :rest (aref *ed* (ash off -2)) :rest-write ((setf (aref *ed* (ash off -2)) v)))
+(defdevreg encdec chain   #x000 :place (aref *ed* #x00))
+(defdevreg encdec control #x004 :place (aref *ed* #x01) :write ((when (logbitp 31 v) (encdec-run))))
+(defdevreg encdec reason  #x100 :place (aref *ed* #x40) :fields ((ended 0 32 :w1c)) :write ((encdec-line)))
+(defdevreg encdec enable  #x104 :place (aref *ed* #x41) :write ((encdec-line)))
+
 (defun encdec-reset ()
   (dotimes (i 2048) (setf (aref *ed* i) 0))
   (dotimes (i 16) (setf (aref *ed-param* i) 0))
@@ -77,12 +84,9 @@
   (declare (type u64 pa) (type u32 size))
   (if (and (= size 4) (>= pa +ed-base+) (< pa (+ +ed-base+ #x2000)) (= (logand pa 3) 0)) 1 0))
 
-(defun ed-ref (o) (declare (type u32 o)) (aref *ed* (ash o -2)))
-(defun ed-set (o v) (declare (type u32 o) (type u64 v)) (setf (aref *ed* (ash o -2)) (ldb (byte 32 0) v)) nil)
-
 (defun encdec-line ()
   "drive source 5 from the reasons that interrupt"
-  (sbpic-input +ed-irq+ (if (= (logand (ed-ref #x100) (ed-ref #x104)) 0) 0 1))
+  (sbpic-input +ed-irq+ (if (= (logand (devreg encdec reason) (devreg encdec enable)) 0) 0 1))
   nil)
 
 (defun encdec-name (bit what at)
@@ -150,7 +154,7 @@
 
 (defun encdec-run ()
   "run the chain from +000; then +004's bit 31 clears and +100's bit 1 tells a run that reached its end"
-  (let ((at (ed-ref 0)) (n 0) (ok 1))
+  (let ((at (devreg encdec chain)) (n 0) (ok 1))
     (declare (type u64 at) (type u32 n ok))
     (loop
       (when (= ok 0) (return))
@@ -160,19 +164,12 @@
         (declare (type u64 ra flags next))
         (when (or (logbitp 13 flags) (= next 0)) (return))
         (setq at next n (+ n 1))))
-    (ed-set 4 (logand (ed-ref 4) #x7FFFFFFF))
-    (ed-set #x100 (logior (ed-ref #x100) (if (= ok 1) 2 1)))
+    (setf (devreg encdec control) (logand (devreg encdec control) #x7FFFFFFF)
+          (devreg encdec reason) (logior (devreg encdec reason) (if (= ok 1) 2 1)))
     (encdec-line)
     nil))
 
-(defun encdec-read (pa) (declare (type u64 pa)) (ed-ref (wrap 32 (- pa +ed-base+))))
+(define-device-access encdec :read encdec-word :write encdec-set-word)
 
-(defun encdec-write (pa v)
-  (declare (type u64 pa v))
-  (let ((o (wrap 32 (- pa +ed-base+))))
-    (declare (type u32 o))
-    (cond ((= o #x100) (ed-set o (logand (ed-ref o) (lognot v))) (encdec-line))
-          ((= o #x104) (ed-set o v) (encdec-line))
-          ((and (= o 4) (logbitp 31 v)) (ed-set o v) (encdec-run))
-          (t (ed-set o v))))
-  nil)
+(defun encdec-read (pa) (declare (type u64 pa)) (encdec-word (wrap 32 (- pa +ed-base+))))
+(defun encdec-write (pa v) (declare (type u64 pa v)) (encdec-set-word (wrap 32 (- pa +ed-base+)) (wrap 32 v)) nil)

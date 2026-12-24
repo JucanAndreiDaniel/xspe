@@ -77,7 +77,6 @@
 (defconstant +st-is+ #x80)                 ; isolated
 (defconstant +st-l+ #x200)                 ; an isolation load in progress
 (defconstant +st-e+ #x400)                 ; an isolation exit in progress
-(defconstant +privcntl-le+ #x4)            ; SPU_PrivCntl[Le], LSB-0: an isolation load allowed
 
 (declaim (type (simple-array u64 (8)) *ls*)
          (type (simple-array u32 (8)) *lsa* *eah* *eal* *size-tag* *class-cmd* *cmd-status* *qtype* *qmask*
@@ -119,6 +118,67 @@
 
 (declaim (type (simple-array u64 (8)) *mfc-cntl*))
 (defparameter *mfc-cntl* (make-array 8 :element-type 'u64 :initial-element 0))   ; Ss, Ps and Dh as read
+
+;;; The registers. The problem states and the privilege 2 areas are one device, SPE I's 0x80000 I on; a register answers
+;;; the size it has (4 bytes, or 8), and any other access of it is unassigned.
+(defdevice spe :size #x400000 :width 64 :ports t :rest (spe-rest-read off size) :rest-write ((spe-rest-write off size v)))
+(defmacro def-spe (name at &rest words)
+  "register NAME at offset AT of each SPE's 0x80000"
+  `(defdevreg spe ,name (,at :count 8 :stride #x80000) ,@words))
+(defmacro def-spe-ro (name at size &rest words)
+  "one that only reads: a write is unassigned"
+  `(def-spe ,name ,at :sizes (,size) :access :ro ,@words :write ((unassigned (+ +be-base+ off) size 1 v))))
+;; the problem state
+(def-spe lsa            #x43004 :sizes (4) :access :wo :place (aref *lsa* i))
+(def-spe ea             #x43008 :sizes (8) :access :wo :keep 0
+  :write ((setf (aref *eah* i) (ldb (byte 32 32) v) (aref *eal* i) (ldb (byte 32 0) v))))
+(def-spe eah            #x43008 :sizes (4) :access :wo :place (aref *eah* i))
+(def-spe eal            #x4300C :sizes (4) :access :wo :place (aref *eal* i))
+(def-spe size-tag       #x43010 :sizes (4) :access :wo :place (aref *size-tag* i))
+(def-spe class-cmd      #x43014 :sizes (4) :access :wo :place (aref *class-cmd* i) :write ((spe-dma i)))
+(def-spe cmd-status     #x43014 :sizes (4) :access :ro :place (aref *cmd-status* i))
+(def-spe-ro qstatus     #x43104 4 :read #x80000008)                  ; empty, eight free entries
+(def-spe query-type     #x43204 :sizes (4) :place (aref *qtype* i))
+(def-spe query-mask     #x4321C :sizes (4) :place (aref *qmask* i))
+(def-spe-ro tag-status  #x4322C 4 :read (aref *qmask* i))            ; each group of the mask complete
+(def-spe-ro out-mbox    #x44004 4 :read (progn (setf (aref *out-full* i) 0) (aref *out-mbox* i)) :read-acts t)
+(def-spe in-mbox        #x4400C :sizes (4) :keep 0 :write ((in-mbox-put i (ldb (byte 32 0) v)) (sciso-mbox i)))
+(def-spe-ro mbox-stat   #x44014 4 :read (mbox-stat i))
+(def-spe runcntl        #x4401C :sizes (4) :place (aref *runcntl* i) :keep 3 :write ((spe-run i (ldb (byte 2 0) v))))
+(def-spe-ro status      #x44024 4 :place (aref *status* i))
+(def-spe npc            #x44034 :sizes (4) :place (aref *npc* i))
+(def-spe sig1           #x5400C :sizes (4) :place (aref *sig1* i))
+(def-spe sig2           #x5C00C :sizes (4) :place (aref *sig2* i))
+;; privilege 2. The MFC SLB's: [CBEARCH] 14.2, [CBEREG] 3.3.1
+(def-spe slb-index      #x61108 :sizes (8) :place (aref *mslb-i* i) :keep 7)
+(def-spe slb-esid       #x61110 :sizes (8) :place (aref *mslb-e* (+ (* i 8) (aref *mslb-i* i))) :keep #xFFFFFFFFF8000000)
+(def-spe slb-vsid       #x61118 :sizes (8) :place (aref *mslb-v* (+ (* i 8) (aref *mslb-i* i))) :keep #x0001FFFFFFFFFF90)
+(def-spe slb-invalidate #x61120 :sizes (8) :access :wo :keep 0
+  :write ((dotimes (k 8)
+            (when (= (ash (aref *mslb-e* (+ (* i 8) k)) -28) (ash v -28)) (setf (aref *mslb-e* (+ (* i 8) k)) 0)))))
+(def-spe slb-invalidate-all #x61128 :sizes (8) :access :wo :keep 0
+  :write ((dotimes (k 8) (setf (aref *mslb-e* (+ (* i 8) k)) 0))))
+(def-spe mfc-cntl       #x63000 :sizes (8) :keep 0 :read (logior (aref *mfc-cntl* i) +cntl-q+) :write ((mfc-cntl-write i v)))
+(def-spe-ro out-intr-mbox   #x64000 8 :read (out-intr-take i) :read-acts t)
+(def-spe-ro out-intr-mbox-4 #x64004 4 :read (out-intr-take i) :read-acts t)
+(def-spe privcntl       #x64040 :sizes (8) :place (aref *p2* (+ (* i +p2-words+) #x808)) :fields ((below 0 2) (le 2 1) (above 3 61))
+  :write ((p2-named i #x4040 v)))
+
+;;; Privilege 1, SPE I's 0x2000 I on.
+(defdevice spe-p1 :size #x10000 :width 64 :ports t :rest (p1-rest-read off size) :rest-write ((p1-rest-write off size v)))
+(defmacro def-spe-p1 (name at)
+  "register NAME at offset AT of each SPE's 0x2000: it keeps what is written"
+  `(defdevreg spe-p1 ,name (,at :count 8 :stride #x2000) :sizes (8) :place (aref *p1* (+ (* i +p1-words+) ,(ash at -3)))
+     :write ((p1-named i ,at v))))
+(def-spe-p1 mfc-sr1   #x000)
+(defdevreg spe-p1 int-mask (#x100 :count (3 8) :stride (8 #x2000)) :sizes (8)
+  :place (aref *p1* (+ (* i1 +p1-words+) #x20 i0)) :write ((p1-named i1 (+ #x100 (* 8 i0)) v)))
+(defdevreg spe-p1 int-stat (#x140 :count (3 8) :stride (8 #x2000)) :sizes (8)
+  :place (aref *p1* (+ (* i1 +p1-words+) #x28 i0)) :fields ((conditions 0 64 :w1c)))
+(def-spe-p1 int-route #x180)
+(def-spe-p1 mfc-sdr   #x400)
+(def-spe-p1 mfc-dsisr #x610)
+(def-spe-p1 mfc-dar   #x620)
 
 (defun spe-reset ()
   (dotimes (n +spe-n+)
@@ -176,7 +236,7 @@
 (defun mfc-translate (n ea store)
   "the real address of EA for SPE N's MFC (a store when STORE is 1), or +PPC64-FAULT+, named"
   (declare (type u32 n store) (type u64 ea))
-  (let ((sr1 (aref *p1* (* n +p1-words+))))
+  (let ((sr1 (devreg spe-p1 mfc-sr1 n)))
     (declare (type u64 sr1))
     (if (= (logand sr1 +sr1-r+) 0)
         ea
@@ -191,7 +251,7 @@
                 (declare (type u64 slbw))
                 (if (logbitp 8 slbw)
                     (progn (setq *mfc-why* 4) +ppc64-fault+)
-                    (let ((pte (ppc64-pte-search (aref *p1* (+ (* n +p1-words+) (ash #x400 -3))) slbw ea 12)))
+                    (let ((pte (ppc64-pte-search (devreg spe-p1 mfc-sdr n) slbw ea 12)))
                       (declare (type u64 pte))
                       (if (= pte +ppc64-fault+)
                           (progn (setq *mfc-why* 2) +ppc64-fault+)
@@ -221,14 +281,13 @@
           (if (= *mfc-why* 4)
               (say 1 "ps3: spe " (udec n) ": the MFC's large page at " (hex at 16)
                    " is not described (SMM_HID's page size decode): the access is not done")
-              (let ((base (* n +p1-words+)))
-                (declare (type u32 base))
-                (setf (aref *p1* (+ base (ash #x620 -3))) at (aref *mfc-pend* n) pend)
+              (progn
+                (setf (devreg spe-p1 mfc-dar n) at (aref *mfc-pend* n) pend)
                 (if (= *mfc-why* 1)
                     (mfc-int-raise n 1 +int1-sf+)
                     (progn
-                      (setf (aref *p1* (+ base (ash #x610 -3)))
-                            (logior (aref *p1* (+ base (ash #x610 -3)))
+                      (setf (devreg spe-p1 mfc-dsisr n)
+                            (logior (devreg spe-p1 mfc-dsisr n)
                                     (if (= *mfc-why* 2) +dsisr-m+ +dsisr-p+) (if (= store 1) +dsisr-s+ 0)))
                       (mfc-int-raise n 1 +int1-mf+)))))))
       (setq a (+ a #x1000)))
@@ -332,63 +391,25 @@
         (setf (aref *in-n* n) (- (aref *in-n* n) 1))
         v)))
 
-(defun spe-run (n v)
-  "SPU_RunCntl written with V"
-  (declare (type u32 n v))
-  (let ((rc (ldb (byte 2 0) v)))
-    (setf (aref *runcntl* n) rc)
-    (cond ((= rc 0) (setf (aref *status* n) (logand (aref *status* n) (lognot +st-r+))))
-          ;; [CBEARCH] Appendix A, 11.2: a load request is ignored unless the SPU is stopped and SPU_PrivCntl[Le]
-          ;; (privilege 2 x'4040', bit 61) allows it; an exit request is ignored unless the SPU is stopped
-          ((= rc 3) (when (and (= (logand (aref *status* n) +st-r+) 0)
-                               (/= (logand (aref *p2* (+ (* n +p2-words+) (ash #x4040 -3))) +privcntl-le+) 0))
-                      (isolate-load n)))
-          ((= rc 2) (when (= (logand (aref *status* n) +st-r+) 0) (isolate-exit n)))
-          ((and (/= (logand (aref *status* n) +st-is+) 0) (= (module-run n) 1)))   ; a loaded module runs (appldr.lisp)
-          (t (say 1 "ps3: spe " (udec n) ": a run of the LS's code is not described (pc " (hex *pc-now* 8) ")"))))
+(defun spe-run (n rc)
+  "SPU_RunCntl written with RC, its two bits"
+  (declare (type u32 n rc))
+  (cond ((= rc 0) (setf (aref *status* n) (logand (aref *status* n) (lognot +st-r+))))
+        ;; [CBEARCH] Appendix A, 11.2: a load request is ignored unless the SPU is stopped and SPU_PrivCntl[Le]
+        ;; (privilege 2 x'4040', bit 61) allows it; an exit request is ignored unless the SPU is stopped
+        ((= rc 3) (when (and (= (logand (aref *status* n) +st-r+) 0)
+                             (= (devfield spe privcntl le n) 1))
+                    (isolate-load n)))
+        ((= rc 2) (when (= (logand (aref *status* n) +st-r+) 0) (isolate-exit n)))
+        ((and (/= (logand (aref *status* n) +st-is+) 0) (= (module-run n) 1)))   ; a loaded module runs (appldr.lisp)
+        (t (say 1 "ps3: spe " (udec n) ": a run of the LS's code is not described (pc " (hex *pc-now* 8) ")")))
   nil)
 
-;;; the areas
-
-(defun ps-read (n o size)
-  "the problem-state register at offset O of SPE N, SIZE bytes"
-  (declare (type u32 n o size))
-  (cond ((and (= o #x3014) (= size 4)) (aref *cmd-status* n))
-        ((and (= o #x3104) (= size 4)) #x80000008)                       ; empty, eight free entries
-        ((and (= o #x3204) (= size 4)) (aref *qtype* n))
-        ((and (= o #x321C) (= size 4)) (aref *qmask* n))
-        ((and (= o #x322C) (= size 4)) (aref *qmask* n))                  ; each group of the mask complete
-        ((and (= o #x4004) (= size 4))
-         (setf (aref *out-full* n) 0)
-         (aref *out-mbox* n))
-        ((and (= o #x400C) (= size 4)) 0)
-        ((and (= o #x4014) (= size 4)) (mbox-stat n))
-        ((and (= o #x401C) (= size 4)) (aref *runcntl* n))
-        ((and (= o #x4024) (= size 4)) (aref *status* n))
-        ((and (= o #x4034) (= size 4)) (aref *npc* n))
-        ((and (= o #x1400C) (= size 4)) (aref *sig1* n))
-        ((and (= o #x1C00C) (= size 4)) (aref *sig2* n))
-        (t (unassigned (+ +be-base+ (* n #x80000) #x40000 o) size 0 0) 0)))
-
-(defun ps-write (n o size v)
-  (declare (type u32 n o size) (type u64 v))
-  (let ((w (ldb (byte 32 0) v)))
-    (declare (type u32 w))
-    (cond ((and (= o #x3004) (= size 4)) (setf (aref *lsa* n) w))
-          ((and (= o #x3008) (= size 8)) (setf (aref *eah* n) (ldb (byte 32 32) v) (aref *eal* n) w))
-          ((and (= o #x3008) (= size 4)) (setf (aref *eah* n) w))
-          ((and (= o #x300C) (= size 4)) (setf (aref *eal* n) w))
-          ((and (= o #x3010) (= size 4)) (setf (aref *size-tag* n) w))
-          ((and (= o #x3014) (= size 4)) (setf (aref *class-cmd* n) w) (spe-dma n))
-          ((and (= o #x3204) (= size 4)) (setf (aref *qtype* n) w))
-          ((and (= o #x321C) (= size 4)) (setf (aref *qmask* n) w))
-          ((and (= o #x400C) (= size 4)) (in-mbox-put n w) (sciso-mbox n))
-          ((and (= o #x401C) (= size 4)) (spe-run n w))
-          ((and (= o #x4034) (= size 4)) (setf (aref *npc* n) w))
-          ((and (= o #x1400C) (= size 4)) (setf (aref *sig1* n) w))
-          ((and (= o #x1C00C) (= size 4)) (setf (aref *sig2* n) w))
-          (t (unassigned (+ +be-base+ (* n #x80000) #x40000 o) size 1 v))))
-  nil)
+(defun out-intr-take (n)
+  "SPE N's outbound interrupt mailbox, read: it is empty then"
+  (declare (type u32 n))
+  (setf (aref *oi-full* n) 0)
+  (aref *oi-mbox* n))
 
 (defconstant +cntl-sc+ #x1)                ; MFC_CNTL, LSB-0
 (defconstant +cntl-sm+ #x10)
@@ -409,42 +430,61 @@
   (when (/= (logand v +cntl-r+) 0) (mfc-restart n))
   nil)
 
-(defun mslb-write (n o v)
-  "the MFC SLB's registers, privilege 2 x'1108' to x'1128' ([CBEARCH] 14.2, [CBEREG] 3.3.1)"
+;;; what the devices have no name for: privilege 2 and 1 keep it, in 8 bytes, and name its first write
+
+(defun p2-named (n o v)
   (declare (type u32 n o) (type u64 v))
-  (let ((e (+ (* n 8) (aref *mslb-i* n))))
-    (declare (type u32 e))
-    (cond ((= o #x1108) (setf (aref *mslb-i* n) (ldb (byte 3 0) v)))
-          ((= o #x1110) (setf (aref *mslb-e* e) (logand v #xFFFFFFFFF8000000)))
-          ((= o #x1118) (setf (aref *mslb-v* e) (logand v #x0001FFFFFFFFFF90)))
-          ((= o #x1120) (dotimes (i 8)
-                          (when (= (ash (aref *mslb-e* (+ (* n 8) i)) -28) (ash v -28))
-                            (setf (aref *mslb-e* (+ (* n 8) i)) 0))))
-          (t (dotimes (i 8) (setf (aref *mslb-e* (+ (* n 8) i)) 0)))))
+  (let ((i (+ (* n +p2-words+) (ash o -3))))
+    (declare (type u32 i))
+    (when (= (aref *p2-named* i) 0)
+      (setf (aref *p2-named* i) 1)
+      (say 2 "ps3: spe " (udec n) ": privilege 2 " (hex o 4) " := " (hex v 16) ", kept (its effect is not described)")))
   nil)
 
-(defun p2-read (n o size)
-  (declare (type u32 n o size))
-  (cond ((and (= o #x3000) (= size 8)) (logior (aref *mfc-cntl* n) +cntl-q+))
-        ((and (= o #x1108) (= size 8)) (aref *mslb-i* n))
-        ((and (= o #x1110) (= size 8)) (aref *mslb-e* (+ (* n 8) (aref *mslb-i* n))))
-        ((and (= o #x1118) (= size 8)) (aref *mslb-v* (+ (* n 8) (aref *mslb-i* n))))
-        ((and (= o #x4000) (= size 8)) (setf (aref *oi-full* n) 0) (aref *oi-mbox* n))
-        ((and (= o #x4004) (= size 4)) (setf (aref *oi-full* n) 0) (aref *oi-mbox* n))
-        ((and (= size 8) (< o (* 8 +p2-words+))) (aref *p2* (+ (* n +p2-words+) (ash o -3))))
-        (t (unassigned (+ +be-base+ (* n #x80000) #x60000 o) size 0 0) 0)))
+(defun p1-named (n o v)
+  (declare (type u32 n o) (type u64 v))
+  (let ((i (+ (* n +p1-words+) (ash o -3))))
+    (declare (type u32 i))
+    (when (= (aref *p1-named* i) 0)
+      (setf (aref *p1-named* i) 1)
+      (say 2 "ps3: spe " (udec n) ": privilege 1 " (hex o 4) " := " (hex v 16) ", kept (its effect is not described)")))
+  nil)
 
-(defun p2-write (n o size v)
-  (declare (type u32 n o size) (type u64 v))
-  (cond ((and (= o #x3000) (= size 8)) (mfc-cntl-write n v))
-        ((and (>= o #x1108) (<= o #x1128) (= (logand o 7) 0) (= size 8)) (mslb-write n o v))
-        ((and (= size 8) (< o (* 8 +p2-words+)) (/= o #x4000))
-         (let ((i (+ (* n +p2-words+) (ash o -3))))
-           (when (= (aref *p2-named* i) 0)
-             (setf (aref *p2-named* i) 1)
-             (say 2 "ps3: spe " (udec n) ": privilege 2 " (hex o 4) " := " (hex v 16) ", kept (its effect is not described)"))
-           (setf (aref *p2* i) v)))
-        (t (unassigned (+ +be-base+ (* n #x80000) #x60000 o) size 1 v)))
+(defun p2-kept (off size)
+  "1 when SIZE bytes at OFF of the SPEs' areas are 8 bytes of a privilege 2 area that keeps them"
+  (declare (type u32 off size))
+  (let ((o (ldb (byte 19 0) off)))
+    (declare (type u32 o))
+    (if (and (= size 8) (>= o #x60000) (< o (+ #x60000 (* 8 +p2-words+)))) 1 0)))
+
+(defun spe-rest-read (off size)
+  (declare (type u32 off size))
+  (if (= (p2-kept off size) 1)
+      (aref *p2* (+ (* (ash off -19) +p2-words+) (ash (ldb (byte 17 0) off) -3)))
+      (progn (unassigned (+ +be-base+ off) size 0 0) 0)))
+
+(defun spe-rest-write (off size v)
+  (declare (type u32 off size) (type u64 v))
+  (if (= (p2-kept off size) 1)
+      (let ((n (ash off -19)) (o (ldb (byte 17 0) off)))
+        (declare (type u32 n o))
+        (p2-named n o v)
+        (setf (aref *p2* (+ (* n +p2-words+) (ash o -3))) v))
+      (unassigned (+ +be-base+ off) size 1 v))
+  nil)
+
+(defun p1-rest-read (off size)
+  (declare (type u32 off size))
+  (if (= size 8)
+      (aref *p1* (ash off -3))
+      (progn (unassigned (+ +p1-base+ off) size 0 0) 0)))
+
+(defun p1-rest-write (off size v)
+  (declare (type u32 off size) (type u64 v))
+  (if (= size 8)
+      (progn (p1-named (ash off -13) (ldb (byte 13 0) off) v)
+             (setf (aref *p1* (ash off -3)) v))
+      (unassigned (+ +p1-base+ off) size 1 v))
   nil)
 
 ;; An MFC's interrupts ([CBEHB] 9.8): a condition sets its bit in INT_Stat_classN (P1 x'140' + 8N) whether
@@ -463,56 +503,37 @@
 (defun mfc-int-raise (n class bits)
   "conditions BITS of class CLASS on SPE N: recorded, and the packet sent for a newly set enabled bit"
   (declare (type u32 n class) (type u64 bits))
-  (let* ((base (* n +p1-words+))
-         (si (+ base (ash (+ #x140 (* 8 class)) -3)))
-         (new (logand bits (lognot (aref *p1* si)) (aref *p1* (+ base (ash (+ #x100 (* 8 class)) -3)))))
-         (route (aref *p1* (+ base (ash #x180 -3))))
+  (let* ((k (+ (* 3 n) class))
+         (new (logand bits (lognot (devreg spe-p1 int-stat k)) (devreg spe-p1 int-mask k)))
+         (route (devreg spe-p1 int-route n))
          (sh (- 60 (* 16 class))))
-    (declare (type u32 base si sh) (type u64 new route))
-    (setf (aref *p1* si) (logior (aref *p1* si) bits))
+    (declare (type u32 k sh) (type u64 new route))
+    (setf (devreg spe-p1 int-stat k) (logior (devreg spe-p1 int-stat k) bits))
     (unless (= new 0)
       (iic-send (ldb (byte 8 (- sh 12)) route) (ldb (byte 4 sh) route) class (spe-isrc n))))
   nil)
 
-(defun p1-read (n o size)
-  (declare (type u32 n o size))
-  (if (= size 8)
-      (aref *p1* (+ (* n +p1-words+) (ash o -3)))
-      (progn (unassigned (+ +p1-base+ (* n #x2000) o) size 0 0) 0)))
-
-(defun p1-write (n o size v)
-  (declare (type u32 n o size) (type u64 v))
-  (if (= size 8)
-      (let ((i (+ (* n +p1-words+) (ash o -3))))
-        (if (or (= o #x140) (= o #x148) (= o #x150))
-            (setf (aref *p1* i) (logand (aref *p1* i) (lognot v)))   ; INT_Stat: a 1 resets the bit
-            (progn
-              (when (= (aref *p1-named* i) 0)
-                (setf (aref *p1-named* i) 1)
-                (say 2 "ps3: spe " (udec n) ": privilege 1 " (hex o 4) " := " (hex v 16) ", kept (its effect is not described)"))
-              (setf (aref *p1* i) v))))
-      (unassigned (+ +p1-base+ (* n #x2000) o) size 1 v))
-  nil)
+(define-device-access spe :read spe-register :write spe-set-register)
+(define-device-access spe-p1)
 
 (defun spe-read (pa size)
   (declare (type u64 pa) (type u32 size))
   (if (= (spe-p pa) 2)
-      (let ((off (- pa +p1-base+)))
-        (p1-read (ldb (byte 3 13) off) (ldb (byte 13 0) off) size))
-      (let* ((off (- pa +be-base+)) (n (ldb (byte 3 19) off)) (o (ldb (byte 19 0) off)))
-        (cond ((< o #x40000) (ls-read n o size))
-              ((< o #x60000) (ps-read n (- o #x40000) size))
-              (t (p2-read n (- o #x60000) size))))))
+      (spe-p1-read (wrap 32 (- pa +p1-base+)) size)
+      (let ((off (wrap 32 (- pa +be-base+))))
+        (declare (type u32 off))
+        (if (< (ldb (byte 19 0) off) +ls-size+)
+            (ls-read (ash off -19) (ldb (byte 19 0) off) size)
+            (spe-register off size)))))
 
 (defun spe-write (pa size v)
   (declare (type u64 pa v) (type u32 size))
   (if (= (spe-p pa) 2)
-      (let ((off (- pa +p1-base+)))
-        (p1-write (ldb (byte 3 13) off) (ldb (byte 13 0) off) size v))
-      (let* ((off (- pa +be-base+)) (n (ldb (byte 3 19) off)) (o (ldb (byte 19 0) off)))
-        (cond ((< o #x40000)
-               (ls-write n o size v)
-               (when (and (= o +go-lsa+) (/= (logand (aref *status* n) +st-is+) 0)) (isolate-go n)))
-              ((< o #x60000) (ps-write n (- o #x40000) size v))
-              (t (p2-write n (- o #x60000) size v)))))
+      (spe-p1-write (wrap 32 (- pa +p1-base+)) size v)
+      (let* ((off (wrap 32 (- pa +be-base+))) (n (ash off -19)) (o (ldb (byte 19 0) off)))
+        (declare (type u32 off n o))
+        (if (< o +ls-size+)
+            (progn (ls-write n o size v)
+                   (when (and (= o +go-lsa+) (/= (logand (aref *status* n) +st-is+) 0)) (isolate-go n)))
+            (spe-set-register off size v))))
   nil)
