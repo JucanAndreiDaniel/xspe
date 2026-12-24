@@ -45,7 +45,7 @@ if(SPU)
     xspe_lv2_generate(${OUT}/${NAME}code.h ${CTIL} "${CTIL_OPTS}" ${SRC} "" "" "${SPU};${CMAKE_CURRENT_LIST_DIR}/${NAME}code.lisp")
 endif()
 xspe_lv2_program(${OUT}/${NAME}.elf ${CTIL} "${CTIL_OPTS}" ${CC} ${LLD} ${SRC}
-    -isystem ${rt}/common/inc -I${rt}/unix -I${rt}/console -I${rt}/common -I${CMAKE_CURRENT_LIST_DIR} -fno-builtin
+    -I${rt}/unix -I${rt}/console -I${rt}/common -I${CMAKE_CURRENT_LIST_DIR} -fno-builtin
     -DCTIL_PREFIX=kit "-DCTIL_ENV_PREFIX=\"KIT_\"" -DCTIL_ONE_THREAD -DCTIL_WINDOW_NO_VULKAN -DCTIL_AUDIO_NONE
     -DCTIL_INPUT_NONE -DCTIL_MEM_WINDOW=0x10000000u ${DEFS}
     -- ${rt}/lv2/lv2.c ${rt}/lv2/lv2rt.c ${more} ${lisp_c} ${CMAKE_CURRENT_LIST_DIR}/${NAME}.c)

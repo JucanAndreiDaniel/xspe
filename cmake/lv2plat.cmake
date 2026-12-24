@@ -141,8 +141,6 @@ function(lv2_program_target t prefix name kit_c lisp_host)
     endif()
     xspe_window_target(${t} ${rt} ${rt} OFF)
     target_include_directories(${t} PRIVATE ${ARGN} ${rt}/lv2 ${rt}/console ${rt}/common ${rt}/unix ${rt}/screen ${rt}/rsx ${XSPE_GEN_DIR})
-    # the C library's headers for a program with none (string.h, math.h)
-    target_include_directories(${t} SYSTEM PRIVATE ${rt}/common/inc)
     # clang passes the link on: ld.lld's own flags behind -Wl
     xspe_lv2_ldflags(ld ${rt}/lv2/lv2.ld)
     list(JOIN ld "," ld)

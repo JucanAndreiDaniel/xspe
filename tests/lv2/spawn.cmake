@@ -16,7 +16,7 @@ foreach(which EBOOT.BIN second.self)
         set(defs -DSECOND)
     endif()
     xspe_lv2_program(${OUT}/${which}.elf ${CTIL} "${CTIL_OPTS}" ${CC} ${LLD} ${SRC}
-        -isystem ${rt}/common/inc -I${rt}/unix -I${rt}/console -I${rt}/common -I${CMAKE_CURRENT_LIST_DIR} -fno-builtin
+        -I${rt}/unix -I${rt}/console -I${rt}/common -I${CMAKE_CURRENT_LIST_DIR} -fno-builtin
         -DCTIL_PREFIX=kit "-DCTIL_ENV_PREFIX=\"KIT_\"" -DCTIL_ONE_THREAD -DCTIL_WINDOW_LV2 -DCTIL_WINDOW_NO_VULKAN
         -DCTIL_AUDIO_NONE -DCTIL_INPUT_NONE -DCTIL_MEM_WINDOW=0x10000000u -DSPAWN_SHOW_MS=100u ${defs}
         -- ${rt}/lv2/lv2.c ${rt}/lv2/lv2rt.c ${rt}/lv2/scrlv2.c ${rt}/window/winlv2.c ${rt}/window/lv2rsx.c

@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # A call of LV2 with another number of arguments than src/os/lv2/svc.lisp declares does not compile, and the compiler names
 # the call; with its own number it does (count.c). And every C file of the LV2 host compiles, the window's too: so each call
-# that one of them makes is declared. A word of memory is no call. Needs no kit and no linker.
+# that one of them makes is declared. They compile with none of the compiler's own headers (-nobuiltininc) but altivec.h,
+# as a clang need not bring the standard ones. A word of memory is no call. Needs no kit and no linker.
 # cmake -DCTIL=<ctil> [-DCTIL_OPTS=@<file>] -DCC=<clang> -DSRC=<source> -DOUT=<dir> -P count.cmake
 cmake_minimum_required(VERSION 3.28)
 include(${SRC}/tools/lv2/lv2prog.cmake)
@@ -22,7 +23,7 @@ elseif(NOT err MATCHES "sys_fs_read takes another number of arguments")
 endif()
 # a word of guest memory is a memcpy of 4 bytes: a load in a program for LV2, never a call
 file(WRITE ${OUT}/word.c "#include <stdint.h>\n#include <string.h>\nuint32_t word(const void *p) { uint32_t v; memcpy(&v, p, 4); return v; }\n")
-execute_process(COMMAND ${CC} ${XSPE_LV2_CFLAGS} -std=c99 -O2 -isystem ${SRC}/tools/ctil/resolute/common/inc -S ${OUT}/word.c -o -
+execute_process(COMMAND ${CC} ${XSPE_LV2_CFLAGS} -std=c99 -O2 -S ${OUT}/word.c -o -
     RESULT_VARIABLE rc OUTPUT_VARIABLE asm ERROR_VARIABLE err)
 if(NOT rc EQUAL 0 OR NOT asm MATCHES "lwz")
     message(FATAL_ERROR "a word that memcpy takes does not compile (${rc}): ${err}${asm}")
@@ -33,9 +34,14 @@ set(rt ${SRC}/tools/ctil/resolute)
 file(WRITE ${OUT}/lv2parts.h "#define CTIL_LV2_PARTS {0u,1u}\n#define CTIL_LV2_CODE_MIB 16\n")
 file(GLOB host ${rt}/lv2/*.c ${rt}/window/*lv2*.c)
 foreach(f ${host})
-    execute_process(COMMAND ${CC} ${XSPE_LV2_CFLAGS} -std=c99 -O2 -Wall -Wextra -Werror -DCTIL_PREFIX=kit
+    file(STRINGS ${f} vectors REGEX "include <altivec.h>")
+    set(own -nobuiltininc)
+    if(vectors)
+        set(own)
+    endif()
+    execute_process(COMMAND ${CC} ${XSPE_LV2_CFLAGS} ${own} -std=c99 -O2 -Wall -Wextra -Werror -DCTIL_PREFIX=kit
             "-DCTIL_ENV_PREFIX=\"KIT_\"" -DCTIL_ONE_THREAD -DCTIL_WINDOW_LV2 -DCTIL_WINDOW_NO_VULKAN -DCTIL_AUDIO_LV2_AUDIO
-            -DCTIL_MEM_WINDOW=0x100000u -fno-builtin -I${rt}/lv2 -I${rt}/console -I${rt}/common -I${rt}/unix -isystem ${rt}/common/inc
+            -DCTIL_MEM_WINDOW=0x100000u -fno-builtin -I${rt}/lv2 -I${rt}/console -I${rt}/common -I${rt}/unix
             -I${OUT} -fsyntax-only ${f}
         RESULT_VARIABLE rc ERROR_VARIABLE err)
     if(NOT rc EQUAL 0)

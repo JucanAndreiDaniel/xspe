@@ -22,7 +22,7 @@ foreach(which menu kit hang)
         list(APPEND defs -DHANG)
     endif()
     xspe_lv2_program(${OUT}/${which}.elf ${CTIL} "${CTIL_OPTS}" ${CC} ${LLD} ${SRC}
-        -isystem ${rt}/common/inc -I${rt}/unix -I${rt}/console -I${rt}/common -I${CMAKE_CURRENT_LIST_DIR} -fno-builtin
+        -I${rt}/unix -I${rt}/console -I${rt}/common -I${CMAKE_CURRENT_LIST_DIR} -fno-builtin
         -DCTIL_PREFIX=kit "-DCTIL_ENV_PREFIX=\"KIT_\"" -DCTIL_ONE_THREAD -DCTIL_WINDOW_NO_VULKAN -DCTIL_AUDIO_NONE
         -DCTIL_INPUT_NONE -DCTIL_MEM_WINDOW=0x10000000u -DCTIL_LV2_LISP_HOST -Wno-unused-variable -Wno-unused-label
         -Wno-unused-parameter -Wno-unused-function -Wno-unused-but-set-variable ${defs}

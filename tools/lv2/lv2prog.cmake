@@ -5,7 +5,8 @@
 # takes -mcpu=ppc-cell-be and then ignores it), and the 970 has its instructions, VMX included. The program is a
 # static ELF at the addresses of tools/ctil/resolute/lv2/lv2.ld, whose entry is start.c's. ld.lld links it, which
 # takes ELFv1 objects too but branches to their descriptors (tools/ctil/resolute/lv2/lv2sc.h). No header of the
-# building system's C library is read (-nostdlibinc): they are another machine's.
+# building system's C library is read (-nostdlibinc): they are another machine's. The standard ones are the source's own
+# (tools/ctil/resolute/common/inc), stdint.h and stddef.h too: a clang need not bring them (FreeBSD's has none).
 #   XSPE_LV2_CFLAGS             the compile flags
 #   xspe_lv2_ldflags(OUT LD)    ld.lld's own flags, LD the linker script
 #   xspe_lv2_nums(OUT SRC)      the files tools/isagen/buildgen.cmake reads to write lv2nums.h (tools/lv2/lv2nums.lisp)
@@ -19,8 +20,10 @@
 # There is no C library, which __STDC_HOSTED__ 0 says to the files that ask, but not by -ffreestanding: that takes from
 # the compiler what it knows of memcpy, trunc and the others too, and each word of guest memory is a memcpy of 4 bytes,
 # which was then a call that copied byte by byte
+get_filename_component(xspe_lv2_inc ${CMAKE_CURRENT_LIST_DIR}/../ctil/resolute/common/inc ABSOLUTE)
 set(XSPE_LV2_CFLAGS --target=powerpc64-unknown-none-elf -mabi=elfv2 -mcpu=970 -U__STDC_HOSTED__ -D__STDC_HOSTED__=0
-    -Wno-builtin-macro-redefined -fno-pic -fno-stack-protector -ftls-model=local-exec -nostdlibinc)
+    -Wno-builtin-macro-redefined -fno-pic -fno-stack-protector -ftls-model=local-exec -nostdlibinc
+    -isystem ${xspe_lv2_inc})
 
 function(xspe_lv2_ldflags out ld)
     # LV2 maps a program's segments in pages of 64 KiB
