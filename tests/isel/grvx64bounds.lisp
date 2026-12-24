@@ -14,17 +14,20 @@
 (let ((k (gx-jump (gx-f isa.x86::jmp.rel32))))
   (declare (type u32 k))
   (unless (= k +grv-none+) (gxb-fail "gx-jump did not return +grv-none+ at +gx-fix-max+"))
-  (unless (= *gx-why* 3) (gxb-fail "gx-jump did not refuse with reason 3"))
-  (gx-land k))
-(host-write-string "jump-land-limit ok")
+  (gx-land k)
+  (unless (= (gx-finish) 0) (gxb-fail "gx-finish took a kernel over +gx-fix-max+"))
+  (unless (= *gx-why* 3) (gxb-fail "gx-finish did not refuse with reason 3")))
+(setq *grvx64-why* *gx-why*)
+(host-write-string "jump-land-limit ok:")
+(grvx64-why-say)
 (host-newline)
 
 ;; 2. End-to-end compile with >= +gx-fix-max+ fixups followed by a callout (the pattern hit by random flow shaders).
 (grv-reset)
 (let ((s (grv "state0")) (acc (grv "input" :imm 0)))
   (declare (type u32 s acc))
-  ;; 1040 distinct constants loaded via gx-load each allocate one fixup in *gx-fix-to* (< 16 KiB code).
-  (dotimes (i 1040)
+  ;; distinct constants loaded via gx-load each allocate one fixup in *gx-fix-to* (their code < +gx-code-max+).
+  (dotimes (i (+ +gx-fix-max+ 16))
     (setq acc (grv "xor" acc (grv "const" :imm (+ #x10000001 i)))))
   ;; Followed by a non-plain gamma (calls gx-jump / gx-land) and a callout (calls gx-jump + writes *gx-fix-to*).
   (let ((then (grv-region-open)) (else 0))
@@ -41,7 +44,7 @@
   (declare (type u32 entry))
   (unless (= entry +grv-none+) (gxb-fail "fixup-overflow graph unexpectedly compiled"))
   (unless (= *grvx64-why* 3) (gxb-fail "fixup-overflow graph did not refuse with reason 3"))
-  (unless (= *gx-nfix* +gx-fix-max+) (gxb-fail "fixup-overflow graph did not saturate *gx-nfix*")))
+  (unless (> *gx-nfix* +gx-fix-max+) (gxb-fail "fixup-overflow graph did not exceed +gx-fix-max+")))
 (host-write-string "compile-fixup-limit ok")
 (host-newline)
 
@@ -56,7 +59,7 @@
 (let ((entry (grvx64-compile)))
   (declare (type u32 entry))
   (unless (= entry +grv-none+) (gxb-fail "callout-overflow graph unexpectedly compiled"))
-  (unless (or (= *grvx64-why* 3) (= *grvx64-why* 6)) (gxb-fail "callout-overflow graph gave unexpected reason"))
+  (unless (= *grvx64-why* 6) (gxb-fail "callout-overflow graph did not refuse with reason 6"))
   (unless (> *gx-ncall* +gx-calls-max+) (gxb-fail "callout-overflow graph did not exceed +gx-calls-max+")))
 (host-write-string "compile-callout-limit ok")
 (host-newline)

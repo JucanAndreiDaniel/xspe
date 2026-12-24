@@ -70,18 +70,18 @@ program 68 (flow): VP-RUN's
 program 69 (flow): VP-RUN's
 program 70 (flow): VP-RUN's
 program 71 (flow): VP-RUN's
-program 72 (random flow) the back end refused, why 3
+program 72 (random flow): VP-RUN's
 program 73 (random flow): VP-RUN's
-program 74 (random flow) the back end refused, why 3
-program 75 (random flow) the back end refused, why 3
+program 74 (random flow): VP-RUN's
+program 75 (random flow): VP-RUN's
 program 76 (random flow): VP-RUN's
 program 77 (random flow): VP-RUN's
 program 78 (random flow): VP-RUN's
 program 79 (random flow): VP-RUN's
 program 80 (random flow): VP-RUN's
-program 81 (random flow) the back end refused, why 3
+program 81 (random flow): VP-RUN's
 program 82 (random flow): VP-RUN's
-program 83 (random flow) the back end refused, why 3
+program 83 (random flow): VP-RUN's
 program 84 (random flow): VP-RUN's
 program 85 (random flow): VP-RUN's
 program 86 (random flow): VP-RUN's
@@ -92,12 +92,12 @@ program 90 (random flow): VP-RUN's
 program 91 (random flow): VP-RUN's
 program 92 (random flow): VP-RUN's
 program 93 (random flow): VP-RUN's
-program 94 (random flow) the back end refused, why 3
-program 95 (random flow) the back end refused, why 3
+program 94 (random flow): VP-RUN's
+program 95 (random flow) the back end refused: more slots than the frame's 768
 program 96 (random flow): VP-RUN's
 program 97 (random flow): VP-RUN's
 program 98 (random flow): VP-RUN's
 program 99 (random flow): VP-RUN's
 program 100 (random flow): VP-RUN's
 program 101 (random flow): VP-RUN's
-lanes 2280, programs refused 7, wrong 0
+lanes 2424, programs refused 1, wrong 0

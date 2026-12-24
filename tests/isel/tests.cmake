@@ -644,7 +644,7 @@ if(XSPE_ISEL_X86 AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
     xspe_lower_run(isel_grvx64 isel_grvx64 GOLDEN ${grvx64_golden} ${XSPE_CORE} ${grvx64_x86} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp
         ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp
         ${PROJECT_SOURCE_DIR}/src/isel/x86class.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvx64.lisp ${grvx64_test_plans}
-        ${CMAKE_CURRENT_LIST_DIR}/grvx64.lisp NO_ECL)
+        ${CMAKE_CURRENT_LIST_DIR}/grvx64why.lisp ${CMAKE_CURRENT_LIST_DIR}/grvx64.lisp NO_ECL)
     set(grvx64_unsafe_golden ${XSPE_GOLDEN_DIR}/isel_grvx64_unsafe.out)
     if(EXISTS ${XSPE_GOLDEN_DIR}/isel_grvx64_unsafe.${XSPE_CPU_LEVEL}.out)
         set(grvx64_unsafe_golden ${XSPE_GOLDEN_DIR}/isel_grvx64_unsafe.${XSPE_CPU_LEVEL}.out)
@@ -656,18 +656,14 @@ if(XSPE_ISEL_X86 AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
     xspe_eval_test(isel_grvx64_bounds ${XSPE_CORE} ${grvx64_x86} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp
         ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp
         ${PROJECT_SOURCE_DIR}/src/isel/x86class.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvx64.lisp ${grvx64_test_plans}
-        ${CMAKE_CURRENT_LIST_DIR}/grvx64bounds.lisp)
+        ${CMAKE_CURRENT_LIST_DIR}/grvx64why.lisp ${CMAKE_CURRENT_LIST_DIR}/grvx64bounds.lisp)
     # RSX vertex programs as graphs (src/isel/rsxgrv.lisp) through the CPU back end, eight lanes a call, against
     # VP-RUN word for word: operations, address registers, random programs, loops, calls, the stack, the limit.
-    # Oversized flow/random-flow graphs refuse with code size (reason 3); per-level golden when a level differs.
-    set(rsxgrv_vp_golden ${XSPE_GOLDEN_DIR}/isel_rsxgrv_vp.out)
-    if(EXISTS ${XSPE_GOLDEN_DIR}/isel_rsxgrv_vp.${XSPE_CPU_LEVEL}.out)
-        set(rsxgrv_vp_golden ${XSPE_GOLDEN_DIR}/isel_rsxgrv_vp.${XSPE_CPU_LEVEL}.out)
-    endif()
-    xspe_lower_run(isel_rsxgrv_vp isel_rsxgrv_vp GOLDEN ${rsxgrv_vp_golden} ${XSPE_CORE} ${XSPE_X86_BUILD} ${XSPE_RSX} ${XSPE_ISEL_CORE}
+    # One random flow keeps more values than the frame has slots: refused, at every x86-64 level.
+    xspe_lower_run(isel_rsxgrv_vp isel_rsxgrv_vp ${XSPE_CORE} ${XSPE_X86_BUILD} ${XSPE_RSX} ${XSPE_ISEL_CORE}
         ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${PROJECT_SOURCE_DIR}/src/isel/x86class.lisp
         ${PROJECT_SOURCE_DIR}/src/isel/grvx64.lisp ${grvx64_test_plans} ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp
-        ${CMAKE_CURRENT_LIST_DIR}/rsxgrvx64.lisp NO_ECL)
+        ${CMAKE_CURRENT_LIST_DIR}/grvx64why.lisp ${CMAKE_CURRENT_LIST_DIR}/rsxgrvx64.lisp NO_ECL)
 endif()
 # its cost a node, lowered (not a ctest): build the target grv_bench, run build/tests/grv_bench
 add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/grv_bench.c

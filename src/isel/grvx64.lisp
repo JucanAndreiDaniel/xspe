@@ -622,9 +622,10 @@
 
 ;;; ---- run time: the state of one compile
 
-(defconstant +gx-code-max+ 16384)
-(defconstant +gx-pool-max+ 1024)
-(defconstant +gx-fix-max+ 1024)
+(defconstant +gx-code-max+ 262144 "a kernel's buffer, bytes")
+(defconstant +gx-pool-max+ 1024 "its constants, dwords")
+(defconstant +gx-fix-max+ 4096 "its jumps and loads of constants")
+(defconstant +gx-code-end+ (- +gx-code-max+ 32) "a kernel's bytes with its constants: a form at it ends in the buffer")
 (defconstant +gx-slots+ 768 "ymm slots of the frame's spill area")
 (defconstant +gx-slot-exec+ 0 "the lanes that run, a mask (the driver writes it)")
 (defconstant +gx-slot-cover+ 1 "the lanes covered, a mask (the driver writes it)")
@@ -726,17 +727,18 @@
            (gx-mem (isa.x86:x86-form-index ,st) old (gx-vb) ,disp 0 0)
            (gx-unpin-release old)))))
 
-(declaim (type (simple-array u8 (16384)) *gx-code*)
+(declaim (type (simple-array u8 (#.+gx-code-max+)) *gx-code*)
          (type (simple-array u16 (65536)) *gx-home*)
          (type (simple-array u8 (65536)) *gx-node-reg*)
          (type (simple-array u32 (16)) *gx-reg-node* *gx-reg-age*)
          (type (simple-array u8 (16)) *gx-reg-state* *gx-reg-ref*)
          (type (simple-array u32 (768)) *gx-slot-end*)
-         (type (simple-array u32 (1024)) *gx-pool* *gx-fix-at* *gx-fix-to*)
+         (type (simple-array u32 (#.+gx-pool-max+)) *gx-pool*)
+         (type (simple-array u32 (#.+gx-fix-max+)) *gx-fix-at* *gx-fix-to*)
          (type (simple-array u32 (256)) *gx-resume*)
          (type u32 *gx-pc* *gx-mode* *gx-p* *gx-age* *gx-why* *gx-npool* *gx-nfix* *gx-ncall* *gx-exec* *gx-depth*
                *gx-why-kind* *gx-theta-max*))
-(defvar *gx-code* (make-array 16384 :element-type 'u8 :initial-element 0))
+(defvar *gx-code* (make-array +gx-code-max+ :element-type 'u8 :initial-element 0))
 (defvar *gx-home* (make-array 65536 :element-type 'u16 :initial-element 0) "its slot, 0 none yet")
 (defvar *gx-node-reg* (make-array 65536 :element-type 'u8 :initial-element 0) "the register + 1 holding it")
 (defvar *gx-reg-node* (make-array 16 :element-type 'u32 :initial-element 0))
@@ -744,17 +746,17 @@
 (defvar *gx-reg-state* (make-array 16 :element-type 'u8 :initial-element 0) "0 free, 1 a value, 2 a value not in its home, 3 a temporary")
 (defvar *gx-reg-ref* (make-array 16 :element-type 'u8 :initial-element 0) "the plan's references to it")
 (defvar *gx-slot-end* (make-array 768 :element-type 'u32 :initial-element 0) "a slot is taken to this position")
-(defvar *gx-pool* (make-array 1024 :element-type 'u32 :initial-element 0) "the constants after the code")
-(defvar *gx-fix-at* (make-array 1024 :element-type 'u32 :initial-element 0) "a RIP-relative disp32 or a rel32 to patch")
-(defvar *gx-fix-to* (make-array 1024 :element-type 'u32 :initial-element 0)
+(defvar *gx-pool* (make-array +gx-pool-max+ :element-type 'u32 :initial-element 0) "the constants after the code")
+(defvar *gx-fix-at* (make-array +gx-fix-max+ :element-type 'u32 :initial-element 0) "a RIP-relative disp32 or a rel32 to patch")
+(defvar *gx-fix-to* (make-array +gx-fix-max+ :element-type 'u32 :initial-element 0)
   "its target: a pool dword's index | 2^31, or a code position")
 (defvar *gx-resume* (make-array 256 :element-type 'u32 :initial-element 0) "where call out k goes on")
 (defparameter *gx-pc* 0)
 (defparameter *gx-mode* 0 "0 the walk that numbers, 1 the walk that writes")
 (defparameter *gx-p* 0)
 (defparameter *gx-age* 0)
-(defparameter *gx-why* 0 "0, or why: 1 a kind no plan or call out takes, 2 registers, 3 the code's size, 4 the
-  frame's slots, 5 a region too deep, 6 too many call outs, 7 the graph's capacity")
+(defparameter *gx-why* 0 "0, or why: 1 a kind no plan or call out takes, 2 registers, 3 a size over its limit
+  or the code region full, 4 the frame's slots, 5 a region too deep, 6 too many call outs, 7 the graph's capacity")
 (defparameter *gx-why-kind* 0)
 (defparameter *gx-npool* 0)
 (defparameter *gx-nfix* 0)
@@ -770,48 +772,43 @@
 
 (defun gx-refuse (why) (declare (type u32 why)) (when (= *gx-why* 0) (setq *gx-why* why)) nil)
 
-;;; ---- bytes
+;;; ---- bytes: over a limit they are counted on, and GX-FINISH refuses
 
 (defun gx-emit (form reg rm vvvv imm)
   "FORM with registers (walk 1)"
   (declare (type u32 form reg rm vvvv imm))
   (when (= *gx-mode* 1)
-    (if (> *gx-pc* (- +gx-code-max+ 32))
-        (gx-refuse 3)
-        (setq *gx-pc* (isa.x86:x86-emit *gx-code* *gx-pc* form reg rm vvvv imm))))
+    (let ((at (min *gx-pc* +gx-code-end+)))
+      (declare (type u32 at))
+      (setq *gx-pc* (+ *gx-pc* (- (isa.x86:x86-emit *gx-code* at form reg rm vvvv imm) at)))))
   nil)
 
 (defun gx-mem (form reg base disp vvvv imm)
   "FORM with a memory r/m [BASE + DISP] (BASE 16: RIP, DISP patched later)"
   (declare (type u32 form reg base vvvv imm) (type (signed-byte 32) disp))
   (when (= *gx-mode* 1)
-    (if (> *gx-pc* (- +gx-code-max+ 32))
-        (gx-refuse 3)
-        (setq *gx-pc* (isa.x86:x86-emit-mem *gx-code* *gx-pc* form reg base 16 1 disp vvvv imm))))
+    (let ((at (min *gx-pc* +gx-code-end+)))
+      (declare (type u32 at))
+      (setq *gx-pc* (+ *gx-pc* (- (isa.x86:x86-emit-mem *gx-code* at form reg base 16 1 disp vvvv imm) at)))))
   nil)
 
 (defun gx-fix (to)
   "the 4 bytes before *GX-PC* are patched to TO (a rel32 or a RIP-relative disp32: from *GX-PC*)"
   (declare (type u32 to))
   (when (= *gx-mode* 1)
-    (if (>= *gx-nfix* +gx-fix-max+)
-        (gx-refuse 3)
-        (setf (aref *gx-fix-at* *gx-nfix*) *gx-pc* (aref *gx-fix-to* *gx-nfix*) to *gx-nfix* (+ *gx-nfix* 1))))
+    (when (< *gx-nfix* +gx-fix-max+)
+      (setf (aref *gx-fix-at* *gx-nfix*) *gx-pc* (aref *gx-fix-to* *gx-nfix*) to))
+    (setq *gx-nfix* (+ *gx-nfix* 1)))
   nil)
 
 (defun gx-pool-dword (v)
-  "the pool's index of the dword V (one entry a value)"
+  "the pool's index of the dword V (one entry a value; past the pool's end one a load)"
   (declare (type u32 v))
-  (let ((i 0))
-    (declare (type u32 i))
-    (loop
-      (when (>= i *gx-npool*) (return))
-      (when (= (aref *gx-pool* i) v) (return-from gx-pool-dword i))
-      (setq i (+ i 1)))
-    (when (>= *gx-npool* +gx-pool-max+) (gx-refuse 3) (return-from gx-pool-dword 0))
-    (setf (aref *gx-pool* *gx-npool*) v)
-    (setq *gx-npool* (+ *gx-npool* 1))
-    (- *gx-npool* 1)))
+  (dotimes (i (min *gx-npool* +gx-pool-max+))
+    (when (= (aref *gx-pool* i) v) (return-from gx-pool-dword i)))
+  (when (< *gx-npool* +gx-pool-max+) (setf (aref *gx-pool* *gx-npool*) v))
+  (setq *gx-npool* (+ *gx-npool* 1))
+  (- *gx-npool* 1))
 
 (defun gx-frame (i) "the byte offset of the frame's dword I" (declare (type u32 i)) (* 4 i))
 (defun gx-slot (s) "the byte offset of slot S" (declare (type u32 s)) (* 4 (+ +gf-spill+ (* 8 s))))
@@ -1386,14 +1383,15 @@
       (gx-fix exit)
       ;; the call outs' jumps to the exit
       (when (= mode 1)
-        (dotimes (i *gx-nfix*) (when (= (aref *gx-fix-to* i) #xFFFFFFFF) (setf (aref *gx-fix-to* i) exit))))))
+        (dotimes (i (min *gx-nfix* +gx-fix-max+)) (when (= (aref *gx-fix-to* i) #xFFFFFFFF) (setf (aref *gx-fix-to* i) exit))))))
   nil)
 
 (defun gx-finish ()
-  "the pool after the code (32-byte aligned), every fix-up patched -> the code's bytes"
+  "the pool after the code (32-byte aligned), every fix-up patched -> the code's bytes, or 0 refused"
   (let ((at (logand (+ *gx-pc* 31) (lognot 31))))
     (declare (type u32 at))
-    (when (> (+ at (* 4 *gx-npool*)) +gx-code-max+) (gx-refuse 3) (return-from gx-finish 0))
+    (when (or (> (+ at (* 4 *gx-npool*)) +gx-code-end+) (> *gx-nfix* +gx-fix-max+) (> *gx-npool* +gx-pool-max+))
+      (gx-refuse 3) (return-from gx-finish 0))
     (loop (when (>= *gx-pc* at) (return)) (setf (aref *gx-code* *gx-pc*) #xCC) (setq *gx-pc* (+ *gx-pc* 1)))
     (dotimes (i *gx-npool*)
       (let ((v (aref *gx-pool* i)))
@@ -1421,7 +1419,7 @@
 
 (defvar *gx-ref-used* 0 "reference only: the code region's bytes in use")
 
-(defhost host-code-commit-grv ((buf (simple-array u8 (16384))) (len u32)) u32
+(defhost host-code-commit-grv ((buf (simple-array u8 (#.+gx-code-max+))) (len u32)) u32
   (declare (ignore buf))
   (let ((at *gx-ref-used*)) (setq *gx-ref-used* (* 16 (ceiling (+ at len) 16))) at))
 

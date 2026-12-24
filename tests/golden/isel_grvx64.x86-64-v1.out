@@ -60,6 +60,10 @@ h2f ok (a call out)
 fquant16 ok (a call out)
 fpack-unorm8 ok
 funpack-unorm8 ok
+brev ok (a call out)
+ubfe ok (a call out)
+ibfe ok (a call out)
+fceil ok (a call out)
 called out: select ok
 called out: eq ok
 called out: band ok
@@ -69,4 +73,4 @@ graph 2: the interpreter's
 graph 3: the interpreter's
 graph 4: the interpreter's
 fusions ok
-lanes checked 174080, wrong 0
+lanes checked 182272, wrong 0

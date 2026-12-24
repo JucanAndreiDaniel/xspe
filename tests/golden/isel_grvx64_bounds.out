@@ -1,4 +1,4 @@
-jump-land-limit ok
+jump-land-limit ok: jumps and loads of constants 4097 of 4096
 compile-fixup-limit ok
 compile-callout-limit ok
 compile-full-limit ok
