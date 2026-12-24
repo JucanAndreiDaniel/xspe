@@ -1,6 +1,5 @@
 ;;;; i8259.lisp - an 8259A programmable interrupt controller: ICW1-ICW4, OCW1-OCW3, IRR, ISR, IMR, the priorities.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; One chip, from [8259A] (the 8259A datasheet, 231468-003): its two
 ;;;; addresses (A0 0 and 1), the initialization sequence (ICW1, ICW2, ICW3
@@ -109,54 +108,68 @@
     (when (= rotate 1) (setf (i8259-lowest c) n)))
   nil)
 
-(defun i8259-write (c a0 v)
-  "a write of V at address A0 (0, 1)"
-  (declare (type i8259 c) (type u32 a0 v))
-  (cond
-    ((and (= a0 0) (logbitp 4 v))
-     ;; ICW1: the sequence starts; the edge detection, IMR and ISR start over ([8259A], "Initialization")
-     (setf (i8259-icw1 c) v (i8259-icw c) 2 (i8259-imr c) 0 (i8259-isr c) 0 (i8259-irr c) 0 (i8259-lowest c) 7
-           (i8259-read-isr c) 0 (i8259-poll c) 0 (i8259-lines c) 0)
-     (unless (logbitp 0 v) (setf (i8259-icw4 c) 0)))
-    ((= a0 0)
-     (if (logbitp 3 v)
-         ;; OCW3
-         (progn
-           (when (logbitp 1 v) (setf (i8259-read-isr c) (logand v 1)))
-           (when (logbitp 2 v) (setf (i8259-poll c) 1))
-           (when (logbitp 6 v) (dev-refuse c +rf-smm+ "i8259: the special mask mode (OCW3 " (hex v 2) ") is not described")))
-         ;; OCW2
-         (let ((op (ash v -5)) (l (logand v 7)))
-           (declare (type u32 op l))
-           (case op
-             (1 (eoi c (highest c (i8259-isr c)) 0))
-             (3 (eoi c l 0))
-             (5 (eoi c (highest c (i8259-isr c)) 1))
-             (7 (eoi c l 1))
-             (4 (setf (i8259-rotate-aeoi c) 1))
-             (0 (setf (i8259-rotate-aeoi c) 0))
-             (6 (setf (i8259-lowest c) l))
-             (otherwise nil)))))
-    (t
-     (case (i8259-icw c)
-       (2 (setf (i8259-base c) v
-                (i8259-icw c) (cond ((not (logbitp 1 (i8259-icw1 c))) 3) ((logbitp 0 (i8259-icw1 c)) 4) (t 0))))
-       (3 (setf (i8259-icw c) (if (logbitp 0 (i8259-icw1 c)) 4 0)))
-       (4 (setf (i8259-icw4 c) v (i8259-icw c) 0)
-          (unless (logbitp 0 v) (dev-refuse c +rf-8080+ "i8259: the 8080/8085 mode (ICW4 " (hex v 2) ") is not described"))
-          (when (logbitp 4 v) (dev-refuse c +rf-sfnm+ "i8259: the special fully nested mode (ICW4 " (hex v 2) ") is not described")))
-       (otherwise (setf (i8259-imr c) (wrap 8 v))))))
+;;; ---- the command words ----------------------------------------------------------------------------
+
+(defun icw1 (c v)
+  "ICW1: the sequence starts; the edge detection, IMR and ISR start over ([8259A], \"Initialization\")"
+  (declare (type i8259 c) (type u8 v))
+  (setf (i8259-icw1 c) v (i8259-icw c) 2 (i8259-imr c) 0 (i8259-isr c) 0 (i8259-irr c) 0 (i8259-lowest c) 7
+        (i8259-read-isr c) 0 (i8259-poll c) 0 (i8259-lines c) 0)
+  (unless (logbitp 0 v) (setf (i8259-icw4 c) 0))
   nil)
 
-(defun i8259-read (c a0)
-  "a read at address A0 (0, 1)"
-  (declare (type i8259 c) (type u32 a0))
-  (cond ((= (i8259-poll c) 1)
-         ;; the poll word: bit 7 a request, bits 2:0 its input; it acknowledges it ([8259A], "The Poll Command")
-         (setf (i8259-poll c) 0)
-         (let ((n (i8259-pending c)))
-           (declare (type (signed-byte 32) n))
-           (if (< n 0) 0 (progn (i8259-ack c n) (logior #x80 n)))))
-        ((= a0 1) (i8259-imr c))
-        ((= (i8259-read-isr c) 1) (i8259-isr c))
-        (t (i8259-irr c))))
+(defun ocw2 (c v)
+  "the end of interrupt and the rotations: bits 7..5 the operation, 2..0 the input"
+  (declare (type i8259 c) (type u8 v))
+  (let ((op (ash v -5)) (l (logand v 7)))
+    (declare (type u32 op l))
+    (case op
+      (1 (eoi c (highest c (i8259-isr c)) 0))
+      (3 (eoi c l 0))
+      (5 (eoi c (highest c (i8259-isr c)) 1))
+      (7 (eoi c l 1))
+      (4 (setf (i8259-rotate-aeoi c) 1))
+      (0 (setf (i8259-rotate-aeoi c) 0))
+      (6 (setf (i8259-lowest c) l))
+      (otherwise nil)))
+  nil)
+
+(defun ocw3 (c v)
+  "the register read, the poll, the special mask mode"
+  (declare (type i8259 c) (type u8 v))
+  (when (logbitp 1 v) (setf (i8259-read-isr c) (logand v 1)))
+  (when (logbitp 2 v) (setf (i8259-poll c) 1))
+  (when (logbitp 6 v) (dev-refuse c +rf-smm+ "i8259: the special mask mode (OCW3 " (hex v 2) ") is not described"))
+  nil)
+
+(defun i8259-poll-word (c)
+  "bit 7 a request, bits 2:0 its input; the read acknowledges it ([8259A], \"The Poll Command\")"
+  (declare (type i8259 c))
+  (setf (i8259-poll c) 0)
+  (let ((n (i8259-pending c)))
+    (declare (type (signed-byte 32) n))
+    (if (< n 0) 0 (progn (i8259-ack c n) (logior #x80 n)))))
+
+;;; ---- the two addresses ----------------------------------------------------------------------------
+
+(defdevice i8259 :size 2 :width 8 :state (i8259 c :declared t))
+;; A0 0: a command word by the bits 4 and 3 of the value; a read gives the poll word once after OCW3 asked
+(defdevreg i8259 command 0 :access :wo :keep 0
+  :write ((cond ((logbitp 4 v) (icw1 c v))
+                ((logbitp 3 v) (ocw3 c v))
+                (t (ocw2 c v)))))
+(defdevreg i8259 poll-at-0 0 :access :ro :when (= (i8259-poll c) 1) :read (i8259-poll-word c) :read-acts t)
+(defdevreg i8259 isr 0 :access :ro :when (= (i8259-read-isr c) 1))
+(defdevreg i8259 irr 0 :access :ro)
+;; A0 1: the initialization words that are due, else OCW1, the mask
+(defdevreg i8259 base 1 :access :wo :when (= (i8259-icw c) 2)
+  :write ((setf (i8259-icw c) (cond ((not (logbitp 1 (i8259-icw1 c))) 3) ((logbitp 0 (i8259-icw1 c)) 4) (t 0)))))
+(defdevreg i8259 icw3 1 :access :wo :keep 0 :when (= (i8259-icw c) 3)
+  :write ((setf (i8259-icw c) (if (logbitp 0 (i8259-icw1 c)) 4 0))))
+(defdevreg i8259 icw4 1 :access :wo :when (= (i8259-icw c) 4)
+  :write ((setf (i8259-icw c) 0)
+          (unless (logbitp 0 v) (dev-refuse c +rf-8080+ "i8259: the 8080/8085 mode (ICW4 " (hex v 2) ") is not described"))
+          (when (logbitp 4 v) (dev-refuse c +rf-sfnm+ "i8259: the special fully nested mode (ICW4 " (hex v 2) ") is not described"))))
+(defdevreg i8259 poll-at-1 1 :access :ro :when (= (i8259-poll c) 1) :read (i8259-poll-word c) :read-acts t)
+(defdevreg i8259 imr 1)
+(define-device-access i8259)
