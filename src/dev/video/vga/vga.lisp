@@ -1,6 +1,5 @@
 ;;;; vga.lisp - a standard VGA: its registers, its memory window, the Bochs VBE (DISPI) registers.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; The VGA of [QEMU-PC] (hw/display/vga.c, read for facts), its video
 ;;;; memory in the flat space at an address the machine gives (VGA-SET-VRAM; 16 MiB in QEMU's std VGA):
@@ -208,44 +207,90 @@
       (setf (cr v 9) (logand (cr v 9) #x60))))
   nil)
 
-(defun vbe-read (v)
-  "the VBE data register at the index"
-  (declare (type vga v))
-  (let ((i (vga-vbei v)))
-    (declare (type u32 i))
-    (cond ((< i +vbe-nb+)
-           (if (logbitp 1 (vbe v +vbe-enable+))
-               (case i (1 +vbe-max-x+) (2 +vbe-max-y+) (3 32) (t (vbe v i)))
-               (vbe v i)))
-          ((= i +vbe-nb+) (ash (vga-vsize v) -16))
-          (t 0))))
-
-(defun vbe-write (v val)
-  "the VBE data register at the index written VAL (16 bits)"
-  (declare (type vga v) (type u32 val))
-  (let ((i (vga-vbei v)) (x (logand val #xFFFF)))
-    (declare (type u32 i x))
-    (case i
-      (0 (when (and (>= x #xB0C0) (<= x #xB0C5)) (setf (vbe v 0) x)))
-      ((1 2 3 6 8 9) (setf (vbe v i) x) (vbe-fixup v) (vbe-legacy v))
-      (5 (setq x (logand x (- (ash (vga-vsize v) -16) 1)))
-         (setf (vbe v 5) x (vga-bank v) (ash x 16)))
-      (4 (if (and (logbitp 0 x) (not (vga-vbe-p v)))
-             (progn
-               (setf (vbe v +vbe-virt-w+) 0 (vbe v +vbe-x-off+) 0 (vbe v +vbe-y-off+) 0
-                     (vbe v +vbe-enable+) (logior (vbe v +vbe-enable+) 1))
-               (vbe-fixup v)
-               (vbe-legacy v)
-               (unless (logbitp 7 x)                                       ; clear the screen
-                 (let ((n (* (vbe v +vbe-yres+) (vga-vline v))))
-                   (declare (type u32 n))
-                   (dotimes (k (ash n -2)) (mem-write 32 (+ (vga-vram v) (* k 4)) 0 :le)))))
-             (setf (vga-bank v) 0))
-         (setf (vga-dac8 v) (if (logbitp 5 x) 1 0)
-               (vbe v +vbe-enable+) x))))
+(defun vbe-on (d v)
+  "VBE switched on by V, the ENABLE word: the mode's registers, and the screen cleared unless bit 7 is set"
+  (declare (type vga d) (type u32 v))
+  (setf (vbe d +vbe-virt-w+) 0 (vbe d +vbe-x-off+) 0 (vbe d +vbe-y-off+) 0)
+  (vbe-fixup d)
+  (vbe-legacy d)
+  (unless (logbitp 7 v)
+    (let ((n (* (vbe d +vbe-yres+) (vga-vline d))))
+      (declare (type u32 n))
+      (dotimes (k (ash n -2)) (mem-write 32 (+ (vga-vram d) (* k 4)) 0 :le))))
   nil)
 
-;;; ---- the registers -------------------------------------------------------------------------
+(defmacro vbe-or-most (register most)
+  "a register, or while GETCAPS is set the MOST that it takes"
+  `(if (logbitp 1 (vbe d +vbe-enable+)) ,most (vbe d ,register)))
+
+;; the VBE registers, 16 bits each, at twice their index
+(defdevice vga-vbe :size #x20000 :width 16 :state (vga d :declared t))
+(defdevreg vga-vbe id 0 :keep 0 :read (vbe d +vbe-id+) :write ((when (<= #xB0C0 v #xB0C5) (setf (vbe d +vbe-id+) v))))
+(defdevreg vga-vbe xres 2 :place (vbe d +vbe-xres+) :read (vbe-or-most +vbe-xres+ +vbe-max-x+) :write ((vbe-fixup d) (vbe-legacy d)))
+(defdevreg vga-vbe yres 4 :place (vbe d +vbe-yres+) :read (vbe-or-most +vbe-yres+ +vbe-max-y+) :write ((vbe-fixup d) (vbe-legacy d)))
+(defdevreg vga-vbe bpp 6 :place (vbe d +vbe-bpp+) :read (vbe-or-most +vbe-bpp+ 32) :write ((vbe-fixup d) (vbe-legacy d)))
+(defdevreg vga-vbe enable 8 :place (vbe d +vbe-enable+)
+  :write ((if (and (logbitp 0 v) (not (logbitp 0 old))) (vbe-on d v) (setf (vga-bank d) 0))
+          (setf (vga-dac8 d) (ldb (byte 1 5) v))))
+(defdevreg vga-vbe bank 10 :place (vbe d +vbe-bank+)
+  :write ((let ((b (logand v (- (ash (vga-vsize d) -16) 1)))) (setf (vbe d +vbe-bank+) b (vga-bank d) (ash b 16)))))
+(defdevreg vga-vbe virt-width 12 :place (vbe d +vbe-virt-w+) :write ((vbe-fixup d) (vbe-legacy d)))
+(defdevreg vga-vbe virt-height 14 :access :ro :place (vbe d +vbe-virt-h+))
+(defdevreg vga-vbe x-offset 16 :place (vbe d +vbe-x-off+) :write ((vbe-fixup d) (vbe-legacy d)))
+(defdevreg vga-vbe y-offset 18 :place (vbe d +vbe-y-off+) :write ((vbe-fixup d) (vbe-legacy d)))
+(defdevreg vga-vbe memory-64k 20 :access :ro :read (ash (vga-vsize d) -16))
+(define-device-access vga-vbe :read vbe-get :write vbe-set)
+
+(defun vbe-read (v) (declare (type vga v)) (vbe-get v (* 2 (vga-vbei v))))
+(defun vbe-write (v val) (declare (type vga v) (type u32 val)) (vbe-set v (* 2 (vga-vbei v)) (logand val #xFFFF)))
+
+;;; ---- the registers behind an index -----------------------------------------------------------
+
+;; the Sequencer, by QEMU's masks
+(defdevice vga-sr :size 8 :width 8 :state (vga d :declared t))
+(defdevreg vga-sr reset 0 :place (rf d +sr+) :keep #x03)
+(defdevreg vga-sr clocking-mode 1 :place (rf d (+ +sr+ 1)) :keep #x3D)
+(defdevreg vga-sr map-mask 2 :place (rf d (+ +sr+ 2)) :keep #x0F)
+(defdevreg vga-sr character-map 3 :place (rf d (+ +sr+ 3)) :keep #x3F)
+(defdevreg vga-sr memory-mode 4 :place (rf d (+ +sr+ 4)) :keep #x0E)
+(defdevreg vga-sr sr7 7 :place (rf d (+ +sr+ 7)))
+(define-device-access vga-sr)
+
+;; the Graphics Controller; an enabled VBE mode keeps its bits through every write
+(defdevice vga-gr :size 16 :width 8 :state (vga d :declared t) :rest-write ((vbe-legacy d)))
+(defdevreg vga-gr set-reset 0 :place (gr d 0) :keep #x0F :write ((vbe-legacy d)))
+(defdevreg vga-gr enable-set-reset 1 :place (gr d 1) :keep #x0F :write ((vbe-legacy d)))
+(defdevreg vga-gr color-compare 2 :place (gr d 2) :keep #x0F :write ((vbe-legacy d)))
+(defdevreg vga-gr data-rotate 3 :place (gr d 3) :keep #x1F :write ((vbe-legacy d)))
+(defdevreg vga-gr read-map 4 :place (gr d 4) :keep #x03 :write ((vbe-legacy d)))
+(defdevreg vga-gr mode 5 :place (gr d 5) :keep #x7B :write ((vbe-legacy d)))
+(defdevreg vga-gr miscellaneous 6 :place (gr d 6) :keep #x0F :write ((vbe-legacy d)))
+(defdevreg vga-gr color-dont-care 7 :place (gr d 7) :keep #x0F :write ((vbe-legacy d)))
+(defdevreg vga-gr bit-mask 8 :place (gr d 8) :write ((vbe-legacy d)))
+(define-device-access vga-gr)
+
+;; the Attribute Controller
+(defdevice vga-ar :size 32 :width 8 :state (vga d :declared t))
+(defdevreg vga-ar palette (0 :count 16) :place (ar d i) :keep #x3F)
+(defdevreg vga-ar mode-control #x10 :place (ar d #x10) :keep #xEF)
+(defdevreg vga-ar overscan #x11 :place (ar d #x11))
+(defdevreg vga-ar plane-enable #x12 :place (ar d #x12) :keep #x3F)
+(defdevreg vga-ar pixel-panning #x13 :place (ar d #x13) :keep #x0F)
+(defdevreg vga-ar color-select #x14 :place (ar d #x14) :keep #x0F)
+(define-device-access vga-ar)
+
+;; the CRTC: CR11 bit 7 locks CR0-CR7, CR7's bit 4 not
+(defmacro crtc-locked () `(logbitp 7 (cr d #x11)))
+(defdevice vga-cr :size 256 :width 8 :state (vga d :declared t))
+(defdevreg vga-cr timing-locked (0 :count 7) :when (crtc-locked) :place (cr d i) :fields ((held 0 8 :ro)))
+(defdevreg vga-cr timing (0 :count 7) :place (cr d i) :write ((vbe-legacy d)))
+(defdevreg vga-cr overflow-locked 7 :when (crtc-locked) :place (cr d 7)
+  :fields ((held 0 4 :ro) (line-compare-8 4) (held-high 5 3 :ro)) :write ((vbe-legacy d)))
+(defdevreg vga-cr overflow 7 :place (cr d 7) :write ((vbe-legacy d)))
+(defdevreg vga-cr others (8 :count 248) :place (cr d (+ 8 i)) :write ((vbe-legacy d)))
+(define-device-access vga-cr)
+
+;;; ---- the ports -------------------------------------------------------------------------------
 
 (defun port-invalid-p (v port)
   "PORT is the other emulation's: a monochrome port in colour or a colour port in monochrome"
@@ -254,79 +299,60 @@
       (and (>= port #x3B0) (<= port #x3BF))
       (and (>= port #x3D0) (<= port #x3DF))))
 
-(defun reg-read (v port)
-  "the byte of a VGA port"
-  (declare (type vga v) (type u32 port))
-  (if (port-invalid-p v port)
-      #xFF
-      (case port
-        (#x3C0 (if (= (vga-flip v) 0) (vga-ari v) 0))
-        (#x3C1 (let ((i (logand (vga-ari v) #x1F))) (if (< i 21) (ar v i) 0)))
-        (#x3C2 0)                                                          ; Input Status 0
-        (#x3C4 (vga-sri v))
-        (#x3C5 (rf v (+ +sr+ (vga-sri v))))
-        (#x3C7 (vga-dstate v))
-        (#x3C8 (vga-dwi v))
-        (#x3C9 (let ((b (rf v (+ +pal+ (* (vga-dri v) 3) (vga-dsub v)))))
-                 (declare (type u32 b))
-                 (setf (vga-dsub v) (+ (vga-dsub v) 1))
-                 (when (= (vga-dsub v) 3)
-                   (setf (vga-dsub v) 0 (vga-dri v) (logand (+ (vga-dri v) 1) #xFF)))
-                 b))
-        (#x3CA (vga-fcr v))
-        (#x3CC (vga-misc v))
-        (#x3CE (vga-gri v))
-        (#x3CF (gr v (vga-gri v)))
-        ((#x3B4 #x3D4) (vga-cri v))
-        ((#x3B5 #x3D5) (cr v (vga-cri v)))
-        ((#x3BA #x3DA) (setf (vga-st01 v) (logxor (vga-st01 v) 9) (vga-flip v) 0)
-         (vga-st01 v))
-        (t 0))))
+(defun dac-take (v)
+  "the DAC's next byte at the read index: R, G, B, then the next entry"
+  (declare (type vga v))
+  (let ((b (rf v (+ +pal+ (* (vga-dri v) 3) (vga-dsub v)))))
+    (declare (type u32 b))
+    (setf (vga-dsub v) (+ (vga-dsub v) 1))
+    (when (= (vga-dsub v) 3)
+      (setf (vga-dsub v) 0 (vga-dri v) (logand (+ (vga-dri v) 1) #xFF)))
+    b))
 
-(defun reg-write (v port val)
-  "a VGA port written the byte VAL"
-  (declare (type vga v) (type u32 port val))
-  (let ((x (logand val #xFF)))
-    (declare (type u32 x))
-    (unless (port-invalid-p v port)
-      (case port
-        (#x3C0 (if (= (vga-flip v) 0)
-                   (setf (vga-ari v) (logand x #x3F))
-                   (let ((i (logand (vga-ari v) #x1F)))
-                     (declare (type u32 i))
-                     (cond ((< i 16) (setf (ar v i) (logand x #x3F)))
-                           ((= i #x10) (setf (ar v i) (logand x #xEF)))
-                           ((= i #x11) (setf (ar v i) x))
-                           ((= i #x12) (setf (ar v i) (logand x #x3F)))
-                           ((= i #x13) (setf (ar v i) (logand x #x0F)))
-                           ((= i #x14) (setf (ar v i) (logand x #x0F))))))
-               (setf (vga-flip v) (logxor (vga-flip v) 1)))
-        (#x3C2 (setf (vga-misc v) (logand x #xEF)))
-        (#x3C4 (setf (vga-sri v) (logand x 7)))
-        (#x3C5 (setf (rf v (+ +sr+ (vga-sri v)))
-                     (logand x (case (vga-sri v) (0 3) (1 #x3D) (2 #x0F) (3 #x3F) (4 #x0E) (7 #xFF) (t 0)))))
-        (#x3C7 (setf (vga-dri v) x (vga-dsub v) 0 (vga-dstate v) 3))
-        (#x3C8 (setf (vga-dwi v) x (vga-dsub v) 0 (vga-dstate v) 0))
-        (#x3C9 (setf (vga-dcache v) (logior (vga-dcache v) (ash x (* 8 (vga-dsub v))))
-                     (vga-dsub v) (+ (vga-dsub v) 1))
-               (when (= (vga-dsub v) 3)
-                 (dotimes (k 3)
-                   (setf (rf v (+ +pal+ (* (vga-dwi v) 3) k)) (ldb (byte 8 (* 8 k)) (vga-dcache v))))
-                 (setf (vga-dsub v) 0 (vga-dcache v) 0 (vga-dwi v) (logand (+ (vga-dwi v) 1) #xFF))))
-        (#x3CE (setf (vga-gri v) (logand x #x0F)))
-        (#x3CF (setf (gr v (vga-gri v))
-                     (logand x (case (vga-gri v) ((0 1 2 6 7) #x0F) (3 #x1F) (4 3) (5 #x7B) (8 #xFF) (t 0))))
-               (vbe-legacy v))
-        ((#x3B4 #x3D4) (setf (vga-cri v) x))
-        ((#x3B5 #x3D5)
-         (if (and (logbitp 7 (cr v #x11)) (<= (vga-cri v) 7))
-             (when (= (vga-cri v) 7)                                       ; CR0-CR7 locked: CR7 bit 4 written
-               (setf (cr v 7) (logior (logand (cr v 7) #xEF) (logand x #x10)))
-               (vbe-legacy v))
-             (progn (setf (cr v (vga-cri v)) x)
-                    (vbe-legacy v))))
-        ((#x3BA #x3DA) (setf (vga-fcr v) (logand x #x10))))))
+(defun dac-put (v x)
+  "the DAC's next byte at the write index: the third stores the entry"
+  (declare (type vga v) (type u32 x))
+  (setf (vga-dcache v) (logior (vga-dcache v) (ash x (* 8 (vga-dsub v))))
+        (vga-dsub v) (+ (vga-dsub v) 1))
+  (when (= (vga-dsub v) 3)
+    (dotimes (k 3)
+      (setf (rf v (+ +pal+ (* (vga-dwi v) 3) k)) (ldb (byte 8 (* 8 k)) (vga-dcache v))))
+    (setf (vga-dsub v) 0 (vga-dcache v) 0 (vga-dwi v) (logand (+ (vga-dwi v) 1) #xFF)))
   nil)
+
+(defun status-1-take (v)
+  "Input Status 1: retrace and display enable turn over at each read, and the Attribute Controller takes an index next"
+  (declare (type vga v))
+  (setf (vga-st01 v) (logxor (vga-st01 v) 9) (vga-flip v) 0)
+  (vga-st01 v))
+
+;; the offsets are the port numbers; the CRTC's ports and Input Status 1 are at 3Bxh in monochrome and at 3Dxh in colour
+(defdevice vga-ports :size #x400 :width 8 :state (vga d :declared t) :rest (if (port-invalid-p d off) #xFF 0))
+(defdevreg vga-ports crtc-index (#x3B4 :count 2 :stride #x20) :when (= i (logand (vga-misc d) 1)) :place (vga-cri d))
+(defdevreg vga-ports crtc-data (#x3B5 :count 2 :stride #x20) :when (= i (logand (vga-misc d) 1))
+  :keep 0 :read (vga-cr-read d (vga-cri d)) :write ((vga-cr-write d (vga-cri d) v)))
+(defdevreg vga-ports input-status-1 (#x3BA :count 2 :stride #x20) :when (= i (logand (vga-misc d) 1))
+  :access :ro :read (status-1-take d) :read-acts t)
+(defdevreg vga-ports feature-control (#x3BA :count 2 :stride #x20) :when (= i (logand (vga-misc d) 1))
+  :access :wo :place (vga-fcr d) :keep #x10)
+;; one port for the Attribute Controller's index and data, by the flip-flop
+(defdevreg vga-ports attribute-index #x3C0 :when (= (vga-flip d) 0) :place (vga-ari d) :keep #x3F :write ((setf (vga-flip d) 1)))
+(defdevreg vga-ports attribute-data #x3C0
+  :keep 0 :write ((vga-ar-write d (logand (vga-ari d) #x1F) v) (setf (vga-flip d) (logxor (vga-flip d) 1))))
+(defdevreg vga-ports attribute-read #x3C1 :access :ro :read (vga-ar-read d (logand (vga-ari d) #x1F)))
+(defdevreg vga-ports input-status-0 #x3C2 :access :ro :read 0)
+(defdevreg vga-ports miscellaneous #x3C2 :access :wo :place (vga-misc d) :keep #xEF)
+(defdevreg vga-ports sequencer-index #x3C4 :place (vga-sri d) :keep #x07)
+(defdevreg vga-ports sequencer-data #x3C5 :keep 0 :read (vga-sr-read d (vga-sri d)) :write ((vga-sr-write d (vga-sri d) v)))
+(defdevreg vga-ports dac-state #x3C7 :access :ro :place (vga-dstate d))
+(defdevreg vga-ports dac-read-index #x3C7 :access :wo :place (vga-dri d) :write ((setf (vga-dsub d) 0 (vga-dstate d) 3)))
+(defdevreg vga-ports dac-write-index #x3C8 :place (vga-dwi d) :write ((setf (vga-dsub d) 0 (vga-dstate d) 0)))
+(defdevreg vga-ports dac-data #x3C9 :keep 0 :read (dac-take d) :read-acts t :write ((dac-put d v)))
+(defdevreg vga-ports feature-read #x3CA :access :ro :place (vga-fcr d))
+(defdevreg vga-ports miscellaneous-read #x3CC :access :ro :place (vga-misc d))
+(defdevreg vga-ports graphics-index #x3CE :place (vga-gri d) :keep #x0F)
+(defdevreg vga-ports graphics-data #x3CF :keep 0 :read (vga-gr-read d (vga-gri d)) :write ((vga-gr-write d (vga-gri d) v)))
+(define-device-access vga-ports :read reg-read :write reg-write)
 
 (defun vga-port-read (v port size)
   "SIZE bytes (1, 2, 4) at PORT: a VGA port 3B0h-3DFh (a byte each, from the lowest) or the VBE's 1CEh-1D0h"
