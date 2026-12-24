@@ -58,8 +58,6 @@
 ;;; ---- the clock and the events ----------------------------------------------------------------------------
 
 (defconstant +ev-never+ #xFFFFFFFFFFFFFFFF)
-(defconstant +code-none+ #xFFFFFFFF)     ; CODE-DIRTY-NEXT: no line of code was stored to
-(defconstant +code-all+ #xFFFFFFFE)      ; more lines of code were stored to than were kept: every block dropped
 (defconstant +ev-timer0+ 1)              ; to 4: the four timers' slots (timers.lisp), on both machines
 
 ;; the slots' array, sized by the machine's +EV-COUNT+ (lib's DEFINE-EVENT-SLOTS is another clock's: it runs
@@ -332,74 +330,22 @@
   (declare (type u32 ln) (ignore ln))
   0)
 
-;;; BY HAND (#1294): the lines of code the recompiler read. Wanted: DEFINE-CODE-WATCH, 4-byte lines, a changed map.
 ;;; ---- the recompiler's lines of code ---------------------------------------------------------------------
 ;;; The recompiler marks the 4-byte lines (+CODE-LINE-SHIFT+) of the machine's writable memories it read a block's
-;;; code from
-;;; (*CODE-LINES*, +CODE-LINES+ of them: base.lisp; the machine's CODE-LINE). A store to a marked line, by the CPU, a
-;;; DMA or the HLE (the machine's bus calls CODE-STORE with the line), unmarks it and queues it (*CODE-DIRTY*), and
-;;; the recompiler drops the blocks that may hold its code before it runs another (CODE-DIRTY-NEXT, the line's
-;;; address the machine's CODE-LINE-ADDRESS); every block when more lines were stored to than the queue holds, or
-;;; the machine's map of code changed (CODE-ALL-CHANGED), as the N64's RDRAM does (src/sys/n64/rdram.lisp). A mark
-;;; outlives its blocks when the recompiler drops every block (its code region full, a state loaded): a store there
-;;; then drops nothing. A build whose CPU runs in its interpreter only (the interp switch) stores to none.
+;;; code from (*CODE-LINES*, +CODE-LINES+ of them: base.lisp; the machine's CODE-LINE). A store to a marked line, by
+;;; the CPU, a DMA or the HLE (the machine's bus calls CODE-STORE with the line), unmarks it and queues it, and the
+;;; recompiler drops the blocks that may hold its code before it runs another (src/rec/a32.lisp); every block when
+;;; more lines were stored to than the queue holds, or the machine's map of code changed (CODE-ALL-CHANGED). A
+;;; running block (a DMA an event ran in a load's read of a register) leaves at once (*CODE-STORED*,
+;;; CPU-LOOP-ACTS-P). A mark outlives its blocks when the recompiler drops every block (its code region full, a
+;;; state loaded): a store there then drops nothing. A build whose CPU runs in its interpreter only (the interp
+;;; switch) stores to none.
 
 ;; a line is a word, an A32 instruction's: data beside code (a sound driver's work area that follows its routine in
 ;; IWRAM, written each frame) shares no line with it, so a store to the data drops no block
 (defconstant +code-line-shift+ 2)
-(defconstant +code-queue+ 64)
-(defmacro define-code-lines ()
-  `(progn
-     (declaim (type (simple-array u8 (,+code-lines+)) *code-lines*)
-              (type (simple-array u32 (,+code-queue+)) *code-dirty*))
-     (defparameter *code-lines* (make-array ,+code-lines+ :element-type 'u8 :initial-element 0)
-       "1 for each line a block holds code of")
-     (defparameter *code-dirty* (make-array ,+code-queue+ :element-type 'u32 :initial-element 0)
-       "the marked lines stored to since the recompiler last looked")))
-(define-code-lines)
-(declaim (type u8 *code-ndirty* *code-taken* *code-overflow* *code-stored*))
-(defparameter *code-ndirty* 0)
-(defparameter *code-taken* 0 "the queued lines CODE-DIRTY-NEXT gave since the last store to a marked one")
-(defparameter *code-overflow* 0 "1: more lines were stored to than *CODE-DIRTY* holds, or the map of code changed")
-;; 1 once a store reached a line of code, until the recompiler drops its blocks: a block running then (a DMA an
-;; event ran in a load's read of a register) leaves at once (CPU-LOOP-ACTS-P)
-(defparameter *code-stored* 0)
-
-(defun code-mark (a)
-  "the recompiler read code at A for a block: a store to its line drops the block (CODE-DIRTY-NEXT)"
-  (declare (type u32 a))
-  (let ((ln (code-line a)))
-    (when (< ln +code-lines+) (setf (aref *code-lines* ln) 1)))
-  nil)
-
-(defun code-stored-line (ln)
-  "a store to line LN (+CODE-LINES+: no line of code): a line a block holds code of unmarked and queued"
-  (declare (type u32 ln))
-  (when (and (< ln +code-lines+) (/= (aref *code-lines* ln) 0))
-    (setf (aref *code-lines* ln) 0)
-    (if (< *code-ndirty* +code-queue+)
-        (setf (aref *code-dirty* *code-ndirty*) ln *code-ndirty* (+ *code-ndirty* 1))
-        (setq *code-overflow* 1))
-    (setq *code-stored* 1))
-  nil)
+(define-code-watch :lines +code-lines+ :line-shift 2 :queue 64 :stored t :views (0))
 
 (defmacro code-store (ln)
-  "a store to line LN, in a build with the recompiler"
-  `(build-case (:interp nil) (t (code-stored-line ,ln))))
-
-(defun code-all-changed ()
-  "the machine's map of code changed (what an address fetches): every block dropped before the next one runs"
-  (setq *code-overflow* 1 *code-stored* 1)
-  nil)
-
-(defun code-dirty-next ()
-  "the first address of the next line of code a store reached since the last call (its blocks are dropped
-   before the next one runs), +CODE-NONE+ when none, +CODE-ALL+ when every block is to be dropped"
-  (cond ((= *code-overflow* 1)
-         (setq *code-overflow* 0 *code-ndirty* 0 *code-taken* 0)
-         +code-all+)
-        ((< *code-taken* *code-ndirty*)
-         (let ((ln (aref *code-dirty* *code-taken*)))
-           (setq *code-taken* (+ *code-taken* 1))
-           (code-line-address ln)))
-        (t (setq *code-ndirty* 0 *code-taken* 0) +code-none+)))
+  "a store to line LN (+CODE-LINES+: no line of code), in a build with the recompiler"
+  `(build-case (:interp nil) (t (code-line-check ,ln))))

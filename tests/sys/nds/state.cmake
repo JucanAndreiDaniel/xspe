@@ -29,7 +29,7 @@ hashes(have "${loaded}")
 if(NOT want STREQUAL have)
     message(FATAL_ERROR "the state loaded goes on another way:\n${want}\n${have}")
 endif()
-foreach(version 1 3)
+foreach(version 2 4)
     # the version is a 32-bit global of the state: its name, then its size (8 bytes) and value
     execute_process(COMMAND ${PYTHON} -c "
 import sys
@@ -43,8 +43,8 @@ open('other.state', 'wb').write(b)" WORKING_DIRECTORY ${OUT} RESULT_VARIABLE rc 
         message(FATAL_ERROR "the version was not found in the state: ${err}")
     endif()
     control(other "run 3\nload other.state\n")
-    if(NOT other MATCHES "is not loaded.*it is of version ${version}, this kit loads version 2\\)")
+    if(NOT other MATCHES "is not loaded.*it is of version ${version}, this kit loads version 3\\)")
         message(FATAL_ERROR "a state of version ${version} was not refused by name:\n${other}")
     endif()
 endforeach()
-message("the state goes on as its run did; versions 1 and 3 are refused")
+message("the state goes on as its run did; versions 2 and 4 are refused")

@@ -56,7 +56,7 @@
 ;; has the saves' names where the game code is none (*SAVE-SUM*, *GBASAVE-SUM*)
 (define-state :packages (:sys.gbads :sys.nds) :variables (*state-version*)
               :except (*opt-hashes* *opt-state-hash* *trail-said*))
-(define-state-version 2 :before-load ((sys.nds::saves-before-load)))
+(define-state-version 3 :before-load ((sys.nds::saves-before-load)))
 
 (defun machine-size () (+ 256 (* 65536 384)))
 (defun machine-title-id () (title-word-code sys.nds::*gamecode*))

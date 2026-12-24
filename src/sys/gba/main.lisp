@@ -49,7 +49,7 @@
 ;; the cartridge's prefetch unit is (bus.lisp); version 7 has the save's name where the game code is none (*SAVE-SUM*)
 (define-state :packages (:dev.audio.psg :sys.gbads :sys.gba) :variables (*state-version*)
               :except (*opt-hashes* *opt-state-hash* *trail-said*))
-(define-state-version 7 :before-load ((sys.gba::saves-before-load)))
+(define-state-version 8 :before-load ((sys.gba::saves-before-load)))
 
 (defun machine-size () (+ 240 (* 65536 160)))
 (defun machine-title-id () (title-word-code sys.gba::*gamecode*))

@@ -393,8 +393,7 @@
 ;;; Its first run of native instructions, and its first interpreted one, must start before the loop would act
 ;;; (CPU-BLOCK-FITS), each later run is let go on by the interpreted one before it (REC-BOARD-AFTER), and the
 ;;; fetches of the native ones after its last interpreted one are counted when it returns. Before a block is looked
-;;; up, the blocks that may hold code a store reached since are dropped (the machine's CODE-DIRTY-NEXT,
-;;; REC-CODE-DROPS).
+;;; up, the blocks that may hold code a store reached since are dropped (DEFINE-REC-CODE-CHECK's REC-CODE-CHECK).
 ;;;
 ;;; Its blocks link (block.lisp's REC-LINKS-P): a block's normal exit calls the board (REC-BOARD-LINK, from the
 ;;; code REC-EMIT-LINK-GUARD writes) before it goes on to the block its cell names, so that the fetches of the
@@ -412,30 +411,10 @@
          (defparameter *rec-lines-dropped* 0 "lines of code a store reached, their blocks dropped")
          (defparameter *rec-code-resets* 0 "times a store to code dropped every block")
 
-         ;;; BY HAND (#1294): the drop of a written line's blocks. Wanted: DEFINE-REC-CODE-CHECK keyed by T and ITSTATE.
-         (defun rec-code-drops ()
-           "the blocks that may hold a line of code a store reached since the last block: those that start up to
-            a block's length before it, through its end, as A32 or Thumb code; every block when more lines were
-            reached than the machine kept, or when a block's key holds ITSTATE"
-           (let ((all 0))
-             (declare (type u8 all))
-             (setq ,(g "*CODE-STORED*") 0)
-             (loop
-               (let ((a (,(g "CODE-DIRTY-NEXT"))))
-                 (declare (type u32 a))
-                 (cond ((= a ,(g "+CODE-NONE+")) (return))
-                       ((or (= a ,(g "+CODE-ALL+")) (= *rec-it-keys* 1)) (setq all 1))
-                       ((= all 0)
-                        (setq *rec-lines-dropped* (+ *rec-lines-dropped* 1))
-                        (loop for k of-type u32 from (- a (* 4 +rec-max-insns+))
-                                below (+ a (ash 1 ,(g "+CODE-LINE-SHIFT+"))) by 2
-                              do (rec-drop (logior k #x100000000))
-                                 (when (= (logand k 3) 0) (rec-drop k)))))))
-             (if (= all 1)
-                 (progn (rec-reset)
-                        (setq *rec-it-keys* 0 *rec-code-resets* (+ *rec-code-resets* 1)))
-                 (rec-unlink-dropped)))
-           nil)
+         ;; the drop of a written line's blocks: a Thumb block's key has bit 32 and starts at any halfword, an A32
+         ;; one's at a word. A block in an IT block has ITSTATE in its key besides, which no address gives
+         (define-rec-code-check :sys.gbads arm :keys ((#x100000000 2) (0 4)) :unfindable *rec-it-keys*
+           :dropped *rec-lines-dropped* :resets *rec-code-resets* :keep-marks t)
 
          ;; the block the board's loop runs, as REC-BOARD-BEFORE and REC-BOARD-AFTER read it, and what its links took
          (declaim (type u32 *rec-chain-insns*) (type u8 *rec-board-done*))
@@ -540,7 +519,7 @@
              (if (or (and (= thumb 0) (/= (logand pc 3) 0)) (not (,(g "CODE-BLOCK-P") pc)))
                  0
                  (progn
-                   (unless (= ,(g "*CODE-STORED*") 0) (rec-code-drops))
+                   (unless (= ,(g "*CODE-STORED*") 0) (rec-code-check))
                    (let* ((key (rec-key c)) (slot (rec-lookup-key pc key)) (n (aref *rec-len* slot)))
                      (declare (type u64 key) (type u32 slot n))
                      (unless (= (ash key -33) 0) (setq *rec-it-keys* 1))

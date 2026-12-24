@@ -50,6 +50,9 @@ if(XSPE_MACHINE STREQUAL "nds")
         ${XSPE_NDS} ${XSPE_BIOS} ${XSPE_ARM7} ${nds_t}/savechip.lisp)
     xspe_eval_test(nds_save_chip ${nds_save_chip} ${nds_t}/runboot.lisp)
     xspe_lower_test(nds_save_chip ${nds_save_chip})
+    # a store over a word the recompiler read code from, by the ARM9, a DMA or the ARM7: queued, a running block stopped
+    xspe_eval_test(nds_codewatch ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDSGX} ${XSPE_NDS2D}
+        ${XSPE_GBADS} ${XSPE_NDS} ${XSPE_BIOS} ${XSPE_ARM7} ${nds_t}/codewatch.lisp)
     # --check-bands: frames whose memories change between their lines, made a second time in bands (bands.lisp)
     set(nds_bands ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDSGX} ${XSPE_NDS2D} ${XSPE_GBADS}
         ${XSPE_NDS} ${XSPE_BIOS} ${XSPE_ARM7} ${nds_t}/bands.lisp)

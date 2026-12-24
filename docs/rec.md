@@ -1185,7 +1185,7 @@ read of a register runs the events due, also with no frame whole, stop,
 halt or interrupt to take (`rec-board-after`), else the block is left
 there. A store to a 4-byte line of the work RAMs a block was read from,
 by the CPU, a DMA or the BIOS, drops the blocks that may hold it before the
-next one runs (`code-dirty-next`), as the N64's 256-byte lines do; a line
+next one runs (`rec-code-check`), as the N64's 256-byte lines do; a line
 is a word, so data beside code (a sound driver's work area after its
 routine, written each frame) drops no block. A run's frames,
 instructions, cycles and state are the same recompiled and interpreted

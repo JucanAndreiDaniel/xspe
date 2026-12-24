@@ -68,6 +68,9 @@ if(XSPE_MACHINE STREQUAL "gba")
     # the sound's 48 kHz blocks: their count, their periods and each frame's two levels (sndout.lisp)
     xspe_eval_test(gba_sound_out ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDS2D} ${XSPE_PSG}
         ${XSPE_GBADS} ${XSPE_GBA} ${PROJECT_SOURCE_DIR}/tests/lib/soundcatch.lisp ${CMAKE_CURRENT_LIST_DIR}/sndout.lisp)
+    # a store over a word the recompiler read code from, at each size: queued, and a running block stopped
+    xspe_eval_test(gba_codewatch ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDS2D} ${XSPE_PSG}
+        ${XSPE_GBADS} ${XSPE_GBA} ${CMAKE_CURRENT_LIST_DIR}/codewatch.lisp)
 endif()
 if(NOT XSPE_MACHINE STREQUAL "gba" OR NOT TARGET ${XSPE_PREFIX})
     return()

@@ -36,8 +36,7 @@
     #:fetch-unit-cycles #:fetch-unit-walk #:fetch-unit-took #:fetch-unit-again #:fetch-unit-at #:define-access-costs #:access-cycles #:access-cycles-in-window #:*access-costs* #:code-block-p #:code-line #:code-line-address
     #:mem-rd #:mem-wr
     ;; the recompiler's lines of code (board.lisp)
-    #:+code-lines+ #:+code-line-shift+ #:code-mark #:code-store #:code-all-changed #:code-dirty-next #:+code-none+ #:+code-all+
-    #:*code-stored*
+    #:+code-lines+ #:+code-line-shift+ #:code-mark #:code-store #:code-all-changed #:*code-stored*
     ;; the timers (timers.lisp)
     #:timer-read #:timer-write #:timer-written #:timer-event #:timers-reset
     ;; the CPU and the run loop (cpu.lisp)
