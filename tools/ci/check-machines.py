@@ -3,7 +3,7 @@
 """check-machines.py - light multi-machine ctil syntax, macro, and type/lowering check.
 
 Reuses a single existing ctil binary (no per-machine CMake build trees and no C
-compilation) to resolve each representative machine's exact Lisp file list from
+compilation) to resolve each machine's exact Lisp file list from
 src/files.cmake via `cmake -P`, then runs `ctil --check` to parse, macroexpand,
 evaluate top-level forms, and lower/type-check every reachable function, struct,
 and global declaration without emitting C.
@@ -28,6 +28,14 @@ entry reaches much of a recompiler, and it says how many of the sampled instruct
 had a plan. It does not say that a kit's own plans fit: a kit's build does. +default
 is +rec where the machine's build has a recompiler in that mode, and the interpreter
 where it has none (the N64's lle).
+
+The default cases are the list below, of the cards, platforms and recompilers that are worth a
+case of their own, and every machine in every mode: its modes are those that its machine.cmake
+sets (XSPE_MACHINE_MODES) and its card is the one that a build on a Linux with Vulkan takes for
+that mode, so neither is written here and a new machine or mode has its case at once. A mode that
+the list has already, with the recompiler or +default, is not checked twice. --which has a part of
+them (plain and rec: the list's, without and with a recompiler; modes: the machines' own), and
+--part K/N one of N equal parts of what is left, the largest cases dealt out first.
 
 A run of the default cases starts with check-reads.py: every Lisp file of the tree
 through ctil's reader. --unloaded lists the files that no default case loads.
@@ -63,8 +71,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 
-# Representative (machine, gpu, exclude_basenames) combinations covering major
-# OS/HLE layers, guest CPUs, and both Vulkan (vk) and no-Vulkan (sw) hosts.
+# (machine, gpu, exclude_basenames) combinations covering the hosts: both Vulkan (vk) and
+# no-Vulkan (sw), other cards, platforms, and each recompiler pair. Every machine's every mode
+# comes beside them from the machines themselves (every_mode).
 # Machines whose heavy GPU shader SAT translators run at load time exclude only
 # the SAT-searching translator file so the OS/HLE/CPU/service Lisp still lowers
 # in seconds. The Switch 2 (ounce) has no sw case: its machine.cmake declares vk and
@@ -114,9 +123,6 @@ DEFAULT_CASES = (
     ('md', 'sw+rec', ()),
     ('sms', 'sw+rec', ()),
     ('ps3', 'sw+rec-a64', ()),
-    # a mode that is not the machine's default, recompiled or interpreted as its build is
-    ('n64', 'sw+lle+default', ()),
-    ('vita', 'vk+lle+default', ()),
     ('gba', 'sw+lv2+rec', ()),
 )
 REC_TIMES = 2  # a case with its recompiler may take so many times --timeout
@@ -125,6 +131,11 @@ REC_TIMES = 2  # a case with its recompiler may take so many times --timeout
 def may_recompile(gpu: str) -> bool:
     """whether a case may load a recompiler: +rec asks for it, +default takes what the machine's build has"""
     return '+rec' in gpu or '+default' in gpu
+
+
+def left_out_of(machine: str, card: str):
+    """the files that a case of MACHINE with this CARD leaves out, whatever its other options are"""
+    return next((ex for m, g, ex in DEFAULT_CASES if ex and m == machine and g.split('+')[0] == card), ())
 
 
 # the last files of a kit whose presenter's API has no driver (cmake/kit.cmake, xspe_gpu_none)
@@ -143,7 +154,23 @@ set(CMAKE_DISABLE_FIND_PACKAGE_PkgConfig TRUE)
 set(XSPE_GEN_DIR "${BIN}/gen")
 file(MAKE_DIRECTORY "${XSPE_GEN_DIR}")
 set(XSPE_MACHINE "${MACHINE}")
-# GPU[+OPTION...]: none, a platform, lisp (the LV2 host's functions in Lisp), a mode (hle, mle or lle; without one the
+# the card that a build of the machine in MODE ("": its first) takes on a Linux with Vulkan when none is named (cmake/gpuslots.cmake)
+function(_cm_card out mode)
+    include("${SRC}/cmake/gpudefault.cmake")
+    foreach(var XSPE_MACHINE_AUTO_GPUS XSPE_MACHINE_GPUS)
+        xspe_machine_list(gpus ${var} "${SRC}/src/sys/${MACHINE}/machine.cmake" "${mode}")
+        if(gpus)
+            break()
+        endif()
+    endforeach()
+    if(NOT gpus)
+        set(gpus vk)
+    endif()
+    xspe_default_gpu(card why unix Linux dynamic "" "" ON OFF OFF "${gpus}" "" "${SRC}")
+    set(${out} ${card} PARENT_SCOPE)
+endfunction()
+
+# GPU[+OPTION...], where GPU auto is that card: none, a platform, lisp (the LV2 host's functions in Lisp), a mode (hle, mle or lle; without one the
 # machine's default), or rec[-HOST], the recompiler onto HOST (x86)
 set(host_layers)
 set(XSPE_HOST "x86")
@@ -169,6 +196,9 @@ foreach(option ${options})
         set(XSPE_PLATFORM "${option}")
     endif()
 endforeach()
+if(GPU STREQUAL "auto")
+    _cm_card(GPU "${XSPE_MODE}")
+endif()
 set(XSPE_GPU "${GPU}")
 set(XSPE_WITH_EXPLORE OFF)
 set(XSPE_GPU_MODEL "generic")
@@ -229,6 +259,15 @@ elseif(MACHINE STREQUAL "ctr")
 endif()
 
 include("${SRC}/src/files.cmake")
+if(MODES) # not a case: how many files the machine has, then each mode with its card (every_mode)
+    list(LENGTH XSPE_LISP out)
+    foreach(mode ${XSPE_MACHINE_MODES})
+        _cm_card(card ${mode})
+        string(APPEND out " ${mode}:${card}")
+    endforeach()
+    _cm_write_if_changed("${OUT}" "${out}\n")
+    return()
+endif()
 # the platform's and the GPU's layers after those that the case names (cmake/kit.cmake)
 list(PREPEND host_layers "${SRC}/src/hostisa/body.lisp")
 if(DEFINED XSPE_PLATFORM AND XSPE_PLATFORM STREQUAL "lv2")
@@ -319,8 +358,9 @@ _cm_write_if_changed("${OUT}" "${out}\n")
 """
 
 
-def resolve(root: Path, cmake: str, work_dir: Path, script: Path, machine: str, gpu: str, timeout: int):
-    """the case's folder, its Lisp files in order, and '' or why they are not known"""
+def resolve(root: Path, cmake: str, work_dir: Path, script: Path, machine: str, gpu: str, timeout: int, modes: bool = False):
+    """the case's folder, its Lisp files in order, and '' or why they are not known; with MODES, in place of the files the
+    line of the machine's file count, modes and cards"""
     mdir = work_dir / f'{machine.replace("/", "_")}_{gpu}'
     mdir.mkdir(parents=True, exist_ok=True)
     files_out = mdir / 'files.txt'
@@ -332,6 +372,7 @@ def resolve(root: Path, cmake: str, work_dir: Path, script: Path, machine: str, 
             f'-DMACHINE={machine}',
             f'-DGPU={gpu}',
             f'-DOUT={files_out}',
+            f'-DMODES={int(modes)}',
             f'-DNO_DRIVER={";".join(str(root / f) for f in NO_DRIVER)}',
             '-P',
             str(script),
@@ -346,12 +387,35 @@ def resolve(root: Path, cmake: str, work_dir: Path, script: Path, machine: str, 
     return mdir, [line.strip() for line in files_out.read_text(encoding='utf-8').splitlines() if line.strip()], ''
 
 
+def every_mode(root: Path, cmake: str, work_dir: Path, script: Path, timeout: int, jobs: int):
+    """a case for each mode of each machine that DEFAULT_CASES has not as a build is (+rec or +default, and nothing else that
+    changes it), the machine with the most files first; ValueError when a machine does not say its modes"""
+    sys_dir = root / 'src/sys'
+    machines = sorted(p.parent.relative_to(sys_dir).as_posix() for p in sys_dir.rglob('machine.cmake'))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
+        said = list(pool.map(lambda m: resolve(root, cmake, work_dir, script, m, 'auto', timeout, modes=True), machines))
+    cases = []
+    for m, (_, lines, why) in zip(machines, said):
+        count, *modes = lines[0].split() if lines else ['0']
+        if why or not modes:
+            raise ValueError(f'{m}: {why or "src/sys/" + m + "/machine.cmake sets no XSPE_MACHINE_MODES"}')
+        modes = [x.split(':') for x in modes]
+        have = set()
+        for machine, gpu, _ in DEFAULT_CASES:
+            options = gpu.split('+')[1:]
+            if machine == m and may_recompile(gpu) and not set(options) - {'rec', 'default', 'hle', 'mle', 'lle'}:
+                have.add(next((o for o in options if o in ('hle', 'mle', 'lle')), modes[0][0]))
+        cases += [(int(count), m, f'{card}+{mode}+default', left_out_of(m, card)) for mode, card in modes if mode not in have]
+    return tuple(c[1:] for c in sorted(cases, key=lambda c: (-c[0], *c[1:3])))
+
+
 def unloaded(root: Path, cmake: str, work_dir: Path, script: Path, timeout: int, jobs: int) -> int:
     """print each folder of src and tools with the Lisp files that no default case loads"""
     loaded, by = set(), {}
+    cases = DEFAULT_CASES + every_mode(root, cmake, work_dir, script, timeout, jobs)
     with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
         for (m, g, ex), (_, files, why) in zip(
-            DEFAULT_CASES, pool.map(lambda c: resolve(root, cmake, work_dir, script, c[0], c[1], timeout), DEFAULT_CASES)
+            cases, pool.map(lambda c: resolve(root, cmake, work_dir, script, c[0], c[1], timeout), cases)
         ):
             if why:
                 print(f'{m}:{g}: {why}', file=sys.stderr)
@@ -573,10 +637,14 @@ def parse_case_arg(spec: str):
     parts = spec.split(':')
     machine = parts[0]
     gpu = parts[1] if len(parts) > 1 and parts[1] else 'vk'
-    for m, g, ex in DEFAULT_CASES:
-        if m == machine and g == gpu:
-            return (m, g, ex)
-    return (machine, gpu, ())
+    return (machine, gpu, left_out_of(machine, gpu.split('+')[0]))
+
+
+def parse_part(spec: str):
+    m = re.fullmatch(r'(\d+)/(\d+)', spec)
+    if not m or not 1 <= int(m[1]) <= int(m[2]):
+        raise argparse.ArgumentTypeError(f'{spec} is not K/N with K from 1 to N')
+    return int(m[1]), int(m[2])
 
 
 def main() -> int:
@@ -596,8 +664,12 @@ def main() -> int:
     )
     ap.add_argument('--timeout', type=int, default=240, help=f'Per-machine timeout in seconds ({REC_TIMES} times it with a recompiler)')
     ap.add_argument(
-        '--which', choices=('all', 'plain', 'rec'), default='all', help='of the default cases: those without a recompiler, or those with one'
+        '--which',
+        choices=('all', 'plain', 'rec', 'modes'),
+        default='all',
+        help="of the default cases: the list's without a recompiler, the list's with one, or every machine's every mode",
     )
+    ap.add_argument('--part', type=parse_part, default=(1, 1), metavar='K/N', help='the Kth of N parts of the cases')
     ap.add_argument('--unloaded', action='store_true', help='list the Lisp files of src and tools that no default case loads')
     ap.add_argument('cases', nargs='*', help='Optional machine[:gpu] filters (default: representative matrix)')
     args = ap.parse_args()
@@ -616,11 +688,6 @@ def main() -> int:
             print(f'check-machines: {e}', file=sys.stderr)
             return 2
 
-    cases = tuple(parse_case_arg(c) for c in args.cases) if args.cases else DEFAULT_CASES
-    if not args.cases and args.which != 'all':
-        cases = tuple(c for c in cases if may_recompile(c[1]) == (args.which == 'rec'))
-    jobs = max(1, min(args.jobs, len(cases)))
-
     tmp_ctx = None
     if args.work_dir is not None:
         work_dir = args.work_dir.resolve()
@@ -637,8 +704,19 @@ def main() -> int:
             return unloaded(root, args.cmake, work_dir, resolve_script, args.timeout, max(1, args.jobs))
 
         t_start = time.monotonic()
+        if args.cases:
+            cases = tuple(parse_case_arg(c) for c in args.cases)
+        else:
+            cases = tuple(c for c in DEFAULT_CASES if args.which == 'all' or may_recompile(c[1]) == (args.which == 'rec'))
+            if args.which == 'modes':
+                cases = ()
+            if args.which in ('all', 'modes'):
+                cases += every_mode(root, args.cmake, work_dir, resolve_script, args.timeout, max(1, args.jobs))
+        part, parts = args.part
+        cases = cases[part - 1 :: parts]
+        jobs = max(1, min(args.jobs, len(cases)))
         failures = []
-        floor = not args.cases and names is None
+        floor = not args.cases and names is None and args.which in ('all', 'plain') and part == 1
         if floor:
             r = subprocess.run(
                 [sys.executable, str(ROOT / 'tools/ci/check-reads.py'), '--ctil', str(ctil), '--root', str(root), '--jobs', str(args.jobs)],
@@ -687,10 +765,13 @@ def main() -> int:
         total = time.monotonic() - t_start
         asked = len(cases) + floor
         print(f'check-machines: {asked - len(failures)}/{asked} passed in {total:.2f}s (jobs={jobs})', flush=True)
-        stale = sorted(set(names[0]) - names[1]) if names and not args.cases and args.which == 'all' and not failures else []
+        stale = sorted(set(names[0]) - names[1]) if names and not args.cases and args.which == 'all' and parts == 1 and not failures else []
         for name, function in stale:
             print(f'{NAMES_OK}: no machine needs the line of {name} in {function}: drop it', flush=True)
         return 1 if failures or stale else 0
+    except ValueError as e:
+        print(f'FAIL check-machines: {e}', flush=True)
+        return 1
     finally:
         if tmp_ctx is not None:
             tmp_ctx.cleanup()

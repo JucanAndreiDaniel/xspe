@@ -58,7 +58,7 @@ The first two go before every phase below. The third is the next thing after pla
 Self-contained cleanups and foundational ergonomic fixes with minimal cross-subsystem risk.
 
 - [ ] **`[Track E]` Checks that see what reaches `main`** (S): a machine that did not load, a kit that did not lower and a golden that held its own failure passed every check. *Done when* each box fails on a commit that had its fault.
-  - [x] `check-machines.py` has a case for each kind of machine and each GPU's own files, and names and reads what it leaves out (#3832, #3929). Two gaps have issues: the SPU's recompiler with a machine's LV2 file ([#4362](https://github.com/scarletnx/xspe/issues/4362)), and a kit's steps that evaluate Lisp for a table ([#4300](https://github.com/scarletnx/xspe/issues/4300)).
+  - [x] `check-machines.py` has a case for every machine in every mode, read from its `machine.cmake`, and for each GPU's own files, and names and reads what it leaves out (#3832, #3929). Two gaps have issues: the SPU's recompiler with a machine's LV2 file ([#4362](https://github.com/scarletnx/xspe/issues/4362)), and a kit's steps that evaluate Lisp for a table ([#4300](https://github.com/scarletnx/xspe/issues/4300)).
   - [ ] A test file that no cmake list runs, and a golden that ends in a nonzero exit its test does not ask for, are refused in `ci-sync`; `check-getenv.py` runs there too.
   - [ ] ctil names the functions that a load calls and nobody defines.
 - [ ] **`[Track E]` Tests that hold a wrong value, cannot fail or test unused code** (S each): each is corrected or removed, with the reason in its commit. A test that is only red or slow is not one of these. *Done when* a value in a golden has a source or a run behind it, and each mutant changes what it should.

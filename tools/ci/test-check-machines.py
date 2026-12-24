@@ -4,6 +4,7 @@
 
 import argparse
 import importlib.util
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -79,6 +80,77 @@ def check_names(ctil: Path, core, td: Path) -> str:
     except ValueError:
         return ''
     return 'a line of the list with no reason is taken'
+
+
+# two machines of small files: aa is in two modes, the second named by a list(APPEND) and with a card of its own; its lle
+# has a type that no run time holds, which only a case of that mode can see
+MODES_TREE = {
+    'src/files.cmake': '''if(NOT DEFINED XSPE_MACHINE_INTERP)
+    set(XSPE_MACHINE_INTERP ON)
+endif()
+include("${SRC}/src/core/list.cmake")
+include("${SRC}/src/sys/${XSPE_MACHINE}/machine.cmake")
+if(NOT XSPE_MODE)
+    list(GET XSPE_MACHINE_MODES 0 XSPE_MODE)
+endif()
+set(XSPE_LISP ${CORE_LISP})
+set(XSPE_MAIN ${SRC}/src/sys/${XSPE_MACHINE}/${XSPE_MODE}.lisp)
+''',
+    'src/sys/aa/machine.cmake': '''set(XSPE_MACHINE_MODES hle)
+list(APPEND XSPE_MACHINE_MODES lle)
+set(XSPE_MACHINE_GPUS vk sw)
+if(XSPE_MODE STREQUAL "lle")
+    set(XSPE_MACHINE_GPUS sw)
+endif()
+''',
+    'src/sys/bb/cc/machine.cmake': 'set(XSPE_MACHINE_MODES mle)\n',
+    'src/sys/aa/hle.lisp': '(in-package :core)\n(define-entry main "main" () (wrap 32 1))\n',
+    'src/sys/aa/lle.lisp': '(in-package :core)\n(define-entry main "main" () (let ((x 0)) (declare (type i64 x)) (wrap 32 x)))\n',
+    'src/sys/bb/cc/mle.lisp': '(in-package :core)\n(define-entry main "main" () (wrap 32 2))\n',
+    'src/hostisa/body.lisp': '(in-package :core)\n',
+    'src/hostisa/platform/unixbody.lisp': '(in-package :core)\n',
+    'src/hostisa/gpu/vkbody.lisp': '(in-package :core)\n',
+    'tools/ci/undefined-names-ok.txt': '',
+}
+# with the two files whose functions CORE_FILES call: such a case walks every function
+MODES_CORE = (*CORE_FILES, 'src/core/refusal.lisp', 'src/core/worker.lisp')
+MODES_SHARED = ('cmake/gpudefault.cmake', 'cmake/costauto.cmake', 'tools/ci/undefined-names.lisp', *MODES_CORE)
+
+
+def check_modes(ctil: Path, td: Path) -> str:
+    """'' when --which modes checks each mode that a machine.cmake sets, with the card it takes there, else what it did"""
+    root = td / 'modes'
+    for f, text in MODES_TREE.items():
+        (root / f).parent.mkdir(parents=True, exist_ok=True)
+        (root / f).write_text(text, encoding='utf-8')
+    for f in MODES_SHARED:
+        (root / f).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(ROOT / f, root / f)
+    (root / 'src/core/list.cmake').write_text(f'set(CORE_LISP {" ".join("${SRC}/" + f for f in MODES_CORE)})\n', encoding='utf-8')
+
+    def run(*args):
+        cmd = [sys.executable, str(ROOT / 'tools/ci/check-machines.py'), '--ctil', str(ctil), '--root', str(root), '--which', 'modes']
+        r = subprocess.run([*cmd, *args], cwd=str(td), capture_output=True, text=True, timeout=120)
+        cases = [' '.join(line.split()[:3]) for line in r.stdout.splitlines() if line.startswith(('PASS', 'FAIL'))]
+        return r.returncode, sorted(cases), r.stdout + r.stderr
+
+    red = 'FAIL aa gpu=sw+lle+default'
+    green = ['PASS aa gpu=vk+hle+default', 'PASS bb/cc gpu=vk+mle+default']
+    rc, cases, said = run()
+    if rc != 1 or cases != [red, *green] or 'no fixed-width runtime representation' not in said:
+        return f'every mode (rc={rc}): {said}'
+    parts = [run('--part', p) for p in ('1/2', '2/2')]
+    if sorted(parts[0][1] + parts[1][1]) != [red, *green] or not parts[0][1] or not parts[1][1]:
+        return f'two parts: {parts}'
+    (root / 'src/sys/aa/lle.lisp').write_text(MODES_TREE['src/sys/aa/hle.lisp'], encoding='utf-8')
+    rc, cases, said = run()
+    if rc != 0 or cases != [red.replace('FAIL', 'PASS'), *green]:
+        return f'the mode mended (rc={rc}): {said}'
+    (root / 'src/sys/bb/cc/machine.cmake').write_text('message(FATAL_ERROR "bb/cc names no mode")\n', encoding='utf-8')
+    rc, cases, said = run()
+    if rc != 1 or 'FAIL check-machines: bb/cc: ' not in said or 'bb/cc names no mode' not in said:
+        return f'a machine whose description does not load (rc={rc}): {said}'
+    return ''
 
 
 def main() -> int:
@@ -158,6 +230,12 @@ def main() -> int:
         err = check_names(ctil, core, td_path)
         if err:
             print(f'FAIL: --names: {err}', file=sys.stderr)
+            return 1
+
+        # 4c. The modes and cards that the machines' own files name are cases, one a mode, whole and in parts.
+        err = check_modes(ctil, td_path)
+        if err:
+            print(f'FAIL: --which modes: {err}', file=sys.stderr)
             return 1
 
         # 5. Parallel check-machines jobs isolate CMAKE_BINARY_DIR and never dirty CWD with gen/.
