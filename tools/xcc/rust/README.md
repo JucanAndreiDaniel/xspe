@@ -58,7 +58,7 @@ lookup.
 
 Refused by name, among others: macros and attributes that change the program,
 files of modules, `std`, what `core` has and libcore does not declare (also an
-arithmetic operator or a method on a type that is not the crate's), closures,
+operator or a method of it on a type that is not the crate's), closures,
 indexing with a range, `dyn`, `impl Trait`, associated constants in traits, const generics,
 generic associated types, `<T as Trait>` in an expression, `const fn`,
 constant expressions beyond literals and names, `async`,
@@ -110,6 +110,11 @@ of it:
 | `Option`, `Result`, `From` | `?`, with the conversion of the error |
 | `Iterator`, `IntoIterator` | `for`; arrays and borrowed slices give their elements without an impl |
 | `Range` and its kin | `a..b`, `a..=b`, `a..`, `..b`, `..` |
+| `Add` to `Rem`, the bit and shift traits, `Neg`, `Not`, the compound ones | An operator on what is no primitive |
+
+The operators of two primitive values are typed as the language's own. libcore
+declares no operator impl that takes a reference: a program that needs one
+(`&a + &b`) is refused.
 
 A method that a declared trait has and libcore does not (the `:missing` names:
 most of `Iterator`) is refused by name.
@@ -121,7 +126,6 @@ it and does not report an error. Still to declare:
 
 | Item | Needed by |
 | --- | --- |
-| `Add` to `Rem`, the bit, shift, `Neg`, `Not` and compound-assignment traits | Operators; they need associated types |
 | `Deref`, `Index`, `Drop` | Autoderef, `[]`, drops |
 | `Fn`, `FnMut`, `FnOnce` | Closures |
 | `Sized`, `Send`, `Sync`, `Default`, `Debug`, `CStr`, the macros | Bounds, `c"..."`, printing |

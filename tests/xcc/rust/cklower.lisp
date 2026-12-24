@@ -32,6 +32,8 @@
   (check-lit "struct S; impl Copy for S {}")
   (check-lit "struct C; impl Iterator for C { type Item = u8; fn next(&mut self) -> Option<u8> { None } } fn f() -> u8 { let mut t = 0; for x in C { t += x; } for i in 0..3u8 { t += i; } t }")
   (check-lit "fn f() { for x in 5 {} }")
+  (check-lit "use core::ops::Add; struct P(u8); impl Add for P { type Output = P; fn add(self, o: P) -> P { P(self.0 + o.0) } } fn f() -> u8 { (P(1) + P(2)).0 }")
+  (check-lit "struct P; fn f(mut a: P) { a += 1; }")
   (check-lit "trait Tr { type X; fn x(&self) -> Self::X; } struct S; impl Tr for S { type X = u8; fn x(&self) -> u8 { 1 } } fn g<T: Tr>(t: T) -> T::X { t.x() } fn f() -> u8 { g(S) + 1 }")
   (check-lit "trait Tr { type X: Tr; fn x(&self) -> Self::X; } fn f<T: Tr>(t: T) { t.x().x().x().x().x(); }")
   (check-lit "trait Tr { type X; } struct S; impl Tr for S {}")

@@ -55,6 +55,12 @@ typed, not borrow checked
     i: u8
 1:19: error E0277: a trait bound is not satisfied `Iterator`
 typed, not borrow checked
+  P::add: fn(P, P) -> P
+    self: P
+    o: P
+  f: fn() -> u8
+1:28: error E0368: this compound assignment does not take these types
+typed, not borrow checked
   Tr::x: fn(&Self) -> <Self as Tr>::X
   S::x: fn(&S) -> u8
     self: &S

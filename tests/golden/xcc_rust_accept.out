@@ -1268,4 +1268,78 @@ fn f() -> u8 { W(W(3u16)).show() }
   = typed, not borrow checked
   g: fn((U, U)) -> (U, U)
     a: (U, U)
+%% use core::ops::Add; struct P(u8); impl Add for P { type Output = P; fn add(self, o: P) -> P { P(self.0 + o.0) } } fn f() -> u8 { (P(1) + P(2)).0 }
+  = typed, not borrow checked
+  P::add: fn(P, P) -> P
+    self: P
+    o: P
+  f: fn() -> u8
+%% use core::ops::Add; struct P; impl Add<u8> for P { type Output = u16; fn add(self, o: u8) -> u16 { 1 } } fn f() -> u16 { P + 1 }
+  = typed, not borrow checked
+  P::add: fn(P, u8) -> u16
+    self: P
+    o: u8
+  f: fn() -> u16
+%% use core::ops::Add; fn sum<T: Add<Output = T>>(a: T, b: T) -> T { a + b } fn f() -> u8 { sum(1, 2) } fn g() -> f64 { sum(1.0, 2.0) }
+  = typed, not borrow checked
+  sum: fn(T, T) -> T
+    a: T
+    b: T
+  f: fn() -> u8
+    sum::<u8>
+  g: fn() -> f64
+    sum::<f64>
+%% use core::ops::{Add, Mul}; fn f<T>(a: T, b: T, c: T) -> T where T: Add<Output = T> + Mul<Output = T> + Copy { a * b + c * a }
+  = typed, not borrow checked
+  f: fn(T, T, T) -> T
+    a: T
+    b: T
+    c: T
+%% use core::ops::Add; fn f<T: Add>(a: T, b: T) -> <T as Add>::Output { a + b }
+  = typed, not borrow checked
+  f: fn(T, T) -> <T as Add<T>>::Output
+    a: T
+    b: T
+%% use core::ops::Neg; struct V(i8); impl Neg for V { type Output = V; fn neg(self) -> V { V(-self.0) } } fn f() -> i8 { (-V(1)).0 }
+  = typed, not borrow checked
+  V::neg: fn(V) -> V
+    self: V
+  f: fn() -> i8
+%% use core::ops::Not; struct F; impl Not for F { type Output = bool; fn not(self) -> bool { true } } fn f() -> bool { !F }
+  = typed, not borrow checked
+  F::not: fn(F) -> bool
+    self: F
+  f: fn() -> bool
+%% use core::ops::AddAssign; struct A(u8); impl AddAssign<u8> for A { fn add_assign(&mut self, r: u8) { self.0 += r } } fn f(mut a: A) { a += 1; }
+  = typed, not borrow checked
+  A::add_assign: fn(&mut A, u8) -> ()
+    self: &mut A
+    r: u8
+    adjust self: deref
+  f: fn(A) -> ()
+    mut a: A
+%% use core::ops::{Shl, BitOr}; struct B; impl Shl<u32> for B { type Output = B; fn shl(self, n: u32) -> B { B } } impl BitOr for B { type Output = B; fn bitor(self, o: B) -> B { B } } fn f() -> B { (B << 3) | B }
+  = typed, not borrow checked
+  B::shl: fn(B, u32) -> B
+    self: B
+    n: u32
+  B::bitor: fn(B, B) -> B
+    self: B
+    o: B
+  f: fn() -> B
+%% use core::ops::Add; struct W<T>(T); impl<T: Add<Output = T>> Add for W<T> { type Output = W<T>; fn add(self, o: W<T>) -> W<T> { W(self.0 + o.0) } } fn f() -> u32 { (W(1) + W(2)).0 }
+  = typed, not borrow checked
+  W<T>::add: fn(W<T>, W<T>) -> W<T>
+    self: W<T>
+    o: W<T>
+  f: fn() -> u32
+%% use core::ops::Add; fn g<T: Add<Output = T> + Copy>(x: &[T; 3]) -> T { let mut a = x[0]; for &v in x { a = a + v; } a } fn f() -> u8 { g(&[1, 2, 3]) }
+  = typed, not borrow checked
+  g: fn(&[T; 3]) -> T
+    x: &[T; 3]
+    mut a: T
+    v: T
+    adjust x: deref
+  f: fn() -> u8
+    g::<u8>
 [exit 0]

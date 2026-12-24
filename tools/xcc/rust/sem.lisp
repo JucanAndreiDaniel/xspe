@@ -102,6 +102,7 @@
       (orphan-param 210 "a trait of another crate for a type parameter")
       (orphan 0 "this impl of a trait of core (its orphan rule)")
       (core-shadow 0 "a module named core")
+      (bad-assign-op 368 "this compound assignment does not take these types")
       (const-in-trait 379 "a trait's function cannot be const")
       (inherent-assoc 0 "an associated type in an inherent impl")
       (assoc-generics 0 "generic parameters or a where clause on an associated type")

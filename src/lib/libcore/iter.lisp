@@ -6,26 +6,6 @@
 
 (in-package :libcore)
 
-(defcore "ops" (:clause "core::ops")
-  (:struct "Range" ("Idx") (:pub "start" "Idx") (:pub "end" "Idx"))
-  (:struct "RangeInclusive" ("Idx") ("start" "Idx") ("end" "Idx") ("exhausted" "bool"))
-  (:struct "RangeFrom" ("Idx") (:pub "start" "Idx"))
-  (:struct "RangeTo" ("Idx") (:pub "end" "Idx"))
-  (:struct "RangeToInclusive" ("Idx") (:pub "end" "Idx"))
-  (:struct "RangeFull" ())
-  (:each ("Range" "RangeInclusive" "RangeFrom" "RangeTo" "RangeToInclusive")
-    (:impl ("Idx") "Clone" ("$" "Idx") :where (("Idx" "Clone"))
-      (:fn "clone" ((:ref :self)) ("$" "Idx") (:intrinsic "range_clone")))
-    (:impl ("Idx") "PartialEq" ("$" "Idx") :where (("Idx" "PartialEq"))
-      (:fn "eq" ((:ref :self) ("other" (:ref ("$" "Idx")))) "bool" (:intrinsic "range_eq")))
-    (:impl ("Idx") "Eq" ("$" "Idx") :where (("Idx" "Eq"))))
-  (:each ("RangeTo" "RangeToInclusive")
-    (:impl ("Idx") "Copy" ("$" "Idx") :where (("Idx" "Copy"))))
-  (:impl () "Clone" "RangeFull" (:fn "clone" ((:ref :self)) "RangeFull" "RangeFull"))
-  (:impl () "Copy" "RangeFull")
-  (:impl () "PartialEq" "RangeFull" (:fn "eq" ((:ref :self) ("other" (:ref "RangeFull"))) "bool" "true"))
-  (:impl () "Eq" "RangeFull"))
-
 (defcore "iter" (:clause "core::iter")
   ;; what a range counts: unstable in core, so no program names it
   (:private-trait "Step")

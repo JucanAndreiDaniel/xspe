@@ -27,6 +27,7 @@
                     (cond
                       ((eq head :deref) (format nil "*~A" (expr (car a))))
                       ((eq head :not) (format nil "!~A" (expr (car a))))
+                      ((eq head :neg) (format nil "-~A" (expr (car a))))
                       ((eq head :bin) (format nil "(~A ~A ~A)" (expr (cadr a)) (car a) (expr (caddr a))))
                       ((eq head :call) (format nil "~A(~A)" (car a) (seq (cdr a) ", " #'expr)))
                       ((eq head :mcall)

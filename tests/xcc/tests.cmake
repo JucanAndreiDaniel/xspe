@@ -926,7 +926,7 @@ xspe_lower_test(xcc_rust ${xcc_rust_lisp} ${CMAKE_CURRENT_LIST_DIR}/rust/lower.l
 # the checker (names, types, traits, matches): accepted programs with their types (xcc_rust_accept), errors and
 # refusals (xcc_rust_reject), and lowered to C and run (lower_xcc_rust_check)
 set(xcc_rustck_lisp ${xcc_rust_lisp})
-foreach(f package form marker cmp option iter prelude)
+foreach(f package form marker cmp option ops iter prelude)
     list(APPEND xcc_rustck_lisp ${PROJECT_SOURCE_DIR}/src/lib/libcore/${f}.lisp)
 endforeach()
 foreach(f sem types resolve sig solve expr pat core check)

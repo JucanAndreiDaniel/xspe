@@ -277,7 +277,9 @@ a bound, else by a variable that an obligation gives its value"
 
 (declaim (type (unsigned-byte 32) *l-copy* *l-clone* *l-peq* *l-eq* *l-pord* *l-ord* *l-option* *l-result*
                *l-from* *l-iterator* *l-intoiter* *l-range* *l-range-incl* *l-range-from* *l-range-to*
-               *l-range-to-incl* *l-range-full*))
+               *l-range-to-incl* *l-range-full*)
+         (type (simple-array (unsigned-byte 32) (24)) *l-ops*))
+(def-u32s 24 *l-ops*)
 (defvar *l-iterator* 0)
 (defvar *l-intoiter* 0)
 (defvar *l-range* 0)
@@ -306,7 +308,25 @@ a bound, else by a variable that an obligation gives its value"
         *l-iterator* (core-def "iter" "Iterator") *l-intoiter* (core-def "iter" "IntoIterator")
         *l-range* (core-def "ops" "Range") *l-range-incl* (core-def "ops" "RangeInclusive")
         *l-range-from* (core-def "ops" "RangeFrom") *l-range-to* (core-def "ops" "RangeTo")
-        *l-range-to-incl* (core-def "ops" "RangeToInclusive") *l-range-full* (core-def "ops" "RangeFull")))
+        *l-range-to-incl* (core-def "ops" "RangeToInclusive") *l-range-full* (core-def "ops" "RangeFull"))
+  ;; in the order of the +OP-...+ numbers, each with its compound assignment 12 above it
+  (setf (aref *l-ops* 0) (core-def "ops" "Add") (aref *l-ops* 1) (core-def "ops" "Sub")
+        (aref *l-ops* 2) (core-def "ops" "Mul") (aref *l-ops* 3) (core-def "ops" "Div")
+        (aref *l-ops* 4) (core-def "ops" "Rem") (aref *l-ops* 5) (core-def "ops" "BitAnd")
+        (aref *l-ops* 6) (core-def "ops" "BitOr") (aref *l-ops* 7) (core-def "ops" "BitXor")
+        (aref *l-ops* 8) (core-def "ops" "Shl") (aref *l-ops* 9) (core-def "ops" "Shr")
+        (aref *l-ops* 10) (core-def "ops" "Neg") (aref *l-ops* 11) (core-def "ops" "Not")
+        (aref *l-ops* 12) (core-def "ops" "AddAssign") (aref *l-ops* 13) (core-def "ops" "SubAssign")
+        (aref *l-ops* 14) (core-def "ops" "MulAssign") (aref *l-ops* 15) (core-def "ops" "DivAssign")
+        (aref *l-ops* 16) (core-def "ops" "RemAssign") (aref *l-ops* 17) (core-def "ops" "BitAndAssign")
+        (aref *l-ops* 18) (core-def "ops" "BitOrAssign") (aref *l-ops* 19) (core-def "ops" "BitXorAssign")
+        (aref *l-ops* 20) (core-def "ops" "ShlAssign") (aref *l-ops* 21) (core-def "ops" "ShrAssign")))
+
+(defun operator-trait-p (tr)
+  (declare (type (unsigned-byte 32) tr))
+  (dotimes (i 22)
+    (when (= (aref *l-ops* i) tr) (return-from operator-trait-p t)))
+  nil)
 
 (defun compare-trait-p (tr)
   (declare (type (unsigned-byte 32) tr))
@@ -326,6 +346,8 @@ a bound, else by a variable that an obligation gives its value"
                  (= k +ty-fnitem+)
                  (and (or (= tr *l-pord*) (= tr *l-ord*))
                       (or (= k +ty-str+) (and (= k +ty-adt+) (core-p (ta x)))))))
+            ((operator-trait-p tr)
+             (not (or (= k +ty-param+) (= k +ty-proj+) (and (= k +ty-adt+) (not (core-p (ta x)))))))
             ((= tr *l-intoiter*)
              (or (= k +ty-array+) (= k +ty-slice+) (= k +ty-ref+) (and (= k +ty-adt+) (core-p (ta x)))))
             (t nil)))))
@@ -542,7 +564,9 @@ more than one, those whose bounds cannot hold are left out"
     (when (> envs 1) (return-from select 0))
     (setq count (candidates tr self args) pick *cand*)
     ;; core converts between many types: one declared impl that fits is not the only one
-    (when (and (= tr *l-from*) (core-may-impl self tr) (or (has-vars self) (has-vars (pl args 0))))
+    (when (and (or (= tr *l-from*) (and (operator-trait-p tr) (> (aref *df-ngens* tr) 0) (= count 1)))
+               (core-may-impl self tr)
+               (or (has-vars self) (and (> (aref *df-ngens* tr) 0) (has-vars (pl args 0)))))
       (check-fail +r-core-impl+ node)
       (return-from select 1))
     (cond ((= count 0)

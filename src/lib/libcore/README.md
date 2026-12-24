@@ -18,7 +18,8 @@ declaration and each body is typed by the checker itself.
 | `marker.lisp` | `Copy`, `Clone` and the impls of the primitive types, references and raw pointers |
 | `cmp.lisp` | `PartialEq`, `Eq`, `PartialOrd`, `Ord`, `Ordering` |
 | `option.lisp` | `Option`, `Result`, `mem::replace`, `From` |
-| `iter.lisp` | `Iterator`, `IntoIterator`, `Step` and the range types |
+| `ops.lisp` | The range types and the operator traits |
+| `iter.lisp` | `Iterator`, `IntoIterator` and `Step` |
 | `prelude.lisp` | the prelude |
 
 ## The form

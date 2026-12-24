@@ -317,7 +317,7 @@
 %% struct S; fn f() { let a = [S, S]; let b = S == S; }
   ! 1:44: error E0369: this comparison does not apply to these types
 %% struct P; fn f(a: P, b: P) { a + b; }
-  ! 1:30: not checked: an operator on these types (it needs core's operator traits)
+  ! 1:30: error E0369: this operator does not take these types
 %% const fn f() {}
   ! 1:1: not checked: a const fn
 %% const A: u32 = 1 + 2;
@@ -355,7 +355,7 @@
 %% fn f(x: (u8, u8)) { let (a, b) = x; let c: u8 = a + b; let [d] = 1; }
   ! 1:60: not checked: a slice pattern
 %% fn f(o: &(u8, u8)) -> u8 { let (a, b) = o; *a + b }
-  ! 1:44: not checked: an operator on these types (it needs core's operator traits)
+  ! 1:44: not checked: an impl of core that libcore does not declare
 %% fn f() { let a: [u8; 3] = [1, 2, 3]; let s: &[u8] = &a[..]; }
   ! 1:56: not checked: indexing this type (it needs core's Index)
 %% fn f() { let x: i32 = -1; let y = x.abs(); }
@@ -363,7 +363,7 @@
 %% fn f(a: u32) { let b = a < 3 < 4; }
   ! syntax 1:30: no rule takes <, expected ;
 %% fn f(a: &u32) -> u32 { a + 1 }
-  ! 1:24: not checked: an operator on these types (it needs core's operator traits)
+  ! 1:24: not checked: an impl of core that libcore does not declare
 %% fn f() -> impl Sized { 1 }
   ! 1:11: not checked: impl Trait
 %% trait T { fn make() -> Self; } struct S; impl T for S { fn make() -> Self { S } } fn f() -> S { <S>::make(); S::make() }
@@ -648,4 +648,32 @@
   ! 1:47: error E0425: cannot find this type `T`
 %% type Y = T; fn g<T>(a: Y) {}
   ! 1:10: error E0425: cannot find this type `T`
+%% use core::ops::Add; struct P; impl Add<u8> for P { type Output = u16; fn add(self, o: u8) -> u16 { 1 } } fn f() { P + 1u16; }
+  ! 1:115: error E0308: mismatched types
+%% use core::ops::Add; struct P; impl Add<P> for u8 { type Output = P; fn add(self, o: P) -> P { o } } fn f() -> P { 1u8 + P }
+  ! 1:31: not checked: this impl of a trait of core (its orphan rule)
+%% struct P; fn f() { P + P; }
+  ! 1:20: error E0369: this operator does not take these types
+%% struct P; fn f() { -P; }
+  ! 1:20: error E0600: this unary operator does not take this type
+%% struct P; fn f() { !P; }
+  ! 1:20: error E0600: this unary operator does not take this type
+%% struct P; fn f(mut a: P) { a += 1; }
+  ! 1:28: error E0368: this compound assignment does not take these types
+%% use core::ops::Add; fn sum<T: Add<Output = T>>(a: T, b: T) -> T { a + b } struct S; fn f() { sum(S, S); }
+  ! 1:94: error E0277: a trait bound is not satisfied `Add`
+%% fn f<T>(a: T, b: T) { a + b; }
+  ! 1:23: error E0369: this operator does not take these types
+%% use core::ops::Add; fn f<T: Add>(a: T, b: T) -> T { a + b }
+  ! 1:53: error E0308: mismatched types
+%% use core::ops::Add; fn f<T: Add<Output = T>>(a: T) -> T { a + 1u8 }
+  ! 1:59: error E0308: mismatched types
+%% use core::ops::AddAssign; struct A(u8); impl AddAssign<u8> for A { fn add_assign(&mut self, r: u8) { self.0 += r } } fn f(a: A) { a += 1; }
+  ! 1:131: error E0596: cannot borrow an immutable place as mutable
+%% fn f(a: &u8, b: &u8) -> u8 { a + b }
+  ! 1:30: not checked: an impl of core that libcore does not declare
+%% fn f() { let x = 1u8 + 2u16; }
+  ! 1:18: error E0308: mismatched types
+%% use core::ops::Add; fn g<T: Add<u8>>() {} fn f() { g::<u8>(); g::<u16>(); }
+  ! 1:63: not checked: an impl of core that libcore does not declare
 [exit 0]
