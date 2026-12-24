@@ -37,13 +37,21 @@
   (wr 7 #x7E) ; Port A output (bit 6=1)
   (wr 14 #x5A)
   (chk "porta-out" (rd 14) #x5A)
-  ;; Channel A square wave flips sign at period 2
+  ;; Channel A square wave goes between 0 and its volume at period 2
   (wr 0 2) (wr 1 0) (wr 7 #x3E) (wr 8 #x0F)
   (let ((s0 (ay-sample)))
     (ay-step) (ay-step)
     (let ((s1 (ay-sample)))
-      (chk "tone-flip" (if (= s0 (- s1)) 1 0) 1)
-      (chk "tone-amp" (if (> (abs s1) 2000) 1 0) 1)))
+      (chk "tone-low" (min s0 s1) 0)
+      (chk "tone-amp" (max s0 s1) 2730)))
+  ;; both out of the channel: the volume register is a DAC, from 0 up
+  (wr 7 #x3F)
+  (chk "dac-15" (ay-sample) 2730)
+  (wr 8 #x00)
+  (chk "dac-0" (ay-sample) 0)
+  (wr 8 #x0D)
+  (chk "dac-13" (ay-sample) (aref *ay-vol-tab* 13))
+  (wr 7 #x3E)
   ;; Envelope decay shape 0 (15 -> 0 and hold)
   (wr 11 1) (wr 12 0) (wr 8 #x10) (wr 13 #x00)
   (dotimes (i 40) (ay-step))                    ; 16 levels of 2 steps

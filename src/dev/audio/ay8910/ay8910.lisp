@@ -124,8 +124,9 @@
 (defvoice ay-tone (ch 3)
   (:every (ay-period (* ch 2) #x0F) :up (aref *ay-cnt* ch))
   (:toggle (aref *ay-out* ch))
-  ;; register 7: a bit that is 1 takes the tone (0-2) or the noise (3-5) out of the channel; without both it stays up
-  (:square (and (or (logbitp ch (aref *ay-regs* 7)) (= (aref *ay-out* ch) 1))
+  ;; register 7: a bit that is 1 takes the tone (0-2) or the noise (3-5) out of the channel; without both it stays up.
+  ;; The output is 0 while low and the volume while up, as the chip's: a volume written with both out is a DAC
+  (:on-off (and (or (logbitp ch (aref *ay-regs* 7)) (= (aref *ay-out* ch) 1))
                 (or (logbitp (+ ch 3) (aref *ay-regs* 7)) (= *ay-noise-out* 1)))
            (let ((volume (aref *ay-regs* (+ 8 ch))))
              (declare (type u8 volume))
