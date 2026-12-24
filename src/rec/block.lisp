@@ -1099,6 +1099,23 @@
             (progn (setq *ref-chain-probed* (+ *ref-chain-probed* 1)) slot)
             +code-full+))))
 
+(defmacro define-rec-reference-run (state pc key step)
+  "(rec-reference-run entry cpu), the reference of host-code-run, for a Lisp that runs no machine code: what the code of
+   the block at CPU's PC does, by the interpreter -> the instructions run. KEY is the block's key (a form of CPU and PC);
+   STEP runs the instruction at CPU's pc as the block's interpreter entry does, with N the block's instructions before it
+   (a form of CPU and N) -> true when the block must be left"
+  `(defun rec-reference-run (entry cpu)
+     (declare (type u32 entry) (type ,state cpu))
+     (let* ((pc ,pc) (slot (rec-slot ,key)) (len (aref *rec-len* slot)) (n 0))
+       (declare (ignorable pc))
+       (unless (= (aref *rec-entry* slot) entry)
+         (error "no block at ~X has entry ~D" ,pc entry))
+       (loop
+         (when (>= n len) (return n))
+         (let ((leave ,step))
+           (setq n (+ n 1))
+           (when leave (return n)))))))
+
 (defmacro define-rec-reference-links (state pc step &optional unrun (cost 'k) (name 'rec-reference-links) (key pc))
   "(rec-reference-links entry cpu left), the reference of host-code-run-chain for a guest through the hooks
    whose state is STATE, for a Lisp that runs no machine code: the blocks run by the interpreter, one after the

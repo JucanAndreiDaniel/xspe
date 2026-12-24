@@ -1489,16 +1489,7 @@
                  (setq n (+ n (rec-run-one cpu stop (- max n))))))))
 
        ;; the reference of host-code-run (hosts.lisp): what the block's code does, by the interpreter
-       (defun rec-reference-run (entry cpu)
-         (let* ((pc ,pc) (slot (rec-slot ,key-expr)) (len (aref *rec-len* slot)) (n 0))
-           (declare (ignorable pc))
-           (unless (= (aref *rec-entry* slot) entry)
-             (error "no block at ~X has entry ~D" ,pc entry))
-           (loop
-             (when (>= n len) (return n))
-             (let ((leave ,(if step-pos '(rec-step cpu 0 n) '(rec-step cpu 0))))
-               (setq n (+ n 1))
-               (when leave (return n))))))
+       (define-rec-reference-run ,state ,pc ,key-expr ,(if step-pos '(rec-step cpu 0 n) '(rec-step cpu 0)))
 
        ;; the reference of the chain: the blocks run as above, one after the other through the cells, as
        ;; the exits' code takes them. An exit is the normal end when every instruction the interpreter stood
@@ -2313,14 +2304,7 @@
              ;; code: the reference steps the interpreter through the block's instructions with the block's exit rules
              (defhost host-code-run ((entry u32) (cpu ,state)) u32
                (rec-reference-run entry cpu))
-             (defun rec-reference-run (entry cpu)
-               (let* ((slot (rec-slot (rec-key cpu))) (len (aref *rec-len* slot)) (n 0))
-                 (unless (= (aref *rec-entry* slot) entry)
-                   (error "no block at ~X has entry ~D" ,(pc) entry))
-                 (loop
-                   (when (>= n len) (return n))
-                   (setq n (+ n 1))
-                   (when (rec-step cpu 0) (return n)))))
+             (define-rec-reference-run ,state ,(pc) (rec-key cpu) (rec-step cpu 0))
              (defun rec-run-one (cpu max)
                "run the block at the pc when it fits in MAX (> 0) instructions, else one instruction -> the instructions
                 run"
@@ -2435,10 +2419,10 @@
 ;;; range. A block leaves before a load or store of anything else, a device's, and the interpreter makes it. E takes
 ;;; the exception that a run ended with (with :clock too).
 ;;;
-;;; T says that the CPU's addresses are translated (DEFINE-REC-TRANSLATED, below). FORM runs before the word at the
-;;; physical address P is read for a block: memory that is kept elsewhere is written back. With :entries :guest the ISA's
-;;; own DEFINE-REC-GUEST comes after the machine's form and makes the entries of the instructions, from the machine's
-;;; REC-STEP-BODY, and the links' facts.
+;;; T says that the CPU's addresses are translated (DEFINE-REC-TRANSLATED, below); a block is then left also after an
+;;; instruction that may set what T's :reads name. FORM runs before the word at the physical address P is read for a
+;;; block: memory that is kept elsewhere is written back. With :entries :guest the ISA's own DEFINE-REC-GUEST comes after
+;;; the machine's form and makes the entries of the instructions, from the machine's REC-STEP-BODY, and the links' facts.
 ;;;
 ;;; A block's normal end leaves all that a start asks, so blocks link two ways and by the table; but for the load in
 ;;; flight of an ISA with a load delay, which the exit tests (REC-EMIT-LINK-GUARD), and with :costs one way, since a
@@ -2453,6 +2437,11 @@
 ;;; the machine's variable that turns its blocks on, and R holds while this CPU runs. A and F: DEFINE-REC-CODE-VIEWS.
 ;;; DEFINE-REC-CPUS then gives the translator the two CPUs' hooks.
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun rec-watch-ones (watch)
+    "the bits of an address in WATCH's code memory (DEFINE-CODE-WATCH), whose size need not be a power of two"
+    (1- (ash 1 (integer-length (1- (getf watch :bytes)))))))
+
 (defmacro define-rec-code-views (machine isa &key (prefix 'rec) (fetch (rec-guest-name prefix "FETCH")) at (from 0) grain touch)
   "P-PHYS and FETCH, from the code memory that MACHINE declares (DEFINE-CODE-WATCH). AT: where the CPU has that
    memory, when guest memory holds it elsewhere; FROM: how many bytes at its start are no blocks' code (a constant);
@@ -2462,7 +2451,7 @@
                 (error "define-rec-code-views: ~S declares no code memory (DEFINE-CODE-WATCH)" machine)))
          (state (isa-state (find-isa isa)))
          (base (getf w :base)) (bytes (getf w :bytes)) (at (or at base))
-         (ones (1- (ash 1 (integer-length (1- bytes)))))   ; the bits of an address in it
+         (ones (rec-watch-ones w))
          (ib (getf (find-control state) :insn-bytes)))
     (unless (integerp ib)
       (error "define-rec-code-views: ~S's instructions have no one size (DEFCONTROL :insn-bytes ~S)" state ib))
@@ -2486,6 +2475,7 @@
          "the instruction word at ADDR (a block's); its line marked"
          (declare (type u64 addr))
          (let ((p (logior ,base (logand addr ,(logandc2 ones (1- ib))))))
+           (declare (type u32 p))
            (,(or (find-symbol "CODE-MARK" pkg) (error "define-rec-code-views: ~S has no CODE-MARK" machine)) p)
            ,@(when touch (list touch))
            (with-isa (,isa) (mem-read ,(* 8 ib) p ,(getf (find-mem state) :order))))))))
@@ -2640,6 +2630,28 @@
          (or (and (symbolp (car x)) (car x) (or (eq (car x) 'mem-read) (get (car x) :bus-read-bits)) t)
              (loop for y on x while (consp y) thereis (rec-reads-memory-p (car y))))))
 
+  (defun rec-word-of-form (w insns)
+    "the form that says whether the instruction word W (a variable) is one of INSNS"
+    (let ((sets nil))
+      (dolist (i insns)
+        (let ((s (assoc (insn-mask i) sets)))
+          (if s (push (insn-match i) (cdr s)) (push (list (insn-mask i) (insn-match i)) sets))))
+      `(or ,@(loop for (mask . matches) in sets
+                   append (loop for m in matches collect `(= (logand ,w ,mask) ,m))))))
+
+  (defun rec-writers-of (state forms)
+    "the instructions of STATE's ISA whose body sets a slot of the state, (ACCESSOR CPU), that one of FORMS reads"
+    (labels ((slots (x) (cond ((atom x) nil)
+                              ((and (= (length x) 2) (eq (second x) 'cpu)) (list (car x)))
+                              (t (mapcan #'slots (copy-list (cdr x))))))
+             (sets-p (x read) (and (consp x)
+                                   (or (and (eq (car x) 'setf) (loop for (place) on (cdr x) by #'cddr thereis (rec-names-p read place)))
+                                       (loop for y on x while (consp y) thereis (sets-p (car y) read))))))
+      (let* ((slots (mapcan #'slots (copy-list forms)))
+             ;; a body names a slot that is a register file by the file
+             (read (append slots (loop for f in (find-regs state) when (member (core::rf-slot f) slots) collect (core::rf-name f)))))
+        (remove-if-not (lambda (i) (sets-p (isel::insn-canon i) read)) (isa-insn-list state)))))
+
   (defun rec-code-watch-of (machine what)
     "MACHINE's code memory (DEFINE-CODE-WATCH), for the form WHAT"
     (or (cdr (assoc (package-name (or (find-package machine) (error "~A: no package ~S" what machine))) *code-watches*
@@ -2648,13 +2660,7 @@
 
 (defmacro rec-word-loads-p (isa w)
   "does the instruction word W (a variable) of ISA read memory (its semantics say)?"
-  (let ((sets nil))
-    (dolist (i (isa-insn-list isa))
-      (when (rec-reads-memory-p (isel::insn-canon i))
-        (let ((s (assoc (insn-mask i) sets)))
-          (if s (push (insn-match i) (cdr s)) (push (list (insn-mask i) (insn-match i)) sets)))))
-    `(or ,@(loop for (mask . matches) in sets
-                 append (loop for m in matches collect `(= (logand ,w ,mask) ,m))))))
+  (rec-word-of-form w (remove-if-not (lambda (i) (rec-reads-memory-p (isel::insn-canon i))) (isa-insn-list isa))))
 
 (defmacro define-rec-costed-step (name machine isa &key one insns now next-event fetch load waits each record charge takes)
   "NAME, a machine's step through blocks whose instructions each have their own time (above)"
@@ -2662,13 +2668,13 @@
          (pc (rec-guest-place (getf (find-control state) :pc) "pc (DEFCONTROL :pc)" state))
          (exc (rec-guest-place (core::exct-place (find-exceptions state)) "exception (DEFEXCEPTIONS :place)" state))
          (ib (getf (find-control state) :insn-bytes)) (slots (ash 1 (rec-slot-bits)))
-         (w (rec-code-watch-of machine "define-rec-costed-step")) (base (getf w :base)) (bytes (getf w :bytes)))
+         (w (rec-code-watch-of machine "define-rec-costed-step")) (base (getf w :base)) (ones (rec-watch-ones w)))
     (unless (and (= (length fetch) 3) (= (length record) 3) (integerp load) one insns now next-event charge)
       (error "define-rec-costed-step: ~S: :one ~S, :insns ~S, :now ~S, :next-event ~S and :charge ~S, :fetch ~S of (F RUN ~
               MOST), :load ~S cycles, :record ~S of (FETCH DATA WORD): all of them" name one insns now next-event charge
               fetch load record))
     (destructuring-bind ((one-fetch run-fetch most) (f-at d-at w-at)) (list fetch record)
-      (flet ((physical (a) `(logior ,base (logand ,a ,(1- bytes))))
+      (flet ((physical (a) `(logior ,base (logand ,a ,ones)))
              (unless-each (x) (if each `(if (= ,each 0) ,x ,each) x)))
         `(progn
            (declaim (type u8 *rec-enabled*) (type u32 *rec-acc* *rec-acc-slot* *rec-acc-base* *rec-acc-end* *rec-acc-pc*)
@@ -2741,7 +2747,7 @@
                        (setq *rec-acc* (+ *rec-acc* 1)))))
                (unless (= f 0)
                  (setq ,f-at f ,d-at d
-                       ,w-at (with-isa (,isa) (mem-read ,(* 8 ib) (logior ,base (logand a ,(- bytes ib)))
+                       ,w-at (with-isa (,isa) (mem-read ,(* 8 ib) (logior ,base (logand a ,(logandc2 ones (1- ib))))
                                                         ,(getf (find-mem state) :order))))))
              nil)
 
@@ -3030,6 +3036,16 @@
                                               (logior (wrap 32 (lognot (- *rec-sp-size* 1))) (- (rec-sp-align) 1)))))))
           (rec-guard-finish))))))
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun rec-left-after (insns body)
+    "the form that gives BODY, a step's, in which the variable FN is the instruction's function or nil: true after one of
+     INSNS too"
+    (if insns
+        `(cond ((null fn) '(or ,body ,(rec-word-of-form 'insn insns)))
+               ((member fn ',(mapcar #'insn-fn insns)) '(progn ,body t))
+               (t ',body))
+        `',body)))
+
 (defmacro define-rec-machine (machine isa &key step run steps insns pending retired clock costs inside hooks second moves
                                             takes on running at (from 0) translate touch (entries :machine))
   "MACHINE's half of its recompiler (above)"
@@ -3046,6 +3062,10 @@
          (load (rec-load-delay state isa))
          (stack (and (not second) (getf (find-model 'build nil) :stack-ram)))
          (pos (and (or retired clock costs) t)) (args (if pos '(cpu insn pos) '(cpu insn)))
+         ;; what may change how addresses are translated: the block is left after it (REC-TRANSLATED-P asks again)
+         (movers (when translate
+                   (let ((reads (getf translate :reads)))
+                     (rec-writers-of state (append (funcall reads 1 'cpu) (funcall reads 0 'cpu))))))
          ;; the family's own parts, by its name: each instruction's own entry, and its line of the summary
          (own (find-symbol (format nil "DEFINE-~A-REC-STEPS" (symbol-name state)) :rec))
          (say (find-symbol (format nil "REC-SAY-~A-CODE" (symbol-name state)) :rec)))
@@ -3083,9 +3103,11 @@
          ,@(when (and retired (not second))
              `((declaim (type u64 *rec-blk-retired*))
                (defparameter *rec-blk-retired* 0 "the instructions retired as the running run of blocks started")))
-         (defmacro ,body-name (form)
+         (defmacro ,body-name (form &optional fn)
+           ;; FN: the function of the one instruction that FORM runs; without it, any, whose word is INSN
+           (declare (ignorable fn))
            (subst form 'the-step
-                  ',(let ((step `(the-step
+                  ,(let ((step `(the-step
                                   ,@(cond (clock '((rec-account (+ pos 1))))
                                           (costs `((,(getf costs :charge) cpu) (setq *rec-acc* (+ pos 1)))))
                                   (or (/= ,exc 0) (/= ,pc (wrap ,aw (+ pc ,ib)))
@@ -3095,7 +3117,8 @@
                                       ;; an event before the one that the run was measured to
                                       ,@(when clock `((< ,(getf clock :next-event) *rec-until*)))
                                       ,@(mapcar (lambda (p) (if (symbolp p) `(/= (,p cpu) 0) p)) pending)))))
-                      `(let ((pc ,pc))
+                     (rec-left-after movers
+                      `(let ((pc (wrap ,aw ,pc)))
                          (declare (type (unsigned-byte ,aw) pc))
                          ,@(cond (second
                                   `((setf ,retired (wrap 64 (+ ,(rec-second-count second "CLOCK") pos)))
@@ -3108,10 +3131,10 @@
                                `((if (rec-io-p insn cpu)
                                      (progn (setq *rec-unrun* 1 *rec-io-exits* (+ *rec-io-exits* 1)) t)
                                      (progn (setq ,@(mapcan #'list (copy-list (getf costs :record)) (list 1 0 0))) ,@step)))
-                               step)))))
+                               step))))))
          ;; the whole step, which fetches and decodes: for a word that no instruction decodes, and for the reference
          (define-entry ,step-name ,(substitute #\_ #\- (string-downcase (symbol-name step-name))) ,args
-           (declare (type ,state cpu) (type u32 ,@(cdr args)) ,@(unless costs '((ignore insn))))
+           (declare (type ,state cpu) (type u32 ,@(cdr args)) ,@(unless (or costs movers) '((ignore insn))))
            (,body-name (,step cpu)))
          ,@(cond ((eq entries :guest) nil)
                  (own `((,own ,(intern (symbol-name isa) :keyword) ,step-name ,body-name :pos ,pos :address ,address
@@ -3130,9 +3153,14 @@
          (define-rec-reference-links ,state ,pc (,step-name cpu (,fetch ,pc) ,@(when pos '(n)))
            ,@(cond (second `(nil k ,(rec-guest-name second "REFERENCE-LINKS") (logior ,key ,pc)))
                    (costs '((= *rec-unrun* 1) (aref *rec-worst-all* slot)))))
-         ,@(unless (or hooks second)
-             `((defhost host-code-run-chain ((entry u32) (cpu ,state) (left u32)) u32
-                 (rec-reference-links entry cpu left))))
+         ,@(cond ((or hooks second) nil)
+                 ((eval (getf clock :links t))
+                  `((defhost host-code-run-chain ((entry u32) (cpu ,state) (left u32)) u32
+                      (rec-reference-links entry cpu left))))
+                 ;; blocks that do not link run one at a time (DEFINE-REC-TIMED-STEP)
+                 (t `((define-rec-reference-run ,state ,pc pc (,step-name cpu (,fetch ,pc) n))
+                      (defhost host-code-run ((entry u32) (cpu ,state)) u32
+                        (rec-reference-run entry cpu)))))
          ,@(cond (second nil)
                  (clock `((define-rec-timed-step ,steps ,state :insns ,insns :takes ,takes ,@clock)))
                  (costs `((define-rec-costed-step ,steps ,machine ,isa :insns ,insns :takes ,takes ,@costs)))

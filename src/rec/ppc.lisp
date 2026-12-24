@@ -1,4 +1,4 @@
-;;;; ppc.lisp - the PowerPC's blocks on every host of the x86 family: what the GameCube's loop needs of them.
+;;;; ppc.lisp - the PowerPC's blocks on every host: the PPU as a guest, its steps, and what runs the PS3's blocks.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;; BY HAND (#4379): a processor's glue to its recompiler. Wanted: one form, as DEFINE-REC-M68K-MACHINE is.
 ;;;;
@@ -92,28 +92,11 @@
                    (insn-writes insn)))
          t)))
 
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun ppu-writes-translation-p (insn)
-    "does INSN write a place of the state that PPC-TRANSLATE's answers rest on (BAT-READS)?"
-    (labels ((slot (form)                 ; the accessor of the state in FORM: (F cpu)
-               (cond ((atom form) nil)
-                     ((and (symbolp (car form)) (eql (length form) 2) (symbolp (second form)) (not (keywordp (car form)))) (car form))
-                     (t (some #'slot form)))))
-      (let* ((reads (or (find-symbol "BAT-READS" :isa.ppc) (error "ppu-writes-translation-p: no BAT-READS")))
-             (slots (mapcar #'slot (append (funcall reads 0 'cpu) (funcall reads 1 'cpu)))))
-        (and (some (lambda (w)
-                     (let ((k (car w)))
-                       (and (consp k) (eq (car k) :place) (member (slot (second k)) slots))))
-                   (ppu-writes insn))
-             t)))))
-
 (defmacro ppu-step-body (fn)
   "one PPU instruction (its function FN) as ppu-step runs it, the decoding done: true when the block must be left. On the
-   GameCube as its machine declares (REC-STEP-BODY, gc.lisp), and after a write of what the addresses are translated by"
+   GameCube as its machine declares (REC-STEP-BODY, gc.lisp)"
   (if (rec-gc "GC-STEPS")
-      (if (ppu-writes-translation-p (find fn (isa-insn-list 'ppu) :key #'insn-fn))
-          `(progn (rec-step-body (rec-insn-step ppu ,fn)) t)
-          `(rec-step-body (rec-insn-step ppu ,fn)))
+      `(rec-step-body (rec-insn-step ppu ,fn) ,fn)
       `(rec-step-body-of ppu ,fn :before (ppu-step-before cpu) :leave (ppu-step-leave-p cpu ,fn))))
 
 ;; the word at a pc, and the interpreter for one instruction, called from recompiled code: one step at (ppu-pc cpu); true

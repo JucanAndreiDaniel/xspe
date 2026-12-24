@@ -547,6 +547,10 @@ if(XSPE_HOST STREQUAL "x86")
         endforeach()
         if(m STREQUAL "gekko")
             xspe_eval_test(rec_onlymem ${rec_onlymem_lisp} ${CMAKE_CURRENT_LIST_DIR}/onlymem.lisp)
+            # what DEFINE-REC-MACHINE makes of two machines made up there: which instructions of a block run
+            string(REPLACE "/src/rec/guest.lisp" "/src/rec/block.lisp;${PROJECT_SOURCE_DIR}/src/rec/guest.lisp"
+                rec_machform_lisp "${rec_onlymem_lisp}")
+            xspe_eval_test(rec_machform ${rec_machform_lisp} ${CMAKE_CURRENT_LIST_DIR}/machform.lisp)
         endif()
         xspe_eval_test(rec_memfacts_${m} ${rec_onlymem_lisp} ${CMAKE_CURRENT_LIST_DIR}/memfacts.lisp)
     endforeach()

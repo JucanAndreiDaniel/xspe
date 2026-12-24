@@ -1,0 +1,14 @@
+leave their block: MTMSR RFI MTSPR
+blocks that do not link
+four ADDIs: 4 ran, r3 4, on at 80001010, exception 0
+ADDI, MTSPR of an IBAT, two ADDIs: 2 ran, r3 1, on at 80002008, exception 0
+ADDI, MTMSR, two ADDIs: 2 ran, r3 1, on at 80003008, exception 0
+blocks that link, each instruction its own time
+four ADDIs: 4 ran, r3 4, on at 80001010, exception 0
+ADDI, MTSPR of an IBAT, two ADDIs: 2 ran, r3 1, on at 80002008, exception 0
+ADDI, MTMSR, two ADDIs: 2 ran, r3 1, on at 80003008, exception 0
+80004000: 4 cycles, the last word 38630005
+80080000: 6 cycles, the last word 38630081
+80104000: 6 cycles, the last word 38630105
+8017F000: 6 cycles, the last word 38630180
+[exit 0]
