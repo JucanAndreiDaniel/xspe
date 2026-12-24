@@ -17,6 +17,7 @@
 'TRUE': a variable with it is true, the word is true, quoted it is true
 'abc': a variable with it is true, the word is false, quoted it is false
 'NOTFOUND': a variable with it is false, the word is false, quoted it is false
+'notfound': a variable with it is true, the word is false, quoted it is false
 'x-NOTFOUND': a variable with it is false, the word is false, quoted it is false
 'x-notfound': a variable with it is true, the word is false, quoted it is false
 'NOTFOUND-x': a variable with it is true, the word is false, quoted it is false

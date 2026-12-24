@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # if(<word>) and if(<variable>): a word that is a number is false when it is zero; the value of a variable is false only when
-# it is 0, OFF, NO, FALSE, N, IGNORE, NOTFOUND, empty or ends in -NOTFOUND
+# it is 0, OFF, NO, FALSE, N, IGNORE (in small letters too), NOTFOUND, empty or ends in -NOTFOUND
 cmake_minimum_required(VERSION 3.28)
-foreach(v 0 1 -1 00 0.0 0x0 1e5 0e4714807 000000000 "" ON off No y N ignore TRUE abc NOTFOUND x-NOTFOUND x-notfound NOTFOUND-x)
+foreach(v 0 1 -1 00 0.0 0x0 1e5 0e4714807 000000000 "" ON off No y N ignore TRUE abc NOTFOUND notfound x-NOTFOUND x-notfound NOTFOUND-x)
     set(x "${v}")
     set(said "'${v}':")
     if(x)

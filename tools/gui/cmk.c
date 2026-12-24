@@ -836,7 +836,7 @@ static int false_word(const char *v)
 {
 	size_t n = strlen(v);
 	if (!*v || ieq(v, "0") || ieq(v, "OFF") || ieq(v, "NO") || ieq(v, "FALSE") || ieq(v, "N") || ieq(v, "IGNORE") ||
-	    ieq(v, "NOTFOUND"))
+	    !strcmp(v, "NOTFOUND")) /* and this one in capitals alone */
 		return 1;
 	return n >= 9 && !strcmp(v + n - 9, "-NOTFOUND");
 }
