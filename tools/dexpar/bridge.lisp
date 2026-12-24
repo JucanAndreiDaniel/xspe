@@ -78,7 +78,7 @@ javac, which goes through the classes in a class before it adds the class's brid
   (destructuring-bind (m to) bridge
     (let* ((own (eq (mth-cls to) c))
            (owner (if own ":self" (q (cls-desc (ct-cls (cls-super c)))))))
-      (unless own (foreign-if-needed (cls-desc (ct-cls (cls-super c))) (mth-name to) (mdesc to)))
+      (unless own (called (ct-cls (cls-super c)) to))
       (incf *nmethods*)
       (incf *nbodies*)
       (bridge-method (q (mth-name m)) (q (mdesc m)) (q (mdesc to))

@@ -1073,10 +1073,11 @@ classes being looked at, which may make themselves"
       (unless (source-p owner) (foreign-method od "<init>" md))
       (append f extra))))
 
-(defun foreign-if-needed (owner name md)
-  (unless (char= (char owner 0) #\[)
-    (let ((c (find-class-named (substitute #\. #\$ (substitute #\. #\/ (subseq owner 1 (1- (length owner))))))))
-      (unless (and c (source-p c)) (foreign-method owner name md)))))
+(defun called (class m &optional (desc (cls-desc class)))
+  "a stub for the method M, which a call names in CLASS, of the descriptor DESC: there, or in the class that has it when
+CLASS is of the sources"
+  (cond ((not (source-p class)) (foreign-method desc (mth-name m) (mdesc m)))
+        ((not (source-p (mth-cls m))) (foreign-method (cls-desc (mth-cls m)) (mth-name m) (mdesc m)))))
 
 (defun invoke (b e)
   (let ((r (cadr e))
@@ -1120,8 +1121,7 @@ classes being looked at, which may make themselves"
                           ((and (mod-p :private (mth-mods m)) (source-p owner)) "dex-invoke-direct")
                           ((interface-p qual) "dex-invoke-interface")
                           (t "dex-invoke-virtual"))))
-            (when (or (not (source-p owner)) (not (source-p qual)))
-              (foreign-if-needed qd name (if declared (mdesc declared) md)))
+            (called qual (or declared m) qd)
             (let ((f (append (list op) (and recv (list recv)) (L (q qd) (q name))
                              (and declared (L (q (mdesc declared)))) (L (q md)) actual))
                   (rt (ty e)))

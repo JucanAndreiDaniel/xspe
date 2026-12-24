@@ -3724,4 +3724,3 @@
     (java-return (dex-new-array "[~StorageVolume;" size)))
   (:bridge "createFromParcel" "(~Parcel;)~Object;" "(~Parcel;)~StorageVolume;")
   (:bridge "newArray" "(I)[~Object;" "(I)[~StorageVolume;"))
-(java-class "~AsyncTask$1;" (:foreign 1) (:stub "get" "()~Object;"))

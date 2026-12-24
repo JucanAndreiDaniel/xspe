@@ -650,6 +650,17 @@ class Use extends Own {
     "\"to\" \"(Ljava/lang/Object;)I\" (dex-const-string \"own\"))"
     "\"to\" \"(Ljava/lang/String;)I\" (dex-const-string \"use\"))"))
 
+;; a method of the JDK that a call names in a class of the sources is a stub in the class that has it
+(defparameter *stubs*
+  "package w;
+class Stubs {
+    static class Own { }
+    int f(Own o) { class L { } return o.hashCode() + new L().hashCode() + new Object() { }.hashCode(); }
+}
+")
+(defparameter *stubs-say*
+  '("(java-class \"Ljava/lang/Object;\" (:foreign 1) (:todo \"<init>\" \"()V\" () ()) (:todo \"hashCode\" \"()I\" () ()))"))
+
 ;; the least int and long, written in hexadecimal, are their own negatives [JLS21] 15.15.4
 (defparameter *least*
   "package m;
@@ -665,11 +676,15 @@ class Least {
     "((-2147483648) case-3)"))
 
 (defun fix-test (name sources says)
-  "lower SOURCES, each (path . text), and see each of SAYS in the long forms"
+  "lower SOURCES, each (path . text), and see each of SAYS in the long forms, and no class twice"
   (let ((libs (lower-classes (compile-units (mapcar (lambda (s) (cons (car s) (parse-string (cdr s) (car s))))
                                                     sources))))
-        (long ""))
+        (long "")
+        (seen nil))
     (dolist (lib libs)
+      (dolist (form (cdr lib))
+        (check (not (member (cadr form) seen :test #'equal)) (format nil "~A: ~A twice" name (cadr form)))
+        (push (cadr form) seen))
       (setq long (concatenate 'string long (library-text (car lib) (cdr lib) "a test" t))))
     (let ((flat (squeeze long)))
       (dolist (e says)
@@ -905,6 +920,7 @@ class " (car c) " { " (cdr c) " }") path))))
 (fix-test "packages" *packages* *packages-say*)
 (fix-test "members" (list (cons "n/Members.java" *members*)) *members-say*)
 (fix-test "protected" *protected* '("(dex-invoke-direct this \"Lpa/One;\" \"<init>\" \"(I)V\" x)"))
+(fix-test "stubs" (list (cons "w/Stubs.java" *stubs*)) *stubs-say*)
 (fix-test "hidden" (list (cons "h/Out.java" *hidden*)) *hidden-say*)
 (fix-test "patterns" (list (cons "v/Match.java" *patterns*)) *patterns-say*)
 (fix-test "supers" (list (cons "u/Out.java" *supers*)) *supers-say*)
