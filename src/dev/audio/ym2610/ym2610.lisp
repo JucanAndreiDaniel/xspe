@@ -155,13 +155,15 @@
          (fnum (logior fn-lo (ash (logand fn-hi #x07) 8)))
          (block (logand (ash fn-hi -3) 7))
          ;; the OPN's 20-bit increment ([MAME] 3rdparty/ymfm/src/ymfm_opn.cpp:357-373)
-         (base (ash (ash (the u32 fnum) block) -1)))
-    (declare (type u8 fn-lo fn-hi block) (type u16 fnum) (type u32 base))
+         (base (ash (ash (the u32 fnum) block) -1))
+         (kc (fm-keycode fnum block)))
+    (declare (type u8 fn-lo fn-hi block kc) (type u16 fnum) (type u32 base))
     (dotimes (s 4)
       (let* ((op (+ (* ch 4) s))
-             (mul (logand (opnb-op-reg ch s #x30) #x0F)))
-        (declare (type u8 op mul))
-        (setf (aref *opnb-pinc* op) (logand (fm-mul-inc base mul) #xFFFFF)))))
+             (mul (logand (opnb-op-reg ch s #x30) #x0F))
+             (dt (logand (ash (opnb-op-reg ch s #x30) -4) 7)))
+        (declare (type u8 op mul dt))
+        (setf (aref *opnb-pinc* op) (logand (fm-mul-inc (fm-detune base dt kc) mul) #xFFFFF)))))
   nil)
 
 ;; this chip's own envelope, moved as DEFFM asks: (STEP EG STATE OP AR D1R D2R D1L RR); a rate is read in its state alone
@@ -207,6 +209,26 @@
                 (setf (aref ,egs i) 1023 (aref ,states i) 0)
                 (setf (aref ,egs i) neg))))))))
 
+;; key scaling: the key code, shifted by KS (bits 7-6 of 50h), is added to twice a rate; this envelope counts in the
+;; rate's 5 bits, so the half step is dropped ([MAME] 3rdparty/ymfm/src/ymfm_opn.cpp:344-350)
+(defun opnb-ksr (ch slot)
+  "what the note of channel CH adds to twice the rates of operator SLOT"
+  (declare (type u8 ch slot))
+  (let ((hi (opnb-ch-reg ch #xA4)))
+    (declare (type u8 hi))
+    (ash (fm-keycode (logior (opnb-ch-reg ch #xA0) (ash (logand hi 7) 8)) (logand (ash hi -3) 7))
+         (- (logxor (ash (opnb-op-reg ch slot #x50) -6) 3)))))
+
+(defun opnb-rate (r ksr)
+  "the 5-bit rate R scaled by KSR; a rate of 0 stays"
+  (declare (type u8 r ksr))
+  (if (= r 0) 0 (min 31 (+ r (ash ksr -1)))))
+
+(defun opnb-release (rr ksr)
+  "the 4-bit release rate RR (in 5 bits 2 RR + 1) scaled by KSR, back in 4 bits"
+  (declare (type u8 rr ksr))
+  (ash (min 31 (+ (* rr 2) 1 (ash ksr -1))) -1))
+
 ;; the connections are this chip's own, not the OPM's eight: for each, what modulates the operators 1, 2 and 3, and
 ;; what is heard
 (deffm opnb-fm (ch 4 slot 4)
@@ -223,9 +245,11 @@
   (:phase *opnb-phase* *opnb-pinc* -3)
   (:level (logand (opnb-op-reg ch slot #x40) #x7F) *opnb-eg* 1020)
   (:envelope *opnb-eg-state* opnb-step-op-eg
-             (logand (opnb-op-reg ch slot #x50) #x1F) (logand (opnb-op-reg ch slot #x60) #x1F)
-             (logand (opnb-op-reg ch slot #x70) #x1F) (ash (opnb-op-reg ch slot #x80) -4)
-             (logand (opnb-op-reg ch slot #x80) #x0F)))
+             (opnb-rate (logand (opnb-op-reg ch slot #x50) #x1F) (opnb-ksr ch slot))
+             (opnb-rate (logand (opnb-op-reg ch slot #x60) #x1F) (opnb-ksr ch slot))
+             (opnb-rate (logand (opnb-op-reg ch slot #x70) #x1F) (opnb-ksr ch slot))
+             (ash (opnb-op-reg ch slot #x80) -4)
+             (opnb-release (logand (opnb-op-reg ch slot #x80) #x0F) (opnb-ksr ch slot))))
 
 ;;; ---- ADPCM-A (6 channels) & ADPCM-B (Delta-T 1 channel) ----------------------------------------
 

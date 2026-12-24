@@ -119,6 +119,21 @@
   (opnb-adpcma-decode 0 7)
   (chk "aa-acc-wraps" (aref *opnb-aa-acc* 0) -329)      ; 3767 - 4096
 
+  ;; 6. detune and key code ([MAME] 3rdparty/ymfm/src/ymfm_opn.cpp:299-350, ymfm_fm.ipp:179-197): F-number 26Ah
+  ;;    in block 4 has key code 16, where DT1 3 adds 8 to the increment 4944 and DT1 7 takes 8 off
+  (ym2610-reset)
+  (wr-a #xA5 #x22) (wr-a #x31 #x01) (wr-a #x35 #x31) (wr-a #x39 #x71) (wr-a #xA1 #x6A)
+  (chk "pinc-dt0" (aref *opnb-pinc* 0) 4944)
+  (chk "pinc-dt3" (aref *opnb-pinc* 2) 4952)          ; registers go slot 1, 3, 2, 4
+  (chk "pinc-dt7" (aref *opnb-pinc* 1) 4936)
+  ;;    decay at rate 8: key code 16 is 2 at KS 0 and 16 at KS 3, so rate 9 and rate 16 (32 and 512 after 8 steps)
+  (chk "ksr-ks0" (dev.audio.ym2610::opnb-ksr 0 0) 2)
+  (wr-a #x51 #xC0)
+  (chk "ksr-ks3" (dev.audio.ym2610::opnb-ksr 0 0) 16)
+  (chk "ksr-rate" (dev.audio.ym2610::opnb-rate 8 16) 16)
+  (chk "ksr-rate-0" (dev.audio.ym2610::opnb-rate 0 16) 0)
+  (chk "ksr-release" (dev.audio.ym2610::opnb-release 7 0) 7)
+
   (format t "dev_ym2610: ~D failures~%" *fails*)
   (when (> *fails* 0) (error "dev_ym2610 failed")))
 

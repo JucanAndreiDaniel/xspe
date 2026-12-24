@@ -86,6 +86,30 @@
       0
       (ash (+ (the s32 fb0) (the s32 fb1)) (- (the s32 fb) (the s32 shift-base)))))
 
+;; the OPN's detune, a row of 32 key codes for each of DT1's four magnitudes ([MAME] 3rdparty/ymfm/src/
+;; ymfm_fm.ipp:179-197)
+(defparameter *fm-detune-tab*
+  (make-array 128 :element-type '(unsigned-byte 8)
+              :initial-contents
+              '(0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+                0 0 0 0 1 1 1 1 1 1 1 1 2 2 2 2 2 3 3 3 3 4 4 4 5 5 6 6 7 8 8 8
+                1 1 1 1 2 2 2 2 2 3 3 3 4 4 4 5 5 6 6 7 8 8 9 10 11 12 13 14 16 16 16 16
+                2 2 2 2 2 3 3 3 4 4 4 5 5 6 6 7 8 8 9 10 11 12 13 14 16 17 19 20 22 22 22 22)))
+(declaim (type (simple-array (unsigned-byte 8) (128)) *fm-detune-tab*))
+
+(defun fm-keycode (fnum block)
+  "the OPN's 5-bit key code of an 11-bit F-number in a block ([MAME] 3rdparty/ymfm/src/ymfm_opn.cpp:299-319)"
+  (declare (type u16 fnum) (type u8 block))
+  (logior (ash block 2) (ash (logand (ash fnum -10) 1) 1)
+          (logand (ash #xFE80 (- (logand (ash fnum -7) #xF))) 1)))
+
+(defun fm-detune (base dt kc)
+  "BASE, the increment before MUL, moved by DT1 (bit 2 the sign, bits 1-0 the size) at key code KC, in 17 bits"
+  (declare (type u32 base) (type u8 dt kc))
+  (let ((d (aref *fm-detune-tab* (logior (ash (logand dt 3) 5) kc))))
+    (declare (type u8 d))
+    (logand (if (logbitp 2 dt) (- base d) (+ base d)) #x1FFFF)))
+
 (defun fm-mul-inc (base mul)
   "apply 4-bit Yamaha FM frequency multiplier MUL (0 -> 0.5x, 1..15 -> MUL*x) to BASE"
   (declare (type u32 base) (type u8 mul))
