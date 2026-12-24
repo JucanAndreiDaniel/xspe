@@ -101,6 +101,14 @@
   (chk "timer 1: its IRQ at the 10th" (logand (rd #x246) 4) 4)
   (reg8 #x45 0)
   (chk "45h cleared: no IRQ" (gus-line *g*) 0)
+  ;; timer 2: from FEh at 8320 us, 2 counts of 320 us (8640, 8960); its IRQ enabled by 45h bit 3, its own status bits
+  (reg8 #x45 8) (reg8 #x47 #xFE)
+  (at 320)
+  (chk "timer 2: not yet after 1 count" (gus-line *g*) 0)
+  (at 320)
+  (chk "timer 2: its IRQ at the 2nd" (logand (rd #x246) 8) 8)
+  (chk "2x8h: both timers' bits" (logand (rd #x248) #x66) #x66)
+  (reg8 #x45 0)
   ;; 32 voices: 19293 Hz
   (reg8 #x0E 31)
   (chk "32 voices: the rate" (gus-rate *g*) 19293)

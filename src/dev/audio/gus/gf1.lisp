@@ -59,7 +59,10 @@
   (ram-size #x100000 :type u32)
   (voice 0 :type u32) (global 0 :type u32) (mixctl 0 :type u32) (adidx 0 :type u32) (ad-status 0 :type u32)
   (rst 0 :type u32) (dmactrl 0 :type u32) (dmaaddr 0 :type u32) (peek 0 :type u32) (tctrl 0 :type u32)
-  (t1 0 :type u32) (t1l 0 :type u32) (t1on 0 :type u32) (t2 0 :type u32) (t2l 0 :type u32) (t2on 0 :type u32)
+  ;; the two timers: the count, the value it starts from again, 1 while it runs
+  (t-count (garr u32 2 0) :type (simple-array u32 (2)))
+  (t-load (garr u32 2 0) :type (simple-array u32 (2)))
+  (t-on (garr u32 2 0) :type (simple-array u32 (2)))
   (irqstatus 0 :type u32) (dmaover 0 :type u32)
   (raw (garr u32 512 0) :type (simple-array u32 (512)))    ; voice x 16 + register: the values written
   (pan (garr u8 32 7) :type (simple-array u8 (32)))
@@ -197,25 +200,20 @@
       (aud-src-rate (gus-src g) rate)))
   nil)
 
-(defun tick80 (g)
-  (declare (type gus g))
-  (when (= (gus-t1on g) 1)
-    (setf (gus-t1 g) (+ (gus-t1 g) 1))
-    (when (> (gus-t1 g) #xFF)
-      (setf (gus-t1 g) (gus-t1l g) (gus-ad-status g) (logior (gus-ad-status g) #x40))
-      (when (logbitp 2 (gus-tctrl g)) (setf (gus-ad-status g) (logior (gus-ad-status g) 4)
-                                            (gus-irqstatus g) (logior (gus-irqstatus g) 4)))))
-  nil)
+;;; timer 1 (K 0, a count each 80 us) and timer 2 (K 1, each 320 us): up from their value, at 100h again from it, their
+;;; bit of 2x8h (6, 5) and, when 45h bit 2 or 3 asks, their IRQ (2x8h bit 2 or 1, 2x6h bit 2 or 3)
+(defvoice gus-timer (k 2)
+  (:branch (:while (= (aref (gus-t-on g) k) 1))
+           (:set (aref (gus-t-count g) k) (+ (aref (gus-t-count g) k) 1))
+           (:branch (:while (> (aref (gus-t-count g) k) #xFF))
+                    (:set (aref (gus-t-count g) k) (aref (gus-t-load g) k))
+                    (:set (gus-ad-status g) (logior (gus-ad-status g) (if (= k 0) #x40 #x20)))
+                    (:branch (:while (logbitp (+ 2 k) (gus-tctrl g)))
+                             (:set (gus-ad-status g) (logior (gus-ad-status g) (if (= k 0) 4 2)))
+                             (:set (gus-irqstatus g) (logior (gus-irqstatus g) (ash 4 k)))))))
 
-(defun tick320 (g)
-  (declare (type gus g))
-  (when (= (gus-t2on g) 1)
-    (setf (gus-t2 g) (+ (gus-t2 g) 1))
-    (when (> (gus-t2 g) #xFF)
-      (setf (gus-t2 g) (gus-t2l g) (gus-ad-status g) (logior (gus-ad-status g) #x20))
-      (when (logbitp 3 (gus-tctrl g)) (setf (gus-ad-status g) (logior (gus-ad-status g) 2)
-                                            (gus-irqstatus g) (logior (gus-irqstatus g) 8)))))
-  nil)
+(defvoices gus-tick80 ((gus-timer 0)) :args ((g gus)))
+(defvoices gus-tick320 ((gus-timer 1)) :args ((g gus)))
 
 (defun gus-catch-up (g now)
   "the voices' frames and the timers' counts up to the machine's time NOW"
@@ -232,8 +230,8 @@
     (let ((d80 (floor (* (- now (gus-tbase g)) 12500) (gus-hz g)))
           (d320 (floor (* (- now (gus-tbase g)) 3125) (gus-hz g))))
       (declare (type u64 d80 d320))
-      (loop while (< (gus-t80 g) d80) do (tick80 g) (setf (gus-t80 g) (+ (gus-t80 g) 1)))
-      (loop while (< (gus-t320 g) d320) do (tick320 g) (setf (gus-t320 g) (+ (gus-t320 g) 1)))))
+      (loop while (< (gus-t80 g) d80) do (gus-tick80 g) (setf (gus-t80 g) (+ (gus-t80 g) 1)))
+      (loop while (< (gus-t320 g) d320) do (gus-tick320 g) (setf (gus-t320 g) (+ (gus-t320 g) 1)))))
   nil)
 
 (defun gus-line (g)
@@ -252,7 +250,7 @@
   (declare (type gus g) (type u64 now))
   (let ((n #xFFFFFFFFFFFFFFFF) (w (gus-wt g)))
     (declare (type u64 n))
-    (when (or (= (gus-t1on g) 1) (= (gus-t2on g) 1))
+    (when (or (= (aref (gus-t-on g) 0) 1) (= (aref (gus-t-on g) 1) 1))
       (let ((at (+ (gus-tbase g) (ceiling (* (+ (gus-t80 g) 1) (gus-hz g)) 12500))))
         (declare (type u64 at))
         (setq n (if (> at now) (- at now) 1))))
@@ -353,8 +351,8 @@
 (defdevreg gf1 dram-address-high #x089 :access :wo :place (ldb (byte 4 16) (gus-peek g)))
 (defdevreg gf1 timer-control #x08B :place (gus-tctrl g)
   :write ((setf (gus-irqstatus g) (logand (gus-irqstatus g) (logior (lognot #x0C) (logand v #x0C))))))
-(defdevreg gf1 timer-1 #x08D :access :wo :place (gus-t1l g) :write ((setf (gus-t1 g) v (gus-t1on g) 1)))
-(defdevreg gf1 timer-2 #x08F :access :wo :place (gus-t2l g) :write ((setf (gus-t2 g) v (gus-t2on g) 1)))
+(defdevreg gf1 timer (#x08D :count 2 :stride 2) :access :wo :place (aref (gus-t-load g) i)
+  :write ((setf (aref (gus-t-count g) i) v (aref (gus-t-on g) i) 1)))
 (defdevreg gf1 sampling (#x091 :count 2 :stride 2) :access :wo :keep 0 :write ((gus-refuse g 3)))
 (defdevreg gf1 reset #x099 :place (gus-rst g) :keep #x07 :write ((reset-write g v)))
 ;; the selected voice's, read
@@ -378,7 +376,7 @@
   "the card at power-on: the machine's time counts HZ a second, the output OUT frames by INTERP, RAM bytes of DRAM"
   (declare (type gus g) (type u64 hz) (type u32 out ram) (type u8 interp))
   (setf (gus-hz g) hz (gus-ram-size g) ram (gus-voice g) 0 (gus-global g) 0 (gus-rst g) 0 (gus-dmactrl g) 0
-        (gus-tctrl g) 0 (gus-t1on g) 0 (gus-t2on g) 0 (gus-irqstatus g) 0 (gus-ad-status g) 0 (gus-midi g) 0
+        (gus-tctrl g) 0 (aref (gus-t-on g) 0) 0 (aref (gus-t-on g) 1) 0 (gus-irqstatus g) 0 (gus-ad-status g) 0 (gus-midi g) 0
         (gus-fbase g) 0 (gus-fdone g) 0 (gus-tbase g) 0 (gus-t80 g) 0 (gus-t320 g) 0 (gus-voices g) 14 (gus-rate g) 44100)
   (let ((w (gus-wt g)))
     (setf (aud-wt-voices w) 14 (aud-wt-rate w) 44100 (aud-wt-scale w) +wt-log12+ (aud-wt-irq-wave w) 0
@@ -424,7 +422,7 @@
 (defdevreg gus-ports timer-data #x009 :access :wo :when (= (gus-adidx g) 4) :keep 0
   :write ((if (logbitp 7 v)
               (setf (gus-ad-status g) 0)
-              (setf (gus-t1on g) (ldb (byte 1 0) v) (gus-t2on g) (ldb (byte 1 1) v)))))
+              (setf (aref (gus-t-on g) 0) (ldb (byte 1 0) v) (aref (gus-t-on g) 1) (ldb (byte 1 1) v)))))
 (defdevreg gus-ports irq-latch #x00B :access :wo :when (logbitp 6 (gus-mixctl g)) :keep 0 :write ((latch-irq g (logand v 7))))
 (defdevreg gus-ports dma-latch #x00B :access :wo :keep 0 :write ((latch-dma g (logand v 7))))
 (defdevreg gus-ports midi-status #x100 :access :ro :read 2)                                      ; ready to send

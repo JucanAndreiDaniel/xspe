@@ -25,6 +25,9 @@ ok the ramp at its end: 0000FF00
 ok timer 1: not yet after 9 counts: 00000000
 ok timer 1: its IRQ at the 10th: 00000004
 ok 45h cleared: no IRQ: 00000000
+ok timer 2: not yet after 1 count: 00000000
+ok timer 2: its IRQ at the 2nd: 00000008
+ok 2x8h: both timers' bits: 00000066
 ok 32 voices: the rate: 00004B5D
 PASS
 [exit 0]
