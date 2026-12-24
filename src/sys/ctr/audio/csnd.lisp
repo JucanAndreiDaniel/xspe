@@ -55,7 +55,7 @@
 
 (defun ch-format (c) (declare (type u32 c)) (logand (ash (aref *ch-cnt* c) -12) 3))
 (defun ch-loop-mode (c) (declare (type u32 c)) (logand (ash (aref *ch-cnt* c) -10) 3))
-(defun ima-index-of (state) (declare (type u32 state)) (min 88 (logand (ash state -16) #x7F)))
+(defun ima-index-of (state) (declare (type u32 state)) (min (adpcm-last ima) (logand (ash state -16) #x7F)))
 (defun ch-period (c) (declare (type u32 c)) (max #x42 (- #x10000 (aref *ch-timer* c))))
 
 (defun ch-start (c)

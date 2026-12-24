@@ -118,7 +118,7 @@
   (let ((src (aref *ch-src* i)))
     (declare (type u32 src))
     (setf (aref *ch-adv* i) (sext 16 (logior (snd8 src) (ash (snd8 (+ src 1)) 8)))
-          (aref *ch-adi* i) (min 88 (logand (snd8 (+ src 2)) #x7F)))
+          (aref *ch-adi* i) (min (adpcm-last ima) (logand (snd8 (+ src 2)) #x7F)))
     (setf (aref *ch-adlv* i) (aref *ch-adv* i) (aref *ch-adli* i) (aref *ch-adi* i)))
   nil)
 

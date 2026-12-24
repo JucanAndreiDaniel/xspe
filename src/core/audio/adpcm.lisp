@@ -17,6 +17,7 @@
 ;;;;
 ;;;;   (adpcm-decode NAME CODE SAMPLE STEP)     the code's 4 low bits go through the places SAMPLE and STEP (the step's index, or
 ;;;;                                    the step) and give the new sample. In a voice: (:sample PLACE (adpcm-decode ...))
+;;;;   (adpcm-last NAME)                        the last step's index, for a chip that is given one
 ;;;;
 ;;;; A decoder that predicts from the last samples by a filter (the SPU's and XA, DSP-ADPCM) is in audio.lisp.
 
@@ -37,17 +38,28 @@
                              collect (if most (min most (floor p q)) (floor p q)))))))
 
   (defun adpcm-check (name clauses)
-    (flet ((args (word) (rest (assoc word clauses))))
+    (flet ((args (word) (rest (assoc word clauses)))
+           (numbers (list n) (and (= (length list) n) (every #'integerp list))))
       (dolist (c clauses)
         (unless (and (consp c) (member (first c) '(:steps :moves :step :times :delta :sample :wraps)))
-          (error "DEFADPCM ~S: ~S is no clause of it" name c)))
-      (unless (or (and (args :steps) (= (length (args :moves)) 8) (not (args :step)) (not (args :times)))
-                  (and (= (length (args :step)) 2) (= (length (args :times)) 9) (not (args :steps)) (not (args :moves))))
+          (error "DEFADPCM ~S: ~S is no clause of it" name c))
+        (when (/= 1 (count (first c) clauses :key #'first)) (error "DEFADPCM ~S: ~S is there twice" name (first c))))
+      (dolist (s (args :steps))
+        (unless (or (integerp s) (and (consp s) (or (numbers s 4) (numbers s 5))))
+          (error "DEFADPCM ~S: ~S is no step and no run (FIRST N D COUNT [MOST])" name s)))
+      (unless (or (and (args :steps) (numbers (args :moves) 8) (not (args :step)) (not (args :times)))
+                  (and (numbers (args :step) 2) (numbers (args :times) 9) (not (args :steps)) (not (args :moves))))
         (error "DEFADPCM ~S: it has :steps with eight :moves, or a :step LOW HIGH with a shift and eight :times" name))
-      (unless (member (first (args :delta)) '(:whole :parts))
-        (error "DEFADPCM ~S: its :delta is :whole or :parts, not ~S" name (first (args :delta))))
-      (unless (if (args :wraps) (and (= (length (args :wraps)) 1) (not (args :sample))) (= (length (args :sample)) 2))
-        (error "DEFADPCM ~S: it needs :sample LOW HIGH or :wraps BITS" name))))
+      (unless (member (args :delta) '((:whole) (:parts)) :test #'equal)
+        (error "DEFADPCM ~S: its :delta is :whole or :parts, not ~S" name (args :delta)))
+      (unless (if (args :wraps) (and (numbers (args :wraps) 1) (not (args :sample))) (numbers (args :sample) 2))
+        (error "DEFADPCM ~S: it needs :sample LOW HIGH or :wraps BITS" name))
+      (dolist (word '(:step :sample))
+        (when (and (args word) (>= (first (args word)) (second (args word))))
+          (error "DEFADPCM ~S: ~S goes from ~S to ~S" name word (first (args word)) (second (args word)))))))
+
+  (defun adpcm-kind (name)
+    (rest (or (find name *adpcm-kinds* :key #'first :test #'string=) (error "no kind of ADPCM ~S (DEFADPCM)" name))))
 
   (defun adpcm-table (name what)
     (intern (format nil "*ADPCM-~A-~A*" name what) :core)))
@@ -66,10 +78,13 @@
        ,@(when (args :moves) (table "MOVES" (args :moves)))
        ,@(when (args :times) (table "TIMES" (rest (args :times)))))))
 
+(defmacro adpcm-last (name) "the index of the last step of the kind NAME"
+  (- (length (adpcm-steps (rest (assoc :steps (adpcm-kind name))))) 1))
+
 ;; A code's bits are as good as random, so nothing here is left to a branch on them: both ways are computed, then one taken.
 (defmacro adpcm-decode (name code sample step)
   "the next sample of the kind NAME; the four low bits of CODE move the places SAMPLE and STEP"
-  (let ((clauses (rest (or (find name *adpcm-kinds* :key #'first :test #'string=) (error "ADPCM-DECODE: no kind ~S" name))))
+  (let ((clauses (adpcm-kind name))
         (c (gensym "C")) (m (gensym "M")) (i (gensym "I")) (s (gensym "S")) (d (gensym "D")) (x (gensym "X"))
         (up (gensym "UP")) (down (gensym "DOWN")))
     (labels ((args (word) (rest (assoc word clauses)))
@@ -90,7 +105,7 @@
            (setq ,x (if (logbitp 3 ,c) ,down ,up))
            ,@(when (args :wraps) (let ((bits (first (args :wraps)))) `((setq ,x (sext ,bits (wrap ,bits ,x))))))
            (setf ,step ,(if steps
-                            `(max 0 (min ,(- (length (adpcm-steps steps)) 1) (+ ,i (aref ,(adpcm-table name "MOVES") ,m))))
+                            `(max 0 (min (adpcm-last ,name) (+ ,i (aref ,(adpcm-table name "MOVES") ,m))))
                             `(max ,(first (args :step))
                                   (min ,(second (args :step))
                                        (ash (* ,s (aref ,(adpcm-table name "TIMES") ,m)) ,(- (first (args :times)))))))
