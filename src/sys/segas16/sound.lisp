@@ -27,60 +27,21 @@
   (setf (z80-sp *z80*) #xFFF0)
   nil)
 
-(defun s16-z80-read8 (addr)
-  (declare (type u16 addr))
-  (cond
-    ((< addr #x8000)
-     (if (> *srom-size* 0)
-         (mem-read 8 (+ +srom+ (mod addr *srom-size*)))
-         #x76)) ; HALT if no sound ROM loaded
-    ((< addr #xC000)
-     (if (> *srom-size* 0)
-         (let ((off (+ (* (the u32 *sound-bank*) #x4000) (logand addr #x3FFF))))
-           (declare (type u32 off))
-           (mem-read 8 (+ +srom+ (mod off *srom-size*))))
-         #x76))
-    ((= addr #xE800) *sound-cmd*)
-    ((>= addr #xF800)
-     (mem-read 8 (+ +zram+ (logand addr #x07FF))))
-    (t #xFF)))
+;;; ---- Z80 bus and ports (redefining src/isa/z80/bus.lisp) ---------------------------------------
 
-(defun s16-z80-write8 (addr v)
-  (declare (type u16 addr) (type u8 v))
-  (cond
-    ((>= addr #xF800)
-     (mem-write 8 (+ +zram+ (logand addr #x07FF)) v))
-    (t nil))
-  nil)
+(defbusmap isa.z80::z80-bus (:bits 16 :sizes (8) :open #xFF)
+  (rom     #x0000 #x8000 :rom +srom+ :wraps *srom-size* :when (> *srom-size* 0))
+  (no-rom  #x0000 #x8000 :read #x76)    ; HALT if no sound ROM is loaded
+  (banked  #x8000 #x4000 :rom +srom+ :from (* (the u32 *sound-bank*) #x4000) :wraps *srom-size* :when (> *srom-size* 0))
+  (no-bank #x8000 #x4000 :read #x76)
+  (command #xE800 1 :value *sound-cmd* :access :ro)
+  (zram    #xF800 #x0800 :ram +zram+))
 
-(defun isa.z80::z80-bus-read8 (a)
-  (declare (type u32 a))
-  (s16-z80-read8 (logand a #xFFFF)))
-
-(defun isa.z80::z80-bus-write8 (a v)
-  (declare (type u32 a) (type u8 v))
-  (s16-z80-write8 (logand a #xFFFF) v)
-  nil)
-
-(defun isa.z80::z80-io-read8 (port)
-  (declare (type u32 port))
-  (let ((p (logand port #xFF)))
-    (declare (type u8 p))
-    (cond
-      ((or (= p #x00) (= p #x01)) (ym2151-read-status))
-      ((= p #xE8) *sound-cmd*)
-      (t #xFF))))
-
-(defun isa.z80::z80-io-write8 (port v)
-  (declare (type u32 port) (type u8 v))
-  (let ((p (logand port #xFF)))
-    (declare (type u8 p))
-    (cond
-      ((= p #x00) (ym2151-write-addr v))
-      ((= p #x01) (ym2151-write-data v))
-      ((= p #xE0) (setq *sound-bank* (logand v #x07)))
-      (t nil)))
-  nil)
+(defbusmap isa.z80::z80-io (:bits 8 :sizes (8) :open #xFF)
+  (opm-adr #x00 1 :read (ym2151-read-status) :write (ym2151-write-addr v))
+  (opm-dat #x01 1 :read (ym2151-read-status) :write (ym2151-write-data v))
+  (bank    #xE0 1 :value *sound-bank* :store-mask 7 :access :wo)
+  (command #xE8 1 :value *sound-cmd* :access :ro))
 
 (defun z80-catch-up ()
   "advance the 4 MHz Z80 sound CPU and YM2151 audio up to master clock *now*"
