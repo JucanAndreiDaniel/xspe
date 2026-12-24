@@ -177,6 +177,41 @@
   (declare (type u32 a))
   (logior (ash (qt-flat a) 32) (ash (if (qt-rom-p a) 1 0) 24) (ash (qt-peek8 a) 16) (qt-fetch a)))
 
+;; another master on a map's lines: some of them, in its own order, with its own answer elsewhere; and whether a line answers
+(defbusmap mb (:bits 16 :sizes (8 16) :order :be :open 0 :there mb-there-p)
+  (gate  #x4000 #x10 :read 9 :when (= *cl-low* 0))
+  (wo    #x4100 #x10 :write (bz-note v))
+  (ram   #x0000 #x100 :ram +bw-ram+))
+(defbusmap md (:bits 16 :sizes (8) :order :be :there md-there-p :default (:read (+ #x20 (logand a 7)) :write (bz-note a)))
+  (:lines qs dev ram)
+  (:lines mb gate)
+  (sub   #x5000 #x1000 :map mb))
+;; a CPU whose address is translated first: a page that is not there (FFFFFFFFh), one that lies elsewhere, a doubleword in
+;; two words of which the second misses, and what comes with an access after the translation
+(defun mt-place (va)
+  (declare (type u32 va))
+  (bz-note 1)
+  (case (ash va -12) (1 (logior #x4200 (logand va #xFFF))) (2 #xFFFFFFFF) (t va)))
+(defbusmap mt (:bits 32 :sizes (8 16 32) :order :be :aligned t :open #x77
+               :for ((mt-cpu :sizes (8 16 32 64) :width 32 :translate ((mt-place a) #xFFFFFFFF)
+                             :before-read (bz-note (+ a bytes)) :after-write (bz-note given))
+                     (mt-all :bits 16 :translate ((+ a #x10000)))))
+  (:lines qs ram)
+  (high  #x00010000 #x10000 :read (+ off 3) :write (bz-note (logxor off v))))
+
+(defun md-asks ()
+  "a byte by each of MD's lines, and by none; then whether one answers, a bit each: the gate, the memory, none, one that is
+written alone, another map's memory, and that one again where it has nothing"
+  (let ((there 0))
+    (declare (type u32 there))
+    (when (md-there-p #x4000) (setq there (logior there 1)))
+    (when (md-there-p #x4205) (setq there (logior there 2)))
+    (when (md-there-p #x4305) (setq there (logior there 4)))
+    (when (mb-there-p #x4100) (setq there (logior there 8)))
+    (when (mb-there-p #x00FF) (setq there (logior there 16)))
+    (when (md-there-p #x5000) (setq there (logior there 32)))
+    (logior (ash (md-read8 #x4000) 56) (ash (md-read8 #x4205) 48) (ash (md-read8 #x4305) 40) (ash (md-read8 #x5000) 32) there)))
+
 (defun bz-line (tag x)
   (declare (type u32 tag) (type u64 x))
   (host-write-udec tag)
@@ -439,4 +474,22 @@
   (bz-line 109 (qt-asks #x4110))
   (bz-line 110 (qt-asks #x4210))
   (bz-line 111 (qt-asks #x5000))
+  ;; another master on some lines of two maps, and where one answers
+  (dotimes (i 16) (mem-write 8 (+ +bw-top+ i) (+ #xB0 i)))
+  (setq *cl-low* 0)
+  (bz-line 112 (md-asks))
+  (setq *cl-low* 1)
+  (bz-line 113 (md-asks))
+  (md-write8 #x4206 #x66)
+  (md-write8 #x4000 #x11)
+  (bz-line 114 (mem-read 32 (+ +bw-top+ 4) :be))
+  ;; a CPU's address goes through its translation: each word of a doubleword by itself, and a miss makes no access
+  (bz-line 115 (mt-cpu-read32 #x1008))
+  (bz-line 116 (mt-cpu-read64 #x1FFC))
+  (mt-cpu-write16 #x100A #xBEEF)
+  (bz-line 117 (mem-read 32 (+ +bw-top+ 8) :be))
+  (mt-cpu-write8 #x2008 #xEE)
+  (bz-line 118 (logior (ash (mt-cpu-read16 #x2008) 32) (mem-read 32 (+ +bw-top+ 8) :be)))
+  (mt-all-write8 #x30004 #x21)
+  (bz-line 119 (logior (ash (mt-all-read16 #x20004) 32) (mt-all-read8 #xFFF0)))
   0)

@@ -34,6 +34,9 @@
 ;;;;                    processors share, and for a bus behind a bus. A :peek, :flat, :rom-p or :fetch asks the same of
 ;;;;                    that map: with memory in it, it must have the word too
 ;;;;
+;;;; (:lines MAP NAME ...) takes those lines of a map declared before, as they are written there: for another master on the
+;;;; same bus (an engine's DMA), which reaches some of its chips and has its own answer where none is.
+;;;;
 ;;;; A line with a :read and no :write has the read's direction alone, and a write goes on to the next line: so does a
 ;;;; ROM. :access :ro or :wo takes a direction from a line that has both.
 ;;;;
@@ -102,6 +105,7 @@
 ;;;;   :peek (8 (16 FN) ...)   the peeks to make, PREFIX-PEEKn or FN. A peek has no effect; a device without :quiet or
 ;;;;                    :peek answers it as the open bus does
 ;;;;   :rom-p FN        makes (FN a): does ROM answer a read here now? (a recompiler asks)
+;;;;   :there FN        makes (FN a): does a line answer a read here now? (an engine that stops, or says so, where nothing does)
 ;;;;   :flat (FN MISS)  makes (FN a): where in the guest memory the byte lies that a read here gives now, or MISS for a
 ;;;;                    device without a :flat and where no line answers (an HLE that copies, a DMA)
 ;;;;   :fetch (FN BITS :default FORM :before FORM :after FORM)   makes (FN a), the instruction of BITS at A, a multiple of
@@ -113,6 +117,9 @@
 ;;;;                    :before-read, :before-write, :after, :after-read, :after-write, forms with A, BYTES, GIVEN and V
 ;;;;                    :none ((N ..) FORM): the accesses of N bits, that the CPU's code names and the CPU has not: they
 ;;;;                    reach no line, FORM is what one does (a bus error), and a read gives its value
+;;;;                    :translate (FORM [MISS]): the CPU's address goes through FORM first (an MMU, the PowerPC's BATs),
+;;;;                    with the CPU's as A. The map and the forms beside it have the answer as A, and GIVEN is the CPU's.
+;;;;                    Where FORM gives MISS, a constant, there is no access: a read gives 0, nothing comes before or after
 ;;;;
 ;;;; :read and :write hold no IF, COND or CASE: a decision about the address is a line, one about the state a :when,
 ;;;; one about the device the device's (DEFDEVICE, devreg.lisp). What does not fit stays by hand with its reason
@@ -254,6 +261,21 @@
         (when sym (error "DEFBUSMAP ~S: ~S's :when reads the access's ~A: an address is decoded by lines" prefix name sym)))
       (make-bus-line :name name :lo lo :hi hi :test test :props props)))
 
+  (defun bus-taken-lines (prefix options lines)
+    "LINES with each (:lines MAP NAME ...) written out: those lines of MAP"
+    (loop for line in lines
+          if (not (eq (first line) :lines)) collect line
+          else append (destructuring-bind (map &rest names) (rest line)
+                        (destructuring-bind (name its-options its-lines) (find-busmap map)
+                          (declare (ignore name))
+                          (loop for key in '(:state :lanes :order)
+                                unless (eq (getf options key) (getf its-options key))
+                                  do (error "DEFBUSMAP ~S: (:lines ~S): ~S is ~S here and ~S there" prefix map key (getf options key) (getf its-options key)))
+                          (unless names (error "DEFBUSMAP ~S: (:lines ~S) names no line" prefix map))
+                          (loop for name in names
+                                collect (or (find name its-lines :key #'first)
+                                            (error "DEFBUSMAP ~S: (:lines ~S): ~S has no line ~S" prefix map map name)))))))
+
   (defun bus-rows (prefix lines)
     "LINES with each one of a :count written out, I its number"
     (loop for line in lines
@@ -288,6 +310,12 @@
             ((equal (second flat) miss) `(,(first flat) a))
             (t (error "DEFBUSMAP: ~S goes on to the map ~S, whose :flat says ~S where there is no memory, and here it is ~S"
                       (bl-name line) (bl line :map) (second flat) miss)))))
+
+  (defun bus-map-there (line)
+    "does LINE's :map answer a read of the byte at A?"
+    `(,(or (getf (second (find-busmap (bl line :map))) :there)
+           (error "DEFBUSMAP: ~S goes on to the map ~S, which has no :there of its own to ask" (bl-name line) (bl line :map)))
+      a))
 
   (defparameter *bus-fetch* nil "the bits of the instruction, while a map's :fetch is made")
 
@@ -535,6 +563,7 @@ the space is one too: the access goes on at 0"
                            ((eq dir :rom-p) (if (bl l :map)
                                                      (let ((fn (bus-map-answer l :rom-p '(:rom)))) (and fn `(,fn a)))
                                                      (and (bl l :rom) t)))
+                           ((eq dir :there) (if (bl l :map) (bus-map-there l) t))
                            ((eq dir :flat) (cond (memory `(+ ,memory pos))
                                                  ((bl l :map) (bus-map-flat l miss))
                                                  ((bl l :flat) (bus-put (bl l :flat) (bus-access-names l n 'v nil)))
@@ -604,7 +633,7 @@ functions that take the data lines: both halves are on the same ones"
   (defun bus-access-defun (name dir n body mask order &key (drop 0) lanes)
     "NAME: BODY with the address under MASK, without its bits DROP (GIVEN has them). With LANES its second argument is
 the 32 data lines, LINES, and V the access's part of them; without, LINES is V in its lanes and 0 beside it. In a map with
-:lanes t a write has a third, the MASK of the bits written. DIR is :read, :write or :peek, or what gives no data: :rom-p, :flat"
+:lanes t a write has a third, the MASK of the bits written. DIR is :read, :write or :peek, or what gives no data: :rom-p, :there, :flat"
     (let ((write (eq dir :write)) (masked (and *bus-masked* (eq dir :write))) (given (bus-named-in body '("GIVEN"))) (lines (and (not lanes) (bus-named-in body '("LINES")))))
       (when (and lines (not write)) (error "DEFBUSMAP: ~S: a form has LINES, and only a write has them" name))
       (flet ((masked (m) (if (= m #xFFFFFFFF) 'a `(logand a ,m))) (type () (bus-address-type (logandc2 mask drop))))
@@ -691,7 +720,7 @@ the 32 data lines, LINES, and V the access's part of them; without, LINES is V i
                                                    t 'v default mask))
                               nil))))))
 
-  (defun bus-table-map (prefix lines &key for bits mask order sizes width aligned open default stop access peek rom-p flat fetch masked)
+  (defun bus-table-map (prefix lines &key for bits mask order sizes width aligned open default stop access peek rom-p there flat fetch masked)
     "the bus functions of a whole table"
     (let* ((space (ash 1 bits)) (*bus-top* (1- space)) (*bus-masked* masked) (mask (or mask (1- space)))
            (all (mapcar (lambda (l) (parse-bus-line prefix bits l)) (bus-rows prefix lines)))
@@ -709,11 +738,14 @@ the 32 data lines, LINES, and V the access's part of them; without, LINES is V i
         (error "DEFBUSMAP ~S: say :aligned: a write of ~D bits gives the data lines (DEFBUS :lanes), and one that crosses them has none" prefix (first lanes)))
       (dolist (f for)
         (loop for (key) on (if (consp f) (rest f)) by #'cddr
-              unless (member key '(:bits :sizes :width :none :before :before-read :before-write :after :after-read :after-write))
+              unless (member key '(:bits :sizes :width :none :before :before-read :before-write :after :after-read :after-write :translate))
                 do (error "DEFBUSMAP ~S: :for ~S has no word ~S" prefix (first f) key))
         (let ((none (and (consp f) (getf (rest f) :none))) (own (and (consp f) (getf (rest f) :sizes sizes))))
           (when (and none (not (and (= (length none) 2) (consp (first none)) (subsetp (first none) '(8 16 32 64 128)))))
             (error "DEFBUSMAP ~S: :for ~S's :none ~S is not ((BITS ..) FORM)" prefix (first f) none))
+          (let ((translate (and (consp f) (getf (rest f) :translate))))
+            (when (and translate (not (and (consp translate) (consp (first translate)) (<= 1 (length translate) 2))))
+              (error "DEFBUSMAP ~S: :for ~S's :translate ~S is not (FORM [MISS])" prefix (first f) translate)))
           (when (intersection (first none) own)
             (error "DEFBUSMAP ~S: :for ~S has accesses of ~D bits and has none (:none)" prefix (first f) (first (intersection (first none) own))))))
       (when masked
@@ -784,7 +816,9 @@ the 32 data lines, LINES, and V the access's part of them; without, LINES is V i
                             forms))
                     (dolist (e own)
                       (let* ((n (car e))
-                             (names-of `(("A" . ,(if (= 0 (dropped n)) 'a `(logand a ,(logandc2 mask (dropped n))))) ("BYTES" . ,(floor n 8)) ("GIVEN" . a)
+                             (translate (getf how :translate))
+                             (names-of `(("A" . ,(if (= 0 (dropped n)) 'a `(logand a ,(logandc2 (if translate *bus-top* mask) (dropped n)))))
+                                         ("BYTES" . ,(floor n 8)) ("GIVEN" . ,(if translate 'given 'a))
                                          ("V" . ,(if write 'v 'r)) ("LINES" . lines)))
                              (once (forms-of how :before (if write :before-write :before-read) names-of))
                              (each (forms-of how (if write :after-write :after-read) :after names-of))
@@ -796,9 +830,14 @@ the 32 data lines, LINES, and V the access's part of them; without, LINES is V i
                                (cond ((> n cpu-width)
                                       (bus-split-form (or (half-of own n) (error "DEFBUSMAP ~S: ~S has ~D bits, :width ~D and no access of ~D" prefix cpu n cpu-width (/ n 2)))
                                                       n order dir mask stop lanes))
-                                     (write `(progn ,@once ,call ,@each))
-                                     (each `(let ((r (progn ,@once ,call))) (declare (type ,(bus-size-type n) r)) ,@each r))
-                                     (t `(progn ,@once ,call)))
+                                     (t (let ((access (cond (write `(progn ,@once ,call ,@each))
+                                                            (each `(let ((r (progn ,@once ,call))) (declare (type ,(bus-size-type n) r)) ,@each r))
+                                                            (t `(progn ,@once ,call)))))
+                                          (if translate
+                                              `(let ((a ,(bus-put (first translate) `(("A" . a) ("BYTES" . ,(floor n 8))))))
+                                                 (declare (type ,(bus-address-type) a))
+                                                 ,(if (rest translate) `(if (= a ,(second translate)) ,(if write nil 0) ,access) access))
+                                              access))))
                                mask order :lanes (and write (member n lanes)))
                               forms))))))))
           (let ((names (mapcar (lambda (p) (if (consp p) (cons (first p) (second p)) (cons p (bus-fn prefix "PEEK" p)))) peek)))
@@ -807,13 +846,13 @@ the 32 data lines, LINES, and V the access's part of them; without, LINES is V i
             (unless (and (consp fetch) (member (second fetch) '(8 16 32 64)))
               (error "DEFBUSMAP ~S: :fetch ~S is not (FN BITS :default FORM :before FORM :after FORM)" prefix fetch))
             (apply #'fetch-access fetch))
-          (when rom-p
-            (push (bus-access-defun
-                   rom-p :rom-p 8
-                   (bus-tree (bus-segments (bus-lines-of all 8) space :read)
-                             (lambda (s) (bus-chain-form (third s) :rom-p 8 order nil t nil nil)))
-                   mask order)
-                  forms))
+          (loop for (dir fn) on (list :rom-p rom-p :there there) by #'cddr
+                when fn do (push (bus-access-defun
+                                  fn dir 8
+                                  (bus-tree (bus-segments (bus-lines-of all 8) space :read)
+                                            (lambda (s) (bus-chain-form (third s) dir 8 order nil t nil nil)))
+                                  mask order)
+                                 forms))
           (when flat
             (unless (and (consp flat) (= (length flat) 2)) (error "DEFBUSMAP ~S: :flat ~S is not (FN MISS)" prefix flat))
             (push (bus-access-defun
@@ -825,14 +864,15 @@ the 32 data lines, LINES, and V the access's part of them; without, LINES is V i
       (reverse forms))))
 
 (defmacro defbusmap (prefix (&rest options &key state for bits mask order (sizes '(8 16 32 64)) width aligned open
-                                            default stop access peek rom-p flat fetch lanes)
-                     &body lines)
+                                            default stop access peek rom-p there flat fetch lanes)
+                     &body taken)
   "the bus functions of PREFIX from the machine's table (this file's head)"
-  `(progn (eval-when (:compile-toplevel :load-toplevel :execute) (busmap-declare ',prefix ',options ',lines))
-          ,@(if state
-                (list (bus-window-map prefix state (bus-order prefix order sizes) sizes (or mask (and bits (1- (ash 1 bits)))) default lines))
-                (bus-table-map prefix lines :for for :bits (or bits 32) :mask mask
-                                            :order (bus-order prefix order (append sizes (mapcar (lambda (p) (if (consp p) (first p) p)) peek)))
-                                            :sizes sizes :width width
-                                            :aligned aligned :open open :default default :stop stop :access access
-                                            :peek peek :rom-p rom-p :flat flat :fetch fetch :masked lanes))))
+  (let ((lines (bus-taken-lines prefix options taken)))
+    `(progn (eval-when (:compile-toplevel :load-toplevel :execute) (busmap-declare ',prefix ',options ',lines))
+            ,@(if state
+                  (list (bus-window-map prefix state (bus-order prefix order sizes) sizes (or mask (and bits (1- (ash 1 bits)))) default lines))
+                  (bus-table-map prefix lines :for for :bits (or bits 32) :mask mask
+                                              :order (bus-order prefix order (append sizes (mapcar (lambda (p) (if (consp p) (first p) p)) peek)))
+                                              :sizes sizes :width width
+                                              :aligned aligned :open open :default default :stop stop :access access
+                                              :peek peek :rom-p rom-p :there there :flat flat :fetch fetch :masked lanes)))))

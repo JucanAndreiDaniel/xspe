@@ -130,3 +130,15 @@
   DEFBUSMAP T1: PAIR has 1 bytes and answers :sizes (16) alone, which cross its end: no access reaches it
 (progn (defbusmap t1 (:bits 16 :sizes (8 16) :order :le :default (:read #xFFFF :write nil)) (ram 0 #x100 :ram 0)) (t1-read16 #x200) (t1-read8 #x200))
   65535 is not of declared type U8
+(defbusmap t1 (:bits 16 :sizes (8) :open 0) (:lines t9 ram))
+  no bus map T9 (DEFBUSMAP)
+(progn (defbusmap t2 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0)) (defbusmap t1 (:bits 16 :sizes (8) :open 0) (:lines t2 rom)))
+  DEFBUSMAP T1: (:lines T2): T2 has no line ROM
+(progn (defbusmap t2 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0)) (defbusmap t1 (:bits 16 :sizes (8) :open 0) (:lines t2)))
+  DEFBUSMAP T1: (:lines T2) names no line
+(progn (defbusmap t2 (:bits 16 :sizes (8 16) :order :be :open 0) (ram 0 #x100 :ram 0)) (defbusmap t1 (:bits 16 :sizes (8 16) :order :le :open 0) (:lines t2 ram)))
+  DEFBUSMAP T1: (:lines T2): :ORDER is :LE here and :BE there
+(progn (defbusmap t2 (:bits 16 :sizes (8) :open 0) (ram 0 #x100 :ram 0)) (defbusmap t1 (:bits 16 :sizes (8) :open 0 :there t1-there-p) (sub 0 #x100 :map t2)))
+  DEFBUSMAP: SUB goes on to the map T2, which has no :there of its own to ask
+(defbusmap t1 (:bits 16 :sizes (8) :open 0 :for ((t2-bus :translate (foo a)))) (ram 0 #x100 :ram 0))
+  DEFBUSMAP T1: :for T2-BUS's :translate (FOO A) is not (FORM [MISS])

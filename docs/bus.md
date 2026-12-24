@@ -101,7 +101,10 @@ fetch, with its own bus error, and `:flat` the question of an HLE: where in the 
 that drives its whole register on the data lines at a narrow store (the MIPS's `SB` and `SH`) gives a device those 32 lines
 (`LINES`, `:part :lines`), and memory the lanes of the access. A bus whose writes come as a word and a mask of the bits
 written has `:lanes t`, as its devices do. Lines that two processors share stand in one map, and each processor's has a
-line `:map` for it. A `:read` or `:write` that decides with IF
+line `:map` for it. An engine that reaches some of a bus's chips takes their lines from the bus's table by name
+(`(:lines MAP NAME ...)`) and has its own answer elsewhere; `:there` makes the question whether a line answers. An address that
+an MMU changes first goes through `:translate` of the CPU's entry in `:for`. Where two CPUs have one core, and so one set of bus
+functions, a map with a line for each (`:when` it runs) goes on to the map of each. A `:read` or `:write` that decides with IF
 or COND is refused: a decision about the address is a line, one about the state a `:when`, one about the device is the
 device's own.
 
