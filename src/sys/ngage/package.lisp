@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (defpackage :sys.ngage
-  (:use :cl :core :lib :isa.a32 :dev.video.fbpicture)
+  (:use :cl :core :lib :isa.a32 :dev.video.fbpicture :os.symbian)
   (:export
     ;; CPU and clock (sched.lisp, loop.lisp)
     #:*cpu* #:*now* #:*insns* #:*frames* #:*frame-limit* #:*insn-limit* #:*ngage-stop* #:*exit-code*
@@ -15,6 +15,6 @@
     #:ng-peek32 #:*ng-unmapped*
     ;; picture (present.lisp)
     #:ngage-size #:screen-pixel #:ngage-frame-hash #:ngage-show #:ngage-frame #:*hash-every*
-    ;; Symbian HLE & loader (symbian.lisp, loader.lisp)
-    #:*symbian-calls* #:*heap-ptr* #:*ng-entry* #:*ng-image-kind* #:*e32-uid1* #:*e32-uid3*
+    ;; loader (loader.lisp)
+    #:*ng-entry* #:*ng-image-kind* #:*e32-uid1* #:*e32-uid3*
     #:ngage-load-bytes #:ngage-load-file))

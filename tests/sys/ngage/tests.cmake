@@ -5,10 +5,10 @@
 # - ngage_kit_e32 / ngage_kit_elf: runs generated Symbian E32 (.app) and ARM ELF32 through kit.ngage.arm7tdmi.hle.
 if(XSPE_MACHINE STREQUAL "ngage")
     set(ng_t ${CMAKE_CURRENT_LIST_DIR})
-    set(ng_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_SCANOUT} ${XSPE_FBPICTURE} ${XSPE_NGAGE})
+    set(ng_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_SCANOUT} ${XSPE_FBPICTURE} ${XSPE_SYMBIAN} ${XSPE_NGAGE})
     xspe_eval_test(ngage_dev ${ng_lisp} ${ng_t}/dev.lisp)
     xspe_eval_test(ngage_ownmem ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/lib/win1g.lisp ${XSPE_LIB}
-        ${XSPE_A32} ${XSPE_SCANOUT} ${XSPE_FBPICTURE} ${XSPE_NGAGE} ${ng_t}/ownmem.lisp)
+        ${XSPE_A32} ${XSPE_SCANOUT} ${XSPE_FBPICTURE} ${XSPE_SYMBIAN} ${XSPE_NGAGE} ${ng_t}/ownmem.lisp)
     xspe_eval_test(ngage_low ${ng_lisp} ${ng_t}/low.lisp ${ng_t}/run.lisp)
     xspe_lower_test(ngage_low ${ng_lisp} ${ng_t}/low.lisp)
 endif()

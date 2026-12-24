@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (defpackage :sys.ngage.main
-  (:use :cl :core :lib :isa.a32 :sys.ngage :run))
+  (:use :cl :core :lib :isa.a32 :os.symbian :sys.ngage :run))
 
 (in-package :sys.ngage.main)
 
@@ -12,7 +12,7 @@
 (define-machine-options "IMAGE: a Symbian OS 6.1 E32 image (.exe/.app), ARM ELF32 (.elf) or raw ARMv4T binary"
   (:number "--frame-hash" *opt-hash* "N" "print a hash of the 176x208 LCD every N frames (default 0: never)"))
 
-(define-state :packages (:sys.ngage))
+(define-state :packages (:sys.ngage :os.symbian))
 
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3)

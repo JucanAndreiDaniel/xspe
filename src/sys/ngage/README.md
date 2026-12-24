@@ -12,7 +12,7 @@ The N-Gage machine built on `src/isa/a32` (ARMv4T `arm7tdmi` model, routed throu
   RAM (`04000000h`), 16 MiB E32 code/XIP window (`10000000h`), Symbian HLE thunk area (`0F000000h`),
   and hardware MMIO (`FF000000h`: LCD control/format/VBL, keypad state, 64 Hz tick counter, audio
   PCM status, machine UID `101F8C19h`).
-- **Symbian OS 6.1 HLE (`symbian.lisp`):** Declarative `:aapcs32` executive `SWI` hooks
+- **Symbian OS 6.1 HLE ([src/os/symbian](../../os/symbian/README.md); this machine's hooks in `symbhw.lisp`):** Declarative `:aapcs32` executive `SWI` hooks
   (`defsymbian` / `define-swi-dispatch` on `src/core/hook.lisp`) for `UserExit`, `TickCount`,
   `UserAfter`, `HalGet`, `ChunkCreate`/`User::Alloc`, `ScreenFlush`, `KeypadRead`, `DebugPrint`,
   `AudioOpen`/`AudioWrite`, `ScreenSetPixel`, and `ScreenClear`.

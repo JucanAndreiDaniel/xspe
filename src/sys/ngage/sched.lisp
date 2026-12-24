@@ -14,7 +14,6 @@
 (defconstant +sdram-size+ #x01000000)
 (defconstant +vram-base+  #x04000000)   ; 1 MiB LCD framebuffer RAM
 (defconstant +vram-size+  #x00100000)
-(defconstant +thunk-base+ #x0F000000)   ; 64 KiB Symbian HLE thunk area
 (defconstant +code-base+  #x10000000)   ; 16 MiB E32 code / XIP ROM window
 (defconstant +code-size+  #x01000000)
 (defconstant +stage-base+ #x11000000)   ; 16 MiB loader staging buffer, behind code
