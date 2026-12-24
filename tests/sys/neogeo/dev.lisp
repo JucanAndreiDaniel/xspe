@@ -90,6 +90,59 @@
 (ng-write8 #x320000 #x25)                    ; send sound command 25h -> Z80 NMI
 (ng-cycles 600)
 (check "z80 sound reply" (ng-read8 #x320000) #x35)
+;; a read of ports 08h to 0Bh takes the window's bank from the port address's high byte; past its end the ROM begins again
+(let ((size *mrom-size*) (a0 (+ +mrom+ #x5000)) (a1 (+ +mrom+ #x6000)))
+  (setq *mrom-size* #x8000)
+  (mem-write 8 a0 #x51)
+  (mem-write 8 a1 #x62)
+  (isa.z80::z80-io-read8 #x0509)
+  (check "z80 bank of E000h" (isa.z80::z80-bus-read8 #xE000) #x51)
+  (isa.z80::z80-io-read8 #x070A)
+  (check "z80 bank past the ROM's end" (isa.z80::z80-bus-read8 #xC000) #x62)
+  (setq *mrom-size* 0)
+  (check "z80 without a ROM halts" (isa.z80::z80-bus-read8 #xC000) #x76)
+  (setq *mrom-size* size))
+
+;; 7. A peek shows what a read gives where the read changes nothing: the memory card, the inputs, the sound's last answer
+(ng-write16 #x800006 #x0077)
+(check "peek of the memory card" (ng-peek16 #x800006) #xFF77)
+(setq *p1-cnt* #xE1 *dipsw* #xD2 *p2-cnt* #xE3)
+(check "peek of p1cnt and the switches" (ng-peek16 #x300000) #xE1D2)
+(check "peek of the sound's answer" (ng-peek16 #x320000) #x35FF)
+(check "peek of p2cnt" (ng-peek16 #x340000) #xE3FF)
+(check "peek of status_b" (ng-peek16 #x380000) (ng-read16 #x380000))
+(check "peek where nothing answers" (ng-peek16 #xE00000) 0)
+
+;; 7. the YM2610 through the Z80's ports: one FM operator heard at the period that its registers and the 8 MHz give
+(defun ym (reg val) (z80-io-write8 4 reg) (z80-io-write8 5 val))
+(defun heard-rising (frames)
+  "advance by FRAMES frames at 48 kHz -> how many times the left side came up through zero, and frames not zero"
+  (setq lib::*got* nil)
+  (let ((up 0) (loud 0) (low nil))
+    (setq *now* (+ *now* (floor (* frames 24000000) 48000)))
+    (z80-catch-up)
+    (dolist (f (reverse lib::*got*))
+      (let ((l (car f)))
+        (unless (= (logand l #x7FFFFFFF) 0) (setq loud (+ loud 1)))
+        (cond ((logbitp 31 l) (setq low t))
+              ((and low (/= l 0)) (setq up (+ up 1) low nil)))))
+    (values up loud)))
+(setq *mrom-size* 0 *now* 0)
+(z80-power-on)
+(neogeo-audio-power-on)
+(ym #x31 #x01) (ym #x41 0) (ym #x45 #x7F) (ym #x49 #x7F) (ym #x4D #x7F)   ; one operator alone, MUL 1
+(ym #x51 #x1F) (ym #x61 0) (ym #x71 0) (ym #x81 #x0F)
+(ym #xA5 #x22) (ym #xA1 #x6A)                ; block 4, F-number 26Ah: 618 * 2^3 * (8000000/144) / 2^20 = 261.9 Hz
+(ym #xB1 #x07) (ym #xB5 #xC0)
+(ym #x28 #xF1)
+(multiple-value-bind (up loud) (heard-rising 48000)
+  (check "ym2610 tone period (261.9 Hz over a second)" (if (<= 260 up 263) 1 0) 1)
+  (check "ym2610 tone heard" (if (> loud 40000) 1 0) 1))
+(ym #x41 #x7F)
+(heard-rising 4800)
+(multiple-value-bind (up loud) (heard-rising 4800)
+  (declare (ignore up))
+  (check "ym2610 silent at volume 0" loud 0))
 
 ;; 7. the YM2610 through the Z80's ports: one FM operator heard at the period that its registers and the 8 MHz give
 (defun ym (reg val) (z80-io-write8 4 reg) (z80-io-write8 5 val))

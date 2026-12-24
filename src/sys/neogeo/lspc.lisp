@@ -227,43 +227,43 @@
     (sched-in +ev-line+ +line-clocks+))
   nil)
 
+;; LSPC2's registers: what a word reads and what a word written there does are different things
+(defdevice lspc-reg :size 16 :width 16 :order :be :rest 0)
+(defdevreg lspc-reg vram-addr 0 :keep 0 :read *vram-buf*
+  :write ((setq *vram-addr* v
+                *vram-buf* (vram-read16 v))))
+(defdevreg lspc-reg vram-data 2 :keep 0 :read *vram-buf*
+  :write ((vram-write16 *vram-addr* v)
+          (let ((next (wrap 16 (+ *vram-addr* *vram-mod*))))
+            (declare (type u16 next))
+            ;; preserve bit 15 when crossing within fast/slow VRAM banks
+            (setq *vram-addr* (logior (logand *vram-addr* #x8000) (logand next #x7FFF))
+                  *vram-buf* (vram-read16 *vram-addr*)))))
+(defdevreg lspc-reg vram-mod  4 :place *vram-mod*)
+(defdevreg lspc-reg mode      6 :keep 0                          ; reads the raster line and the auto animation
+  :read (logior (ash (logand (+ *vline* #x100) #x1FF) 7) *auto-anim*)
+  :write ((setq *lspc-mode* v) (lspc-schedule-timer)))
+(defdevreg lspc-reg timer-high 8 :access :wo :keep 0
+  :write ((setq *timer-reload* (logior (ash v 16) (logand *timer-reload* #xFFFF)))))
+(defdevreg lspc-reg timer-low #xA :access :wo :keep 0
+  :write ((setq *timer-reload* (logior (logand *timer-reload* #xFFFF0000) v))
+          (when (logbitp 5 *lspc-mode*)
+            (setq *timer-count* *timer-reload*)
+            (lspc-schedule-timer))))
+(defdevreg lspc-reg irq-ack   #xC :access :wo :keep 0
+  :write ((setq *irq-pending* (logandc2 *irq-pending* (logand v 7)))
+          (lspc-update-irq)))
+(define-device-access lspc-reg)
+
 (defun lspc-read16 (off)
   "read 16-bit LSPC2 register at offset OFF (0..Eh)"
   (declare (type u32 off))
-  (case (logand off #xE)
-    ((#x0 #x2) *vram-buf*)
-    (#x4 *vram-mod*)
-    (#x6 (logior (ash (logand (+ *vline* #x100) #x1FF) 7) *auto-anim*))
-    (t 0)))
+  (lspc-reg-read (logand off #xE)))
 
 (defun lspc-write16 (off v)
   "write 16-bit LSPC2 register at offset OFF (0..Eh)"
   (declare (type u32 off) (type u16 v))
-  (case (logand off #xE)
-    (#x0
-     (setq *vram-addr* v
-           *vram-buf* (vram-read16 v)))
-    (#x2
-     (vram-write16 *vram-addr* v)
-     (let ((next (wrap 16 (+ *vram-addr* *vram-mod*))))
-       (declare (type u16 next))
-       ;; preserve bit 15 when crossing within fast/slow VRAM banks
-       (setq *vram-addr* (logior (logand *vram-addr* #x8000) (logand next #x7FFF))
-             *vram-buf* (vram-read16 *vram-addr*))))
-    (#x4 (setq *vram-mod* v))
-    (#x6
-     (setq *lspc-mode* v)
-     (lspc-schedule-timer))
-    (#x8 (setq *timer-reload* (logior (ash v 16) (logand *timer-reload* #xFFFF))))
-    (#xA
-     (setq *timer-reload* (logior (logand *timer-reload* #xFFFF0000) v))
-     (when (logbitp 5 *lspc-mode*)
-       (setq *timer-count* *timer-reload*)
-       (lspc-schedule-timer)))
-    (#xC
-     (setq *irq-pending* (logandc2 *irq-pending* (logand v 7)))
-     (lspc-update-irq))
-    (#xE nil))
+  (lspc-reg-write (logand off #xE) v)
   nil)
 
 (defun lspc-power-on ()

@@ -1,6 +1,5 @@
 ;;;; mem.lisp - the Neo Geo 68000's 24-bit memory map, I/O registers and bus hooks.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; 24-bit address space (big-endian):
 ;;;;   000000h-0FFFFFh  P-ROM bank 0 (000000h-00007Fh switchable with BIOS vectors)
@@ -62,197 +61,66 @@
                                  (ash (logxor 1 sel) 3)))))
   nil)
 
-(defun prom-read8 (off)
-  (declare (type u32 off))
-  (if (and (< off #x80) (= *bios-vectors* 1) (> *bios-size* 0))
-      (mem-read 8 (+ +bios+ off))
-      (if (and (> *prom-size* 0) (< off *prom-size*))
-          (mem-read 8 (+ +prom+ off))
-          (if (> *prom-size* 0) (mem-read 8 (+ +prom+ (mod off *prom-size*))) #xFF))))
+;;; ---- the 68000's bus -------------------------------------------------------------------------------
 
-(defun prom-bank-read8 (off)
-  (declare (type u32 off))
-  (let ((addr (+ #x100000 (* *prom-bank* #x100000) off)))
-    (declare (type u32 addr))
-    (if (and (> *prom-size* 0) (< addr *prom-size*))
-        (mem-read 8 (+ +prom+ addr))
-        (if (> *prom-size* 0) (mem-read 8 (+ +prom+ (mod addr *prom-size*))) #xFF))))
-
-(defun sys-latch-write (off)
-  "system control latches at 3A0000h-3AFFFFh (decoded on bits 4..1)"
-  (declare (type u32 off))
-  (case (logand off #x1F)
-    (#x01 (setq *shadow-mode* 0))       ; REG_NOSHADOW
-    (#x11 (setq *shadow-mode* 1))       ; REG_SHADOW
-    (#x03 (when (and (> *bios-size* 0) (/= *bios-vectors* 1))
-            (setq *bios-vectors* 1 *code-overflow* 1))) ; REG_SWPBIOS
-    (#x13 (when (/= *bios-vectors* 0)
-            (setq *bios-vectors* 0 *code-overflow* 1))) ; REG_SWPROM
-    (#x0B (setq *use-brd-fix* 1))       ; REG_BRDFIX
-    (#x1B (setq *use-brd-fix* 0))       ; REG_CRTFIX
-    (#x0D (setq *sram-unlocked* 0))     ; REG_SRAMLOCK
-    (#x1D (setq *sram-unlocked* 1))     ; REG_SRAMUNLOCK
-    (#x0F (setq *pal-bank* 1))          ; REG_PALBANK1
-    (#x1F (setq *pal-bank* 0))          ; REG_PALBANK0
-    (t nil))
+(defun prom-bank-write (v)
+  "2FFFF0h-2FFFFFh written with V: the MiB that 200000h shows; the recompiler's blocks go with the old one"
+  (declare (type u8 v))
+  (let ((nb (logand v 7)))
+    (declare (type u8 nb))
+    (when (/= nb *prom-bank*)
+      (setq *prom-bank* nb *code-overflow* 1)))
   nil)
 
-(defun ng-read8 (a)
-  (declare (type u32 a))
-  (let ((addr (logand a #xFFFFFF)))
-    (declare (type u32 addr))
-    (cond ((< addr #x100000) (prom-read8 addr))
-          ((< addr #x200000) (mem-read 8 (+ +ram+ (logand addr #xFFFF))))
-          ((< addr #x300000) (prom-bank-read8 (- addr #x200000)))
-          ((< addr #x320000) (if (= (logand addr 1) 0) *p1-cnt* *dipsw*))
-          ((< addr #x340000)
-           (if (= (logand addr 1) 0)
-               (progn (z80-catch-up) *sound-reply*)
-               #xFF))                   ; REG_STATUS_A (coins/service inactive)
-          ((< addr #x380000) (if (= (logand addr 1) 0) *p2-cnt* #xFF))
-          ((< addr #x3A0000)
-           (if (= (logand addr 1) 0)
-               (logior *status-b* (if (= *aes-mode* 1) #x30 #xB0)) ; bit 7: 1=MVS, 0=AES; bits 4-5=no memcard
-               #xFF))
-          ((< addr #x3C0000) #xFF)
-          ((< addr #x400000)
-           (let ((w (lspc-read16 (logand addr #xE))))
-             (declare (type u16 w))
-             (if (= (logand addr 1) 0) (ash w -8) (logand w #xFF))))
-          ((< addr #x800000)
-           (let ((w (pal-read16 (ash (logand addr #x1FFE) -1))))
-             (declare (type u16 w))
-             (if (= (logand addr 1) 0) (ash w -8) (logand w #xFF))))
-          ((< addr #xC00000)
-           (if (= (logand addr 1) 1)
-               (mem-read 8 (+ +memcard+ (ash (logand addr #xFFE) -1)))
-               #xFF))
-          ((< addr #xD00000)
-           (if (> *bios-size* 0)
-               (mem-read 8 (+ +bios+ (mod (logand addr #x1FFFF) *bios-size*)))
-               #xFF))
-          ((< addr #xE00000) (mem-read 8 (+ +sram+ (logand addr #xFFFF))))
-          (t (setq *unmapped* (+ *unmapped* 1)) #xFF))))
+(defun open-bus (bytes)
+  "BYTES where nothing answers: each counted -> FFh in each"
+  (declare (type u32 bytes))
+  (setq *unmapped* (+ *unmapped* bytes))
+  (ldb (byte (* 8 bytes) 0) #xFFFF))
 
-(defun ng-read16 (a)
-  (declare (type u32 a))
-  (let ((addr (logand a #xFFFFFE)))
-    (declare (type u32 addr))
-    (cond ((and (>= addr #x3C0000) (< addr #x400000)) (lspc-read16 (logand addr #xE)))
-          ((and (>= addr #x400000) (< addr #x800000)) (pal-read16 (ash (logand addr #x1FFE) -1)))
-          (t (logior (ash (ng-read8 addr) 8) (ng-read8 (+ addr 1)))))))
-
-(defun ng-write8 (a v)
-  (declare (type u32 a) (type u8 v))
-  (let ((addr (logand a #xFFFFFF)))
-    (declare (type u32 addr))
-    (cond ((< addr #x100000) nil)       ; P-ROM read-only
-          ((< addr #x200000)
-           (let ((off (logand addr #xFFFF)))
-             (declare (type u16 off))
-             (mem-write 8 (+ +ram+ off) v)
-             (code-line-check (logior #x100000 off))))
-          ((< addr #x300000)
-           (when (>= addr #x2FFFF0)
-             (let ((nb (logand v 7)))
-               (declare (type u8 nb))
-               (when (/= nb *prom-bank*)
-                 (setq *prom-bank* nb *code-overflow* 1)))))
-          ((< addr #x320000)
-           ;; REG_WATCHDOG kick
-           (setq *watchdog-frames* 0 *watchdog-kicks* (+ *watchdog-kicks* 1)))
-          ((< addr #x340000)
-           (when (= (logand addr 1) 0) (z80-send-command v)))
-          ((< addr #x3A0000) nil)       ; REG_POUTPUT / LED / RTC outputs
-          ((< addr #x3C0000) (sys-latch-write addr))
-          ((< addr #x400000) (lspc-write16 (logand addr #xE) (logior (ash v 8) v)))
-          ((< addr #x800000)
-           (let* ((idx (ash (logand addr #x1FFE) -1))
-                  (old (pal-read16 idx)))
-             (declare (type u16 idx old))
-             (pal-write16 idx (if (= (logand addr 1) 0)
-                                  (logior (ash v 8) (logand old #xFF))
-                                  (logior (logand old #xFF00) v)))))
-          ((< addr #xC00000)
-           (when (= (logand addr 1) 1)
-             (mem-write 8 (+ +memcard+ (ash (logand addr #xFFE) -1)) v)))
-          ((< addr #xD00000) nil)       ; BIOS read-only
-          ((< addr #xE00000)
-           (when (= *sram-unlocked* 1)
-             (mem-write 8 (+ +sram+ (logand addr #xFFFF)) v)))
-          (t (setq *unmapped* (+ *unmapped* 1)))))
-  nil)
-
-(defun ng-write16 (a v)
-  (declare (type u32 a) (type u16 v))
-  (let ((addr (logand a #xFFFFFE)))
-    (declare (type u32 addr))
-    (cond ((and (>= addr #x3C0000) (< addr #x400000)) (lspc-write16 (logand addr #xE) v))
-          ((and (>= addr #x400000) (< addr #x800000)) (pal-write16 (ash (logand addr #x1FFE) -1) v))
-          (t (ng-write8 addr (ash v -8)) (ng-write8 (+ addr 1) (logand v #xFF)))))
-  nil)
-
-(defun ng-peek16 (a)
-  "side-effect-free 16-bit read for decoder look-ahead and --peek"
-  (declare (type u32 a))
-  (let ((addr (logand a #xFFFFFE)))
-    (declare (type u32 addr))
-    (cond ((< addr #x100000) (logior (ash (prom-read8 addr) 8) (prom-read8 (+ addr 1))))
-          ((< addr #x200000) (mem-read 16 (+ +ram+ (logand addr #xFFFE))))
-          ((< addr #x300000) (logior (ash (prom-bank-read8 (- addr #x200000)) 8)
-                                     (prom-bank-read8 (- (+ addr 1) #x200000))))
-          ((and (>= addr #x400000) (< addr #x800000)) (pal-read16 (ash (logand addr #x1FFE) -1)))
-          ((and (>= addr #xC00000) (< addr #xD00000))
-           (if (> *bios-size* 0)
-               (mem-read 16 (+ +bios+ (mod (logand addr #x1FFFE) *bios-size*)))
-               #xFFFF))
-          ((and (>= addr #xD00000) (< addr #xE00000)) (mem-read 16 (+ +sram+ (logand addr #xFFFE))))
-          (t 0))))
-
-;;; ---- 68000 bus callbacks (redefining src/isa/m68k/bus.lisp) ----------------------------------
-
-(defun m68k-bus-read8 (a)
-  (declare (type u32 a))
-  (let ((v (ng-read8 a)))
-    (declare (type u8 v))
-    (ng-cycles +bus-clocks+)
-    v))
-
-(defun m68k-bus-read16 (a)
-  (declare (type u32 a))
-  (let ((v (ng-read16 a)))
-    (declare (type u16 v))
-    (ng-cycles +bus-clocks+)
-    v))
-
-(defun m68k-bus-read32 (a)
-  (declare (type u32 a))
-  (let ((hi (m68k-bus-read16 a))
-        (lo (m68k-bus-read16 (wrap 32 (+ a 2)))))
-    (declare (type u16 hi lo))
-    (logior (ash hi 16) lo)))
-
-(defun m68k-bus-write8 (a v)
-  (declare (type u32 a) (type u8 v))
-  (ng-write8 a v)
-  (ng-cycles +bus-clocks+)
-  nil)
-
-(defun m68k-bus-write16 (a v)
-  (declare (type u32 a) (type u16 v))
-  (ng-write16 a v)
-  (ng-cycles +bus-clocks+)
-  nil)
-
-(defun m68k-bus-write32 (a v)
-  (declare (type u32 a v))
-  (m68k-bus-write16 a (ash v -16))
-  (m68k-bus-write16 (wrap 32 (+ a 2)) (logand v #xFFFF))
-  nil)
-
-(defun m68k-bus-peek16 (a)
-  (declare (type u32 a))
-  (ng-peek16 a))
+;; The bus has 16 data lines and no address bit 0. The 68000 drives a byte on both halves of it, and the LSPC latches the
+;; word. The system latch is addressed by bits 4-0 alone, its value on the data lines counts for nothing.
+(defbusmap ng (:bits 24 :sizes (8 16) :order :be :aligned :even
+               :default (:read (open-bus bytes) :write (open-bus bytes) :peek 0)
+               :peek (8 16 (16 isa.m68k::m68k-bus-peek16))
+               :for ((isa.m68k::m68k-bus :sizes (8 16 32) :width 16 :after (ng-cycles +bus-clocks+))))
+  (vectors   #x000000 #x000080 :rom +bios+ :when (and (= *bios-vectors* 1) (> *bios-size* 0)))
+  (prom      #x000000 #x100000 :rom +prom+ :wraps *prom-size* :when (> *prom-size* 0))
+  (ram       #x100000 #x100000 :ram +ram+ :mirror #x10000 :after-write (code-line-check (logior #x100000 off)))
+  (bank      #x200000 #x100000 :rom +prom+ :from (+ #x100000 (* *prom-bank* #x100000)) :wraps *prom-size* :when (> *prom-size* 0))
+  (bank-reg  #x2FFFF0 #x000010 :width 8 :write (prom-bank-write v))
+  (no-prom   #x000000 #x300000 :read #xFFFF :quiet t :write :ignored)
+  (p1-cnt    #x300000 #x020000 :lane (0 2) :value *p1-cnt* :access :ro)
+  (dipsw     #x300000 #x020000 :lane (1 2) :value *dipsw* :access :ro)
+  (watchdog  #x300000 #x020000 :width 8 :write (setq *watchdog-frames* 0 *watchdog-kicks* (+ *watchdog-kicks* 1)))
+  (sound     #x320000 #x020000 :lane (0 2) :value *sound-reply* :write (z80-send-command v) :before-read (z80-catch-up))
+  (status-a  #x320000 #x020000 :width 8 :read #xFF :quiet t :write :ignored) ; the coins and the service button: none pressed
+  (p2-cnt    #x340000 #x040000 :lane (0 2) :value *p2-cnt* :access :ro)
+  (status-b  #x380000 #x020000 :lane (0 2) :read (logior *status-b* #x30) :quiet t :when (= *aes-mode* 1)) ; no memory card
+  (status-bm #x380000 #x020000 :lane (0 2) :read (logior *status-b* #xB0) :quiet t) ; bit 7: an MVS
+  (noshadow  (:decode #xFE001F #x3A0001) :write (setq *shadow-mode* 0))
+  (shadow    (:decode #xFE001F #x3A0011) :write (setq *shadow-mode* 1))
+  (swpbios   (:decode #xFE001F #x3A0003) :write (setq *bios-vectors* 1 *code-overflow* 1)
+             :when (and (> *bios-size* 0) (/= *bios-vectors* 1)))
+  (swprom    (:decode #xFE001F #x3A0013) :write (setq *bios-vectors* 0 *code-overflow* 1) :when (/= *bios-vectors* 0))
+  (brdfix    (:decode #xFE001F #x3A000B) :write (setq *use-brd-fix* 1))
+  (crtfix    (:decode #xFE001F #x3A001B) :write (setq *use-brd-fix* 0))
+  (sramlock  (:decode #xFE001F #x3A000D) :write (setq *sram-unlocked* 0))
+  (sramopen  (:decode #xFE001F #x3A001D) :write (setq *sram-unlocked* 1))
+  (palbank1  (:decode #xFE001F #x3A000F) :write (setq *pal-bank* 1))
+  (palbank0  (:decode #xFE001F #x3A001F) :write (setq *pal-bank* 0))
+  (outputs   #x340000 #x080000 :width 8 :read #xFF :quiet t :write :ignored) ; the pads' outputs, the LEDs, the clock: nothing here
+  (lspc-byte #x3C0000 #x040000 :sizes (8) :write (lspc-write16 (logand off #xE) (* v #x101)))
+  (lspc      #x3C0000 #x040000 :width 16 :part t :read (lspc-read16 (logand off #xE)) :write (lspc-write16 (logand off #xE) v))
+  (palette   #x400000 #x400000 :mirror #x2000 :width 16 :part t :quiet t
+             :read (pal-read16 (ash off -1)) :write (pal-write16 (ash off -1) v))
+  (memcard   #x800000 #x400000 :lane (1 2) :ram +memcard+ :mirror #x800)
+  (no-card   #x800000 #x400000 :width 8 :read #xFF :quiet t :write :ignored)
+  (bios      #xC00000 #x100000 :rom +bios+ :mirror #x20000 :wraps *bios-size* :when (> *bios-size* 0))
+  (no-bios   #xC00000 #x100000 :read #xFFFF :quiet t :write :ignored)
+  (sram      #xD00000 #x100000 :ram +sram+ :mirror #x10000 :when (= *sram-unlocked* 1))
+  (sram-ro   #xD00000 #x100000 :rom +sram+ :mirror #x10000)
+  (sram-lock #xD00000 #x100000 :write :ignored))
 
 (defun m68k-bus-iack (level ivec)
   (declare (type u8 level) (type u16 ivec) (ignore level ivec))
