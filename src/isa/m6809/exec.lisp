@@ -5,18 +5,17 @@
 
 ;;; ---- Interrupts & Stack Frame Helpers -----------------------------------------------------------
 
-(defun m6809-push-entire (cpu)
+(defsemantics m6809 m6809-push-entire ()
   "set E flag and push entire register state onto hardware stack S"
-  (declare (type m6809 cpu))
-  (setf (m6809-cc cpu) (logior (m6809-cc cpu) +cc-e+))
+  (set-reg cc (logior (reg cc) +cc-e+))
   (m6809-pushs16 cpu (m6809-pc cpu))
-  (m6809-pushs16 cpu (m6809-u cpu))
-  (m6809-pushs16 cpu (m6809-y cpu))
-  (m6809-pushs16 cpu (m6809-x cpu))
-  (m6809-pushs8  cpu (m6809-dp cpu))
-  (m6809-pushs8  cpu (m6809-b cpu))
-  (m6809-pushs8  cpu (m6809-a cpu))
-  (m6809-pushs8  cpu (m6809-cc cpu))
+  (m6809-pushs16 cpu (reg u))
+  (m6809-pushs16 cpu (reg y))
+  (m6809-pushs16 cpu (reg x))
+  (m6809-pushs8  cpu (reg dp))
+  (m6809-pushs8  cpu (reg b))
+  (m6809-pushs8  cpu (reg a))
+  (m6809-pushs8  cpu (reg cc))
   nil)
 
 (defun m6809-take-nmi (cpu)
@@ -82,51 +81,49 @@
 
 ;;; ---- Addressing-Mode & Cycle Helpers ------------------------------------------------------------
 
-(defun m6809-mode-ea (cpu mode)
+(defsemantics m6809 m6809-mode-ea ((mode u8))
   "mode: 1=dir, 2=idx, 3=ext"
-  (declare (type m6809 cpu) (type u8 mode))
   (case mode
     (1 (m6809-ea-direct cpu))
     (2 (m6809-ea-indexed cpu))
     (t (m6809-ea-extended cpu))))
 
-(defun m6809-mode-rd8 (cpu mode)
+(defsemantics m6809 m6809-mode-rd8 ((mode u8))
   "mode: 0=imm, 1=dir, 2=idx, 3=ext"
-  (declare (type m6809 cpu) (type u8 mode))
   (case mode
     (0 (m6809-fetch8 cpu))
     (1 (m6809-rd8 (m6809-ea-direct cpu)))
     (2 (m6809-rd8 (m6809-ea-indexed cpu)))
     (t (m6809-rd8 (m6809-ea-extended cpu)))))
 
-(defun m6809-mode-rd16 (cpu mode)
+(defsemantics m6809 m6809-mode-rd16 ((mode u8))
   "mode: 0=imm, 1=dir, 2=idx, 3=ext"
-  (declare (type m6809 cpu) (type u8 mode))
   (case mode
     (0 (m6809-fetch16 cpu))
     (1 (m6809-rd16 (m6809-ea-direct cpu)))
     (2 (m6809-rd16 (m6809-ea-indexed cpu)))
     (t (m6809-rd16 (m6809-ea-extended cpu)))))
 
-(defun m6809-c8 (mode)
+(defun-in-place m6809-c8 (mode)
+  "the cycles of addressing mode MODE, 8-bit access"
   (declare (type u8 mode))
   (case mode (0 2) (1 4) (2 4) (t 5)))
 
-(defun m6809-c16 (mode)
+(defun-in-place m6809-c16 (mode)
+  "the cycles of addressing mode MODE, 16-bit access"
   (declare (type u8 mode))
   (case mode (0 4) (1 6) (2 6) (t 7)))
 
 ;;; ---- Page 2 (10h) and Page 3 (11h) Prefixes -----------------------------------------------------
 
-(defun m6809-exec-page2 (cpu)
-  (declare (type m6809 cpu))
+(defsemantics m6809 m6809-exec-page2 ()
   (let ((op (m6809-fetch8 cpu)))
     (declare (type u8 op))
     (cond
       ((and (>= op #x21) (<= op #x2F)) ; LBRN..LBLE
        (let ((rel (m6809-s16 (m6809-fetch16 cpu))))
          (declare (type s32 rel))
-         (if (= (m6809-cond (m6809-cc cpu) (logand op #x0F)) 1)
+         (if (= (m6809-cond (reg cc) (logand op #x0F)) 1)
              (progn
                (setf (m6809-pc cpu) (wrap 16 (+ (m6809-pc cpu) rel)))
                (m6809-add-cycles cpu 6))
@@ -153,7 +150,7 @@
                   (#xAC (m6809-rd16 (m6809-ea-indexed cpu)))
                   (t    (m6809-rd16 (m6809-ea-extended cpu))))))
          (declare (type u16 v))
-         (m6809-sub16 cpu (m6809-y cpu) v)
+         (m6809-sub16 cpu (reg y) v)
          (m6809-add-cycles cpu (case op (#x8C 5) (#x9C 7) (#xAC 7) (t 8)))))
       ;; LDY (8E/9E/AE/BE)
       ((or (= op #x8E) (= op #x9E) (= op #xAE) (= op #xBE))
@@ -163,7 +160,7 @@
                   (#xAE (m6809-rd16 (m6809-ea-indexed cpu)))
                   (t    (m6809-rd16 (m6809-ea-extended cpu))))))
          (declare (type u16 v))
-         (setf (m6809-y cpu) (m6809-set-nz16 cpu v))
+         (set-reg y (m6809-set-nz16 cpu v))
          (m6809-add-cycles cpu (case op (#x8E 4) (#x9E 6) (#xAE 6) (t 7)))))
       ;; STY (9F/AF/BF)
       ((or (= op #x9F) (= op #xAF) (= op #xBF))
@@ -172,8 +169,8 @@
                    (#xAF (m6809-ea-indexed cpu))
                    (t    (m6809-ea-extended cpu)))))
          (declare (type u16 ea))
-         (m6809-wr16 ea (m6809-y cpu))
-         (m6809-set-nz16 cpu (m6809-y cpu))
+         (m6809-wr16 ea (reg y))
+         (m6809-set-nz16 cpu (reg y))
          (m6809-add-cycles cpu (if (= op #xBF) 7 6))))
       ;; LDS (CE/DE/EE/FE) - arms NMI!
       ((or (= op #xCE) (= op #xDE) (= op #xEE) (= op #xFE))
@@ -183,8 +180,8 @@
                   (#xEE (m6809-rd16 (m6809-ea-indexed cpu)))
                   (t    (m6809-rd16 (m6809-ea-extended cpu))))))
          (declare (type u16 v))
-         (setf (m6809-s cpu) (m6809-set-nz16 cpu v)
-               (m6809-nmi-armed cpu) 1)
+         (progn (set-reg s (m6809-set-nz16 cpu v))
+         (setf (m6809-nmi-armed cpu) 1))
          (m6809-add-cycles cpu (case op (#xCE 4) (#xDE 6) (#xEE 6) (t 7)))))
       ;; STS (DF/EF/FF)
       ((or (= op #xDF) (= op #xEF) (= op #xFF))
@@ -193,15 +190,14 @@
                    (#xEF (m6809-ea-indexed cpu))
                    (t    (m6809-ea-extended cpu)))))
          (declare (type u16 ea))
-         (m6809-wr16 ea (m6809-s cpu))
-         (m6809-set-nz16 cpu (m6809-s cpu))
+         (m6809-wr16 ea (reg s))
+         (m6809-set-nz16 cpu (reg s))
          (m6809-add-cycles cpu (if (= op #xFF) 7 6))))
       (t
        (setf (m6809-exc cpu) +exc-refused+ (m6809-refused cpu) op))))
   nil)
 
-(defun m6809-exec-page3 (cpu)
-  (declare (type m6809 cpu))
+(defsemantics m6809 m6809-exec-page3 ()
   (let ((op (m6809-fetch8 cpu)))
     (declare (type u8 op))
     (cond
@@ -217,7 +213,7 @@
                   (#xA3 (m6809-rd16 (m6809-ea-indexed cpu)))
                   (t    (m6809-rd16 (m6809-ea-extended cpu))))))
          (declare (type u16 v))
-         (m6809-sub16 cpu (m6809-u cpu) v)
+         (m6809-sub16 cpu (reg u) v)
          (m6809-add-cycles cpu (case op (#x83 5) (#x93 7) (#xA3 7) (t 8)))))
       ;; CMPS (8C/9C/AC/BC)
       ((or (= op #x8C) (= op #x9C) (= op #xAC) (= op #xBC))
@@ -227,7 +223,7 @@
                   (#xAC (m6809-rd16 (m6809-ea-indexed cpu)))
                   (t    (m6809-rd16 (m6809-ea-extended cpu))))))
          (declare (type u16 v))
-         (m6809-sub16 cpu (m6809-s cpu) v)
+         (m6809-sub16 cpu (reg s) v)
          (m6809-add-cycles cpu (case op (#x8C 5) (#x9C 7) (#xAC 7) (t 8)))))
       (t
        (setf (m6809-exc cpu) +exc-refused+ (m6809-refused cpu) op))))
@@ -725,8 +721,7 @@
     (m6809-add-cycles cpu (- (m6809-c16 mode) 1)))
   nil)
 
-(defun m6809-illegal (cpu op)
-  (declare (type m6809 cpu) (type (unsigned-byte 8) op))
+(defsemantics m6809 m6809-illegal ((op (unsigned-byte 8)))
   (setf (m6809-exc cpu) +exc-refused+
         (m6809-refused cpu) op)
   nil)
