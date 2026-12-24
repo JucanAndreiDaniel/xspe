@@ -289,13 +289,19 @@ static int sym_is(L x, nview name) { return SYMBOLP(x) && NV_EQ(SYM_NV(x), name)
 
 static lt *lt_new(int k)
 {
-	lt *t = ctil_alloc(sizeof *t);
-	memset(t, 0, sizeof *t);
+	lt *t = ctil_alloc(sizeof *t); /* zeroed, and never used before: a memset would only touch it */
 	t->k = k;
 	return t;
 }
 
 lt *lt_k(int k) { return lt_new(k); }
+
+const iv *iv_keep(iv v)
+{
+	iv *p = ctil_alloc(sizeof *p);
+	*p = v;
+	return p;
+}
 
 lt *lt_int(int sgn, int bits)
 {
@@ -314,13 +320,13 @@ int lt_same(const lt *a, const lt *b)
 	switch (a->k) {
 	case LT_INT:
 		return a->sgn == b->sgn && a->bits == b->bits && a->isconst == b->isconst &&
-		       (!a->isconst || iv_eq(a->cval, b->cval));
+		       (!a->isconst || iv_eq(*a->cval, *b->cval));
 	case LT_STRUCT:
 		return a->sname == b->sname;
 	case LT_ARRAY:
 		return a->n == b->n && lt_same(a->elem, b->elem) && (a->ne == b->ne || (a->ne && b->ne && !strcmp(a->ne, b->ne)));
 	case LT_KW:
-		return a->isconst == b->isconst && (!a->isconst || iv_eq(a->cval, b->cval));
+		return a->isconst == b->isconst && (!a->isconst || iv_eq(*a->cval, *b->cval));
 	case LT_MV: {
 		int i;
 		if (a->nv != b->nv)
@@ -444,7 +450,7 @@ static lt *lt_kw_const(int id)
 {
 	lt *t = lt_new(LT_KW);
 	t->isconst = 1;
-	t->cval = iv_from_i64(id);
+	t->cval = iv_keep(iv_from_i64(id));
 	return t;
 }
 
@@ -1051,7 +1057,7 @@ typedef struct var {
 	lt *t;
 	int declared;
 	int has_const; /* bound to a constant and never assigned */
-	iv cval;
+	const iv *cval; /* the constant when HAS_CONST */
 	uint8_t memo_arr; /* 1 when bound to a classified pure-function memo array */
 	const char *ep_name; /* epoch counter C name if bound to a global/store array */
 	L key; /* binding form, for the type store */
@@ -2153,7 +2159,7 @@ static int const_int_d(fctx *c, L form, iv *out, int depth)
 		for (v = c->vars; v; v = v->next)
 			if (v->sym == form) {
 				if (v->has_const) {
-					*out = v->cval;
+					*out = *v->cval;
 					return 1;
 				}
 				return 0;
@@ -2223,7 +2229,7 @@ static int const_kw(fctx *c, L form, iv *out)
 		for (v = c->vars; v; v = v->next)
 			if (v->sym == form) {
 				if (v->has_const && v->t && v->t->k == LT_KW) {
-					*out = v->cval;
+					*out = *v->cval;
 					return 1;
 				}
 				return 0;
@@ -3730,8 +3736,8 @@ static lt *below_type(fctx *c, L dt, L form)
 	if (CONSP(dt) && sym_is(CAR(dt), NV(pct_BELOW))) {
 		var *v = find_var(c, car(CDR(dt)));
 		iv k;
-		if (v && v->has_const && !iv_negp(v->cval))
-			return lt_int(0, iv_length(v->cval) ? iv_length(v->cval) : 1);
+		if (v && v->has_const && !iv_negp(*v->cval))
+			return lt_int(0, iv_length(*v->cval) ? iv_length(*v->cval) : 1);
 		if (v && v->t->k == LT_INT)
 			return lt_int(0, v->t->sgn ? (v->t->bits > 1 ? v->t->bits - 1 : 1) : v->t->bits);
 		if (const_int(c, car(CDR(dt)), &k) && !iv_negp(k))
@@ -3761,7 +3767,7 @@ static void note_const(fctx *c, var *v, L init, L key)
 	}
 	if (e && !ts_assigned[e]) {
 		v->has_const = 1;
-		v->cval = k;
+		v->cval = iv_keep(k);
 	}
 }
 
@@ -4882,7 +4888,7 @@ static cv lw_call(fctx *c, L fsym, L argforms, L form)
 			    !body_assigns(FN_BODY(fn), CAR(p), FN_FENV(fn))) {
 				lt *ct = lt_int(plt[i]->sgn, plt[i]->bits);
 				ct->isconst = 1;
-				ct->cval = k;
+				ct->cval = iv_keep(k);
 				plt[i] = ct;
 			} else if (plt[i] && plt[i]->k == LT_KW && nconst < 8 && const_kw(c, CAR(a2), &k) &&
 				   !body_assigns(FN_BODY(fn), CAR(p), FN_FENV(fn))) {
@@ -10414,7 +10420,7 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 				ctil_error(form, "a keyword compared with a value of no run-time type (a keyword or nil has none: a keyword is never nil)");
 			if (x.t->k == LT_KW && y.t->k == LT_KW) {
 				if (x.t->isconst && y.t->isconst)
-					return CV(iv_eq(x.t->cval, y.t->cval) ? "1" : "0", lt_k(LT_BOOL));
+					return CV(iv_eq(*x.t->cval, *y.t->cval) ? "1" : "0", lt_k(LT_BOOL));
 				return CV(fmt("(%s == %s)", x.e, y.e), lt_k(LT_BOOL));
 			}
 			if (is_int(x) && is_int(y))

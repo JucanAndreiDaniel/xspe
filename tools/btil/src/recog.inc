@@ -1406,8 +1406,8 @@ static rgv rg_eval(rgctx *x, L form, L fenv, rgvar **env, int depth)
 				/* a reduction's variable is the iteration's part: a term of its own, never its value */
 				if (red && rg_lt_range(ov->t, &lo, &hi))
 					return rg_atom(x, form, -3, lo, hi, ABSENT);
-				if (ov->has_const && iv_fits_i64(ov->cval))
-					return rg_int(iv_to_i64(ov->cval), iv_to_i64(ov->cval));
+				if (ov->has_const && iv_fits_i64(*ov->cval))
+					return rg_int(iv_to_i64(*ov->cval), iv_to_i64(*ov->cval));
 				if (rg_lt_range(ov->t, &lo, &hi))
 					return rg_atom(x, form, -3, lo, hi, form);
 				break;

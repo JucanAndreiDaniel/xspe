@@ -1507,7 +1507,7 @@ static kval kn_symbol(kctx *k, L sym, L form)
 		var *v = find_var(k->c, sym);
 		if (v) {
 			if (v->has_const && v->t->k == LT_INT)
-				return kn_kiv(k, v->cval, form);
+				return kn_kiv(k, *v->cval, form);
 			if (v->t->k == LT_ARRAY) {
 				int b = kn_buffer(k, KB_LOCAL, sym, NIL, -1, v->t, v->c, form);
 				return b < 0 ? kv_mk(KV_NIL) : kn_arr(k, b, v->t);
@@ -1778,7 +1778,7 @@ static spec *kn_spec(L op, int n, const kval *args)
 			lt *t = s->plt[i];
 			kval v = args[i];
 			if (t->k == LT_INT && t->isconst) {
-				ok = v.k == KV_INT && v.kc && iv_eq(t->cval, v.sgn ? iv_from_i64((int64_t)v.kv) : iv_from_u64(v.kv));
+				ok = v.k == KV_INT && v.kc && iv_eq(*t->cval, v.sgn ? iv_from_i64((int64_t)v.kv) : iv_from_u64(v.kv));
 				nk++;
 			} else if (t->k == LT_INT)
 				ok = v.k == KV_INT && t->bits <= 64, w += t->bits;
@@ -1849,7 +1849,7 @@ static kval kn_call(kctx *k, L op, L argforms, L form, int want, int modw)
 			break;
 		}
 		if (t->k == LT_INT && t->isconst)
-			v = kn_kiv(k, t->cval, form);
+			v = kn_kiv(k, *t->cval, form);
 		(void)kn_bind(k, CAR(p), v, t, 1, 0, form);
 	}
 	free(args);

@@ -55,11 +55,13 @@ typedef struct lt {
 	char *ne;        /* LT_ARRAY: a local array of a size known at run time alone (a C99 VLA): the C name of its
 	                    size, n then -1 */
 	int isconst;     /* LT_INT parameter: the specialisation's constant value */
-	iv cval;
+	const iv *cval;  /* that value, iv_keep's; NULL unless ISCONST. A pointer: an iv is 128 bytes, and
+	                    * most types have none */
 	int nv;          /* LT_MV */
 	struct lt **vs;  /* LT_MV */
 } lt;
 
+const iv *iv_keep(iv v); /* V in the arena */
 lt *lt_int(int sgn, int bits);
 lt *lt_k(int k);
 int lt_same(const lt *a, const lt *b);
