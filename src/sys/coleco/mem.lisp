@@ -1,6 +1,5 @@
 ;;;; mem.lisp - ColecoVision memory map, dual-mode controller ports, and Z80 bus hooks.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; Z80 memory map:
 ;;;;   0000h-1FFFh   8 KiB BIOS ROM (or built-in NMI/RST trampoline when no BIOS)
@@ -53,91 +52,26 @@
     (setf (aref *key-state* p) (logior (logand (aref *key-state* p) #xF0) (logand code #x0F))))
   nil)
 
-(defun coleco-read8 (addr)
-  "read one byte from ColecoVision 64 KiB memory map"
-  (declare (type u16 addr))
-  (cond
-    ((< addr #x2000) (mem-read 8 (+ +bios+ addr)))
-    ((and (>= addr #x6000) (< addr #x8000))
-     (mem-read 8 (+ +ram+ (logand addr #x03FF))))
-    ((>= addr #x8000)
-     (let ((off (- addr #x8000)))
-       (declare (type u32 off))
-       (if (> *cart-size* 0)
-           (mem-read 8 (+ +cart+ (mod off *cart-size*)))
-           #xFF)))
-    (t #xFF)))
+;;; ---- Z80 bus (src/isa/z80/bus.lisp): 64 KiB of memory, and the ports ------------------------------
 
-(defun coleco-write8 (addr v)
-  "write one byte to ColecoVision 64 KiB memory map (1 KiB RAM mirrored 6000h-7FFFh)"
-  (declare (type u16 addr) (type u8 v))
-  (when (and (>= addr #x6000) (< addr #x8000))
-    (mem-write 8 (+ +ram+ (logand addr #x03FF)) v))
-  nil)
-
-(defun coleco-peek8 (addr)
-  (declare (type u16 addr))
-  (coleco-read8 addr))
+(defbusmap coleco (:bits 16 :sizes (8) :open #xFF :peek (8 (8 isa.z80::z80-rec-peek8))
+                   :rom-p isa.z80::z80-rec-code-p :for ((isa.z80::z80-bus)))
+  (bios #x0000 #x2000 :rom +bios+)
+  (ram  #x6000 #x2000 :ram +ram+ :mirror #x400)
+  (cart #x8000 #x8000 :rom +cart+ :wraps *cart-size* :when (> *cart-size* 0)))
 
 (defun coleco-update-nmi ()
   "wire TMS9918A VBlank interrupt line directly to Z80 NMI"
   (setf (z80-nmi *cpu*) (tms-irq-p))
   nil)
 
-;;; ---- Z80 bus callbacks (redefining src/isa/z80/bus.lisp) -------------------------------------
-
-(defun isa.z80::z80-bus-read8 (a)
-  (declare (type u32 a))
-  (coleco-read8 (logand a #xFFFF)))
-
-(defun isa.z80::z80-bus-write8 (a v)
-  (declare (type u32 a) (type u8 v))
-  (coleco-write8 (logand a #xFFFF) v)
-  nil)
-
-(defun isa.z80::z80-io-read8 (port)
-  (declare (type u32 port))
-  (let ((p (logand port #xFF))
-        (grp (logand port #xE0)))
-    (declare (type u8 p grp))
-    (cond
-      ((= grp #xA0)
-       (if (= (logand p 1) 0)
-           (tms-read-data)
-           (let ((s (tms-read-status)))
-             (declare (type u8 s))
-             (coleco-update-nmi)
-             s)))
-      ((= grp #xE0)
-       (let ((pl (if (logbitp 1 p) 1 0)))
-         (declare (type u8 pl))
-         (if (= *ctrl-mode* 1)
-             (aref *joy-state* pl)
-             (aref *key-state* pl))))
-      (t #xFF))))
-
-(defun isa.z80::z80-io-write8 (port v)
-  (declare (type u32 port) (type u8 v))
-  (let ((p (logand port #xFF))
-        (grp (logand port #xE0)))
-    (declare (type u8 p grp))
-    (cond
-      ((= grp #x80) (setq *ctrl-mode* 0))
-      ((= grp #xA0)
-       (if (= (logand p 1) 0)
-           (tms-write-data v)
-           (progn (tms-write-ctrl v) (coleco-update-nmi))))
-      ((= grp #xC0) (setq *ctrl-mode* 1))
-      ((= grp #xE0) (sn-write v))
-      (t nil)))
-  nil)
-
-(defun isa.z80::z80-rec-code-p (addr)
-  (declare (type u32 addr))
-  (let ((a (logand addr #xFFFF)))
-    (declare (type u16 a))
-    (or (< a #x2000) (and (>= a #x8000) (> *cart-size* 0)))))
-
-(defun isa.z80::z80-rec-peek8 (addr)
-  (declare (type u32 addr))
-  (coleco-peek8 (logand addr #xFFFF)))
+;; the pads are read by bit 1 of the port, as joystick or as keypad by *ctrl-mode*
+(defbusmap isa.z80::z80-io (:bits 8 :sizes (8) :open #xFF)
+  (keypad-mode (:decode #xE0 #x80) :write (setq *ctrl-mode* 0))
+  (vdp-data (:decode #xE1 #xA0) :read (tms-read-data) :write (tms-write-data v))
+  (vdp-ctrl (:decode #xE1 #xA1) :read (tms-read-status) :write (tms-write-ctrl v) :after (coleco-update-nmi))
+  (joystick-mode (:decode #xE0 #xC0) :write (setq *ctrl-mode* 1))
+  (joystick (:decode #xE0 #xE0) :value (aref *joy-state* (logand (ash off -1) 1)) :access :ro
+            :when (= *ctrl-mode* 1))
+  (keypad (:decode #xE0 #xE0) :value (aref *key-state* (logand (ash off -1) 1)) :access :ro)
+  (psg (:decode #xE0 #xE0) :write (sn-write v)))
