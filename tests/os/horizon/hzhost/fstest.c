@@ -182,6 +182,26 @@ static void threads(void)
 	CHECK(CTIL_N(host_rec_count)(3) == (WORKERS + 40u) * (uint64_t)ROUNDS);
 }
 
+/* three frames on two buffers, each a picture of its own: the kit that runs this hashes what it shows */
+#define FRAME_W 64u
+#define FRAME_H 48u
+static _Alignas(4096) uint8_t frame_mem[2 * 0x4000];
+static void frames(struct hz_layer *l)
+{
+	struct hz_frames f;
+	uint32_t *px, n, x, y;
+	CHECK(hz_frames_bytes(FRAME_W, FRAME_H) <= sizeof frame_mem);
+	CHECK(hz_frames_open(&f, l, FRAME_W, FRAME_H, frame_mem) == 0);
+	for (n = 0; n < 3; n++) {
+		CHECK(hz_frame_begin(&f, l, &px) == 0);
+		for (y = 0; y < FRAME_H; y++)
+			for (x = 0; x < FRAME_W; x++)
+				px[y * f.stride + x] = 0xFF000000u | x * 4u | y * 5u << 8 | n * 100u << 16;
+		CHECK(hz_frame_end(&f, l) == 0);
+	}
+	hz_frames_close(&f, l);
+}
+
 /* the display's layer: its buffer queue's id, again after a close */
 static void display(void)
 {
@@ -190,6 +210,8 @@ static void display(void)
 	for (i = 0; i < 2; i++) {
 		CHECK(hz_layer_open(&l) == 0);
 		CHECK(l.relay != 0 && l.binder == 1);
+		if (i == 1)
+			frames(&l);
 		hz_layer_close(&l);
 		CHECK(l.binder == 0 && l.relay == 0);
 	}

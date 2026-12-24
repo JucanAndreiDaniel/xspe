@@ -83,6 +83,13 @@ if(XSPE_LD_LLD AND XSPE_LLVM_OBJCOPY_T AND CMAKE_C_COMPILER_ID STREQUAL "Clang")
             set_tests_properties(${t} PROPERTIES FIXTURES_REQUIRED horizon_host TIMEOUT 300
                 PASS_REGULAR_EXPRESSION "${hz_says}" FAIL_REGULAR_EXPRESSION "returned to its loader with [0-9]+ handles")
         endforeach()
+        # the display: the program's three frames as the kit shows them, byte for byte (hzhost/frames.cmake). The
+        # software presenter opens without a window or a device
+        if(XSPE_GPU STREQUAL "sw")
+            add_test(NAME kit_nx_horizon_host_frames COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}>
+                -DROOT=${hz_host}/frames -P ${hz_t}/hzhost/frames.cmake)
+            set_tests_properties(kit_nx_horizon_host_frames PROPERTIES FIXTURES_REQUIRED horizon_host TIMEOUT 300)
+        endif()
         # recompiled code is one thread's: a second one that runs a block ends the run by name
         add_test(NAME kit_nx_horizon_host_owner COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu
             --fs-root ${hz_host}/owner ${hz_host}/owner/nx/sdmc/switch/fstest.nro)

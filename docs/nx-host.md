@@ -106,7 +106,7 @@ are host threads needs `--interp` or `--deterministic` here.
 | --- | --- |
 | Recompiler | built for the guests that have an `a64` pair (`cmake/recpairs.cmake`); one host thread runs blocks. No speed was measured |
 | Host threads | asked for with `XSPE_THREADS_HOST=ON`; off by default. The `n64` kit ran with them on our test ROM; no other machine's did |
-| Display | a layer of `vi:u` is opened with its buffer queue's id (`horizon/disphz.c`, in the test program alone). No buffer is made and no picture is shown: that needs `nvdrv`, the queue's transactions and their layouts declared in `src/os/horizon` |
+| Display | frames of the program's memory reach the display through `vi:u`, `nvdrv`'s nvmap and the buffer queue (`horizon/disphz.c`, in the test program alone; the nx kit shows its three frames byte for byte). Not on a console: the buffers are pitch linear, the graphic buffer has the fields of `service/layout.lisp`'s declarations alone, and no `am` applet layer is made. No kit presents through it |
 | Pads, sound | not built: `XSPE_WINDOW_HOST`, `XSPE_INPUT_HOST` and `XSPE_AUDIO_HOST` are `none` |
 | Raw GPU | none |
 | Date | not read: no time service is described. A run says so |

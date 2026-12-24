@@ -33,6 +33,24 @@ struct hz_layer {
 uint32_t hz_layer_open(struct hz_layer *l);
 void hz_layer_close(struct hz_layer *l);
 
+/* the layer's frames: buffers of the program's own memory, given to the queue */
+#define HZ_FRAMES 2u
+struct hz_frames {
+	uint32_t nvdrv, nvmap_fd, transfer; /* the session, /dev/nvmap, the transfer memory's handle */
+	uint32_t width, height, stride;     /* stride in pixels */
+	uint8_t *pixels[HZ_FRAMES];
+	uint32_t slot;                      /* of the frame that hz_frame_begin gave */
+};
+/* the bytes of MEM for frames of WIDTH x HEIGHT */
+uint64_t hz_frames_bytes(uint32_t width, uint32_t height);
+/* HZ_FRAMES buffers of RGBA8888, pitch linear, in MEM (aligned to 4 KiB, hz_frames_bytes of it) -> 0, or the result
+ * of what failed */
+uint32_t hz_frames_open(struct hz_frames *f, struct hz_layer *l, uint32_t width, uint32_t height, void *mem);
+/* a free buffer in PIXELS, then shown -> 0, or the result */
+uint32_t hz_frame_begin(struct hz_frames *f, struct hz_layer *l, uint32_t **pixels);
+uint32_t hz_frame_end(struct hz_frames *f, struct hz_layer *l);
+void hz_frames_close(struct hz_frames *f, struct hz_layer *l);
+
 /* the kit's machine, which hz_main (horizon.c) runs */
 void CTIL_N(main)(void);
 

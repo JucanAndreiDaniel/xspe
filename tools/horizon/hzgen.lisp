@@ -10,6 +10,10 @@
 ;;;;                 -> hz_sm_get_service(session, name, &handle), from the command's DEFIPC-COMMAND
 ;;;;               HZ_CONST(rc-fs-path-not-found);
 ;;;;                 -> #define HZ_RC_FS_PATH_NOT_FOUND, from the DEFCONSTANT of that name
+;;;;               HZ_LAYOUT(nv-gbuf);
+;;;;                 -> #define HZ_NV_GBUF_BYTES and HZ_NV_GBUF_<FIELD>_AT, from the DEFLAYOUT of that name
+;;;;               HZ_STRING(bq-interface);
+;;;;                 -> #define HZ_BQ_INTERFACE "...", from the DEFCLIENT-STRING of that name
 ;;;;   decls     the files that have the commands and the constants (src/os/horizon/service/*.lisp, fs/*.lisp,
 ;;;;             kernel/boot.lisp): only a command's head is read, its interface, number, name and prototype, never its
 ;;;;             body, which is the kernel's, and a constant's one line
@@ -153,6 +157,39 @@
                     (substitute #\_ #\+ (substitute #\_ #\- (string-upcase (string-trim "+" name)))) v)
             (return)))))))
 
+;;; ---- the layouts and the strings ----------------------------------------------------------------
+
+(defun c-macro (name)
+  (substitute #\_ #\+ (substitute #\_ #\- (string-upcase (string-trim "+" name)))))
+
+(defun declared-form (open)
+  "the elements after OPEN, which begins a line of a declaring file, up to the form's end"
+  (dolist (path (split (need-setting "decls") ",") (error "hzgen: nothing declares ~A" open))
+    (let* ((s (file-string path)) (at (search open s)))
+      (loop while (and at (> at 0) (char/= (char s (1- at)) #\Newline))
+            do (setq at (search open s :start2 (1+ at))))
+      (when at
+        (let ((i (+ at (length open))) (out nil))
+          (loop
+            (let ((a (skip s i)))
+              (when (char= (char s a) #\)) (return-from declared-form (reverse out)))
+              (multiple-value-bind (value j) (element s a)
+                (push value out)
+                (setq i j)))))))))
+
+(defun emit-layout (name)
+  (destructuring-bind (bytes &rest fields) (declared-form (format nil "(deflayout ~A " name))
+    (let ((n (c-macro name)))
+      (format t "#define HZ_~A_BYTES ~Du~%" n bytes)
+      (dolist (f fields)
+        (format t "#define HZ_~A_~A_AT ~Du~%" n (c-macro (symbol-name (first f))) (second f))))))
+
+(defun emit-string (name)
+  (destructuring-bind (string) (declared-form (format nil "(defclient-string ~A " name))
+    (when (find-if (lambda (c) (or (char= c #\") (char= c #\\))) string)
+      (error "hzgen: the string ~A holds a quote or a backslash" name))
+    (format t "#define HZ_~A \"~A\"~%" (c-macro name) string)))
+
 ;;; ---- the commands ------------------------------------------------------------------------------
 
 (defun wire (name)
@@ -188,6 +225,8 @@
              (pid (getf p :pid))
              (ncopy (getf p :ncopy))
              (nx (getf p :nx)) (na (getf p :na)) (nb (getf p :nb))
+             ;; the receive list: an auto-select buffer out has an empty entry there, and a size in the data
+             (nc (count-if (lambda (a) (eq (getf (nthcdr 4 a) :list) :auto-out)) args))
              (params (list "uint32_t to"))
              (body nil) (after nil) (nobj 0) (nmove 0) (ncopyout 0)
              (special (if (or (> pid 0) (> ncopy 0)) 1 0))
@@ -195,18 +234,19 @@
              (desc (+ 8 (if (= special 1) (+ 4 (* 8 pid) (* 4 ncopy)) 0)))
              (data (+ desc (* 8 nx) (* 12 (+ na nb))))
              (raw (* 16 (ceil data 16)))
-             (ndata (ceil (+ 16 16 in-size) 4)))
+             (sizes (+ 16 16 in-size (mod in-size 2)))
+             (ndata (ceil (+ sizes (* 2 nc)) 4)))
         (when (or (> (getf p :in-objs) 0) (> (getf p :nosig 0) 0))
           (error "hzgen: ~A ~A: an object in or unknown arguments are not described yet" iface command))
-        (when (> (+ raw 16 in-size) os.horizon.ipc::+msg-size+)
-          (error "hzgen: ~A ~A: ~D bytes, and a message holds ~D" iface command (+ raw 16 in-size)
+        (when (> (+ data (* 4 ndata) (* 8 nc)) os.horizon.ipc::+msg-size+)
+          (error "hzgen: ~A ~A: ~D bytes, and a message holds ~D" iface command (+ data (* 4 ndata) (* 8 nc))
                  os.horizon.ipc::+msg-size+))
         (flet ((param (fmt &rest a) (setq params (append params (list (apply #'format nil fmt a)))))
                (line (fmt &rest a) (push (apply #'format nil fmt a) body))
                (then (fmt &rest a) (push (apply #'format nil fmt a) after)))
           (line "uint32_t *m = hz_message();")
           (line "m[0] = 0x~Xu;" (+ (at :type os.horizon.ipc::+type-request+) (at :nx nx) (at :na na) (at :nb nb)))
-          (line "m[1] = 0x~Xu;" (+ (at :ndata ndata) (at :special special)))
+          (line "m[1] = 0x~Xu;" (+ (at :ndata ndata) (at :special special) (at :cmode (if (> nc 0) (+ 2 nc) 0))))
           (when (= special 1)
             (line "m[2] = 0x~Xu;" (+ (at :pid pid) (at :ncopy ncopy))))
           (dolist (a args)
@@ -230,7 +270,7 @@
                      (:buffer
                       (let ((list (getf k :list)) (i (getf k :index)) (fixed (getf k :fixed-size))
                             (attr (getf k :attr)))
-                        (unless (member list '(:x :a :b))
+                        (unless (member list '(:x :a :b :auto-in :auto-out))
                           (error "hzgen: ~A ~A: a buffer of list ~A is not described yet" iface command list))
                         (param "~:[const ~;~]void *~A" (eq list :b) cname)
                         (if (> fixed 0)
@@ -239,8 +279,13 @@
                         (if (eq list :x)
                             (line "hz_desc_x(m + ~D, ~Du, ~A, ~A_bytes);" (floor (+ desc (* 8 i)) 4) i cname cname)
                             (line "hz_desc_map(m + ~D, ~A, ~A_bytes, ~Du);"
-                                  (floor (+ desc (* 8 nx) (* 12 (+ i (if (eq list :b) na 0)))) 4) cname cname
-                                  (os.horizon.ipc::ipc-buffer-map-flags attr)))))))
+                                  (floor (+ desc (* 8 nx) (* 12 (+ i (if (member list '(:b :auto-out)) na 0)))) 4)
+                                  cname cname (os.horizon.ipc::ipc-buffer-map-flags attr)))
+                        (when (eq list :auto-in)
+                          (let ((x (getf k :index2)))
+                            (line "hz_desc_x(m + ~D, ~Du, 0, 0);" (floor (+ desc (* 8 x)) 4) x)))
+                        ;; (its receive entry stays the zeros that the message begins with, as its size does)
+                        ))))
                   (t
                    (ecase kind
                      ((:int :bool :float)
@@ -278,6 +323,10 @@
 (emit-wire-fields)
 (dolist (a (asked "HZ_CONST" "callers"))
   (emit-const (first a)))
+(dolist (a (asked "HZ_LAYOUT" "callers"))
+  (emit-layout (first a)))
+(dolist (a (asked "HZ_STRING" "callers"))
+  (emit-string (first a)))
 (format t "~%#include \"hzipc.h\"~%")
 (dolist (a (asked "HZ_SVC" "callers"))
   (emit-svc (first a)))

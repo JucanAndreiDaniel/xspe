@@ -54,6 +54,8 @@ endfunction()
 
 program(${OUT}/gen ${OUT}/root/nx/sdmc/switch/fstest.nro)
 file(WRITE ${OUT}/root/nx/sdmc/switch/fstest.txt "# the test's options\n--first one two\nsecond\n")
+# frames: a folder of its own for the run that dumps what the display shows (the program makes folders in it, once)
+file(COPY ${OUT}/root/ DESTINATION ${OUT}/frames)
 # owner: a second thread runs a recompiled block
 file(MAKE_DIRECTORY ${OUT}/owner/nx/sdmc/switch)
 file(COPY ${OUT}/root/nx/sdmc/switch/fstest.nro DESTINATION ${OUT}/owner/nx/sdmc/switch)
