@@ -168,7 +168,7 @@ member      = ? at-access ? <o> access ':' <n-access>
             | declaration ;
 access      = 'public' <leaf> | 'private' <leaf> | 'protected' <leaf> ;
 
-enum-specifier = 'enum' <o-prev> ['class' <f-scoped> | 'struct' <f-scoped>]! attrs <class-head>
+enum-specifier = 'enum' <o-prev> <f-unscoped> ['class' <f-scoped> | 'struct' <f-scoped>]! attrs <class-head>
 
               [ ? at-class-name ? qual-id <class-named> ]
               [ ? at-enum-base ? ':' type-id ]
