@@ -164,6 +164,7 @@
                                  :tiles (lambda () tiles-before)
                                  :cost (c60-tile-cost 'isa.cdc60::cdc6600)
                                  :memory m65-mem
+                                 :rewrites '(:cdc-adder)
                                  :alternatives (word-host-alternatives 60)))
          (d0-sub '(((:flag isa.m6502::p isa.m6502::d) . 0))))
     (flet ((measure (label host use-static-pc)

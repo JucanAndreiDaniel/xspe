@@ -144,8 +144,9 @@
   (defun c60-host (isa &key (memory *c60-memory*))
     "the host table of CDC 60-bit model ISA (with optional cross-ISA word-memory model MEMORY)"
     (if *sx-state-view*
-        (insn-host isa :tiles (lambda () (c60-tiles isa)) :cost (c60-tile-cost isa))
+        (insn-host isa :tiles (lambda () (c60-tiles isa)) :cost (c60-tile-cost isa) :rewrites '(:cdc-adder))
         (insn-host isa
+                   :rewrites '(:cdc-adder)
                    :tiles (lambda () (c60-cross-tiles isa memory))
                    :cost (c60-tile-cost isa)
                    :memory memory

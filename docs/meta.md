@@ -244,7 +244,9 @@ they need not be trusted.
   class's width bound in the e-graph) proves that. An axiom that holds only
   for narrow operands and does not say so fails the test
   (`carry-out-compare` did, and gave wrong plans for x86's AF:
-  `isel_x86af`).
+  `isel_x86af`). A `defrewrite` with `:own SET` spells one kind of host's
+  way; only a host whose table names SET (`:rewrites`) tries it
+  (`isel_ownrw`).
 * **CEGIS** (`synth.lisp`, `ppcx86s.lisp`): of the 255 PPU instructions
   without a plan, 11 get one, 26 variants, all proved against the PPU
   semantics: cntlzw (LZCNT r32) and cntlzw. (its CR0 from SAR and ANDN,

@@ -33,14 +33,16 @@
 ;; the e-graph apply a rewrite only where the operands' UWIDTH proves them,
 ;; tests/isel/ocadd.lisp proves each one for operands of those widths and
 ;; refutes it for operands of the adder's width, and SAT proves each plan
-;; against the instructions' own bodies.
+;; against the instructions' own bodies. They are the CDC hosts' OWN: a sum
+;; of small values spelled so on a two's complement host makes a new sum of
+;; small values, and its cover did not end (#4549).
 
 ;; IX: 60 bits, the sum exact for operands below 2^58 (the sum below 2^59 <
 ;; 2^60 - 1, which would be -0)
 (defrewrite oc-add-60 (j k)
   (+ j k)
   (wrap 60 (- j (logxor k (ones 60)) (b2i (< j (logxor k (ones 60))))))
-  :widths ((j 58) (k 58)))
+  :widths ((j 58) (k 58)) :own :cdc-adder)
 
 ;; SXi Xj+K: 18 bits sign-extended to 60, the sum exact for operands below
 ;; 2^16 (the sum below 2^17, which the sign extension keeps); its borrow
@@ -48,14 +50,15 @@
 (defrewrite oc-add-18 (j k)
   (+ j k)
   (wrap 60 (sext 18 (- j (logxor k (ones 18)) (b2i (< (wrap 18 j) (logxor k (ones 18)))))))
-  :widths ((j 16) (k 16)))
+  :widths ((j 16) (k 16)) :own :cdc-adder)
 
 ;; a sum of three, as two sums of two: the CDC adders take two operands (a
 ;; host with an add-with-carry tile covers the three at once, so this stays
 ;; with the CDC hosts)
 (defrewrite add-three-as-two (a b c)
   (+ a b c)
-  (+ (+ a b) c))
+  (+ (+ a b) c)
+  :own :cdc-adder)
 
 ;;; ---- a compare's flag on the long adder -------------------------------------------------------
 ;;
@@ -71,4 +74,4 @@
 (defrewrite oc-ge-60 (a b)
   (b2i (>= a b))
   (logand (rotl 60 (wrap 60 (logxor (wrap 60 (- a b (b2i (< a b)))) (- (ash 1 60) 1))) 1) 1)
-  :widths ((a 58) (b 58)))
+  :widths ((a 58) (b 58)) :own :cdc-adder)

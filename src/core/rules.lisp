@@ -145,6 +145,38 @@
                         (list (first r) (second r) (third r) (fourth r) (eighth r))
                         (list (first r) (second r) (third r) (fourth r)))))
 
+  (defun rewrite-widths-hold-p (widths value-of width-of)
+    "do WIDTHS ((var w) ...) hold: VALUE-OF (var) -> the variable's integer, or nil; WIDTH-OF (var) -> its
+     value's unsigned width, or nil (not known)"
+    (every (lambda (g)
+             (let ((w (if (integerp (second g)) (second g) (funcall value-of (second g))))
+                   (u (funcall width-of (first g))))
+               (and (integerp w) u (<= u w))))
+           widths))
+
+  (defvar *own-rewrites* nil
+    "((set . rewrite) ...): the rewrites that only who names their set tries, each as IDENTITY-COVER-REWRITES gives them")
+
+  (defvar *own-rewrites-memo* nil
+    "((rewrites sets . result) ...): what REWRITES-WITH-SETS made, so that an index of a list meets the same list again")
+
+  (defun rewrites-with-sets (rewrites sets)
+    "REWRITES with those of *OWN-REWRITES* that are of SETS and without the other own ones; REWRITES itself where
+     that changes nothing"
+    (dolist (s sets)
+      (unless (assoc s *own-rewrites*)
+        (error "no rewrite is of the set ~S: the sets are ~S" s (remove-duplicates (mapcar #'car *own-rewrites*)))))
+    (flet ((own-p (r) (rassoc r *own-rewrites* :test #'eq)))
+      (if (and (null sets) (notany #'own-p rewrites))
+          rewrites
+          (let ((hit (find-if (lambda (m) (and (eq (first m) rewrites) (equal (second m) sets))) *own-rewrites-memo*)))
+            (unless hit
+              (setq hit (list* rewrites sets
+                               (append (remove-if #'own-p rewrites)
+                                       (loop for (s . r) in *own-rewrites* when (member s sets) collect r))))
+              (push hit *own-rewrites-memo*))
+            (cddr hit)))))
+
   (defun identity-mask-within-p (w m)
     "is M a non-negative integer whose bits all lie below bit W (0 <= M < 2^W)?"
     (and (integerp w) (> w 0) (integerp m) (>= m 0) (< m (ash 1 w))))

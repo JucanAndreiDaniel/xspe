@@ -18,7 +18,7 @@
              (let ((g (second (assoc v widths)))) (if (eq g 'w) w g))))
     (dolist (name '(zero-test-is-carry carry-out-is-sum-bit not-borrow-is-sum-bit add-overflow-cin-signs
                     sub-overflow-borrow-signs equal-is-both-ge oc-ge-60))
-      (destructuring-bind (name vars pattern replacement &optional widths) (find name *rewrites* :key #'first)
+      (destructuring-bind (name vars pattern replacement &optional widths) (find name (append *rewrites* (mapcar #'cdr *own-rewrites*)) :key #'first)
         (format t "~(~A~): ~(~S~) = ~(~S~), :widths ~(~S~)~%" name pattern replacement widths)
         (dolist (w (if (member 'w vars) '(8 16) '(nil)))
           (let ((ops (remove 'w vars)) (p (subst w 'w pattern)) (r (subst w 'w replacement)))

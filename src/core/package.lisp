@@ -118,6 +118,7 @@
     #:u1 #:u2 #:u3 #:u4 #:u5 #:u6 #:u7 #:u8 #:u16 #:u24 #:u32 #:u64 #:u128 #:s8 #:s16 #:s32 #:s64 #:f32 #:f64 #:v128 #:v256 #:v512
     #:*ctil-entries* #:*ctil-engines* #:*ctil-hosts* #:*ctil-state* #:*ctil-state-except* #:*ctil-state-run* #:define-run-variables #:*guest-memory* #:*isas* #:add-overflow #:b2i #:bit-at
     #:*identities* #:defidentity #:identity-rewrite #:identity-cover-rewrites
+    #:rewrite-widths-hold-p #:*own-rewrites* #:rewrites-with-sets
     #:*identity-rewrite-hooks* #:register-identity-rewrite-hook
     #:dioph-try-rewrite #:lperm-try-fuse #:core-cas-simplify
     ;; arch-neutral decision-tree compiler & register-flow AST classifier (dtree.lisp)

@@ -31,26 +31,21 @@
     "((name pattern-vars pattern replacement [widths]) ...): WIDTHS, a DEFREWRITE's :widths, when it has one;
      core's :cover identities first (src/core/rules.lisp)")
 
-  (defmacro defrewrite (name vars pattern replacement &key widths)
+  (defmacro defrewrite (name vars pattern replacement &key widths own)
     "PATTERN (over VARS) may be replaced by REPLACEMENT: an identity. WIDTHS
      ((var w) ...): the identity holds only where each VAR's value fits in W
      bits (W an integer or a variable of VARS), and the cover and the
      e-graph apply it only where the value's unsigned width (UWIDTH, the
      class's in the e-graph) proves that; tests/isel/egraph.lisp proves it
-     for operands of those widths"
-    `(eval-when (:compile-toplevel :load-toplevel :execute)
-       (setq *rewrites* (append (remove ',name *rewrites* :key #'first)
-                                (list (list ',name ',vars ',pattern ',replacement ,@(and widths `(',widths))))))
-       ',name))
-
-  (defun rewrite-widths-hold-p (widths value-of width-of)
-    "do WIDTHS ((var w) ...) hold: VALUE-OF (var) -> the variable's integer, or nil; WIDTH-OF (var) -> its
-     value's unsigned width, or nil (not known)"
-    (every (lambda (g)
-             (let ((w (if (integerp (second g)) (second g) (funcall value-of (second g))))
-                   (u (funcall width-of (first g))))
-               (and (integerp w) u (<= u w))))
-           widths))
+     for operands of those widths. OWN, a set's name: the replacement is how
+     one kind of host spells it, so only a host whose table names the set
+     (:rewrites) tries it (core's REWRITES-WITH-SETS)"
+    (let ((r `(list ',name ',vars ',pattern ',replacement ,@(and widths `(',widths)))))
+      `(eval-when (:compile-toplevel :load-toplevel :execute)
+         ,(if own
+              `(setq *own-rewrites* (append (remove ',name *own-rewrites* :key #'second) (list (cons ',own ,r))))
+              `(setq *rewrites* (append (remove ',name *rewrites* :key #'first) (list ,r))))
+         ',name)))
 
   (defun rewrite-applies (vars pattern widths expr)
     "the binding of PATTERN (over VARS) to EXPR where the rewrite's WIDTHS hold (UWIDTH), else :fail"
@@ -597,6 +592,7 @@
               (*tile-local-choice* (host-entry ,h :tile-local-choice nil))
               (*bind-target* (host-entry ,h :bind-target nil))
               (*lane-cover* (host-entry ,h :lane-cover nil))
+              (*rewrites* (rewrites-with-sets *rewrites* (getf ,h :rewrites)))
               (*alternatives* (host-entry ,h :alternatives *alternatives*)))
          ,@body)))
 

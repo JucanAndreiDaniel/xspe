@@ -1,0 +1,15 @@
+own: (oc-add-60 oc-add-18 add-three-as-two oc-ge-60)
+cdc6600: (oc-add-60 oc-add-18 add-three-as-two oc-ge-60), a sum's spellings of 60 bits 2
+a64: none, a sum's spellings of 60 bits 0
+ppc: none, a sum's spellings of 60 bits 0
+a64 under cdc6600: none, a sum's spellings of 60 bits 0
+cdc6600 under both: 4 of 4
+a64 (wrap 8 (- (:reg a) (:reg b))): ("ubfm-32/ext8" "sub-addsub-shift-64")
+a64 (wrap 8 (+ (:reg a) (:reg b))): ("ubfm-32/ext8" "add-addsub-shift-64")
+a64 (wrap 32 (- (:reg a) (:reg b))): ("sub-addsub-shift-32")
+a64 (bit-at (wrap 9 (- (:reg a) (:reg b))) 8): ("and-log-shift-32" "ubfm-32/shr8" "and-log-shift-32" "sub-addsub-shift-64")
+ppc (wrap 8 (- (:reg a) (:reg b))): (isa.ppc::andi. isa.ppc::subf)
+ppc (wrap 8 (+ (:reg a) (:reg b))): (isa.ppc::andi. isa.ppc::add)
+ppc (wrap 32 (- (:reg a) (:reg b))): ((:clrlwi 32) isa.ppc::subf)
+ppc (bit-at (wrap 9 (- (:reg a) (:reg b))) 8): (isa.ppc::andi. (:srwi) isa.ppc::andi. isa.ppc::subf)
+[exit 0]
