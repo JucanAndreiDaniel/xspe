@@ -29,6 +29,10 @@
 
 (in-package :isa.hppa)
 
+(defmacro defhppasem (name params &body body)
+  "DEFSEMANTICS for the whole family: under the ISA of the first model that the build loads (the body asks no model)"
+  `(defsemantics ,(hppa-model-isa (first (hppa-models))) ,name ,params ,@body))
+
 (defstruct (hppa (:conc-name hppa-))
   (gr (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0)
    :type (simple-array (unsigned-byte 64) (32)))
@@ -228,9 +232,8 @@
             (ldb (byte 32 0) w)
             (ldb (byte 32 32) w)))))
 
-(defun hppa-frw-set (cpu idx v)
+(defhppasem hppa-frw-set ((idx (unsigned-byte 6)) (v (unsigned-byte 32)))
   "write 32-bit single-precision FP register (bit 5 selects low/right half)"
-  (declare (type hppa cpu) (type u8 idx) (type u32 v))
   (let* ((r (logand idx 31))
          (old (aref (hppa-fr cpu) r))
          (val (logand v #xFFFFFFFF)))
