@@ -185,11 +185,10 @@
   "Assemble 32-bit immediate/displacement from w1 (upper 16) and w2 (lower 16)."
   `(logior (ash (logand ,w1 #xFFFF) 16) (crx-w2)))
 
-(defun crx-read-preg (cpu idx)
+(defsemantics crx crx-read-preg ((idx (unsigned-byte 8)))
   "Read CRX processor/special register IDX for mfpr."
-  (declare (type crx-cpu cpu) (type (unsigned-byte 8) idx))
   (cond
-    ((<= idx #x0F) (aref (crx-cpu-r cpu) idx))
+    ((<= idx #x0F) (reg gpr idx))
     ((= idx #x10)  (crx-cpu-hi cpu))
     ((= idx #x11)  (crx-cpu-lo cpu))
     ((= idx #x12)  (crx-cpu-psr cpu))
@@ -203,11 +202,10 @@
     ((= idx #x91)  (crx-cpu-ulo cpu))
     (t 0)))
 
-(defun crx-write-preg (cpu idx val)
+(defsemantics crx crx-write-preg ((idx (unsigned-byte 8)) (val (unsigned-byte 32)))
   "Write 32-bit VAL to CRX processor/special register IDX for mtpr."
-  (declare (type crx-cpu cpu) (type (unsigned-byte 8) idx) (type u32 val))
   (cond
-    ((<= idx #x0F) (setf (aref (crx-cpu-r cpu) idx) val))
+    ((<= idx #x0F) (set-reg gpr idx val))
     ((= idx #x10)  (setf (crx-cpu-hi cpu) val))
     ((= idx #x11)  (setf (crx-cpu-lo cpu) val))
     ((= idx #x12)  (setf (crx-cpu-psr cpu) val))
