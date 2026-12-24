@@ -64,7 +64,7 @@ dkong
 # the AICA: three of the 64 channels sound (the first two and the last), one by one in ch too. Their registers, states and
 # the disc's and DSP's take the values each condition turns on; a cutoff past 1fff overflows the old text's shift. AOUT-START
 # is made up as 1. The cutoff is never below 0, its state never above 2 (MIN 3 ST), and *CDDA-POS* is below 588 after a
-# sector is read. No pass yet (the resampler's conditions, *AICA-CPU*): a compiled run is the AICA's proof, notas FALTA.md
+# sector is read. No pass yet (the resampler's conditions, *AICA-CPU*): a compiled run was the voices' proof
 dreamcast --file src/sys/dreamcast/aica.lisp
     --among ch=0,1,3f --shake '*aica-ch-active*[0-1]=0,1' --shake '*aica-ch-active*[3f-3f]=0,1'
     --shake '*aica-ch-regs*[0-3f]' --shake '*aica-ch-regs*[7e0-7ff]'

@@ -213,7 +213,7 @@
 (defun tms5220-ready-p ()
   (if (< *tms5220-fifo-count* 16) 1 0))
 
-;;; BY HAND (#4131): a frame's fields out of the bit stream, and the lattice filter of ten stages. Wanted: a form for a
+;;; BY HAND (#4605): a frame's fields out of the bit stream, and the lattice filter of ten stages. Wanted: a form for a
 ;;; packed stream's fields, and one for a chain of equal filter stages.
 (defun tms5220-decode-frame ()
   "decode one LPC-10 frame from FIFO into energy, pitch, and K1..K10"

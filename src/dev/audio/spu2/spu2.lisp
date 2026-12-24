@@ -617,7 +617,7 @@
           (return-from capture-range-zero-p nil)))))
   t)
 
-;;; BY HAND (#4131): a silent voice's pitch and blocks over many samples at once, with NOISE-ADVANCE-N and VOICE-TO-IRQA.
+;;; BY HAND (#4605): a silent voice's pitch and blocks over many samples at once, with NOISE-ADVANCE-N and VOICE-TO-IRQA.
 ;;; Wanted: the closed form derived from the voice's lines.
 (defun voice-advance-silent-n (s core b v samples)
   "exact closed-form hardware advance of a silent voice (env 0, phase 0 or 4, out[v-1]=0) by SAMPLES"

@@ -440,7 +440,7 @@
 
 (defvoices aica-filter-envelope (aica-feg) :args ((ch u32)))
 
-;;; BY HAND (#4131): a resonant filter has no line in DEFVOICE. Wanted: a clause for it (src/core/soundchip.lisp).
+;;; BY HAND (#4605): a resonant filter has no line in DEFVOICE. Wanted: a clause for it (src/core/soundchip.lisp).
 (defun aica-lpf-apply (ch sample)
   "Apply per-channel 2-pole resonant state-variable LPF (Q, LPOFF, FLV0..4) to SAMPLE."
   (declare (type u32 ch) (type s32 sample))
