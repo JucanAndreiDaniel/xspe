@@ -97,29 +97,26 @@
   (setf (aref *rf-addr* ch) (ash (aref *rf-start* ch) 19))
   nil)
 
-;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp) with bytes.
-(defun rf5c68-write (reg v)
-  "register REG (0..8)"
-  (declare (type u8 reg v))
-  (let ((ch *rf-voice*))
-    (declare (type u8 ch))
-    (case reg
-      (0 (setf (aref *rf-env* ch) v))
-      (1 (setf (aref *rf-pan* ch) v))
-      (2 (setf (aref *rf-pitch* ch) (logior (logand (aref *rf-pitch* ch) #xFF00) v)))
-      (3 (setf (aref *rf-pitch* ch) (logior (logand (aref *rf-pitch* ch) #x00FF) (ash v 8))))
-      (4 (setf (aref *rf-loop* ch) (logior (logand (aref *rf-loop* ch) #xFF00) v)))
-      (5 (setf (aref *rf-loop* ch) (logior (logand (aref *rf-loop* ch) #x00FF) (ash v 8))))
-      (6 (setf (aref *rf-start* ch) v)
-         (when (= (aref *rf-on* ch) 0) (rf-home ch)))
-      (7 (setq *rf-enable* (ash v -7))
-         (if (logbitp 6 v)
-             (setq *rf-voice* (logand v 7))
-             (setq *rf-bank* (logand v #x0F))))
-      (8 (dotimes (i 8)
-           (setf (aref *rf-on* i) (if (logbitp i v) 0 1))
-           (when (= (aref *rf-on* i) 0) (rf-home i))))))
-  nil)
+;; the registers, written alone; 0 to 6 are the voice's that 7 chose
+(defdevice rf-reg :size 16 :width 8)
+(defdevreg rf-reg envelope  0 :access :wo :place (aref *rf-env* *rf-voice*))
+(defdevreg rf-reg pan       1 :access :wo :place (aref *rf-pan* *rf-voice*))
+(defdevreg rf-reg step-low  2 :access :wo :place (ldb (byte 8 0) (aref *rf-pitch* *rf-voice*)))
+(defdevreg rf-reg step-high 3 :access :wo :place (ldb (byte 8 8) (aref *rf-pitch* *rf-voice*)))
+(defdevreg rf-reg loop-low  4 :access :wo :place (ldb (byte 8 0) (aref *rf-loop* *rf-voice*)))
+(defdevreg rf-reg loop-high 5 :access :wo :place (ldb (byte 8 8) (aref *rf-loop* *rf-voice*)))
+(defdevreg rf-reg start     6 :access :wo :place (aref *rf-start* *rf-voice*)
+  :write ((when (= (aref *rf-on* *rf-voice*) 0) (rf-home *rf-voice*))))
+(defdevreg rf-reg control   7 :access :wo :keep 0
+  :write ((setq *rf-enable* (ash v -7))
+          (if (logbitp 6 v)
+              (setq *rf-voice* (logand v 7))
+              (setq *rf-bank* (logand v #x0F)))))
+(defdevreg rf-reg switches  8 :access :wo :keep 0
+  :write ((dotimes (ch 8)
+            (setf (aref *rf-on* ch) (if (logbitp ch v) 0 1))
+            (when (= (aref *rf-on* ch) 0) (rf-home ch)))))
+(define-device-access rf-reg :write rf5c68-write)
 
 (defun rf5c68-mem-read (off)
   "the byte at OFF (0..FFFh) of the wave bank"

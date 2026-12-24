@@ -1,6 +1,5 @@
 ;;;; spu2.lisp - the SPU2: two cores of 24 voices (src/dev/audio/spu), their mix, 2 MiB of sound RAM, transfers, the interrupt.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; [PS2TEK] "SPU2 AutoDMA"; [PCSX2] pcsx2/SPU2 (regs.h, defs.h, spu2sys.cpp,
 ;;;; Dma.cpp, spu2.cpp: read, not copied); [PS2SDK] iop/sound/libsd (voice.c,
@@ -272,71 +271,38 @@
       (setf (aref (spuv-repeat b) v) a)))
   nil)
 
-(defun voice-of (o)
-  "the voice whose address registers hold core offset O (a halfword index, E0h-16Fh)"
-  (declare (type (unsigned-byte 32) o))
-  (floor (- o +r-voice-addr+) 6))
+(defun voice-nax (b v)
+  "where voice V of bank B reads: its block's address + 1 + a halfword every four samples played"
+  (declare (type spu-voices b) (type (unsigned-byte 32) v))
+  (logand (+ (aref (spuv-addr b) v) 1 (ash (min 27 (ash (aref (spuv-counter b) v) -12)) -2)) #xFFFFF))
 
-(defun voices-read (s core b o)
-  "the register at halfword index O of CORE, whose voices are bank B"
-  (declare (type spu2 s) (type (unsigned-byte 32) core o) (type spu-voices b))
-  (let ((i (+ (* core #x200) o)))
-    (declare (type (unsigned-byte 32) i))
-    (cond ((< o #xC0)
-           (let ((v (ash o -3)) (r (logand o 7)))
-             (case r
-               (5 (logand (aref (spuv-env b) v) #xFFFF))                                   ; ENVX
-               (6 (logand (spu-volume-level (spu2-reg s (- i 6))) #xFFFF))                  ; VOLXL
-               (7 (logand (spu-volume-level (spu2-reg s (- i 6))) #xFFFF))                  ; VOLXR
-               (t (spu2-reg s i)))))
-          ((and (>= o +r-voice-addr+) (< o (+ +r-voice-addr+ 144)))
-           (let* ((v (voice-of o)) (r (- o +r-voice-addr+ (* 6 v)))
-                  (nax (logand (+ (aref (spuv-addr b) v) 1
-                                  (ash (min 27 (ash (aref (spuv-counter b) v) -12)) -2))
-                               #xFFFFF)))
-             (declare (type (unsigned-byte 32) v r nax))
-             (case r
-               (2 (ash (aref (spuv-repeat b) v) -16))                                        ; LSAX
-               (3 (logand (aref (spuv-repeat b) v) #xFFFF))
-               (4 (ash nax -16))                                                             ; NAX
-               (5 (logand nax #xFFFF))
-               (t (spu2-reg s i)))))
-          ((= o +r-endx+) (logand (spuv-endx b) #xFFFF))
-          ((= o (+ +r-endx+ 1)) (ash (spuv-endx b) -16))
-          (t (spu2-reg s i)))))
+(defun nax-refused (s)
+  (declare (type spu2 s))
+  (unless (logbitp 0 (spu2-said s))
+    (setf (spu2-said s) (logior (spu2-said s) 1))
+    (say 0 "spu2: a write of a voice's NAX is refused: the voice reads on where it was (said once)"))
+  nil)
 
-(defun voices-write (s core b o h)
-  "halfword H to the register at halfword index O of CORE, whose voices are bank B"
-  (declare (type spu2 s) (type (unsigned-byte 32) core o h) (type spu-voices b))
-  (let ((i (+ (* core #x200) o)))
-    (declare (type (unsigned-byte 32) i))
-    (cond ((or (= o +r-kon+) (= o (+ +r-kon+ 1)))
-           (setf (spu2-reg s i) h)
-           (let ((first (if (= o +r-kon+) 0 16)))
-             (dotimes (k (if (= first 0) 16 8))
-               (when (logbitp k h)
-                 (let* ((v (+ first k)) (a (+ (* core #x200) +r-voice-addr+ (* 6 v))))
-                   (spuv-key-on b v (logand (logior (ash (logand (spu2-reg s a) #xF) 16) (spu2-reg s (+ a 1))) #xFFFF8))
-                   (voice-block s b v))))))
-          ((or (= o +r-koff+) (= o (+ +r-koff+ 1)))
-           (setf (spu2-reg s i) h)
-           (let ((first (if (= o +r-koff+) 0 16)))
-             (dotimes (k (if (= first 0) 16 8))
-               (when (logbitp k h) (spuv-key-off b (+ first k))))))
-          ((and (>= o +r-voice-addr+) (< o (+ +r-voice-addr+ 144)))
-           (let* ((v (voice-of o)) (r (- o +r-voice-addr+ (* 6 v))) (old (aref (spuv-repeat b) v)))
-             (declare (type (unsigned-byte 32) v r old))
-             (case r
-               (2 (setf (aref (spuv-repeat b) v) (logior (ash (logand h #xF) 16) (logand old #xFFFF))))
-               (3 (setf (aref (spuv-repeat b) v) (logior (logand old #xF0000) (logand h #xFFF8))))
-               ((4 5)
-                (unless (logbitp 0 (spu2-said s))
-                  (setf (spu2-said s) (logior (spu2-said s) 1))
-                  (say 0 "spu2: a write of a voice's NAX is refused: the voice reads on where it was (said once)")))
-               (t (setf (spu2-reg s i) h)))))
-          ((= o +r-endx+) (setf (spuv-endx b) (logand (spuv-endx b) #xFF0000)))   ; written: that half's flags clear
-          ((= o (+ +r-endx+ 1)) (setf (spuv-endx b) (logand (spuv-endx b) #xFFFF)))
-          (t (setf (spu2-reg s i) h))))
+(defmacro spu2-bank (s core) `(if (= ,core 0) (spu2-voices0 ,s) (spu2-voices1 ,s)))
+
+(defmacro core-reg (s core i) `(spu2-reg ,s (+ (* ,core #x200) ,i)))
+
+(defun keys-on (s core half h)
+  "KON's halfword HALF (0: voices 0-15, 1: 16-23): each voice of H starts at its SSA's block"
+  (declare (type spu2 s) (type (unsigned-byte 32) core half h))
+  (let ((b (spu2-bank s core)))
+    (dotimes (k (if (= half 0) 16 8))
+      (when (logbitp k h)
+        (let* ((v (+ (* 16 half) k)) (a (+ (* core #x200) +r-voice-addr+ (* 6 v))))
+          (spuv-key-on b v (logand (logior (ash (logand (spu2-reg s a) #xF) 16) (spu2-reg s (+ a 1))) #xFFFF8))
+          (voice-block s b v)))))
+  nil)
+
+(defun keys-off (s core half h)
+  (declare (type spu2 s) (type (unsigned-byte 32) core half h))
+  (let ((b (spu2-bank s core)))
+    (dotimes (k (if (= half 0) 16 8))
+      (when (logbitp k h) (spuv-key-off b (+ (* 16 half) k)))))
   nil)
 
 (defun capture-touch (s cap samples)
@@ -469,23 +435,11 @@
     (setf (spu2-cap s) (logand (+ cap 1) #x1FF)))
   nil)
 
-(defun spu2-read16 (s off)
-  "the register at byte offset OFF (even, 0-7FEh)"
-  (declare (type spu2 s) (type (unsigned-byte 32) off))
-  (let* ((i (ash (logand off #x7FE) -1)) (core (if (and (>= i #x200) (< i #x3B0)) 1 0)) (o (- i (* core #x200))))
-    (declare (type (unsigned-byte 32) i core o))
-    (cond ((>= i #x3B0) (spu2-reg s i))
-          ((= o +r-tsa-hi+) (ash (aref (spu2-tsa s) core) -16))
-          ((= o +r-tsa-lo+) (logand (aref (spu2-tsa s) core) #xFFFF))
-          ((= core 0) (voices-read s 0 (spu2-voices0 s) o))
-          (t (voices-read s 1 (spu2-voices1 s) o)))))
-
-(defun attr-write (s core v)
-  (declare (type spu2 s) (type (unsigned-byte 32) core v))
-  (let* ((a (+ (* core #x200) +r-attr+)) (old (ldb (byte 2 4) (spu2-reg s a))) (new (ldb (byte 2 4) v))
-         (st (spu2-statx s core)))
-    (declare (type (unsigned-byte 32) a old new st))
-    (setf (spu2-reg s a) (logand v #xFFFF))
+(defun attr-written (s core before v)
+  "ATTR was BEFORE and is V: the interrupt's enable, and the transfer mode going to 0 or from it"
+  (declare (type spu2 s) (type (unsigned-byte 32) core before v))
+  (let ((old (ldb (byte 2 4) before)) (new (ldb (byte 2 4) v)) (st (spu2-statx s core)))
+    (declare (type (unsigned-byte 32) old new st))
     (unless (logbitp 6 v)
       (setf (spu2-reg s +r-irqinfo+) (logand (spu2-reg s +r-irqinfo+) (if (= core 0) #xFFFB #xFFF7))))
     (cond ((and (= new 0) (not (logbitp 10 st))) (set-statx s core (logand st (lognot #x80))))
@@ -512,26 +466,45 @@
     (dma-end s core))
   nil)
 
-(defun spu2-write16 (s off v)
-  "a write of V to the register at byte offset OFF (even, 0-7FEh)"
-  (declare (type spu2 s) (type (unsigned-byte 32) off v))
-  (let* ((i (ash (logand off #x7FE) -1)) (core (if (and (>= i #x200) (< i #x3B0)) 1 0)) (o (- i (* core #x200)))
-         (h (logand v #xFFFF)))
-    (declare (type (unsigned-byte 32) i core o h))
-    (cond ((>= i #x3B0) (setf (spu2-reg s i) h))
-          ((= o +r-attr+) (attr-write s core h))
-          ((= o +r-tsa-hi+)
-           (setf (aref (spu2-tsa s) core) (logior (ash (logand h #xF) 16) (logand (aref (spu2-tsa s) core) #xFFFF))))
-          ((= o +r-tsa-lo+)
-           (setf (aref (spu2-tsa s) core) (logior (logand (aref (spu2-tsa s) core) #xF0000) h)))
-          ((= o +r-std+) (put s core h))
-          ((= o +r-admas+)
-           (setf (spu2-reg s i) h)
-           (unless (logbitp core h) (adma-stop s core)))
-          ((= o +r-statx+))                                               ; read-only here
-          ((= core 0) (voices-write s 0 (spu2-voices0 s) o h))
-          (t (voices-write s 1 (spu2-voices1 s) o h))))
-  nil)
+;;; The registers, by byte offsets. One keeps what is written (:rest); those named here do more. A core's first.
+(defdevice spu2-core :size #x400 :width 16 :state (spu2 s :declared t) :with ((core (unsigned-byte 32)))
+  :rest (core-reg s core (ash off -1)) :rest-write ((setf (core-reg s core (ash off -1)) v)))
+;; a voice's ENVX, VOLXL and VOLXR: the envelope and the volumes' levels, whatever was written there
+(defdevreg spu2-core envx (#x00A :count 24 :stride 16) :place (core-reg s core (+ (* 8 i) 5))
+  :read (logand (aref (spuv-env (spu2-bank s core)) i) #xFFFF))
+(defdevreg spu2-core volx (#x00C :count (2 24) :stride (2 16)) :place (core-reg s core (+ (* 8 i1) i0 6))
+  :read (logand (spu-volume-level (core-reg s core (+ (* 8 i1) i0))) #xFFFF))
+(defdevreg spu2-core attr #x19A :place (core-reg s core +r-attr+) :write ((attr-written s core old v)))
+(defdevreg spu2-core kon (#x1A0 :count 2) :place (core-reg s core (+ +r-kon+ i)) :write ((keys-on s core i v)))
+(defdevreg spu2-core koff (#x1A4 :count 2) :place (core-reg s core (+ +r-koff+ i)) :write ((keys-off s core i v)))
+(defdevreg spu2-core tsa-hi #x1A8 :place (ldb (byte 16 16) (aref (spu2-tsa s) core)) :keep #xF)
+(defdevreg spu2-core tsa-lo #x1AA :place (ldb (byte 16 0) (aref (spu2-tsa s) core)))
+(defdevreg spu2-core std #x1AC :place (core-reg s core +r-std+) :access :ro :write ((put s core v)))
+(defdevreg spu2-core admas #x1B0 :place (core-reg s core +r-admas+)
+  :write ((unless (logbitp core v) (adma-stop s core))))
+;; a voice's addresses, 12 bytes a voice: SSA (kept), LSAX the repeat address, NAX where it reads
+(defdevreg spu2-core lsax-hi (#x1C4 :count 24 :stride 12)
+  :place (ldb (byte 16 16) (aref (spuv-repeat (spu2-bank s core)) i)) :keep #xF)
+(defdevreg spu2-core lsax-lo (#x1C6 :count 24 :stride 12)
+  :place (ldb (byte 16 0) (aref (spuv-repeat (spu2-bank s core)) i)) :keep #xFFF8)
+(defdevreg spu2-core nax-hi (#x1C8 :count 24 :stride 12) :access :ro
+  :read (ash (voice-nax (spu2-bank s core) i) -16) :write ((nax-refused s)))
+(defdevreg spu2-core nax-lo (#x1CA :count 24 :stride 12) :access :ro
+  :read (logand (voice-nax (spu2-bank s core) i) #xFFFF) :write ((nax-refused s)))
+;; the voices that met a loop's end: a write of a half, whatever it is, clears that half's
+(defdevreg spu2-core endx-lo #x340 :access :ro :place (ldb (byte 16 0) (spuv-endx (spu2-bank s core)))
+  :write ((setf (spuv-endx (spu2-bank s core)) (logand (spuv-endx (spu2-bank s core)) #xFF0000))))
+(defdevreg spu2-core endx-hi #x342 :access :ro :place (ldb (byte 16 16) (spuv-endx (spu2-bank s core)))
+  :write ((setf (spuv-endx (spu2-bank s core)) (logand (spuv-endx (spu2-bank s core)) #xFFFF))))
+(defdevreg spu2-core statx #x344 :access :ro :place (core-reg s core +r-statx+))
+(define-device-access spu2-core)
+
+;;; Both cores', and from 760h the common ones
+(defdevice spu2-chip :size #x800 :width 16 :state (spu2 s :declared t)
+  :rest (spu2-core-read s (ldb (byte 1 10) off) (logand off #x3FE))
+  :rest-write ((spu2-core-write s (ldb (byte 1 10) off) (logand off #x3FE) v)))
+(defdevreg spu2-chip common (#x760 :count 80) :place (spu2-reg s (+ +r-mvol+ i)))
+(define-device-access spu2-chip :read spu2-read16 :write spu2-write16)
 
 (defun adma-fill (s core)
   "blocks of the DMA waiting on the core's AutoDMA into its free halves; the DMA ends with its last halfword"

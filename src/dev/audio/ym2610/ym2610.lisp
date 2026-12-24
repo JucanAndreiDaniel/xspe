@@ -267,101 +267,106 @@
 (defun ym2610-read (port)
   "read YM2610 port 0..3: 0=Status0, 1=SSG data, 2/3=Status1"
   (declare (type u8 port))
-  (case (logand port 3)
-    (0 *opnb-status0*)
-    (1 (if (< *opnb-addr-a* #x10) (ay-read-data) #xFF))
-    (t *opnb-status1*)))
+  (opnb-port-read port))
 
-(defun opnb-write-a (reg val)
-  (declare (type u8 reg val))
-  (setf (aref *opnb-regs-a* reg) val)
-  (cond
-    ;; 00h..0Fh: 3-channel SSG via shared dev.audio.ay8910
-    ((< reg #x10)
-     (ay-write-addr reg)
-     (ay-write-data val))
-    ;; 10h..1Ch: ADPCM-B (Delta-T)
-    ((= reg #x10)
-     (when (/= (logand val #x01) 0)
-       (setq *opnb-ab-on* 0 *opnb-ab-acc* 0 *opnb-ab-step* 127 *opnb-ab-nib* 0))
-     (setq *opnb-ab-rep* (if (/= (logand val #x10) 0) 1 0))
-     (when (/= (logand val #x80) 0)
-       (setq *opnb-ab-on* 1
-             *opnb-ab-pos* *opnb-ab-start*
-             *opnb-ab-frac* 0 *opnb-ab-nib* 0
-             *opnb-ab-acc* 0 *opnb-ab-step* 127)))
-    ((= reg #x11) (setq *opnb-ab-pan* (ash val -6)))
-    ((or (= reg #x12) (= reg #x13))
-     (setq *opnb-ab-start* (ash (logior (aref *opnb-regs-a* #x12) (ash (aref *opnb-regs-a* #x13) 8)) 8)))
-    ((or (= reg #x14) (= reg #x15))
-     (setq *opnb-ab-end* (logior (ash (logior (aref *opnb-regs-a* #x14) (ash (aref *opnb-regs-a* #x15) 8)) 8) #xFF)))
-    ((or (= reg #x19) (= reg #x1A))
-     (setq *opnb-ab-deltan* (logior (aref *opnb-regs-a* #x19) (ash (aref *opnb-regs-a* #x1A) 8))))
-    ((= reg #x1B) (setq *opnb-ab-vol* val))
-    ((= reg #x1C)
-     (setq *opnb-flag-mask* val
-           *opnb-status1* (logand *opnb-status1* (logxor #xFF val))))
-    ;; 24h..27h: Timer A/B
-    ((= reg #x24) (fm-timers-write-ta-hi *opnb-timers* val))
-    ((= reg #x25) (fm-timers-write-ta-lo *opnb-timers* val))
-    ((= reg #x26) (fm-timers-write-tb *opnb-timers* val))
-    ((= reg #x27) (setq *opnb-status0* (fm-timers-write-ctrl *opnb-timers* val)))
-    ;; 28h: FM Key-On/Off (bits 2:0 -> 1,2=ch 0,1; 5,6=ch 2,3; bits 7:4 = slots 0..3)
-    ((= reg #x28)
-     (let* ((raw-ch (logand val 7))
-            (ch (case raw-ch (1 0) (2 1) (5 2) (6 3) (t 255))))
-       (declare (type u8 raw-ch ch))
-       (when (< ch 4)
-         (opnb-fm-key ch (ash val -4)))))
-    ;; FM Bank A frequency/multiplier updates
-    ((or (and (>= reg #x30) (<= reg #x3F)) (and (>= reg #xA0) (<= reg #xA7)))
-     (opnb-update-pinc 0)
-     (opnb-update-pinc 1)))
-  nil)
+;; the FM registers that both banks have, the voice code reads them; OFFSETS as the OPN's
+(defmacro define-opnb-voice-registers (device array first-channel)
+  `(progn
+     (defdevreg ,device detune-mul (#x30 :count 16) :place (aref ,array (+ #x30 i))
+       :write ((opnb-update-pinc ,first-channel) (opnb-update-pinc ,(+ first-channel 1))))
+     (defdevreg ,device total-level    (#x40 :count 16) :place (aref ,array (+ #x40 i)))
+     (defdevreg ,device scale-attack   (#x50 :count 16) :place (aref ,array (+ #x50 i)))
+     (defdevreg ,device decay1         (#x60 :count 16) :place (aref ,array (+ #x60 i)))
+     (defdevreg ,device decay2         (#x70 :count 16) :place (aref ,array (+ #x70 i)))
+     (defdevreg ,device level1-release (#x80 :count 16) :place (aref ,array (+ #x80 i)))
+     ;; A0h..A3h fnum's low byte, A4h..A7h block and fnum's high bits
+     (defdevreg ,device frequency (#xA0 :count 8) :place (aref ,array (+ #xA0 i))
+       :write ((opnb-update-pinc ,first-channel) (opnb-update-pinc ,(+ first-channel 1))))
+     (defdevreg ,device feedback-alg (#xB0 :count 4) :place (aref ,array (+ #xB0 i)))
+     (defdevreg ,device pan-sens     (#xB4 :count 4) :place (aref ,array (+ #xB4 i)))))
 
-(defun opnb-write-b (reg val)
-  (declare (type u8 reg val))
-  (setf (aref *opnb-regs-b* reg) val)
-  (cond
-    ;; 00h: ADPCM-A Key On/Off
-    ((= reg #x00)
-     (let ((key-off (/= (logand val #x80) 0)))
-       (dotimes (ch 6)
-         (when (logbitp ch val)
-           (if key-off
-               (setf (aref *opnb-aa-on* ch) 0)
-               (let ((st (ash (logior (aref *opnb-regs-b* (+ #x10 ch))
-                                      (ash (aref *opnb-regs-b* (+ #x18 ch)) 8)) 8))
-                     (en (logior (ash (logior (aref *opnb-regs-b* (+ #x20 ch))
-                                              (ash (aref *opnb-regs-b* (+ #x28 ch)) 8)) 8) #xFF)))
-                 (declare (type u32 st en))
-                 (setf (aref *opnb-aa-on* ch) 1
-                       (aref *opnb-aa-pos* ch) st
-                       (aref *opnb-aa-end* ch) en
-                       (aref *opnb-aa-step* ch) 0
-                       (aref *opnb-aa-nib* ch) 0
-                       (aref *opnb-aa-acc* ch) 0)))))))
-    ((= reg #x01) (setq *opnb-aa-tl* (logand val #x3F)))
-    ((and (>= reg #x08) (<= reg #x0D))
-     (let ((ch (- reg #x08)))
-       (setf (aref *opnb-aa-pan* ch) (ash val -6)
-             (aref *opnb-aa-vol* ch) (logand val #x1F))))
-    ;; FM Bank B frequency/multiplier updates
-    ((or (and (>= reg #x30) (<= reg #x3F)) (and (>= reg #xA0) (<= reg #xA7)))
-     (opnb-update-pinc 2)
-     (opnb-update-pinc 3)))
-  nil)
+;; bank A: SSG (shared dev.audio.ay8910), ADPCM-B (Delta-T), the timers, the FM keys and channels 0, 1
+(defdevice opnb-a-reg :size #x100 :width 8 :rest-write ((setf (aref *opnb-regs-a* off) v)))
+(defdevreg opnb-a-reg ssg (0 :count 16) :place (aref *opnb-regs-a* i) :write ((ay-write-addr i) (ay-write-data v)))
+(defdevreg opnb-a-reg delta-control #x10 :place (aref *opnb-regs-a* #x10)
+  :write ((when (/= (logand v #x01) 0)
+            (setq *opnb-ab-on* 0 *opnb-ab-acc* 0 *opnb-ab-step* 127 *opnb-ab-nib* 0))
+          (setq *opnb-ab-rep* (if (/= (logand v #x10) 0) 1 0))
+          (when (/= (logand v #x80) 0)
+            (setq *opnb-ab-on* 1
+                  *opnb-ab-pos* *opnb-ab-start*
+                  *opnb-ab-frac* 0 *opnb-ab-nib* 0
+                  *opnb-ab-acc* 0 *opnb-ab-step* 127))))
+(defdevreg opnb-a-reg delta-pan #x11 :place (aref *opnb-regs-a* #x11) :write ((setq *opnb-ab-pan* (ash v -6))))
+(defdevreg opnb-a-reg delta-start (#x12 :count 2) :place (aref *opnb-regs-a* (+ #x12 i))
+  :write ((setq *opnb-ab-start* (ash (logior (devreg opnb-a-reg delta-start 0) (ash (devreg opnb-a-reg delta-start 1) 8)) 8))))
+(defdevreg opnb-a-reg delta-end (#x14 :count 2) :place (aref *opnb-regs-a* (+ #x14 i))
+  :write ((setq *opnb-ab-end* (logior (ash (logior (devreg opnb-a-reg delta-end 0) (ash (devreg opnb-a-reg delta-end 1) 8)) 8) #xFF))))
+(defdevreg opnb-a-reg delta-n (#x19 :count 2) :place (aref *opnb-regs-a* (+ #x19 i))
+  :write ((setq *opnb-ab-deltan* (logior (devreg opnb-a-reg delta-n 0) (ash (devreg opnb-a-reg delta-n 1) 8)))))
+(defdevreg opnb-a-reg delta-volume #x1B :place (aref *opnb-regs-a* #x1B) :write ((setq *opnb-ab-vol* v)))
+(defdevreg opnb-a-reg flag-control #x1C :place (aref *opnb-regs-a* #x1C)
+  :write ((setq *opnb-flag-mask* v
+                *opnb-status1* (logand *opnb-status1* (logxor #xFF v)))))
+(defdevreg opnb-a-reg timer-a-high  #x24 :place (aref *opnb-regs-a* #x24) :write ((fm-timers-write-ta-hi *opnb-timers* v)))
+(defdevreg opnb-a-reg timer-a-low   #x25 :place (aref *opnb-regs-a* #x25) :write ((fm-timers-write-ta-lo *opnb-timers* v)))
+(defdevreg opnb-a-reg timer-b       #x26 :place (aref *opnb-regs-a* #x26) :write ((fm-timers-write-tb *opnb-timers* v)))
+(defdevreg opnb-a-reg timer-control #x27 :place (aref *opnb-regs-a* #x27)
+  :write ((setq *opnb-status0* (fm-timers-write-ctrl *opnb-timers* v))))
+;; bits 2..0: 1, 2 are channels 0, 1 and 5, 6 channels 2, 3; bits 7..4 the slots
+(defdevreg opnb-a-reg key-on #x28 :place (aref *opnb-regs-a* #x28)
+  :write ((let ((ch (case (logand v 7) (1 0) (2 1) (5 2) (6 3) (t 255))))
+            (declare (type u8 ch))
+            (when (< ch 4)
+              (opnb-fm-key ch (ash v -4))))))
+(define-opnb-voice-registers opnb-a-reg *opnb-regs-a* 0)
+(define-device-access opnb-a-reg)
+
+;; bank B: ADPCM-A's six channels and the FM channels 2, 3
+(defdevice opnb-b-reg :size #x100 :width 8 :rest-write ((setf (aref *opnb-regs-b* off) v)))
+(defdevreg opnb-b-reg adpcma-keys #x00 :place (aref *opnb-regs-b* #x00)
+  ;; bit 7: the channels named in bits 5..0 stop, else they start
+  :write ((dotimes (ch 6)
+            (when (logbitp ch v)
+              (if (/= (logand v #x80) 0)
+                  (setf (aref *opnb-aa-on* ch) 0)
+                  (let ((st (ash (logior (devreg opnb-b-reg start-low ch) (ash (devreg opnb-b-reg start-high ch) 8)) 8))
+                        (en (logior (ash (logior (devreg opnb-b-reg end-low ch) (ash (devreg opnb-b-reg end-high ch) 8)) 8) #xFF)))
+                    (declare (type u32 st en))
+                    (setf (aref *opnb-aa-on* ch) 1
+                          (aref *opnb-aa-pos* ch) st
+                          (aref *opnb-aa-end* ch) en
+                          (aref *opnb-aa-step* ch) 0
+                          (aref *opnb-aa-nib* ch) 0
+                          (aref *opnb-aa-acc* ch) 0)))))))
+(defdevreg opnb-b-reg adpcma-total #x01 :place (aref *opnb-regs-b* #x01) :write ((setq *opnb-aa-tl* (logand v #x3F))))
+(defdevreg opnb-b-reg pan-volume (#x08 :count 6) :place (aref *opnb-regs-b* (+ #x08 i))
+  :write ((setf (aref *opnb-aa-pan* i) (ash v -6)
+                (aref *opnb-aa-vol* i) (logand v #x1F))))
+(defdevreg opnb-b-reg start-low  (#x10 :count 6) :place (aref *opnb-regs-b* (+ #x10 i)))
+(defdevreg opnb-b-reg start-high (#x18 :count 6) :place (aref *opnb-regs-b* (+ #x18 i)))
+(defdevreg opnb-b-reg end-low    (#x20 :count 6) :place (aref *opnb-regs-b* (+ #x20 i)))
+(defdevreg opnb-b-reg end-high   (#x28 :count 6) :place (aref *opnb-regs-b* (+ #x28 i)))
+(define-opnb-voice-registers opnb-b-reg *opnb-regs-b* 2)
+(define-device-access opnb-b-reg)
+
+;; the four ports: an index and its data for each bank; a read gives a status, or the SSG's register
+(defdevice opnb-port :size 4 :width 8)
+(defdevreg opnb-port address-a 0 :access :wo :place *opnb-addr-a* :write ((when (< v #x10) (ay-write-addr v))))
+(defdevreg opnb-port status-0  0 :access :ro :place *opnb-status0*)
+(defdevreg opnb-port data-a    1 :keep 0 :read (if (< *opnb-addr-a* #x10) (ay-read-data) #xFF)
+  :write ((opnb-a-reg-write *opnb-addr-a* v)))
+(defdevreg opnb-port address-b 2 :access :wo :place *opnb-addr-b*)
+(defdevreg opnb-port status-1  2 :access :ro :place *opnb-status1*)
+(defdevreg opnb-port data-b    3 :access :wo :keep 0 :write ((opnb-b-reg-write *opnb-addr-b* v)))
+(defdevreg opnb-port status-1-b 3 :access :ro :place *opnb-status1*)
+(define-device-access opnb-port)
 
 (defun ym2610-write (port val)
   "write VAL to YM2610 port 0..3"
   (declare (type u8 port val))
   (setq *opnb-writes* (wrap 64 (+ *opnb-writes* 1)))
-  (case (logand port 3)
-    (0 (setq *opnb-addr-a* val)
-       (when (< val #x10) (ay-write-addr val)))
-    (1 (opnb-write-a *opnb-addr-a* val))
-    (2 (setq *opnb-addr-b* val))
-    (t (opnb-write-b *opnb-addr-b* val)))
+  (opnb-port-write port val)
   nil)
 
 ;;; ---- the voices -------------------------------------------------------------------------------------------------

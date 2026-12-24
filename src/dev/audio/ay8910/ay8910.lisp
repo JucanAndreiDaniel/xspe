@@ -13,7 +13,7 @@
 
 (in-package :dev.audio.ay8910)
 
-(declaim (type (simple-array u8 (16)) *ay-regs* *ay-reg-mask*)
+(declaim (type (simple-array u8 (16)) *ay-regs*)
          (type (simple-array u16 (3)) *ay-cnt*)
          (type (simple-array u8 (3)) *ay-out*)
          (type (simple-array s16 (16)) *ay-vol-tab*)
@@ -24,10 +24,6 @@
          (type u64 *ay-writes*))
 
 (defparameter *ay-regs* (make-array 16 :element-type 'u8 :initial-element 0))
-(defparameter *ay-reg-mask*
-  (make-array 16 :element-type 'u8
-              :initial-contents '(#xFF #x0F #xFF #x0F #xFF #x0F #x1F #xFF
-                                  #x1F #x1F #x1F #xFF #xFF #x0F #xFF #xFF)))
 (defparameter *ay-cnt* (make-array 3 :element-type 'u16 :initial-element 0))
 (defparameter *ay-out* (make-array 3 :element-type 'u8 :initial-element 0))
 ;; Logarithmic 4-bit AY-3-8910 DAC curve (max 2730 per channel, sum <= 8190)
@@ -79,27 +75,32 @@
         *ay-env-step* (if (= *ay-env-attack* 1) 0 15))
   nil)
 
+(defdevice ay-reg :size 16 :width 8)
+(defdevreg ay-reg tone-fine   (0 :count 3 :stride 2) :place (aref *ay-regs* (* i 2)))
+(defdevreg ay-reg tone-coarse (1 :count 3 :stride 2) :place (aref *ay-regs* (+ (* i 2) 1)) :keep #x0F)
+(defdevreg ay-reg noise 6 :place (aref *ay-regs* 6) :keep #x1F)
+(defdevreg ay-reg mixer 7 :place (aref *ay-regs* 7))
+(defdevreg ay-reg level (8 :count 3) :place (aref *ay-regs* (+ i 8)) :keep #x1F)
+(defdevreg ay-reg env-fine   11 :place (aref *ay-regs* 11))
+(defdevreg ay-reg env-coarse 12 :place (aref *ay-regs* 12))
+(defdevreg ay-reg env-shape  13 :place (aref *ay-regs* 13) :keep #x0F :write ((ay-start-envelope v)))
+;; a port reads its pins while the mixer does not drive it
+(defdevreg ay-reg port-a 14 :place (aref *ay-regs* 14)
+  :read (if (logbitp 6 (aref *ay-regs* 7)) (aref *ay-regs* 14) *ay-port-a-in*))
+(defdevreg ay-reg port-b 15 :place (aref *ay-regs* 15)
+  :read (if (logbitp 7 (aref *ay-regs* 7)) (aref *ay-regs* 15) *ay-port-b-in*))
+(define-device-access ay-reg)
+
 (defun ay-write-data (v)
   "write masked byte V into currently selected AY-3-8910 register"
   (declare (type u8 v))
-  (let* ((r *ay-addr*)
-         (mv (logand v (aref *ay-reg-mask* r))))
-    (declare (type u8 r mv))
-    (setf (aref *ay-regs* r) mv)
-    (setq *ay-writes* (+ *ay-writes* 1))
-    (when (= r 13)
-      (ay-start-envelope mv)))
+  (setq *ay-writes* (+ *ay-writes* 1))
+  (ay-reg-write *ay-addr* v)
   nil)
 
 (defun ay-read-data ()
   "read currently selected AY-3-8910 register (ports A/B return external pins when configured as input)"
-  (let ((r *ay-addr*) (r7 (aref *ay-regs* 7)))
-    (declare (type u8 r r7))
-    (cond ((= r 14)
-           (if (logbitp 6 r7) (aref *ay-regs* 14) *ay-port-a-in*))
-          ((= r 15)
-           (if (logbitp 7 r7) (aref *ay-regs* 15) *ay-port-b-in*))
-          (t (aref *ay-regs* r)))))
+  (ay-reg-read *ay-addr*))
 
 (defun ay-set-port-a (v)
   "set external input pins on Port A"

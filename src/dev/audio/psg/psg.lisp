@@ -1,6 +1,5 @@
 ;;;; psg.lisp - the Game Boy's four sound channels, behind the registers NR10-NR52: the GBA's sound and the Game Boy's.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later AND BSD-2-Clause
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;; Copyright 2026 Mireille Meyer, Gloria Goertz
 ;;;;
 ;;;; The Game Boy's four sound channels, which the GBA's sound makes too (its
@@ -250,10 +249,6 @@
     (t nil))
   nil)
 
-(defun env-byte (i)
-  (declare (type u8 i))
-  (logior (aref *env-div* i) (ash (aref *env-dir* i) 3) (ash (aref *env-init* i) 4)))
-
 (defun env-write (i v)
   "NRx2: the envelope's start; its top 5 bits 0 turn the DAC, and so the channel, off"
   (declare (type u8 i v))
@@ -279,71 +274,86 @@
   nil)
 
 ;;; ---- the registers by number, NR10 (0) to NR52 (#x16) ---------------------------------------------------
+;; A read gives the bits a register holds: a write-only field or register reads 0 here.
 
-(defun psg-read-nr (n)
-  "the bits register NR N holds (a write-only field reads 0 here)"
-  (declare (type u8 n))
-  (case n
-    (#x00 (logior *sw-shift* (ash *sw-dir* 3) (ash *sw-div* 4)))
-    (#x01 (ash (aref *ps-duty* 0) 6))
-    (#x02 (env-byte 0))
-    (#x04 (ash (aref *len-on* 0) 6))
-    (#x06 (ash (aref *ps-duty* 1) 6))
-    (#x07 (env-byte 1))
-    (#x09 (ash (aref *len-on* 1) 6))
-    (#x0A (logior (if (= *psg-banks* 1) (logior (ash *wv-dim* 5) (ash *wv-bank* 6)) 0) (ash *wv-playing* 7)))
-    (#x0C (logior (ash *wv-volume* 5) (ash *wv-force* 7)))
-    (#x0E (ash (aref *len-on* 2) 6))
-    (#x11 (env-byte 3))
-    (#x12 (logior *nz-ratio* (ash *nz-width* 3) (ash *nz-shift* 4)))
-    (#x13 (ash (aref *len-on* 3) 6))
-    (#x14 (logior *psg-right* (ash *psg-left* 4)))
-    (#x15 *psg-enables*)
-    (#x16 (logior (if (ps-enabled-p 0) 1 0) (if (ps-enabled-p 1) 2 0) (if (ps-enabled-p 2) 4 0) (if (ps-enabled-p 3) 8 0)))
-    (t 0)))
+(declaim (type u64 *psg-now*))
+(defparameter *psg-now* 0)               ; the time of the write that PSG-WRITE-NR makes
+
+;; NR11, NR21, NR31, NR41's length parts
+(defdevice psglen :size #x100 :width 8)
+(defdevreg psglen length (#x01 :count 4 :stride 5) :access :wo :keep 0
+  :write ((setf (aref *ps-len* i) (- (ps-max i) (if (= i 2) v (logand v 63))))))
+(define-device-access psglen)
 
 (defun psg-write-len (n v)
   "the length part of NR11, NR21, NR31 or NR41 (N 1, 6, #x0B, #x10): what a monochrome console takes with the
    sound off"
   (declare (type u8 n v))
-  (case n
-    (#x01 (setf (aref *ps-len* 0) (- 64 (logand v 63))))
-    (#x06 (setf (aref *ps-len* 1) (- 64 (logand v 63))))
-    (#x0B (setf (aref *ps-len* 2) (- 256 v)))
-    (#x10 (setf (aref *ps-len* 3) (- 64 (logand v 63))))
-    (t nil))
+  (psglen-write n v)
   nil)
+
+(defun sweep-write (v)
+  "NR10; the direction cleared after a subtraction turns channel 1 off"
+  (declare (type u8 v))
+  (when (and (= *sw-neg* 1) (= *sw-dir* 1) (= (bit-at v 3) 0)) (setf (aref *ps-on* 0) 0))
+  (setq *sw-shift* (logand v 7) *sw-dir* (bit-at v 3) *sw-div* (bit-field v 4 3))
+  nil)
+
+(defun period-low (i v)
+  (declare (type u8 i v))
+  (setf (aref *ps-freq* i) (logior (logand (aref *ps-freq* i) #x700) v))
+  nil)
+
+(defdevice psg :size #x100 :width 8)
+(defdevreg psg nr10 #x00 :fields ((shift 0 3 :is *sw-shift*) (down 3 1 :is *sw-dir*) (pace 4 3 :is *sw-div*))
+  :write ((sweep-write v)))
+(defdevreg psg nr11 (#x01 :count 2 :stride 5) :fields ((duty 6 2 :is (aref *ps-duty* i)))
+  :write ((psg-write-len (+ 1 (* 5 i)) v) (setf (aref *ps-duty* i) (ash v -6))))
+(defdevreg psg nr12 (#x02 :count 2 :stride 5)
+  :fields ((pace 0 3 :is (aref *env-div* i)) (up 3 1 :is (aref *env-dir* i)) (volume 4 4 :is (aref *env-init* i)))
+  :write ((env-write i v)))
+(defdevreg psg nr13 (#x03 :count 2 :stride 5) :access :wo :keep 0 :write ((period-low i v)))
+(defdevreg psg nr14 (#x04 :count 4 :stride 5) :fields ((length-on 6 1 :is (aref *len-on* i)))
+  :write ((nrx4-write i v *psg-now*)))
+;; the wave channel; bits 5 and 6 are the GBA's two banks'
+(defdevreg psg nr30 #x0A
+  :fields ((two-banks 5 1 :is (if (= *psg-banks* 1) *wv-dim* 0)) (bank 6 1 :is (if (= *psg-banks* 1) *wv-bank* 0))
+           (on 7 1 :is *wv-playing*))
+  :write ((setq *wv-playing* (bit-at v 7))
+          (when (= *wv-playing* 0) (setf (aref *ps-on* 2) 0))
+          (when (= *psg-banks* 1) (setq *wv-dim* (bit-at v 5) *wv-bank* (bit-at v 6)))))
+(defdevreg psg nr32 #x0C :fields ((volume 5 2 :is *wv-volume*) (force 7 1 :is *wv-force*))
+  :write ((setq *wv-volume* (bit-field v 5 2) *wv-force* (if (= *psg-banks* 1) (bit-at v 7) 0))))
+(defdevreg psg nr31 #x0B :access :wo :keep 0 :write ((psg-write-len #x0B v)))
+(defdevreg psg nr33 #x0D :access :wo :keep 0 :write ((period-low 2 v)))
+;; the noise channel
+(defdevreg psg nr41 #x10 :access :wo :keep 0 :write ((psg-write-len #x10 v)))
+(defdevreg psg nr42 #x11
+  :fields ((pace 0 3 :is (aref *env-div* 3)) (up 3 1 :is (aref *env-dir* 3)) (volume 4 4 :is (aref *env-init* 3)))
+  :write ((env-write 3 v)))
+(defdevreg psg nr43 #x12 :fields ((ratio 0 3 :is *nz-ratio*) (width7 3 1 :is *nz-width*) (shift 4 4 :is *nz-shift*))
+  :write ((setq *nz-ratio* (logand v 7) *nz-width* (bit-at v 3) *nz-shift* (ash v -4))))
+;; the mixers' and the status
+(defdevreg psg nr50 #x14 :fields ((right 0 3 :is *psg-right*) (left 4 3 :is *psg-left*))
+  :write ((setq *psg-right* (logand v 7) *psg-left* (bit-field v 4 3))))
+(defdevreg psg nr51 #x15 :place *psg-enables*)
+(defdevreg psg nr52 #x16 :access :ro
+  :fields ((on1 0 1 :is (aref *ps-on* 0)) (on2 1 1 :is (aref *ps-on* 1)) (on3 2 1 :is (aref *ps-on* 2))
+           (on4 3 1 :is (aref *ps-on* 3))))
+(define-device-access psg)
+
+(defun psg-read-nr (n)
+  "the bits register NR N holds (a write-only field reads 0 here)"
+  (declare (type u8 n))
+  (psg-read n))
 
 (defun psg-write-nr (n v now)
   "V written to register NR N at time NOW (the samples brought there first); NR52's master bit is the machine's
    (PSG-POWER-OFF, PSG-POWER-ON)"
   (declare (type u8 n v) (type u64 now))
   (psg-catch-up now)
-  (case n
-    (#x00 (when (and (= *sw-neg* 1) (= *sw-dir* 1) (= (bit-at v 3) 0)) (setf (aref *ps-on* 0) 0))
-          (setq *sw-shift* (logand v 7) *sw-dir* (bit-at v 3) *sw-div* (bit-field v 4 3)))
-    ((#x01 #x06) (psg-write-len n v)
-                 (setf (aref *ps-duty* (if (= n #x01) 0 1)) (ash v -6)))
-    (#x02 (env-write 0 v))
-    (#x07 (env-write 1 v))
-    ((#x03 #x08) (let ((i (if (= n #x03) 0 1)))
-                   (setf (aref *ps-freq* i) (logior (logand (aref *ps-freq* i) #x700) v))))
-    (#x04 (nrx4-write 0 v now))
-    (#x09 (nrx4-write 1 v now))
-    (#x0A (setq *wv-playing* (bit-at v 7))
-          (when (= *wv-playing* 0) (setf (aref *ps-on* 2) 0))
-          (when (= *psg-banks* 1) (setq *wv-dim* (bit-at v 5) *wv-bank* (bit-at v 6))))
-    (#x0B (psg-write-len n v))
-    (#x0C (setq *wv-volume* (bit-field v 5 2) *wv-force* (if (= *psg-banks* 1) (bit-at v 7) 0)))
-    (#x0D (setf (aref *ps-freq* 2) (logior (logand (aref *ps-freq* 2) #x700) v)))
-    (#x0E (nrx4-write 2 v now))
-    (#x10 (psg-write-len n v))
-    (#x11 (env-write 3 v))
-    (#x12 (setq *nz-ratio* (logand v 7) *nz-width* (bit-at v 3) *nz-shift* (ash v -4)))
-    (#x13 (nrx4-write 3 v now))
-    (#x14 (setq *psg-right* (logand v 7) *psg-left* (bit-field v 4 3)))
-    (#x15 (setq *psg-enables* v))
-    (t nil))
+  (setq *psg-now* now)
+  (psg-write n v)
   nil)
 
 ;;; ---- the frame sequencer --------------------------------------------------------------------------------

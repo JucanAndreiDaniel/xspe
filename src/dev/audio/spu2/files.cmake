@@ -3,4 +3,5 @@
 # the PS2 maps for its IOP (its XSPE_MACHINE_BASE).
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
+    ${XSPE_CORE_DEVREG}
     ${CMAKE_CURRENT_LIST_DIR}/spu2.lisp)

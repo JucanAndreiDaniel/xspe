@@ -93,83 +93,53 @@
   (setq *wsg-enable* (if (/= en 0) 1 0))
   nil)
 
-(defun wsg-rebuild-voice (v)
-  "reconstruct 20-bit frequency, waveform and volume for voice V from register block"
-  (declare (type u8 v))
-  (case v
-    (0
-     (let ((f (logior (aref *wsg-regs* #x10)
-                      (ash (aref *wsg-regs* #x11) 4)
-                      (ash (aref *wsg-regs* #x12) 8)
-                      (ash (aref *wsg-regs* #x13) 12)
-                      (ash (aref *wsg-regs* #x14) 16))))
-       (declare (type u32 f))
-       (setf (aref *wsg-freq* 0) f
-             (aref *wsg-wave* 0) (logand (aref *wsg-regs* #x05) 7)
-             (aref *wsg-vol*  0) (logand (aref *wsg-regs* #x15) #x0F))))
-    (1
-     (let ((f (logior (ash (aref *wsg-regs* #x16) 4)
-                      (ash (aref *wsg-regs* #x17) 8)
-                      (ash (aref *wsg-regs* #x18) 12)
-                      (ash (aref *wsg-regs* #x19) 16))))
-       (declare (type u32 f))
-       (setf (aref *wsg-freq* 1) f
-             (aref *wsg-wave* 1) (logand (aref *wsg-regs* #x0A) 7)
-             (aref *wsg-vol*  1) (logand (aref *wsg-regs* #x1A) #x0F))))
-    (t
-     (let ((f (logior (ash (aref *wsg-regs* #x1B) 4)
-                      (ash (aref *wsg-regs* #x1C) 8)
-                      (ash (aref *wsg-regs* #x1D) 12)
-                      (ash (aref *wsg-regs* #x1E) 16))))
-       (declare (type u32 f))
-       (setf (aref *wsg-freq* 2) f
-             (aref *wsg-wave* 2) (logand (aref *wsg-regs* #x0F) 7)
-             (aref *wsg-vol*  2) (logand (aref *wsg-regs* #x1F) #x0F)))))
-  nil)
+;; the registers hold a nibble each. A voice's phase and frequency are 20 bits, the lowest nibble first; the voices 1 and 2
+;; have no register for bits 3..0
+(defdevice wsg-reg :size #x20 :width 8)
+
+(defmacro wsg-word (register count low)
+  "COUNT registers of REGISTER as one number, the first at bit LOW"
+  `(logior ,@(loop for i below count collect `(ash (devreg wsg-reg ,register ,i) ,(+ low (* 4 i))))))
+
+(defmacro defwsgreg (name offset count &rest write)
+  `(defdevreg wsg-reg ,name (,offset :count ,count) :place (aref *wsg-regs* (+ ,offset i)) :keep #x0F :write ,write))
+
+(defwsgreg phase-0     #x00 5 (setf (aref *wsg-phase* 0) (wsg-word phase-0 5 0)))
+(defwsgreg wave-0      #x05 1 (wsg-rebuild-voice-0))
+(defwsgreg phase-1     #x06 4 (setf (aref *wsg-phase* 1) (wsg-word phase-1 4 4)))
+(defwsgreg wave-1      #x0A 1 (wsg-rebuild-voice-1))
+(defwsgreg phase-2     #x0B 4 (setf (aref *wsg-phase* 2) (wsg-word phase-2 4 4)))
+(defwsgreg wave-2      #x0F 1 (wsg-rebuild-voice-2))
+(defwsgreg frequency-0 #x10 5 (wsg-rebuild-voice-0))
+(defwsgreg volume-0    #x15 1 (wsg-rebuild-voice-0))
+(defwsgreg frequency-1 #x16 4 (wsg-rebuild-voice-1))
+(defwsgreg volume-1    #x1A 1 (wsg-rebuild-voice-1))
+(defwsgreg frequency-2 #x1B 4 (wsg-rebuild-voice-2))
+(defwsgreg volume-2    #x1F 1 (wsg-rebuild-voice-2))
+
+(defmacro define-wsg-rebuild (name voice count low)
+  `(defun ,name ()
+     "reconstruct the frequency, waveform and volume of a voice from its registers"
+     (setf (aref *wsg-freq* ,voice) (wsg-word ,(intern (format nil "FREQUENCY-~D" voice)) ,count ,low)
+           (aref *wsg-wave* ,voice) (logand (devreg wsg-reg ,(intern (format nil "WAVE-~D" voice)) 0) 7)
+           (aref *wsg-vol*  ,voice) (devreg wsg-reg ,(intern (format nil "VOLUME-~D" voice)) 0))
+     nil))
+(define-wsg-rebuild wsg-rebuild-voice-0 0 5 0)
+(define-wsg-rebuild wsg-rebuild-voice-1 1 4 4)
+(define-wsg-rebuild wsg-rebuild-voice-2 2 4 4)
+(define-device-access wsg-reg)
 
 (defun wsg-write (reg v)
   "write low nibble of V to WSG register REG (00h..1Fh)"
   (declare (type u8 reg v))
-  (let ((r (logand reg #x1F))
-        (nib (logand v #x0F)))
-    (declare (type u8 r nib))
-    (setf (aref *wsg-regs* r) nib)
-    (setq *wsg-writes* (+ *wsg-writes* 1))
-    (cond
-      ((<= r #x04)
-       (let ((p (logior (aref *wsg-regs* #x00)
-                        (ash (aref *wsg-regs* #x01) 4)
-                        (ash (aref *wsg-regs* #x02) 8)
-                        (ash (aref *wsg-regs* #x03) 12)
-                        (ash (aref *wsg-regs* #x04) 16))))
-         (declare (type u32 p))
-         (setf (aref *wsg-phase* 0) p)))
-      ((= r #x05) (wsg-rebuild-voice 0))
-      ((and (>= r #x06) (<= r #x09))
-       (let ((p (logior (ash (aref *wsg-regs* #x06) 4)
-                        (ash (aref *wsg-regs* #x07) 8)
-                        (ash (aref *wsg-regs* #x08) 12)
-                        (ash (aref *wsg-regs* #x09) 16))))
-         (declare (type u32 p))
-         (setf (aref *wsg-phase* 1) p)))
-      ((= r #x0A) (wsg-rebuild-voice 1))
-      ((and (>= r #x0B) (<= r #x0E))
-       (let ((p (logior (ash (aref *wsg-regs* #x0B) 4)
-                        (ash (aref *wsg-regs* #x0C) 8)
-                        (ash (aref *wsg-regs* #x0D) 12)
-                        (ash (aref *wsg-regs* #x0E) 16))))
-         (declare (type u32 p))
-         (setf (aref *wsg-phase* 2) p)))
-      ((= r #x0F) (wsg-rebuild-voice 2))
-      ((<= r #x15) (wsg-rebuild-voice 0))
-      ((<= r #x1A) (wsg-rebuild-voice 1))
-      (t (wsg-rebuild-voice 2))))
+  (setq *wsg-writes* (+ *wsg-writes* 1))
+  (wsg-reg-write reg v)
   nil)
 
 (defun wsg-read (reg)
   "read WSG register REG (00h..1Fh)"
   (declare (type u8 reg))
-  (aref *wsg-regs* (logand reg #x1F)))
+  (wsg-reg-read reg))
 
 (defvoice wsg-voice (v 3)               ; a phase of 20 bits, its top five the place in the wave
   (:add (aref *wsg-phase* v) (aref *wsg-freq* v) 20)

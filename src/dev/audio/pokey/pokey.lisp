@@ -1,6 +1,5 @@
 ;;;; pokey.lisp - Atari POKEY (C012294): 4-channel poly-counter audio, RNG, timers & keyboard.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; Write registers (0h..Fh):
 ;;;;   0/2/4/6  AUDF1..AUDF4  Channel 1..4 frequency divider
@@ -28,9 +27,7 @@
 (declaim (type (simple-array u8 (4)) *pokey-audf* *pokey-audc* *pokey-out*)
          (type (simple-array u32 (4)) *pokey-cnt*)
          (type (simple-array u8 (8)) *pokey-pot*)
-         (type u8 *pokey-audctl* *pokey-irqen* *pokey-irqst* *pokey-skctl*
-                  *pokey-skstat* *pokey-kbcode* *pokey-serin* *pokey-irq*
-                  *pokey-poly4* *pokey-poly5*)
+         (type u8 *pokey-irq* *pokey-poly4* *pokey-poly5*)
          (type u32 *pokey-poly17* *pokey-poly9* *pokey-base-cnt*)
          (type u64 *pokey-writes*))
 
@@ -39,13 +36,6 @@
 (defparameter *pokey-out*    (make-array 4 :element-type 'u8  :initial-element 0))
 (defparameter *pokey-cnt*    (make-array 4 :element-type 'u32 :initial-element 1))
 (defparameter *pokey-pot*    (make-array 8 :element-type 'u8  :initial-element #xE4))
-(defparameter *pokey-audctl* 0)
-(defparameter *pokey-irqen*  0)
-(defparameter *pokey-irqst*  #xFF)
-(defparameter *pokey-skctl*  #x03)
-(defparameter *pokey-skstat* #xFF)
-(defparameter *pokey-kbcode* 0)
-(defparameter *pokey-serin*  0)
 (defparameter *pokey-irq*    0)
 (defparameter *pokey-poly4*  #x0F)
 (defparameter *pokey-poly5*  #x1F)
@@ -53,6 +43,41 @@
 (defparameter *pokey-poly17* #x1FFFF)
 (defparameter *pokey-base-cnt* 0)
 (defparameter *pokey-writes* 0)
+
+;;; The registers: a write and a read at the same offset are two (the table in this file's head). The pots and the
+;;; dividers are arrays, at every second offset.
+(defdevice pokey :size #x10 :width 8 :rest #xFF)
+(defdevreg pokey pot-even (0 :count 4 :stride 2) :access :ro :place (aref *pokey-pot* (* 2 i)))
+(defdevreg pokey audf     (0 :count 4 :stride 2) :access :wo :place (aref *pokey-audf* i))
+(defdevreg pokey pot-odd  (1 :count 4 :stride 2) :access :ro :place (aref *pokey-pot* (+ (* 2 i) 1)))
+(defdevreg pokey audc     (1 :count 4 :stride 2) :access :wo :place (aref *pokey-audc* i))
+(defdevreg pokey allpot   #x8 :access :ro :read 0)
+(defdevreg pokey audctl   #x8 :access :wo :var *pokey-audctl*)
+(defdevreg pokey kbcode   #x9 :access :ro :var *pokey-kbcode*)
+(defdevreg pokey stimer   #x9 :access :wo :keep 0 :write ((dotimes (k 4) (pokey-reload-ch k))))
+(defdevreg pokey random   #xA :access :ro :moves t
+  :read (if (= (logand *pokey-skctl* 3) 0)
+            #xFF
+            (if (logbitp 7 *pokey-audctl*)
+                (logand *pokey-poly9* #xFF)
+                (logand (ash *pokey-poly17* -9) #xFF))))
+(defdevreg pokey skres    #xA :access :wo :keep 0 :write ((setq *pokey-skstat* (logior *pokey-skstat* #xE0))))
+(defdevreg pokey potgo    #xB :access :wo :keep 0)
+(defdevreg pokey serin    #xD :access :ro :var *pokey-serin*)
+(defdevreg pokey serout   #xD :access :wo :keep 0
+  :write ((when (logbitp 4 *pokey-irqen*)
+            (setq *pokey-irqst* (logand *pokey-irqst* #xEF))
+            (pokey-update-irq))))
+(defdevreg pokey irqst    #xE :access :ro :var *pokey-irqst* :reset #xFF)
+(defdevreg pokey irqen    #xE :access :wo :var *pokey-irqen*
+  :write ((setq *pokey-irqst* (logior *pokey-irqst* (logxor v #xFF)))
+          (pokey-update-irq)))
+(defdevreg pokey skstat   #xF :access :ro :var *pokey-skstat* :reset #xFF)
+(defdevreg pokey skctl    #xF :access :wo :var *pokey-skctl* :reset #x03
+  :write ((when (= (logand v 3) 0)
+            (setq *pokey-poly4* #x0F *pokey-poly5* #x1F
+                  *pokey-poly9* #x1FF *pokey-poly17* #x1FFFF))))
+(define-device-access pokey :read pokey-read :write pokey-store)
 
 (defun pokey-update-irq ()
   "recompute POKEY IRQ line from (~IRQST & IRQEN)"
@@ -74,9 +99,8 @@
           (aref *pokey-out* i) 0
           (aref *pokey-cnt* i) 1))
   (dotimes (i 8) (setf (aref *pokey-pot* i) #xE4))
-  (setq *pokey-audctl* 0 *pokey-irqen* 0 *pokey-irqst* #xFF
-        *pokey-skctl* #x03 *pokey-skstat* #xFF *pokey-kbcode* 0
-        *pokey-serin* 0 *pokey-irq* 0
+  (pokey-registers-reset)
+  (setq *pokey-irq* 0
         *pokey-poly4* #x0F *pokey-poly5* #x1F
         *pokey-poly9* #x1FF *pokey-poly17* #x1FFFF
         *pokey-base-cnt* 0 *pokey-writes* 0)
@@ -97,56 +121,11 @@
       (setq *pokey-skstat* (logior *pokey-skstat* #x04)))
   nil)
 
-(defun pokey-read (reg)
-  "read POKEY register REG (0..15)"
-  (declare (type u8 reg))
-  (let ((r (logand reg #x0F)))
-    (declare (type u8 r))
-    (cond
-      ((< r 8) (aref *pokey-pot* r))
-      ((= r 8) 0)
-      ((= r 9) *pokey-kbcode*)
-      ((= r 10) ; RANDOM
-       (if (= (logand *pokey-skctl* 3) 0)
-           #xFF
-           (if (logbitp 7 *pokey-audctl*)
-               (logand *pokey-poly9* #xFF)
-               (logand (ash *pokey-poly17* -9) #xFF))))
-      ((= r 13) *pokey-serin*)
-      ((= r 14) *pokey-irqst*)
-      ((= r 15) *pokey-skstat*)
-      (t #xFF))))
-
 (defun pokey-write (reg val)
-  "write VAL to POKEY register REG (0..15)"
+  "write VAL to POKEY register REG (0..15), and count the write"
   (declare (type u8 reg val))
   (setq *pokey-writes* (wrap 64 (+ *pokey-writes* 1)))
-  (let ((r (logand reg #x0F)))
-    (declare (type u8 r))
-    (case r
-      (0 (setf (aref *pokey-audf* 0) val))
-      (1 (setf (aref *pokey-audc* 0) val))
-      (2 (setf (aref *pokey-audf* 1) val))
-      (3 (setf (aref *pokey-audc* 1) val))
-      (4 (setf (aref *pokey-audf* 2) val))
-      (5 (setf (aref *pokey-audc* 2) val))
-      (6 (setf (aref *pokey-audf* 3) val))
-      (7 (setf (aref *pokey-audc* 3) val))
-      (8 (setq *pokey-audctl* val))
-      (9 (dotimes (i 4) (pokey-reload-ch i)))
-      (10 (setq *pokey-skstat* (logior *pokey-skstat* #xE0)))
-      (11 nil) ; POTGO
-      (13 (when (logbitp 4 *pokey-irqen*)
-            (setq *pokey-irqst* (logand *pokey-irqst* #xEF))
-            (pokey-update-irq)))
-      (14 (setq *pokey-irqen* val
-                *pokey-irqst* (logior *pokey-irqst* (logxor val #xFF)))
-          (pokey-update-irq))
-      (15 (setq *pokey-skctl* val)
-          (when (= (logand val 3) 0)
-            (setq *pokey-poly4* #x0F *pokey-poly5* #x1F
-                  *pokey-poly9* #x1FF *pokey-poly17* #x1FFFF)))
-      (t nil)))
+  (pokey-store reg val)
   nil)
 
 (defun pokey-timer-irq (ch)

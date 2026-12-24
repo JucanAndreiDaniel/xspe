@@ -8,7 +8,6 @@
 (in-package :dev.audio.ym2203)
 
 (declaim (type (simple-array u8 (256)) *opn-regs*)
-         (type (simple-array u8 (16)) *opn-ssg-mask*)
          (type (simple-array u16 (3)) *opn-ssg-cnt* *opn-fnum*)
          (type (simple-array u8 (3)) *opn-ssg-out* *opn-block* *opn-fhigh-latch*)
          (type (simple-array s16 (16)) *opn-ssg-vol*)
@@ -24,11 +23,6 @@
          (type u32 *opn-ssg-ecnt* *opn-ssg-lfsr*)
          (type s32 *opn-out*)
          (type u64 *opn-writes*))
-
-(defparameter *opn-ssg-mask*
-  (make-array 16 :element-type 'u8
-              :initial-contents '(#xFF #x0F #xFF #x0F #xFF #x0F #x1F #xFF
-                                  #x1F #x1F #x1F #xFF #xFF #x0F #xFF #xFF)))
 
 (defparameter *opn-ssg-vol*
   (make-array 16 :element-type 's16
@@ -119,41 +113,45 @@
   (setq *opn-addr* v)
   nil)
 
+(defdevice opn-reg :size #x100 :width 8 :rest-write ((setf (aref *opn-regs* off) v)))
+;; 00h..0Fh: the SSG's sixteen registers, the AY-3-8910's
+(defdevreg opn-reg tone-fine   (0 :count 3 :stride 2) :place (aref *opn-regs* (* i 2)))
+(defdevreg opn-reg tone-coarse (1 :count 3 :stride 2) :place (aref *opn-regs* (+ (* i 2) 1)) :keep #x0F)
+(defdevreg opn-reg ssg-noise 6 :place (aref *opn-regs* 6) :keep #x1F)
+(defdevreg opn-reg mixer 7 :place (aref *opn-regs* 7))
+(defdevreg opn-reg level (8 :count 3) :place (aref *opn-regs* (+ i 8)) :keep #x1F)
+(defdevreg opn-reg env-fine   11 :place (aref *opn-regs* 11))
+(defdevreg opn-reg env-coarse 12 :place (aref *opn-regs* 12))
+(defdevreg opn-reg env-shape  13 :place (aref *opn-regs* 13) :keep #x0F :write ((opn-ssg-start-env v)))
+(defdevreg opn-reg port-a 14 :place (aref *opn-regs* 14)
+  :read (if (logbitp 6 (aref *opn-regs* 7)) (aref *opn-regs* 14) *opn-port-a-in*))
+(defdevreg opn-reg port-b 15 :place (aref *opn-regs* 15)
+  :read (if (logbitp 7 (aref *opn-regs* 7)) (aref *opn-regs* 15) *opn-port-b-in*))
+;; timers and keys
+(defdevreg opn-reg timer-a-high  #x24 :place (aref *opn-regs* #x24) :write ((fm-timers-write-ta-hi *opn-timers* v)))
+(defdevreg opn-reg timer-a-low   #x25 :place (aref *opn-regs* #x25) :write ((fm-timers-write-ta-lo *opn-timers* v)))
+(defdevreg opn-reg timer-b       #x26 :place (aref *opn-regs* #x26) :write ((fm-timers-write-tb *opn-timers* v)))
+(defdevreg opn-reg timer-control #x27 :place (aref *opn-regs* #x27)
+  :write ((setq *opn-status* (fm-timers-write-ctrl *opn-timers* v))))
+(defdevreg opn-reg key-on #x28 :place (aref *opn-regs* #x28)
+  :write ((when (< (logand v 3) 3) (opn-fm-key (logand v 3) (ash v -4)))))
+;; FM: the multiplier by slot and channel, the frequency by channel (the high byte waits for the low one)
+(defdevreg opn-reg detune-mul (#x30 :count 16) :place (aref *opn-regs* (+ #x30 i))
+  :write ((when (< (logand i 3) 3) (opn-update-ch-freq (logand i 3)))))
+(defdevreg opn-reg fnum-low (#xA0 :count 3) :place (aref *opn-regs* (+ #xA0 i))
+  :write ((let ((hi (aref *opn-fhigh-latch* i)))
+            (declare (type u8 hi))
+            (setf (aref *opn-fnum* i) (logior v (ash (logand hi 7) 8))
+                  (aref *opn-block* i) (logand (ash hi -3) 7))
+            (opn-update-ch-freq i))))
+(defdevreg opn-reg fnum-high (#xA4 :count 3) :place (aref *opn-regs* (+ #xA4 i))
+  :write ((setf (aref *opn-fhigh-latch* i) v)))
+(define-device-access opn-reg)
+
 (defun ym2203-write-data (v)
   (declare (type u8 v))
-  (let ((r *opn-addr*))
-    (declare (type u8 r))
-    (setq *opn-writes* (+ *opn-writes* 1))
-    (if (< r #x10)
-        (let ((mv (logand v (aref *opn-ssg-mask* r))))
-          (declare (type u8 mv))
-          (setf (aref *opn-regs* r) mv)
-          (when (= r 13) (opn-ssg-start-env mv)))
-        (progn
-          (setf (aref *opn-regs* r) v)
-          (cond
-            ((= r #x24) (fm-timers-write-ta-hi *opn-timers* v))
-            ((= r #x25) (fm-timers-write-ta-lo *opn-timers* v))
-            ((= r #x26) (fm-timers-write-tb *opn-timers* v))
-            ((= r #x27) (setq *opn-status* (fm-timers-write-ctrl *opn-timers* v)))
-            ((= r #x28)
-             (let ((ch (logand v 3)))
-               (declare (type u8 ch))
-               (when (< ch 3)
-                 (opn-fm-key ch (ash v -4)))))
-            ((and (>= r #x30) (<= r #x3F))
-             (let ((ch (logand r 3)))
-               (declare (type u8 ch))
-               (when (< ch 3) (opn-update-ch-freq ch))))
-            ((and (>= r #xA4) (<= r #xA6))
-             (setf (aref *opn-fhigh-latch* (- r #xA4)) v))
-            ((and (>= r #xA0) (<= r #xA2))
-             (let* ((ch (- r #xA0))
-                    (hi (aref *opn-fhigh-latch* ch)))
-               (declare (type u8 ch hi))
-               (setf (aref *opn-fnum* ch) (logior v (ash (logand hi 7) 8))
-                     (aref *opn-block* ch) (logand (ash hi -3) 7))
-               (opn-update-ch-freq ch)))))))
+  (setq *opn-writes* (+ *opn-writes* 1))
+  (opn-reg-write *opn-addr* v)
   nil)
 
 (defun ym2203-read-status ()
@@ -164,14 +162,7 @@
   "read YM2203 data port (returns SSG register when addr < 10h)"
   (let ((r *opn-addr*))
     (declare (type u8 r))
-    (if (< r #x10)
-        (let ((r7 (aref *opn-regs* 7)))
-          (declare (type u8 r7))
-          (cond
-            ((= r 14) (if (logbitp 6 r7) (aref *opn-regs* 14) *opn-port-a-in*))
-            ((= r 15) (if (logbitp 7 r7) (aref *opn-regs* 15) *opn-port-b-in*))
-            (t (aref *opn-regs* r))))
-        0)))
+    (if (< r #x10) (opn-reg-read r) 0)))
 
 (defun ym2203-irq-p ()
   "1 when an enabled YM2203 Timer A or Timer B overflow flag is pending"

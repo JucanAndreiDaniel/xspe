@@ -137,11 +137,6 @@
   (declare (type opl o))
   (logior (if (= (opl-flags o) 0) 0 #x80) (opl-flags o) (if (= (opl-model o) 2) #x06 0)))
 
-(defun opl-read (o port)
-  "a read of the chip's port PORT (0-3)"
-  (declare (type opl o) (type u32 port))
-  (if (= (logand port (if (= (opl-model o) 3) 3 1)) 0) (opl-status o) #xFF))
-
 (defun keep-write (o reg v)
   (declare (type opl o) (type u32 reg v))
   ;; (the timers' registers 2-4 stay this chip's: the real one's status is not read)
@@ -172,39 +167,74 @@
     (aud-fm-write (opl-fm o) r v))
   nil)
 
+;;; ---- the registers behind the address latch (bit 8 the second bank), and the ports ---------------
+
+(defun voice-write (o reg v)
+  "a register that is the FM voices' to read"
+  (declare (type opl o) (type u32 reg v))
+  (when (= (opl-model o) 2) (opl-refuse o +rf-ym3812+))
+  (aud-fm-write (opl-fm o) reg v)
+  nil)
+
+(defun timer-control (o v)
+  "register 4: bit 7 clears the flags, else bits 1:0 start the timers (a timer started takes its start value)"
+  (declare (type opl o) (type u32 v))
+  (if (logbitp 7 v)
+      (setf (opl-flags o) 0)
+      (progn
+        (dotimes (k 2)
+          (if (logbitp k v)
+              (setf (aref (opl-count o) k) (aref (opl-start o) k))
+              (setf (opl-flags o) (logand (opl-flags o) (lognot (ash 1 (- 6 k)))))))
+        (setf (opl-ctl o) v)))
+  nil)
+
+(defdevice opl-regs :size #x200 :width 8 :state (opl o :declared t) :rest-write ((voice-write o off v)))
+(defdevreg opl-regs waveform-select #x01 :when (= (opl-model o) 2) :keep 0
+  :write ((opl-refuse o +rf-ym3812+)
+          (setf (opl-wse o) (ldb (byte 1 5) v))
+          (dotimes (s 18) (wave-write o s))))
+(defdevreg opl-regs timer-start (#x02 :count 2) :place (aref (opl-start o) i))
+(defdevreg opl-regs timer-control #x04 :keep 0 :write ((timer-control o v)))
+(defdevreg opl-regs csm #x08 :keep 0
+  :write ((if (logbitp 7 v)
+              (progn (opl-refuse o +rf-csm+) (aud-fm-write (opl-fm o) #x08 v))
+              (voice-write o #x08 v))))
+;; an OPL2's waveforms, a register an operator, at the slots that have one
+(defdevreg opl-regs waveform (#xE0 :count 22) :keep 0
+  :when (and (= (opl-model o) 2) (/= (aud-fm-reg-slot (+ #xE0 i)) 255))
+  :write ((opl-refuse o +rf-ym3812+)
+          (setf (aref (opl-wf o) (aud-fm-reg-slot (+ #xE0 i))) (logand v 3))
+          (wave-write o (aud-fm-reg-slot (+ #xE0 i)))))
+(define-device-access opl-regs :read opl-register-read :write opl-register-write)
+
+(defun port-data (o v)
+  (declare (type opl o) (type u32 v))
+  (keep-write o (opl-addr o) v)
+  (opl-register-write o (opl-addr o) v)
+  nil)
+
+;; the OPL3's four ports; the OPL2 has the first two
+(defdevice opl-ports :size 4 :width 8 :state (opl o :declared t) :rest #xFF)
+(defdevreg opl-ports status  0 :access :ro :read (opl-status o))
+(defdevreg opl-ports address 0 :access :wo :keep 0 :write ((setf (opl-addr o) v)))
+(defdevreg opl-ports address-bank-1 2 :access :wo :keep 0
+  :write ((setf (opl-addr o) (if (or (= v 5) (= (aud-fm-newm (opl-fm o)) 1)) (logior v #x100) v))))
+(defdevreg opl-ports data (1 :count 2 :stride 2) :access :wo :keep 0 :write ((port-data o v)))
+(define-device-access opl-ports :read opl-port-read :write opl-port-write)
+
+(defun port-of (o port)
+  "the address bits that the chip decodes of PORT"
+  (declare (type opl o) (type u32 port))
+  (logand port (if (= (opl-model o) 3) 3 1)))
+
+(defun opl-read (o port)
+  "a read of the chip's port PORT (0-3)"
+  (declare (type opl o) (type u32 port))
+  (opl-port-read o (port-of o port)))
+
 (defun opl-write (o port v)
   "a write of V to the chip's port PORT (0-3)"
   (declare (type opl o) (type u32 port v))
-  (let ((p (logand port (if (= (opl-model o) 3) 3 1))) (b (logand v #xFF)))
-    (declare (type u32 p b))
-    (cond
-      ((= p 0) (setf (opl-addr o) b))
-      ((= p 2) (setf (opl-addr o) (if (or (= b 5) (= (aud-fm-newm (opl-fm o)) 1)) (logior b #x100) b)))
-      (t
-       (let ((reg (opl-addr o)))
-         (declare (type u32 reg))
-         (keep-write o reg b)
-         (cond
-           ((= reg 2) (setf (aref (opl-start o) 0) b))
-           ((= reg 3) (setf (aref (opl-start o) 1) b))
-           ((= reg 4)
-            (if (logbitp 7 b)
-                (setf (opl-flags o) 0)
-                (progn
-                  (dotimes (k 2)
-                    (if (logbitp k b)
-                        (setf (aref (opl-count o) k) (aref (opl-start o) k))
-                        (setf (opl-flags o) (logand (opl-flags o) (lognot (ash 1 (- 6 k)))))))
-                  (setf (opl-ctl o) b))))
-           ((and (= reg 8) (logbitp 7 b)) (opl-refuse o +rf-csm+) (aud-fm-write (opl-fm o) reg b))
-           ((= (opl-model o) 2)
-            (opl-refuse o +rf-ym3812+)
-            (cond ((= reg 1)
-                   (setf (opl-wse o) (ldb (byte 1 5) b))
-                   (dotimes (s 18) (wave-write o s)))
-                  ((and (>= reg #xE0) (<= reg #xF5) (/= (aud-fm-reg-slot reg) 255))
-                   (setf (aref (opl-wf o) (aud-fm-reg-slot reg)) (logand b 3))
-                   (wave-write o (aud-fm-reg-slot reg)))
-                  (t (aud-fm-write (opl-fm o) reg b))))
-           (t (aud-fm-write (opl-fm o) reg b)))))))
+  (opl-port-write o (port-of o port) (logand v #xFF))
   nil)

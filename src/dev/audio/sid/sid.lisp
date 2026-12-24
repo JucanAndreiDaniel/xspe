@@ -75,38 +75,48 @@
   (setq *sid-potx* px *sid-poty* py)
   nil)
 
+;; the registers: three voices of seven, then the filter and volume, all write only; the pots and voice 3's state read
+(defdevice sid-reg :size #x20 :width 8)
+
+(defmacro defsidvoicereg (name offset &rest options)
+  `(defdevreg sid-reg ,name (,offset :count 3 :stride 7) :place (aref *sid-regs* (+ (* i 7) ,offset)) :access :wo ,@options))
+
+(defsidvoicereg frequency-low   0)
+(defsidvoicereg frequency-high  1)
+(defsidvoicereg pulse-low       2)
+(defsidvoicereg pulse-high      3)
+;; bit 3 (test) holds the oscillator at 0; a change of bit 0 (gate) starts the attack or the release
+(defsidvoicereg control         4
+  :write ((when (logbitp 3 v)
+            (setf (aref *sid-acc* i) 0))
+          (cond
+            ((and (logbitp 0 v) (not (logbitp 0 old)))
+             (setf (aref *sid-env-state* i) 1))
+            ((and (not (logbitp 0 v)) (logbitp 0 old))
+             (setf (aref *sid-env-state* i) 0)))))
+(defsidvoicereg attack-decay    5)
+(defsidvoicereg sustain-release 6)
+(defdevreg sid-reg cutoff-low  #x15 :place (aref *sid-regs* #x15) :access :wo)
+(defdevreg sid-reg cutoff-high #x16 :place (aref *sid-regs* #x16) :access :wo)
+(defdevreg sid-reg resonance   #x17 :place (aref *sid-regs* #x17) :access :wo)
+(defdevreg sid-reg volume      #x18 :place (aref *sid-regs* #x18) :access :wo)
+(defdevreg sid-reg pot-x       #x19 :place *sid-potx* :access :ro)
+(defdevreg sid-reg pot-y       #x1A :place *sid-poty* :access :ro)
+(defdevreg sid-reg oscillator3 #x1B :place *sid-osc3* :access :ro)
+(defdevreg sid-reg envelope3   #x1C :place *sid-env3* :access :ro)
+(define-device-access sid-reg)
+
 (defun sid-write (reg v)
   "write byte V to SID register REG (00h..1Fh)"
   (declare (type u8 reg v))
-  (let ((r (logand reg #x1F)))
-    (declare (type u8 r))
-    (setq *sid-writes* (+ *sid-writes* 1))
-    (when (<= r #x18)
-      (let ((prev (aref *sid-regs* r)))
-        (declare (type u8 prev))
-        (setf (aref *sid-regs* r) v)
-        ;; Check voice control register writes (04h, 0Bh, 12h) for Gate & Test
-        (when (or (= r #x04) (= r #x0B) (= r #x12))
-          (let ((vc (cond ((= r #x04) 0) ((= r #x0B) 1) (t 2))))
-            (declare (type u8 vc))
-            (when (logbitp 3 v)
-              (setf (aref *sid-acc* vc) 0))
-            (cond
-              ((and (logbitp 0 v) (not (logbitp 0 prev)))
-               (setf (aref *sid-env-state* vc) 1))
-              ((and (not (logbitp 0 v)) (logbitp 0 prev))
-               (setf (aref *sid-env-state* vc) 0))))))))
+  (setq *sid-writes* (+ *sid-writes* 1))
+  (sid-reg-write reg v)
   nil)
 
 (defun sid-read (reg)
   "read SID register REG (19h=POTX, 1Ah=POTY, 1Bh=OSC3, 1Ch=ENV3)"
   (declare (type u8 reg))
-  (case (logand reg #x1F)
-    (#x19 *sid-potx*)
-    (#x1A *sid-poty*)
-    (#x1B *sid-osc3*)
-    (#x1C *sid-env3*)
-    (t 0)))
+  (sid-reg-read reg))
 
 (defun sid-exp-div (env)
   "SID exponential decay/release counter threshold for envelope level ENV"

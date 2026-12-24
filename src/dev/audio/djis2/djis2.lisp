@@ -57,23 +57,61 @@
         (if (/= (logand (djis2-irq-stat d) (djis2-irq-mask d)) 0) 1 0))
   nil)
 
+(defmacro djis2-dma-done (ctrl irq)
+  "the DMA's start bit reads 0 again and IRQ's bit is raised"
+  `(progn (setf (devreg djis2-reg ,ctrl) (logand v (lognot (ash 1 29))))
+          (setf (djis2-irq-stat d) (logior (djis2-irq-stat d) ,irq))
+          (djis2-sync-irq d)))
+;; 32-bit registers at every fourth address of a 4 KiB window, a write may have a byte mask
+(defdevice djis2-reg :size #x1000 :width 32 :lanes t :state (djis2 d :declared t)
+  :rest (progn (dev-refuse d +djis2-rf-unimpl+ "djis2: unsupported register read") 0)
+  :rest-write ((dev-refuse d +djis2-rf-unimpl+ "djis2: unsupported register write")))
+(defdevreg djis2-reg id #x00 :access :ro :read +djis2-id-value+
+  :write ((dev-refuse d +djis2-rf-unimpl+ "djis2: unsupported register write")))
+;; bit 1 resets the device
+(defdevreg djis2-reg ctrl #x04
+  :write ((when (logbitp 1 v)
+            (djis2-reset d)
+            (setf (djis2-ctrl d) (logand v (lognot 2))))))
+(defdevreg djis2-reg pdma-ext #x08)
+(defdevreg djis2-reg pdma-int #x0C)
+;; bits 15..0: that many bytes from ext to pmem, at once
+(defdevreg djis2-reg pdma-ctrl #x10
+  :write ((let ((ext (djis2-pdma-ext d)) (ia (djis2-pdma-int d)) (pmem (djis2-pmem d)))
+            (dotimes (i (logand v #xFFFF))
+              (setf (aref pmem (logand (+ ia i) #x3FFFF)) (mem-read 8 (+ ext i)))))
+          (djis2-dma-done pdma-ctrl 1)))
+(defdevreg djis2-reg ddma-ext #x1C)
+(defdevreg djis2-reg ddma-int #x20)
+;; bit 30: from dmem to ext, else from ext to dmem
+(defdevreg djis2-reg ddma-ctrl #x24
+  :write ((let ((ext (djis2-ddma-ext d)) (ia (djis2-ddma-int d)) (dmem (djis2-dmem d)) (n (logand v #xFFFF)))
+            (if (logbitp 30 v)
+                (dotimes (i n)
+                  (mem-write 8 (+ ext i) (aref dmem (logand (+ ia i) #x7FFFF))))
+                (dotimes (i n)
+                  (setf (aref dmem (logand (+ ia i) #x7FFFF)) (mem-read 8 (+ ext i))))))
+          (djis2-dma-done ddma-ctrl 2)))
+(defdevreg djis2-reg irq-stat #x30 :fields ((pending 0 32 :w1c)) :write ((djis2-sync-irq d)))
+(defdevreg djis2-reg irq-mask #x34 :write ((djis2-sync-irq d)))
+(defdevreg djis2-reg rate #x40 :reset 48000)
+(defdevreg djis2-reg master-gain #x44 :keep #x7FFF :reset 32767 :read (wrap 32 (djis2-master-gain d)))
+;; the four channels, 16 bytes each; a write of the control starts the sound again
+(defdevreg djis2-reg ch-ctrl (#x50 :count 4 :stride 16) :write ((setf (aref (djis2-ch-pos d) i) 0)))
+(defdevreg djis2-reg ch-base (#x54 :count 4 :stride 16))
+(defdevreg djis2-reg ch-len  (#x58 :count 4 :stride 16))
+(defdevreg djis2-reg ch-gain (#x5C :count 4 :stride 16) :keep #x7FFF :reset 32767
+  :read (wrap 32 (aref (djis2-ch-gain d) i)))
+(define-device-access djis2-reg)
+
 (defun djis2-reset (d)
   (declare (type djis2 d))
   (dev-reset d)
-  (setf (djis2-ctrl d) 0
-        (djis2-pdma-ext d) 0 (djis2-pdma-int d) 0 (djis2-pdma-ctrl d) 0
-        (djis2-ddma-ext d) 0 (djis2-ddma-int d) 0 (djis2-ddma-ctrl d) 0
-        (djis2-irq-stat d) 0 (djis2-irq-mask d) 0
-        (djis2-rate d) 48000
-        (djis2-master-gain d) 32767
-        (djis2-last-out d) 0
+  (djis2-reg-registers-reset d)
+  (setf (djis2-last-out d) 0
         (djis2-samples-out d) 0)
   (dotimes (ch 4)
-    (setf (aref (djis2-ch-ctrl d) ch) 0
-          (aref (djis2-ch-base d) ch) 0
-          (aref (djis2-ch-len d) ch) 0
-          (aref (djis2-ch-pos d) ch) 0
-          (aref (djis2-ch-gain d) ch) 32767
+    (setf (aref (djis2-ch-pos d) ch) 0
           (aref (dch-phase (djis2-voices d)) ch) 0
           (aref (dch-out (djis2-voices d)) ch) 0))
   (dotimes (i 262144) (setf (aref (djis2-pmem d) i) 0))
@@ -82,110 +120,11 @@
 
 (defun djis2-read32 (d off)
   (declare (type djis2 d) (type u32 off))
-  (let ((a (logand off #xFFC)))
-    (cond
-      ((= a +djis2-reg-id+) +djis2-id-value+)
-      ((= a +djis2-reg-ctrl+) (djis2-ctrl d))
-      ((= a +djis2-reg-pdma-ext+) (djis2-pdma-ext d))
-      ((= a +djis2-reg-pdma-int+) (djis2-pdma-int d))
-      ((= a +djis2-reg-pdma-ctrl+) (djis2-pdma-ctrl d))
-      ((= a +djis2-reg-ddma-ext+) (djis2-ddma-ext d))
-      ((= a +djis2-reg-ddma-int+) (djis2-ddma-int d))
-      ((= a +djis2-reg-ddma-ctrl+) (djis2-ddma-ctrl d))
-      ((= a +djis2-reg-irq-stat+) (djis2-irq-stat d))
-      ((= a +djis2-reg-irq-mask+) (djis2-irq-mask d))
-      ((= a +djis2-reg-rate+) (djis2-rate d))
-      ((= a +djis2-reg-master-gain+) (wrap 32 (djis2-master-gain d)))
-      ((and (>= a #x50) (< a #x90))
-       (let* ((rel (- a #x50))
-              (ch (ash rel -4))
-              (sub (logand rel #x0C)))
-         (cond ((= sub #x00) (aref (djis2-ch-ctrl d) ch))
-               ((= sub #x04) (aref (djis2-ch-base d) ch))
-               ((= sub #x08) (aref (djis2-ch-len d) ch))
-               (t (wrap 32 (aref (djis2-ch-gain d) ch))))))
-      (t
-       (dev-refuse d +djis2-rf-unimpl+ "djis2: unsupported register read")
-       0))))
+  (djis2-reg-read d off))
 
 (defun djis2-write32 (d off v &optional (mask #xFFFFFFFF))
   (declare (type djis2 d) (type u32 off v mask))
-  (let ((a (logand off #xFFC)))
-    (cond
-      ((= a +djis2-reg-ctrl+)
-       (let ((nv (dev-merge (djis2-ctrl d) v mask)))
-         (if (logbitp 1 nv)
-             (progn
-               (djis2-reset d)
-               (setf (djis2-ctrl d) (logand nv (lognot 2))))
-             (setf (djis2-ctrl d) nv))))
-      ((= a +djis2-reg-pdma-ext+)
-       (setf (djis2-pdma-ext d) (dev-merge (djis2-pdma-ext d) v mask)))
-      ((= a +djis2-reg-pdma-int+)
-       (setf (djis2-pdma-int d) (dev-merge (djis2-pdma-int d) v mask)))
-      ((= a +djis2-reg-pdma-ctrl+)
-       (let ((nv (dev-merge (djis2-pdma-ctrl d) v mask))
-             (ext (djis2-pdma-ext d))
-             (ia (djis2-pdma-int d)))
-         (let ((n (logand nv #xFFFF))
-               (pmem (djis2-pmem d)))
-           (dotimes (i n)
-             (setf (aref pmem (logand (+ ia i) #x3FFFF))
-                   (mem-read 8 (+ ext i)))))
-         (setf (djis2-pdma-ctrl d) (logand nv (lognot (ash 1 29)))
-               (djis2-irq-stat d) (logior (djis2-irq-stat d) 1))
-         (djis2-sync-irq d)))
-      ((= a +djis2-reg-ddma-ext+)
-       (setf (djis2-ddma-ext d) (dev-merge (djis2-ddma-ext d) v mask)))
-      ((= a +djis2-reg-ddma-int+)
-       (setf (djis2-ddma-int d) (dev-merge (djis2-ddma-int d) v mask)))
-      ((= a +djis2-reg-ddma-ctrl+)
-       (let ((nv (dev-merge (djis2-ddma-ctrl d) v mask))
-             (ext (djis2-ddma-ext d))
-             (ia (djis2-ddma-int d)))
-         (let ((n (logand nv #xFFFF))
-               (dmem (djis2-dmem d)))
-           (if (logbitp 30 nv)
-               (dotimes (i n)
-                 (mem-write 8 (+ ext i) (aref dmem (logand (+ ia i) #x7FFFF))))
-               (dotimes (i n)
-                 (setf (aref dmem (logand (+ ia i) #x7FFFF))
-                       (mem-read 8 (+ ext i))))))
-         (setf (djis2-ddma-ctrl d) (logand nv (lognot (ash 1 29)))
-               (djis2-irq-stat d) (logior (djis2-irq-stat d) 2))
-         (djis2-sync-irq d)))
-      ((= a +djis2-reg-irq-stat+)
-       (setf (djis2-irq-stat d)
-             (logand (djis2-irq-stat d) (wrap 32 (lognot (logand v mask)))))
-       (djis2-sync-irq d))
-      ((= a +djis2-reg-irq-mask+)
-       (setf (djis2-irq-mask d) (dev-merge (djis2-irq-mask d) v mask))
-       (djis2-sync-irq d))
-      ((= a +djis2-reg-rate+)
-       (setf (djis2-rate d) (dev-merge (djis2-rate d) v mask)))
-      ((= a +djis2-reg-master-gain+)
-       (setf (djis2-master-gain d)
-             (logand (dev-merge (wrap 32 (djis2-master-gain d)) v mask) #x7FFF)))
-      ((and (>= a #x50) (< a #x90))
-       (let* ((rel (- a #x50))
-              (ch (ash rel -4))
-              (sub (logand rel #x0C)))
-         (cond ((= sub #x00)
-                (setf (aref (djis2-ch-ctrl d) ch)
-                      (dev-merge (aref (djis2-ch-ctrl d) ch) v mask)
-                      (aref (djis2-ch-pos d) ch) 0))
-               ((= sub #x04)
-                (setf (aref (djis2-ch-base d) ch)
-                      (dev-merge (aref (djis2-ch-base d) ch) v mask)))
-               ((= sub #x08)
-                (setf (aref (djis2-ch-len d) ch)
-                      (dev-merge (aref (djis2-ch-len d) ch) v mask)))
-               (t
-                (setf (aref (djis2-ch-gain d) ch)
-                      (logand (dev-merge (wrap 32 (aref (djis2-ch-gain d) ch)) v mask)
-                              #x7FFF))))))
-      (t
-       (dev-refuse d +djis2-rf-unimpl+ "djis2: unsupported register write"))))
+  (djis2-reg-write d off v mask)
   nil)
 
 (defun djis2-raise-trap3 (d)

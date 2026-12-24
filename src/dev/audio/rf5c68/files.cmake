@@ -3,5 +3,6 @@
 include(${CMAKE_CURRENT_LIST_DIR}/../../../core/soundchip.cmake)
 set(XSPE_RF5C68
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
+    ${XSPE_CORE_DEVREG}
     ${CMAKE_CURRENT_LIST_DIR}/rf5c68.lisp)
 list(APPEND XSPE_LISP ${XSPE_RF5C68})

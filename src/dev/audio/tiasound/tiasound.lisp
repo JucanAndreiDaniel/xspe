@@ -42,17 +42,12 @@
           (aref *tia-pulse* ch) 0))
   nil)
 
-(defun tiasound-write (reg val)
-  "write sound register REG (0=AUDC0, 1=AUDC1, 2=AUDF0, 3=AUDF1, 4=AUDV0, 5=AUDV1)"
-  (declare (type u8 reg val))
-  (let ((ch (logand reg 1)))
-    (declare (type u8 ch))
-    (case (ash reg -1)
-      (0 (setf (aref *tia-audc* ch) (logand val #x0F)))
-      (1 (setf (aref *tia-audf* ch) (logand val #x1F)))
-      (2 (setf (aref *tia-audv* ch) (logand val #x0F)))
-      (t nil)))
-  nil)
+;; AUDC0, AUDC1, AUDF0, AUDF1, AUDV0, AUDV1; a write of VAL to register REG, and nothing above them
+(defdevice tia-reg :size #x100 :width 8)
+(defdevreg tia-reg audc (0 :count 2) :place (aref *tia-audc* i) :keep #x0F)
+(defdevreg tia-reg audf (2 :count 2) :place (aref *tia-audf* i) :keep #x1F)
+(defdevreg tia-reg audv (4 :count 2) :place (aref *tia-audv* i) :keep #x0F)
+(define-device-access tia-reg :write tiasound-write)
 
 (defun tia-noise-in (audc noise pulse)
   "the bit that enters the noise register: 1 from the all-zero state, which would stay, and with AUDC 0"

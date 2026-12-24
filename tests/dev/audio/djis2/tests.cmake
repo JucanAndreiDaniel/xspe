@@ -4,5 +4,6 @@ xspe_eval_test(dev_djis2 ${XSPE_CORE} ${XSPE_LIB}
     ${PROJECT_SOURCE_DIR}/src/dev/dev/package.lisp
     ${PROJECT_SOURCE_DIR}/src/dev/dev/dev.lisp
     ${PROJECT_SOURCE_DIR}/src/dev/audio/djis2/package.lisp
+    ${XSPE_CORE_DEVREG}
     ${PROJECT_SOURCE_DIR}/src/dev/audio/djis2/djis2.lisp
     ${CMAKE_CURRENT_LIST_DIR}/djis2.lisp)

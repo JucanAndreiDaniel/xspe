@@ -117,60 +117,60 @@
         *opll-writes* (+ *opll-writes* 1))
   nil)
 
+(defdevice opll-reg :size #x40 :width 8)
+;; 00h..07h: the custom instrument's eight bytes
+(defdevreg opll-reg custom (0 :count 8) :place (aref *opll-regs* i))
+(defdevreg opll-reg rhythm #x0E :place (aref *opll-regs* #x0E)
+  ;; in rhythm mode a rising edge of bits 4..0 triggers BD(0), SD(1), TOM(2), TCY(3), HH(4)
+  :write ((let ((prev *opll-rhy-prev*))
+            (declare (type u8 prev))
+            (setq *opll-rhy-prev* v)
+            (when (/= (logand v #x20) 0)
+              (dotimes (k 5)
+                (let ((bit (ash 1 (- 4 k))))
+                  (declare (type u8 bit))
+                  (when (and (/= (logand v bit) 0) (= (logand prev bit) 0))
+                    (setf (aref *opll-rhy-env* k) 0
+                          (aref *opll-rhy-phase* k) 0))))))))
+(defdevreg opll-reg fnum-low (#x10 :count 9) :place (aref *opll-regs* (+ #x10 i)))
+(defdevreg opll-reg key (#x20 :count 9) :place (aref *opll-regs* (+ #x20 i))
+  :write ((let* ((old-on (logand old #x10))
+                 (new-on (logand v #x10))
+                 (s0 (ash i 1))
+                 (s1 (+ s0 1)))
+            (declare (type u32 old-on new-on s0 s1))
+            (cond
+              ((and (= old-on 0) (/= new-on 0))
+               ;; Key-On: start attack on modulator and carrier
+               (setf (aref *opll-phase* s0) 0
+                     (aref *opll-phase* s1) 0
+                     (aref *opll-eg-state* s0) 1
+                     (aref *opll-eg-state* s1) 1)
+               (when (>= (aref *opll-eg* s0) 512) (setf (aref *opll-eg* s0) 512))
+               (when (>= (aref *opll-eg* s1) 512) (setf (aref *opll-eg* s1) 512)))
+              ((and (/= old-on 0) (= new-on 0))
+               ;; Key-Off: move active slots to release
+               (when (/= (aref *opll-eg-state* s0) 0) (setf (aref *opll-eg-state* s0) 4))
+               (when (/= (aref *opll-eg-state* s1) 0) (setf (aref *opll-eg-state* s1) 4)))))))
+(defdevreg opll-reg instrument-volume (#x30 :count 9) :place (aref *opll-regs* (+ #x30 i)))
+(define-device-access opll-reg)
+
 (defun ym2413-write-data (val)
   (declare (type u8 val))
-  (let ((r *opll-addr*))
-    (declare (type u8 r))
-    (setq *opll-writes* (+ *opll-writes* 1))
-    (cond
-      ((<= r #x07)
-       (setf (aref *opll-regs* r) val))
-      ((= r #x0E)
-       (let ((prev *opll-rhy-prev*))
-         (declare (type u8 prev))
-         (setf (aref *opll-regs* r) val
-               *opll-rhy-prev* val)
-         ;; Rising edge on rhythm bits 4..0 triggers BD(0), SD(1), TOM(2), TCY(3), HH(4)
-         (when (/= (logand val #x20) 0)
-           (dotimes (k 5)
-             (let ((bit (ash 1 (- 4 k))))
-               (declare (type u8 bit))
-               (when (and (/= (logand val bit) 0) (= (logand prev bit) 0))
-                 (setf (aref *opll-rhy-env* k) 0
-                       (aref *opll-rhy-phase* k) 0)))))))
-      ((and (>= r #x10) (<= r #x18))
-       (setf (aref *opll-regs* r) val))
-      ((and (>= r #x20) (<= r #x28))
-       (let* ((ch (- r #x20))
-              (old-on (logand (aref *opll-regs* r) #x10))
-              (new-on (logand val #x10))
-              (s0 (ash ch 1))
-              (s1 (+ s0 1)))
-         (declare (type u32 ch old-on new-on s0 s1))
-         (setf (aref *opll-regs* r) val)
-         (cond
-           ((and (= old-on 0) (/= new-on 0))
-            ;; Key-On: start attack on modulator and carrier
-            (setf (aref *opll-phase* s0) 0
-                  (aref *opll-phase* s1) 0
-                  (aref *opll-eg-state* s0) 1
-                  (aref *opll-eg-state* s1) 1)
-            (when (>= (aref *opll-eg* s0) 512) (setf (aref *opll-eg* s0) 512))
-            (when (>= (aref *opll-eg* s1) 512) (setf (aref *opll-eg* s1) 512)))
-           ((and (/= old-on 0) (= new-on 0))
-            ;; Key-Off: move active slots to release
-            (when (/= (aref *opll-eg-state* s0) 0) (setf (aref *opll-eg-state* s0) 4))
-            (when (/= (aref *opll-eg-state* s1) 0) (setf (aref *opll-eg-state* s1) 4))))))
-      ((and (>= r #x30) (<= r #x38))
-       (setf (aref *opll-regs* r) val))))
+  (setq *opll-writes* (+ *opll-writes* 1))
+  (opll-reg-write *opll-addr* val)
   nil)
+
+;; the two ports: even the register's index, odd its data
+(defdevice opll-port :size 2 :width 8)
+(defdevreg opll-port address 0 :access :wo :keep 0 :write ((ym2413-write-addr v)))
+(defdevreg opll-port data    1 :access :wo :keep 0 :write ((ym2413-write-data v)))
+(define-device-access opll-port)
 
 (defun ym2413-write (port val)
   "2-port write interface: even port = register address, odd port = register data"
   (declare (type u32 port) (type u8 val))
-  (if (= (logand port 1) 0)
-      (ym2413-write-addr val)
-      (ym2413-write-data val))
+  (opll-port-write port val)
   nil)
 
 (defun opll-step-slot-eg (slot ar dr sl rr eg-type sus)
