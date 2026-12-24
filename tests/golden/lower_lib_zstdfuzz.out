@@ -1,0 +1,9 @@
+raw literals, predefined and RLE tables: 2017 unpacked, 4383 refused, then the frame itself ok
+raw literals, predefined tables, checksum: 743 unpacked, 6681 refused, then the frame itself ok
+Huffman literals in 1 stream, FSE tables, the first 120 bytes: 658 unpacked, 30062 refused, then the frame itself ok
+4 streams, predefined tables, the first 60 bytes: 591 unpacked, 14769 refused, then the frame itself ok
+RLE tables, then the same tables repeated: 2467 unpacked, 5469 refused, then the frame itself ok
+RLE literals, a tree of direct weights, then the tree again: 4742 unpacked, 19066 refused, then the frame itself ok
+a table whose accuracy log is 20: 51 unpacked, 6349 refused, then the frame itself ok
+ZBIC FSE sequence tables with -1 counts: 1499 unpacked, 6693 refused, then the frame itself ok
+all ok

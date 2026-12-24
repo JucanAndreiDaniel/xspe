@@ -209,9 +209,12 @@ xspe_lower_run(lower_lib_fxup lib_fxup ${lib_fxup})
 # The Zstandard decoder (src/lib/zstd.lisp) on frames of zstd 1.5.7 and frames written by hand (each frame's size
 # and SHA-256 held to its content's), XXH64 against xxh64sum's answers, and its refusals; evaluated and lowered
 # (both print the same)
-set(lib_zstd ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/zstd.lisp)
+set(lib_zstd_frames ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/zstdframes.lisp)
+set(lib_zstd ${lib_zstd_frames} ${CMAKE_CURRENT_LIST_DIR}/zstd.lisp)
 xspe_eval_test(lib_zstd ${lib_zstd} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
 xspe_lower_run(lower_lib_zstd lib_zstd ${lib_zstd})
+# The same decoder on 106240 damaged frames: each is unpacked or refused, and none traps. Lowered alone, for speed
+xspe_lower_run(lower_lib_zstdfuzz lib_zstdfuzz ${lib_zstd_frames} ${CMAKE_CURRENT_LIST_DIR}/zstdfuzz.lisp)
 # Children beside the program (src/lib/hosts.lisp, host-child-start and on): what two print at once, their ends, one that
 # is stopped with what it started, and one that does not start. Lowered alone: the reference has no children. On Windows
 # the shell is the one of a Git or an MSYS2 that is there
