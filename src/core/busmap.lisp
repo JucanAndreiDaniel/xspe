@@ -96,7 +96,7 @@
 ;;;;                    of access, the bus's word, so that no mask is ever cut
 ;;;;   :open BYTE       what the bus gives where no line answers, in every byte; a write there is lost
 ;;;;   :default (:read FORM :write FORM :peek FORM)   or this instead (a bus error), with A, BYTES, GIVEN and V; what the read
-;;;;                    gives has BYTES bytes and no more
+;;;;                    gives has BYTES bytes and no more: the evaluator stops at a wider value
 ;;;;   :stop FORM       between the halves of an access: when it holds the second is not made, and a read gives 0
 ;;;;   :access :ro      there are no writes (a program space)
 ;;;;   :peek (8 (16 FN) ...)   the peeks to make, PREFIX-PEEKn or FN. A peek has no effect; a device without :quiet or
@@ -604,7 +604,7 @@ functions that take the data lines: both halves are on the same ones"
   (defun bus-access-defun (name dir n body mask order &key (drop 0) lanes)
     "NAME: BODY with the address under MASK, without its bits DROP (GIVEN has them). With LANES its second argument is
 the 32 data lines, LINES, and V the access's part of them; without, LINES is V in its lanes and 0 beside it. In a map with
-:lanes t a write has a third, the MASK of the bits written"
+:lanes t a write has a third, the MASK of the bits written. DIR is :read, :write or :peek, or what gives no data: :rom-p, :flat"
     (let ((write (eq dir :write)) (masked (and *bus-masked* (eq dir :write))) (given (bus-named-in body '("GIVEN"))) (lines (and (not lanes) (bus-named-in body '("LINES")))))
       (when (and lines (not write)) (error "DEFBUSMAP: ~S: a form has LINES, and only a write has them" name))
       (flet ((masked (m) (if (= m #xFFFFFFFF) 'a `(logand a ,m))) (type () (bus-address-type (logandc2 mask drop))))
@@ -617,7 +617,8 @@ the 32 data lines, LINES, and V the access's part of them; without, LINES is V i
              (declare (type ,(type) a ,@(when given '(given))) (ignorable a ,@(when lanes '(v)))
                       ,@(when lanes `((type ,(bus-size-type n) v)))
                       ,@(when lines `((type ,(if (< n 32) 'u32 (bus-size-type n)) lines))))
-             ,body)
+             ;; ctil's evaluator stops at a value that is wider than the access, and a kit cuts it
+             ,(if (member dir '(:read :peek)) `(the ,(bus-size-type n) ,body) body))
            ,@(when write '(nil))))))
 
   (defun busmap-edges (prefix)
@@ -808,7 +809,7 @@ the 32 data lines, LINES, and V the access's part of them; without, LINES is V i
             (apply #'fetch-access fetch))
           (when rom-p
             (push (bus-access-defun
-                   rom-p :read 8
+                   rom-p :rom-p 8
                    (bus-tree (bus-segments (bus-lines-of all 8) space :read)
                              (lambda (s) (bus-chain-form (third s) :rom-p 8 order nil t nil nil)))
                    mask order)
@@ -816,7 +817,7 @@ the 32 data lines, LINES, and V the access's part of them; without, LINES is V i
           (when flat
             (unless (and (consp flat) (= (length flat) 2)) (error "DEFBUSMAP ~S: :flat ~S is not (FN MISS)" prefix flat))
             (push (bus-access-defun
-                   (first flat) :read 8
+                   (first flat) :flat 8
                    (bus-tree (bus-segments (bus-lines-of all 8) space :read)
                              (lambda (s) (bus-chain-form (third s) :flat 8 order nil t nil (second flat))))
                    mask order)

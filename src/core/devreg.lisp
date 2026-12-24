@@ -600,7 +600,8 @@ a function's macros may be expanded when it is first called)"
            ,(format nil "the word that ~(~A~) gives at OFF~:[~;, whose bits MASK are asked for~]" name (eq lanes :both))
            ,(typed (append sized (when (eq lanes :both) `((type ,word mask) (ignorable mask)))))
            ,(let ((read (device-dispatch device :read (list (device-rest-form device)))))
-              (if size `(ldb (byte (* 8 ,size) 0) ,read) read)))
+              ;; ctil's evaluator stops at a value that is wider than the word, and a kit cuts it
+              (if size `(ldb (byte (* 8 ,size) 0) ,read) `(the ,word ,read))))
          (defun ,writer (,@args off ,@(when size (list size)) word ,@(when lanes '(mask)))
            ,(format nil "WORD~:[~;, its bits MASK,~] written to ~(~A~) at OFF" lanes name)
            ,(typed `(,@sized (type ,@written)))

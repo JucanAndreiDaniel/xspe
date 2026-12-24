@@ -98,3 +98,5 @@
   defdevreg BOX OTHER: its rows from 52 leave a window of 40 bytes
 (defdevice box :size #x40)
   defdevice BOX: the package CORE has a device of this name already, of 64 bytes and with 12 registers of its own: the later one would take its place
+(progn (defdevice t8 :size 2 :width 8) (defdevreg t8 wide 0 :access :ro :read #x1FF) (define-device-access t8) (t8-read 0))
+  511 is not of declared type U8

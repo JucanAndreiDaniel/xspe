@@ -50,3 +50,4 @@
 (defdevreg box other (#x34 :count (2 2) :stride (4)))
 (defdevreg box other (#x34 :count (2 2) :stride (4 #x1000)))
 (defdevice box :size #x40)
+(progn (defdevice t8 :size 2 :width 8) (defdevreg t8 wide 0 :access :ro :read #x1FF) (define-device-access t8) (t8-read 0))
