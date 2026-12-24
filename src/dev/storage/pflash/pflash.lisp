@@ -97,31 +97,61 @@
   (setf (pflash-status f) (logior (pflash-status f) #x80))
   nil)
 
+;; what follows 20h, 28h and 60h: B is the second byte, C the command that waits for it
+(defcommands pflash-confirm
+  :width 8 :state (pflash f) :with ((c u32) (b u32))
+  :unknown ((dev-refuse f +rf-sequence+ "pflash: " (hex b 2) " after " (hex c 2)) (read-array f))
+  :doc "the second write of an erase or a lock")
+(definsn pflash-confirm confirm-d0 "11010000"
+  (setf (pflash-wcycle f) 0 (pflash-status f) (logior (pflash-status f) #x80)))
+(definsn pflash-confirm confirm-01 "00000001" (:when (= c #x60))
+  (setf (pflash-wcycle f) 0 (pflash-status f) (logior (pflash-status f) #x80)))
+(definsn pflash-confirm confirm-read-array "11111111"
+  (read-array f))
+(define-commands pflash-confirm :run pflash-confirm)
+
+;; the commands: B the byte, then, for some, a second write of V, SIZE bytes at OFF
+(defcommands pflash-command
+  :width 8 :state (pflash f) :with ((off u32) (size u32) (v u32)) :item b
+  :step (pflash-wcycle f) :word (pflash-cmd f) :answers u32
+  ;; the step is 1 where the byte is a command, more where it is a write that no command waits for
+  :unknown ((when (= (pflash-wcycle f) 1)
+              (dev-refuse f +rf-sequence+ "pflash: an unknown command " (hex (pflash-cmd f) 2)))
+            (read-array f)
+            0)
+  :doc "the Intel command set")
+
+(definsn pflash-command read-array "11111111" (read-array f) 0)
+(definsn pflash-command read-array-00 "00000000" (read-array f) 0)
+(definsn pflash-command read-array-f0 "11110000" (read-array f) 0)
+(definsn pflash-command clear-status "01010000" (setf (pflash-status f) 0) (read-array f) 0)
+(definsn pflash-command read-status "01110000" (setf (pflash-cmd f) #x70) 0)
+(definsn pflash-command device-id "10010000" (setf (pflash-cmd f) #x90) 0)
+(definsn pflash-command program "00010000"
+  (:then ((program f off size v) (setf (pflash-wcycle f) 0) 0))
+  0)
+(definsn pflash-command program-40 "01000000"
+  (:then ((program f off size v) (setf (pflash-wcycle f) 0) 0))
+  0)
+(definsn pflash-command block-erase "0010-000" (:doc "20h, 28h: the block is all ones at once")
+  (:then ((pflash-confirm f (pflash-cmd f) b b) 0))
+  (erase f off)
+  0)
+(definsn pflash-command lock "01100000" (:doc "block lock or unlock")
+  (:then ((pflash-confirm f (pflash-cmd f) b b) 0))
+  0)
+(definsn pflash-command cfi-query "10011000"
+  ;; FFh reads the array, anything else stays in the query
+  (:then ((if (= b #xFF) (read-array f) (setf (pflash-wcycle f) 1)) 0))
+  0)
+(definsn pflash-command write-to-buffer "11101000"
+  (dev-refuse f +rf-buffer+ "pflash: write to buffer (E8h) is not described")
+  (read-array f)
+  0)
+(define-commands pflash-command :take pflash-command)
+
 (defun pflash-write (f off size v)
   "SIZE bytes (1, 2, 4) written V at offset OFF: a command, or the data a command waits for"
   (declare (type pflash f) (type u32 off size v))
-  (let ((b (logand v #xFF)) (c (pflash-cmd f)))
-    (declare (type u32 b) (type u8 c))
-    (if (= (pflash-wcycle f) 0)
-        (cond ((or (= b #xFF) (= b 0) (= b #xF0)) (read-array f))
-              ((= b #x50) (setf (pflash-status f) 0) (read-array f))
-              ((or (= b #x70) (= b #x90)) (setf (pflash-cmd f) b))
-              ((or (= b #x10) (= b #x40) (= b #x60) (= b #x98))
-               (setf (pflash-cmd f) b (pflash-wcycle f) 1))
-              ((or (= b #x20) (= b #x28))
-               (erase f off)
-               (setf (pflash-cmd f) b (pflash-wcycle f) 1))
-              ((= b #xE8)
-               (dev-refuse f +rf-buffer+ "pflash: write to buffer (E8h) is not described")
-               (read-array f))
-              (t (dev-refuse f +rf-sequence+ "pflash: an unknown command " (hex b 2)) (read-array f)))
-        (cond ((or (= c #x10) (= c #x40)) (program f off size v) (setf (pflash-wcycle f) 0))
-              ((or (= c #x20) (= c #x28) (= c #x60))
-               (cond ((or (= b #xD0) (and (= c #x60) (= b 1)))
-                      (setf (pflash-wcycle f) 0 (pflash-status f) (logior (pflash-status f) #x80)))
-                     ((= b #xFF) (read-array f))
-                     (t (dev-refuse f +rf-sequence+ "pflash: " (hex b 2) " after " (hex c 2)) (read-array f))))
-              ;; out of the CFI query: FFh reads the array, anything else stays
-              ((= c #x98) (when (= b #xFF) (read-array f)))
-              (t (read-array f)))))
+  (pflash-command f off size v (logand v #xFF))
   nil)
