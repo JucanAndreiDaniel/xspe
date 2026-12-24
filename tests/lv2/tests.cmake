@@ -123,6 +123,7 @@ if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND TARGET ${XSP
             elseif(t STREQUAL "rsxio")
                 set(defs -I${PROJECT_SOURCE_DIR}/tools/ctil/resolute/window)
                 set(more -DMORE=window/lv2rsx.c)
+                set(want "rsx: timeout PUT=[0-9A-F]+ GET=[0-9A-F]+ REF=[0-9A-F]+ label=00000000 want=00000003 count=6\nrsx: fifo [0-9A-F]+\\.\\.[0-9A-F]+:( [0-9A-F]+)+\nrsxio: PASS")
             elseif(t STREQUAL "pads")
                 set(defs -UCTIL_INPUT_NONE)
             elseif(t MATCHES "^(port|sound|blocks|ahead)$")
@@ -196,7 +197,9 @@ if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND TARGET ${XSP
             set(lv2_screen_more ${XSPE_MC6847} ${XSPE_PIXEL_SEARCH} ${PROJECT_SOURCE_DIR}/src/core/grvwhole.lisp)
             set(lv2_screen_lisp ${XSPE_CORE} ${XSPE_MC6847} ${CMAKE_CURRENT_LIST_DIR}/screenhost.lisp)
             # lv2_path: vertex arrays, indices, constants, blending and depth, and whose colour a flat primitive has
-            foreach(t draw whole texture path screen)
+            # lv2_rsxhost: 3-step probe of lv2rsx_host_submit + hostdraw.lisp (init, clear+copy, one triangle+copy; #4676)
+            set(lv2_rsxhost_more ${XSPE_RSX_HOST})
+            foreach(t draw whole texture path screen rsxhost)
                 add_test(NAME lv2_${t}
                     COMMAND ${CMAKE_COMMAND} ${lv2_ctil} -DCTIL_OPTS=@${xspe_ctil_optdir}/lv2_${t}.rsp
                         -DCC=${CMAKE_C_COMPILER} -DLLD=${XSPE_LLD} -DSRC=${PROJECT_SOURCE_DIR}

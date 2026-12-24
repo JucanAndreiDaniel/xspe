@@ -22,6 +22,7 @@ uint32_t CTIL_N(host_rsx_vram_read32)(uint32_t off);
 void CTIL_N(host_rsx_io_write32)(uint32_t off, uint32_t val);
 uint32_t CTIL_N(host_rsx_io_read32)(uint32_t off);
 int32_t CTIL_N(host_rsx_submit)(uint32_t io_off, uint32_t count);
+uint32_t CTIL_N(host_rsx_flip_gen)(void);
 void CTIL_N(host_rsx_close)(void);
 
 #endif

@@ -35,6 +35,7 @@
 (defhost host-rsx-io-write32 ((off u32) (val u32)) nil nil)
 (defhost host-rsx-io-read32 ((off u32)) u32 0)
 (defhost host-rsx-submit ((io-off u32) (count u32)) s32 -1)
+(defhost host-rsx-flip-gen () u32 0)
 (defhost host-rsx-close () nil nil)
 
 ;;; ---- Constants & arena layout ---------------------------------------------------------------------
@@ -76,6 +77,7 @@
 
 (declaim (type u8 *rsxr-open* *rsxr-hw* *rsxr-inited*)
          (type u32 *rsxr-vram-base* *rsxr-vram-len* *rsxr-io-base* *rsxr-io-len*
+               *rsxr-flip-gen*
                *rsxr-fp-next* *rsxr-tex-next* *rsxr-sf-next* *rsxr-df-next*
                *rsxr-nprogs* *rsxr-ntex* *rsxr-draws* *rsxr-clears*
                *rsxr-fp-compiled* *rsxr-fp-hits* *rsxr-fp-refused* *rsxr-tex-uploads* *rsxr-tex-hits*)
@@ -111,6 +113,7 @@
 (defparameter *rsxr-vram-len* +rsxr-vram-size+)
 (defparameter *rsxr-io-base* 0)
 (defparameter *rsxr-io-len* +rsxr-io-size+)
+(defparameter *rsxr-flip-gen* 0)
 (defparameter *rsxr-fp-next* +rsxr-fp-base+)
 (defparameter *rsxr-tex-next* +rsxr-tex-base+)
 (defparameter *rsxr-sf-next* +rsxr-sf-base+)
@@ -747,9 +750,26 @@
     (declare (type u32 n))
     (when (/= (rsxr-submit n) 0)
       (rsxr-why +rsxr-r-submit+)
-      (setq *rsxr-open* 0)
       (return-from rsxr-open 0)))
-  (setq *rsxr-inited* 1)
+  (setq *rsxr-flip-gen* (host-rsx-flip-gen)
+        *rsxr-inited* 1)
+  1)
+
+(defun rsxr-ensure-ready ()
+  "Open the RSX presenter and re-emit initial 3D state after a display flip (src/isa/rsx/README.md) -> 1 or 0."
+  (when (= *rsxr-open* 0) (rsxr-open))
+  (when (= *rsxr-inited* 0) (return-from rsxr-ensure-ready 0))
+  (let ((g (host-rsx-flip-gen)))
+    (declare (type u32 g))
+    (when (/= g *rsxr-flip-gen*)
+      (isa.rsx:rsx-hd-reset-hw)
+      (let ((n (isa.rsx:rsx-hd-emit-init *rsxr-fifo* 0 +rsxr-dma-local+ +rsxr-dma-main+)))
+        (declare (type u32 n))
+        (when (/= (rsxr-submit n) 0)
+          (rsxr-why +rsxr-r-submit+)
+          (setq *rsxr-inited* 0)
+          (return-from rsxr-ensure-ready 0))
+        (setq *rsxr-flip-gen* g))))
   1)
 
 ;;; ---- Passthrough VP compilation via GRVRSX-VP-COMPILE (cached per varying count 0..10) ------------
@@ -1199,8 +1219,7 @@
 (defun present-sw-gpu-clear (gfx)
   "Handle PRESENT-SW-CLEAR directly on the RSX via RSX-HD-EMIT-CLEAR -> 1 if handled, 0 for CPU fallback."
   (declare (type gfx gfx))
-  (when (= *rsxr-open* 0) (rsxr-open))
-  (when (= *rsxr-inited* 0) (return-from present-sw-gpu-clear 0))
+  (when (= (rsxr-ensure-ready) 0) (return-from present-sw-gpu-clear 0))
   (let* ((aspects (gs clear aspects))
          (do-col (and (logbitp 0 aspects) (= (gs clear attachment) 0)))
          (do-z (logbitp 1 aspects))
@@ -1257,7 +1276,7 @@
 (defun present-sw-gpu-draw (gfx)
   "Draw assembled swraster triangles on the RSX via RSX-HD-EMIT-DRAW -> 1 if handled, 0 for CPU fallback."
   (declare (type gfx gfx) (ignorable gfx))
-  (when (= *rsxr-open* 0) (rsxr-open))
+  (rsxr-ensure-ready)
   (let ((why (rsxr-takeable)))
     (declare (type u32 why))
     (unless (= why #xFF)

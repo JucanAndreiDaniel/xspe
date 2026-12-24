@@ -66,6 +66,8 @@ int32_t CTIL_N(host_rsx_submit)(uint32_t io_off, uint32_t count)
 	return lv2rsx_host_submit((const uint32_t *)(uintptr_t)(rsx_io_addr + (io_off - rsx_io_off)), count);
 }
 
+uint32_t CTIL_N(host_rsx_flip_gen)(void) { return lv2rsx_host_flip_gen(); }
+
 void CTIL_N(host_rsx_close)(void) { rsx_ready = 0; }
 
 #else
@@ -80,6 +82,7 @@ uint32_t CTIL_N(host_rsx_vram_read32)(uint32_t off) { (void)off; return 0; }
 void CTIL_N(host_rsx_io_write32)(uint32_t off, uint32_t val) { (void)off; (void)val; }
 uint32_t CTIL_N(host_rsx_io_read32)(uint32_t off) { (void)off; return 0; }
 int32_t CTIL_N(host_rsx_submit)(uint32_t io_off, uint32_t count) { (void)io_off; (void)count; return -1; }
+uint32_t CTIL_N(host_rsx_flip_gen)(void) { return 0; }
 void CTIL_N(host_rsx_close)(void) {}
 
 #endif

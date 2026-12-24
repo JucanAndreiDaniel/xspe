@@ -29,6 +29,7 @@ int lv2win_flipped(void);
  * and FIFO submission on the same RSX context with a back-end semaphore wait */
 uint32_t lv2rsx_host_vram(uint32_t *offset_out, uint32_t *bytes_out);
 uint32_t lv2rsx_host_io(uint32_t *offset_out, uint32_t *bytes_out);
+uint32_t lv2rsx_host_flip_gen(void);
 int32_t lv2rsx_host_submit(const uint32_t *words, uint32_t count);
 
 #endif

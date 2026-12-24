@@ -27,9 +27,10 @@ enum {
 #define COMMAND(method) COMMAND_N(method, 1)
 #define JUMP(offset) (0x20000000u | (offset))
 enum {
+	SET_REFERENCE = 0x50,
 	SET_LABELS = 0x60, LABEL_OFFSET = 0x64, LABEL_ACQUIRE = 0x68, LABEL_WRITE = 0x6C,
 	SET_DRIVER = 0xE000, DRIVER_FLIP = 0xE920, DRIVER_QUEUE = 0xE940, /* + 4 x head */
-	LABELS = 0x66616661, DISPLAY = 0x56616661, DISPLAY_LABEL = 0x30,
+	LABELS = 0x66616661, LABELS_RW = 0x66606660, DISPLAY = 0x56616661, DISPLAY_LABEL = 0x30,
 	/* the scaled copy ([PSL1GHT] ppu/librsx/commands_impl.h, SetTransferScaleSurface; src/isa/rsx/xfer.lisp): its
 	   two classes with the memories they name, the surface written, the picture read */
 	SURFACE_CLASS = 0x6000, SURFACE_MEMORIES = 0x6184, SURFACE = 0x6300,
@@ -68,7 +69,7 @@ enum {
 enum { INFO_VERSION = 0, INFO_CHANNEL = 0x0C, INFO_HEADS = 0x10B8, INFO_HEAD_BYTES = 0x40, INFO_FLIP_FLAGS = 8 };
 
 static uint32_t context, info, control, io, slot, local_base, host_io_idx, host_fence;
-static uint32_t reports_base;
+static uint32_t reports_base, flip_gen;
 static int host_timed_out;
 
 /* main memory mapped for the RSX, at ADDRESS for the processor and at OFFSET for the RSX; the first is of the commands */
@@ -227,12 +228,75 @@ int lv2win_flip(uint32_t k)
 	__asm__ __volatile__("sync" : : : "memory");
 	*(volatile uint32_t *)(uintptr_t)control = next;
 	slot ^= 1;
+	flip_gen++;
 	return 0;
 }
 
 int lv2win_flipped(void)
 {
 	return (word(info + INFO_HEADS + HEAD * INFO_HEAD_BYTES + INFO_FLIP_FLAGS) & FLIP_DONE) != 0;
+}
+
+uint32_t lv2rsx_host_flip_gen(void)
+{
+	return flip_gen;
+}
+
+static void lv2rsx_dump_timeout(const char *why, uint32_t want_label, uint32_t count)
+{
+	const uint32_t put_v = word(control), get_v = word(control + 4), ref_v = word(control + 8);
+	const uint32_t lbl_v = reports_base ? word(reports_base + HOST_LABEL_OFF) : 0;
+	uint32_t i;
+	lv2_puts("rsx: ");
+	lv2_puts(why);
+	lv2_puts(" PUT=");
+	CTIL_N(host_write_hex)(put_v, 8);
+	lv2_puts(" GET=");
+	CTIL_N(host_write_hex)(get_v, 8);
+	lv2_puts(" REF=");
+	CTIL_N(host_write_hex)(ref_v, 8);
+	lv2_puts(" label=");
+	CTIL_N(host_write_hex)(lbl_v, 8);
+	lv2_puts(" want=");
+	CTIL_N(host_write_hex)(want_label, 8);
+	lv2_puts(" count=");
+	CTIL_N(host_write_udec)(count);
+	lv2_putc('\n');
+	if ((get_v & 3u) != 0)
+		return;
+	for (i = 0; i < areas; i++) {
+		if (get_v >= area[i].offset && get_v - area[i].offset + 4u <= area[i].bytes) {
+			const uint32_t rel = get_v - area[i].offset;
+			const uint32_t start = rel >= 32u ? rel - 32u : 0u;
+			uint32_t off;
+			lv2_puts("rsx: fifo ");
+			CTIL_N(host_write_hex)(area[i].offset + start, 8);
+			lv2_puts("..");
+			CTIL_N(host_write_hex)(get_v, 8);
+			lv2_putc(':');
+			for (off = start; off <= rel; off += 4u) {
+				lv2_putc(' ');
+				CTIL_N(host_write_hex)(word(area[i].address + off), 8);
+			}
+			lv2_putc('\n');
+			return;
+		}
+	}
+}
+
+/* Wait up to ~1 s for the RSX to reach PUT == GET and finish any queued flip (as tests/lv2/rsxprobe.h does). */
+static int lv2rsx_wait_idle(void)
+{
+	uint32_t waited;
+	for (waited = 0; waited < 256u; waited++)
+		if (word(control) == word(control + 4) && lv2win_flipped())
+			return 0;
+	for (waited = 0; waited < 5000u; waited++) {
+		if (word(control) == word(control + 4) && lv2win_flipped())
+			return 0;
+		LV2_SC(sys_timer_usleep, 200);
+	}
+	return -1;
 }
 
 uint32_t lv2rsx_host_vram(uint32_t *offset_out, uint32_t *bytes_out)
@@ -269,6 +333,11 @@ int32_t lv2rsx_host_submit(const uint32_t *words, uint32_t count)
 		return -2;
 	if (!io || !reports_base || count == 0 || count + 12 > HOST_FIFO_WORDS)
 		return -1;
+	if (lv2rsx_wait_idle() != 0) {
+		lv2rsx_dump_timeout("idle timeout", 0, count);
+		host_timed_out = 1;
+		return -2;
+	}
 	fence = ++host_fence;
 	if (!fence)
 		fence = ++host_fence;
@@ -277,26 +346,34 @@ int32_t lv2rsx_host_submit(const uint32_t *words, uint32_t count)
 	to = (volatile uint32_t *)(uintptr_t)(io + HOST_FIFO_BASE);
 	for (k = 0; k < count; k++)
 		to[k] = words[k];
-	/* Back-end semaphore release on label slot 4 (bind NV4097_SET_CONTEXT_DMA_SEMAPHORE = 0x01A4 first),
-	 * then jump to the next flip slot. NV4097_BACK_END_WRITE_SEMAPHORE_RELEASE (0x1D70) swaps bytes 0 and 2. */
+	/* Back-end semaphore release on label slot 4: NV4097_SET_CONTEXT_DMA_SEMAPHORE (0x01A4) takes
+	 * LABELS_RW (0x66606660), not NV406E's LABELS (0x66616661) ([PS3GCMSYS], tests/lv2/rsxcode.lisp).
+	 * NV4097_BACK_END_WRITE_SEMAPHORE_RELEASE (0x1D70) swaps bytes 0 and 2; NV406E_SET_REFERENCE (0x0050)
+	 * records PFIFO progress before jumping to the next flip slot. */
 	to[k++] = COMMAND(0x01A4);
-	to[k++] = LABELS;
+	to[k++] = LABELS_RW;
 	to[k++] = COMMAND(0x1D6C);
 	to[k++] = HOST_LABEL_OFF;
 	to[k++] = COMMAND(0x1D70);
 	to[k++] = ((fence & 0xFFu) << 16) | (fence & 0xFF00FF00u) | ((fence >> 16) & 0xFFu);
+	to[k++] = COMMAND(SET_REFERENCE);
+	to[k++] = fence;
 	to[k++] = JUMP(next);
 	slot_p = (volatile uint32_t *)(uintptr_t)(io + cur);
 	slot_p[0] = JUMP(HOST_FIFO_BASE);
 	__asm__ __volatile__("sync" : : : "memory");
 	*(volatile uint32_t *)(uintptr_t)control = next;
 	slot ^= 1;
-	for (waited = 0; waited < 500000u; waited++) {
-		if (*label_p == fence)
+	for (waited = 0; waited < 256u; waited++)
+		if (*label_p == fence && word(control + 4) == next)
 			return 0;
-		LV2_SC(sys_timer_usleep, 2);
+	for (waited = 0; waited < 5000u; waited++) {
+		if (*label_p == fence && word(control + 4) == next)
+			return 0;
+		LV2_SC(sys_timer_usleep, 200);
 	}
 	/* Latch the timeout so no later submit overwrites HOST_FIFO_BASE while the RSX may still read it (#4622). */
+	lv2rsx_dump_timeout("timeout", fence, count);
 	host_timed_out = 1;
 	return -2;
 }

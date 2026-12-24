@@ -81,7 +81,7 @@ static int64_t run(const uint32_t *words, uint32_t n, uint32_t count)
 }
 
 /* one step of RUN's */
-static int64_t tried(const char *name, const uint32_t *words, uint32_t n)
+static __attribute__((unused)) int64_t tried(const char *name, const uint32_t *words, uint32_t n)
 {
 	static uint32_t count = 0x1000;
 	int64_t r;
