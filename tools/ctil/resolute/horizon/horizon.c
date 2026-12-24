@@ -56,10 +56,13 @@ HZ_CONST(hbl-entry-size);
 HZ_CONST(hbl-key-end);
 HZ_CONST(hbl-key-override-heap);
 HZ_CONST(hbl-key-argv);
+HZ_CONST(hbl-key-process-handle);
 
 #define FSP_PATH_BYTES 0x301
 
 uint8_t *CTIL_N(mem);
+uint8_t *hz_code_source;
+uint32_t hz_process_handle;
 
 static uint32_t sd_fs; /* the SD card's IFileSystem, 0: none */
 static char self_dir[FSP_PATH_BYTES] = "/switch";
@@ -87,6 +90,11 @@ static uint64_t hz_usec(void)
 
 static __attribute__((noreturn)) void hz_end(int status)
 {
+	static int ending;
+#ifdef CTIL_HZ_CODE_MIB
+	if (!ending++)
+		hz_code_end();
+#endif
 	if (has_return)
 		hz_return(status);
 	for (;;)
@@ -136,7 +144,7 @@ static const char *con_dir(void) { return self_dir; }
 	} while (0)
 #include "connone.h"
 
-static void say_result(const char *what, uint32_t rc)
+void hz_say_result(const char *what, uint32_t rc)
 {
 	text_puts(CTIL_NAME ": ");
 	text_puts(what);
@@ -176,7 +184,7 @@ static int64_t hz_fs_result(uint32_t rc, const char *what, int32_t quiet)
 	    : rc == HZ_RC_FS_DIRECTORY_NOT_EMPTY ? CON_FS_ENOTEMPTY
 						 : CON_FS_EIO;
 	if (e != quiet)
-		say_result(what, rc);
+		hz_say_result(what, rc);
 	return e;
 }
 
@@ -392,7 +400,7 @@ static void sd_init(void)
 		rc = hz_fsp_open_sd(fsp, &sd_fs);
 	if (rc) {
 		sd_fs = 0;
-		say_result("the SD card (sm:, fsp-srv)", rc);
+		hz_say_result("the SD card (sm:, fsp-srv)", rc);
 	}
 	if (sm)
 		hz_session_close(sm);
@@ -483,21 +491,29 @@ static int config_entry(const void *config, uint32_t key, uint64_t value[2])
 
 static void mem_init(const void *config)
 {
-	uint64_t want = (CTIL_MEM_SIZE + HEAP_UNIT - 1) & ~(HEAP_UNIT - 1), v[2], at = 0;
+	uint64_t window = (CTIL_MEM_SIZE + HEAP_UNIT - 1) & ~(HEAP_UNIT - 1), want, v[2], at = 0;
 	uint32_t rc;
+#ifdef CTIL_HZ_CODE_MIB
+	want = (window + HZ_CODE_HEAP + HEAP_UNIT - 1) & ~(HEAP_UNIT - 1);
+	if (config_entry(config, HZ_HBL_KEY_PROCESS_HANDLE, v))
+		hz_process_handle = (uint32_t)v[0];
+#else
+	want = window;
+#endif
 	/* a loader that gives the program its heap has set it itself */
 	if (config_entry(config, HZ_HBL_KEY_OVERRIDE_HEAP, v)) {
-		if (v[1] < CTIL_MEM_SIZE)
-			hz_fatal("the loader's heap is smaller than guest memory's window", "mem_init");
+		if (v[1] < want)
+			hz_fatal("the loader's heap is smaller than guest memory's window and the code", "mem_init");
 		at = v[0];
 	} else {
 		rc = hz_svc_SetHeapSize(&at, want);
 		if (rc) {
-			say_result("the heap for guest memory", rc);
+			hz_say_result("the heap for guest memory", rc);
 			hz_fatal("Horizon gives no guest memory", "mem_init");
 		}
 	}
 	CTIL_N(mem) = (uint8_t *)(uintptr_t)at;
+	hz_code_source = CTIL_N(mem) + window;
 	memset(CTIL_N(mem), 0, (size_t)CTIL_MEM_SIZE);
 }
 

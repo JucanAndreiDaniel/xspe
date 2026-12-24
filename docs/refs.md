@@ -2583,7 +2583,8 @@ they belong to.
 - **[SWITCHBREW]** Switchbrew, https://switchbrew.org/wiki. For the Switch as
   a host (docs/nx-host.md, tools/ctil/resolute/horizon) the facts "Homebrew
   ABI", applet mode's memory, SetHeapSize's 2 MiB units and the result of a
-  reply that is none are from memory *(unverified)*, not from a dated read.
+  reply that is none, and the loader's ProcessHandle entry (key 10) and libnx's
+  JIT ways, are from memory *(unverified)*, not from a dated read.
   The pages
   "NSO", "NRO", "NPDM" and "SVC" as of 2026-12-02, "IPC Marshalling"
   and "Error codes" as of 2026-12-03, "Rtld" as of 2026-12-06, and "NRR"

@@ -52,6 +52,7 @@
 (defconstant hbl-key-argv 5)
 (defconstant hbl-key-syscall-hint 6)
 (defconstant hbl-key-applet-type 7)
+(defconstant hbl-key-process-handle 10)
 
 (defun hbl-put-entry (addr key flags val0 val1)
   (declare (type (unsigned-byte 64) addr val0 val1)
@@ -85,7 +86,11 @@
   (hbl-put-entry (+ +hbl-config-base+ #x18) hbl-key-argv 0 0 (+ +hbl-config-base+ #x200))
   (hbl-put-entry (+ +hbl-config-base+ #x30) hbl-key-syscall-hint 0 #xFFFFFFFFFFFFFFFF #xFFFFFFFFFFFFFFFF)
   (hbl-put-entry (+ +hbl-config-base+ #x48) hbl-key-applet-type 0 0 0)
-  (hbl-put-entry (+ +hbl-config-base+ #x60) hbl-key-end 0 0 0)
+  ;; the handle that MapProcessCodeMemory takes, which the loader gives a program that makes its own code
+  (let ((process (handle-new-kind handle-process 0)))
+    (declare (type (unsigned-byte 32) process))
+    (hbl-put-entry (+ +hbl-config-base+ #x60) hbl-key-process-handle 0 process 0))
+  (hbl-put-entry (+ +hbl-config-base+ #x78) hbl-key-end 0 0 0)
   (setf (aref *k-arg* 0) +hbl-config-base+
         *k-hbl* 1)
   nil)

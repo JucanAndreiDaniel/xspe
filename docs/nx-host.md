@@ -11,7 +11,7 @@ Nothing here ran on a console. The tests run the NRO in a PC kit of the `nx` mac
 
 ```sh
 cmake -S . -B build-hz -G Ninja -DCMAKE_C_COMPILER=clang -DXSPE_PLATFORM=horizon -DXSPE_MACHINE=subleq \
-    -DXSPE_GPU=sw -DXSPE_MACHINE_INTERP=ON
+    -DXSPE_GPU=sw
 cmake --build build-hz --target kit
 ```
 
@@ -43,6 +43,24 @@ buffer of a list other than X, A or B, an SVC value in two registers.
 `connone.h` (what a console's host has none of), `conscrn.h` (the screen over the window) and `mathcon.h`. A third
 console adds its primitives and includes these.
 
+## The recompiler's code
+
+Horizon lets no memory be writable and executable at once. `horizon/codehz.c` writes blocks into the heap and maps
+them as code with `svcMapProcessCodeMemory`, then `svcSetProcessMemoryPermission`. A write to a mapped part first
+unmaps it, which gives the bytes back. The region is `XSPE_HORIZON_CODE_MIB` (12 MiB), mapped in chunks of 256 KiB, so
+a new block costs the remap of the chunk or two that it lies in. The blocks, stubs, links and counters are
+`console/concode.h`, which LV2 uses too.
+
+The process handle is the loader's (the config entry `ProcessHandle`). With no handle the run ends and names
+`--interp`.
+
+Horizon gives no auxiliary vector, so the host's crypto instructions are not used.
+
+This is libnx's older JIT way *(unverified)*. The newer one, `svcCreateCodeMemory`, writes and runs through two
+mappings and needs no remap. The `nx` kit copies a view and does not keep two mappings coherent
+(`src/os/horizon/kernel/codemem.lisp`), so no test here could run it. Host threads will need it, or a lock: a remap
+takes the chunk from a thread that runs in it.
+
 ## What a run does
 
 - The program's folder is the NRO's, from the loader's argv (else `/switch`).
@@ -55,7 +73,7 @@ console adds its primitives and includes these.
 
 | Part | State |
 | --- | --- |
-| Recompiler | not built: no executable memory yet. Configure refuses without `XSPE_MACHINE_INTERP=ON`. The code memory SVCs need a process handle and a permission from the loader |
+| Recompiler | built for the guests that have an `a64` pair (`cmake/recpairs.cmake`). No speed was measured: the remap of a chunk for each block has a cost that only a console shows |
 | Host threads | not built: the guest's threads take turns on one |
 | Display, pads, sound | not built: `XSPE_WINDOW_HOST`, `XSPE_INPUT_HOST` and `XSPE_AUDIO_HOST` are `none` |
 | Raw GPU | none |
@@ -67,3 +85,5 @@ console adds its primitives and includes these.
 - The NRO's header, the self-relocation and the way back to the loader.
 - `tpidr_el0` as the thread pointer.
 - CMIF requests with no domain to `sm:` and `fsp-srv`.
+- The code memory calls, the loader's `ProcessHandle` entry and the cache maintenance. The `nx` kit keeps no
+  instruction cache, so a wrong flush cannot show there.

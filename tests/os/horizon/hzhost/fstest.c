@@ -1,5 +1,6 @@
 /* fstest.c - the horizon resolute's calls under a main of the test's own: the options, the guest's files with a save
- * made anew over the old one, renames, listings and host files. SPDX-License-Identifier: GPL-3.0-or-later
+ * made anew over the old one, renames, listings and host files, and the recompiler's code memory with blocks of the
+ * test's own. SPDX-License-Identifier: GPL-3.0-or-later
  *
  * A check that fails traps with its line.
  */
@@ -56,8 +57,46 @@ static int64_t stat_of(const char *name) { return CTIL_N(host_fs_stat)(NAME, put
 
 static int32_t entry(const char *dir, uint32_t i) { return CTIL_N(host_fs_dirent)(NAME, put(NAME, dir), i, BACK, 32); }
 
+#define NOP 0xD503201Fu
+#define RET 0xD65F03C0u
+#define MOVZ_W0(n) (0x52800000u | ((uint32_t)(n) << 5))
+
+/* a block that answers N */
+static uint32_t block(uint32_t n)
+{
+	const uint32_t code[2] = { MOVZ_W0(n), RET };
+	return CTIL_N(host_code_commit)((const uint8_t *)code, sizeof code);
+}
+
+/* code memory (codehz.c): blocks and stubs written while earlier ones stay, one across the chunks of the mapping,
+ * and the region used again */
+static void code(void)
+{
+	static uint32_t big[32768];
+	const uint32_t stub[2] = { MOVZ_W0(3), RET };
+	uint32_t a, b, c, i;
+	uint32_t (*s)(void);
+
+	a = block(41);
+	s = (uint32_t (*)(void))(uintptr_t)CTIL_N(host_code_stub)((const uint8_t *)stub, sizeof stub);
+	CHECK(CTIL_N(host_code_run)(a, NULL) == 41);
+	b = block(7);
+	CHECK(CTIL_N(host_code_run)(a, NULL) == 41 && CTIL_N(host_code_run)(b, NULL) == 7 && s() == 3);
+	for (i = 0; i < 32766; i++)
+		big[i] = NOP;
+	big[32766] = MOVZ_W0(9);
+	big[32767] = RET;
+	CHECK(CTIL_N(host_code_commit)((const uint8_t *)big, sizeof big) != 0xFFFFFFFFu);
+	c = CTIL_N(host_code_commit)((const uint8_t *)big, sizeof big);
+	CHECK(c < (1u << 18) && c + sizeof big > (1u << 18)); /* across two chunks */
+	CHECK(CTIL_N(host_code_run)(c, NULL) == 9 && CTIL_N(host_code_run)(b, NULL) == 7);
+	CTIL_N(host_code_reset)();
+	a = block(15);
+	CHECK(a == 0 && CTIL_N(host_code_run)(a, NULL) == 15 && s() == 3);
+}
+
 /* addresses kept in data: the program moved itself there (start.c) */
-static void (*volatile stored)(void) = CTIL_N(main);
+static uint32_t (*volatile stored)(uint32_t) = block;
 static const char *volatile words[2] = { "one", "two" };
 
 void CTIL_N(main)(void)
@@ -127,7 +166,8 @@ void CTIL_N(main)(void)
 		CHECK(CTIL_N(host_real_usec)() >= a + 2000);
 	}
 
-	CHECK(stored == CTIL_N(main) && !strcmp(words[1], "two"));
+	CHECK(stored == block && !strcmp(words[1], "two"));
+	code();
 
 	n = put(DATA, "fstest: all checks passed\n");
 	CTIL_N(host_write_bytes)(DATA, n);

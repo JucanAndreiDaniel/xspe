@@ -61,6 +61,13 @@
 
 (defconstant +pseudo-process+ #xFFFF8001)       ; the calling process
 
+(defconstant info-heap-base 4)                   ; GetInfo's ids of the address space's regions
+(defconstant info-heap-size 5)
+(defconstant info-alias-base 2)
+(defconstant info-alias-size 3)
+(defconstant info-aslr-base 12)
+(defconstant info-aslr-size 13)
+
 (defconstant handle-process 6)   ; the handle kind: the process (GetInfo 0xF0000001)
 (defconstant handle-reslimit 7)  ; the handle kind: the process's resource limit (GetInfo 9)
 (defconstant +local-region+ (+ +tls-base+ #x20000)) ; GetInfo 20's page: past the 256 TLS blocks
@@ -110,15 +117,16 @@
   (declare (type (unsigned-byte 32) id))
   (let ((total (info-process-total)) (used (vm-used)))
     (declare (type (unsigned-byte 64) total used))
-    (case id
-      (2 (aspace-alias-base))
-      (3 (aspace-alias-size))
-      (4 (aspace-heap-base))
-      (5 (aspace-heap-size))
+    (cond
+     ((= id info-alias-base) (aspace-alias-base))
+     ((= id info-alias-size) (aspace-alias-size))
+     ((= id info-heap-base) (aspace-heap-base))
+     ((= id info-heap-size) (aspace-heap-size))
+     ((= id info-aslr-base) (aspace-aslr-base))
+     ((= id info-aslr-size) (aspace-aslr-size))
+     (t (case id
       (6 total)
       (7 used)
-      (12 (aspace-aslr-base))
-      (13 (aspace-aslr-size))
       (14 (aspace-stack-base))
       (15 (aspace-stack-size))
       (16 *npdm-sysres*)
@@ -135,7 +143,7 @@
       (24 (let ((live (info-live-threads))) (if (< live +thread-limit+) (- +thread-limit+ live) 0)))
       (33 #x1000)
       (36 (aspace-aslr-size))
-      (t 0))))
+      (t 0))))))
 
 ;;; RandomEntropy (11): four words of the system's entropy, the subtype
 ;;; their index (0 to 3, else InvalidCombination), for no handle (0, else

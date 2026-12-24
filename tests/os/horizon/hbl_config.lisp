@@ -47,11 +47,17 @@
 (check-eq "entry3 val0" (wr64 (+ +hbl-config-base+ #x50)) 0)
 (check-eq "entry3 val1" (wr64 (+ +hbl-config-base+ #x58)) 0)
 
-;; Entry 4 (+0x60): EndOfList, key=0, val0=0, val1=0
-(check-eq "entry4 key" (wr32 (+ +hbl-config-base+ #x60)) 0)
+;; Entry 4 (+0x60): ProcessHandle, key=10, val0 a handle that names the process
+(check-eq "entry4 key" (wr32 (+ +hbl-config-base+ #x60)) 10)
 (check-eq "entry4 flags" (wr32 (+ +hbl-config-base+ #x64)) 0)
-(check-eq "entry4 val0" (wr64 (+ +hbl-config-base+ #x68)) 0)
+(check-eq "entry4 val0 names the process" (if (info-process-handle-p (wr64 (+ +hbl-config-base+ #x68))) 1 0) 1)
 (check-eq "entry4 val1" (wr64 (+ +hbl-config-base+ #x70)) 0)
+
+;; Entry 5 (+0x78): EndOfList, key=0, val0=0, val1=0
+(check-eq "entry5 key" (wr32 (+ +hbl-config-base+ #x78)) 0)
+(check-eq "entry5 flags" (wr32 (+ +hbl-config-base+ #x7C)) 0)
+(check-eq "entry5 val0" (wr64 (+ +hbl-config-base+ #x80)) 0)
+(check-eq "entry5 val1" (wr64 (+ +hbl-config-base+ #x88)) 0)
 
 ;; Test 2: NSO boot does NOT trigger hbl-config-setup
 (module-reset)

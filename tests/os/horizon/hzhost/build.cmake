@@ -18,15 +18,15 @@ xspe_hzgen_decls(decls ${TOP})
 list(JOIN decls "," decls)
 list(JOIN inputs "|" inputs)
 run(${CMAKE_COMMAND} -DCTIL=${CTIL} "-DINPUT=${inputs}"
-    "-DSETS=callers=${rt}/horizon/horizon.c,${rt}/horizon/hzsend.h|decls=${decls}" -DOUT=${OUT}/gen/hzsys.h
+    "-DSETS=callers=${rt}/horizon/horizon.c,${rt}/horizon/hzsend.h,${rt}/horizon/codehz.c|decls=${decls}" -DOUT=${OUT}/gen/hzsys.h
     -P ${TOP}/tools/isagen/buildgen.cmake)
 
 xspe_horizon_flags(cflags ldflags ${TOP} ${LD})
 set(defs -DCTIL_PREFIX=kit "-DCTIL_ENV_PREFIX=\"KIT_\"" -DCTIL_ONE_THREAD -DCTIL_WINDOW_NO_VULKAN
-    -DCTIL_MEM_WINDOW=16777216u "-DCTIL_AUDIO_HOST=\"none\"" -DCTIL_AUDIO_NONE -DCTIL_INPUT_NONE -DCTIL_FILE_HORIZON_FS)
+    -DCTIL_MEM_WINDOW=16777216u "-DCTIL_AUDIO_HOST=\"none\"" -DCTIL_AUDIO_NONE -DCTIL_INPUT_NONE -DCTIL_FILE_HORIZON_FS -DCTIL_HZ_CODE_MIB=1)
 set(incs -I${rt}/horizon -I${rt}/console -I${rt}/common -I${rt}/unix -I${rt}/screen -I${rt}/window -I${OUT}/gen -isystem ${rt}/common/inc)
 set(objs)
-foreach(src ${rt}/horizon/start.c ${rt}/horizon/horizon.c ${rt}/horizon/hzrt.c ${rt}/horizon/hzmath.c
+foreach(src ${rt}/horizon/start.c ${rt}/horizon/horizon.c ${rt}/horizon/hzrt.c ${rt}/horizon/hzmath.c ${rt}/horizon/codehz.c
         ${CMAKE_CURRENT_LIST_DIR}/fstest.c)
     get_filename_component(n ${src} NAME_WE)
     set(f)
