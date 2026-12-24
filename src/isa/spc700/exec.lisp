@@ -5,9 +5,8 @@
 
 ;;; ---- 6-Operation ALU Dispatch (OR/AND/EOR/CMP/ADC/SBC) ------------------------------------------
 
-(defun spc-alu-apply (cpu kind dst src)
+(defsemantics spc700 spc-alu-apply ((kind u8) (dst u8) (src u8))
   "apply ALU KIND (0=OR, 1=AND, 2=EOR, 3=CMP, 4=ADC, 5=SBC) to DST and SRC"
-  (declare (type spc700 cpu) (type u8 kind dst src))
   (case kind
     (0 (spc-or8  cpu dst src))
     (1 (spc-and8 cpu dst src))
@@ -531,8 +530,7 @@
 
 ;;; ---- Decoder & Executor -------------------------------------------------------------------------
 
-(defun spc700-illegal (cpu insn)
-  (declare (type spc700 cpu) (type (unsigned-byte 8) insn))
+(defsemantics spc700 spc700-illegal ((insn (unsigned-byte 8)))
   (setf (spc700-exc cpu) +exc-refused+
         (spc700-refused cpu) insn)
   nil)
