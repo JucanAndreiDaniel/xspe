@@ -85,10 +85,21 @@
 ;;;;     view, a copy of the range (the slave of the owner when the owner is
 ;;;;     mapped), at an address that must be free (InvalidCurrentMemory). An
 ;;;;     unmap (UnmapOwner 2, UnmapSlave 3) at another address than the
-;;;;     map's, InvalidCurrentMemory; then the view goes, the owner's bytes
-;;;;     back to the range. With copies, code written through the owner
-;;;;     after the slave is mapped does not reach the slave, as in ScarletNX
-;;;;     without its pool.
+;;;;     map's, InvalidCurrentMemory; then the view goes.
+;;;;
+;;;;     The console's owner and slave are the range's own pages under two
+;;;;     more addresses: a JIT writes through the owner and runs the slave
+;;;;     (Switchbrew "JIT services", libnx's jit.c; from memory,
+;;;;     unverified). With the
+;;;;     codemem-alias switch the object's pages are a backing block
+;;;;     (+CODEMEM-BASE+, one of CODEMEM-SLOT bytes for each object), a copy
+;;;;     of the range from CreateCodeMemory to the last close, and the two
+;;;;     views are second views of it (HOST-WMEM-ALIAS): the range is Locked
+;;;;     with no permission all that time, so no program sees the copy. A
+;;;;     range of more than CODEMEM-SLOT bytes is OutOfResource, a limit of
+;;;;     xspe. Without the switch (a host that cannot show a page twice) a
+;;;;     view is a copy of the range, written back at the owner's unmap, and
+;;;;     the first MapSlave says so.
 ;;;;
 ;;;; The tables (CV-MAX code views, CODEMEM-MAX code memories) are limits of
 ;;;; xspe: past one the call answers OutOfResource, and the log says so
@@ -133,12 +144,17 @@
 
 (defconstant cv-max 64)          ; the code views (MapProcessCodeMemory) at once
 (defconstant codemem-max 16)     ; the code memories at once
+(defconstant code-map-owner 0)    ; ControlCodeMemory's operations
+(defconstant code-map-slave 1)
+(defconstant code-unmap-owner 2)
+(defconstant code-unmap-slave 3)
+(defconstant codemem-slot #x8000000) ; the backing block of one code memory: 128 MiB
 (defconstant handle-codemem 8)   ; the handle kind: code memory INDEX
 (declaim (type (simple-array (unsigned-byte 64) (64)) *cv-dst* *cv-src* *cv-size*)
          (type (simple-array (unsigned-byte 64) (16)) *cm-addr* *cm-size* *cm-owner* *cm-slave*)
          (type (simple-array (unsigned-byte 32) (16)) *cm-refs*)
          (type (unsigned-byte 32) *cv-cut-a* *cv-cut-b*)
-         (type (unsigned-byte 8) *cv-said* *cm-said*))
+         (type (unsigned-byte 8) *cv-said* *cm-said* *cm-copy-said*))
 (defparameter *cv-dst* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *cv-src* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *cv-size* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)) ; 0: a free entry
@@ -151,6 +167,7 @@
 (defparameter *cm-refs* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *cv-said* 0)       ; 1 once the log says that the table of code views is full
 (defparameter *cm-said* 0)       ; 1 once the log says that the table of code memories is full
+(defparameter *cm-copy-said* 0)
 
 (defconstant pmv-max 32)
 (declaim (type (simple-array (unsigned-byte 64) (32)) *pmv-dst* *pmv-src* *pmv-size*))
@@ -463,6 +480,24 @@
 
 ;;; ---- code memory -------------------------------------------------------------------------------
 
+(defun codemem-backing (m)
+  "the backing block of code memory M, with the codemem-alias switch"
+  (declare (type (unsigned-byte 32) m))
+  (+ +codemem-base+ (* m codemem-slot)))
+
+(defun codemem-view (m at src size state perm)
+  "the owner's or the slave's view of code memory M at AT: a second view of its backing block, or (no switch) a copy
+   of SRC -> the result"
+  (declare (type (unsigned-byte 32) m state perm) (type (unsigned-byte 64) at src size))
+  (build-case (:codemem-alias (vm-alias at (codemem-backing m) size state perm))
+              (t (vm-view at src size state perm))))
+
+(defun codemem-unview (m at size owner)
+  "M's view at AT goes; a copy of the owner's (OWNER) is written back to the range -> the result"
+  (declare (type (unsigned-byte 32) m owner) (type (unsigned-byte 64) at size))
+  (build-case (:codemem-alias (vm-unalias at size))
+              (t (vm-unview at size (if (= owner 1) (aref *cm-addr* m) 0)))))
+
 (defun codemem-unref (m)
   "one reference to code memory M goes: with the last, its owner and slave go (the owner's bytes back to its
    range), the slave's code gone, and its range is RW with no attribute again (kcodemem_destroy)"
@@ -472,10 +507,11 @@
     (when (= (aref *cm-refs* m) 0)
       (let ((a (aref *cm-addr* m)) (n (aref *cm-size* m)))
         (declare (type (unsigned-byte 64) a n))
-        (unless (= (aref *cm-owner* m) 0) (vm-unview (aref *cm-owner* m) n a))
+        (unless (= (aref *cm-owner* m) 0) (codemem-unview m (aref *cm-owner* m) n 1))
         (unless (= (aref *cm-slave* m) 0)
-          (vm-unview (aref *cm-slave* m) n 0)
+          (codemem-unview m (aref *cm-slave* m) n 0)
           (os-code-gone (aref *cm-slave* m) n))
+        (build-case (:codemem-alias (vm-copy (codemem-backing m) a n)) (t nil))
         (setf (aref *cm-owner* m) 0 (aref *cm-slave* m) 0)
         (vm-change a n (logior vm-set-perm vm-set-attr) 0 perm-rw ma-locked 0))))
   nil)
@@ -491,12 +527,13 @@
           (t
            (let ((m (dotimes (i codemem-max codemem-max) (when (= (aref *cm-refs* i) 0) (return i)))))
              (declare (type (unsigned-byte 32) m))
-             (if (= m codemem-max)
+             (if (or (= m codemem-max) (build-case (:codemem-alias (> size codemem-slot)) (t nil)))
                  (progn
                    (when (= *cm-said* 0)
                      (setq *cm-said* 1)
                      (say 0 "nx: CreateCodeMemory: all " (udec codemem-max)
-                          " code memories are in use (a limit of xspe, not of the console): OutOfResource"))
+                          " code memories are in use, or one of more than " (hex codemem-slot 8)
+                          " bytes (limits of xspe, not of the console): OutOfResource"))
                    rc-out-of-resource)
                  (let ((h (handle-new-kind handle-codemem m)))
                    (declare (type (unsigned-byte 32) h))
@@ -506,12 +543,13 @@
                              0)
                           (handle-close h)
                           rc-out-of-resource)
-                         (t (setf (aref *cm-addr* m) address (aref *cm-size* m) size (aref *cm-owner* m) 0
+                         (t (build-case (:codemem-alias (vm-copy address (codemem-backing m) size)) (t nil))
+                            (setf (aref *cm-addr* m) address (aref *cm-size* m) size (aref *cm-owner* m) 0
                                   (aref *cm-slave* m) 0 (aref *cm-refs* m) 1)
                             (setq out-handle h)
                             rc-ok)))))))))
 
-;; svcControlCodeMemory: 0 MapOwner (RW), 1 MapSlave (R or RX), 2 UnmapOwner, 3 UnmapSlave
+;; svcControlCodeMemory: MapOwner (RW), MapSlave (R or RX), UnmapOwner, UnmapSlave (CODE-MAP-OWNER and on)
 (defsvc control-code-memory
   (let ((m (handle-object code-memory-handle handle-codemem)))
     (declare (type (unsigned-byte 32) m))
@@ -521,24 +559,29 @@
                (at (if (= slave 1) (aref *cm-slave* m) (aref *cm-owner* m))))
           (declare (type (unsigned-byte 32) r slave) (type (unsigned-byte 64) at))
           (cond ((/= r rc-ok) r)
-                ((> operation 3) rc-invalid-enum-value)
-                ((and (= operation 0) (/= perm perm-rw)) rc-invalid-new-memory-permission)
-                ((and (= operation 1) (/= perm perm-r) (/= perm perm-rx)) rc-invalid-new-memory-permission)
-                ((and (>= operation 2) (/= perm perm-none)) rc-invalid-new-memory-permission)
+                ((> operation code-unmap-slave) rc-invalid-enum-value)
+                ((and (= operation code-map-owner) (/= perm perm-rw)) rc-invalid-new-memory-permission)
+                ((and (= operation code-map-slave) (/= perm perm-r) (/= perm perm-rx)) rc-invalid-new-memory-permission)
+                ((and (>= operation code-unmap-owner) (/= perm perm-none)) rc-invalid-new-memory-permission)
                 ((not (cm-can-contain address size)) rc-invalid-memory-region)
                 ((/= size (aref *cm-size* m)) rc-invalid-size)
-                ((< operation 2)
+                ((< operation code-unmap-owner)
                  (if (/= at 0)
                      rc-invalid-state
                      (let* ((src (if (and (= slave 1) (/= (aref *cm-owner* m) 0)) (aref *cm-owner* m) (aref *cm-addr* m)))
-                            (v (vm-view address src size (if (= slave 1) ms-code-out ms-gen-code) perm)))
+                            (v (codemem-view m address src size (if (= slave 1) ms-code-out ms-gen-code) perm)))
                        (declare (type (unsigned-byte 64) src) (type (unsigned-byte 32) v))
+                       (build-case (:codemem-alias nil)
+                                   (t (when (and (= slave 1) (= *cm-copy-said* 0))
+                                        (setq *cm-copy-said* 1)
+                                        (say 0 "nx: this build's views of code memory are copies (codemem-alias is off): "
+                                             "code written through the owner does not reach the slave"))))
                        (when (= v rc-ok)
                          (if (= slave 1) (setf (aref *cm-slave* m) address) (setf (aref *cm-owner* m) address)))
                        v)))
                 ((/= at address) rc-invalid-current-memory)
                 (t
-                 (let ((v (vm-unview address size (if (= operation 2) (aref *cm-addr* m) 0))))
+                 (let ((v (codemem-unview m address size (if (= operation code-unmap-owner) 1 0))))
                    (declare (type (unsigned-byte 32) v))
                    (when (= v rc-ok)
                      (if (= slave 1)

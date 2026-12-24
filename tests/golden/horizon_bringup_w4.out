@@ -4,6 +4,7 @@ svc CreateCodeMemory on uncached source rc       54273
 svc SetMemoryAttribute clear uncached rc         0
 svc CreateCodeMemory rc                          0
 svc ControlCodeMemory MapToOwner rc              0
+nx: this build's views of code memory are copies (codemem-alias is off): code written through the owner does not reach the slave
 svc ControlCodeMemory MapToSlave rc              0
 svc SetProcessMemoryPermission(X=4) rc           55297
 svc SetProcessMemoryPermission(W=2) rc           55297

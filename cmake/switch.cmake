@@ -949,6 +949,18 @@ if(XSPE_ON_WINDOWS AND XSPE_SHM_ALIAS)
     message(FATAL_ERROR "XSPE_SHM_ALIAS=ON (${XSPE_SWITCH_FROM_shm-alias}): the win32 resolute does not "
         "implement 4 KiB wide memory aliasing (VirtualAlloc 64 KiB granularity); -DXSPE_SHM_ALIAS=OFF")
 endif()
+# code memory's owner and slave are the source's pages under two more addresses (src/os/horizon/kernel/codemem.lisp):
+# the machine's meaning, in every mode, wherever the host can show a page twice (the unix resolute on 4 KiB pages)
+if(xspe_shm_alias_hle AND NOT XSPE_PLATFORM MATCHES "^(dos|lv2|horizon)$")
+    set(xspe_codemem_alias ON)
+else()
+    set(xspe_codemem_alias OFF)
+endif()
+xspe_switch(codemem-alias VAR XSPE_CODEMEM_ALIAS DEFAULT ${xspe_codemem_alias}
+    DOC "code memory's owner and slave are second views of the same pages (svcControlCodeMemory); off, copies")
+if(XSPE_CODEMEM_ALIAS AND NOT xspe_codemem_alias)
+    message(FATAL_ERROR "XSPE_CODEMEM_ALIAS=ON: this host cannot show a page twice; -DXSPE_CODEMEM_ALIAS=OFF")
+endif()
 xspe_switch(gpu-thread VAR XSPE_GPU_THREAD HLE ON MLE OFF LLE OFF
     DOC "the Switch's GPU channels run on a GPU thread of their own (src/os/horizon/service/nvdrv.lisp); off, at a submission, a CPU syncpoint increment and the services tick")
 xspe_switch(nv-short-wait VAR XSPE_NV_SHORT_WAIT HLE ON MLE OFF LLE OFF

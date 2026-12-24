@@ -1023,7 +1023,7 @@ void CTIL_N(host_wmem_reserve)(uint8_t bits);
  * the pages at from until host_wmem_unalias, which gives to pages of its own again, zeroed. Each argument is on
  * a 4 KiB page. On 4 KiB hosts the pages at from become one memory with no file behind it, mapped at both places
  * (at most CTIL_WMEM_ALIASES ranges); on larger host pages a 4 KiB software page table tracks aliased pages directly */
-#define CTIL_WMEM_ALIASES 16
+#define CTIL_WMEM_ALIASES 32
 void CTIL_N(host_wmem_alias)(uint64_t to, uint64_t from, uint64_t size);
 void CTIL_N(host_wmem_unalias)(uint64_t to, uint64_t size);
 /* the size bytes at to become zero (src/core/mem.lisp, HOST-WMEM-ZERO): the whole host pages are pages of their

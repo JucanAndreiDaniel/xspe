@@ -453,6 +453,9 @@ endif()
 # and the resource limit's values
 xspe_eval_test(horizon_vmem ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}
     ${hz_t}/vmem.lisp)
+# code memory's two views as one memory (the codemem-alias switch)
+xspe_eval_test(horizon_codemem_alias ${XSPE_CORE} ${hz_t}/aliasbld.lisp ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc}
+    ${hz_kernel_ipc} ${hz_t}/codealias.lisp)
 # fsp-srv and its storage (src/os/horizon/service/fsp.lisp, src/os/horizon/fs): a
 # synthetic RomFS and save folder, through IStorage, IFileSystem, IFile and IDirectory
 xspe_eval_test(horizon_fs ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}

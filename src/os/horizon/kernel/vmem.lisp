@@ -641,6 +641,20 @@
         ((= (vm-change dst size 7 state perm ma-all 0) 0) rc-out-of-resource)
         (t (vm-copy src dst size) rc-ok)))
 
+;; as VM-VIEW, but DST is the same pages as SRC from now on (HOST-WMEM-ALIAS): a write at either shows at both
+(defun vm-alias (dst src size state perm)
+  (declare (type (unsigned-byte 64) dst src size) (type (unsigned-byte 32) state perm))
+  (cond ((not (vm-range-ok dst size ms-free 0 perm-any 0 0)) rc-invalid-current-memory)
+        ((= (vm-change dst size 7 state perm ma-all 0) 0) rc-out-of-resource)
+        (t (host-wmem-alias dst src size) rc-ok)))
+
+;; VM-ALIAS's view goes: DST is free and reads as zero, SRC keeps its bytes -> the result
+(defun vm-unalias (dst size)
+  (declare (type (unsigned-byte 64) dst size))
+  (if (= (vm-change dst size 7 ms-free perm-none ma-all 0) 0)
+      rc-out-of-resource
+      (progn (host-wmem-unalias dst size) rc-ok)))
+
 ;; the view at [DST, DST + SIZE) goes: its bytes to BACK first (0: nowhere), then DST is free and reads as zero
 ;; (mem.c's mem_alias_unmap) -> the result
 (defun vm-unview (dst size back)

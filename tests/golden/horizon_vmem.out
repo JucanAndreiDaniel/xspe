@@ -200,6 +200,7 @@ MapOwner: 0
   the owner: GeneratedCode RW: 0 4000000000 2000 14 0 3
   its first word: 44444444
 MapOwner again: FA01
+nx: this build's views of code memory are copies (codemem-alias is off): code written through the owner does not reach the slave
 MapSlave RX: 0
   the slave: CodeOut RX: 0 4000100000 2000 15 0 5
   its first word, the owner's: 55555555

@@ -1,0 +1,17 @@
+4 MiB of heap: 0 1100000000
+CreateCodeMemory of 2 heap pages: 0
+MapOwner: 0
+  the range's last word at the owner's: 44444444
+MapSlave RX: 0
+  written through the owner after the slave's map: 66666666
+UnmapOwner: 0
+  the owner's place free and empty: (0 0 0) 0
+  the slave shows it still: 66666666
+MapOwner again: 0
+  written through the second owner: 55555555
+the handle closed: both views go: 0
+  the slave's place free: 0 0 0
+  the range's first and last words, written through the owners: 55555555 66666666
+  the heap one block again: 0 1100000000 400000 5 0 3
+0 wrong
+[exit 0]
