@@ -1,6 +1,5 @@
 ;;;; latte.lisp - Latte / Hollywood MMIO, tri-core IPC mailboxes and GX2 display controller registers.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; Covers the hardware registers observed by Espresso code and Cafe OS HLE:
 ;;;;   - 0D800000h (and 0D000000h mirror): Hollywood/Latte system registers:
@@ -99,103 +98,49 @@
           (aref *lt-intsr* core) (logior (aref *lt-intsr* core) (ash 1 30))))
   nil)
 
-(defun hollywood-read32 (off)
-  "Read 32-bit Hollywood/Latte system register at offset OFF from 0D800000h/0D000000h."
-  (declare (type u32 off))
-  (let ((a (logand off #xFFFF)))
-    (declare (type u32 a))
-    (cond ((= a #x0010) (wrap 32 (ash (ppu-timebase) -5)))
-          ((= a #x0030) (aref *lt-intsr* 0))
-          ((= a #x0034) (aref *lt-intmr* 0))
-          ((= a #x0038) (aref *lt-intsr* 1))
-          ((= a #x003C) (aref *lt-intmr* 1))
-          ((= a #x0040) (aref *lt-intsr* 2))
-          ((= a #x0044) (aref *lt-intmr* 2))
-          ((= a #x0214) #x00000021)
-          ((= a #x05A0) #xCAFE0021)
-          ((and (>= a #x0400) (< a #x0430))
-           (let ((core (ash (- a #x0400) -4))
-                 (reg (logand (- a #x0400) #xF)))
-             (declare (type u32 core reg))
-             (case reg
-               (#x0 (aref *ipc-ppc-msg* core))
-               (#x4 (aref *ipc-ppc-ctrl* core))
-               (#x8 (aref *ipc-arm-msg* core))
-               (#xC (aref *ipc-arm-ctrl* core))
-               (t 0))))
-          (t 0))))
+;; Hollywood/Latte system registers; both address windows are the same registers
+(defdevice hollywood :size #x10000 :aligned t)
+(defdevreg hollywood timer (#x010) :access :ro :read (wrap 32 (ash (ppu-timebase) -5)))
+(defdevreg hollywood intsr (#x030 :count 3 :stride 8) :place (aref *lt-intsr* i) :fields ((causes 0 32 :w1c)))
+(defdevreg hollywood intmr (#x034 :count 3 :stride 8) :place (aref *lt-intmr* i))
+(defdevreg hollywood version #x214 :access :ro :read #x00000021)
+(defdevreg hollywood ipc-ppc-msg  (#x400 :count 3 :stride #x10) :place (aref *ipc-ppc-msg* i))
+;; X1 (bit 0) sends to IOSU; a 1 written to an acknowledge bit (1, 2) clears it
+(defdevreg hollywood ipc-ppc-ctrl (#x404 :count 3 :stride #x10) :place (aref *ipc-ppc-ctrl* i) :access :ro
+  :write ((setf (aref *ipc-ppc-ctrl* i)
+                (logior (logandc2 (aref *ipc-ppc-ctrl* i) (logand v #x06))
+                        (logand v #x39)))
+          (when (/= (logand v 1) 0) (ipc-service-core i))))
+(defdevreg hollywood ipc-arm-msg  (#x408 :count 3 :stride #x10) :place (aref *ipc-arm-msg* i))
+(defdevreg hollywood ipc-arm-ctrl (#x40C :count 3 :stride #x10) :place (aref *ipc-arm-ctrl* i))
+(defdevreg hollywood chip-rev-id #x5A0 :access :ro :read #xCAFE0021)
+(define-device-access hollywood :read hollywood-read32 :write hollywood-write32)
 
-(defun hollywood-write32 (off v)
-  "Write 32-bit Hollywood/Latte system register at offset OFF from 0D800000h/0D000000h."
-  (declare (type u32 off v))
-  (let ((a (logand off #xFFFF)))
-    (declare (type u32 a))
-    (cond ((= a #x0030) (setf (aref *lt-intsr* 0) (logandc2 (aref *lt-intsr* 0) v)))
-          ((= a #x0034) (setf (aref *lt-intmr* 0) v))
-          ((= a #x0038) (setf (aref *lt-intsr* 1) (logandc2 (aref *lt-intsr* 1) v)))
-          ((= a #x003C) (setf (aref *lt-intmr* 1) v))
-          ((= a #x0040) (setf (aref *lt-intsr* 2) (logandc2 (aref *lt-intsr* 2) v)))
-          ((= a #x0044) (setf (aref *lt-intmr* 2) v))
-          ((and (>= a #x0400) (< a #x0430))
-           (let ((core (ash (- a #x0400) -4))
-                 (reg (logand (- a #x0400) #xF)))
-             (declare (type u32 core reg))
-             (case reg
-               (#x0 (setf (aref *ipc-ppc-msg* core) v))
-               (#x4
-                ;; Clear ack bits written as 1 (bits 1, 2); trigger IOSU stub if bit 0 (X1) set
-                (setf (aref *ipc-ppc-ctrl* core)
-                      (logior (logandc2 (aref *ipc-ppc-ctrl* core) (logand v #x06))
-                              (logand v #x39)))
-                (when (/= (logand v 1) 0)
-                  (ipc-service-core core)))
-               (#x8 (setf (aref *ipc-arm-msg* core) v))
-               (#xC (setf (aref *ipc-arm-ctrl* core) v)))))))
-  nil)
-
-(defun latte-read32 (off)
-  "Read 32-bit Latte GPU / display controller register at offset OFF from 0C200000h."
-  (declare (type u32 off))
-  (let ((a (logand off #xFFFF)))
-    (declare (type u32 a))
-    (case a
-      (#x6100 *tv-enabled*)
-      (#x6104 *tv-fb-fmt*)
-      (#x6110 *tv-fb-addr*)
-      (#x6120 *tv-fb-stride*)
-      (#x6134 *tv-fb-w*)
-      (#x6138 *tv-fb-h*)
-      (#x6900 *drc-enabled*)
-      (#x6910 *drc-fb-addr*)
-      (#x6920 *drc-fb-stride*)
-      (#x6934 *drc-fb-w*)
-      (#x6938 *drc-fb-h*)
-      (#x8000 *cp-rb-base*)
-      (#x8004 *cp-rb-cntl*)
-      (#x8010 *cp-rb-rptr*)
-      (#x8014 *cp-rb-wptr*)
-      (#x8040 *vbl-count*)
-      (t 0))))
-
-(defun latte-write32 (off v)
-  "Write 32-bit Latte GPU / display controller register at offset OFF from 0C200000h."
-  (declare (type u32 off v))
-  (let ((a (logand off #xFFFF)))
-    (declare (type u32 a))
-    (case a
-      (#x6100 (setq *tv-enabled* (if (/= (logand v 1) 0) 1 0)))
-      (#x6104 (setq *tv-fb-fmt* (logand v 3)))
-      (#x6110 (setq *tv-fb-addr* v))
-      (#x6120 (when (> v 0) (setq *tv-fb-stride* (min v 1920))))
-      (#x6134 (when (> v 0) (setq *tv-fb-w* (min v 1920))))
-      (#x6138 (when (> v 0) (setq *tv-fb-h* (min v 1080))))
-      (#x6900 (setq *drc-enabled* (if (/= (logand v 1) 0) 1 0)))
-      (#x6910 (setq *drc-fb-addr* v))
-      (#x6920 (when (> v 0) (setq *drc-fb-stride* (min v 1280))))
-      (#x6934 (when (> v 0) (setq *drc-fb-w* (min v 1280))))
-      (#x6938 (when (> v 0) (setq *drc-fb-h* (min v 720))))
-      (#x8000 (setq *cp-rb-base* v))
-      (#x8004 (setq *cp-rb-cntl* v))
-      (#x8010 (setq *cp-rb-rptr* v))
-      (#x8014 (setq *cp-rb-wptr* v *cp-rb-rptr* v))))
-  nil)
+;; Latte GPU: the two display controllers, the CP's ring and the blank counter
+(defdevice latte :size #x10000 :aligned t)
+(defdevreg latte d1grph-enable #x6100 :place *tv-enabled* :access :ro
+  :write ((setq *tv-enabled* (if (/= (logand v 1) 0) 1 0))))
+(defdevreg latte d1grph-control #x6104 :place *tv-fb-fmt* :access :ro :write ((setq *tv-fb-fmt* (logand v 3))))
+(defdevreg latte d1grph-surface #x6110 :place *tv-fb-addr*)
+(defdevreg latte d1grph-pitch #x6120 :place *tv-fb-stride* :access :ro
+  :write ((when (> v 0) (setq *tv-fb-stride* (min v 1920)))))
+(defdevreg latte d1grph-x-end #x6134 :place *tv-fb-w* :access :ro
+  :write ((when (> v 0) (setq *tv-fb-w* (min v 1920)))))
+(defdevreg latte d1grph-y-end #x6138 :place *tv-fb-h* :access :ro
+  :write ((when (> v 0) (setq *tv-fb-h* (min v 1080)))))
+(defdevreg latte d2grph-enable #x6900 :place *drc-enabled* :access :ro
+  :write ((setq *drc-enabled* (if (/= (logand v 1) 0) 1 0))))
+(defdevreg latte d2grph-surface #x6910 :place *drc-fb-addr*)
+(defdevreg latte d2grph-pitch #x6920 :place *drc-fb-stride* :access :ro
+  :write ((when (> v 0) (setq *drc-fb-stride* (min v 1280)))))
+(defdevreg latte d2grph-x-end #x6934 :place *drc-fb-w* :access :ro
+  :write ((when (> v 0) (setq *drc-fb-w* (min v 1280)))))
+(defdevreg latte d2grph-y-end #x6938 :place *drc-fb-h* :access :ro
+  :write ((when (> v 0) (setq *drc-fb-h* (min v 720)))))
+(defdevreg latte cp-rb-base #x8000 :place *cp-rb-base*)
+(defdevreg latte cp-rb-cntl #x8004 :place *cp-rb-cntl*)
+(defdevreg latte cp-rb-rptr #x8010 :place *cp-rb-rptr*)
+;; the ring is drained as it is written
+(defdevreg latte cp-rb-wptr #x8014 :place *cp-rb-wptr* :access :ro :write ((setq *cp-rb-wptr* v *cp-rb-rptr* v)))
+(defdevreg latte vbl-count  #x8040 :place *vbl-count* :access :ro)
+(define-device-access latte :read latte-read32 :write latte-write32)
