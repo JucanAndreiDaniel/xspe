@@ -121,6 +121,27 @@ CASES += [
     ('a state that only its caller knows', rare, rare_new.replace('(toy-put cpu n 5)', '(toy-put cpu n 4)'),
      ['--efforts', '0', '--with', 'put ' + ' '.join(f'REGS.{i}=AAAAAAA7' for i in range(8))], 1, ['differ', 'PUT']),
 ]
+# differences that a weak hash of the state loses: the top bit of two registers, and one bit of both halves of a wide one
+WIDE = '(bank (make-array 4 :element-type \'u32'
+wide = both((WIDE, """(two (make-array 2 :element-type 'u64 :initial-element 0) :type (simple-array u64 (2)))
+  (vec (make-array 1 :element-type '(unsigned-byte 128) :initial-element 0) :type (simple-array (unsigned-byte 128) (1)))
+  """ + WIDE))
+TWO = """(definsn toy two "0101 a:3 b:3 ......"
+  (setf (aref (toy-two cpu) 0) (ash (aref (toy-regs cpu) a) 32) (aref (toy-two cpu) 1) (ash (aref (toy-regs cpu) b) 32)))
+"""
+VEC = """(definsn toy vec "0110 a:3 ........."
+  (let ((x (aref (toy-regs cpu) a))) (setf (aref (toy-vec cpu) 0) (logior x (ash x 64)))))
+"""
+wide_old = wide(OLD) + TWO + VEC
+wide_new = wide(NEW) + TWO.replace('(aref (toy-regs cpu) b)', '(aref (toy-regs cpu) (logand b 7))') + VEC.replace('(logior x (ash x 64))', '(logior (ash x 64) x)')
+top = both(('(ash (aref (toy-regs cpu) a) 32)', '(logxor #x8000000000000000 (ash (aref (toy-regs cpu) a) 32))'),
+           ('(ash (aref (toy-regs cpu) (logand b 7)) 32)', '(logxor #x8000000000000000 (ash (aref (toy-regs cpu) (logand b 7)) 32))'))
+halves = both(('(logior (ash x 64) x)', '(logxor (logior (ash x 64) x) #x80000000000000008000000000000000)'))
+CASES += [
+    ('registers of 64 and 128 bits', wide_old, wide_new, [], 0, [' 0 differ', 'PASS']),
+    ('the top bit of two registers', wide_old, top(wide_new), [], 1, ['differ', 'TWO 0', 'TWO 1']),
+    ('a bit of both halves', wide_old, halves(wide_new), [], 1, ['differ', 'VEC 0']),
+]
 
 
 def main() -> int:

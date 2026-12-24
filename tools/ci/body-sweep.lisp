@@ -246,7 +246,16 @@
 (defun named-p (s) (or (gethash (symbol-name (first s)) *names*) (gethash (symbol-name (second s)) *names*)))
 (defun get-slot (cpu s) (funcall (symbol-function (second s)) cpu))
 (defun typed (s v) (let ((v (ldb (byte (third s) 0) v))) (if (fifth s) (signed (third s) v) v)))
-(defun mix (h x) (logand (* (logxor h (logand x +64+) (logand (ash x -64) +64+)) 1099511628211) +64+))
+(defun mix (h x)
+  "the number H with X after it, 64 bits of X at a time, each through splitmix64's last steps: a bit's difference
+   reaches all bits before the next value comes, so two differences do not cancel each other (a product alone keeps
+   one of the top bit there, and the next one takes it away)"
+  (loop
+    (let* ((z (logand (+ (logxor h (logand x +64+)) #x9E3779B97F4A7C15) +64+))
+           (z (logand (* (logxor z (ash z -30)) #xBF58476D1CE4E5B9) +64+))
+           (z (logand (* (logxor z (ash z -27)) #x94D049BB133111EB) +64+)))
+      (setq h (logxor z (ash z -31)) x (ash x -64)))
+    (when (or (= x 0) (= x -1)) (return h))))
 
 (defparameter *base-seed* nil)
 (defparameter *base* nil "the state of *BASE-SEED*: a vector or a number for each of *VARIED*")
