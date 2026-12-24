@@ -14,7 +14,6 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
-#include <sys/utsname.h>
 #include <unistd.h>
 
 typedef struct {
@@ -139,8 +138,6 @@ static void readme(const char *path, char *title, size_t tsize, Text *para)
 
 static Cmk *eval(const char *src, const char *machine, const char *mode, const char *gen, int switches)
 {
-	struct utsname u;
-	uname(&u);
 	Cmk *m = cmk_new(capture, NULL);
 	cmk_set(m, "PROJECT_SOURCE_DIR", src);
 	cmk_set(m, "CMAKE_SOURCE_DIR", src);
@@ -148,11 +145,9 @@ static Cmk *eval(const char *src, const char *machine, const char *mode, const c
 	cmk_set(m, "CMAKE_BINARY_DIR", gen);
 	cmk_set(m, "CMAKE_CURRENT_BINARY_DIR", gen);
 	cmk_set(m, "XSPE_GEN_DIR", gen);
-	cmk_set(m, "CMAKE_SYSTEM_NAME", u.sysname);
-	cmk_set(m, "CMAKE_SYSTEM_VERSION", u.release);
 	cmk_set(m, "CMAKE_C_COMPILER_ID", "Clang");
 	cmk_set(m, "CMAKE_C_COMPILER_VERSION", "0");
-	cmk_host(m, u.sysname);
+	cmk_platform(m, 1);
 	cmk_set(m, "CMAKE_BUILD_TYPE", "RelWithDebInfo");
 	cmk_cache(m, "XSPE_MACHINE", machine);
 	cmk_cache(m, "XSPE_HOST", "x86");

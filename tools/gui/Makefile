@@ -2,8 +2,9 @@
 # tools/gui: xspe's kit builder (README.md). POSIX make and the system's cc.
 #   make            xmb, the GUI, which also has the tools of the command line (cli.c): --build, --options, ...
 #   make xmbtools   xmb with no window (nofe.c): the tools of the command line, with the system's cc alone
-#   make check      the tests through xmbtools (tests/: the regular expressions, file(RELATIVE_PATH), cmake_path and the
-#                   source checks against cmake's answers, a machine's options read from its description, a C compiler
+#   make check      the tests through xmbtools (tests/: the regular expressions, file(RELATIVE_PATH), cmake_path,
+#                   directory properties, digests, the find_ commands and the source checks against cmake's
+#                   answers, a shared library, a machine's options read from its description, a C compiler
 #                   that makes no program)
 #   make fonts      font.h again from the misc-fixed 5x8 PCF file (fontgen.c)
 #   make dos        xmb.exe, xmb on MS-DOS under a DPMI host (dosfe.c, the flat look), with DJGPP's cross compiler
@@ -180,6 +181,12 @@ check: xmbtools wavetest pathtest
 	./xmbtools -P tests/cmakepath.cmake 2>&1 | diff - tests/cmakepath.txt && echo 'cmake_path: the same as cmake'
 	./xmbtools -P tests/cmakeprop.cmake 2>&1 | diff - tests/cmakeprop.txt && echo 'get_cmake_property: the same as cmake'
 	./xmbtools -P tests/truth.cmake 2>&1 | diff - tests/truth.txt && echo 'if(): true and false the same as cmake'
+	cd tests/dirprop && ../../xmbtools -P CMakeLists.txt 2>&1 | diff - ../dirprop.txt && \
+		echo 'get_directory_property, set_property(DIRECTORY): the same as cmake'
+	./xmbtools -P tests/strhash.cmake 2>&1 | diff - tests/strhash.txt && echo 'string(SHA256), string(SHA512): the same as cmake'
+	./xmbtools -DOUT=$${TMPDIR:-/tmp}/gui-check-find -P tests/find.cmake 2>&1 | grep -v '^\$$ ' | diff - tests/find.txt && \
+		echo 'find_library, find_path, find_file, find_program: the same order as cmake'
+	sh tests/shlib.sh ./xmbtools && echo 'platform: the variables of the system, and a shared library built and loaded'
 	./xmbtools -P tests/srccheck.cmake 2>&1 | grep -v '^\$$ ' | diff - tests/srccheck.txt && \
 		echo 'check_c_source_compiles, cmake_push_check_state: the same answers as cmake'
 	sh tests/mopts.sh ./xmbtools 2>&1 | diff - tests/mopts.txt && echo 'machine options: read from the description as wanted'

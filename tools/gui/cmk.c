@@ -290,11 +290,23 @@ typedef struct Scope {
 	struct Scope *up;
 } Scope;
 
+/* a directory of the project: its own properties, which add_compile_options and friends add to from any scope of it.
+   A subdirectory starts with its parent's options, definitions and include directories, as CMake's does */
+typedef struct Dir {
+	char *src, *bin; /* NULL for the top one: the top scope's variables say them */
+	Map props;
+	struct Dir *parent;
+	Strs subs;
+} Dir;
+
 struct Cmk {
 	CmkSay say;
 	void *user;
 	Scope *top, *cur;
+	Dir **dirs, *dir; /* all of them, the top one first; the one being read */
+	size_t ndirs;
 	Map cache, props, guards, srcopts, srcdeps;
+	Map tprops; /* "<target>\n<property>" */
 	Map regex; /* pattern -> index in rx */
 	Rx **rx;
 	size_t nrx;
@@ -1555,7 +1567,25 @@ int run_capture(char *const argv[], const char *dir, char **out, char **err, int
 #endif
 }
 
-/* ---- SHA-512, for file(SHA512) (FIPS 180-4, [FIPS180]) ---- */
+/* what a digest is of: a file, or N bytes at P (F NULL) */
+typedef struct {
+	FILE *f;
+	const char *p;
+	size_t n;
+} Src;
+
+static size_t src_read(Src *s, unsigned char *to, size_t max)
+{
+	if (s->f)
+		return fread(to, 1, max, s->f);
+	size_t k = s->n < max ? s->n : max;
+	memcpy(to, s->p, k);
+	s->p += k;
+	s->n -= k;
+	return k;
+}
+
+/* ---- SHA-512, for file(SHA512) and string(SHA512) (FIPS 180-4, [FIPS180]) ---- */
 
 static const uint64_t K512[80] = {
 	0x428a2f98d728ae22ull, 0x7137449123ef65cdull, 0xb5c0fbcfec4d3b2full, 0xe9b5dba58189dbbcull, 0x3956c25bf348b538ull,
@@ -1599,21 +1629,17 @@ static void sha512_block(uint64_t h[8], const unsigned char *p)
 	h[0] += a, h[1] += b, h[2] += c, h[3] += d, h[4] += e, h[5] += f, h[6] += g, h[7] += k;
 }
 
-int sha512_file(const char *path, char hex[129])
+static void sha512_src(Src *in, char hex[129])
 {
-	FILE *f = fopen(path, "rb");
-	if (!f)
-		return -1;
 	uint64_t h[8] = {0x6a09e667f3bcc908ull, 0xbb67ae8584caa73bull, 0x3c6ef372fe94f82bull, 0xa54ff53a5f1d36f1ull,
 			 0x510e527fade682d1ull, 0x9b05688c2b3e6c1full, 0x1f83d9abfb41bd6bull, 0x5be0cd19137e2179ull};
 	unsigned char blk[128];
 	uint64_t total = 0;
 	size_t n;
-	while ((n = fread(blk, 1, 128, f)) == 128) {
+	while ((n = src_read(in, blk, 128)) == 128) {
 		sha512_block(h, blk);
 		total += 128;
 	}
-	fclose(f);
 	total += n;
 	unsigned char tail[256] = {0};
 	memcpy(tail, blk, n);
@@ -1627,6 +1653,15 @@ int sha512_file(const char *path, char hex[129])
 		sha512_block(h, tail + 128);
 	for (int i = 0; i < 8; i++)
 		snprintf(hex + 16 * i, 17, "%016llx", (unsigned long long)h[i]);
+}
+
+int sha512_file(const char *path, char hex[129])
+{
+	Src in = {fopen(path, "rb"), NULL, 0};
+	if (!in.f)
+		return -1;
+	sha512_src(&in, hex);
+	fclose(in.f);
 	return 0;
 }
 
@@ -1664,14 +1699,20 @@ static void sha256_block(uint32_t h[8], const unsigned char *p)
 	h[0] += a, h[1] += b, h[2] += c, h[3] += d, h[4] += e, h[5] += f, h[6] += g, h[7] += k;
 }
 
-static const uint32_t sha256_start[8] = {0x6a09e667u, 0xbb67ae85u, 0x3c6ef372u, 0xa54ff53au,
-					 0x510e527fu, 0x9b05688cu, 0x1f83d9abu, 0x5be0cd19u};
-
-/* the last N bytes (below 64) of a text of TOTAL, and the digest as HEX */
-static void sha256_end(uint32_t h[8], const unsigned char *last, size_t n, uint64_t total, char hex[65])
+static void sha256_src(Src *in, char hex[65])
 {
+	uint32_t h[8] = {0x6a09e667u, 0xbb67ae85u, 0x3c6ef372u, 0xa54ff53au,
+			 0x510e527fu, 0x9b05688cu, 0x1f83d9abu, 0x5be0cd19u};
+	unsigned char blk[64];
+	uint64_t total = 0;
+	size_t n;
+	while ((n = src_read(in, blk, 64)) == 64) {
+		sha256_block(h, blk);
+		total += 64;
+	}
+	total += n;
 	unsigned char tail[128] = {0};
-	memcpy(tail, last, n);
+	memcpy(tail, blk, n);
 	tail[n] = 0x80;
 	size_t len = n + 1 + 8 <= 64 ? 64 : 128;
 	uint64_t bits = total * 8;
@@ -1684,33 +1725,13 @@ static void sha256_end(uint32_t h[8], const unsigned char *last, size_t n, uint6
 		snprintf(hex + 8 * i, 9, "%08x", (unsigned)h[i]);
 }
 
-static void sha256_text(const char *s, char hex[65])
-{
-	uint32_t h[8];
-	size_t n = strlen(s), at = 0;
-	memcpy(h, sha256_start, sizeof h);
-	for (; n - at >= 64; at += 64)
-		sha256_block(h, (const unsigned char *)s + at);
-	sha256_end(h, (const unsigned char *)s + at, n - at, n, hex);
-}
-
 int sha256_file(const char *path, char hex[65])
 {
-	FILE *f = fopen(path, "rb");
-	if (!f)
+	Src in = {fopen(path, "rb"), NULL, 0};
+	if (!in.f)
 		return -1;
-	uint32_t h[8];
-	memcpy(h, sha256_start, sizeof h);
-	unsigned char blk[64];
-	uint64_t total = 0;
-	size_t n;
-	while ((n = fread(blk, 1, 64, f)) == 64) {
-		sha256_block(h, blk);
-		total += 64;
-	}
-	fclose(f);
-	total += n;
-	sha256_end(h, blk, n, total, hex);
+	sha256_src(&in, hex);
+	fclose(in.f);
 	return 0;
 }
 
@@ -2171,6 +2192,16 @@ static int cm_string(Cmk *m, Strs *a)
 			*p = (char)(op[2] == 'U' ? toupper((unsigned char)*p) : tolower((unsigned char)*p));
 		setvar(m, a->v[2], v);
 		free(v);
+	} else if (!strcmp(op, "SHA256") || !strcmp(op, "SHA512")) {
+		if (need(m, a, 3))
+			return ST_FATAL;
+		Src in = {NULL, a->v[2], strlen(a->v[2])};
+		char hex[129];
+		if (op[3] == '2')
+			sha256_src(&in, hex);
+		else
+			sha512_src(&in, hex);
+		setvar(m, a->v[1], hex);
 	} else if (!strcmp(op, "LENGTH")) {
 		if (need(m, a, 3))
 			return ST_FATAL;
@@ -2214,13 +2245,6 @@ static int cm_string(Cmk *m, Strs *a)
 		setvar(m, a->v[3], buf_str(&b));
 		free(b.p);
 		free(in);
-	} else if (!strcmp(op, "SHA256")) {
-		/* string(SHA256 <var> <text>) */
-		if (need(m, a, 3))
-			return ST_FATAL;
-		char hex[65];
-		sha256_text(a->v[2], hex);
-		setvar(m, a->v[1], hex);
 	} else if (!strcmp(op, "RANDOM")) {
 		long len = 5;
 		const char *alpha = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
@@ -3499,61 +3523,246 @@ static int cm_get_cmake_property(Cmk *m, Strs *a)
 	return ST_OK;
 }
 
-/* get_directory_property(<var> <property>), of the folder that is read: the options and definitions that its
-   add_compile_options and add_compile_definitions gave (cm_dir_list), as the build takes them */
+/* set_property's values V from K on into the property NAME of P: APPEND adds to the list, APPEND_STRING to the text;
+   no value without either unsets it */
+enum { PROP_SET, PROP_APPEND, PROP_APPEND_STRING };
+
+static void prop_put(Map *p, const char *name, int how, const Strs *v, size_t k)
+{
+	Strs l = {0};
+	Ent *e = map_find(p, name);
+	const char *old = how != PROP_SET && e && e->v ? e->v : "";
+	int none = k >= v->n;
+	for (; k < v->n; k++)
+		strs_push(&l, v->v[k]);
+	char *add = list_join(&l, ";");
+	strs_free(&l);
+	if (none) {
+		if (how == PROP_SET)
+			map_put(p, name, NULL);
+	} else if (*old && *add) {
+		Buf b = {0};
+		buf_puts(&b, old);
+		if (how == PROP_APPEND)
+			buf_putc(&b, ';');
+		buf_puts(&b, add);
+		map_put(p, name, buf_str(&b));
+		free(b.p);
+	} else
+		map_put(p, name, *old ? old : add);
+	free(add);
+}
+
+static const char *dir_src(Cmk *m, const Dir *d)
+{
+	Ent *e = d->src ? NULL : map_find(&m->top->vars, "CMAKE_CURRENT_SOURCE_DIR");
+	return d->src ? d->src : e && e->v ? e->v : "";
+}
+
+static const char *dir_bin(Cmk *m, const Dir *d)
+{
+	Ent *e = d->bin ? NULL : map_find(&m->top->vars, "CMAKE_CURRENT_BINARY_DIR");
+	return d->bin ? d->bin : e && e->v ? e->v : "";
+}
+
+/* the directory that a DIRECTORY argument names by its source or its binary folder; NULL: none read yet */
+static Dir *find_dir(Cmk *m, const char *name)
+{
+	char *s = path_join(cur_src(m), name), *b = path_join(cur_bin(m), name);
+	collapse(s);
+	collapse(b);
+	Dir *d = NULL;
+	for (size_t i = 0; i < m->ndirs && !d; i++)
+		if (!strcmp(dir_src(m, m->dirs[i]), s) || !strcmp(dir_bin(m, m->dirs[i]), b))
+			d = m->dirs[i];
+	free(s);
+	free(b);
+	return d;
+}
+
+static Dir *new_dir(Cmk *m, const char *src, const char *bin, Dir *parent)
+{
+	static const char *const inherited[] = {"COMPILE_OPTIONS", "COMPILE_DEFINITIONS", "INCLUDE_DIRECTORIES"};
+	Dir *d = xmalloc(sizeof *d);
+	memset(d, 0, sizeof *d);
+	d->src = src ? xstrdup(src) : NULL;
+	d->bin = bin ? xstrdup(bin) : NULL;
+	d->parent = parent;
+	if (parent) {
+		strs_push(&parent->subs, src);
+		for (size_t i = 0; i < sizeof inherited / sizeof *inherited; i++) {
+			Ent *e = map_find(&parent->props, inherited[i]);
+			if (e && e->v)
+				map_put(&d->props, inherited[i], e->v);
+		}
+	}
+	m->dirs = xrealloc(m->dirs, (m->ndirs + 1) * sizeof *m->dirs);
+	return m->dirs[m->ndirs++] = d;
+}
+
+/* a directory's property into *V (NULL: not set; the caller frees it). ST_FATAL: CMake computes it and it is not
+   kept here */
+static int dir_prop(Cmk *m, Dir *d, const char *name, char **v)
+{
+	static const char *const computed[] = {
+	    "BUILDSYSTEM_TARGETS", "CACHE_VARIABLES", "IMPORTED_TARGETS", "LINK_DIRECTORIES", "LINK_OPTIONS",
+	    "LISTFILE_STACK",	   "MACROS",	      "TESTS",		  "VARIABLES"};
+	*v = NULL;
+	if (!strcmp(name, "SOURCE_DIR"))
+		*v = xstrdup(dir_src(m, d));
+	else if (!strcmp(name, "BINARY_DIR"))
+		*v = xstrdup(dir_bin(m, d));
+	else if (!strcmp(name, "PARENT_DIRECTORY"))
+		*v = xstrdup(d->parent ? dir_src(m, d->parent) : "");
+	else if (!strcmp(name, "SUBDIRECTORIES"))
+		*v = list_join(&d->subs, ";");
+	else {
+		for (size_t i = 0; i < sizeof computed / sizeof *computed; i++)
+			if (!strcmp(name, computed[i]))
+				return fail(m, "the directory property %s is not read here", name);
+		Ent *e = map_find(&d->props, name);
+		*v = e && e->v ? xstrdup(e->v) : NULL;
+	}
+	return ST_OK;
+}
+
+static int no_dir(Cmk *m, const char *name)
+{
+	return fail(m, "the directory %s is not one of the project's, or it is not read yet", name);
+}
+
+/* get_directory_property(<var> [DIRECTORY <dir>] <property> | DEFINITION <name>): what is not set is empty */
 static int cm_get_directory_property(Cmk *m, Strs *a)
 {
 	if (need(m, a, 2))
 		return ST_FATAL;
-	const char *prop = a->v[a->n - 1], *var;
-	if (a->n > 2)
-		return fail(m, "get_directory_property(%s %s) is not read here: only <var> <property>", a->v[0], a->v[1]);
-	if (!strcmp(prop, "COMPILE_OPTIONS"))
-		var = "__gui_compile_options";
-	else if (!strcmp(prop, "COMPILE_DEFINITIONS"))
-		var = "__gui_compile_definitions";
-	else
-		return fail(m, "get_directory_property(%s) is not read here", prop);
-	const char *v = lookup(m, var);
+	size_t i = 1;
+	Dir *d = m->dir;
+	if (!strcmp(a->v[i], "DIRECTORY")) {
+		if (need(m, a, 4))
+			return ST_FATAL;
+		if (!(d = find_dir(m, a->v[2])))
+			return no_dir(m, a->v[2]);
+		i = 3;
+	}
+	if (!strcmp(a->v[i], "DEFINITION")) {
+		if (need(m, a, i + 2))
+			return ST_FATAL;
+		if (d != m->dir)
+			return fail(m, "DEFINITION of another directory is not read here");
+		const char *x = lookup(m, a->v[i + 1]);
+		char *v = xstrdup(x ? x : "");
+		setvar(m, a->v[0], v);
+		free(v);
+		return ST_OK;
+	}
+	char *v;
+	if (dir_prop(m, d, a->v[i], &v))
+		return ST_FATAL;
 	setvar(m, a->v[0], v ? v : "");
+	free(v);
 	return ST_OK;
 }
 
-static int cm_property(Cmk *m, Strs *a, int get)
+/* set_directory_properties(PROPERTIES <name> <value>...) */
+static int cm_set_directory_properties(Cmk *m, Strs *a)
 {
-	if (get) {
-		/* get_property(<var> GLOBAL PROPERTY <name> [SET|DEFINED]) */
-		if (need(m, a, 4))
+	if (need(m, a, 3))
+		return ST_FATAL;
+	if (strcmp(a->v[0], "PROPERTIES") || a->n % 2 != 1)
+		return fail(m, "set_directory_properties(PROPERTIES <name> <value>...) is the form");
+	for (size_t i = 1; i + 1 < a->n; i += 2)
+		map_put(&m->dir->props, a->v[i], a->v[i + 1]);
+	return ST_OK;
+}
+
+/* get_property(<var> GLOBAL|DIRECTORY [<dir>] PROPERTY <name> [SET]): what is not set leaves <var> not defined */
+static int cm_get_property(Cmk *m, Strs *a)
+{
+	if (need(m, a, 4))
+		return ST_FATAL;
+	size_t i = 2;
+	Dir *d = NULL;
+	if (!strcmp(a->v[1], "DIRECTORY")) {
+		d = m->dir;
+		if (strcmp(a->v[i], "PROPERTY") && !(d = find_dir(m, a->v[i++])))
+			return no_dir(m, a->v[2]);
+	} else if (strcmp(a->v[1], "GLOBAL"))
+		return fail(m, "get_property(%s) is not read here", a->v[1]);
+	if (i + 1 >= a->n || strcmp(a->v[i], "PROPERTY"))
+		return fail(m, "get_property(%s) wants PROPERTY <name>", a->v[1]);
+	const char *name = a->v[i + 1], *want = i + 2 < a->n ? a->v[i + 2] : NULL;
+	if (want && strcmp(want, "SET"))
+		return fail(m, "get_property(... %s) is not read here", want);
+	char *v;
+	if (d) {
+		if (dir_prop(m, d, name, &v))
 			return ST_FATAL;
-		if (strcmp(a->v[1], "GLOBAL"))
-			return fail(m, "get_property(%s) is not read here", a->v[1]);
-		Ent *e = map_find(&m->props, a->v[3]);
-		if (a->n > 4)
-			setvar(m, a->v[0], e ? "1" : "0");
-		else
-			setvar(m, a->v[0], e && e->v ? e->v : NULL);
-		return ST_OK;
+	} else {
+		Ent *e = map_find(&m->props, name);
+		v = e && e->v ? xstrdup(e->v) : NULL;
 	}
+	setvar(m, a->v[0], want ? (v ? "1" : "0") : v);
+	free(v);
+	return ST_OK;
+}
+
+static char *target_prop_key(const char *target, const char *name)
+{
+	Buf b = {0};
+	buf_puts(&b, target);
+	buf_putc(&b, '\n');
+	buf_puts(&b, name);
+	return buf_take(&b);
+}
+
+const char *cmk_target_prop(Cmk *m, const Target *t, const char *name)
+{
+	char *key = target_prop_key(t->name, name);
+	Ent *e = map_find(&m->tprops, key);
+	free(key);
+	return e ? e->v : NULL;
+}
+
+/* the property NAME of each target of TS, kept for build.c */
+static void target_prop_put(Cmk *m, const Strs *ts, const char *name, const char *v)
+{
+	for (size_t k = 0; k < ts->n; k++) {
+		Target *t = find_target(m, ts->v[k]);
+		if (!t)
+			continue;
+		char *key = target_prop_key(t->name, name);
+		map_put(&m->tprops, key, v);
+		free(key);
+		if (!strcmp(name, "OUTPUT_NAME")) {
+			free(t->output_name);
+			t->output_name = xstrdup(v);
+		}
+	}
+}
+
+static int cm_set_property(Cmk *m, Strs *a)
+{
 	if (need(m, a, 1))
 		return ST_FATAL;
-	if (!strcmp(a->v[0], "GLOBAL")) {
+	if (!strcmp(a->v[0], "GLOBAL") || !strcmp(a->v[0], "DIRECTORY")) {
 		size_t i = 1;
-		int append = 0;
-		if (i < a->n && (!strcmp(a->v[i], "APPEND") || !strcmp(a->v[i], "APPEND_STRING")))
-			append = 1, i++;
+		int how = PROP_SET;
+		Map *p = &m->props;
+		if (a->v[0][0] == 'D') {
+			Dir *d = m->dir;
+			if (i < a->n && strcmp(a->v[i], "APPEND") && strcmp(a->v[i], "APPEND_STRING") &&
+			    strcmp(a->v[i], "PROPERTY") && !(d = find_dir(m, a->v[i++])))
+				return no_dir(m, a->v[1]);
+			p = &d->props;
+		}
+		if (i < a->n && !strcmp(a->v[i], "APPEND"))
+			how = PROP_APPEND, i++;
+		else if (i < a->n && !strcmp(a->v[i], "APPEND_STRING"))
+			how = PROP_APPEND_STRING, i++;
 		if (i + 1 >= a->n || strcmp(a->v[i], "PROPERTY"))
-			return fail(m, "set_property(GLOBAL) wants PROPERTY");
-		const char *name = a->v[i + 1];
-		Strs v = {0};
-		Ent *e = map_find(&m->props, name);
-		if (append && e && e->v)
-			list_split(e->v, &v);
-		for (size_t k = i + 2; k < a->n; k++)
-			strs_push(&v, a->v[k]);
-		char *s = list_join(&v, ";");
-		map_put(&m->props, name, s);
-		free(s);
-		strs_free(&v);
+			return fail(m, "set_property(%s) wants PROPERTY", a->v[0]);
+		prop_put(p, a->v[i + 1], how, a, i + 2);
 		return ST_OK;
 	}
 	if (!strcmp(a->v[0], "TARGET")) {
@@ -3561,14 +3770,8 @@ static int cm_property(Cmk *m, Strs *a, int get)
 		Strs ts = {0};
 		while (i < a->n && strcmp(a->v[i], "PROPERTY"))
 			strs_push(&ts, a->v[i++]);
-		if (i + 2 < a->n && !strcmp(a->v[i + 1], "OUTPUT_NAME"))
-			for (size_t k = 0; k < ts.n; k++) {
-				Target *t = find_target(m, ts.v[k]);
-				if (t) {
-					free(t->output_name);
-					t->output_name = xstrdup(a->v[i + 2]);
-				}
-			}
+		if (i + 2 < a->n)
+			target_prop_put(m, &ts, a->v[i + 1], a->v[i + 2]);
 		strs_free(&ts);
 	}
 	/* SOURCE: the files that an object waits for (OBJECT_DEPENDS), a header that a rule makes among them, and its
@@ -3621,7 +3824,7 @@ static int cm_property(Cmk *m, Strs *a, int get)
 			}
 		strs_free(&fs);
 	}
-	/* CACHE: the menu of a cache entry (STRINGS), kept for the Config panel; DIRECTORY: nothing the build needs */
+	/* CACHE: the menu of a cache entry (STRINGS), kept for the Config panel */
 	if (!strcmp(a->v[0], "CACHE")) {
 		size_t i = 1;
 		Strs names = {0};
@@ -3683,6 +3886,13 @@ static int cm_configure_file(Cmk *m, Strs *a)
 	return rc;
 }
 
+/* CMAKE_FIND_LIBRARY_SUFFIXES */
+#ifdef __APPLE__
+#define LIB_SUFFIXES ".tbd|.dylib|.so|.a"
+#else
+#define LIB_SUFFIXES ".so|.a"
+#endif
+
 static char *search_dirs(const Strs *dirs, const char *name, const char *suffix_list)
 {
 	for (size_t i = 0; i < dirs->n; i++) {
@@ -3704,8 +3914,73 @@ static char *search_dirs(const Strs *dirs, const char *name, const char *suffix_
 	return NULL;
 }
 
-/* find_program, find_path, find_library: the names in HINTS, PATHS and then the system's folders. The answer
-   is cached as CMake caches it (a found entry is not looked for again) */
+/* the folders of LIST's prefixes that a find of KIND looks in, as CMake's: bin and sbin (0, a program), include (1) or
+   the libraries' (2), then the prefix itself when SELF */
+static void prefix_dirs(Strs *dirs, const Strs *prefixes, int kind, int self)
+{
+	for (size_t i = 0; i < prefixes->n; i++) {
+		static const char *const subs[3][3] = {{"bin", "sbin", NULL}, {"include", NULL}, {"lib64", "lib", NULL}};
+		const char *p = prefixes->v[i];
+		size_t n = strlen(p);
+		char b[PATH_MAX];
+		const char *sl = n && p[n - 1] == '/' ? "" : "/";
+#ifdef __linux__
+		if (kind == 2 && sizeof(void *) == 8) {
+			struct utsname u;
+			uname(&u); /* CMAKE_LIBRARY_ARCHITECTURE: Debian's folders */
+			snprintf(b, sizeof b, "%s%slib/%s-linux-gnu", p, sl, u.machine);
+			strs_push(dirs, b);
+		}
+#endif
+		for (int k = 0; subs[kind][k]; k++) {
+			if (!strcmp(subs[kind][k], "lib64") && sizeof(void *) != 8)
+				continue;
+			snprintf(b, sizeof b, "%s%s%s", p, sl, subs[kind][k]);
+			strs_push(dirs, b);
+		}
+		if (self)
+			strs_push(dirs, p);
+	}
+}
+
+static void path_dirs(Strs *out)
+{
+	const char *v = getenv("PATH");
+	const char *list = GUI_PATH_DOS ? ";" : ":";
+	char *t = xstrdup(v ? v : "");
+	for (char *s = strtok(t, list); s; s = strtok(NULL, list))
+		strs_push(out, s);
+	free(t);
+}
+
+/* on Windows CMake also looks in X/include or X/lib for each X/bin on PATH, before PATH's own folders */
+static void path_prefix_dirs(Strs *out, int kind)
+{
+	Strs p = {0};
+	path_dirs(&p);
+	for (size_t i = 0; i < p.n; i++) {
+		char *d = p.v[i];
+		for (char *s = d; *s; s++)
+			if (*s == '\\')
+				*s = '/';
+		size_t len = strlen(d);
+		while (len > 1 && d[len - 1] == '/')
+			d[--len] = 0;
+		if (len > 4 && d[len - 4] == '/' && ieq(d + len - 3, "bin")) {
+			Buf b = {0};
+			buf_put(&b, d, len - 4);
+			buf_puts(&b, kind == 1 ? "/include" : "/lib");
+			strs_push(out, b.p);
+			free(b.p);
+		}
+	}
+	strs_free(&p);
+}
+
+/* find_program, find_path, find_file, find_library, in the order of CMake's documentation of each: the folders that
+   CMAKE_PREFIX_PATH and CMAKE_<PROGRAM|INCLUDE|LIBRARY>_PATH name; HINTS; PATH; the system's (CMAKE_SYSTEM_PREFIX_PATH and
+   the like); PATHS. The answer is cached as CMake caches it (a found entry is not looked for again). Not looked in:
+   macOS's frameworks, and the environment's variables of these names (-D gives them: CLAUDE.md, "No getenv") */
 static int cm_find(Cmk *m, Strs *a, int kind)
 {
 	if (need(m, a, 2))
@@ -3714,14 +3989,16 @@ static int cm_find(Cmk *m, Strs *a, int kind)
 	const char *old = lookup(m, var);
 	if (old && *old && !false_const(old))
 		return ST_OK;
-	Strs names = {0}, dirs = {0};
+	Strs names = {0}, dirs = {0}, hints = {0}, paths = {0};
 	int mode = 0, nodef = 0, required = 0;
 	for (size_t i = 1; i < a->n; i++) {
 		const char *x = a->v[i];
 		if (!strcmp(x, "NAMES"))
 			mode = 0;
-		else if (!strcmp(x, "HINTS") || !strcmp(x, "PATHS"))
+		else if (!strcmp(x, "HINTS"))
 			mode = 1;
+		else if (!strcmp(x, "PATHS"))
+			mode = 3;
 		else if (!strcmp(x, "PATH_SUFFIXES") || !strcmp(x, "DOC"))
 			mode = 2;
 		else if (!strncmp(x, "NO_", 3) && strstr(x, "DEFAULT_PATH"))
@@ -3730,69 +4007,39 @@ static int cm_find(Cmk *m, Strs *a, int kind)
 			required = 1;
 		else if (mode == 0)
 			strs_push(&names, x);
-		else if (mode == 1)
-			strs_push(&dirs, x);
+		else if (mode == 1 || mode == 3)
+			strs_push(mode == 1 ? &hints : &paths, x);
 	}
 	const char *winv = lookup(m, "WIN32");
 	int win = GUI_PATH_DOS || (winv && *winv && !false_const(winv));
+	static const char *const own[] = {"CMAKE_PROGRAM_PATH", "CMAKE_INCLUDE_PATH", "CMAKE_LIBRARY_PATH"};
+	static const char *const sys[] = {"CMAKE_SYSTEM_PROGRAM_PATH", "CMAKE_SYSTEM_INCLUDE_PATH", "CMAKE_SYSTEM_LIBRARY_PATH"};
 	if (!nodef) {
-		if (kind == 0) {
-			const char *path = getenv("PATH");
-			Strs p = {0};
-			if (path) {
-				const char *list = GUI_PATH_DOS ? ";" : ":";
-				char *pp = xstrdup(path);
-				for (char *s = strtok(pp, list); s; s = strtok(NULL, list))
-					strs_push(&p, s);
-				free(pp);
-			}
-			strs_copy(&dirs, &p);
-			strs_free(&p);
-		} else {
-			if (win) {
-				/* As CMake does: for each X/bin on PATH, also search X/include and X/lib. */
-				const char *path = getenv("PATH");
-				if (path) {
-					const char *list = GUI_PATH_DOS ? ";" : ":";
-					const char *sub = kind == 1 ? "/include" : "/lib";
-					char *pp = xstrdup(path);
-					for (char *s = strtok(pp, list); s; s = strtok(NULL, list)) {
-						char *d = xstrdup(s);
-						for (char *p = d; *p; p++)
-							if (*p == '\\')
-								*p = '/';
-						size_t len = strlen(d);
-						while (len > 1 && d[len - 1] == '/')
-							d[--len] = 0;
-						if (len > 4 && d[len - 4] == '/' && ieq(d + len - 3, "bin")) {
-							Buf b = {0};
-							buf_put(&b, d, len - 4);
-							buf_puts(&b, sub);
-							strs_push(&dirs, b.p);
-							free(b.p);
-						}
-						free(d);
-					}
-					free(pp);
-				}
-			}
-			if (kind == 1) {
-				strs_push(&dirs, "/usr/local/include");
-				strs_push(&dirs, "/usr/include");
-			} else {
-				if (sizeof(void *) == 8) {
-					strs_push(&dirs, "/usr/local/lib64");
-					strs_push(&dirs, "/usr/lib64");
-					strs_push(&dirs, "/lib64");
-					strs_push(&dirs, "/usr/lib/x86_64-linux-gnu");
-					strs_push(&dirs, "/usr/lib/aarch64-linux-gnu");
-				}
-				strs_push(&dirs, "/usr/local/lib");
-				strs_push(&dirs, "/usr/lib");
-				strs_push(&dirs, "/lib");
-			}
-		}
+		Strs p = {0};
+		list_split(lookup(m, "CMAKE_PREFIX_PATH"), &p);
+		prefix_dirs(&dirs, &p, kind, 0);
+		list_split(lookup(m, own[kind]), &dirs);
+		strs_free(&p);
 	}
+	strs_copy(&dirs, &hints);
+	if (!nodef) {
+		Strs p = {0};
+		if (win && kind)
+			path_prefix_dirs(&dirs, kind);
+		path_dirs(&dirs);
+		const char *pre = lookup(m, "CMAKE_SYSTEM_PREFIX_PATH");
+#ifdef _WIN32
+		list_split(pre ? pre : "", &p);
+#else
+		list_split(pre ? pre : "/usr/local;/usr;/", &p);
+#endif
+		prefix_dirs(&dirs, &p, kind, 1);
+		list_split(lookup(m, sys[kind]), &dirs);
+		strs_free(&p);
+	}
+	strs_copy(&dirs, &paths);
+	strs_free(&hints);
+	strs_free(&paths);
 	{
 		/* the entry it makes, with CMake's words for it (cmFindProgramCommand and the others), or DOC's */
 		const char *cmd = m->at ? m->at->name : "";
@@ -3811,15 +4058,15 @@ static int cm_find(Cmk *m, Strs *a, int kind)
 				found = search_dirs(&dirs, names.v[i], GUI_PATH_DOS ? ".exe|" : "");
 		} else if (kind == 1) {
 			found = search_dirs(&dirs, names.v[i], "");
-			if (found) {
-				/* the folder the name is in, less the name's own folders */
+			if (found && (!m->at || strcmp(m->at->name, "find_file"))) {
+				/* find_path: the folder the name is in, less the name's own folders */
 				found[strlen(found) - strlen(names.v[i]) - 1] = 0;
 			}
 		} else {
 			Buf b = {0};
 			buf_puts(&b, "lib");
 			buf_puts(&b, names.v[i]);
-			found = search_dirs(&dirs, b.p, win ? ".dll.a|.a|.lib" : ".so|.a|.dylib");
+			found = search_dirs(&dirs, b.p, win ? ".dll.a|.a|.lib" : LIB_SUFFIXES);
 			free(b.p);
 			if (!found && win)
 				found = search_dirs(&dirs, names.v[i], ".dll.a|.lib|.a");
@@ -4074,9 +4321,17 @@ static Target *new_target(Cmk *m, const char *name, int kind)
 	t->bindir = xstrdup(cur_bin(m));
 	/* the directory's compile options and definitions as they are now (add_compile_options), and the
 	   language standard (CMAKE_C_STANDARD, CMAKE_C_EXTENSIONS) */
-	list_split(lookup(m, "__gui_compile_options"), &t->copts);
-	list_split(lookup(m, "__gui_compile_definitions"), &t->defs);
-	list_split(lookup(m, "__gui_include_directories"), &t->incs);
+	Strs defs = {0};
+	Ent *e;
+	if ((e = map_find(&m->dir->props, "COMPILE_OPTIONS")))
+		list_split(e->v, &t->copts);
+	if ((e = map_find(&m->dir->props, "COMPILE_DEFINITIONS")))
+		list_split(e->v, &defs);
+	for (size_t i = 0; i < defs.n; i++) /* the property keeps the -D of add_compile_definitions(-DX) */
+		strs_push(&t->defs, defs.v[i][0] == '-' && defs.v[i][1] == 'D' ? defs.v[i] + 2 : defs.v[i]);
+	strs_free(&defs);
+	if ((e = map_find(&m->dir->props, "INCLUDE_DIRECTORIES")))
+		list_split(e->v, &t->incs);
 	m->tg = xrealloc(m->tg, (m->ntg + 1) * sizeof *m->tg);
 	m->tg[m->ntg++] = t;
 	return t;
@@ -4114,11 +4369,10 @@ static int cm_add_target(Cmk *m, Strs *a, int lib)
 	int kind = lib ? TGT_OBJLIB : TGT_EXE;
 	if (lib && i < a->n) {
 		if (!strcmp(a->v[i], "INTERFACE") || !strcmp(a->v[i], "MODULE"))
-			return fail(m, "add_library(%s): only OBJECT and STATIC libraries are made here", a->v[i]);
-		/* (tools/cbcaot has one on macOS and on AArch64, which no kit of the menu waits for) */
+			return fail(m, "add_library(%s): only OBJECT, STATIC and SHARED libraries are made here", a->v[i]);
 		if (!strcmp(a->v[i], "SHARED"))
-			kind = TGT_SHARED;
-		if (!strcmp(a->v[i], "OBJECT") || !strcmp(a->v[i], "STATIC") || kind == TGT_SHARED)
+			kind = TGT_SHARED, i++;
+		else if (!strcmp(a->v[i], "OBJECT") || !strcmp(a->v[i], "STATIC"))
 			i++;
 	}
 	Target *t = new_target(m, a->v[0], kind);
@@ -4167,14 +4421,7 @@ static int cm_set_target_properties(Cmk *m, Strs *a)
 	while (i < a->n && strcmp(a->v[i], "PROPERTIES"))
 		strs_push(&ts, a->v[i++]);
 	for (i++; i + 1 < a->n; i += 2)
-		if (!strcmp(a->v[i], "OUTPUT_NAME"))
-			for (size_t k = 0; k < ts.n; k++) {
-				Target *t = find_target(m, ts.v[k]);
-				if (t) {
-					free(t->output_name);
-					t->output_name = xstrdup(a->v[i + 1]);
-				}
-			}
+		target_prop_put(m, &ts, a->v[i], a->v[i + 1]);
 	strs_free(&ts);
 	return ST_OK;
 }
@@ -4297,26 +4544,22 @@ static int cm_add_custom_target(Cmk *m, Strs *a)
 	return ST_OK;
 }
 
-/* add_compile_options and friends: the directory's own, kept in a variable of its scope so that a subdirectory
-   inherits them and its own stay in it */
+/* add_compile_options and friends: the directory's COMPILE_OPTIONS, COMPILE_DEFINITIONS or INCLUDE_DIRECTORIES */
 static int cm_dir_list(Cmk *m, Strs *a, int what)
 {
-	static const char *const vars[] = {"__gui_compile_options", "__gui_compile_definitions", "__gui_include_directories"};
-	const char *var = vars[what];
+	static const char *const props[] = {"COMPILE_OPTIONS", "COMPILE_DEFINITIONS", "INCLUDE_DIRECTORIES"};
+	const char *prop = props[what];
 	Strs l = {0};
-	list_split(lookup(m, var), &l);
+	int incs = !strcmp(prop, "INCLUDE_DIRECTORIES"), adddef = !strcmp(m->at->name, "add_definitions");
 	for (size_t i = 0; i < a->n; i++) {
-		if (!strcmp(a->v[i], "BEFORE") || !strcmp(a->v[i], "AFTER") || !strcmp(a->v[i], "SYSTEM"))
+		const char *x = a->v[i];
+		if (!strcmp(x, "BEFORE") || !strcmp(x, "AFTER") || !strcmp(x, "SYSTEM"))
 			continue;
-		if (!strcmp(var, "__gui_include_directories")) {
-			char *p = path_join(cur_src(m), a->v[i]);
-			strs_push(&l, p);
-			free(p);
-		} else
-			strs_push(&l, a->v[i][0] == '-' && a->v[i][1] == 'D' && strstr(var, "definitions") ? a->v[i] + 2
-													       : a->v[i]);
+		char *p = incs ? path_join(cur_src(m), x) : NULL;
+		strs_push(&l, p ? p : adddef && x[0] == '-' && x[1] == 'D' ? x + 2 : x);
+		free(p);
 	}
-	list_put(m, var, &l);
+	prop_put(&m->dir->props, prop, PROP_APPEND, &l, 0);
 	strs_free(&l);
 	return ST_OK;
 }
@@ -4519,9 +4762,11 @@ static const struct {
 	{"set_tests_properties", cm_nothing},
 	{"install", cm_nothing},
 	{"mark_as_advanced", cm_mark_as_advanced},
-	{"set_directory_properties", cm_nothing},
-	{"get_cmake_property", cm_get_cmake_property},
+	{"set_directory_properties", cm_set_directory_properties},
 	{"get_directory_property", cm_get_directory_property},
+	{"get_property", cm_get_property},
+	{"set_property", cm_set_property},
+	{"get_cmake_property", cm_get_cmake_property},
 	{"cmake_host_system_information", cm_host_info},
 };
 
@@ -4531,8 +4776,6 @@ static const struct {
 	int (*fn)(Cmk *m, Strs *a, int kind);
 	int kind;
 } kinds[] = {
-	{"get_property", cm_property, 1},
-	{"set_property", cm_property, 0},
 	{"find_program", cm_find, 0},
 	{"find_path", cm_find, 1},
 	{"find_file", cm_find, 1},
@@ -4781,7 +5024,7 @@ static int run_file(Cmk *m, const char *path)
 	return rc == ST_FATAL ? ST_FATAL : ST_OK;
 }
 
-void cmk_host(Cmk *m, const char *sysname)
+static void cmk_host_vars(Cmk *m, const char *sysname)
 {
 	int win = !strcmp(sysname, "Windows");
 	cmk_set(m, win ? "WIN32" : "UNIX", "1");
@@ -4854,9 +5097,12 @@ int cmk_subdir(Cmk *m, const char *srcdir, const char *bindir)
 	setvar(m, "CMAKE_CURRENT_SOURCE_DIR", srcdir);
 	setvar(m, "CMAKE_CURRENT_BINARY_DIR", bindir);
 	mkdir_p(bindir);
+	Dir *up = m->dir;
+	m->dir = new_dir(m, srcdir, bindir, up);
 	char *path = path_join(srcdir, "CMakeLists.txt");
 	int rc = run_file(m, path);
 	free(path);
+	m->dir = up;
 	m->cur = s->up;
 	map_free(&s->vars);
 	free(s);
@@ -4871,6 +5117,7 @@ Cmk *cmk_new(CmkSay say, void *user)
 	m->user = user;
 	m->top = m->cur = xmalloc(sizeof *m->top);
 	memset(m->top, 0, sizeof *m->top);
+	m->dir = new_dir(m, NULL, NULL, NULL);
 	return m;
 }
 
@@ -4880,8 +5127,16 @@ void cmk_free(Cmk *m)
 		return;
 	map_free(&m->top->vars);
 	free(m->top);
+	for (size_t i = 0; i < m->ndirs; i++) {
+		free(m->dirs[i]->src), free(m->dirs[i]->bin);
+		map_free(&m->dirs[i]->props);
+		strs_free(&m->dirs[i]->subs);
+		free(m->dirs[i]);
+	}
+	free(m->dirs);
 	map_free(&m->cache);
 	map_free(&m->props);
+	map_free(&m->tprops);
 	for (size_t i = 0; i < m->nopts; i++) {
 		CmkOpt *o = &m->opts[i];
 		free(o->name), free(o->type), free(o->doc), free(o->def), free(o->file);
@@ -4936,6 +5191,87 @@ void cmk_free(Cmk *m)
 	free(m->rules);
 	free(m->err);
 	free(m);
+}
+
+void cmk_platform(Cmk *m, int project)
+{
+	struct utsname u;
+	uname(&u);
+	int win = !strcmp(u.sysname, "Windows");
+	int linux_ = !strcmp(u.sysname, "Linux");
+	cmk_host_vars(m, u.sysname);
+	cmk_set(m, "CMAKE_HOST_SYSTEM_NAME", u.sysname);
+	if (linux_)
+		cmk_set(m, "CMAKE_HOST_LINUX", "1");
+	if (!project)
+		return;
+	/* Modules/Platform/<system>-Initialize.cmake and <system>.cmake */
+	if (linux_)
+		cmk_set(m, "LINUX", "1");
+	else if (!win && (strstr(u.sysname, "BSD") || !strcmp(u.sysname, "DragonFly")))
+		cmk_set(m, "BSD", !strcmp(u.sysname, "DragonFly") ? "DragonFlyBSD" : u.sysname);
+	cmk_set(m, "CMAKE_SYSTEM_NAME", u.sysname);
+	cmk_set(m, "CMAKE_SYSTEM_VERSION", u.release);
+	cmk_set(m, "CMAKE_HOST_SYSTEM_VERSION", u.release);
+	cmk_set(m, "CMAKE_DL_LIBS", linux_ ? "dl" : "");
+}
+
+#ifndef _WIN32
+/* the first line that ARGV prints, or NULL */
+static char *first_line(char *const argv[])
+{
+	char *out = NULL;
+	int st = run_capture(argv, NULL, &out, NULL, 1);
+	if (out)
+		out[strcspn(out, "\r\n")] = 0;
+	if (st || !out || !*out) {
+		free(out);
+		return NULL;
+	}
+	return out;
+}
+#endif
+
+void cmk_system_paths(Cmk *m)
+{
+#ifdef _WIN32
+	(void)m;
+#else
+	struct utsname u;
+	uname(&u);
+	Strs p = {0};
+	int darwin = !strcmp(u.sysname, "Darwin");
+	if (darwin) {
+		/* Darwin.cmake: the SDK's own folders, then Homebrew's */
+		char *xc[] = {"xcrun", "--show-sdk-path", NULL}; /* SDKROOT's, when it is set */
+		char *sdk = first_line(xc);
+		static const char *const in[] = {"usr/local", "usr"};
+		for (int i = 0; sdk && i < 2; i++) {
+			char *d = path_join(sdk, in[i]), *inc = path_join(d, "include");
+			if (access(inc, F_OK) == 0)
+				strs_push(&p, d);
+			free(d), free(inc);
+		}
+		free(sdk);
+		char *bc[] = {"brew", "--prefix", NULL};
+		char *brew = first_line(bc);
+		strs_push(&p, brew && access(brew, F_OK) == 0 ? brew
+			      : !strcmp(u.machine, "arm64")   ? "/opt/homebrew" : "/usr/local");
+		free(brew);
+	}
+	/* UnixPaths.cmake; with no cmake here, not the folder it is installed in */
+	static const char *const unix_[] = {"/usr/local", "/usr", "/", "/usr/X11R6", "/usr/pkg", "/opt"};
+	for (size_t i = 0; i < sizeof unix_ / sizeof *unix_; i++)
+		strs_push(&p, unix_[i]);
+	if (darwin)
+		strs_push(&p, "/sw"), strs_push(&p, "/opt/local");
+	char *l = list_join(&p, ";");
+	cmk_set(m, "CMAKE_SYSTEM_PREFIX_PATH", l);
+	cmk_set(m, "CMAKE_SYSTEM_INCLUDE_PATH", "/usr/include/X11");
+	cmk_set(m, "CMAKE_SYSTEM_LIBRARY_PATH", "/usr/lib/X11");
+	free(l);
+	strs_free(&p);
+#endif
 }
 
 /* ---- `cmake -P` and `cmake -E` ---- */
@@ -5053,9 +5389,7 @@ int cmk_main(int argc, char **argv, const char *self)
 	cmk_set(m, "CMAKE_COMMAND", self);
 	cmk_set(m, "CMAKE_CURRENT_SOURCE_DIR", cwd);
 	cmk_set(m, "CMAKE_CURRENT_BINARY_DIR", cwd);
-	struct utsname u;
-	uname(&u);
-	cmk_host(m, u.sysname);
+	cmk_platform(m, 0);
 	cmk_set(m, "CMAKE_SCRIPT_MODE_FILE", abs);
 	int rc = cmk_include(m, abs);
 	if (rc)

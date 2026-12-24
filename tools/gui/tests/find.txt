@@ -1,0 +1,7 @@
+nothing has them: [L-NOTFOUND] [P-NOTFOUND] [F-NOTFOUND] [Q-NOTFOUND]
+PATHS: [path/lib/libgcfa.a] [path/include] [path/include/gcf/a.h] [path/bin/gcfa]
+the system's before PATHS: [system/lib/libgcfa.a] [system/include] [system/include/gcf/a.h] [system/bin/gcfa]
+HINTS before the system's: [hint/lib/libgcfa.a] [hint/include] [hint/include/gcf/a.h] [hint/bin/gcfa]
+CMAKE_PREFIX_PATH before HINTS: [prefix/lib/libgcfa.a] [prefix/include] [prefix/include/gcf/a.h] [prefix/bin/gcfa]
+NO_DEFAULT_PATH: [hint/lib/libgcfa.a] [hint/include] [hint/include/gcf/a.h] [hint/bin/gcfa]
+CMAKE_LIBRARY_PATH and the like before HINTS: [path/lib/libgcfa.a] [path/include] [path/include/gcf/a.h] [path/bin/gcfa]

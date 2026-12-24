@@ -21,6 +21,7 @@
 #include "prog.h"
 
 #include <dirent.h>
+#include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -237,18 +238,74 @@ static void cmd_add(Node *n, Strs *argv, const char *dir)
 
 static Node *target_node(Graph *g, Target *t);
 
+/* how the system's C compiler makes a shared library, and its name (CMake's Modules/Platform/Darwin.cmake, and
+   CMakeCInformation.cmake for the ELF systems) */
+#ifdef __APPLE__
+#define SHLIB_SUFFIX ".dylib"
+#else
+#define SHLIB_SUFFIX ".so"
+#endif
+#ifdef _WIN32 /* as CMake names it; the compiler puts .exe only behind a name without a dot, not behind a kit's */
+#define EXE_SUFFIX ".exe"
+#else
+#define EXE_SUFFIX ""
+#endif
+
+static const char *prop_or(Graph *g, const Target *t, const char *name, const char *none)
+{
+	const char *v = cmk_target_prop(g->m, t, name);
+	return v ? v : none;
+}
+
+/* the name of a target's file: OUTPUT_NAME, with lib and the system's suffix for a shared library */
+static char *target_name(Graph *g, Target *t)
+{
+	int sh = t->kind == TGT_SHARED;
+	return cat(prop_or(g, t, "PREFIX", sh ? "lib" : ""), t->output_name ? t->output_name : t->name,
+		   prop_or(g, t, "SUFFIX", sh ? SHLIB_SUFFIX : t->kind == TGT_EXE ? EXE_SUFFIX : ""));
+}
+
 static char *target_file(Graph *g, Target *t)
 {
-	(void)g;
-	char *f = cat(t->bindir, "/", t->output_name ? t->output_name : t->name);
-#ifdef _WIN32 /* as CMake names it; the compiler puts .exe only behind a name without a dot, not behind a kit's */
-	if (t->kind == TGT_EXE) {
-		char *exe = cat(f, ".exe", NULL);
-		free(f);
-		return exe;
-	}
-#endif
+	char *name = target_name(g, t);
+	const char *dir = prop_or(g, t, t->kind == TGT_SHARED ? "LIBRARY_OUTPUT_DIRECTORY" : "RUNTIME_OUTPUT_DIRECTORY", "");
+	char *in = path_is_abs(dir) ? xstrdup(dir) : *dir ? cat(t->bindir, "/", dir) : xstrdup(t->bindir);
+	char *f = cat(in, "/", name);
+	free(in), free(name);
 	return f;
+}
+
+#ifdef __APPLE__
+static int prop_is_true(const char *s)
+{
+	char b[8];
+	size_t i = 0;
+	for (; s[i] && i + 1 < sizeof b; i++)
+		b[i] = (char)toupper((unsigned char)s[i]);
+	b[i] = 0;
+	return !strcmp(b, "ON") || !strcmp(b, "TRUE") || !strcmp(b, "YES") || !strcmp(b, "1");
+}
+#endif
+
+/* the link's words that make a shared library: Mach-O's install name is INSTALL_NAME_DIR's when the build has it
+   (BUILD_WITH_INSTALL_NAME_DIR), else @rpath's; ELF's is the soname */
+static void shared_link(Graph *g, Target *t, Strs *a)
+{
+	char *name = target_name(g, t);
+#ifdef __APPLE__
+	const char *own = prop_or(g, t, "BUILD_WITH_INSTALL_NAME_DIR", "OFF");
+	const char *dir = !prop_is_true(own) ? "@rpath" : prop_or(g, t, "INSTALL_NAME_DIR", "@rpath");
+	size_t n = strlen(dir);
+	char *id = cat(dir, n && dir[n - 1] != '/' ? "/" : "", name);
+	strs_push(a, "-dynamiclib");
+	strs_push(a, "-Wl,-headerpad_max_install_names");
+	strs_push(a, "-install_name");
+#else
+	char *id = cat("-Wl,-soname,", name, NULL);
+	strs_push(a, "-shared");
+#endif
+	strs_push(a, id);
+	free(id), free(name);
 }
 
 /* the generator expressions the build uses: $<TARGET_FILE:t>, $<TARGET_OBJECTS:t> (as a list), $<CONFIG> */
@@ -441,12 +498,8 @@ static Node *target_node(Graph *g, Target *t)
 		}
 		return n;
 	}
-	Node *n = node_new(g, t->kind == TGT_EXE ? N_LINK : N_GROUP);
+	Node *n = node_new(g, t->kind == TGT_EXE || t->kind == TGT_SHARED ? N_LINK : N_GROUP);
 	n->tg = t;
-	if (t->kind == TGT_SHARED) {
-		printf("error: %s is a shared library, which the GUI does not make: only OBJECT and STATIC ones\n", t->name);
-		n->state = S_FAILED;
-	}
 	/* what the target waits for: its add_dependencies, and the rules that make its generated sources */
 	Node *pre = node_new(g, N_GROUP);
 	for (size_t i = 0; i < t->deps.n; i++) {
@@ -470,9 +523,7 @@ static Node *target_node(Graph *g, Target *t)
 	for (size_t i = 0; i < t->libs.n; i++) {
 		const char *l = t->libs.v[i];
 		Target *lt = cmk_target(g->m, l);
-		if (lt && lt->kind == TGT_SHARED) {
-			dep_add(n, target_node(g, lt), 0);
-		} else if (lt && lt->kind == TGT_OBJLIB) {
+		if (lt && lt->kind == TGT_OBJLIB) {
 			Node *ln = target_node(g, lt);
 			dep_add(n, ln, 0);
 			for (size_t k = 0; k < ln->objs.n; k++)
@@ -488,6 +539,9 @@ static Node *target_node(Graph *g, Target *t)
 				strs_push(&imp_copts, lt->copts.v[k]);
 			for (size_t k = 0; k < lt->libs.n; k++)
 				strs_push(&libs, lt->libs.v[k]);
+		} else if (lt && lt->kind == TGT_SHARED) {
+			printf("error: the target %s links the shared library %s, which the GUI does not do\n", t->name, l);
+			n->state = S_FAILED;
 		} else if (!strcmp(l, "Threads::Threads"))
 			strs_push(&libs, "-pthread");
 		else if (path_is_abs(l))
@@ -529,6 +583,15 @@ static Node *target_node(Graph *g, Target *t)
 		for (size_t k = 0; k < g->launcher.n; k++)
 			strs_push(&a, g->launcher.v[k]);
 		strs_push(&a, g->cc);
+		if (t->kind == TGT_SHARED) {
+			/* CMake's DEFINE_SYMBOL, <target>_EXPORTS as a C name */
+			char *d = cat("-D", t->name, "_EXPORTS");
+			for (char *p = d + 2; *p; p++)
+				if (!strchr("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_", *p))
+					*p = '_';
+			strs_push(&a, d);
+			free(d);
+		}
 		for (size_t k = 0; k < t->defs.n; k++) {
 			char *d = cat("-D", t->defs.v[k], NULL);
 			strs_push(&a, d);
@@ -557,6 +620,8 @@ static Node *target_node(Graph *g, Target *t)
 		list_split(g->cflags_type, &a);
 		if (g->std)
 			strs_push(&a, g->std);
+		if (t->kind == TGT_SHARED)
+			strs_push(&a, "-fPIC");
 		for (size_t k = 0; k < t->copts.n; k++)
 			strs_push(&a, t->copts.v[k]);
 		for (size_t k = 0; k < imp_copts.n; k++)
@@ -577,8 +642,15 @@ static Node *target_node(Graph *g, Target *t)
 	strs_free(&imp_incs);
 	strs_free(&imp_copts);
 	strs_free(&srcs);
-	if (t->kind == TGT_EXE) {
+#if defined(_WIN32) || defined(__DJGPP__)
+	if (t->kind == TGT_SHARED) {
+		printf("error: the target %s is a shared library, which the GUI does not make on this system\n", t->name);
+		n->state = S_FAILED;
+	}
+#endif
+	if (t->kind == TGT_EXE || t->kind == TGT_SHARED) {
 		n->out = target_file(g, t);
+		parent_dir(n->out);
 		n->stamp = cat(g->o->out, "/gui/obj/", t->name);
 		char *s2 = cat(n->stamp, ".link", NULL);
 		free(n->stamp);
@@ -586,6 +658,8 @@ static Node *target_node(Graph *g, Target *t)
 		Strs a = {0};
 		strs_push(&a, g->cc);
 		list_split(g->cflags_type, &a);
+		if (t->kind == TGT_SHARED)
+			shared_link(g, t, &a);
 		for (size_t k = 0; k < t->lopts.n; k++)
 			strs_push(&a, t->lopts.v[k]);
 		/* a kit by xcc has xcc's own C library: with -lm alone xcc takes the system's shared one where its
@@ -720,7 +794,7 @@ static int up_to_date(Graph *g, Node *n)
 			const char *d = r->depends.v[i];
 			Target *t = find_dep_target(g, d);
 			if (t) {
-				if (t->kind != TGT_EXE)
+				if (t->kind != TGT_EXE && t->kind != TGT_SHARED)
 					continue;
 				char *f = target_file(g, t);
 				int bad = mtime(f, &m);
@@ -1231,13 +1305,11 @@ static Cmk *configure(const BuildOpts *o, char **ccp)
 	cmk_set(m, "CMAKE_C_COMPILER_VERSION", ver);
 	if (cc_ptr)
 		cmk_set(m, "CMAKE_SIZEOF_VOID_P", cc_ptr == 8 ? "8" : cc_ptr == 4 ? "4" : "2");
-	cmk_set(m, "CMAKE_SYSTEM_NAME", u.sysname);
-	cmk_set(m, "CMAKE_HOST_SYSTEM_NAME", u.sysname);
-	cmk_set(m, "CMAKE_SYSTEM_VERSION", u.release);
 	system_processor(&u, tmp, sizeof tmp);
 	cmk_set(m, "CMAKE_SYSTEM_PROCESSOR", tmp);
 	cmk_set(m, "CMAKE_HOST_SYSTEM_PROCESSOR", tmp);
-	cmk_host(m, u.sysname);
+	cmk_platform(m, 1);
+	cmk_system_paths(m);
 	cmk_set(m, "CMAKE_VERSION", "3.28.0");
 	cmk_set(m, "CMAKE_C_FLAGS", "");
 	cmk_set(m, "CMAKE_C_FLAGS_RELWITHDEBINFO", "-O2 -g -DNDEBUG");
