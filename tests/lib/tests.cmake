@@ -507,7 +507,7 @@ endif()
 list(JOIN XSPE_CORE "|" hid_core)
 list(JOIN XSPE_LIB "|" hid_lib)
 add_test(NAME lib_hidset1 COMMAND ${CMAKE_COMMAND}
-    "-DCMD=${CMAKE_COMMAND};-DCTIL=$<TARGET_FILE:ctil>;-DCTIL_OPTS=@${xspe_ctil_optdir}/lib_hidset1.rsp;-DINPUT=${hid_core}|${hid_lib}|${PROJECT_SOURCE_DIR}/src/dev/dev/package.lisp|${PROJECT_SOURCE_DIR}/src/dev/dev/dev.lisp|${XSPE_CORE_DEVREG}|${PROJECT_SOURCE_DIR}/src/dev/input/ps2/package.lisp|${PROJECT_SOURCE_DIR}/src/dev/input/ps2/ps2.lisp|${PROJECT_SOURCE_DIR}/tools/isagen/set1.lisp;-DOUT=@OUT@;-P;${PROJECT_SOURCE_DIR}/tools/isagen/buildgen.cmake"
+    "-DCMD=${CMAKE_COMMAND};-DCTIL=$<TARGET_FILE:ctil>;-DCTIL_OPTS=@${xspe_ctil_optdir}/lib_hidset1.rsp;-DINPUT=${hid_core}|${hid_lib}|${PROJECT_SOURCE_DIR}/src/dev/dev/package.lisp|${PROJECT_SOURCE_DIR}/src/dev/dev/dev.lisp|${XSPE_CORE_DEVREG}|${XSPE_CORE_COMMANDS}|${PROJECT_SOURCE_DIR}/src/dev/input/ps2/package.lisp|${PROJECT_SOURCE_DIR}/src/dev/input/ps2/ps2.lisp|${PROJECT_SOURCE_DIR}/tools/isagen/set1.lisp;-DOUT=@OUT@;-P;${PROJECT_SOURCE_DIR}/tools/isagen/buildgen.cmake"
     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/hidset1/hidset1.h -DREF=${PROJECT_SOURCE_DIR}/tools/ctil/resolute/dos/hidset1.h
     -P ${xspe_tests}/regenfile.cmake)
 # the keyboard-as-pad table the back ends read (tools/ctil/resolute/hid/hidkeypad.h, committed) solved again

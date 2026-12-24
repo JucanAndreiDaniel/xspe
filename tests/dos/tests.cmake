@@ -86,7 +86,7 @@ if(XSPE_86BOX_GIVEN AND XSPE_86BOX_ROMS_GIVEN AND XSPE_FREEDOS_ZIP_GIVEN AND XSP
         ${PROJECT_SOURCE_DIR}/src/lib/hidkeys.lisp ${PROJECT_SOURCE_DIR}/src/lib/hidpc.lisp
         ${PROJECT_SOURCE_DIR}/src/lib/hidpath.lisp ${PROJECT_SOURCE_DIR}/src/run/package.lisp
         ${PROJECT_SOURCE_DIR}/src/run/hosts.lisp ${PROJECT_SOURCE_DIR}/src/dev/dev/package.lisp
-        ${PROJECT_SOURCE_DIR}/src/dev/dev/dev.lisp ${XSPE_CORE_DEVREG} ${PROJECT_SOURCE_DIR}/src/dev/input/ps2/package.lisp
+        ${PROJECT_SOURCE_DIR}/src/dev/dev/dev.lisp ${XSPE_CORE_DEVREG} ${XSPE_CORE_COMMANDS} ${PROJECT_SOURCE_DIR}/src/dev/input/ps2/package.lisp
         ${PROJECT_SOURCE_DIR}/src/dev/input/ps2/ps2.lisp ${PROJECT_SOURCE_DIR}/src/dev/input/ps2/feed.lisp ${xspe_tests}/dos/kbdpath.lisp)
     add_test(NAME dos_kbdpath
         COMMAND ${CMAKE_COMMAND} ${dos_args} -DCTIL_OPTS=@${xspe_ctil_optdir}/dos_kbdpath.rsp "-DINPUT=${dos_kbdpath_in}" -DNAME=kbdpath "-DKEYS_AFTER=kbd: ready"
