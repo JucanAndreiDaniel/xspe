@@ -52,7 +52,11 @@
    :type (simple-array (unsigned-byte 32) (64)))
   (mlock (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (16)))
-  (syncpt-intmask 1 :type (unsigned-byte 32)))
+  (syncpt-intmask 1 :type (unsigned-byte 32))
+  ;; the command DMA's: the command whose values are coming, how many are still to come, the next one's number
+  (cdma-word 0 :type (unsigned-byte 32))
+  (cdma-left 0 :type (unsigned-byte 32))
+  (cdma-at 0 :type (unsigned-byte 32)))
 
 (defun th1x-reached-p (val thr)
   "modular Host1x syncpoint comparison: VAL has reached or passed THR (signed wraparound)"
@@ -110,7 +114,7 @@
           (aref (th1x-thresh-hit h) i) 0))
   (dotimes (i +host1x-bases+) (setf (aref (th1x-bases h) i) 0))
   (dotimes (i +host1x-mlocks+) (setf (aref (th1x-mlock h) i) 0))
-  (setf (th1x-syncpt-intmask h) 1 (dev-irq h) 0)
+  (setf (th1x-syncpt-intmask h) 1 (th1x-cdma-left h) 0 (dev-irq h) 0)
   nil)
 
 (defun th1x-incr (h n)
@@ -190,37 +194,26 @@
 
 (define-device-access th1x :read th1x-read :write th1x-write)
 
+;;; The channels' command DMA stream (UNVERIFIED live): a class's methods are written, and of those only one does something
+(defun th1x-method (h offset value)
+  (declare (type tegra-host1x h) (type u32 offset value))
+  (when (= offset +host1x-uclass-incr-syncpt+) (th1x-incr h (logand value #xFF)))
+  nil)
+(defcommands host1x-cdma :width 32 :state (tegra-host1x h)
+  :word (th1x-cdma-word h) :left (th1x-cdma-left h) :at (th1x-cdma-at h))
+(definsn host1x-cdma set-class "0000 ---------------------- mask:6" (:doc "and a value for each method of MASK, not written here")
+  (:then (:times (logcount mask) nil)))
+(definsn host1x-cdma incr "0001 offset:12 count:16" (:doc "COUNT values, each to the next method; here all to OFFSET")
+  (:then (:times count (th1x-method h offset v))))
+(definsn host1x-cdma nonincr "0010 offset:12 count:16" (:doc "COUNT values to one method")
+  (:then (:times count (th1x-method h offset v))))
+(definsn host1x-cdma imm "0100 offset:12 ---- data:12" (:doc "a value to a method")
+  (th1x-method h offset data))
+(define-commands host1x-cdma :take th1x-cdma-take)
+
 (defun th1x-exec-pushbuf (h words count)
-  "execute COUNT 32-bit Tegra Host1x CDMA pushbuffer words from WORDS (UNVERIFIED live)"
+  "execute COUNT 32-bit Tegra Host1x CDMA pushbuffer words from WORDS; a command cut at their end is dropped"
   (declare (type tegra-host1x h) (type (simple-array (unsigned-byte 32) (*)) words) (type u32 count))
-  (let ((i 0))
-    (declare (type u32 i))
-    (loop while (< i count) do
-      (let* ((w (aref words i))
-             (op (ldb (byte 4 28) w)))
-        (declare (type u32 w op))
-        (setq i (+ i 1))
-        (cond ((= op 0) ; SETCLASS: bits 15:6 = class_id, bits 5:0 = mask
-               (let ((mask (ldb (byte 6 0) w)))
-                 (declare (type u32 mask))
-                 (dotimes (b 6)
-                   (when (and (logbitp b mask) (< i count))
-                     (setq i (+ i 1))))))
-              ((or (= op 1) (= op 2)) ; INCR / NONINCR: bits 27:16 = offset, bits 15:0 = count
-               (let ((off (ldb (byte 12 16) w))
-                     (n (ldb (byte 16 0) w)))
-                 (declare (type u32 off n))
-                 (dotimes (k n)
-                   (when (>= i count) (return))
-                   (let ((val (aref words i)))
-                     (declare (type u32 val))
-                     (setq i (+ i 1))
-                     (when (= off +host1x-uclass-incr-syncpt+)
-                       (th1x-incr h (logand val #xFF)))))))
-              ((= op 4) ; IMM: bits 27:16 = offset, bits 11:0 = imm
-               (let ((off (ldb (byte 12 16) w))
-                     (imm (ldb (byte 12 0) w)))
-                 (declare (type u32 off imm))
-                 (when (= off +host1x-uclass-incr-syncpt+)
-                   (th1x-incr h (logand imm #xFF)))))))))
+  (setf (th1x-cdma-left h) 0)
+  (dotimes (i count) (th1x-cdma-take h (aref words i)))
   nil)

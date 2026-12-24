@@ -7,6 +7,7 @@
 # the TRM (gen/xusb.lisp, tools/isagen/t210gen.lisp).
 list(APPEND XSPE_LISP
     ${XSPE_CORE_DEVREG}
+    ${XSPE_CORE_COMMANDS}
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/i2c.lisp
     ${CMAKE_CURRENT_LIST_DIR}/spi.lisp
