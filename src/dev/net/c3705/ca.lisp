@@ -176,34 +176,67 @@
   (setf (aref *ca-unack* u) (min (aref *ca-unack* u) 1))
   nil)
 
+(defun ca-accepted (u)
+  "a command other than Sense or No-Op is accepted: the sense byte is reset"
+  (declare (type u32 u))
+  (setf (aref *ca-sense* u) 0)
+  nil)
+
+(defun ca-write (u count)
+  "Write, Write Break: a PIU for the NCP"
+  (declare (type u32 u count))
+  (ca-accepted u)
+  (setq *c3705-writes* (+ *c3705-writes* 1))
+  (ca-host-is-there u)
+  (ncp-write u count)
+  +ok+)
+
+(defun ca-nonstandard (u count)
+  "one of the commands of VTAM that the NCP accepts, its count not used"
+  (declare (type u32 u count))
+  (ca-accepted u)
+  (logior +ok+ (ash count 8)))
+
+(defcommands ca-ccw
+  :width 8 :with ((u u32) (count u32)) :answers u32
+  :unknown ((setf (aref *ca-sense* u) +sense-cr+)
+            (setq *c3705-rejects* (+ *c3705-rejects* 1))
+            (logior +uc+ (ash count 8)))
+  :doc "the commands of the channel adapter in NCP mode -> the channels' answer (src/dev/bus/css)")
+
+(definsn ca-ccw write "0000 - 001" (:doc "01 Write, 09 Write Break: a PIU for the NCP")
+  (ca-write u count))
+(definsn ca-ccw read "00000010" (:doc "02 Read: the next PIU the NCP has")
+  (ca-accepted u)
+  (ca-read u count))
+(definsn ca-ccw write-ipl "00000101" (:doc "05 Write IPL: the load text is left")
+  (ca-accepted u)
+  (setq *c3705-load-writes* (+ *c3705-load-writes* 1))
+  (when (ca-say-once 3)
+    (say 1 "3705 " (hex (aref *ca-addr* u) 4) ": Write IPL: the load text is left (the controller runs no NCP code)"))
+  +ok+)
+(definsn ca-ccw sense "00000100" (:doc "04 Sense: the sense byte")
+  (ca-host-is-there u)
+  (setf (aref *css-buf* 0) (aref *ca-sense* u))
+  (logior +ok+ (ash (- count 1) 8)))
+(definsn ca-ccw no-op "00000011" (:doc "03 No-Op: immediate")
+  (logior +ok+ +css-immed+))
+(definsn ca-ccw write-start-0 "00110001" (:doc "31 Write Start 0")
+  (ca-nonstandard u count))
+(definsn ca-ccw write-start-1 "01010001" (:doc "51 Write Start 1")
+  (ca-nonstandard u count))
+(definsn ca-ccw read-start-0 "00110010" (:doc "32 Read Start 0")
+  (ca-nonstandard u count))
+(definsn ca-ccw read-start-1 "01010010" (:doc "52 Read Start 1")
+  (ca-nonstandard u count))
+(definsn ca-ccw restart-reset "10010011" (:doc "93 Restart Reset")
+  (ca-nonstandard u count))
+(define-commands ca-ccw :run ca-command)
+
 (defun c3705-ccw (u cmd count)
   "command CMD of COUNT bytes of *css-buf* on controller U -> the channels' answer (src/dev/bus/css)"
   (declare (type u32 u count) (type u8 cmd))
-  ;; the sense byte is reset when a command but Sense or No-Op is accepted
-  (unless (or (= cmd #x04) (= cmd #x03)) (setf (aref *ca-sense* u) 0))
-  (cond
-    ((or (= cmd #x01) (= cmd #x09))
-     (setq *c3705-writes* (+ *c3705-writes* 1))
-     (ca-host-is-there u)
-     (ncp-write u count)
-     +ok+)
-    ((= cmd #x02) (ca-read u count))
-    ((= cmd #x05)
-     (setq *c3705-load-writes* (+ *c3705-load-writes* 1))
-     (when (ca-say-once 3)
-       (say 1 "3705 " (hex (aref *ca-addr* u) 4) ": Write IPL: the load text is left (the controller runs no NCP code)"))
-     +ok+)
-    ((= cmd #x04)
-     (ca-host-is-there u)
-     (setf (aref *css-buf* 0) (aref *ca-sense* u))
-     (logior +ok+ (ash (- count 1) 8)))
-    ((= cmd #x03) (logior +ok+ +css-immed+))
-    ((or (= cmd #x31) (= cmd #x51) (= cmd #x32) (= cmd #x52) (= cmd #x93))
-     (logior +ok+ (ash count 8)))
-    (t
-     (setf (aref *ca-sense* u) +sense-cr+)
-     (setq *c3705-rejects* (+ *c3705-rejects* 1))
-     (logior +uc+ (ash count 8)))))
+  (ca-command u count cmd))
 
 ;;; ---- the controllers' time --------------------------------------------------------------------
 

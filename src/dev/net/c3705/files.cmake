@@ -5,6 +5,7 @@
 # channel adapter's commands (ca.lisp). Needs src/dev/bus/css.
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
+    ${XSPE_CORE_COMMANDS}
     ${CMAKE_CURRENT_LIST_DIR}/piu.lisp
     ${CMAKE_CURRENT_LIST_DIR}/tn.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ncp.lisp
