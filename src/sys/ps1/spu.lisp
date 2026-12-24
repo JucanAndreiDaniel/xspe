@@ -203,44 +203,49 @@
          (if (or (= (aref (spuv-phase b) v) 0) (not (logbitp v eon))) 0 (spu-volume-level (vreg v 2))))
   :block-step 16 :mask #x7FFFF :fetch (v-decode v))
 
-;;; BY HAND (#4131): the sends, the CD input, the capture buffers, the reverb's half rate and the output by the main
-;;; volume. Wanted: a mix that DEFINE-MACHINE-SOUND can say (sends, a stream input, taps into sound RAM, an effect).
+;; what stands behind the voices: a sample off the CD's ring into the capture buffers and, with ATTR.0, at AVOLL/AVOLR
+;; into the dry mix and, with ATTR.2 too, into the reverb's input
+(defvoice spu1-cd ()
+  (:let (cl s32 (if (= *cd-rd* *cd-wr*) 0 (aref *cd-ring-l* *cd-rd*)))
+        (cr s32 (if (= *cd-rd* *cd-wr*) 0 (aref *cd-ring-r* *cd-rd*))))
+  (:branch (:while (/= *cd-rd* *cd-wr*)) (:set *cd-rd* (wrap 14 (+ *cd-rd* 1))))
+  (:do (spu-capture-write 0 cl))
+  (:do (spu-capture-write #x400 cr))
+  (:do (spu-capture-write #x800 (aref (spuv-out *spu-voices*) 1)))
+  (:do (spu-capture-write #xC00 (aref (spuv-out *spu-voices*) 3)))
+  (:set *spu-capture* (logand (+ *spu-capture* 1) #x1FF))
+  (:while (logbitp 0 attr))
+  (:let (ql s32 (ash (* cl (sext 16 (sreg #x1B0))) -15)) (qr s32 (ash (* cr (sext 16 (sreg #x1B2))) -15)))
+  (:send dry-l ql)
+  (:send dry-r qr)
+  (:while (logbitp 2 attr))
+  (:send wet-l ql)
+  (:send wet-r qr))
+
+(defvoice spu1-reverb ()                ; at 22050 Hz: two samples' input added and halved, its output held for two
+  (:set *rv-inl* (+ *rv-inl* (clamp16 wet-l)))
+  (:set *rv-inr* (+ *rv-inr* (clamp16 wet-r)))
+  (:branch (:every 2 :up *rv-phase*)
+           (:branch (:while (logbitp 7 attr)) (:do (spu-reverb (ash *rv-inl* -1) (ash *rv-inr* -1))))
+           (:branch (:while (not (logbitp 7 attr))) (:set *rv-outl* 0) (:set *rv-outr* 0))
+           (:set *rv-inl* 0)
+           (:set *rv-inr* 0))
+  (:send dry-l *rv-outl*)
+  (:send dry-r *rv-outr*))
+
+(defvoice spu1-main ()                  ; the main volume, with ATTR.14, and the frame to the host
+  (:do (spu-out-frame
+        (if (logbitp 14 attr) (clamp16 (ash (* (clamp16 dry-l) (spu-volume-level (sreg #x180))) -15)) 0)
+        (if (logbitp 14 attr) (clamp16 (ash (* (clamp16 dry-r) (spu-volume-level (sreg #x182))) -15)) 0))))
+
 (defun spu-sample ()
   "one 44.1 kHz sample of every voice, mixed"
-  (let ((attr (sreg #x1AA)) (suml 0) (sumr 0) (pmon (logior (sreg #x190) (ash (sreg #x192) 16)))
-        (non (logior (sreg #x194) (ash (sreg #x196) 16))) (eon (logior (sreg #x198) (ash (sreg #x19A) 16)))
-        (revl 0) (revr 0))
-    (declare (type s32 suml sumr revl revr))
+  (let ((attr (sreg #x1AA)) (pmon (logior (sreg #x190) (ash (sreg #x192) 16)))
+        (non (logior (sreg #x194) (ash (sreg #x196) 16))) (eon (logior (sreg #x198) (ash (sreg #x19A) 16))))
     (spuv-noise-step *spu-voices* (bit-field attr 10 4) (+ 4 (bit-field attr 8 2)))
     (let ((b *spu-voices*))
-      (voices-sound (spu1-voice) suml sumr revl revr))
-    ;; the CD input (ATTR.0) at AVOLL/AVOLR
-    (let ((cl 0) (cr 0))
-      (declare (type s32 cl cr))
-      (unless (= *cd-rd* *cd-wr*)
-        (setq cl (aref *cd-ring-l* *cd-rd*) cr (aref *cd-ring-r* *cd-rd*) *cd-rd* (wrap 14 (+ *cd-rd* 1))))
-      (spu-capture-write 0 cl)
-      (spu-capture-write #x400 cr)
-      (spu-capture-write #x800 (aref (spuv-out *spu-voices*) 1))
-      (spu-capture-write #xC00 (aref (spuv-out *spu-voices*) 3))
-      (setq *spu-capture* (logand (+ *spu-capture* 1) #x1FF))
-      (when (logbitp 0 attr)
-        (let ((ql (ash (* cl (sext 16 (sreg #x1B0))) -15)) (qr (ash (* cr (sext 16 (sreg #x1B2))) -15)))
-          (setq suml (+ suml ql) sumr (+ sumr qr))
-          (when (logbitp 2 attr) (setq revl (+ revl ql) revr (+ revr qr))))))
-    ;; the reverb at 22050 Hz: two samples' input averaged, its output held for two
-    (setq *rv-inl* (+ *rv-inl* (clamp16 revl)) *rv-inr* (+ *rv-inr* (clamp16 revr)))
-    (when (= *rv-phase* 1)
-      (if (logbitp 7 attr)
-          (spu-reverb (ash *rv-inl* -1) (ash *rv-inr* -1))
-          (setq *rv-outl* 0 *rv-outr* 0))
-      (setq *rv-inl* 0 *rv-inr* 0))
-    (setq *rv-phase* (logxor *rv-phase* 1))
-    (setq suml (+ suml *rv-outl*) sumr (+ sumr *rv-outr*))
-    (let ((l (if (logbitp 14 attr) (clamp16 (ash (* (clamp16 suml) (spu-volume-level (sreg #x180))) -15)) 0))
-          (r (if (logbitp 14 attr) (clamp16 (ash (* (clamp16 sumr) (spu-volume-level (sreg #x182))) -15)) 0)))
-      (spu-out-frame l r)))
-  nil)
+      ;; the voices' four sides are the buses that the CD and the reverb add to
+      (voices-sound (spu1-voice spu1-cd spu1-reverb spu1-main) dry-l dry-r wet-l wet-r))))
 
 (defun spu-event ()
   "the samples due"
