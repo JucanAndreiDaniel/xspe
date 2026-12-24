@@ -1,63 +1,32 @@
 ;;;; mem.lisp - Galaxian-class Z80 64 KiB memory map, latches, watchdog & AY-3-8910 PSG.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 
 (in-package :sys.galaxian)
 
+;;; ---- Z80 bus (redefining src/isa/z80/bus.lisp) -------------------------------------------------
+
+(defbusmap isa.z80::z80-bus (:bits 16 :sizes (8) :open #xFF :peek ((8 isa.z80::z80-rec-peek8))
+                             :rom-p isa.z80::z80-rec-code-p)
+  (rom    #x0000 #x4000 :rom +zrom+ :wraps *zrom-size* :when (> *zrom-size* 0))
+  (no-rom #x0000 #x4000 :read 0)
+  (wram   #x4000 #x0800 :ram +wram+)
+  (vram   #x5000 #x0400 :ram +vram+)
+  (objram #x5800 #x0100 :ram +objram+)
+  (p1     #x6000 1 :value *in-p1* :access :ro)
+  (p2     #x6800 1 :value *in-p2* :access :ro)
+  (dip    #x7000 1 :value *in-dip* :access :ro)
+  (nmi-en #x7001 1 :value *nmi-en* :store-mask 1 :access :wo)
+  (stars  #x7004 1 :value *stars-on* :store-mask 1 :access :wo)
+  (flip-x #x7006 1 :value *flip-x* :store-mask 1 :access :wo)
+  (flip-y #x7007 1 :value *flip-y* :store-mask 1 :access :wo)
+  ;; a read kicks the watchdog, a write sets the pitch
+  (watchdog #x7800 1 :read #xFF :after-read (setq *watchdog-kicks* (wrap 64 (+ *watchdog-kicks* 1))))
+  (pitch  #x7800 1 :value *pitch-reg* :access :wo)
+  (ay-addr #x8000 1 :write (ay-write-addr v))
+  (ay-data #x8001 1 :write (ay-write-data v))
+  (ay-read #x8002 1 :read (ay-read-data)))
+
+;; the monitor's read is the CPU's own, the watchdog's kick with it
 (defun gx-peek8 (a)
   (declare (type u16 a))
-  (cond
-    ((< a #x4000) (if (> *zrom-size* 0) (mem-read 8 (+ +zrom+ (mod a *zrom-size*))) 0))
-    ((and (>= a #x4000) (< a #x4800)) (mem-read 8 (+ +wram+ (- a #x4000))))
-    ((and (>= a #x5000) (< a #x5400)) (mem-read 8 (+ +vram+ (- a #x5000))))
-    ((and (>= a #x5800) (< a #x5900)) (mem-read 8 (+ +objram+ (- a #x5800))))
-    ((= a #x6000) *in-p1*)
-    ((= a #x6800) *in-p2*)
-    ((= a #x7000) *in-dip*)
-    ((= a #x7800) (setq *watchdog-kicks* (wrap 64 (+ *watchdog-kicks* 1))) #xFF)
-    ((= a #x8002) (ay-read-data))
-    (t #xFF)))
-
-;;; ---- Z80 Bus Callbacks (redefining src/isa/z80/bus.lisp) ---------------------------------------
-
-(defun isa.z80::z80-bus-read8 (a)
-  (declare (type u32 a))
-  (gx-peek8 (logand a #xFFFF)))
-
-(defun isa.z80::z80-bus-write8 (a v)
-  (declare (type u32 a) (type u8 v))
-  (let ((z (logand a #xFFFF)))
-    (declare (type u16 z))
-    (cond
-      ((and (>= z #x4000) (< z #x4800)) (mem-write 8 (+ +wram+ (- z #x4000)) v))
-      ((and (>= z #x5000) (< z #x5400)) (mem-write 8 (+ +vram+ (- z #x5000)) v))
-      ((and (>= z #x5800) (< z #x5900)) (mem-write 8 (+ +objram+ (- z #x5800)) v))
-      ((= z #x7001) (setq *nmi-en* (logand v 1)))
-      ((= z #x7004) (setq *stars-on* (logand v 1)))
-      ((= z #x7006) (setq *flip-x* (logand v 1)))
-      ((= z #x7007) (setq *flip-y* (logand v 1)))
-      ((= z #x7800) (setq *pitch-reg* v))
-      ((= z #x8000) (ay-write-addr v))
-      ((= z #x8001) (ay-write-data v))
-      (t nil)))
-  nil)
-
-(defun isa.z80::z80-io-read8 (port)
-  (declare (type u32 port) (ignore port))
-  #xFF)
-
-(defun isa.z80::z80-io-write8 (port v)
-  (declare (type u32 port) (type u8 v) (ignore port v))
-  nil)
-
-(defun isa.z80::z80-rec-code-p (addr)
-  (declare (type u32 addr))
-  (and (> *zrom-size* 0) (< (logand addr #xFFFF) #x4000)))
-
-(defun isa.z80::z80-rec-peek8 (addr)
-  (declare (type u32 addr))
-  (let ((a (logand addr #x3FFF)))
-    (declare (type u16 a))
-    (if (> *zrom-size* 0)
-        (mem-read 8 (+ +zrom+ (mod a *zrom-size*)))
-        #xFF)))
+  (isa.z80::z80-bus-read8 a))
