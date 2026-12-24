@@ -1,6 +1,5 @@
 ;;;; ppu.lisp - the NES's 2C02 PPU: its registers, its I/O latch, its memory, VBlank and the NMI, dot by dot.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; [NESDEV] "PPU registers", "PPU scrolling", "PPU frame timing", "PPU
 ;;;; rendering", "PPU power up state", "Open bus behavior", "NMI". A frame is 262
@@ -149,71 +148,72 @@
 
 ;;; ---- the registers ------------------------------------------------------------------------------------
 
-(defun ppu-read (r)
-  "a CPU read of register R (0-7, $2000-$2007 and their mirrors)"
-  (declare (type u8 r))
-  (case r
-    (2 (let ((v (logior (ash *vbl* 7) (ash *s0hit* 6) (ash *ovf* 5) (logand (latch-read) #x1F))))
-         (declare (type u8 v))
-         (when (and (= *ppu-line* 241) (= *ppu-dot* 1)) (setq *vbl-suppress* 1))
-         (setq *vbl* 0 *w* 0)
-         (nmi-update)
-         (latch-fill v #xE0)
-         v))
-    (4 (let* ((v (if (and (rendering-p) (or (< *ppu-line* 240) (= *ppu-line* *pre-line*)))
-                     *oam-buf*
-                     (mem-read 8 (+ +oam+ *oam-addr*))))
-              (v (if (= (logand *oam-addr* 3) 2) (logand v #xE3) v)))
-         (declare (type u8 v))
-         (latch-fill v #xFF)
-         v))
-    (7 (let ((a (logand *v* #x3FFF)))
-         (declare (type u16 a))
-         (if (>= a #x3F00)
-             (let ((v (logior (logand (ppu-mem-read a) (if (logbitp 0 *ppu-mask*) #x30 #x3F))
-                              (logand (latch-read) #xC0))))
-               (declare (type u8 v))
-               ;; the buffer takes the nametable byte under the palette
-               (setq *rbuf* (ppu-mem-read (- a #x1000)))
-               (v-step)
-               (latch-fill v #x3F)
-               v)
-             (let ((v *rbuf*))
-               (declare (type u8 v))
-               (setq *rbuf* (ppu-mem-read a))
-               (v-step)
-               (latch-fill v #xFF)
-               v))))
-    (t (latch-read))))
+;; $2000-$2007. A write fills the I/O latch whatever the register takes (PPU-WRITE); a read gives the latch where no
+;; register drives. A register that is not there until the pre-render line of the first frame (:when) takes no write.
+(defdevice ppu-regs :size 256 :width 8 :rest (latch-read))
+(defdevreg ppu-regs ppuctrl 0 :access :wo :place *ppu-ctrl* :when (= *ppu-ready* 1)
+  :write ((setq *t* (logior (logand *t* #x73FF) (ash (logand v 3) 10)))
+          (nmi-update)))
+(defdevreg ppu-regs ppumask 1 :access :wo :place *mask-next* :when (= *ppu-ready* 1)
+  :write ((setq *mask-in* +mask-delay+)))
+(defdevreg ppu-regs ppustatus 2 :access :ro :read-acts t
+  :read (let ((v (logior (ash *vbl* 7) (ash *s0hit* 6) (ash *ovf* 5) (logand (latch-read) #x1F))))
+          (declare (type u8 v))
+          (when (and (= *ppu-line* 241) (= *ppu-dot* 1)) (setq *vbl-suppress* 1))
+          (setq *vbl* 0 *w* 0)
+          (nmi-update)
+          (latch-fill v #xE0)
+          v))
+(defdevreg ppu-regs oamaddr 3 :access :wo :place *oam-addr*)
+(defdevreg ppu-regs oamdata 4 :keep 0 :read-acts t
+  :read (let* ((v (if (and (rendering-p) (or (< *ppu-line* 240) (= *ppu-line* *pre-line*)))
+                      *oam-buf*
+                      (mem-read 8 (+ +oam+ *oam-addr*))))
+               (v (if (= (logand *oam-addr* 3) 2) (logand v #xE3) v)))
+          (declare (type u8 v))
+          (latch-fill v #xFF)
+          v)
+  :write ((if (and (rendering-p) (or (< *ppu-line* 240) (= *ppu-line* *pre-line*)))
+              ;; during rendering a write moves the address by 4 and writes nothing ("PPU OAM")
+              (setq *oam-addr* (logand (+ *oam-addr* 4) #xFC))
+              (progn (mem-write 8 (+ +oam+ *oam-addr*) v)
+                     (setq *oam-addr* (logand (+ *oam-addr* 1) #xFF))))))
+(defdevreg ppu-regs ppuscroll 5 :access :wo :keep 0 :when (= *ppu-ready* 1)
+  :write ((if (= *w* 0)
+              (setq *t* (logior (logand *t* #x7FE0) (ash v -3)) *fine-x* (logand v 7) *w* 1)
+              (setq *t* (logior (logand *t* #x0C1F) (ash (logand v 7) 12) (ash (ash v -3) 5)) *w* 0))))
+(defdevreg ppu-regs ppuaddr 6 :access :wo :keep 0 :when (= *ppu-ready* 1)
+  :write ((if (= *w* 0)
+              (setq *t* (logior (logand *t* #x00FF) (ash (logand v #x3F) 8)) *w* 1)
+              (progn (setq *t* (logior (logand *t* #x7F00) v) *v* (logior (logand *t* #x7F00) v) *w* 0)
+                     (idle-bus)))))
+(defdevreg ppu-regs ppudata 7 :keep 0 :read-acts t
+  :read (let ((a (logand *v* #x3FFF)))
+          (declare (type u16 a))
+          (if (>= a #x3F00)
+              (let ((v (logior (logand (ppu-mem-read a) (if (logbitp 0 *ppu-mask*) #x30 #x3F))
+                               (logand (latch-read) #xC0))))
+                (declare (type u8 v))
+                ;; the buffer takes the nametable byte under the palette
+                (setq *rbuf* (ppu-mem-read (- a #x1000)))
+                (v-step)
+                (latch-fill v #x3F)
+                v)
+              (let ((v *rbuf*))
+                (declare (type u8 v))
+                (setq *rbuf* (ppu-mem-read a))
+                (v-step)
+                (latch-fill v #xFF)
+                v)))
+  :write ((ppu-mem-write *v* v)
+          (v-step)))
+(define-device-access ppu-regs :read ppu-read :write ppu-reg-write)
 
 (defun ppu-write (r v)
   "a CPU write of V to register R"
   (declare (type u8 r v))
   (latch-fill v #xFF)
-  (case r
-    (0 (when (= *ppu-ready* 1)
-         (setq *ppu-ctrl* v *t* (logior (logand *t* #x73FF) (ash (logand v 3) 10)))
-         (nmi-update)))
-    (1 (when (= *ppu-ready* 1) (setq *mask-next* v *mask-in* +mask-delay+)))
-    (3 (setq *oam-addr* v))
-    (4 (if (and (rendering-p) (or (< *ppu-line* 240) (= *ppu-line* *pre-line*)))
-           ;; during rendering a write moves the address by 4 and writes nothing ("PPU OAM")
-           (setq *oam-addr* (logand (+ *oam-addr* 4) #xFC))
-           (progn (mem-write 8 (+ +oam+ *oam-addr*) v)
-                  (setq *oam-addr* (logand (+ *oam-addr* 1) #xFF)))))
-    (5 (when (= *ppu-ready* 1)
-         (if (= *w* 0)
-             (setq *t* (logior (logand *t* #x7FE0) (ash v -3)) *fine-x* (logand v 7) *w* 1)
-             (setq *t* (logior (logand *t* #x0C1F) (ash (logand v 7) 12) (ash (ash v -3) 5)) *w* 0))))
-    (6 (when (= *ppu-ready* 1)
-         (if (= *w* 0)
-             (setq *t* (logior (logand *t* #x00FF) (ash (logand v #x3F) 8)) *w* 1)
-             (progn (setq *t* (logior (logand *t* #x7F00) v) *v* (logior (logand *t* #x7F00) v) *w* 0)
-                    (idle-bus)))))
-    (7 (ppu-mem-write *v* v)
-       (v-step))
-    (t nil))
-  nil)
+  (ppu-reg-write r v))
 
 ;;; ---- the dots -----------------------------------------------------------------------------------------
 

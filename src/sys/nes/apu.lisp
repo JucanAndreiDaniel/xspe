@@ -1,6 +1,5 @@
 ;;;; apu.lisp - the 2A03's APU: the frame counter and its IRQ, the status register (the channels: milestone 3).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; [NESDEV] "APU", "APU Frame Counter". The frame counter counts CPU cycles
 ;;;; from its last reset. In 4-step mode ($4017 bit 7 clear) its quarter frames
@@ -368,52 +367,56 @@
   (when (= (aref *ch-on* i) 1) (setf (aref *len* i) (aref *len-table* (ash v -3))))
   nil)
 
-(defun apu-write (a v)
-  "a write to $4000-$4013, $4015 or $4017"
-  (declare (type u16 a) (type u8 v))
-  (case a
-    ((#x4000 #x4004 #x400C)
-     (let ((i (if (= a #x4000) 0 (if (= a #x4004) 1 3))))
-       (setf (aref *len-halt* i) (bit-at v 5) (aref *env-const* i) (bit-at v 4) (aref *env-param* i) (logand v 15))
-       (when (< i 2) (setf (aref *pulse-duty* i) (ash v -6)))))
-    ((#x4001 #x4005) (let ((i (if (= a #x4001) 0 1))) (setf (aref *sweep-reg* i) v (aref *sweep-reload* i) 1)))
-    ((#x4002 #x4006) (let ((i (if (= a #x4002) 0 1)))
-                       (setf (aref *sweep-period* i) (logior (logand (aref *sweep-period* i) #x700) v))))
-    ((#x4003 #x4007) (let ((i (if (= a #x4003) 0 1)))
-                       (setf (aref *sweep-period* i) (logior (logand (aref *sweep-period* i) #xFF) (ash (logand v 7) 8))
-                             (aref *env-start* i) 1 (aref *ch-step* i) 0)
-                       (len-load i v)))
-    (#x400A (setq *tri-period* (logior (logand *tri-period* #x700) v)))
-    (#x4008 (setf (aref *len-halt* 2) (bit-at v 7)) (setq *lin-reload* (logand v #x7F)))
-    (#x400B (len-load 2 v) (setq *lin-flag* 1 *tri-period* (logior (logand *tri-period* #xFF) (ash (logand v 7) 8))))
-    (#x400E (setq *nz-ctrl* v))
-    (#x400F (len-load 3 v) (setf (aref *env-start* 3) 1))
-    (#x4010 (setq *dmc-ctrl* v)
-            ;; written in the cycle the timer reloads: it reloads with the new rate [ACCURACYCOIN "DMC Reload
-            ;; Timing"]
-            (when (= *dmc-reload-at* *cycles*)
-              (setq *dmc-timer* (- (ash (aref *dmc-rates* (logand v 15)) -1) 1)))
-            (when (= (bit-at v 7) 0) (dmc-irq-set 0)))
-    (#x4011 (setq *dmc-out* (logand v #x7F)))
-    (#x4012 (setq *dmc-load* v))
-    (#x4013 (setq *dmc-len* v))
-    (#x4015 (dotimes (i 4)
-              (setf (aref *ch-on* i) (if (logbitp i v) 1 0))
-              (when (= (aref *ch-on* i) 0) (setf (aref *len* i) 0)))
-            (dmc-irq-set 0)
-            (if (logbitp 4 v)
-                ;; the load DMA halts on the get cycle of the second APU cycle after the write [NESDEV "DMA"]
-                (setq *dmc-start-in* (if (get-cycle-p) 3 2))
-                ;; the sample stops; a DMA already scheduled goes on (DMC-CYCLE: one about to be, "explicit abort")
-                (progn
-                  (when (> *dmc-left* 0) (setq *dmc-zero-at* *cycles*))
-                  (setq *dmc-left* 0 *dmc-start-in* 0))))
-    (t nil))
-  (when (= a #x4017)
-    (setq *fc-written* v *fc-mode* (bit-at v 7) *fc-inhibit* (bit-at v 6)
-          *fc-reset-in* (if (get-cycle-p) 4 3))
-    (when (= *fc-inhibit* 1) (fc-flag-set 0)))
-  nil)
+;; the registers the CPU writes, at their addresses; $4015's read is APU-STATUS. $4009, $400D and the addresses
+;; between are no register.
+(defdevice apu :size #x10000 :width 8)
+(defdevreg apu pulse-ctrl (#x4000 :count 2 :stride 4) :access :wo :keep 0
+  :write ((setf (aref *len-halt* i) (bit-at v 5) (aref *env-const* i) (bit-at v 4) (aref *env-param* i) (logand v 15)
+                (aref *pulse-duty* i) (ash v -6))))
+(defdevreg apu pulse-sweep (#x4001 :count 2 :stride 4) :access :wo :keep 0
+  :write ((setf (aref *sweep-reg* i) v (aref *sweep-reload* i) 1)))
+(defdevreg apu pulse-period-low (#x4002 :count 2 :stride 4) :access :wo :keep 0
+  :write ((setf (aref *sweep-period* i) (logior (logand (aref *sweep-period* i) #x700) v))))
+(defdevreg apu pulse-period-high (#x4003 :count 2 :stride 4) :access :wo :keep 0
+  :write ((setf (aref *sweep-period* i) (logior (logand (aref *sweep-period* i) #xFF) (ash (logand v 7) 8))
+                (aref *env-start* i) 1 (aref *ch-step* i) 0)
+          (len-load i v)))
+(defdevreg apu tri-linear #x4008 :access :wo :keep 0
+  :write ((setf (aref *len-halt* 2) (bit-at v 7)) (setq *lin-reload* (logand v #x7F))))
+(defdevreg apu tri-period-low #x400A :access :wo :keep 0
+  :write ((setq *tri-period* (logior (logand *tri-period* #x700) v))))
+(defdevreg apu tri-period-high #x400B :access :wo :keep 0
+  :write ((len-load 2 v) (setq *lin-flag* 1 *tri-period* (logior (logand *tri-period* #xFF) (ash (logand v 7) 8)))))
+(defdevreg apu noise-ctrl #x400C :access :wo :keep 0
+  :write ((setf (aref *len-halt* 3) (bit-at v 5) (aref *env-const* 3) (bit-at v 4) (aref *env-param* 3) (logand v 15))))
+(defdevreg apu noise-period #x400E :access :wo :keep 0 :write ((setq *nz-ctrl* v)))
+(defdevreg apu noise-length #x400F :access :wo :keep 0 :write ((len-load 3 v) (setf (aref *env-start* 3) 1)))
+(defdevreg apu dmc-ctrl #x4010 :access :wo :keep 0
+  :write ((setq *dmc-ctrl* v)
+          ;; written in the cycle the timer reloads: it reloads with the new rate [ACCURACYCOIN "DMC Reload Timing"]
+          (when (= *dmc-reload-at* *cycles*)
+            (setq *dmc-timer* (- (ash (aref *dmc-rates* (logand v 15)) -1) 1)))
+          (when (= (bit-at v 7) 0) (dmc-irq-set 0))))
+(defdevreg apu dmc-level #x4011 :access :wo :keep 0 :write ((setq *dmc-out* (logand v #x7F))))
+(defdevreg apu dmc-address #x4012 :access :wo :keep 0 :write ((setq *dmc-load* v)))
+(defdevreg apu dmc-length #x4013 :access :wo :keep 0 :write ((setq *dmc-len* v)))
+(defdevreg apu status #x4015 :access :wo :keep 0
+  :write ((dotimes (c 4)
+            (setf (aref *ch-on* c) (if (logbitp c v) 1 0))
+            (when (= (aref *ch-on* c) 0) (setf (aref *len* c) 0)))
+          (dmc-irq-set 0)
+          (if (logbitp 4 v)
+              ;; the load DMA halts on the get cycle of the second APU cycle after the write [NESDEV "DMA"]
+              (setq *dmc-start-in* (if (get-cycle-p) 3 2))
+              ;; the sample stops; a DMA already scheduled goes on (DMC-CYCLE: one about to be, "explicit abort")
+              (progn
+                (when (> *dmc-left* 0) (setq *dmc-zero-at* *cycles*))
+                (setq *dmc-left* 0 *dmc-start-in* 0)))))
+(defdevreg apu frame-counter #x4017 :access :wo :keep 0
+  :write ((setq *fc-written* v *fc-mode* (bit-at v 7) *fc-inhibit* (bit-at v 6)
+                *fc-reset-in* (if (get-cycle-p) 4 3))
+          (when (= *fc-inhibit* 1) (fc-flag-set 0))))
+(define-device-access apu :read apu-register-read :write apu-write)
 
 (defun apu-power-on (reset)
   "the APU at power on (RESET 0: as if $4017 were written 0) or reset ($4017's last value written again)"
