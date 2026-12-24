@@ -66,6 +66,7 @@
                        (setq ins (append ins (list (cons r v)))))))))
       (when (getf plist :ret64)
         (setq outs (append outs (list (cons (reg (first (getf plist :ret64))) "return")))))
+      (format t "~%#define HZ_SVCNO_~A ~D~%" name (first d))
       (emit-trap :name (format nil "hz_svc_~A" name) :ret ret :params params :ins ins :outs outs
                  :insn (format nil "svc #~D" (first d))
                  :clobbers (lost-registers)))))

@@ -85,9 +85,16 @@ SECTIONS
 	.bss : {
 		__bss_start = .;
 		*(.bss .bss.*) *(COMMON)
+		/* the main thread's thread-local block, at its size (start.c, hz_tls_bytes) */
+		. = ALIGN(16);
+		__tls_main = .;
+		. += 16 + ALIGN(SIZEOF(.tdata), 16) + SIZEOF(.tbss);
 		. = ALIGN(0x1000);
 		__bss_end = .;
 	} :data
+
+	/* start.c puts the variables 16 bytes past the thread pointer: a larger alignment would move them */
+	ASSERT(ALIGNOF(.tdata) <= 16 && ALIGNOF(.tbss) <= 16, "a thread-local variable is aligned past 16 bytes")
 
 	/DISCARD/ : { *(.interp) *(.eh_frame .eh_frame_hdr) *(.note.*) *(.comment) }
 }

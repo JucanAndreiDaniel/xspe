@@ -2600,7 +2600,7 @@ they belong to.
   calls of both JIT ways) and result.h (InvalidCmifOutHeader), and nx-hbloader's
   main.c (the entries that it gives: OverrideHeap alone is mandatory; the bss is
   a part of its heap that it does not zero). Facts only, no code. That applet mode's memory is small is from memory
-  *(unverified)*.
+  *(unverified)*, and so is the bit layout of the loader's hint of SVCs (key 6).
   The pages
   "NSO", "NRO", "NPDM" and "SVC" as of 2026-12-02, "IPC Marshalling"
   and "Error codes" as of 2026-12-03, "Rtld" as of 2026-12-06, and "NRR"

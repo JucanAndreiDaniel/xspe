@@ -86,12 +86,10 @@ __attribute__((used, visibility("hidden"))) uint64_t hz_back[13];
 __attribute__((used, visibility("hidden"), aligned(16))) uint8_t hz_stack[HZ_STACK_BYTES];
 __attribute__((used, visibility("hidden"), aligned(16))) uint8_t hz_exception_stack[HZ_EXCEPTION_STACK_BYTES];
 
-/* this thread's block: AArch64's variant 1, the thread pointer 16 bytes before the first variable */
-static _Alignas(64) uint8_t tls_block[0x4000];
-
 /* (reached without the GOT: -fdirect-access-external-data, xspe_horizon_flags. The GOT holds nothing until the loop
  * below has run, and a linker need not take each read of it away) */
 extern const uint8_t __rela_start[], __rela_end[], __tdata_start[], __tdata_end[];
+extern uint8_t __tls_main[];
 extern const uint32_t __tbss_bytes; /* .tbss's size */
 
 struct rela {
@@ -101,23 +99,31 @@ struct rela {
 #define R_AARCH64_NONE 0u
 #define R_AARCH64_RELATIVE 1027u
 
+size_t hz_tls_bytes(void)
+{
+	size_t tdata = (size_t)(__tdata_end - __tdata_start);
+	return 16 + ((tdata + 15) & ~(size_t)15) + (size_t)__tbss_bytes;
+}
+
+/* AArch64's variant 1: the thread pointer 16 bytes before the first variable */
+void hz_tls_set(uint8_t *block)
+{
+	memset(block, 0, hz_tls_bytes());
+	memcpy(block + 16, __tdata_start, (size_t)(__tdata_end - __tdata_start));
+	__asm__ __volatile__("msr tpidr_el0, %0" : : "r"(block));
+}
+
 __attribute__((used, visibility("hidden"))) int hz_start(const void *config, uint64_t handle, uint8_t *base)
 {
 	const struct rela *r;
-	size_t tdata;
-	int other = 0, fits;
+	int other = 0;
 	for (r = (const struct rela *)__rela_start; r < (const struct rela *)__rela_end; r++)
 		if ((uint32_t)r->info == R_AARCH64_RELATIVE)
 			*(uint64_t *)(base + r->offset) = (uint64_t)(base + r->addend);
 		else if ((uint32_t)r->info != R_AARCH64_NONE)
 			other = 1;
 	__asm__ __volatile__("" : : : "memory"); /* from here on the addresses in data are right */
-	tdata = (size_t)(__tdata_end - __tdata_start);
 	/* (nothing here can speak: hz_main says what is wrong and ends) */
-	fits = 16 + ((tdata + 15) & ~(size_t)15) + (size_t)__tbss_bytes <= sizeof tls_block;
-	if (fits)
-		memcpy(tls_block + 16, __tdata_start, tdata);
-	__asm__ __volatile__("msr tpidr_el0, %0" : : "r"(tls_block));
-	return hz_main(config, handle, !fits ? "the thread's storage does not fit"
-			: other ? "the program has a relocation that is not RELATIVE" : NULL);
+	hz_tls_set(__tls_main);
+	return hz_main(config, handle, other ? "the program has a relocation that is not RELATIVE" : NULL);
 }

@@ -21,18 +21,18 @@ xspe_hzgen_decls(decls ${TOP})
 list(JOIN decls "," decls)
 list(JOIN inputs "|" inputs)
 run(${CMAKE_COMMAND} -DCTIL=${CTIL} "-DINPUT=${inputs}"
-    "-DSETS=callers=${rt}/horizon/horizon.c,${rt}/horizon/hzsend.h,${rt}/horizon/codehz.c|decls=${decls}" -DOUT=${OUT}/gen/hzsys.h
+    "-DSETS=callers=${rt}/horizon/horizon.c,${rt}/horizon/hzsend.h,${rt}/horizon/codehz.c,${rt}/horizon/threadhz.c|decls=${decls}" -DOUT=${OUT}/gen/hzsys.h
     -P ${TOP}/tools/isagen/buildgen.cmake)
 
 xspe_horizon_flags(cflags ldflags ${TOP} ${LD})
-set(defs -DCTIL_PREFIX=kit "-DCTIL_ENV_PREFIX=\"KIT_\"" -DCTIL_ONE_THREAD -DCTIL_WINDOW_NO_VULKAN
+set(defs -DCTIL_PREFIX=kit "-DCTIL_ENV_PREFIX=\"KIT_\"" -DCTIL_WINDOW_NO_VULKAN
     -DCTIL_MEM_WINDOW=16777216u "-DCTIL_AUDIO_HOST=\"none\"" -DCTIL_AUDIO_NONE -DCTIL_INPUT_NONE -DCTIL_FILE_HORIZON_FS -DCTIL_HZ_CODE_MIB=1)
 set(incs -I${rt}/horizon -I${rt}/console -I${rt}/common -I${rt}/unix -I${rt}/screen -I${rt}/window -isystem ${rt}/common/inc)
 
 # NRO, the program with the hzsys.h of the folder GEN; its objects lie there too
 function(program gen nro)
     set(objs)
-    foreach(src ${rt}/horizon/start.c ${rt}/horizon/horizon.c ${rt}/horizon/hzrt.c ${rt}/horizon/hzmath.c ${rt}/horizon/codehz.c
+    foreach(src ${rt}/horizon/start.c ${rt}/horizon/horizon.c ${rt}/horizon/hzrt.c ${rt}/horizon/hzmath.c ${rt}/horizon/codehz.c ${rt}/horizon/threadhz.c
             ${CMAKE_CURRENT_LIST_DIR}/fstest.c)
         get_filename_component(n ${src} NAME_WE)
         set(f)
@@ -54,6 +54,10 @@ endfunction()
 
 program(${OUT}/gen ${OUT}/root/nx/sdmc/switch/fstest.nro)
 file(WRITE ${OUT}/root/nx/sdmc/switch/fstest.txt "# the test's options\n--first one two\nsecond\n")
+# owner: a second thread runs a recompiled block
+file(MAKE_DIRECTORY ${OUT}/owner/nx/sdmc/switch)
+file(COPY ${OUT}/root/nx/sdmc/switch/fstest.nro DESTINATION ${OUT}/owner/nx/sdmc/switch)
+file(WRITE ${OUT}/owner/nx/sdmc/switch/fstest.txt "--code-on-a-thread\n")
 
 # strict: x8 to x17, v0 to v7 and v16 to v31 are 0 after an SVC ([AMS] SvcHandler64)
 set(cleared)

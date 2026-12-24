@@ -8,6 +8,7 @@
 * [The calls come from the descriptions](#the-calls-come-from-the-descriptions)
 * [The shared layer of a console](#the-shared-layer-of-a-console)
 * [The recompiler's code](#the-recompilers-code)
+* [Host threads](#host-threads)
 * [What a run does](#what-a-run-does)
 * [What is left](#what-is-left)
 * [Tests](#tests)
@@ -58,22 +59,31 @@ console adds its primitives and includes these.
 
 ## The recompiler's code
 
-Horizon lets no memory be writable and executable at once. `horizon/codehz.c` writes blocks into the heap and maps
-them as code with `svcMapProcessCodeMemory`, then `svcSetProcessMemoryPermission`. A write to a mapped part first
-unmaps it, which gives the bytes back. The region is `XSPE_HORIZON_CODE_MIB` (12 MiB), mapped in chunks of 256 KiB, so
-a new block costs the remap of the chunk or two that it lies in. The blocks, stubs, links and counters are
+Horizon lets no memory be writable and executable at once. It shows one memory at two places: `horizon/codehz.c` makes
+a CodeMemory object of a part of the heap (`svcCreateCodeMemory`), then maps it once to be written and once to run
+(`svcControlCodeMemory`). A block is written through the first and flushed for the second, and no mapping changes while
+the program runs. The region is `XSPE_HORIZON_CODE_MIB` (12 MiB). The blocks, stubs, links and counters are
 `console/concode.h`, which LV2 uses too.
 
-The process handle is the loader's (the config entry `ProcessHandle`). With no handle the run ends and names
-`--interp`. A program that returns gives the chunks back first; when Horizon refuses one, the process ends and not the
-program alone, for the loader's heap is still lent.
+The loader must say that the program may call these (the config's hint of SVCs). Else the run ends and names
+`--interp`. A program that returns removes the two views first; when Horizon refuses one, the process ends and not the
+program alone, for the loader's heap is still lent. Horizon gives no auxiliary vector, so the host's crypto
+instructions are not used.
 
-Horizon gives no auxiliary vector, so the host's crypto instructions are not used.
+The `nx` kit maps the two views as the same pages (the `codemem-alias` switch, [design.md](design.md)), though its
+recompiler does not hear of code changed in place yet (#4571). Without `codemem-alias`, a view is a copy and this
+kit's code would not run there.
 
-This is libnx's older JIT way. The newer one, `svcCreateCodeMemory`, writes and runs through two
-mappings and needs no remap. The `nx` kit shows both mappings the same pages (`src/os/horizon/kernel/codemem.lisp`,
-the `codemem-alias` switch), but its recompiler does not hear of code changed in place yet (#4571). Host threads will need it, or a lock: a remap
-takes the chunk from a thread that runs in it.
+## Host threads
+
+`-DXSPE_THREADS_HOST=ON` builds `horizon/threadhz.c`: the machine lock, its waits and the threads of
+`src/core/sched` over `svcCreateThread`, `svcArbitrateLock` and `svcWaitProcessWideKeyAtomic`. A run holds 32 threads
+at once, each with 1 MiB of the heap for its stack and its thread-local block, with no guard page. The threads take
+the process's cores in turn. The loader must give the main thread's handle.
+
+**One host thread runs recompiled code.** The links between blocks and the pending exit are one set, and a reset of the
+region waits for no thread. A second thread that runs a block ends the run with a message. A guest whose CPU threads
+are host threads needs `--interp` or `--deterministic` here.
 
 ## What a run does
 
@@ -94,8 +104,8 @@ takes the chunk from a thread that runs in it.
 
 | Part | State |
 | --- | --- |
-| Recompiler | built for the guests that have an `a64` pair (`cmake/recpairs.cmake`). No speed was measured: the remap of a chunk for each block has a cost that only a console shows |
-| Host threads | not built: the guest's threads take turns on one |
+| Recompiler | built for the guests that have an `a64` pair (`cmake/recpairs.cmake`); one host thread runs blocks. No speed was measured |
+| Host threads | asked for with `XSPE_THREADS_HOST=ON`; off by default. The `n64` kit ran with them on our test ROM; no other machine's did |
 | Display, pads, sound | not built: `XSPE_WINDOW_HOST`, `XSPE_INPUT_HOST` and `XSPE_AUDIO_HOST` are `none` |
 | Raw GPU | none |
 | Date | not read: no time service is described. A run says so |
@@ -116,6 +126,8 @@ where our emulator is kinder:
 `kit_nx_horizon_host_trap` and `kit_nx_horizon_host_exception` stop the program with files open, one of them to
 write. The `nx` machine gives an NRO a return address as a loader does, and says how many handles stay open there.
 
+`kit_nx_horizon_host_owner` starts a second thread that runs a recompiled block, and expects the refusal.
+
 The build that runs them needs Clang, `ld.lld` and `llvm-objcopy`. A build with GNU cc does not register them, and
 `ctest` does not say so. There, `cmake -P tests/os/horizon/hzhost/build.cmake` makes the NROs (its first lines name the
 `-D` values), and any `nx` kit runs them.
@@ -125,5 +137,6 @@ The build that runs them needs Clang, `ld.lld` and `llvm-objcopy`. A build with 
 - The NRO's header, the self-relocation and the way back to the loader.
 - `tpidr_el0` as the thread pointer.
 - CMIF requests with no domain to `sm:` and `fsp-srv`.
-- The code memory calls, the loader's `ProcessHandle` entry and the cache maintenance. The `nx` kit keeps no
-  instruction cache, so a wrong flush cannot show there.
+- The code memory calls, the loader's hint of SVCs and the cache maintenance. The `nx` kit keeps no instruction cache,
+  so a wrong flush cannot show there.
+- Threads: the choice of cores and priority, the stacks, and `tpidr_el0` kept for each thread.

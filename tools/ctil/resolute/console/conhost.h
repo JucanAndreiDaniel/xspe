@@ -114,12 +114,20 @@ static void con_flush(void)
 	}
 }
 
+/* a system whose host threads print gives these */
+#ifndef CON_LOCK
+#define CON_LOCK() ((void)0)
+#define CON_UNLOCK() ((void)0)
+#endif
+
 static void con_putc(int c)
 {
+	CON_LOCK();
 	con_mid = c != '\n';
 	con_buf[con_n++] = (char)c;
 	if (c == '\n' || con_n == sizeof con_buf)
 		con_flush();
+	CON_UNLOCK();
 }
 
 #define TEXT_PUTC con_putc

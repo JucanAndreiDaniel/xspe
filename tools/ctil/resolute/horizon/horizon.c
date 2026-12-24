@@ -73,7 +73,7 @@ HZ_CONST(exc-frame-far);
 
 uint8_t *CTIL_N(mem);
 uint8_t *hz_code_source;
-uint32_t hz_process_handle;
+uint64_t hz_svc_hint[2] = { UINT64_MAX, UINT64_MAX };
 
 static uint32_t fsp;   /* fsp-srv, 0: none */
 static uint32_t sd_fs; /* the SD card's IFileSystem, 0: none */
@@ -97,7 +97,7 @@ static uint64_t hz_ticks(void)
 }
 
 /* ticks * 10^6 / Hz in two parts: no overflow for 2^64 / 10^6 ticks */
-static uint64_t hz_usec(void)
+uint64_t hz_usec(void)
 {
 	uint64_t t = hz_ticks();
 	return t / tick_hz * 1000000u + t % tick_hz * 1000000u / tick_hz;
@@ -108,6 +108,11 @@ static uint64_t hz_usec(void)
 /* the code's views given back to the heap. A loader cannot go on with a heap that is still lent: then the process ends */
 static void code_back(void)
 {
+#ifndef CTIL_ONE_THREAD
+	/* a thread that still runs holds the process: nothing under it is taken away */
+	if (has_return && !hz_threads_end())
+		has_return = 0;
+#endif
 #ifdef CTIL_HZ_CODE_MIB
 	uint32_t rc = has_return ? hz_code_end() : 0;
 	if (rc) {
@@ -178,6 +183,22 @@ static void con_tty(int err, const char *buf, unsigned n)
 static uint64_t con_usec(void) { return hz_usec(); }
 static const char *con_dir(void) { return self_dir; }
 
+#ifndef CTIL_ONE_THREAD
+/* one thread at a time in the console's buffer; a failure of the log is said from inside, so the owner goes on */
+static uint32_t con_mutex;
+static unsigned con_depth;
+#define CON_LOCK()                                                                                                     \
+	do {                                                                                                           \
+		if (!hz_locked(&con_mutex))                                                                            \
+			hz_lock(&con_mutex);                                                                           \
+		con_depth++;                                                                                           \
+	} while (0)
+#define CON_UNLOCK()                                                                                                   \
+	do {                                                                                                           \
+		if (!--con_depth)                                                                                      \
+			hz_unlock(&con_mutex);                                                                         \
+	} while (0)
+#endif
 #include "conhost.h"
 
 #define CON_REFUSE(what)                                                                                               \
@@ -528,7 +549,8 @@ void CTIL_N(host_mem_outside)(uint32_t ea)
 	hz_fatal("an access outside guest memory", "host_mem_outside");
 }
 
-/* no threads yet (XSPE_THREADS_HOST off): the guest's threads take turns on this one, so its lock keeps nobody out */
+#ifdef CTIL_ONE_THREAD
+/* XSPE_THREADS_HOST off: the guest's threads take turns on this one, so its lock keeps nobody out */
 void CTIL_N(host_sched_lock)(void) {}
 void CTIL_N(host_sched_unlock)(void) {}
 void CTIL_N(host_sched_wait)(uint32_t who, uint64_t usec)
@@ -537,6 +559,7 @@ void CTIL_N(host_sched_wait)(uint32_t who, uint64_t usec)
 	CTIL_N(host_sleep_usec)(usec);
 }
 void CTIL_N(host_sched_signal)(uint32_t who) { (void)who; }
+#endif
 
 /* ---- the loader's config ---- */
 
@@ -591,19 +614,22 @@ static uint64_t heap_whole(uint64_t n) { return (n + HZ_HEAP_UNIT - 1) / HZ_HEAP
 
 static void mem_init(const void *config)
 {
-	uint64_t window = heap_whole(CTIL_MEM_SIZE), want, v[2], at = 0;
+	uint64_t window = heap_whole(CTIL_MEM_SIZE), want = window, v[2], at = 0;
 	uint32_t rc;
 #ifdef CTIL_HZ_CODE_MIB
-	want = heap_whole(window + HZ_CODE_HEAP);
-	if (config_entry(config, HZ_HBL_KEY_PROCESS_HANDLE, v))
-		hz_process_handle = (uint32_t)v[0];
-#else
-	want = window;
+	/* the SVCs the loader says the program may call */
+	if (config_entry(config, HZ_HBL_KEY_SYSCALL_HINT, v))
+		memcpy(hz_svc_hint, v, sizeof hz_svc_hint);
+	want += heap_whole(HZ_CODE_HEAP);
+#endif
+#ifndef CTIL_ONE_THREAD
+	want += heap_whole(HZ_THREADS * (uint64_t)hz_thread_area());
 #endif
 	/* a loader that gives the program its heap has set it itself */
 	if (config_entry(config, HZ_HBL_KEY_OVERRIDE_HEAP, v)) {
 		if (v[1] < want)
-			hz_fatal("the loader's heap is smaller than guest memory's window and the code", "mem_init");
+			hz_fatal("the loader's heap is smaller than guest memory's window, the code and the stacks",
+				 "mem_init");
 		at = v[0];
 	} else {
 		rc = hz_svc_SetHeapSize(&at, want);
@@ -613,7 +639,15 @@ static void mem_init(const void *config)
 		}
 	}
 	CTIL_N(mem) = (uint8_t *)(uintptr_t)at;
+#ifdef CTIL_HZ_CODE_MIB
 	hz_code_source = CTIL_N(mem) + window;
+#endif
+#ifndef CTIL_ONE_THREAD
+	/* (the handle the mutexes name this thread by; with none no thread starts, and no lock is taken in vain) */
+	if (!config_entry(config, HZ_HBL_KEY_MAIN_THREAD, v))
+		hz_fatal("the loader gave no handle to the main thread, which a build with host threads needs", "mem_init");
+	hz_threads_init((uint32_t)v[0], CTIL_N(mem) + want - HZ_THREADS * (uint64_t)hz_thread_area());
+#endif
 	memset(CTIL_N(mem), 0, (size_t)CTIL_MEM_SIZE);
 }
 

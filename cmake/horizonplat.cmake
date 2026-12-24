@@ -28,6 +28,11 @@ function(horizon_kit_target kit_c kit_host_h)
         list(APPEND srcs ${rt}/horizon/codehz.c)
         list(APPEND callers ${rt}/horizon/codehz.c)
     endif()
+    # host threads (horizon/threadhz.c); without them one thread does all (CTIL_ONE_THREAD)
+    if(XSPE_THREADS_HOST)
+        list(APPEND srcs ${rt}/horizon/threadhz.c)
+        list(APPEND callers ${rt}/horizon/threadhz.c)
+    endif()
     xspe_hzgen(${hzsys} "${callers}")
 
     add_executable(${XSPE_PREFIX} ${kit_c} ${srcs} ${hzsys} ${kit_host_h})
@@ -49,10 +54,13 @@ function(horizon_kit_target kit_c kit_host_h)
     string(TOUPPER ${XSPE_INPUT_HOST_IS} input_u)
     string(TOUPPER ${XSPE_FILE_HOST_IS} file_u)
     target_compile_definitions(${XSPE_PREFIX} PRIVATE CTIL_PREFIX=${XSPE_PREFIX}
-        "CTIL_ENV_PREFIX=\"${env_u}_\"" CTIL_ONE_THREAD CTIL_WINDOW_NO_VULKAN
+        "CTIL_ENV_PREFIX=\"${env_u}_\"" CTIL_WINDOW_NO_VULKAN
         CTIL_MEM_WINDOW=${XSPE_HOST_MEM_WINDOW}u
         CTIL_AUDIO_HOST="${XSPE_AUDIO_HOST_IS}" CTIL_AUDIO_${audio_u} CTIL_INPUT_${input_u} CTIL_FILE_${file_u}
         "CTIL_HOST_H=\"${XSPE_PREFIX}_host.h\"")
+    if(NOT XSPE_THREADS_HOST)
+        target_compile_definitions(${XSPE_PREFIX} PRIVATE CTIL_ONE_THREAD)
+    endif()
     if(NOT XSPE_MACHINE_INTERP)
         target_compile_definitions(${XSPE_PREFIX} PRIVATE CTIL_HZ_CODE_MIB=${XSPE_HORIZON_CODE_MIB})
     endif()

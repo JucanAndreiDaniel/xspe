@@ -61,6 +61,7 @@
 
 (defconstant +pseudo-process+ #xFFFF8001)       ; the calling process
 
+(defconstant info-core-mask 0)
 (defconstant info-heap-base 4)                   ; GetInfo's ids of the address space's regions
 (defconstant info-heap-size 5)
 (defconstant info-alias-base 2)
@@ -118,6 +119,7 @@
   (let ((total (info-process-total)) (used (vm-used)))
     (declare (type (unsigned-byte 64) total used))
     (cond
+     ((= id info-core-mask) *npdm-core-mask*)
      ((= id info-alias-base) (aspace-alias-base))
      ((= id info-alias-size) (aspace-alias-size))
      ((= id info-heap-base) (aspace-heap-base))
@@ -134,7 +136,6 @@
       (21 (- total (min total *npdm-sysres*)))
       (22 (- used (min used *npdm-sysres*)))
       (23 1)
-      (0 *npdm-core-mask*)
       (1 *npdm-prio-mask*)
       (17 (let ((sys (ash (- used (min used *npdm-sysres*)) -9)))
             (declare (type (unsigned-byte 64) sys))

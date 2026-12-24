@@ -1,6 +1,8 @@
 /* fstest.c - the horizon resolute's calls under a main of the test's own: the options, the guest's files with a save
  * made anew over the old one, renames, listings and host files, and the recompiler's code memory with blocks of the
- * test's own. With the option stop-trap or stop-exception it opens files and stops there. SPDX-License-Identifier: GPL-3.0-or-later
+ * test's own. With the option stop-trap or stop-exception it opens
+ * files and stops there. With --code-on-a-thread a second thread runs a block, which ends the run, and else host
+ * threads run with the machine lock and its waits. SPDX-License-Identifier: GPL-3.0-or-later
  *
  * A check that fails traps with its line.
  */
@@ -89,7 +91,6 @@ static void code(void)
 	big[32767] = RET;
 	CHECK(CTIL_N(host_code_commit)((const uint8_t *)big, sizeof big) != 0xFFFFFFFFu);
 	c = CTIL_N(host_code_commit)((const uint8_t *)big, sizeof big);
-	CHECK(c < (1u << 18) && c + sizeof big > (1u << 18)); /* across two chunks */
 	CHECK(CTIL_N(host_code_run)(c, NULL) == 9 && CTIL_N(host_code_run)(b, NULL) == 7);
 	CTIL_N(host_code_reset)();
 	a = block(15);
@@ -110,6 +111,77 @@ static void config(void)
 	CHECK(hz_config_refused(e) == (346u | (100u + 77u) << 9));
 }
 
+/* host threads: each counts under the machine lock, keeps a variable of its own, and waits until all have */
+#define WORKERS 4u
+#define ROUNDS 20000u
+static uint32_t total, arrived, gone, go, worker_block;
+static __thread uint32_t mine;
+static __thread uint8_t wide[0x6000]; /* a thread's block is as large as its variables */
+
+void CTIL_N(sched_thread)(uint32_t who)
+{
+	uint32_t i;
+	if (worker_block != 0xFFFFFFFFu) {
+		CTIL_N(host_code_run)(worker_block, NULL); /* a second thread's: the run ends here */
+		return;
+	}
+	CHECK(CTIL_N(host_sched_self)() == who);
+	CHECK(!CTIL_N(host_sched_held)());
+	mine = who;
+	CHECK(wide[sizeof wide - 1] == 0);
+	wide[sizeof wide - 1] = (uint8_t)(who + 1);
+	for (i = 0; i < ROUNDS; i++) {
+		CTIL_N(host_sched_lock)();
+		total = total + 1;
+		CTIL_N(host_sched_unlock)();
+		CTIL_N(host_rec_count_add)(3, 1);
+	}
+	CTIL_N(host_sched_lock)();
+	CHECK(CTIL_N(host_sched_held)() && mine == who && wide[sizeof wide - 1] == (uint8_t)(who + 1));
+	arrived++;
+	CTIL_N(host_sched_signal)(256); /* the run loop's */
+	while (!go)
+		CTIL_N(host_sched_wait)(who, 1000000);
+	gone++;
+	CTIL_N(host_sched_signal)(256);
+	CTIL_N(host_sched_unlock)();
+}
+
+static void threads(void)
+{
+	uint32_t i, k;
+	uint64_t a;
+	mine = 99;
+	for (i = 0; i < WORKERS; i++)
+		CHECK(CTIL_N(host_sched_start)(i) == 0);
+	CTIL_N(host_sched_lock)();
+	while (arrived < WORKERS)
+		CTIL_N(host_sched_wait)(256, 1000000);
+	CHECK(total == WORKERS * ROUNDS && mine == 99 && gone == 0);
+	/* a wait that nobody signals ends by its time, with the lock again */
+	a = CTIL_N(host_sched_usec)();
+	CTIL_N(host_sched_wait)(256, 3000);
+	CHECK(CTIL_N(host_sched_usec)() >= a + 3000 && CTIL_N(host_sched_held)());
+	go = 1;
+	CTIL_N(host_sched_broadcast)();
+	while (gone < WORKERS)
+		CTIL_N(host_sched_wait)(256, 1000000);
+	CTIL_N(host_sched_unlock)();
+	/* more threads, one after another, than the table holds at once: an ended one's place is used again */
+	for (k = 0; k < 40; k++) {
+		CTIL_N(host_sched_lock)();
+		arrived = 0;
+		CTIL_N(host_sched_unlock)();
+		CHECK(CTIL_N(host_sched_start)(5) == 0);
+		CTIL_N(host_sched_lock)();
+		while (!arrived)
+			CTIL_N(host_sched_wait)(256, 1000000);
+		CTIL_N(host_sched_unlock)();
+	}
+	/* each thread's counters are its own, and an ended one's stay in the sum */
+	CHECK(CTIL_N(host_rec_count)(3) == (WORKERS + 40u) * (uint64_t)ROUNDS);
+}
+
 /* addresses kept in data: the program moved itself there (start.c) */
 static uint32_t (*volatile stored)(uint32_t) = block;
 static const char *volatile words[2] = { "one", "two" };
@@ -128,6 +200,15 @@ void CTIL_N(main)(void)
 		if (trap)
 			CTIL_N(trap)("stopped as asked", "fstest.c");
 		__asm__ __volatile__("udf #0");
+	}
+
+	worker_block = 0xFFFFFFFFu;
+	if (CTIL_N(host_arg)(0, BACK, 32) > 0 && back_is(BACK, "--code-on-a-thread")) {
+		worker_block = block(1);
+		CHECK(CTIL_N(host_code_run)(worker_block, NULL) == 1);
+		CHECK(CTIL_N(host_sched_start)(0) == 0);
+		for (;;)
+			CTIL_N(host_sleep_usec)(1000);
 	}
 
 	/* the options' file: --first with its value, and second */
@@ -201,6 +282,7 @@ void CTIL_N(main)(void)
 	CHECK(stored == block && !strcmp(words[1], "two"));
 	config();
 	code();
+	threads();
 
 	n = put(DATA, "fstest: all checks passed\n");
 	CTIL_N(host_write_bytes)(DATA, n);

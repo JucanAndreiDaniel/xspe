@@ -83,6 +83,11 @@ if(XSPE_LD_LLD AND XSPE_LLVM_OBJCOPY_T AND CMAKE_C_COMPILER_ID STREQUAL "Clang")
             set_tests_properties(${t} PROPERTIES FIXTURES_REQUIRED horizon_host TIMEOUT 300
                 PASS_REGULAR_EXPRESSION "${hz_says}" FAIL_REGULAR_EXPRESSION "returned to its loader with [0-9]+ handles")
         endforeach()
+        # recompiled code is one thread's: a second one that runs a block ends the run by name
+        add_test(NAME kit_nx_horizon_host_owner COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu
+            --fs-root ${hz_host}/owner ${hz_host}/owner/nx/sdmc/switch/fstest.nro)
+        set_tests_properties(kit_nx_horizon_host_owner PROPERTIES FIXTURES_REQUIRED horizon_host TIMEOUT 300
+            PASS_REGULAR_EXPRESSION "a second host thread runs recompiled code.*exit status 70")
     endif()
 endif()
 # In a build of the Switch (XSPE_MACHINE=nx): the emulator binary loads the
