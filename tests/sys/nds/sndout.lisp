@@ -15,8 +15,9 @@
 ;;;; The mixer of the three is 7936 (1F00h) left, 3328 (0D00h) right; without
 ;;;; channels 1 and 3 it is channel 0's. 1 + 3 is 5888 (1700h), 1280 (0500h).
 ;;;; The master volume 64 halves them. Then channel 1 is off: as a source it
-;;;; gives 0. The last line is the two samples unit 0 takes while channel 3 is
+;;;; gives 0. Then the two samples unit 0 takes while channel 3 is
 ;;;; the left output: the mixer's left without channel 1, 1792 (0700h) twice.
+;;;; Last, a capture's length written in parts: each write keeps the bytes that it leaves out.
 
 (in-package :sys.nds)
 
@@ -95,5 +96,13 @@
   (t-mix 2)
   (host-write-string "capture: ")
   (host-write-hex (bus-read 32 +t-capture+) 8)
+  (host-newline)
+  ;; unit 1's length by a halfword, then its upper byte, then the halfword beside it: 302h words
+  (spu-write 16 #x0400051C #x0102)
+  (spu-write 8 #x0400051D #x03)
+  (spu-write 16 #x0400051E #xFFFF)
+  (host-write-string "capture 1: ")
+  (host-write-hex (cap-bytes 1) 8)
+  (host-write-string " bytes")
   (host-newline)
   0)

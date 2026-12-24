@@ -335,9 +335,7 @@
 (defdevreg nds-sound control #x500 :place *soundcnt* :keep #xBF7F)
 (defdevreg nds-sound bias    #x504 :place *soundbias* :keep #x3FF)
 (defdevreg nds-sound capture-to (#x510 :count 2 :stride 8) :place (aref *cap-to* i) :keep #x07FFFFFC)
-;; WRITTEN, not V: the bytes that a write leaves out are 0
-(defdevreg nds-sound capture-length (#x514 :count 2 :stride 8) :access :wo :keep 0
-  :write ((setf (aref *cap-len* i) (logand written #xFFFF))))
+(defdevreg nds-sound capture-length (#x514 :count 2 :stride 8) :access :wo :place (aref *cap-len* i) :keep #xFFFF)
 (define-device-access nds-sound :parts (sound-part-read sound-part-write))
 
 (defbusmap nds-snd (:bits 12 :order :le :sizes (8 16 32) :aligned t :open 0)

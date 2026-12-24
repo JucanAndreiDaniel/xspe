@@ -13,4 +13,5 @@ soundcnt B97F: left 1800 right FD00
 soundcnt 8F40: left 0B80 right 0280
 soundcnt 877F: left FF00 right 0000
 capture: 07000700
+capture 1: 00000C08 bytes
 [exit 0]
