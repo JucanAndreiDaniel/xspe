@@ -16,7 +16,7 @@ the static subset ([docs/lisp.md](../../../docs/lisp.md#the-static-subset)).
 | `types.lisp` | Hash-consed types, type variables and unification |
 | `resolve.lisp` | The module tree, `use`, visibility |
 | `sig.lisp` | Signatures, generic parameters, bounds, written types |
-| `solve.lisp` | Trait obligations and method lookup |
+| `solve.lisp` | Trait obligations, projections and method lookup |
 | `expr.lisp` | Expressions, statements, coercions |
 | `pat.lisp` | Patterns, default binding modes, exhaustiveness |
 | `core.lisp` | `core` as Rust text, from [src/lib/libcore](../../../src/lib/libcore/README.md) |
@@ -60,7 +60,8 @@ Refused by name, among others: macros and attributes that change the program,
 files of modules, `std`, what `core` has and libcore does not declare (also an
 arithmetic operator or a method on a type that is not the crate's), closures,
 `for`, ranges as
-values, `dyn`, `impl Trait`, associated types, const generics, `const fn`,
+values, `dyn`, `impl Trait`, associated constants in traits, const generics,
+generic associated types, `<T as Trait>` in an expression, `const fn`,
 constant expressions beyond literals and names, `async`, `<T as Trait>`,
 `where` bounds on a type that is not a parameter, slice patterns, or-patterns
 that bind, and `let` without a value.
@@ -81,6 +82,20 @@ Lowering infers nothing again. `rs-check` keeps these after it ends:
 Lowering must also find the impl for a trait method from `*ns*` and `*ng*`,
 choose the drop order, expand a `match` to tests, and stop a polymorphic
 recursion, which the checker does not.
+
+## Associated types
+
+A trait declares `type X;`, with bounds, and each impl of it gives the type. A
+projection is written `T::X`, `Self::X`, `<T as Trait>::X` or `<T>::X`, and a
+bound can fix it (`Trait<X = u8>`) or bound it (`Trait<X: Clone>`). `norm`
+(solve.lisp) replaces a projection by what a bound in scope says, else by what
+the one impl says. On a parameter with no such bound it stays a type of its own.
+
+Refused: generic associated types, a `where` clause on one, a supertrait's
+associated type whose trait has generic parameters, a projection of a projection
+that only a `where` clause bounds, and `<T as Trait>::item` in an expression. A
+trait that no program here can satisfy can differ from rustc in the code of the
+error.
 
 ## `core`
 

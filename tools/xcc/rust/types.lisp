@@ -25,6 +25,7 @@
 (defconstant +ty-fnitem+ 15 "A: the function; the list: its generic arguments")
 (defconstant +ty-param+ 16 "A: the parameter's definition")
 (defconstant +ty-var+ 17 "A: the variable")
+(defconstant +ty-proj+ 18 "A: the associated type; the list: Self and the trait's arguments")
 
 (defconstant +var-any+ 0)
 (defconstant +var-int+ 1)

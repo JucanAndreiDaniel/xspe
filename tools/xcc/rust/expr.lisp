@@ -910,7 +910,7 @@
     (let ((ty (ty-subst (aref *df-type* f))))
       (declare (type (unsigned-byte 32) ty))
       (sub-clear d)
-      ty)))
+      (norm-now ty (aref *df-node* f)))))
 
 (defun field-access (n)
   "base.name and base.0"

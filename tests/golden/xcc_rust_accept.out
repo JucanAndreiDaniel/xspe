@@ -863,4 +863,237 @@ fn f() -> u8 { W(W(3u16)).show() }
   = typed, not borrow checked
   f: fn() -> Option<u8>
     x: u8
+%% trait T { type A; }
+  = typed, not borrow checked
+%% trait Tr { type X; fn get(&self) -> Self::X; } struct S; impl Tr for S { type X = u8; fn get(&self) -> u8 { 1 } } fn f() -> u8 { S.get() }
+  = typed, not borrow checked
+  Tr::get: fn(&Self) -> <Self as Tr>::X
+  S::get: fn(&S) -> u8
+    self: &S
+  f: fn() -> u8
+    .get = Tr::get Self=S : u8
+    adjust S: &
+%% trait Tr { type X; fn get(&self) -> Self::X; } fn f<T: Tr>(t: &T) -> T::X { t.get() }
+  = typed, not borrow checked
+  Tr::get: fn(&Self) -> <Self as Tr>::X
+  f: fn(&T) -> <T as Tr>::X
+    t: &T
+    .get = Tr::get Self=T : <T as Tr>::X
+%% trait Tr { type X; fn get(&self) -> Self::X; } fn f<T: Tr<X = u8>>(t: &T) -> u8 { t.get() }
+  = typed, not borrow checked
+  Tr::get: fn(&Self) -> <Self as Tr>::X
+  f: fn(&T) -> u8
+    t: &T
+    .get = Tr::get Self=T : u8
+%% trait Tr { type X; fn get(&self) -> Self::X; } fn f<T>(t: &T) -> <T as Tr>::X where T: Tr { let v: T::X = t.get(); v }
+  = typed, not borrow checked
+  Tr::get: fn(&Self) -> <Self as Tr>::X
+  f: fn(&T) -> <T as Tr>::X
+    t: &T
+    v: <T as Tr>::X
+    .get = Tr::get Self=T : <T as Tr>::X
+%% trait Tr { type X; fn get(&self) -> Self::X; } struct S; impl Tr for S { type X = u8; fn get(&self) -> u8 { 1 } } fn g<T: Tr>(t: T) -> T::X { t.get() } fn f() -> u8 { g(S) + 1 }
+  = typed, not borrow checked
+  Tr::get: fn(&Self) -> <Self as Tr>::X
+  S::get: fn(&S) -> u8
+    self: &S
+  g: fn(T) -> <T as Tr>::X
+    t: T
+    .get = Tr::get Self=T : <T as Tr>::X
+    adjust t: &
+  f: fn() -> u8
+    g::<S>
+%% trait Tr { type X: Copy; fn get(&self) -> Self::X; } fn f<T: Tr>(t: &T) -> (T::X, T::X) { let a = t.get(); (a, a) }
+  = typed, not borrow checked
+  Tr::get: fn(&Self) -> <Self as Tr>::X
+  f: fn(&T) -> (<T as Tr>::X, <T as Tr>::X)
+    t: &T
+    a: <T as Tr>::X
+    .get = Tr::get Self=T : <T as Tr>::X
+%% trait Tr { type X; } struct S; impl Tr for S { type X = u8; } fn f(a: <S as Tr>::X) -> u8 { a }
+  = typed, not borrow checked
+  f: fn(<S as Tr>::X) -> u8
+    a: u8
+%% trait Tr { type X; } struct S<T: Tr> { a: T::X } struct U; impl Tr for U { type X = u8; } fn f(s: S<U>) -> u8 { s.a }
+  = typed, not borrow checked
+  f: fn(S<U>) -> u8
+    s: S<U>
+%% trait A { type X; fn x(&self) -> Self::X; } trait B: A {} fn f<T: B>(t: &T) -> T::X { t.x() }
+  = typed, not borrow checked
+  A::x: fn(&Self) -> <Self as A>::X
+  f: fn(&T) -> <T as A>::X
+    t: &T
+    .x = A::x Self=T : <T as A>::X
+%% trait A { type X; fn x(&self) -> Self::X; } trait B: A<X = u8> {} fn f<T: B>(t: &T) -> u8 { t.x() }
+  = typed, not borrow checked
+  A::x: fn(&Self) -> <Self as A>::X
+  f: fn(&T) -> u8
+    t: &T
+    .x = A::x Self=T : u8
+%% trait Tr { type X; fn x(&self) -> Self::X; } struct W<T>(T); impl<T: Copy> Tr for W<T> { type X = T; fn x(&self) -> T { self.0 } } fn f() -> u8 { W(1u8).x() }
+  = typed, not borrow checked
+  Tr::x: fn(&Self) -> <Self as Tr>::X
+  W<T>::x: fn(&W<T>) -> T
+    self: &W<T>
+    adjust self: deref
+  f: fn() -> u8
+    .x = Tr::x Self=W<u8> : u8
+    adjust W: &
+%% trait Tr { type X; fn x(&self) -> Self::X; fn two(&self) -> (Self::X, Self::X) { (self.x(), self.x()) } } struct S; impl Tr for S { type X = bool; fn x(&self) -> bool { true } } fn f() -> bool { let (a, b) = S.two(); a && b }
+  = typed, not borrow checked
+  Tr::x: fn(&Self) -> <Self as Tr>::X
+  Tr::two: fn(&Self) -> (<Self as Tr>::X, <Self as Tr>::X)
+    self: &Self
+    .x = Tr::x Self=Self : <Self as Tr>::X
+    .x = Tr::x Self=Self : <Self as Tr>::X
+  S::x: fn(&S) -> bool
+    self: &S
+  f: fn() -> bool
+    a: bool
+    b: bool
+    .two = Tr::two Self=S : (bool, bool)
+    adjust S: &
+%% trait Tr { type X; } struct S; impl Tr for S { type X = Self; } fn g<T: Tr<X = T>>() {} fn f() { g::<S>() }
+  = typed, not borrow checked
+  g: fn() -> ()
+  f: fn() -> ()
+    g::<S>
+%% trait Tr { type X: Tr2; } trait Tr2 { fn m(&self) -> u8; } fn f<T: Tr>(x: T::X) -> u8 { x.m() }
+  = typed, not borrow checked
+  Tr2::m: fn(&Self) -> u8
+  f: fn(<T as Tr>::X) -> u8
+    x: <T as Tr>::X
+    .m = Tr2::m Self=<T as Tr>::X : u8
+    adjust x: &
+%% trait Tr { type X; } fn f<T: Tr>(x: T::X) where T::X: Clone { let y = x.clone(); }
+  = typed, not borrow checked
+  f: fn(<T as Tr>::X) -> ()
+    x: <T as Tr>::X
+    y: <T as Tr>::X
+    .clone = Clone::clone Self=<T as Tr>::X : <T as Tr>::X
+    adjust x: &
+%% trait Tr<A> { type X; fn x(&self, a: A) -> Self::X; } struct S; impl Tr<u8> for S { type X = u16; fn x(&self, a: u8) -> u16 { 1 } } impl Tr<bool> for S { type X = u32; fn x(&self, a: bool) -> u32 { 1 } } fn f() -> u16 { let a: u32 = S.x(true); S.x(1u8) }
+  = typed, not borrow checked
+  Tr::x: fn(&Self, A) -> <Self as Tr<A>>::X
+  S::x: fn(&S, u8) -> u16
+    self: &S
+    a: u8
+  S::x: fn(&S, bool) -> u32
+    self: &S
+    a: bool
+  f: fn() -> u16
+    a: u32
+    .x = Tr::x Self=S : u32
+    Tr::x::<bool>
+    adjust S: &
+    .x = Tr::x Self=S : u16
+    Tr::x::<u8>
+    adjust S: &
+%% trait Tr { type X; } struct W<T>(T); impl<T> Tr for W<T> { type X = [T; 2]; } fn f<T: Copy>(a: <W<T> as Tr>::X) -> (T, T) { (a[0], a[1]) }
+  = typed, not borrow checked
+  f: fn(<W<T> as Tr>::X) -> (T, T)
+    a: [T; 2]
+%% trait Tr { type X; type Y; } struct S; impl Tr for S { type X = Self::Y; type Y = u8; } fn f(a: <S as Tr>::X) -> u8 { a }
+  = typed, not borrow checked
+  f: fn(<S as Tr>::X) -> u8
+    a: u8
+%% trait Tr { type X; fn x(&self) -> Self::X; } fn f<A: Tr, B: Tr<X = A::X>>(a: A, b: B) -> A::X { b.x() }
+  = typed, not borrow checked
+  Tr::x: fn(&Self) -> <Self as Tr>::X
+  f: fn(A, B) -> <A as Tr>::X
+    a: A
+    b: B
+    .x = Tr::x Self=B : <A as Tr>::X
+    adjust b: &
+%% trait Tr { type X; fn x(&self) -> Self::X; } fn f<T: Tr<X = u8>>(a: T) -> T::X { let v: u8 = a.x(); v }
+  = typed, not borrow checked
+  Tr::x: fn(&Self) -> <Self as Tr>::X
+  f: fn(T) -> <T as Tr>::X
+    a: T
+    v: u8
+    .x = Tr::x Self=T : u8
+    adjust a: &
+%% trait Tr { type X; fn x(&self) -> Self::X; } struct S; impl Tr for S { type X = u8; fn x(&self) -> u8 { 1 } } fn g<T: Tr>(t: T) -> T::X where T::X: PartialEq { let a = t.x(); if a == a { a } else { a } } fn f() -> u8 { g(S) }
+  = typed, not borrow checked
+  Tr::x: fn(&Self) -> <Self as Tr>::X
+  S::x: fn(&S) -> u8
+    self: &S
+  g: fn(T) -> <T as Tr>::X
+    t: T
+    a: <T as Tr>::X
+    .x = Tr::x Self=T : <T as Tr>::X
+    adjust t: &
+  f: fn() -> u8
+    g::<S>
+%% trait Tr { type X; fn x(&self) -> Self::X; } struct S; impl Tr for S { type X = u8; fn x(&self) -> u8 { 1 } } struct W<T>(T); impl<T: Tr> W<T> { fn y(&self) -> Option<T::X> { Some(self.0.x()) } } fn f() -> Option<u8> { W(S).y() }
+  = typed, not borrow checked
+  Tr::x: fn(&Self) -> <Self as Tr>::X
+  S::x: fn(&S) -> u8
+    self: &S
+  W<T>::y: fn(&W<T>) -> Option<<T as Tr>::X>
+    self: &W<T>
+    .x = Tr::x Self=T : <T as Tr>::X
+    adjust self: &
+    adjust self: deref
+  f: fn() -> Option<u8>
+    .y = W<T>::y Self=W<S> : Option<u8>
+    W<T>::y::<S>
+    adjust W: &
+%% trait Tr { type X; fn x(&self) -> Self::X; } struct S; impl Tr for S { type X = Option<u8>; fn x(&self) -> Self::X { None } } fn f() -> Option<u8> { let v = S.x()?; match S.x() { Some(w) => Some(w + v), None => None } }
+  = typed, not borrow checked
+  Tr::x: fn(&Self) -> <Self as Tr>::X
+  S::x: fn(&S) -> <S as Tr>::X
+    self: &S
+  f: fn() -> Option<u8>
+    v: u8
+    w: u8
+    .x = Tr::x Self=S : Option<u8>
+    adjust S: &
+    .x = Tr::x Self=S : Option<u8>
+    adjust S: &
+%% trait Tr { type X: Tr; fn x(&self) -> Self::X; } fn f<T: Tr>(t: T) { t.x().x().x().x().x(); }
+  = typed, not borrow checked
+  Tr::x: fn(&Self) -> <Self as Tr>::X
+  f: fn(T) -> ()
+    t: T
+    .x = Tr::x Self=<<<<T as Tr>::X as Tr>::X as Tr>::X as Tr>::X : <<<<<T as Tr>::X as Tr>::X as Tr>::X as Tr>::X as Tr>::X
+    .x = Tr::x Self=<<<T as Tr>::X as Tr>::X as Tr>::X : <<<<T as Tr>::X as Tr>::X as Tr>::X as Tr>::X
+    adjust t: &
+    .x = Tr::x Self=<<T as Tr>::X as Tr>::X : <<<T as Tr>::X as Tr>::X as Tr>::X
+    adjust t: &
+    .x = Tr::x Self=<T as Tr>::X : <<T as Tr>::X as Tr>::X
+    adjust t: &
+    .x = Tr::x Self=T : <T as Tr>::X
+    adjust t: &
+    adjust t: &
+%% trait Tr { type X; } fn f<T: Tr<X = u8, X = u16>>() {}
+  = typed, not borrow checked
+  f: fn() -> ()
+%% trait Tr { type X; fn m<T>(a: Self::X, t: T) -> T; } struct S; impl Tr for S { type X = u8; fn m<T>(a: u8, t: T) -> T { t } } fn f() -> bool { S::m(1, true) }
+  = typed, not borrow checked
+  Tr::m: fn(<Self as Tr>::X, T) -> T
+  S::m: fn(u8, T) -> T
+    a: u8
+    t: T
+  f: fn() -> bool
+    Tr::m::<bool>
+%% trait Tr<T> { type X; } struct S; impl<T> Tr<T> for S { type X = T; } fn f(a: <S as Tr<u8>>::X) -> u8 { a }
+  = typed, not borrow checked
+  f: fn(<S as Tr<u8>>::X) -> u8
+    a: u8
+%% trait Tr { type X; fn x(self) -> Self::X; } impl<T> Tr for T { type X = (T, T); fn x(self) -> (T, T) { loop {} } } fn f() -> (u8, u8) { 1u8.x() }
+  = typed, not borrow checked
+  Tr::x: fn(Self) -> <Self as Tr>::X
+  T::x: fn(T) -> (T, T)
+    self: T
+  f: fn() -> (u8, u8)
+    .x = Tr::x Self=u8 : (u8, u8)
+%% trait Tr { type X; fn x(&self) -> Self::X; } struct S; impl Tr for S { type X = &'static str; fn x(&self) -> &'static str { "a" } } fn f() -> bool { S.x() == "a" }
+  = typed, not borrow checked
+  Tr::x: fn(&Self) -> <Self as Tr>::X
+  S::x: fn(&S) -> &str
+    self: &S
+  f: fn() -> bool
+    .x = Tr::x Self=S : &str
+    adjust S: &
 [exit 0]

@@ -23,6 +23,7 @@
 (defconstant +d-impl+ 11)
 (defconstant +d-alias+ 12)
 (defconstant +d-tparam+ 13)
+(defconstant +d-assoc+ 14 "an associated type, of a trait or of an impl")
 
 (defconstant +df-unit+ 1)
 (defconstant +df-tuple+ 2)
@@ -409,10 +410,30 @@
       (cond
         ((or (= k +n-doc+) (= k +n-inner-doc+) (= k +n-inner-attr+)) (walk node m))
         ((= k +n-item-macro+) (check-fail +r-macro+ item))
-        ((= k +n-type-alias+) (check-fail +r-assoc-type+ item))
+        ((= k +n-type-alias+)
+         (if (= owner 0)
+             (check-fail +r-assoc-type+ item)
+             (let ((at (vis-of item m)))
+               (declare (type (unsigned-byte 32) at))
+               (when (and (= (dk owner) +d-impl+) (not (flag-p (aref *df-node* owner) +fl-trait+)))
+                 (check-fail +r-inherent-assoc+ item))
+               (when (= vis 0) (setq vis at))
+               (when (/= (find-kid item +n-generics+) 0) (check-fail +r-assoc-generics+ item))
+               (when (/= (find-kid item +n-where+) 0) (check-fail +r-assoc-generics+ item))
+               (setq d (new-def +d-assoc+ (node-sym (name-kid item)) owner m item vis
+                                (if (flag-p item +fl-body+) +df-body+ 0)))
+               (tmp-push d)
+               (setf (aref *nd-def* item) d)
+               (add-item d)
+               (walk node m))))
         (t
          (when (= vis 0) (setq vis (vis-of item m)))
          (when (and (= k +n-const+) (= (dk owner) +d-trait+)) (check-fail +r-assoc-const+ item))
+         (when (and (= k +n-fn+) (or (flag-p item +fl-async+) (flag-p item +fl-const+)))
+           (cond ((flag-p item +fl-async+) (check-fail +r-async+ item))
+                 ((or (= (dk owner) +d-trait+) (flag-p (aref *df-node* owner) +fl-trait+))
+                  (check-fail +r-const-in-trait+ item))
+                 (t (check-fail +r-const-fn+ item))))
          (let ((sym (node-sym (name-kid item))))
            (declare (type (unsigned-byte 32) sym))
            (setq d (new-def (if (= k +n-fn+) +d-fn+ +d-const+) sym owner m item vis
@@ -440,7 +461,9 @@
       (let ((x (df-kid d i)))
         (declare (type (unsigned-byte 32) x))
         (dotimes (j i)
-          (when (= (aref *df-sym* (df-kid d j)) (aref *df-sym* x))
+          ;; a type and a value may share a name
+          (when (and (= (aref *df-sym* (df-kid d j)) (aref *df-sym* x))
+                     (eq (= (dk (df-kid d j)) +d-assoc+) (= (dk x) +d-assoc+)))
             (check-fail-name +r-dup-method+ (aref *df-node* x) (aref *df-sym* x))))))))
 
 (defun walk-children (n m)

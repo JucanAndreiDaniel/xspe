@@ -30,6 +30,9 @@
   (check-lit "fn half(x: u8) -> Option<u8> { if x % 2 == 0 { Some(x / 2) } else { None } } fn f(x: u8) -> Option<u16> { let h = half(x)?; Some(h as u16) }")
   (check-lit "struct P { x: u8 } impl PartialEq for P { fn eq(&self, o: &P) -> bool { self.x == o.x } } fn f(a: P, b: P) -> bool { a == b && a != b }")
   (check-lit "struct S; impl Copy for S {}")
+  (check-lit "trait Tr { type X; fn x(&self) -> Self::X; } struct S; impl Tr for S { type X = u8; fn x(&self) -> u8 { 1 } } fn g<T: Tr>(t: T) -> T::X { t.x() } fn f() -> u8 { g(S) + 1 }")
+  (check-lit "trait Tr { type X: Tr; fn x(&self) -> Self::X; } fn f<T: Tr>(t: T) { t.x().x().x().x().x(); }")
+  (check-lit "trait Tr { type X; } struct S; impl Tr for S {}")
   (check-lit "fn f() { let x = 1u8; let y = x + 2; }"))
 
 #-ctil (main)

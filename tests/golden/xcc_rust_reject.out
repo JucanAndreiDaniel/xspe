@@ -316,8 +316,6 @@
   ! 1:44: error E0369: this comparison does not apply to these types
 %% struct P; fn f(a: P, b: P) { a + b; }
   ! 1:30: not checked: an operator on these types (it needs core's operator traits)
-%% trait T { type A; }
-  ! 1:11: not checked: an associated type
 %% const fn f() {}
   ! 1:1: not checked: a const fn
 %% const A: u32 = 1 + 2;
@@ -522,4 +520,70 @@
   ! 1:18: error E0282: type annotations needed
 %% fn f() { let a = Some(1u8); a.take(); }
   ! 1:29: error E0596: cannot borrow an immutable place as mutable
+%% trait Tr { type X; fn get(&self) -> Self::X; } struct S; impl Tr for S { type X = u8; fn get(&self) -> Self::X { 1 } } fn f() { let a: u16 = S.get(); }
+  ! 1:142: error E0308: mismatched types
+%% trait Tr { type X; fn get(&self) -> Self::X; } struct S; impl Tr for S { type X = u8; fn get(&self) -> u8 { 1 } } fn g<T: Tr<X = u16>>(t: T) {} fn f() { g(S) }
+  ! 1:154: error E0271: an associated type is not the one that is asked for
+%% trait Tr { type X; } struct S; impl Tr for S {}
+  ! 1:32: error E0046: not all trait items are implemented `X`
+%% trait Tr { type X; } struct S; impl Tr for S { type X = u8; type Y = u8; }
+  ! 1:61: error E0437: this associated type is not in the trait `Y`
+%% trait Tr { type X: Clone; } struct S; struct N; impl Tr for S { type X = N; }
+  ! 1:65: error E0277: a trait bound is not satisfied `Clone`
+%% trait Tr { type X; } fn f<T: Tr>(a: T::Y) {}
+  ! 1:37: error E0220: no associated type of this name `Y`
+%% trait Tr { type X; } struct S; fn f(a: S::X) {}
+  ! 1:40: error E0223: an associated type of a type needs <Type as Trait>
+%% struct S<T>(T); fn f<T>(a: T::X) {}
+  ! 1:28: error E0220: no associated type of this name `X`
+%% trait A { type X; } trait B { type X; } fn f<T: A + B>(a: T::X) {}
+  ! 1:59: error E0221: more than one trait has an associated type of this name `X`
+%% trait Tr { type X; } fn f(a: <u8 as Tr>::X) {}
+  ! 1:22: error E0277: a trait bound is not satisfied `Tr`
+%% trait Tr { type X; } fn f<T: Tr>(x: T::X) -> u8 { x }
+  ! 1:51: error E0308: mismatched types
+%% trait Tr { type X; fn make() -> Self::X; } struct S; impl Tr for S { type X = u8; fn make() -> u8 { 1 } } fn f() -> u8 { <S as Tr>::make() + S::make() }
+  ! 1:122: not checked: a qualified path <T as Trait>
+%% trait Tr { type X; fn x(&self) -> Self::X; } struct S; impl Tr for S { type X = u8; fn x(&self) -> u16 { 1 } }
+  ! 1:85: error E0053: a method does not match the trait
+%% trait Tr { type X = u8; }
+  ! 1:12: error E0658: an associated type default is unstable
+%% struct S; impl S { type X = u8; }
+  ! 1:20: not checked: an associated type in an inherent impl
+%% trait Tr { type X; } struct S; impl Tr for S { type X = [u8]; }
+  ! 1:48: error E0277: the size of this type is not known
+%% trait Tr { type X; } struct W<T>(T); impl<T> Tr for W<T> { type X = T; } fn f(a: <W<u8> as Tr>::X) -> u16 { a }
+  ! 1:109: error E0308: mismatched types
+%% trait Tr { type X; } struct S; impl Tr for S { type X = Self::X; }
+  ! 1:48: not checked: the program is too large for the checker's tables
+%% trait Tr { type X; type Y; } struct S; impl Tr for S { type X = Self::Y; type Y = Self::X; } fn f(a: <S as Tr>::X) {}
+  ! 1:56: not checked: the program is too large for the checker's tables
+%% trait Tr { type X; } struct U; impl Tr for U { type X = u8; } struct S<T: Tr> { a: T::X, b: T } fn f() -> S<U> { S { a: 1u16, b: U } }
+  ! 1:121: error E0308: mismatched types
+%% trait Tr { type X; } struct U; struct S<T: Tr>(T::X, T); fn f() { let x: S<U>; }
+  ! 1:67: not checked: a let without a value (it needs the initialisation analysis of the borrow checker)
+%% trait Tr { type X; fn x(&self) -> Self::X; } fn f<A: Tr, B: Tr>(a: A, b: B) -> A::X { b.x() }
+  ! 1:87: error E0308: mismatched types
+%% trait Tr { type X; fn x(&self) -> Self::X; } fn f<T: Tr>(a: T) -> u8 where T::X: Into { 0 }
+  ! 1:82: not checked: a name of core or std (they are not in xcc yet) `Into`
+%% trait Tr { type X; fn x(&self) -> Self::X; } struct S; struct N; impl Tr for S { type X = N; fn x(&self) -> N { N } } fn g<T: Tr>(t: T) where T::X: Clone {} fn f() { g(S) }
+  ! 1:167: error E0277: a trait bound is not satisfied `Clone`
+%% trait Tr { type X; fn x(&self) -> Self::X; } struct S; impl Tr for S { type X = S; fn x(&self) -> S { S } } fn f() { S.x().x().x().y(); }
+  ! 1:118: error E0599: no such method or associated item `y`
+%% trait Tr { type X; } fn f<T: Tr<Y = u8>>() {}
+  ! 1:33: error E0220: no associated type of this name `Y`
+%% trait Tr { type X; } struct S; impl Tr<X = u8> for S {}
+  ! 1:40: error E0229: a constraint on an associated type is not allowed here
+%% trait Tr { type X; } fn f(x: u8) { let a: <u8 as Tr>::X; }
+  ! 1:36: not checked: a let without a value (it needs the initialisation analysis of the borrow checker)
+%% trait Tr { type X; } struct S; impl Tr for S { type X = u8; } fn f() { let a: <S as Tr>::X = 1u16; }
+  ! 1:94: error E0308: mismatched types
+%% trait Tr { type X; } struct S; impl Tr for S {type X = u8;} impl S { fn f(a: Self::X) {} }
+  ! 1:78: error E0223: an associated type of a type needs <Type as Trait>
+%% trait Tr { type X; fn m(a: Self::X); } struct S; impl Tr for S { type X = u8; fn m(a: u16) {} }
+  ! 1:79: error E0053: a method does not match the trait
+%% trait Tr { type X; const fn m(); }
+  ! 1:20: error E0379: a trait's function cannot be const
+%% trait Tr<T> { type X; } struct S; impl<T> Tr<T> for S { type X = T; } fn f<U: Tr<u8> + Tr<u16>>(a: U::X) {}
+  ! 1:100: error E0221: more than one trait has an associated type of this name `X`
 [exit 0]

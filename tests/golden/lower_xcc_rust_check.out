@@ -47,6 +47,31 @@ typed, not borrow checked
     b: P
 1:11: error E0277: a trait bound is not satisfied `Clone`
 typed, not borrow checked
+  Tr::x: fn(&Self) -> <Self as Tr>::X
+  S::x: fn(&S) -> u8
+    self: &S
+  g: fn(T) -> <T as Tr>::X
+    t: T
+    .x = Tr::x Self=T : <T as Tr>::X
+    adjust t: &
+  f: fn() -> u8
+    g::<S>
+typed, not borrow checked
+  Tr::x: fn(&Self) -> <Self as Tr>::X
+  f: fn(T) -> ()
+    t: T
+    .x = Tr::x Self=<<<<T as Tr>::X as Tr>::X as Tr>::X as Tr>::X : <<<<<T as Tr>::X as Tr>::X as Tr>::X as Tr>::X as Tr>::X
+    .x = Tr::x Self=<<<T as Tr>::X as Tr>::X as Tr>::X : <<<<T as Tr>::X as Tr>::X as Tr>::X as Tr>::X
+    adjust t: &
+    .x = Tr::x Self=<<T as Tr>::X as Tr>::X : <<<T as Tr>::X as Tr>::X as Tr>::X
+    adjust t: &
+    .x = Tr::x Self=<T as Tr>::X : <<T as Tr>::X as Tr>::X
+    adjust t: &
+    .x = Tr::x Self=T : <T as Tr>::X
+    adjust t: &
+    adjust t: &
+1:32: error E0046: not all trait items are implemented `X`
+typed, not borrow checked
   f: fn() -> ()
     x: u8
     y: u8
