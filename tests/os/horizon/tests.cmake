@@ -56,11 +56,12 @@ endif()
 # in place of a kit's machine (hzhost/fstest.c), built as cmake/horizonplat.cmake builds a kit, with the SVCs and
 # requests that tools/horizon/hzgen.lisp makes. The NRO is built with Clang, ld.lld and llvm-objcopy only: a build with
 # GNU cc registers neither this test nor those of a Switch kit that runs the NRO (docs/nx-host.md, "Tests").
+# (-DRUN_CACHE=OFF: ctil only writes hzsys.h, a second's work, as in a kit's build)
 find_program(XSPE_LLVM_OBJCOPY_T NAMES llvm-objcopy llvm-objcopy-23)
 if(XSPE_LD_LLD AND XSPE_LLVM_OBJCOPY_T AND CMAKE_C_COMPILER_ID STREQUAL "Clang")
     set(hz_host ${CMAKE_CURRENT_BINARY_DIR}/hzhost)
     add_test(NAME horizon_host_nro
-        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCC=${CMAKE_C_COMPILER} -DLD=${XSPE_LD_LLD}
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DRUN_CACHE=OFF -DCC=${CMAKE_C_COMPILER} -DLD=${XSPE_LD_LLD}
             -DOBJCOPY=${XSPE_LLVM_OBJCOPY_T} -DTOP=${PROJECT_SOURCE_DIR} -DOUT=${hz_host}
             -P ${hz_t}/hzhost/build.cmake)
     set_tests_properties(horizon_host_nro PROPERTIES FIXTURES_SETUP horizon_host TIMEOUT 300)

@@ -107,6 +107,7 @@ if(COMMANDS)
         "cmake/cpmutil/CPMUtil.cmake: cmake_language"
         # kits for another system than the menu's own, by a cross compiler
         "cmake/android.cmake: get_target_property"
+        "cmake/horizonplat.cmake: get_target_property"
         "cmake/lv2plat.cmake: get_target_property"
         "cmake/win32plat.cmake: get_target_property"
         "tools/ctil/host.cmake: externalproject_add"
