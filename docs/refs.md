@@ -8017,8 +8017,8 @@ to FFmpeg's reading of the same streams (tests/media/fmt.c), which is how a tran
   more by one division).
 - **[RUSTREF]** The Rust Project Developers. *The Rust Reference*, edition
   2024, commit `e88e83147c199adbf35ebf3619278fb20d310037`
-  (github.com/rust-lang/reference). MIT or Apache-2.0. The lexical structure and
-  the grammar that `tools/xcc/rust` follows.
+  (github.com/rust-lang/reference). MIT or Apache-2.0. The lexical structure, the
+  grammar, names, types and patterns that `tools/xcc/rust` follows.
 - **[ISO14977]** ISO/IEC 14977:1996, *Information technology — Syntactic
   metalanguage — Extended BNF*. The syntax of the grammars of
   tools/xcc/ebnf (read.lisp): `=`, `;`, `|`, `[ ]`, `{ }`, `( )`, `(* *)`

@@ -1,8 +1,8 @@
-# The Rust front end: lexer, grammar, tree
+# The Rust front end: parser and checker
 
 Rust, **edition 2024**, after the Rust Reference [RUSTREF](../../../docs/refs.md).
-This is a parser only. There is no macro expansion, name resolution, typing or
-lowering, and the `xcc` binary does not take `.rs` files yet. Everything is in
+It parses, resolves names and checks types. There is no macro expansion, borrow
+check or lowering, and the `xcc` binary does not take `.rs` files yet. Everything is in
 the static subset ([docs/lisp.md](../../../docs/lisp.md#the-static-subset)).
 
 | File | What it does |
@@ -12,11 +12,102 @@ the static subset ([docs/lisp.md](../../../docs/lisp.md#the-static-subset)).
 | `tree.lisp` | The tree (a structure of arrays), and the grammar's predicates and actions |
 | `gram.lisp` | The grammar, for [the generator](../ebnf/README.md), LL(2) |
 | `parse.lisp` | `rs-parse`, the report and `rs-dump` |
+| `sem.lisp` | The checker's reasons, with rustc's codes, and names |
+| `types.lisp` | Hash-consed types, type variables and unification |
+| `resolve.lisp` | The module tree, `use`, visibility |
+| `sig.lisp` | Signatures, generic parameters, bounds, written types |
+| `solve.lisp` | Trait obligations and method lookup |
+| `expr.lisp` | Expressions, statements, coercions |
+| `pat.lisp` | Patterns, default binding modes, exhaustiveness |
+| `check.lisp` | Bodies, constants, items and impls as a whole; `rs-check` |
 
 The caller puts the source in `*src*` and its length in `*nsrc*`. `rs-parse`
 gives `+rs-ok+` with the file's node in `*root*`, `+rs-refused+` with `*why*`
 and `*why-pos*`, or `+rs-syntax+` with `*fail-pos*` and `*fail-id*`.
 `rs-report` writes one line: `ok`, or the line, the column and the reason.
+
+## The checker
+
+`rs-check` parses and checks the source in `*src*`, one crate, checked as a
+library. It stops at the first reason. `rs-check-report` writes one line.
+
+| Result | Meaning |
+| --- | --- |
+| `+ck-ok+` | `typed, not borrow checked`. rustc can still refuse it: see the gaps |
+| `+ck-error+` | `error Ennnn:`, a rule that the program breaks, with rustc's code (or the deny lint) |
+| `+ck-refused+` | `not checked:`, something that this checker does not do yet |
+| `+ck-syntax+` | `rs-parse` did not take it |
+
+A thing that the checker cannot check is refused by name. The aim is that rustc
+takes each program that gets `+ck-ok+`, borrow check apart. One body is
+checked in source order, as rustc infers: a field or a method needs its
+receiver's type at that point.
+
+Checked: inline modules, `use` with groups, globs, `self`, `super` and `crate`,
+visibility; `bool`, `char`, `str`, numbers, tuples, arrays, slices,
+references, raw pointers, `fn` pointers and items; structs, enums, `type`
+aliases, `const`, `static`, `extern` blocks, `unsafe`; all expressions below;
+patterns with default binding modes and exhaustiveness; generic types and
+functions, lifetimes' names and elision; traits with type parameters, default
+methods and supertraits, inherent and trait impls, overlap, bounds and method
+lookup.
+
+Refused by name, among others: macros and attributes that change the program,
+files of modules, anything of `core` or `std` (also an operator, `==` or a
+method on a type that is not the crate's), closures, `for`, `?`, ranges as
+values, `dyn`, `impl Trait`, associated types, const generics, `const fn`,
+constant expressions beyond literals and names, `async`, `<T as Trait>`,
+`where` bounds on a type that is not a parameter, slice patterns, or-patterns
+that bind, and `let` without a value.
+
+## What lowering reads
+
+Lowering infers nothing again. `rs-check` keeps these after it ends:
+
+| Where | What |
+| --- | --- |
+| `*nt*` of a node | Its type, with no variables left |
+| `*nr*` of a path, method call or field | A local (`+res-local+` and its number) or a definition |
+| `*na*` of a node | The dereferences (low 8 bits), then `&`, `&mut`, unsizing, function item to pointer, reference to raw pointer (`+ad-...+`) |
+| `*ng*`, `*ns*` of a node | The generic arguments and `Self` of an instantiation: the input of monomorphisation |
+| `*lc-ty*`, `*lc-flags*`, `*lc-node*` | Each local's type, `mut` and by-reference binding |
+| `*df-type*`, `*df-discr*` | Each item's signature or type; each variant's discriminant |
+
+Lowering must also find the impl for a trait method from `*ns*` and `*ng*`,
+choose the drop order, expand a `match` to tests, and stop a polymorphic
+recursion, which the checker does not.
+
+## What `core` must give
+
+`core` and `std` are not here. The maintainer's decision is that they are
+described in Lisp as abstract standard definitions built into xcc, as
+`src/lib/libc` is. The checker needs these names from them before it can take
+what it now refuses:
+
+| Item | Needed by |
+| --- | --- |
+| `Copy`, `Clone`, `Sized`, `Drop`, `Sync` | Moves, `[x; n]`, `static`, derives |
+| `Add` to `Rem`, the bit, shift, `Neg`, `Not` and compound-assignment traits | Operators on other types than primitives |
+| `PartialEq`, `Eq`, `PartialOrd`, `Ord` | `==` and `<` on such types; constants in patterns |
+| `Deref`, `DerefMut`, `Index`, `IndexMut` | Autoderef and `[]` on such types |
+| `Iterator`, `IntoIterator`, `Option` | `for` |
+| `Result`, `Try` | `?` |
+| `Range` and its kin | `a..b` as a value and slicing |
+| `Fn`, `FnMut`, `FnOnce` | Closures and calls of a bound |
+| `CStr`, the formatting items, `panic` | `c"..."` and the macros |
+| The inherent methods of the primitives (`len`, `abs`, `wrapping_add`, ...) | Method calls on them |
+
+## Known gaps of the checker
+
+- **No borrow check.** Moves of a moved value, two `&mut`, a reference that
+  outlives its value, lifetimes' bounds and a part of the `mut` rules pass.
+- No macro expansion.
+- The deny lints are partly checked: a literal out of range, a literal index or
+  divisor or shift that panics. Other constant arithmetic that rustc refuses
+  passes.
+- A few errors have another code than rustc's: an outer local or generic used
+  in an inner `fn` (E0425, E0412 for E0434, E0401), and `Trait::f()` with no
+  `Self` (E0282 for E0790).
 
 ## The tree
 
@@ -81,7 +172,13 @@ repetitions of a macro's matcher (`$( )` needs `*`, `+` or `?`).
 
 `tests/xcc/rust/`: `xcc_rust_parse` (a tree for each production),
 `xcc_rust_refuse` (each refusal and each recursion's cap) and `lower_xcc_rust`
-(the parser lowered to C).
+(the parser lowered to C). For the checker: `xcc_rust_accept` (programs with
+their inferred types), `xcc_rust_reject` (errors and refusals) and
+`lower_xcc_rust_check` (the checker lowered to C).
+
+When they were written, the sources of `accept.lisp` and the errors of
+`reject.lisp` were compared with rustc 1.100.1 by hand: it takes each accepted
+one and refuses each error. This is not a test.
 
 One measurement, not a test, against the sources of rust 1.100.1
 (`20ddd01716a8`, MIT or Apache-2.0, not in the tree), with
