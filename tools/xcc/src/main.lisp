@@ -40,7 +40,7 @@
   (tg) (to) (want-tree) (want-code) (dry-run) (want-q) (want-help-target) (base nil (unsigned-byte 64))
   (frame-only) (keep-going) (image-file) (exe-file) (native-memory) (link-mode) (link-out)
   (cbcaot) (cbcaot-a64) (libc-given) (nuser) (self-dir) (host-os) (os-given)
-  (want-c) (want-e) (want-m) (want-mp) (want-deps) (dep-file) (to-given) (std-value) (no-libc)
+  (want-c) (want-e) (want-m) (want-mp) (want-deps) (dep-file) (to-given) (std-value) (no-libc) (no-start)
   (march-given) (mtune-given) (mcpu-given) (has-cpu) (debug-info) (no-opt) (tune-model) (standalone) (static-link))
 (defaccess mn *mn*)
 
@@ -1814,7 +1814,12 @@
                         (declare (type (unsigned-byte 32) v))
                         (dotimes (k (st-length v)) (dt-quote-byte (st-at v k)))))
                      ((and (st-starts h "-std=") (/= (std-version h 5) 0)) (setf (mn std-value) (std-version h 5)))
-                     ((st-is h "-nostdlib") (setf (mn no-libc) 1))
+                     ((st-is h "-nostdlib") (setf (mn no-libc) 1 (mn no-start) 1))
+                     ((st-is h "-nodefaultlibs") (setf (mn no-libc) 1))
+                     ((st-is h "-nostartfiles") (setf (mn no-start) 1))
+                     ((st-is h "-nostdinc") (setf (pp nostdinc) 1))
+                     ((st-is h "-ffreestanding") (setf (pp freestanding) 1))
+                     ((st-is h "-fhosted") (setf (pp freestanding) 0))
                      ((st-is h "-O0") (setf (mn no-opt) 1))
                      ((or (st-is h "-O") (st-is h "-O1") (st-is h "-O2") (st-is h "-O3") (st-is h "-Os"))
                       (setf (mn no-opt) 0))
@@ -2104,7 +2109,7 @@
                (say "xcc: the link of a program for " (:tg (mn tg))
                     ": cbcaot writes executables for x86-64 and AArch64 only (N2) " :doc)
                (return-from run 2))
-             (when (and (= (mn no-libc) 0) (= dir 0))
+             (when (and (or (= (mn no-libc) 0) (= (mn no-start) 0)) (= dir 0))
                (say "xcc: the link adds xcc's C library, and this xcc does not know its directory: "
                     "set XCC_LIBC_DIR, or give -nostdlib and the library's files " :doc)
                (return-from run 2))
@@ -2114,12 +2119,15 @@
                             (and (/= (mn tg) +tg-x86-64+) (/= (mn tg) +tg-aarch64+))))
                (say "xcc: shared inputs require a Linux ELF64 or Windows target") (return-from run 2))
              (when (and (> (ag nso) 0) (not (tg-win-p (mn tg))) (= (mn no-libc) 0))
-               (list-add 0 (st-join-slash dir "start.c"))
+               (when (= (mn no-start) 0) (list-add 0 (st-join-slash dir "start.c")))
                (when (= (shared-queue (shared-find (st-lit "libc.so.6"))) 0) (return-from run 2)))
+             ;; the start file (-nostartfiles leaves it out) and the library's files (-nodefaultlibs); -nostdlib both
+             (when (and (or (= (ag nso) 0) (tg-win-p (mn tg))) (= (mn no-start) 0))
+               (list-add 0 (st-join-slash dir "start.c")))
              (when (and (or (= (ag nso) 0) (tg-win-p (mn tg))) (= (mn no-libc) 0))
                (macrolet ((add-libc ()
                             `(progn
-                               ,@(loop for f in '("start.c" "stdio.c" "scanf.c" "sys.c" "malloc.c" "string.c"
+                               ,@(loop for f in '("stdio.c" "scanf.c" "sys.c" "malloc.c"
                                                   "ctype.c" "stdlib.c" "strtod.c" "math.c" "proc.c" "pthread.c")
                                        collect `(list-add 0 (st-join-slash dir ,f))))))
                  (add-libc)))
@@ -2127,8 +2135,9 @@
                     (img (st-concat-lit lo ".img")))
                (declare (type (unsigned-byte 32) lo img))
                (setf (mn link-out) lo (mn exe-file) img (mn want-code) 1 (mn to) 0))))
-          ((= (mn no-libc) 1)
-           (say "xcc: -nostdlib goes with the link")
+          ((and (or (= (mn no-libc) 1) (= (mn no-start) 1))
+                (= (mn want-code) 0) (= (mn exe-file) 0))
+           (say "xcc: -nostdlib, -nodefaultlibs and -nostartfiles go with the link, --exe or --bitcode")
            (return-from run (usage))))
     (when (or (and (= (ag npath) 0) (= (mn link-mode) 0))
               (and (= (mn want-tree) 0) (= (mn want-code) 0) (= (mn want-c) 0) (= (mn want-e) 0) (= (mn want-m) 0))
@@ -2166,6 +2175,15 @@
     (dotimes (k (ag nsysdir)) (incdir-add (ag sysdir k) 1))
     (when (/= (tx full) 0) (return-from run (say-full)))
     #xFFFFFFFF))
+
+(defun provide-libc ()
+  "xcc's own library's functions that the program uses, made from their declarations (libc.lisp): not with
+   -nodefaultlibs or -nostdlib, nor in a link with the system's shared libraries, whose C library is the
+   program's. With --native they are the program's own when it has the library's start, and else calls of the
+   host, whose C library the image is called into. -ffreestanding links the library as a hosted program's
+   (GCC's way)"
+  (when (and (= (mn no-libc) 0) (= (ag nso) 0))
+    (lc-add-unit (mn native-memory))))
 
 (defun main-units ()
   "main.c's main: each unit -> the exit status"
@@ -2284,6 +2302,7 @@
       (when (or (= (mn want-c) 1) (= (mn want-e) 1) (= (mn want-m) 1)) (return-from run 0))
       (when (= (mn link-mode) 1)
         (when (> nmember 0) (link-select-members npath nmember))
+        (provide-libc)
         (setf (lw tg) (mn tg) (lw base) (if (and (or (= (mn tg) +tg-x86-64-win64+) (= (mn host-os) 3)) (= (mn base) #x10000)) #x10000000 (mn base)))
         (return-from run
           (if (and (= (code) 0) (= (shared-check) 1)
@@ -2291,6 +2310,8 @@
               0
               1)))
       (when (/= (mn want-code) 0)
+        (provide-libc)
+        (when (/= (tx full) 0) (return-from run (say-full)))
         (setf (lw tg) (mn tg) (lw base) (if (and (= (mn native-memory) 1) (or (= (mn tg) +tg-x86-64-win64+) (= (mn host-os) 3)) (= (mn base) #x10000)) #x10000000 (mn base)))
         (return-from run (code))))
     ;; not what the built-in headers declare: the first unit's
