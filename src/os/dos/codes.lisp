@@ -15,6 +15,9 @@
 (defconstant +err-bad-environment+ 10)
 (defconstant +err-bad-format+ 11)
 (defconstant +err-invalid-access+ 12)
+(defconstant +err-invalid-drive+ 15)
+(defconstant +err-current-directory+ 16)   ; RMDir of the current directory
+(defconstant +err-no-more-files+ 18)
 (defconstant +err-file-exists+ 80)
 
 (defconstant +string-end+ #x24)         ; AH=09h's string ends with "$"

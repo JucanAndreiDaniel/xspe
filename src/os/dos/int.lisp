@@ -150,6 +150,8 @@
         *verify* 0 *break-check* 0 *flushed* 0)
   (dotimes (i 256) (setf (aref *refusal-said* i) 0))
   (sf-reset)
+  (cwd-reset)
+  (search-reset)
   (con-reset)
   (mcb-init first top)
   (dotimes (v 16) (vector-put (+ #x20 v) (logior (ash trap 16) (+ #x20 v))))

@@ -63,10 +63,11 @@
   "the date as year*65536 + month*256 + day"
   (error "DOS-HW-DATE: the board defines none"))
 
-;; The files. A name is the guest's ASCIZ string, N bytes at PATH, drive and backslashes as given: the board says
-;; which host folder it is under. Results are src/lib/savefile.lisp's. A board that serves no files refuses them all.
+;; The files. A name is a full path (path.lisp), N bytes at PATH and a 0 after them: "C:\", the components apart by
+;; "\", upper case. The board says which host folder C: is, and matches names without regard to case. Results are
+;; src/lib/savefile.lisp's. A board that serves no files refuses them all.
 (declaim (notinline dos-fs-open dos-fs-close dos-fs-read dos-fs-write dos-fs-seek dos-fs-size dos-fs-unlink
-                    dos-fs-rename dos-fs-mkdir))
+                    dos-fs-rename dos-fs-mkdir dos-fs-rmdir dos-fs-entry))
 
 (defun dos-fs-open (path n flags)
   (declare (type u32 path n flags) (ignore path n flags))
@@ -83,6 +84,17 @@
 
 (defun dos-fs-mkdir (path n)
   (declare (type u32 path n) (ignore path n))
+  -100)
+
+(defun dos-fs-rmdir (path n)
+  (declare (type u32 path n) (ignore path n))
+  -100)
+
+;; Entry INDEX of the directory PATH, in any order, "." and ".." left out: at OUT its attributes (+0, one byte), time
+;; (+2) and date (+4) as DOS packs them, size (+6, 32 bits), and its name (+10, at most MAX bytes) -> the name's
+;; whole length; -1 past the last entry; -8 when there is no directory PATH
+(defun dos-fs-entry (path n index out max)
+  (declare (type u32 path n index out max) (ignore path n index out max))
   -100)
 
 (defun dos-fs-close (h)
@@ -156,6 +168,9 @@
 (defun dos-peek16 (a)
   (declare (type u32 a))
   (mem-read 16 a :le))
+(defun dos-peek32 (a)
+  (declare (type u32 a))
+  (mem-read 32 a :le))
 (defun dos-poke8 (a v)
   (declare (type u32 a v))
   (mem-write 8 a v :le)

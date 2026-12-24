@@ -84,7 +84,10 @@
     (declare (type u32 n) (type u8 kind) (type s32 s h))
     (when (< s 0) (return-from sf-open (- +err-too-many-open-files+)))
     (when (= kind +disk+)
-      (setq h (dos-fs-open path n flags))
+      (let ((full (dos-path path +path-scratch+ 0)))
+        (declare (type s32 full))
+        (when (< full 0) (return-from sf-open full))
+        (setq h (dos-fs-open +path-scratch+ (wrap 32 full) flags)))
       (when (< h 0) (return-from sf-open (- (dos-host-error h))))
       (setf (aref *sf-host* s) (wrap 32 h)))
     (setf (aref *sf-kind* s) kind (aref *sf-mode* s) mode (aref *sf-refs* s) 1 (aref *sf-written* s) 0 (aref *sf-owner* s) 0)
@@ -288,30 +291,25 @@
       (progn (dos-flag +cf+ 0) +dos-iret+)))
 
 (defun dos-unlink ()
-  (let ((p (dos-lin (dos-reg +ds+) (dos-reg +dx+))))
-    (fs-result (dos-fs-unlink p (dos-asciz-length p)))))
-
-(defun dos-mkdir ()
-  (let ((p (dos-lin (dos-reg +ds+) (dos-reg +dx+))))
-    (fs-result (dos-fs-mkdir p (dos-asciz-length p)))))
+  (let ((n (dos-path-at +ds+ +dx+ +path-scratch+)))
+    (declare (type s32 n))
+    (if (< n 0)
+        (dos-fail (- n))
+        (fs-result (dos-fs-unlink +path-scratch+ (wrap 32 n))))))
 
 (defun dos-rename ()
-  (let ((p (dos-lin (dos-reg +ds+) (dos-reg +dx+)))
-        (q (dos-lin (dos-reg +es+) (dos-reg +di+))))
-    (fs-result (dos-fs-rename p (dos-asciz-length p) q (dos-asciz-length q)))))
+  (let ((n (dos-path-at +ds+ +dx+ +path-scratch+))
+        (m (dos-path-at +es+ +di+ +path2-scratch+)))
+    (declare (type s32 n m))
+    (cond ((< n 0) (dos-fail (- n)))
+          ((< m 0) (dos-fail (- m)))
+          (t (fs-result (dos-fs-rename +path-scratch+ (wrap 32 n) +path2-scratch+ (wrap 32 m)))))))
 
-;; one drive, C:, and its root: what every other call's names are under
+;; one drive, C: (path.lisp has its directories)
 (defun dos-get-drive () (dos-set-al 2) +dos-iret+)
 
 ;; AL: how many drives there are, A: to C:. A drive that is not there is not selected
 (defun dos-set-drive () (dos-set-al 3) +dos-iret+)
-
-(defun dos-get-dir ()
-  (if (and (/= (dos-dl) 0) (/= (dos-dl) 3))
-      (dos-fail 15)                     ; invalid drive
-      (progn (dos-poke8 (dos-lin (dos-reg +ds+) (dos-reg +si+)) 0)
-             (dos-flag +cf+ 0)
-             (dos-ok #x0100))))
 
 ;; nothing is buffered
 (defun dos-disk-reset () +dos-iret+)

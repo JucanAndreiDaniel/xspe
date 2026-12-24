@@ -13,6 +13,8 @@ MS-DOS 4.00 as Microsoft released it [MSDOS]. It reads no DOS file and holds non
 | `arena.lisp` | memory control blocks |
 | `proc.lisp` | PSP, environment, `.COM` and `.EXE` loading, `EXEC`, termination, keep resident |
 | `file.lisp`, `fcb.lisp` | handles and devices; FCBs |
+| `path.lisp` | full paths, the current directory, `MKDIR`, `RMDIR`, `CHDIR` |
+| `search.lisp` | find first and next, and the FCB's search |
 | `console.lisp` | console input and output, the line editor, Ctrl-C |
 | `int.lisp` | the dispatch and `DOS-BOOT` |
 | `i386.lisp` | the binding to IA-32 in real-address mode (`XSPE_DOS_I386`) |
@@ -21,8 +23,10 @@ MS-DOS 4.00 as Microsoft released it [MSDOS]. It reads no DOS file and holds non
 
 - Guest memory 0 to FFFFFh (core's `MEM`) is DOS's megabyte.
 - Define `dos-hw-putc`, `dos-hw-getc`, `dos-hw-time` and `dos-hw-date`. For files, define `dos-fs-open`,
-  `dos-fs-unlink`, `dos-fs-rename` and `dos-fs-mkdir`; the board says which host folder a DOS name is under. Read,
-  write, seek, size and close go to lib's `HOST-FS-*` unless the board defines them.
+  `dos-fs-unlink`, `dos-fs-rename`, `dos-fs-mkdir`, `dos-fs-rmdir` and `dos-fs-entry` (a directory's entry by
+  index, `state.lisp`). Read, write, seek, size and close go to lib's `HOST-FS-*` unless the board defines them.
+- A name that a file hook gets is a full path: `C:\`, upper case, `\` between the components. The board says which
+  host folder `C:` is, and matches names without regard to case.
 - `(dos-i386-boot cpu first top)`, then `(dos-i386-load cpu path env tail-segment tail-offset)`, then
   `dos-i386-step` until it answers 1. 2 means that the program waits for a key.
 - Another CPU: set the registers with `dos-set-reg`, call `(dos-int vector)` and do what it answers
@@ -48,12 +52,17 @@ Served in part:
 - `AH=44h`: `AL=00h` only. The high bytes of the devices' words are from memory *(unverified)*.
 - `AH=33h`: `AL=00h` and `01h`. The input calls check Ctrl-C in each case; output does not.
 - `AH=40h` with a count of 0 and an FCB block write of 0 records (they set a file's size) are refused.
-- `AH=13h` with a wildcard is refused.
+- `AH=13h` with a wildcard is refused. `AH=17h` and `43h` are refused.
+- A search gives 8+3 names alone, in the order of their names, not the disk's. It leaves out a host name that is not
+  8+3, and says so one time. The drive has no volume label. A search for a device's name is refused. A program can
+  continue a search until it starts 64 newer ones.
+- A full path resolves `.` and `..` by their text. DOS also asks that the directory before `..` is there.
 - `AUX` and `PRN` open, but a read or a write is refused.
 
 ## Gaps
 
-- No machine uses this layer. No directory search, one drive (`C:`, its root), no file times or attributes.
+- No machine uses this layer. One drive (`C:`). A search gives a file's attributes and time; no call reads or sets
+  them by name or handle.
 - No `INT 24h`: a host error returns from the call. No `INT 10h`, `16h` or other BIOS call: those are the board's.
 - No A20 line, HMA, XMS or EMS. No device drivers, `CONFIG.SYS`, `COMMAND.COM` or SHARE.
 - Output does not expand tabs or keep the cursor's column. The line editor has Backspace and Enter only.

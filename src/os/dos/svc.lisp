@@ -30,16 +30,14 @@
 (defsvc-decl #x210E dos-set-drive "Set_Default_Drive" :args (:dl))
 (defsvc-decl #x210F dos-fcb-open "FCB_Open" :args ((:ds :dx)))
 (defsvc-decl #x2110 dos-fcb-close "FCB_Close" :args ((:ds :dx)))
-(defsvc-decl #x2111 dos-fcb-find-first "Dir_Search_First"
-  :refused "no FCB directory search: the file hooks list no directory")
-(defsvc-decl #x2112 dos-fcb-find-next "Dir_Search_Next"
-  :refused "no FCB directory search: the file hooks list no directory")
+(defsvc-decl #x2111 dos-fcb-find-first "Dir_Search_First" :args ((:ds :dx)))
+(defsvc-decl #x2112 dos-fcb-find-next "Dir_Search_Next" :args ((:ds :dx)))
 (defsvc-decl #x2113 dos-fcb-delete "FCB_Delete" :args ((:ds :dx)))
 (defsvc-decl #x2114 dos-fcb-seq-read "FCB_Seq_Read" :args ((:ds :dx)))
 (defsvc-decl #x2115 dos-fcb-seq-write "FCB_Seq_Write" :args ((:ds :dx)))
 (defsvc-decl #x2116 dos-fcb-create "FCB_Create" :args ((:ds :dx)))
 (defsvc-decl #x2117 dos-fcb-rename "FCB_Rename"
-  :refused "no FCB directory search: the file hooks list no directory")
+  :refused "an FCB rename by template is not described")
 (defsvc-decl #x2119 dos-get-drive "Get_Default_Drive")
 (defsvc-decl #x211A dos-set-dta "Set_DMA" :args ((:ds :dx)))
 (defsvc-decl #x211F dos-default-dpb "Get_Default_DPB"
@@ -77,10 +75,8 @@
 (defsvc-decl #x2138 dos-country "International"
   :refused "no country or code page information is described")
 (defsvc-decl #x2139 dos-mkdir "MKDir" :args ((:ds :dx)))
-(defsvc-decl #x213A dos-rmdir "RMDir"
-  :refused "one directory: the file hooks list and enter none")
-(defsvc-decl #x213B dos-chdir "CHDir"
-  :refused "one directory: the file hooks list and enter none")
+(defsvc-decl #x213A dos-rmdir "RMDir" :args ((:ds :dx)))
+(defsvc-decl #x213B dos-chdir "CHDir" :args ((:ds :dx)))
 (defsvc-decl #x213C dos-create "Creat" :args ((:ds :dx) :cx))
 (defsvc-decl #x213D dos-open "Open" :args (:al (:ds :dx)))
 (defsvc-decl #x213E dos-close "Close" :args (:bx))
@@ -89,7 +85,7 @@
 (defsvc-decl #x2141 dos-unlink "Unlink" :args ((:ds :dx)))
 (defsvc-decl #x2142 dos-seek "LSeek" :args (:al :bx :cx :dx))
 (defsvc-decl #x2143 dos-attributes "CHMod"
-  :refused "the file hooks give no attributes")
+  :refused "attributes are not read or set by name")
 (defsvc-decl #x2144 dos-ioctl "IOCtl" :args (:al :bx))
 (defsvc-decl #x2145 dos-dup "XDup" :args (:bx))
 (defsvc-decl #x2146 dos-dup2 "XDup2" :args (:bx :cx))
@@ -100,10 +96,8 @@
 (defsvc-decl #x214B dos-exec "Exec" :args (:al (:ds :dx) (:es :bx)))
 (defsvc-decl #x214C dos-exit "Exit" :args (:al))
 (defsvc-decl #x214D dos-wait "WaitProcess")
-(defsvc-decl #x214E dos-find-first "Find_First"
-  :refused "no directory search: the file hooks list no directory")
-(defsvc-decl #x214F dos-find-next "Find_Next"
-  :refused "no directory search: the file hooks list no directory")
+(defsvc-decl #x214E dos-find-first "Find_First" :args ((:ds :dx) :cx))
+(defsvc-decl #x214F dos-find-next "Find_Next")
 (defsvc-decl #x2150 dos-set-psp "Set_Current_PDB" :args (:bx))
 (defsvc-decl #x2151 dos-get-psp "Get_Current_PDB")
 (defsvc-decl #x2152 dos-list-of-lists "Get_In_Vars"

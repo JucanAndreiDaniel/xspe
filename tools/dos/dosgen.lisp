@@ -19,7 +19,8 @@
              os.dos:+err-too-many-open-files+ os.dos:+err-access-denied+ os.dos:+err-invalid-handle+
              os.dos:+err-arena-trashed+ os.dos:+err-not-enough-memory+ os.dos:+err-invalid-block+
              os.dos:+err-bad-environment+ os.dos:+err-bad-format+ os.dos:+err-invalid-access+
-             os.dos:+err-file-exists+))
+             os.dos:+err-file-exists+
+             os.dos:+err-invalid-drive+ os.dos:+err-current-directory+ os.dos:+err-no-more-files+))
   (let ((n (symbol-name e)))
     (format t ".set DOS_~A, ~D~%" (substitute #\_ #\- (subseq n 1 (1- (length n)))) (symbol-value e))))
 

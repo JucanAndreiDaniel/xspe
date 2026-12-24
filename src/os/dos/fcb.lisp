@@ -84,9 +84,11 @@
   (let ((f (fcb-at)))
     (declare (type u32 f))
     (if (= (fcb-path f) 1)
-        (progn (say 0 "dos: an FCB delete by wildcard is not served: the file hooks list no directory")
+        (progn (say 0 "dos: an FCB delete by wildcard is not served")
                (fcb-answer #xFF))
-        (fcb-answer (if (< (dos-fs-unlink +name-scratch+ (dos-asciz-length +name-scratch+)) 0) #xFF 0)))))
+        (let ((n (dos-path +name-scratch+ +path-scratch+ 0)))
+          (declare (type s32 n))
+          (fcb-answer (if (or (< n 0) (< (dos-fs-unlink +path-scratch+ (wrap 32 n)) 0)) #xFF 0))))))
 
 (defun fcb-record-size (f)
   (declare (type u32 f))

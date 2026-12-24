@@ -5,7 +5,7 @@
 cmake_minimum_required(VERSION 3.28)
 get_filename_component(dir ${OUT} DIRECTORY)
 set(lisp ";;;; written by tests/os/dos/asm.cmake\n(in-package :os.dos.test)\n")
-foreach(p main:0x100 child:0 tsr:0x100 cpm:0x100)
+foreach(p main:0x100 child:0 tsr:0x100 cpm:0x100 dir:0x100)
     string(REPLACE ":" ";" p ${p})
     list(GET p 0 name)
     list(GET p 1 at)

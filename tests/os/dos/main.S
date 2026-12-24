@@ -189,7 +189,7 @@ start:
 
 	/* a function that is not served */
 	movw $child_name, %dx
-	movb $0x4E, %ah
+	movb $0x36, %ah
 	int $0x21
 	jnc fail
 	call hex
