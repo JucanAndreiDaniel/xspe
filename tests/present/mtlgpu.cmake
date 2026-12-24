@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Lower Lisp with ctil --emit ... -R unix,metal, compile C99 + Objective-C MRC
 # (-fno-objc-arc -Wall -Wextra -Werror), run live on Apple Silicon under
-# MTL_DEBUG_LAYER=1, and compare stdout (plus optional golden file).
+# Metal's validation (mtlenv.cmake), and compare stdout (plus optional golden file).
 cmake_minimum_required(VERSION 3.28)
 # ctil's options from the test (-DCTIL_OPTS=@<file>, tests/CMakeLists.txt): ctil reads no environment variable
 if(CTIL_OPTS)
@@ -9,6 +9,7 @@ if(CTIL_OPTS)
 endif()
 include(${CMAKE_CURRENT_LIST_DIR}/../caches.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/../prefix.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/mtlenv.cmake)
 file(MAKE_DIRECTORY "${OUT}")
 include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/rsp.cmake)
 xspe_write_rsp("${OUT}/mtl_gpu.rsp" ${INPUT})
@@ -69,15 +70,7 @@ if(NOT rc EQUAL 0)
     message(FATAL_ERROR "mtl_gpu link failed (${rc}): ${err}")
 endif()
 
-execute_process(COMMAND ${CMAKE_COMMAND} -E env
-        MTL_DEBUG_LAYER=1
-        MTL_DEBUG_LAYER_ERROR_MODE=assert
-        MTL_DEBUG_LAYER_WARNING_MODE=assert
-        MTL_DEBUG_LAYER_VALIDATE_LOAD_ACTIONS=1
-        MTL_DEBUG_LAYER_VALIDATE_STORE_ACTIONS=1
-        MTL_DEBUG_LAYER_VALIDATE_UNRETAINED_RESOURCES=4
-        MTL_SHADER_VALIDATION=1
-        MTL_SHADER_VALIDATION_REPORT_TO_STDERR=1
+execute_process(COMMAND ${CMAKE_COMMAND} -E env ${mtl_validation_env}
         "${OUT}/mtl_gpu"
     OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)
@@ -86,7 +79,8 @@ endif()
 if(out MATCHES "FAIL:")
     message(FATAL_ERROR "mtl_gpu reported failure: ${out}\n${err}")
 endif()
-if(err MATCHES "validation|MTLDebug|error:|warning:")
+mtl_validation_found(found "${err}")
+if(found)
     message(FATAL_ERROR "Metal validation output on stderr: ${err}")
 endif()
 if(EXPECTED)

@@ -1145,6 +1145,9 @@ if(APPLE AND xspe_mtl_probe_ok)
             -DACCEPT=${XSPE_ACCEPT} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/present_mtl_depthstore
             -P ${present_t}/mtlgpu.cmake)
     set_tests_properties(present_mtl_depthstore PROPERTIES LABELS golden RUN_SERIAL TRUE)
+    # the stderr gate of these tests finds a shader's read past its buffer
+    add_test(NAME present_mtl_oob
+        COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/present_mtl_oob -P ${present_t}/mtloob.cmake)
 endif()
 
 # PS2 GS shaders (src/isel/guest-gs.lisp) built as grv graphs through sxgrv.lisp and run on grvrun against the CPU GS reference (no GPU needed)
