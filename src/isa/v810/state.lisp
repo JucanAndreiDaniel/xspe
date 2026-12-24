@@ -110,35 +110,32 @@
   (declare (type v810 cpu))
   (aref (v810-sr cpu) +sr-psw+))
 
-(defun v810-set-zso (cpu res ov)
+(defsemantics v810 v810-set-zso ((res (unsigned-byte 32)) (ov (unsigned-byte 1)))
   "Update PSW Z, S, OV while preserving CY and upper bits."
-  (declare (type v810 cpu) (type (unsigned-byte 32) res) (type (unsigned-byte 8) ov))
   (let ((r (wrap 32 res))
-        (keep (logand (v810-psw cpu) #xFFFFFFF8)))
-    (setf (aref (v810-sr cpu) +sr-psw+)
-          (logior keep
-                  (b2i (= r 0))
-                  (ash (bit-at r 31) 1)
-                  (ash (logand ov 1) 2))))
+        (keep (logand (reg sr +sr-psw+) #xFFFFFFF8)))
+    (set-reg sr +sr-psw+
+             (logior keep
+                     (b2i (= r 0))
+                     (ash (bit-at r 31) 1)
+                     (ash (logand ov 1) 2))))
   nil)
 
-(defun v810-set-zsoc (cpu res ov cy)
+(defsemantics v810 v810-set-zsoc ((res (unsigned-byte 32)) (ov (unsigned-byte 1)) (cy (unsigned-byte 1)))
   "Update PSW Z, S, OV, CY while preserving upper bits."
-  (declare (type v810 cpu) (type (unsigned-byte 32) res) (type (unsigned-byte 8) ov cy))
   (let ((r (wrap 32 res))
-        (keep (logand (v810-psw cpu) #xFFFFFFF0)))
-    (setf (aref (v810-sr cpu) +sr-psw+)
-          (logior keep
-                  (b2i (= r 0))
-                  (ash (bit-at r 31) 1)
-                  (ash (logand ov 1) 2)
-                  (ash (logand cy 1) 3))))
+        (keep (logand (reg sr +sr-psw+) #xFFFFFFF0)))
+    (set-reg sr +sr-psw+
+             (logior keep
+                     (b2i (= r 0))
+                     (ash (bit-at r 31) 1)
+                     (ash (logand ov 1) 2)
+                     (ash (logand cy 1) 3))))
   nil)
 
-(defun v810-eval-cond (cpu cond4)
+(defsemantics v810 v810-eval-cond ((cond4 (unsigned-byte 4)))
   "Evaluate 4-bit V810 branch/SETF condition against PSW Z/S/OV/CY -> 0 or 1."
-  (declare (type v810 cpu) (type (unsigned-byte 8) cond4))
-  (let* ((psw (v810-psw cpu))
+  (let* ((psw (reg sr +sr-psw+))
          (z (bit-at psw 0)) (s (bit-at psw 1)) (ov (bit-at psw 2)) (cy (bit-at psw 3))
          (sxov (logxor s ov))
          (low (case (logand cond4 7)
