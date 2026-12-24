@@ -63,17 +63,22 @@
   (n-deferred)
   (when (> *ndef* 0) (setf (aref *def-node* (- *ndef* 1)) (top-node))))
 
-(defarray *ss-save* +ss-cap+)
+(defvar *defbase* 0 "the first held body of the parse under way")
+(declaim (type (unsigned-byte 32) *defbase*))
 
 (defun parse-deferred (d)
   "the body D, in its scopes, as the child of its node"
   (declare (type (unsigned-byte 32) d))
   (let ((pos *pos*) (nss *nss*) (sp *sp*) (nmk *nmk*) (at (aref *def-ss* d)) (n (aref *def-nss* d))
-        (ncls *ncls*) (node (aref *def-node* d)))
-    (declare (type (unsigned-byte 32) pos nss sp nmk at n ncls node))
-    (dotimes (i nss) (setf (aref *ss-save* i) (aref *ss* i)))
+        (ncls *ncls*) (node (aref *def-node* d)) (base *defbase*) (save *npool*))
+    (declare (type (unsigned-byte 32) pos nss sp nmk at n ncls node base save))
+    ;; on the pool: a local class of the body holds back bodies of its own, and comes here again
+    (if (> (+ save nss) +pool-cap+)
+        (refuse +why-tree-full+)
+        (progn (dotimes (i nss) (setf (aref *pool* (+ save i)) (aref *ss* i)))
+               (setq *npool* (+ save nss))))
     (dotimes (i n) (setf (aref *ss* i) (aref *pool* (+ at i))))
-    (setq *nss* n *pos* (aref *def-pos* d) *ncls* 0)
+    (setq *nss* n *pos* (aref *def-pos* d) *ncls* 0 *defbase* *ndef*)
     (cx-push 0)
     (setf (cxf +x-pscope+) (aref *def-pscope* d))
     (let ((ok (g-fn-body-now)))
@@ -86,19 +91,31 @@
             (setq *nlst* (+ f 1)))
           (setq *dfail* 1)))
     (cx-pop)
-    (setq *sp* sp *nmk* nmk *pos* pos *nss* nss *ncls* ncls)
-    (dotimes (i nss) (setf (aref *ss* i) (aref *ss-save* i)))))
+    (setq *sp* sp *nmk* nmk *pos* pos *nss* nss *ncls* ncls *defbase* base *npool* save)
+    (dotimes (i nss) (setf (aref *ss* i) (aref *pool* (+ save i))))))
 
 (defun class-done ()
-  "after the outermost class: the bodies that it held back"
-  (when (and (= *ncls* 0) (> *ndef* 0) (= *dfail* 0))
-    (let ((n *ndef*))
-      (declare (type (unsigned-byte 32) n))
-      ;; a local class of a body adds to the queue, and empties its part when it closes
-      (let ((i 0))
-        (declare (type (unsigned-byte 32) i))
-        (loop while (and (< i n) (= *dfail* 0)) do (parse-deferred i) (setq i (+ i 1))))
-      (setq *ndef* 0 *npool* 0))))
+  "after the outermost class: the bodies that it held back, from *DEFBASE* on"
+  (when (and (= *ncls* 0) (> *ndef* *defbase*) (= *dfail* 0))
+    (let ((n *ndef*) (i *defbase*))
+      (declare (type (unsigned-byte 32) n i))
+      (loop while (and (< i n) (= *dfail* 0)) do (parse-deferred i) (setq i (+ i 1)))
+      (setq *ndef* *defbase*)
+      (when (= *ndef* 0) (setq *npool* 0)))))
+
+;;; the type names that GCC declares by itself
+(defmacro predeclare-type (text &optional (bits '+nm-ty+))
+  `(let ((s (xcc::tx xcc::nscr)))
+     (declare (type (unsigned-byte 32) s))
+     (xcc::scr-lit ,text)
+     (declare-in +global+ (xcc::sym-intern-scr s ,(length text)) ,bits 0)
+     (setf (xcc::tx xcc::nscr) s)))
+
+(defun predeclare ()
+  (predeclare-type "__int128_t")
+  (predeclare-type "__uint128_t")
+  (predeclare-type "__type_pack_element" (logior +nm-ty+ +nm-tmpl+))
+  (predeclare-type "__make_integer_seq" (logior +nm-ty+ +nm-tmpl+)))
 
 ;;; ---- the entry -----------------------------------------------------------------------------------
 
@@ -111,9 +128,10 @@
 
 (defun parse-reset ()
   (setq *pos* 0 *nnodes* 1 *nlst* 0 *sp* 0 *nmk* 0 *ncx* 0 *nop* 0 *ndef* 0 *npool* 0 *ncls* 0 *nck* 0
-        *resets* 0 *fatal* 0 *sticky* 0 *sticky-tok* 0 *fail-pos* 0 *fail-id* 0 *dfail* 0 *root* 0)
+        *resets* 0 *defbase* 0 *fatal* 0 *sticky* 0 *sticky-tok* 0 *fail-pos* 0 *fail-id* 0 *dfail* 0 *root* 0)
   (dotimes (k +cx-wide+) (setf (cxf k) 0))
   (names-reset)
+  (predeclare)
   (setf (aref *nd-kind* 0) +n-none+ (aref *nd-n* 0) 0 (aref *nd-t0* 0) 0 (aref *nd-t1* 0) 0))
 
 (defun cxx-parse (ntok)

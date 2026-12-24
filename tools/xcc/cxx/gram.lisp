@@ -22,7 +22,7 @@
 unit        = <o> { ? more ? declaration } EOF <n-unit> ;
 
 declaration = ? at-semi ? ';' <o-prev> <n-empty>
-            | '__extension__' declaration
+            | ? at-extension-declaration ? '__extension__' declaration
             | ? at-inline-namespace ? 'inline' <f-inline> namespace-def
             | namespace-def
             | using-decl
@@ -48,7 +48,7 @@ linkage     = 'extern' <o-prev> STRING <leaf>
 using-decl  = 'using' <o-prev> using-rest ;
 using-rest  = 'namespace' qual-id <using-dir> attrs ';' <n-using-directive>
             | 'enum' qual-id <using-enum> ';' <n-using-enum>
-            | ? at-alias ? IDENT <leaf> <alias-name> attrs '=' type-id <declare-alias> ';' <n-alias>
+            | ? at-alias ? IDENT <leaf> <alias-name> attrs '=' <alias-typeonly> type-id <declare-alias> ';' <n-alias>
             | using-item { ',' using-item } ';' <n-using> ;
 using-item  = ['typename' <f-typename>] qual-id <using-import> ['...'] ;
 
@@ -77,11 +77,11 @@ tparam-name-tmpl = [ '...' ] [ ? at-ident ? IDENT <leaf> <declare-ttparam> ] ;
 simple-declaration = <o> <ds-open> spec-seq simple-rest <ds-close> ;
 simple-rest = ? at-semi ? ';' <n-simple>
             | ? at-binding ? binding ';' <n-simple>
-            | ? spec-ok ? <d-open> declarator [ ? at-asm-label ? asm-label ] attrs
-              ( ? at-fn-body ? function-body <d-close> <n-function>
+            | ? spec-ok ? <d-open> declarator [ ? at-asm-label ? asm-label ] attrs [ requires-clause ]!
+              ( ? at-fn-body ? <declare> function-body <d-close> <n-function>
               | declarator-tail <d-close> { ',' more-declarator } ';' <n-simple> ) ;
 more-declarator = <d-open> attrs declarator [ ? at-asm-label ? asm-label ] attrs declarator-tail <d-close> ;
-declarator-tail = <declare> [ requires-clause ] [ ? at-initializer ? initializer ] ;
+declarator-tail = <declare> [ requires-clause ]! [ ? at-initializer ? initializer ] ;
 asm-label   = 'asm' <o-prev> '(' <skip-group> ')' <n-asm> ;
 binding     = <o> { ref-qual } '[' name { ',' name } ']' initializer <n-binding> ;
 ref-qual    = '&' | '&&' ;
@@ -113,6 +113,8 @@ handler     = 'catch' <o-prev> '(' <block-enter> ( '...' | param ) ')' compound 
 (* ---- specifiers ([dcl.spec]) ------------------------------------------------------------------- *)
 spec-seq    = { ? at-spec ? spec } ;
 spec        = attr
+            | '__extension__'
+
             | 'typedef' <f-typedef> <l-spec>
             | 'friend' <f-friend> <l-spec>
             | storage <l-spec>
@@ -264,7 +266,8 @@ expr        = assign-expr { ? at-comma ? <o1> ',' <op> assign-expr <n-comma> } ;
 assign-expr = 'throw' <o-prev> [ ? at-operand ? assign-expr ] <n-throw>
             | 'co_yield' <o-prev> init-clause <n-co-yield>
             | cond-expr [ ? at-assign ? <o1> <op-next> assign-op init-clause <n-assign> ] ;
-assign-op   = '=' | ASSIGNOP | '>' '>' '=' ;
+assign-op   = '=' | compound-op | '>' '>' '=' ;
+compound-op = ASSIGNOP | '&=' | '|=' | '^=' ;
 cond-expr   = binary [ ? at-question ? <o1> '?' <cx-free> [ ? not-colon ? expr ] <cx-pop> ':' assign-expr <n-cond> ] ;
 binary      = <bin-begin> unary { ? at-binop ? <op-start> binop <bin-op> unary } <bin-end> ;
 binop       = '||' | '&&' | '|' | '^' | '&' | '==' | '!=' | '<=>' | '<' | '<=' | '<<' | '+' | '-' | '*'
@@ -343,7 +346,8 @@ paren-body  = ? at-lbrace ? compound <n-stmt-expr>
             | expr paren-rest ;
 paren-rest  = ? at-fold ? <fold-check> fold-op <op> '...' [ fold-op assign-expr ] <n-fold-right>
             | <n-paren-expr> ;
-fold-op     = binop | '=' | ASSIGNOP | ? at-comma-op ? ',' ;
+fold-op     = binop | '=' | compound-op | ? at-comma-op ? ',' ;
+
 
 lambda      = <o> '[' <block-enter> <cx-free> [ ? not-rbracket ? captures ] ']' lambda-rest <cx-pop> <block-leave>
               <n-lambda> ;
@@ -376,7 +380,7 @@ requirement = <o> requirement-body <n-req> ;
 requirement-body = ? at-type-requirement ? 'typename' <f-typeonly> qual-id ';'
             | '{' <cx-free> expr <cx-pop> '}' ['noexcept' <l-spec>]
               [ '->' <f-typeonly> qual-id ] ';'
-            | ? at-nested-requirement ? requires-clause ';'
+            | ? at-nested-requirement ? 'requires' <o-prev> <cx-free> assign-expr <cx-pop> <n-requires-clause> ';'
             | expr ';' ;
 
 (* ---- names ([expr.prim.id], [temp.names]) ------------------------------------------------------- *)
@@ -395,7 +399,7 @@ operator-name = ? at-overloadable ? overloadable
             | <cx-free> <f-typeonly> conversion-type <cx-pop> <n-conversion> ;
 overloadable = 'new' [ ? at-delete-array ? '[' ']' ] | 'delete' [ ? at-delete-array ? '[' ']' ]
             | 'co_await' | '(' ')' | '[' ']' | '->' | '->*' | '~' | '!' | '+' | '-' | '*' | '/' | '%' | '^'
-            | '&' | '|' | '=' | ASSIGNOP | '==' | '!=' | '<' | '<=' | '<=>' | '&&' | '||' | '<<' | '++'
+            | '&' | '|' | '=' | compound-op | '==' | '!=' | '<' | '<=' | '<=>' | '&&' | '||' | '<<' | '++'
             | '--' | ','
             | '>' [ ? at-joint-gt ? '>' [ ? at-joint-eq ? '=' ]! | ? at-joint-eq ? '=' ]!
             | STRING <leaf> [ ? at-literal-suffix ? IDENT <leaf> ] ;

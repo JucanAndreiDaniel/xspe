@@ -71,8 +71,9 @@
       "__has_trivial_constructor" "__has_trivial_copy" "__has_trivial_destructor"
       "__has_unique_object_representations" "__has_virtual_destructor" "__reference_constructs_from_temporary"
       "__reference_converts_from_temporary" "__array_rank" "__array_extent"
-      "__is_deducible" "__is_invocable" "__is_nothrow_invocable" "__builtin_is_corresponding_member"
-      "__builtin_is_pointer_interconvertible_with_class" "__builtin_type_order"))
+      "__is_destructible" "__is_nothrow_destructible" "__is_trivially_destructible"
+      "__builtin_is_implicit_lifetime" "__builtin_is_structural" "__builtin_is_virtual_base_of"
+      "__builtin_structured_binding_size" "__is_deducible" "__is_invocable" "__is_nothrow_invocable" "__builtin_type_order"))
   (defparameter *xforms*
     '("__underlying_type" "__remove_cv" "__remove_reference" "__remove_cvref" "__decay"
       "__add_lvalue_reference" "__add_rvalue_reference" "__add_pointer" "__remove_pointer" "__remove_extent"
@@ -262,5 +263,10 @@
                                  (push-tok +k-other+ i 0)
                                  (refuse-tok +why-bad-char+ (- *ntk* 1)))
                                 (t (push-tok k i 0))))))))
+    ;; a trait's name is an identifier where no ( follows it: a library may use it as its own
+    (dotimes (i *ntk*)
+      (when (and (or (= (aref *tk-kind* i) +k-trait+) (= (aref *tk-kind* i) +k-xform+))
+                 (/= (aref *tk-kind* (+ i 1)) +k-lparen+))
+        (setf (aref *tk-kind* i) +k-ident+)))
     (when (and (= *why* 0) (/= *nopen* 0)) (refuse-tok +why-delims+ (aref *open* (- *nopen* 1))))
     (push-tok +k-eof+ (+ base (- ntok 1)) 0)))

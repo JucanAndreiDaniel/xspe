@@ -19,7 +19,7 @@
 ;;; ---- the context stack ---------------------------------------------------------------------------
 
 (defconstant +cx-cap+ 4096 "the nested contexts: the guard of the source's nesting")
-(defconstant +cx-wide+ 16)
+(defconstant +cx-wide+ 17)
 (defarray *cx* (* +cx-cap+ +cx-wide+))
 (defvar *ncx* 0 "the current context")
 (declaim (type (unsigned-byte 32) *ncx*))
@@ -39,8 +39,9 @@
 (defconstant +x-dpushed+ 11 "the scopes that a qualified declarator name opened")
 (defconstant +x-cname+ 12 "a class head's name")
 (defconstant +x-cq+ 13)
-(defconstant +x-aux+ 14 "a namespace's depth, an alias's name, an operator's first token")
+(defconstant +x-aux+ 14 "an alias's name, an operator's first token")
 (defconstant +x-prev+ 15 "the name before the last ::")
+(defconstant +x-depth+ 16 "in a namespace's context, the scope depth outside it")
 
 (defconstant +f-nogt+ 1 "> closes a template argument list")
 (defconstant +f-abstract+ 2 "a declarator with no name")
@@ -58,6 +59,7 @@
 (defconstant +f-tmplkw+ 16384 "the last name followed the word template")
 (defconstant +f-param+ 32768)
 (defconstant +f-inline+ 65536)
+(defconstant +f-classhead+ 4096 "in a class head, where a name's < is its argument list's")
 (defconstant +f-scoped+ 131072)
 
 (defun has (f) (declare (type (unsigned-byte 32) f)) (/= (logand (cxf +x-flags+) f) 0))
@@ -128,7 +130,7 @@
 ;;; ---- trials --------------------------------------------------------------------------------------
 
 (defconstant +ck-cap+ 262144)
-(defconstant +ck-wide+ 32)
+(defconstant +ck-wide+ 40)
 (defarray *ck* (* +ck-cap+ +ck-wide+))
 
 (defun cx-mark ()
@@ -367,7 +369,11 @@
                 (or (type-bits-p *qn-bits*)
                     (and (/= (logand *qn-bits* +nm-concept+) 0)
                          (or (= (tk *qn-end*) +k-auto+) (= (tk *qn-end*) +k-decltype+)))
-                    (and (= *qn-dep* 1) (has +f-typeonly+)))))
+                    (and (= *qn-dep* 1) (has +f-typeonly+))
+                    (and (= *qn-bits* 0) (/= *qn-prev* 0) (has +f-typeonly+))
+                    ;; a qualified name that no lookup finds, before a name: a type of a base
+                    ;; that is not searched
+                    (and (= *qn-bits* 0) (/= *qn-prev* 0) (= (tk *qn-end*) +k-ident+)))))
           (t nil))))
 
 (defun dependent-member-decl (i)
@@ -446,6 +452,10 @@
                         (setq j (+ j 1))))))
     n))
 
+(defun compound-op-p (k)
+  (declare (type (unsigned-byte 32) k))
+  (or (= k +k-assignop+) (= k +k-andeq+) (= k +k-oreq+) (= k +k-xoreq+)))
+
 (defun op-len (i)
   "the tokens of the binary or assignment operator at token I, 0 for none"
   (declare (type (unsigned-byte 32) i))
@@ -459,7 +469,7 @@
           (t (kcase k
                ((+k-pipepipe+ +k-ampamp+ +k-pipe+ +k-caret+ +k-amp+ +k-eqeq+ +k-ne+ +k-spaceship+ +k-lt+
                  +k-le+ +k-shl+ +k-plus+ +k-minus+ +k-star+ +k-slash+ +k-percent+ +k-dotstar+
-                 +k-arrowstar+ +k-eq+ +k-assignop+ +k-comma+)
+                 +k-arrowstar+ +k-eq+ +k-assignop+ +k-andeq+ +k-oreq+ +k-xoreq+ +k-comma+)
                 1)
                (t 0))))))
 
@@ -535,7 +545,7 @@
 (defpred at-spec
   (let ((k (cur)))
     (declare (type (unsigned-byte 32) k))
-    (cond ((or (storage-p k) (cv-p k) (simple-type-p k) (attr-at *pos*) (class-key-p k)
+    (cond ((or (storage-p k) (cv-p k) (simple-type-p k) (attr-at *pos*) (class-key-p k) (= k +k-extension+)
                (= k +k-typeof+) (= k +k-xform+) (= k +k-typename+))
            t)
           ((has +f-seen+) nil)
@@ -580,7 +590,7 @@
 (defun template-here ()
   "is the < here the start of the template argument list of the name before it ([temp.names])"
   (and (= (cur) +k-lt+)
-       (or (has +f-tmplkw+)
+       (or (has +f-tmplkw+) (has +f-classhead+)
            (/= (logand (cxf +x-lbits+) (logior +nm-tmpl+ +nm-concept+)) 0)
            (and (= (cxf +x-lbits+) 0) (/= (cxf +x-lname+) 0)
                 (let ((q (cxf +x-q+)))
@@ -668,14 +678,14 @@
 (defpred at-assign
   (let ((k (cur)) (n (op-len *pos*)))
     (declare (type (unsigned-byte 32) k n))
-    (and (or (= k +k-eq+) (= k +k-assignop+) (and (= k +k-gt+) (= n 3) (not (has +f-nogt+))))
+    (and (or (= k +k-eq+) (compound-op-p k) (and (= k +k-gt+) (= n 3) (not (has +f-nogt+))))
          (/= (tk (+ *pos* n)) +k-ellipsis+))))
 (defpred at-question (= (cur) +k-question+))
 (defpred not-colon (/= (cur) +k-colon+))
 (defpred at-binop
   (let ((k (cur)) (n (op-len *pos*)))
     (declare (type (unsigned-byte 32) k n))
-    (and (> n 0) (< n 3) (/= k +k-eq+) (/= k +k-assignop+) (/= k +k-comma+)
+    (and (> n 0) (< n 3) (/= k +k-eq+) (not (compound-op-p k)) (/= k +k-comma+)
          (not (and (= k +k-gt+) (has +f-nogt+)))
          (/= (tk (+ *pos* n)) +k-ellipsis+))))
 (defpred at-joint-gt (and (joint (- *pos* 1)) (= (cur) +k-gt+)))
@@ -867,7 +877,9 @@
 
 (defun declare ()
   "the declarator's name, declared before its initializer ([basic.scope.pdecl])"
-  (when (and (= (cxf +x-dkind+) 1) (= (cxf +x-dqual+) 0) (not (has +f-abstract+)))
+  (when (and (= (cxf +x-dkind+) 1) (= (cxf +x-dqual+) 0) (not (has +f-abstract+))
+             ;; with no specifiers, a type's name declares nothing new: a constructor or a guide
+             (not (and (not (has +f-seen+)) (/= (logand (lookup 0 (cxf +x-dname+)) +nm-ty+) 0))))
     (let ((typedef (has +f-typedef+)) (name (cxf +x-dname+)))
       (declare (type (unsigned-byte 32) name))
       (declare-here (if (has +f-param+) (scope-top) (decl-scope)) name
@@ -886,7 +898,7 @@
 (defun declare-alias ()
   (declare-here (decl-scope) (cxf +x-aux+)
                 (logior +nm-ty+ (tmpl-bit) (if (has +f-dep+) +nm-dep+ 0)) (cxf +x-tscope+))
-  (clear-f (logior +f-tmpl+ +f-dep+)))
+  (clear-f (logior +f-tmpl+ +f-dep+ +f-typeonly+)))
 
 ;;; ---- specifiers ----------------------------------------------------------------------------------
 
@@ -898,12 +910,19 @@
 (defun f-scoped () (set-f +f-scoped+))
 (defun f-typename () (set-f +f-typeonly+))
 (defun f-typeonly () nil)
+(defun alias-typeonly () "the right side of an alias names a type ([temp.res.general])" (set-f +f-typeonly+))
 (defun l-spec () (leaf))
 
 ;;; ---- classes, enums, namespaces, using -------------------------------------------------------------
 
-(defun class-head () (setf (cxf +x-cname+) 0 (cxf +x-cq+) 0) (clear-f (logior +f-args+ +f-scoped+)))
-(defun class-named () (setf (cxf +x-cname+) (cxf +x-lname+) (cxf +x-cq+) (cxf +x-q+)))
+(defun class-head ()
+  (setf (cxf +x-cname+) 0 (cxf +x-cq+) 0)
+  (clear-f (logior +f-args+ +f-scoped+))
+  (set-f +f-classhead+))
+(defun class-named ()
+  (setf (cxf +x-cname+) (cxf +x-lname+) (cxf +x-cq+) (cxf +x-q+))
+  (clear-f +f-classhead+))
+
 
 (defun class-target ()
   (let ((q (cxf +x-cq+)))
@@ -916,7 +935,11 @@
     (declare (type (unsigned-byte 32) name target bits s))
     (setf (aref *sc-parent* s) target)
     (when (/= name 0)
-      (unless special (declare-here target name bits s))
+      (if special
+          ;; with no primary definition, the first specialisation's members stand for the template's
+          (when (and (/= (logand (lookup-in target name 0) +nm-ty+) 0) (= *found-member* 0))
+            (declare-here target name bits s))
+          (declare-here target name bits s))
       (let ((inj (if special (logior bits +nm-tmpl+) bits)))
         (declare (type (unsigned-byte 32) inj))
         (declare-here s name inj s)))
@@ -940,7 +963,14 @@
     (declare (type (unsigned-byte 32) name))
     (when (and (/= name 0) (= (cxf +x-cq+) 0) (not (has +f-args+))
                (or (has +f-tmpl+) (= (logand (lookup 0 name) +nm-ty+) 0)))
-      (declare-here (decl-scope) name (logior +nm-ty+ (tmpl-bit)) 0))
+      ;; [basic.scope.pdecl]: a name first seen in an elaborated specifier inside a class or a
+      ;; parameter list belongs to the namespace or block around it, unless the declaration is only that
+      (let ((s (decl-scope)))
+        (declare (type (unsigned-byte 32) s))
+        (unless (= (cur) +k-semi+)
+          (loop while (or (= (aref *sc-kind* s) +sc-class+) (= (aref *sc-kind* s) +sc-params+))
+                do (setq s (aref *sc-parent* s))))
+        (declare-here s name (logior +nm-ty+ (tmpl-bit)) 0)))
     (clear-f +f-tmpl+)
     (set-f +f-seen+)))
 
@@ -960,7 +990,13 @@
     (declare-here e s +nm-obj+ 0)
     (unless (has +f-scoped+) (declare-here (aref *sc-parent* e) s +nm-obj+ 0))))
 
-(defun ns-begin () (setf (cxf +x-aux+) *nss*))
+(defun ns-begin ()
+  "a context of the definition's own, with the depth to come back to"
+  (let ((in (logand (cxf +x-flags+) +f-inline+)))
+    (declare (type (unsigned-byte 32) in))
+    (clear-f +f-inline+)
+    (cx-push in)
+    (setf (cxf +x-depth+) *nss*)))
 (defun ns-inline () (set-f +f-inline+))
 (defun ns-step ()
   "open the namespace of the name just read, a new one or again"
@@ -975,19 +1011,15 @@
       (clear-f +f-inline+))
     (scope-push s)))
 (defun ns-enter ()
-  (when (= *nss* (cxf +x-aux+))
+  (when (= *nss* (cxf +x-depth+))
     (let ((top (scope-top)) (s (scope-new +sc-namespace+ 0)))
       (declare (type (unsigned-byte 32) top s))
       (setf (aref *sc-parent* s) top)
       (link-add top s)
       (scope-push s)))
-  (let ((depth (cxf +x-aux+)))
-    (declare (type (unsigned-byte 32) depth))
-    (clear-f +f-inline+)
-    (cx-push 0)
-    (setf (cxf +x-aux+) depth)))
+  (clear-f +f-inline+))
 (defun ns-leave ()
-  (let ((depth (cxf +x-aux+)))
+  (let ((depth (cxf +x-depth+)))
     (declare (type (unsigned-byte 32) depth))
     (cx-pop)
     (loop while (> *nss* depth) do (scope-pop))))
@@ -1086,6 +1118,11 @@
 (defpred at-decltype-spec
   (not (and (= (cur) +k-decltype+) (= (nxt) +k-lparen+)
             (= (tk (+ (match-of (+ *pos* 1)) 1)) +k-coloncolon+))))
+(defpred at-extension-declaration
+  (and (= (cur) +k-extension+)
+       (let ((k (nxt)))
+         (declare (type (unsigned-byte 32) k))
+         (or (= k +k-template+) (= k +k-using+) (= k +k-namespace+) (= k +k-extension+)))))
 (defpred at-try (= (cur) +k-try+))
 (defpred at-noptr-name (or (= (at-nested) 1) (= (at-declid) 1)))
 (defpred at-unary-op
@@ -1097,4 +1134,7 @@
        t)
       (t nil))))
 (defpred at-label-address (and (= (cur) +k-ampamp+) (= (nxt) +k-ident+)))
-(defpred at-nested-requirement (and (= (cur) +k-requires+) (/= (nxt) +k-lparen+) (/= (nxt) +k-lbrace+)))
+(defpred at-nested-requirement
+  (and (= (cur) +k-requires+) (/= (nxt) +k-lbrace+)
+       ;; requires (params) { } is a requires-expression, requires (e) a nested requirement
+       (not (and (= (nxt) +k-lparen+) (= (tk (+ (match-of (+ *pos* 1)) 1)) +k-lbrace+)))))
