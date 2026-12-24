@@ -19,7 +19,8 @@ No machine-specific options beyond the shared runner options (`docs/run.md`).
 
 | File | What |
 |---|---|
-| `machine.cmake` | the guest `x86`; the OS layer `src/os/xbox` (`XSPE_MACHINE_OS`); `XSPE_XBOX_PROFILE` pointing at `profile.lisp`; the HLE area `src/os/xbox/hle`; `XSPE_MACHINE_MAIN` pointing at `../xsx/main.lisp` |
+| `machine.cmake` | the guests `x86` and `dx12` (the HLE area keeps a title's D3D12 objects in that model's reference state); the OS layer `src/os/xbox` (`XSPE_MACHINE_OS`); `XSPE_XBOX_PROFILE` pointing at `profile.lisp`; the HLE area `src/os/xbox/hle`; `XSPE_MACHINE_MAIN` pointing at `../xsx/main.lisp` |
+| `files.cmake` | the D3D12 frame hooks that the HLE area calls, `../xsx/files.cmake`'s |
 | `profile.lisp` | the Gen8 Xbox One profile: device type `2` (`XboxOne`, [BLACKWALL] `types.h`), analytics form `"Xbox One"`, title working-set limits (3 GiB GPU-optimal + 2 GiB standard = 5 GiB title DRAM out of 8 GiB DDR3), 32 MiB ESRAM constant, log tag `"xone"` |
 
 Shared areas used unchanged:
