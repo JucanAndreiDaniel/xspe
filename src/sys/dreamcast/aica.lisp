@@ -28,10 +28,12 @@
 (declaim (type (simple-array u32 (64)) *aica-adpcm-pos*))
 (defparameter *aica-adpcm-pos* (make-array 64 :element-type 'u32 :initial-element 0))
 
-;;; ADPCM tables
-(declaim (type (simple-array s32 (8)) *adpcm-qs* *adpcm-scale*))
-(defparameter *adpcm-qs* (make-array 8 :element-type 's32 :initial-contents '(#x0E6 #x0E6 #x0E6 #x0E6 #x133 #x199 #x200 #x266)))
-(defparameter *adpcm-scale* (make-array 8 :element-type 's32 :initial-contents '(1 3 5 7 9 11 13 15)))
+;;; Yamaha's ADPCM: the step goes by 0.9, 1.2, 1.6, 2.0 or 2.4
+(defadpcm aica
+  (:step 127 24576)
+  (:times 8 #xE6 #xE6 #xE6 #xE6 #x133 #x199 #x200 #x266)
+  (:delta :whole)
+  (:sample -32768 32767))
 
 ;;; 3 dB step gain table (index 0 = mute, 1..15 = -42 dB .. 0 dB scaled to 256)
 (declaim (type (simple-array s32 (16)) *aica-db-gain* *aica-pan-gain*))
@@ -342,18 +344,10 @@
                  (declare (type u32 pos) (type s32 last step))
                  (loop
                    (when (> pos sidx) (return last))
-                   (let* ((byte-addr (+ sa (ash pos -1)))
-                          (b (mem-read 8 (+ +aica-ram+ (logand byte-addr #x001FFFFF))))
-                          (nibble (if (= (logand pos 1) 0) (logand b #xF) (ash b -4)))
-                          (scale-val (aref *adpcm-scale* (logand nibble 7)))
-                          (qs-val (aref *adpcm-qs* (logand nibble 7)))
-                          (delta (ash (* step scale-val) -3))
-                          (new-last (if (>= nibble 8) (- last delta) (+ last delta)))
-                          (clamped (min 32767 (max -32768 new-last)))
-                          (new-step (min 24576 (max 127 (ash (* step qs-val) -8)))))
-                     (declare (type u32 byte-addr) (type u8 b nibble)
-                              (type s32 scale-val qs-val delta new-last clamped new-step))
-                     (setq last clamped step new-step pos (+ pos 1))))
+                   (let ((b (mem-read 8 (+ +aica-ram+ (logand (+ sa (ash pos -1)) #x001FFFFF)))))
+                     (declare (type u8 b))
+                     (adpcm-decode aica (if (logbitp 0 pos) (ash b -4) b) last step)
+                     (setq pos (+ pos 1))))
                  (setf (aref *aica-adpcm-pos* ch) pos
                        (aref *aica-adpcm-last* ch) last
                        (aref *aica-adpcm-step* ch) step)
