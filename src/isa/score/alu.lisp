@@ -257,54 +257,50 @@
 
 ;;; ---- Shifts and rotates ---------------------------------------------------
 
-(defun score-do-sll (cpu a s flags-p)
-  (declare (type (unsigned-byte 32) a) (type (unsigned-byte 8) s))
+(defsemantics score32 score-do-sll ((a (unsigned-byte 32)) (s (unsigned-byte 8)) (flags-p boolean))
   (let* ((sh (logand s 31))
          (r (wrap 32 (ash a sh)))
          (c (if (= sh 0) (score-cond-c cpu) (if (logbitp (- 32 sh) a) 1 0))))
     (when flags-p (score-set-nzc cpu r c))
     r))
 
-(defun score-do-srl (cpu a s flags-p)
-  (declare (type (unsigned-byte 32) a) (type (unsigned-byte 8) s))
+(defsemantics score32 score-do-srl ((a (unsigned-byte 32)) (s (unsigned-byte 8)) (flags-p boolean))
   (let* ((sh (logand s 31))
          (r (ash a (- sh)))
          (c (if (= sh 0) (score-cond-c cpu) (if (logbitp (- sh 1) a) 1 0))))
     (when flags-p (score-set-nzc cpu r c))
     r))
 
-(defun score-do-sra (cpu a s flags-p)
-  (declare (type (unsigned-byte 32) a) (type (unsigned-byte 8) s))
+(defsemantics score32 score-do-sra ((a (unsigned-byte 32)) (s (unsigned-byte 8)) (flags-p boolean))
   (let* ((sh (logand s 31))
          (r (wrap 32 (ash (score-s32 a) (- sh))))
          (c (if (= sh 0) (score-cond-c cpu) (if (logbitp (- sh 1) a) 1 0))))
     (when flags-p (score-set-nzc cpu r c))
     r))
 
-(defun score-do-rol (cpu a s carry-in-p flags-p)
-  (declare (type (unsigned-byte 32) a) (type (unsigned-byte 8) s))
+;; through carry, C above the word is one of 33 bits that turn
+(defsemantics score32 score-do-rol ((a (unsigned-byte 32)) (s (unsigned-byte 8)) (carry-in-p boolean)
+                                    (flags-p boolean))
   (let ((sh (logand s 31)) (c (score-cond-c cpu)) (r a))
     (declare (type (unsigned-byte 32) r) (type (unsigned-byte 8) c))
     (if carry-in-p
-        (dotimes (k sh)
-          (declare (ignore k))
-          (let ((msb (if (logbitp 31 r) 1 0)))
-            (setq r (wrap 32 (logior (ash r 1) c)) c msb)))
+        (let* ((v (logior (ash c 32) a))
+               (w (logior (ash v sh) (ash v (- sh 33)))))
+          (setq r (wrap 32 w) c (ldb (byte 1 32) w)))
         (when (/= sh 0)
           (setq c (if (logbitp (- 32 sh) a) 1 0))
           (setq r (wrap 32 (logior (ash a sh) (ash a (- sh 32)))))))
     (when flags-p (score-set-nzc cpu r c))
     r))
 
-(defun score-do-ror (cpu a s carry-in-p flags-p)
-  (declare (type (unsigned-byte 32) a) (type (unsigned-byte 8) s))
+(defsemantics score32 score-do-ror ((a (unsigned-byte 32)) (s (unsigned-byte 8)) (carry-in-p boolean)
+                                    (flags-p boolean))
   (let ((sh (logand s 31)) (c (score-cond-c cpu)) (r a))
     (declare (type (unsigned-byte 32) r) (type (unsigned-byte 8) c))
     (if carry-in-p
-        (dotimes (k sh)
-          (declare (ignore k))
-          (let ((lsb (logand r 1)))
-            (setq r (logior (ash r -1) (ash c 31)) c lsb)))
+        (let* ((v (logior (ash c 32) a))
+               (w (logior (ash v (- sh)) (ash v (- 33 sh)))))
+          (setq r (wrap 32 w) c (ldb (byte 1 32) w)))
         (when (/= sh 0)
           (setq c (if (logbitp (- sh 1) a) 1 0))
           (setq r (wrap 32 (logior (ash a (- sh)) (ash a (- 32 sh)))))))
@@ -383,8 +379,7 @@
 
 ;;; ---- Multiply, Divide and Custom-Engine DSP MAC ---------------------------
 
-(defun score-do-mul (cpu a b signed-p frac-p)
-  (declare (type (unsigned-byte 32) a b))
+(defsemantics score32 score-do-mul ((a (unsigned-byte 32)) (b (unsigned-byte 32)) (signed-p boolean) (frac-p boolean))
   (let* ((p (if signed-p
                 (wrap 64 (* (score-s32 a) (score-s32 b)))
                 (wrap 64 (* a b))))
@@ -392,18 +387,19 @@
     (score-ce-write cpu r)
     r))
 
-(defun score-do-div (cpu a b signed-p)
-  (declare (type (unsigned-byte 32) a b))
+(defsemantics score32 score-do-div ((a (unsigned-byte 32)) (b (unsigned-byte 32)) (signed-p boolean))
   (if (= b 0)
       (progn (score-raise cpu 5) 0)
       (if signed-p
           (let* ((sa (score-s32 a)) (sb (score-s32 b))
                  (q (if (and (= a #x80000000) (= b #xFFFFFFFF)) #x80000000 (wrap 32 (truncate sa sb))))
                  (r (if (and (= a #x80000000) (= b #xFFFFFFFF)) 0 (wrap 32 (rem sa sb)))))
-            (setf (score-cel cpu) q (score-ceh cpu) r)
+            (progn (set-reg cel q)
+                   (set-reg ceh r))
             q)
           (let ((q (wrap 32 (truncate a b))) (r (wrap 32 (rem a b))))
-            (setf (score-cel cpu) q (score-ceh cpu) r)
+            (progn (set-reg cel q)
+                   (set-reg ceh r))
             q))))
 
 (defscore mul    (:doc "Signed 32x32->64 multiply into CEH:CEL")          (score-do-mul cpu (score-r-read cpu ra) (score-r-read cpu rb) t nil))
@@ -430,9 +426,8 @@
 (defscore divur   (:doc "Unsigned div -> rd=quot, CE")  (score-do-div cpu (score-r-read cpu ra) (score-r-read cpu rb) nil)     (score-r-write cpu rd (score-cel cpu)))
 
 ;; 32-bit DSP MAC family (mad/msb/maz/msz x full/lo16/hi16 x unsigned/frac/sat)
-(defun score-dsp-mac (cpu a b mode)
+(defsemantics score32 score-dsp-mac ((a (unsigned-byte 32)) (b (unsigned-byte 32)) (mode (unsigned-byte 8)))
   "mode bits: 0=sub, 1=zero-acc, 2=unsigned, 3=frac, 4=sat, 5=lo16, 6=hi16."
-  (declare (type (unsigned-byte 32) a b) (type (unsigned-byte 8) mode))
   (let* ((sub-p  (logbitp 0 mode))
          (zero-p (logbitp 1 mode))
          (uns-p  (logbitp 2 mode))

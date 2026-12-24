@@ -119,7 +119,7 @@
         ((< v #x-80000000) #x80000000)
         (t (wrap 32 v))))
 
-(defun score-cond-c (cpu) (if (logbitp 0 (aref (score-cr cpu) 1)) 1 0))
+(defsemantics score32 score-cond-c () (if (logbitp 0 (reg cr 1)) 1 0))
 (defun score-cond-v (cpu) (if (logbitp 1 (aref (score-cr cpu) 1)) 1 0))
 (defun score-cond-z (cpu) (if (logbitp 2 (aref (score-cr cpu) 1)) 1 0))
 (defun score-cond-n (cpu) (if (logbitp 3 (aref (score-cr cpu) 1)) 1 0))
@@ -143,14 +143,12 @@
                   (if (= res 0) 4 0)
                   (if (logbitp 31 res) 8 0)))))
 
-(defun score-set-nzc (cpu res c)
-  (declare (type (unsigned-byte 32) res) (type (unsigned-byte 8) c))
-  (let ((old (aref (score-cr cpu) 1)))
-    (setf (aref (score-cr cpu) 1)
-          (logior (logand old #xFFFFFFF2)
-                  (if (/= c 0) 1 0)
-                  (if (= res 0) 4 0)
-                  (if (logbitp 31 res) 8 0)))))
+(defsemantics score32 score-set-nzc ((res (unsigned-byte 32)) (c (unsigned-byte 8)))
+  (let ((old (reg cr 1)))
+    (set-reg cr 1 (logior (logand old #xFFFFFFF2)
+                          (if (/= c 0) 1 0)
+                          (if (= res 0) 4 0)
+                          (if (logbitp 31 res) 8 0)))))
 
 (defun score-set-t (cpu bit)
   (declare (type (unsigned-byte 8) bit))
@@ -210,25 +208,22 @@
                 nil)))               ; cnz
       (t t))))                       ; always
 
-(defun score-ce-read (cpu)
-  (logior (ash (score-ceh cpu) 32) (score-cel cpu)))
+(defsemantics score32 score-ce-read ()
+  (logior (ash (reg ceh) 32) (reg cel)))
 
-(defun score-ce-write (cpu val64)
-  (declare (type (unsigned-byte 64) val64))
-  (setf (score-ceh cpu) (logand (ash val64 -32) #xFFFFFFFF)
-        (score-cel cpu) (logand val64 #xFFFFFFFF)))
+(defsemantics score32 score-ce-write ((val64 (unsigned-byte 64)))
+  (progn (set-reg ceh (logand (ash val64 -32) #xFFFFFFFF))
+         (set-reg cel (logand val64 #xFFFFFFFF))))
 
-(defun score-ce-accum (cpu prod sub-p zero-p)
+(defsemantics score32 score-ce-accum ((prod (unsigned-byte 64)) (sub-p boolean) (zero-p boolean))
   "Accumulate 64-bit signed/unsigned product PROD into (CEH:CEL)."
-  (declare (type (unsigned-byte 64) prod))
   (let* ((acc (if zero-p 0 (score-ce-read cpu)))
          (res (if sub-p (wrap 64 (- acc prod)) (wrap 64 (+ acc prod)))))
     (score-ce-write cpu res)
     res))
 
-(defun score-ce-accum-sat (cpu prod sub-p)
+(defsemantics score32 score-ce-accum-sat ((prod (unsigned-byte 64)) (sub-p boolean))
   "Saturating 64-bit signed accumulate into (CEH:CEL) for .fs fractional DSP MAC."
-  (declare (type (unsigned-byte 64) prod))
   (let* ((a (score-ce-read cpu))
          (sa (if (logbitp 63 a) 1 0))
          (sb (if (logbitp 63 prod) 1 0))
@@ -239,7 +234,7 @@
                   (and (= sa sb) (/= sa sr)))))
     (when ovf
       (setq res (if (= sa 0) #x7FFFFFFFFFFFFFFF #x8000000000000000))
-      (setf (aref (score-cr cpu) 1) (logior (aref (score-cr cpu) 1) 2)))
+      (set-reg cr 1 (logior (reg cr 1) 2)))
     (score-ce-write cpu res)
     res))
 
@@ -251,9 +246,8 @@
           do (setq cnt (+ cnt 1)))
     cnt))
 
-(defun score-raise (cpu code)
-  (declare (type (unsigned-byte 32) code))
-  (setf (aref (score-cr cpu) 5) (score-pc cpu)
-        (aref (score-cr cpu) 2) code
-        (score-exc cpu) code)
+(defsemantics score32 score-raise ((code (unsigned-byte 32)))
+  (progn (set-reg cr 5 (score-pc cpu))
+         (set-reg cr 2 code)
+         (setf (score-exc cpu) code))
   nil)
