@@ -8,10 +8,12 @@ between two texels: 1024 of 1024
 rows, with levels in the header: 1024 of 1024, pixel 5 3 FF023050
 block linear, with a depth in the header: 1024 of 1024, pixel 5 3 FF003050
 sRGB: pixel 5 3 FF000814
-present: sw: a texture format with no canonical texel or decoder here (BC4 to BC7, ASTC): not sampled, (0 0 0 1)
+present: sw: texture format mx-tx-a8b8g8r8-uint is not read on the CPU
+present: sw: a texture whose format is not read on the CPU, or none: not sampled, (0 0 0 1)
 integers: 4 of 1024, pixel 5 3 FF000000
 programs 1, units of the vertex program 0, of the pixel program 1
 a depth beside a stencil: 1024 of 1024
+level 1 of no memory: 0 of 1024, pixel 5 3 00000000
 past the pool: 0 of 1024, pixel 5 3 00000000
 flip 1, from the surface 1, a surface at a buffer not drawn 0
 [exit 0]

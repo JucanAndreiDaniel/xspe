@@ -369,12 +369,14 @@
       (declare (type (unsigned-byte 8) kind bl-flag d24s8-alias)
                (type (signed-byte 32) st-off)
                (type (unsigned-byte 32) code vkf dec-vkf host-vkf dec-kind out-bpp tx-mode host-bpp
-                     comps bpp fmt-bh layers w h d wb rows eff-levels tile bh bd pitch srgb-astc kind-tag tile-key
+                     comps bpp fmt-bh layers w h d wb rows eff-levels tile bh bd bh0 bd0 pitch srgb-astc kind-tag tile-key
                      tex-flags band-plan0)
                (type (unsigned-byte 64) w64 h64 d64 wb64 rows64 pitch64 layers64 out-bpp64 host-bpp64
                      size0 lin-bytes0 dec-bytes0 repack-bytes0
                      slice-size0 slice-lin-bytes0 slice-dec-bytes0 slice-repack-bytes0
                      layer-stride total-bytes))
+      (when (and (/= (gs texture u srgb) 0) (= dec-kind 0) (/= vkf 0) (not (present:present-format-srgb-p vkf)))
+        (mx-srgb-as-it-is (present::present-texture-name code)))
       (cond ((or (= host-vkf 0)
                  (and (= vkf 0) (= dec-kind 0))
                  (and (/= vkf 0) (/= tx-mode 0) (or (= bpp 0) (= host-bpp 0)))

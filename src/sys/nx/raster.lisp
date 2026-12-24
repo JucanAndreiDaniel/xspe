@@ -215,7 +215,8 @@
       (let* ((lh (max 1 (ash h (- l)))) (ld (max 1 (ash d (- l))))
              (wb (mx-tex-row-bytes comps (max 1 (ash w (- l))))) (rows (mx-tex-block-rows comps lh)))
         (declare (type u32 lh ld wb rows))
-        (setf (aref *nxsw-tx-level* (+ (* 16 u) l)) at)
+        ;; a texture without memory has none for its other levels either
+        (setf (aref *nxsw-tx-level* (+ (* 16 u) l)) (if (= start 0) 0 at))
         (setq at (+ at (if (= bl 1)
                            (mx-bl-size wb rows ld (mx-mip-bh bh rows l) (mx-mip-bd bd ld l))
                            (* (gs texture u pitch) rows ld))))))
@@ -242,14 +243,14 @@
   (dotimes (w 32) (setf (aref *nxsw-memo* (+ (* 12 w) 7)) 0))
   nil)
 
-(defun nxsw-textures-take (gfx code group first count)
-  "the handles that the program at CODE names in bank GROUP's constant buffer, and their units from FIRST on, COUNT at most
-   -> how many it took"
-  (declare (type gfx gfx) (type u64 code) (type u32 group first count))
+(defun nxsw-textures-take (gfx code group first count taken)
+  "the handles that the program at CODE names in bank GROUP's constant buffer, and their units from FIRST on, COUNT at most,
+   of which TAKEN are another program's of this stage already -> how many are taken then"
+  (declare (type gfx gfx) (type u64 code) (type u32 group first count taken))
   (let* ((bank (mxf :3d set-bindless-texture constant-buffer-slot-select (reg-3d *nxsw-ch* set-bindless-texture)))
-         (idx (+ (* group 18) bank)) (n 0))
+         (idx (+ (* group 18) bank)) (n taken))
     (declare (type u32 bank idx n))
-    (when (or (>= bank 18) (= (gs constant-buffer idx address) 0)) (return-from nxsw-textures-take 0))
+    (when (or (>= bank 18) (= (gs constant-buffer idx address) 0)) (return-from nxsw-textures-take n))
     (dotimes (i +nxsw-text-limit+)
       ;; every fourth word is the schedule of the three behind it
       (unless (= (logand i 3) 0)
@@ -373,9 +374,7 @@
             (when (= how 1) (setf (aref present:*sw-varying-interp* k) (gfx-code shade-interp flat))))))))
   (nxsw-load-stage-cbs gfx 0)
   (nxsw-textures-drop)
-  (let ((n (if (= *nxsw-vs-prefix* 0) 0 (nxsw-textures-take gfx *nxsw-vs-prefix* 0 16 4))))
-    (declare (type u32 n))
-    (nxsw-textures-take gfx *nxsw-vs-code* 0 (+ 16 n) (- 4 n)))
+  (nxsw-textures-take gfx *nxsw-vs-code* 0 16 4 (if (= *nxsw-vs-prefix* 0) 0 (nxsw-textures-take gfx *nxsw-vs-prefix* 0 16 4 0)))
   (present::present-sw-programs-ready)
   1)
 
@@ -384,7 +383,7 @@
   (declare (type gfx gfx))
   (nxsw-load-stage-cbs gfx 4)
   (nxsw-textures-drop)
-  (nxsw-textures-take gfx *nxsw-fs-code* 4 0 16)
+  (nxsw-textures-take gfx *nxsw-fs-code* 4 0 16 0)
   nil)
 
 (defun present:present-sw-texture-back (u)

@@ -474,7 +474,7 @@
             (gfx-ref gfx texture u base-layer) 0
             (gfx-ref gfx texture u base-level) base-lvl
             (gfx-ref gfx texture u samples) ms
-            (gfx-ref gfx texture u srgb) (if (= (dev.gpu.nvgpu::mxt :tic-bl h dev.gpu.nvgpu::s-r-g-b-conversion) 1) 7 0)
+            (gfx-ref gfx texture u srgb) (if (= (dev.gpu.nvgpu::mxt :tic-bl h dev.gpu.nvgpu::s-r-g-b-conversion) 1) (dev.gpu.nvgpu:mx-tic-srgb-mask comps rt) 0)
             (gfx-ref gfx texture u unnormalized) (if (= (dev.gpu.nvgpu::mxt :tic-bl h dev.gpu.nvgpu::normalized-coords) 0) 1 0)
             (gfx-ref gfx texture u border) (if (/= (dev.gpu.nvgpu::mxt :tic-bl h dev.gpu.nvgpu::border-size)
                                                    (dev.gpu.nvgpu::mxtv :tic-bl dev.gpu.nvgpu::border-size dev.gpu.nvgpu::border-sampler-color))

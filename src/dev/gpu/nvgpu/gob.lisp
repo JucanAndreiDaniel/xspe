@@ -117,21 +117,13 @@
   "the block height (log2 GOBs) of LEVEL, ROWS rows of blocks high, of a texture of BH: halved while the level is low.
    Level 0 too, whatever the header says (seen on a GTX 1050 and a GTX 1060, nvrm_place3d_hw)"
   (declare (type (unsigned-byte 32) bh rows level) (ignorable level))
-  (let ((b bh))
-    (declare (type (unsigned-byte 32) b))
-    (loop while (and (> b 0) (<= rows (ash 4 b)))
-          do (setq b (- b 1)))
-    b))
+  (gfx-bl-level-bh rows bh))
 
 (defun mx-mip-bd (bd depth level)
   "the block depth (log2 GOBs) of LEVEL, DEPTH slices deep, of a texture of BD: halved as the height is, level 0's too
    (seen on a GTX 1050 and a GTX 1060, nvrm_place3d_hw)"
   (declare (type (unsigned-byte 32) bd depth level) (ignorable level))
-  (let ((b bd))
-    (declare (type (unsigned-byte 32) b))
-    (loop while (and (> b 0) (<= depth (ash 1 (- b 1))))
-          do (setq b (- b 1)))
-    b))
+  (gfx-bl-level-bd depth bd 0))
 
 (defun mx-bl-size (wb h d bh bd)
   "the bytes of a surface WB bytes wide, H rows high and D slices deep: whole blocks, whole slabs"

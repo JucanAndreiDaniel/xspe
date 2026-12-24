@@ -182,7 +182,7 @@
   (when (or (= (nvrm-linux-mem-alloc *plc-plain* *b3-ex* *b3-nv* 65536 1 1) 0)
             (= (nvrm-linux-mem-alloc *plc-tiled* *b3-ex* *b3-nv* 131072 1 1 (nvrm-const "NVOS32_TYPE_IMAGE")
                                      (logior (nvrm-const "NVOS32_ATTR_FORMAT_BLOCK_LINEAR") (nvrm-const "NVOS32_ATTR_DEPTH_32"))) 0))
-    (setq *b3-bad* 1) (return-from plc-cases nil))
+    (setq *b3-bad* 1) (nvrm-linux-mem-free *plc-plain* *b3-nv*) (nvrm-linux-mem-free *plc-tiled* *b3-nv*) (return-from plc-cases nil))
   ;; B3-WORDS writes through M
   (let ((m (nvrmm-map *b3-mem*)) (p (nvrmm-map *plc-plain*)))
     (declare (type u32 m p))

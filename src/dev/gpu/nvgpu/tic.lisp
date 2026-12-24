@@ -40,7 +40,8 @@
 ;;;;             cube-shadow
 ;;;;   SWIZZLE   X_SOURCE to W_SOURCE: IN_R to IN_A the format's channels,
 ;;;;             IN_ZERO zero, IN_ONE_INT and IN_ONE_FLOAT one
-;;;;   SRGB      S_R_G_B_CONVERSION: R, G and B (bits 0 to 2)
+;;;;   SRGB      S_R_G_B_CONVERSION: of R, G and B (bits 0 to 2) those that the
+;;;;             unit converts in this format (MX-TIC-SRGB-MASK)
 ;;;;   UNNORMALIZED  NORMALIZED_COORDS clear, or the sampler's
 ;;;;             FLOAT_COORD_NORMALIZATION FORCE_UNNORMALIZED_COORDS
 ;;;;
@@ -177,9 +178,10 @@
 
 (defun mx-tic-srgb-mask (comps rt)
   "the channels (1 r, 2 g, 4 b) of COMPONENTS and R_DATA_TYPE that the texture unit turns from sRGB into linear light. It
-   has the switch in every header, and it works for UNORM colours of 8 bits a channel at most, BC1 to BC3 and BC7: every other plain format, BC4 to
-   BC6H and E5B9G9R9 stay as they are, and so does the second channel of G8R8 (seen on a GTX 1050 and a GTX 1060, nvrm_nxcard3d_hw). ASTC and ETC2, which those
-   cards lack, have sRGB forms of their own in NVN and deko3d"
+   has the switch in every header, and it works for UNORM colours of 8 bits a channel at most, BC1 to BC3 and BC7: every
+   other plain format, BC4 to BC6H and E5B9G9R9 stay as they are, and so does the second channel of G8R8 (seen on a GTX
+   1050 and a GTX 1060, nvrm_nxcard3d_hw). ASTC and ETC2, which those cards lack, have sRGB forms of their own in NVN and
+   deko3d"
   (declare (type (unsigned-byte 32) comps rt))
   (macrolet ((one-of (&rest names) `(or ,@(loop for n in names collect `(= comps (mxtv :tic-bl components ,n))))))
     (if (or (one-of sizes-dxt1 sizes-dxt23 sizes-dxt45 sizes-bc7u sizes-etc2-rgb sizes-etc2-rgb-pta sizes-etc2-rgba)
@@ -189,6 +191,14 @@
                      sizes-g4r4)))
         (if (one-of sizes-g8r8) 1 7)
         0)))
+
+(defun mx-srgb-as-it-is (name)
+  "say once that the host has no sRGB form of the texture format NAME, whose channels the card would convert"
+  (declare (type string name))
+  (when (mx-say-once 28)
+    (host-write-string "maxwell: sRGB in a texture of ") (host-write-string name)
+    (host-write-string ", which has no sRGB form on this host: it and others like it are shown as they are") (host-newline))
+  nil)
 
 (defun mx-tic-texture (gfx u tic)
   "unit U of GFX from the texture header TIC -> 1, or 0 (refused: the unit off)"

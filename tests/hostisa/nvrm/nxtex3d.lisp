@@ -258,7 +258,7 @@
     (declare (type u32 converts unlike))
     (dotimes (i nxcard3d::+sampled+)
       (let* ((moved 0) (key (nxcard3d::sampled-key (nxcard3d::sampled-code i)))
-             (want (logand (dev.gpu.nvgpu::mx-tic-srgb-mask (logand key #x7F) (ldb (byte 3 7) key)) (nxcard3d::sampled-seen i))))
+             (want (logand (dev.gpu.nvgpu:mx-tic-srgb-mask (logand key #x7F) (ldb (byte 3 7) key)) (nxcard3d::sampled-seen i))))
         (declare (type u32 moved key want))
         (when (/= key 0)
           (dotimes (k 4)

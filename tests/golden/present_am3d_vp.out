@@ -29,11 +29,11 @@ present: on the amdgpu (its render node): 1002:13C0 (gfx 0A0301) 8 units, vram 5
 shader-pool reclaim: gen_delta=1 vp_draws=1 vp_refused=0
 present: am3d: dynamic shader buffer full; falling back to CPU
 shader-pool full: res=#xFFFFFFFF warned=1 retry=0
-present: sw: a texture format with no canonical texel or decoder here (BC4 to BC7, ASTC): not sampled, (0 0 0 1)
+present: sw: a texture whose format is not read on the CPU, or none: not sampled, (0 0 0 1)
 refused-vp idx-skip: untouched=1
 present: amdgpu: on, fills 0, submissions 0 (early 0), pixels 0, bytes copied by the GPU to the readback 0, by the CPU to guest memory 0, failed 0, frames shown 0 (in place 0)
 present: sw: draws 9, skipped 0, clears 4, triangles 4, fragments 7168, flips 4, written back 4
-present: sw: 1 x a texture format with no canonical texel or decoder here (BC4 to BC7, ASTC): not sampled, (0 0 0 1)
+present: sw: 1 x a texture whose format is not read on the CPU, or none: not sampled, (0 0 0 1)
 present: RSX on the CPU: flips 4, shown from guest memory 0
 present: amdgpu 3D: 6 draws, 2 clears, 6 dispatches, 4 submissions [hw-gfx: 1 draws, 0 clears, 2 submits] [vp-gpu: 1 draws, 2 compiled]; programs 4 compiled, 0 refused; CPU: none
 [exit 0]

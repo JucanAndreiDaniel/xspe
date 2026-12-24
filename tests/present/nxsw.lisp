@@ -263,6 +263,10 @@
         (when (= (present:present-sw-surface-pixel #x310000 x y) (logior #xFF000000 (* #x010101 (+ (* 16 (logand x 15)) (logand y 15)))))
           (setq good (+ good 1)))))
     (format t "a depth beside a stencil: ~D of 1024~%" good))
+  ;; a header with two levels and no memory: level 1 is empty too, and nothing is read
+  (put32 (+ #x360000 32 4) 0)
+  (put32 (+ #x352000 36) (logior 1 (ash 1 20)))
+  (textured "level 1 of no memory" #x1000 1 1 8)
   ;; a header past the pool's end: nothing is read, the texture is empty
   (put32 (+ #x352000 36) (logior 9 (ash 1 20)))
   (textured "past the pool" #xC00 0 0 16)

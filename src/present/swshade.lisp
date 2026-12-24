@@ -59,7 +59,7 @@
   (defparameter *sw-reasons*
     '((+sw-r-mips+ "a texture's levels other than the base: the base level sampled (a level's place is the guest's)")
       (+sw-r-dim+ "a cube or 3D texture: not sampled, (0 0 0 1)")
-      (+sw-r-codec+ "a texture format with no canonical texel or decoder here (BC4 to BC7, ASTC): not sampled, (0 0 0 1)")
+      (+sw-r-codec+ "a texture whose format is not read on the CPU, or none: not sampled, (0 0 0 1)")
       (+sw-r-lod+ "an implicit level of detail: 0 plus the biases (no quad derivatives in the interpreters)")
       (+sw-r-topology+ "a topology with adjacency or patches: not drawn")
       (+sw-r-instances+ "instances after the first: not drawn yet")
@@ -101,7 +101,38 @@
 (defvar *sw-notes* (make-array 512 :element-type 'u8 :initial-element 0))
 (defmacro sw-note (w i) `(setf (aref *sw-notes* (+ (* 16 ,w) ,i)) 1))
 
+;; the units that worker w found with a texture format that is not read here, a bit each; and the first 8 such formats, plus
+;; one so that 0 is none: each is named once
+(declaim (type (simple-array u32 (32)) *sw-codec-units*) (type (simple-array u32 (8)) *sw-codec-said*))
+(defvar *sw-codec-units* (make-array 32 :element-type 'u32 :initial-element 0))
+(defvar *sw-codec-said* (make-array 8 :element-type 'u32 :initial-element 0))
+
+(defmacro define-sw-format-say ()
+  `(defun sw-format-say (code)
+     "the name of texture format CODE"
+     (declare (type u32 code))
+     (host-write-string (case code
+                          ,@(loop for f in *texfmts* when (member :texture (tf-usage f)) collect `(,(tf-code f) ,(string-downcase (symbol-name (tf-name f)))))
+                          (otherwise "without a name")))
+     nil))
+(define-sw-format-say)
+
+(defun sw-codec-name (code)
+  "say once that texture format CODE is not read here"
+  (declare (type u32 code))
+  (dotimes (i 8)
+    (when (= (aref *sw-codec-said* i) (+ code 1)) (return))
+    (when (= (aref *sw-codec-said* i) 0)
+      (setf (aref *sw-codec-said* i) (+ code 1))
+      (host-write-string "present: sw: texture format ") (sw-format-say code) (host-write-string " is not read on the CPU") (host-newline)
+      (return)))
+  nil)
+
 (defun sw-notes-gather ()
+  (let ((units 0))
+    (declare (type u32 units))
+    (dotimes (w 32) (setq units (logior units (aref *sw-codec-units* w))) (setf (aref *sw-codec-units* w) 0))
+    (dotimes (u 20) (when (logbitp u units) (sw-codec-name (aref *sw-tx-format* u)))))
   (dotimes (w 32)
     (dotimes (i 16)
       (when (= (aref *sw-notes* (+ (* 16 w) i)) 1)
@@ -689,6 +720,8 @@
   (declare (type u8 u lod-kind) (type single-float s tt r) (type u32 lod) (type vec4 dx dy))
   (when (or (>= u 20) (= (aref *sw-tx-on* u) 0) (= (aref *sw-tx-bytes* u) 0))
     (sw-note (par-worker) +sw-r-codec+)
+    (when (and (< u 20) (= (aref *sw-tx-on* u) 1))
+      (setf (aref *sw-codec-units* (par-worker)) (logior (aref *sw-codec-units* (par-worker)) (ash 1 u))))
     (return-from present-sw-sample-3d (vec4-bits 0 0 0 #x3F800000)))
   (let ((layout (aref *sw-tx-layout* u))
         (kind (aref *sw-tx-kind* u)))
