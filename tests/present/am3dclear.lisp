@@ -50,7 +50,6 @@
   (when (= (present-am-gpu) 0) (host-write-string "SKIP: the card is not of this model") (host-newline) (present-close) (return-from main nil))
   (let ((good 0))
     (declare (type u32 good))
-    (setq *am3d-gfx9-card* 1)
     (when (= (am3d-open) 1)
       (host-write-string "clear: VGPRs ") (host-write-udec *am3d-clear-vgprs*) (host-write-string ", RSRC1 ")
       (host-write-hex (isa.rdna::rdna-compute-rsrc1 *am3d-clear-vgprs* 104 +am3d-float-mode+) 8) (host-newline)

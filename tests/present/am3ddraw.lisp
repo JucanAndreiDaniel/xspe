@@ -48,7 +48,6 @@
     most))
 
 (define-entry main "main" ()
-  (setq present::*am3d-gfx9-card* 1)
   (when (/= (present-open +w+ +h+ 2) 0) (host-write-string "no screen: amdgpu_draw_hw: FAIL") (host-newline) (return-from main nil))
   (when (= (present::present-am-gpu) 0) (host-write-string "SKIP: the card is not of this model") (host-newline) (present-close) (return-from main nil))
   (let ((other 0) (far 0) (most 0) (drawn 0) (hash 0) (same 0) (state 0) (queue 0) (queued 0) (cpu 0))

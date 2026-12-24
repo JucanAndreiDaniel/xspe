@@ -1219,16 +1219,10 @@
   (host-write-string what) (host-newline)
   0)
 
-(declaim (type u8 *am3d-gfx9-card*))
-(defparameter *am3d-gfx9-card* 0 "1: a GFX9 card is taken all the same (tests/present/am3dclear.lisp, am3ddraw.lisp)")
 (defun am3d-open ()
   "allocate 3D compute rasterizer BOs on *AM* and compile clear/copy kernels -> 1 ok, 0 off"
   (when (or (= *am-open* 0) (= *am-gpu* 0))
     (return-from am3d-open (am3d-off "no amdgpu device")))
-  ;; a Radeon Vega 8 (gfx902) clears, copies and draws a small scene as it should (amdgpu_clear_hw_gfx902_1 and _2,
-  ;; amdgpu_draw_hw_gfx902). No kit has drawn on one yet
-  (when (and (< +am3d-rdna-gfx+ 10) (= (host-amdgpu-is-ref) 0) (= *am3d-gfx9-card* 0))
-    (return-from am3d-open (am3d-off "it does not draw on a GFX9 card yet, the processor does")))
   (setq *am3d-bo-ib*    (block-open +am-card+ *am3d-ib-bytes* +block-direct+ 1)
         *am3d-bo-sh*    (block-open +am-card+ *am3d-sh-bytes* +block-direct+ 1)
         *am3d-bo-ka*    (block-open +am-card+ *am3d-ka-bytes* +block-direct+ 1)
