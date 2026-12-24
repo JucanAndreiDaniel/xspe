@@ -179,7 +179,7 @@
       (put-words off (* (mod (+ k 1) +nprogs+) +plen+) +plen+))
     (put-words (+ +vbr+ #x100) (* +nprogs+ +plen+) +ntraph+)
     (put-words (+ +vbr+ #x600) (+ (* +nprogs+ +plen+) +ntraph+) +ninth+)
-    (flet ((draw (i) (aref *random* (+ (* 64 k) i))))
+    (macrolet ((draw (i) `(aref *random* (+ (* 64 k) ,i))))
       (dotimes (i 8)
         (setf (aref (isa.sh::sh-r cpu) i) (draw i) (aref (isa.sh::sh-rbank cpu) i) (draw (+ 8 i))))
       ;; numbers of 2^-15 to 2^16, either sign

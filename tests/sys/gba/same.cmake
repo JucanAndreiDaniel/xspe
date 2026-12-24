@@ -39,6 +39,7 @@ function(run_kit out rom)
     # the lines the two runs may differ in
     string(REGEX REPLACE "run: machine [^\n]*\n" "" text "${text}")
     string(REGEX REPLACE "run: blocks [^\n]*\n" "" text "${text}")
+    string(REGEX REPLACE "rec: blocks [^\n]*\n" "" text "${text}")
     string(REGEX REPLACE "run: flag commits [^\n]*\n" "" text "${text}")
     string(REGEX REPLACE "run: instructions emitted without [^\n]*\n" "" text "${text}")
     string(REGEX REPLACE "run: instructions in blocks [^\n]*\n" "" text "${text}")

@@ -233,7 +233,7 @@
       (put-program (+ +code+ (* #x200 i)) i 0)
       (put-program (+ +else+ (* #x200 i)) i 4))
     (put-handlers)
-    (flet ((draw (i) (aref *random* (+ (* 128 k) i))))
+    (macrolet ((draw (i) `(aref *random* (+ (* 128 k) ,i))))
       (dotimes (i 11) (setf (aref (ppu-gpr cpu) i) (draw i)))
       ;; numbers of 2^-15 to 2^16, either sign
       (dotimes (i 32)
