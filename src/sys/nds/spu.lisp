@@ -284,39 +284,47 @@
   (setf (aref *cap-cnt* k) (logand v (if (logbitp 7 v) #x8F #x8E)))
   nil)
 
-;;; BY HAND (#4131): channels 1 and 3 past the mixer or into it, each side's source, and the capture of each side's sum.
-;;; Wanted: a form of a mix with routes and taps.
-(defun spu-side (source mix one three)
-  "one side of the output by SOURCE (SOUNDCNT's two bits for it): the MIX, or channels 1 and 3's shares of that side"
-  (declare (type u32 source) (type s64 mix one three))
-  (case source (0 mix) (1 one) (2 three) (t (+ one three))))
+;;; ---- the mixer: channels 1 and 3 past it or into it, each side's source, the capture's tap, the master volume ----
+;; A channel's output is within 2^26 and a product with a pan or the master volume passes 32 bits, so those are s64;
+;; what a bus gets from a channel is within 2^23 (a sample of 2^15, times 16 at the least shift and a volume of 128,
+;; then a pan of 128 over 2^10), so the sixteen stay within 2^27 of an s32.
+
+(defvoice spu-route (i 16)              ; channel I into the mixer; 1 and 3 also each on a bus of its own
+  (:while (logbitp 15 *soundcnt*))
+  (:let (v s32 (spu-channel i)))
+  (:branch (:while (= i 1)) (:send one v))
+  (:branch (:while (= i 3)) (:send three v))
+  (:while (not (or (and (= i 1) (logbitp 12 *soundcnt*)) (and (= i 3) (logbitp 13 *soundcnt*)))))
+  (:send mix-l (ash (* (the s64 v) (- 128 (aref *ch-pan* i))) -10))
+  (:send mix-r (ash (* (the s64 v) (aref *ch-pan* i)) -10)))
+
+(defvoice spu-tap ()                    ; the capture units take the mixer's sides, before the outputs' sources
+  (:while (logbitp 15 *soundcnt*))
+  (:branch (:while (logbitp 7 (aref *cap-cnt* 0))) (:do (cap-run 0 (max -32768 (min 32767 (ash mix-l -8))))))
+  (:branch (:while (logbitp 7 (aref *cap-cnt* 1))) (:do (cap-run 1 (max -32768 (min 32767 (ash mix-r -8)))))))
+
+;; the master voice reads each side's source (0 the mixer, 1, 3, or 1 + 3), then the master volume, and the frame goes out
+(defvoice spu-master ()
+  (:let (from-l u32 (ldb (byte 2 8) *soundcnt*))
+        (from-r u32 (ldb (byte 2 10) *soundcnt*))
+        (pan1 u32 (aref *ch-pan* 1))
+        (pan3 u32 (aref *ch-pan* 3))
+        (master u32 (if (= (logand *soundcnt* #x7F) 127) 128 (logand *soundcnt* #x7F))))
+  (:let (l1 s32 (ash (* (the s64 one) (- 128 pan1)) -10))
+        (l3 s32 (ash (* (the s64 three) (- 128 pan3)) -10))
+        (r1 s32 (ash (* (the s64 one) pan1) -10))
+        (r3 s32 (ash (* (the s64 three) pan3) -10)))
+  (:let (to-l s32 (case from-l (0 mix-l) (1 l1) (2 l3) (t (+ l1 l3))))
+        (to-r s32 (case from-r (0 mix-r) (1 r1) (2 r3) (t (+ r1 r3)))))
+  (:branch (:while (= *audio-on* 1))
+           (:do (spu-out (max -32768 (min 32767 (ash (ash (* (the s64 to-l) master) -7) -8)))
+                         (max -32768 (min 32767 (ash (ash (* (the s64 to-r) master) -7) -8)))))))
 
 (defun spu-run ()
   "the samples up to the board's time now, mixed and sent"
   (loop while (>= (- *cycles* *spu-mixed-to*) +spu-sample-cycles+)
         do (setq *spu-mixed-to* (+ *spu-mixed-to* +spu-sample-cycles+) *spu-samples* (+ *spu-samples* 1))
-           (let ((left 0) (right 0) (one 0) (three 0))
-             (declare (type s64 left right one three))
-             (when (logbitp 15 *soundcnt*)
-               (dotimes (i 16)
-                 (let ((v (spu-channel i)))
-                   (declare (type s64 v))
-                   (cond ((= i 1) (setq one v)) ((= i 3) (setq three v)))
-                   (unless (or (and (= i 1) (logbitp 12 *soundcnt*)) (and (= i 3) (logbitp 13 *soundcnt*)))
-                     (setq left (+ left (ash (* v (- 128 (aref *ch-pan* i))) -10))
-                           right (+ right (ash (* v (aref *ch-pan* i)) -10))))))
-               (when (logbitp 7 (aref *cap-cnt* 0)) (cap-run 0 (max -32768 (min 32767 (ash left -8)))))
-               (when (logbitp 7 (aref *cap-cnt* 1)) (cap-run 1 (max -32768 (min 32767 (ash right -8)))))
-               (let ((pan1 (aref *ch-pan* 1)) (pan3 (aref *ch-pan* 3)))
-                 (declare (type u32 pan1 pan3))
-                 (setq left (spu-side (ldb (byte 2 8) *soundcnt*) left
-                                      (ash (* one (- 128 pan1)) -10) (ash (* three (- 128 pan3)) -10))
-                       right (spu-side (ldb (byte 2 10) *soundcnt*) right
-                                       (ash (* one pan1) -10) (ash (* three pan3) -10)))))
-             (let ((master (if (= (logand *soundcnt* #x7F) 127) 128 (logand *soundcnt* #x7F))))
-               (setq left (max -32768 (min 32767 (ash (ash (* left master) -7) -8)))
-                     right (max -32768 (min 32767 (ash (ash (* right master) -7) -8)))))
-             (when (= *audio-on* 1) (spu-out left right))))
+           (voices-sound (spu-route spu-tap spu-master)))
   nil)
 
 (defun ch-cnt-set (i v)
