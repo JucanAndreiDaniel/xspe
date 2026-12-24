@@ -38,7 +38,7 @@ MS-DOS 4.00 as Microsoft released it [MSDOS]. It reads no DOS file and holds non
 
 A program that runs on DOS takes its numbers from the same table: [`tools/dos/dosgen.lisp`](../../../tools/dos/dosgen.lisp)
 writes an assembler include with each served function's number, a macro that makes the call, and the error codes. The
-test programs of `tests/os/dos` use it. No kit uses it yet: the loader `tools/dosload` has its own numbers.
+test programs of `tests/os/dos` and the loader [`tools/dosload`](../../../tools/dosload/README.md) use it.
 
 ## Served and refused
 
