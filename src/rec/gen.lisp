@@ -1900,13 +1900,18 @@
          (2 (* 2 once))
          (t 0))))
 
+  (defun tree-has-room-p (tree-count)
+    "is TREE-COUNT host operations, about four bytes each, within the code that one instruction may take?"
+    (<= (* 4 tree-count) +rec-insn-max-bytes+))
+
   (defun trees-or-spill (writes &optional (tree-count (writes-op-count writes)) (once (writes-op-count writes t)))
     "-> how WRITES' plans are emitted, in the operand order bound, where their repeated subplans computed once do
      not fit the registers, and its host operations: nil, as trees (WRITES-OP-COUNT), or VARIANT-SPILL's
      (SPILL-OP-COUNT), the fewer of those that fit; :none when neither does. A tree computes a repeated subplan
      again at each reader, and where the readers repeat too it multiplies: the PPU's fcmpu is 38 operations
-     shared, 897 as trees. The two counts are TREE-COUNT and ONCE, the same in every order"
-    (let* ((trees (and (writes-trees-fit-p writes) tree-count))
+     shared, 897 as trees. Trees longer than an instruction's code may be do not fit either: a plan of the
+     R5900's FPU on PowerPC came to 1.2 million operations. The two counts are TREE-COUNT and ONCE, the same in every order"
+    (let* ((trees (and (tree-has-room-p tree-count) (writes-trees-fit-p writes) tree-count))
            (spill (and (or (null trees) (> trees once)) (variant-spill writes)))
            (spilled (and spill (spill-op-count once spill))))
       (cond ((and trees (or (null spilled) (<= trees spilled))) (values nil trees))
@@ -1978,6 +1983,7 @@
          (let* ((isel::*prove-isa* (insn-isa insn))
                 (needs (mapcar #'variant-needs variants))
                 (best (first (sort (copy-list needs) #'needs-before)))
+                (tree (loop for v in variants minimize (writes-op-count (third v))))
                 (over (loop for need in best
                             for have in (needs-bounds)
                             for what in '("the map's ~D general scratch registers (needs ~D)"
@@ -1988,7 +1994,10 @@
                             when (> need have) collect (format nil what have need))))
            (format nil "rec ~(~A~) ~(~A~): covered by isel, no variant fits ~{~A~^ and ~}: interpreted"
                    (insn-isa insn) (insn-name insn)
-                   (or over (list "the map but as trees, which would read guest memory twice"))))))
+                   (or over (list (if (tree-has-room-p tree)
+                                      "the map but as trees, which would read guest memory twice"
+                                      (format nil "the map but as trees, of ~D host operations where ~D have room"
+                                              tree (floor +rec-insn-max-bytes+ 4)))))))))
 
   (defun rec-say-unfit (insn variants)
     "print REC-UNFIT-LINE where the emitters are generated -> does a variant fit?"

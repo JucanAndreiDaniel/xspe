@@ -4,6 +4,10 @@ a spill area of 64 slots: fits
 the spill holds 16 XMM, reads 10 values 20 times, takes 8 slots
 its code: 8 subplans stored, 8 loaded back, 0 values copied, 0 forms on a copy
 a spill area of 4 slots: rec spu a: covered by isel, no variant fits an instruction's 32 pool values (needs 40): interpreted
+2590 operations as trees, 0 spill slots: fits
+2590 operations as trees, 64 spill slots: fits
+5182 operations as trees, 0 spill slots: rec spu a: covered by isel, no variant fits the map but as trees, of 5182 host operations where 4096 have room: interpreted
+5182 operations as trees, 64 spill slots: fits
 the SPU's spill slots: 127, its scratch word: (+ (slot-offset isa.spu:spu isa.spu::rec-spill) 2032)
 wide values, a spill area of 64 slots: fits
 the spill holds 16 vector registers, reads 10 pool entries 20 times, keeps 7 values in 14 slots

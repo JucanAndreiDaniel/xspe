@@ -75,6 +75,22 @@
   (let ((*rec-gen-spill-slots* 4))
     (format t "a spill area of 4 slots: ~A~%" (or (rec-unfit-line insn (list v)) "fits"))))
 
+;; 20 shifts of ra, or'ed in one order and in the other: shared, too many are held, and as trees they fit. Each
+;; step around them has two readers and so doubles the trees, which fit while an instruction's code has room for
+;; them (+REC-INSN-MAX-BYTES+): past that no spill area means interpreted, and a spill area native
+(let* ((insn (find-insn 'isa.spu::spu 'isa.spu::a)) (isel::*prove-isa* 'isa.spu::spu)
+       (s (loop for i from 1 to 20 collect (op-node 'isa.x86::pslld.xmm.imm8 '(:leaf (:reg isa.spu::ra)) (list :leaf i))))
+       (chain (lambda (xs) (reduce (lambda (a b) (op-node 'isa.x86::por.xmm.xmm/m128 a b)) xs)))
+       (x (op-node 'isa.x86::pxor.xmm.xmm/m128 (funcall chain s) (funcall chain (reverse s)))))
+  (dotimes (k 6)
+    (setq x (op-node 'isa.x86::por.xmm.xmm/m128 x (op-node 'isa.x86::pxor.xmm.xmm/m128 x '(:leaf (:reg isa.spu::rb)))))
+    (when (>= k 4)
+      (let ((v (list 0 nil (list (cons '(:gpr isa.spu::rt) x)) nil)))
+        (dolist (slots '(0 64))
+          (let ((*rec-gen-spill-slots* slots))
+            (format t "~D operations as trees, ~D spill slots: ~A~%" (writes-op-count (third v)) slots
+                    (or (rec-unfit-line insn (list v)) "fits"))))))))
+
 ;; the scratch word a float flag tile's status goes through (genx86.lisp, REC-SCRATCH-OFF-FORM): the SPU's
 ;; state names none, so it is the last slot of its spill area, which no variant spills to
 (format t "the SPU's spill slots: ~D, its scratch word: ~(~S~)~%"
