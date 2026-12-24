@@ -102,7 +102,7 @@ path by hand.
 | Layer | In the tree | Direction |
 |---|---|---|
 | Preconfigured machines: the user picks "PS3" and does not wire the PPU, the six SPUs and the RSX by hand | each machine of `src/sys` with its processors, chosen with `XSPE_MACHINE` or in the kit builder ([machines.md](machines.md), `tools/gui`) | every machine preconfigured so |
-| An OS-specific contextual acceleration layer | the shared hooks (`src/core/hook.lisp`, [design.md](design.md), "Hooking is shared") and the HLE areas, such as the PS1 BIOS HLE (`src/sys/ps1/bios`) | the solver uses each such layer as context |
+| An OS-specific contextual acceleration layer | the shared hooks (`src/core/hook.lisp`, [design.md](design.md), "Hooking is shared") and the HLE areas, such as the PS1 BIOS HLE (`src/os/ps1/bios`) | the solver uses each such layer as context |
 | A known ABI beforehand (commercial games on most consoles share one ABI) | each platform names its ABI for its hooks (`hook-layout`); the platform's rules given to the solver as facts ([relaxations.md](relaxations.md)) | the ABI as context for every strategy, not only for hooks |
 
 ## Accuracy: hle, mle and lle

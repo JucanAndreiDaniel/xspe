@@ -2062,7 +2062,7 @@ strategy above it takes it as a predicate or a table, not as a branch on the mac
 A syscall-like hook (src/core/hook.lisp, "Addresses") is one entry serving many functions: an address, or a
 trap/syscall instruction there, plus a selector the declaration names, a register or the instruction's own
 immediate. The facts are each platform's declarations: the PS1 BIOS's A0h/B0h/C0h with the number in t1 (R9,
-masked to 8 bits; src/sys/ps1/bios/decl.lisp); the same notion covers the Switch's `svc #imm`, the PS3's `sc`
+masked to 8 bits; src/os/ps1/bios/decl.lisp); the same notion covers the Switch's `svc #imm`, the PS3's `sc`
 (r11), the PS4's and PS5's `syscall` (RAX) and the Xbox's kernel ordinals once those platforms declare them.
 Core keeps them keyed by (entry, value): `HOOK-SYSCALLS` gives an entry's functions (the platform's run-time
 dispatch is generated from it, the PS1's CALL-A/-B/-C), `HOOK-SYSCALL-BIND` the one hook for a value,

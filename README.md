@@ -67,9 +67,11 @@ repository, shows how much of each ISA and machine is described.
 | [docs/refs.md](docs/refs.md) | References: specifications, papers and projects the description relies on |
 | `src/isa/*/README.md`, `src/sys/*/README.md`, `src/sys/ps3/*/README.md`, `src/os/horizon/*/README.md`, `src/present/README.md`, `src/core/sched/README.md`, `src/lib/README.md` | Each ISA, each machine, the PS3's firmware and loader, Horizon's areas, the presenter, the thread machinery the OS areas share, the formats and codecs |
 | `tools/*/README.md` | The tools with a page of their own: `xcc`, `vkcost`, `dosload` ([docs/tools.md](docs/tools.md) lists every tool) |
-| [src/sys/ps1/README.md](src/sys/ps1/README.md) | The PS1 machine (`-DXSPE_MACHINE=ps1`): its hardware, its HLE BIOS, its state |
+| [src/sys/ps1/README.md](src/sys/ps1/README.md) | The PS1 machine (`-DXSPE_MACHINE=ps1`): its hardware, its state |
 | [src/sys/n64/README.md](src/sys/n64/README.md) | The N64 machine (`-DXSPE_MACHINE=n64`): its hardware around the VR4300, RSP and RDP, the HLE boot, the areas' contracts |
 | [src/sys/ps4/README.md](src/sys/ps4/README.md) | The PS4 machine (`-DXSPE_MACHINE=ps4`): x86-64 as a guest, its address space, the game |
+| [src/os/ps1/README.md](src/os/ps1/README.md) | The PS1's BIOS: its calls, the HLE BIOS |
+| [src/os/ps2/README.md](src/os/ps2/README.md) | The PS2's EE and IOP kernels: their calls, their HLE |
 | [src/os/orbis/README.md](src/os/orbis/README.md) | The Orbis OS family's shared area (PS4, PS5): SELF/ELF and PRX loading, NIDs, the kernel HLE |
 | [src/sys/ps5/README.md](src/sys/ps5/README.md) | The PS5 machine (`-DXSPE_MACHINE=ps5`), a stub: its hardware, its system software and how it relates to the PS4's, what is stubbed, the plan |
 | [AGENTS.md](AGENTS.md) (`CLAUDE.md` symlink), [.claude/](.claude/) | Agent policy: the rules sessions get wrong, the skills (building, testing, ctil, ISAs, the Sail, isel pairs, HLE, the PS3's LV2, PPU and RSX, ...), the experts and reviewers, and the hooks (the command guard, the ASD-STE100 checker) |

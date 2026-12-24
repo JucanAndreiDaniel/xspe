@@ -1754,7 +1754,7 @@ they belong to.
   "CDROM Drive" (ports, commands, responses, delays, stat, GetID, sector
   delivery) and "CDROM Format", "Serial Interfaces (SIO)", "Controllers and
   Memory Cards" (the pad's sequence), "Kernel (BIOS)" (the function tables,
-  memory map, events, threads, exceptions), "CDROM File Formats" (SYSTEM.CNF,
+  memory map, events, threads, exceptions; the calls' names, src/os/ps1/svc.lisp), "CDROM File Formats" (SYSTEM.CNF,
   PS-X EXE), each cited where used (`docs/<chapter>.md` of the same commit).
 - **[PS1TESTS]** J. Czekański. *ps1-tests*,
   https://github.com/JaCzekanski/ps1-tests, commit
@@ -9377,8 +9377,10 @@ code is never translated or copied. Cite the file and the commit.
   and sources read for facts: `ee/kernel/include/syscallnr.h` (syscall
   numbers), `sifcmd.h`, `sifdma.h`, `ee/kernel/src/sifcmd.c` (the EE's
   side of the command protocol), `iop/system/msifrpc/src/msifrpc.c` (the
-  multi-threaded RPC's packets), `common/include/sifcmd-common.h`. For
-  the IOP's kernel (src/sys/ps2/iop*.lisp), the reimplementations of the
+  multi-threaded RPC's packets), `common/include/sifcmd-common.h`; the calls'
+  numbers and names (src/os/ps2): `syscallnr.h`, the `exports.tab` of each IOP
+  library, `common/include/fileio-common.h` and `loadfile-common.h`. For
+  the IOP's kernel (src/os/ps2/iop), the reimplementations of the
   firmware's modules, read for their numbers, error codes and behaviour:
   `iop/kernel/include/irx.h`, `kerr.h`; `iop/system/loadcore/src/loadcore.c`;
   `iop/system/threadman/src/thbase.c`, `thsemap.c`, `thevent.c`,
@@ -9420,7 +9422,7 @@ code is never translated or copied. Cite the file and the commit.
   `iop/iLink/iLinkman/src/iLink.c` and `iop/security/secrman/src/secrman.c`
   (how rom0:ROMVER is read: 16 bytes, of which 4, byte 5 or 14 are
   used), `iop/deckard/xparam/src/database_0220_20050620.c.c` (a ROMVER
-  of version 2.20 dated 2005-06-20). Used in src/sys/ps2/iop.lisp
+  of version 2.20 dated 2005-06-20). Used in src/os/ps2/iop/iop.lisp
   (rom0:ROMVER).
 - **[PS2AUTOTESTS]** ps2autotests,
   https://github.com/unknownbrackets/ps2autotests, commit
@@ -9635,7 +9637,7 @@ code is never translated or copied. Cite the file and the commit.
   from the original's behaviour), https://github.com/pcsx-redux/nugget,
   commit `525db01ba673c1e5825b433dfee4933c1923ab7e` (2026-12-04), MIT.
   Read for behaviour only, the second reference after [PSXSPX] for the
-  HLE BIOS (src/sys/ps1/bios): `openbios/handlers/irq.c` (initTimer, which
+  HLE BIOS (src/os/ps1/bios): `openbios/handlers/irq.c` (initTimer, which
   reads the flags' bit 0 the other way from [PSXSPX] "B(02h) init_timer";
   the description follows [PSXSPX]).
 - **[OPENBIOSFONT]** [OPENBIOS]'s Kanji font, at the same commit:
@@ -9651,7 +9653,7 @@ code is never translated or copied. Cite the file and the commit.
   puts them in the ROM at BFC66000h and BFC69D68h, where OpenBIOS links
   them (`psx-bios.ld`), and its B(51h) Krom2RawAdd and B(53h) Krom2Offset
   take OpenBIOS's layout for this font (`charset/sjis.c`, newBiosTable)
-  (src/sys/ps1/bios/kanji.lisp).
+  (src/os/ps1/bios/kanji.lisp).
 - **[BEETLEPSX]** Mednafen's PlayStation core as libretro carries it,
   *beetle-psx-libretro*, https://github.com/libretro/beetle-psx-libretro,
   commit `03f47c07e409c0c3ab4b8127fc0f26ba4ac74df6` (2026-12-05),

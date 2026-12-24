@@ -156,7 +156,7 @@ run-time dispatch on it.
   in `XSPE_MACHINE_CPU` (the PS3's `cell`, the PS2's `r5900`): the build
   model's `:cpu`, which a window's title says between the machine and the
   mode (`ps3-cell-hle`; docs/run.md). The areas in `XSPE_MACHINE_HLE_AREAS`
-  (the PS1's `sys/ps1/bios`, the PS3's `sys/ps3/lv2`) are in the build only
+  (the PS1's `os/ps1/bios`, the PS3's `sys/ps3/lv2`) are in the build only
   with the `hle` switch on; those in `XSPE_MACHINE_DEVICE_AREAS` only with the
   `devices` switch on (the shared `dev/*` areas right after the machine's
   base, its own with its areas).
@@ -709,9 +709,10 @@ src/sys/ps3/lv2   its HLE firmware: LV2 syscalls, the scheduler's policy, the sc
 src/sys/ps3/loader  its loader: SELF/NPDRM, keys, PARAM.SFO, the disc, boot
 src/sys/ps1       the PlayStation: memory map, clock and interrupts, timers, DMA, CD-ROM, SIO
                   (pads, memory cards), SPU, MDEC, its picture through Vulkan; main.lisp
-src/sys/ps1/bios  its BIOS, high-level emulated: the A/B/C tables, kernel, events, threads, boot
-src/sys/ps2       the PlayStation 2: the EE's bus and devices (DMAC, INTC, timers, GIF, VIF), the EE
-                  kernel and the IOP's modules as HLE, the loader, main.lisp (docs/run.md, "The PS2")
+src/os/ps1        its BIOS: the calls (svc.lisp); bios/, high-level emulated: the A/B/C tables, kernel, events, threads, boot
+src/sys/ps2       the PlayStation 2: the EE's bus and devices (DMAC, INTC, timers, GIF, VIF), the
+                  disc, main.lisp (docs/run.md, "The PS2")
+src/os/ps2        its kernels: the EE's syscalls, the IOP's libraries and RPC servers, their HLE and the boot
 src/os/horizon   Horizon, the Switch's OS: its loader; kernel/, its kernel's threads and sync (HLE)
 src/os/orbis     the Orbis OS family (PS4, PS5): SELF/ELF and PRX loading, NIDs, the kernel HLE they share
 src/os/xbox      the Xbox family (Xbox One, Series X|S): the memory map, the start of a title, the console DLLs' HLE

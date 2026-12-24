@@ -18,8 +18,8 @@ checks that it does). Replace both when the machine's first area is written.
 
 | Machine | `XSPE_MACHINE` | Where |
 |---|---|---|
-| PlayStation | `ps1` | `src/sys/ps1` |
-| PlayStation 2 | `ps2` | `src/sys/ps2` |
+| PlayStation | `ps1` | `src/sys/ps1`, `src/os/ps1` |
+| PlayStation 2 | `ps2` | `src/sys/ps2`, `src/os/ps2` |
 | PlayStation 3 | `ps3` | `src/sys/ps3` |
 | PlayStation 4 | `ps4` | `src/sys/ps4`, `src/os/orbis` |
 | PlayStation 5 (CPU-drawn programs; no GPU) | `ps5` | `src/sys/ps5`, `src/os/orbis` |

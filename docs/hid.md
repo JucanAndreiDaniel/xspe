@@ -224,8 +224,8 @@ reads expand into straight-line code:
   (src/isel/prove.lisp, tests/lib/hidprove.lisp `hid-check-pad`).
 
 The machines ported: the PS1's SIO and HLE BIOS pad (`ps1-pad`, src/sys/ps1/sio.lisp and
-src/sys/ps1/bios/kernel.lisp: identity, active low), the PS2's DualShock 2 (`ps2-pad`,
-src/sys/ps2/iop.lisp and ds2.lisp), the PS3's cellPad (`ps3-pad`, src/sys/ps3/lv2/pad.lisp), the
+src/os/ps1/bios/kernel.lisp: identity, active low), the PS2's DualShock 2 (`ps2-pad`,
+src/os/ps2/iop/iop.lisp and ds2.lisp), the PS3's cellPad (`ps3-pad`, src/sys/ps3/lv2/pad.lisp), the
 Orbis pad (`orbis-pad`, src/os/orbis/hle/pad.lisp), the Vita's SceCtrl (`vita-pad`,
 src/sys/vita/hle/sys.lisp), the GameCube's SI controller (`gc-pad`, src/sys/gc/si.lisp), the
 Switch's hid service (`nx-pad`, src/os/horizon/service/hid.lisp), the NES's controller (`nes-pad`,
