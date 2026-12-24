@@ -912,3 +912,14 @@ set(xcc_ebnf_lisp ${PROJECT_SOURCE_DIR}/src/core/package.lisp ${PROJECT_SOURCE_D
     ${PROJECT_SOURCE_DIR}/tools/xcc/ebnf/emit.lisp)
 xspe_eval_test(xcc_ebnf ${xcc_ebnf_lisp} ${CMAKE_CURRENT_LIST_DIR}/ebnfgram.lisp ${CMAKE_CURRENT_LIST_DIR}/ebnf.lisp)
 xspe_lower_test(ebnf ${xcc_ebnf_lisp} ${CMAKE_CURRENT_LIST_DIR}/ebnfgram.lisp ${CMAKE_CURRENT_LIST_DIR}/ebnflow.lisp)
+# the Rust front end's lexer, grammar and tree (tools/xcc/rust): trees and refusals in the evaluator
+# (xcc_rust_parse, xcc_rust_refuse), and lowered to C and run (lower_xcc_rust)
+set(xcc_rust_lisp ${xcc_ebnf_lisp})
+foreach(f package lex tree gram parse)
+    list(APPEND xcc_rust_lisp ${PROJECT_SOURCE_DIR}/tools/xcc/rust/${f}.lisp)
+endforeach()
+foreach(t parse refuse)
+    xspe_eval_test(xcc_rust_${t} ${xcc_rust_lisp} ${CMAKE_CURRENT_LIST_DIR}/rust/driver.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/rust/${t}.lisp)
+endforeach()
+xspe_lower_test(xcc_rust ${xcc_rust_lisp} ${CMAKE_CURRENT_LIST_DIR}/rust/lower.lisp)

@@ -1,0 +1,210 @@
+#!/usr/bin/env run
+const A: u32 = 0x_1f_u32 + 0o17 + 0b10i8 + 1_000 + 1f32 + 2.5e-3 + 1E+_2f64 + 7.;
+  (const A (path (seg u32)) (bin + (bin + (bin + (bin + (bin + (bin + (bin + 0x_1f_u32 0o17) 0b10i8) 1_000) 1f32) 2.5e-3) 1E+_2f64) 7.))
+const A: X = ('a', '\'', '\x7f', '\u{10_FFFF}', b'\xff', "a\
+     b\n", r#"q"q"#, br"\", cr##"#"##, c"\xff", true, false, '→', "→");
+  (const A (path (seg X)) (tuple 'a' '\'' '\x7f' '\u{10_FFFF}' b'\xff' "a\
+     b\n" r#"q"q"# br"\" cr##"#"## c"\xff" true false '???' "???"))
+/* a /* nested */ comment */ //// not a doc
+/*** not a doc */ /**/
+/// outer
+/** outer block */
+fn f() { //! inner
+ /*! inner block */ }
+  (attributed /// outer /** outer block */ (fn f (params) (block //! inner /*! inner block */)))
+fn r#fn<'r#for>(r#struct: &'r#for u8) { 'a: loop { break 'a; } }
+  (fn r#fn (generics (lt-param 'r#for)) (params (param (pat-path (path (seg r#struct))) (ty-ref 'r#for (path (seg u8))))) (block (expr-stmt (label 'a (loop (block (expr-stmt :semi (break 'a))))))))
+fn f() { t.0.1; 1..2; 1. ; 1.max(2); x . await ? ; }
+  (fn f (params) (block (expr-stmt :semi (tindex (tindex (path (seg t)) 0) 1)) (expr-stmt :semi (range 1 2)) (expr-stmt :semi 1.) (expr-stmt :semi (field-expr :call 1 max 2)) (expr-stmt :semi (try (await (path (seg x)))))))
+fn f(union: u8) { let raw = union; let safe = &raw; let macro_rules = &raw const raw; &raw mut x; let auto = default; }
+  (fn f (params (param (pat-path (path (seg union))) (path (seg u8)))) (block (let (pat-path (path (seg raw))) (path (seg union))) (let (pat-path (path (seg safe))) (addr (path (seg raw)))) (let (pat-path (path (seg macro_rules))) (addr :const :raw (path (seg raw)))) (expr-stmt :semi (addr :mut :raw (path (seg x)))) (let (pat-path (path (seg auto))) (path (seg default)))))
+#![no_std] #![cfg_attr(test, feature(x))]
+#[derive(Clone, Copy)] #[doc = "d"] #[unsafe(no_mangle)] #[a::b[c]] #[x { y }] pub struct U;
+  (inner-attr (path (seg no_std)))
+  (inner-attr (path (seg cfg_attr)) (tt ( test , feature ( x ) )))
+  (attributed (attr (path (seg derive)) (tt ( Clone , Copy ))) (attr (path (seg doc)) "d") (attr :unsafe (path (seg no_mangle))) (attr (path (seg a) (seg b)) (tt [ c ])) (attr (path (seg x)) (tt { y })) (struct (vis) U))
+pub fn a() {} pub(crate) fn b() {} pub(super) fn c() {} pub(self) fn d() {} pub(in ::x::y) fn e() {}
+  (fn (vis) a (params) (block))
+  (fn (vis crate) b (params) (block))
+  (fn (vis super) c (params) (block))
+  (fn (vis self) d (params) (block))
+  (fn (vis (path :global (seg x) (seg y))) e (params) (block))
+const fn a() {} async fn b() {} unsafe fn c() {} extern "C" fn d() {} extern fn e() {}
+const async unsafe extern r"C" fn f() -> ! {}
+  (fn :const a (params) (block))
+  (fn :async b (params) (block))
+  (fn :unsafe c (params) (block))
+  (fn :extern "C" d (params) (block))
+  (fn :extern e (params) (block))
+  (fn :unsafe :const :async :extern r"C" f (params) (ret (ty-never)) (block))
+fn f(mut self, (a, b): (u8, u8), _: u8, #[x] y: impl Fn(u8) -> u8,) {}
+  (fn f (params (self-param :mut) (param (pat-tuple (pat-path (path (seg a))) (pat-path (path (seg b)))) (ty-tuple (path (seg u8)) (path (seg u8)))) (param (pat-wild) (path (seg u8))) (attributed (attr (path (seg x))) (param (pat-path (path (seg y))) (ty-impl (bounds (bound (path (seg Fn (fn-sugar (path (seg u8)) (path (seg u8))))))))))) (block))
+impl S { fn a(self) {} fn b(&mut self) {} fn c(&'a self) {} fn d(self: Box<Self>) {} fn e(mut self: Pin<&mut Self>) {} fn f(#[a] &'_ mut self, x: u8) {} }
+  (impl (path (seg S)) (fn a (params (self-param)) (block)) (fn b (params (self-param :mut :ref)) (block)) (fn c (params (self-param :ref 'a)) (block)) (fn d (params (self-param (path (seg Box (gargs (path (seg Self))))))) (block)) (fn e (params (self-param :mut (path (seg Pin (gargs (ty-ref :mut (path (seg Self)))))))) (block)) (fn f (params (attributed (attr (path (seg a))) (self-param :mut :ref '_)) (param (pat-path (path (seg x))) (path (seg u8)))) (block)))
+struct A; struct B(); struct C(pub u8, #[a] pub(crate) u16,); struct D<T>(T) where T: Copy; struct E<T> where T: Copy, { t: T } struct F {}
+  (struct A)
+  (struct :tuple B)
+  (struct :tuple C (tfield (vis) (path (seg u8))) (attributed (attr (path (seg a))) (tfield (vis crate) (path (seg u16)))))
+  (struct :tuple D (generics (ty-param T)) (tfield (path (seg T))) (where (wpred (path (seg T)) (bounds (bound (path (seg Copy)))))))
+  (struct E (generics (ty-param T)) (where (wpred (path (seg T)) (bounds (bound (path (seg Copy)))))) (field t (path (seg T))))
+  (struct F)
+enum E {} enum F<T> { #[a] A = 1 << 2, pub B { #[b] pub x: T, }, C(), }
+  (enum E)
+  (enum F (generics (ty-param T)) (attributed (attr (path (seg a))) (variant A (discr (bin << 1 2)))) (variant (vis) B (attributed (attr (path (seg b))) (field (vis) x (path (seg T))))) (variant :tuple C))
+union U<T> where T: Copy { a: u32, b: T }
+  (union U (generics (ty-param T)) (where (wpred (path (seg T)) (bounds (bound (path (seg Copy)))))) (field a (path (seg u32))) (field b (path (seg T))))
+fn f<>() {} fn g<'a: 'b + 'c, 'b:, 'c: 'a +, #[x] T: ?Sized + for<'x> Fn(&'x u8) + (Send) + = Vec<u8>, U:, const N: usize = { 1 + 1 }, const M: i32 = -1, const K: u8 = K>() {}
+  (fn f (generics) (params) (block))
+  (fn g (generics (lt-param 'a 'b 'c) (lt-param 'b) (lt-param 'c 'a) (attributed (attr (path (seg x))) (ty-param T (bounds (bound :maybe (path (seg Sized))) (bound (for-lts (generics (lt-param 'x))) (path (seg Fn (fn-sugar (ty-ref 'x (path (seg u8))))))) (bound (bound (path (seg Send))))) (default (path (seg Vec (gargs (path (seg u8)))))))) (ty-param U) (const-param N (path (seg usize)) (block (expr-stmt (bin + 1 1)))) (const-param M (path (seg i32)) (neg-lit 1)) (const-param K (path (seg u8)) K)) (params) (block))
+fn f<T>() where 'a: 'b, for<'a> &'a T: Tr<'a, Item = u8, N = 3, M = { 4 }, O: Copy + 'a, P<'a> = T, Q = -1>, T: {}
+  (fn f (generics (ty-param T)) (params) (where (wpred 'a 'b) (wpred (for-lts (generics (lt-param 'a))) (ty-ref 'a (path (seg T))) (bounds (bound (path (seg Tr (gargs 'a (assoc-eq (path (seg Item)) (path (seg u8))) (assoc-eq (path (seg N)) (neg-lit 3)) (assoc-eq (path (seg M)) (block (expr-stmt 4))) (assoc-bound (path (seg O)) (bounds (bound (path (seg Copy))) (bound 'a))) (assoc-eq (path (seg P (gargs 'a))) (path (seg T))) (assoc-eq (path (seg Q)) (neg-lit 1)))))))) (wpred (path (seg T)))) (block))
+trait A {} unsafe trait B<T>: Clone + 'static where T: Copy { type X: Copy = u8; type Y<'a> where Self: 'a; const C: u8; const D: u8 = 1; fn f(&self); fn g() {} m!(); }
+  (trait A)
+  (trait :unsafe B (generics (ty-param T)) (bounds (bound (path (seg Clone))) (bound 'static)) (where (wpred (path (seg T)) (bounds (bound (path (seg Copy)))))) (type-alias X (bounds (bound (path (seg Copy)))) (path (seg u8))) (type-alias Y (generics (lt-param 'a)) (where (wpred (path (seg Self)) (bounds (bound 'a))))) (const C (path (seg u8))) (const D (path (seg u8)) 1) (fn f (params (self-param :ref))) (fn g (params) (block)) (item-macro (path (seg m)) (tt ( ))))
+impl<T> S<T> where T: Copy { pub const X: u8 = 1; pub(crate) fn f() {} m! {} } unsafe impl<'a> Send for &'a S {} impl <T as Tr>::X {} impl<const N: usize> Tr<N> for [u8; N] {}
+  (impl (generics (ty-param T)) (path (seg S (gargs (path (seg T))))) (where (wpred (path (seg T)) (bounds (bound (path (seg Copy)))))) (const (vis) X (path (seg u8)) 1) (fn (vis crate) f (params) (block)) (item-macro (path (seg m)) (tt { })))
+  (impl :unsafe :trait (generics (lt-param 'a)) (path (seg Send)) (ty-ref 'a (path (seg S))))
+  (impl (path (qself (path (seg T)) (path (seg Tr))) (seg X)))
+  (impl :trait (generics (const-param N (path (seg usize)))) (path (seg Tr (gargs (path (seg N))))) (ty-array :repeat (path (seg u8)) (path (seg N))))
+mod a; unsafe mod b {} mod c { #![x] use super::*; mod d { fn f() {} } }
+  (mod a)
+  (mod :unsafe b)
+  (mod c (inner-attr (path (seg x))) (use (use-tree super (use-glob))) (mod d (fn f (params) (block))))
+use a; use ::b::c; use a::*; use ::*; use *; use {a, b::{c, d as e}, self}; use a::{self as f, *,}; use a::b as _; use crate::x; use super::super::y; use a::{};
+  (use (use-tree a))
+  (use (use-global (use-tree b (use-tree c))))
+  (use (use-tree a (use-glob)))
+  (use (use-global (use-glob)))
+  (use (use-glob))
+  (use (use-group (use-tree a) (use-tree b (use-group (use-tree c) (use-tree d e))) (use-tree self)))
+  (use (use-tree a (use-group (use-tree self f) (use-glob))))
+  (use (use-tree a (use-tree b _)))
+  (use (use-tree crate (use-tree x)))
+  (use (use-tree super (use-tree super (use-tree y))))
+  (use (use-tree a (use-group)))
+extern crate a; extern crate self as b; extern crate c as _;
+  (extern-crate a)
+  (extern-crate self b)
+  (extern-crate c _)
+unsafe extern "C" { #![x] pub fn a(x: u8, ...); safe fn b(); unsafe fn c(v: ...); pub safe static D: u8; unsafe static mut E: u8; static F: u8; m!(); }
+  (extern-block :unsafe "C" (inner-attr (path (seg x))) (fn (vis) a (params (param (pat-path (path (seg x))) (path (seg u8))) (variadic))) (fn :safe b (params)) (fn :unsafe c (params (param (pat-path (path (seg v))) (variadic)))) (static :safe (vis) D (path (seg u8))) (static :mut :unsafe E (path (seg u8))) (static F (path (seg u8))) (item-macro (path (seg m)) (tt ( ))))
+type A = u8; pub type B<T> where T: Copy = Vec<T>; type C<T> = T where T: Copy;
+  (type-alias A (path (seg u8)))
+  (type-alias (vis) B (generics (ty-param T)) (where (wpred (path (seg T)) (bounds (bound (path (seg Copy)))))) (path (seg Vec (gargs (path (seg T))))))
+  (type-alias C (generics (ty-param T)) (path (seg T)) (where (wpred (path (seg T)) (bounds (bound (path (seg Copy)))))))
+const _: () = (); static mut S: [u8; 4] = [0; 4]; static T: &str = "t";
+  (const _ (ty-tuple) (tuple))
+  (static :mut S (ty-array :repeat (path (seg u8)) 4) (array :repeat 0 4))
+  (static T (ty-ref (path (seg str))) "t")
+macro_rules! m { () => {}; ($($a:expr),* ; $b:tt $(,)?) => { $( f($a); )* $crate::x($b) }; [$x:ident] => [1]; }
+macro_rules! n ( (a) => (b) ); m!(1, 2; [x]); n![a b c]; ::a::b! { () }
+  (macro-rules m (mrule (tt ( )) (tt { })) (mrule (tt ( $ ( $ a : expr ) , * ; $ b : tt $ ( , ) ? )) (tt { $ ( f ( $ a ) ; ) * $ crate :: x ( $ b ) })) (mrule (tt [ $ x : ident ]) (tt [ 1 ])))
+  (macro-rules n (mrule (tt ( a )) (tt ( b ))))
+  (item-macro (path (seg m)) (tt ( 1 , 2 ; [ x ] )))
+  (item-macro (path (seg n)) (tt [ a b c ]))
+  (item-macro (path :global (seg a) (seg b)) (tt { ( ) }))
+m! { fn ( [ { } ] ) 'a "s" >>= <<= .. ... => -> :: # $ ? ~ @ 1.5 union _ yield }
+  (item-macro (path (seg m)) (tt { fn ( [ { } ] ) 'a "s" > > = < < = .. ... => -> :: # $ ? ~ @ 1.5 union _ yield }))
+type A = (); type B = (u8); type C = (u8,); type D = (u8, u16, u32); type E = [u8]; type F = [[u8; 2]; N + 1];
+  (type-alias A (ty-tuple))
+  (type-alias B (ty-tuple (path (seg u8))))
+  (type-alias C (ty-tuple :comma (path (seg u8))))
+  (type-alias D (ty-tuple (path (seg u8)) (path (seg u16)) (path (seg u32))))
+  (type-alias E (ty-array (path (seg u8))))
+  (type-alias F (ty-array :repeat (ty-array :repeat (path (seg u8)) 2) (bin + (path (seg N)) 1)))
+type A = *const u8; type B = *mut *const u8; type C = &u8; type D = &&mut u8; type E = &'a mut [u8]; type F = !; type G = _; type H = Self;
+  (type-alias A (ty-ptr :const (path (seg u8))))
+  (type-alias B (ty-ptr :mut (ty-ptr :const (path (seg u8)))))
+  (type-alias C (ty-ref (path (seg u8))))
+  (type-alias D (ty-ref (ty-ref :mut (path (seg u8)))))
+  (type-alias E (ty-ref :mut 'a (ty-array (path (seg u8)))))
+  (type-alias F (ty-never))
+  (type-alias G (ty-infer))
+  (type-alias H (path (seg Self)))
+type A = fn(); type B = unsafe extern "C" fn(u8, _: i32, x: u8, ...) -> !; type C = for<'a> fn(&'a u8) -> &'a u8; type D = extern fn(#[a] u8,);
+  (type-alias A (ty-fn))
+  (type-alias B (ty-fn :unsafe :extern "C" (param (path (seg u8))) (param _ (path (seg i32))) (param x (path (seg u8))) (variadic) (ty-never)))
+  (type-alias C (ty-fn (for-lts (generics (lt-param 'a))) (param (ty-ref 'a (path (seg u8)))) (ty-ref 'a (path (seg u8)))))
+  (type-alias D (ty-fn :extern (attributed (attr (path (seg a))) (param (path (seg u8))))))
+type A = Box<dyn Fn() + Send + 'static>; type B = &dyn for<'a> Tr<'a>; fn c() -> impl Iterator<Item = u8> + '_ {} fn d(x: &impl Copy) -> impl Sized + use<'a, T, Self,> {}
+  (type-alias A (path (seg Box (gargs (ty-dyn (bounds (bound (path (seg Fn (fn-sugar)))) (bound (path (seg Send))) (bound 'static)))))))
+  (type-alias B (ty-ref (ty-dyn (bound (for-lts (generics (lt-param 'a))) (path (seg Tr (gargs 'a)))))))
+  (fn c (params) (ret (ty-impl (bounds (bound (path (seg Iterator (gargs (assoc-eq (path (seg Item)) (path (seg u8))))))) (bound '_)))) (block))
+  (fn d (params (param (pat-path (path (seg x))) (ty-ref (ty-impl (bound (path (seg Copy))))))) (ret (ty-impl (bounds (bound (path (seg Sized))) (use-bound 'a T Self)))) (block))
+type A = ::std::vec::Vec<u8>; type B = Vec::<u8>; type C = <Vec<u8> as IntoIterator>::Item; type D = <<A as B>::C as D>::E; type E = <[u8]>::F; type F = m!(u8); type G = Fn::(u8) -> u8;
+  (type-alias A (path :global (seg std) (seg vec) (seg Vec (gargs (path (seg u8))))))
+  (type-alias B (path (seg Vec (gargs (path (seg u8))))))
+  (type-alias C (path (qself (path (seg Vec (gargs (path (seg u8))))) (path (seg IntoIterator))) (seg Item)))
+  (type-alias D (path (qself (path (qself (path (seg A)) (path (seg B))) (seg C)) (path (seg D))) (seg E)))
+  (type-alias E (path (qself (ty-array (path (seg u8)))) (seg F)))
+  (type-alias F (ty-macro (path (seg m)) (tt ( u8 ))))
+  (type-alias G (path (seg Fn (fn-sugar (path (seg u8)) (path (seg u8))))))
+type A = A<B<C<D>>>; type B = X<{ N }, 1, -2, "s", 'c', true, T, 'a,>; type C = X<>;
+  (type-alias A (path (seg A (gargs (path (seg B (gargs (path (seg C (gargs (path (seg D))))))))))))
+  (type-alias B (path (seg X (gargs (block (expr-stmt (path (seg N)))) (neg-lit 1) (neg-lit 2) (neg-lit "s") (neg-lit 'c') (neg-lit true) (path (seg T)) 'a))))
+  (type-alias C (path (seg X (gargs))))
+fn f() { let v: Vec<Vec<u8>>= x; let w: A<B<C>>=y; }
+  (fn f (params) (block (let (pat-path (path (seg v))) (path (seg Vec (gargs (path (seg Vec (gargs (path (seg u8)))))))) (path (seg x))) (let (pat-path (path (seg w))) (path (seg A (gargs (path (seg B (gargs (path (seg C)))))))) (path (seg y)))))
+fn f() { ; let a; let mut b: u8; let c = 1; let (d, e): (u8, u8) = f(); let Some(g) = h else { return }; #[a] let i = 0; i }
+  (fn f (params) (block (empty) (let (pat-path (path (seg a)))) (let (pat-bind :mut b) (path (seg u8))) (let (pat-path (path (seg c))) 1) (let (pat-tuple (pat-path (path (seg d))) (pat-path (path (seg e)))) (ty-tuple (path (seg u8)) (path (seg u8))) (call (path (seg f)))) (let :else (pat-tstruct (path (seg Some)) (pat-path (path (seg g)))) (path (seg h)) (block (expr-stmt (return)))) (attributed (attr (path (seg a))) (let (pat-path (path (seg i))) 0)) (expr-stmt (path (seg i)))))
+fn f() { struct S; fn g() {} use x; const C: u8 = 0; static D: u8 = 0; union U { a: u8 } macro_rules! m { () => {} } #[a] m!(); m! {} - 1; m![0] - 1; }
+  (fn f (params) (block (struct S) (fn g (params) (block)) (use (use-tree x)) (const C (path (seg u8)) 0) (static D (path (seg u8)) 0) (union U (field a (path (seg u8)))) (macro-rules m (mrule (tt ( )) (tt { }))) (attributed (attr (path (seg a))) (expr-stmt :semi (macro-expr (path (seg m)) (tt ( ))))) (expr-stmt (macro-expr (path (seg m)) (tt { }))) (expr-stmt :semi (neg 1)) (expr-stmt :semi (bin - (macro-expr (path (seg m)) (tt [ 0 ])) 1))))
+fn f() { {} -1; unsafe {} *p = 1; if a {} [0]; while b {} (c); match d {} &e; loop {} |x| x; for _ in f {} ..; const {} -1; 'l: {} -1; }
+  (fn f (params) (block (expr-stmt (block)) (expr-stmt :semi (neg 1)) (expr-stmt (unsafe-block (block))) (expr-stmt :semi (assign = (deref (path (seg p))) 1)) (expr-stmt (if (path (seg a)) (block))) (expr-stmt :semi (array 0)) (expr-stmt (while (path (seg b)) (block))) (expr-stmt :semi (tuple (path (seg c)))) (expr-stmt (match (path (seg d)))) (expr-stmt :semi (addr (path (seg e)))) (expr-stmt (loop (block))) (expr-stmt :semi (closure (cparam (pat-path (path (seg x)))) (path (seg x)))) (expr-stmt (for-loop (pat-wild) (path (seg f)) (block))) (expr-stmt :semi (range :noleft)) (expr-stmt (const-block (block))) (expr-stmt :semi (neg 1)) (expr-stmt (label 'l (block))) (expr-stmt :semi (neg 1))))
+fn f() { match x {}.len(); {a}? + 1; if a { b } else { c }.d(); let v = {1} + 2; (match x {}) - 1; x = if a { 1 } else { 2 } as u8; }
+  (fn f (params) (block (expr-stmt :semi (field-expr :call (match (path (seg x))) len)) (expr-stmt :semi (bin + (try (block (expr-stmt (path (seg a))))) 1)) (expr-stmt :semi (field-expr :call (if (path (seg a)) (block (expr-stmt (path (seg b)))) (block (expr-stmt (path (seg c))))) d)) (let (pat-path (path (seg v))) (bin + (block (expr-stmt 1)) 2)) (expr-stmt :semi (bin - (tuple (match (path (seg x)))) 1)) (expr-stmt :semi (assign = (path (seg x)) (cast (if (path (seg a)) (block (expr-stmt 1)) (block (expr-stmt 2))) (path (seg u8)))))))
+fn f() { a = b = c; a += 1; a -= 1; a *= 1; a /= 1; a %= 1; a ^= 1; a &= 1; a |= 1; a <<= 1; a >>= 1; }
+  (fn f (params) (block (expr-stmt :semi (assign = (path (seg a)) (assign = (path (seg b)) (path (seg c))))) (expr-stmt :semi (assign += (path (seg a)) 1)) (expr-stmt :semi (assign -= (path (seg a)) 1)) (expr-stmt :semi (assign *= (path (seg a)) 1)) (expr-stmt :semi (assign /= (path (seg a)) 1)) (expr-stmt :semi (assign %= (path (seg a)) 1)) (expr-stmt :semi (assign ^= (path (seg a)) 1)) (expr-stmt :semi (assign &= (path (seg a)) 1)) (expr-stmt :semi (assign |= (path (seg a)) 1)) (expr-stmt :semi (assign <<= (path (seg a)) 1)) (expr-stmt :semi (assign >>= (path (seg a)) 1))))
+fn f() { a || b && c == d | e ^ f & g << h >> i + j - k * l / m % n as u8 as u16; -a; !b; *c; &d; &mut e; &&f; & &g; }
+  (fn f (params) (block (expr-stmt :semi (or (path (seg a)) (and (path (seg b)) (bin == (path (seg c)) (bin | (path (seg d)) (bin ^ (path (seg e)) (bin & (path (seg f)) (bin >> (bin << (path (seg g)) (path (seg h))) (bin - (bin + (path (seg i)) (path (seg j))) (bin % (bin / (bin * (path (seg k)) (path (seg l))) (path (seg m))) (cast (cast (path (seg n)) (path (seg u8))) (path (seg u16))))))))))))) (expr-stmt :semi (neg (path (seg a)))) (expr-stmt :semi (not (path (seg b)))) (expr-stmt :semi (deref (path (seg c)))) (expr-stmt :semi (addr (path (seg d)))) (expr-stmt :semi (addr :mut (path (seg e)))) (expr-stmt :semi (addr (addr (path (seg f))))) (expr-stmt :semi (addr (addr (path (seg g)))))))
+fn f() { a != b; a < b; a > b; a <= b; a >= b; (a < b) == (c > d); a & &b; a && &&b; a | |x| x; }
+  (fn f (params) (block (expr-stmt :semi (bin != (path (seg a)) (path (seg b)))) (expr-stmt :semi (bin < (path (seg a)) (path (seg b)))) (expr-stmt :semi (bin > (path (seg a)) (path (seg b)))) (expr-stmt :semi (bin <= (path (seg a)) (path (seg b)))) (expr-stmt :semi (bin >= (path (seg a)) (path (seg b)))) (expr-stmt :semi (bin == (tuple (bin < (path (seg a)) (path (seg b)))) (tuple (bin > (path (seg c)) (path (seg d)))))) (expr-stmt :semi (bin & (path (seg a)) (addr (path (seg b))))) (expr-stmt :semi (and (path (seg a)) (addr (addr (path (seg b)))))) (expr-stmt :semi (bin | (path (seg a)) (closure (cparam (pat-path (path (seg x)))) (path (seg x)))))))
+fn f() { a..b; a..; ..b; ..; a..=b; ..=b; x[..]; x[1..]; for i in 0.. {} }
+  (fn f (params) (block (expr-stmt :semi (range (path (seg a)) (path (seg b)))) (expr-stmt :semi (range (path (seg a)))) (expr-stmt :semi (range :noleft (path (seg b)))) (expr-stmt :semi (range :noleft)) (expr-stmt :semi (range :incl (path (seg a)) (path (seg b)))) (expr-stmt :semi (range :incl :noleft (path (seg b)))) (expr-stmt :semi (index (path (seg x)) (range :noleft))) (expr-stmt :semi (index (path (seg x)) (range 1))) (expr-stmt (for-loop (pat-path (path (seg i))) (range 0) (block)))))
+fn f() { (); (a); (a,); (a, b,); []; [a, b,]; [x; n + 1]; a[i][j]; g(); g(a, b,); a.b; a.0; a.b(); a.b::<T, 3>(c); x?.y?; f.await; (s.f)(1); }
+  (fn f (params) (block (expr-stmt :semi (tuple)) (expr-stmt :semi (tuple (path (seg a)))) (expr-stmt :semi (tuple :comma (path (seg a)))) (expr-stmt :semi (tuple :comma (path (seg a)) (path (seg b)))) (expr-stmt :semi (array)) (expr-stmt :semi (array (path (seg a)) (path (seg b)))) (expr-stmt :semi (array :repeat (path (seg x)) (bin + (path (seg n)) 1))) (expr-stmt :semi (index (index (path (seg a)) (path (seg i))) (path (seg j)))) (expr-stmt :semi (call (path (seg g)))) (expr-stmt :semi (call (path (seg g)) (path (seg a)) (path (seg b)))) (expr-stmt :semi (field-expr (path (seg a)) b)) (expr-stmt :semi (tindex (path (seg a)) 0)) (expr-stmt :semi (field-expr :call (path (seg a)) b)) (expr-stmt :semi (field-expr :call (path (seg a)) b (gargs (path (seg T)) (neg-lit 3)) (path (seg c)))) (expr-stmt :semi (try (field-expr (try (path (seg x))) y))) (expr-stmt :semi (await (path (seg f)))) (expr-stmt :semi (call (tuple (field-expr (path (seg s)) f)) 1))))
+fn f() { <T as A>::g; <[u8]>::len(x); ::a::b::<u8>::c(); Vec::<u8>::new(); Self::X; self.a; super::b(); crate::c; a::<<T as B>::C>(); }
+  (fn f (params) (block (expr-stmt :semi (path (qself (path (seg T)) (path (seg A))) (seg g))) (expr-stmt :semi (call (path (qself (ty-array (path (seg u8)))) (seg len)) (path (seg x)))) (expr-stmt :semi (call (path :global (seg a) (seg b (gargs (path (seg u8)))) (seg c)))) (expr-stmt :semi (call (path (seg Vec (gargs (path (seg u8)))) (seg new)))) (expr-stmt :semi (path (seg Self) (seg X))) (expr-stmt :semi (field-expr (path (seg self)) a)) (expr-stmt :semi (call (path (seg super) (seg b)))) (expr-stmt :semi (path (seg crate) (seg c))) (expr-stmt :semi (call (path (seg a (gargs (path (qself (path (seg T)) (path (seg B))) (seg C)))))))))
+fn f() { S {}; S { a, b: 1, 0: 2, ..d }; a::S::<u8> { #[c] x }; if x == S {} {} if x == (S { a }) {} match S { _ => S {} } for x in y {} while let [a] = b {} }
+  (fn f (params) (block (expr-stmt :semi (struct-expr (path (seg S)))) (expr-stmt :semi (struct-expr (path (seg S)) (field-init a) (field-init b 1) (field-init 0 2) (base (path (seg d))))) (expr-stmt :semi (struct-expr (path (seg a) (seg S (gargs (path (seg u8))))) (attributed (attr (path (seg c))) (field-init x)))) (expr-stmt (if (bin == (path (seg x)) (path (seg S))) (block))) (expr-stmt (block)) (expr-stmt (if (bin == (path (seg x)) (tuple (struct-expr (path (seg S)) (field-init a)))) (block))) (expr-stmt (match (path (seg S)) (arm (pat-wild) (struct-expr (path (seg S)))))) (expr-stmt (for-loop (pat-path (path (seg x))) (path (seg y)) (block))) (expr-stmt (while (let-expr (pat-slice (pat-path (path (seg a)))) (path (seg b))) (block)))))
+fn f() { || 1; |a, b: u8| a + b; |&(x, _): &(u8, u8),| -> u8 { x }; move || {}; async {}; async move { a.await }; async |x| x; async move || {}; #[a] || 2; }
+  (fn f (params) (block (expr-stmt :semi (closure 1)) (expr-stmt :semi (closure (cparam (pat-path (path (seg a)))) (cparam (pat-path (path (seg b))) (path (seg u8))) (bin + (path (seg a)) (path (seg b))))) (expr-stmt :semi (closure (cparam (pat-ref (pat-tuple (pat-path (path (seg x))) (pat-wild))) (ty-ref (ty-tuple (path (seg u8)) (path (seg u8))))) (path (seg u8)) (block (expr-stmt (path (seg x)))))) (expr-stmt :semi (closure :move (block))) (expr-stmt :semi (async-block :async (block))) (expr-stmt :semi (async-block :async :move (block (expr-stmt (await (path (seg a))))))) (expr-stmt :semi (closure :async (cparam (pat-path (path (seg x)))) (path (seg x)))) (expr-stmt :semi (closure :async :move (block))) (attributed (attr (path (seg a))) (expr-stmt :semi (closure 2)))))
+fn f() { return; return 1; break; break 'a; break 'a 1; break x + 1; continue; continue 'a; x = _; (_, a) = b; a && return; }
+  (fn f (params) (block (expr-stmt :semi (return)) (expr-stmt :semi (return 1)) (expr-stmt :semi (break)) (expr-stmt :semi (break 'a)) (expr-stmt :semi (break 'a 1)) (expr-stmt :semi (break (bin + (path (seg x)) 1))) (expr-stmt :semi (continue)) (expr-stmt :semi (continue 'a)) (expr-stmt :semi (assign = (path (seg x)) (underscore))) (expr-stmt :semi (assign = (tuple (underscore) (path (seg a))) (path (seg b)))) (expr-stmt :semi (and (path (seg a)) (return)))))
+fn f() { if a {} else if b {} else {} 'a: while c {} 'b: for x in y {} 'c: loop {} unsafe { g() } const { 1 } let l = loop { break 1 }; }
+  (fn f (params) (block (expr-stmt (if (path (seg a)) (block) (if (path (seg b)) (block) (block)))) (expr-stmt (label 'a (while (path (seg c)) (block)))) (expr-stmt (label 'b (for-loop (pat-path (path (seg x))) (path (seg y)) (block)))) (expr-stmt (label 'c (loop (block)))) (expr-stmt (unsafe-block (block (expr-stmt (call (path (seg g))))))) (expr-stmt (const-block (block (expr-stmt 1)))) (let (pat-path (path (seg l))) (loop (block (expr-stmt (break 1)))))))
+fn f() { if let A | B = c {} if let x = a && b && let y = c && d == e {} while let Some(x) = i.next() && x > 0 {} }
+  (fn f (params) (block (expr-stmt (if (let-expr (pat-or (pat-path (path (seg A))) (pat-path (path (seg B)))) (path (seg c))) (block))) (expr-stmt (if (and (and (and (let-expr (pat-path (path (seg x))) (path (seg a))) (path (seg b))) (let-expr (pat-path (path (seg y))) (path (seg c)))) (bin == (path (seg d)) (path (seg e)))) (block))) (expr-stmt (while (and (let-expr (pat-tstruct (path (seg Some)) (pat-path (path (seg x)))) (field-expr :call (path (seg i)) next)) (bin > (path (seg x)) 0)) (block)))))
+fn f() { match x { A if a && b => 1, B if let Some(y) = z && y => 2, C => unsafe { 3 } D => { 4 }, E => {}.f() } }
+  (fn f (params) (block (expr-stmt (match (path (seg x)) (arm :guard (pat-path (path (seg A))) (and (path (seg a)) (path (seg b))) 1) (arm :guard (pat-path (path (seg B))) (and (let-expr (pat-tstruct (path (seg Some)) (pat-path (path (seg y)))) (path (seg z))) (path (seg y))) 2) (arm (pat-path (path (seg C))) (unsafe-block (block (expr-stmt 3)))) (arm (pat-path (path (seg D))) (block (expr-stmt 4))) (arm (pat-path (path (seg E))) (field-expr :call (block) f))))))
+fn f() { match x { #![a] #[b] | A | B => return, C => break, _ => loop {} } }
+  (fn f (params) (block (expr-stmt (match (path (seg x)) (inner-attr (path (seg a))) (attributed (attr (path (seg b))) (arm (pat-or (pat-path (path (seg A))) (pat-path (path (seg B)))) (return))) (arm (pat-path (path (seg C))) (break)) (arm (pat-wild) (loop (block)))))))
+fn f() { g(#[a] x, #[b] 1); [#[c] 1]; let x = #[d] 2 + 1; m!(a) + m![b]; vec![0; n].len(); matches!(x, Some(_)); }
+  (fn f (params) (block (expr-stmt :semi (call (path (seg g)) (attributed (attr (path (seg a))) (path (seg x))) (attributed (attr (path (seg b))) 1))) (expr-stmt :semi (array (attributed (attr (path (seg c))) 1))) (let (pat-path (path (seg x))) (bin + (attributed (attr (path (seg d))) 2) 1)) (expr-stmt :semi (bin + (macro-expr (path (seg m)) (tt ( a ))) (macro-expr (path (seg m)) (tt [ b ])))) (expr-stmt :semi (field-expr :call (macro-expr (path (seg vec)) (tt [ 0 ; n ])) len)) (expr-stmt :semi (macro-expr (path (seg matches)) (tt ( x , Some ( _ ) ))))))
+fn f() { let _; let x; let mut x; let ref x; let ref mut x; let x @ _; let ref x @ Some(y @ 1); let -1; let 'c'; let "s"; let 1.5; let true; }
+  (fn f (params) (block (let (pat-wild)) (let (pat-path (path (seg x)))) (let (pat-bind :mut x)) (let (pat-bind :ref x)) (let (pat-bind :mut :ref x)) (let (pat-at (path (seg x)) (pat-wild))) (let (pat-bind :ref x (pat-tstruct (path (seg Some)) (pat-at (path (seg y)) (pat-lit (neg-lit 1)))))) (let (pat-lit (neg-lit 1))) (let (pat-lit (neg-lit 'c'))) (let (pat-lit (neg-lit "s"))) (let (pat-lit (neg-lit 1.5))) (let (pat-lit (neg-lit true)))))
+fn f() { let a..=b; let a..b; let a..; let ..b; let ..=b; let -5..=-1; let 'a'..='z'; let X::MIN..=0; let <u8>::MIN..; }
+  (fn f (params) (block (let (pat-range :incl (path (seg a)) (path (seg b)))) (let (pat-range (path (seg a)) (path (seg b)))) (let (pat-range (path (seg a)))) (let (pat-range-to (path (seg b)))) (let (pat-range-to :incl (path (seg b)))) (let (pat-range :incl (neg-lit 5) (neg-lit 1))) (let (pat-range :incl (neg-lit 'a') (neg-lit 'z'))) (let (pat-range :incl (path (seg X) (seg MIN)) (neg-lit 0))) (let (pat-range (path (qself (path (seg u8))) (seg MIN))))))
+fn f() { let &a; let &mut a; let &&a; let & &mut a; let (); let (a); let (a,); let (a, .., b); let []; let [a, rest @ .., 1..=3]; let (..); }
+  (fn f (params) (block (let (pat-ref (pat-path (path (seg a))))) (let (pat-ref :mut (pat-path (path (seg a))))) (let (pat-ref (pat-ref (pat-path (path (seg a)))))) (let (pat-ref (pat-ref :mut (pat-path (path (seg a)))))) (let (pat-tuple)) (let (pat-tuple (pat-path (path (seg a))))) (let (pat-tuple :comma (pat-path (path (seg a))))) (let (pat-tuple (pat-path (path (seg a))) (pat-rest) (pat-path (path (seg b))))) (let (pat-slice)) (let (pat-slice (pat-path (path (seg a))) (pat-at (path (seg rest)) (pat-rest)) (pat-range :incl (neg-lit 1) (neg-lit 3)))) (let (pat-tuple (pat-rest)))))
+fn f() { let S {}; let S { a, ref b, mut c, ref mut d, e: (f, _), 0: g, #[h] i, .. }; let E::V(); let E::V(a, ..,); let <T>::C; let m!(x); }
+  (fn f (params) (block (let (pat-struct (path (seg S)))) (let (pat-struct (path (seg S)) (pat-field a) (pat-field :ref b) (pat-field :mut c) (pat-field :mut :ref d) (pat-field e (pat-tuple (pat-path (path (seg f))) (pat-wild))) (pat-field 0 (pat-path (path (seg g)))) (attributed (attr (path (seg h))) (pat-field i)) (pat-rest))) (let (pat-tstruct (path (seg E) (seg V)))) (let (pat-tstruct (path (seg E) (seg V)) (pat-path (path (seg a))) (pat-rest))) (let (pat-path (path (qself (path (seg T))) (seg C)))) (let (pat-macro (path (seg m)) (tt ( x ))))))
+fn f() { match x { | A | B => 0, (1 | 2, S { a: C | D }) => 1, [E | F, ..] => 2, box_ => 3 } for (i, x) in y {} |(a, b)| 0; }
+  (fn f (params) (block (expr-stmt (match (path (seg x)) (arm (pat-or (pat-path (path (seg A))) (pat-path (path (seg B)))) 0) (arm (pat-tuple (pat-or (pat-lit (neg-lit 1)) (pat-lit (neg-lit 2))) (pat-struct (path (seg S)) (pat-field a (pat-or (pat-path (path (seg C))) (pat-path (path (seg D))))))) 1) (arm (pat-slice (pat-or (pat-path (path (seg E))) (pat-path (path (seg F)))) (pat-rest)) 2) (arm (pat-path (path (seg box_))) 3))) (expr-stmt (for-loop (pat-tuple (pat-path (path (seg i))) (pat-path (path (seg x)))) (path (seg y)) (block))) (expr-stmt :semi (closure (cparam (pat-tuple (pat-path (path (seg a))) (pat-path (path (seg b))))) 0))))
+fn f() { a as u32 <= 0x7F && b as i32 <= c; x as Vec<u8>; y as fn() -> u8; }
+  (fn f (params) (block (expr-stmt :semi (and (bin <= (cast (path (seg a)) (path (seg u32))) 0x7F) (bin <= (cast (path (seg b)) (path (seg i32))) (path (seg c))))) (expr-stmt :semi (cast (path (seg x)) (path (seg Vec (gargs (path (seg u8))))))) (expr-stmt :semi (cast (path (seg y)) (ty-fn (path (seg u8)))))))
+type A = unsafe extern "efiapi" fn(_: *mut u8, _: ...) -> u8;
+  (type-alias A (ty-fn :unsafe :extern "efiapi" (param _ (ty-ptr :mut (path (seg u8)))) (param _ (variadic)) (path (seg u8))))
+//! d
+#![x]
+//! e
+m! {}
+  //! d
+  (inner-attr (path (seg x)))
+  //! e
+  (item-macro (path (seg m)) (tt { }))
+fn f<'_x>(x: &'_ u8, y: &'static u8) { match x { A => m! {} | B, C => m! {}, _ => {} } }
+  (fn f (generics (lt-param '_x)) (params (param (pat-path (path (seg x))) (ty-ref '_ (path (seg u8)))) (param (pat-path (path (seg y))) (ty-ref 'static (path (seg u8))))) (block (expr-stmt (match (path (seg x)) (arm (pat-path (path (seg A))) (bin | (macro-expr (path (seg m)) (tt { })) (path (seg B)))) (arm (pat-path (path (seg C))) (macro-expr (path (seg m)) (tt { }))) (arm (pat-wild) (block))))))
+fn f() where <I as T>::O: A, <T as U>::P: B {}
+  (fn f (params) (where (wpred (path (qself (path (seg I)) (path (seg T))) (seg O)) (bounds (bound (path (seg A))))) (wpred (path (qself (path (seg T)) (path (seg U))) (seg P)) (bounds (bound (path (seg B)))))) (block))
+[exit 0]

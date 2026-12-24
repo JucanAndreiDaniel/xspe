@@ -1,0 +1,223 @@
+fn f() { let é = 1; }
+  ! 1:14: a non-ASCII character outside comments and literals: non-ASCII identifiers are not supported
+fn f() { let a€ = 1; }
+  ! 1:15: a non-ASCII character outside comments and literals: non-ASCII identifiers are not supported
+fn f() { ` }
+  ! 1:10: a character that starts no token
+/* /* */
+  ! 1:1: a block comment has no end
+/// a b
+fn f() {}
+  (attributed /// a b (fn f (params) (block)))
+const A: X = "abc;
+  ! 1:14: a literal has no end
+const A: X = r#"abc";
+  ! 1:14: a literal has no end
+const A: X = 'ab';
+  ! 1:14: a character literal does not hold one character
+const A: X = '';
+  ! 1:14: a character literal does not hold one character
+const A: X = "\q";
+  ! 1:15: a bad escape in a literal
+const A: X = "\x80";
+  ! 1:15: a bad escape in a literal
+const A: X = '\u{D800}';
+  ! 1:15: a bad escape in a literal
+const A: X = b"é";
+  ! 1:16: a non-ASCII character in a byte literal
+const A: X = b'\u{1}';
+  ! 1:16: a bad escape in a literal
+const A: X = c"\0";
+  ! 1:16: a NUL in a C string
+const A: u8 = 0b12;
+  ! 1:18: a digit that the base of the number does not have
+const A: u8 = 0x;
+  ! 1:15: a number with no digits
+const A: u8 = 1e+;
+  ! 1:16: an exponent with no digits
+const A: u8 = 0x1.5;
+  ! 1:15: a float with a base prefix is reserved
+const A: u8 = 0b1e5;
+  ! 1:15: a float with a base prefix is reserved
+const A: u8 = foo"x";
+  ! 1:15: a reserved literal or identifier prefix
+const A: u8 = f#x;
+  ! 1:15: a reserved literal or identifier prefix
+const A: u8 = #"x"#;
+  ! 1:15: a reserved token: ## or a guarded string
+const A: u8 = r#crate;
+  ! 1:15: crate, self, super, Self and _ cannot be raw identifiers
+const A: u8 = 1u7;
+  ! 1:15: a literal suffix that this place does not allow
+const A: u8 = "a"x;
+  ! 1:15: a literal suffix that this place does not allow
+const A: u8 = 1.0u8;
+  ! 1:15: a literal suffix that this place does not allow
+fn f() { t.0u8; }
+  ! 1:12: a literal suffix that this place does not allow
+fn f() { let x = 1 }  }
+  ! 1:20: no rule takes }, expected ;
+fn f() {
+  ! 1:9: the source ends too soon, expected }
+let x = 1;
+  ! 1:1: no rule takes let, expected EOF
+fn f() { a == b == c; }
+  ! 1:17: no rule takes ==
+fn f() { a < b < c; }
+  ! 1:16: no rule takes <
+fn f() { x as usize < y; }
+  ! 1:24: no rule takes ;, expected = > , :
+fn f() { a b }
+  ! 1:12: no rule takes b
+fn f() { let x = (1 2); }
+  ! 1:21: no rule takes 2, expected )
+fn f() { if x == S { a: 1 } {} }
+  ! 1:23: no rule takes :
+fn f() { let a |b = 1; }
+  ! 1:16: no rule takes |, expected ;
+fn f() { match x { a || b => 1 } }
+  ! 1:23: no rule takes |
+fn f() { match x { _ => 1 _ => 2 } }
+  ! 1:27: no rule takes _
+fn f() { x = < = y; }
+  ! 1:16: no rule takes =
+fn f() { a & = 1; }
+  ! 1:14: no rule takes =
+fn f(x) {}
+  ! 1:7: no rule takes ), expected :
+type T = A + B;
+  ! 1:12: no rule takes +, expected ;
+struct S { a: u8 b: u8 }
+  ! 1:18: no rule takes b, expected }
+use a::{b c};
+  ! 1:11: no rule takes c, expected }
+fn f() {};
+  ! 1:10: no rule takes ;, expected EOF
+#![x] fn f() {} #![y]
+  ! 1:18: no rule takes !, expected [
+fn f() { yield 1; }
+  ! 1:10: reserved keyword yield, expected }
+fn f() { try {} }
+  ! 1:10: reserved keyword try, expected }
+fn f() { let box a = b; }
+  ! 1:14: reserved keyword box
+fn f() { gen {} }
+  ! 1:10: reserved keyword gen, expected }
+macro m() {}
+  ! 1:1: reserved keyword macro, expected EOF
+static F: fn() = static || 1;
+  ! 1:18: no rule takes static
+extern "C" { fn f(); }
+  ! 1:1: an extern block must be `unsafe extern` in edition 2024
+fn f();
+  ! 1:1: a function without a body
+impl S { fn f(); }
+  ! 1:10: a function without a body
+unsafe extern "C" { fn f() {} }
+  ! 1:21: an item of an extern block with a body or a value
+unsafe extern "C" { static A: u8 = 1; }
+  ! 1:21: an item of an extern block with a body or a value
+const A: u8;
+  ! 1:1: a constant or static without a value
+static A: u8;
+  ! 1:1: a constant or static without a value
+type A;
+  ! 1:1: a type alias without a type
+fn f(x: u8, ...) {}
+  ! 1:13: a variadic parameter outside an extern block or a function pointer type
+impl S { fn f(x: u8, self) {} }
+  ! 1:22: a `self` parameter that is not the first, or `&self` with a type
+impl S { fn f(&self: &Self) {} }
+  ! 1:15: a `self` parameter that is not the first, or `&self` with a type
+trait T { pub fn f(); }
+  ! 1:11: a visibility where none is allowed
+impl T for S { pub fn f() {} }
+  ! 1:16: a visibility where none is allowed
+pub m!();
+  ! 1:1: a visibility where none is allowed
+impl !Send for S {}
+  ! 1:7: a negative impl is unstable
+auto trait A {}
+  ! 1:6: an auto trait is unstable
+impl T for S { default fn f() {} }
+  ! 1:24: specialization (`default`) is unstable
+fn f<T: ~const Tr>() {}
+  ! 1:10: `~const` bounds are unstable
+fn f() { match x { 1...2 => 0 } }
+  ! 1:24: `...` range patterns are not edition 2024
+fn f() { let &1..=2 = x; }
+  ! 1:14: a range pattern after & needs parentheses
+fn f() { let A::B @ _ = x; }
+  ! 1:14: @ follows only a name
+fn f() { let S { .., a } = x; }
+  ! 1:20: `..` must be the last field
+fn f() { let S { .., } = x; }
+  ! 1:20: `..` must be the last field
+fn f() { let S { ref a: b } = x; }
+  ! 1:18: `ref` or `mut` on a field with a pattern
+fn f() { S { ..a, }; }
+  ! 1:14: `..` must be the last field
+fn f() { if a || let x = y {} }
+  ! 1:13: a `let` with ||, a range or an assignment
+fn f() { if let x = y || z {} }
+  ! 1:13: a `let` with ||, a range or an assignment
+fn f() { let x = let y = z; }
+  ! 1:18: no rule takes let
+fn f() { if (let x = y) {} }
+  ! 1:14: no rule takes let
+fn f() { if x = let y = z {} }
+  ! 1:13: a `let` with ||, a range or an assignment
+fn f() { let A = a && b else { return }; }
+  ! 1:10: `let ... else` after an initializer that ends in } or is a lazy boolean
+fn f() { let A = if a { b } else { c } else { return }; }
+  ! 1:10: `let ... else` after an initializer that ends in } or is a lazy boolean
+fn f() { let A = S { a } else { return }; }
+  ! 1:10: `let ... else` after an initializer that ends in } or is a lazy boolean
+fn f() { x.a::<u8>; }
+  ! 1:19: a field takes no generic arguments
+fn f() { a::<u8>!(); }
+  ! 1:17: generic arguments in the path of a macro
+fn f() { let t: T<(u8) = 1, U> = 0; }
+  ! 1:19: an associated binding needs a plain name before = or :
+macro_rules! m { ($a) => {} }
+  ! 1:19: a macro matcher's $name needs a known fragment specifier
+macro_rules! m { ($($a:thing)*) => {} }
+  ! 1:21: a macro matcher's $name needs a known fragment specifier
+const trait A {}
+  ! 1:7: `const` traits and impls are unstable
+const unsafe impl A for B {}
+  ! 1:7: `const` traits and impls are unstable
+pub impl(self) trait A {}
+  ! 1:9: `impl(...)` restrictions are unstable
+fn f<T: [const] A>() {}
+  ! 1:10: `const` and `[const]` bounds are unstable
+fn f<T: const A>() {}
+  ! 1:15: `const` and `[const]` bounds are unstable
+trait A = B + C;
+  ! 1:11: trait aliases are unstable
+fn f() { g(const |x| x); }
+  ! 1:18: `const` closures are unstable
+fn f() { super let x = 1; }
+  ! 1:16: `super let` is unstable
+unsafe extern "C" { type A; }
+  ! 1:21: extern types are unstable
+const A: f16 = 1.0f16;
+  ! 1:16: the f16 and f128 types are unstable
+fn f() { let S { #[a] .. } = s; }
+  ! 1:26: an attribute on `..`
+fn f<T>() where <T>::Item: A {}
+  ! 1:17: `where <` is reserved
+fn f<'fn>() {}
+  ! 1:6: a lifetime cannot be a keyword
+const A: u8 = ( nested: 1:271: the source nests too deeply
+const A: u8 = { nested: 1:143: the source nests too deeply
+const A: u8 = - nested: 1:526: the source nests too deeply
+const A: u8 = if a {} else  nested: 1:6622: the source nests too deeply
+mod a { nested: 1:3592: the source nests too deeply
+fn f() { nested: 1:4105: the source nests too deeply
+type T = [ nested: 1:522: the source nests too deeply
+fn f() { let ( nested: 1:525: the source nests too deeply
+use a::{ nested: 1:1032: the source nests too deeply
+fn f<T: for nested: 1:3590: the source nests too deeply
+mod m { nested: ok
+[exit 0]

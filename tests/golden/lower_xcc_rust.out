@@ -1,0 +1,8 @@
+(file (inner-attr (path (seg no_std))) (use (use-tree a (use-group (use-tree b) (use-tree c d)))) (fn main (params) (block (let (pat-path (path (seg x))) (bin + 1 (bin * 2 3))) (expr-stmt :semi (macro-expr (path (seg println)) (tt ( "{}" , x > > 1 )))))))
+(file (impl (generics (lt-param 'a) (ty-param T (bounds (bound (path (seg Tr))) (bound 'a)))) (path (seg S (gargs (path (seg T))))) (where (wpred (path (seg T)) (bounds (bound (path (seg Copy)))))) (fn f (params (self-param :mut :ref 'a)) (ret (path (seg Vec (gargs (path (seg Vec (gargs (path (seg T))))))))) (block (expr-stmt (field-expr :call (path (seg self)) a (gargs (path (seg u8)))))))))
+(file (fn f (params) (block (expr-stmt (if (and (let-expr (pat-tstruct (path (seg Some)) (pat-at (path (seg a)) (pat-range :incl (neg-lit 1) (neg-lit 5)))) (path (seg b))) (bin <= (path (seg a)) 3)) (block))) (expr-stmt (match (path (seg x)) (arm :guard (pat-or (pat-struct (path (seg S)) (pat-field y) (pat-rest)) (pat-wild)) (path (seg a)) (block)))) (expr-stmt (block)) (expr-stmt :semi (neg 1)))))
+(file (macro-rules m (mrule (tt ( $ ( $ a : expr ) , * )) (tt { [ $ ( $ a ) , * ] }))) (struct :tuple A (tfield (vis) (path (seg u8)))) (static F (ty-fn (param (path (seg u8))) (ty-never)) (path (seg g))))
+1:17: no rule takes ==
+1:21: a digit that the base of the number does not have
+1:1: a constant or static without a value
+1:10: reserved keyword yield, expected }
