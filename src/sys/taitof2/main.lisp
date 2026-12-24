@@ -13,7 +13,7 @@
   (:number "--frame-hash" *opt-hash* "N" "print a hash of the screen every N frames (default 0: never)"))
 
 (define-state :packages (:dev.audio.ay8910 :dev.audio.ym2610 :sys.taitof2) :variables (*state-version*))
-(define-state-version 1)          ; 0: states without the count of the sound chip's envelopes
+(define-state-version 2)          ; 0: without the count of the sound chip's envelopes, 1: without its ADPCM-B's buffer
 
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3)

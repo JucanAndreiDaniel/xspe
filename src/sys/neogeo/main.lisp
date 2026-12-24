@@ -24,7 +24,7 @@
   (:path "--mrom" *opt-mrom* "FILE" "optional Z80 M1 sound ROM"))
 
 (define-state :packages (:dev.audio.ay8910 :dev.audio.ym2610 :sys.neogeo) :variables (*state-version*))
-(define-state-version 2)          ; 0: states without the sound chip, 1: without the count of its envelopes
+(define-state-version 3)          ; 0: without the sound chip, 1: without its envelopes' count, 2: without its ADPCM-B's buffer
 
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3)

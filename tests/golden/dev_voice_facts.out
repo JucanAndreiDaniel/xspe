@@ -5,10 +5,10 @@
 (SN-NOISE 4): 50 said, 50 counted; amplitude 648 said, level -648 to 648
 (SN-NOISE 6): 50 said, 50 counted; amplitude 648 said, level -648 to 648
 (SN-NOISE 7): 50 said, 50 counted; amplitude 648 said, level -648 to 648
-(AY-TONE 1): 20 said, 20 counted; amplitude 936 said, level -936 to 936
-(AY-TONE 2): 20 said, 20 counted; amplitude 936 said, level -936 to 936
-(AY-TONE 300): 20 said, 20 counted; amplitude 936 said, level -936 to 936
-(AY-TONE 4095): 20 said, 20 counted; amplitude 936 said, level -936 to 936
+(AY-TONE 1): 20 said, 20 counted; amplitude 936 said, level 0 to 936
+(AY-TONE 2): 20 said, 20 counted; amplitude 936 said, level 0 to 936
+(AY-TONE 300): 20 said, 20 counted; amplitude 936 said, level 0 to 936
+(AY-TONE 4095): 20 said, 20 counted; amplitude 936 said, level 0 to 936
 (AY-NOISE 0): 60 said, 60 counted
 (AY-NOISE 1): 60 said, 60 counted
 (AY-NOISE 31): 60 said, 60 counted
