@@ -54,4 +54,6 @@ ok no directory
 ok a directory name of 32 bytes
 ok a directory name of 31 bytes
 ok a path of one name
+elf: loaded segments need 215 MiB (0D610000 bytes), past LV2's 213 MiB: refused (80010004 CELL_ENOMEM)
+ok oversized ELF refused (80010004)
 [exit 0]

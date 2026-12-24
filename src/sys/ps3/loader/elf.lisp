@@ -197,6 +197,19 @@
           (prog-segment-add vaddr last flags)
           (when (= (logand flags elf-spu-read) 0) (spu-bar-segment vaddr last)))))))
 
+(defun elf-segments-bytes (elf)
+  "total 64 KiB page-aligned bytes required by all non-empty PT_LOAD segments of ELF"
+  (declare (type u32 elf))
+  (let ((total 0))
+    (declare (type u64 total))
+    (dotimes (i (guest-ref elf64-ehdr phnum elf) total)
+      (let* ((ph (elf-phdr elf i))
+             (vaddr (guest-ref elf64-phdr vaddr ph))
+             (memsz (guest-ref elf64-phdr memsz ph)))
+        (declare (type u32 ph) (type u64 vaddr memsz))
+        (when (and (= (guest-ref elf64-phdr type ph) pt-load) (/= memsz 0))
+          (setq total (+ total (ash (ash (+ (logand vaddr #xFFFF) memsz #xFFFF) -16) 16))))))))
+
 (defun ldr-load-elf (elf size)
   "load the executable of SIZE bytes at ELF and bind its imports -> 0 or an error"
   (declare (type u32 elf size))
@@ -206,6 +219,14 @@
   (unless (= (guest-ref elf64-ehdr type elf) et-exec)
     (say 1 "elf: type " (hex (guest-ref elf64-ehdr type elf) 4) " is not an executable (TODO PRX)")
     (return-from ldr-load-elf ldr-e-unsupported))
+  (let ((seg-bytes (elf-segments-bytes elf))
+        (limit (arena-size *user-arena*)))
+    (declare (type u64 seg-bytes) (type u32 limit))
+    (when (> seg-bytes limit)
+      (say 0 "elf: loaded segments need " (udec (ash (+ seg-bytes #xFFFFF) -20)) " MiB ("
+           (hex seg-bytes 8) " bytes), past LV2's " (udec (ash limit -20))
+           " MiB: refused (" (hex cell_enomem 8) " CELL_ENOMEM)")
+      (return-from ldr-load-elf ldr-e-space)))
   (let ((r (elf-load-segments elf size)))
     (when (< r 0) (return-from ldr-load-elf r)))
   (elf-bar-segments elf)

@@ -81,3 +81,8 @@
        (game-dir-of "/data/ps3/dev_hdd0/game/ABCDEFGHIJKLMNOPQRSTUVWXYZ01234/USRDIR/EBOOT.BIN")
        "ABCDEFGHIJKLMNOPQRSTUVWXYZ01234")
 (check "a path of one name" (game-dir-of "EBOOT.BIN") nil)
+
+;; an executable whose PT_LOAD segments exceed LV2's 213 MiB user memory budget is refused with 80010004 (#4709)
+(let ((n (make-test-elf #x52000000)))
+  (w64 (+ #x52000000 #x78 40) #x0D600000) ; data PT_LOAD memsz = 214 MiB
+  (check "oversized ELF refused (80010004)" (ldr-load-elf #x52000000 n) ldr-e-space))
