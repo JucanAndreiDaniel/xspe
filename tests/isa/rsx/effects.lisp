@@ -1953,4 +1953,62 @@
 
 (format t "case 17 (#4643: main-memory texture copy invalidates tex-l2, disjoint skips, local->local copy invalidates vertex cache): ok~%")
 
+;;; ---- Case 18: Issue #4676 regressions (NV0039 notifier DMA, unbroken :m2mf scope, no legacy clear-rect) --
+(let* ((st-clr (list
+                '(NV4097_SET_SURFACE_FORMAT #x06060148)
+                '(NV4097_SET_SURFACE_PITCH_A 256)
+                '(NV4097_SET_SURFACE_COLOR_AOFFSET #x1000000)
+                '(NV4097_SET_SURFACE_PITCH_Z 256)
+                '(NV4097_SET_SURFACE_ZETA_OFFSET #x1010000)
+                '(NV4097_SET_SURFACE_COLOR_TARGET 1)
+                '(NV4097_SET_SURFACE_CLIP_HORIZONTAL #x00400000)
+                '(NV4097_SET_SURFACE_CLIP_VERTICAL #x00400000)
+                '(NV4097_SET_SHADER_WINDOW #x1040)
+                '(NV4097_SET_SCISSOR_HORIZONTAL #x00400000)
+                '(NV4097_SET_SCISSOR_VERTICAL #x00400000)
+                '(NV4097_SET_COLOR_CLEAR_VALUE #xFF202040)
+                '(NV4097_CLEAR_SURFACE #xF0)))
+       (st-cpy '((NV0039_SET_OBJECT #x31337303)
+                 (NV0039_SET_CONTEXT_DMA_BUFFER_IN #xFEED0000)
+                 (NV0039_SET_CONTEXT_DMA_BUFFER_OUT #xFEED0001)
+                 (NV0039_OFFSET_IN #x1000000) (NV0039_OFFSET_OUT #x20000)
+                 (NV0039_PITCH_IN 256) (NV0039_PITCH_OUT 256)
+                 (NV0039_LINE_LENGTH_IN 256) (NV0039_LINE_COUNT 64)
+                 (NV0039_FORMAT #x101) (NV0039_BUFFER_NOTIFY 0))))
+  (multiple-value-bind (all ctx reps)
+      (rsx-plan-stages (list st-clr st-cpy) :complete-context t)
+    (declare (ignore ctx reps))
+    (let ((p-clr (pos-of 'NV4097_CLEAR_SURFACE all))
+          (p-not-dma (pos-of 'NV0039_SET_CONTEXT_DMA_NOTIFIES all))
+          (p-wfi (pos-of 'NV4097_WAIT_FOR_IDLE all))
+          (p-off (pos-of 'NV0039_OFFSET_IN all))
+          (p-buf (pos-of 'NV0039_BUFFER_NOTIFY all)))
+      (check "CLEAR_SURFACE synthesizes no legacy 0x1D98/0x1D9C clear-rect methods"
+             (and (null (pos-of 'NV4097_SET_CLEAR_RECT_HORIZONTAL all))
+                  (null (pos-of 'NV4097_SET_CLEAR_RECT_VERTICAL all))))
+      (check "NV0039 copy synthesizes NV0039_SET_CONTEXT_DMA_NOTIFIES #x66604200 before OFFSET_IN"
+             (and p-not-dma p-off (< p-not-dma p-off)
+                  (equal (nth p-not-dma all) '(NV0039_SET_CONTEXT_DMA_NOTIFIES #x66604200))))
+      (check "NV4097_WAIT_FOR_IDLE is hoisted before NV0039_OFFSET_IN (outside :m2mf scope)"
+             (and p-clr p-wfi p-off p-buf (< p-clr p-wfi p-off p-buf)))
+      (check "clear + copy plan verifies :ok" (eq (car (rsx-verify-order all :check-known t)) :ok))
+      (let* ((no-not (remove 'NV0039_SET_CONTEXT_DMA_NOTIFIES all :key #'cmd-item-head :test #'sym=))
+             (ver-no-not (rsx-verify-order no-not :check-known t))
+             (split-m2mf (append (subseq all 0 (1+ p-off))
+                                 '((NV4097_WAIT_FOR_IDLE 0))
+                                 (subseq all (1+ p-off))))
+             (ver-split (rsx-verify-order split-m2mf :check-known t)))
+        (check "verifier rejects NV0039_BUFFER_NOTIFY without NV0039_SET_CONTEXT_DMA_NOTIFIES"
+               (and (eq (car ver-no-not) :error)
+                    (some (lambda (v) (and (eq (third v) :unknown-state)
+                                           (eq (fourth v) :dma-0039-notifies)))
+                          (second ver-no-not))))
+        (check "verifier rejects NV4097_WAIT_FOR_IDLE inside :m2mf scope"
+               (and (eq (car ver-split) :error)
+                    (some (lambda (v) (and (eq (third v) :forbidden-in-scope)
+                                           (eq (fourth v) :m2mf)))
+                          (second ver-split))))))))
+
+(format t "case 18 (#4676: NV0039 notifier DMA, unbroken :m2mf scope, no legacy clear-rect): ok~%")
+
 (format t "rsx_effects: ok~%")

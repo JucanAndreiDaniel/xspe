@@ -211,8 +211,21 @@
   (define-cmd-cache :rsx :rop-depth    :memory (:depth-mem)             :kind :write)
 
   (defun rsx-register-effect (name &rest props)
-    "Validate NAME exists in *RSX-METHODS* and register its effects in core's :rsx command ISA."
+    "Validate NAME exists in *RSX-METHODS* and register its effects in core's :rsx command ISA.
+     Every method outside the NV0039 :m2mf transfer scope forbids :m2mf so subchannel switches
+     cannot split NV0039_OFFSET_IN..NV0039_BUFFER_NOTIFY on real NV47 hardware (#4676)."
     (rsx-find-method name)
+    (let* ((opens (getf props :opens))
+           (closes (getf props :closes))
+           (inside (getf props :inside))
+           (forbids (getf props :forbids))
+           (forbids-list (if (listp forbids) forbids (list forbids))))
+      (when (and (not (eq opens :m2mf))
+                 (not (eq closes :m2mf))
+                 (not (eq inside :m2mf))
+                 (not (member :m2mf forbids-list)))
+        (setq props (copy-list props))
+        (setf (getf props :forbids) (append forbids-list '(:m2mf)))))
     (apply #'core::register-cmd-effect :rsx name props))
 
   ;; 0. Explicitly declared hardware no-ops (known to have no state/memory/cache effect)
@@ -436,7 +449,7 @@
           :cache-flushes (getf b :cache-flushes)
           :cache-invalidates (getf b :cache-invalidates)
           :drains (getf b :drains)
-          :forbids '(:batch)
+          :forbids '(:batch :m2mf)
           :cost (rsx-clock-cost (getf b :cost-class))
           :barrier-args (or (getf b :barrier-args) '(0))
           :barrier-p (and (getf b :barrier-p) t)
@@ -478,9 +491,10 @@
     :queue :3d :reads '(:object-3d) :writes '(:clear-rect-v) :forbids '(:batch) :cost 1 :initial '(0) :role-rank 48)
   (rsx-register-effect 'NV4097_CLEAR_SURFACE
     :queue :3d
+    ;; Real NV47/RSX clips clears by scissor and surface clip alone; 0x1D98/0x1D9C do not exist on NV40/NV47
+    ;; (envytools nv30-40_3d.xml, [PSL1GHT], #4676). Legacy clear-rect writes are bound dynamically when present.
     :reads '(:object-3d :surface-format :surface-target
-             :surface-clip-h :surface-clip-v :scissor-h :scissor-v
-             :clear-rect-h :clear-rect-v)
+             :surface-clip-h :surface-clip-v :scissor-h :scissor-v)
     :mem-writes '(:color-mem) :cache-dirties '(:rop-color)
     :forbids '(:batch) :cost 4 :role-rank 56)
 
@@ -524,23 +538,29 @@
     :cache-reads '(:vertex-cache :fp-cache) :cache-dirties '(:rop-color) :inside :batch :cost 2 :role-rank 70)
 
   ;; 9. NV0039 memory-to-memory DMA engine
+  ;; NV0039_OFFSET_IN..NV0039_BUFFER_NOTIFY form an unbroken :m2mf scope on subchannel 1; switching to a
+  ;; subchannel-0 NV4097 barrier (WAIT_FOR_IDLE) inside :m2mf faults real NV47 hardware with 12F4=0109 (#4676).
   (rsx-register-effect 'NV0039_SET_OBJECT
-    :queue :dma :writes '(:object-0039) :forbids '(:batch) :cost 1 :initial '(#x31337303) :role-rank 6)
+    :queue :dma :writes '(:object-0039) :forbids '(:batch :m2mf) :cost 1 :initial '(#x31337303) :role-rank 6)
   (rsx-register-effect 'NV0039_SET_CONTEXT_DMA_NOTIFIES
-    :queue :dma :reads '(:object-0039) :writes '(:dma-0039-notifies) :forbids '(:batch) :cost 2 :role-rank 12)
+    :queue :dma :reads '(:object-0039) :writes '(:dma-0039-notifies) :forbids '(:batch :m2mf) :cost 2
+    :initial '(#x66604200) :role-rank 12)
   (rsx-register-effect 'NV0039_SET_CONTEXT_DMA_BUFFER_IN
-    :queue :dma :reads '(:object-0039) :writes '(:dma-0039-in) :forbids '(:batch) :cost 2 :role-rank 12)
+    :queue :dma :reads '(:object-0039) :writes '(:dma-0039-in) :forbids '(:batch :m2mf) :cost 2 :role-rank 12)
   (rsx-register-effect 'NV0039_SET_CONTEXT_DMA_BUFFER_OUT
-    :queue :dma :reads '(:object-0039) :writes '(:dma-0039-out) :forbids '(:batch) :cost 2 :role-rank 12)
-  (dolist (m '(NV0039_OFFSET_IN NV0039_OFFSET_OUT NV0039_PITCH_IN NV0039_PITCH_OUT
+    :queue :dma :reads '(:object-0039) :writes '(:dma-0039-out) :forbids '(:batch :m2mf) :cost 2 :role-rank 12)
+  (rsx-register-effect 'NV0039_OFFSET_IN
+    :queue :dma :reads '(:object-0039 :dma-0039-in :dma-0039-out) :writes '(:dma-0039-off-in)
+    :opens :m2mf :forbids '(:batch) :cost 1 :role-rank 50)
+  (dolist (m '(NV0039_OFFSET_OUT NV0039_PITCH_IN NV0039_PITCH_OUT
                NV0039_LINE_LENGTH_IN NV0039_LINE_COUNT NV0039_FORMAT))
     (rsx-register-effect m
       :queue :dma :reads '(:object-0039 :dma-0039-in :dma-0039-out) :writes '(:dma-0039-cfg)
-      :forbids '(:batch) :cost 1 :role-rank 50))
+      :inside :m2mf :forbids '(:batch) :cost 1 :role-rank 52))
   (rsx-register-effect 'NV0039_BUFFER_NOTIFY
-    :queue :dma :reads '(:object-0039 :dma-0039-in :dma-0039-out :dma-0039-cfg)
+    :queue :dma :reads '(:object-0039 :dma-0039-notifies :dma-0039-in :dma-0039-out :dma-0039-off-in)
     :mem-reads '(:color-mem) :mem-writes '(:host-mem)
-    :forbids '(:batch) :cost 3 :role-rank 58)
+    :closes :m2mf :forbids '(:batch) :cost 3 :role-rank 58)
 
   ;; 10. NV3062 / NV309E / NV308A / NV3089 2D surface & CPU-to-VRAM upload / blit engines
   (rsx-register-effect 'NV3062_SET_OBJECT
@@ -851,7 +871,7 @@
      (if (null surf-clip-v) 'NV4097_SET_SURFACE_CLIP_VERTICAL 'NV4097_SET_SURFACE_PITCH_Z)))
 
   (defparameter *rsx-write-only-state-resources*
-    '(:batch-topology :dma-0039-notifies
+    '(:batch-topology :dma-0039-cfg
       :object-3062 :object-309e :object-308a :object-3089)
     "RSX state resources written by methods whose consumer is implicit or optional.")
 
@@ -867,7 +887,7 @@
         (dolist (r (core::ces-reads spec)) (setf (gethash r read) t)))
       (dolist (r (append *rsx-optional-raster-state-resources*
                          *rsx-write-only-state-resources*
-                         '(:clear-color :clear-zstencil :vp-consts :vtx-attr
+                         '(:clear-color :clear-zstencil :clear-rect-h :clear-rect-v :vp-consts :vtx-attr
                            :tex-0 :tex-1 :tex-2 :tex-3 :tex-4 :tex-5 :tex-6 :tex-7
                            :tex-8 :tex-9 :tex-10 :tex-11 :tex-12 :tex-13 :tex-14 :tex-15
                            :vtex-0 :vtex-1 :vtex-2 :vtex-3)))
@@ -933,6 +953,7 @@
            (n-off-in 0) (only-off-in nil)
            (n-draws 0) (only-vtx-attr nil) (only-surf-a nil) (n-surf-a 0)
            (stage-opt-reads nil)
+           (stage-clear-rect-reads nil)
            (pre-draw-tex-units nil)
            (mid-tex-units nil)
            (mid-vtex-units nil)
@@ -956,6 +977,10 @@
                  (incf n-off-in) (when (integerp (first a)) (setq only-off-in (first a))))
                 ((string= nm "NV4097_SET_SURFACE_COLOR_AOFFSET")
                  (incf n-surf-a) (when (integerp (first a)) (setq only-surf-a (first a))))
+                ((and (not verify-p) (string= nm "NV4097_SET_CLEAR_RECT_HORIZONTAL"))
+                 (pushnew :clear-rect-h stage-clear-rect-reads))
+                ((and (not verify-p) (string= nm "NV4097_SET_CLEAR_RECT_VERTICAL"))
+                 (pushnew :clear-rect-v stage-clear-rect-reads))
                 ((and (not verify-p) (search "SET_VERTEX_TEXTURE_" nm))
                  (let* ((u (logand (or idx 0) 3))
                         (uk (rsx-vtex-unit-key u)))
@@ -1280,17 +1305,20 @@
                        (when (eq (rsx-range-overlap-state ze c) :unknown)
                          (dolist (f (rsx-range-unknown-facts :surface-zeta ze 'NV4097_SET_SURFACE_ZETA_OFFSET z-sz-w :surface-color c c-off-w c-sz-w))
                            (pushnew f assumptions :test #'equal)))))
-                   (if (and (not (cmd-tagged-p it)) (or alias-z-drawn alias-c-drawn alias-tex alias-copy-mrs))
+                   (if (and (not (cmd-tagged-p it))
+                            (or alias-z-drawn alias-c-drawn alias-tex alias-copy-mrs stage-clear-rect-reads))
                        (let* ((eff (core::cmd-resolve-item isa it :errorp (not verify-p)))
+                              (rds (copy-list (getf eff :reads)))
                               (mr (copy-list (getf eff :mem-reads)))
                               (mw (copy-list (getf eff :mem-writes))))
+                         (dolist (r stage-clear-rect-reads) (pushnew r rds))
                          (when alias-z-drawn (pushnew :depth-mem mw))
                          (when alias-z-dirty (pushnew :depth-mem mr))
                          (when alias-c-drawn (pushnew :color-mem mw))
                          (when alias-c-dirty (pushnew :color-mem mr))
                          (when alias-tex (pushnew :sampled-mem mw))
                          (dolist (d alias-copy-mrs) (pushnew d mw))
-                         (push (cmd-tagged it :mem-reads mr :mem-writes mw) out))
+                         (push (cmd-tagged it :reads rds :mem-reads mr :mem-writes mw) out))
                        (push it out))
                    (when (and (not verify-p) insert-barriers)
                      (when alias-z-dirty (setq dirty-depth nil stage-dirty-depth nil))

@@ -10,5 +10,6 @@ issue #4515 core regressions (multi-writer fresh counter, per-resource ignore-un
 issue #4547 core regressions (:cache-uses coherent write-back cache reads): ok
 issue #4563 core regressions (synthesized barrier initial state): ok
 issue #4603 core regressions (cyclic dependencies go through cmdplan-refuse): ok
+issue #4676 core regressions (two distinct scopes in one stage stay acyclic): ok
 core_cmdplan: ok
 [exit 0]

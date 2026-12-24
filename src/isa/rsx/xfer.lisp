@@ -59,7 +59,8 @@
         (mem-write 8 (wrap 32 (+ dst b)) (mem-read 8 (wrap 32 (+ src b))))))))
 
 (defmethod-rsx NV0039_BUFFER_NOTIFY #x2328 (value)
-  "copy LINE_COUNT lines of LINE_LENGTH_IN elements with FORMAT strides, optionally notifying"
+  "copy LINE_COUNT lines of LINE_LENGTH_IN elements with FORMAT strides, writing the completion notifier"
+  (declare (ignore value))
   (let* ((in (rsx-address rsx (mreg NV0039_SET_CONTEXT_DMA_BUFFER_IN) (mreg NV0039_OFFSET_IN)))
          (out (rsx-address rsx (mreg NV0039_SET_CONTEXT_DMA_BUFFER_OUT) (mreg NV0039_OFFSET_OUT)))
          (pitch-in (sext 32 (mreg NV0039_PITCH_IN)))
@@ -100,8 +101,9 @@
             (dotimes (b length)
               (mem-write 8 (wrap 32 (+ dst (* b out-inc))) (mem-read 8 (wrap 32 (+ src (* b in-inc)))))))))
     (rsx-xfer-rect-event rsx +rsx-event-write+ dst-lo dst-stride dst-row dst-rows)
-    (when (/= value 0)
-      (rsx-dma-notify rsx (mreg NV0039_SET_CONTEXT_DMA_NOTIFIES)))
+    ;; On NV04..NV47, NV0039_BUFFER_NOTIFY writes a 16-byte completion notifier even for value=0
+    ;; (WRITE_ONLY; value=1 is WRITE_THEN_AWAKEN; [ENVYTOOLS] docs/hw/graph/intro.rst, nouveau_bo0039.c).
+    (rsx-dma-notify rsx (mreg NV0039_SET_CONTEXT_DMA_NOTIFIES))
     (let ((lcnt64 lcnt) (len64 length))
       (declare (type u64 lcnt64 len64))
       (rsx-stream-note-xfer rsx in out (* lcnt64 len64)))

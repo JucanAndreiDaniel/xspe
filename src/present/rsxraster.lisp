@@ -378,12 +378,12 @@
     (min 255 (the u32 (truncate (+ (* c 255.0) 0.5))))))
 
 (defun rsxr-ref-clear (mask)
-  "Execute NV4097_CLEAR_SURFACE on reference VRAM."
+  "Execute NV4097_CLEAR_SURFACE on reference VRAM (clipped by scissor and surface clip, matching real NV47)."
   (declare (type u32 mask))
-  (let* ((x0 *rsxr-ref-clr-x*)
-         (y0 *rsxr-ref-clr-y*)
-         (x1 (min *rsxr-ref-clip-w* (+ x0 *rsxr-ref-clr-w*)))
-         (y1 (min *rsxr-ref-clip-h* (+ y0 *rsxr-ref-clr-h*)))
+  (let* ((x0 *rsxr-ref-sc-x*)
+         (y0 *rsxr-ref-sc-y*)
+         (x1 (min *rsxr-ref-clip-w* (+ x0 *rsxr-ref-sc-w*)))
+         (y1 (min *rsxr-ref-clip-h* (+ y0 *rsxr-ref-sc-h*)))
          (col-mask (logand mask #xF0))
          (z-mask (logand mask 1))
          (s-mask (logand mask 2))

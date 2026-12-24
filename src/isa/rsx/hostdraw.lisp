@@ -803,7 +803,7 @@
   (if (= (rsx-hd-surf-dims-valid-p) 0)
       (progn (rsx-hd-refuse +rsx-hd-err-surf-dim+) pos)
       (let* ((need-wait (rsx-hd-clear-needs-wait-p))
-             (needed (+ 38 (* 2 need-wait))))
+             (needed (+ 34 (* 2 need-wait))))
         (declare (type u32 need-wait needed))
         (if (or (> pos +rsx-hd-buf-cap+) (> needed (- +rsx-hd-buf-cap+ pos)))
             (progn (rsx-hd-refuse +rsx-hd-err-buf-overflow+) pos)
@@ -816,6 +816,7 @@
                                   (rsx-word NV4097_SET_SURFACE_CLIP_VERTICAL :y 0 :h 64))
                                  (NV4097_CLEAR_SURFACE #xF0)
                                  (NV0039_SET_OBJECT #x31337303)
+                                 (NV0039_SET_CONTEXT_DMA_NOTIFIES #x66604200)
                                  (NV0039_SET_CONTEXT_DMA_BUFFER_IN (rsx-dma-for-space :gddr3))
                                  (NV0039_SET_CONTEXT_DMA_BUFFER_OUT (rsx-dma-for-space :xdr))
                                  (NV0039_OFFSET_IN 0 0 256 256 256 64
@@ -829,12 +830,8 @@
                  (rsx-hd-m1 buf pos NV4097_SET_COLOR_CLEAR_VALUE *rsx-hd-clear-color*))
                 ((NV4097_SET_ZSTENCIL_CLEAR_VALUE #xFFFFFF00)
                  (rsx-hd-m1 buf pos NV4097_SET_ZSTENCIL_CLEAR_VALUE *rsx-hd-clear-zstencil*))
-                ((NV4097_SET_CLEAR_RECT_HORIZONTAL (rsx-word NV4097_SET_CLEAR_RECT_HORIZONTAL :x 0 :w 64))
-                 (rsx-hd-m1 buf pos NV4097_SET_CLEAR_RECT_HORIZONTAL
-                            (rsx-word NV4097_SET_CLEAR_RECT_HORIZONTAL :x 0 :w *rsx-hd-surf-w*)))
-                ((NV4097_SET_CLEAR_RECT_VERTICAL (rsx-word NV4097_SET_CLEAR_RECT_VERTICAL :y 0 :h 64))
-                 (rsx-hd-m1 buf pos NV4097_SET_CLEAR_RECT_VERTICAL
-                            (rsx-word NV4097_SET_CLEAR_RECT_VERTICAL :y 0 :h *rsx-hd-surf-h*)))
+                ;; Real NV47/RSX clips CLEAR_SURFACE by scissor (0x08C0/0x08C4) and surface clip alone;
+                ;; 0x1D98/0x1D9C do not exist in NV40/NV47 (envytools nv30-40_3d.xml, [PSL1GHT]) and fault PGRAPH (#4676).
                 ((NV4097_CLEAR_SURFACE #xF3)
                  (rsx-hd-m1 buf pos NV4097_CLEAR_SURFACE *rsx-hd-clear-mask*)))
               (when (/= (logand *rsx-hd-clear-mask* #xF0) 0)
@@ -917,6 +914,7 @@
                                  (rsx-word NV4097_SET_SURFACE_CLIP_VERTICAL :y 0 :h 64))
                                 (NV4097_CLEAR_SURFACE #xF3))
                                ((NV0039_SET_OBJECT #x31337303)
+                                (NV0039_SET_CONTEXT_DMA_NOTIFIES #x66604200)
                                 (NV0039_SET_CONTEXT_DMA_BUFFER_IN (rsx-dma-for-space :gddr3))
                                 (NV0039_SET_CONTEXT_DMA_BUFFER_OUT (rsx-dma-for-space :xdr))
                                 (NV0039_OFFSET_IN 0 0 256 256 256 64
@@ -1113,7 +1111,7 @@
    RSX-PLAN-ORDER with ROP-color flush synthesized automatically) -> new POS."
   (declare (type (simple-array u32 (4096)) buf)
            (type u32 pos src-dma dst-dma src-off dst-off src-pitch dst-pitch line-bytes lines))
-  (if (or (> pos +rsx-hd-buf-cap+) (> 18 (- +rsx-hd-buf-cap+ pos)))
+  (if (or (> pos +rsx-hd-buf-cap+) (> 20 (- +rsx-hd-buf-cap+ pos)))
       (progn (rsx-hd-refuse +rsx-hd-err-buf-overflow+) pos)
       (progn
         (rsx-hd-planned :copy buf pos
@@ -1126,10 +1124,16 @@
              :barrier-guards (("NV4097_WAIT_FOR_IDLE" t (rsx-hd-on-wait-idle))))
           ((NV0039_SET_OBJECT #x31337303)
            (rsx-hd-m1 buf pos NV0039_SET_OBJECT #x31337303))
+          ;; Real NV04..NV47 M2MF always writes a 16-byte completion notifier on BUFFER_NOTIFY even for
+          ;; value=0 (WRITE_ONLY; envytools docs/hw/graph/intro.rst, nouveau_bo0039.c, ps3vram.c, #4676).
+          ((NV0039_SET_CONTEXT_DMA_NOTIFIES #x66604200)
+           (rsx-hd-m1 buf pos NV0039_SET_CONTEXT_DMA_NOTIFIES #x66604200))
           ((NV0039_SET_CONTEXT_DMA_BUFFER_IN (rsx-dma-for-space :gddr3))
            (rsx-hd-m1 buf pos NV0039_SET_CONTEXT_DMA_BUFFER_IN src-dma))
           ((NV0039_SET_CONTEXT_DMA_BUFFER_OUT (rsx-dma-for-space :xdr))
            (rsx-hd-m1 buf pos NV0039_SET_CONTEXT_DMA_BUFFER_OUT dst-dma))
+          ;; Emit OFFSET_IN..FORMAT then BUFFER_NOTIFY inside the unbroken :m2mf scope (the planner places
+          ;; NV4097_WAIT_FOR_IDLE ahead of NV0039_OFFSET_IN because NV4097 barriers forbid :m2mf; #4676).
           ((NV0039_OFFSET_IN 0)
            (rsx-hd-mn buf pos NV0039_OFFSET_IN 0 src-off dst-off src-pitch dst-pitch line-bytes lines
                       (rsx-word NV0039_FORMAT :in-stride 1 :out-stride 1)))

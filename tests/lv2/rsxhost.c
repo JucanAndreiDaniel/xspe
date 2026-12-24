@@ -12,6 +12,50 @@ enum { RSXHOST_VTX_IO = 0x10000u, RSXHOST_RB_IO = 0x20000u };
 
 static uint32_t cmd_buf[4096];
 
+/* Submit a list normally, or method-by-method when built with -DDRAW_EACH=1 (same pattern as tests/lv2/draw.c). */
+static int64_t submit_step(const uint32_t *words, uint32_t n, const struct rsx_item *items, uint32_t items_n)
+{
+#if DRAW_EACH
+	enum { PAUSE_US = 3000 };
+	uint32_t i, k, m;
+	(void)n;
+	for (i = 0; i < items_n; i += m) {
+		int64_t r;
+		uint32_t length = items[i].n;
+		m = 1;
+		if (!strcmp(items[i].name, "NV4097_SET_BEGIN_END"))
+			do
+				length += items[i + m].n;
+			while (i + ++m < items_n && strcmp(items[i + m - 1].name, "NV4097_SET_BEGIN_END"));
+		else if (!strcmp(items[i].name, "NV0039_OFFSET_IN"))
+			while (i + m < items_n && strcmp(items[i + m - 1].name, "NV0039_BUFFER_NOTIFY"))
+				length += items[i + m++].n;
+		lv2_puts("each: TRYING ");
+		lv2_puts(items[i].name);
+		for (k = 1; k < items[i].n && k < 5; k++) {
+			lv2_putc(' ');
+			CTIL_N(host_write_hex)(words[items[i].at + k], 8);
+		}
+		lv2_putc('\n');
+		r = lv2rsx_host_submit(words + items[i].at, length);
+		LV2_SC(sys_timer_usleep, PAUSE_US);
+		if (r == 0 && !info_changed(1))
+			continue;
+		lv2_puts(r ? "each: NOT TAKEN: " : "each: THE DRIVER SAYS SOMETHING AFTER ");
+		lv2_puts(items[i].name);
+		lv2_putc('\n');
+		info_changed(1);
+		info_events();
+		return r ? r : -1;
+	}
+	return 0;
+#else
+	(void)items;
+	(void)items_n;
+	return lv2rsx_host_submit(words, n);
+#endif
+}
+
 static int check_clear(const volatile uint32_t *rb)
 {
 	uint32_t i, wrong = 0;
@@ -104,7 +148,7 @@ void CTIL_N(main)(void)
 		memcpy(cmd_buf, rsxhost_clear_copy, RSXHOST_CLEAR_N * 4u);
 		cmd_buf[RSXHOST_CLEAR_DST_IDX] = io_off + RSXHOST_RB_IO;
 		step("STEP 2: HOST CLEAR AND COPY");
-		r = lv2rsx_host_submit(cmd_buf, RSXHOST_CLEAR_N);
+		r = submit_step(cmd_buf, RSXHOST_CLEAR_N, rsxhost_clear_copy_items, RSXHOST_CLEAR_COPY_ITEMS_N);
 		done(r);
 		CHECK(r == 0, r);
 		if (r == 0)
@@ -120,7 +164,7 @@ void CTIL_N(main)(void)
 		cmd_buf[RSXHOST_DRAW_VA0_IDX] = 0x80000000u | (io_off + RSXHOST_VTX_IO);
 		cmd_buf[RSXHOST_DRAW_DST_IDX] = io_off + RSXHOST_RB_IO;
 		step("STEP 3: HOST TRIANGLE AND COPY");
-		r = lv2rsx_host_submit(cmd_buf, RSXHOST_DRAW_N);
+		r = submit_step(cmd_buf, RSXHOST_DRAW_N, rsxhost_draw_copy_items, RSXHOST_DRAW_COPY_ITEMS_N);
 		done(r);
 		CHECK(r == 0, r);
 		if (r == 0)

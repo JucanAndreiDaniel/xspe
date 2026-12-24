@@ -1,7 +1,7 @@
 rsx effects: 231 commands, 5 caches, reg-reads ok
 case 2 (drawcode fresh init + scrambled tri): 97 cmds, 74 synthesized, live draws=1 ok
 case 2b (3-vertex immediate tri): winding preserved, live count=3 ok
-case 3 (c99189e82 draw -> NV0039 copy): auto flush inserted, 114 cmds across 2 stages ok
+case 3 (c99189e82 draw -> NV0039 copy): auto flush inserted, 113 cmds across 2 stages ok
 case 4 (texturecode/screencode): surgical INVALIDATE_L2 (60 clk) before BEGIN ok
 case 5 (pathcode vtx/idx/vp-const/blend/depth): INVALIDATE_VERTEX_CACHE_FILE (40 clk) ok
 case 6 (pathcode FP constant patch): auto WAIT_FOR_IDLE + auto SET_SHADER_PROGRAM reload ok
@@ -16,5 +16,6 @@ case 14 (#4563: uncached :sampled-mem WAR, non-integer size reset, post-flip cac
 case 15 (#4577: caller wait copy WAR, non-integer depth/stencil/blend, wait+clear, assumptions, stage-local sampled-tex): ok
 case 16 (#4603: bounded copied-in-local on WAIT_FOR_IDLE, cyclic batch wait refuses): ok
 case 17 (#4643: main-memory texture copy invalidates tex-l2, disjoint skips, local->local copy invalidates vertex cache): ok
+case 18 (#4676: NV0039 notifier DMA, unbroken :m2mf scope, no legacy clear-rect): ok
 rsx_effects: ok
 [exit 0]

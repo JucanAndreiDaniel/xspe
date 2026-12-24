@@ -411,4 +411,30 @@
               (search "cyclic command dependencies" (second res)))))
 (format t "issue #4603 core regressions (cyclic dependencies go through cmdplan-refuse): ok~%")
 
+;; 13. Issue #4676 core regression: two distinct mutually-forbidding scopes (:xfer and :sc2) in one stage
+;;     where :xfer's closer feeds an op inside :sc2 must order without spurious cross-scope cycles.
+(define-cmd-effects :test-dev
+  (DEV_XFER_OPEN  :queue :dma :reads (:dma) :writes (:xfer-a) :opens :xfer :forbids (:sc2) :cost 1 :role-rank 50)
+  (DEV_XFER_CFG   :queue :dma :reads (:dma) :writes (:xfer-b) :inside :xfer :forbids (:sc2) :cost 1 :role-rank 52)
+  (DEV_XFER_GO    :queue :dma :reads (:dma :xfer-a :xfer-b) :mem-writes (:c-mem) :closes :xfer :forbids (:sc2) :cost 2 :role-rank 58)
+  (DEV_SC2_OPEN   :queue :gfx :reads (:obj) :opens :sc2 :forbids (:xfer) :cost 1 :role-rank 60)
+  (DEV_SC2_BODY   :queue :gfx :reads (:obj :dma) :mem-reads (:c-mem) :inside :sc2 :forbids (:xfer) :cost 2 :role-rank 70)
+  (DEV_SC2_CLOSE  :queue :gfx :reads (:obj) :closes :sc2 :forbids (:xfer) :cost 1 :role-rank 80))
+(let* ((items (list '(DEV_XFER_OPEN 0) '(DEV_XFER_CFG 1) '(DEV_XFER_GO 0)
+                    '(DEV_SC2_OPEN 1) '(DEV_SC2_BODY 1) '(DEV_SC2_CLOSE 0))))
+  (multiple-value-bind (ord ctx rep)
+      (cmdplan-solve :test-dev items :complete-context t)
+    (declare (ignore ctx rep))
+    (let ((p-xo (pos-of 'DEV_XFER_OPEN ord))
+          (p-xc (pos-of 'DEV_XFER_CFG ord))
+          (p-xg (pos-of 'DEV_XFER_GO ord))
+          (p-so (pos-of 'DEV_SC2_OPEN ord))
+          (p-sb (pos-of 'DEV_SC2_BODY ord))
+          (p-sc (pos-of 'DEV_SC2_CLOSE ord)))
+      (check "two mutually-forbidding scopes in one stage stay strictly disjoint and preserve :xfer < :sc2"
+             (and p-xo p-xc p-xg p-so p-sb p-sc
+                  (< p-xo p-xc p-xg p-so p-sb p-sc)
+                  (eq (car (cmdplan-verify :test-dev ord)) :ok))))))
+(format t "issue #4676 core regressions (two distinct scopes in one stage stay acyclic): ok~%")
+
 (format t "core_cmdplan: ok~%")

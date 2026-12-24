@@ -1,2 +1,2 @@
 rsx hostdraw: refused surface dimension outside 1..4095
-hostdraw words: init 98 clear 38 draw 136 copy 18 clear2 40 rtt 138 ref 0 err 4
+hostdraw words: init 98 clear 34 draw 136 copy 20 clear2 36 rtt 138 ref 0 err 4

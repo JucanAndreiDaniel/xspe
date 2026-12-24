@@ -23,12 +23,30 @@
 (defun rsxhost-find (words tag)
   (or (position tag words) (error "rsxhostcode: tag 0x~8,'0X not found" tag)))
 
+(defun rsxhost-items (name words)
+  (format t "static const struct rsx_item ~A_items[] = {~%" name)
+  (let ((i 0) (len (length words)) (nitems 0))
+    (loop while (< i len) do
+      (let* ((hdr (nth i words))
+             (cnt (ldb (byte 11 18) hdr))
+             (addr (ldb (byte 16 0) hdr))
+             (n (1+ cnt))
+             (mname (isa.rsx::rsx-method-name-at addr))
+             (label (cond ((consp mname) (format nil "~A ~D" (first mname) (second mname)))
+                          ((symbolp mname) (symbol-name mname))
+                          (t (format nil "0x~4,'0X" addr)))))
+        (format t "{ \"~A\", ~D, ~D },~%" label i n)
+        (incf i n)
+        (incf nitems)))
+    (format t "};~%#define ~A_ITEMS_N ~Du~%" (string-upcase name) nitems)))
+
 (let ((buf (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0)))
   ;; Step 1: exact RSX-HD-EMIT-INIT word stream
   (isa.rsx:rsx-hd-reset-hw)
   (let* ((n-init (isa.rsx:rsx-hd-emit-init buf 0 #xFEED0000 #xFEED0001))
          (init-words (rsxhost-slice buf n-init)))
     (draw-c "rsxhost_init" init-words)
+    (rsxhost-items "rsxhost_init" init-words)
     (format t "#define RSXHOST_INIT_N ~Du~%" n-init))
 
   ;; Step 2: exact RSX-HD-EMIT-CLEAR + RSX-HD-EMIT-COPY
@@ -49,6 +67,7 @@
                                        *rsxhost-pitch* *rsxhost-size*))
          (cc-words (rsxhost-slice buf n2)))
     (draw-c "rsxhost_clear_copy" cc-words)
+    (rsxhost-items "rsxhost_clear_copy" cc-words)
     (format t "#define RSXHOST_CLEAR_N ~Du~%" n2)
     (format t "#define RSXHOST_CLEAR_DST_IDX ~Du~%" (rsxhost-find cc-words *rsxhost-dst-tag*)))
 
@@ -88,6 +107,7 @@
                                            *rsxhost-pitch* *rsxhost-size*))
              (dc-words (rsxhost-slice buf d2)))
         (draw-c "rsxhost_draw_copy" dc-words)
+        (rsxhost-items "rsxhost_draw_copy" dc-words)
         (format t "#define RSXHOST_DRAW_N ~Du~%" d2)
         (format t "#define RSXHOST_DRAW_VA0_IDX ~Du~%" (rsxhost-find dc-words *rsxhost-va0-tag*))
         (format t "#define RSXHOST_DRAW_DST_IDX ~Du~%" (rsxhost-find dc-words *rsxhost-dst-tag*)))))
