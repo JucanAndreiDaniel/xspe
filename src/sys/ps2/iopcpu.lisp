@@ -181,6 +181,13 @@
     (t (iop-map-write32 va v)))
   nil)
 
+;; the bus of the processor that runs. An EE's word is a fetch too: VU0's program that a VCALLMS started runs before it (vu.lisp)
+(defbusmap running-cpu (:order :le :sizes (8 16 32 64 128) :aligned t :open 0 :for ((isa.mips::mips-bus)))
+  (iop      0 #x100000000 :when (= *iop-bus* 1) :sizes (8 16 32) :map iop-map)
+  (ee-words 0 #x100000000 :sizes (32) :map ee
+            :before-read (when (logbitp 0 (aref (mips-cop2c *ee*) 29)) (vu0-callms-pending)))
+  (ee       0 #x100000000 :map ee))
+
 ;;; ---- the interrupt controller and the other registers ------------------------------------------
 
 (defun iop-intc-update ()

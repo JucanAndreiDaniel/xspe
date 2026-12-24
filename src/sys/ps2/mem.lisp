@@ -161,45 +161,9 @@
 
 ;;; ---- the bus (src/isa/mips/state.lisp, "A machine's bus") -------------------------------------
 
-;; 1 while the IOP's R3000A runs (iopcpu.lisp): the bus is then its memory map
+;; 1 while the IOP's R3000A runs: the bus is then its memory map (iopcpu.lisp, RUNNING-CPU)
 (declaim (type (unsigned-byte 8) *iop-bus*))
 (defparameter *iop-bus* 0)
-
-;;; BY HAND (#1259): two CPUs reach their maps by the same names. Wanted: each CPU of a machine has its own bus.
-(defmacro define-ee-bus (n)
-  (let ((read (intern (format nil "MIPS-BUS-READ~D" n) :isa.mips))
-        (write (intern (format nil "MIPS-BUS-WRITE~D" n) :isa.mips))
-        (ee-read (intern (format nil "EE-READ~D" n) :sys.ps2)) (ee-write (intern (format nil "EE-WRITE~D" n) :sys.ps2)))
-    `(progn
-       (defun ,read (va)
-         (declare (type (unsigned-byte 32) va))
-         ,(if (<= n 32)
-              `(if (= *iop-bus* 1)
-                   (iop-bus-read ,n va)
-                   (progn
-                     ,@(when (= n 32)
-                         ;; a fetch after the EE's VCALLMS: VU0's program runs first (vu.lisp)
-                         '((when (logbitp 0 (aref (mips-cop2c *ee*) 29)) (vu0-callms-pending))))
-                     (,ee-read va)))
-              `(,ee-read va)))
-       ;; SB and SH give the data lines (src/isa/mips/bus.lisp): the value is
-       ;; the byte or halfword of the access's lanes (little-endian), for the
-       ;; EE's map as for the IOP's
-       (defun ,write (va ,(if (< n 32) 'lines 'v))
-         (declare (type (unsigned-byte 32) va) (type (unsigned-byte ,(max n 32)) ,(if (< n 32) 'lines 'v)))
-         ,(let ((body (if (<= n 32)
-                          `(if (= *iop-bus* 1) (iop-bus-write ,n va v) (,ee-write va v))
-                          `(,ee-write va v))))
-            (if (< n 32)
-                `(let ((v (ldb (byte ,n (* 8 (logand va ,(- 4 (/ n 8))))) lines))) ,body)
-                body))
-         nil))))
-
-(define-ee-bus 8)
-(define-ee-bus 16)
-(define-ee-bus 32)
-(define-ee-bus 64)
-(define-ee-bus 128)
 
 (defun mips-bus-read32-peek (va)
   "a word of memory at VA without touching a device (--peek)"
