@@ -85,7 +85,9 @@ are not checked: a call takes their signatures.
    the set of points and universal ends that it holds.
 3. `borrow.lisp` follows each loan while its region holds the point, and
    compares each access with it (E0499, E0502, E0503, E0505, E0506, E0515,
-   E0597, E0716). A two-phase borrow counts as shared until its call.
+   E0597, E0716). A two-phase borrow (a method's `&mut` receiver, a `&mut`
+   that a coercion of an argument borrows again) counts as shared until its
+   call.
 
 No type of the checked subset has a destructor (`Drop` is not declared), so
 the end of a scope only ends the storage of its locals.

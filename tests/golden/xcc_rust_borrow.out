@@ -86,7 +86,7 @@
     s: &S
     b: Option<S>
 %% struct S; fn f(a: Option<S>) { if let Some(x) = a {} if let Some(y) = a {} }
-  ! 1:57: error E0382: used after a move
+  ! 1:61: error E0382: used after a move
 %% struct S; fn f(a: Option<S>) { if let Some(ref x) = a {} if let Some(ref y) = a {} }
   = typed and borrow checked
   f: fn(Option<S>) -> ()
@@ -553,4 +553,421 @@
   f: fn() -> i32
     x: i32
     y: i32
+%% struct S{a:u8} fn take<T>(_:T){} enum E{O} enum F{O(u8)} enum G{O, B} fn f(){let a=E::O; take(a); match a { E::O => {} }}
+  = typed and borrow checked
+  take: fn(T) -> ()
+  f: fn() -> ()
+    a: E
+    take::<E>
+%% struct S{a:u8} fn take<T>(_:T){} enum E{O} enum F{O(u8)} enum G{O, B} fn f(){let a=F::O(1); take(a); match a { F::O(_) => {} }}
+  = typed and borrow checked
+  take: fn(T) -> ()
+  f: fn() -> ()
+    a: F
+    take::<F>
+%% struct S{a:u8} fn take<T>(_:T){} enum E{O} enum F{O(u8)} enum G{O, B} fn f(){let a=G::O; take(a); match a { G::O => {} _=>{} }}
+  ! 1:109: error E0382: used after a move
+%% struct S{a:u8} fn take<T>(_:T){} enum E{O} enum F{O(u8)} enum G{O, B} fn f(){let a=S{a:1}; take(a); match a { S{a:_} => {} }}
+  = typed and borrow checked
+  take: fn(T) -> ()
+  f: fn() -> ()
+    a: S
+    take::<S>
+%% struct S{a:u8} fn take<T>(_:T){} enum E{O} enum F{O(u8)} enum G{O, B} fn f(){let a=S{a:1}; take(a); let S{a:_} = a;}
+  = typed and borrow checked
+  take: fn(T) -> ()
+  f: fn() -> ()
+    a: S
+    take::<S>
+%% struct S{a:u8} fn take<T>(_:T){} enum E{O} enum F{O(u8)} enum G{O, B} fn f(){let a=S{a:1}; take(a); match a { S{..} => {} }}
+  = typed and borrow checked
+  take: fn(T) -> ()
+  f: fn() -> ()
+    a: S
+    take::<S>
+%% struct S{a:u8} fn take<T>(_:T){} enum E{O} enum F{O(u8)} enum G{O, B} fn f(){let a=(1u8,2u8); let b=S{a:1}; take(b); match (b,) { (_,) => {} }}
+  ! 1:125: error E0382: used after a move
+%% struct S{a:u8} fn take<T>(_:T){} enum E{O} enum F{O(u8)} enum G{O, B} fn f(){let a; match a { _ => {} } a=1u8; take(a);}
+  = typed and borrow checked
+  take: fn(T) -> ()
+  f: fn() -> ()
+    a: u8
+    take::<u8>
+%% struct S{a:u8} fn take<T>(_:T){} enum E{O} enum F{O(u8)} enum G{O, B} fn f(){let mut a=F::O(1); let r=&mut a; match a { F::O(_) => {} } take(r);}
+  = typed and borrow checked
+  take: fn(T) -> ()
+  f: fn() -> ()
+    mut a: F
+    r: &mut F
+    take::<&mut F>
+%% struct S{a:u8} fn take<T>(_:T){} enum E{O} enum F{O(u8)} enum G{O, B} fn f(){let mut a=G::O; let r=&mut a; match a { G::O => {} _=>{} } take(r);}
+  ! 1:118: error E0503: cannot use while it is mutably borrowed
+%% struct S{a:u8} fn take<T>(_:T){} enum E{O} enum F{O(u8)} enum G{O, B} fn f(){let mut a=S{a:1}; let r=&mut a; match a { S{..} => {} } take(r);}
+  = typed and borrow checked
+  take: fn(T) -> ()
+  f: fn() -> ()
+    mut a: S
+    r: &mut S
+    take::<&mut S>
+%% struct S{a:u8} fn take<T>(_:T){} enum E{O} enum F{O(u8)} enum G{O, B} fn f(){let a=S{a:1}; take(a); for _ in 0..1 {} let [_,_] = [a.a, 1];}
+  ! 1:122: not checked: a slice pattern
+%% struct S{a:u8} fn take<T>(_:T){} enum E{O} enum F{O(u8)} enum G{O, B} fn f(){let a=S{a:1}; take(a); let _=a;}
+  = typed and borrow checked
+  take: fn(T) -> ()
+  f: fn() -> ()
+    a: S
+    take::<S>
+%% struct S{a:u8} fn take<T>(_:T){} enum E{O} enum F{O(u8)} enum G{O, B} fn f(){let a=S{a:1}; take(a); _=a;}
+  = typed and borrow checked
+  take: fn(T) -> ()
+  f: fn() -> ()
+    a: S
+    take::<S>
+%% struct S{a:u8} fn take<T>(_:T){} enum E{O} enum F{O(u8)} enum G{O, B} fn f(){let a=(S{a:1},1u8); take(a.0); let (_,y)=a;}
+  = typed and borrow checked
+  take: fn(T) -> ()
+  f: fn() -> ()
+    a: (S, u8)
+    y: u8
+    take::<S>
+%% struct S{a:u8} fn take<T>(_:T){} enum E{O} enum F{O(u8)} enum G{O, B} fn f(){let a=S{a:1}; take(a); let _: S=a;}
+  = typed and borrow checked
+  take: fn(T) -> ()
+  f: fn() -> ()
+    a: S
+    take::<S>
+%% struct S{a:u8} fn take<T>(_:T){} enum E{O} enum F{O(u8)} enum G{O, B} fn f(r:&S){let _=*r; _=*r;}
+  = typed and borrow checked
+  take: fn(T) -> ()
+  f: fn(&S) -> ()
+    r: &S
+%% struct S{a:u8} fn take<T>(_:T){} enum E{O} enum F{O(u8)} enum G{O, B} fn f(){let mut x=0; let r=&mut x; _=x; *r=1;}
+  = typed and borrow checked
+  take: fn(T) -> ()
+  f: fn() -> ()
+    mut x: i32
+    r: &mut i32
+%% struct S{a:u8} fn take<T>(_:T){} enum E{O} enum F{O(u8)} enum G{O, B} enum V{} fn f(v:V){take(v); match v {}}
+  ! 1:105: error E0382: used after a move
+%% struct S{a:u8} fn take<T>(_:T){} enum E{O} enum F{O(u8)} enum G{O, B} enum V{} fn f(v:&V){ match *v {}}
+  = typed and borrow checked
+  take: fn(T) -> ()
+  f: fn(&V) -> ()
+    v: &V
+%% fn f<'a,'b>(x:&mut &'a u8, y:&'b u8){*x=y}
+  ! 1:1: error: lifetime may not live long enough
+%% fn f<'a>(x:&mut &'a u8){ let l=1; *x=&l; }
+  ! 1:24: error E0515: cannot return a value that borrows from this function
+%% fn set<'a>(x:&mut &'a u8, y:&'a u8){*x=y} fn f(){ let a=1; let mut r=&a; { let b=2; set(&mut r,&b); } let v=*r; }
+  ! 1:74: error E0597: a borrowed value does not live long enough
+%% fn set<'a>(x:&mut &'a u8, y:&'a u8){*x=y} fn f(){ let a=1; let mut r=&a; { let b=2; set(&mut r,&b); let v=*r; } }
+  = typed and borrow checked
+  set: fn(&mut &u8, &u8) -> ()
+    x: &mut &u8
+    y: &u8
+  f: fn() -> ()
+    a: u8
+    mut r: &u8
+    b: u8
+    v: u8
+%% struct W<'a>{r:&'a mut u8} fn f(){ let mut x=1; let w=W{r:&mut x}; let y=x; *w.r=2; }
+  ! 1:74: error E0503: cannot use while it is mutably borrowed
+%% struct W<'a>{r:&'a mut u8} fn f(x:&mut u8){ let w=W{r:x}; *w.r=2; *x=1; }
+  = typed and borrow checked
+  f: fn(&mut u8) -> ()
+    x: &mut u8
+    w: W
+%% struct W<'a>{r:&'a mut u8} fn f(x:&mut u8){ let w=W{r:x}; *x=1; *w.r=2; }
+  ! 1:59: error E0506: cannot assign while it is borrowed
+%% fn f(){ let mut a=1; let mut b=2; let r; let mut i=0; let c = loop { if i>0 { break &mut a; } i+=1; }; a=3; *c=1; }
+  ! 1:39: error E0282: type annotations needed
+%% fn f(){ let mut a=1; let c = loop { break &a; }; a=3; }
+  = typed and borrow checked
+  f: fn() -> ()
+    mut a: i32
+    c: &i32
+%% fn f(){ let mut a=1; let c = if a>0 { &a } else { &2 }; a=3; let d=*c; }
+  ! 1:57: error E0506: cannot assign while it is borrowed
+%% fn f(){ let mut a=1; let c = match a { 1 => &a, _ => &2 }; a=3; let d=*c; }
+  ! 1:60: error E0506: cannot assign while it is borrowed
+%% fn f(){ let mut a=1; let t = (&a, 2); a=3; let d=*t.0; }
+  ! 1:39: error E0506: cannot assign while it is borrowed
+%% fn f(){ let mut a=1; let t = [&a]; a=3; let d=*t[0]; }
+  ! 1:36: error E0506: cannot assign while it is borrowed
+%% fn f(){ let mut a=1; let t = Some(&a); a=3; match t { Some(x) => { let d=*x; } None => {} } }
+  ! 1:40: error E0506: cannot assign while it is borrowed
+%% fn f(){ let mut a=1; let t = Some(&a); a=3; if let None = t {} }
+  ! 1:40: error E0506: cannot assign while it is borrowed
+%% fn f(){ let mut a=1; let b=2; let mut r = &b; while a<3 { a+=1; r=&a; } let d=*r; }
+  = typed and borrow checked
+  f: fn() -> ()
+    mut a: i32
+    b: i32
+    mut r: &i32
+    d: i32
+%% fn f(){ let mut a=1; let b=2; let mut r = &b; while a<3 { r=&a; a+=1; } let d=*r; }
+  ! 1:65: error E0506: cannot assign while it is borrowed
+%% struct S{n:u8} impl S{fn m(&mut self)->&u8{&self.n} fn g(&self){}} fn f(mut s:S){ let r=s.m(); s.g(); let v=*r; }
+  ! 1:96: error E0502: cannot borrow as mutable and as shared at once
+%% struct S{n:u8} impl S{fn m(&mut self)->u8{self.n} fn g(&self){}} fn f(mut s:S){ let r=s.m(); s.g(); let v=r; }
+  = typed and borrow checked
+  S::m: fn(&mut S) -> u8
+    self: &mut S
+    adjust self: deref
+  S::g: fn(&S) -> ()
+    self: &S
+  f: fn(S) -> ()
+    mut s: S
+    r: u8
+    v: u8
+    .m = S::m Self=S : u8
+    adjust s: &mut
+    .g = S::g Self=S : ()
+    adjust s: &
+%% struct S{x:u8,y:u8} impl S{fn bx(&mut self){} } fn f(mut s:S){ let r=&mut s.y; s.bx(); *r=1; }
+  ! 1:80: error E0502: cannot borrow as mutable and as shared at once
+%% struct S{x:u8} struct P{a:S,b:S} impl S{fn bx(&mut self){} } fn f(mut p:P){ let r=&mut p.b; p.a.bx(); r.bx(); }
+  = typed and borrow checked
+  S::bx: fn(&mut S) -> ()
+    self: &mut S
+  f: fn(P) -> ()
+    mut p: P
+    r: &mut S
+    .bx = S::bx Self=S : ()
+    adjust p: &mut
+    .bx = S::bx Self=S : ()
+%% struct S{x:u8} struct P{a:S,b:S} impl S{fn bx(&mut self){} } fn f(p:&mut P){ let r=&mut p.b; p.a.bx(); r.bx(); }
+  = typed and borrow checked
+  S::bx: fn(&mut S) -> ()
+    self: &mut S
+  f: fn(&mut P) -> ()
+    p: &mut P
+    r: &mut S
+    adjust p: deref
+    .bx = S::bx Self=S : ()
+    adjust p: &mut
+    adjust p: deref
+    .bx = S::bx Self=S : ()
+%% struct S{x:u8} struct P{a:S,b:S} fn take(s:S){} fn f(p:P){ let P{a,..}=p; take(a); take(p.b); let q=p; }
+  ! 1:101: error E0382: used after a move
+%% struct S{x:u8} fn take(s:S){} fn f(p:(S,S)){ let (a,_)=p; take(p.1); take(p.0); }
+  ! 1:75: error E0382: used after a move
+%% struct S{x:u8} fn take(s:S){} fn f(p:(S,u8)){ take(p.0); match p { (_, n) => {} } }
+  = typed and borrow checked
+  take: fn(S) -> ()
+    s: S
+  f: fn((S, u8)) -> ()
+    p: (S, u8)
+    n: u8
+%% struct S{x:u8} fn take(s:S){} fn f(c:bool){ let a=S{x:1}; let b = if c { a } else { S{x:2} }; let d=a; }
+  ! 1:101: error E0382: used after a move
+%% struct S{x:u8} fn take(s:S){} fn f(c:u8){ let a=S{x:1}; match c { 0 => take(a), _ => {} } let d=a; }
+  ! 1:97: error E0382: used after a move
+%% struct S{x:u8} fn take(s:S){} fn f(c:bool){ let a=S{x:1}; if c && { take(a); true } {} let d=a; }
+  ! 1:94: error E0382: used after a move
+%% struct S{x:u8} fn take(s:S)->bool{true} fn f(c:bool){ let a=S{x:1}; let v = c || take(a); let d=a; }
+  ! 1:97: error E0382: used after a move
+%% struct S{x:u8} fn take(s:S){} fn f(c:bool){ let a=S{x:1}; 'b: { if c { take(a); break 'b; } take(a); } }
+  = typed and borrow checked
+  take: fn(S) -> ()
+    s: S
+  f: fn(bool) -> ()
+    c: bool
+    a: S
+%% struct S{x:u8} fn take(s:S){} fn f(c:bool){ let a=S{x:1}; 'b: { if c { take(a); break 'b; } } take(a); }
+  ! 1:100: error E0382: used after a move
+%% struct S{x:u8} fn take(s:S){} fn f(c:bool){ let a=S{x:1}; if c { take(a); return; } take(a); }
+  = typed and borrow checked
+  take: fn(S) -> ()
+    s: S
+  f: fn(bool) -> ()
+    c: bool
+    a: S
+%% struct S{x:u8} fn take(s:S){} fn f(n:u8){ let mut a=S{x:1}; for i in 0..n { take(a); if i>0 { continue; } a=S{x:2}; } }
+  ! 1:82: error E0382: used after a move
+%% struct S{x:u8} fn take(s:S){} fn f(n:u8){ let mut a=S{x:1}; for i in 0..n { take(a); a=S{x:2}; } take(a); }
+  = typed and borrow checked
+  take: fn(S) -> ()
+    s: S
+  f: fn(u8) -> ()
+    n: u8
+    mut a: S
+    i: u8
+%% struct S{x:u8} fn f(n:u8){ let mut a=S{x:1}; let r; if n>0 { r=&mut a; } else { return; } let b=a; r.x=1; }
+  ! 1:97: error E0505: cannot move out while it is borrowed
+%% fn f(x:&mut u8)->&mut u8{ let y=&mut *x; if *y>0 { return y; } x }
+  ! 1:64: error E0499: cannot borrow as mutable more than once at a time
+%% fn f(x:&mut (u8,u8))->&mut u8{ loop { if x.0>0 { return &mut x.1; } x.0+=1; } }
+  = typed and borrow checked
+  f: fn(&mut (u8, u8)) -> &mut u8
+    x: &mut (u8, u8)
+    adjust x: deref
+    adjust x: deref
+    adjust x: deref
+%% struct L{v:u8} fn next(l:&mut L)->Option<&mut L>{None} fn f(mut l:&mut L){ while l.v>0 { match next(l) { Some(n) => l=n, None => break } } }
+  = typed and borrow checked
+  next: fn(&mut L) -> Option<&mut L>
+    l: &mut L
+  f: fn(&mut L) -> ()
+    mut l: &mut L
+    n: &mut L
+    adjust l: deref
+%% struct L{v:u8} fn next(l:&mut L)->Option<&mut L>{None} fn f(l:&mut L){ let mut c=&mut *l; while c.v>0 { c = match next(c) { Some(n) => n, None => break }; } l.v=1; }
+  = typed and borrow checked
+  next: fn(&mut L) -> Option<&mut L>
+    l: &mut L
+  f: fn(&mut L) -> ()
+    l: &mut L
+    mut c: &mut L
+    n: &mut L
+    adjust c: deref
+    adjust l: deref
+%% fn f(x:&mut u8){ let r:&mut u8 = x; let s=r; *x=1; }
+  = typed and borrow checked
+  f: fn(&mut u8) -> ()
+    x: &mut u8
+    r: &mut u8
+    s: &mut u8
+%% fn f(x:&mut u8){ let a=(x,1); *a.0=2; *x=1; }
+  ! 1:39: error E0382: used after a move
+%% fn g(a:&mut u8,b:&mut u8){} fn f(x:&mut u8){ g(x,x); }
+  ! 1:46: error E0499: cannot borrow as mutable more than once at a time
+%% fn g(a:&mut u8,b:u8){} fn f(x:&mut u8){ g(x,*x); }
+  = typed and borrow checked
+  g: fn(&mut u8, u8) -> ()
+    a: &mut u8
+    b: u8
+  f: fn(&mut u8) -> ()
+    x: &mut u8
+%% fn g(b:u8,a:&mut u8){} fn f(x:&mut u8){ g(*x,x); }
+  = typed and borrow checked
+  g: fn(u8, &mut u8) -> ()
+    b: u8
+    a: &mut u8
+  f: fn(&mut u8) -> ()
+    x: &mut u8
+%% fn f(x:&mut u8){ *x += *x; let mut a=1; a += a; }
+  = typed and borrow checked
+  f: fn(&mut u8) -> ()
+    x: &mut u8
+    mut a: i32
+%% struct V{n:u8} impl V{fn add(&mut self, o:&V){}} fn f(mut v:V){ v.add(&v); }
+  ! 1:65: error E0502: cannot borrow as mutable and as shared at once
+%% struct V{n:u8} impl V{fn add(&mut self, o:u8){}} fn f(mut v:V){ v.add({ v.n = 3; 1 }); }
+  ! 1:73: error E0506: cannot assign while it is borrowed
+%% struct V{n:u8} impl V{fn add(&mut self, o:u8){}} fn f(mut v:V){ let r=&v; v.add(r.n); }
+  = typed and borrow checked
+  V::add: fn(&mut V, u8) -> ()
+    self: &mut V
+    o: u8
+  f: fn(V) -> ()
+    mut v: V
+    r: &V
+    .add = V::add Self=V : ()
+    adjust v: &mut
+    adjust r: deref
+%% struct V{n:u8} impl V{fn add(&mut self, o:u8){} fn get(&self)->u8{1}} fn f(v:&mut V){ v.add(v.get()); }
+  = typed and borrow checked
+  V::add: fn(&mut V, u8) -> ()
+    self: &mut V
+    o: u8
+  V::get: fn(&V) -> u8
+    self: &V
+  f: fn(&mut V) -> ()
+    v: &mut V
+    .add = V::add Self=V : ()
+    .get = V::get Self=V : u8
+    adjust v: deref &
+%% fn f(){ let mut a=[1u8,2]; let i=&mut a; i[0]=i[1]; let n=a[0]; }
+  = typed and borrow checked
+  f: fn() -> ()
+    mut a: [u8; 2]
+    i: &mut [u8; 2]
+    n: u8
+    adjust i: deref
+    adjust i: deref
+%% fn f(mut a:[u8;2],i:usize){ a[a[0] as usize]=1; }
+  = typed and borrow checked
+  f: fn([u8; 2], usize) -> ()
+    mut a: [u8; 2]
+    i: usize
+%% fn f(mut a:[u8;2]){ a[{a=[0,0];0}]=1; }
+  ! 1:24: not checked: a match guard that binds by value what moves, or changes what is matched
+%% fn f(a:&mut [u8;2]){ for x in a { *x=a[0]; } }
+  ! 1:38: error E0382: used after a move
+%% fn f(){ let x; { let y=1; x=&y; } }
+  = typed and borrow checked
+  f: fn() -> ()
+    x: &i32
+    y: i32
+%% struct W<'a>{r:&'a u8} impl<'a> W<'a>{ fn new(r:&'a u8)->Self{W{r}} fn get(&self)->&'a u8{self.r} } fn f(){ let w; { let l=1; w=W::new(&l); } let v=*w.get(); }
+  ! 1:116: error E0597: a borrowed value does not live long enough
+%% struct W<'a>{r:&'a u8} impl<'a> W<'a>{ fn new(r:&'a u8)->Self{W{r}} fn get(&self)->&'a u8{self.r} } fn f()->u8{ let l=1; let v; { let w=W::new(&l); v=w.get(); } *v }
+  = typed and borrow checked
+  W::new: fn(&u8) -> W
+    r: &u8
+  W::get: fn(&W) -> &u8
+    self: &W
+    adjust self: deref
+  f: fn() -> u8
+    l: u8
+    v: &u8
+    w: W
+    .get = W::get Self=W : &u8
+    adjust w: &
+%% struct W<'a>{r:&'a u8} impl W<'_>{ fn set(&mut self, x:&u8){ self.r=x; } } 
+  ! 1:36: error: lifetime may not live long enough
+%% struct W<'a>{r:&'a u8} impl<'a> W<'a>{ fn set(&mut self, x:&'a u8){ self.r=x; } } fn f(){ let a=1; let mut w=W{r:&a}; { let b=2; w.set(&b); } let v=*w.r; }
+  ! 1:119: error E0597: a borrowed value does not live long enough
+%% trait T{fn pick<'a>(&'a self,o:&'a u8)->&'a u8;} fn f<X:T>(x:X)->&'static u8{ let l=1; x.pick(&l) }
+  ! 1:41: error: lifetime may not live long enough
+%% fn id<T>(t:T)->T{t} fn f(){ let r; { let l=1; r=id(&l); } let v=*r; }
+  ! 1:36: error E0597: a borrowed value does not live long enough
+%% fn id<T>(t:T)->T{t} fn f(){ let mut l=1; let r=id(&mut l); let v=l; *r=1; }
+  ! 1:66: error E0503: cannot use while it is mutably borrowed
+%% struct C<T>{t:T} impl<T> C<T>{fn set(&mut self,t:T){self.t=t} } fn f(){ let a=1; let mut c=C{t:&a}; { let b=2; c.set(&b); } let v=*c.t; }
+  ! 1:101: error E0597: a borrowed value does not live long enough
+%% fn f<'a>(v:&mut Option<&'a u8>, x:&u8){ *v=Some(x); }
+  ! 1:1: error: lifetime may not live long enough
+%% fn f(x:Option<&mut u8>){ if let Some(r)=x { *r=1; } let y=x; }
+  ! 1:59: error E0382: used after a move
+%% fn f(mut x:Option<u8>){ while let Some(ref mut r)=x { *r+=1; x=None; *r=1; } }
+  ! 1:62: error E0506: cannot assign while it is borrowed
+%% fn f(mut x:Option<u8>){ while let Some(ref mut r)=x { *r+=1; x=None; } }
+  = typed and borrow checked
+  f: fn(Option<u8>) -> ()
+    mut x: Option<u8>
+    r: &mut u8
+%% fn f(){ let mut s=0u8; let p=&mut s as *mut u8; s=1; unsafe{ *p=2; } }
+  = typed and borrow checked
+  f: fn() -> ()
+    mut s: u8
+    p: *mut u8
+%% fn f(){ let r; unsafe { let l=1u8; r=&l as *const u8; } }
+  = typed and borrow checked
+  f: fn() -> ()
+    r: *const u8
+    l: u8
+%% fn f()->*const u8{ let l=1u8; &l }
+  = typed and borrow checked
+  f: fn() -> *const u8
+    l: u8
+    adjust &: as-ptr
+%% fn f(){ let mut a=1; let mut b=&mut a; let c=&mut b; let d=a; **c=1; }
+  ! 1:60: error E0503: cannot use while it is mutably borrowed
+%% fn f<'a>(x:&'a mut &mut u8)->&'a mut u8{ x }
+  = typed and borrow checked
+  f: fn(&mut &mut u8) -> &mut u8
+    x: &mut &mut u8
+    adjust x: deref deref &mut
+%% fn f<'a,'b>(x:&'a mut &'b mut u8)->&'a mut u8{ &mut **x }
+  = typed and borrow checked
+  f: fn(&mut &mut u8) -> &mut u8
+    x: &mut &mut u8
+%% fn f<'a,'b>(x:&'a &'b mut u8)->&'b u8{ &**x }
+  ! 1:1: error: lifetime may not live long enough
+%% fn f<'a,'b>(x:&'a mut &'b u8)->&'b u8{ &**x }
+  = typed and borrow checked
+  f: fn(&mut &u8) -> &u8
+    x: &mut &u8
 [exit 0]
