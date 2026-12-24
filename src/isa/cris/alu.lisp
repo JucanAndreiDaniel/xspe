@@ -5,9 +5,8 @@
 
 (in-package :isa.cris)
 
-(defun cris-mem-dst-reg (cpu r1 r2 inc)
+(defsemantics cris cris-mem-dst-reg ((r1 (unsigned-byte 8)) (r2 (unsigned-byte 8)) (inc (unsigned-byte 8)))
   "Destination register for 2-op / v10 3-op prefixed ALU memory instructions."
-  (declare (type cris cpu) (type (unsigned-byte 8) r1 r2 inc))
   (if (and (/= (cris-prefix-active cpu) 0) (= inc 0)) r1 r2))
 
 (defun cris-ext-z (z val signedp)

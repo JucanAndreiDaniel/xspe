@@ -5,10 +5,9 @@
 
 (in-package :isa.cris)
 
-(defun cris-rfe-pop-ccs (cpu)
+(defsemantics cris cris-rfe-pop-ccs ()
   "Pop one 10-bit level off the 3-level CCS stack (shared by RFE and RFN, v32)."
-  (declare (type cris cpu))
-  (let* ((old (cris-ccs cpu))
+  (let* ((old (reg ccs))
          (keep (logand old #xC0000000))
          (shifted (logand (ash (logand old #x3FFDFC00) -10) #x3FFFFFFF))
          (p1 (if (/= (logand old #x20000) 0) 1 0))

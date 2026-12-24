@@ -74,29 +74,24 @@
 (defconstant +cc-m+ #x40000000)
 (defconstant +cc-q+ #x80000000)
 
-(defun cris-flag (cpu bit)
-  (declare (type cris cpu) (type (unsigned-byte 8) bit))
-  (logand (ash (cris-ccs cpu) (- bit)) 1))
+(defsemantics cris cris-flag ((bit (unsigned-byte 8)))
+  (logand (ash (reg ccs) (- bit)) 1))
 
-(defun cris-set-flag (cpu bit val)
-  (declare (type cris cpu) (type (unsigned-byte 8) bit val))
+(defsemantics cris cris-set-flag ((bit (unsigned-byte 8)) (val (unsigned-byte 8)))
   (let ((mask (ash 1 bit)))
-    (setf (cris-ccs cpu)
-          (if (/= (logand val 1) 0)
-              (logior (cris-ccs cpu) mask)
-              (logand (cris-ccs cpu) (wrap 32 (lognot mask))))))
+    (set-reg ccs (if (/= (logand val 1) 0)
+                     (logior (reg ccs) mask)
+                     (logand (reg ccs) (wrap 32 (lognot mask))))))
   nil)
 
-(defun cris-reset-xp (cpu)
+(defsemantics cris cris-reset-xp ()
   "Clear X flag (and v10 prefix state) at the end of a non-prefix instruction."
-  (declare (type cris cpu))
-  (setf (cris-ccs cpu) (logand (cris-ccs cpu) (wrap 32 (lognot +cc-x+)))
-        (cris-prefix-active cpu) 0)
+  (set-reg ccs (logand (reg ccs) (wrap 32 (lognot +cc-x+))))
+  (setf (cris-prefix-active cpu) 0)
   nil)
 
-(defun cris-cond-p (cpu cc)
+(defsemantics cris cris-cond-p ((cc (unsigned-byte 8)))
   "Evaluate 4-bit CRIS condition code CC against CCS/CCR flags -> 1 or 0."
-  (declare (type cris cpu) (type (unsigned-byte 8) cc))
   (let ((c (cris-flag cpu 0))
         (v (cris-flag cpu 1))
         (z (cris-flag cpu 2))
@@ -122,31 +117,29 @@
 
 ;;; ---- GPR and special register accessors -----------------------------------
 
-(defun cris-gpr-read (cpu idx)
+(defsemantics cris cris-gpr-read ((idx (unsigned-byte 8)))
   "Read GPR IDX (0..15); on v10 r15 reads current NPC."
-  (declare (type cris cpu) (type (unsigned-byte 8) idx))
   (let ((i (logand idx #xF)))
     (with-isa (cris)
       (feature-case
-        (:crisv10 (if (= i 15) (cris-npc cpu) (aref (cris-r cpu) i)))
-        (t (aref (cris-r cpu) i))))))
+        (:crisv10 (if (= i 15) (cris-npc cpu) (reg gpr i)))
+        (t (reg gpr i))))))
 
-(defun cris-gpr-write (cpu idx val)
+(defsemantics cris cris-gpr-write ((idx (unsigned-byte 8)) (val (unsigned-byte 32)))
   "Write 32-bit VAL to GPR IDX; on v10 writing r15 updates NPC (branch)."
-  (declare (type cris cpu) (type (unsigned-byte 8) idx) (type (unsigned-byte 32) val))
   (let ((i (logand idx #xF)))
     (with-isa (cris)
       (feature-case
         (:crisv10
          (if (= i 15)
-             (setf (cris-npc cpu) val (aref (cris-r cpu) 15) val)
-             (setf (aref (cris-r cpu) i) val)))
-        (t (setf (aref (cris-r cpu) i) val)))))
+             (progn (setf (cris-npc cpu) val)
+                    (set-reg gpr 15 val))
+             (set-reg gpr i val)))
+        (t (set-reg gpr i val)))))
   nil)
 
-(defun cris-gpr-write-sized (cpu idx m val)
+(defsemantics cris cris-gpr-write-sized ((idx (unsigned-byte 8)) (m (unsigned-byte 8)) (val (unsigned-byte 32)))
   "Write byte (m=0), word (m=1) or dword (m=2) VAL into low bits of GPR IDX."
-  (declare (type cris cpu) (type (unsigned-byte 8) idx m) (type (unsigned-byte 32) val))
   (let ((cur (cris-gpr-read cpu idx)))
     (cris-gpr-write cpu idx
       (case m
@@ -164,69 +157,66 @@
       (5 (feature-case (:crisv10 2) (t 4)))
       (t 4))))
 
-(defun cris-preg-read (cpu p)
+(defsemantics cris cris-preg-read ((p (unsigned-byte 8)))
   "Read special register P[0..15] respecting zero regs, VR, CCS/CCR and USP."
-  (declare (type cris cpu) (type (unsigned-byte 8) p))
   (let ((idx (logand p #xF)))
     (with-isa (cris)
       (case idx
         ((0 4 8) 0)                                ; bz, wz, dz
         (1 (feature-case (:crisv32 32) (t 10)))    ; vr
-        (5 (feature-case (:crisv10 (logand (cris-ccs cpu) #xFFFF))
-                         (t (aref (cris-sr cpu) 5))))
-        (13 (feature-case (:crisv32 (cris-ccs cpu))
-                          (t (aref (cris-sr cpu) 13))))
+        (5 (feature-case (:crisv10 (logand (reg ccs) #xFFFF))
+                         (t (reg preg 5))))
+        (13 (feature-case (:crisv32 (reg ccs))
+                          (t (reg preg 13))))
         (14 (feature-case (:crisv32 (if (/= (cris-flag cpu 6) 0)
-                                        (aref (cris-r cpu) 14)
-                                        (aref (cris-sr cpu) 14)))
-                          (t (aref (cris-sr cpu) 14))))
-        (t (aref (cris-sr cpu) idx))))))
+                                        (reg gpr 14)
+                                        (reg preg 14)))
+                          (t (reg preg 14))))
+        (t (reg preg idx))))))
 
-(defun cris-preg-write (cpu p val)
+(defsemantics cris cris-preg-write ((p (unsigned-byte 8)) (val (unsigned-byte 32)))
   "Write VAL to special register P[0..15] (read-only bz/wz/dz/vr ignored)."
-  (declare (type cris cpu) (type (unsigned-byte 8) p) (type (unsigned-byte 32) val))
   (let ((idx (logand p #xF)))
     (with-isa (cris)
       (case idx
         ((0 1 4 8) nil)
-        (5 (feature-case (:crisv10 (setf (cris-ccs cpu) (logand val #xFFFF)))
-                         (t (setf (aref (cris-sr cpu) 5) val))))
+        (5 (feature-case (:crisv10 (set-reg ccs (logand val #xFFFF)))
+                         (t (set-reg preg 5 val))))
         (13 (feature-case
               (:crisv32
                (let ((old-u (cris-flag cpu 6))
                      (new-u (logand (ash val -6) 1)))
                  (when (and (= old-u 0) (/= new-u 0))
-                   (setf (cris-ksp cpu) (aref (cris-r cpu) 14)
-                         (aref (cris-r cpu) 14) (aref (cris-sr cpu) 14)))
-                 (setf (cris-ccs cpu) val
-                       (aref (cris-sr cpu) 13) val)))
-              (t (setf (aref (cris-sr cpu) 13) val))))
+                   (set-reg ksp (reg gpr 14))
+                   (set-reg gpr 14 (reg preg 14)))
+                 (set-reg ccs val)
+                 (set-reg preg 13 val)))
+              (t (set-reg preg 13 val))))
         (14 (feature-case
               (:crisv32
                (when (/= (cris-flag cpu 6) 0)
-                 (setf (aref (cris-r cpu) 14) val))
-               (setf (aref (cris-sr cpu) 14) val))
-              (t (setf (aref (cris-sr cpu) 14) val))))
-        (t (setf (aref (cris-sr cpu) idx) val)))))
+                 (set-reg gpr 14 val))
+               (set-reg preg 14 val))
+              (t (set-reg preg 14 val))))
+        (t (set-reg preg idx val)))))
   nil)
 
 ;;; ---- instruction stream immediates and memory operand resolution ----------
 
-(defun cris-next16 (cpu)
+(defsemantics cris cris-next16 ()
   "Consume next 16-bit little-endian word from instruction stream at NPC."
-  (declare (type cris cpu))
   (let ((addr (cris-npc cpu)))
     (setf (cris-npc cpu) (wrap 32 (+ addr 2)))
     (with-isa (cris) (mem 16 addr))))
 
-(defun cris-next32 (cpu)
+(defsemantics cris cris-next32 ()
   "Consume next 32-bit little-endian dword from instruction stream at NPC."
-  (declare (type cris cpu))
   (let ((addr (cris-npc cpu)))
     (setf (cris-npc cpu) (wrap 32 (+ addr 4)))
     (with-isa (cris) (mem 32 addr))))
 
-(defun cris-mem-read (nbytes addr)
+(defun-in-place cris-mem-read (nbytes addr)
+  "NBYTES (1, 2 or 4) of guest memory at ADDR."
   (declare (type (unsigned-byte 8) nbytes) (type (unsigned-byte 32) addr))
   (with-isa (cris)
     (case nbytes
@@ -234,7 +224,8 @@
       (2 (mem 16 addr))
       (t (mem 32 addr)))))
 
-(defun cris-mem-write (nbytes addr val)
+(defun-in-place cris-mem-write (nbytes addr val)
+  "Store the low NBYTES (1, 2 or 4) of VAL at ADDR."
   (declare (type (unsigned-byte 8) nbytes) (type (unsigned-byte 32) addr val))
   (with-isa (cris)
     (case nbytes
@@ -247,9 +238,8 @@
   (declare (type (unsigned-byte 8) m))
   (case m (0 1) (1 2) (t 4)))
 
-(defun cris-read-src-op (cpu r1 inc nbytes)
+(defsemantics cris cris-read-src-op ((r1 (unsigned-byte 8)) (inc (unsigned-byte 8)) (nbytes (unsigned-byte 8)))
   "Read NBYTES (1/2/4) from source operand [r1], [r1+], [PC+] immediate, or v10 prefix EA."
-  (declare (type cris cpu) (type (unsigned-byte 8) r1 inc nbytes))
   (cond
     ;; v10 prefixed memory operand (BDAP/BIAP/DIP)
     ((/= (cris-prefix-active cpu) 0)
@@ -270,9 +260,9 @@
          (cris-gpr-write cpu r1 (wrap 32 (+ ea nbytes))))
        val))))
 
-(defun cris-write-dst-op (cpu r1 inc nbytes val)
+(defsemantics cris cris-write-dst-op ((r1 (unsigned-byte 8)) (inc (unsigned-byte 8)) (nbytes (unsigned-byte 8))
+                                      (val (unsigned-byte 32)))
   "Write NBYTES (1/2/4) of VAL to destination operand [r1], [r1+], or v10 prefix EA."
-  (declare (type cris cpu) (type (unsigned-byte 8) r1 inc nbytes) (type (unsigned-byte 32) val))
   (cond
     ((/= (cris-prefix-active cpu) 0)
      (let ((ea (cris-prefix-ea cpu)))
@@ -287,21 +277,19 @@
 
 ;;; ---- arithmetic & move flag helpers ---------------------------------------
 
-(defun cris-set-nzvc (cpu n z v c)
-  (declare (type cris cpu) (type (unsigned-byte 8) n z v c))
-  (let ((keep (logand (cris-ccs cpu) (wrap 32 (lognot #x1F))))) ; clears X,N,Z,V,C
-    (setf (cris-ccs cpu)
-          (logior keep
-                  (logand c 1)
-                  (ash (logand v 1) 1)
-                  (ash (logand z 1) 2)
-                  (ash (logand n 1) 3)))
+(defsemantics cris cris-set-nzvc ((n (unsigned-byte 8)) (z (unsigned-byte 8)) (v (unsigned-byte 8))
+                                  (c (unsigned-byte 8)))
+  (let ((keep (logand (reg ccs) (wrap 32 (lognot #x1F))))) ; clears X,N,Z,V,C
+    (set-reg ccs (logior keep
+                         (logand c 1)
+                         (ash (logand v 1) 1)
+                         (ash (logand z 1) 2)
+                         (ash (logand n 1) 3)))
     (setf (cris-prefix-active cpu) 0))
   nil)
 
-(defun cris-set-move-flags (cpu m val)
+(defsemantics cris cris-set-move-flags ((m (unsigned-byte 8)) (val (unsigned-byte 32)))
   "Set N, Z (and on v10 clear V, C; on v32 preserve V, C), and clear X."
-  (declare (type cris cpu) (type (unsigned-byte 8) m) (type (unsigned-byte 32) val))
   (let* ((nbits (case m (0 8) (1 16) (t 32)))
          (masked (ldb (byte nbits 0) val))
          (n (ldb (byte 1 (- nbits 1)) masked))
@@ -309,16 +297,15 @@
     (with-isa (cris)
       (feature-case
         (:crisv32
-         (let ((keep (logand (cris-ccs cpu) (wrap 32 (lognot #x1C))))) ; clear X,N,Z; keep V,C
-           (setf (cris-ccs cpu) (logior keep (ash z 2) (ash n 3))
-                 (cris-prefix-active cpu) 0)))
+         (let ((keep (logand (reg ccs) (wrap 32 (lognot #x1C))))) ; clear X,N,Z; keep V,C
+           (set-reg ccs (logior keep (ash z 2) (ash n 3)))
+           (setf (cris-prefix-active cpu) 0)))
         (t
          (cris-set-nzvc cpu n z 0 0)))))
   nil)
 
-(defun cris-do-add (cpu m a b)
+(defsemantics cris cris-do-add ((m (unsigned-byte 8)) (a (unsigned-byte 32)) (b (unsigned-byte 32)))
   "Add A + B (+ C if X=1) at width m (0=8, 1=16, 2=32), updating NZVC and clearing X."
-  (declare (type cris cpu) (type (unsigned-byte 8) m) (type (unsigned-byte 32) a b))
   (let* ((x (cris-flag cpu 4))
          (cin (if (/= x 0) (cris-flag cpu 0) 0))
          (old-z (cris-flag cpu 2)))
@@ -345,9 +332,8 @@
            (cris-set-nzvc cpu n z v c)
            r)))))
 
-(defun cris-do-sub (cpu m a b)
+(defsemantics cris cris-do-sub ((m (unsigned-byte 8)) (a (unsigned-byte 32)) (b (unsigned-byte 32)))
   "Subtract A - B (- C if X=1) at width m (0=8, 1=16, 2=32), setting C=borrow and clearing X."
-  (declare (type cris cpu) (type (unsigned-byte 8) m) (type (unsigned-byte 32) a b))
   (let* ((x (cris-flag cpu 4))
          (bin (if (/= x 0) (cris-flag cpu 0) 0))
          (old-z (cris-flag cpu 2)))
@@ -374,9 +360,8 @@
            (cris-set-nzvc cpu n z v c)
            r)))))
 
-(defun cris-delay-branch (cpu target)
+(defsemantics cris cris-delay-branch ((target (unsigned-byte 32)))
   "Schedule a 1-instruction delay-slot branch to TARGET."
-  (declare (type cris cpu) (type (unsigned-byte 32) target))
   (setf (cris-delay-active cpu) 1
         (cris-delay-pc cpu) target)
   nil)
