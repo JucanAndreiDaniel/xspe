@@ -154,7 +154,7 @@ typedef struct {
 
 typedef struct Fe {
 	/* the front end: its name (the configuration's file, the options child's folder), and its short messages */
-	const char *prog, *conf_file; /* conf_file: --conf FILE, else NULL: $XDG_CONFIG_HOME/xspe/<prog>.cfg */
+	const char *prog, *conf_file; /* conf_file: --conf FILE, else NULL: tools/state's state_conf */
 	void (*say)(void *ui, const char *s, int kind);
 	void *ui;
 	int ask; /* FE_ASK_*: the front end shows it, then sets it to FE_ASK_NONE */

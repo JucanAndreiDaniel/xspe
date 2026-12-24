@@ -7,11 +7,12 @@ function(xspe_gui_builder_files out dir)
     file(STRINGS ${gui}/Makefile lists REGEX "^(CORE|CLIOBJS|XMBCORE|XMBTOBJS) = ")
     string(REGEX MATCHALL "[a-z0-9]+[.]o" objects "${lists}")
     list(REMOVE_DUPLICATES objects)
-    list(REMOVE_ITEM objects ui.o)
+    list(REMOVE_ITEM objects ui.o state.o)
     if(NOT build.o IN_LIST objects OR NOT cli.o IN_LIST objects OR NOT nofe.o IN_LIST objects)
         message(FATAL_ERROR "tools/gui/Makefile: xmbtools is made of ${objects}, read out of CORE, CLIOBJS, XMBCORE and XMBTOBJS")
     endif()
     list(TRANSFORM objects REPLACE "^(.*)[.]o$" "${gui}/\\1.c")
+    list(APPEND objects ${PROJECT_SOURCE_DIR}/tools/state/state.c)
     set(lisp ${PROJECT_SOURCE_DIR}/src/core/package.lisp ${PROJECT_SOURCE_DIR}/src/core/types.lisp
         ${PROJECT_SOURCE_DIR}/src/core/bits.lisp ${PROJECT_SOURCE_DIR}/src/core/host.lisp ${gui}/ui/package.lisp ${gui}/ui/edit.lisp)
     add_custom_command(OUTPUT ${dir}/builder-ui.c
