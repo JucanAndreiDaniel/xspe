@@ -1,0 +1,46 @@
+load 0
+dos: CALL 5 (the CP/M entry) is not served
+dos: INT 21h AH=4Eh (Find_First) is not served: no directory search: the file hooks list no directory
+0004
+hello from a .COM
+through handle 1
+0012
+0006
+file
+0002
+0006
+0002
+v
+x0002
+0008
+0009
+0000
+0000
+000C
+0003
+0003
+abcdefghijkl
+0001
+child EXE hi
+PATH=C:\
+CHILD.EXE
+002A
+0000
+0300
+from the resident handler
+00FF
+0001
+tyq< <ped
+0005
+0003
+080C
+0D2D
+ab
+0004
+9FC0
+0109
+
+state 1 exit 7 waits 1
+files 7 closes 9
+broken arena: 7 CF 1
+[exit 0]

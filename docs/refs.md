@@ -144,6 +144,7 @@
 * [The cross-bar GUI (tools/gui/xmb.c)](#the-cross-bar-gui-toolsguixmbc)
 * [Unix and POSIX systems (src/os/unix, src/os/linux, src/os/freebsd)](#unix-and-posix-systems-srcosunix-srcoslinux-srcosfreebsd)
 * [Where state goes (tools/state)](#where-state-goes-toolsstate)
+* [MS-DOS (src/os/dos)](#ms-dos-srcosdos)
 
 xspe cites its sources. **Rule:** every fact, algorithm or table taken
 from somewhere else is cited here, and the code or document that uses it
@@ -10284,3 +10285,11 @@ code is never translated or copied. Cite the file and the commit.
   `NSUserDefaults`. Logs is macOS's own place for a program's log
   *(unverified: the table does not name it)*. `$TMPDIR` is the user's, set by
   launchd. The macOS row of tools/ctil/resolute/statedir.h.
+
+## MS-DOS (src/os/dos)
+
+- **[MSDOS]** Microsoft, MS-DOS source release, https://github.com/microsoft/MS-DOS, commit
+  2d04cacc5322951f187bb17e017c12920ac8ebe2, MIT (Copyright (c) Microsoft Corporation), `v4.0/src`, read 2026-12-24:
+  `INC/{SYSCALL,ERROR,PDB,ARENA,EXE,CPMFCB,SF,VERSIONA}.INC` (numbers and layouts) and `DOS/{ALLOC,EXEC,PROC,ABORT,
+  FCB,HANDLE,CPMIO,STRIN,GETSET,MS_TABLE}.ASM` (behaviour, written again in Lisp; no file is copied). The names of
+  `src/os/dos/svc.lisp` are SYSCALL.INC's. No file of the release and no DOS binary is in the tree.
