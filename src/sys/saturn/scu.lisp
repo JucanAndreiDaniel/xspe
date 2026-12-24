@@ -132,28 +132,33 @@
 
 ;;; ---- the SMPC's commands -----------------------------------------------------------------
 
+(defcommands smpc :width 8 :doc "the SMPC's commands, the byte written to COMREG")
+
+(definsn smpc master-on "00000000" (:doc "00h MSHON: it already runs")
+  nil)
+(definsn smpc slave-on "00000010" (:doc "02h SSHON: the Slave SH-2 starts from the vectors 0 and 1")
+  (let ((pc (sat-read32 0))
+        (sp (sat-read32 4)))
+    (declare (type u32 pc sp))
+    (isa.sh::sh2-start *ssh2* (if (/= pc 0) pc #x06004000) (if (/= sp 0) sp #x060FC000))
+    (setq *ssh2-on* 1)))
+(definsn smpc slave-off "00000011" (:doc "03h SSHOFF: the Slave SH-2 halts")
+  (setq *ssh2-on* 0))
+(definsn smpc intback "00010000" (:doc "10h INTBACK: the system's status and the peripheral data")
+  ;; OREG0: status, OREG1..7: RTC, OREG9: region (4=NA), OREG10..11: pad1
+  (setf (aref *smpc-oreg* 0) #x80
+        (aref *smpc-oreg* 1) #x20 (aref *smpc-oreg* 2) #x26
+        (aref *smpc-oreg* 3) #x01 (aref *smpc-oreg* 4) #x01
+        (aref *smpc-oreg* 9) #x04
+        (aref *smpc-oreg* 10) (ldb (byte 8 8) *smpc-pad1*)
+        (aref *smpc-oreg* 11) (ldb (byte 8 0) *smpc-pad1*))
+  (setq *smpc-sr* #x80)
+  (scu-raise-irq +scu-irq-smpc+))
+(define-commands smpc :run smpc-command)
+
 (defun smpc-exec (cmd)
   (declare (type u8 cmd))
-  (case cmd
-    (#x00 nil)                          ; MSHON (already running)
-    (#x02                               ; SSHON: start Slave SH-2 from vector 0/1
-     (let ((pc (sat-read32 0))
-           (sp (sat-read32 4)))
-       (declare (type u32 pc sp))
-       (isa.sh::sh2-start *ssh2* (if (/= pc 0) pc #x06004000) (if (/= sp 0) sp #x060FC000))
-       (setq *ssh2-on* 1)))
-    (#x03                               ; SSHOFF: halt Slave SH-2
-     (setq *ssh2-on* 0))
-    (#x10                               ; INTBACK: system status & peripheral data
-     ;; OREG0: status, OREG1..7: RTC, OREG9: region (4=NA), OREG10..11: pad1
-     (setf (aref *smpc-oreg* 0) #x80
-           (aref *smpc-oreg* 1) #x20 (aref *smpc-oreg* 2) #x26
-           (aref *smpc-oreg* 3) #x01 (aref *smpc-oreg* 4) #x01
-           (aref *smpc-oreg* 9) #x04
-           (aref *smpc-oreg* 10) (ldb (byte 8 8) *smpc-pad1*)
-           (aref *smpc-oreg* 11) (ldb (byte 8 0) *smpc-pad1*))
-     (setq *smpc-sr* #x80)
-     (scu-raise-irq +scu-irq-smpc+)))
+  (smpc-command cmd)
   (setf (aref *smpc-oreg* 31) cmd)
   (setq *smpc-sf* 0)
   nil)

@@ -3,7 +3,6 @@
 commands src/isa/rsx/fifo.lisp
 commands src/isa/spu/mfc.lisp
 commands src/isa/vu/vif.lisp
-commands src/sys/saturn/scu.lisp
 commands src/sys/saturn/vdp.lisp
 commands src/sys/wii/flash.lisp
 coprocessor src/isa/mips/gte.lisp
