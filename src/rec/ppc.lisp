@@ -70,6 +70,13 @@
 ;;; ---- the PPU as a guest, on every host ------------------------------------------------------------
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *insn-writes* (make-hash-table :test #'eq) "an instruction -> its PPU-WRITES, which runs its body on symbols")
+
+  (defun insn-writes (insn)
+    "PPU-WRITES of INSN, worked out once: the three questions below ask it for every instruction, each more than once"
+    (multiple-value-bind (writes known) (gethash insn *insn-writes*)
+      (if known writes (setf (gethash insn *insn-writes*) (ppu-writes insn)))))
+
   (defun ppu-hook-p (insn)
     "does INSN call the HLE's hooks (sc, an HLE thunk)? Those come only first
      in a block: a run loop that dispatches them itself (the loader's) then
@@ -78,7 +85,7 @@
       (and (some (lambda (w)
                    (let ((k (car w)))
                      (and (consp k) (eq (car k) :effect) (member (second k) hooks))))
-                 (ppu-writes insn))
+                 (insn-writes insn))
            t)))
 
   (defun ppu-writes-msr-p (insn)
@@ -86,7 +93,7 @@
     (and (some (lambda (w)
                  (let ((k (car w)))
                    (and (consp k) (eq (car k) :place) (consp (second k)) (eq (car (second k)) 'ppu-msr))))
-               (ppu-writes insn))
+               (insn-writes insn))
          t))
 
   (defun ppu-ends-block-p (insn)
@@ -103,7 +110,7 @@
              (some (lambda (w)
                      (let ((k (car w)))
                        (and (consp k) (eq (car k) :place) (consp (second k)) (eq (car (second k)) 'ppu-npc))))
-                   (ppu-writes insn)))
+                   (insn-writes insn)))
          t)))
 
 (defmacro ppu-step-body (fn)
