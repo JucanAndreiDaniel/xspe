@@ -1,6 +1,5 @@
 ;;;; mem.lisp - TI-99/4A 16-bit memory map, TMS9918A/SN76489/TMS5220 & TMS9901 CRU wiring.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; TI-99/4A TMS9900 memory map:
 ;;;;   0000h-1FFFh   8 KiB Console ROM
@@ -42,122 +41,49 @@
               (logior cur m))))
   nil)
 
-(defun ti99-read8 (addr)
-  (declare (type u32 addr))
-  (let ((a (logand addr #xFFFF)))
-    (declare (type u32 a))
-    (cond
-      ((< a #x2000) (mem-read 8 (+ +console-rom+ a)))
-      ((< a #x4000) (mem-read 8 (+ +low-ram+ (- a #x2000))))
-      ((< a #x6000) (mem-read 8 (+ +dsr-rom+ (- a #x4000))))
-      ((< a #x8000)
-       (if (> *cart-size* 0)
-           (let ((off (+ (ash *cart-bank* 13) (- a #x6000))))
-             (declare (type u32 off))
-             (mem-read 8 (+ +cart-rom+ (mod off *cart-size*))))
-           #xFF))
-      ((< a #x8400) (mem-read 8 (+ +scratch-ram+ (logand a #xFF))))
-      ((and (>= a #x8800) (< a #x8C00))
-       (if (= (logand a 2) 0)
-           (tms-read-data)
-           (tms-read-status)))
-      ((and (>= a #x9000) (< a #x9400))
-       (tms5220-read-status))
-      ((>= a #xA000) (mem-read 8 (+ +high-ram+ (- a #xA000))))
-      (t #xFF))))
+;;; ---- TMS9900 bus (src/isa/tms9900/bus.lisp): 64 KiB of memory -------------------------------------
 
-(defun ti99-write8 (addr v)
-  (declare (type u32 addr) (type u8 v))
-  (let ((a (logand addr #xFFFF)))
-    (declare (type u32 a))
-    (cond
-      ((and (>= a #x2000) (< a #x4000))
-       (mem-write 8 (+ +low-ram+ (- a #x2000)) v))
-      ((and (>= a #x6000) (< a #x8000))
-       (when (> *cart-size* #x2000)
-         (setq *cart-bank* (logand (ash (- a #x6000) -1) 7))))
-      ((and (>= a #x8000) (< a #x8400))
-       (mem-write 8 (+ +scratch-ram+ (logand a #xFF)) v))
-      ((and (>= a #x8400) (< a #x8800))
-       (sn-write v))
-      ((and (>= a #x8C00) (< a #x9000))
-       (if (= (logand a 2) 0)
-           (tms-write-data v)
-           (tms-write-ctrl v)))
-      ((and (>= a #x9400) (< a #x9800))
-       (tms5220-write v))
-      ((>= a #xA000)
-       (mem-write 8 (+ +high-ram+ (- a #xA000)) v))))
-  nil)
+;; the cartridge's bank is chosen by the address of a write into it; bit 1 picks the video chip's port.  A word
+;; ignores A0 and is its two bytes, the even one first
+(defbusmap ti99 (:bits 16 :sizes (8 16) :width 8 :order :be :aligned :even :peek (8) :open #xFF
+                 :for ((isa.tms9900::tms9900)))
+  (console  #x0000 #x2000 :rom +console-rom+)
+  (low      #x2000 #x2000 :ram +low-ram+)
+  (dsr      #x4000 #x2000 :rom +dsr-rom+)
+  (cart     #x6000 #x2000 :rom +cart-rom+ :from (ash *cart-bank* 13) :wraps *cart-size* :when (> *cart-size* 0))
+  (bank     #x6000 #x2000 :write (setq *cart-bank* (logand (ash off -1) 7)) :when (> *cart-size* #x2000))
+  (scratch  #x8000 #x0400 :ram +scratch-ram+ :mirror #x100)
+  (psg      #x8400 #x0400 :write (sn-write v))
+  (vdp-data-r   (:decode #xFC02 #x8800) :read (tms-read-data))
+  (vdp-status   (:decode #xFC02 #x8802) :read (tms-read-status))
+  (vdp-data-w   (:decode #xFC02 #x8C00) :write (tms-write-data v))
+  (vdp-ctrl     (:decode #xFC02 #x8C02) :write (tms-write-ctrl v))
+  (speech-in    #x9000 #x0400 :read (tms5220-read-status))
+  (speech-out   #x9400 #x0400 :write (tms5220-write v))
+  (high     #xA000 #x6000 :ram +high-ram+))
 
+;; a peek of a word is a read of it, the video chip's ports too
 (defun ti99-peek16 (addr)
   (declare (type u32 addr))
-  (let ((ea (logand addr #xFFFE)))
-    (declare (type u32 ea))
-    (logior (ash (ti99-read8 ea) 8)
-            (ti99-read8 (+ ea 1)))))
+  (ti99-read16 addr))
 
-;;; ---- TMS9900 Bus & CRU Callbacks (redefining src/isa/tms9900/bus.lisp) -------------------
+;;; ---- the CRU: a space of 4096 bits of its own -----------------------------------------------------
 
-(defun isa.tms9900::tms9900-read8 (a)
-  (declare (type u32 a))
-  (ti99-read8 a))
+;; 2 is the 9901's /INT from the video chip, 3-10 the keyboard rows of the selected column, 18-20 its number
+(defbusmap ti99-cru (:bits 12 :sizes (8) :open 0)
+  (vint   #x002 1 :read (logxor (tms-irq-p) 1) :write (setq *vdp-irq-en* (logand v 1)))
+  (rows   #x003 8 :read (logand (ash (aref *ti99-kbd* *kbd-col*) (- (the s32 off))) 1))
+  (column #x012 3 :write (setq *kbd-col* (dpb (logand v 1) (byte 1 off) *kbd-col*)))
+  (bits   #x000 #x1000 :read (logand (ash (aref *ti99-cru* (ash a -3)) (- (the s32 (logand a 7)))) 1)
+          :write (setf (aref *ti99-cru* (ash a -3))
+                       (dpb (logand v 1) (byte 1 (logand a 7)) (aref *ti99-cru* (ash a -3))))))
 
-(defun isa.tms9900::tms9900-write8 (a v)
-  (declare (type u32 a) (type u8 v))
-  (ti99-write8 a v)
-  nil)
-
-(defun isa.tms9900::tms9900-read16 (a)
-  (declare (type u32 a))
-  (let ((ea (logand a #xFFFE)))
-    (declare (type u32 ea))
-    (logior (ash (ti99-read8 ea) 8)
-            (ti99-read8 (+ ea 1)))))
-
-(defun isa.tms9900::tms9900-write16 (a v)
-  (declare (type u32 a) (type u16 v))
-  (let ((ea (logand a #xFFFE)))
-    (declare (type u32 ea))
-    (ti99-write8 ea (logand (ash v -8) #xFF))
-    (ti99-write8 (+ ea 1) (logand v #xFF)))
-  nil)
-
+;; the names the CPU calls; a map makes its own with the access's size at the end
 (defun isa.tms9900::tms9900-cru-read (bit-addr)
   (declare (type u32 bit-addr))
-  (let ((b (logand bit-addr #xFFF)))
-    (declare (type u32 b))
-    (cond
-      ((= b 2) ; TMS9901 VDP /INT line (active low)
-       (if (/= (tms-irq-p) 0) 0 1))
-      ((and (>= b 3) (<= b 10)) ; TMS9901 keyboard row inputs (active low)
-       (let ((row (- b 3)))
-         (declare (type u32 row))
-         (logand (ash (aref *ti99-kbd* *kbd-col*) (- (the s32 row))) 1)))
-      (t
-       (let ((idx (ash b -3)) (sh (logand b 7)))
-         (declare (type u32 idx sh))
-         (logand (ash (aref *ti99-cru* idx) (- (the s32 sh))) 1))))))
+  (ti99-cru-read8 bit-addr))
 
 (defun isa.tms9900::tms9900-cru-write (bit-addr val)
   (declare (type u32 bit-addr) (type u8 val))
-  (let ((b (logand bit-addr #xFFF))
-        (v (logand val 1)))
-    (declare (type u32 b) (type u8 v))
-    (cond
-      ((= b 2) (setq *vdp-irq-en* v))
-      ((and (>= b 18) (<= b 20))
-       (let ((mask (ash 1 (- b 18))))
-         (declare (type u8 mask))
-         (setq *kbd-col*
-               (if (/= v 0)
-                   (logior *kbd-col* mask)
-                   (logand *kbd-col* (logxor mask #xFF))))))
-      (t
-       (let* ((idx (ash b -3))
-              (mask (ash 1 (logand b 7)))
-              (cur (aref *ti99-cru* idx)))
-         (declare (type u32 idx mask cur))
-         (setf (aref *ti99-cru* idx)
-               (if (/= v 0) (logior cur mask) (logand cur (logxor mask #xFF))))))))
+  (ti99-cru-write8 bit-addr val)
   nil)
