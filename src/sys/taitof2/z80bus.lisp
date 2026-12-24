@@ -58,34 +58,17 @@
       (mem-read 8 (+ +adpcmb+ (mod addr *adpcmb-size*)))
       0))
 
-;;; ---- Z80 Bus Callbacks (redefining src/isa/z80/bus.lisp) ---------------------------------------
+;;; ---- Z80 bus (redefining src/isa/z80/bus.lisp) -------------------------------------------------
 
-(defun isa.z80::z80-bus-read8 (a)
-  (declare (type u32 a))
-  (let ((z (logand a #xFFFF)))
-    (declare (type u16 z))
-    (cond
-      ((< z #x4000) (z80-srom-read z))
-      ((< z #x8000) (z80-srom-read (+ #x4000 (* *z80-bank* #x4000) (logand z #x3FFF))))
-      ((and (>= z #xC000) (< z #xE000)) (mem-read 8 (+ +zram+ (- z #xC000))))
-      ((and (>= z #xE000) (<= z #xE003)) (ym2610-read (logand z 3)))
-      ((= z #xE200) *sound-cmd*)
-      ((= z #xE201) *sound-stat*)
-      (t #xFF))))
-
-(defun isa.z80::z80-bus-write8 (a v)
-  (declare (type u32 a) (type u8 v))
-  (let ((z (logand a #xFFFF)))
-    (declare (type u16 z))
-    (cond
-      ((and (>= z #xC000) (< z #xE000)) (mem-write 8 (+ +zram+ (- z #xC000)) v))
-      ((and (>= z #xE000) (<= z #xE003))
-       (ym2610-write (logand z 3) v)
-       (setf (z80-irq *z80*) (ym2610-irq-p)))
-      ((= z #xE201) (setq *sound-stat* v))
-      ((= z #xF200) (setq *z80-bank* (logand v 3)))
-      (t nil)))
-  nil)
+(defbusmap isa.z80::z80-bus (:bits 16 :sizes (8) :open #xFF)
+  (rom     #x0000 #x4000 :read (z80-srom-read off))
+  (banked  #x4000 #x4000 :read (z80-srom-read (+ #x4000 (* *z80-bank* #x4000) off)))
+  (zram    #xC000 #x2000 :ram +zram+)
+  (opnb    #xE000 4 :read (ym2610-read off) :write (ym2610-write off v)
+                    :after-write (setf (z80-irq *z80*) (ym2610-irq-p)))
+  (command #xE200 1 :value *sound-cmd* :access :ro)
+  (status  #xE201 1 :value *sound-stat*)
+  (bank    #xF200 1 :value *z80-bank* :store-mask 3 :access :wo))
 
 (defun isa.z80::z80-io-read8 (port)
   (declare (type u32 port) (ignore port))
