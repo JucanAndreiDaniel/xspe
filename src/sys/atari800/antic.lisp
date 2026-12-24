@@ -194,11 +194,11 @@
                (#xF (antic-render-mode-f y msc)
                     (setq msc (wrap 16 (+ msc 40)) y (+ y 1)))
                (t (a8-fill-line y bg)
-                  (setq y (+ y 1)))))))
-      ;; Fill any remaining scanlines below JVB with COLBK
+                  (setq y (+ y 1))))))))
+      ;; the list has ended: the lines that are left have the background's colour
       (loop while (< y +screen-h+) do
         (a8-fill-line y bg)
-        (setq y (+ y 1))))))
+        (setq y (+ y 1)))))
   nil)
 
 (defun a8-pixel (x y)

@@ -28,6 +28,18 @@
   (chk "pf1-px" (screen-pixel 4 0) (gtia-color-rgb #xCA))
   (chk "pf2-px" (screen-pixel 8 0) (gtia-color-rgb #x1E))
   (chk "bg-px"  (screen-pixel 0 10) (gtia-color-rgb #x82))
+  ;; a list of more than one instruction, and the background after its JVB: 8 blank lines, a line of Mode E, one of Mode F
+  (dotimes (y 192) (a8-fill-line y #x123456))
+  (a8-write8 #x3000 #x70) (a8-write8 #x3001 #x4E) (a8-write8 #x3002 #x00) (a8-write8 #x3003 #x40)
+  (a8-write8 #x3004 #x0F) (a8-write8 #x3005 #x41) (a8-write8 #x3006 #x00) (a8-write8 #x3007 #x30)
+  (a8-write8 #x4028 #x80)
+  (antic-render-frame)
+  (chk "list-blank" (screen-pixel 0 7) (gtia-color-rgb #x82))
+  (chk "list-e" (screen-pixel 0 8) (gtia-color-rgb #x46))
+  (chk "list-f-on" (screen-pixel 0 9) (gtia-color-rgb #xCA))
+  (chk "list-f-off" (screen-pixel 1 9) (gtia-color-rgb #x1E))
+  (chk "list-after" (screen-pixel 0 10) (gtia-color-rgb #x82))
+  (chk "list-last" (screen-pixel 319 191) (gtia-color-rgb #x82))
   ;; POKEY RANDOM + Timer 1 IRQ routed to 6502 IRQ
   (a8-write8 #xD20F #x03)
   (a8-write8 #xD200 #x02)
