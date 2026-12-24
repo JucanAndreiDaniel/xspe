@@ -1,6 +1,5 @@
 ;;;; mem.lisp - C64 PLA memory banking ($0000/$0001 port), Color RAM and 6502 bus hooks.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; Effective 6510 port bits 2..0 (CHAREN:HIRAM:LORAM) select ROM/I/O vs RAM:
 ;;;;   $A000-$BFFF  BASIC ROM when LORAM=1 & HIRAM=1 (and loaded), else RAM
@@ -26,68 +25,6 @@
     (declare (type u8 ddr eff))
     (logand eff 7)))
 
-(defun io-read8 (a)
-  "read $D000-$DFFF I/O space"
-  (declare (type u16 a))
-  (cond ((< a #xD400) (vic-read (logand a #x3F)))
-        ((< a #xD800) (sid-read (logand a #x1F)))
-        ((< a #xDC00) (logior #xF0 (logand (mem-read 8 (+ +cram+ (logand a #x3FF))) #x0F)))
-        ((< a #xDD00) (cia-read *cia1* (logand a #x0F) 0))
-        ((< a #xDE00) (cia-read *cia2* (logand a #x0F) 1))
-        (t #xFF)))
-
-(defun io-write8 (a v)
-  "write $D000-$DFFF I/O space"
-  (declare (type u16 a) (type u8 v))
-  (cond ((< a #xD400) (vic-write (logand a #x3F) v))
-        ((< a #xD800) (sid-write (logand a #x1F) v))
-        ((< a #xDC00) (mem-write 8 (+ +cram+ (logand a #x3FF)) (logand v #x0F)))
-        ((< a #xDD00) (cia-write *cia1* (logand a #x0F) v 0))
-        ((< a #xDE00) (cia-write *cia2* (logand a #x0F) v 1))
-        (t nil))
-  nil)
-
-(defun c64-read8 (a)
-  (declare (type u16 a))
-  (let ((bank (c64-pla-bits)))
-    (declare (type u8 bank))
-    (cond ((and (>= a #xA000) (< a #xC000) (= (logand bank 3) 3) (> *basic-size* 0))
-           (mem-read 8 (+ +basic+ (- a #xA000))))
-          ((and (>= a #xD000) (< a #xE000) (/= (logand bank 3) 0))
-           (if (logbitp 2 bank)
-               (io-read8 a)
-               (mem-read 8 (+ +chargen+ (- a #xD000)))))
-          ((and (>= a #xE000) (logbitp 1 bank) (> *kernal-size* 0))
-           (mem-read 8 (+ +kernal+ (- a #xE000))))
-          (t (mem-read 8 (+ +ram+ a))))))
-
-(defun c64-write8 (a v)
-  (declare (type u16 a) (type u8 v))
-  (let ((bank (c64-pla-bits)))
-    (declare (type u8 bank))
-    (if (and (>= a #xD000) (< a #xE000) (/= (logand bank 3) 0) (logbitp 2 bank))
-        (io-write8 a v)
-        (mem-write 8 (+ +ram+ a) v)))
-  nil)
-
-(defun c64-peek8 (a)
-  "side-effect-free read for 6502 decoder look-ahead and --peek"
-  (declare (type u16 a))
-  (let ((bank (c64-pla-bits)))
-    (declare (type u8 bank))
-    (cond ((and (>= a #xA000) (< a #xC000) (= (logand bank 3) 3) (> *basic-size* 0))
-           (mem-read 8 (+ +basic+ (- a #xA000))))
-          ((and (>= a #xD000) (< a #xE000) (/= (logand bank 3) 0))
-           (if (logbitp 2 bank)
-               (cond ((< a #xD400) (vic-read (logand a #x3F)))
-                     ((and (>= a #xD800) (< a #xDC00))
-                      (logior #xF0 (logand (mem-read 8 (+ +cram+ (logand a #x3FF))) #x0F)))
-                     (t #xFF))
-               (mem-read 8 (+ +chargen+ (- a #xD000)))))
-          ((and (>= a #xE000) (logbitp 1 bank) (> *kernal-size* 0))
-           (mem-read 8 (+ +kernal+ (- a #xE000))))
-          (t (mem-read 8 (+ +ram+ a))))))
-
 (defun c64-tick-cycle ()
   (setq *cycles* (+ *cycles* 1))
   (cia-tick)
@@ -95,19 +32,23 @@
   (c64-audio-tick)
   nil)
 
-;;; ---- 6502 bus callbacks (redefining src/isa/m6502/bus.lisp) ----------------------------------
+;;; ---- the 6502 bus -----------------------------------------------------------------------------
 
-(defun m6502-bus-read8 (a)
-  (declare (type u32 a))
-  (c64-tick-cycle)
-  (c64-read8 (logand a #xFFFF)))
-
-(defun m6502-bus-write8 (a v)
-  (declare (type u32 a) (type u8 v))
-  (c64-tick-cycle)
-  (c64-write8 (logand a #xFFFF) v)
-  nil)
-
-(defun m6502-bus-peek8 (a)
-  (declare (type u32 a))
-  (c64-peek8 (logand a #xFFFF)))
+;; (c64-pla-bits) over 4 is the I/O space at D000h, else LORAM or HIRAM set is the character ROM there
+(defbusmap c64 (:bits 16 :sizes (8) :open #xFF :peek ((8 c64-peek8) (8 isa.m6502::m6502-bus-peek8))
+                :for ((isa.m6502::m6502-bus :before (c64-tick-cycle))))
+  (basic   #xA000 #x2000 :rom +basic+ :when (and (= (logand (c64-pla-bits) 3) 3) (> *basic-size* 0)))
+  (vic     #xD000 #x400  :mirror #x40 :read (vic-read off) :write (vic-write off v) :quiet t :when (> (c64-pla-bits) 4))
+  (sid     #xD400 #x400  :mirror #x20 :read (sid-read off) :write (sid-write off v) :when (> (c64-pla-bits) 4))
+  ;; the colour RAM has four bits
+  (cram    #xD800 #x400  :read (logior #xF0 (logand (mem-read 8 (+ +cram+ off)) #x0F))
+                         :write (mem-write 8 (+ +cram+ off) (logand v #x0F)) :quiet t :when (> (c64-pla-bits) 4))
+  (cia1    #xDC00 #x100  :mirror #x10 :read (cia-read *cia1* off 0) :write (cia-write *cia1* off v 0)
+                         :when (> (c64-pla-bits) 4))
+  (cia2    #xDD00 #x100  :mirror #x10 :read (cia-read *cia2* off 1) :write (cia-write *cia2* off v 1)
+                         :when (> (c64-pla-bits) 4))
+  (io-gap  #xDE00 #x200  :read #xFF :write :ignored :when (> (c64-pla-bits) 4))
+  (chargen #xD000 #x1000 :rom +chargen+ :when (/= (logand (c64-pla-bits) 3) 0))
+  (kernal  #xE000 #x2000 :rom +kernal+ :when (and (logbitp 1 (c64-pla-bits)) (> *kernal-size* 0)))
+  ;; a write to a ROM goes through to the RAM under it
+  (ram     #x0000 #x10000 :ram +ram+))

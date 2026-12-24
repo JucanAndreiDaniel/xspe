@@ -1,6 +1,5 @@
 ;;;; cia.lisp - MOS 6526 CIA1 ($DC00, IRQ) and CIA2 ($DD00, NMI and VIC-II bank select).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; Each 6526 provides two 8-bit I/O ports (PRA/PRB + DDRA/DDRB), two
 ;;;; 16-bit count-down timers (Timer A and Timer B, supporting continuous,
@@ -44,12 +43,9 @@
 
 (defun cia-reset-one (c)
   (declare (type cia c))
-  (setf (cia-pra c) #xFF (cia-prb c) #xFF (cia-ddra c) 0 (cia-ddrb c) 0
-        (cia-ta c) #xFFFF (cia-ta-latch c) #xFFFF
-        (cia-tb c) #xFFFF (cia-tb-latch c) #xFFFF
-        (cia-tod0 c) 0 (cia-tod1 c) 0 (cia-tod2 c) 0 (cia-tod3 c) 0
-        (cia-sdr c) 0 (cia-icr-data c) 0 (cia-icr-mask c) 0
-        (cia-cra c) 0 (cia-crb c) 0 (cia-irq-out c) 0)
+  (cia1-registers-reset c)
+  (setf (cia-ta c) #xFFFF (cia-tb c) #xFFFF
+        (cia-icr-data c) 0 (cia-icr-mask c) 0 (cia-irq-out c) 0)
   nil)
 
 (defun cia-power-on ()
@@ -118,61 +114,73 @@
   (cia-tick-one *cia2* 1)
   nil)
 
+;;; ---- the registers ------------------------------------------------------------------------------
+
+(defun cia-port (pr ddr in)
+  "a port's pins: the bits that DDR drives from PR, the others from IN"
+  (declare (type u8 pr ddr in))
+  (logior (logand pr ddr) (logand in (wrap 8 (lognot ddr)))))
+
+(defun cia-icr-take (c is-nmi)
+  "the ICR as a read gives it, which clears its flags"
+  (declare (type cia c) (type u8 is-nmi))
+  (let ((v (logior (logand (cia-icr-data c) #x1F)
+                   (if (= (cia-irq-out c) 1) #x80 0))))
+    (declare (type u8 v))
+    (setf (cia-icr-data c) 0)
+    (cia-update-line c is-nmi)
+    v))
+
+(defun cia-icr-put (c v is-nmi)
+  "bit 7 of V says whether its other bits are set in the mask or cleared from it"
+  (declare (type cia c) (type u8 v is-nmi))
+  (if (logbitp 7 v)
+      (setf (cia-icr-mask c) (logior (cia-icr-mask c) (logand v #x1F)))
+      (setf (cia-icr-mask c) (logandc2 (cia-icr-mask c) (logand v #x1F))))
+  (cia-update-line c is-nmi)
+  nil)
+
+;; CIA1: the joysticks on its ports, its line the CPU's IRQ
+(defdevice cia1 :size #x10 :width 8 :state (cia c :declared t))
+(defdevreg cia1 pra 0 :reset #xFF :read (cia-port (cia-pra c) (cia-ddra c) *joy2*))
+(defdevreg cia1 prb 1 :reset #xFF :read (cia-port (cia-prb c) (cia-ddrb c) *joy1*))
+(defdevreg cia1 ddra 2 :reset 0)
+(defdevreg cia1 ddrb 3 :reset 0)
+(defdevreg cia1 ta-low        4 :access :ro :read (logand (cia-ta c) #xFF))
+(defdevreg cia1 ta-latch-low  4 :access :wo :reset #xFF :place (ldb (byte 8 0) (cia-ta-latch c)))
+(defdevreg cia1 ta-high       5 :access :ro :read (ash (cia-ta c) -8))
+(defdevreg cia1 ta-latch-high 5 :access :wo :reset #xFF :place (ldb (byte 8 8) (cia-ta-latch c))
+  :write ((unless (logbitp 0 (cia-cra c)) (setf (cia-ta c) (cia-ta-latch c)))))
+(defdevreg cia1 tb-low        6 :access :ro :read (logand (cia-tb c) #xFF))
+(defdevreg cia1 tb-latch-low  6 :access :wo :reset #xFF :place (ldb (byte 8 0) (cia-tb-latch c)))
+(defdevreg cia1 tb-high       7 :access :ro :read (ash (cia-tb c) -8))
+(defdevreg cia1 tb-latch-high 7 :access :wo :reset #xFF :place (ldb (byte 8 8) (cia-tb-latch c))
+  :write ((unless (logbitp 0 (cia-crb c)) (setf (cia-tb c) (cia-tb-latch c)))))
+(defdevreg cia1 tod0 8 :reset 0)
+(defdevreg cia1 tod1 9 :reset 0)
+(defdevreg cia1 tod2 10 :reset 0)
+(defdevreg cia1 tod3 11 :reset 0)
+(defdevreg cia1 sdr 12 :reset 0)
+(defdevreg cia1 icr 13 :keep 0 :read (cia-icr-take c 0) :read-acts t :write ((cia-icr-put c v 0)))
+;; bit 4 loads the timer from its latch and is not kept
+(defdevreg cia1 cra 14 :reset 0 :keep #xEF :read (logand (cia-cra c) #xEF)
+  :write ((when (logbitp 4 v) (setf (cia-ta c) (cia-ta-latch c)))))
+(defdevreg cia1 crb 15 :reset 0 :keep #xEF :read (logand (cia-crb c) #xEF)
+  :write ((when (logbitp 4 v) (setf (cia-tb c) (cia-tb-latch c)))))
+(define-device-access cia1 :read cia1-read :write cia1-write)
+
+;; CIA2: nothing on its ports' inputs, its line the CPU's NMI
+(defdevice cia2 :size #x10 :width 8 :include cia1 :state (cia c :declared t))
+(defdevreg cia2 pra 0 :replaces t :reset #xFF :read (cia-port (cia-pra c) (cia-ddra c) #xFF))
+(defdevreg cia2 prb 1 :replaces t :reset #xFF :read (cia-port (cia-prb c) (cia-ddrb c) #xFF))
+(defdevreg cia2 icr 13 :replaces t :keep 0 :read (cia-icr-take c 1) :read-acts t :write ((cia-icr-put c v 1)))
+(define-device-access cia2 :read cia2-read :write cia2-write)
+
 (defun cia-read (c reg is-cia2)
   (declare (type cia c) (type u8 reg is-cia2))
-  (case (logand reg #xF)
-    (#x0 (let ((in (if (= is-cia2 0) *joy2* #xFF)))
-           (declare (type u8 in))
-           (logior (logand (cia-pra c) (cia-ddra c))
-                   (logand in (wrap 8 (lognot (cia-ddra c)))))))
-    (#x1 (let ((in (if (= is-cia2 0) *joy1* #xFF)))
-           (declare (type u8 in))
-           (logior (logand (cia-prb c) (cia-ddrb c))
-                   (logand in (wrap 8 (lognot (cia-ddrb c)))))))
-    (#x2 (cia-ddra c))
-    (#x3 (cia-ddrb c))
-    (#x4 (logand (cia-ta c) #xFF))
-    (#x5 (ash (cia-ta c) -8))
-    (#x6 (logand (cia-tb c) #xFF))
-    (#x7 (ash (cia-tb c) -8))
-    (#x8 (cia-tod0 c))
-    (#x9 (cia-tod1 c))
-    (#xA (cia-tod2 c))
-    (#xB (cia-tod3 c))
-    (#xC (cia-sdr c))
-    (#xD (let ((v (logior (logand (cia-icr-data c) #x1F)
-                          (if (= (cia-irq-out c) 1) #x80 0))))
-           (declare (type u8 v))
-           (setf (cia-icr-data c) 0)
-           (cia-update-line c is-cia2)
-           v))
-    (#xE (logand (cia-cra c) #xEF))
-    (t (logand (cia-crb c) #xEF))))
+  (if (= is-cia2 0) (cia1-read c reg) (cia2-read c reg)))
 
 (defun cia-write (c reg v is-cia2)
   (declare (type cia c) (type u8 reg v is-cia2))
-  (case (logand reg #xF)
-    (#x0 (setf (cia-pra c) v))
-    (#x1 (setf (cia-prb c) v))
-    (#x2 (setf (cia-ddra c) v))
-    (#x3 (setf (cia-ddrb c) v))
-    (#x4 (setf (cia-ta-latch c) (logior (logand (cia-ta-latch c) #xFF00) v)))
-    (#x5 (setf (cia-ta-latch c) (logior (logand (cia-ta-latch c) #x00FF) (ash v 8)))
-         (unless (logbitp 0 (cia-cra c)) (setf (cia-ta c) (cia-ta-latch c))))
-    (#x6 (setf (cia-tb-latch c) (logior (logand (cia-tb-latch c) #xFF00) v)))
-    (#x7 (setf (cia-tb-latch c) (logior (logand (cia-tb-latch c) #x00FF) (ash v 8)))
-         (unless (logbitp 0 (cia-crb c)) (setf (cia-tb c) (cia-tb-latch c))))
-    (#x8 (setf (cia-tod0 c) v))
-    (#x9 (setf (cia-tod1 c) v))
-    (#xA (setf (cia-tod2 c) v))
-    (#xB (setf (cia-tod3 c) v))
-    (#xC (setf (cia-sdr c) v))
-    (#xD (if (logbitp 7 v)
-             (setf (cia-icr-mask c) (logior (cia-icr-mask c) (logand v #x1F)))
-             (setf (cia-icr-mask c) (logandc2 (cia-icr-mask c) (logand v #x1F))))
-         (cia-update-line c is-cia2))
-    (#xE (setf (cia-cra c) (logand v #xEF))
-         (when (logbitp 4 v) (setf (cia-ta c) (cia-ta-latch c))))
-    (t (setf (cia-crb c) (logand v #xEF))
-       (when (logbitp 4 v) (setf (cia-tb c) (cia-tb-latch c)))))
+  (if (= is-cia2 0) (cia1-write c reg v) (cia2-write c reg v))
   nil)
