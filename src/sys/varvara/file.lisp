@@ -198,18 +198,32 @@
   (declare (type u8 id))
   (if (and (= (aref *f-named* id) 0)) 0 (if (= (host-file-remove (aref *f-name* id) (name-length id)) 0) 1 0)))
 
+(defun file-done (id ok)
+  "OK, the count of an operation of File device ID, to its success port; #xFFFF is stored nowhere"
+  (declare (type u8 id) (type u32 ok))
+  (unless (= ok #xffff) (uxn-set-dev16 (+ #xa2 (* id 16)) ok))
+  nil)
+
+;;; the two File devices, at #xA0 and #xB0: a DEO of the low byte of an operand starts the operation
+(defdevice vv-file :size #x20 :width 8)
+(defdevreg vv-file stat   (#x05 :count 2 :stride #x10) :access :wo :keep 0
+  :write ((file-done i (file-stat i (uxn-dev16 (+ #xa4 (* i 16))) (aref *f-length* i)))))
+(defdevreg vv-file delete (#x06 :count 2 :stride #x10) :access :wo :keep 0
+  :write ((file-done i (file-delete i))))
+(defdevreg vv-file name   (#x09 :count 2 :stride #x10) :access :wo :keep 0
+  :write ((file-reset i)
+          (setf (aref *f-name* i) (uxn-dev16 (+ #xa8 (* i 16))) (aref *f-named* i) 1)
+          (file-done i 0)))
+(defdevreg vv-file length (#x0B :count 2 :stride #x10) :access :wo :keep 0
+  :write ((setf (aref *f-length* i) (uxn-dev16 (+ #xaa (* i 16))))))
+(defdevreg vv-file read   (#x0D :count 2 :stride #x10) :access :wo :keep 0
+  :write ((file-done i (file-read i (uxn-dev16 (+ #xac (* i 16))) (aref *f-length* i)))))
+(defdevreg vv-file write  (#x0F :count 2 :stride #x10) :access :wo :keep 0
+  :write ((file-done i (file-write i (uxn-dev16 (+ #xae (* i 16))) (aref *f-length* i)))))
+(define-device-access vv-file)
+
 (defun file-out (port)
   "a DEO of a File device's port"
   (declare (type u8 port))
-  (let* ((id (if (>= port #xb0) 1 0)) (base (if (= id 1) #xb0 #xa0)) (p (- port base)) (ok #xffff))
-    (declare (type u8 id) (type u32 base p ok))
-    (cond ((= p #x5) (setq ok (file-stat id (uxn-dev16 (+ base 4)) (aref *f-length* id))))
-          ((= p #x6) (setq ok (file-delete id)))
-          ((= p #x9) (file-reset id)
-                     (setf (aref *f-name* id) (uxn-dev16 (+ base 8)) (aref *f-named* id) 1)
-                     (setq ok 0))
-          ((= p #xb) (setf (aref *f-length* id) (uxn-dev16 (+ base #xa))))
-          ((= p #xd) (setq ok (file-read id (uxn-dev16 (+ base #xc)) (aref *f-length* id))))
-          ((= p #xf) (setq ok (file-write id (uxn-dev16 (+ base #xe)) (aref *f-length* id)))))
-    (unless (= ok #xffff) (uxn-set-dev16 (+ base 2) ok))
-    nil))
+  (when (<= #xa0 port #xbf) (vv-file-write (- port #xa0) 0))
+  nil)

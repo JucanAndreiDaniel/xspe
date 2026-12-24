@@ -109,15 +109,22 @@
 
 ;;; ---- Console ----------------------------------------------------------------------------
 
+;;; the Console's DEOs, #x10 to #x1F
+(defdevice vv-console :size 16 :width 8)
+(defdevreg vv-console out       #x8 :access :wo :keep 0 :write ((host-write-char (uxn-dev8 #x18))))
+(defdevreg vv-console error     #x9 :access :wo :keep 0
+  :write ((host-console-error 1) (host-write-char (uxn-dev8 #x19)) (host-console-error 0)))
+(defdevreg vv-console hex-byte  #xA :access :wo :keep 0 :write ((error-hex (uxn-dev8 #x1a) 2)))
+(defdevreg vv-console hex-short #xB :access :wo :keep 0 :write ((error-hex (uxn-dev16 #x1a) 4)))
+(defdevreg vv-console child     #xF :access :wo :keep 0
+  :write ((when (= *said-fork* 0)
+            (setq *said-fork* 1)
+            (say 0 "varvara: Console #x1f, uxn11's child process, is not described: no process started"))))
+(define-device-access vv-console)
+
 (defun console-out (port)
   (declare (type u8 port))
-  (cond ((= port #x18) (host-write-char (uxn-dev8 #x18)))
-        ((= port #x19) (host-console-error 1) (host-write-char (uxn-dev8 #x19)) (host-console-error 0))
-        ((= port #x1a) (error-hex (uxn-dev8 #x1a) 2))
-        ((= port #x1b) (error-hex (uxn-dev16 #x1a) 4))
-        ((and (= port #x1f) (= *said-fork* 0))
-         (setq *said-fork* 1)
-         (say 0 "varvara: Console #x1f, uxn11's child process, is not described: no process started")))
+  (when (= (logand port #xf0) #x10) (vv-console-write (logand port 15) 0))
   nil)
 
 ;;; ---- Datetime ---------------------------------------------------------------------------
@@ -135,27 +142,49 @@
          (doe (+ (* yoe 365) (floor yoe 4) (- (floor yoe 100)) doy)))
     (- (+ (* era 146097) doe) 719468)))
 
-(defun datetime-in (port)
-  "Datetime's DEI at PORT: the byte, a short's low byte put on the page"
-  (declare (type u8 port))
-  (let* ((secs (clock-seconds)) (days (floor secs 86400)) (tod (mod secs 86400))
-         ;; the civil date of DAYS (H. Hinnant's civil_from_days)
-         (z (+ days 719468)) (era (floor z 146097)) (doe (- z (* era 146097)))
+(defun date-days ()
+  "the days since 1970-01-01"
+  (floor (clock-seconds) 86400))
+
+(defun civil-date (days)
+  "the civil date of DAYS (H. Hinnant's civil_from_days): the year * 512 + the month * 32 + the day"
+  (declare (type u32 days))
+  (let* ((z (+ days 719468)) (era (floor z 146097)) (doe (- z (* era 146097)))
          (yoe (floor (+ (- doe (floor doe 1460)) (floor doe 36524) (- (floor doe 146096))) 365))
          (doy (- doe (+ (* 365 yoe) (floor yoe 4) (- (floor yoe 100)))))
          (mp (floor (+ (* 5 doy) 2) 153))
          (d (+ (- doy (floor (+ (* 153 mp) 2) 5)) 1))
          (m (if (< mp 10) (+ mp 3) (- mp 9)))
          (y (+ yoe (* era 400) (if (<= m 2) 1 0))))
-    (cond ((= port #xc0) (uxn-set-dev8 #xc1 y) (ash y -8))
-          ((= port #xc2) (- m 1))
-          ((= port #xc3) d)
-          ((= port #xc4) (floor tod 3600))
-          ((= port #xc5) (mod (floor tod 60) 60))
-          ((= port #xc6) (mod tod 60))
-          ((= port #xc7) (mod (+ days 4) 7))     ; 1970-01-01 was a Thursday
-          ((= port #xc8) (let ((yd (- days (days-from-civil y 1 1))))
-                           (uxn-set-dev8 #xc9 yd)
-                           (ash yd -8)))
-          ((= port #xca) 0)
-          (t (uxn-dev8 port)))))
+    (+ (* y 512) (* m 32) d)))
+
+(defun date-year ()
+  (ash (civil-date (date-days)) -9))
+
+(defun date-year-day ()
+  "0 on the 1st of January"
+  (let* ((days (date-days)))
+    (- days (days-from-civil (ash (civil-date days) -9) 1 1))))
+
+(defun time-of-day ()
+  (mod (clock-seconds) 86400))
+
+;;; Datetime's DEIs, #xC0 to #xCA; a short's DEI gives the high byte and puts the low one on the page
+(defdevice vv-time :size 16 :width 8 :rest (uxn-dev8 (+ #xc0 off)))
+(defdevreg vv-time year     #x0 :access :ro :read-acts t :moves t
+  :read (let ((y (date-year))) (uxn-set-dev8 #xc1 y) (ash y -8)))
+(defdevreg vv-time month    #x2 :access :ro :moves t :read (- (logand (ash (civil-date (date-days)) -5) 15) 1))
+(defdevreg vv-time day      #x3 :access :ro :moves t :read (logand (civil-date (date-days)) 31))
+(defdevreg vv-time hour     #x4 :access :ro :moves t :read (floor (time-of-day) 3600))
+(defdevreg vv-time minute   #x5 :access :ro :moves t :read (mod (floor (time-of-day) 60) 60))
+(defdevreg vv-time second   #x6 :access :ro :moves t :read (mod (time-of-day) 60))
+(defdevreg vv-time weekday  #x7 :access :ro :moves t :read (mod (+ (date-days) 4) 7))   ; 1970-01-01 was a Thursday
+(defdevreg vv-time year-day #x8 :access :ro :read-acts t :moves t
+  :read (let ((yd (date-year-day))) (uxn-set-dev8 #xc9 yd) (ash yd -8)))
+(defdevreg vv-time isdst    #xA :access :ro :read 0)
+(define-device-access vv-time)
+
+(defun datetime-in (port)
+  "Datetime's DEI at PORT"
+  (declare (type u8 port))
+  (if (= (logand port #xf0) #xc0) (vv-time-read (logand port 15)) (uxn-dev8 port)))

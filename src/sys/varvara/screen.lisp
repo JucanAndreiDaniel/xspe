@@ -157,24 +157,36 @@
     (when (/= *rmy* 0) (setq *ry* (+ *ry* (if flipy (- *rdy*) *rdy*)))))
   nil)
 
+;;; the Screen's ports, #x20 to #x2F: a DEO has put its byte on the page already
+(defdevice vv-screen :size 16 :width 8 :rest (uxn-dev8 (+ #x20 off)))
+(defdevreg vv-screen width   #x3 :access :wo :keep 0
+  :write ((screen-resize (logand (uxn-dev16 #x22) #xfff) (logand *screen-h* #xfff))))
+(defdevreg vv-screen height  #x5 :access :wo :keep 0
+  :write ((screen-resize (logand *screen-w* #xfff) (logand (uxn-dev16 #x24) #xfff))))
+(defdevreg vv-screen auto    #x6 :access :wo :keep 0
+  :write ((let ((a (uxn-dev8 #x26)))
+            (setq *rmx* (logand a 1) *rmy* (logand a 2) *rma* (ash (logand a 4) 1) *rml* (ash a -4)
+                  *rdx* (ash *rmx* 3) *rdy* (ash *rmy* 2)))))
+;; x, y and addr: a DEI of the high byte gives it and puts the low one on the page; a DEO of the low byte takes both
+(defdevreg vv-screen x-high  #x8 :keep 0 :read-acts t
+  :read (progn (uxn-set-dev8 #x29 *rx*) (logand (ash *rx* -8) #xff)))
+(defdevreg vv-screen x-low   #x9 :access :wo :keep 0 :write ((setq *rx* (sext 16 (uxn-dev16 #x28)))))
+(defdevreg vv-screen y-high  #xA :keep 0 :read-acts t
+  :read (progn (uxn-set-dev8 #x2b *ry*) (logand (ash *ry* -8) #xff)))
+(defdevreg vv-screen y-low   #xB :access :wo :keep 0 :write ((setq *ry* (sext 16 (uxn-dev16 #x2a)))))
+(defdevreg vv-screen a-high  #xC :keep 0 :read-acts t
+  :read (progn (uxn-set-dev8 #x2d *ra*) (ash *ra* -8)))
+(defdevreg vv-screen a-low   #xD :access :wo :keep 0 :write ((setq *ra* (uxn-dev16 #x2c))))
+(defdevreg vv-screen pixel   #xE :access :wo :keep 0 :write ((screen-pixel-deo)))
+(defdevreg vv-screen sprite  #xF :access :wo :keep 0 :write ((screen-sprite-deo)))
+(define-device-access vv-screen)
+
 (defun screen-out (port)
   (declare (type u8 port))
-  (cond ((= port #x23) (screen-resize (logand (uxn-dev16 #x22) #xfff) (logand *screen-h* #xfff)))
-        ((= port #x25) (screen-resize (logand *screen-w* #xfff) (logand (uxn-dev16 #x24) #xfff)))
-        ((= port #x26) (let ((a (uxn-dev8 #x26)))
-                         (setq *rmx* (logand a 1) *rmy* (logand a 2) *rma* (ash (logand a 4) 1) *rml* (ash a -4)
-                               *rdx* (ash *rmx* 3) *rdy* (ash *rmy* 2))))
-        ((= port #x29) (setq *rx* (sext 16 (uxn-dev16 #x28))))
-        ((= port #x2b) (setq *ry* (sext 16 (uxn-dev16 #x2a))))
-        ((= port #x2d) (setq *ra* (uxn-dev16 #x2c)))
-        ((= port #x2e) (screen-pixel-deo))
-        ((= port #x2f) (screen-sprite-deo)))
+  (when (= (logand port #xf0) #x20) (vv-screen-write (logand port 15) 0))
   nil)
 
 (defun screen-in (port)
-  "the Screen's DEI: x, y and addr give their high byte and put the low one on the page"
+  "the Screen's DEI at PORT"
   (declare (type u8 port))
-  (cond ((= port #x28) (uxn-set-dev8 #x29 *rx*) (logand (ash *rx* -8) #xff))
-        ((= port #x2a) (uxn-set-dev8 #x2b *ry*) (logand (ash *ry* -8) #xff))
-        ((= port #x2c) (uxn-set-dev8 #x2d *ra*) (ash *ra* -8))
-        (t (uxn-dev8 port))))
+  (if (= (logand port #xf0) #x20) (vv-screen-read (logand port 15)) (uxn-dev8 port)))
