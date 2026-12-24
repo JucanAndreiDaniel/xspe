@@ -21,6 +21,25 @@
 (defun wr-a (r v) (ym2610-write 0 r) (ym2610-write 1 v))
 (defun wr-b (r v) (ym2610-write 2 r) (ym2610-write 3 v))
 
+(defun rises ()
+  "how often the left side comes up through zero, or out of it, in 20000 samples"
+  (let ((n 0) (low nil))
+    (dotimes (i 20000)
+      (ym2610-step)
+      (let ((v (ym2610-sample-l)))
+        (cond ((<= v 0) (setq low t))
+              (low (setq n (+ n 1) low nil)))))
+    n))
+
+(defun fm-pitch (name hi lo want)
+  (ym2610-reset)
+  (wr-a #x31 #x01) (wr-a #x41 0) (wr-a #x45 #x7F) (wr-a #x49 #x7F) (wr-a #x4D #x7F) ; one operator alone, MUL 1
+  (wr-a #x51 #x1F) (wr-a #x81 #x0F)
+  (wr-a #xA5 hi) (wr-a #xA1 lo) (wr-a #xB1 #x07) (wr-a #xB5 #xC0)
+  (wr-a #x28 #xF1)
+  (let ((got (rises)))
+    (chk name (if (<= (- want 1) got (+ want 1)) want got) want)))
+
 (defun run-tests ()
   (ym2610-reset)
   ;; 1. SSG register read/write & tone output (delegated to dev.audio.ay8910)
@@ -77,6 +96,11 @@
   ;; Both ADPCM-A Ch0 and ADPCM-B should have reached their 256-byte end and set Status 1 flags
   (chk "aa-end" (logand (ym2610-read 2) #x01) 1)
   (chk "ab-end" (if (/= (logand (ym2610-read 2) #x80) 0) 1 0) 1)
+
+  ;; 4. pitch: what the registers and the chip's clock M give, counted in samples of M / 144
+  ;;    FM ([MAME] 3rdparty/ymfm/src/ymfm_opn.cpp:357-383): a period of 2^21 / (F-number << block) samples
+  (fm-pitch "fm block 4 fnum 26Ah" #x22 #x6A 94)        ; 20000 * (618 << 4) / 2^21 = 94.3
+  (fm-pitch "fm block 3 fnum 400h" #x1C #x00 78)        ; 20000 * (1024 << 3) / 2^21 = 78.1
 
   (format t "dev_ym2610: ~D failures~%" *fails*)
   (when (> *fails* 0) (error "dev_ym2610 failed")))
