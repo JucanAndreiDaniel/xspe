@@ -144,10 +144,9 @@
   (declare (type (unsigned-byte 32) v))
   (logior #xFFFFFFFF00000000 (wrap 32 v)))
 
-(defun rv-rm-code (cpu rm)
+(defsemantics rv64 rv-rm-code ((rm (unsigned-byte 8)))
   "Resolve RISC-V rounding mode RM (0..7; 7 = dynamic fcsr.frm) to core's code
    (0=:rne 1=:rna 2=:rtz 3=:rup 4=:rdn), or 255 when reserved."
-  (declare (type rv64 cpu) (type (unsigned-byte 8) rm))
   (let ((eff (if (= rm 7) (bit-field (rv64-fcsr cpu) 5 3) rm)))
     (case eff
       (0 0)  ; RNE -> :rne
