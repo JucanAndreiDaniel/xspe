@@ -7,7 +7,7 @@
 (defvar *test-fifo* (make-array 4096 :element-type 'u32 :initial-element 0))
 
 (define-entry main "main" ()
-  (rsx-hd-reset)
+  (rsx-hd-reset-hw)
   (let ((n0 0) (n1 0) (n2 0) (n3 0) (n4 0) (n5 0) (n6 0))
     (declare (type u32 n0 n1 n2 n3 n4 n5 n6))
     (setq n0 (rsx-hd-emit-init *test-fifo* 0 #xFEED0000 #xFEED0001))

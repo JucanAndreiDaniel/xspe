@@ -41,7 +41,7 @@
             *rsx-hd-va-en* *rsx-hd-va-off* *rsx-hd-va-fmt* *rsx-hd-va-dirty*
             *rsx-hd-topology* *rsx-hd-first* *rsx-hd-count*
             *rsx-hd-plans*
-            rsx-hd-reset rsx-hd-set-viewport rsx-hd-set-scissor rsx-hd-set-va
+            rsx-hd-reset rsx-hd-reset-hw rsx-hd-set-viewport rsx-hd-set-scissor rsx-hd-set-va
             rsx-hd-emit-init rsx-hd-emit-clear rsx-hd-emit-draw rsx-hd-emit-copy)
           :isa.rsx))
 
@@ -299,20 +299,20 @@
             (error "hostdraw ~S: unconsumed spec keys ~S" plan-name left)))
         `(progn ,@(nreverse forms))))))
 
-(defmacro def-rsx-hd-state (&body defs)
-  "Declare flat u32 hostdraw state globals (declaim + defparameter) and RSX-HD-RESET-SCALARS from one table."
+(defmacro def-rsx-hd-state (reset-fn &body defs)
+  "Declare flat u32 hostdraw state globals (declaim + defparameter) and RESET-FN from one table."
   `(progn
      (declaim (type u32 ,@(mapcar #'first defs)))
      ,@(loop for (var val . doc) in defs
              collect `(defparameter ,var ,val ,@doc))
-     (defun rsx-hd-reset-scalars ()
+     (defun ,reset-fn ()
        ,@(loop for (var val) in defs
                collect `(setq ,var ,val))
        nil)))
 
 ;;; ---- Flat runtime state block (zero heap allocation, C99-lowerable) -------------------------------
 
-(def-rsx-hd-state
+(def-rsx-hd-state rsx-hd-reset-scalars
   (*rsx-hd-surf-off* 0)
   (*rsx-hd-surf-pitch* 256)
   (*rsx-hd-surf-w* 64)
@@ -372,7 +372,6 @@
   (*rsx-hd-tex-wrap-t* (gfx->rsx address-mode (gfx-code address-mode clamp-to-edge)))
   (*rsx-hd-tex-levels* 1)
   (*rsx-hd-tex-border* 0)
-  (*rsx-hd-tex-dirty* 0)
   (*rsx-hd-tex-remap* (rsx-word NV4097_SET_TEXTURE_CONTROL1 :sources #xE4 :choices #xAA))
 
   (*rsx-hd-vp-nwords* 0)
@@ -384,12 +383,16 @@
   (*rsx-hd-fp-loc* 1 "1 local VRAM, 2 main RAM")
   (*rsx-hd-fp-control* (rsx-word NV4097_SET_SHADER_CONTROL :registers 2 :bit-10 1 :whole 1))
 
-  (*rsx-hd-va-dirty* 0)
   (*rsx-hd-topology* (gfx->rsx topology (gfx-code topology triangle-list)))
   (*rsx-hd-first* 0)
   (*rsx-hd-count* 0)
+  (*rsx-hd-error* +rsx-hd-err-none+))
 
-  ;; Cross-emitter hazard tracking and refusal status
+;; Cross-emitter hardware hazard trackers: survive RSX-HD-RESET so an in-flight copy, dirty ROP surface,
+;; or stale cache is still drained/invalidated before the next draw or clear; reset via RSX-HD-RESET-HW.
+(def-rsx-hd-state rsx-hd-reset-hw-scalars
+  (*rsx-hd-tex-dirty* 0)
+  (*rsx-hd-va-dirty* 0)
   (*rsx-hd-local-dma* (rsx-hd-dma :gddr3))
   (*rsx-hd-dma-pending* 0)
   (*rsx-hd-dc-n* 0)
@@ -398,7 +401,8 @@
   (*rsx-hd-dd-all* 0)
   (*rsx-hd-st-n* 0)
   (*rsx-hd-st-all* 0)
-  (*rsx-hd-error* +rsx-hd-err-none+))
+  (*rsx-hd-stm-n* 0)
+  (*rsx-hd-stm-all* 0))
 
 (declaim (type u32 *rsx-hd-refusals* *rsx-hd-err-logged*)
          (type (simple-array u32 (2048)) *rsx-hd-vp-words*)
@@ -407,7 +411,8 @@
          (type (simple-array u32 (16)) *rsx-hd-va-off* *rsx-hd-va-fmt*
                *rsx-hd-dc-off* *rsx-hd-dc-span*
                *rsx-hd-dd-off* *rsx-hd-dd-span*
-               *rsx-hd-st-off* *rsx-hd-st-span*))
+               *rsx-hd-st-off* *rsx-hd-st-span*
+               *rsx-hd-stm-off* *rsx-hd-stm-span*))
 
 (defparameter *rsx-hd-refusals* 0)
 (defparameter *rsx-hd-err-logged* 0)
@@ -423,6 +428,8 @@
 (defvar *rsx-hd-dd-span* (make-array 16 :element-type 'u32 :initial-element 0))
 (defvar *rsx-hd-st-off* (make-array 16 :element-type 'u32 :initial-element 0))
 (defvar *rsx-hd-st-span* (make-array 16 :element-type 'u32 :initial-element 0))
+(defvar *rsx-hd-stm-off* (make-array 16 :element-type 'u32 :initial-element 0))
+(defvar *rsx-hd-stm-span* (make-array 16 :element-type 'u32 :initial-element 0))
 
 ;;; ---- Runtime limit refusal & cross-emitter hazard tracking (static subset) ------------------------
 
@@ -500,6 +507,7 @@
 (def-rsx-hd-range-adder rsx-hd-add-dc *rsx-hd-dc-off* *rsx-hd-dc-span* *rsx-hd-dc-n* *rsx-hd-dc-all*)
 (def-rsx-hd-range-adder rsx-hd-add-dd *rsx-hd-dd-off* *rsx-hd-dd-span* *rsx-hd-dd-n* *rsx-hd-dd-all*)
 (def-rsx-hd-range-adder rsx-hd-add-st *rsx-hd-st-off* *rsx-hd-st-span* *rsx-hd-st-n* *rsx-hd-st-all*)
+(def-rsx-hd-range-adder rsx-hd-add-stm *rsx-hd-stm-off* *rsx-hd-stm-span* *rsx-hd-stm-n* *rsx-hd-stm-all*)
 
 (defun rsx-hd-on-wait-idle ()
   "Record the effect of NV4097_WAIT_FOR_IDLE: drains DMA and flushes dirty ROP colour/depth caches."
@@ -513,7 +521,9 @@
    retaining any render target still sitting in dirty ROP write caches (matching effects.lisp)."
   (setq *rsx-hd-tex-dirty* 0
         *rsx-hd-st-n* 0
-        *rsx-hd-st-all* (logior *rsx-hd-dc-all* *rsx-hd-dd-all*))
+        *rsx-hd-st-all* (logior *rsx-hd-dc-all* *rsx-hd-dd-all*)
+        *rsx-hd-stm-n* 0
+        *rsx-hd-stm-all* 0)
   (dotimes (i *rsx-hd-dc-n*)
     (rsx-hd-add-st (aref *rsx-hd-dc-off* i) (aref *rsx-hd-dc-span* i)))
   (dotimes (i *rsx-hd-dd-n*)
@@ -588,9 +598,16 @@
       0
       (if (or (= *rsx-hd-tex-dirty* 1)
               (and (> *rsx-hd-count* 0)
-                   (= (rsx-hd-range-hits-p *rsx-hd-st-off* *rsx-hd-st-span*
-                                           *rsx-hd-st-n* *rsx-hd-st-all*
-                                           *rsx-hd-tex-off* (rsx-hd-tex-span)) 1)))
+                   (let ((span (rsx-hd-tex-span)))
+                     (declare (type u32 span))
+                     (or (and (/= *rsx-hd-tex-loc* 2)
+                              (= (rsx-hd-range-hits-p *rsx-hd-st-off* *rsx-hd-st-span*
+                                                      *rsx-hd-st-n* *rsx-hd-st-all*
+                                                      *rsx-hd-tex-off* span) 1))
+                         (and (/= *rsx-hd-tex-loc* 1)
+                              (= (rsx-hd-range-hits-p *rsx-hd-stm-off* *rsx-hd-stm-span*
+                                                      *rsx-hd-stm-n* *rsx-hd-stm-all*
+                                                      *rsx-hd-tex-off* span) 1))))))
           1 0)))
 
 (defun rsx-hd-draw-word-count (need-wait need-l2 need-vc)
@@ -615,10 +632,17 @@
 ;;; ---- State configuration helpers ------------------------------------------------------------------
 
 (defun rsx-hd-reset ()
-  "Reset hostdraw state and cross-emitter hazard trackers to neutral defaults."
+  "Reset per-call draw/clear parameters to neutral defaults without clearing cross-emitter hardware
+   hazard trackers (in-flight DMA, dirty ROP targets, stale L2/vertex caches)."
   (rsx-hd-reset-scalars)
   (dotimes (i 16)
     (setf (aref *rsx-hd-va-en* i) 0 (aref *rsx-hd-va-off* i) 0 (aref *rsx-hd-va-fmt* i) 2))
+  nil)
+
+(defun rsx-hd-reset-hw ()
+  "Reset both draw/clear parameters and cross-emitter hardware hazard trackers for a fresh FIFO."
+  (rsx-hd-reset)
+  (rsx-hd-reset-hw-scalars)
   nil)
 
 (defun rsx-hd-set-viewport (x y w h)
@@ -985,10 +1009,21 @@
                       (rsx-word NV0039_FORMAT :in-stride 1 :out-stride 1)))
           ((NV0039_BUFFER_NOTIFY 0)
            (rsx-hd-m1 buf pos NV0039_BUFFER_NOTIFY 0)))
-        (when (or (= src-dma *rsx-hd-local-dma*) (= dst-dma *rsx-hd-local-dma*))
-          (setq *rsx-hd-dma-pending* 1))
-        (when (= dst-dma *rsx-hd-local-dma*)
-          (let ((out-span (if (<= lines 1) line-bytes (+ (* dst-pitch (- lines 1)) line-bytes))))
-            (declare (type u32 out-span))
-            (rsx-hd-add-st dst-off out-span)))
+        (setq *rsx-hd-dma-pending* 1)
+        (let ((out-span (if (<= lines 1)
+                            line-bytes
+                            (let ((stride (rsx-hd-mul-span dst-pitch (- lines 1))))
+                              (declare (type u32 stride))
+                              (if (> line-bytes (- #xFFFFFFFF stride)) #xFFFFFFFF (+ stride line-bytes))))))
+          (declare (type u32 out-span))
+          (if (= dst-dma *rsx-hd-local-dma*)
+              (progn
+                (rsx-hd-add-st dst-off out-span)
+                (setq *rsx-hd-va-dirty* 1))
+              (progn
+                (rsx-hd-add-stm dst-off out-span)
+                (dotimes (i 16)
+                  (when (and (= (aref *rsx-hd-va-en* i) 1)
+                             (/= (logand (aref *rsx-hd-va-off* i) #x80000000) 0))
+                    (setq *rsx-hd-va-dirty* 1))))))
         pos)))

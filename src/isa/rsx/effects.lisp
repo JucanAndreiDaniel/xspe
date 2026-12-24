@@ -656,7 +656,7 @@
       (cond
         ((and in-local out-main)  (values '(:color-mem) '(:host-mem)))
         ((and in-main out-local)  (values '(:host-mem) '(:color-mem :depth-mem :texture-mem :vertex-mem :fp-mem)))
-        ((and in-local out-local) (values '(:color-mem :texture-mem) '(:color-mem :depth-mem :texture-mem)))
+        ((and in-local out-local) (values '(:color-mem :texture-mem) '(:color-mem :depth-mem :texture-mem :vertex-mem :fp-mem)))
         ((and in-main out-main)   (values '(:host-mem) '(:host-mem)))
         (t (values nil nil)))))
 
@@ -922,6 +922,7 @@
            (stage-dirty-color (copy-list (getf props :dirty-color)))
            (stage-dirty-depth (copy-list (getf props :dirty-depth)))
            (rt-tex-stale (copy-list (getf props :rt-tex-stale)))
+           (main-tex-stale (copy-list (getf props :main-tex-stale)))
            ;; Stage-local only: what an earlier stage sampled cannot be reordered after this stage.
            (sampled-tex nil)
            (copied-in-local (copy-list (getf props :copied-in-local)))
@@ -1127,13 +1128,14 @@
                   ((string= nm "NV4097_ZCULL_SYNC")
                    (setq dirty-depth nil))
                   ((string= nm "NV4097_INVALIDATE_L2")
-                   ;; Invalidating L2 only makes already-flushed targets visible; surfaces still sitting
-                   ;; in dirty ROP write caches remain stale until flushed and invalidated afterwards.
+                   ;; Invalidating L2 clears main-memory copy staleness and already-flushed targets;
+                   ;; surfaces still sitting in dirty ROP write caches remain stale until flushed and invalidated.
                    (setq rt-tex-stale
                          (remove-if-not (lambda (e)
                                           (or (member e dirty-color :test #'equal)
                                               (member e dirty-depth :test #'equal)))
-                                        rt-tex-stale)))
+                                        rt-tex-stale)
+                         main-tex-stale nil))
                   ((member nm '("GCM_FLIP_COMMAND" "GCM_FLIP_HEAD") :test #'string=)
                    ;; A flip clobbers 3D register state, NOT dirty depth/L2 caches or in-flight DMA.
                    ;; In planner mode with barrier insertion, a dirty colour cache causes cmdplan to emit
@@ -1186,6 +1188,17 @@
                                                                ((null nv0039-line-cnt) 'NV0039_LINE_COUNT)
                                                                (t 'NV0039_PITCH_OUT)))
                                        assumptions :test #'equal)))
+                          (when (eql cur-out #xFEED0001)
+                            ;; NV47 texture L2 caches texels fetched from main XDR as well as local GDDR3
+                            ;; ([PSL1GHT], [RPCS3]): track main-memory copy targets so sampling them requires
+                            ;; INVALIDATE_L2.
+                            (let* ((out-span (rsx-nv0039-byte-span nv0039-pitch-out nv0039-line-len nv0039-line-cnt))
+                                   (out-sz-w (cond ((null nv0039-line-len) 'NV0039_LINE_LENGTH_IN)
+                                                   ((null nv0039-line-cnt) 'NV0039_LINE_COUNT)
+                                                   (t 'NV0039_PITCH_OUT)))
+                                   (out-range (rsx-make-rng (if (integerp nv0039-off-out) (cons nv0039-off-out out-span) :unknown)
+                                                            'NV0039_OFFSET_OUT out-sz-w)))
+                              (pushnew out-range main-tex-stale :test #'equal)))
                           (when (eql cur-in #xFEED0000)
                             (let ((hits-c (some (lambda (e) (rsx-range-may-overlap-p in-range e)) all-cs))
                                   (hits-d (some (lambda (e) (rsx-range-may-overlap-p in-range e)) all-ds)))
@@ -1329,49 +1342,68 @@
                    (let ((c-off-w (if (integerp surf-target) 'NV4097_SET_SURFACE_COLOR_AOFFSET 'NV4097_SET_SURFACE_COLOR_TARGET))
                          (c-sz-w (if (null surf-clip-v) 'NV4097_SET_SURFACE_CLIP_VERTICAL 'NV4097_SET_SURFACE_PITCH_A))
                          (z-sz-w (if (null surf-clip-v) 'NV4097_SET_SURFACE_CLIP_VERTICAL 'NV4097_SET_SURFACE_PITCH_Z))
+                         (out-sz-w (cond ((null nv0039-line-len) 'NV0039_LINE_LENGTH_IN)
+                                         ((null nv0039-line-cnt) 'NV0039_LINE_COUNT)
+                                         (t 'NV0039_PITCH_OUT)))
                          (chk-dirty-c (if verify-p dirty-color stage-dirty-color))
                          (chk-dirty-d (if verify-p dirty-depth stage-dirty-depth)))
                      (when tex-units
                        (dolist (tu tex-units)
                          (multiple-value-bind (toff-w tsz-w) (rsx-tex-missing-words tu)
                            (let* ((t-off (cdr (assoc tu tex-offsets)))
+                                  (t-fmt (cdr (assoc tu tex-formats)))
+                                  (t-loc (and (integerp t-fmt) (ldb (byte 2 0) t-fmt)))
                                   (t-sz (and (integerp t-off)
                                              (rsx-texture-byte-span (cdr (assoc tu tex-rects))
                                                                     (cdr (assoc tu tex-ctrl3))
-                                                                    (cdr (assoc tu tex-formats)))))
+                                                                    t-fmt)))
                                   (t-range (rsx-make-rng (if (integerp t-off) (cons t-off t-sz) :unknown)
                                                          toff-w tsz-w)))
-                             (pushnew (cons tu t-range) sampled-tex :test #'equal)
-                             (when (or drawn-color drawn-depth)
-                               (dolist (e drawn-color)
+                             (when (eql t-loc 2)
+                               (pushnew :host-mem mr))
+                             (unless (eql t-loc 2)
+                               (pushnew (cons tu t-range) sampled-tex :test #'equal)
+                               (when (or drawn-color drawn-depth)
+                                 (dolist (e drawn-color)
+                                   (when (eq (rsx-range-overlap-state t-range e) :unknown)
+                                     (dolist (f (rsx-range-unknown-facts tu t-range toff-w tsz-w :surface-color e c-off-w c-sz-w))
+                                       (pushnew f assumptions :test #'equal))))
+                                 (dolist (e drawn-depth)
+                                   (when (eq (rsx-range-overlap-state t-range e) :unknown)
+                                     (dolist (f (rsx-range-unknown-facts tu t-range toff-w tsz-w :surface-zeta e 'NV4097_SET_SURFACE_ZETA_OFFSET z-sz-w))
+                                       (pushnew f assumptions :test #'equal))))
+                                 (when (some (lambda (e) (rsx-range-may-overlap-p t-range e)) drawn-color)
+                                   (pushnew :color-mem mr))
+                                 (when (some (lambda (e) (rsx-range-may-overlap-p t-range e)) chk-dirty-c)
+                                   (setq tex-hits-dirty-color t))
+                                 (when (some (lambda (e) (rsx-range-may-overlap-p t-range e)) drawn-depth)
+                                   (pushnew :depth-mem mr))
+                                 (when (some (lambda (e) (rsx-range-may-overlap-p t-range e)) chk-dirty-d)
+                                   (setq tex-hits-dirty-depth t))
+                                 (when (some (lambda (e) (rsx-range-may-overlap-p t-range e)) rt-tex-stale)
+                                   (pushnew :tex-l2 force-stale))))
+                             (when (and (not (eql t-loc 1)) main-tex-stale)
+                               (dolist (e main-tex-stale)
                                  (when (eq (rsx-range-overlap-state t-range e) :unknown)
-                                   (dolist (f (rsx-range-unknown-facts tu t-range toff-w tsz-w :surface-color e c-off-w c-sz-w))
+                                   (dolist (f (rsx-range-unknown-facts tu t-range toff-w tsz-w :nv0039-out e 'NV0039_OFFSET_OUT out-sz-w))
                                      (pushnew f assumptions :test #'equal))))
-                               (dolist (e drawn-depth)
-                                 (when (eq (rsx-range-overlap-state t-range e) :unknown)
-                                   (dolist (f (rsx-range-unknown-facts tu t-range toff-w tsz-w :surface-zeta e 'NV4097_SET_SURFACE_ZETA_OFFSET z-sz-w))
-                                     (pushnew f assumptions :test #'equal))))
-                               (when (some (lambda (e) (rsx-range-may-overlap-p t-range e)) drawn-color)
-                                 (pushnew :color-mem mr))
-                               (when (some (lambda (e) (rsx-range-may-overlap-p t-range e)) chk-dirty-c)
-                                 (setq tex-hits-dirty-color t))
-                               (when (some (lambda (e) (rsx-range-may-overlap-p t-range e)) drawn-depth)
-                                 (pushnew :depth-mem mr))
-                               (when (some (lambda (e) (rsx-range-may-overlap-p t-range e)) chk-dirty-d)
-                                 (setq tex-hits-dirty-depth t))
-                               (when (some (lambda (e) (rsx-range-may-overlap-p t-range e)) rt-tex-stale)
-                                 (pushnew :tex-l2 force-stale))))))))
-                   ;; In planner mode with barrier insertion, an aliasing draw will get flush (+ INVALIDATE_L2 when stale)
-                   ;; before it; surfaces still sitting in unflushed ROP write caches remain stale until flushed & invalidated later.
-                   (when (and (not verify-p) insert-barriers)
-                     (when tex-hits-dirty-color (setq dirty-color nil stage-dirty-color nil))
-                     (when tex-hits-dirty-depth (setq dirty-depth nil stage-dirty-depth nil))
-                     (when force-stale
-                       (setq rt-tex-stale
-                             (remove-if-not (lambda (e)
-                                              (or (member e dirty-color :test #'equal)
-                                                  (member e dirty-depth :test #'equal)))
-                                            rt-tex-stale))))
+                               (when (some (lambda (e) (rsx-range-may-overlap-p t-range e)) main-tex-stale)
+                                 (pushnew :tex-l2 force-stale)
+                                 (pushnew :host-mem mr)))))))
+                     ;; In planner mode with barrier insertion, an aliasing draw will get flush (+ INVALIDATE_L2 when stale)
+                     ;; before it; surfaces still sitting in unflushed ROP write caches remain stale until flushed & invalidated.
+                     (when (and (not verify-p) insert-barriers)
+                       (when tex-hits-dirty-color
+                         (setq dirty-color nil stage-dirty-color nil))
+                       (when tex-hits-dirty-depth
+                         (setq dirty-depth nil stage-dirty-depth nil))
+                       (when force-stale
+                         (setq rt-tex-stale
+                               (remove-if-not (lambda (e)
+                                                (or (member e dirty-color :test #'equal)
+                                                    (member e dirty-depth :test #'equal)))
+                                              rt-tex-stale)
+                               main-tex-stale nil))))
                    (when has-vp-c (pushnew :vp-consts rds))
                    (when (or depth-reads depth-writes) (pushnew :depth-func rds))
                    (when zeta-reads
@@ -1514,6 +1546,7 @@
             (getf props :dirty-color) dirty-color
             (getf props :dirty-depth) dirty-depth
             (getf props :rt-tex-stale) rt-tex-stale
+            (getf props :main-tex-stale) main-tex-stale
             (getf props :copied-in-local) copied-in-local
             (getf props :assumptions) (nreverse assumptions))
       (values (nreverse out) props)))

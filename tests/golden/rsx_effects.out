@@ -15,5 +15,6 @@ case 13 (#4547: unknown surface overlap, NV0039 local writes, unbound depth copy
 case 14 (#4563: uncached :sampled-mem WAR, non-integer size reset, post-flip caches, resource assumptions, in-batch refusal): ok
 case 15 (#4577: caller wait copy WAR, non-integer depth/stencil/blend, wait+clear, assumptions, stage-local sampled-tex): ok
 case 16 (#4603: bounded copied-in-local on WAIT_FOR_IDLE, cyclic batch wait refuses): ok
+case 17 (#4643: main-memory texture copy invalidates tex-l2, disjoint skips, local->local copy invalidates vertex cache): ok
 rsx_effects: ok
 [exit 0]

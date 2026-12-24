@@ -1877,4 +1877,80 @@
 
 (format t "case 16 (#4603: bounded copied-in-local on WAIT_FOR_IDLE, cyclic batch wait refuses): ok~%")
 
+;; 17. (#4643) Main-memory texture (NV4097_SET_TEXTURE_FORMAT location=2) copied over via NV0039:
+;;     NV47 texture L2 caches main-memory texels too, so overlapping copy->sample requires INVALIDATE_L2,
+;;     verifier rejects missing INVALIDATE_L2 with :stale-cache-read (:tex-l2), and disjoint main-memory copy skips L2.
+(let* ((main-fmt (rsx-word NV4097_SET_TEXTURE_FORMAT :location 2 :borderless 1 :dimension 2 :format #xA5 :levels 1))
+       (st1 (append (make-draw-goal :surface #x1000000 :size 64)
+                    `((NV4097_SET_DEPTH_TEST_ENABLE 0) (NV4097_SET_DEPTH_MASK 0)
+                      ((NV4097_SET_VERTEX_DATA_ARRAY_OFFSET 0) #x1300000)
+                      ((NV4097_SET_TEXTURE_OFFSET 0) #x20000)
+                      ((NV4097_SET_TEXTURE_FORMAT 0) ,main-fmt)
+                      ((NV4097_SET_TEXTURE_IMAGE_RECT 0) #x00080008)
+                      ((NV4097_SET_TEXTURE_CONTROL3 0) 32)
+                      ((NV4097_SET_TEXTURE_CONTROL0 0) #x80000000)
+                      (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000000) (NV4097_SET_BEGIN_END 0))))
+       (copy-overlap '((NV0039_SET_OBJECT #x31337303)
+                       (NV0039_SET_CONTEXT_DMA_BUFFER_IN #xFEED0001)
+                       (NV0039_SET_CONTEXT_DMA_BUFFER_OUT #xFEED0001)
+                       (NV0039_OFFSET_IN #x10000) (NV0039_OFFSET_OUT #x20000)
+                       (NV0039_PITCH_IN 32) (NV0039_PITCH_OUT 32)
+                       (NV0039_LINE_LENGTH_IN 32) (NV0039_LINE_COUNT 8)
+                       (NV0039_FORMAT #x101) (NV0039_BUFFER_NOTIFY 0)))
+       (copy-disjoint '((NV0039_SET_OBJECT #x31337303)
+                        (NV0039_SET_CONTEXT_DMA_BUFFER_IN #xFEED0001)
+                        (NV0039_SET_CONTEXT_DMA_BUFFER_OUT #xFEED0001)
+                        (NV0039_OFFSET_IN #x10000) (NV0039_OFFSET_OUT #x40000)
+                        (NV0039_PITCH_IN 32) (NV0039_PITCH_OUT 32)
+                        (NV0039_LINE_LENGTH_IN 32) (NV0039_LINE_COUNT 8)
+                        (NV0039_FORMAT #x101) (NV0039_BUFFER_NOTIFY 0)))
+       (st3 '((NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000000) (NV4097_SET_BEGIN_END 0))))
+  (multiple-value-bind (all ctx reps)
+      (rsx-plan-stages (list st1 copy-overlap st3) :complete-context t)
+    (declare (ignore ctx reps))
+    (let* ((p-not (pos-of 'NV0039_BUFFER_NOTIFY all))
+           (p-l2 (position-if (lambda (it) (eq (core::cmd-item-head it) 'NV4097_INVALIDATE_L2)) all :start (1+ p-not)))
+           (p-dr2 (position-if (lambda (it) (eq (core::cmd-item-head it) 'NV4097_DRAW_ARRAYS)) all :start (1+ p-not)))
+           (ver (rsx-verify-order all :check-known t))
+           (no-l2 (remove-if (lambda (it) (eq (core::cmd-item-head it) 'NV4097_INVALIDATE_L2)) all))
+           (ver-bad (rsx-verify-order no-l2 :check-known t)))
+      (check "overlapping main-memory texture copy inserts INVALIDATE_L2 before draw"
+             (and p-l2 p-dr2 (< p-not p-l2) (< p-l2 p-dr2)))
+      (check "overlapping main-memory texture copy plan verifies :ok" (eq (car ver) :ok))
+      (check "missing INVALIDATE_L2 after main-memory texture copy fails with :stale-cache-read (:tex-l2)"
+             (and (eq (car ver-bad) :error)
+                  (some (lambda (v) (and (eq (third v) :stale-cache-read)
+                                         (member :tex-l2 (fourth v))))
+                        (second ver-bad))))))
+  (multiple-value-bind (all ctx reps)
+      (rsx-plan-stages (list st1 copy-disjoint st3) :complete-context t)
+    (declare (ignore ctx reps))
+    (check "disjoint main-memory copy emits no INVALIDATE_L2"
+           (null (pos-of 'NV4097_INVALIDATE_L2 all)))
+    (check "disjoint main-memory copy plan verifies :ok"
+           (eq (car (rsx-verify-order all :check-known t)) :ok))))
+
+;; 16b. (#4643) Local-to-local NV0039 copy also writes :vertex-mem, so a following draw needs INVALIDATE_VERTEX_CACHE_FILE.
+(let* ((st1 (append (make-draw-goal :surface #x1000000 :size 64)
+                    '((NV4097_SET_DEPTH_TEST_ENABLE 0) (NV4097_SET_DEPTH_MASK 0)
+                      ((NV4097_SET_VERTEX_DATA_ARRAY_OFFSET 0) #x200000)
+                      (NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000000) (NV4097_SET_BEGIN_END 0))))
+       (copy-ll '((NV0039_SET_OBJECT #x31337303)
+                  (NV0039_SET_CONTEXT_DMA_BUFFER_IN #xFEED0000)
+                  (NV0039_SET_CONTEXT_DMA_BUFFER_OUT #xFEED0000)
+                  (NV0039_OFFSET_IN #x100000) (NV0039_OFFSET_OUT #x200000)
+                  (NV0039_PITCH_IN 96) (NV0039_PITCH_OUT 96)
+                  (NV0039_LINE_LENGTH_IN 96) (NV0039_LINE_COUNT 1)
+                  (NV0039_FORMAT #x101) (NV0039_BUFFER_NOTIFY 0)))
+       (st3 '((NV4097_SET_BEGIN_END 5) (NV4097_DRAW_ARRAYS #x02000000) (NV4097_SET_BEGIN_END 0))))
+  (multiple-value-bind (all ctx reps)
+      (rsx-plan-stages (list st1 copy-ll st3) :complete-context t)
+    (declare (ignore ctx reps))
+    (check "local->local copy inserts INVALIDATE_VERTEX_CACHE_FILE before draw"
+           (not (null (pos-of 'NV4097_INVALIDATE_VERTEX_CACHE_FILE all))))
+    (check "local->local copy plan verifies :ok"
+           (eq (car (rsx-verify-order all :check-known t)) :ok))))
+
+(format t "case 17 (#4643: main-memory texture copy invalidates tex-l2, disjoint skips, local->local copy invalidates vertex cache): ok~%")
+
 (format t "rsx_effects: ok~%")

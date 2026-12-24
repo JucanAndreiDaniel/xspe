@@ -80,7 +80,7 @@
   "Verify >32-word VP constants, >256-vertex DRAW_ARRAYS chunking, and tex-en 1->0 disabling."
   (let ((fifo (make-array 4096 :element-type 'u32 :initial-element 0)))
     ;; 1. >32-word VP constants advance NV4097_SET_TRANSFORM_CONSTANT_LOAD to slot 8 for chunk 2
-    (rsx-hd-reset)
+    (rsx-hd-reset-hw)
     (setq *rsx-hd-vp-nconsts* 40)
     (dotimes (i 40) (setf (aref *rsx-hd-vp-consts* i) (+ #x1000 i)))
     (let* ((n (rsx-hd-emit-draw fifo 0))
@@ -92,7 +92,7 @@
       (rq-assert (equal (nreverse load-slots) '(0 8))
                  (format nil ">32-word VP constants emit LOAD 0 and LOAD 8 (got ~S)" load-slots)))
     ;; 2. >256-vertex DRAW_ARRAYS emits two chunks: 256 vertices at 0, then 44 vertices at 256
-    (rsx-hd-reset)
+    (rsx-hd-reset-hw)
     (setq *rsx-hd-first* 0 *rsx-hd-count* 300)
     (let* ((n (rsx-hd-emit-draw fifo 0))
            (da-hdr (isa.rsx::rsx-header (isa.rsx::rsx-item-address 'NV4097_DRAW_ARRAYS) 1 nil))
@@ -105,7 +105,7 @@
                               (rsx-word NV4097_DRAW_ARRAYS :first 256 :count 43)))
                  (format nil "300-vertex draw emits 256+44 DRAW_ARRAYS chunks (got ~S)" da-words)))
     ;; 3. *rsx-hd-tex-en* = 0 emits NV4097_SET_TEXTURE_CONTROL0 = 0 to disable prior texture unit
-    (rsx-hd-reset)
+    (rsx-hd-reset-hw)
     (setq *rsx-hd-tex-en* 0 *rsx-hd-count* 3)
     (let* ((n (rsx-hd-emit-draw fifo 0))
            (tc0-hdr (isa.rsx::rsx-header (isa.rsx::rsx-item-address '(NV4097_SET_TEXTURE_CONTROL0 0)) 1 nil))
@@ -118,7 +118,7 @@
     ;; 4. Upload texture (*rsx-hd-tex-dirty* = 1), draw untextured, then draw textured:
     ;;    INVALIDATE_L2 must NOT be lost on the untextured draw and MUST fire on the textured draw.
     (let ((l2-hdr (isa.rsx::rsx-header (isa.rsx::rsx-item-address 'NV4097_INVALIDATE_L2) 1 nil)))
-      (rsx-hd-reset)
+      (rsx-hd-reset-hw)
       (setq *rsx-hd-tex-dirty* 1 *rsx-hd-tex-en* 0 *rsx-hd-count* 3)
       (let* ((n1 (rsx-hd-emit-draw fifo 0))
              (has-l2-1 (loop for i below n1 thereis (= (aref fifo i) l2-hdr))))
@@ -153,7 +153,7 @@
   "Decode actual emitted u32 words across multi-frame and aliasing sequences and pass to RSX-VERIFY-ORDER."
   (let ((fifo (make-array 4096 :element-type 'u32 :initial-element 0)))
     ;; 1. Two full frames: init -> clear -> draw -> copy -> clear -> draw -> copy
-    (rsx-hd-reset)
+    (rsx-hd-reset-hw)
     (let ((pos (rsx-hd-emit-init fifo 0 #xFEED0000 #xFEED0001)))
       (setq *rsx-hd-vp-nwords* 4 *rsx-hd-tex-en* 1 *rsx-hd-tex-off* #x30000
             *rsx-hd-tex-dirty* 1 *rsx-hd-va-dirty* 1 *rsx-hd-count* 6)
@@ -175,7 +175,7 @@
                        "two full frames emit exactly 3 WAIT_FOR_IDLE (copy1, clear2, copy2)")))))
 
     ;; 2. Copy out of X then direct draw into X (no intervening clear): DMA WAR wait in draw
-    (rsx-hd-reset)
+    (rsx-hd-reset-hw)
     (let ((pos (rsx-hd-emit-init fifo 0 #xFEED0000 #xFEED0001)))
       (setq *rsx-hd-vp-nwords* 4 *rsx-hd-tex-en* 0 *rsx-hd-count* 6)
       (setq pos (rsx-hd-emit-clear fifo pos))
@@ -188,7 +188,7 @@
                    "copy->draw emits WAIT_FOR_IDLE for copy and for post-copy draw")))
 
     ;; 3. Render-to-texture: draw into X (#x00000), then draw into Y (#x40000) sampling X with tex-dirty = 0
-    (rsx-hd-reset)
+    (rsx-hd-reset-hw)
     (let ((pos (rsx-hd-emit-init fifo 0 #xFEED0000 #xFEED0001)))
       (setq *rsx-hd-vp-nwords* 4 *rsx-hd-surf-off* #x00000 *rsx-hd-tex-en* 0 *rsx-hd-count* 6)
       (setq pos (rsx-hd-emit-clear fifo pos))
@@ -203,7 +203,7 @@
                    "RTT draw->sample emits INVALIDATE_L2 even when tex-dirty=0")))
 
     ;; 4. RTT across an intervening copy (copy flushes ROPs, but L2 remains stale until invalidated)
-    (rsx-hd-reset)
+    (rsx-hd-reset-hw)
     (let ((pos (rsx-hd-emit-init fifo 0 #xFEED0000 #xFEED0001)))
       (setq *rsx-hd-vp-nwords* 4 *rsx-hd-surf-off* #x00000 *rsx-hd-tex-en* 0 *rsx-hd-count* 6)
       (setq pos (rsx-hd-emit-draw fifo pos))
@@ -216,7 +216,7 @@
                    "RTT draw->copy->sample still invalidates L2")))
 
     ;; 5. Depth in X (#x10000), then X used as colour in draw AND in clear
-    (rsx-hd-reset)
+    (rsx-hd-reset-hw)
     (let ((pos (rsx-hd-emit-init fifo 0 #xFEED0000 #xFEED0001)))
       (setq *rsx-hd-vp-nwords* 4 *rsx-hd-surf-off* #x00000 *rsx-hd-depth-off* #x10000
             *rsx-hd-depth-en* 1 *rsx-hd-depth-write* 1 *rsx-hd-tex-en* 0 *rsx-hd-count* 6)
@@ -236,7 +236,7 @@
                    "depth->colour draw and depth->colour clear each emit WAIT_FOR_IDLE")))
 
     ;; 6. Unflushed target A + external texture B (INVALIDATE_L2 without WAIT_FOR_IDLE) -> later sample A
-    (rsx-hd-reset)
+    (rsx-hd-reset-hw)
     (let ((pos (rsx-hd-emit-init fifo 0 #xFEED0000 #xFEED0001)))
       (setq *rsx-hd-vp-nwords* 4 *rsx-hd-surf-off* #x00000 *rsx-hd-tex-en* 0 *rsx-hd-count* 6)
       (setq pos (rsx-hd-emit-draw fifo pos))
@@ -251,13 +251,58 @@
         (rq-assert (= (count-decoded-method dec "NV4097_WAIT_FOR_IDLE") 1)
                    "unflushed A + ext B -> sample A emits 1 WAIT_FOR_IDLE")
         (rq-assert (= (count-decoded-method dec "NV4097_INVALIDATE_L2") 2)
-                   "unflushed A + ext B -> sample A emits 2 INVALIDATE_L2 (for B, then after flushing A)")))))
+                   "unflushed A + ext B -> sample A emits 2 INVALIDATE_L2 (for B, then after flushing A)")))
+
+    ;; 7. (#4643) Attribute 0 at #x200000, copy into #x200000 in local VRAM, then draw:
+    ;;    MUST emit INVALIDATE_VERTEX_CACHE_FILE and pass rsx-verify-order.
+    (rsx-hd-reset-hw)
+    (let ((pos (rsx-hd-emit-init fifo 0 #xFEED0000 #xFEED0001)))
+      (setq *rsx-hd-vp-nwords* 4 *rsx-hd-tex-en* 0 *rsx-hd-count* 6)
+      (rsx-hd-set-va 0 #x200000 2 4 16)
+      (setq pos (rsx-hd-emit-draw fifo pos))
+      (setq pos (rsx-hd-emit-copy fifo pos #xFEED0001 #xFEED0000 #x10000 #x200000 96 96 96 1))
+      (setq *rsx-hd-vp-nwords* 0)
+      (setq pos (rsx-hd-emit-draw fifo pos))
+      (let ((dec (decode-and-verify-fifo "copy into vertex buffer -> draw (#4643)" fifo pos)))
+        (rq-assert (= (count-decoded-method dec "NV4097_INVALIDATE_VERTEX_CACHE_FILE") 1)
+                   "copy into local vertex buffer emits INVALIDATE_VERTEX_CACHE_FILE before draw")))
+
+    ;; 8. (#4643) Copy out of X, call rsx-hd-reset, then clear X:
+    ;;    rsx-hd-reset preserves cross-emitter hazard trackers so clear X still emits WAIT_FOR_IDLE.
+    (rsx-hd-reset-hw)
+    (let ((pos (rsx-hd-emit-init fifo 0 #xFEED0000 #xFEED0001)))
+      (setq *rsx-hd-vp-nwords* 4 *rsx-hd-surf-off* #x00000 *rsx-hd-tex-en* 0 *rsx-hd-count* 6)
+      (setq pos (rsx-hd-emit-clear fifo pos))
+      (setq pos (rsx-hd-emit-draw fifo pos))
+      (setq pos (rsx-hd-emit-copy fifo pos #xFEED0000 #xFEED0001 #x00000 #x20000 256 256 256 64))
+      (rsx-hd-reset)
+      (setq *rsx-hd-surf-off* #x00000)
+      (setq pos (rsx-hd-emit-clear fifo pos))
+      (let ((dec (decode-and-verify-fifo "copy out of X -> rsx-hd-reset -> clear X (#4643)" fifo pos)))
+        (rq-assert (= (count-decoded-method dec "NV4097_WAIT_FOR_IDLE") 2)
+                   "copy -> rsx-hd-reset -> clear still emits WAIT_FOR_IDLE for both copy and clear")))
+
+    ;; 9. (#4643) Texture sampled in main memory (location 2), copied over in main memory, sampled again:
+    ;;    emits WAIT_FOR_IDLE + INVALIDATE_L2 and passes rsx-verify-order.
+    (rsx-hd-reset-hw)
+    (let ((pos (rsx-hd-emit-init fifo 0 #xFEED0000 #xFEED0001)))
+      (setq *rsx-hd-vp-nwords* 4 *rsx-hd-tex-en* 1 *rsx-hd-tex-loc* 2
+            *rsx-hd-tex-off* #x20000 *rsx-hd-tex-dirty* 0 *rsx-hd-count* 6)
+      (setq pos (rsx-hd-emit-draw fifo pos))
+      (setq pos (rsx-hd-emit-copy fifo pos #xFEED0000 #xFEED0001 #x00000 #x20000 32 32 32 8))
+      (setq *rsx-hd-vp-nwords* 0)
+      (setq pos (rsx-hd-emit-draw fifo pos))
+      (let ((dec (decode-and-verify-fifo "main-memory texture copy -> sample (#4643)" fifo pos)))
+        (rq-assert (= (count-decoded-method dec "NV4097_WAIT_FOR_IDLE") 2)
+                   "main-memory texture copy -> sample emits WAIT_FOR_IDLE for copy and draw")
+        (rq-assert (= (count-decoded-method dec "NV4097_INVALIDATE_L2") 1)
+                   "main-memory texture copy -> sample emits INVALIDATE_L2 before second draw")))))
 
 (defun verify-emitter-limits ()
   "Verify buffer capacity, VP word/const caps, surface dimension caps, and VA index checks refuse cleanly."
   (let ((fifo (make-array 4096 :element-type 'u32 :initial-element 0)))
     ;; 1. Two full 2048-word VP draws in one 4096-word buffer: first succeeds, second refuses without writing
-    (rsx-hd-reset)
+    (rsx-hd-reset-hw)
     (setq *rsx-hd-vp-nwords* 2048 *rsx-hd-vp-nconsts* 256 *rsx-hd-count* 3)
     (let* ((p1 (rsx-hd-emit-draw fifo 0))
            (sentinel #xDEADBEEF))
@@ -268,34 +313,34 @@
         (rq-assert (and (= p2 p1) (= *rsx-hd-error* +rsx-hd-err-buf-overflow+) (= (aref fifo p1) sentinel))
                    "second full VP draw refuses buf-overflow without writing past p1")))
     ;; 2. Tail buffer overflow on init, clear, copy
-    (rsx-hd-reset)
+    (rsx-hd-reset-hw)
     (rq-assert (and (= (rsx-hd-emit-init fifo 4050 #xFEED0000 #xFEED0001) 4050)
                     (= *rsx-hd-error* +rsx-hd-err-buf-overflow+))
                "emit-init refuses when < 98 words remain")
-    (rsx-hd-reset)
+    (rsx-hd-reset-hw)
     (rq-assert (and (= (rsx-hd-emit-clear fifo 4080) 4080)
                     (= *rsx-hd-error* +rsx-hd-err-buf-overflow+))
                "emit-clear refuses when < 38 words remain")
-    (rsx-hd-reset)
+    (rsx-hd-reset-hw)
     (rq-assert (and (= (rsx-hd-emit-copy fifo 4090 #xFEED0000 #xFEED0001 0 0 256 256 256 64) 4090)
                     (= *rsx-hd-error* +rsx-hd-err-buf-overflow+))
                "emit-copy refuses when < 18 words remain")
     ;; 3. VP nwords > 2048, VP nconsts > 256, huge vertex count
-    (rsx-hd-reset)
+    (rsx-hd-reset-hw)
     (setq *rsx-hd-vp-nwords* 2049)
     (rq-assert (and (= (rsx-hd-emit-draw fifo 0) 0) (= *rsx-hd-error* +rsx-hd-err-vp-words+))
                "vp-nwords=2049 refuses +rsx-hd-err-vp-words+")
-    (rsx-hd-reset)
+    (rsx-hd-reset-hw)
     (setq *rsx-hd-vp-nconsts* 257)
     (rq-assert (and (= (rsx-hd-emit-draw fifo 0) 0) (= *rsx-hd-error* +rsx-hd-err-vp-consts+))
                "vp-nconsts=257 refuses +rsx-hd-err-vp-consts+")
-    (rsx-hd-reset)
+    (rsx-hd-reset-hw)
     (setq *rsx-hd-count* #xFFFFFF80)
     (rq-assert (and (= (rsx-hd-emit-draw fifo 0) 0) (= *rsx-hd-error* +rsx-hd-err-buf-overflow+))
                "wrapping u32 vertex count refuses +rsx-hd-err-buf-overflow+")
     ;; 4. Surface height 4096 (wraps 12-bit SET_SHADER_WINDOW height to 0), width 4096, and 0
     (dolist (dims '((64 4096) (4096 64) (64 0) (0 64)))
-      (rsx-hd-reset)
+      (rsx-hd-reset-hw)
       (setq *rsx-hd-surf-w* (first dims) *rsx-hd-surf-h* (second dims))
       (rq-assert (and (= (rsx-hd-emit-clear fifo 0) 0) (= *rsx-hd-error* +rsx-hd-err-surf-dim+))
                  (format nil "emit-clear refuses surface ~Dx~D" (first dims) (second dims)))
@@ -303,20 +348,20 @@
       (rq-assert (and (= (rsx-hd-emit-draw fifo 0) 0) (= *rsx-hd-error* +rsx-hd-err-surf-dim+))
                  (format nil "emit-draw refuses surface ~Dx~D" (first dims) (second dims))))
     ;; 5. Boundary 4095x4095 succeeds cleanly on both clear and draw
-    (rsx-hd-reset)
+    (rsx-hd-reset-hw)
     (setq *rsx-hd-surf-w* 4095 *rsx-hd-surf-h* 4095 *rsx-hd-count* 3)
     (let ((pc (rsx-hd-emit-clear fifo 0)))
       (rq-assert (and (> pc 0) (= *rsx-hd-error* +rsx-hd-err-none+)) "4095x4095 clear succeeds")
       (let ((pd (rsx-hd-emit-draw fifo pc)))
         (rq-assert (and (> pd pc) (= *rsx-hd-error* +rsx-hd-err-none+)) "4095x4095 draw succeeds")))
     ;; 6. VA index >= 16 refuses cleanly
-    (rsx-hd-reset)
+    (rsx-hd-reset-hw)
     (rsx-hd-set-va 16 0 2 4 16)
     (rq-assert (= *rsx-hd-error* +rsx-hd-err-va-index+) "rsx-hd-set-va idx=16 refuses +rsx-hd-err-va-index+")
     ;; 7. Exact word-count predictor matches actual emitted delta across configurations
     (dolist (cfg '((0 0 0 0 0 0) (1 4 40 300 1 1) (1 64 32 6 0 1) (0 2048 256 256 0 0)))
       (destructuring-bind (ten vpw vpc cnt td vd) cfg
-        (rsx-hd-reset)
+        (rsx-hd-reset-hw)
         (setq *rsx-hd-tex-en* ten *rsx-hd-vp-nwords* vpw *rsx-hd-vp-nconsts* vpc
               *rsx-hd-count* cnt *rsx-hd-tex-dirty* td *rsx-hd-va-dirty* vd)
         (let* ((est (isa.rsx::rsx-hd-draw-word-count
@@ -482,7 +527,7 @@
           (write-quad-verts (+ +vbuf-io+ #x100) -0.25 -0.25 0.50 0.50 -0.4)
 
           ;; Init 3D context once
-          (rsx-hd-reset)
+          (rsx-hd-reset-hw)
           (let ((n (rsx-hd-emit-init fifo 0 #xFEED0000 #xFEED0001)))
             (submit-fifo r fifo n))
 
