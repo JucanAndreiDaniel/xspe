@@ -1,6 +1,5 @@
 ;;;; scu.lisp - Saturn SCU (DMA, interrupts, timers) and SMPC (SSHON/SSHOFF, INTBACK controller/RTC).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 
 (in-package :sys.saturn)
 
@@ -14,46 +13,56 @@
 (defconstant +scu-irq-dma0+    #x0800)  ; bit 11 -> vec 4Bh, level 5
 (defconstant +scu-irq-vdp1+    #x2000)  ; bit 13 -> vec 4Dh, level 2
 
-(declaim (type u32 *scu-ist* *scu-ims* *scu-t0c* *scu-t1s* *scu-t1md* *scu-dma-count*
-               *smpc-pad1*)
-         (type u8 *smpc-sf* *smpc-sr* *smpc-comreg*)
-         (type (simple-array (unsigned-byte 32) (3))
-               *dma-src* *dma-dst* *dma-cnt* *dma-add* *dma-en* *dma-md*)
+;; what no register keeps: DMA transfers done, and the pad (active-low 16-bit Saturn pad: all 1s = no buttons pressed)
+(declaim (type u32 *scu-dma-count* *smpc-pad1*)
+         (type (simple-array (unsigned-byte 32) (3)) *dma-cnt*)
          (type (simple-array (unsigned-byte 8) (7)) *smpc-ireg*)
          (type (simple-array (unsigned-byte 8) (32)) *smpc-oreg*))
-
-(defparameter *scu-ist* 0)
-(defparameter *scu-ims* #x0000BFFF)     ; all masked at reset (bit=1 means masked)
-(defparameter *scu-t0c* 0)
-(defparameter *scu-t1s* 0)
-(defparameter *scu-t1md* 0)
 (defparameter *scu-dma-count* 0)
-(defparameter *dma-src* (make-array 3 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *dma-dst* (make-array 3 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *dma-cnt* (make-array 3 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *dma-add* (make-array 3 :element-type '(unsigned-byte 32) :initial-element #x101))
-(defparameter *dma-en*  (make-array 3 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *dma-md*  (make-array 3 :element-type '(unsigned-byte 32) :initial-element 0))
-
-;; SMPC state (active-low 16-bit Saturn pad: all 1s = no buttons pressed)
 (defparameter *smpc-pad1* #xFFFF)
-(defparameter *smpc-sf* 0)
-(defparameter *smpc-sr* #x80)
-(defparameter *smpc-comreg* 0)
+(defparameter *dma-cnt* (make-array 3 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *smpc-ireg* (make-array 7 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *smpc-oreg* (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0))
+
+;;; ---- SCU registers (05FE0000h): three DMA channels of 20h bytes, the timers and interrupts -----
+
+(defdevice scu :size #x100)
+(defdevreg scu dma-src (#x00 :count 3 :stride #x20) :var *dma-src* :keep #x07FFFFFF)
+(defdevreg scu dma-dst (#x04 :count 3 :stride #x20) :var *dma-dst* :keep #x07FFFFFF)
+(defdevreg scu dma-count0 #x08 :place (aref *dma-cnt* 0) :reset 0 :keep #xFFFFF)   ; channel 0 counts 20 bits
+(defdevreg scu dma-count (#x28 :count 2 :stride #x20) :place (aref *dma-cnt* (+ i 1)) :reset 0 :keep #xFFF)
+(defdevreg scu dma-add (#x0C :count 3 :stride #x20) :var *dma-add* :reset #x101)
+(defdevreg scu dma-enable (#x10 :count 3 :stride #x20) :var *dma-en*
+  :write ((when (and (/= (logand v #x100) 0) (/= (logand v 1) 0)) (scu-run-dma (wrap 8 i)))))
+(defdevreg scu dma-mode (#x14 :count 3 :stride #x20) :var *dma-md*)
+;; DSTA (7Ch) reads 0: all DMA channels are idle
+(defdevreg scu timer0-compare #x90 :var *scu-t0c* :keep #x3FF)
+(defdevreg scu timer1-set #x94 :var *scu-t1s* :keep #x1FF)
+(defdevreg scu timer1-mode #x98 :var *scu-t1md*)
+(defdevreg scu int-mask #xA0 :var *scu-ims* :keep #x0000BFFF :reset #x0000BFFF   ; 1 masks; all masked at reset
+  :write ((scu-update-irq)))
+(defdevreg scu int-status #xA4 :var *scu-ist* :fields ((pending 0 32 :w0c))       ; writing 0 clears
+  :write ((scu-update-irq)))
+(defdevreg scu version #xC8 :access :ro :read 4)                                  ; SCU hardware revision 4
+(define-device-access scu :read scu-word-read :write scu-word-write)
+
+;;; ---- SMPC (00100000h..0010007Fh, odd byte addresses) ----------------------------------------
+
+(defdevice smpc :size #x80 :width 8)
+(defdevreg smpc input (#x01 :count 7 :stride 2) :place (aref *smpc-ireg* i) :reset 0 :access :wo)
+(defdevreg smpc command #x1F :var *smpc-comreg* :access :wo :write ((smpc-exec v)))
+(defdevreg smpc output (#x21 :count 32 :stride 2) :place (aref *smpc-oreg* i) :reset 0 :access :ro)
+(defdevreg smpc status #x61 :var *smpc-sr* :reset #x80 :access :ro)
+(defdevreg smpc status-flag #x63 :var *smpc-sf* :keep 1)
+(define-device-access smpc :read smpc-read8 :write smpc-write8)
 
 ;; Forward-declared bus accessors (defined in bus.lisp)
 (declaim (notinline sat-read8 sat-write8 sat-read32 sat-write32))
 
 (defun scu-reset ()
-  (setq *scu-ist* 0 *scu-ims* #x0000BFFF *scu-t0c* 0 *scu-t1s* 0 *scu-t1md* 0
-        *scu-dma-count* 0 *smpc-pad1* #xFFFF *smpc-sf* 0 *smpc-sr* #x80 *smpc-comreg* 0)
-  (dotimes (i 3)
-    (setf (aref *dma-src* i) 0 (aref *dma-dst* i) 0 (aref *dma-cnt* i) 0
-          (aref *dma-add* i) #x101 (aref *dma-en* i) 0 (aref *dma-md* i) 0))
-  (dotimes (i 7) (setf (aref *smpc-ireg* i) 0))
-  (dotimes (i 32) (setf (aref *smpc-oreg* i) 0))
+  (scu-registers-reset)
+  (smpc-registers-reset)
+  (setq *scu-dma-count* 0 *smpc-pad1* #xFFFF)
   nil)
 
 (defun scu-update-irq ()
@@ -111,61 +120,20 @@
     (scu-raise-irq (ash +scu-irq-dma0+ (- 0 ch))))
   nil)
 
+;; the SCU's registers are words: an access that is not at a multiple of 4 reads 0 and writes nothing
 (defun scu-read32 (off)
   (declare (type u32 off))
-  (let ((a (logand off #xFF)))
-    (declare (type u32 a))
-    (cond ((< a #x60)
-           (let ((ch (floor a #x20))
-                 (r (mod a #x20)))
-             (declare (type u8 ch) (type u32 r))
-             (case r
-               (#x00 (aref *dma-src* ch))
-               (#x04 (aref *dma-dst* ch))
-               (#x08 (aref *dma-cnt* ch))
-               (#x0C (aref *dma-add* ch))
-               (#x10 (aref *dma-en* ch))
-               (#x14 (aref *dma-md* ch))
-               (t 0))))
-          ((= a #x7C) 0)                ; DSTA: all DMA channels idle
-          ((= a #x90) *scu-t0c*)
-          ((= a #x94) *scu-t1s*)
-          ((= a #x98) *scu-t1md*)
-          ((= a #xA0) *scu-ims*)
-          ((= a #xA4) *scu-ist*)
-          ((= a #xC8) #x00000004)       ; SCU hardware revision 4
-          (t 0))))
+  (if (= (logand off 3) 0) (scu-word-read off) 0))
 
 (defun scu-write32 (off v)
   (declare (type u32 off v))
-  (let ((a (logand off #xFF)))
-    (declare (type u32 a))
-    (cond ((< a #x60)
-           (let ((ch (floor a #x20))
-                 (r (mod a #x20)))
-             (declare (type u8 ch) (type u32 r))
-             (case r
-               (#x00 (setf (aref *dma-src* ch) (logand v #x07FFFFFF)))
-               (#x04 (setf (aref *dma-dst* ch) (logand v #x07FFFFFF)))
-               (#x08 (setf (aref *dma-cnt* ch) (logand v (if (= ch 0) #xFFFFF #xFFF))))
-               (#x0C (setf (aref *dma-add* ch) v))
-               (#x10 (setf (aref *dma-en* ch) v)
-                     (when (and (/= (logand v #x100) 0) (/= (logand v 1) 0))
-                       (scu-run-dma ch)))
-               (#x14 (setf (aref *dma-md* ch) v)))))
-          ((= a #x90) (setq *scu-t0c* (logand v #x3FF)))
-          ((= a #x94) (setq *scu-t1s* (logand v #x1FF)))
-          ((= a #x98) (setq *scu-t1md* v))
-          ((= a #xA0) (setq *scu-ims* (logand v #x0000BFFF)) (scu-update-irq))
-          ;; IST: writing 0 clears bits (standard Saturn SCU IST behaviour)
-          ((= a #xA4) (setq *scu-ist* (logand *scu-ist* v)) (scu-update-irq))))
+  (when (= (logand off 3) 0) (scu-word-write off v))
   nil)
 
-;;; ---- SMPC (00100000h..0010007Fh, odd byte addresses) ----------------------------------------
+;;; ---- the SMPC's commands -----------------------------------------------------------------
 
 (defun smpc-exec (cmd)
   (declare (type u8 cmd))
-  (setq *smpc-comreg* cmd)
   (case cmd
     (#x00 nil)                          ; MSHON (already running)
     (#x02                               ; SSHON: start Slave SH-2 from vector 0/1
@@ -188,24 +156,4 @@
      (scu-raise-irq +scu-irq-smpc+)))
   (setf (aref *smpc-oreg* 31) cmd)
   (setq *smpc-sf* 0)
-  nil)
-
-(defun smpc-read8 (off)
-  (declare (type u32 off))
-  (let ((a (logand off #x7F)))
-    (declare (type u32 a))
-    (cond ((= a #x61) *smpc-sr*)
-          ((= a #x63) *smpc-sf*)
-          ((and (>= a #x21) (<= a #x5F) (= (logand a 1) 1))
-           (aref *smpc-oreg* (ash (- a #x21) -1)))
-          (t 0))))
-
-(defun smpc-write8 (off v)
-  (declare (type u32 off) (type u8 v))
-  (let ((a (logand off #x7F)))
-    (declare (type u32 a))
-    (cond ((= a #x1F) (smpc-exec v))
-          ((= a #x63) (setq *smpc-sf* (logand v 1)))
-          ((and (>= a #x01) (<= a #x0D) (= (logand a 1) 1))
-           (setf (aref *smpc-ireg* (ash (- a #x01) -1)) v))))
   nil)

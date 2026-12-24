@@ -1,12 +1,9 @@
 ;;;; vdp.lisp - Saturn VDP1 (command processor & sprite/polygon framebuffer) and VDP2 (CRAM, NBG0, compositor).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 
 (in-package :sys.saturn)
 
 (declaim (type u32 *screen-w* *screen-h* *vdp1-cmds-run*)
-         (type u16 *vdp1-tvmr* *vdp1-fbcr* *vdp1-ptmr* *vdp1-ewdr* *vdp1-ewlr* *vdp1-ewrr*
-               *vdp1-edsr* *vdp1-lopr* *vdp1-copr* *vdp2-tvmd*)
          (type (signed-byte 32) *vdp1-local-x* *vdp1-local-y* *vdp1-clip-x2* *vdp1-clip-y2*)
          (type (simple-array (unsigned-byte 16) (256)) *vdp2-regs*))
 
@@ -14,29 +11,49 @@
 (defparameter *screen-h* 224)
 (defparameter *vdp1-cmds-run* 0)
 
-(defparameter *vdp1-tvmr* 0)
-(defparameter *vdp1-fbcr* 0)
-(defparameter *vdp1-ptmr* 0)
-(defparameter *vdp1-ewdr* 0)
-(defparameter *vdp1-ewlr* 0)
-(defparameter *vdp1-ewrr* #x50DF)
-(defparameter *vdp1-edsr* 0)
-(defparameter *vdp1-lopr* 0)
-(defparameter *vdp1-copr* 0)
 (defparameter *vdp1-local-x* 0)
 (defparameter *vdp1-local-y* 0)
 (defparameter *vdp1-clip-x2* 319)
 (defparameter *vdp1-clip-y2* 223)
 
-(defparameter *vdp2-tvmd* 0)
 (defparameter *vdp2-regs* (make-array 256 :element-type '(unsigned-byte 16) :initial-element 0))
+
+;; VDP1's registers (05D00000h): PTMR's low bits start the drawing, a write of ENDR sets EDSR's end bit
+(defdevice vdp1 :size #x20 :width 16)
+(defdevreg vdp1 tvmr #x00 :var *vdp1-tvmr*)
+(defdevreg vdp1 fbcr #x02 :var *vdp1-fbcr*)
+(defdevreg vdp1 ptmr #x04 :var *vdp1-ptmr* :write ((when (/= (logand v 3) 0) (vdp1-exec))))
+(defdevreg vdp1 ewdr #x06 :var *vdp1-ewdr*)
+(defdevreg vdp1 ewlr #x08 :var *vdp1-ewlr*)
+(defdevreg vdp1 ewrr #x0A :var *vdp1-ewrr* :reset #x50DF)
+(defdevreg vdp1 endr #x0C :access :wo :write ((setq *vdp1-edsr* (logior *vdp1-edsr* 2))))
+(defdevreg vdp1 edsr #x10 :var *vdp1-edsr* :access :ro)
+(defdevreg vdp1 lopr #x12 :var *vdp1-lopr* :access :ro)
+(defdevreg vdp1 copr #x14 :var *vdp1-copr* :access :ro)
+(defdevreg vdp1 modr #x16 :access :ro :read #x1000)     ; VDP1 rev 1
+(define-device-access vdp1 :read vdp1-read16 :write vdp1-write16)
+
+;; VDP2's registers (05F80000h): all 256 words are kept in *VDP2-REGS*; the ones below do more than that
+(defdevice vdp2 :size #x200 :width 16
+  :rest (aref *vdp2-regs* (logand (ash off -1) 255))
+  :rest-write ((setf (aref *vdp2-regs* (logand (ash off -1) 255)) v)))
+(defdevreg vdp2 tvmd #x000 :var *vdp2-tvmd*
+  :read (aref *vdp2-regs* 0)
+  :write ((setf (aref *vdp2-regs* 0) v)
+          (setq *screen-w* (case (logand v 7) (1 352) (2 640) (3 704) (t 320))
+                *screen-h* (if (/= (logand v #x10) 0) 240 224))))
+;; TVSTAT and VCNT read the scan; a write is kept in the array, where no read sees it
+(defdevreg vdp2 tvstat #x004 :access :ro :read (if (>= *scanline* +vblank-start+) #x0008 #x0000))
+(defdevreg vdp2 tvstat-kept #x004 :access :wo :place (aref *vdp2-regs* 2))
+(defdevreg vdp2 vcnt #x00A :access :ro :read (wrap 16 *scanline*))
+(defdevreg vdp2 vcnt-kept #x00A :access :wo :place (aref *vdp2-regs* 5))
+(define-device-access vdp2 :read vdp2-read16 :write vdp2-write16)
 
 (defun vdp-reset ()
   (setq *screen-w* 320 *screen-h* 224 *vdp1-cmds-run* 0
-        *vdp1-tvmr* 0 *vdp1-fbcr* 0 *vdp1-ptmr* 0 *vdp1-ewdr* 0 *vdp1-ewlr* 0 *vdp1-ewrr* #x50DF
-        *vdp1-edsr* 0 *vdp1-lopr* 0 *vdp1-copr* 0
-        *vdp1-local-x* 0 *vdp1-local-y* 0 *vdp1-clip-x2* 319 *vdp1-clip-y2* 223
-        *vdp2-tvmd* 0)
+        *vdp1-local-x* 0 *vdp1-local-y* 0 *vdp1-clip-x2* 319 *vdp1-clip-y2* 223)
+  (vdp1-registers-reset)
+  (vdp2-registers-reset)
   (dotimes (i 256) (setf (aref *vdp2-regs* i) 0))
   nil)
 
@@ -147,57 +164,7 @@
   (scu-raise-irq +scu-irq-vdp1+)
   nil)
 
-(defun vdp1-read16 (off)
-  (declare (type u32 off))
-  (case (logand off #x1E)
-    (#x00 *vdp1-tvmr*)
-    (#x02 *vdp1-fbcr*)
-    (#x04 *vdp1-ptmr*)
-    (#x06 *vdp1-ewdr*)
-    (#x08 *vdp1-ewlr*)
-    (#x0A *vdp1-ewrr*)
-    (#x10 *vdp1-edsr*)
-    (#x12 *vdp1-lopr*)
-    (#x14 *vdp1-copr*)
-    (#x16 #x1000)                       ; MODR: VDP1 rev 1
-    (t 0)))
-
-(defun vdp1-write16 (off v)
-  (declare (type u32 off) (type u16 v))
-  (case (logand off #x1E)
-    (#x00 (setq *vdp1-tvmr* v))
-    (#x02 (setq *vdp1-fbcr* v))
-    (#x04 (setq *vdp1-ptmr* v)
-          (when (/= (logand v 3) 0) (vdp1-exec)))
-    (#x06 (setq *vdp1-ewdr* v))
-    (#x08 (setq *vdp1-ewlr* v))
-    (#x0A (setq *vdp1-ewrr* v))
-    (#x0C (setq *vdp1-edsr* (logior *vdp1-edsr* 2))))
-  nil)
-
 ;;; ---- VDP2 (05F80000h..05F801FFh) -----------------------------------------------------------
-
-(defun vdp2-read16 (off)
-  (declare (type u32 off))
-  (let ((a (logand off #x1FE)))
-    (declare (type u32 a))
-    (cond ((= a #x004)
-           (if (>= *scanline* +vblank-start+) #x0008 #x0000))
-          ((= a #x00A) (wrap 16 *scanline*))
-          (t (aref *vdp2-regs* (ash a -1))))))
-
-(defun vdp2-write16 (off v)
-  (declare (type u32 off) (type u16 v))
-  (let ((a (logand off #x1FE)))
-    (declare (type u32 a))
-    (setf (aref *vdp2-regs* (ash a -1)) v)
-    (when (= a #x000)
-      (setq *vdp2-tvmd* v)
-      (let ((hreso (logand v 7)))
-        (declare (type u16 hreso))
-        (setq *screen-w* (case hreso (1 352) (2 640) (3 704) (t 320))
-              *screen-h* (if (/= (logand v #x10) 0) 240 224)))))
-  nil)
 
 (defun vdp2-cram-rgb (idx)
   (declare (type u32 idx))
