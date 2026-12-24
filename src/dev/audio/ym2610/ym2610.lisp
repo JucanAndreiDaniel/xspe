@@ -31,15 +31,15 @@
          (type (simple-array u16 (49)) *opnb-adpcma-step*)
          (type (simple-array s8 (16)) *opnb-adpcma-idx*)
          (type (simple-array u8 (6)) *opnb-aa-on* *opnb-aa-step* *opnb-aa-nib* *opnb-aa-pan* *opnb-aa-vol*)
-         (type (simple-array u32 (6)) *opnb-aa-pos* *opnb-aa-end*)
+         (type (simple-array u32 (6)) *opnb-aa-pos*)
          (type (simple-array s32 (6)) *opnb-aa-acc*)
          (type fm-timers *opnb-timers*)
          (type u8 *opnb-addr-a* *opnb-addr-b* *opnb-status0* *opnb-status1*
                *opnb-flag-mask* *opnb-eg-div* *opnb-aa-div* *opnb-aa-tl* *opnb-ssg-halves*
-               *opnb-ab-on* *opnb-ab-rep* *opnb-ab-pan* *opnb-ab-vol* *opnb-ab-nib*)
-         (type u16 *opnb-ab-deltan* *opnb-eg-cnt*)
-         (type u32 *opnb-ab-pos* *opnb-ab-start* *opnb-ab-end* *opnb-ab-frac* *opnb-ab-step*)
-         (type s32 *opnb-ab-acc* *opnb-out-l* *opnb-out-r*)
+               *opnb-ab-on* *opnb-ab-pan* *opnb-ab-vol* *opnb-ab-count* *opnb-ab-latch* *opnb-ab-eos* *opnb-ab-seen*)
+         (type u16 *opnb-eg-cnt*)
+         (type u32 *opnb-ab-pos* *opnb-ab-frac* *opnb-ab-step* *opnb-ab-buf*)
+         (type s32 *opnb-ab-acc* *opnb-ab-out* *opnb-ab-prev* *opnb-out-l* *opnb-out-r*)
          (type u64 *opnb-writes*))
 
 ;; YM2610 ADPCM-A 49-entry step size table (standard Yamaha/Dialogic 12-bit scale)
@@ -71,7 +71,6 @@
 (defparameter *opnb-aa-pan*  (make-array 6 :element-type 'u8  :initial-element 3))
 (defparameter *opnb-aa-vol*  (make-array 6 :element-type 'u8  :initial-element 0))
 (defparameter *opnb-aa-pos*  (make-array 6 :element-type 'u32 :initial-element 0))
-(defparameter *opnb-aa-end*  (make-array 6 :element-type 'u32 :initial-element 0))
 (defparameter *opnb-aa-acc*  (make-array 6 :element-type 's32 :initial-element 0))
 
 (defparameter *opnb-timers* (make-fm-timers))
@@ -87,18 +86,20 @@
 (defparameter *opnb-ssg-halves* 0)
 
 ;; 1 ADPCM-B Delta-T channel
-(defparameter *opnb-ab-on* 0)
-(defparameter *opnb-ab-rep* 0)
-(defparameter *opnb-ab-pan* 3)
+(defparameter *opnb-ab-on* 0)         ; ADPCM-B fetches and decodes
+(defparameter *opnb-ab-pan* 0)
 (defparameter *opnb-ab-vol* 0)
-(defparameter *opnb-ab-nib* 0)
-(defparameter *opnb-ab-deltan* 0)
+(defparameter *opnb-ab-latch* 0)      ; the address is the start registers' at the next fetch
 (defparameter *opnb-ab-pos* 0)
-(defparameter *opnb-ab-start* 0)
-(defparameter *opnb-ab-end* 0)
+(defparameter *opnb-ab-buf* 0)        ; the nibbles fetched and not decoded, the next one at the top
+(defparameter *opnb-ab-count* 0)
 (defparameter *opnb-ab-frac* 0)
 (defparameter *opnb-ab-step* 127)
 (defparameter *opnb-ab-acc* 0)
+(defparameter *opnb-ab-out* 0)        ; the last value decoded and the one before: the line between them is heard
+(defparameter *opnb-ab-prev* 0)
+(defparameter *opnb-ab-eos* 0)        ; the channel's end flag, and as status 1's bit 7 last saw it
+(defparameter *opnb-ab-seen* 0)
 
 (defparameter *opnb-out-l* 0)
 (defparameter *opnb-out-r* 0)
@@ -120,15 +121,16 @@
   (dotimes (ch 6)
     (setf (aref *opnb-aa-on* ch) 0 (aref *opnb-aa-step* ch) 0
           (aref *opnb-aa-nib* ch) 0 (aref *opnb-aa-pan* ch) 3
-          (aref *opnb-aa-vol* ch) 0 (aref *opnb-aa-pos* ch) 0
-          (aref *opnb-aa-end* ch) 0 (aref *opnb-aa-acc* ch) 0))
+          (aref *opnb-aa-vol* ch) 31 (aref *opnb-aa-pos* ch) 0
+          (aref *opnb-aa-acc* ch) 0
+          (aref *opnb-regs-b* (+ #x08 ch)) #xDF))   ; both sides and full level, as the chip comes up
   (fm-timers-reset *opnb-timers*)
   (setq *opnb-addr-a* 0 *opnb-addr-b* 0 *opnb-status0* 0 *opnb-status1* 0
         *opnb-flag-mask* 0
         *opnb-eg-div* 0 *opnb-eg-cnt* 0 *opnb-aa-div* 0 *opnb-aa-tl* 0 *opnb-ssg-halves* 0
-        *opnb-ab-on* 0 *opnb-ab-rep* 0 *opnb-ab-pan* 3 *opnb-ab-vol* 0
-        *opnb-ab-nib* 0 *opnb-ab-deltan* 0 *opnb-ab-pos* 0 *opnb-ab-start* 0
-        *opnb-ab-end* 0 *opnb-ab-frac* 0 *opnb-ab-step* 127 *opnb-ab-acc* 0
+        *opnb-ab-on* 0 *opnb-ab-pan* 0 *opnb-ab-vol* 0 *opnb-ab-latch* 0 *opnb-ab-pos* 0
+        *opnb-ab-buf* 0 *opnb-ab-count* 0 *opnb-ab-frac* 0 *opnb-ab-step* 127 *opnb-ab-acc* 0
+        *opnb-ab-out* 0 *opnb-ab-prev* 0 *opnb-ab-eos* 0 *opnb-ab-seen* 0
         *opnb-out-l* 0 *opnb-out-r* 0 *opnb-writes* 0)
   nil)
 
@@ -217,47 +219,109 @@
       (setf (aref *opnb-aa-step* ch) nsi)))
   nil)
 
+;; status 1 keeps every end; register 1Ch clears flags, and a flag that it names reads 0 until it is written again
 (defun opnb-end-flag (bit)
-  "status 1's end flag BIT, unless register 1Ch masks it"
+  "raise status 1's end flag BIT"
   (declare (type u8 bit))
-  (when (= (logand *opnb-flag-mask* bit) 0)
-    (setq *opnb-status1* (logior *opnb-status1* bit)))
+  (setq *opnb-status1* (logior *opnb-status1* bit))
   nil)
 
-(defun opnb-adpcmb-decode ()
-  "Delta-T: what the 16.16 position goes through in one step, a nibble for each whole one"
-  (setq *opnb-ab-frac* (+ *opnb-ab-frac* *opnb-ab-deltan*))
-  (loop while (>= *opnb-ab-frac* #x10000) do
-    (setq *opnb-ab-frac* (- *opnb-ab-frac* #x10000))
-    (let* ((b (ym2610-adpcmb-read *opnb-ab-pos*))
-           (nib (if (= *opnb-ab-nib* 0) (ash b -4) (logand b #x0F)))
-           (delta (ash (* *opnb-ab-step* (+ (* (logand nib 7) 2) 1)) -3))
-           (acc *opnb-ab-acc*))
-      (declare (type u8 b nib) (type u32 delta) (type s32 acc))
-      (setq acc (if (/= (logand nib 8) 0) (- acc (the s32 delta)) (+ acc (the s32 delta))))
-      (when (> acc 32767) (setq acc 32767))
-      (when (< acc -32768) (setq acc -32768))
-      (setq *opnb-ab-acc* acc)
-      ;; Delta-T step scale factor by magnitude nibble (0..3: 0.9, 4: 1.2, 5: 1.6, 6: 2.0, 7: 2.4)
-      (let* ((m (logand nib 7))
-             (mul (case m (0 57) (1 57) (2 57) (3 57) (4 77) (5 102) (6 128) (t 153)))
-             (ns (ash (* *opnb-ab-step* mul) -6)))
-        (declare (type u8 m mul) (type u32 ns))
-        (when (< ns 127) (setq ns 127))
-        (when (> ns 24576) (setq ns 24576))
-        (setq *opnb-ab-step* ns))
-      (if (= *opnb-ab-nib* 0)
-          (setq *opnb-ab-nib* 1)
-          (progn
-            (setq *opnb-ab-nib* 0
-                  *opnb-ab-pos* (+ *opnb-ab-pos* 1))
-            (when (> *opnb-ab-pos* *opnb-ab-end*)
-              (if (= *opnb-ab-rep* 1)
-                  (setq *opnb-ab-pos* *opnb-ab-start* *opnb-ab-step* 127 *opnb-ab-acc* 0)
-                  (progn
-                    (setq *opnb-ab-on* 0)
-                    (opnb-end-flag #x80)))))))) ; ADPCM-B's flag is bit 7
+(defun opnb-adpcma-done (ch)
+  "channel CH is about to fetch the byte past its end, which is read as it stands now; 20 bits are compared ([MAME]
+3rdparty/ymfm/src/ymfm_adpcm.cpp:175-180)"
+  (declare (type u8 ch))
+  (and (= (aref *opnb-aa-nib* ch) 0)
+       (= (logand (logxor (aref *opnb-aa-pos* ch)
+                          (ash (+ (logior (aref *opnb-regs-b* (+ #x20 ch)) (ash (aref *opnb-regs-b* (+ #x28 ch)) 8)) 1) 8))
+                  #xFFFFF)
+          0)))
+
+(defun opnb-adpcma-level (ch)
+  "what channel CH gives a side that it is on: 0.75 dB a step of the total and the channel's level ([MAME]
+3rdparty/ymfm/src/ymfm_adpcm.cpp:225-239)"
+  (declare (type u8 ch))
+  (let ((vol (+ (logxor (aref *opnb-aa-vol* ch) #x1F) (logxor *opnb-aa-tl* #x3F))))
+    (declare (type u32 vol))
+    (if (>= vol 63)
+        0
+        (logand (ash (* (the s32 (* (aref *opnb-aa-acc* ch) 16)) (- 15 (the s32 (logand vol 7))))
+                     (- (+ 5 (ash vol -3))))
+                -4))))
+
+(defun opnb-adpcmb-nibble ()
+  "decode the next of the nibbles fetched; the last one ends the sample, or the round of a repeated one"
+  (let* ((nib (ash *opnb-ab-buf* -28))
+         (delta (ash (* *opnb-ab-step* (+ (* (logand nib 7) 2) 1)) -3))
+         (acc *opnb-ab-acc*))
+    (declare (type u32 nib delta) (type s32 acc))
+    (setq *opnb-ab-buf* (wrap 32 (ash *opnb-ab-buf* 4))
+          *opnb-ab-count* (- *opnb-ab-count* 1))
+    (setq acc (if (/= (logand nib 8) 0) (- acc (the s32 delta)) (+ acc (the s32 delta))))
+    (setq acc (max -32768 (min 32767 acc)))
+    ;; Delta-T step scale factor by magnitude nibble (0..3: 0.9, 4: 1.2, 5: 1.6, 6: 2.0, 7: 2.4)
+    (let ((ns (ash (* *opnb-ab-step* (case (logand nib 7) (4 77) (5 102) (6 128) (7 153) (t 57))) -6)))
+      (declare (type u32 ns))
+      (setq *opnb-ab-step* (max 127 (min 24576 ns))))
+    (setq *opnb-ab-acc* acc
+          *opnb-ab-prev* *opnb-ab-out*
+          *opnb-ab-out* acc)
+    (when (= *opnb-ab-count* 0)         ; the output stays
+      (setq *opnb-ab-acc* 0 *opnb-ab-step* 127 *opnb-ab-eos* 1)
+      (when (= (logand (aref *opnb-regs-a* #x10) #x10) 0)
+        (setq *opnb-ab-on* 0))))
   nil)
+
+(defun opnb-adpcmb-latch ()
+  (setq *opnb-ab-pos* (ash (logior (aref *opnb-regs-a* #x12) (ash (aref *opnb-regs-a* #x13) 8)) 8))
+  nil)
+
+(defun opnb-adpcmb-fetch ()
+  "the next byte into the buffer; the last one of the end's block drops the three nibbles before the sample's last, and
+starts a repeated sample again ([MAME] 3rdparty/ymfm/src/ymfm_adpcm.cpp:513-528)"
+  (when (= *opnb-ab-latch* 1)
+    (setq *opnb-ab-latch* 0)
+    (opnb-adpcmb-latch))
+  (setq *opnb-ab-buf* (logior *opnb-ab-buf*
+                              (ash (ym2610-adpcmb-read *opnb-ab-pos*) (- 24 (* 4 *opnb-ab-count*))))
+        *opnb-ab-count* (+ *opnb-ab-count* 2))
+  (let ((unit (ash *opnb-ab-pos* -8))
+        (last (= (logand *opnb-ab-pos* #xFF) #xFF)))
+    (declare (type u32 unit))
+    (cond ((and last (= unit (logior (aref *opnb-regs-a* #x14) (ash (aref *opnb-regs-a* #x15) 8))))
+           (setq *opnb-ab-buf* (wrap 32 (ash *opnb-ab-buf* 12))
+                 *opnb-ab-count* (- *opnb-ab-count* 3))
+           (when (/= (logand (aref *opnb-regs-a* #x10) #x10) 0)
+             (opnb-adpcmb-latch)))
+          ((and last (= unit #xFFFF)) (setq *opnb-ab-pos* 0))
+          (t (setq *opnb-ab-pos* (logand (+ *opnb-ab-pos* 1) #xFFFFFF)))))
+  nil)
+
+(defun opnb-adpcmb-clock ()
+  "Delta-T: the 16-bit position goes on by delta N; each time it passes 1 a nibble is decoded and the buffer is filled
+to three or more ([MAME] 3rdparty/ymfm/src/ymfm_adpcm.cpp:459-528)"
+  (if (and (= *opnb-ab-on* 1) (/= (logand (aref *opnb-regs-a* #x10) #x80) 0))
+      (let ((pos (+ *opnb-ab-frac* (logior (aref *opnb-regs-a* #x19) (ash (aref *opnb-regs-a* #x1A) 8)))))
+        (declare (type u32 pos))
+        (setq *opnb-ab-frac* (logand pos #xFFFF))
+        (when (>= pos #x10000)
+          (when (> *opnb-ab-count* 0)
+            (opnb-adpcmb-nibble))
+          (when (and (= *opnb-ab-on* 1) (< *opnb-ab-count* 3))
+            (opnb-adpcmb-fetch))))
+      (setq *opnb-ab-prev* *opnb-ab-out* *opnb-ab-frac* 0 *opnb-ab-on* 0))
+  ;; status 1's bit 7 follows the channel's end flag where that changes
+  (when (/= *opnb-ab-eos* *opnb-ab-seen*)
+    (setq *opnb-ab-seen* *opnb-ab-eos*
+          *opnb-status1* (logior (logand *opnb-status1* #x7F) (ash *opnb-ab-eos* 7))))
+  nil)
+
+(defun opnb-adpcmb-level ()
+  "the line from the value before to the last one, at the position between, times the volume ([MAME]
+3rdparty/ymfm/src/ymfm_adpcm.cpp:537-543)"
+  (let ((v (ash (+ (* *opnb-ab-prev* (- #x10000 (the s32 *opnb-ab-frac*))) (* *opnb-ab-out* (the s32 *opnb-ab-frac*)))
+                -16)))
+    (declare (type s32 v))
+    (ash (* v (the s32 *opnb-ab-vol*)) -9)))
 
 ;;; ---- Host Register Interface (Ports 0..3) -------------------------------------------------------
 
@@ -288,26 +352,28 @@
 ;; bank A: SSG (shared dev.audio.ay8910), ADPCM-B (Delta-T), the timers, the FM keys and channels 0, 1
 (defdevice opnb-a-reg :size #x100 :width 8 :rest-write ((setf (aref *opnb-regs-a* off) v)))
 (defdevreg opnb-a-reg ssg (0 :count 16) :place (aref *opnb-regs-a* i) :write ((ay-write-addr i) (ay-write-data v)))
+;; the chip reads memory in external mode only, and records nothing. Bit 0 stops and holds what sounds; without it the
+;; next fetch is at the start registers, and with bit 7 the channel begins anew
 (defdevreg opnb-a-reg delta-control #x10 :place (aref *opnb-regs-a* #x10)
-  :write ((when (/= (logand v #x01) 0)
-            (setq *opnb-ab-on* 0 *opnb-ab-acc* 0 *opnb-ab-step* 127 *opnb-ab-nib* 0))
-          (setq *opnb-ab-rep* (if (/= (logand v #x10) 0) 1 0))
-          (when (/= (logand v #x80) 0)
-            (setq *opnb-ab-on* 1
-                  *opnb-ab-pos* *opnb-ab-start*
-                  *opnb-ab-frac* 0 *opnb-ab-nib* 0
-                  *opnb-ab-acc* 0 *opnb-ab-step* 127))))
+  :write ((if (/= (logand v #x01) 0)
+              (progn
+                (when (= *opnb-ab-on* 1) (setq *opnb-ab-eos* 1))
+                (setq *opnb-ab-on* 0))
+              (progn
+                (setq *opnb-ab-on* 0 *opnb-ab-latch* 1)
+                (when (/= (logand v #x80) 0)
+                  (setq *opnb-ab-buf* 0 *opnb-ab-count* 0 *opnb-ab-frac* 0 *opnb-ab-acc* 0 *opnb-ab-step* 127
+                        *opnb-ab-out* 0 *opnb-ab-eos* 0 *opnb-ab-on* 1))))))
 (defdevreg opnb-a-reg delta-pan #x11 :place (aref *opnb-regs-a* #x11) :write ((setq *opnb-ab-pan* (ash v -6))))
-(defdevreg opnb-a-reg delta-start (#x12 :count 2) :place (aref *opnb-regs-a* (+ #x12 i))
-  :write ((setq *opnb-ab-start* (ash (logior (devreg opnb-a-reg delta-start 0) (ash (devreg opnb-a-reg delta-start 1) 8)) 8))))
-(defdevreg opnb-a-reg delta-end (#x14 :count 2) :place (aref *opnb-regs-a* (+ #x14 i))
-  :write ((setq *opnb-ab-end* (logior (ash (logior (devreg opnb-a-reg delta-end 0) (ash (devreg opnb-a-reg delta-end 1) 8)) 8) #xFF))))
-(defdevreg opnb-a-reg delta-n (#x19 :count 2) :place (aref *opnb-regs-a* (+ #x19 i))
-  :write ((setq *opnb-ab-deltan* (logior (devreg opnb-a-reg delta-n 0) (ash (devreg opnb-a-reg delta-n 1) 8)))))
+(defdevreg opnb-a-reg delta-start (#x12 :count 2) :place (aref *opnb-regs-a* (+ #x12 i)))
+(defdevreg opnb-a-reg delta-end (#x14 :count 2) :place (aref *opnb-regs-a* (+ #x14 i)))
+(defdevreg opnb-a-reg delta-n (#x19 :count 2) :place (aref *opnb-regs-a* (+ #x19 i)))
 (defdevreg opnb-a-reg delta-volume #x1B :place (aref *opnb-regs-a* #x1B) :write ((setq *opnb-ab-vol* v)))
 (defdevreg opnb-a-reg flag-control #x1C :place (aref *opnb-regs-a* #x1C)
-  :write ((setq *opnb-flag-mask* v
-                *opnb-status1* (logand *opnb-status1* (logxor #xFF v)))))
+  :write ((setq *opnb-flag-mask* (logand v #xBF)
+                *opnb-status1* (logand *opnb-status1* (logxor #xFF (logand v #xBF))))
+          (when (/= (logand v #x80) 0)
+            (setq *opnb-ab-eos* 0))))
 (defdevreg opnb-a-reg timer-a-high  #x24 :place (aref *opnb-regs-a* #x24) :write ((fm-timers-write-ta-hi *opnb-timers* v)))
 (defdevreg opnb-a-reg timer-a-low   #x25 :place (aref *opnb-regs-a* #x25) :write ((fm-timers-write-ta-lo *opnb-timers* v)))
 (defdevreg opnb-a-reg timer-b       #x26 :place (aref *opnb-regs-a* #x26) :write ((fm-timers-write-tb *opnb-timers* v)))
@@ -330,12 +396,10 @@
             (when (logbitp ch v)
               (if (/= (logand v #x80) 0)
                   (setf (aref *opnb-aa-on* ch) 0)
-                  (let ((st (ash (logior (devreg opnb-b-reg start-low ch) (ash (devreg opnb-b-reg start-high ch) 8)) 8))
-                        (en (logior (ash (logior (devreg opnb-b-reg end-low ch) (ash (devreg opnb-b-reg end-high ch) 8)) 8) #xFF)))
-                    (declare (type u32 st en))
+                  (progn
                     (setf (aref *opnb-aa-on* ch) 1
-                          (aref *opnb-aa-pos* ch) st
-                          (aref *opnb-aa-end* ch) en
+                          (aref *opnb-aa-pos* ch)
+                          (ash (logior (devreg opnb-b-reg start-low ch) (ash (devreg opnb-b-reg start-high ch) 8)) 8)
                           (aref *opnb-aa-step* ch) 0
                           (aref *opnb-aa-nib* ch) 0
                           (aref *opnb-aa-acc* ch) 0)))))))
@@ -354,12 +418,14 @@
 (defdevice opnb-port :size 4 :width 8)
 (defdevreg opnb-port address-a 0 :access :wo :place *opnb-addr-a* :write ((when (< v #x10) (ay-write-addr v))))
 (defdevreg opnb-port status-0  0 :access :ro :place *opnb-status0*)
-(defdevreg opnb-port data-a    1 :keep 0 :read (if (< *opnb-addr-a* #x10) (ay-read-data) #xFF)
+;; SSG's registers (no ports on 0Eh and 0Fh), and FFh, where the chip says which it is ([MAME] 3rdparty/ymfm/src/ymfm_opn.cpp:1926-1930)
+(defdevreg opnb-port data-a    1 :keep 0
+  :read (cond ((< *opnb-addr-a* #x0E) (ay-read-data)) ((< *opnb-addr-a* #x10) #xFF) ((= *opnb-addr-a* #xFF) 1) (t 0))
   :write ((opnb-a-reg-write *opnb-addr-a* v)))
 (defdevreg opnb-port address-b 2 :access :wo :place *opnb-addr-b*)
-(defdevreg opnb-port status-1  2 :access :ro :place *opnb-status1*)
+(defdevreg opnb-port status-1  2 :access :ro :read (logand *opnb-status1* (logxor #xFF *opnb-flag-mask*)))
 (defdevreg opnb-port data-b    3 :access :wo :keep 0 :write ((opnb-b-reg-write *opnb-addr-b* v)))
-(defdevreg opnb-port status-1-b 3 :access :ro :place *opnb-status1*)
+(defdevreg opnb-port status-1-b 3 :access :ro :read (logand *opnb-status1* (logxor #xFF *opnb-flag-mask*)))
 (define-device-access opnb-port)
 
 (defun ym2610-write (port val)
@@ -388,29 +454,33 @@
   (:every 2 :by 9 *opnb-ssg-halves*)
   (:do (ay-step)))
 
-(defvoice opnb-aa-clock ()              ; ADPCM-A goes at a third of the FM's rate, and is heard in that step alone
+(defvoice opnb-aa-clock ()              ; ADPCM-A goes at a third of the FM's rate
   (:every 3 :up *opnb-aa-div*)
   (:pulse opnb-aa))
 
-(defvoice opnb-adpcma (ch 6)            ; two samples a byte, the high half first
-  (:while (and (logbitp 0 opnb-aa) (= (aref *opnb-aa-on* ch) 1)) :silent)
+;; two samples a byte, the high half first; each is held until the next, and a channel stopped by a key falls silent at
+;; the channels' next clock
+(defvoice opnb-adpcma (ch 6)
+  (:while (logbitp 0 opnb-aa))
+  (:branch (:while (= (aref *opnb-aa-on* ch) 0))
+           (:set (aref *opnb-aa-acc* ch) 0))
+  (:while (= (aref *opnb-aa-on* ch) 1))
+  (:branch (:while (opnb-adpcma-done ch))
+           (:set (aref *opnb-aa-acc* ch) 0)
+           (:set (aref *opnb-aa-on* ch) 0)
+           (:do (opnb-end-flag (ash 1 ch))))
+  (:while (= (aref *opnb-aa-on* ch) 1))
   (:let (b u8 (ym2610-adpcma-read (aref *opnb-aa-pos* ch))))
   (:sample (aref *opnb-aa-acc* ch) (opnb-adpcma-decode ch (if (= (aref *opnb-aa-nib* ch) 0) (ash b -4) (logand b #x0F))))
   (:branch (:toggle (aref *opnb-aa-nib* ch) :falling)
-           (:set (aref *opnb-aa-pos* ch) (+ (aref *opnb-aa-pos* ch) 1))
-           (:while (> (aref *opnb-aa-pos* ch) (aref *opnb-aa-end* ch)))
-           (:set (aref *opnb-aa-on* ch) 0)
-           (:do (opnb-end-flag (ash 1 ch))))
-  (:wave (aref *opnb-aa-acc* ch)        ; nothing from the channel that ended at this step
-         (if (and (= (aref *opnb-aa-on* ch) 1) (logbitp 1 (aref *opnb-aa-pan* ch))) (+ (aref *opnb-aa-vol* ch) 1) 0)
-         (if (and (= (aref *opnb-aa-on* ch) 1) (logbitp 0 (aref *opnb-aa-pan* ch))) (+ (aref *opnb-aa-vol* ch) 1) 0)
-         :shift -4))
+           (:set (aref *opnb-aa-pos* ch) (+ (aref *opnb-aa-pos* ch) 1)))
+  (:level (if (logbitp 1 (aref *opnb-aa-pan* ch)) (opnb-adpcma-level ch) 0)
+          (if (logbitp 0 (aref *opnb-aa-pan* ch)) (opnb-adpcma-level ch) 0)))
 
-(defvoice opnb-adpcmb ()
-  (:while (= *opnb-ab-on* 1) :silent)
-  (:sample *opnb-ab-acc* (opnb-adpcmb-decode))
-  (:wave *opnb-ab-acc* (if (logbitp 1 *opnb-ab-pan*) *opnb-ab-vol* 0) (if (logbitp 0 *opnb-ab-pan*) *opnb-ab-vol* 0)
-         :shift -10))
+(defvoice opnb-adpcmb ()                ; after the end it holds what it last gave
+  (:do (opnb-adpcmb-clock))
+  (:level (if (logbitp 1 *opnb-ab-pan*) (opnb-adpcmb-level) 0)
+          (if (logbitp 0 *opnb-ab-pan*) (opnb-adpcmb-level) 0)))
 
 ;; one FM sample a step (~55555 Hz at 8 MHz), left and right: the FM's and both ADPCMs' sum, held within 16 bits
 ;; ([MAME] 3rdparty/ymfm/src/ymfm_opn.cpp:2188-2191). The SSG is an output of its own, which each board weighs

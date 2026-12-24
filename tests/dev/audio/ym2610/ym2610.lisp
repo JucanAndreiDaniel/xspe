@@ -84,6 +84,64 @@
   (let ((got (rises #'ym2610-ssg)))
     (chk name (if (<= (- want 1) got (+ want 1)) want got) want)))
 
+;; 8. ADPCM-A: the first nibble of 35h is 14 of 2047, at full level 14 * 16 * 15 / 32 = 105, its low bits cut; each value
+;;    stays for the three samples until the next, and a step of either level is 0.75 dB ([MAME]
+;;    3rdparty/ymfm/src/ymfm_adpcm.cpp:225-239)
+(defun heard (n)
+  "the left level N samples on"
+  (dotimes (i n) (ym2610-step))
+  (ym2610-sample-l))
+
+(defun first-a (total level)
+  (ym2610-reset)
+  (wr-b #x01 total) (wr-b #x08 (logior #xC0 level)) (wr-b #x00 #x01)
+  (heard 3))
+
+(defun adpcm-a-levels ()
+  (chk "aa-full" (first-a 63 31) 104)
+  (chk "aa-held" (heard 1) 104)
+  (chk "aa-held-2" (heard 1) 104)
+  (chk "aa-next" (if (= (heard 1) 104) 1 0) 0)
+  (chk "aa-total-8-down" (first-a 55 31) 52)
+  (chk "aa-level-8-down" (first-a 63 23) 52)
+  (chk "aa-off" (first-a 0 31) 0)
+  (first-a 63 31)
+  (wr-b #x00 #x81)                      ; a key off is heard at the channels' next clock
+  (chk "aa-key-off-held" (heard 2) 104)
+  (chk "aa-key-off" (heard 1) 0))
+
+;; 9. ADPCM-B at delta N 8000h: a nibble every second sample, and between two the value half way; at full volume
+;;    255 / 512 of it
+(defun adpcm-b-line ()
+  (ym2610-reset)
+  (wr-a #x11 #xC0) (wr-a #x14 #x10) (wr-a #x19 #x00) (wr-a #x1A #x80) (wr-a #x1B #xFF) (wr-a #x10 #x80)
+  (chk "ab-first" (heard 4) 0)          ; 174 decoded, the value before it heard
+  (chk "ab-half" (heard 1) 43)
+  (chk "ab-value" (heard 1) 86)         ; 552 decoded
+  (chk "ab-half-2" (heard 1) 180)
+  ;; after its end it holds what it last gave
+  (ym2610-reset)
+  (wr-a #x11 #xC0) (wr-a #x19 #xFF) (wr-a #x1A #xFF) (wr-a #x1B #xFF) (wr-a #x10 #x80)
+  (let ((v (heard 600)))
+    (chk "ab-end-flag" (logand (ym2610-read 2) #x80) #x80)
+    (chk "ab-holds-level" (if (= v 0) 1 0) 0)
+    (chk "ab-holds" (heard 100) v)
+    (wr-a #x1C #x80)
+    (chk "ab-flag-cleared" (logand (ym2610-read 2) #x80) 0)))
+
+;; 10. register 1Ch hides a flag that it names, and clears it; one raised while hidden is read once 1Ch lets it through
+(defun end-flags ()
+  (ym2610-reset)
+  (wr-a #x1C #x01)
+  (wr-b #x00 #x01)
+  (heard 1600)                          ; 256 bytes, two nibbles each, three samples a nibble
+  (chk "flag-hidden" (ym2610-read 2) 0)
+  (wr-a #x1C #x00)
+  (chk "flag-shown" (ym2610-read 2) 1)
+  (wr-a #x1C #x01)
+  (wr-a #x1C #x00)
+  (chk "flag-cleared" (ym2610-read 2) 0))
+
 (defun run-tests ()
   (ym2610-reset)
   ;; 1. SSG register read/write & tone output (delegated to dev.audio.ay8910)
@@ -188,6 +246,12 @@
   (chk "decay-rate-28" (decay 8 #x0A 0 14 6144) 51)
   (chk "decay-key-16" (decay 1 #x22 3 6 6144) 51)
   (chk "decay-slowest" (decay 8 #x0A 0 1 6144) 100)
+  (adpcm-a-levels)
+  (adpcm-b-line)
+  (end-flags)
+  (ym2610-reset)
+  (ym2610-write 0 #xFF)
+  (chk "id" (ym2610-read 1) 1)          ; FFh: which chip it is
 
   (format t "dev_ym2610: ~D failures~%" *fails*)
   (when (> *fails* 0) (error "dev_ym2610 failed")))
