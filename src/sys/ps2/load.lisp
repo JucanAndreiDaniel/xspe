@@ -1,16 +1,12 @@
-;;;; load.lisp - the PS2's loader: CD/DVD images (2048 or 2352-byte sectors), cdrom0: paths, SYSTEM.CNF's BOOT2, ELF32 executables.
+;;;; load.lisp - the PS2's disc images: CD/DVD, of 2048 or 2352-byte sectors, or a CHD.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; A PS2 disc is ISO 9660 (src/lib/iso.lisp). An image is a plain one of
 ;;;; 2048-byte sectors (a DVD's .iso) or a raw CD image of 2352-byte
 ;;;; sectors (a .bin: CD-ROM XA mode 2 form 1 keeps the data at byte 24,
 ;;;; mode 1 at 16 [ECMA130]); the loader tells them apart by where the
-;;;; primary volume descriptor's "CD001" is. SYSTEM.CNF's BOOT2 line names
-;;;; the executable, as the PS2's boot ROM reads it ("BOOT2 =
-;;;; cdrom0:\SCPS_110.32;1" [PS2TEK] "SYSTEM.CNF"); it is an ELF32
-;;;; little-endian MIPS executable whose PT_LOAD segments are copied to
-;;;; their addresses (the bss zeroed). Paths of the IOP's cdrom0: device
-;;;; are the disc's, with '\' separators and a ";1" version.
+;;;; primary volume descriptor's "CD001" is. What is booted from it is
+;;;; src/os/ps2/ee/boot.lisp's.
 
 (in-package :sys.ps2)
 

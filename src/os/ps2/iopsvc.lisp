@@ -157,6 +157,7 @@
 (defsvc-decl #x60010 intrman--enable-dispatch-intr "intrman::EnableDispatchIntr")
 (defsvc-decl #x60011 intrman--cpu-suspend-intr "intrman::CpuSuspendIntr" :ret :i32 :args ((state :addr)))
 (defsvc-decl #x60012 intrman--cpu-resume-intr "intrman::CpuResumeIntr" :ret :i32 :args ((state :u32)))
+;; the names of 11h and 12h once more: SVC-DECL-BY-NAME finds those two, so a body for these goes by lisp-name
 (defsvc-decl #x60013 intrman--cpu-suspend-intr-13 "intrman::CpuSuspendIntr")
 (defsvc-decl #x60014 intrman--cpu-resume-intr-14 "intrman::CpuResumeIntr")
 (defsvc-decl #x60015 intrman--intrman-syscall-10 "intrman::intrman_syscall_10")

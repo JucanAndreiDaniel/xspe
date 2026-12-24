@@ -93,19 +93,24 @@
     (say 0 "sc " (dec n) " a0 " (hex (arg 0) 8) " a1 " (hex (arg 1) 8) " a2 " (hex (arg 2) 8)
          " pc " (hex (mips-pc *ee*) 8) " thread " (udec *cur*))))
 
-(defmacro say-ee-call (prefix n)
-  "PREFIX, syscall N's number (negative: an i-variant) and its declared name"
-  `(progn
-     (say-on 0 ,prefix (dec ,n))
-     (case (abs ,n)
+(defmacro define-ee-call-name (fn-name)
+  "(FN-NAME n): syscall N's number (negative: an i-variant) and its declared name, on the line that is being said"
+  `(defun ,fn-name (n)
+     (declare (type (signed-byte 32) n))
+     (say-on 0 (dec n))
+     (case (abs n)
        ,@(loop for d in os.ps2:*svc-decls* collect `((,(first d)) (say-on 0 " " ,(third d))))
-       (t nil))))
+       (t nil))
+     nil))
+
+(define-ee-call-name say-ee-call)
 
 (defun kern-todo (n)
   (declare (type (signed-byte 32) n))
   (setq *kern-todo* (+ *kern-todo* 1))
   (when (>= *kern-log* 1)
-    (say-ee-call "kern: TODO syscall " n)
+    (say-on 0 "kern: TODO syscall ")
+    (say-ee-call n)
     (say 0 " at " (hex (mips-pc *ee*) 8)))
   nil)
 
@@ -524,7 +529,9 @@
   :num-type (signed-byte 32)
   :extra-params ((n (signed-byte 32)))
   :otherwise ((setq *kern-unknown* (+ *kern-unknown* 1))
-              (say 0 "kern: unknown syscall " (dec n) " at " (hex (wrap 32 (- (mips-pc *ee*) 4)) 8))
+              (say-on 0 "kern: unknown syscall ")
+              (say-ee-call n)
+              (say 0 " at " (hex (wrap 32 (- (mips-pc *ee*) 4)) 8))
               (set-v0 0)))
 
 ;;; ---- the dispatcher -------------------------------------------------------------------------

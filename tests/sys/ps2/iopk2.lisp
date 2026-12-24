@@ -370,6 +370,10 @@
   (check "in an interrupt: register, release, wait answer KE_ILLEGAL_CONTEXT"
          (list (kcall 12 8 0 1 #x60440 0) (kcall 12 9 0 #x60400) (kcall 12 6)) (make-list 3 :initial-element (wrap 32 -100)))
   (setq *iop-in-intr* 0)
+  ;; an export that nothing answers: said by its declared name (os/ps2/iopsvc.lisp), counted, -1
+  (let ((missing *iop-hle-missing*))
+    (check "intrman's function 3, declared without a body: -1" (kcall 6 3) #xFFFFFFFF)
+    (check "counted" (- *iop-hle-missing* missing) 1))
   nil)
 
 (iopk2-main)

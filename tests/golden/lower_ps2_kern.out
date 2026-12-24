@@ -12,4 +12,11 @@ ok custom syscall: Status after it as before, EXL clear
 ok GetThreadId in main
 ok the thread exited: dormant
 ok nothing todo or unknown
+kern: unknown syscall 131 FindAddress at 00100128
+kern: unknown syscall -135 ExecPSX at 00100128
+kern: unknown syscall 144 at 00100128
+ok three unknown syscalls counted
+ok the last one's v0
+kern: TODO syscall 6 _LoadExecPS2 at 0010012C
+ok one to do counted
 instructions 2360 syscalls 18 cycles 4720

@@ -114,4 +114,7 @@ ok 12 more handlers on the end: each 0
 ok the 17th: KE_NO_MEMORY
 ok a release makes room again
 ok in an interrupt: register, release, wait answer KE_ILLEGAL_CONTEXT
+iop: intrman's function 3 GetIntrmanInternalData has no HLE: it returns -1
+ok intrman's function 3, declared without a body: -1
+ok counted
 [exit 0]

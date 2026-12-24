@@ -22,8 +22,8 @@ machine state. [src/sys/ps2/README.md](../../sys/ps2/README.md) says what each d
 A body takes its numbers and prototype from the declaration: `(defps2-sc ("CreateThread") body...)`,
 `(defiop "sysclib" ("memcpy") body...)`, and `iop-case` and `rpc-case` for a dispatcher with its own `case`.
 
-A call that nothing answers is counted and, where it is declared, named: `kern: TODO syscall 6 _LoadExecPS2`,
-`iop: thbase's function 21 CheckThreadStack has no HLE`.
+A call that nothing answers is counted and, where it is declared, named: `kern: unknown syscall 131 FindAddress`,
+`kern: TODO syscall 6 _LoadExecPS2`, `iop: thbase's function 21 CheckThreadStack has no HLE`.
 
 Not declared yet: the functions of CDVDFSV, MCSERV and PADMAN, the structures that an RPC function takes, and the
 SIF's system commands.

@@ -12,8 +12,8 @@ set(XSPE_MACHINE_MAKER "Sony")
 set(XSPE_MACHINE_KIND home)
 set(XSPE_GUESTS mips gs vu)
 # high-level emulated only: the EE kernel and the IOP's modules are HLE, in
-# src/sys/ps2 itself for now (not yet an area of their own, so not in
-# XSPE_MACHINE_HLE_AREAS)
+# src/os/ps2, whose bodies the machine lists in its own load order
+# (files.cmake), so they are no area in XSPE_MACHINE_HLE_AREAS
 set(XSPE_MACHINE_MODES hle)
 # the main CPU's model, which a window's title names after the machine (cmake/switch.cmake): the EE's R5900
 set(XSPE_MACHINE_CPU r5900)

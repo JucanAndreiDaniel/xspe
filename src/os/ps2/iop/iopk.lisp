@@ -3,7 +3,7 @@
 ;;;;
 ;;;; Libraries. A library is a name of 8 bytes and a version (major in the
 ;;;; high byte). The kernel's own are HLE, numbered from 1 (+IOP-HLE-LIBS+):
-;;;; an import of one is linked to the trap of its function (iopcpu.lisp).
+;;;; an import of one is linked to the trap of its function (trap.lisp).
 ;;;; A module's own is an export table it registers with loadcore's
 ;;;; RegisterLibraryEntries [PS2SDK] irx.h, loadcore.c:
 ;;;;
@@ -150,7 +150,8 @@
      ,@(loop for (key . forms) in clauses
              collect (cons (if (eq key t)
                                t
-                               (mapcar (lambda (name) (logand (first (iop-export lib name)) #xFFFF)) key))
+                               (mapcar (lambda (name) (logand (first (iop-export lib name)) #xFFFF))
+                                       (if (listp key) key (list key))))
                            forms))))
 
 (declaim (type (unsigned-byte 32) *iop-hle-missing*))

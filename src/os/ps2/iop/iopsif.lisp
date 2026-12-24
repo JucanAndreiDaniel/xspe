@@ -84,7 +84,7 @@
 ;; (0 free, 1 bind, 2 call), its client data (IOP), its rpc_id, the thread that waits for it (#xFFFFFFFF none)
 (defconstant +cli-max+ 32)                ; sifrpc.c's packets, 32 of them
 (defconstant +tsw-rpcc+ 10)               ; a thread's wait for its request's RPC_END (the HLE's, an event flag's there)
-(defconstant +iop-cont-rpcend+ 11)        ; a call's end_function, called by sifcmd's handler (iopcpu.lisp)
+(defconstant +iop-cont-rpcend+ 11)        ; a call's end_function, called by sifcmd's handler (trap.lisp)
 (declaim (type (simple-array (unsigned-byte 32) (32)) *cli-kind* *cli-cd* *cli-id* *cli-thread*)
          (type (unsigned-byte 32) *cli-next-id* *cli-ending*))
 (defsrv *cli-kind* 32) (defsrv *cli-cd* 32) (defsrv *cli-id* 32) (defsrv *cli-thread* 32)

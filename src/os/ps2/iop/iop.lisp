@@ -530,7 +530,10 @@
   "CASE on an RPC function's number, each key the declared name (or a list of names)"
   `(case ,fn
      ,@(loop for (key . forms) in clauses
-             collect (cons (if (eq key t) t (mapcar (lambda (name) (rpc-fn-number server name)) key)) forms))))
+             collect (cons (if (eq key t)
+                               t
+                               (mapcar (lambda (name) (rpc-fn-number server name)) (if (listp key) key (list key))))
+                           forms))))
 
 (defun iop-fileio (fn args ret ret-size)
   "FILEIO (#x80000001). #xFF, its initialisation, answers the module's version as text, which the EE's library

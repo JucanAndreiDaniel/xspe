@@ -124,6 +124,17 @@
   (check "GetThreadId in main" (ram-read32 #x200218) 1)
   (check "the thread exited: dormant" (aref *thr-status* 2) 16)
   (check "nothing todo or unknown" (+ *kern-todo* *kern-unknown*) 0)
+  ;; a syscall that nothing answers is counted and said by its declared name (os/ps2/svc.lisp), an i-variant by its
+  ;; negative number, one that is not declared by its number alone; one that is to do says so at --log 1
+  (ps2-syscall-dispatch #x83 #x83)
+  (ps2-syscall-dispatch #x87 (- #x87))
+  (ps2-syscall-dispatch #x90 #x90)
+  (check "three unknown syscalls counted" *kern-unknown* 3)
+  (check "the last one's v0" (gpr32 (ee-res-reg 0)) 0)
+  (setq *kern-log* 1)
+  (ps2-syscall-dispatch 6 6)
+  (setq *kern-log* 0)
+  (check "one to do counted" *kern-todo* 1)
   (say 0 "instructions " (udec *ee-insns*) " syscalls " (udec *kern-syscalls*) " cycles " (udec *ee-cycles*))
   nil)
 

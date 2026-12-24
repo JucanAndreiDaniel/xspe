@@ -141,7 +141,7 @@
 ;; 128 each), which ready the threads waiting for the edge. An entry's function +vbl-own+ is vblank's own.
 (defconstant +vbl-max+ 16)
 (defconstant +vbl-own+ #xFFFFFFFF)
-(defconstant +iop-cont-vblank+ 10)        ; a module's handler, called by vblank's of a VBLANK line (iopcpu.lisp)
+(defconstant +iop-cont-vblank+ 10)        ; a module's handler, called by vblank's of a VBLANK line (trap.lisp)
 (declaim (type (simple-array (unsigned-byte 32) (32)) *vbl-func* *vbl-arg* *vbl-prio*)
          (type (simple-array (unsigned-byte 8) (2)) *vbl-n*)
          (type (unsigned-byte 8) *vbl-edge* *vbl-pos* *vbl-level*))

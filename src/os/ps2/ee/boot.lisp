@@ -1,7 +1,12 @@
 ;;;; boot.lisp - the PS2's boot: cdrom0: paths, ELF32, SYSTEM.CNF's BOOT2, an IRX given as the program.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Over the disc (src/sys/ps2/load.lisp).
+;;;; Over the disc (src/sys/ps2/load.lisp). SYSTEM.CNF's BOOT2 line names the
+;;;; executable, as the PS2's boot ROM reads it ("BOOT2 =
+;;;; cdrom0:\SCPS_110.32;1" [PS2TEK] "SYSTEM.CNF"); it is an ELF32
+;;;; little-endian MIPS executable whose PT_LOAD segments are copied to
+;;;; their addresses (the bss zeroed). Paths of the IOP's cdrom0: device
+;;;; are the disc's, with '\' separators and a ";1" version.
 
 (in-package :sys.ps2)
 
