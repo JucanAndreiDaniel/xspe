@@ -20,8 +20,7 @@
          (type u8 *ay-addr* *ay-noise-cnt* *ay-noise-out* *ay-env-step*
                *ay-env-attack* *ay-env-hold* *ay-env-alt* *ay-env-cont*
                *ay-env-holding* *ay-port-a-in* *ay-port-b-in*)
-         (type u16 *ay-env-cnt*)
-         (type u32 *ay-noise-lfsr*)
+         (type u32 *ay-env-cnt* *ay-noise-lfsr*)
          (type u64 *ay-writes*))
 
 (defparameter *ay-regs* (make-array 16 :element-type 'u8 :initial-element 0))
@@ -138,7 +137,9 @@
 
 (defvoice ay-envelope ()                ; the ten shapes, by register 13's bits: continue, attack, alternate, hold
   (:while (= *ay-env-holding* 0))
-  (:every (ay-period 11 #xFF) :up *ay-env-cnt*)
+  ;; 16 levels a cycle at clock / (256 EP): a level lasts 2 EP steps of 8 clocks, and EP 0 lasts one step
+  ;; ([MAME] src/devices/sound/ay8910.cpp:1119 and 1575-1576)
+  (:every (max 1 (* 2 (logior (aref *ay-regs* 11) (ash (aref *ay-regs* 12) 8)))) :up *ay-env-cnt*)
   (:ramp *ay-env-step* 0 15 :up *ay-env-attack* :stopped *ay-env-holding*
          ((= *ay-env-cont* 0) 0)
          ((and (= *ay-env-hold* 1) (= *ay-env-alt* 1)) :start)
