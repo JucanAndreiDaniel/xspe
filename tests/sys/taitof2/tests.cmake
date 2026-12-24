@@ -3,7 +3,7 @@
 if(XSPE_MACHINE STREQUAL "taitof2")
     set(tf2_t ${CMAKE_CURRENT_LIST_DIR})
     set(tf2_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M68K} ${XSPE_Z80} ${XSPE_AY8910} ${XSPE_YM2610} ${XSPE_TAITOF2})
-    xspe_eval_test(taitof2_dev ${tf2_lisp} ${tf2_t}/dev.lisp)
+    xspe_eval_test(taitof2_dev ${tf2_lisp} ${PROJECT_SOURCE_DIR}/tests/lib/soundcatch.lisp ${tf2_t}/dev.lisp)
     xspe_eval_test(taitof2_low ${tf2_lisp} ${tf2_t}/low.lisp ${tf2_t}/run.lisp)
     xspe_lower_test(taitof2_low ${tf2_lisp} ${tf2_t}/low.lisp)
 endif()
