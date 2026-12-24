@@ -208,7 +208,12 @@
              :fragment-function (gs program (gfx-code shade-stage fragment) identity)
              :vertex-layout-count nlay :vertex-layouts layouts
              :vertex-attr-count nattr :vertex-attrs attrs
-             :input-primitive-topology (mtl-topology-class (gs primitive topology))
+             ;; Metal needs the class to render to layers and to draw points. Given one of lines or triangles, it
+             ;; refuses a vertex stage that writes a point size, which a guest's does whatever it draws
+             :input-primitive-topology (if (or (> (gs pass layers) 1)
+                                               (= (gs primitive topology) (gfx-code topology point-list)))
+                                           (mtl-topology-class (gs primitive topology))
+                                           (mtl-value MTLPrimitiveTopologyClassUnspecified))
              :raster-sample-count (max 1 (gs multisample samples))
              :alpha-to-coverage-enabled (gs multisample alpha-to-coverage)
              :alpha-to-one-enabled (gs multisample alpha-to-one)

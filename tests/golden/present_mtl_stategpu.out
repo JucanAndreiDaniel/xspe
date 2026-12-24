@@ -1,0 +1,6 @@
+depth cleared alone, the left half: left=#x3F400000 right=#x3E800000
+depth cleared alone, no colour target: left=#x3F000000 right=#x3F000000
+red where the stencil was cleared to 5: left=#xFF0000FF right=#xFF000000
+depth with a bias, then without: left=#x3F100000 right=#x3F000000
+depth cleared alone on integer colour pass: left=#x3F400000 right=#x3E800000
+draws=3 skipped=0

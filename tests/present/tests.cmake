@@ -1148,6 +1148,24 @@ if(APPLE AND xspe_mtl_probe_ok)
     # the stderr gate of these tests finds a shader's read past its buffer
     add_test(NAME present_mtl_oob
         COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/present_mtl_oob -P ${present_t}/mtloob.cmake)
+    # clears of the depth or the stencil alone, a pass with a stencil, and a depth bias that ends with its draw
+    add_test(NAME present_mtl_stategpu
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/present_mtl_stategpu.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute
+            "-DINPUT=${XSPE_CORE};${present_t}/mtlvfmt.lisp;${XSPE_AIR};${XSPE_MTL};${XSPE_PRESENT_MTL};${present_t}/mtlstategpu.lisp"
+            -DEXPECTED=${XSPE_GOLDEN_DIR}/present_mtl_stategpu.out
+            -DACCEPT=${XSPE_ACCEPT} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/present_mtl_stategpu
+            -P ${present_t}/mtlgpu.cmake)
+    set_tests_properties(present_mtl_stategpu PROPERTIES LABELS golden RUN_SERIAL TRUE)
+    # more targets in one frame than the presenter keeps: one is freed after the frame that draws to it
+    add_test(NAME present_mtl_evictgpu
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/present_mtl_evictgpu.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute
+            "-DINPUT=${XSPE_CORE};${XSPE_AIR};${XSPE_MTL};${XSPE_PRESENT_MTL};${present_t}/mtlevictgpu.lisp"
+            -DEXPECTED=${XSPE_GOLDEN_DIR}/present_mtl_evictgpu.out
+            -DACCEPT=${XSPE_ACCEPT} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/present_mtl_evictgpu
+            -P ${present_t}/mtlgpu.cmake)
+    set_tests_properties(present_mtl_evictgpu PROPERTIES LABELS golden RUN_SERIAL TRUE)
 endif()
 
 # PS2 GS shaders (src/isel/guest-gs.lisp) built as grv graphs through sxgrv.lisp and run on grvrun against the CPU GS reference (no GPU needed)
