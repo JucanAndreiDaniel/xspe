@@ -45,9 +45,11 @@
 
   (defvar *fixed-host-met* nil "the lines of the declaration that a tile has a use for")
 
-  (defun fixed-host-line (spec key name)
-    "the line of SPEC's KEY that begins with NAME, or nil"
-    (let ((line (assoc name (getf spec key) :test #'equal)))
+  (defun fixed-host-line (spec key x)
+    "the line of SPEC's KEY that begins with the name in X, or nil: a function or a place, or that of a write's
+     (:effect F) or (:place (ACCESSOR ...))"
+    (let ((line (assoc (if (consp x) (case (car x) (:effect (second x)) (:place (car (second x))) (t x)) x)
+                       (getf spec key) :test #'equal)))
       (when line (setq *fixed-host-met* (adjoin line *fixed-host-met* :test #'eq)))
       line))
 
@@ -76,10 +78,6 @@
                 append (loop for line in (getf spec k)
                              unless (member line *fixed-host-met* :test #'eq)
                                collect (format nil "~(~S~) ~S: no tile has a use for it" k line))))))))
-
-  (defun fixed-host-refuse (name faults)
-    "an error when the declaration of NAME has FAULTS"
-    (when faults (error "define-fixed-host ~A:~{ ~A~^;~}" name faults)))
 
   (defun fixed-host-registers (spec isa)
     "((kind place param width) ...): each register of SPEC's :registers as symexec spells it, the variable
@@ -127,27 +125,23 @@
     "does :assume fix FIELD of INSN?"
     (and (getf spec :assume) (assoc field (fixed-host-assume spec insn)) t))
 
-  (defun fixed-host-record-p (spec x)
-    "does X read the state's record, by a function that :functions does not name?"
-    (and (consp x) (not (eq (car x) 'quote))
-         (or (and (symbolp (car x)) (not (fixed-host-line spec :functions (car x)))
-                  (some (lambda (y) (and (symbolp y) (string= (symbol-name y) "CPU"))) (cdr x)))
-             (some (lambda (y) (fixed-host-record-p spec y)) x))))
-
-  (defun fixed-host-numbered-p (insn x)
-    "does X read a register that a field of INSN numbers? Those are other hosts' (:i64), no kind here"
+  (defun fixed-host-foreign-p (spec insn x)
+    "does X read what no tile may: a register that a field of INSN numbers (other hosts' :i64, no kind here), or the
+     state's record by a function that :functions does not name?"
     (and (consp x) (not (eq (car x) 'quote))
          (or (and (eq (car x) :reg) (find (second x) (insn-fields insn) :key #'first) t)
-             (some (lambda (y) (fixed-host-numbered-p insn y)) x))))
+             (and (symbolp (car x)) (not (fixed-host-line spec :functions (car x)))
+                  (some (lambda (y) (and (symbolp y) (string= (symbol-name y) "CPU"))) (cdr x)))
+             (some (lambda (y) (fixed-host-foreign-p spec insn y)) x))))
 
   (defun fixed-host-beside (spec isa w)
     "how W, a write of symexec's, falls away beside a result: (t [clobber]), or nil when it is a result"
     (let* ((key (car w)) (code (code-write-file w isa))
            (place (and (eq (car key) :place) (consp (second key)) (second key)))
-           (beside (fixed-host-line spec :beside (if (eq (car key) :effect) (second key) (car place)))))
+           (beside (fixed-host-line spec :beside key)))
       (cond (code (list t code))
             (beside (list* t (cdr beside)))
-            ((eq (car key) :effect) (and (fixed-host-line spec :functions (second key)) (list t)))
+            ((eq (car key) :effect) (and (fixed-host-line spec :functions key) (list t)))
             ((member (car place) '(:rf :flag))
              (and (member (second place) (guest-scratch-registers isa) :test #'core::same-name-p) (list t))))))
 
@@ -155,7 +149,7 @@
     "the entry of :rewrites that W, a write of symexec's, is: a store of what was read there"
     (let ((key (car w)) (e (cdr w)))
       (and (eq (car key) :effect) (consp e)
-           (let ((r (fixed-host-line spec :rewrites (second key))))
+           (let ((r (fixed-host-line spec :rewrites key)))
              (and r (eq (car e) (first r)) (equal (fourth e) (list (second r) (second e) (third e))) r)))))
 
   (defun fixed-host-result (spec insn)
@@ -174,8 +168,10 @@
                             e :test #'equal)))
             (when (and (= (length rest) 1) (fixed-host-kind spec key) (not (eq e :unknown))
                        (or (not (eq (car key) :effect)) (consp e))
-                       (not (reads-other-state-p (sublis (fixed-host-variables spec isa) e :test #'equal)))
-                       (not (fixed-host-numbered-p insn e)) (not (fixed-host-record-p spec e)))
+                       (not (reads-other-state-p (sublis (mapcar (lambda (r) (cons (second r) (third r)))
+                                                                 (fixed-host-registers spec isa))
+                                                         e :test #'equal)))
+                       (not (fixed-host-foreign-p spec insn e)))
               (values key e
                       (remove-duplicates (loop for x in w append (cdr (fixed-host-beside spec isa x))))
                       (let ((back (find-if (lambda (x) (fixed-host-rewrite spec x)) w)))
@@ -183,29 +179,24 @@
                                     (declare (ignore wr rd))
                                     `(and (>= ,(third (cdr back)) ,lo) (<= ,(third (cdr back)) ,hi))))))))))))
 
-  (defun fixed-host-variables (spec isa)
-    "((place . variable) ...) of the registers"
-    (loop for (nil place param) in (fixed-host-registers spec isa) collect (cons place param)))
-
-  (defun fixed-host-narrow (spec isa e)
-    "E, a register's value, in the bits that :width reads"
-    (if (loop for (nil file) in (getf spec :registers)
-              always (<= (file-value-width isa (core::regs-file isa file)) (getf spec :width)))
-        e
-        `(wrap ,(getf spec :width) ,e)))
-
   (defun fixed-host-tile (spec insn)
     "the tile of INSN, from its body, or nil"
     (multiple-value-bind (key e clobbers undefined) (fixed-host-result spec insn)
       (when key
         (let* ((isa (insn-isa insn)) (store (eq (car key) :effect))
-               (e (if (and (getf spec :width) (not store)) (fixed-host-narrow spec isa e) e))
+               ;; a register's value, in the bits that :width reads
+               (e (if (or (null (getf spec :width)) store
+                          (loop for (nil file) in (getf spec :registers)
+                                always (<= (file-value-width isa (core::regs-file isa file)) (getf spec :width))))
+                      e
+                      `(wrap ,(getf spec :width) ,e)))
                (body (simp (if (getf spec :memory) (host-memory-model e (list :memory (getf spec :memory)) isa) e)))
-               (regs (remove-if-not (lambda (r) (tree-has (second r) body)) (fixed-host-registers spec isa)))
+               (all (fixed-host-registers spec isa))
+               (regs (remove-if-not (lambda (r) (tree-has (second r) body)) all))
                (imms (loop for f in (insn-fields insn)
                            when (and (not (fixed-host-fixed-p spec insn (first f))) (tree-has (first f) body))
                              collect f))
-               (vars (fixed-host-variables spec isa))
+               (vars (mapcar (lambda (r) (cons (second r) (third r))) all))
                (value (sublis vars body :test #'equal)))
           (append (list :op (insn-name insn)
                         :rkind (fixed-host-kind spec key)
@@ -233,43 +224,42 @@
     (let ((k (list isa (getf spec :width))))
       (or (gethash k *fixed-host-tiles*)
           (multiple-value-bind (tiles faults) (fixed-host-made spec isa)
-            (fixed-host-refuse name faults)
+            (when faults (error "define-fixed-host ~A:~{ ~A~^;~}" name faults))
             (setf (gethash k *fixed-host-tiles*) tiles)))))
-
-  (defun fixed-host-leaf-p (reg expr)
-    "is EXPR the register REG (of FIXED-HOST-REGISTERS) as the guest left it: itself, or its low bits when
-     no more of it is read"
-    (or (equal expr (second reg))
-        (and (consp expr) (eq (car expr) 'wrap) (>= (second expr) (fourth reg)) (equal (third expr) (second reg)))))
 
   (defun fixed-host-table (spec isa &optional (name (symbol-name isa)))
     "the host table (tile.lisp) of ISA: INSN-HOST's, with an operand kind for each of :registers"
     (let ((regs (fixed-host-registers spec isa)))
-      (apply #'insn-host isa
-             :tiles (lambda () (fixed-host-tiles spec isa name))
-             :leaf-p (lambda (expr kind fields)
-                       (let ((r (assoc kind regs)))
-                         (if r (fixed-host-leaf-p r expr) (insn-leaf-p expr kind fields))))
-             :operand (lambda (kind x)
-                        (let ((r (assoc kind regs)))
-                          (if r `(wrap ,(fourth r) ,x) (insn-operand-value kind x))))
-             :bind-target (lambda (tile var kind sub)
-                            (let ((r (assoc kind regs)))
-                              (if (and r (not (fixed-host-leaf-p r sub)))
-                                  ;; the host's registers and functions in SUB are as wide as they are declared
-                                  (let* ((outer *uwidth-leaf*)
-                                         (*uwidth-leaf*
-                                           (lambda (x)
-                                             (or (fourth (find x regs :key #'second :test #'equal))
-                                                 (and (consp x) (second (assoc (car x) (getf spec :functions))))
-                                                 (and outer (funcall outer x))))))
-                                    (funcall (width-bind-target (fourth r)) tile var :i64 sub))
-                                  sub)))
-             (append (let ((cost (getf spec :cost)) (model (intern (symbol-name isa) :keyword)))
-                       (and cost (list :cost (lambda (op kind)
-                                               (declare (ignore kind))
-                                               (or (funcall cost model op) (error "~S: no :cost of ~S" isa op))))))
-                     (and (getf spec :memory) (list :memory (getf spec :memory)))))))
+      ;; is EXPR the register REG as the guest left it: itself, or its low bits when no more of it is read?
+      (flet ((as-left-p (reg expr)
+               (or (equal expr (second reg))
+                   (and (consp expr) (eq (car expr) 'wrap) (>= (second expr) (fourth reg))
+                        (equal (third expr) (second reg))))))
+        (apply #'insn-host isa
+               :tiles (lambda () (fixed-host-tiles spec isa name))
+               :leaf-p (lambda (expr kind fields)
+                         (let ((r (assoc kind regs)))
+                           (if r (as-left-p r expr) (insn-leaf-p expr kind fields))))
+               :operand (lambda (kind x)
+                          (let ((r (assoc kind regs)))
+                            (if r `(wrap ,(fourth r) ,x) (insn-operand-value kind x))))
+               :bind-target (lambda (tile var kind sub)
+                              (let ((r (assoc kind regs)))
+                                (if (and r (not (as-left-p r sub)))
+                                    ;; the host's registers and functions in SUB are as wide as they are declared
+                                    (let* ((outer *uwidth-leaf*)
+                                           (*uwidth-leaf*
+                                             (lambda (x)
+                                               (or (fourth (find x regs :key #'second :test #'equal))
+                                                   (and (consp x) (second (assoc (car x) (getf spec :functions))))
+                                                   (and outer (funcall outer x))))))
+                                      (funcall (width-bind-target (fourth r)) tile var :i64 sub))
+                                    sub)))
+               (append (let ((cost (getf spec :cost)) (model (intern (symbol-name isa) :keyword)))
+                         (and cost (list :cost (lambda (op kind)
+                                                 (declare (ignore kind))
+                                                 (or (funcall cost model op) (error "~S: no :cost of ~S" isa op))))))
+                       (and (getf spec :memory) (list :memory (getf spec :memory))))))))
 
   (defun fixed-host-code (spec plan)
     "PLAN's instructions in the order they run: ((op operand ...) ...), an operand a field's leaf (a guest's
@@ -291,7 +281,7 @@
     "Define and export <PREFIX>-INSN-RESULT, -TILES, -HOST, -PLAN-CODE, -PLACE, -TARGET, -ASSUME and -FIXED-P of
      the ISA that SPEC declares (the header); :isa is what a call without an ISA means, and -TILES and -HOST
      take a width in place of :width"
-    (fixed-host-refuse prefix (fixed-host-faults spec))
+    (let ((faults (fixed-host-faults spec))) (when faults (error "define-fixed-host ~A:~{ ~A~^;~}" prefix faults)))
     (flet ((sym (suffix) (intern (format nil "~A-~A" (symbol-name prefix) suffix) :isel)))
       (let ((var (intern (format nil "*~A-FIXED-HOST*" (symbol-name prefix)) :isel))
             (isa (list 'isa (getf spec :isa))))
