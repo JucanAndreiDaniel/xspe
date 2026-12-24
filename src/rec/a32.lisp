@@ -170,46 +170,16 @@
 ;; An interpreted instruction that only loads (REC-PURE-LOAD-P) changes nothing the board's loop looks at between
 ;; instructions but the clock and what a read of a register brings (REC-BOARD-AFTER looks); any other may (a store
 ;; of a register, a write of the CPSR, an exception), and ends its block
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun rec-pure-load-insn-p (insn)
-    "does INSN only load: every call with an effect in its body a read of the bus (ARM-BUS-READn, one at least)
-     or an exception's raise, every place it writes a general register or the next pc?"
-    (let ((reads 0) (ok t) (isel::*pure-fns* (isel::a32-readers)))
-      (labels ((place-ok-p (p)
-                 (or (and (consp p) (eq (car p) :reg))
-                     (and (consp p) (symbolp (car p)) (string= (symbol-name (car p)) "ARM-NPC"))))
-               (walk (x)
-                 (cond ((atom x))
-                       ((eq (car x) 'quote))
-                       ((member (car x) '(let let*))
-                        (dolist (b (second x)) (when (consp b) (walk (second b))))
-                        (mapc #'walk (cddr x)))
-                       ((eq (car x) 'setf)
-                        (loop for (p v) on (cdr x) by #'cddr
-                              do (unless (place-ok-p p) (setq ok nil)) (walk v)))
-                       ((eq (car x) 'setq) (loop for (nil v) on (cdr x) by #'cddr do (walk v)))
-                       ((eq (car x) 'case) (walk (second x)) (dolist (c (cddr x)) (mapc #'walk (cdr c))))
-                       ((eq (car x) 'cond) (dolist (c (cdr x)) (mapc #'walk c)))
-                       ((symbolp (car x))
-                        (let ((n (symbol-name (car x))))
-                          (cond ((and (> (length n) 12) (string= (subseq n 0 12) "ARM-BUS-READ")) (incf reads))
-                                ((string= n "RAISE"))
-                                ((isel::effectful-p (car x)) (setq ok nil))))
-                        (mapc #'walk (cdr x)))
-                       (t (mapc #'walk x)))))
-        (walk (isel::insn-canon insn))
-        (and ok (> reads 0))))))
-
 (defmacro define-pure-loads ()
   (when (rec-board "CODE-BLOCK-P")
     `(defun rec-pure-load-p (set idx)
-       "is instruction IDX of SET one that only loads (REC-PURE-LOAD-INSN-P)?"
+       "is instruction IDX of SET one that only loads (REC-ONLY-MEMORY-P)?"
        (declare (type u8 set) (type u32 idx))
        (case set
          ,@(loop for (isa . keys) in (core::control-sets 'arm)
                  collect `(,(getf keys :code)
                            (case idx
-                             (,(sort (loop for i in (isa-insn-list isa) when (rec-pure-load-insn-p i)
+                             (,(sort (loop for i in (isa-insn-list isa) when (rec-only-memory-p i 'arm '(arm-npc))
                                            collect (insn-index i))
                                      #'<)
                               t)

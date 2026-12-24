@@ -1238,7 +1238,39 @@
   (defun rec-always-raises-p (insn)
     "does INSN raise whatever its fields: a RAISE among its body's top-level forms?"
     (some (lambda (f) (and (consp f) (symbolp (car f)) (string= (symbol-name (car f)) "RAISE")))
-          (insn-body insn))))
+          (insn-body insn)))
+
+  (defun rec-only-memory-p (insn state places &key stores)
+    "does INSN only load (with STORES: or store)? Each call with an effect in its semantics is then a read (or write)
+     of STATE's bus (DEFBUS), one at least, or a RAISE, and each place that it writes is REG's, or one of PLACES by the
+     name of its file or accessor. After such an instruction a machine's loop has only its clock to look at, and what
+     the access itself brought"
+    (let* ((bus (or (core::mem-bus (gethash state core::*mems*) nil) (error "~A has no bus (DEFBUS)" state)))
+           (sizes '(8 16 32 64 128)) (ok t) (any nil)
+           (accesses (append (core::bus-names bus "READ" sizes) (when stores (core::bus-names bus "WRITE" sizes))))
+           (isel::*pure-fns* (isel::guest-readers state)))
+      (labels ((name (p)
+                 (case (car p) (:rf (second p)) (aref (if (consp (second p)) (car (second p)) nil)) (t (car p))))
+               (place-ok-p (p)
+                 (and (consp p) (or (eq (car p) :reg) (member (symbol-name (name p)) places :key #'symbol-name :test #'string=))))
+               (walk (x)
+                 (cond ((or (atom x) (eq (car x) 'quote)))
+                       ((member (car x) '(let let*))
+                        (dolist (b (second x)) (when (consp b) (walk (second b))))
+                        (mapc #'walk (cddr x)))
+                       ((member (car x) '(setf setq))
+                        (loop for (p v) on (cdr x) by #'cddr
+                              do (unless (or (eq (car x) 'setq) (place-ok-p p)) (setq ok nil)) (walk v)))
+                       ((eq (car x) 'case) (walk (second x)) (dolist (c (cddr x)) (mapc #'walk (cdr c))))
+                       ((eq (car x) 'cond) (dolist (c (cdr x)) (mapc #'walk c)))
+                       ((symbolp (car x))
+                        (cond ((member (car x) accesses) (setq any t))
+                              ((string= (symbol-name (car x)) "RAISE"))
+                              ((isel::effectful-p (car x)) (setq ok nil)))
+                        (mapc #'walk (cdr x)))
+                       (t (mapc #'walk x)))))
+        (walk (isel::insn-canon insn))
+        (and ok any)))))
 
 (defmacro define-rec-run-loops (guest &key step (run-chain 'host-code-run-chain) no-block-at key-fn ib-override step-pos)
   "GUEST's run loops and their reference (above)"
