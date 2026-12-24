@@ -114,6 +114,8 @@ xspe_eval_test(isel_hostnames ${XSPE_CORE} ${XSPE_PRU} ${XSPE_FT32} ${XSPE_MEP} 
 # the generic part of G10 (RV32I on the UNIVAC 1219): a sign extension and a MIN that ranges make no-ops fold
 # (SIMP), and a shift by a register count refused with its name (GUEST-SEARCH-ENTRY)
 xspe_eval_test(isel_shiftrange ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/shiftrange.lisp)
+# a double built from a single's fields is known finite however much its single shares (FEXACT-RANGE)
+xspe_eval_test(isel_exactrange ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/exactrange.lisp)
 # a plan's conditions (tile.lisp's PLAN-STATIC-GUARDS) stand once each, however many ways lead to them
 xspe_eval_test(isel_plguards ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/plguards.lisp)
 # core's identities (src/core/rules.lisp) proved, and SIMP's normal form of a NOT of tests (an address map's guard)

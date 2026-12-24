@@ -141,10 +141,11 @@
   (defvar *fexact-inline-room* 0 "the lists FEXACT-INLINE may still copy")
 
   (defun fexact-inline (x)
-    "-> X with each LET/LET* variable replaced by the form it names (nil and nil past 4096 lists)"
-    (let* ((*fexact-inline-room* 4096)
-           (r (catch 'fexact-inline (list (fexact-inline-1 x)))))
-      (if (consp r) (values (car r) t) (values nil nil))))
+    "-> X with each LET/LET* variable as the form it names (nil and nil past 4096 lists), X itself without one"
+    (if (and (null *fexact-bindings*) (not (mentions-p x '(let let*))))
+        (values x t)
+        (let* ((*fexact-inline-room* 4096) (r (catch 'fexact-inline (list (fexact-inline-1 x)))))
+          (if (consp r) (values (car r) t) (values nil nil)))))
 
   (defun fexact-inline-1 (x)
     (cond ((fexact-name-p x) (with-fexact-form (x) (fexact-inline-1 x)))
@@ -174,8 +175,7 @@
 
   (defun fexact-range (x)
     "CONST-RANGE of X, each LET's variable in it read as the form it names"
-    (multiple-value-bind (e ok) (fexact-inline x)
-      (if ok (const-range e) nil)))
+    (multiple-value-bind (e ok) (fexact-inline x) (if ok (const-range e) nil)))
 
   (defvar *double-facts-memo* (make-hash-table :test 'eq)
     "an EQ table: an expression -> its DOUBLE-FACTS, while no LET binding is

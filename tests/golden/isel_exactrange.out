@@ -1,0 +1,12 @@
+0 sums: finite: ok
+0 sums: the exponent: ok
+0 sums: one that can be a NaN: ok
+4 sums: finite: ok
+4 sums: the exponent: ok
+4 sums: one that can be a NaN: ok
+40 sums: finite: ok
+40 sums: the exponent: ok
+40 sums: one that can be a NaN: ok
+a LET's variable: ok
+a LET* in a LET: ok
+[exit 0]
