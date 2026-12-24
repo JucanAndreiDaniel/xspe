@@ -3,6 +3,10 @@
 
 (in-package :isa.rx)
 
+(defmacro defrxsem (name params &body body)
+  "DEFSEMANTICS for the whole family: under the ISA of the first model that the build loads (the body asks no model)"
+  `(defsemantics ,(rx-model-isa (first (rx-models))) ,name ,params ,@body))
+
 (defstruct (rx (:conc-name rx-))
   (r (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (16)))
@@ -175,9 +179,8 @@
     (3 1)
     (t 0)))
 
-(defun rx-load-source (cpu ld mi rs)
+(defrxsem rx-load-source ((ld (unsigned-byte 2)) (mi (unsigned-byte 3)) (rs (unsigned-byte 4)))
   "read RX register-or-memory source operand (ld=3 -> R[rs]; ld<3 -> mem[dsp[R[rs]]] with mi)"
-  (declare (type rx cpu) (type u8 ld mi rs))
   (if (= ld 3)
       (aref (rx-r cpu) (logand rs 15))
       (let* ((sz (rx-mi-size mi))
@@ -247,9 +250,8 @@
     (setf (rx-psw cpu) (logior keep cf z s ov)))
   0)
 
-(defun rx-psw-cond (cpu cd)
+(defrxsem rx-psw-cond ((cd (unsigned-byte 4)))
   "evaluate RX 4-bit condition code CD (0..15) against PSW flags C, Z, S, O"
-  (declare (type rx cpu) (type u8 cd))
   (let* ((p (rx-psw cpu))
          (c (not (zerop (logand p +psw-c+))))
          (z (not (zerop (logand p +psw-z+))))
@@ -276,8 +278,7 @@
 
 ;;; ---- control register read/write (keeping R0 in sync with ISP/USP) ----
 
-(defun rx-write-psw (cpu new-psw)
-  (declare (type rx cpu) (type u32 new-psw))
+(defrxsem rx-write-psw ((new-psw (unsigned-byte 32)))
   (let* ((old-u (not (zerop (logand (rx-psw cpu) +psw-u+))))
          (v (logand new-psw +psw-valid-mask+))
          (new-u (not (zerop (logand v +psw-u+)))))
@@ -291,8 +292,7 @@
     (setf (rx-psw cpu) v))
   0)
 
-(defun rx-cr-read (cpu cr)
-  (declare (type rx cpu) (type u8 cr))
+(defrxsem rx-cr-read ((cr (unsigned-byte 5)))
   (case (logand cr 15)
     (0 (rx-psw cpu))
     (1 (rx-pc cpu))
@@ -310,8 +310,7 @@
     (13 (rx-extb cpu))
     (t 0)))
 
-(defun rx-cr-write (cpu cr val)
-  (declare (type rx cpu) (type u8 cr) (type u32 val))
+(defrxsem rx-cr-write ((cr (unsigned-byte 5)) (val (unsigned-byte 32)))
   (case (logand cr 15)
     (0 (rx-write-psw cpu val))
     (2 (if (not (zerop (logand (rx-psw cpu) +psw-u+)))
