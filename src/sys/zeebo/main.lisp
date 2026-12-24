@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (defpackage :sys.zeebo.main
-  (:use :cl :core :lib :isa.a32 :sys.zeebo :run))
+  (:use :cl :core :lib :isa.a32 :os.brew :sys.zeebo :run))
 
 (in-package :sys.zeebo.main)
 
@@ -12,7 +12,7 @@
 (define-machine-options "IMAGE: a BREW .MOD container, ARM ELF32 (.elf) or raw ARMv6 binary"
   (:number "--frame-hash" *opt-hash* "N" "print a hash of the display every N frames (default 0: never)"))
 
-(define-state :packages (:sys.zeebo))
+(define-state :packages (:sys.zeebo :os.brew))
 
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3)

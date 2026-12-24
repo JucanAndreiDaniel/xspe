@@ -20,7 +20,7 @@ The Zeebo machine (`-DXSPE_MACHINE=zeebo`, target `kit.zeebo.arm11.hle`), built 
   `src/isa/scanout`'s rules, gamepad button and
   analogue stick registers, monotonic microsecond timer, VIC status/mask/acknowledge, PCM audio
   sample tracking, and Adreno 130 identification/status registers.
-- **BREW vtable & SWI HLE (`brew.lisp`, `loader.lisp`):**
+- **BREW vtable & SWI HLE ([src/os/brew](../../os/brew/README.md); this machine's hooks in `brewhw.lisp`; `loader.lisp`):**
   - COM-style vtables sized from the hook selectors and backed by ARM `SWI; BX LR` trampolines, with declarative
     `:aapcs32` syscall-like hooks (`defbrew` / `define-swi-dispatch` on `src/core/hook.lisp`) for
     `IShell` (`CreateInstance`, `GetDeviceInfo`, `GetUpTimeMS`, `CloseApplet`), `IDisplay`

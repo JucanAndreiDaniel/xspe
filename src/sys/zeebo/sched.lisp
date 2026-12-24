@@ -15,28 +15,13 @@
 
 (defconstant +code-base+      #x00100000)    ; Default .MOD / flat binary load base
 (defconstant +stack-top+      #x01EF0000)    ; Initial user stack pointer
-(defconstant +brew-obj-base+  #x01F00000)    ; In-memory BREW interface instances & vtables
-(defconstant +brew-stub-base+ #x01F10000)    ; ARM trampoline stubs (SWI #imm; BX LR)
 (defconstant +stage-base+     #x04000000)    ; Host file staging buffer in core memory
-
-;; BREW interface object pointers in SDRAM
-(defconstant +ishell-ptr+   #x01F00000)
-(defconstant +idisplay-ptr+ #x01F00100)
-(defconstant +iheap-ptr+    #x01F00200)
-(defconstant +isound-ptr+   #x01F00300)
-(defconstant +igles-ptr+    #x01F00400)
-
-;; BREW AEECLSID interface identifiers
-(defconstant +clsid-display+ #x01001001)
-(defconstant +clsid-heap+    #x01001002)
-(defconstant +clsid-sound+   #x01001003)
-(defconstant +clsid-gles+    #x01001004)
 
 (defconstant +screen-w+ 320)
 (defconstant +screen-h+ 240)
 
 (declaim (type arm *cpu*)
-         (type u64 *insns* *frames* *vblanks* *brew-calls*
+         (type u64 *insns* *frames* *vblanks*
                *frame-limit* *insn-limit* *hash-every*
                *unmapped-reads* *unmapped-writes*)
          (type u32 *exit-code*)
@@ -46,7 +31,6 @@
 (defparameter *insns* 0)
 (defparameter *frames* 0)
 (defparameter *vblanks* 0)
-(defparameter *brew-calls* 0)
 (defparameter *frame-limit* 0)
 (defparameter *insn-limit* 0)
 (defparameter *hash-every* 0)

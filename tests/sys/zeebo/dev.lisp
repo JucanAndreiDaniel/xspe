@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (defpackage :tests.zeebo.dev
-  (:use :cl :core :lib :isa.a32 :sys.zeebo))
+  (:use :cl :core :lib :isa.a32 :os.brew :sys.zeebo))
 
 (in-package :tests.zeebo.dev)
 
