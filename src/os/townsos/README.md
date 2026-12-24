@@ -8,7 +8,7 @@ layer names no board: the board gives memory, console, screen and pads as hooks
 | File | Contents |
 | --- | --- |
 | `package.lisp` | the package and where the trap page is |
-| `svc.lisp` | every implemented `INT 21h` and `INT 90h` service, declared once with `defsvc-decl` |
+| `svc.lisp` | every implemented `INT 21h` and `INT 90h` service, declared once with `defsvc-decl`; the `INT 21h` numbers and error codes are [`src/os/dos`](../dos/README.md)'s |
 | `hle.lisp` | the board's hooks, the GDT and IDT, `deftowns-int`, the services and the dispatch |
 
 A board defines the `towns-hw-*` functions of `hle.lisp`. It loads them after this layer

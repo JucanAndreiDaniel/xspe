@@ -226,7 +226,7 @@
     (dotimes (i 1024)
       (let ((c (towns-hw-read p 1)))
         (declare (type u8 c))
-        (when (or (= c #x24) (= c 0)) (return))
+        (when (or (= c os.dos:+string-end+) (= c 0)) (return))
         (towns-hw-putc c)
         (setq p (wrap 32 (+ p 1)))))))
 
@@ -253,7 +253,7 @@
           (towns-hw-putc (towns-hw-read (wrap 32 (+ edx i)) 1)))
         (setf (aref (i386-gprs cpu) 0) n))
       (progn
-        (setf (aref (i386-gprs cpu) 0) 6)
+        (setf (aref (i386-gprs cpu) 0) os.dos:+err-invalid-handle+)
         (int-error))))
 
 (deftowns-int dos-alloc
@@ -266,7 +266,7 @@
           (setq *heap-ptr* (+ aligned bytes))
           (setf (aref (i386-gprs cpu) 0) aligned))
         (progn
-          (setf (aref (i386-gprs cpu) 0) 8
+          (setf (aref (i386-gprs cpu) 0) os.dos:+err-not-enough-memory+
                 (aref (i386-gprs cpu) 3) (ash (- +heap-top+ *heap-ptr*) -4))
           (int-error)))))
 
