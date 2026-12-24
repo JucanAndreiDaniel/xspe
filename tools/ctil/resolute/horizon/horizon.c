@@ -140,6 +140,7 @@ static void gfs_closedir(uint64_t dir);
 
 #define CON_SYSTEM "Horizon"
 #define CON_PATH_BYTES HZ_PATH_MAX
+#define CON_PATH_DRIVE 0 /* the SD card is the root */
 static void con_fatal(const char *what, const char *where) { hz_fatal(what, where); }
 static void con_tty(int err, const char *buf, unsigned n)
 {

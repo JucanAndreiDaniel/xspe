@@ -215,6 +215,7 @@ static void gfs_closedir(uint64_t dir) { LV2_CALL(0, "a folder", sys_fs_closedir
 #endif
 #define CON_SYSTEM "LV2"
 #define CON_PATH_BYTES PATH_BYTES
+#define CON_PATH_DRIVE 1
 static void con_fatal(const char *what, const char *where) { lv2_fatal(what, where); }
 static void con_tty(int err, const char *buf, unsigned n)
 {

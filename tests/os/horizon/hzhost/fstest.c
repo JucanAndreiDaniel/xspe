@@ -8,6 +8,7 @@
 
 #include "horizon.h"
 #include "concodes.h"
+#include "setting.h"
 
 #define STR2(x) #x
 #define STR(x) STR2(x)
@@ -123,6 +124,8 @@ void CTIL_N(main)(void)
 	CHECK(CTIL_N(host_arg)(1, BACK, 32) == 7 && back_is(BACK, "one two"));
 	CHECK(CTIL_N(host_arg)(2, BACK, 32) == 6 && back_is(BACK, "second"));
 
+	/* the guest's files lie in a folder from the SD card's root, of which no name is there yet */
+	CHECK(CTIL_N(setting_put)("FS_ROOT", "--fs-root", "/new/saves") == 0);
 	CHECK(CTIL_N(host_fs_mkdir)(NAME, put(NAME, "/d")) == 0);
 	CHECK(CTIL_N(host_fs_mkdir)(NAME, put(NAME, "/d")) == CON_FS_EEXIST);
 	CHECK(stat_of("/d") == CON_FS_EISDIR);

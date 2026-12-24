@@ -7,6 +7,7 @@
  *
  *   CON_SYSTEM                      the system's name in messages ("LV2")
  *   CON_PATH_BYTES                  a path the system takes, its 0 included
+ *   CON_PATH_DRIVE                  1 when a path's first name is a drive's (/dev_hdd0), which nobody makes, or 0
  *   void con_fatal(what, where)     the run cannot go on
  *   void con_tty(err, buf, n)       the debugger's text (ERR: the error channel)
  *   uint64_t con_usec(void)         monotonic microseconds, any origin
@@ -368,10 +369,13 @@ static void make_folders(const char *path)
 	char p[CON_PATH_BYTES];
 	size_t i, n = strlen(path);
 	memcpy(p, path, n + 1);
-	/* the first name is a drive's (/dev_hdd0), which nobody makes */
-	for (i = 1; i < n && p[i] != '/'; i++)
-		;
-	for (i++; i <= n; i++)
+	i = 1;
+	if (CON_PATH_DRIVE) {
+		for (; i < n && p[i] != '/'; i++)
+			;
+		i++;
+	}
+	for (; i <= n; i++)
 		if (i == n || p[i] == '/') {
 			p[i] = 0;
 			gfs_mkdir(p, CON_FS_EEXIST);
