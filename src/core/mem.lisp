@@ -112,11 +112,12 @@
 ;;;
 ;;;   * (host-wmem-alias to from size): the SIZE bytes at TO are the pages
 ;;;     at FROM from now on: a write at either shows at both. What was at
-;;;     TO goes. FROM has one alias at a time, and at most 16 ranges are
-;;;     FROM of an alias in a run (the unix resolute's table,
-;;;     CTIL_WMEM_ALIASES: one more stops the run, with a message). The
-;;;     Switch's are its kernel's SHM-MAX backing blocks
-;;;     (src/os/horizon/kernel/shmem.lisp, the shm-alias switch).
+;;;     TO goes. FROM may have several aliases (code memory's owner and
+;;;     slave), and at most 32 ranges are FROM of an alias in a run (the
+;;;     unix resolute's table, CTIL_WMEM_ALIASES: one more stops the run,
+;;;     with a message). The Switch's are its kernel's backing blocks of
+;;;     shared memory and of code memory (src/os/horizon/kernel/shmem.lisp
+;;;     and codemem.lisp, the shm-alias and codemem-alias switches).
 ;;;   * (host-wmem-unalias to size): the SIZE bytes at TO are pages of their
 ;;;     own again, zeroed. FROM keeps its bytes.
 ;;;   * (host-wmem-zero to size): the SIZE bytes at TO become zero, as a
