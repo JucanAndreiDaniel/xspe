@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Neo Geo (MVS / AES) (src/sys/neogeo/README.md): Motorola 68000 at 12 MHz (src/isa/m68k, model
 # m68000, accesses routed through the machine's memory map via XSPE_M68K_BUS) and Zilog Z80 at
-# 4 MHz (src/isa/z80) for sound, with LSPC2 video (320x224 fix and sprite layers, 68 KiB VRAM,
+# 4 MHz (src/isa/z80) for sound, Yamaha YM2610 (src/dev/audio/ym2610, ay8910), with LSPC2 video (320x224 fix and sprite layers, 68 KiB VRAM,
 # dual-bank palette RAM), backup RAM, watchdog, controller/DIP registers, and P-ROM / .neo loader.
 # Both CPUs run in their interpreters by default; on x86-64 the 68000 runs in recompiled
 # blocks (src/rec/m68k.lisp, neogeo.lisp; --interp or -DXSPE_MACHINE_INTERP=ON interprets it).
@@ -13,6 +13,7 @@ set(XSPE_GUESTS m68k z80)
 xspe_machine_models(m68k m68000 REQUIRE m68000)
 set(XSPE_MACHINE_REC m68k)
 set(XSPE_M68K_BUS ON)
+set(XSPE_MACHINE_BASE dev/audio/ay8910 dev/audio/ym2610)
 set(XSPE_MACHINE_MODES hle)
 set(XSPE_MACHINE_CPU m68000)
 set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/show.lisp ${CMAKE_CURRENT_LIST_DIR}/main.lisp)

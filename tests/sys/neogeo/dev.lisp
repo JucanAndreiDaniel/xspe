@@ -91,4 +91,35 @@
 (ng-cycles 600)
 (check "z80 sound reply" (ng-read8 #x320000) #x35)
 
+;; 7. the YM2610 through the Z80's ports: one FM operator heard at the period that its registers and the 8 MHz give
+(defun ym (reg val) (z80-io-write8 4 reg) (z80-io-write8 5 val))
+(defun heard-rising (frames)
+  "advance by FRAMES frames at 48 kHz -> how many times the left side came up through zero, and frames not zero"
+  (setq lib::*got* nil)
+  (let ((up 0) (loud 0) (low nil))
+    (setq *now* (+ *now* (floor (* frames 24000000) 48000)))
+    (z80-catch-up)
+    (dolist (f (reverse lib::*got*))
+      (let ((l (car f)))
+        (unless (= (logand l #x7FFFFFFF) 0) (setq loud (+ loud 1)))
+        (cond ((logbitp 31 l) (setq low t))
+              ((and low (/= l 0)) (setq up (+ up 1) low nil)))))
+    (values up loud)))
+(setq *mrom-size* 0 *now* 0)
+(z80-power-on)
+(neogeo-audio-power-on)
+(ym #x31 #x01) (ym #x41 0) (ym #x45 #x7F) (ym #x49 #x7F) (ym #x4D #x7F)   ; one operator alone, MUL 1
+(ym #x51 #x1F) (ym #x61 0) (ym #x71 0) (ym #x81 #x0F)
+(ym #xA5 #x22) (ym #xA1 #x6A)                ; block 4, F-number 26Ah: 618 * 2^3 * (8000000/144) / 2^20 = 261.9 Hz
+(ym #xB1 #x07) (ym #xB5 #xC0)
+(ym #x28 #xF1)
+(multiple-value-bind (up loud) (heard-rising 48000)
+  (check "ym2610 tone period (261.9 Hz over a second)" (if (<= 260 up 263) 1 0) 1)
+  (check "ym2610 tone heard" (if (> loud 40000) 1 0) 1))
+(ym #x41 #x7F)
+(heard-rising 4800)
+(multiple-value-bind (up loud) (heard-rising 4800)
+  (declare (ignore up))
+  (check "ym2610 silent at volume 0" loud 0))
+
 (format t "neogeo_dev: ~D failures~%" *fails*)

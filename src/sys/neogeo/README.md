@@ -13,9 +13,10 @@ and a raw P-ROM / single-file `.neo` container loader.
 | `files.cmake` | Load order for the machine's description |
 | `package.lisp` | `:sys.neogeo` package and exports |
 | `sched.lisp` | 24 MHz master clock, memory layout constants, CPUs, and LSPC event slots |
+| `audio.lisp` | The sound output: the YM2610 at 8 MHz, 48 kHz stereo |
 | `cart.lisp` | Raw P-ROM and `.neo` (`NEO\x01`) container loader plus optional BIOS/S/M/C ROM loaders |
 | `lspc.lisp` | LSPC2 VRAM (SCB1-4 + 40x32 fix map), dual-bank palette RAM, IRQs, and 320x224 scanline renderer |
-| `z80bus.lisp` | 4 MHz Z80 bus (banked M1 ROM, 2 KiB RAM, 68000 sound latch/NMI, YM2610 register stubs) |
+| `z80bus.lisp` | 4 MHz Z80 bus (banked M1 ROM, 2 KiB RAM, 68000 sound latch/NMI, YM2610 ports and sample ROMs) |
 | `mem.lisp` | 68000 24-bit memory map, system control latches, backup RAM, watchdog, controller/DIP registers |
 | `present.lisp`, `show.lisp` | 320x224 picture hashing and presenter hook |
 | `loop.lisp`, `main.lisp` | Power-on reset, deterministic frame loop, and CLI options |
@@ -32,10 +33,13 @@ and a raw P-ROM / single-file `.neo` container loader.
   Fix layer (4bpp 8x8 S-ROM tiles), plus VBlank (level 1) and raster timer (level 2) autovectored IRQs.
 - **Z80 sound CPU:** 4 MHz Z80 with banked M1 ROM, 2 KiB RAM, 68000 command/reply latch (`320000h` <->
   Z80 ports `00h`/`0Ch`) with NMI delivery.
+- **Sound:** YM2610 (FM, SSG, ADPCM-A, ADPCM-B), run with the Z80 to the 68000's time, 48 kHz stereo.
 
 ## Gaps
 
-- YM2610 FM/SSG/ADPCM audio synthesis (ports `04h-07h` are stubbed ready), sprite horizontal/vertical
+- Sound: the YM2610 is heard (FM, SSG, ADPCM-A and ADPCM-B; ports `04h-07h`, its IRQ to the Z80). The ADPCM
+  samples are a `.neo` container's V1 and V2: a raw P-ROM has none.
+- Sprite horizontal/vertical
   shrinking tables (SCB2), calendar RTC (`uPD4990A`), and 68000 recompiler glue are not described yet.
 
 ## Tests

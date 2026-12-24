@@ -34,13 +34,16 @@
 (defconstant +crom+    #x01000000)      ; up to 16 MiB Sprite C-ROM
 (defconstant +crom-max+ #x01000000)
 (defconstant +screen+  #x02000000)      ; 320 x 224 x 4 bytes (#x00RRGGBB)
+(defconstant +adpcma+  #x03000000)      ; up to 16 MiB YM2610 ADPCM-A samples (.neo's V1)
+(defconstant +adpcmb+  #x04000000)      ; up to 16 MiB YM2610 ADPCM-B samples (.neo's V2)
+(defconstant +adpcm-max+ #x01000000)
 
 (declaim (type m68k *cpu*) (type z80 *z80*))
 (defvar *cpu* (make-m68k))
 (defvar *z80* (make-z80))
 
 (declaim (type u64 *insns* *z80-insns* *frames* *frame-limit* *insn-limit* *unmapped*)
-         (type u32 *prom-size* *bios-size* *srom-size* *crom-size* *mrom-size* *watchdog-kicks*)
+         (type u32 *prom-size* *bios-size* *srom-size* *crom-size* *mrom-size* *adpcma-size* *adpcmb-size* *watchdog-kicks*)
          (type u16 *vline*)
          (type u8 *ng-stop* *frame-done* *aes-mode*))
 
@@ -55,6 +58,8 @@
 (defparameter *srom-size* 0)
 (defparameter *crom-size* 0)
 (defparameter *mrom-size* 0)
+(defparameter *adpcma-size* 0)
+(defparameter *adpcmb-size* 0)
 (defparameter *watchdog-kicks* 0)
 (defparameter *vline* 0)
 (defparameter *ng-stop* 0)

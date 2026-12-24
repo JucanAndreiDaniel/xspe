@@ -7,7 +7,8 @@
 ;;;;   04h..18h, followed by the ROM payloads in that order).
 ;;;; - Raw big-endian 68000 P-ROM binaries (.bin, .p1).
 ;;;; - Optional sidecar loaders for System BIOS (--bios), Fix S-ROM (--srom),
-;;;;   Sprite C-ROM (--crom), and Z80 M1 ROM (--mrom).
+;;;;   Sprite C-ROM (--crom), and Z80 M1 ROM (--mrom). V1 and V2 are the YM2610's ADPCM-A and ADPCM-B
+;;;;   samples; a container without V2 has ADPCM-B read V1 ([MAME] src/mame/snk/neogeo.cpp:1365-1369).
 
 (in-package :sys.neogeo)
 
@@ -16,6 +17,16 @@
   (dotimes (i len)
     (mem-write 8 (+ dst i) (mem-read 8 (+ src i))))
   nil)
+
+(defun cart-copy-samples (dst src len v)
+  "LEN bytes of the samples' ROM V(1 or 2) to DST, at most +ADPCM-MAX+ -> the size taken"
+  (declare (type u32 dst src len v))
+  (let ((n (min len +adpcm-max+)))
+    (declare (type u32 n))
+    (when (> len n)
+      (say 0 "neogeo: the V" (dec v) " ROM is " (udec len) " bytes, only " (udec n) " are loaded"))
+    (copy-guest-bytes dst src n)
+    n))
 
 (defun cart-parse-neo (buf file-size)
   "unpack a NEO\\x01 container staged at BUF (FILE-SIZE bytes) -> 0 or fmt-e-format"
@@ -41,11 +52,16 @@
               (setq off (+ off s-sz))
               (setq *mrom-size* (min m-sz +mrom-max+))
               (copy-guest-bytes +mrom+ (+ buf off) *mrom-size*)
-              (setq off (+ off m-sz v1-sz v2-sz))
+              (setq off (+ off m-sz))
+              (setq *adpcma-size* (cart-copy-samples +adpcma+ (+ buf off) v1-sz 1))
+              (setq off (+ off v1-sz))
+              (setq *adpcmb-size* (cart-copy-samples +adpcmb+ (+ buf off) v2-sz 2))
+              (setq off (+ off v2-sz))
               (setq *crom-size* (min c-sz +crom-max+))
               (copy-guest-bytes +crom+ (+ buf off) *crom-size*)
               (say 1 "neogeo: .neo loaded (P " (udec *prom-size*) ", S " (udec *srom-size*)
-                   ", M " (udec *mrom-size*) ", C " (udec *crom-size*) " bytes)")
+                   ", M " (udec *mrom-size*) ", V1 " (udec *adpcma-size*)
+                   ", V2 " (udec *adpcmb-size*) ", C " (udec *crom-size*) " bytes)")
               0)))))
 
 (defun cart-load (path-arg)
@@ -61,6 +77,7 @@
                (= (mem-read 8 (+ buf 3)) 1))
           (cart-parse-neo buf size)
           (progn
+            (setq *adpcma-size* 0 *adpcmb-size* 0)
             (setq *prom-size* (min size +prom-max+))
             (copy-guest-bytes +prom+ buf *prom-size*)
             (say 1 "neogeo: raw P-ROM loaded (" (udec *prom-size*) " bytes)")

@@ -1,4 +1,4 @@
-;;;; z80bus.lisp - Neo Geo Z80 sound CPU (4 MHz): M1 ROM banking, 2 KiB RAM, 68000 sound latch, YM2610 stubs.
+;;;; z80bus.lisp - Neo Geo Z80 sound CPU (4 MHz): M1 ROM banking, 2 KiB RAM, 68000 sound latch, YM2610.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
@@ -13,22 +13,20 @@
 ;;;; Z80 I/O ports:
 ;;;;   R 00h        read 68000 sound command (*SOUND-CMD*), clear NMI
 ;;;;   W 0Ch        write sound reply to 68000 (*SOUND-REPLY*)
-;;;;   R/W 04h-07h  YM2610 status/address/data (stubbed; status reads 0 = ready)
+;;;;   R/W 04h-07h  YM2610's four ports ([MAME] src/mame/snk/neogeo.cpp:1798); its IRQ is the Z80's
 ;;;;   W 08h / 18h  enable / disable Z80 NMI
 ;;;;   R 08h-0Bh    select ROM banks from high byte of port address (B register)
 
 (in-package :sys.neogeo)
 
 (declaim (type u64 *z80-master*)
-         (type u8 *sound-cmd* *sound-reply* *z80-nmi-en* *ym-addr0* *ym-addr1*
+         (type u8 *sound-cmd* *sound-reply* *z80-nmi-en*
                *z80-bank0* *z80-bank1* *z80-bank2* *z80-bank3*))
 
 (defparameter *z80-master* 0)
 (defparameter *sound-cmd* 0)
 (defparameter *sound-reply* 0)
 (defparameter *z80-nmi-en* 1)
-(defparameter *ym-addr0* 0)
-(defparameter *ym-addr1* 0)
 (defparameter *z80-bank0* 2)            ; default linear mapping: 8000h -> bank 2 (16 KiB)
 (defparameter *z80-bank1* 6)            ; C000h -> bank 6 (8 KiB)
 (defparameter *z80-bank2* 14)           ; E000h -> bank 14 (4 KiB)
@@ -37,7 +35,7 @@
 (defun z80-power-on ()
   (z80-reset *z80*)
   (setq *z80-master* 0 *z80-insns* 0 *sound-cmd* 0 *sound-reply* 0
-        *z80-nmi-en* 1 *ym-addr0* 0 *ym-addr1* 0
+        *z80-nmi-en* 1
         *z80-bank0* 2 *z80-bank1* 6 *z80-bank2* 14 *z80-bank3* 30)
   (dotimes (i #x800) (mem-write 8 (+ +zram+ i) 0))
   nil)
@@ -52,17 +50,22 @@
   nil)
 
 (defun z80-catch-up ()
-  "run the 4 MHz Z80 up to *NOW* when an M1 ROM is loaded"
+  "run the 4 MHz Z80 and the YM2610 up to *NOW*; without an M1 ROM, the chip alone"
   (if (= *mrom-size* 0)
-      (setq *z80-master* *now*)
+      (progn (neogeo-audio-advance (wrap 32 (- *now* *z80-master*)))
+             (setq *z80-master* *now*))
       (let ((cpu *z80*) (target *now*))
         (declare (type z80 cpu) (type u64 target))
         (loop while (< *z80-master* target) do
+          (setf (z80-irq cpu) (ym2610-irq-p))
           (let ((before (z80-cycles cpu)))
             (declare (type u64 before))
             (z80-step cpu)
-            (setq *z80-insns* (wrap 64 (+ *z80-insns* 1))
-                  *z80-master* (+ *z80-master* (* (- (z80-cycles cpu) before) +z80-clocks+)))))))
+            (let ((dt (wrap 32 (* (- (z80-cycles cpu) before) +z80-clocks+))))
+              (declare (type u32 dt))
+              (setq *z80-insns* (wrap 64 (+ *z80-insns* 1))
+                    *z80-master* (+ *z80-master* dt))
+              (neogeo-audio-advance dt))))))
   nil)
 
 (defun z80-mrom-read (off)
@@ -70,6 +73,20 @@
   (if (and (> *mrom-size* 0) (< off *mrom-size*))
       (mem-read 8 (+ +mrom+ off))
       (if (> *mrom-size* 0) (mem-read 8 (+ +mrom+ (mod off *mrom-size*))) #x76))) ; HALT when empty
+
+;;; ---- the YM2610's sample ROMs (redefining src/dev/audio/ym2610/ym2610.lisp) ----------------------
+
+(defun dev.audio.ym2610::ym2610-adpcma-read (addr)
+  (declare (type u32 addr))
+  (if (< addr *adpcma-size*)
+      (mem-read 8 (+ +adpcma+ addr))
+      0))
+
+(defun dev.audio.ym2610::ym2610-adpcmb-read (addr)
+  (declare (type u32 addr))
+  (cond ((= *adpcmb-size* 0) (ym2610-adpcma-read addr))
+        ((< addr *adpcmb-size*) (mem-read 8 (+ +adpcmb+ addr)))
+        (t 0)))
 
 ;;; ---- Z80 bus callbacks (redefining src/isa/z80/bus.lisp) -------------------------------------
 
@@ -99,8 +116,7 @@
     (declare (type u8 lo hi))
     (case lo
       (#x00 (setf (z80-nmi *z80*) 0) *sound-cmd*)
-      ((#x04 #x06) 0)                   ; YM2610 status: ready
-      ((#x05 #x07) 0)
+      ((#x04 #x05 #x06 #x07) (ym2610-read (- lo 4)))
       (#x08 (setq *z80-bank3* (logand hi #xFF)) 0)
       (#x09 (setq *z80-bank2* (logand hi #x7F)) 0)
       (#x0A (setq *z80-bank1* (logand hi #x3F)) 0)
@@ -113,10 +129,9 @@
     (declare (type u8 lo))
     (case lo
       (#x00 (setq *sound-cmd* 0))
-      (#x04 (setq *ym-addr0* v))
-      (#x05 nil)
-      (#x06 (setq *ym-addr1* v))
-      (#x07 nil)
+      ((#x04 #x05 #x06 #x07)
+       (ym2610-write (- lo 4) v)
+       (setf (z80-irq *z80*) (ym2610-irq-p)))
       (#x08 (setq *z80-nmi-en* 1))
       (#x0C (setq *sound-reply* v))
       (#x18 (setq *z80-nmi-en* 0))

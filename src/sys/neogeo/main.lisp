@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (defpackage :sys.neogeo.main
-  (:use :cl :core :lib :isa.m68k :isa.z80 :sys.neogeo :run))
+  (:use :cl :core :lib :isa.m68k :isa.z80 :dev.audio.ay8910 :dev.audio.ym2610 :sys.neogeo :run))
 
 (in-package :sys.neogeo.main)
 
@@ -23,7 +23,8 @@
   (:path "--crom" *opt-crom* "FILE" "optional Sprite C-ROM")
   (:path "--mrom" *opt-mrom* "FILE" "optional Z80 M1 sound ROM"))
 
-(define-state :packages (:sys.neogeo))
+(define-state :packages (:dev.audio.ay8910 :dev.audio.ym2610 :sys.neogeo))
+(define-state-version 1)          ; 0: states without the sound chip
 
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3)

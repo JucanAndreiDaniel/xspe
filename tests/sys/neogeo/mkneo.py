@@ -61,6 +61,22 @@ for row in range(32):
     crom[128 + row * 4 + 0] = 0xFF
     crom[128 + row * 4 + 1] = 0xFF
 
+# "sound": the image of the save state's test (tests/run/statesnd.cmake). The Z80 starts the YM2610's timer B, sends
+# the chip's status to the 68000 in a loop and after some 30 frames resets the flag; the 68000 keeps the reply at 100000h
+if sys.argv[2:] == ['sound']:
+    for i, w in enumerate([0x13F9, 0x0032, 0x0000, 0x0010, 0x0000,      # loop: move.b REG_SOUND, 100000h
+                           0x60F4]):                                    #       bra loop
+        struct.pack_into('>H', prom, 0x100 + 2 * i, w)
+    mrom = bytearray(0x100)
+    code = [0xF3,                                                       # di
+            0x3E, 0x26, 0xD3, 0x04, 0x3E, 0xC0, 0xD3, 0x05,             # timer B = C0h
+            0x3E, 0x27, 0xD3, 0x04, 0x3E, 0x0A, 0xD3, 0x05,             # load B, let it flag
+            0x11, 0x10, 0xA4,                                           # ld de, A410h
+            0xDB, 0x04, 0xD3, 0x0C, 0x1B, 0x7A, 0xB3, 0x20, 0xF7,       # out (0Ch), status; until de = 0
+            0x3E, 0x27, 0xD3, 0x04, 0x3E, 0x20, 0xD3, 0x05,             # reset B's flag and stop it
+            0xDB, 0x04, 0xD3, 0x0C, 0x18, 0xFA]                         # out (0Ch), status, for ever
+    mrom[0:len(code)] = bytes(code)
+
 header = bytearray(0x1000)
 header[0:4] = b'NEO\x01'
 struct.pack_into('<IIIIII', header, 0x04, len(prom), len(srom), len(mrom), 0, 0, len(crom))
