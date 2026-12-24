@@ -31,7 +31,6 @@ if((XSPE_HOST STREQUAL "x86" OR XSPE_HOST STREQUAL "a64") AND NOT XSPE_PLATFORM 
         set(_hosthw_bmodel ${XSPE_BUILD_MODEL_LISP})
     endif()
 
-    set(_hosthw_sha_extra)
     if(XSPE_HOST STREQUAL "x86")
         if(DEFINED XSPE_X86_BUILD)
             set(_hosthw_isa ${XSPE_X86_BUILD})
@@ -39,7 +38,14 @@ if((XSPE_HOST STREQUAL "x86" OR XSPE_HOST STREQUAL "a64") AND NOT XSPE_PLATFORM 
             set(_hosthw_isa ${XSPE_X86})
         endif()
         if(NOT "${PROJECT_SOURCE_DIR}/src/isa/x86/cost/znver4.lisp" IN_LIST _hosthw_isa)
-            set(_hosthw_sha_extra ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/znver4.lisp)
+            # the scripts take znver4's prices for AES, CLMUL, CRC32 and SHA where the build's own model has none (costk.lisp
+            # has them for few). It is read before that model, for the last one read is the CPU that all is priced for
+            list(FIND _hosthw_isa "${PROJECT_SOURCE_DIR}/src/isa/x86/costk.lisp" _hosthw_at)
+            if(_hosthw_at EQUAL -1)
+                message(FATAL_ERROR "hosthw: src/isa/x86/costk.lisp is not among the files of the build's CPU")
+            endif()
+            math(EXPR _hosthw_at "${_hosthw_at} + 1")
+            list(INSERT _hosthw_isa ${_hosthw_at} ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/znver4.lisp)
         endif()
         set(_hosthw_dir ${PROJECT_SOURCE_DIR}/src/isa/x86)
     else()
@@ -96,11 +102,8 @@ if((XSPE_HOST STREQUAL "x86" OR XSPE_HOST STREQUAL "a64") AND NOT XSPE_PLATFORM 
     string(APPEND _hosthw_m "SCRIPT|${PROJECT_SOURCE_DIR}/cmake/decomphw.lisp\n")
     string(APPEND _hosthw_m "END\n")
 
-    # 6: SHA-256 / SHA-1 (loads fallback znver4 cost model last if absent from build host)
+    # 6: SHA-256 / SHA-1
     string(APPEND _hosthw_m "OUT|${XSPE_SHAHW_PLANS}\n")
-    foreach(_se IN LISTS _hosthw_sha_extra)
-        string(APPEND _hosthw_m "LOAD|${_se}\n")
-    endforeach()
     string(APPEND _hosthw_m "LOAD|${_hosthw_dir}/shahw.lisp\n")
     string(APPEND _hosthw_m "SCRIPT|${PROJECT_SOURCE_DIR}/cmake/shahw.lisp\n")
     string(APPEND _hosthw_m "END\n")
@@ -118,7 +121,7 @@ if((XSPE_HOST STREQUAL "x86" OR XSPE_HOST STREQUAL "a64") AND NOT XSPE_PLATFORM 
         ${XSPE_AESCTR_PLANS} ${XSPE_AESCTR_PLANS_DYN} ${XSPE_CRCHW_PLANS}
         ${XSPE_AESGCM_PLANS} ${XSPE_ADLERHW_PLANS} ${XSPE_DECOMPHW_PLANS} ${XSPE_SHAHW_PLANS})
     set(_hosthw_deps
-        ${_hosthw_base} ${_hosthw_sha_extra}
+        ${_hosthw_base}
         ${_hosthw_dir}/aesctr.lisp ${_hosthw_dir}/crchw.lisp ${_hosthw_dir}/aesgcm.lisp
         ${_hosthw_dir}/adlerhw.lisp ${_hosthw_dir}/decomphw.lisp ${_hosthw_dir}/zstdhw.lisp
         ${_hosthw_dir}/shahw.lisp

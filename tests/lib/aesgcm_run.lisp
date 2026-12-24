@@ -106,6 +106,19 @@
       (when (/= (mem-read 8 (+ b1 i)) (logand (+ (* i 73) seed) #xFF)) (setq ok 0)))
     ok))
 
+(defun gcm-test-cpu-p ()
+  "1 when this processor has a block cipher and a carryless multiply (x86's AES, PCLMULQDQ and SSSE3, A64's AES and PMULL),
+   asked for here and not of the kernels' own probe, which knows of nothing where no kernel was made"
+  (cond ((= 1 (host-cpuid-ok))
+         (let ((c (host-cpuid 1 0 2)))
+           (declare (type u32 c))
+           (if (and (logbitp 25 c) (logbitp 1 c) (logbitp 9 c)) 1 0)))
+        ((= 1 (host-auxv-ok))
+         (let ((h (host-auxv-hwcap 0)))
+           (declare (type u64 h))
+           (if (and (logbitp 3 h) (logbitp 4 h)) 1 0)))
+        (t 0)))
+
 (define-entry main "main" ()
   (stage-reset)
   (let ((key  (stage-alloc 64))
@@ -241,17 +254,17 @@
       (host-write-string (if (= ok 1) "Non-96b IV + tamper rejection (CT/AAD/tag zeroing): ok"
                              "Non-96b IV + tamper rejection (CT/AAD/tag zeroing): FAIL"))
       (host-newline))
-    ;; 6. Native zero-check & one-shot cached dynamic capability probe check
-    (let ((ok 1))
-      (declare (type u32 ok))
-      (when (or (= *gcm-hw-kind* 0)
-                (= *gcm128-enc-hw-len* 0) (= *gcm128-dec-hw-len* 0)
-                (= *gcm256-enc-hw-len* 0) (= *gcm256-dec-hw-len* 0))
-        (setq ok 0))
-      (let ((c1 (gcm-hw-probe-caps))
-            (d1 (gcm-hw-dynamic-ok-p *gcm-hw-req*)))
-        (declare (type u32 c1 d1))
-        (when (or (= *gcm-hw-caps-probed* 0) (= c1 0) (= d1 0)) (setq ok 0)))
+    ;; 6. Native zero-check & one-shot cached dynamic capability probe check. A processor without the instructions of any kernel
+    ;; has the software path, which the parts above ran; one that has them must have a kernel, and the probe must say so
+    (let ((ok 1) (c1 (gcm-hw-probe-caps)))
+      (declare (type u32 ok c1))
+      (when (= 1 (gcm-test-cpu-p))
+        (when (or (= *gcm-hw-kind* 0)
+                  (= *gcm128-enc-hw-len* 0) (= *gcm128-dec-hw-len* 0)
+                  (= *gcm256-enc-hw-len* 0) (= *gcm256-dec-hw-len* 0)
+                  (= c1 0) (= 0 (gcm-hw-dynamic-ok-p *gcm-hw-req*)))
+          (setq ok 0)))
+      (when (= *gcm-hw-caps-probed* 0) (setq ok 0))
       (when (= ok 0) (setq *gcm-fails* (+ *gcm-fails* 1)))
       (host-write-string (if (= ok 1) "Native stitched kernels committed + cached cap probe: ok"
                              "Native stitched kernels committed + cached cap probe: FAIL"))
