@@ -747,6 +747,58 @@
           (aref *di-regs* 6) 0))
   (di-finish-ok))
 
+;;; ---- the drive's commands ---------------------------------------------------------------------
+;;; DICMDBUF0-2: the opcode in the top byte of the first word, READ's subcommand in its low byte.
+
+(defun di-finish-dma (disc-off mar n)
+  "N bytes of the disc from DISC-OFF to MAR, DIMAR and DILENGTH moved on; out of range an error"
+  (declare (type u64 disc-off) (type u32 mar n))
+  (if (= (di-dma-read disc-off mar n) 0)
+      (progn
+        (setf (aref *di-regs* 5) (wrap 32 (+ mar n))
+              (aref *di-regs* 6) 0)
+        (di-finish-ok))
+      (di-finish-err +di-err-out-of-range+))
+  nil)
+
+(defcommands di-command
+  :width 32 :with ((mar u32) (dlen u32)) :items ((k) (aref *di-regs* (+ 2 k)))
+  :unknown ((when (= *di-said* 0)
+              (setq *di-said* 1)
+              (say 1 "di: command " (hex (item 0) 8) " " (hex (item 1) 8) " " (hex (item 2) 8)
+                   " is not described, returning invalid command (pc "
+                   (hex (wrap 32 (ppu-pc *cpu*)) 8) ")"))
+            (di-finish-err +di-err-invalid-cmd+))
+  :doc "the disc drive's commands, in DICMDBUF0-2")
+
+(definsn di-command inquiry "00010010 ------------------------" (:doc "INQUIRY")
+  (di-cmd-inquiry mar dlen))
+(definsn di-command read "10101000 ---------------- 00000000 offset:32 length:32"
+  (:doc "READ: OFFSET in words; DILENGTH bytes, or LENGTH where it is 0")
+  (di-finish-dma (ash (the u64 offset) 2) mar (if (> dlen 0) dlen length)))
+(definsn di-command read-id "10101000 ---------------- 01000000" (:doc "READ DISC ID: the 32-byte disc header")
+  (di-finish-dma 0 mar (if (> dlen 0) (min dlen #x20) #x20)))
+(definsn di-command read-other "10101000 ------------------------" (:doc "READ with another subcommand")
+  (di-finish-err +di-err-invalid-field+))
+(definsn di-command seek "10101011 ------------------------ offset:32" (:doc "SEEK: OFFSET in words")
+  (if (<= (ash (the u64 offset) 2) *di-size*)
+      (di-finish-ok)
+      (di-finish-err +di-err-out-of-range+)))
+(definsn di-command request-error "11100000 ------------------------"
+  (:doc "REQUEST ERROR: status byte 0 is DVD_STATUS_READY, the low 24 bits the latched error")
+  (setf (aref *di-regs* 8) *di-error*)
+  (di-finish-ok))
+(definsn di-command audio-stream "11100001 ------------------------" (:doc "AUDIO STREAM")
+  (di-finish-ok))
+(definsn di-command audio-status "11100010 ------------------------" (:doc "REQUEST AUDIO STATUS")
+  (setf (aref *di-regs* 8) 0)
+  (di-finish-ok))
+(definsn di-command stop-motor "11100011 ------------------------" (:doc "STOP MOTOR")
+  (di-finish-ok))
+(definsn di-command audio-config "11100100 ------------------------" (:doc "AUDIO BUFFER CONFIG")
+  (di-finish-ok))
+(define-commands di-command :run di-run)
+
 (defun di-exec-cmd ()
   "execute the command in DICMDBUF0-2 when DICR.TSTART is written 1"
   (if (< *di-fh* 0)
@@ -755,60 +807,9 @@
              (hex (aref *di-regs* 4) 8) " is not described (no disc drive): the run stops (pc "
              (hex (wrap 32 (ppu-pc *cpu*)) 8) ")")
         (setq *gc-stop* 3))
-      (let* ((cmd0 (aref *di-regs* 2))
-             (cmd1 (aref *di-regs* 3))
-             (cmd2 (aref *di-regs* 4))
-             (mar-mask (if (= +gc-wii+ 1) #x1FFFFFE0 #x03FFFFE0))
-             (mar (logand (aref *di-regs* 5) mar-mask))
-             (dlen (aref *di-regs* 6))
-             (op (ldb (byte 8 24) cmd0)))
-        (declare (type u32 cmd0 cmd1 cmd2 mar-mask mar dlen) (type u8 op))
-        (case op
-          (#x12 (di-cmd-inquiry mar dlen))
-          (#xA8
-           (let ((sub (logand cmd0 #xFF)))
-             (declare (type u8 sub))
-             (cond ((= sub #x00)
-                    (let ((disc-off (ash (the u64 cmd1) 2))
-                          (n (if (> dlen 0) dlen cmd2)))
-                      (declare (type u64 disc-off) (type u32 n))
-                      (if (= (di-dma-read disc-off mar n) 0)
-                          (progn
-                            (setf (aref *di-regs* 5) (wrap 32 (+ mar n))
-                                  (aref *di-regs* 6) 0)
-                            (di-finish-ok))
-                          (di-finish-err +di-err-out-of-range+))))
-                   ((= sub #x40)
-                    (let ((n (if (> dlen 0) (min dlen #x20) #x20)))
-                      (declare (type u32 n))
-                      (if (= (di-dma-read 0 mar n) 0)
-                          (progn
-                            (setf (aref *di-regs* 5) (wrap 32 (+ mar n))
-                                  (aref *di-regs* 6) 0)
-                            (di-finish-ok))
-                          (di-finish-err +di-err-out-of-range+))))
-                   (t (di-finish-err +di-err-invalid-field+)))))
-          (#xAB
-           (let ((disc-off (ash (the u64 cmd1) 2)))
-             (declare (type u64 disc-off))
-             (if (<= disc-off *di-size*)
-                 (di-finish-ok)
-                 (di-finish-err +di-err-out-of-range+))))
-          (#xE0
-           ;; status byte 0 = DVD_STATUS_READY; low 24 bits = latched error code
-           (setf (aref *di-regs* 8) *di-error*)
-           (di-finish-ok))
-          (#xE2
-           (setf (aref *di-regs* 8) 0)
-           (di-finish-ok))
-          ((#xE1 #xE3 #xE4)
-           (di-finish-ok))
-          (t
-           (when (= *di-said* 0)
-             (setq *di-said* 1)
-             (say 1 "di: command " (hex cmd0 8) " " (hex cmd1 8) " " (hex cmd2 8)
-                  " is not described, returning invalid command (pc "
-                  (hex (wrap 32 (ppu-pc *cpu*)) 8) ")"))
-           (di-finish-err +di-err-invalid-cmd+)))))
+      (let ((mar (logand (aref *di-regs* 5) (if (= +gc-wii+ 1) #x1FFFFFE0 #x03FFFFE0)))
+            (dlen (aref *di-regs* 6)))
+        (declare (type u32 mar dlen))
+        (di-run mar dlen)))
   nil)
 
