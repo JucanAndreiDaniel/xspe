@@ -71,8 +71,8 @@ program alone, for the loader's heap is still lent.
 Horizon gives no auxiliary vector, so the host's crypto instructions are not used.
 
 This is libnx's older JIT way. The newer one, `svcCreateCodeMemory`, writes and runs through two
-mappings and needs no remap. The `nx` kit copies a view and does not keep two mappings coherent
-(`src/os/horizon/kernel/codemem.lisp`), so no test here could run it. Host threads will need it, or a lock: a remap
+mappings and needs no remap. The `nx` kit shows both mappings the same pages (`src/os/horizon/kernel/codemem.lisp`,
+the `codemem-alias` switch), but its recompiler does not hear of code changed in place yet (#4571). Host threads will need it, or a lock: a remap
 takes the chunk from a thread that runs in it.
 
 ## What a run does

@@ -35,7 +35,8 @@
 (defconstant +shm-base+ (- +aspace-top+ #x10000000))    ; the backing blocks of shared memory (the kernel's)
 (defconstant +hook-base+ (- +aspace-top+ #x20000000))   ; the nn hooks' resume word and trampolines, 64 KiB
 (defconstant +alloc-lo+ (- +aspace-top+ #x800000000))   ; the window of the nn hooks' allocator (malloc's blocks)
-(defconstant +alloc-hi+ +hook-base+)
+(defconstant +codemem-base+ (- +aspace-top+ #x100000000)) ; the pages of code memory: 16 blocks of 128 MiB (the kernel's)
+(defconstant +alloc-hi+ +codemem-base+)  ; the window ends where those pages begin
 (defconstant +code-end+ (min #x2000000000 +alloc-lo+))  ; the end of the code region of a 39-bit space
 
 ;;; The regions of a 64-bit program's 39-bit space and its memory, as

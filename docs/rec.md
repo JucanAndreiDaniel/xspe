@@ -1884,8 +1884,10 @@ unload calls the kernel's `os-code-gone`, which the recompiler defines to
 mark its blocks stale, and the next `os-run` drops every block (the other
 host threads stopped, as `rec-room` drops them) before it runs one. A drop
 of every block, not of the range: the exits' cells link blocks by address,
-so a cell into the range would run the old code. A JIT's code memory
-(CreateCodeMemory) does not call it yet.
+so a cell into the range would run the old code. The unmap of a view of
+code calls it too, code memory's slave among them. Code that a program
+changes in place, through the owner, does not yet: IC IVAU does not reach
+the recompiler (#4571).
 
 **Coverage** (`isel_a64x86auto_0` to `_3`): the recompiler takes a plan
 of every A64 instruction that has one, with no list of the pair

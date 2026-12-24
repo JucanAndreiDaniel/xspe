@@ -1,3 +1,4 @@
+the blocks begin where the allocator's window ends, and end below the hooks: 0 1
 4 MiB of heap: 0 1100000000
 CreateCodeMemory of 2 heap pages: 0
 MapOwner: 0

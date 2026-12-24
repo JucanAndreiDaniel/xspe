@@ -17,10 +17,10 @@
 ;;;;   SPDX-FileCopyrightText: Copyright 2023 yuzu Emulator Project
 ;;;;   SPDX-FileCopyrightText: Copyright 2020 yuzu Emulator Project
 ;;;;
-;;;; A view here is a copy, as ScarletNX makes it without its alias pool
-;;;; and as vmem.lisp's MapMemory does: the bytes of the source at the map,
-;;;; written back where the console's same pages would show them at the
-;;;; unmap. A view that may hold code and goes is told of (OS-CODE-GONE,
+;;;; A view here, but code memory's owner and slave (below), is a copy, as
+;;;; ScarletNX makes it without its alias pool and as vmem.lisp's MapMemory
+;;;; does: the bytes of the source at the map, written back where the
+;;;; console's same pages would show them at the unmap. A view that may hold code and goes is told of (OS-CODE-GONE,
 ;;;; thread.lisp): the recompiler finds its blocks by address alone, and a
 ;;;; JIT maps its next code where the last was. The process handle is the
 ;;;; calling process's: its pseudo-handle or a handle that GetInfo
@@ -73,8 +73,8 @@
 ;;;;     with no attribute, InvalidCurrentMemory; no free slot (CODEMEM-MAX),
 ;;;;     OutOfResource; no free handle, OutOfHandles. The range has no
 ;;;;     permission and is Locked while the object lives; its last handle's
-;;;;     close unmaps the owner (its bytes back to the range) and the slave,
-;;;;     and makes the range RW with no attribute again.
+;;;;     close unmaps the owner and the slave, gives the bytes back to the range
+;;;;     and makes it RW with no attribute again.
 ;;;;   * ControlCodeMemory (0x4C): a handle of no code memory, InvalidHandle;
 ;;;;     the range's checks; an operation past 3, InvalidEnumValue; MapOwner
 ;;;;     (0) with another permission than RW, or MapSlave (1) with another
@@ -90,10 +90,9 @@
 ;;;;     The console's owner and slave are the range's own pages under two
 ;;;;     more addresses: a JIT writes through the owner and runs the slave
 ;;;;     (Switchbrew "JIT services", libnx's jit.c; from memory,
-;;;;     unverified). With the
-;;;;     codemem-alias switch the object's pages are a backing block
-;;;;     (+CODEMEM-BASE+, one of CODEMEM-SLOT bytes for each object), a copy
-;;;;     of the range from CreateCodeMemory to the last close, and the two
+;;;;     unverified). With the codemem-alias switch the object's pages are a
+;;;;     backing block (+CODEMEM-BASE+, one of CODEMEM-SLOT bytes for each
+;;;;     object), a copy of the range from CreateCodeMemory to the last close, and the two
 ;;;;     views are second views of it (HOST-WMEM-ALIAS): the range is Locked
 ;;;;     with no permission all that time, so no program sees the copy. A
 ;;;;     range of more than CODEMEM-SLOT bytes is OutOfResource, a limit of

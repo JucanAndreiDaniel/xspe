@@ -5894,10 +5894,11 @@ uint32_t CTIL_N(host_code_run_spu)(uint32_t entry, void *cpu)
 static uint8_t *code_wide_base(const char *who)
 {
 #if CTIL_SOFT_ALIAS
-	/* a block reads the base, not the table. A late stop for a wrong configuration: XSPE_SHM_ALIAS=OFF makes
-	 * no alias, and a thread already in a chain sees this only at its next entry */
+	/* a block reads the base, not the table. A late stop for a wrong configuration: XSPE_SHM_ALIAS=OFF and
+	 * XSPE_CODEMEM_ALIAS=OFF make no alias, and a thread already in a chain sees this only at its next entry */
 	if (__atomic_load_n(&CTIL_N(wmem_soft), __ATOMIC_ACQUIRE) != NULL)
-		CTIL_TRAP_HOST("recompiled code cannot read an aliased page of the wide space: build with -DXSPE_SHM_ALIAS=OFF", who);
+		CTIL_TRAP_HOST("recompiled code cannot read an aliased page of the wide space: build with -DXSPE_SHM_ALIAS=OFF "
+			       "-DXSPE_CODEMEM_ALIAS=OFF", who);
 #endif
 	if (!CTIL_N(wmem))
 		CTIL_TRAP_HOST("a block of the wide space run before host_wmem_reserve", who);

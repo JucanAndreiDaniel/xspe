@@ -27,6 +27,7 @@
   (place "code region's end" (- +code-end+ 8))
   (place "allocator's window" +alloc-lo+)
   (place "allocator's window's end" (- +alloc-hi+ 8))
+  (place "code memory" +codemem-base+)
   (place "hooks" +hook-base+)
   (place "shared memory" +shm-base+)
   (place "space's end" (- +aspace-top+ 8)))

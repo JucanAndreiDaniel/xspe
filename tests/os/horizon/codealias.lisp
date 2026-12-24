@@ -40,6 +40,9 @@
   (setf (aref (a64-x (cpu0)) 1) 0)
   (list (call #'svc-set-heap-size 0 size) (x 1)))
 
+;; the objects' blocks: from the end of the nn hooks' allocator's window to below the hooks' own pages
+(check "the blocks begin where the allocator's window ends, and end below the hooks"
+       (list (- (codemem-backing 0) +alloc-hi+) (if (<= (codemem-backing codemem-max) +hook-base+) 1 0)) '(0 1))
 (defconstant +h+ #x1100000000)
 (defconstant +t-owner+ +t-free+)
 (defconstant +t-slave+ (+ +t-free+ #x100000))
