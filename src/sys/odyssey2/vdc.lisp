@@ -45,23 +45,14 @@
   (setq *vdc-status* 0)
   nil)
 
-(defun o2-vdc-read (reg)
-  (declare (type u8 reg))
-  (cond
-    ((= reg #xA1) *vdc-status*)
-    ((= reg #xA4) (logand *scanline* #xFF))
-    ((= reg #xA5) (logand (* *line-cycles* 7) #xFF))
-    (t (aref *vdc-regs* reg))))
-
-(defun o2-vdc-write (reg val)
-  (declare (type u8 reg val))
-  (setf (aref *vdc-regs* reg) val)
-  (when (and (>= reg #xA7) (<= reg #xAA))
-    (o2-sound-load (aref *vdc-regs* #xA7)
-                   (aref *vdc-regs* #xA8)
-                   (aref *vdc-regs* #xA9)
-                   (aref *vdc-regs* #xAA)))
-  nil)
+;; 256 bytes of storage; what is read or done elsewhere is a register
+(defdevice o2-vdc :size #x100 :width 8 :rest (aref *vdc-regs* off) :rest-write ((setf (aref *vdc-regs* off) v)))
+(defdevreg o2-vdc status #xA1 :place (aref *vdc-regs* #xA1) :read *vdc-status*)
+(defdevreg o2-vdc beam-y #xA4 :place (aref *vdc-regs* #xA4) :read (logand *scanline* #xFF))
+(defdevreg o2-vdc beam-x #xA5 :place (aref *vdc-regs* #xA5) :read (logand (* *line-cycles* 7) #xFF))
+(defdevreg o2-vdc sound  (#xA7 :count 4) :place (aref *vdc-regs* (+ #xA7 i))
+  :write ((o2-sound-load (aref *vdc-regs* #xA7) (aref *vdc-regs* #xA8) (aref *vdc-regs* #xA9) (aref *vdc-regs* #xAA))))
+(define-device-access o2-vdc :read o2-vdc-read :write o2-vdc-write)
 
 (defun o2-put-px (x y rgb)
   (declare (type u32 x y rgb))
