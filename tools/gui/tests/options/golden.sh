@@ -4,8 +4,8 @@
 # documented, non-advanced cache entries real CMake lists (`cmake -LH`) for the tree
 # configured as the GUI configures it, values removed (they are the host's: found
 # programs, vulkaninfo, the memory XSPE_CTIL_WORKERS is computed from), and
-# CMAKE_INSTALL_PREFIX left out (CMake's own, from project(); the GUI installs nothing).
-# Run from tools/gui with cmake (4.3.4 made the committed ones) on the PATH:
+# the entries that only some hosts have left out (strip.sh).
+# Run from tools/gui with cmake (4.5.1 on macOS made the committed ones) on the PATH:
 #   sh tests/options/golden.sh [machine...]      (default: nx ps3 n64)
 # It only configures (cmake -G Ninja, no build): a few seconds each.
 set -e

@@ -342,6 +342,8 @@ XSPE_SDL3_INCLUDE:PATH
 XSPE_SDL3_LIBRARY:FILEPATH
 // the folder of the plan searches' cache (empty: <build>/search-cache; OFF: none)
 XSPE_SEARCH_CACHE:STRING
+// the most that the plan searches' pack may take, in MiB (0: no limit)
+XSPE_SEARCH_CACHE_MAX:STRING
 // sh CPU models: src/isa/sh/model/<model>.lisp, a list, in load order (the first keeps the names)
 XSPE_SH_MODELS:STRING
 // SPARC model: src/isa/sparc/model/<model>.lisp
@@ -416,8 +418,6 @@ XSPE_WITH_METAL:BOOL
 XSPE_WITH_SDL3:BOOL
 // the binary has the Vulkan presenter (OFF: src/hostisa/gpu/none.lisp, runs with --no-gpu only)
 XSPE_WITH_VULKAN:BOOL
-// the X server to probe (XSPE_WINDOW_MODEL=native): a DISPLAY; empty: DISPLAY's
-XSPE_X11_DISPLAY:STRING
 // x86-64 features instruction selection may use: native (CPUID of the building CPU), all, or a list
 XSPE_X86_FEATURES:STRING
 // an AArch64 C compiler that links static executables, for cbcaot_exe_a64 (tools/xcc/README.md, N6)
