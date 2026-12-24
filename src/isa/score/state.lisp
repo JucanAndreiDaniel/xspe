@@ -212,8 +212,8 @@
   (logior (ash (reg ceh) 32) (reg cel)))
 
 (defsemantics score32 score-ce-write ((val64 (unsigned-byte 64)))
-  (progn (set-reg ceh (logand (ash val64 -32) #xFFFFFFFF))
-         (set-reg cel (logand val64 #xFFFFFFFF))))
+  (set-reg ceh (logand (ash val64 -32) #xFFFFFFFF))
+  (set-reg cel (logand val64 #xFFFFFFFF)))
 
 (defsemantics score32 score-ce-accum ((prod (unsigned-byte 64)) (sub-p boolean) (zero-p boolean))
   "Accumulate 64-bit signed/unsigned product PROD into (CEH:CEL)."
@@ -247,7 +247,7 @@
     cnt))
 
 (defsemantics score32 score-raise ((code (unsigned-byte 32)))
-  (progn (set-reg cr 5 (score-pc cpu))
-         (set-reg cr 2 code)
-         (setf (score-exc cpu) code))
+  (set-reg cr 5 (score-pc cpu))
+  (set-reg cr 2 code)
+  (setf (score-exc cpu) code)
   nil)
