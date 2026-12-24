@@ -501,8 +501,8 @@
          (v (if (= sign 1)
                 (logior #xFFF00000 (ash (logior #x800 mant) (- 11 e)))
                 (ash mant (- 11 e)))))
-    (declare (type u32 sign exp mant e) (type s32 v))
-    (if (/= (logand v #x800000) 0) (logior v #xFF000000) (logand v #x7FFFFF))))
+    (declare (type u32 sign exp mant e v))
+    (sext 24 v)))
 
 (defun aica-dsp-s16 (v)
   "Sign-extend low 16 bits of V to s32."
@@ -512,7 +512,7 @@
 (defun aica-dsp-s24 (v)
   "Sign-extend low 24 bits of V to s32."
   (declare (type s32 v))
-  (if (/= (logand v #x800000) 0) (logior v #xFF000000) (logand v #x7FFFFF)))
+  (sext 24 v))
 
 (defun aica-dsp-step ()
   "Execute one 128-step AICA VLIW DSP sample cycle (TEMP, MEMS, MIXS, COEF, MADRS, EFREG)."
@@ -565,7 +565,7 @@
                       (1 (ash (aref *aica-dsp-coef* coef-idx) -3))
                       (2 (logand (ash yreg -11) #x1FFF))
                       (t (logand (ash yreg -4) #xFFF))))
-                 (ys (if (/= (logand y #x1000) 0) (logior y #xFFFFE000) (logand y #x1FFF)))
+                 (ys (sext 13 y))
                  (b (cond ((= zero 1) 0)
                           ((= bsel 1) shifted)
                           (t temp-val)))
