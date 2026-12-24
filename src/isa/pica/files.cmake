@@ -12,6 +12,8 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/asm.lisp
     ${CMAKE_CURRENT_LIST_DIR}/regs.lisp
     ${CMAKE_CURRENT_LIST_DIR}/format.lisp
+    ${XSPE_CORE_DEVREG}
+    ${XSPE_CORE_COMMANDS}
     ${CMAKE_CURRENT_LIST_DIR}/cmd.lisp
     ${CMAKE_CURRENT_LIST_DIR}/draw.lisp
     ${CMAKE_CURRENT_LIST_DIR}/derive.lisp
