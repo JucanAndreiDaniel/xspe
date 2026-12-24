@@ -52,11 +52,12 @@ if(XSPE_MACHINE STREQUAL "n64")
     if(NOT XSPE_MODE STREQUAL "lle")
         # an HLE build's refusal: an LLE build's pc is 64 bits
         xspe_eval_test(n64_refuse ${n64_lisp} ${n64_t}/refuse.lisp)
+        # host-neutral RDP -> core:grv 3D presenter: grv graphs, TMEM tile decode, swraster parity. The pairing is
+        # hle's (the switch rdp-grv, cmake/switch.cmake): in an lle build its parity scene draws no batch
+        xspe_eval_test(n64_rdpgrv ${XSPE_CORE} ${XSPE_CORE_GRV} ${XSPE_BUILD_LISP} ${n64_t}/rdpgrvsw.lisp
+            ${XSPE_LIB} ${XSPE_RDP} ${XSPE_PRESENT_SW} ${PROJECT_SOURCE_DIR}/src/sys/n64/rdpgrv.lisp
+            ${PROJECT_SOURCE_DIR}/tests/isa/rdp/asm.lisp ${n64_t}/rdpgrv.lisp)
     endif()
-    # host-neutral RDP -> core:grv 3D presenter: grv graphs, TMEM tile decode, swraster parity
-    xspe_eval_test(n64_rdpgrv ${XSPE_CORE} ${XSPE_CORE_GRV} ${XSPE_BUILD_LISP} ${n64_t}/rdpgrvsw.lisp
-        ${XSPE_LIB} ${XSPE_RDP} ${XSPE_PRESENT_SW} ${PROJECT_SOURCE_DIR}/src/sys/n64/rdpgrv.lisp
-        ${PROJECT_SOURCE_DIR}/tests/isa/rdp/asm.lisp ${n64_t}/rdpgrv.lisp)
     # an idle loop's turns counted at once against each one run (src/sys/n64/waits.lisp, *IDLE-SKIP*): the same end
     # Its case of a boot that the graphics HLE takes runs only with that in the build: without it, its own golden
     if(XSPE_HLE AND XSPE_N64_GFX_HLE)
