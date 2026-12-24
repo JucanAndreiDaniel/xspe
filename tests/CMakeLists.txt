@@ -364,13 +364,32 @@ set_tests_properties(isel_ppu_plans_build PROPERTIES
     FIXTURES_SETUP isel_ppu_plans_fix
     RESOURCE_LOCK xspe_build
     PROCESSORS ${XSPE_CTIL_WORKERS})
+# Deduplicate Lisp input files while preserving intentional float-model mode switches
+# (fmodelexact.lisp and fmodelunsafe.lisp): list(REMOVE_DUPLICATES) keeps only the
+# first occurrence, which dropped a later fmodelunsafe.lisp after XSPE_ISEL_CORE's
+# fmodelexact.lisp (present_rsx_grv in present_trace, present_reuse, etc.).
+function(xspe_dedup_inputs var)
+    set(out)
+    set(seen)
+    foreach(f IN LISTS ${var})
+        if(f STREQUAL "${XSPE_CORE_FMODEL_EXACT}" OR f STREQUAL "${XSPE_CORE_FMODEL_UNSAFE}")
+            list(APPEND out "${f}")
+        elseif(NOT f IN_LIST seen)
+            list(APPEND seen "${f}")
+            list(APPEND out "${f}")
+        endif()
+    endforeach()
+    set(${var} "${out}" PARENT_SCOPE)
+endfunction()
+
 function(xspe_eval_test name)
-    list(REMOVE_DUPLICATES ARGN) # two areas may each name the file of a form that both use (xspe_area_added)
-    ctil_golden(${name} --eval ${XSPE_GOLDEN_DIR}/${name}.out ${ARGN})
+    set(in ${ARGN})
+    xspe_dedup_inputs(in) # two areas may each name the file of a form that both use (xspe_area_added)
+    ctil_golden(${name} --eval ${XSPE_GOLDEN_DIR}/${name}.out ${in})
     if(XSPE_ECL_ORACLE)
         add_test(NAME ${name}_ecl
             COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/${name}_ecl.rsp -DECL=${XSPE_ECL}
-                "-DINPUT=${ARGN}" -P ${xspe_tests}/eclcmp.cmake)
+                "-DINPUT=${in}" -P ${xspe_tests}/eclcmp.cmake)
         set_tests_properties(${name}_ecl PROPERTIES LABELS oracle)
     endif()
 endfunction()
@@ -991,7 +1010,7 @@ set(XSPE_BE_RUN "" CACHE STRING "what runs XSPE_BE_CC's programs here (qemu-ppc6
 # ONLY regex: compare only the program's lines that match it (lowcmp.cmake), for a test of lines of its own
 function(xspe_lower_run test name)
     cmake_parse_arguments(PARSE_ARGV 2 run "NO_ECL;APART" "GOLDEN;KEEP;ONLY;PARTS;DROP;STDERR_DROP" "ARGS;ECL_ARGS;RUN")
-    list(REMOVE_DUPLICATES run_UNPARSED_ARGUMENTS) # as in xspe_eval_test
+    xspe_dedup_inputs(run_UNPARSED_ARGUMENTS) # as in xspe_eval_test
     if(NOT run_GOLDEN)
         set(run_GOLDEN ${XSPE_GOLDEN_DIR}/${test}.out)
     endif()
@@ -1068,7 +1087,7 @@ function(xspe_search_fixture fixture)
     if(NOT DEFINED fx_WORKERS OR fx_WORKERS STREQUAL "")
         set(fx_WORKERS ${XSPE_CTIL_WORKERS})
     endif()
-    list(REMOVE_DUPLICATES fx_INPUT) # as in xspe_eval_test: a test that names its files itself does the same to its list
+    xspe_dedup_inputs(fx_INPUT) # as in xspe_eval_test: a test that names its files itself does the same to its list
     list(LENGTH fx_INPUT n)
     foreach(t ${fx_TESTS})
         get_property(in GLOBAL PROPERTY xspe_input_${t})
