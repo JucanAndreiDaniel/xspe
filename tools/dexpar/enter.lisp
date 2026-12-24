@@ -7,7 +7,8 @@
 (in-package :dexpar)
 
 (defstruct unit pkg imports demand file)
-(defstruct env unit cls tvars locals vars static method)
+(defstruct env unit cls tvars locals vars static method
+  yields)                               ; the type that the switch expression around has its values made
 
 (defvar *decl* (make-hash-table :test 'eq) "a declaration's node -> its cls, fld, mth or var")
 (defvar *anon* (make-hash-table :test 'eq) "the node of an anonymous class body -> its cls")

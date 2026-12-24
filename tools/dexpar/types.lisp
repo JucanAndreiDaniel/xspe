@@ -140,6 +140,27 @@
   (cond ((wild-p ty) (if (eq (wild-kind ty) :extends) (wild-bound ty) (object-type)))
         (t ty)))
 
+(defun args-env (vars args)
+  "the alist that puts the type arguments ARGS in for VARS, a class's; for a wildcard the type its values have, by its
+own bound and the variable's [JLS21] 5.1.10"
+  (let ((env (mapcar #'cons vars args)))
+    (mapcar (lambda (v a) (cons v (if (wild-p a) (captured v a env) a))) vars args)))
+
+(defun captured (v a env)
+  "the type of a value of the variable V, for which ENV has the wildcard A: one of its bounds that is all the others too,
+or else a new variable with them all"
+  (let* ((own (mapcar (lambda (b) (upper (subst-type b env))) (tv-bounds v)))
+         (all (if (and (eq (wild-kind a) :extends) (not (some (lambda (b) (subtype-p (erase b) (erase (wild-bound a)))) own)))
+                  (append own (list (wild-bound a)))
+                  own))
+         (least (find-if (lambda (x) (every (lambda (y) (subtype-p (erase x) (erase y))) all)) all)))
+    (cond ((null all) (object-type))
+          (least least)
+          (t (make-tv :name (tv-name v)
+                      :bounds (append (remove-if #'interface-type-p all) (remove-if-not #'interface-type-p all)))))))
+
+(defun interface-type-p (ty) (and (ct-p ty) (interface-p (ct-cls ty))))
+
 ;;; ---- supertypes [JLS21] 4.10 ---------------------------------------------------------------
 
 (defvar *complete* nil "gives a class its supertypes and members (enter.lisp)")
@@ -152,7 +173,7 @@
   "the direct supertypes of the class type TY, with its type arguments put in"
   (let* ((c (complete (ct-cls ty)))
          (raw (and (cls-tparams c) (null (ct-args ty))))
-         (env (and (not raw) (mapcar (lambda (v a) (cons v (upper a))) (cls-tparams c) (ct-args ty))))
+         (env (and (not raw) (args-env (cls-tparams c) (ct-args ty))))
          (supers (if (cls-super c) (cons (cls-super c) (cls-ifaces c)) (cls-ifaces c))))
     (when (and (null supers) (interface-p c)) (setq supers (list (object-type))))
     (mapcar (lambda (s) (if raw (erase s) (subst-type s env))) supers)))
@@ -214,6 +235,14 @@ one of package access only in its package. What is not from the sources is: jdk.
   (cond ((or (keywordp a) (keywordp b)) (eq a b))
         ((and (ct-p a) (ct-p b)) (eq (ct-cls a) (ct-cls b)))
         ((and (at-p a) (at-p b)) (same-type-p (at-elem a) (at-elem b)))
+        (t (eq a b))))
+
+(defun equal-type-p (a b)
+  "whether A and B are one type, their type arguments too"
+  (cond ((and (ct-p a) (ct-p b)) (and (eq (ct-cls a) (ct-cls b)) (= (length (ct-args a)) (length (ct-args b)))
+                                      (every #'equal-type-p (ct-args a) (ct-args b))))
+        ((and (at-p a) (at-p b)) (equal-type-p (at-elem a) (at-elem b)))
+        ((and (wild-p a) (wild-p b)) (and (eq (wild-kind a) (wild-kind b)) (equal-type-p (wild-bound a) (wild-bound b))))
         (t (eq a b))))
 
 (defun fld-init (f)

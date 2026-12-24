@@ -338,11 +338,17 @@ dexpar: iface/B.java:1: I.super, a superinterface's method
 dexpar: label/B.java:1: a case label that is no constant
 dexpar: empty/B.java:1: no class in the file
 dexpar: open/B.java:2: the method a by an argument whose type depends on it
+dexpar: var/B.java:2: the method a by an argument whose type depends on it
+dexpar: result/B.java:2: the method a by an argument whose type depends on it
+dexpar: part/B.java:2: the method a by an argument whose type depends on it
+dexpar: lists/B.java:2: a type that List of String and of Integer both are
+dexpar: returns/B.java:2: a type for X that Integer and Double both are
+dexpar: hangs/B.java:2: a lambda in the argument 1, whose types hang on the other arguments
 dexpar: several/B.java:1: a switch expression of several primitive types
 dexpar: infer/B.java:1: a type for X that Integer and String both are
 dexpar: member/B.java:1: M, a member class of a local or anonymous class
 dexpar: mixed/B.java:1: a switch expression of several primitive types
 dexpar: low/Bad.java:2: a reference to the constructor of In, which takes an outer instance or locals
-dexpar: low/Worse.java:2: a reference to the constructor of In, which takes an outer instance or locals
+dexpar: low/Worse.java:2: a Ljava/lang/String; made a I
 dexpar: 0 failures
 [exit 0]

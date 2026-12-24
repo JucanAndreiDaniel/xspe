@@ -432,6 +432,113 @@ class Infer {
     "(:method \"lambda$f$2\" \"(Ljava/lang/Object;)Ljava/lang/Integer;\" (x)"
     "(dex-invoke-static \"Ljava/lang/Double;\" \"valueOf\" \"(D)Ljava/lang/Double;\" (if (dex-if-nez z) (dex-int-to-double (block switch-1"))
 
+;; what a value's type is, seen by the method that it chooses: a static member is not raw [JLS21] 4.8; a wildcard has
+;; its variable's bounds (5.1.10); a lambda's type counts each of its returns (18.2.1), a switch expression's each yield,
+;; in a switch statement in it too; a generic call that is an argument has the parameter for a target (18.5.2.2)
+(defparameter *kinds*
+  "package j;
+import java.util.*;
+import java.util.function.*;
+class Kinds {
+    static class Raw<T> { static List<String> l; List<String> own; static List<String> get() { return null; } }
+    static class Box<V> { V get() { return null; } }
+    static class Num<V extends Number> extends Box<V> { }
+    static class Two<S extends CharSequence & Comparable<S>> { S s; }
+    static <X> X sup(Supplier<X> s) { return null; }
+    static <X> X id(X x) { return x; }
+    static <X> List<X> with(X x, Function<X, Integer> f) { return null; }
+    static void take(List<Object> l) { }
+    static void a(Object o) { } static void a(String s) { } static void a(Number n) { }
+    static void c(Object o) { } static void c(Comparable<?> s) { }
+    void raw(Raw h) { a(Raw.l.get(0)); a(Raw.get().get(1)); a(h.own.get(2)); }
+    void wild(Num<?> n, Two<?> t) { a(n.get()); c(t.s); }
+    void returns(boolean z, CharSequence cs) { a(sup(() -> { if (z) return cs; return \"r\"; })); }
+    void yields(int k, Object o) {
+        a(switch (k) { case 1 -> { switch (k) { case 1: yield o; default: yield \"y\"; } } default -> \"z\"; });
+    }
+    void asks(boolean z) {
+        take(with(\"p\", x -> 1));
+        take(id(with(\"q\", x -> 2)));
+        a(with(\"r\", x -> 3));
+    }
+}
+")
+(defparameter *kinds-say*
+  '("(dex-invoke-static :self \"a\" \"(Ljava/lang/String;)V\" (dex-check-cast \"Ljava/lang/String;\" (dex-invoke-interface (dex-sget-object \"Lj/Kinds$Raw;\" \"l\""
+    "(dex-invoke-static :self \"a\" \"(Ljava/lang/String;)V\" (dex-check-cast \"Ljava/lang/String;\" (dex-invoke-interface (dex-invoke-static \"Lj/Kinds$Raw;\" \"get\""
+    "(dex-invoke-static :self \"a\" \"(Ljava/lang/Object;)V\" (dex-invoke-interface (dex-iget-object h \"Lj/Kinds$Raw;\" \"own\""
+    "(dex-invoke-static :self \"a\" \"(Ljava/lang/Number;)V\" (dex-check-cast \"Ljava/lang/Number;\" (dex-invoke-virtual n \"Lj/Kinds$Num;\""
+    "(dex-invoke-static :self \"c\" \"(Ljava/lang/Comparable;)V\" (dex-iget-object t% \"Lj/Kinds$Two;\" \"s\""
+    "(dex-invoke-static :self \"a\" \"(Ljava/lang/Object;)V\" (dex-check-cast \"Ljava/lang/CharSequence;\" (dex-invoke-static :self \"sup\""
+    "(:method \"lambda$returns$0\" \"(ZLjava/lang/CharSequence;)Ljava/lang/CharSequence;\" (z cs)"
+    "(dex-invoke-static :self \"a\" \"(Ljava/lang/Object;)V\" (block switch-1"
+    "(:method \"lambda$asks$1\" \"(Ljava/lang/Object;)Ljava/lang/Integer;\" (x)"
+    "(:method \"lambda$asks$2\" \"(Ljava/lang/Object;)Ljava/lang/Integer;\" (x)"
+    "(:method \"lambda$asks$3\" \"(Ljava/lang/String;)Ljava/lang/Integer;\" (x)"))
+
+;; a generic method's own type into a primitive is its box, unboxed [JLS21] 18.5.2.1, in a condition too; < of two boxes
+;; is one of numbers (15.20.1)
+(defparameter *numbers*
+  "package l;
+class Numbers {
+    int i;
+    static <X> X none() { return null; }
+    int own() { return none(); }
+    void set() { i = none(); }
+    void test() { if (none()) i = 1; }
+    long yielded(int k) { return switch (k) { case 1: yield none(); default: yield 2; }; }
+    boolean less(Integer a, Long b) { return a < b; }
+    boolean same(Integer a, Integer b) { return a == b; }
+}
+")
+(defparameter *numbers-say*
+  '("(java-return (dex-invoke-virtual (dex-check-cast \"Ljava/lang/Integer;\" (dex-invoke-static :self \"none\" \"()Ljava/lang/Object;\")) \"Ljava/lang/Integer;\" \"intValue\" \"()I\"))"
+    "(java-set-field \"i\" \"I\" (dex-invoke-virtual (dex-check-cast \"Ljava/lang/Integer;\" (dex-invoke-static :self \"none\" \"()Ljava/lang/Object;\")) \"Ljava/lang/Integer;\" \"intValue\" \"()I\"))"
+    "(when (dex-if-nez (dex-invoke-virtual (dex-check-cast \"Ljava/lang/Boolean;\" (dex-invoke-static :self \"none\" \"()Ljava/lang/Object;\")) \"Ljava/lang/Boolean;\" \"booleanValue\" \"()Z\"))"
+    "(return-from switch-1 (dex-invoke-virtual (dex-check-cast \"Ljava/lang/Long;\" (dex-invoke-static :self \"none\" \"()Ljava/lang/Object;\")) \"Ljava/lang/Long;\" \"longValue\" \"()J\"))"
+    "(dex-if-ltz (dex-cmp-long (dex-int-to-long (dex-invoke-virtual a \"Ljava/lang/Integer;\" \"intValue\" \"()I\")) (dex-invoke-virtual b \"Ljava/lang/Long;\" \"longValue\" \"()J\")))"
+    "(java-return (b2i (dex-if-eq a b)))"))
+
+;; what one group of a switch introduces and is no local of its own, a pattern variable or a class, the next groups do
+;; not have [JLS21] 6.3; an enum's constant may have its enum's name before it (14.11.1)
+(defparameter *groups*
+  "package w;
+class Groups {
+    enum E { A, B }
+    static class L { }
+    String s;
+    String text(int k, Object o) {
+        switch (k) { case 0: if (!(o instanceof String s)) return null; o = s; case 1: return s; default: return null; }
+    }
+    Object made(int k) {
+        switch (k) { case 0: class L { } if (k == 0) return new L(); case 1: return new L(); default: return null; }
+    }
+    int label(E e) { switch (e) { case E.B: return 7; default: return 8; } }
+}
+")
+(defparameter *groups-say*
+  '("case-4 (java-return (java-field \"s\" \"Ljava/lang/String;\"))"
+    "(java-return (java-new \"Lw/Groups$1L;\" \"(Lw/Groups;)V\" this))"
+    "case-4 (java-return (java-new \"Lw/Groups$L;\" \"()V\"))"
+    "(dex-sparse-switch %switch-2 ((1) case-3) (:default case-4)) case-3 (java-return 7)"))
+
+;; a call of a signature polymorphic method has the types of its arguments, and of the cast around it [JLS21] 15.12.3
+(defparameter *handles*
+  "package z;
+import java.lang.invoke.MethodHandle;
+class Handles {
+    static String text(MethodHandle m, double d) throws Throwable { return (String) m.invokeExact(d); }
+    static int count(MethodHandle m, String s, Integer n) throws Throwable { return (int) (m.invokeExact(s, n, null)); }
+    static void call(MethodHandle m) throws Throwable { m.invokeExact('c'); }
+    static Object plain(MethodHandle m) throws Throwable { return m.invokeExact(); }
+}
+")
+(defparameter *handles-say*
+  '("\"([Ljava/lang/Object;)Ljava/lang/Object;\" \"(D)Ljava/lang/String;\" d)"
+    "\"([Ljava/lang/Object;)Ljava/lang/Object;\" \"(Ljava/lang/String;Ljava/lang/Integer;Ljava/lang/Void;)I\" s n 0)"
+    "(dex-invoke-polymorphic m \"Ljava/lang/invoke/MethodHandle;\" \"invokeExact\" \"([Ljava/lang/Object;)Ljava/lang/Object;\" \"(C)V\" 99)"
+    "\"([Ljava/lang/Object;)Ljava/lang/Object;\" \"()Ljava/lang/Object;\")"))
+
 ;; an array in a string is what its toString gives (5.1.11); the expression that a static member is named through is
 ;; evaluated (15.11.1, 15.12.4.1); super.x is this one's; an enum with an abstract method is abstract (8.9.1)
 (defparameter *members*
@@ -664,6 +771,19 @@ class Least {
     ("empty" . "")
     ("open" . "class B { static <X> X none() { return null; } static void a(Object o) { } static void a(String o) { }
 void f() { a(none()); } }")
+    ;; the same through a variable, a lambda's result, a member's type
+    ("var" . "class B { static void a(Object o) { } static void a(String o) { }
+void f(boolean z) { var o = z ? \"s\" : 1; a(o); } }")
+    ("result" . "class B { static <X> X sup(java.util.function.Supplier<X> s) { return null; }
+static void a(Object o) { } static void a(String o) { } void f(boolean z) { a(sup(() -> z ? \"s\" : 1)); } }")
+    ("part" . "class B { static class C<V> { V v; C(V v) { } } static void a(Object o) { } static void a(String o) { }
+void f(boolean z) { a(new C<>(z ? \"s\" : 1).v); } }")
+    ("lists" . "import java.util.List; class B { static void a(Object o) { } static void a(Integer o) { }
+void f(boolean z, List<String> s, List<Integer> i) { a((z ? s : i).get(0)); } }")
+    ("returns" . "class B { static <X> X sup(java.util.function.Supplier<X> s) { return null; }
+Object f(boolean z) { return sup(() -> { if (z) return 1; return 2.5; }); } }")
+    ("hangs" . "import java.util.List; class B { static <X> List<X> with(X x, java.util.function.Function<X, Integer> f) { return null; }
+static <Q> void two(List<Q> a, List<Q> b) { } void f() { two(with(\"\", x -> 1), with(new Object(), y -> 2)); } }")
     ("several" . "class B { Object f(boolean z, int k) { return z ? switch (k) { case 1 -> 1; default -> 2.5; } : 3; } }")
     ("infer" . "class B { static <X> X or(X a, X b) { return b; } Object f() { return or(1, \"a\"); } }")
     ("member" . "class B { Object f() { return new Object() { class M {} }; } }")
@@ -682,13 +802,13 @@ void f() { a(none()); } }")
   (setq *keep* 0)
   (let ((libs (lower-classes
                 (compile-units
-                  (mapcar (lambda (n)
-                            (let ((path (concatenate 'string "low/" n ".java")))
+                  (mapcar (lambda (c)
+                            (let ((path (concatenate 'string "low/" (car c) ".java")))
                               (cons path (parse-string (concatenate 'string "package low;
-class " n " { class In { In(int i) { } } java.util.function.Function<Integer, Object> f() { return "
-                                                                    (if (string= n "Good") "null" "In::new") "; } }")
-                                                       path))))
-                          '("Bad" "Good" "Worse"))))))
+class " (car c) " { " (cdr c) " }") path))))
+                          '(("Bad" . "class In { In(int i) { } } java.util.function.Function<Integer, Object> f() { return In::new; }")
+                            ("Good" . "int f(int k) { return k; }")
+                            ("Worse" . "int f(String s) { return s; }")))))))
     (check (= *keep* 2) (format nil "~D of 2 refusals of the lowering" *keep*))
     (check (search "low/Good" (library-text "low" (cdr (assoc "low" libs :test #'string=)) "a test" t))
            "Good is not lowered"))
@@ -704,6 +824,10 @@ class " n " { class In { In(int i) { } } java.util.function.Function<Integer, Ob
 (fix-test "cases" (list (cons "k/Cases.java" *cases*)) *cases-say*)
 (fix-test "captures" (list (cons "q/Locals.java" *captures*)) *captures-say*)
 (fix-test "infer" (list (cons "u/Infer.java" *infer*)) *infer-say*)
+(fix-test "kinds" (list (cons "j/Kinds.java" *kinds*)) *kinds-say*)
+(fix-test "numbers" (list (cons "l/Numbers.java" *numbers*)) *numbers-say*)
+(fix-test "groups" (list (cons "w/Groups.java" *groups*)) *groups-say*)
+(fix-test "handles" (list (cons "z/Handles.java" *handles*)) *handles-say*)
 (fix-test "packages" *packages* *packages-say*)
 (fix-test "members" (list (cons "n/Members.java" *members*)) *members-say*)
 (fix-test "protected" *protected* '("(dex-invoke-direct this \"Lpa/One;\" \"<init>\" \"(I)V\" x)"))

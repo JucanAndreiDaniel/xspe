@@ -42,7 +42,8 @@ HLE, ELF64 `ET_EXEC`/`ET_DYN` dynamic loader, and display surface scan-out layer
   (`android-app.lisp`, `android-view.lisp`, ...). Each class is one `java-class` form
   (`defjava.lisp`): its fields and methods by name and DEX descriptor, a method's body in the Dalvik
   instructions its compiled form has ([DEX039]: `dex-iget`, `dex-invoke-virtual`,
-  `dex-check-cast`, `dex-invoke-custom` for a lambda made a synthetic method), over DEX values (a
+  `dex-check-cast`, `dex-invoke-custom` for a lambda made a synthetic method,
+  `dex-invoke-polymorphic` with the method's descriptor and then the call's own), over DEX values (a
   reference's 0 is null, a boolean is 0 or 1, a float is its bits). What javac or d8 makes several
   instructions of is one `java-*` macro: `java-new`, `java-string`, `java-array`, `java-field` and
   `java-set-field` (a field of this), `java-instance`, `java-loop`, `java-for-each`, `java-return`;

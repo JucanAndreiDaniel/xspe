@@ -746,7 +746,7 @@ public interface Constable {
 ")
 ("java.lang.invoke" "
 public abstract class MethodHandle {
-    java.lang.Object invokeExact(java.lang.Object... x0);
+    native java.lang.Object invokeExact(java.lang.Object... x0);
 }
 public class MethodHandles {
     static java.lang.invoke.MethodHandles.Lookup lookup();

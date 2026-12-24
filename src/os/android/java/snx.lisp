@@ -7384,19 +7384,15 @@
   (:super-init "()V" () (:private :constructor))
   (:method "toString" "(D)~String;" (d) (:public :static)
     (dex-try
-      (java-return (dex-check-cast "~String;"
-                     (dex-invoke-virtual (java-sget "DOUBLE") "~MethodHandle;" "invokeExact"
-                       "([~Object;)~Object;" (java-array "[~Object;" (dex-invoke-static "~Double;" "valueOf"
-                                                                       "(D)~Double;" d)))))
+      (java-return (dex-invoke-polymorphic (java-sget "DOUBLE") "~MethodHandle;" "invokeExact"
+                     "([~Object;)~Object;" "(D)~String;" d))
       (:catch ("~Throwable;") t%
         (dex-throw (java-new "~IllegalStateException;" "(~String;~Throwable;)V"
                      (java-string "FloatingDecimal.toJavaFormatString(" ("D" d) ") threw " ("~Object;" t%)) t%)))))
   (:method "toString" "(F)~String;" (f) (:public :static)
     (dex-try
-      (java-return (dex-check-cast "~String;"
-                     (dex-invoke-virtual (java-sget "FLOAT") "~MethodHandle;" "invokeExact"
-                       "([~Object;)~Object;" (java-array "[~Object;" (dex-invoke-static "~Float;" "valueOf"
-                                                                       "(F)~Float;" f)))))
+      (java-return (dex-invoke-polymorphic (java-sget "FLOAT") "~MethodHandle;" "invokeExact"
+                     "([~Object;)~Object;" "(F)~String;" f))
       (:catch ("~Throwable;") t%
         (dex-throw (java-new "~IllegalStateException;" "(~String;~Throwable;)V"
                      (java-string "FloatingDecimal.toJavaFormatString(" ("F" f) "f) threw " ("~Object;" t%))
