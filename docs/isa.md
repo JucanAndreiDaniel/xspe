@@ -648,11 +648,22 @@ A **tile** is a plist that the generic matcher covers guest expressions with
   names them (`:codes`, [norm.md](norm.md)), as the 680x0's does: their
   writes fall away and the tile clobbers their register.
   `x86-tile-variant` (`src/isel/x86.lisp`) adds operand widths, the
-  zero extension of 32-bit writes, and memory operands. A host with
-  fixed registers and no register fields, such as the 6502
-  (`src/isel/m65.lisp`), reads the same symbolic writes. It makes each
-  register its own kind (`:a`, `:x`, `:y`), treats the flags it writes
-  as clobbers, and drops the step's cycle bookkeeping.
+  zero extension of 32-bit writes, and memory operands.
+* A host whose instructions name their registers themselves (an
+  accumulator machine: the 6502, the F8, CDC's 12, 16 and 48-bit lines)
+  is one `define-fixed-host` form (`src/isel/host-acc.lisp`, which its
+  `files.cmake` names with `XSPE_ISEL_FAMILY_<isa> acc`). Each register is
+  its own operand kind, and the tiles come from the same symbolic writes:
+
+  ```lisp
+  (define-fixed-host f8
+    :registers ((:a isa.f8::a))             ; the kinds: (KIND FILE [N]) of DEFREGS
+    :cost (lambda (model op) ...))          ; what a tile costs on MODEL
+  ```
+
+  The header lists the other keys: state beside DEFREGS that falls away,
+  functions that a tile may call, the fields that an extended form fixes.
+  A stack machine is `define-stack-host` (`src/isel/host-stack.lisp`).
 * **Kinds** are the host's to define, and they say what may bind:
   `:i64` (a 64-bit register), `(:imm w :sext)` (an x86 immediate),
   `(:field w)` (an RV64 encoding field), `:effect`. The host provides

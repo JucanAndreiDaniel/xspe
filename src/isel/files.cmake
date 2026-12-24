@@ -11,7 +11,9 @@
 #
 # A host layer comes after what the layers of its family share, when they
 # share something (host-<family>.lisp; the family is the ISA's own name
-# unless its files.cmake sets XSPE_ISEL_FAMILY_<isa>: IA-32's is x86).
+# unless its files.cmake sets XSPE_ISEL_FAMILY_<isa>: IA-32's is x86; it may
+# name several, the last one loaded first: CDC 160's are cdc and acc, the
+# hosts with fixed registers).
 #
 # A guest of a family (XSPE_ISEL_GUEST_FAMILY_<isa>: GCN's and RDNA's is
 # amd) has its pairs between what its family's pairs onto that host share:
@@ -211,16 +213,18 @@ foreach(host ${xspe_isel_hosts})
     if("${h}.lisp" IN_LIST xspe_isel_all_lisp)
         string(TOUPPER ${h} name)
         set(XSPE_ISEL_${name} ${CMAKE_CURRENT_LIST_DIR}/${h}.lisp)
-        set(family ${h})
+        set(families ${h})
         if(DEFINED XSPE_ISEL_FAMILY_${host})
-            set(family ${XSPE_ISEL_FAMILY_${host}})
+            set(families ${XSPE_ISEL_FAMILY_${host}})
         endif()
-        if("${family}carry.lisp" IN_LIST xspe_isel_all_lisp)
-            list(INSERT XSPE_ISEL_${name} 0 ${CMAKE_CURRENT_LIST_DIR}/${family}carry.lisp)
-        endif()
-        if("host-${family}.lisp" IN_LIST xspe_isel_all_lisp)
-            list(INSERT XSPE_ISEL_${name} 0 ${CMAKE_CURRENT_LIST_DIR}/host-${family}.lisp)
-        endif()
+        foreach(family ${families})
+            if("${family}carry.lisp" IN_LIST xspe_isel_all_lisp)
+                list(INSERT XSPE_ISEL_${name} 0 ${CMAKE_CURRENT_LIST_DIR}/${family}carry.lisp)
+            endif()
+            if("host-${family}.lisp" IN_LIST xspe_isel_all_lisp)
+                list(INSERT XSPE_ISEL_${name} 0 ${CMAKE_CURRENT_LIST_DIR}/host-${family}.lisp)
+            endif()
+        endforeach()
         if("guest-${h}.lisp" IN_LIST xspe_isel_all_lisp)
             list(INSERT XSPE_ISEL_${name} 0 ${CMAKE_CURRENT_LIST_DIR}/guest-${h}.lisp)
         endif()
@@ -231,12 +235,14 @@ foreach(host ${xspe_isel_hosts})
         endforeach()
         if("${h}xl.lisp" IN_LIST xspe_isel_all_lisp)
             list(APPEND XSPE_ISEL_${name} ${CMAKE_CURRENT_LIST_DIR}/struct.lisp)
-            if(NOT family STREQUAL h AND "${family}xl.lisp" IN_LIST xspe_isel_all_lisp)
-                list(APPEND XSPE_ISEL_${name} ${CMAKE_CURRENT_LIST_DIR}/${family}xl.lisp)
-                if("${family}xlf.lisp" IN_LIST xspe_isel_all_lisp)
-                    list(APPEND XSPE_ISEL_${name} ${CMAKE_CURRENT_LIST_DIR}/${family}xlf.lisp)
+            foreach(family ${families})
+                if(NOT family STREQUAL h AND "${family}xl.lisp" IN_LIST xspe_isel_all_lisp)
+                    list(APPEND XSPE_ISEL_${name} ${CMAKE_CURRENT_LIST_DIR}/${family}xl.lisp)
+                    if("${family}xlf.lisp" IN_LIST xspe_isel_all_lisp)
+                        list(APPEND XSPE_ISEL_${name} ${CMAKE_CURRENT_LIST_DIR}/${family}xlf.lisp)
+                    endif()
                 endif()
-            endif()
+            endforeach()
             list(APPEND XSPE_ISEL_${name} ${CMAKE_CURRENT_LIST_DIR}/${h}xl.lisp)
             if("${h}xlf.lisp" IN_LIST xspe_isel_all_lisp)
                 list(APPEND XSPE_ISEL_${name} ${CMAKE_CURRENT_LIST_DIR}/${h}xlf.lisp)

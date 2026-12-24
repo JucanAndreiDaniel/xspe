@@ -52,8 +52,8 @@ the F3870 and F3872 single-chip parts *(unverified: their data sheets are not re
 
 ## As a host
 
-- The tiles (`src/isel/f8.lisp`) come from the semantics: symbolic execution (GUEST-WRITES) of each
-  instruction, as the 6502's and the CDC 160's tiles do. A tile writes A and nothing else, except W's
+- The tiles (`src/isel/f8.lisp`, one `define-fixed-host` of `src/isel/host-acc.lisp`) come from the
+  semantics: symbolic execution of each instruction, as the 6502's and the CDC 160's tiles do. A tile writes A and nothing else, except W's
   flags (its clobbers). Its operands are A and its fields. Each model has 16 tiles: LR A,KU/KL/QU/QL,
   SR 1/4, SL 1/4, COM, INC, LI, NI, OI, XI, AI, LIS.
 - No tile: an instruction that also writes the ISAR, DC0, PC0 or the hold flag (the scratchpad forms,
