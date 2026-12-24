@@ -1,6 +1,5 @@
 ;;;; mem.lisp - Xbox 360 512 MiB unified big-endian memory map and physical/virtual allocators.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; Address regions (32-bit effective addresses in core's sparse flat 4 GiB space, big-endian):
 ;;;;   00000000-1FFFFFFF  512 MiB unified GDDR3 physical memory (pool allocations from 01000000h)
@@ -66,41 +65,10 @@
         ((and (>= va #xC0000000) (< va #xE0000000)) (- va #xC0000000))
         (t (logand va #x1FFFFFFF))))
 
-(defun x360-read8 (va)
-  (declare (type u32 va))
-  (mem-read 8 va))
-
-(defun x360-read16 (va)
-  (declare (type u32 va))
-  (mem-read 16 va))
-
-(defun x360-read32 (va)
-  (declare (type u32 va))
-  (mem-read 32 va))
-
-(defun x360-read64 (va)
-  (declare (type u32 va))
-  (mem-read 64 va))
-
-(defun x360-write8 (va v)
-  (declare (type u32 va) (type u8 v))
-  (mem-write 8 va v)
-  nil)
-
-(defun x360-write16 (va v)
-  (declare (type u32 va) (type u16 v))
-  (mem-write 16 va v)
-  nil)
-
-(defun x360-write32 (va v)
-  (declare (type u32 va v))
-  (mem-write 32 va v)
-  nil)
-
-(defun x360-write64 (va v)
-  (declare (type u32 va) (type u64 v))
-  (mem-write 64 va v)
-  nil)
+;; one flat space, big-endian: no access is translated, the physical aliases are the allocators' alone
+;; (X360-PHYS-TRANSLATE)
+(defbusmap x360 (:bits 32 :order :be :aligned t :open 0)
+  (ram #x00000000 #x100000000 :ram 0))
 
 (defun x360-peek32 (va)
   "Non-side-effecting big-endian 32-bit peek for --peek and tests."
