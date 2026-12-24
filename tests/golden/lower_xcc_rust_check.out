@@ -31,6 +31,22 @@ typed, not borrow checked
 1:13: error E0277: a trait bound is not satisfied `Tr`
 1:10: not checked: a macro (macros are not expanded)
 typed, not borrow checked
+  half: fn(u8) -> Option<u8>
+    x: u8
+  f: fn(u8) -> Option<u16>
+    x: u8
+    h: u8
+typed, not borrow checked
+  P::eq: fn(&P, &P) -> bool
+    self: &P
+    o: &P
+    adjust self: deref
+    adjust o: deref
+  f: fn(P, P) -> bool
+    a: P
+    b: P
+1:11: error E0277: a trait bound is not satisfied `Clone`
+typed, not borrow checked
   f: fn() -> ()
     x: u8
     y: u8

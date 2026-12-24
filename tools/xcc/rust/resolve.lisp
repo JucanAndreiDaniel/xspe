@@ -31,6 +31,7 @@
 (defconstant +df-mut+ 16)
 (defconstant +df-foreign+ 32 "in an extern block")
 (defconstant +df-body+ 64)
+(defconstant +df-default-self+ 128 "a type parameter of a trait of core that is Self when not written")
 
 (defconstant +def-cap+ 65536)
 (declaim (type (simple-array (unsigned-byte 32) (65536))
@@ -238,6 +239,35 @@
                    (or (sym-is s "allow") (sym-is s "warn") (sym-is s "inline") (sym-is s "must_use")
                        (sym-is s "cold") (sym-is s "doc") (sym-is s "no_std") (sym-is s "no_main"))))
       (check-fail +r-attr+ a))))
+
+;;; ---- core ---------------------------------------------------------------------------------------
+
+;; core's module is the last item of the source (core.lisp puts its text there) and is bound in no module:
+;; a path reaches it as core::, and its prelude is below each module
+(declaim (type (unsigned-byte 32) *core-mod* *prelude-mod* *core-def* *core-at*))
+(defvar *core-mod* 0)
+(defvar *prelude-mod* 0)
+(defvar *core-def* 0 "the first definition of core: the user's are below it")
+(defvar *core-at* 0 "the length of the user's source: core's text starts there")
+
+(defun core-p (d)
+  "is the definition D one of core's"
+  (declare (type (unsigned-byte 32) d))
+  (and (/= *core-def* 0) (>= d *core-def*)))
+
+(defmacro core-def (module name)
+  "the type, trait or function NAME of core::MODULE (both literals), or 0"
+  `(let ((b (aref *df-first-bind* *core-mod*)) (found 0))
+     (declare (type (unsigned-byte 32) b found))
+     (loop while (/= b 0)
+           do (when (sym-is (aref *bd-sym* b) ,module)
+                (let ((x (aref *df-first-bind* (aref *bd-def* b))))
+                  (declare (type (unsigned-byte 32) x))
+                  (loop while (/= x 0)
+                        do (when (sym-is (aref *bd-sym* x) ,name) (setq found (aref *bd-def* x)))
+                           (setq x (aref *bd-next* x)))))
+              (setq b (aref *bd-next* b)))
+     found))
 
 ;;; ---- the collection -----------------------------------------------------------------------------
 
@@ -516,9 +546,13 @@
            ((= k +n-mod+)
             (if (not (flag-p item +fl-body+))
                 (check-fail +r-mod-file+ item)
-                (progn
+                (let ((core (and (= m *root-mod*) (>= (tok-start (aref *nd-t0* item)) *core-at*))))
                   (setq d (new-def +d-mod+ sym 0 m item vis 0))
-                  (define m sym +ns-type+ d vis +by-item+ item)
+                  (cond (core (setq *core-mod* d *core-def* d))
+                        (t (when (and (= m *root-mod*) (sym-is sym "core"))
+                             (check-fail-name +r-core-shadow+ item sym))
+                           (define m sym +ns-type+ d vis +by-item+ item)))
+                  (when (and (= m *core-mod*) (sym-is sym "prelude")) (setq *prelude-mod* d))
                   (dotimes (i (nn item))
                     (let ((c (kid item i)))
                       (declare (type (unsigned-byte 32) c))
@@ -647,6 +681,13 @@
       (sym-is s "Ord") (sym-is s "PartialOrd") (sym-is s "Into") (sym-is s "From") (sym-is s "AsRef")
       (sym-is s "ToString") (sym-is s "drop") (sym-is s "core") (sym-is s "std") (sym-is s "alloc")))
 
+(defun unresolved-in (x why n sym)
+  "SYM is not in the module or enum X: of core's, this checker may only not declare it"
+  (declare (type (unsigned-byte 32) x why n sym))
+  (if (core-p x)
+      (check-fail-name +r-core-name+ n sym)
+      (unresolved why n sym)))
+
 (defun unresolved (why n sym)
   "report the unknown name SYM: one of core's is a refusal, not an error"
   (declare (type (unsigned-byte 32) why n sym))
@@ -685,7 +726,8 @@
       (let ((b (lookup x sym ns)))
         (declare (type (unsigned-byte 32) b))
         (when (/= b 0) (return-from lexical b))
-        (unless (= (dk x) +d-block+) (return-from lexical 0))
+        (unless (= (dk x) +d-block+)
+          (return-from lexical (if (= *prelude-mod* 0) 0 (lookup *prelude-mod* sym ns))))
         (setq x (aref *df-mod* x))))
     0))
 
@@ -711,6 +753,8 @@ enum. FINAL 1 reports why"
                    do (setq x (parent-mod x) k (+ k 1))
                       (when (= x 0) (when (= final 1) (check-fail +r-unresolved-path+ node))
                             (return-from resolve-import 0))))))
+    (when (and (= k 0) (sym-is (node-sym (pl list 0)) "core") (= (lexical from (node-sym (pl list 0)) +ns-type+) 0))
+      (setq x *core-mod* k 1))
     (when (and (> k 0) (>= k n))
       (return-from resolve-import (if (= glob 1) x 0)))
     (loop while (< k n)
@@ -722,7 +766,7 @@ enum. FINAL 1 reports why"
                            (lexical from s (if (= last 1) ns +ns-type+))
                            (lookup x s (if (= last 1) ns +ns-type+))))
                (when (= b 0)
-                 (when (= final 1) (unresolved +r-unresolved-use+ node s))
+                 (when (= final 1) (unresolved-in (if (= x 0) 0 x) +r-unresolved-use+ node s))
                  (return-from resolve-import 0))
                (when (= (aref *bd-how* b) +by-clash+)
                  (check-fail-name +r-ambiguous+ node s)
@@ -812,4 +856,4 @@ enum. FINAL 1 reports why"
   (dotimes (i *nbind*) (setf (aref *bd-hash* (aref *bd-slot* (+ i 1))) 0))
   (names-reset)
   (setq *bad* 0 *bad-tok* 0 *bad-sym* 0 *npool* 1 *ntmp* 0 *ndef* 0 *nbind* 0 *nim* 0
-        *nunder* 0 *nimpls* 0 *ntraits* 0 *nitems* 0))
+        *nunder* 0 *nimpls* 0 *ntraits* 0 *nitems* 0 *core-mod* 0 *prelude-mod* 0 *core-def* 0))

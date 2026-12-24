@@ -19,6 +19,7 @@ the static subset ([docs/lisp.md](../../../docs/lisp.md#the-static-subset)).
 | `solve.lisp` | Trait obligations and method lookup |
 | `expr.lisp` | Expressions, statements, coercions |
 | `pat.lisp` | Patterns, default binding modes, exhaustiveness |
+| `core.lisp` | `core` as Rust text, from [src/lib/libcore](../../../src/lib/libcore/README.md) |
 | `check.lisp` | Bodies, constants, items and impls as a whole; `rs-check` |
 
 The caller puts the source in `*src*` and its length in `*nsrc*`. `rs-parse`
@@ -56,8 +57,9 @@ methods and supertraits, inherent and trait impls, overlap, bounds and method
 lookup.
 
 Refused by name, among others: macros and attributes that change the program,
-files of modules, anything of `core` or `std` (also an operator, `==` or a
-method on a type that is not the crate's), closures, `for`, `?`, ranges as
+files of modules, `std`, what `core` has and libcore does not declare (also an
+arithmetic operator or a method on a type that is not the crate's), closures,
+`for`, ranges as
 values, `dyn`, `impl Trait`, associated types, const generics, `const fn`,
 constant expressions beyond literals and names, `async`, `<T as Trait>`,
 `where` bounds on a type that is not a parameter, slice patterns, or-patterns
@@ -80,25 +82,28 @@ Lowering must also find the impl for a trait method from `*ns*` and `*ng*`,
 choose the drop order, expand a `match` to tests, and stop a polymorphic
 recursion, which the checker does not.
 
-## What `core` must give
+## `core`
 
-`core` and `std` are not here. The maintainer's decision is that they are
-described in Lisp as abstract standard definitions built into xcc, as
-`src/lib/libc` is. The checker needs these names from them before it can take
-what it now refuses:
+`core` is declared in Lisp ([src/lib/libcore](../../../src/lib/libcore/README.md))
+and built into the checker. `rs-check` puts it after the user's source as a
+module that only `core::` and the prelude reach. The checker knows these items
+of it:
+
+| Item | What the checker does with it |
+| --- | --- |
+| `Copy`, `Clone` | Tuples, arrays and functions have them by their parts; `[x; n]`; E0204 |
+| `PartialEq`, `Eq`, `PartialOrd`, `Ord` | `==` and `<` on what is no primitive |
+| `Option`, `Result`, `From` | `?`, with the conversion of the error |
+
+The orphan rules hold for the traits and types of `core`. Still to declare:
 
 | Item | Needed by |
 | --- | --- |
-| `Copy`, `Clone`, `Sized`, `Drop`, `Sync` | Moves, `[x; n]`, `static`, derives |
-| `Add` to `Rem`, the bit, shift, `Neg`, `Not` and compound-assignment traits | Operators on other types than primitives |
-| `PartialEq`, `Eq`, `PartialOrd`, `Ord` | `==` and `<` on such types; constants in patterns |
-| `Deref`, `DerefMut`, `Index`, `IndexMut` | Autoderef and `[]` on such types |
-| `Iterator`, `IntoIterator`, `Option` | `for` |
-| `Result`, `Try` | `?` |
-| `Range` and its kin | `a..b` as a value and slicing |
-| `Fn`, `FnMut`, `FnOnce` | Closures and calls of a bound |
-| `CStr`, the formatting items, `panic` | `c"..."` and the macros |
-| The inherent methods of the primitives (`len`, `abs`, `wrapping_add`, ...) | Method calls on them |
+| `Add` to `Rem`, the bit, shift, `Neg`, `Not` and compound-assignment traits | Operators; they need associated types |
+| `Iterator`, `IntoIterator`, `Range` and its kin | `for`, `a..b`; they need associated types |
+| `Deref`, `Index`, `Drop` | Autoderef, `[]`, drops |
+| `Fn`, `FnMut`, `FnOnce` | Closures |
+| `Sized`, `Send`, `Sync`, `Default`, `Debug`, `CStr`, the macros | Bounds, `c"..."`, printing |
 
 ## Known gaps of the checker
 

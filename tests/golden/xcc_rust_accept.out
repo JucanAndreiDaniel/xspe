@@ -574,4 +574,153 @@ fn f() -> u8 { W(W(3u16)).show() }
   = typed, not borrow checked
   f: fn(&mut u8) -> &mut u8
     x: &mut u8
+%% fn f(o: Option<u8>) -> u8 { match o { Some(v) => v, None => 0 } } fn g() -> u8 { f(Some(1)) + f(None) + Option::Some(2).unwrap() + Some(3).unwrap_or(4) }
+  = typed, not borrow checked
+  f: fn(Option<u8>) -> u8
+    o: Option<u8>
+    v: u8
+  g: fn() -> u8
+    .unwrap = Option<T>::unwrap Self=Option<u8> : u8
+    Option<T>::unwrap::<u8>
+    .unwrap_or = Option<T>::unwrap_or Self=Option<u8> : u8
+    Option<T>::unwrap_or::<u8>
+%% fn f(r: Result<u8, bool>) -> u8 { match r { Ok(v) => v, Err(_) => 0 } } fn g() { let a: Result<u8, bool> = Ok(1); let b = a.is_ok(); let c = a.ok(); f(a); }
+  = typed, not borrow checked
+  f: fn(Result<u8, bool>) -> u8
+    r: Result<u8, bool>
+    v: u8
+  g: fn() -> ()
+    a: Result<u8, bool>
+    b: bool
+    c: Option<u8>
+    .is_ok = Result<T, E>::is_ok Self=Result<u8, bool> : bool
+    Result<T, E>::is_ok::<u8, bool>
+    adjust a: &
+    .ok = Result<T, E>::ok Self=Result<u8, bool> : Option<u8>
+    Result<T, E>::ok::<u8, bool>
+%% fn half(x: u8) -> Option<u8> { if x % 2 == 0 { Some(x / 2) } else { None } } fn f(x: u8) -> Option<u16> { let h = half(x)?; let q = half(h)?; Some(q as u16) }
+  = typed, not borrow checked
+  half: fn(u8) -> Option<u8>
+    x: u8
+  f: fn(u8) -> Option<u16>
+    x: u8
+    h: u8
+    q: u8
+%% struct E; struct F; impl From<E> for F { fn from(_: E) -> F { F } } fn a() -> Result<u8, E> { Err(E) } fn b() -> Result<u8, F> { let x = a()?; Ok(x) } fn c() -> Result<(), E> { a()?; Ok(()) }
+  = typed, not borrow checked
+  F::from: fn(E) -> F
+  a: fn() -> Result<u8, E>
+  b: fn() -> Result<u8, F>
+    x: u8
+  c: fn() -> Result<(), E>
+%% #![no_std] use core::option::Option::{self, Some}; use core::cmp::Ordering; fn f() -> Option<Ordering> { Some(::core::cmp::Ordering::Less) }
+  = typed, not borrow checked
+  f: fn() -> Option<Ordering>
+%% struct P { x: u8 } impl Clone for P { fn clone(&self) -> Self { P { x: self.x } } } impl Copy for P {} fn f(p: P) { let a = [p; 3]; let b = p.clone(); let c = 5u8.clone(); let d = (1, 'a').clone(); }
+  = typed, not borrow checked
+  P::clone: fn(&P) -> P
+    self: &P
+    adjust self: deref
+  f: fn(P) -> ()
+    p: P
+    a: [P; 3]
+    b: P
+    c: u8
+    d: (i32, char)
+    .clone = Clone::clone Self=P : P
+    adjust p: &
+    .clone = Clone::clone Self=u8 : u8
+    adjust 5u8: &
+    .clone = Clone::clone Self=(i32, char) : (i32, char)
+    adjust (: &
+%% #[allow(dead_code)] struct W<T>(T); impl<T: Clone> Clone for W<T> { fn clone(&self) -> W<T> { W(self.0.clone()) } } impl<T: Copy> Copy for W<T> {} fn f() { let a = [W(1u8); 2]; }
+  = typed, not borrow checked
+  W<T>::clone: fn(&W<T>) -> W<T>
+    self: &W<T>
+    .clone = Clone::clone Self=T : T
+    adjust self: &
+    adjust self: deref
+  f: fn() -> ()
+    a: [W<u8>; 2]
+%% struct P { x: u8 } impl PartialEq for P { fn eq(&self, o: &P) -> bool { self.x == o.x } } impl Eq for P {} fn f(a: P, b: P, r: &P) -> bool { a == b && a != b && *r == a && &a == r && a.ne(&b) }
+  = typed, not borrow checked
+  P::eq: fn(&P, &P) -> bool
+    self: &P
+    o: &P
+    adjust self: deref
+    adjust o: deref
+  f: fn(P, P, &P) -> bool
+    a: P
+    b: P
+    r: &P
+    .ne = PartialEq::ne Self=P : bool
+    PartialEq::ne::<P>
+    adjust a: &
+%% use core::cmp::Ordering; struct P(u8); impl PartialEq for P { fn eq(&self, o: &Self) -> bool { self.0 == o.0 } } impl PartialOrd for P { fn partial_cmp(&self, o: &P) -> Option<Ordering> { self.0.partial_cmp(&o.0) } } impl Eq for P {} impl Ord for P { fn cmp(&self, o: &P) -> Ordering { self.0.cmp(&o.0) } } fn f() -> bool { P(1) < P(2) && P(1) >= P(2) }
+  = typed, not borrow checked
+  P::eq: fn(&P, &P) -> bool
+    self: &P
+    o: &P
+    adjust self: deref
+    adjust o: deref
+  P::partial_cmp: fn(&P, &P) -> Option<Ordering>
+    self: &P
+    o: &P
+    .partial_cmp = PartialOrd::partial_cmp Self=u8 : Option<Ordering>
+    PartialOrd::partial_cmp::<u8>
+    adjust self: &
+    adjust self: deref
+    adjust o: deref
+  P::cmp: fn(&P, &P) -> Ordering
+    self: &P
+    o: &P
+    .cmp = Ord::cmp Self=u8 : Ordering
+    adjust self: &
+    adjust self: deref
+    adjust o: deref
+  f: fn() -> bool
+%% struct M; struct K; impl PartialEq<K> for M { fn eq(&self, _: &K) -> bool { true } } fn f() -> bool { M == K }
+  = typed, not borrow checked
+  M::eq: fn(&M, &K) -> bool
+    self: &M
+  f: fn() -> bool
+%% fn f<T: PartialOrd>(a: T, b: T) -> bool { a < b } fn g<T: PartialEq + Copy>(a: T) -> bool { let b = a; a == b } fn h() -> bool { f(1, 2) && g('c') && f(1.0, 2.0) }
+  = typed, not borrow checked
+  f: fn(T, T) -> bool
+    a: T
+    b: T
+  g: fn(T) -> bool
+    a: T
+    b: T
+  h: fn() -> bool
+    f::<i32>
+    g::<char>
+    f::<f64>
+%% fn f(a: (u8, bool), s: &str) -> bool { a == (1, true) && s == "x" && a < (2, false) && Some(1) == None && (&1, &2) == (&1, &2) }
+  = typed, not borrow checked
+  f: fn((u8, bool), &str) -> bool
+    a: (u8, bool)
+    s: &str
+%% fn f<T: Clone>(t: &T) -> (T, T) { (t.clone(), t.clone()) } fn g() { let x = f(&Some(1u8)); }
+  = typed, not borrow checked
+  f: fn(&T) -> (T, T)
+    t: &T
+    .clone = Clone::clone Self=T : T
+    .clone = Clone::clone Self=T : T
+  g: fn() -> ()
+    x: (Option<u8>, Option<u8>)
+    f::<Option<u8>>
+%% enum Option { Mine } fn f() -> Option { Option::Mine }
+  = typed, not borrow checked
+  f: fn() -> Option
+%% trait T { fn make() -> Self; } struct S; impl T for S { fn make() -> Self { S } } fn f() -> S { S::make() }
+  = typed, not borrow checked
+  T::make: fn() -> Self
+  S::make: fn() -> S
+  f: fn() -> S
+%% fn f(mut x: u8) -> u8 { core::mem::replace(&mut x, 2) }
+  = typed, not borrow checked
+  f: fn(u8) -> u8
+    mut x: u8
+    replace::<u8>
 [exit 0]

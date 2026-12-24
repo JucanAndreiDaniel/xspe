@@ -27,6 +27,9 @@
   (check-lit "fn f() { let x: u8 = 256; }")
   (check-lit "trait Tr {} struct A(S<u8>); struct S<T: Tr>(T);")
   (check-lit "fn f() { println!(\"x\"); }")
+  (check-lit "fn half(x: u8) -> Option<u8> { if x % 2 == 0 { Some(x / 2) } else { None } } fn f(x: u8) -> Option<u16> { let h = half(x)?; Some(h as u16) }")
+  (check-lit "struct P { x: u8 } impl PartialEq for P { fn eq(&self, o: &P) -> bool { self.x == o.x } } fn f(a: P, b: P) -> bool { a == b && a != b }")
+  (check-lit "struct S; impl Copy for S {}")
   (check-lit "fn f() { let x = 1u8; let y = x + 2; }"))
 
 #-ctil (main)

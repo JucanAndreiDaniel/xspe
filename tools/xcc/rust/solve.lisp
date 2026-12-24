@@ -89,6 +89,42 @@
         (env-push *nbn*))))
   (elaborate))
 
+;;; ---- core's traits on the types that no declaration names ----------------------------------------
+
+(declaim (type (unsigned-byte 32) *l-copy* *l-clone* *l-peq* *l-eq* *l-pord* *l-ord* *l-option* *l-result*
+               *l-from*))
+(defvar *l-copy* 0)
+(defvar *l-clone* 0)
+(defvar *l-peq* 0)
+(defvar *l-eq* 0)
+(defvar *l-pord* 0)
+(defvar *l-ord* 0)
+(defvar *l-option* 0)
+(defvar *l-result* 0)
+(defvar *l-from* 0)
+
+(defun lang-items ()
+  "what the checker knows core's declarations for"
+  (setq *l-copy* (core-def "marker" "Copy") *l-clone* (core-def "clone" "Clone")
+        *l-peq* (core-def "cmp" "PartialEq") *l-eq* (core-def "cmp" "Eq")
+        *l-pord* (core-def "cmp" "PartialOrd") *l-ord* (core-def "cmp" "Ord")
+        *l-option* (core-def "option" "Option") *l-result* (core-def "result" "Result")
+        *l-from* (core-def "convert" "From")))
+
+(defun compare-trait-p (tr)
+  (declare (type (unsigned-byte 32) tr))
+  (or (= tr *l-peq*) (= tr *l-eq*) (= tr *l-pord*) (= tr *l-ord*)))
+
+(defun structural (self tr)
+  "do the parts of the tuple, function or ! type SELF alone say whether it has core's trait TR"
+  (declare (type (unsigned-byte 32) self tr))
+  (let ((k (tk self)))
+    (declare (type (unsigned-byte 32) k))
+    (cond ((or (= tr *l-copy*) (= tr *l-clone*))
+           (or (= k +ty-tuple+) (= k +ty-array+) (= k +ty-fnptr+) (= k +ty-fnitem+) (= self +ty-never+)))
+          ((compare-trait-p tr) (or (= k +ty-tuple+) (= self +ty-never+)))
+          (t nil))))
+
 ;;; ---- obligations --------------------------------------------------------------------------------
 
 (defconstant +ob-cap+ 65536)
@@ -171,6 +207,18 @@
     (when (= self +ty-error+) (return-from select 1))
     ;; a number of no decided type takes the one impl that could be its, as rustc does
     (when (and (= (tk self) +ty-var+) (= (var-kind self) +var-any+)) (return-from select 0))
+    (when (structural self tr)
+      (let ((k (tk self)) (depth (+ (aref *ob-depth* i) 1)) (rhs 0))
+        (declare (type (unsigned-byte 32) k depth rhs))
+        (when (or (= tr *l-peq*) (= tr *l-pord*))
+          (setq rhs (pl args 0))
+          (unless (try-unify rhs self) (check-fail-name +r-unsatisfied+ node (aref *df-sym* tr))))
+        (dotimes (j (cond ((= k +ty-tuple+) (tn self)) ((= k +ty-array+) 1) (t 0)))
+          (let ((part (if (= k +ty-array+) (elem self) (targ self j))) (from *ntmp*))
+            (declare (type (unsigned-byte 32) part from))
+            (when (/= rhs 0) (tmp-push part))
+            (push-ob part tr from node depth))))
+      (return-from select 1))
     ;; the bounds in scope come first
     (dotimes (j *nenv*)
       (let ((b (aref *env* j)))
@@ -288,7 +336,8 @@ arguments OWN-LIST; its bounds become obligations"
     (setq *inst-args* (pool-take from))
     (note-args *inst-args* (+ (if (= o 0) 0 (aref *df-ngens* o)) (aref *df-ngens* d)) node)
     (when (/= o 0)
-      (dotimes (i (aref *df-ngens* o)) (push-sized (pl owner-list i) node))
+      (dotimes (i (aref *df-ngens* o))
+        (unless (df-is (pl (aref *df-gens* o) i) +df-default-self+) (push-sized (pl owner-list i) node)))
       (cond ((= (dk o) +d-impl+) (push-bounds o node 0))
             (t (dotimes (i (aref *df-ngens* o)) (tmp-push (pl owner-list i)))
                (push-ob self o from node 0))))
@@ -334,7 +383,13 @@ arguments OWN-LIST; its bounds become obligations"
       (dotimes (i *nunder*)
         (when (and (= (aref *under-mod* i) m) (= (aref *under-def* i) tr))
           (return-from chain-has t)))
-      (unless (= (dk m) +d-block+) (return-from chain-has nil))
+      (unless (= (dk m) +d-block+)
+        (let ((b (if (= *prelude-mod* 0) 0 (aref *df-first-bind* *prelude-mod*))))
+          (declare (type (unsigned-byte 32) b))
+          (loop while (/= b 0)
+                do (when (= (aref *bd-def* b) tr) (return-from chain-has t))
+                   (setq b (aref *bd-next* b))))
+        (return-from chain-has nil))
       (setq m (aref *df-mod* m)))
     nil))
 
@@ -352,6 +407,7 @@ arguments OWN-LIST; its bounds become obligations"
   "could SELF implement the trait TR"
   (declare (type (unsigned-byte 32) tr self))
   (when (env-names self tr) (return-from trait-applies t))
+  (when (structural (shallow self) tr) (return-from trait-applies t))
   (when (= (tk (shallow self)) +ty-param+) (setq self (shallow self)))
   (dotimes (j *nimpls*)
     (let ((im (aref *impls* j)))
@@ -436,6 +492,15 @@ arguments OWN-LIST; its bounds become obligations"
         ((> *pm-count* 1) (check-fail-name +r-ambiguous-method+ node sym) 1)
         (t (finish-probe node) 1)))
 
+(defun foreign-type-p (ty)
+  "may TY have items that this checker does not see: not the crate's own type and not a parameter"
+  (declare (type (unsigned-byte 32) ty))
+  (let ((x (shallow ty)))
+    (declare (type (unsigned-byte 32) x))
+    (let ((k (tk x)))
+      (declare (type (unsigned-byte 32) k))
+      (not (or (= k +ty-param+) (and (= k +ty-adt+) (not (core-p (ta x)))))))))
+
 (defun probe-method (recv sym node)
   "the method SYM of the receiver type RECV: by value, then &, then &mut, then through one reference
 [RUSTREF method calls] -> 1 when found"
@@ -458,11 +523,7 @@ arguments OWN-LIST; its bounds become obligations"
             ((and (= (tk ty) +ty-array+) (= unsized 0)) (setq ty (mk1 +ty-slice+ 0 (elem ty)) unsized 1))
             (t (return))))
     ;; on a type that is not the crate's, the method may be one of core's
-    (let ((k (tk ty)))
-      (declare (type (unsigned-byte 32) k))
-      (if (or (= k +ty-adt+) (= k +ty-param+))
-          (check-fail-name +r-no-method+ node sym)
-          (check-fail-name +r-core-method+ node sym)))
+    (check-fail-name (if (foreign-type-p ty) +r-core-method+ +r-no-method+) node sym)
     0))
 
 (defun probe-assoc (self sym node)
@@ -473,9 +534,7 @@ arguments OWN-LIST; its bounds become obligations"
   (probe-inherent self sym 0)
   (when (= *pm-count* 0) (probe-traits self sym 0))
   (cond ((= *pm-count* 0)
-         (let ((k (tk (shallow self))))
-           (declare (type (unsigned-byte 32) k))
-           (check-fail-name (if (or (= k +ty-adt+) (= k +ty-param+)) +r-no-method+ +r-core-method+) node sym))
+         (check-fail-name (if (foreign-type-p self) +r-core-method+ +r-no-method+) node sym)
          0)
         ((> *pm-count* 1) (check-fail-name +r-ambiguous-method+ node sym) 0)
         (t (finish-probe node) (if (= *bad* 0) 1 0))))

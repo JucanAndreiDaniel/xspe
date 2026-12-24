@@ -283,7 +283,9 @@
 %% fn f(x: i32) { match x { ..0 => {} 1.. => {} } }
   ! 1:26: not checked: this literal
 %% fn f(o: Option<u8>) {}
-  ! 1:9: not checked: a name of core or std (they are not in xcc yet) `Option`
+  = typed, not borrow checked
+  f: fn(Option<u8>) -> ()
+    o: Option<u8>
 %% mod m { pub trait Tr { fn m(&self) {} } impl Tr for u8 {} } fn f() { 1u8.m() }
   ! 1:70: not checked: a method that is not in this crate (core is not in xcc yet) `m`
 %% fn f() { let v = [1, 2]; let x = v.len(); }
@@ -311,7 +313,7 @@
 %% fn f() { let v = Vec::new(); }
   ! 1:18: not checked: a name of core or std (they are not in xcc yet) `Vec`
 %% struct S; fn f() { let a = [S, S]; let b = S == S; }
-  ! 1:44: not checked: an operator on these types (it needs core's operator traits)
+  ! 1:44: error E0369: this comparison does not apply to these types
 %% struct P; fn f(a: P, b: P) { a + b; }
   ! 1:30: not checked: an operator on these types (it needs core's operator traits)
 %% trait T { type A; }
@@ -339,7 +341,7 @@
 %% trait T { fn u(); } struct S; impl T for S { fn u() {} } fn f() { <S as T>::u() }
   ! 1:67: not checked: a qualified path <T as Trait>
 %% struct S<T: Copy>(T);
-  ! 1:13: not checked: a name of core or std (they are not in xcc yet) `Copy`
+  = typed, not borrow checked
 %% fn f(x: u64) { match x { 0..=18446744073709551615 => {} } }
   ! 1:26: not checked: a pattern value of more than 63 bits
 %% fn f() { let x = 1e400; }
@@ -364,4 +366,66 @@
   ! 1:24: not checked: an operator on these types (it needs core's operator traits)
 %% fn f() -> impl Sized { 1 }
   ! 1:11: not checked: impl Trait
+%% trait T { fn make() -> Self; } struct S; impl T for S { fn make() -> Self { S } } fn f() -> S { <S>::make(); S::make() }
+  ! 1:97: not checked: a qualified path <T as Trait>
+%% struct S; fn f() { let a = S == S; }
+  ! 1:28: error E0369: this comparison does not apply to these types
+%% struct S; fn f() { let a = [S, S]; let b = [S; 2]; }
+  ! 1:44: error E0277: a trait bound is not satisfied `Copy`
+%% struct S; fn f() { let b = [S; 2]; }
+  ! 1:28: error E0277: a trait bound is not satisfied `Copy`
+%% struct S; impl Copy for S {}
+  ! 1:11: error E0277: a trait bound is not satisfied `Clone`
+%% struct I; struct S(I); impl Clone for S { fn clone(&self) -> S { loop {} } } impl Copy for S {}
+  ! 1:20: error E0204: a field of this type is not Copy `Copy`
+%% struct S; impl Eq for S {}
+  ! 1:11: error E0277: a trait bound is not satisfied `PartialEq`
+%% fn f() -> u8 { let x = Some(1u8)?; x }
+  ! 1:24: error E0277: ? needs an Option or a Result, and a function that returns one
+%% fn f() -> Option<u8> { let x = 1u8?; None }
+  ! 1:32: error E0277: ? needs an Option or a Result, and a function that returns one
+%% struct E; struct F; fn a() -> Result<u8, E> { Err(E) } fn b() -> Result<u8, F> { let x = a()?; Ok(x) }
+  ! 1:90: error E0277: a trait bound is not satisfied `From`
+%% fn a() -> Result<u8, u8> { Ok(1) } fn b() -> Option<u8> { let x = a()?; Some(x) }
+  ! 1:67: error E0277: ? needs an Option or a Result, and a function that returns one
+%% impl Option<u8> { fn z(&self) {} }
+  ! 1:1: error E0116: an inherent impl for a type of another crate
+%% impl Clone for Option<u8> { fn clone(&self) -> Self { None } }
+  ! 1:1: error E0117: a trait of another crate for a type of another crate
+%% impl PartialEq<u8> for u16 { fn eq(&self, _: &u8) -> bool { true } }
+  ! 1:1: error E0117: a trait of another crate for a type of another crate
+%% struct S; impl<T> From<S> for T { fn from(_: S) -> T { loop {} } }
+  ! 1:11: not checked: this impl of a trait of core (its orphan rule)
+%% struct S; impl From<S> for S { fn from(s: S) -> S { s } }
+  ! 1:11: error E0119: conflicting implementations of a trait
+%% struct P; impl PartialEq for P { fn eq(&self, o: &P) -> bool { true } } fn f() -> bool { P == 1 }
+  ! 1:90: error E0308: mismatched types
+%% fn f<T>(a: T, b: T) -> bool { a == b }
+  ! 1:31: error E0369: this comparison does not apply to these types
+%% fn f() { let x = Some(1u8); match x { Some(_) => {} } }
+  ! 1:29: error E0004: non-exhaustive patterns
+%% fn f(x: Option<u8>) { let v: u16 = x.unwrap(); }
+  ! 1:36: error E0308: mismatched types
+%% fn f() { Some(1u8).map(1); }
+  ! 1:10: not checked: a method that is not in this crate (core is not in xcc yet) `map`
+%% fn f() -> Option<u8> { Option::zip(Some(1), Some(2)) }
+  ! 1:24: not checked: a method that is not in this crate (core is not in xcc yet) `zip`
+%% fn f() { let r: Result<u8, u8> = Ok(1); r.unwrap(); }
+  ! 1:41: not checked: a method that is not in this crate (core is not in xcc yet) `unwrap`
+%% fn f(s: &str) { let x = s.len(); }
+  ! 1:25: not checked: a method that is not in this crate (core is not in xcc yet) `len`
+%% fn f(a: [u8; 2]) -> bool { a == a }
+  ! 1:28: not checked: an operator on these types (it needs core's operator traits)
+%% fn f() { let v = Vec::new(); }
+  ! 1:18: not checked: a name of core or std (they are not in xcc yet) `Vec`
+%% use core::fmt::Display;
+  ! 1:16: not checked: a name of core or std (they are not in xcc yet) `fmt`
+%% mod core {}
+  ! 1:1: not checked: a module named core `core`
+%% struct S; impl Clone for S { fn clone(&self) -> S { S } fn clone_from(&mut self, s: &S) {} }
+  ! 1:57: not checked: a method that is not in this crate (core is not in xcc yet) `clone_from`
+%% fn f() { crate::core::mem::replace(&mut 1, 2); }
+  ! 1:10: not checked: a name of core or std (they are not in xcc yet) `core`
+%% struct S; impl Drop for S { fn drop(&mut self) {} }
+  ! 1:16: not checked: a name of core or std (they are not in xcc yet) `Drop`
 [exit 0]
