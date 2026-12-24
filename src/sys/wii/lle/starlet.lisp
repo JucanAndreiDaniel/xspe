@@ -45,28 +45,6 @@
 (defparameter *starlet-unmapped* 0)
 (defparameter *starlet-ppc-was-reset* 0)
 
-(defun starlet-boot0-active-p ()
-  "1 if HW_BOOT0 bit 12 (boot0 disable) is clear, else 0."
-  (if (= (logand sys.gc::*hw-boot0* #x1000) 0) 1 0))
-
-(defun starlet-high-sram-offset (addr)
-  "where the SRAM's mirror at FFFE0000h-FFFFFFFFh has ADDR, from the SRAM's start: bit 5 of HW_SRNPROT changes its two
-   parts over ([MINI] memory.c dma_addr, for the bit set; clear *(unverified)*, see the header); at
-   +STARLET-SRAM-SIZE+ or past it nothing is there"
-  (declare (type u32 addr))
-  (logand (if (/= (logand sys.gc::*hw-srnprot* #x20) 0) (logxor addr #x10000) addr) #x1FFFF))
-
-(defun starlet-high-p (addr)
-  "true if ADDR lies in the SRAM's mirror (or in boot0's ROM over it)"
-  (declare (type u32 addr))
-  (and (>= addr #xFFFE0000) (< (starlet-high-sram-offset addr) +starlet-sram-size+)))
-
-(defun starlet-boot0-p (addr)
-  "true if ADDR reads boot0's ROM now"
-  (declare (type u32 addr))
-  (and (>= addr +starlet-high-base+) (< (- addr +starlet-high-base+) +starlet-boot0-size+)
-       (= (starlet-boot0-active-p) 1)))
-
 (defun starlet-update-irqs ()
   "Drive Starlet ARM926EJ-S IRQ/FIQ lines from (HW_ARMIRQFLAG & HW_ARMIRQMASK/HW_ARMFIQMASK)."
   (setf (arm-irq-line *starlet*)
@@ -77,18 +55,6 @@
         (if (/= (logand sys.gc::*hw-arm-irq-flag* sys.gc::*hw-arm-fiq-mask*) 0)
             1
             0))
-  nil)
-
-(defun starlet-sram-read8 (off)
-  (declare (type u32 off))
-  (if (< off +starlet-sram-size+)
-      (aref *starlet-sram* off)
-      0))
-
-(defun starlet-sram-write8 (off val)
-  (declare (type u32 off) (type u8 val))
-  (when (< off +starlet-sram-size+)
-    (setf (aref *starlet-sram* off) val))
   nil)
 
 (defun starlet-sram-read32 (off)
@@ -162,46 +128,6 @@
           val))
   nil)
 
-;;; ---- SRAM-Capable Hollywood DMA Hooks (NAND / AES / SHA) --------------------------------
-
-;;; BY HAND (#1259): the SRAM and its mirror once more, as the engines' DMA sees them. Wanted: a master on STARLET-PHYS.
-(defun starlet-sram-addr-p (pa)
-  "true if PA points to Starlet internal SRAM (0D400000h-0D417FFFh or its mirror)."
-  (declare (type u32 pa))
-  (or (and (>= pa +starlet-sram-base+) (< pa (+ +starlet-sram-base+ +starlet-sram-size+)))
-      (starlet-high-p pa)))
-(defun starlet-sram-byte (pa)
-  "the byte at PA of the SRAM or its mirror, boot0's ROM where it lies over it"
-  (declare (type u32 pa))
-  (cond ((< pa +starlet-high-base+)
-         (starlet-sram-read8 (if (>= pa #xFFFE0000) (starlet-high-sram-offset pa) (- pa +starlet-sram-base+))))
-        ((starlet-boot0-p pa) (starlet-boot0-read8 (- pa +starlet-high-base+)))
-        (t (starlet-sram-read8 (starlet-high-sram-offset pa)))))
-
-(defun starlet-sram-set-byte (pa val)
-  "write the byte VAL at PA of the SRAM or its mirror; boot0's ROM keeps what it has"
-  (declare (type u32 pa) (type u8 val))
-  (cond ((< pa #xFFFE0000) (starlet-sram-write8 (- pa +starlet-sram-base+) val))
-        ((starlet-boot0-p pa) nil)
-        (t (starlet-sram-write8 (starlet-high-sram-offset pa) val)))
-  nil)
-
-(defun sys.gc::hw-dma-ram-p (pa)
-  "true if PA points to MEM1, MEM2, or Starlet internal SRAM."
-  (declare (type u32 pa))
-  (or (sys.gc::mem1-p pa 8)
-      (sys.gc::mem2-p pa 8)
-      (starlet-sram-addr-p pa)))
-
-(defun sys.gc::hw-dma-read8 (pa)
-  "read 1 byte from MEM1, MEM2, or Starlet internal SRAM for Hollywood DMA engines."
-  (declare (type u32 pa))
-  (if (starlet-sram-addr-p pa) (starlet-sram-byte pa) (sys.gc::gc-read8 pa)))
-(defun sys.gc::hw-dma-write8 (pa val)
-  "write 1 byte VAL to MEM1, MEM2, or Starlet internal SRAM for Hollywood DMA engines."
-  (declare (type u32 pa) (type u8 val))
-  (if (starlet-sram-addr-p pa) (starlet-sram-set-byte pa val) (sys.gc::gc-write8 pa val))
-  nil)
 (defun starlet-mmio-read32 (addr)
   (declare (type u32 addr))
   (sys.gc::hw-read32 (logand addr #xFFFFF)))
@@ -269,6 +195,12 @@
               :sizes (32) :read (starlet-sram-read32 (+ #x10000 off)) :write (starlet-sram-write32 (+ #x10000 off) v))
   (bot32b     #xFFFF0000 #x8000 :when (= (logand sys.gc::*hw-srnprot* #x20) 0)
               :width 8 :value (aref *starlet-sram* (+ #x10000 off))))
+
+;; the Hollywood's engines (the flash, AES, SHA and SD controllers' DMA) on the same bus, a byte at a time: they reach the
+;; memories alone. HW-DMA-RAM-P, -READ8 and -WRITE8 are the hooks of ../ios_crypto.lisp, MEM1 and MEM2 without Starlet
+(defbusmap starlet-dma (:bits 32 :sizes (8) :order :be :there sys.gc::hw-dma-ram-p :for ((sys.gc::hw-dma))
+                        :default (:read (sys.gc::gc-read8 a) :write (sys.gc::gc-write8 a v)))
+  (:lines starlet-phys mem1 mem2 sram-bytes boot0 top32b top64b bot64b bot32b))
 
 (defun starlet-read8 (addr)
   (declare (type u32 addr))
