@@ -67,9 +67,9 @@
           ((= kind +save-flash128+) (logior o (ash bank 16)))
           (t o))))
 
-(defmacro define-save-chip (&key at read erase write store kind size phase cmd id bank dirty)
+(defmacro define-save-chip (&key at read erase write commands store kind size phase cmd id bank dirty)
   "the functions AT (a bus address's place in the store), READ (its byte), ERASE (the chip, or the 4 KiB sector at
-   an address) and WRITE (SRAM's byte, or a flash command's) of a save memory at guest STORE: KIND and SIZE are
+   an address) and WRITE (SRAM's byte, or a flash command's), and the command set COMMANDS of flash's, of a save memory at guest STORE: KIND and SIZE are
    forms, PHASE (the unlock: AAh seen (1), then 55h (2)), CMD (the command waiting for its write), ID, BANK and
    DIRTY (written since the file was) the machine's variables"
   `(progn
@@ -96,6 +96,25 @@
        (setq ,dirty 1)
        nil)
 
+     ;; what the byte after the unlock says (AAh at 5555h, 55h at 2AAAh): A its address, ERASING 1 after an erase's setup
+     (defcommands ,commands :width 8 :with ((a u32) (erasing u8))
+       :doc "flash's commands")
+     (definsn ,commands flash-chip-erase "00010000" (:when (= (logand a #xFFFF) #x5555))
+       (when (= erasing 1) (,erase a 1)))
+     (definsn ,commands flash-sector-erase "00110000" (:doc "at the sector's address")
+       (when (= erasing 1) (,erase a 0)))
+     (definsn ,commands flash-erase-setup "10000000" (:when (= (logand a #xFFFF) #x5555))
+       (setq ,cmd +flash-erase+))
+     (definsn ,commands flash-id-enter "10010000" (:when (= (logand a #xFFFF) #x5555))
+       (setq ,id 1))
+     (definsn ,commands flash-id-exit "11110000" (:when (= (logand a #xFFFF) #x5555))
+       (setq ,id 0))
+     (definsn ,commands flash-program "10100000" (:when (= (logand a #xFFFF) #x5555))
+       (setq ,cmd +flash-program+))
+     (definsn ,commands flash-bank-switch "10110000" (:when (= (logand a #xFFFF) #x5555))
+       (setq ,cmd +flash-bank+))
+     (define-commands ,commands :run ,commands)
+
      (defun ,write (a v)
        (declare (type u32 a) (type u8 v))
        (if (or (= ,kind +save-none+) (= ,kind +save-sram+))
@@ -115,19 +134,9 @@
                     (setq ,cmd +flash-none+ ,phase 0))
                    ((and (= o #x5555) (= v #xAA) (= ,phase 0)) (setq ,phase 1))
                    ((and (= o #x2AAA) (= v #x55) (= ,phase 1)) (setq ,phase 2))
-                   ((and (= ,phase 2) (= v #x30))
-                    (when (= ,cmd +flash-erase+) (,erase a 0))
-                    (setq ,cmd +flash-none+ ,phase 0))
-                   ((and (= ,phase 2) (= o #x5555))
-                    (let ((erase (= ,cmd +flash-erase+)))
+                   ((= ,phase 2)
+                    (let ((erasing (if (= ,cmd +flash-erase+) 1 0)))
                       (setq ,cmd +flash-none+ ,phase 0)
-                      (case v
-                        (#x10 (when erase (,erase a 1)))
-                        (#x80 (setq ,cmd +flash-erase+))
-                        (#x90 (setq ,id 1))
-                        (#xF0 (setq ,id 0))
-                        (#xA0 (setq ,cmd +flash-program+))
-                        (#xB0 (setq ,cmd +flash-bank+))
-                        (t nil))))
+                      (,commands a erasing v)))
                    (t (setq ,cmd +flash-none+ ,phase 0)))))
        nil)))

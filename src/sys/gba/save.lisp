@@ -57,7 +57,7 @@
     (4 #x200) (5 #x2000) (t (save-chip-bytes *save-kind*))))
 
 ;; SAVE-READ and SAVE-WRITE: the byte at A (0E000000h-0FFFFFFFh)
-(define-save-chip :at save-at :read save-read :erase flash-erase :write save-write :store +save-base+
+(define-save-chip :at save-at :read save-read :erase flash-erase :write save-write :commands flash-command :store +save-base+
                   :kind *save-kind* :size (save-size) :phase *flash-phase* :cmd *flash-cmd* :id *flash-id*
                   :bank *flash-bank* :dirty *save-dirty*)
 
@@ -75,6 +75,7 @@
   (when (and (>= block #x40) (= *save-kind* +save-eeprom+)) (setq *save-kind* +save-eeprom8k+))
   nil)
 
+;;; BY HAND (#4506): a request's block number, data and closing bit, told apart by how many halfwords the transfer has left. Wanted: the items that follow a command, counted by what the caller says.
 (defun eeprom-write (v left)
   "a bit of a request (V's bit 0), LEFT the halfwords of its transfer left counting this one"
   (declare (type u32 v left))

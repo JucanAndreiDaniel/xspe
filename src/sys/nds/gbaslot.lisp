@@ -83,7 +83,7 @@
       0
       (save-chip-bytes (gbasave-kind))))
 
-(define-save-chip :at gbasave-at :read gbasave-chip-read :erase gbasave-erase :write gbasave-chip-write
+(define-save-chip :at gbasave-at :read gbasave-chip-read :erase gbasave-erase :write gbasave-chip-write :commands gbaslot-flash-command
                   :store +gbasave-store+ :kind (gbasave-kind) :size (gbasave-bytes) :phase *gbaflash-phase*
                   :cmd *gbaflash-cmd* :id *gbaflash-id* :bank *gbaflash-bank* :dirty *gbasave-dirty*)
 
