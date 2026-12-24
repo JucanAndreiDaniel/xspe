@@ -59,6 +59,9 @@
     (declare (type u64 pa))
     (if (= pa +ppc64-fault+) +no-pa+ pa)))
 
+;;; BY HAND (#1259): the CPU's accesses, each through the MMU and then on HW-REAL's map. Wanted: :translate of DEFBUSMAP
+;;; for an address of 64 bits, told whether it is a load or a store, with an access that crosses a page translated once
+;;; for each page and made only if both answer.
 (defun bus-read-cross (a sz)
   "big-endian read of SZ (2, 4, 8) bytes at EA A that crosses a 4 KiB page boundary; translates both pages"
   (declare (type u64 a) (type u32 sz))

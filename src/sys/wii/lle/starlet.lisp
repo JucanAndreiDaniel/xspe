@@ -202,6 +202,8 @@
                         :default (:read (sys.gc::gc-read8 a) :write (sys.gc::gc-write8 a v)))
   (:lines starlet-phys mem1 mem2 sram-bytes boot0 top32b top64b bot64b bot32b))
 
+;;; BY HAND (#1259): Starlet's own accesses, each through its MMU and then on STARLET-PHYS. Wanted: :translate of
+;;; DEFBUSMAP that knows a fetch from a load: a fetch that misses reads a NOP of its width, a load 0.
 (defun starlet-read8 (addr)
   (declare (type u32 addr))
   (let ((pa (starlet-mmu-translate *starlet* addr 0)))
