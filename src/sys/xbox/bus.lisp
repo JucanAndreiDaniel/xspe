@@ -1,14 +1,12 @@
 ;;;; bus.lisp - the Xbox's bus: RAM, the NV2A's register blocks, the APU's, by address.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#1259): this machine's bus, its regions tested in code. Wanted: DEFBUSMAP.
 ;;;;
 ;;;; The machine owns the bus (the contract of src/isa/nv2a/README.md): an
 ;;;; access of the CPU at an address goes to RAM (either view, params.lisp),
 ;;;; to the NV2A's MMIO BAR at FD000000h (16 MiB), to the APU's at FE800000h,
 ;;;; or to nothing.
 ;;;;
-;;;;   (bus-read a size) -> the value     SIZE 1, 2 or 4 bytes, little-endian
-;;;;   (bus-write a size v)
+;;;;   (i386-bus-read8 a) .. (i386-bus-write64 a v)    little-endian, from the table below (XBOX-BUS)
 ;;;;
 ;;;; The NV2A is *GPU* (src/isa/nv2a, package ISA.NV2A). Its reads and writes
 ;;;; of RAM are physical addresses (the hooks NV2A-RAM-READ32 and -WRITE32,
@@ -29,9 +27,8 @@
 ;;;;
 ;;;; The IA-32 guest reaches the bus through src/isa/i386/bus.lisp (the
 ;;;; i386-bus switch, which machine.cmake sets): the CPU's fetches, loads
-;;;; and stores are I386-BUS-READ8 .. I386-BUS-WRITE64, defined again at
-;;;; the end of this file with BUS-READ and BUS-WRITE (an access of 8 bytes
-;;;; is two of 4, low first).
+;;;; and stores are I386-BUS-READ8 .. I386-BUS-WRITE64, made by the table
+;;;; at the end of this file (an access of 8 bytes is two of 4, low first).
 
 (in-package :sys.xbox)
 
@@ -145,24 +142,6 @@
     (say 1 "apu: a write at " (hex off 5) " of the APU, which is not described: writes are dropped (counted)"))
   nil)
 
-(defun bus-read (a size)
-  "the SIZE bytes (1, 2 or 4) at guest address A, little-endian"
-  (declare (type u32 a size))
-  (cond ((or (< a +ram-size+) (and (>= a +ram-mirror+) (< a (+ +ram-mirror+ +ram-size+))))
-         (case size (1 (rd8 a)) (2 (rd16 a)) (otherwise (rd32 a))))
-        ((and (>= a +nv2a-base+) (< a (+ +nv2a-base+ +nv2a-size+))) (gpu-mmio-read (- a +nv2a-base+) size))
-        ((and (>= a +apu-base+) (< a (+ +apu-base+ +apu-size+))) (apu-read (- a +apu-base+)))
-        (t (bus-none a 0) 0)))
-
-(defun bus-write (a size v)
-  (declare (type u32 a size v))
-  (cond ((or (< a +ram-size+) (and (>= a +ram-mirror+) (< a (+ +ram-mirror+ +ram-size+))))
-         (case size (1 (wr8 a v)) (2 (wr16 a v)) (otherwise (wr32 a v))))
-        ((and (>= a +nv2a-base+) (< a (+ +nv2a-base+ +nv2a-size+))) (gpu-mmio-write (- a +nv2a-base+) size v))
-        ((and (>= a +apu-base+) (< a (+ +apu-base+ +apu-size+))) (apu-write (- a +apu-base+) v))
-        (t (bus-none a 1)))
-  nil)
-
 (defun bus-say-summary ()
   (let ((g *gpu*))
     (say 0 "run: NV2A push buffer words " (udec (isa.nv2a:nv2a-words g)) ", methods " (udec (isa.nv2a:nv2a-methods g))
@@ -174,17 +153,12 @@
          (udec *bus-none*)))
   nil)
 
-;; the IA-32 guest's accesses (src/isa/i386/bus.lisp): this machine's map
-(defun i386-bus-read8 (a) (declare (type u32 a)) (bus-read a 1))
-(defun i386-bus-read16 (a) (declare (type u32 a)) (bus-read a 2))
-(defun i386-bus-read32 (a) (declare (type u32 a)) (bus-read a 4))
-(defun i386-bus-read64 (a)
-  (declare (type u32 a))
-  (logior (bus-read a 4) (ash (bus-read (wrap 32 (+ a 4)) 4) 32)))
-(defun i386-bus-write8 (a v) (declare (type u32 a) (type u8 v)) (bus-write a 1 v))
-(defun i386-bus-write16 (a v) (declare (type u32 a) (type u16 v)) (bus-write a 2 v))
-(defun i386-bus-write32 (a v) (declare (type u32 a) (type u32 v)) (bus-write a 4 v))
-(defun i386-bus-write64 (a v)
-  (declare (type u32 a) (type u64 v))
-  (bus-write a 4 (wrap 32 v))
-  (bus-write (wrap 32 (+ a 4)) 4 (bit-field v 32 32)))
+;; the IA-32 guest's accesses (src/isa/x86/ia32/bus.lisp): this machine's map, RAM in both its views
+;; (params.lisp) and the two register blocks
+(defbusmap xbox-bus (:bits 32 :sizes (8 16 32) :order :le :aligned t
+                     :default (:read (progn (bus-none a 0) 0) :write (bus-none a 1))
+                     :for ((isa.i386::i386-bus :width 32 :sizes (8 16 32 64))))
+  (ram        #x00000000 #x4000000 :ram 0)
+  (ram-mirror #x80000000 #x4000000 :ram +ram-mirror+)
+  (nv2a       #xFD000000 #x1000000 :read gpu-mmio-read :write gpu-mmio-write)
+  (apu        #xFE800000 #x0080000 :read (apu-read off) :write (apu-write off v)))

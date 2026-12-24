@@ -37,39 +37,60 @@
   (setq *gpio-reads* 0 *gpio-writes* 0 *port-refused* 0)
   nil)
 
-(defun port-gpio-p (port w)
-  "the access of W bits at PORT is within the GPIO registers"
-  (declare (type u32 port) (type u8 w))
-  (and (>= port +gpio-port+) (<= (+ port (floor w 8)) (+ +gpio-port+ +gpio-count+))))
+;; the GPIO registers' bytes: one access counts once, whatever its size
+(defun gpio-read (off bytes)
+  (declare (type u32 off bytes))
+  (let ((v 0))
+    (declare (type u32 v))
+    (setq *gpio-reads* (+ *gpio-reads* 1))
+    (dotimes (i bytes) (setq v (logior v (ash (aref *gpio* (+ off i)) (* 8 i)))))
+    v))
 
-(defun port-refuse (port w write)
-  (declare (type u32 port) (type u8 w write))
+(defun gpio-write (off bytes v)
+  (declare (type u32 off bytes v))
+  (setq *gpio-writes* (+ *gpio-writes* 1))
+  (dotimes (i bytes)
+    (setf (aref *gpio* (+ off i)) (ldb (byte 8 (* 8 i)) v)))
+  nil)
+
+(defun port-refuse (port bytes write)
+  (declare (type u32 port bytes) (type u8 write))
   (setq *port-refused* (+ *port-refused* 1))
   (when (or (= *port-refused* 1) (>= *fmt-verbose* 2))
     (if (= write 1) (say-on 1 "port: OUT") (say-on 1 "port: IN"))
-    (say 1 " at " (hex port 4) " (" (udec w) " bits) reaches no port described: reads give 0, writes are dropped;"
+    (say 1 " at " (hex port 4) " (" (udec (* 8 bytes)) " bits) reaches no port described: reads give 0, writes are dropped;"
          " the instruction at " (hex (i386-eip (cpu)) 8) ", thread " (udec *cur*)))
   nil)
+
+(defun port-refuse-read (port bytes)
+  (declare (type u32 port bytes))
+  (port-refuse port bytes 0)
+  0)
+
+;; the port space. An access is the GPIO's only when all of it lies in the 26 registers, so each size has its own
+;; line (:aligned: the first byte alone decides)
+;; the lines are +gpio-port+ and +gpio-count+ (less the last 1 or 3 ports for 16 and 32 bits), written as numbers
+(defbusmap xbox-io (:order :le :bits 32 :sizes (8 16 32) :aligned t :peek ()
+                    :default (:read (port-refuse-read a bytes) :write (port-refuse a bytes 1)))
+  (gpio8  #x80C0 26                  :sizes (8)  :read gpio-read :write gpio-write)
+  (gpio16 #x80C0 25                  :sizes (16) :read gpio-read :write gpio-write)
+  (gpio32 #x80C0 23                  :sizes (32) :read gpio-read :write gpio-write))
 
 (defun port-read (port w)
   "W bits at PORT"
   (declare (type u32 port) (type u8 w))
-  (if (port-gpio-p port w)
-      (let ((v 0))
-        (declare (type u32 v))
-        (setq *gpio-reads* (+ *gpio-reads* 1))
-        (dotimes (i (floor w 8)) (setq v (logior v (ash (aref *gpio* (+ (- port +gpio-port+) i)) (* 8 i)))))
-        v)
-      (progn (port-refuse port w 0) 0)))
+  (case w
+    (8 (xbox-io-read8 port))
+    (16 (xbox-io-read16 port))
+    (t (xbox-io-read32 port))))
 
 (defun port-write (port w v)
   "W bits V at PORT"
   (declare (type u32 port v) (type u8 w))
-  (if (port-gpio-p port w)
-      (progn (setq *gpio-writes* (+ *gpio-writes* 1))
-             (dotimes (i (floor w 8))
-               (setf (aref *gpio* (+ (- port +gpio-port+) i)) (ldb (byte 8 (* 8 i)) v))))
-      (port-refuse port w 1))
+  (case w
+    (8 (xbox-io-write8 port (logand v #xFF)))
+    (16 (xbox-io-write16 port (logand v #xFFFF)))
+    (t (xbox-io-write32 port v)))
   nil)
 
 (defun ports-say-summary ()
