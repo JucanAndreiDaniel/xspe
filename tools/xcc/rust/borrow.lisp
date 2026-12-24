@@ -182,10 +182,11 @@
         (cond ((= rv +rv-ref+)
                (let ((l (aref *st-e* s)))
                  (declare (type (unsigned-byte 32) l))
-                 ;; a two-phase borrow starts as a read
+                 ;; a two-phase borrow starts as a read; pass 0 for self so a loan
+                 ;; still alive from an earlier loop iteration conflicts with itself
                  (if (and (= mut 1) (or (= l 0) (= (aref *ln-act* l) 0)))
-                     (access s p 1 +ac-mut+ l)
-                     (access s p 1 +ac-shared+ l))))
+                     (access s p 1 +ac-mut+ 0)
+                     (access s p 1 +ac-shared+ 0))))
               ((= rv +rv-raw+) (access s p 1 (if (= mut 1) +ac-mut+ +ac-shared+) 0))
               ((= rv +rv-next+) (access s p 1 (if (= mut 1) +ac-mut+ +ac-copy+) 0))
               ((= rv +rv-discr+) (access s p 0 +ac-copy+ 0))

@@ -256,3 +256,10 @@
 (check "fn f<'a,'b>(x:&'a mut &'b mut u8)->&'a mut u8{ &mut **x }")
 (check "fn f<'a,'b>(x:&'a &'b mut u8)->&'b u8{ &**x }")
 (check "fn f<'a,'b>(x:&'a mut &'b u8)->&'b u8{ &**x }")
+
+;;; ---- loop borrows that meet their own loan from an earlier turn
+(check "fn f(mut x: i32) { let mut a = [None, None]; let mut i = 0; while i < 2 { a[i] = Some(&mut x); i += 1; } }")
+(check "fn f(mut x: i32) { let mut z = 0; let mut p = &mut z; for i in 0..3 { let q = &mut x; *p = 1; p = q; } }")
+(check "fn g<'a>(v: &mut Option<&'a mut i32>, r: &'a mut i32) { *v = Some(r); } fn f(mut x: i32) { let mut v = None; for i in 0..2 { g(&mut v, &mut x); } }")
+(check "struct S(i32); impl S { fn m(&mut self) -> &mut i32 { &mut self.0 } } fn f(mut s: S) { let mut z = 0; let mut v = &mut z; for i in 0..2 { let n = s.m(); *v = 1; v = n; } }")
+(check "fn f(mut x: i32) { for i in 0..3 { let q = &mut x; *q += 1; } }")
