@@ -210,9 +210,9 @@
   ;; 5. ADPCM-A's accumulator has 12 bits and wraps ([MAME] 3rdparty/ymfm/src/ymfm_adpcm.cpp:204-207): six of the
   ;;    largest nibble add 30, 69, 165, 391, 926 and 2186
   (ym2610-reset)
-  (dotimes (i 5) (opnb-adpcma-decode 0 7))
+  (dotimes (i 5) (adpcm-decode opnb-a 7 (aref *opnb-aa-acc* 0) (aref *opnb-aa-step* 0)))
   (chk "aa-acc-5" (aref *opnb-aa-acc* 0) 1581)
-  (opnb-adpcma-decode 0 7)
+  (adpcm-decode opnb-a 7 (aref *opnb-aa-acc* 0) (aref *opnb-aa-step* 0))
   (chk "aa-acc-wraps" (aref *opnb-aa-acc* 0) -329)      ; 3767 - 4096
 
   ;; 6. detune and key code ([MAME] 3rdparty/ymfm/src/ymfm_opn.cpp:299-350, ymfm_fm.ipp:179-197): F-number 26Ah
