@@ -445,7 +445,7 @@
           (let* ((hdr (mem-read 8 (+ grp 4 u))) (ch (if stereo (logand u 1) 0))
                  (p1 (aref *xa-prev* (* 2 ch))) (p2 (aref *xa-prev* (+ 1 (* 2 ch)))))
             (declare (type s32 p1 p2))
-            (with-adpcm (spu hdr (logand (ash hdr -4) 3)) (p1 p2)
+            (with-adpcm (xa hdr (logand (ash hdr -4) 3)) (p1 p2)
               (dotimes (i 28)
                 (let ((x (if bits8
                              (adpcm-next (mem-read 8 (+ grp 16 u (* 4 i))) 8)

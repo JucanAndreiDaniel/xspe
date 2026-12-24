@@ -52,12 +52,12 @@
   DEFADPCM K: it needs :sample LOW HIGH
 (let ((p 0) (q 0)) (with-adpcm (ima 0 0) (p q) (adpcm-next 1)))
   the kind of ADPCM IMA has no :FILTERS
-(let ((p 0)) (with-adpcm (spu 0 0) (p) (adpcm-next 1)))
-  WITH-ADPCM SPU: the kind has 2 weights a filter, here are 0 and the samples (P)
+(let ((p 0)) (with-adpcm (xa 0 0) (p) (adpcm-next 1)))
+  WITH-ADPCM XA: the kind has 2 weights a filter, here are 0 and the samples (P)
 (let ((p 0) (q 0)) (with-adpcm (dsp 0 0) (p q) (adpcm-next 1)))
   WITH-ADPCM DSP: the kind has 2 weights a filter, here are 0 and the samples (P Q)
-(let ((v 0) (i 0)) (adpcm-decode spu 1 v i))
-  the kind of ADPCM SPU has no :DELTA
+(let ((v 0) (i 0)) (adpcm-decode xa 1 v i))
+  the kind of ADPCM XA has no :DELTA
 (adpcm-last dsp)
   the kind of ADPCM DSP has no :STEPS
 (let ((v 0) (i 0)) (adpcm-decode nobody 1 v i))

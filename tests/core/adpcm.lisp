@@ -71,20 +71,20 @@
            (dotimes (k 14) (adpcm-next (bits 8)) (setq h (logand (+ (* h 31) (logand p #xFFFF)) #xFFFFFFFF))))))
      h))
 
-(check "SPU: the code at the top of 16 bits, 12 ranges down" (list (block-of spu 0 0 (0 0) (7 8)) (block-of spu 12 0 (0 0) (7 8)))
+(check "SPU: the code at the top of 16 bits, 12 ranges down" (list (block-of xa 0 0 (0 0) (7 8)) (block-of xa 12 0 (0 0) (7 8)))
        '(((28672 -32768) -32768 28672) ((7 -8) -8 7)))
-(check "SPU: ranges 13 to 15 are 9" (list (block-of spu 13 0 (0 0) (7)) (block-of spu 15 0 (0 0) (7))) '(((56) 56 0) ((56) 56 0)))
-(check "SPU: bits above the code's and the range's say nothing" (block-of spu #x5C 0 (0 0) (#xF7)) '((7) 7 0))
+(check "SPU: ranges 13 to 15 are 9" (list (block-of xa 13 0 (0 0) (7)) (block-of xa 15 0 (0 0) (7))) '(((56) 56 0) ((56) 56 0)))
+(check "SPU: bits above the code's and the range's say nothing" (block-of xa #x5C 0 (0 0) (#xF7)) '((7) 7 0))
 ;; 64 * 60 = 3840, + 32, / 64 = 60.5; -3840 + 32 = -3808, / 64 = -59.5
-(check "SPU: filter 1, rounded" (list (block-of spu 12 1 (64 0) (0)) (block-of spu 12 1 (-64 0) (0))) '(((60) 60 64) ((-60) -60 -64)))
+(check "SPU: filter 1, rounded" (list (block-of xa 12 1 (64 0) (0)) (block-of xa 12 1 (-64 0) (0))) '(((60) 60 64) ((-60) -60 -64)))
 ;; 100 * 115 - 50 * 52 = 8900, + 32, / 64 = 139; then 1 + (139 * 115 - 100 * 52 + 32) / 64 = 1 + 169
-(check "SPU: filter 2, two samples back" (block-of spu 12 2 (100 50) (0 1)) '((139 170) 170 139))
-(check "SPU: filters 5 to 7 are 4" (list (block-of spu 12 4 (1000 10) (0)) (block-of spu 12 7 (1000 10) (0)))
+(check "SPU: filter 2, two samples back" (block-of xa 12 2 (100 50) (0 1)) '((139 170) 170 139))
+(check "SPU: filters 5 to 7 are 4" (list (block-of xa 12 4 (1000 10) (0)) (block-of xa 12 7 (1000 10) (0)))
        '(((1897) 1897 1000) ((1897) 1897 1000)))
-(check "SPU: held at both ends" (list (block-of spu 0 4 (32767 0) (7)) (block-of spu 0 4 (-32768 0) (8)))
+(check "SPU: held at both ends" (list (block-of xa 0 4 (32767 0) (7)) (block-of xa 0 4 (-32768 0) (8)))
        '(((32767) 32767 32767) ((-32768) -32768 -32768)))
 ;; -127 * 256 = -32512; 9 ranges down it is -63.5
-(check "XA: codes of 8 bits, rounded down" (list (block-of spu 0 0 (0 0) (#x81) 8) (block-of spu 9 0 (0 0) (#x81) 8))
+(check "XA: codes of 8 bits, rounded down" (list (block-of xa 0 0 (0 0) (#x81) 8) (block-of xa 9 0 (0 0) (#x81) 8))
        '(((-32512) -32512 0) ((-64) -64 0)))
 (check "DSP: the code times 2^range, and the block's weights" (block-of dsp 3 (2048 0) (100 7) (1 15)) '((108 100) 100 108))
 ;; 2^31 + 1024, / 2048: past 32 bits before it is divided
@@ -94,5 +94,5 @@
 ;; the code 1 leaves 1/2 at 13 ranges down, and the last sample's half is the other
 (check "a fraction counts in the sum" (list (block-of fine 13 1 (1 0 0) (1)) (block-of fine 13 0 (1 0 0) (1))) '(((1) 1 1 0) ((0) 0 1 0)))
 (check "three samples back, past 16 bits, held" (block-of fine 0 1 (90000 30000 10000) (0 7)) '((65000 100000) 100000 65000 90000))
-(check "28000 samples, SPU" (long-blocks spu (bits 3)) 632788894)
+(check "28000 samples, SPU" (long-blocks xa (bits 3)) 632788894)
 (check "28000 samples, DSP" (long-blocks dsp ((- (bits 16) 32768) (- (bits 16) 32768))) 2657194750)

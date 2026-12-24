@@ -80,7 +80,7 @@
     (declare (type s32 p1 p2))
     (setf (aref (spuv-flags b) v) (aref blk 1))
     (dotimes (k 3) (setf (aref buf (+ o k)) (aref buf (+ o 28 k))))
-    (with-adpcm (spu hdr (logand (ash hdr -4) 7)) (p1 p2)
+    (with-adpcm (xa hdr (logand (ash hdr -4) 7)) (p1 p2)
       (dotimes (i 28)
         (let ((byte (aref blk (+ 2 (ash i -1)))))
           (setf (aref buf (+ o 3 i)) (adpcm-next (if (logbitp 0 i) (ash byte -4) byte))))))

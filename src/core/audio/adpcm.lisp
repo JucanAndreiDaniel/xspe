@@ -226,9 +226,9 @@
   (:delta :parts)
   (:sample -32767 32767))
 
-;; the PlayStation sound chips' and the CD-ROM XA's [PSXSPX "SPU ADPCM Samples", "CDROM XA Audio ADPCM Compression"]: XA's
+;; the CD-ROM XA's, and the PlayStation sound chips' [PSXSPX "SPU ADPCM Samples", "CDROM XA Audio ADPCM Compression"]: XA's
 ;; blocks have the first four filters, and 5 to 7 of a SPU's block are filter 4
-(defadpcm spu
+(defadpcm xa
   (:filters 6 (0 0) (60 0) (115 -52) (98 -55) (122 -60))
   (:round 32)
   (:range :down 12 9)
