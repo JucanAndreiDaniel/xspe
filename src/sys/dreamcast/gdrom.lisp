@@ -349,155 +349,72 @@
         (holly-raise-nrm +ist-gdrom-dma+))
       nil))
 
-(defun gdrom-read32 (pa)
-  "Read a 32-bit value from GD-ROM registers at physical address PA."
-  (declare (type u32 pa))
-  (let ((reg (logand pa #xFF)))
-    (declare (type u32 reg))
-    (cond
-      ;; Status register at offset #x18
-      ((= reg #x18)
-       *gd-status*)
-
-      ;; Data port at offset #x80 - pop 16-bit LE word from PIO buffer
-      ((= reg #x80)
-       (let* ((pos *gd-pio-pos*)
-              (lo-byte (if (< pos 2048) (aref *gd-pio-buf* pos) 0))
-              (hi-byte (if (and (< (+ pos 1) *gd-pio-len*) (< (+ pos 1) 2048))
-                           (aref *gd-pio-buf* (+ pos 1))
-                           0)))
-         (declare (type u32 pos) (type u8 lo-byte hi-byte))
-         ;; Advance position by 2
-         (setf *gd-pio-pos* (+ pos 2))
-         ;; If we've consumed all data, signal completion
-         (if (>= *gd-pio-pos* *gd-pio-len*)
-             (progn
-               (setf *gd-status* #x50)
-               (setf *gd-ireason* 3)
-               (holly-raise-ext +ist-ext-gdrom+)))
-         ;; Return 16-bit LE word
-         (logior lo-byte (ash hi-byte 8))))
-
-      ;; Error register at #x84
-      ((= reg #x84)
-       *gd-error*)
-
-      ;; Interrupt reason at #x88
-      ((= reg #x88)
-       *gd-ireason*)
-
-      ;; Sector number at #x8C
-      ((= reg #x8C)
-       *gd-sectnum*)
-
-      ;; BYCTL low byte at #x90
-      ((= reg #x90)
-       (logand *gd-byctl* #xFF))
-
-      ;; BYCTL high byte at #x94
-      ((= reg #x94)
-       (logand (ash *gd-byctl* -8) #xFF))
-
-      ;; Drive selector at #x98
-      ((= reg #x98)
-       *gd-drvsel*)
-
-      ;; Command/status read at #x9C - clear interrupt and return status
-      ((= reg #x9C)
-       (progn
-         (holly-clear-ext +ist-ext-gdrom+)
-         *gd-status*))
-
-      ;; Default: return 0
-      (t 0))))
-
 ;;; ---------------------------------------------------------------------------
-;;; gdrom-write32 - handle 32-bit writes to GD-ROM register space
+;;; The registers: the ATA task file at 005F7000h, 256 bytes
 ;;; ---------------------------------------------------------------------------
 
-(defun gdrom-write32 (pa v)
-  "Write a 32-bit value V to GD-ROM registers at physical address PA."
-  (declare (type u32 pa v))
-  (let ((reg (logand pa #xFF)))
-    (declare (type u32 reg))
-    (cond
-      ;; Device control at offset #x18 - bit 2 = SRST
-      ((= reg #x18)
-       (if (logbitp 2 v)
-           (gdrom-reset))
-       nil)
+(defun gd-data-read ()
+  "the next 16-bit little-endian word of the PIO buffer; the last one ends the transfer"
+  (let* ((pos *gd-pio-pos*)
+         (lo-byte (if (< pos 2048) (aref *gd-pio-buf* pos) 0))
+         (hi-byte (if (and (< (+ pos 1) *gd-pio-len*) (< (+ pos 1) 2048))
+                      (aref *gd-pio-buf* (+ pos 1))
+                      0)))
+    (declare (type u32 pos) (type u8 lo-byte hi-byte))
+    (setf *gd-pio-pos* (+ pos 2))
+    (when (>= *gd-pio-pos* *gd-pio-len*)
+      (setf *gd-status* #x50)
+      (setf *gd-ireason* 3)
+      (holly-raise-ext +ist-ext-gdrom+))
+    (logior lo-byte (ash hi-byte 8))))
 
-      ;; Data port write at #x80 - assemble SPI packet words
-      ((= reg #x80)
-       (if (= *gd-wait-pkt* 1)
-           (let ((pos *gd-pkt-pos*))
-             ;; Store 16-bit LE word into packet array
-             (setf (aref *gd-pkt* pos) (logand v #xFFFF))
-             ;; Increment packet position
-             (setf *gd-pkt-pos* (+ pos 1))
-             ;; When all 6 words received, execute the SPI command
-             (if (= *gd-pkt-pos* 6)
-                 (progn
-                   (setf *gd-wait-pkt* 0)
-                   (gdrom-exec-spi))))
-           nil)
-       nil)
+(defun gd-data-write (v)
+  "a 16-bit word of an SPI packet; the sixth runs the command"
+  (declare (type u32 v))
+  (when (= *gd-wait-pkt* 1)
+    (let ((pos *gd-pkt-pos*))
+      (setf (aref *gd-pkt* pos) (logand v #xFFFF))
+      (setf *gd-pkt-pos* (+ pos 1))
+      (when (= *gd-pkt-pos* 6)
+        (setf *gd-wait-pkt* 0)
+        (gdrom-exec-spi))))
+  nil)
 
-      ;; Features register at #x84
-      ((= reg #x84)
-       (setf *gd-features* (logand v #xFF))
-       nil)
+(defun gd-command (cmd)
+  "an ATA command written to GD_COMMAND"
+  (declare (type u32 cmd))
+  (cond
+    ;; PACKET (A0h): the SPI packet's words come next; DRDY | DSC | DRQ = 58h, CoD 1 IO 0
+    ((= cmd #xA0)
+     (setf *gd-wait-pkt* 1)
+     (setf *gd-pkt-pos* 0)
+     (setf *gd-status* #x58)
+     (setf *gd-ireason* 1))
+    ;; IDENTIFY_PACKET_DEVICE (08h), PACKET (EFh), STANDBY IMMEDIATE (ECh)
+    ((or (= cmd #x08) (= cmd #xEF) (= cmd #xEC))
+     (setf *gd-status* #x50)
+     (setf *gd-ireason* 3)
+     (holly-raise-ext +ist-ext-gdrom+))
+    (t
+     (setf *gd-status* #x50)
+     (holly-raise-ext +ist-ext-gdrom+)))
+  nil)
 
-      ;; Sector count at #x88
-      ((= reg #x88)
-       (setf *gd-sectcnt* (logand v #xFF))
-       nil)
+(defdevice gdrom :size #x100 :aligned t)
+(defdevreg gdrom alt-status    #x18 :access :ro :read *gd-status*)
+(defdevreg gdrom devctl        #x18 :access :wo :write ((when (logbitp 2 v) (gdrom-reset))))   ; bit 2: SRST
+(defdevreg gdrom data-in       #x80 :access :ro :read (gd-data-read) :read-acts t)
+(defdevreg gdrom data-out      #x80 :access :wo :write ((gd-data-write v)))
+(defdevreg gdrom error         #x84 :access :ro :read *gd-error*)
+(defdevreg gdrom features      #x84 :access :wo :place *gd-features* :keep #xFF)
+(defdevreg gdrom ireason       #x88 :access :ro :read *gd-ireason*)
+(defdevreg gdrom sector-count  #x88 :access :wo :place *gd-sectcnt* :keep #xFF)
+(defdevreg gdrom sector-number #x8C :place *gd-sectnum* :keep #xFF)
+(defdevreg gdrom byctl-lo      #x90 :place (ldb (byte 8 0) *gd-byctl*) :keep #xFF)
+(defdevreg gdrom byctl-hi      #x94 :place (ldb (byte 8 8) *gd-byctl*) :keep #xFF)
+(defdevreg gdrom drive-select  #x98 :place *gd-drvsel* :keep #xFF)
+;; a read of the status clears the interrupt
+(defdevreg gdrom status        #x9C :access :ro :read (progn (holly-clear-ext +ist-ext-gdrom+) *gd-status*) :read-acts t)
+(defdevreg gdrom command       #x9C :access :wo :write ((gd-command (logand v #xFF))))
+(define-device-access gdrom :read gdrom-read32 :write gdrom-write32)
 
-      ;; Sector number at #x8C
-      ((= reg #x8C)
-       (setf *gd-sectnum* (logand v #xFF))
-       nil)
-
-      ;; BYCTL low byte at #x90
-      ((= reg #x90)
-       (setf *gd-byctl* (logior (logand *gd-byctl* #xFF00) (logand v #xFF)))
-       nil)
-
-      ;; BYCTL high byte at #x94
-      ((= reg #x94)
-       (setf *gd-byctl* (logior (logand *gd-byctl* #x00FF)
-                                (ash (logand v #xFF) 8)))
-       nil)
-
-      ;; Drive selector at #x98
-      ((= reg #x98)
-       (setf *gd-drvsel* (logand v #xFF))
-       nil)
-
-      ;; GD_COMMAND at #x9C - issue ATA-like commands
-      ((= reg #x9C)
-       (let ((cmd (logand v #xFF)))
-         (cond
-           ;; PACKET command (#xA0): begin SPI packet assembly
-           ((= cmd #xA0)
-            (setf *gd-wait-pkt* 1)
-            (setf *gd-pkt-pos* 0)
-            ;; DRDY | DSC | DRQ = #x58
-            (setf *gd-status* #x58)
-            ;; CoD=1, IO=0 -> ireason = 1
-            (setf *gd-ireason* 1))
-
-           ;; IDENTIFY_PACKET_DEVICE (#x08), PACKET (#xEF), STANDBY IMMEDIATE (#xEC)
-           ((or (= cmd #x08) (= cmd #xEF) (= cmd #xEC))
-            (setf *gd-status* #x50)
-            (setf *gd-ireason* 3)
-            (holly-raise-ext +ist-ext-gdrom+))
-
-           ;; Unknown command
-           (t
-            (setf *gd-status* #x50)
-            (holly-raise-ext +ist-ext-gdrom+))))
-       nil)
-
-      ;; Default: ignore write
-      (t nil))))

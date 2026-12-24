@@ -1,6 +1,5 @@
 ;;;; aica.lisp - Dreamcast AICA sound processor (64 channels PCM/ADPCM, LPF, 128-step DSP, timers, RTC, ARM7DI, core:audio).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 
 (in-package :sys.dreamcast)
 
@@ -74,29 +73,89 @@
 (defparameter *aica-dsp-mdec* 0)
 (defparameter *aica-dsp-active* 0)
 
-;;; Common registers
-(declaim (type u32 *aica-mvol* *aica-scieb* *aica-scipd* *aica-mcieb* *aica-mcipd*
-                   *aica-scilv0* *aica-scilv1* *aica-scilv2* *aica-fiq-pend*
-                   *aica-mslc* *aica-arm-rst* *aica-rtc-hi* *aica-rtc-lo* *aica-rtc-en*
-                   *aica-tima* *aica-timb* *aica-timc* *aica-sample-ticks*))
-(defparameter *aica-mvol* 15)
-(defparameter *aica-scieb* 0)
-(defparameter *aica-scipd* 0)
-(defparameter *aica-mcieb* 0)
-(defparameter *aica-mcipd* 0)
-(defparameter *aica-scilv0* 0)
-(defparameter *aica-scilv1* 0)
-(defparameter *aica-scilv2* 0)
-(defparameter *aica-fiq-pend* 0)
-(defparameter *aica-mslc* 0)
-(defparameter *aica-arm-rst* 1)
-(defparameter *aica-rtc-hi* #x5000)
-(defparameter *aica-rtc-lo* 0)
-(defparameter *aica-rtc-en* 0)
-(defparameter *aica-tima* 0)
-(defparameter *aica-timb* 0)
-(defparameter *aica-timc* 0)
+;;; The registers, by words; a byte or a halfword is written beside the rest of its word. The common ones at 2800h are
+;;; there only for an aligned access. What is no common register is a channel's or one of the DSP's memories.
+
+(declaim (type u32 *aica-sample-ticks*))
 (defparameter *aica-sample-ticks* 0)
+
+;; one channel, CH
+(defdevice aica-channel :size #x80 :order :le :lanes t :with ((ch u32)))
+(defdevreg aica-channel play #x00 :place (aref *aica-ch-regs* (ash ch 5)) :keep #x7FFF
+  :write ((when (logbitp 15 v) (aica-keyon-exec))))
+(defdevreg aica-channel wave (#x04 :count 5) :place (aref *aica-ch-regs* (+ (ash ch 5) i 1)))
+(defdevreg aica-channel pitch #x18 :place (aref *aica-ch-regs* (+ (ash ch 5) 6))
+  :write ((setf (aref *aica-ch-step* ch) (aica-step-compute v))))
+(defdevreg aica-channel mix (#x1C :count 25) :place (aref *aica-ch-regs* (+ (ash ch 5) i 7)))
+(define-device-access aica-channel)
+
+;; the 64 channels, and the DSP's memories: a word of 24 bits is two registers, its low byte and the rest
+(defdevice aica-rows :size #x8000 :order :le :lanes t)
+(defdevreg aica-rows channels (#x0000 :count 2048) :keep 0
+  :read (aica-channel-read (ash i -5) (* 4 (logand i 31)))
+  :write ((aica-channel-write (ash i -5) (* 4 (logand i 31)) written mask)))
+(defdevreg aica-rows ef (#x2000 :count 18) :place (aref *aica-ef-regs* i) :keep #xFFFF)
+(defdevreg aica-rows coef (#x3000 :count 128) :place (ldb (byte 16 0) (aref *aica-dsp-coef* i)) :keep #xFFF8
+  :read (logand (aref *aica-dsp-coef* i) #xFFF8)
+  :write ((setf (aref *aica-dsp-coef* i) (aica-dsp-s16 (aref *aica-dsp-coef* i)))))
+(defdevreg aica-rows madrs (#x3200 :count 64) :place (aref *aica-dsp-madrs* i) :keep #xFFFF)
+(defdevreg aica-rows mpro (#x3400 :count 512) :place (aref *aica-dsp-mpro* i) :keep #xFFFF
+  :write ((aica-dsp-step-written old (logand v #xFFFF))))
+(defdevreg aica-rows temp-lo (#x4000 :count 128 :stride 8) :place (ldb (byte 8 0) (aref *aica-dsp-temp* i))
+  :write ((setf (aref *aica-dsp-temp* i) (aica-dsp-s24 (aref *aica-dsp-temp* i)))))
+(defdevreg aica-rows temp-hi (#x4004 :count 128 :stride 8) :place (ldb (byte 16 8) (aref *aica-dsp-temp* i))
+  :write ((setf (aref *aica-dsp-temp* i) (aica-dsp-s24 (aref *aica-dsp-temp* i)))))
+(defdevreg aica-rows mems-lo (#x4400 :count 32 :stride 8) :place (ldb (byte 8 0) (aref *aica-dsp-mems* i))
+  :write ((setf (aref *aica-dsp-mems* i) (aica-dsp-s24 (aref *aica-dsp-mems* i)))))
+(defdevreg aica-rows mems-hi (#x4404 :count 32 :stride 8) :place (ldb (byte 16 8) (aref *aica-dsp-mems* i))
+  :write ((setf (aref *aica-dsp-mems* i) (aica-dsp-s24 (aref *aica-dsp-mems* i)))))
+(defdevreg aica-rows mixs-lo (#x4500 :count 16 :stride 8) :access :ro :read (ldb (byte 4 0) (aref *aica-dsp-mixs* i)))
+(defdevreg aica-rows mixs-hi (#x4504 :count 16 :stride 8) :access :ro :read (ldb (byte 16 4) (aref *aica-dsp-mixs* i)))
+(defdevreg aica-rows efreg (#x4580 :count 16) :place (ldb (byte 16 0) (aref *aica-dsp-efreg* i))
+  :write ((setf (aref *aica-dsp-efreg* i) (aica-dsp-s16 (aref *aica-dsp-efreg* i)))))
+(defdevreg aica-rows exts (#x45C0 :count 2) :access :ro :read (ldb (byte 16 0) (aref *aica-dsp-exts* i)))
+(define-device-access aica-rows)
+
+(defdevice aica :size #x8000 :order :le :lanes t :aligned t
+  :rest (aica-rows-read off) :rest-write ((aica-rows-write off v mask)))
+(defdevreg aica mvol #x2800 :var *aica-mvol* :reset 15 :keep 15)
+(defdevreg aica ring #x2804 :keep 0 :read (aica-ring)
+  :write ((aica-ring-set (logior (logandc2 (aica-ring) mask) written))))
+(defdevreg aica mslc #x280C :var *aica-mslc* :keep #xFFFF)
+;; the loop flag of the channel that MSLC names: a read clears it, and so does a narrow write, which reads the word
+(defdevreg aica loop #x2810 :access :ro :read (aica-loop-flag) :read-acts t
+  :write ((unless (= mask #xFFFFFFFF) (aica-loop-flag))))
+(defdevreg aica position #x2814 :access :ro
+  :read (ldb (byte 16 16) (aref *aica-ch-phase* (ldb (byte 6 8) *aica-mslc*))))
+(defdevreg aica tima #x2890 :var *aica-tima* :keep #x7FF)
+(defdevreg aica timb #x2894 :var *aica-timb* :keep #x7FF)
+(defdevreg aica timc #x2898 :var *aica-timc* :keep #x7FF)
+;; the interrupts to the ARM7 (SC) and to the SH-4 (MC): enabled, pending (either CPU sets bit 5), and a 1 clears
+(defdevreg aica scieb #x289C :var *aica-scieb* :keep #x7FF :write ((aica-update-irqs)))
+(defdevreg aica scipd #x28A0 :var *aica-scipd* :access :ro
+  :write ((when (logbitp 5 written) (setq *aica-scipd* (logior *aica-scipd* 32)) (aica-update-irqs))))
+(defdevreg aica scire #x28A4 :keep 0 :write ((setq *aica-scipd* (logandc2 *aica-scipd* written)) (aica-update-irqs)))
+(defdevreg aica scilv0 #x28A8 :var *aica-scilv0* :keep #xFF :write ((aica-update-irqs)))
+(defdevreg aica scilv1 #x28AC :var *aica-scilv1* :keep #xFF :write ((aica-update-irqs)))
+(defdevreg aica scilv2 #x28B0 :var *aica-scilv2* :keep #xFF :write ((aica-update-irqs)))
+(defdevreg aica mcieb #x28B4 :var *aica-mcieb* :keep #x7FF :write ((aica-update-irqs)))
+(defdevreg aica mcipd #x28B8 :var *aica-mcipd* :access :ro
+  :write ((when (logbitp 5 written) (setq *aica-mcipd* (logior *aica-mcipd* 32)) (aica-update-irqs))))
+(defdevreg aica mcire #x28BC :keep 0 :write ((setq *aica-mcipd* (logandc2 *aica-mcipd* written)) (aica-update-irqs)))
+(defdevreg aica arm-rst #x2C00 :var *aica-arm-rst* :reset 1 :keep 1
+  :write ((when (and (= old 1) (evenp v)) (aica-arm-reset)) (setq *aica-armed* (logxor (logand v 1) 1))))
+(defdevreg aica fiq-pend #x2D00 :var *aica-fiq-pend* :access :ro)
+(defdevreg aica fiq-end #x2D04 :keep 0 :write ((setq *aica-fiq-pend* 0) (aica-update-irqs)))
+(define-device-access aica :parts (aica-part-read aica-part-write))
+
+;; the clock, which is set only while its last register lets it
+(defdevice aica-rtc :size 16 :order :le :lanes t :aligned t)
+(defdevreg aica-rtc hi 0 :var *aica-rtc-hi* :reset #x5000 :access :ro
+  :write ((when (= *aica-rtc-en* 1) (setq *aica-rtc-hi* v))))
+(defdevreg aica-rtc lo 4 :var *aica-rtc-lo* :access :ro
+  :write ((when (= *aica-rtc-en* 1) (setq *aica-rtc-lo* v))))
+(defdevreg aica-rtc en 8 :var *aica-rtc-en* :keep 1)
+(define-device-access aica-rtc :parts (aica-rtc-part-read aica-rtc-part-write))
 
 (declaim (notinline dc-disc-read-audio-sector))
 (defun dc-disc-read-audio-sector (fad dst-ea)
@@ -188,24 +247,9 @@
   (dotimes (i 16) (setf (aref *aica-dsp-mixs* i) 0 (aref *aica-dsp-efreg* i) 0))
   (setf (aref *aica-dsp-exts* 0) 0 (aref *aica-dsp-exts* 1) 0
         *aica-rbp* 0 *aica-rbl* 0 *aica-dsp-mdec* 0 *aica-dsp-active* 0)
-  (setf *aica-mvol* 15
-        *aica-arm-rst* 1
-        *aica-armed* 0
-        *aica-scieb* 0
-        *aica-scipd* 0
-        *aica-mcieb* 0
-        *aica-mcipd* 0
-        *aica-scilv0* 0
-        *aica-scilv1* 0
-        *aica-scilv2* 0
-        *aica-fiq-pend* 0
-        *aica-mslc* 0
-        *aica-rtc-hi* #x5000
-        *aica-rtc-lo* 0
-        *aica-rtc-en* 0
-        *aica-tima* 0
-        *aica-timb* 0
-        *aica-timc* 0
+  (aica-registers-reset)
+  (aica-rtc-registers-reset)
+  (setf *aica-armed* 0
         *aica-sample-ticks* 0
         *aica-samples* 0
         *aica-last-l* 0
@@ -510,6 +554,11 @@
     (declare (type u32 sign exp mant e) (type s32 v))
     (if (/= (logand v #x800000) 0) (logior v #xFF000000) (logand v #x7FFFFF))))
 
+(defun aica-dsp-s16 (v)
+  "Sign-extend low 16 bits of V to s32."
+  (declare (type s32 v))
+  (if (/= (logand v #x8000) 0) (- (logand v #xFFFF) #x10000) (logand v #xFFFF)))
+
 (defun aica-dsp-s24 (v)
   "Sign-extend low 24 bits of V to s32."
   (declare (type s32 v))
@@ -713,207 +762,25 @@
   (sched-in +ev-aica+ +aica-sample-cycles+)
   nil)
 
-(defun aica-read32 (pa)
-  "Read a 32-bit AICA or RTC register at physical address PA."
-  (declare (type u32 pa))
-  (if (>= pa #x00710000)
-      (case (logand pa #xF)
-        (#x0 *aica-rtc-hi*)
-        (#x4 *aica-rtc-lo*)
-        (#x8 *aica-rtc-en*)
-        (t 0))
-      (let ((off (logand pa #x7FFF)))
-        (declare (type u32 off))
-        (cond
-          ((< off #x2000)
-           (let ((ch (ash off -7))
-                 (reg-idx (logand (ash off -2) #x1F)))
-             (declare (type u32 ch reg-idx))
-             (aref *aica-ch-regs* (+ (ash ch 5) reg-idx))))
-          ((and (>= off #x2000) (< off #x2048))
-           (aref *aica-ef-regs* (ash (- off #x2000) -2)))
-          ((= off #x2800) *aica-mvol*)
-          ((= off #x2804) (logior *aica-rbp* (ash *aica-rbl* 13)))
-          ((and (>= off #x3000) (< off #x3200))
-           (wrap 32 (logand (aref *aica-dsp-coef* (ash (- off #x3000) -2)) #xFFF8)))
-          ((and (>= off #x3200) (< off #x3300))
-           (aref *aica-dsp-madrs* (ash (- off #x3200) -2)))
-          ((and (>= off #x3400) (< off #x3C00))
-           (aref *aica-dsp-mpro* (ash (- off #x3400) -2)))
-          ((and (>= off #x4000) (< off #x4400))
-           (let* ((idx (ash (- off #x4000) -3))
-                  (hi (logand (ash off -2) 1))
-                  (v (aref *aica-dsp-temp* idx)))
-             (declare (type u32 idx hi) (type s32 v))
-             (wrap 32 (if (= hi 0) (logand v #xFF) (logand (ash v -8) #xFFFF)))))
-          ((and (>= off #x4400) (< off #x4500))
-           (let* ((idx (ash (- off #x4400) -3))
-                  (hi (logand (ash off -2) 1))
-                  (v (aref *aica-dsp-mems* idx)))
-             (declare (type u32 idx hi) (type s32 v))
-             (wrap 32 (if (= hi 0) (logand v #xFF) (logand (ash v -8) #xFFFF)))))
-          ((and (>= off #x4500) (< off #x4580))
-           (let* ((idx (ash (- off #x4500) -3))
-                  (hi (logand (ash off -2) 1))
-                  (v (aref *aica-dsp-mixs* idx)))
-             (declare (type u32 idx hi) (type s32 v))
-             (wrap 32 (if (= hi 0) (logand v #xF) (logand (ash v -4) #xFFFF)))))
-          ((and (>= off #x4580) (< off #x45C0))
-           (wrap 32 (logand (aref *aica-dsp-efreg* (ash (- off #x4580) -2)) #xFFFF)))
-          ((and (>= off #x45C0) (< off #x45C8))
-           (wrap 32 (logand (aref *aica-dsp-exts* (ash (- off #x45C0) -2)) #xFFFF)))
-          ((= off #x280C) *aica-mslc*)
-          ((= off #x2810)
-           (let* ((ch (ldb (byte 6 8) *aica-mslc*))
-                  (lp (aref *aica-ch-lp* ch)))
-             (declare (type u32 ch) (type u8 lp))
-             (setf (aref *aica-ch-lp* ch) 0)
-             (ash (the u32 lp) 15)))
-          ((= off #x2814)
-           (let ((ch (ldb (byte 6 8) *aica-mslc*)))
-             (declare (type u32 ch))
-             (logand (ash (aref *aica-ch-phase* ch) -16) #xFFFF)))
-          ((= off #x2890) *aica-tima*)
-          ((= off #x2894) *aica-timb*)
-          ((= off #x2898) *aica-timc*)
-          ((= off #x289C) *aica-scieb*)
-          ((= off #x28A0) *aica-scipd*)
-          ((= off #x28A8) *aica-scilv0*)
-          ((= off #x28AC) *aica-scilv1*)
-          ((= off #x28B0) *aica-scilv2*)
-          ((= off #x28B4) *aica-mcieb*)
-          ((= off #x28B8) *aica-mcipd*)
-          ((= off #x2C00) *aica-arm-rst*)
-          ((= off #x2D00) *aica-fiq-pend*)
-          (t 0)))))
+(defun aica-ring ()
+  "the DSP's ring buffer: its place and its length"
+  (logior *aica-rbp* (ash *aica-rbl* 13)))
 
-(defun aica-write32 (pa v)
-  "Write a 32-bit value V to AICA or RTC register at physical address PA."
-  (declare (type u32 pa v))
-  (if (>= pa #x00710000)
-      (case (logand pa #xF)
-        (#x0 (when (= *aica-rtc-en* 1) (setq *aica-rtc-hi* v)))
-        (#x4 (when (= *aica-rtc-en* 1) (setq *aica-rtc-lo* v)))
-        (#x8 (setq *aica-rtc-en* (logand v 1)))
-        (t nil))
-      (let ((off (logand pa #x7FFF)))
-        (declare (type u32 off))
-        (cond
-          ((< off #x2000)
-           (let ((ch (ash off -7))
-                 (reg-idx (logand (ash off -2) #x1F)))
-             (declare (type u32 ch reg-idx))
-             (setf (aref *aica-ch-regs* (+ (ash ch 5) reg-idx))
-                   (if (= reg-idx 0) (logand v #x7FFF) v))
-             (when (and (= reg-idx 0) (= (ldb (byte 1 15) v) 1))
-               (aica-keyon-exec))
-             (when (= reg-idx 6)
-               (setf (aref *aica-ch-step* ch) (aica-step-compute v)))))
-          ((and (>= off #x2000) (< off #x2048))
-           (setf (aref *aica-ef-regs* (ash (- off #x2000) -2)) (logand v #xFFFF)))
-          ((= off #x2800) (setq *aica-mvol* (logand v 15)))
-          ((= off #x2804)
-           (setq *aica-rbp* (logand v #xFFF)
-                 *aica-rbl* (ldb (byte 2 13) v)))
-          ((and (>= off #x3000) (< off #x3200))
-           (let* ((idx (ash (- off #x3000) -2))
-                  (w (logand v #xFFF8))
-                  (sv (if (>= w #x8000) (- (the s32 w) #x10000) (the s32 w))))
-             (declare (type u32 idx w) (type s32 sv))
-             (setf (aref *aica-dsp-coef* idx) sv)))
-          ((and (>= off #x3200) (< off #x3300))
-           (setf (aref *aica-dsp-madrs* (ash (- off #x3200) -2)) (logand v #xFFFF)))
-          ((and (>= off #x3400) (< off #x3C00))
-           (let* ((idx (ash (- off #x3400) -2))
-                  (old (aref *aica-dsp-mpro* idx))
-                  (nv (logand v #xFFFF)))
-             (declare (type u32 idx old nv))
-             (when (and (= old 0) (/= nv 0)) (setq *aica-dsp-active* (+ *aica-dsp-active* 1)))
-             (when (and (/= old 0) (= nv 0) (> *aica-dsp-active* 0))
-               (setq *aica-dsp-active* (- *aica-dsp-active* 1)))
-             (setf (aref *aica-dsp-mpro* idx) nv)))
-          ((and (>= off #x4000) (< off #x4400))
-           (let* ((idx (ash (- off #x4000) -3))
-                  (hi (logand (ash off -2) 1))
-                  (old (aref *aica-dsp-temp* idx))
-                  (nv (if (= hi 0)
-                          (logior (logand old #xFFFF00) (logand v #xFF))
-                          (logior (ash (logand v #xFFFF) 8) (logand old #xFF)))))
-             (declare (type u32 idx hi) (type s32 old nv))
-             (setf (aref *aica-dsp-temp* idx) (aica-dsp-s24 nv))))
-          ((and (>= off #x4400) (< off #x4500))
-           (let* ((idx (ash (- off #x4400) -3))
-                  (hi (logand (ash off -2) 1))
-                  (old (aref *aica-dsp-mems* idx))
-                  (nv (if (= hi 0)
-                          (logior (logand old #xFFFF00) (logand v #xFF))
-                          (logior (ash (logand v #xFFFF) 8) (logand old #xFF)))))
-             (declare (type u32 idx hi) (type s32 old nv))
-             (setf (aref *aica-dsp-mems* idx) (aica-dsp-s24 nv))))
-          ((and (>= off #x4580) (< off #x45C0))
-           (let* ((idx (ash (- off #x4580) -2))
-                  (w (logand v #xFFFF))
-                  (sv (if (>= w #x8000) (- (the s32 w) #x10000) (the s32 w))))
-             (declare (type u32 idx w) (type s32 sv))
-             (setf (aref *aica-dsp-efreg* idx) sv)))
-          ((= off #x280C) (setq *aica-mslc* (logand v #xFFFF)))
-          ((= off #x2890) (setq *aica-tima* (logand v #x7FF)))
-          ((= off #x2894) (setq *aica-timb* (logand v #x7FF)))
-          ((= off #x2898) (setq *aica-timc* (logand v #x7FF)))
-          ((= off #x289C) (setq *aica-scieb* (logand v #x7FF)) (aica-update-irqs))
-          ((= off #x28A0)
-           (when (logbitp 5 v) (setq *aica-scipd* (logior *aica-scipd* (ash 1 5))) (aica-update-irqs)))
-          ((= off #x28A4) (setq *aica-scipd* (logandc2 *aica-scipd* v)) (aica-update-irqs))
-          ((= off #x28A8) (setq *aica-scilv0* (logand v #xFF)) (aica-update-irqs))
-          ((= off #x28AC) (setq *aica-scilv1* (logand v #xFF)) (aica-update-irqs))
-          ((= off #x28B0) (setq *aica-scilv2* (logand v #xFF)) (aica-update-irqs))
-          ((= off #x28B4) (setq *aica-mcieb* (logand v #x7FF)) (aica-update-irqs))
-          ((= off #x28B8)
-           (when (logbitp 5 v) (setq *aica-mcipd* (logior *aica-mcipd* (ash 1 5))) (aica-update-irqs)))
-          ((= off #x28BC) (setq *aica-mcipd* (logandc2 *aica-mcipd* v)) (aica-update-irqs))
-          ((= off #x2C00)
-           (let ((rst-bit (ldb (byte 1 0) v)))
-             (declare (type u32 rst-bit))
-             (if (= rst-bit 1)
-                 (setq *aica-arm-rst* 1 *aica-armed* 0)
-                 (progn
-                   (when (= *aica-arm-rst* 1) (aica-arm-reset))
-                   (setq *aica-arm-rst* 0 *aica-armed* 1)))))
-          ((= off #x2D04)
-           (setq *aica-fiq-pend* 0)
-           (aica-update-irqs))
-          (t nil))))
+(defun aica-ring-set (v)
+  (declare (type u32 v))
+  (setq *aica-rbp* (logand v #xFFF) *aica-rbl* (ldb (byte 2 13) v))
   nil)
 
-(defun aica-write-only-off-p (off)
-  "Non-zero if AICA register offset OFF is write-only / write-1-to-clear (no RMW)."
-  (declare (type u32 off))
-  (if (or (= off #x28A0) (= off #x28A4) (= off #x28B8) (= off #x28BC) (= off #x2D04)) 1 0))
+(defun aica-loop-flag ()
+  "bit 15: the channel that MSLC names has passed its loop's end since the last time this was asked"
+  (let* ((ch (ldb (byte 6 8) *aica-mslc*)) (lp (aref *aica-ch-lp* ch)))
+    (declare (type u32 ch) (type u8 lp))
+    (setf (aref *aica-ch-lp* ch) 0)
+    (ash (the u32 lp) 15)))
 
-(defun aica-write8 (pa v)
-  "Write one byte V to AICA register at physical address PA (shifting into lane)."
-  (declare (type u32 pa) (type u8 v))
-  (let* ((base (logand pa #xFFFFFFFC))
-         (off (logand base #x7FFF))
-         (sh (* 8 (logand pa 3))))
-    (declare (type u32 base off sh))
-    (if (= (aica-write-only-off-p off) 1)
-        (aica-write32 base (ash (the u32 v) sh))
-        (let ((old (aica-read32 base)))
-          (declare (type u32 old))
-          (aica-write32 base (logior (logandc2 old (ash #xFF sh)) (ash (the u32 v) sh))))))
-  nil)
-
-(defun aica-write16 (pa v)
-  "Write one 16-bit halfword V to AICA register at physical address PA."
-  (declare (type u32 pa) (type u16 v))
-  (let* ((base (logand pa #xFFFFFFFC))
-         (off (logand base #x7FFF))
-         (sh (* 8 (logand pa 2))))
-    (declare (type u32 base off sh))
-    (if (= (aica-write-only-off-p off) 1)
-        (aica-write32 base (ash (the u32 v) sh))
-        (let ((old (aica-read32 base)))
-          (declare (type u32 old))
-          (aica-write32 base (logior (logandc2 old (ash #xFFFF sh)) (ash (the u32 v) sh))))))
+(defun aica-dsp-step-written (old new)
+  "the DSP runs while a step of its program is not 0: they are counted"
+  (declare (type u32 old new))
+  (when (and (= old 0) (/= new 0)) (setq *aica-dsp-active* (+ *aica-dsp-active* 1)))
+  (when (and (/= old 0) (= new 0) (> *aica-dsp-active* 0)) (setq *aica-dsp-active* (- *aica-dsp-active* 1)))
   nil)
