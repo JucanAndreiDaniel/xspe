@@ -45,6 +45,16 @@
         (:if (:bin "<" (:deref "self") (:deref "other"))
              "Ordering::Less"
              (:if (:bin "==" (:deref "self") (:deref "other")) "Ordering::Equal" "Ordering::Greater")))))
+  (:impl () "Clone" "Ordering" (:fn "clone" ((:ref :self)) "Ordering" (:deref "self")))
+  (:impl () "Copy" "Ordering")
+  (:impl () "PartialEq" "Ordering"
+    (:fn "eq" ((:ref :self) ("other" (:ref "Ordering"))) "bool"
+      (:match (:tuple "self" "other")
+        ((:tuple "Ordering::Less" "Ordering::Less") "true")
+        ((:tuple "Ordering::Equal" "Ordering::Equal") "true")
+        ((:tuple "Ordering::Greater" "Ordering::Greater") "true")
+        ("_" "false"))))
+  (:impl () "Eq" "Ordering")
   ;; text compares byte by byte: the body waits for str's methods
   (:impl () "PartialEq" "str" (:fn "eq" ((:ref :self) ("other" (:ref "str"))) "bool" (:intrinsic "str_eq")))
   (:impl () "Eq" "str")

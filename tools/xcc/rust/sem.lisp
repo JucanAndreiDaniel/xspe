@@ -104,6 +104,8 @@
       (orphan-param 210 "a trait of another crate for a type parameter")
       (orphan 0 "this impl of a trait of core (its orphan rule)")
       (core-shadow 0 "a module named core")
+      (core-impl 0 "an impl of core that libcore does not declare")
+      (numeric-trait 0 "a trait method on a number of no decided type")
       (not-sized 277 "the size of this type is not known")
       (unsatisfied 277 "a trait bound is not satisfied")
       (missing-item 46 "not all trait items are implemented")

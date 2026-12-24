@@ -428,4 +428,98 @@
   ! 1:10: not checked: a name of core or std (they are not in xcc yet) `core`
 %% struct S; impl Drop for S { fn drop(&mut self) {} }
   ! 1:16: not checked: a name of core or std (they are not in xcc yet) `Drop`
+%% struct W<T>(T); impl<T> Clone for W<T> { fn clone(&self) -> W<T> { loop {} } } impl<T> Copy for W<T> {}
+  ! 1:13: error E0204: a field of this type is not Copy `Copy`
+%% struct S; impl Copy for S {} fn f() {}
+  ! 1:11: error E0277: a trait bound is not satisfied `Clone`
+%% struct S; impl<T> From<T> for S { fn from(_: T) -> S { S } }
+  ! 1:11: error E0119: conflicting implementations of a trait
+%% fn f<T>(x: Option<T>) -> bool { x == x }
+  ! 1:33: error E0369: this comparison does not apply to these types `PartialEq`
+%% fn f(a: &u8, b: u8) -> bool { a == b }
+  ! 1:31: not checked: an operator on these types (it needs core's operator traits)
+%% fn f(a: u8, b: &u8) -> bool { a == b }
+  ! 1:31: not checked: an operator on these types (it needs core's operator traits)
+%% fn f(a: (u8, u8), b: (u8, u16)) -> bool { a == b }
+  ! 1:43: not checked: an operator on these types (it needs core's operator traits)
+%% fn f(a: (u8, u8), b: (u8, u8, u8)) -> bool { a < b }
+  ! 1:46: not checked: an operator on these types (it needs core's operator traits)
+%% fn f() -> bool { Some(1u8) == Some(1u16) }
+  ! 1:36: error E0308: mismatched types
+%% fn f() -> bool { Some(1) == 1 }
+  ! 1:18: error E0308: mismatched types
+%% fn f(a: Option<&u8>) -> bool { a == Some(1) }
+  ! 1:42: error E0308: mismatched types
+%% fn f(a: Option<f32>) -> bool { a < Some(1.0) && a == None }
+  ! 1:32: not checked: an impl of core that libcore does not declare
+%% fn g<T: Eq>() {} fn f() { g::<Option<f32>>(); }
+  ! 1:27: error E0277: a trait bound is not satisfied `Eq`
+%% fn g<T: Eq>() {} fn f() { g::<(u8, f64)>(); }
+  ! 1:27: error E0277: a trait bound is not satisfied `Eq`
+%% fn g<T: Ord>() {} fn f() { g::<(u8, str)>(); }
+  ! 1:37: error E0277: the size of this type is not known
+%% fn g<T: Copy>() {} fn f() { g::<&mut u8>(); }
+  ! 1:29: error E0277: a trait bound is not satisfied `Copy`
+%% struct S; fn g<T: Copy>() {} fn f() { g::<(u8, S)>(); }
+  ! 1:39: error E0277: a trait bound is not satisfied `Copy`
+%% struct S; fn g<T: Clone>() {} fn f() { g::<[S; 1]>(); }
+  ! 1:40: error E0277: a trait bound is not satisfied `Clone`
+%% fn f() { let x: u8 = Some(1u16)?; }
+  ! 1:22: error E0277: ? needs an Option or a Result, and a function that returns one
+%% fn f() -> Option<u8> { const C: u8 = Some(1)?; Some(C) }
+  ! 1:38: not checked: this constant expression (there is no constant evaluator)
+%% fn f(o: &Option<u8>) -> Option<u8> { let x = o?; Some(x) }
+  ! 1:46: error E0277: ? needs an Option or a Result, and a function that returns one
+%% fn f() -> Result<u8, u16> { let a: Result<u8, u8> = Ok(1); Ok(a?) }
+  ! 1:63: not checked: an impl of core that libcore does not declare
+%% fn f(x: u8) { x.clone().replace(1); }
+  ! 1:15: not checked: a method that is not in this crate (core is not in xcc yet) `replace`
+%% fn f() { let x = Some(1); x.take(); }
+  ! 1:27: error E0596: cannot borrow an immutable place as mutable
+%% fn f() { let mut x = Some(1); let y: Option<u8> = x.take(); let z = x.replace(2u16); }
+  ! 1:79: error E0308: mismatched types
+%% fn f() { let x = Ordering::Less; }
+  ! 1:18: error E0433: failed to resolve this path `Ordering`
+%% fn f(x: u8) { let y = x.eq(&1); let z = x.partial_cmp(&2); let w = u8::from(true); }
+  ! 1:68: not checked: an impl of core that libcore does not declare
+%% fn f() { let a = <u8 as Clone>::clone(&1); }
+  ! 1:18: not checked: a qualified path <T as Trait>
+%% fn f() { let a = Clone::clone(&1u8); let b = PartialEq::eq(&a, &2); let c = u8::clone(&b); }
+  ! 1:87: error E0308: mismatched types
+%% struct S; impl PartialOrd for S { fn partial_cmp(&self, _: &S) -> Option<core::cmp::Ordering> { None } }
+  ! 1:11: error E0277: a trait bound is not satisfied `PartialEq`
+%% struct S; impl Ord for S { fn cmp(&self, _: &S) -> core::cmp::Ordering { loop {} } }
+  ! 1:11: error E0277: a trait bound is not satisfied `Eq`
+%% struct S<'a> { r: &'a mut u8 } impl Clone for S<'_> { fn clone(&self) -> Self { loop {} } } impl Copy for S<'_> {}
+  ! 1:16: error E0204: a field of this type is not Copy `Copy`
+%% fn g() {} fn f() -> bool { g == g }
+  ! 1:28: not checked: an impl of core that libcore does not declare
+%% fn f() { let a = u32::from(1); }
+  ! 1:18: not checked: an impl of core that libcore does not declare
+%% fn f() { let a: u32 = From::from(1); }
+  ! 1:23: not checked: an impl of core that libcore does not declare
+%% struct S; fn f() { let a = Option::<S>::from(S); }
+  ! 1:28: not checked: an impl of core that libcore does not declare
+%% fn g<T: Eq>() {} fn f() { g::<&u8>(); }
+  ! 1:27: not checked: an impl of core that libcore does not declare
+%% fn g<T: Ord>() {} fn f() { g::<()>(); g::<str>(); }
+  ! 1:39: not checked: an impl of core that libcore does not declare
+%% fn g<T: PartialEq>() {} fn f() { g::<[u8; 2]>(); }
+  ! 1:34: not checked: an impl of core that libcore does not declare
+%% fn f() { let a = 5.clone(); }
+  ! 1:18: not checked: a trait method on a number of no decided type
+%% fn f() { let x = 1; let y = x.cmp(&2); }
+  ! 1:29: not checked: a trait method on a number of no decided type
+%% fn f() { let x = 1.0; let y = x.partial_cmp(&2.0); }
+  ! 1:31: not checked: a trait method on a number of no decided type
+%% trait T { fn eq(&self, x: u8) -> u8; } impl T for u8 { fn eq(&self, x: u8) -> u8 { x } } fn f() -> u8 { 1u8.eq(2) }
+  ! 1:105: error E0034: multiple applicable items `eq`
+%% trait T { fn clone(&self) -> u16; } impl T for u8 { fn clone(&self) -> u16 { 1 } } fn f() -> u16 { 1u8.clone() }
+  ! 1:100: error E0034: multiple applicable items `clone`
+%% fn f() { let a = None; a.is_some(); }
+  ! 1:18: error E0282: type annotations needed
+%% fn f() { let a = Ok(1u8); a.is_ok(); }
+  ! 1:18: error E0282: type annotations needed
+%% fn f() { let a = Some(1u8); a.take(); }
+  ! 1:29: error E0596: cannot borrow an immutable place as mutable
 [exit 0]

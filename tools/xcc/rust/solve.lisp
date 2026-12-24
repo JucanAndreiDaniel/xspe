@@ -115,6 +115,22 @@
   (declare (type (unsigned-byte 32) tr))
   (or (= tr *l-peq*) (= tr *l-eq*) (= tr *l-pord*) (= tr *l-ord*)))
 
+(defun core-may-impl (self tr)
+  "may the real core have an impl of TR for SELF that libcore does not declare"
+  (declare (type (unsigned-byte 32) self tr))
+  (let ((x (shallow self)))
+    (declare (type (unsigned-byte 32) x))
+    (let ((k (tk x)))
+      (declare (type (unsigned-byte 32) k))
+      (cond ((= tr *l-from*)
+             (not (or (= k +ty-param+) (and (= k +ty-adt+) (not (core-p (ta x)))))))
+            ((compare-trait-p tr)
+             (or (= k +ty-array+) (= k +ty-slice+) (= k +ty-ref+) (= k +ty-ptr+) (= k +ty-fnptr+)
+                 (= k +ty-fnitem+)
+                 (and (or (= tr *l-pord*) (= tr *l-ord*))
+                      (or (= k +ty-str+) (and (= k +ty-adt+) (core-p (ta x)))))))
+            (t nil)))))
+
 (defun structural (self tr)
   "do the parts of the tuple, function or ! type SELF alone say whether it has core's trait TR"
   (declare (type (unsigned-byte 32) self tr))
@@ -247,7 +263,15 @@
             (when (impl-matches im self args)
               (setq count (+ count 1) pick im))
             (rollback mark)))))
-    (cond ((= count 0) (check-fail-name +r-unsatisfied+ node (aref *df-sym* tr)) 1)
+    ;; core converts between many types: one declared impl that fits is not the only one
+    (when (and (= tr *l-from*) (core-may-impl self tr) (or (has-vars self) (has-vars (pl args 0))))
+      (check-fail +r-core-impl+ node)
+      (return-from select 1))
+    (cond ((= count 0)
+           (if (core-may-impl self tr)
+               (check-fail +r-core-impl+ node)
+               (check-fail-name +r-unsatisfied+ node (aref *df-sym* tr)))
+           1)
           ((> count 1) 0)
           (t (impl-matches pick self args)
              (let ((list *matched*))
@@ -501,6 +525,15 @@ arguments OWN-LIST; its bounds become obligations"
       (declare (type (unsigned-byte 32) k))
       (not (or (= k +ty-param+) (and (= k +ty-adt+) (not (core-p (ta x)))))))))
 
+(defun trait-method-p (sym)
+  "has any trait, of the crate or of core, a method SYM"
+  (declare (type (unsigned-byte 32) sym))
+  (dotimes (d (+ *ndef* 1))
+    (when (= (dk d) +d-trait+)
+      (dotimes (i (aref *df-nkids* d))
+        (when (= (aref *df-sym* (df-kid d i)) sym) (return-from trait-method-p t)))))
+  nil)
+
 (defun probe-method (recv sym node)
   "the method SYM of the receiver type RECV: by value, then &, then &mut, then through one reference
 [RUSTREF method calls] -> 1 when found"
@@ -511,7 +544,11 @@ arguments OWN-LIST; its bounds become obligations"
       (when (/= *bad* 0) (return-from probe-method 0))
       (setq ty (shallow ty))
       (when (= (tk ty) +ty-var+)
-        (check-fail (if (= (var-kind ty) +var-any+) +r-need-type+ +r-numeric-method+) node)
+        (check-fail (cond ((= (var-kind ty) +var-any+) +r-need-type+)
+                          ;; rustc takes some trait methods here, such as 5.clone()
+                          ((trait-method-p sym) +r-numeric-trait+)
+                          (t +r-numeric-method+))
+                    node)
         (return-from probe-method 0))
       (setq *pm-deref* derefs *pm-ref* 0)
       (when (= (probe-step ty sym node) 1) (return-from probe-method (if (= *bad* 0) 1 0)))

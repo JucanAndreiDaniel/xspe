@@ -723,4 +723,144 @@ fn f() -> u8 { W(W(3u16)).show() }
   f: fn(u8) -> u8
     mut x: u8
     replace::<u8>
+%% fn g<T: Copy>() {} fn f() { g::<Result<u8, &u8>>(); g::<[(u8, ()); 3]>(); g::<fn(u8)>(); }
+  = typed, not borrow checked
+  g: fn() -> ()
+  f: fn() -> ()
+    g::<Result<u8, &u8>>
+    g::<[(u8, ()); 3]>
+    g::<fn(u8) -> ()>
+%% fn f() -> Option<u8> { let x = None?; Some(x) }
+  = typed, not borrow checked
+  f: fn() -> Option<u8>
+    x: u8
+%% struct core; impl core { fn x() {} } fn f() { core::x(); }
+  = typed, not borrow checked
+  core::x: fn() -> ()
+  f: fn() -> ()
+%% struct Clone; fn f(c: Clone) { let x = 1u8.clone(); }
+  = typed, not borrow checked
+  f: fn(Clone) -> ()
+    c: Clone
+    x: u8
+    .clone = Clone::clone Self=u8 : u8
+    adjust 1u8: &
+%% trait Clone { fn dup(&self); } fn f() { let x = 1u8.clone(); }
+  = typed, not borrow checked
+  Clone::dup: fn(&Self) -> ()
+  f: fn() -> ()
+    x: u8
+    .clone = Clone::clone Self=u8 : u8
+    adjust 1u8: &
+%% fn f(x: u8) { let y = x.cmp(&1); }
+  = typed, not borrow checked
+  f: fn(u8) -> ()
+    x: u8
+    y: Ordering
+    .cmp = Ord::cmp Self=u8 : Ordering
+    adjust x: &
+%% fn f() -> Option<u8> { Option::<u8>::None }
+  = typed, not borrow checked
+  f: fn() -> Option<u8>
+%% enum E { A(u8), B } impl Clone for E { fn clone(&self) -> E { match self { E::A(x) => E::A(x.clone()), E::B => E::B } } } impl Copy for E {} fn f(e: E) { let a = [e; 2]; }
+  = typed, not borrow checked
+  E::clone: fn(&E) -> E
+    self: &E
+    x: &u8
+    .clone = Clone::clone Self=u8 : u8
+  f: fn(E) -> ()
+    e: E
+    a: [E; 2]
+%% fn f(s: &str, t: &str) -> bool { s == t && *s == *t && s < t }
+  = typed, not borrow checked
+  f: fn(&str, &str) -> bool
+    s: &str
+    t: &str
+%% fn f() -> bool { () == () && 'a' < 'b' && true == false && 1.5 < 2.0 }
+  = typed, not borrow checked
+  f: fn() -> bool
+%% fn f(a: *const u8) -> bool { a == a }
+  = typed, not borrow checked
+  f: fn(*const u8) -> bool
+    a: *const u8
+%% struct S<'a> { r: &'a u8 } impl Clone for S<'_> { fn clone(&self) -> Self { loop {} } }
+  = typed, not borrow checked
+  S::clone: fn(&S) -> S
+    self: &S
+%% use core::cmp::Ordering; fn f(x: u8) -> bool { x.cmp(&1) == Ordering::Less }
+  = typed, not borrow checked
+  f: fn(u8) -> bool
+    x: u8
+    .cmp = Ord::cmp Self=u8 : Ordering
+    adjust x: &
+%% fn f(x: u8) -> bool { let a = x.partial_cmp(&1); a == Some(core::cmp::Ordering::Less) }
+  = typed, not borrow checked
+  f: fn(u8) -> bool
+    x: u8
+    a: Option<Ordering>
+    .partial_cmp = PartialOrd::partial_cmp Self=u8 : Option<Ordering>
+    PartialOrd::partial_cmp::<u8>
+    adjust x: &
+%% trait T { fn clone(&self) -> u16; } struct S; impl T for S { fn clone(&self) -> u16 { 1 } } fn f() -> u16 { S.clone() }
+  = typed, not borrow checked
+  T::clone: fn(&Self) -> u16
+  S::clone: fn(&S) -> u16
+    self: &S
+  f: fn() -> u16
+    .clone = T::clone Self=S : u16
+    adjust S: &
+%% trait T { fn is_some(&self) -> u16; } impl<A> T for Option<A> { fn is_some(&self) -> u16 { 1 } } fn f() -> bool { Some(1u8).is_some() }
+  = typed, not borrow checked
+  T::is_some: fn(&Self) -> u16
+  Option<A>::is_some: fn(&Option<A>) -> u16
+    self: &Option<A>
+  f: fn() -> bool
+    .is_some = Option<T>::is_some Self=Option<u8> : bool
+    Option<T>::is_some::<u8>
+    adjust Some: &
+%% trait T { fn unwrap_or(&mut self) -> u16; } impl T for Option<u8> { fn unwrap_or(&mut self) -> u16 { 1 } } fn f() -> u8 { Some(1u8).unwrap_or(2) }
+  = typed, not borrow checked
+  T::unwrap_or: fn(&mut Self) -> u16
+  Option<u8>::unwrap_or: fn(&mut Option<u8>) -> u16
+    self: &mut Option<u8>
+  f: fn() -> u8
+    .unwrap_or = Option<T>::unwrap_or Self=Option<u8> : u8
+    Option<T>::unwrap_or::<u8>
+%% fn f() { let a = Some(1u8); let b = &a; let c = b.unwrap(); }
+  = typed, not borrow checked
+  f: fn() -> ()
+    a: Option<u8>
+    b: &Option<u8>
+    c: u8
+    .unwrap = Option<T>::unwrap Self=Option<u8> : u8
+    Option<T>::unwrap::<u8>
+    adjust b: deref
+%% fn f() { let a = Some(1u8); let b = &a; let c = b.clone(); let d: Option<u8> = c; }
+  = typed, not borrow checked
+  f: fn() -> ()
+    a: Option<u8>
+    b: &Option<u8>
+    c: Option<u8>
+    d: Option<u8>
+    .clone = Clone::clone Self=Option<u8> : Option<u8>
+%% fn f() { let mut a = Some(1u8); let b = core::mem::replace(&mut a, None); let c: Option<u8> = b; }
+  = typed, not borrow checked
+  f: fn() -> ()
+    mut a: Option<u8>
+    b: Option<u8>
+    c: Option<u8>
+    replace::<Option<u8>>
+%% fn f(x: Result<u8, bool>) -> Result<u8, bool> { let a = x?; Result::Ok(a) }
+  = typed, not borrow checked
+  f: fn(Result<u8, bool>) -> Result<u8, bool>
+    x: Result<u8, bool>
+    a: u8
+%% fn f() -> Option<u8> { let v = Some(Some(1u8))??; Some(v) }
+  = typed, not borrow checked
+  f: fn() -> Option<u8>
+    v: u8
+%% fn f() -> Option<u8> { loop { let x: u8 = Some(1)?; return Some(x); } }
+  = typed, not borrow checked
+  f: fn() -> Option<u8>
+    x: u8
 [exit 0]

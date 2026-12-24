@@ -234,7 +234,9 @@
   "a reference or a path with no lifetime"
   (declare (type (unsigned-byte 32) n))
   (cond ((= *lt-mode* +lt-named+) (check-fail +r-missing-lifetime+ n))
-        ((and (= *lt-mode* +lt-impl+) (/= (nk n) +n-ty-ref+)) (check-fail +r-elided-in-impl+ n))
+        ;; '_ is written; only a path with no lifetime hides one
+        ((and (= *lt-mode* +lt-impl+) (/= (nk n) +n-ty-ref+) (/= (nk n) +n-lifetime+))
+         (check-fail +r-elided-in-impl+ n))
         (t (setq *lt-count* (+ *lt-count* 1)))))
 
 (defun sized-p (ty)

@@ -95,12 +95,15 @@ of it:
 | `PartialEq`, `Eq`, `PartialOrd`, `Ord` | `==` and `<` on what is no primitive |
 | `Option`, `Result`, `From` | `?`, with the conversion of the error |
 
-The orphan rules hold for the traits and types of `core`. Still to declare:
+The orphan rules hold for the traits and types of `core`. The real `core` has
+more impls than libcore declares (most of `From`, comparisons of arrays and
+references). Where one of them could make the program right, the checker refuses
+it and does not report an error. Still to declare:
 
 | Item | Needed by |
 | --- | --- |
 | `Add` to `Rem`, the bit, shift, `Neg`, `Not` and compound-assignment traits | Operators; they need associated types |
-| `Iterator`, `IntoIterator`, `Range` and its kin | `for`, `a..b`; they need associated types |
+| `Iterator`, `IntoIterator`, `Range` and its kin | `for`, `a..b`; they need associated types, which the checker does not have |
 | `Deref`, `Index`, `Drop` | Autoderef, `[]`, drops |
 | `Fn`, `FnMut`, `FnOnce` | Closures |
 | `Sized`, `Send`, `Sync`, `Default`, `Debug`, `CStr`, the macros | Bounds, `c"..."`, printing |
@@ -116,6 +119,7 @@ The orphan rules hold for the traits and types of `core`. Still to declare:
 - A few errors have another code than rustc's: an outer local or generic used
   in an inner `fn` (E0425, E0412 for E0434, E0401), and `Trait::f()` with no
   `Self` (E0282 for E0790).
+  A method whose impl's bounds do not hold is E0277 (E0599).
 
 ## The tree
 
