@@ -8035,7 +8035,16 @@ void CTIL_N(host_sched_unlock)(void)
 uint8_t CTIL_N(host_sched_held)(void) { return sched_held; }
 #endif
 
+/* CTIL_MAIN_PUMP: the main thread takes the window's events, because macOS gives them to no other thread. Another host
+ * has it only in tests/lower/mainpump.c, on Linux */
 #if defined(__APPLE__)
+#define CTIL_MAIN_PUMP 1
+#define sched_on_main() pthread_main_np()
+#elif defined(CTIL_MAIN_PUMP)
+#define sched_on_main() (getpid() == (pid_t)syscall(SYS_gettid))
+#endif
+
+#ifdef CTIL_MAIN_PUMP
 /* for a build with no SDL window; winsdl.c's definition replaces this one */
 __attribute__((weak)) void CTIL_N(host_main_pump)(void)
 {
@@ -8047,13 +8056,11 @@ void CTIL_N(host_sched_wait)(uint32_t who, uint64_t usec)
 	struct timespec ts;
 	if (who >= SCHED_WHO)
 		return;
-#if defined(__APPLE__)
-	/* the main thread pumps the window's events, so its wait stays short */
-	if (pthread_main_np()) {
-		CTIL_N(host_main_pump)();
-		if (!usec || usec > 16000u)
-			usec = 16000u;
-	}
+#ifdef CTIL_MAIN_PUMP
+	/* the main thread pumps the window's events after its wait, so that wait stays short */
+	const int pump = sched_on_main();
+	if (pump && (!usec || usec > 16000u))
+		usec = 16000u;
 #endif
 	if (!usec) {
 		pthread_cond_wait(&sched_cond[who], &sched_lock);
@@ -8072,6 +8079,15 @@ void CTIL_N(host_sched_wait)(uint32_t who, uint64_t usec)
 		ts.tv_nsec -= 1000000000L;
 	}
 	pthread_cond_timedwait(&sched_cond[who], &sched_lock, &ts);
+#endif
+#ifdef CTIL_MAIN_PUMP
+	/* with the machine lock let go: the pump lasts as long as a window is dragged or a menu is open. A signal that
+	 * comes meanwhile finds nobody asleep; the caller looks again at what it waits for before it sleeps again */
+	if (pump) {
+		CTIL_N(host_sched_unlock)();
+		CTIL_N(host_main_pump)();
+		CTIL_N(host_sched_lock)();
+	}
 #endif
 }
 

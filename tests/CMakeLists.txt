@@ -2134,6 +2134,14 @@ if(NOT WIN32)
     xspe_lower_test(statethreads ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/statethreads.h
         ${CMAKE_CURRENT_SOURCE_DIR}/lower/statethreads.lisp ${CMAKE_CURRENT_SOURCE_DIR}/lower/statethreads.c)
 endif()
+# the main thread pumps the window's events after its wait and with the machine lock let go, as on macOS
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    block()
+        string(APPEND XSPE_CC_ARG "\\;-DCTIL_MAIN_PUMP=1")
+        xspe_lower_test(mainpump ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/mainpump.h
+            ${CMAKE_CURRENT_SOURCE_DIR}/lower/mainpump.lisp ${CMAKE_CURRENT_SOURCE_DIR}/lower/mainpump.c)
+    endblock()
+endif()
 # a save state holds the guest's pages that are in swap; without the process's page map a save is refused by name
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     xspe_lower_test(stateswap ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/stateswap.h

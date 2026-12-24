@@ -1,0 +1,5 @@
+the main thread pumps after its wait: yes
+another thread has the machine lock during the pump: yes
+the lock is noted as held: in the pump 0, after the wait 1
+the signal that came in the pump is seen after 1 wait
+another thread's wait pumps 0 times
