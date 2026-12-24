@@ -157,12 +157,11 @@
 (defmacro rget (r) `(sparc-rget cpu ,r))
 (defmacro rset (r v) `(sparc-rset cpu ,r (sparc-mask-val ,v)))
 
-(defun sparc-save-window (cpu)
+(defsemantics sparc sparc-save-window ()
   "Advance to callee register window (SAVE); -> 1 on success, 0 if overflow trap raised."
-  (declare (type sparc cpu))
   (if (sparc-v9-p)
       (if (= (sparc-cansave cpu) 0)
-          (progn (with-isa (sparc) (raise :window-overflow)) 0)
+          (progn (raise :window-overflow) 0)
           (progn
             (setf (sparc-cwp cpu) (logand (+ (sparc-cwp cpu) 1) 7)
                   (sparc-cansave cpu) (- (sparc-cansave cpu) 1)
@@ -170,18 +169,17 @@
             1))
       (let ((ncwp (logand (- (sparc-cwp cpu) 1) 7)))
         (if (logbitp ncwp (sparc-wim cpu))
-            (progn (with-isa (sparc) (raise :window-overflow)) 0)
+            (progn (raise :window-overflow) 0)
             (progn
               (setf (sparc-cwp cpu) ncwp
                     (sparc-psr cpu) (logior (logand (sparc-psr cpu) #xFFFFFFE0) ncwp))
               1)))))
 
-(defun sparc-restore-window (cpu)
+(defsemantics sparc sparc-restore-window ()
   "Return to caller register window (RESTORE/RETURN/RETT); -> 1 on success, 0 if underflow."
-  (declare (type sparc cpu))
   (if (sparc-v9-p)
       (if (= (sparc-canrestore cpu) 0)
-          (progn (with-isa (sparc) (raise :window-underflow)) 0)
+          (progn (raise :window-underflow) 0)
           (progn
             (setf (sparc-cwp cpu) (logand (- (sparc-cwp cpu) 1) 7)
                   (sparc-canrestore cpu) (- (sparc-canrestore cpu) 1)
@@ -189,7 +187,7 @@
             1))
       (let ((ncwp (logand (+ (sparc-cwp cpu) 1) 7)))
         (if (logbitp ncwp (sparc-wim cpu))
-            (progn (with-isa (sparc) (raise :window-underflow)) 0)
+            (progn (raise :window-underflow) 0)
             (progn
               (setf (sparc-cwp cpu) ncwp
                     (sparc-psr cpu) (logior (logand (sparc-psr cpu) #xFFFFFFE0) ncwp))
@@ -220,9 +218,8 @@
          (xcc (sparc-pack-nzvc (bit-at r64 63) (b2i (= r64 0)) 0 0)))
     (sparc-set-ccr cpu icc xcc)))
 
-(defun sparc-add-cc (cpu a b cin)
+(defsemantics sparc sparc-add-cc ((a (unsigned-byte 64)) (b (unsigned-byte 64)) (cin (unsigned-byte 1)))
   "Compute A + B + CIN, update ICC/XCC, and return 64-bit masked sum."
-  (declare (type sparc cpu) (type (unsigned-byte 64) a b) (type (unsigned-byte 8) cin))
   (let* ((sum (+ a b cin))
          (r32 (wrap 32 sum))
          (r64 (wrap 64 sum))
@@ -233,9 +230,8 @@
     (sparc-set-ccr cpu icc xcc)
     (sparc-mask-val sum)))
 
-(defun sparc-sub-cc (cpu a b bin)
+(defsemantics sparc sparc-sub-cc ((a (unsigned-byte 64)) (b (unsigned-byte 64)) (bin (unsigned-byte 1)))
   "Compute A - B - BIN, update ICC/XCC, and return 64-bit masked difference."
-  (declare (type sparc cpu) (type (unsigned-byte 64) a b) (type (unsigned-byte 8) bin))
   (let* ((diff (wrap 64 (- a b bin)))
          (r32 (wrap 32 diff))
          (r64 (wrap 64 diff))
@@ -399,9 +395,8 @@
     (2 3) ; RUP (+inf)
     (t 4))) ; RDN (-inf)
 
-(defun sparc-fp-accrue (cpu cflags)
+(defsemantics sparc sparc-fp-accrue ((cflags (unsigned-byte 5)))
   "Update FSR.cexc[4:0] and accrue FSR.aexc[9:5] from core flags (NV=1 DZ=2 OF=4 UF=8 NX=16)."
-  (declare (type sparc cpu) (type (unsigned-byte 8) cflags))
   ;; SPARC FSR exception bits: NVC(4)=16, OFC(3)=8, UFC(2)=4, DZC(1)=2, NXC(0)=1
   (let* ((cexc (logior (if (/= (logand cflags 1) 0) 16 0)  ; NV -> bit 4
                        (if (/= (logand cflags 4) 0)  8 0)  ; OF -> bit 3
