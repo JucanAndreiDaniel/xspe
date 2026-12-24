@@ -333,6 +333,8 @@ dexpar: method/B.java:1: no method nothing
 dexpar: type/B.java:1: the type Missing is not known
 dexpar: line/B.java:2: Thread has no member NOWHERE
 dexpar: lines/B.java:2: no method nothing
+dexpar: open/B.java:2: the method a by an argument whose type depends on it
+dexpar: several/B.java:1: a switch expression of several primitive types
 dexpar: infer/B.java:1: a type for X that Integer and String both are
 dexpar: member/B.java:1: M, a member class of a local or anonymous class
 dexpar: mixed/B.java:1: a switch expression of several primitive types

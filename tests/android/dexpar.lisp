@@ -273,6 +273,86 @@ class Made {
     "case-3 (return-from switch-1 (dex-int-to-double 5)) case-4 (return-from switch-1 (dex-int-to-double k))"
     "case-3 (return-from switch-1 (dex-invoke-static \"Ljava/lang/Integer;\" \"valueOf\" \"(I)Ljava/lang/Integer;\" k)) case-4 (return-from switch-1 0)"))
 
+;; a member of package access is inherited in its package alone (8.2), a protected constructor is for super(...) and
+;; new C(...) { } anywhere (6.6.2.2)
+(defparameter *packages*
+  '(("pa/P.java" . "package pa;
+public class P {
+    int x = 1; static final int K = 1; static class Foo { }
+    void m(String s) { }
+    public void m(Object s) { }
+    protected P(int x) { }
+    public P(Object o) { }
+    protected P() { }
+}
+")
+    ("pa/Q.java" . "package pa;
+class Q { void f(P p, pb.U u) { p.m(\"x\"); u.m(\"x\"); } }
+")
+    ("pb/Foo.java" . "package pb;
+class Foo { }
+")
+    ("pb/V.java" . "package pb;
+class V { Object made() { return new pa.P(3) { }; } Object plain() { return new pa.P(3); } }
+")
+    ("pb/U.java" . "package pb;
+public class U extends pa.P {
+    int x = 5; static final int K = 9;
+    static class In extends pa.P {
+        Object foo() { return Foo.class; }
+        int k(int k) { switch (k) { case K: return 1; } return 0; }
+        int local() { int x = 3; class L extends pa.P { int g() { return x; } } return new L().g(); }
+    }
+}
+")))
+(defparameter *protected*
+  '(("pa/One.java" . "package pa;
+public class One { protected One(int x) { } }
+")
+    ("pb/Two.java" . "package pb;
+class Two { Object only() { return new pa.One(4) { }; } }
+")))
+(defparameter *packages-say*
+  '("(dex-invoke-virtual p \"Lpa/P;\" \"m\" \"(Ljava/lang/String;)V\" (dex-const-string \"x\")) (dex-invoke-virtual u \"Lpb/U;\" \"m\" \"(Ljava/lang/Object;)V\" (dex-const-string \"x\"))"
+    "(dex-invoke-direct this \"Lpa/P;\" \"<init>\" \"(I)V\" x)"
+    "(java-return (java-new \"Lpa/P;\" \"(Ljava/lang/Object;)V\" (dex-invoke-static \"Ljava/lang/Integer;\" \"valueOf\" \"(I)Ljava/lang/Integer;\" 3)))"
+    "(java-return (dex-const-class \"Lpb/Foo;\"))"
+    "(dex-sparse-switch %switch-2 ((9) case-3)"
+    "(java-return (java-field \"val$x\" \"I\"))"))
+
+;; ? super X says what X is a subtype of (18.2.3), which counts when no argument gives X, and the target of the call
+;; counts before a lambda is typed (18.5.2.1); a value of ? super T is an Object; a switch expression of numbers is a
+;; numeric operand of ?: (15.25)
+(defparameter *infer*
+  "package u;
+import java.util.*;
+import java.util.function.*;
+class Infer {
+    static <X> X max(List<? extends X> l, Comparator<? super X> c) { return null; }
+    static <X> X least(Comparator<? super X> c, Function<X, Integer> f) { return null; }
+    static <X> X first(List<X> l) { return null; }
+    static <X> List<X> all(Function<X, Integer> f) { return null; }
+    static <X> List<X> with(X x, Function<X, Integer> f) { return null; }
+    static void a(Object o) { } static void a(String s) { }
+    static void b(Object o) { } static void b(Integer s) { }
+    void f(List<String> l, Comparator<Object> c, List<? super Integer> li) {
+        a(max(l, c));
+        b(first(li));
+        String r = least(c, x -> x.hashCode());
+        Collection<? super String> s = all(x -> x.hashCode());
+        List<Object> o = with(\"\", x -> x.hashCode());
+    }
+    Object g(boolean z, int k) { return z ? switch (k) { case 1 -> 1; default -> 2; } : 3.5; }
+}
+")
+(defparameter *infer-say*
+  '("(dex-invoke-static :self \"a\" \"(Ljava/lang/String;)V\" (dex-check-cast \"Ljava/lang/String;\" (dex-invoke-static :self \"max\""
+    "(dex-invoke-static :self \"b\" \"(Ljava/lang/Object;)V\" (dex-invoke-static :self \"first\""
+    "(:method \"lambda$f$0\" \"(Ljava/lang/String;)Ljava/lang/Integer;\" (x)"
+    "(:method \"lambda$f$1\" \"(Ljava/lang/String;)Ljava/lang/Integer;\" (x)"
+    "(:method \"lambda$f$2\" \"(Ljava/lang/Object;)Ljava/lang/Integer;\" (x)"
+    "(dex-invoke-static \"Ljava/lang/Double;\" \"valueOf\" \"(D)Ljava/lang/Double;\" (if (dex-if-nez z) (dex-int-to-double (block switch-1"))
+
 ;; a class's own and inherited fields and member classes hide the locals of the method around it [JLS21] 6.4.1
 (defparameter *hidden*
   "package h;
@@ -472,6 +552,9 @@ class Least {
     int f() { return Thread.NOWHERE; } }")
     ("lines" . "class B {
     int f(java.util.List<String> l) { return l.nothing(); } }")
+    ("open" . "class B { static <X> X none() { return null; } static void a(Object o) { } static void a(String o) { }
+void f() { a(none()); } }")
+    ("several" . "class B { Object f(boolean z, int k) { return z ? switch (k) { case 1 -> 1; default -> 2.5; } : 3; } }")
     ("infer" . "class B { static <X> X or(X a, X b) { return b; } Object f() { return or(1, \"a\"); } }")
     ("member" . "class B { Object f() { return new Object() { class M {} }; } }")
     ("mixed" . "class B { long f(int k) { return 1 + switch (k) { case 1 -> 2; default -> { yield 3L; } }; } }")))
@@ -492,6 +575,9 @@ class Least {
 (fix-test "enums" (list (cons "e/Unit.java" *enums*) (cons "e2/Bare.java" *plain*)) *enums-say*)
 (fix-test "conditionals" (list (cons "c/Boxes.java" *conditionals*)) *conditionals-say*)
 (fix-test "made" (list (cons "d/Made.java" *made*)) *made-say*)
+(fix-test "infer" (list (cons "u/Infer.java" *infer*)) *infer-say*)
+(fix-test "packages" *packages* *packages-say*)
+(fix-test "protected" *protected* '("(dex-invoke-direct this \"Lpa/One;\" \"<init>\" \"(I)V\" x)"))
 (fix-test "hidden" (list (cons "h/Out.java" *hidden*)) *hidden-say*)
 (fix-test "patterns" (list (cons "v/Match.java" *patterns*)) *patterns-say*)
 (fix-test "supers" (list (cons "u/Out.java" *supers*)) *supers-say*)

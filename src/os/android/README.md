@@ -64,7 +64,8 @@ HLE, ELF64 `ET_EXEC`/`ET_DYN` dynamic loader, and display surface scan-out layer
   compile: an ill-typed one is translated without a word. A class or a member's name that is not there, or
   a construct that it does not parse, is refused by name. A call that it cannot translate becomes a
   `dex-todo` and is counted. The files of `java/` are written again by it, never by hand, from
-  `SRC` = ScarletNX's `src/android/framework` and `LIST`, a file with one `.java` path under `SRC` a line:
+  `SRC` = ScarletNX's `src/android/framework` and `LIST`, a file with one `.java` path under `SRC` a line.
+  Before a source is added or changed, read #4581: what the generator still does otherwise than javac.
 
   ```sh
   D=$PWD/tools/dexpar

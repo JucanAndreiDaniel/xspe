@@ -137,7 +137,7 @@
            (progn (complete-header c) t)
            (dolist (s (if (cls-super c) (cons (cls-super c) (cls-ifaces c)) (cls-ifaces c)) nil)
              (let ((r (member-class (ct-cls s) name (cons c seen))))
-               (when (and r (not (mod-p :private (cls-mods r)))) (return r)))))))
+               (when (and r (inherited-p (cls-mods r) (cls-encl r) c)) (return r)))))))
 
 (defun local-class (name c env)
   "the local class NAME that a method of the class C declares, or NIL"

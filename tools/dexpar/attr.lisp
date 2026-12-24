@@ -27,13 +27,13 @@
   (let ((s (if (cls-super c) (cons (cls-super c) (cls-ifaces c)) (cls-ifaces c))))
     (mapcar #'ct-cls s)))
 
-(defun find-field (c name &optional (from c))
+(defun find-field (c name)
   "the field NAME of the class C, declared or inherited [JLS21] 8.2, 8.3"
   (complete c)
   (or (find name (cls-fields c) :key #'fld-name :test #'string=)
       (dolist (s (supers-of-cls c) nil)
-        (let ((f (find-field s name from)))
-          (when (and f (not (mod-p :private (fld-mods f)))) (return f))))))
+        (let ((f (find-field s name)))
+          (when (and f (inherited-p (fld-mods f) (fld-cls f) c)) (return f))))))
 
 (defun super-chain (ty)
   "TY and its supertypes, the superclasses first and then the interfaces, each class once"
@@ -82,18 +82,18 @@
 
 (defun methods-of-one (ty name)
   "the candidates named NAME among the members of the type TY, an overridden one left out [JLS21] 8.4.8"
-  (let ((out nil) (keys nil) (first t))
+  (let ((out nil) (keys nil) (below nil)) ; below: the classes that a member of S has come down through
     (dolist (s (super-chain (as-ct ty)) (nreverse out))
       (complete (ct-cls s))
       (let ((env (type-env s)) (raw (raw-p s)))
         (dolist (m (cls-methods (ct-cls s)))
           (when (and (string= (mth-name m) name)
-                     (or first (not (mod-p :private (mth-mods m)))))
+                     (every (lambda (c) (inherited-p (mth-mods m) (mth-cls m) c)) below))
             (let ((key (mapcar (lambda (p) (desc (subst-type p env))) (mth-params m))))
               (unless (member key keys :test #'equal)
                 (push key keys)
                 (push (make-cand :m m :site s :env env :raw raw) out))))))
-      (setq first nil))))
+      (unless (interface-p (ct-cls s)) (push (ct-cls s) below)))))
 
 ;;; ---- constants [JLS21] 15.29, 4.12.4 --------------------------------------------------------
 
@@ -428,8 +428,6 @@ members hide the locals of the method around it [JLS21] 6.4.1"
 
 ;;; method selection
 
-(defun cls-package (c) (subseq (cls-bin c) 0 (or (position #\/ (cls-bin c) :from-end t) 0)))
-
 (defun accessible-p (m env site superp)
   "whether the code of ENV may name the method or constructor M [JLS21] 6.6. SITE is the type of the expression before
 the `.`, if there is one; SUPERP: it is named for the superclass part of this. What is not from the sources is:
@@ -439,7 +437,9 @@ jdk.lisp has no other members."
       (cond ((not (cls-source c)) t)
             ((mod-p :private mods) (eq (outermost c) (outermost here)))
             ((or (mod-p :public mods) (interface-p c) (string= (cls-package c) (cls-package here))) t)
-            ((and (mod-p :protected mods) (or superp (not (string= (mth-name m) "<init>"))))
+            ;; a protected constructor for super(...) and new C(...) { } alone 6.6.2.2
+            ((string= (mth-name m) "<init>") (and superp (mod-p :protected mods)))
+            ((mod-p :protected mods)
              (do ((h here (cls-encl h))) ((null h) nil)
                (when (and (subtype-p (class-type h) (class-type c))
                           (or superp (null site) (mod-p :static mods) (subtype-p (erase site) (class-type h))))
@@ -564,10 +564,19 @@ jdk.lisp has no other members."
         (or (find-if-not (lambda (c) (mod-p :abstract (mth-mods (cand-m c)))) best)
             (car best)))))
 
+(defvar *open* (make-hash-table :test 'eq)
+  "the calls and conditionals with no target whose type [JLS21] 18.5.2.1, 15.25.3 takes from the one that they have")
+
+(defun open-p (node) (and (consp node) (gethash (strip node) *open*))) ; a method reference has types for nodes
+
 (defun select-method (cands args types name)
   "(values the candidate the arguments select, the phase)"
   (loop for phase from 1 to 3
+        for any = (mapcar (lambda (a ty) (if (open-p a) :null ty)) args types)
         do (let ((fit (remove-if-not (lambda (c) (applicable c args types phase)) cands)))
+             (unless (or (notany #'open-p args)
+                         (= (length fit) (count-if (lambda (c) (applicable c args any phase)) cands)))
+               (cannot "the method ~A by an argument whose type depends on it" name))
              (when fit (return-from select-method (values (most-specific fit args phase name) phase)))))
   (cannot "no method ~A fits its ~D arguments" name (length args)))
 
@@ -595,12 +604,7 @@ jdk.lisp has no other members."
      (if (and (ct-args formal) (not (primitive-p actual)))
          (let ((s (super-of actual (ct-cls formal))))
            (if (and s (ct-args s))
-               (let ((b bound))
-                 (loop for f in (ct-args formal) for a in (ct-args s)
-                       do (setq b (infer (if (wild-p f) (wild-bound f) f)
-                                         (if (wild-p a) (wild-bound a) a)
-                                         vars b)))
-                 b)
+               (infer-args (ct-args formal) (ct-args s) vars bound)
                bound))
          bound))
     ((at-p formal)
@@ -608,6 +612,64 @@ jdk.lisp has no other members."
          (infer (at-elem formal) (at-elem actual) vars bound)
          bound))
     (t bound)))
+
+(defun infer-args (formals actuals vars bound)
+  "INFER for type arguments, each of ACTUALS contained by its one of FORMALS [JLS21] 18.2.3"
+  (loop for f in formals for a in actuals
+        for up = (and (wild-p a) (eq (wild-kind a) :super))
+        do (setq bound
+                 (if (and (wild-p f) (eq (wild-kind f) :super))
+                     (infer-below (wild-bound f) (cond (up (wild-bound a)) ((wild-p a) nil) (t a)) vars bound)
+                     (infer (if (wild-p f) (wild-bound f) f)
+                            (if (and (wild-p a) (not up)) (wild-bound a) a) ; a value of ? super T is an Object
+                            vars bound))))
+  bound)
+
+(defun infer-below (formal limit vars bound)
+  "BOUND with what it says of VARS that FORMAL is a subtype of LIMIT: for a variable (:below LIMIT) under (:below . V),
+which SETTLE takes when no argument gives the variable a type"
+  (cond ((or (null limit) (null formal)) bound)
+        ((tv-p formal)
+         (if (member formal vars)
+             (let ((old (find-if (lambda (e) (below-p e formal)) bound)))
+               (cons (cons (list :below formal) (if old (lower-of formal (cdr old) limit) limit)) bound))
+             bound))
+        ((and (ct-p formal) (ct-p limit) (ct-args formal) (ct-args limit))
+         (let ((s (super-of formal (ct-cls limit))))
+           (loop for f in (and s (ct-args s)) for a in (ct-args limit)
+                 do (setq f (if (wild-p f) (wild-bound f) f)
+                          bound (cond ((null f) bound)
+                                      ((not (wild-p a)) (infer f a vars bound))
+                                      ((eq (wild-kind a) :super) (infer f (wild-bound a) vars bound))
+                                      (t (infer-below f (wild-bound a) vars bound)))))
+           bound))
+        ((and (at-p formal) (at-p limit)) (infer-below (at-elem formal) (at-elem limit) vars bound))
+        (t bound)))
+
+(defun below-p (entry v) (and (consp (car entry)) (eq (cadr (car entry)) v)))
+
+(defun names-p (ty v)
+  "whether the type TY names the variable V"
+  (cond ((eq ty v) t)
+        ((ct-p ty) (some (lambda (a) (names-p a v)) (ct-args ty)))
+        ((at-p ty) (names-p (at-elem ty) v))
+        ((wild-p ty) (names-p (wild-bound ty) v))
+        (t nil)))
+
+(defun lower-of (v a b)
+  "the one of A and B, which the variable V is a subtype of, that is a subtype of the other [JLS21] 18.4"
+  (cond ((subtype-p (erase a) (erase b)) a)
+        ((subtype-p (erase b) (erase a)) b)
+        (t (cannot "a type for ~A that is ~A and ~A" (tv-name v) (type-text a) (type-text b)))))
+
+(defun settle (vars bound)
+  "BOUND with a type for each of VARS that has only types it is a subtype of: the least of them and of its own bounds"
+  (dolist (v vars bound)
+    (let ((below (find-if (lambda (e) (below-p e v)) bound)))
+      (when (and below (not (assoc v bound)))
+        (let ((x (cdr below)))
+          (dolist (b (tv-bounds v)) (setq x (lower-of v x b)))
+          (setq bound (cons (cons v x) bound)))))))
 
 (defun bound-or-erased (ty vars bound)
   "TY with what BOUND says, a variable of VARS still unknown as its bound"
@@ -619,34 +681,40 @@ jdk.lisp has no other members."
 
 (defun finish-call (cand args types phase vars bound env target ret)
   "attribute the pending arguments with their instantiated types, and infer from them and TARGET;
-   (values the return type, the bindings)"
+   (values the return type, the bindings, whether no argument gave the return type)"
   (let* ((m (cand-m cand))
          (params (mapcar (lambda (p) (subst-type p (cand-env cand))) (mth-params m)))
          (n (length params))
          (ret (subst-type ret (cand-env cand)))
+         (free-ret (do ((r ret (at-elem r))) ((not (at-p r)) r)))
          (formal (lambda (i)
                    (if (and (= phase 3) (>= i (1- n)))
                        (at-elem (car (last params)))
                        (nth i params)))))
+    ;; the target counts before a lambda is typed [JLS21] 18.5.2.1: List<Object> l = f("s", x -> ...) makes x an Object
+    (when (and target (not (primitive-p target)) (not (eq ret :void)))
+      (setq bound (infer-below ret target vars bound)))
     (loop for at in types for i from 0
           do (when at (setq bound (infer (funcall formal i) at vars bound))))
     (loop for a in args for at in types for i from 0
           do (unless at
+               ;; what its parameters' types name is settled before it is typed [JLS21] 18.5.2.2
+               (let ((ptypes (function-type (funcall formal i) nil)))
+                 (setq bound (settle (remove-if-not (lambda (v) (some (lambda (p) (names-p p v)) ptypes)) vars)
+                                     bound)))
                (let* ((f (funcall formal i))
                       (open (remove-if (lambda (v) (assoc v bound)) vars))
                       (p (subst-type f bound)))
                  (multiple-value-bind (body-type sam-ret) (attr-functional a env p open)
                    (when (and body-type sam-ret)
                      (setq bound (infer sam-ret body-type vars bound)))))))
-    ;; the target gives what no argument gave: a lower bound of the arguments' comes first [JLS21] 18.2
-    (when (and target (not (primitive-p target)) (not (eq ret :void)))
-      (let ((free (remove-if (lambda (v) (assoc v bound)) vars)))
-        (when free (setq bound (infer ret target free bound)))))
+    (setq free-ret (and (null target) (tv-p free-ret) (member free-ret vars) (not (assoc free-ret bound)))
+          bound (settle vars bound))
     ;; a lambda's interface with what was inferred after it was typed
     (loop for a in args for at in types for i from 0
           do (when (and (not at) (member (car (strip a)) '(:lambda :mref)))
                (note (strip a) (bound-or-erased (funcall formal i) vars bound))))
-    (values (if (eq ret :void) :void (upper (bound-or-erased ret vars bound))) bound)))
+    (values (if (eq ret :void) :void (upper (bound-or-erased ret vars bound))) bound free-ret)))
 
 ;;; the lambdas and method references
 
@@ -785,7 +853,9 @@ jdk.lisp has no other members."
                  (vars (mth-tparams m))
                  (bound (and targs (mapcar (lambda (v a) (cons v (resolve-type a env))) vars targs)))
                  (ret (if (cand-raw cand) (erase (mth-ret m)) (mth-ret m))))
-            (multiple-value-bind (r) (finish-call cand args types phase vars bound env target ret)
+            (multiple-value-bind (r bound open) (finish-call cand args types phase vars bound env target ret)
+              (declare (ignore bound))
+              (when open (setf (gethash node *open*) t))
               (cond ((and (string= name "getClass") (null args))
                      (setq r (named-type "java.lang.Class")))
                     ;; an array's clone is of its own type [JLS21] 10.7
@@ -922,6 +992,8 @@ ENV-VARS [JLS21] 6.3.1"
            (y (attr b (introduce c nil env) target))
            (p (own-prim a))
            (q (own-prim b)))
+      ;; a numeric or boolean one, null counted: its operands have no target
+      (when (and (or p (eq x :null)) (or q (eq y :null))) (setq x (own-type a) y (own-type b)))
       (note node
             (cond ((or (and p (eq y :null)) (and q (eq x :null))) (lub x y)) ; the box: 1 or null is an Integer
                   ((and p q (not (primitive-p x)) (same-type-p x y)) x) ; two of one box stay it [JLS21] 15.25.1, 15.25.2
@@ -933,7 +1005,14 @@ ENV-VARS [JLS21] 6.3.1"
                          ((and (member q '(:byte :short :char)) (eq p :int) (constant-fits a env q)) q)
                          (t (promote-prims p q))))
                   (target target)
-                  (t (lub x y)))))))
+                  (t (join-types node (list a b) (list x y))))))))
+
+(defun join-types (node operands types)
+  "a type that each of TYPES, those of the OPERANDS of NODE, is"
+  (let ((ty (reduce #'lub types)))
+    (when (or (some #'open-p operands) (notany (lambda (x) (same-type-p x ty)) types))
+      (setf (gethash node *open*) t))
+    ty))
 
 (defun own-prim (node)
   "the primitive type that an operand of a conditional has or unboxes to by itself [JLS21] 15.25, or NIL: a call has none
@@ -941,9 +1020,32 @@ when its type is the method's own type parameter, a conditional when one of its 
   (let ((x (strip node)))
     (and (case (car x)
            (:cond (and (own-prim (caddr x)) (own-prim (cadddr x))))
+           (:switch-expr (return-from own-prim
+                           (let ((ps (mapcar #'own-prim (gethash x *switch-values*))))
+                             (and (notany #'null ps)
+                                  (if (every (lambda (p) (eq p (car ps))) ps) (car ps) :several)))))
            (:call (not (member (mth-ret (el x)) (mth-tparams (el x)))))
            (t t))
          (prim-of (ty x)))))
+
+(defvar *switch-values* (make-hash-table :test 'eq) "a switch expression -> the expressions of its values")
+
+(defun own-type (node)
+  "the type that the operand NODE of a conditional has with no target, noted for a switch expression too"
+  (case (car node)
+    (:paren (note node (own-type (cadr node))))
+    (:switch-expr (note node (switch-type node (mapcar #'own-type (gethash node *switch-values*)))))
+    (t (ty node))))
+
+(defun switch-type (node types)
+  "the type of the switch expression NODE with no target, whose values have TYPES [JLS21] 15.28.1"
+  (let ((ps (mapcar #'prim-of types)))
+    (cond ((null types) (cannot "a switch expression with no value"))
+          ((every (lambda (x) (same-type-p x (car types))) types) (car types))
+          ((and (car ps) (every (lambda (p) (eq p (car ps))) ps)) (car ps))
+          ;; it makes them one primitive type, by their constants too
+          ((notany #'null ps) (cannot "a switch expression of several primitive types"))
+          (t (join-types node (gethash node *switch-values*) types)))))
 
 (defun constant-fits (node env ty)
   (multiple-value-bind (v vt) (const-eval node env)
@@ -967,7 +1069,7 @@ when its type is the method's own type parameter, a conditional when one of its 
                 (attr l e))))
         (cond ((not arrow) (let ((cell (list nil)))
                              (setq e (attr-stmt-list body e cell))
-                             (dolist (y (reverse (cdr cell))) (push (cons y nil) values-seen))))
+                             (setq values-seen (append (cdr cell) values-seen))))
               ((eq (car body) :expr)
                (let ((x (cadr body)))
                  (if node
@@ -975,17 +1077,11 @@ when its type is the method's own type parameter, a conditional when one of its 
                      (attr x e))))
               (t (let ((cell (list nil)))
                    (attr-stmt body e cell)
-                   (dolist (y (reverse (cdr cell))) (push (cons y nil) values-seen)))))))
+                   (setq values-seen (append (cdr cell) values-seen)))))))
     (when node
-      (note node
-            (or expr-target
-                (let ((ts (mapcar #'car (reverse values-seen))))
-                  (cond ((null ts) (cannot "a switch expression with no value"))
-                        ((every (lambda (x) (same-type-p x (car ts))) ts) (car ts))
-                        ((every #'boolean-type-p ts) :boolean)
-                        ;; [JLS21] 15.28.1 makes them one primitive type, by their constants too
-                        ((every #'prim-of ts) (cannot "a switch expression of several primitive types"))
-                        (t (reduce #'lub ts)))))))))
+      (setq values-seen (nreverse values-seen))
+      (setf (gethash node *switch-values*) (mapcar #'cdr values-seen))
+      (note node (or expr-target (switch-type node (mapcar #'car values-seen)))))))
 
 ;;; ---- the dispatch ---------------------------------------------------------------------------
 
@@ -1202,7 +1298,7 @@ LABELS, or that says none in the loop or switch around it; INNER: in a loop or s
       (:throw (attr (cadr s) env))
       (:sync (attr (cadr s) env) (in (caddr s)))
       (:yield (let ((tt (attr (cadr s) env)))
-                (when returns (setf (car returns) tt) (push tt (cdr returns)))))
+                (when returns (setf (car returns) tt) (push (cons tt (cadr s)) (cdr returns)))))
       (:assert (attr (cadr s) env) (when (caddr s) (attr (caddr s) env)))
       (:try (destructuring-bind (resources block catches finally) (cdr s)
               (let ((e env))

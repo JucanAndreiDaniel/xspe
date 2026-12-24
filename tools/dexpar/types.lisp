@@ -72,6 +72,8 @@
 
 (defun cls-desc (c) (concatenate 'string "L" (cls-bin c) ";"))
 
+(defun cls-package (c) (subseq (cls-bin c) 0 (or (position #\/ (cls-bin c) :from-end t) 0)))
+
 (defun interface-p (c) (member (cls-kind c) '(:interface :annotation)))
 (defun enum-p (c) (eq (cls-kind c) :enum))
 
@@ -154,6 +156,13 @@
          (supers (if (cls-super c) (cons (cls-super c) (cls-ifaces c)) (cls-ifaces c))))
     (when (and (null supers) (interface-p c)) (setq supers (list (object-type))))
     (mapcar (lambda (s) (if raw (erase s) (subst-type s env))) supers)))
+
+(defun inherited-p (mods owner c)
+  "whether the class C inherits the member with MODS of the class OWNER, when its direct supertype has it [JLS21] 8.2:
+one of package access only in its package. What is not from the sources is: jdk.lisp has no other members."
+  (and (not (mod-p :private mods))
+       (or (mod-p :public mods) (mod-p :protected mods) (interface-p owner) (not (cls-source owner))
+           (string= (cls-package owner) (cls-package c)))))
 
 (defun super-of (ty c)
   "the supertype of TY whose class is C, or NIL"
