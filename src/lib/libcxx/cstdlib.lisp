@@ -20,17 +20,17 @@
       (:field "quot" :llong)
       (:field "rem" :llong))
     (:function "abort" () :void
-      (:clause "[cstdlib.syn]" :noexcept t :refused "libc declares no abort"))
+      (:clause "[cstdlib.syn]" :noreturn t :noexcept t :refused "libc declares no abort"))
     (:function "atexit" ((a0 (:ptr (:fn :void)))) :int
       (:clause "[cstdlib.syn]" :noexcept t :refused "libc declares no atexit"))
     (:function "at_quick_exit" ((a0 (:ptr (:fn :void)))) :int
       (:clause "[cstdlib.syn]" :noexcept t :refused "libc declares no at_quick_exit"))
     (:function "exit" ((a0 :int)) :void
-      (:clause "[cstdlib.syn]" :refused "libc declares no exit"))
+      (:clause "[cstdlib.syn]" :noreturn t :refused "libc declares no exit"))
     (:function "_Exit" ((a0 :int)) :void
-      (:clause "[cstdlib.syn]" :noexcept t :refused "libc declares no _Exit"))
+      (:clause "[cstdlib.syn]" :noreturn t :noexcept t :refused "libc declares no _Exit"))
     (:function "quick_exit" ((a0 :int)) :void
-      (:clause "[cstdlib.syn]" :noexcept t :refused "libc declares no quick_exit"))
+      (:clause "[cstdlib.syn]" :noreturn t :noexcept t :refused "libc declares no quick_exit"))
     (:function "getenv" ((a0 (:ptr (:const :char)))) (:ptr :char)
       (:clause "[cstdlib.syn]" :refused "libc declares no getenv"))
     (:function "system" ((a0 (:ptr (:const :char)))) :int

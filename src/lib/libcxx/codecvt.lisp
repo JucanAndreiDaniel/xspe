@@ -9,7 +9,7 @@
 (defcxx "codecvt" (:clause "[depr.locale.stdcvt]" :uses ("codecvt" "locale"))
   (:namespace "std"
     (:needs :class "mbstate_t" (:header "cwchar" :clause "[cwchar.syn]"))
-    (:enum "codecvt_mode" (:clause "[depr.locale.stdcvt]") "consume_header" "generate_header" "little_endian")
+    (:enum "codecvt_mode" (:clause "[depr.locale.stdcvt]") ("consume_header" 4) ("generate_header" 2) ("little_endian" 1))
     (:class "codecvt_utf8" (:clause "[depr.locale.stdcvt]"
              :template ((:type Elem) (:value Maxcode :ulong :default (draft 1114111))
                         (:value Mode "codecvt_mode" :default (cast "codecvt_mode" 0)))

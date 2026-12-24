@@ -138,19 +138,19 @@
           (ret (null-ptr))
           (ret (mcall (deref operand) "__cast"))))
     (:function "any_cast" ((operand (:ref (:const "any")))) T
-      (:clause "[any.nonmembers]" :template ((:type T)) :throws ("bad_any_cast"))
+      (:clause "[any.nonmembers]" :template ((:type T)) :throws ("bad_any_cast") :mandates ("is_constructible_v" T (:ref (:const ("remove_cvref_t" T)))))
       (let ((p (tcall "any_cast" (("remove_cvref_t" T)) ("addressof" operand))))
         (declare (type (:ptr (:const ("remove_cvref_t" T))) p))
         (when (nullp p) (throw (make "bad_any_cast")))
         (ret (cast T (deref p)))))
     (:function "any_cast" ((operand (:ref "any"))) T
-      (:clause "[any.nonmembers]" :template ((:type T)) :throws ("bad_any_cast"))
+      (:clause "[any.nonmembers]" :template ((:type T)) :throws ("bad_any_cast") :mandates ("is_constructible_v" T (:ref ("remove_cvref_t" T))))
       (let ((p (tcall "any_cast" (("remove_cvref_t" T)) ("addressof" operand))))
         (declare (type (:ptr ("remove_cvref_t" T)) p))
         (when (nullp p) (throw (make "bad_any_cast")))
         (ret (cast T (deref p)))))
     (:function "any_cast" ((operand (:rref "any"))) T
-      (:clause "[any.nonmembers]" :template ((:type T)) :throws ("bad_any_cast"))
+      (:clause "[any.nonmembers]" :template ((:type T)) :throws ("bad_any_cast") :mandates ("is_constructible_v" T ("remove_cvref_t" T)))
       (let ((p (tcall "any_cast" (("remove_cvref_t" T)) ("addressof" operand))))
         (declare (type (:ptr ("remove_cvref_t" T)) p))
         (when (nullp p) (throw (make "bad_any_cast")))

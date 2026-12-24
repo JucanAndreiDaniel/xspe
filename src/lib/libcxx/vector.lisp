@@ -14,7 +14,7 @@
     (:needs :function "bit_width" (:header "bit" :clause "[bit.pow.two]"))
     (:needs :class "from_range_t" (:header "ranges" :clause "[range.utility.conv.general]"))
     (:needs :class "hash" (:header "functional" :arity 1 :clause "[unord.hash]"))
-    (:needs :concept "__container_compatible_range" (:header "array" :clause "[container.intro.reqmts]"))
+    (:needs :concept "__container_compatible_range" (:header "array" :clause "[container.requirements.general]"))
     (:namespace "ranges"
       (:needs :object "distance" (:header "ranges" :clause "[range.iter.op.distance]")))
     (:class "vector" (:clause "[vector.overview]" :template ((:type T) (:type Allocator :default ("allocator" T))))
@@ -124,10 +124,10 @@
          (ret (deref this)))
        (:method "operator=" ((x (:rref "vector"))) (:ref "vector")
          (:constexpr t :noexcept (or (static "traits::propagate_on_container_move_assignment" "value")
-                                  "traits::is_always_equal"))
+                                  (static "traits::is_always_equal" "value")))
          (unless (p= ("addressof" x) this)
            (if-constexpr (or (static "traits::propagate_on_container_move_assignment" "value")
-                          "traits::is_always_equal")
+                          (static "traits::is_always_equal" "value"))
              (progn
                (mcall this "release")
                (if-constexpr (static "traits::propagate_on_container_move_assignment" "value")
@@ -174,7 +174,7 @@
        (:method "assign" ((il ("initializer_list" T))) :void (:constexpr t)
          (mcall this "assign" (mcall il "begin") (mcall il "end")))
        (:method "assign_range" ((rg (:rref R))) :void
-         (:constexpr t :template ((:type R :is ("__container_compatible_range" T))))
+         (:constexpr t :template ((:type R :is ("__container_compatible_range" T))) :mandates ("assignable_from" (:ref "value_type") ("ranges::range_reference_t" R)))
          (mcall this "clear")
          (mcall this "append_range" (tcall "forward" (R) rg)))
        (:method "append_range" ((rg (:rref R))) :void
@@ -324,7 +324,7 @@
            (mcall this "pop_back")
            (ret (p+ (@ "data_") i))))
        (:method "swap" ((x (:ref "vector"))) :void
-         (:constexpr t :noexcept (or (static "traits::propagate_on_container_swap" "value") "traits::is_always_equal"))
+         (:constexpr t :noexcept (or (static "traits::propagate_on_container_swap" "value") (static "traits::is_always_equal" "value")))
          (if-constexpr (static "traits::propagate_on_container_swap" "value")
           (adl "swap" (:using "std::swap") (@ "alloc_") (field x "alloc_")))
          ("std::swap" (@ "data_") (field x "data_"))
@@ -451,7 +451,7 @@
        (:method "operator=" ((x (:ref (:const "vector")))) (:ref "vector") (:constexpr t :defaulted t))
        (:method "operator=" ((x (:rref "vector"))) (:ref "vector")
          (:constexpr t :noexcept (or (static "traits::propagate_on_container_move_assignment" "value")
-                                     "traits::is_always_equal"))
+                                     (static "traits::is_always_equal" "value")))
          (unless (p= ("addressof" x) this)
            (op "=" (@ "words_") ("move" (field x "words_")))
            (op "=" (@ "size_") (field x "size_"))
@@ -515,7 +515,7 @@
            (op "=" y b)))
        (:method "swap" ((x (:ref "vector"))) :void
          (:constexpr t :noexcept (or (static "traits::propagate_on_container_swap" "value")
-                                     "traits::is_always_equal"))
+                                     (static "traits::is_always_equal" "value")))
          (mcall (@ "words_") "swap" (field x "words_"))
          ("std::swap" (@ "size_") (field x "size_")))))
     (:class "hash" (:clause "[vector.bool]" :template ((:type Allocator))

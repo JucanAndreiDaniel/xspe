@@ -10,8 +10,8 @@
     (:needs :class "tuple_size" (:header "tuple" :clause "[tuple.helper]"))
     (:needs :class "tuple_element" (:header "tuple" :clause "[tuple.helper]"))
 
-    ;; container-compatible-range<R, T> ([container.intro.reqmts])
-    (:concept "__container_compatible_range" (:clause "[container.intro.reqmts]" :template ((:type R) (:type T)))
+    ;; container-compatible-range<R, T> ([container.requirements.general])
+    (:concept "__container_compatible_range" (:clause "[container.requirements.general]" :template ((:type R) (:type T)))
       (and ("ranges::input_range" R) ("convertible_to" ("ranges::range_reference_t" R) T)))
 
     ;; what the deduction guides of the containers take to be an allocator
@@ -19,7 +19,7 @@
       (requires ((a (:ref A)) (n :size)) (:type (:dep A "value_type")) (:expr (mcall a "allocate" n))))
 
     ;; elem == value, for the erase of the node containers: VALUE is not copied
-    (:class "__equals" (:clause "[container.intro.reqmts]" :template ((:type U)) :key :struct)
+    (:class "__equals" (:clause "[container.requirements.general]" :template ((:type U)) :key :struct)
       (:field "value" (:ref (:const U)))
       (:method "operator()" ((x (:ref (:const T)))) :bool (:template ((:type T)) :const t)
         (ret (op "==" x (@ "value")))))
@@ -133,9 +133,9 @@
       (:method "fill" ((u (:ref (:const T)))) :void (:constexpr t) (progn))
       (:method "swap" ((y (:ref "array"))) :void (:constexpr t :noexcept t) (progn)))
 
-    ;; [array.cons]; that each U is T is a Mandates, which the form cannot say
+    ;; [array.cons]
     (:guide "array" ((first T) (rest (:pack U))) ("array" T (+ 1 (sizeof-pack U)))
-      (:clause "[array.cons]" :template ((:type T) (:pack U))))
+      (:clause "[array.cons]" :template ((:type T) (:pack U)) :mandates (fold "&&" ("is_same_v" T (:pack U)))))
 
     (:needs :function "equal" (:header "algorithm" :clause "[alg.equal]"))
     (:needs :function "lexicographical_compare_three_way" (:header "algorithm" :clause "[alg.three.way]"))
@@ -156,35 +156,35 @@
       (:clause "[array.creation]" :template ((:type T) (:value N :size) (:value-pack I :size)) :constexpr t)
       (ret (make ("array" ("remove_cv_t" T) N) (expand (op "[]" a I)))))
     (:function "to_array" ((a (:ref (:array T N)))) ("array" ("remove_cv_t" T) N)
-      (:clause "[array.creation]" :template ((:type T) (:value N :size)) :constexpr t)
+      (:clause "[array.creation]" :template ((:type T) (:value N :size)) :constexpr t :mandates (and (not ("is_array_v" T)) ("is_constructible_v" T (:ref T))))
       (ret ("__to_array" a (make ("make_index_sequence" N)))))
     (:function "__to_array" ((a (:rref (:array T N))) (seq ("index_sequence" (expand I)))) ("array" ("remove_cv_t" T) N)
       (:clause "[array.creation]" :template ((:type T) (:value N :size) (:value-pack I :size)) :constexpr t)
       (ret (make ("array" ("remove_cv_t" T) N) (expand ("move" (op "[]" a I))))))
     (:function "to_array" ((a (:rref (:array T N)))) ("array" ("remove_cv_t" T) N)
-      (:clause "[array.creation]" :template ((:type T) (:value N :size)) :constexpr t)
+      (:clause "[array.creation]" :template ((:type T) (:value N :size)) :constexpr t :mandates (and (not ("is_array_v" T)) ("is_move_constructible_v" T)))
       (ret ("__to_array" a (make ("make_index_sequence" N)))))
 
     (:class "tuple_size" (:clause "[array.tuple]" :template ((:type T) (:value N :size))
                           :specializes (("array" T N)) :key :struct
                           :bases ((:public ("integral_constant" :size N)))))
     (:class "tuple_element" (:clause "[array.tuple]" :template ((:value I :size) (:type T) (:value N :size))
-                             :specializes (I ("array" T N)) :key :struct)
+                             :specializes (I ("array" T N)) :key :struct :mandates (< I N))
       (:alias "type" () T))
 
     (:function "get" ((a (:ref ("array" T N)))) (:ref T)
-      (:clause "[array.tuple]" :template ((:value I :size) (:type T) (:value N :size)) :requires (< I N)
+      (:clause "[array.tuple]" :template ((:value I :size) (:type T) (:value N :size)) :mandates (< I N)
        :constexpr t :noexcept t)
       (ret (deref (p+ (field a "elems_") I))))
     (:function "get" ((a (:rref ("array" T N)))) (:rref T)
-      (:clause "[array.tuple]" :template ((:value I :size) (:type T) (:value N :size)) :requires (< I N)
+      (:clause "[array.tuple]" :template ((:value I :size) (:type T) (:value N :size)) :mandates (< I N)
        :constexpr t :noexcept t)
       (ret ("move" (deref (p+ (field a "elems_") I)))))
     (:function "get" ((a (:ref (:const ("array" T N))))) (:ref (:const T))
-      (:clause "[array.tuple]" :template ((:value I :size) (:type T) (:value N :size)) :requires (< I N)
+      (:clause "[array.tuple]" :template ((:value I :size) (:type T) (:value N :size)) :mandates (< I N)
        :constexpr t :noexcept t)
       (ret (deref (p+ (field a "elems_") I))))
     (:function "get" ((a (:rref (:const ("array" T N))))) (:rref (:const T))
-      (:clause "[array.tuple]" :template ((:value I :size) (:type T) (:value N :size)) :requires (< I N)
+      (:clause "[array.tuple]" :template ((:value I :size) (:type T) (:value N :size)) :mandates (< I N)
        :constexpr t :noexcept t)
       (ret ("move" (deref (p+ (field a "elems_") I)))))))

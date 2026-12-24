@@ -31,11 +31,11 @@
          (ret ("move" (@ "unex_"))))
        (:method "error" () (:rref E) (:ref :rvalue :constexpr t :noexcept t) (ret ("move" (@ "unex_"))))
        (:method "swap" ((other (:ref "unexpected"))) :void
-         (:constexpr t :noexcept ("is_nothrow_swappable_v" E))
+         (:constexpr t :noexcept ("is_nothrow_swappable_v" E) :mandates ("is_swappable_v" E))
          (adl "swap" (:using "std::swap") (@ "unex_") (field other "unex_"))))
       (:friend
        (:function "operator==" ((x (:ref (:const "unexpected"))) (y (:ref (:const ("unexpected" E2))))) :bool
-         (:clause "[expected.un.eq]" :template ((:type E2)) :constexpr t)
+         (:clause "[expected.un.eq]" :template ((:type E2)) :constexpr t :mandates (requires () (:expr (op "==" (mcall x "error") (mcall y "error")) :returns ("convertible_to" :bool))))
          (ret (op "==" (mcall x "error") (mcall y "error")))))
       (:friend
        (:function "swap" ((x (:ref "unexpected")) (y (:ref "unexpected"))) :void
@@ -56,6 +56,17 @@
     (:variable "__is_expected_v" :bool (:clause "[expected.object.cons]" :template ((:type T)) :constexpr t) nil)
     (:variable "__is_expected_v" :bool
       (:clause "[expected.object.cons]" :template ((:type T) (:type E)) :specializes (("expected" T E)) :constexpr t) t)
+    ;; [expected.object.general]: a valid value type, of a type without cv
+    (:variable "__valid_expected_value_v" :bool
+      (:clause "[expected.object.general]" :template ((:type T)) :constexpr t)
+      (or ("is_void_v" T)
+          (and ("is_object_v" T) (not ("is_array_v" T)) (not ("is_same_v" T "in_place_t"))
+               (not ("is_same_v" T "unexpect_t")) (not ("__is_unexpected_v" T)))))
+    ;; [expected.un.general]: what unexpected can be instantiated with
+    (:variable "__valid_unexpected_v" :bool
+      (:clause "[expected.un.general]" :template ((:type E)) :constexpr t)
+      (and ("is_object_v" E) (not ("is_array_v" E)) (not ("__is_unexpected_v" E)) (not ("is_const_v" E))
+           (not ("is_volatile_v" E))))
     ;; [expected.object.cons]: unexpected<E> is not to be made from the whole of the other expected W
     (:variable "__unexpected_from" :bool
       (:clause "[expected.object.cons]" :template ((:type E) (:type W)) :constexpr t)
@@ -326,16 +337,16 @@
          (ret ("move" (field (@ "s_") "val"))))
        (:method "operator bool" () :bool (:constexpr t :explicit t :const t :noexcept t) (ret (@ "has_")))
        (:method "has_value" () :bool (:constexpr t :const t :noexcept t) (ret (@ "has_")))
-       (:method "value" () (:ref (:const T)) (:constexpr t :const t :ref :lvalue :throws (("bad_expected_access" E)))
+       (:method "value" () (:ref (:const T)) (:constexpr t :const t :ref :lvalue :throws (("bad_expected_access" E)) :mandates ("is_copy_constructible_v" E))
          (unless (@ "has_") (throw (make ("bad_expected_access" E) ("as_const" (field (@ "s_") "unex")))))
          (ret (field (@ "s_") "val")))
-       (:method "value" () (:ref T) (:constexpr t :ref :lvalue :throws (("bad_expected_access" E)))
+       (:method "value" () (:ref T) (:constexpr t :ref :lvalue :throws (("bad_expected_access" E)) :mandates ("is_copy_constructible_v" E))
          (unless (@ "has_") (throw (make ("bad_expected_access" E) ("as_const" (field (@ "s_") "unex")))))
          (ret (field (@ "s_") "val")))
-       (:method "value" () (:rref (:const T)) (:constexpr t :const t :ref :rvalue :throws (("bad_expected_access" E)))
+       (:method "value" () (:rref (:const T)) (:constexpr t :const t :ref :rvalue :throws (("bad_expected_access" E)) :mandates (and ("is_copy_constructible_v" E) ("is_constructible_v" E (:decltype ("std::move" (mcall this "error"))))))
          (unless (@ "has_") (throw (make ("bad_expected_access" E) ("move" (field (@ "s_") "unex")))))
          (ret ("move" (field (@ "s_") "val"))))
-       (:method "value" () (:rref T) (:constexpr t :ref :rvalue :throws (("bad_expected_access" E)))
+       (:method "value" () (:rref T) (:constexpr t :ref :rvalue :throws (("bad_expected_access" E)) :mandates (and ("is_copy_constructible_v" E) ("is_constructible_v" E (:decltype ("std::move" (mcall this "error"))))))
          (unless (@ "has_") (throw (make ("bad_expected_access" E) ("move" (field (@ "s_") "unex")))))
          (ret ("move" (field (@ "s_") "val"))))
        (:method "error" () (:ref (:const E)) (:constexpr t :const t :ref :lvalue :noexcept t)
@@ -346,29 +357,29 @@
          (ret ("move" (field (@ "s_") "unex"))))
        (:method "error" () (:rref E) (:constexpr t :ref :rvalue :noexcept t)
          (ret ("move" (field (@ "s_") "unex"))))
-       (:method "value_or" ((v (:rref U))) T (:constexpr t :template ((:type U)) :const t :ref :lvalue)
+       (:method "value_or" ((v (:rref U))) T (:constexpr t :template ((:type U)) :const t :ref :lvalue :mandates (and ("is_copy_constructible_v" T) ("is_convertible_v" U T)))
          (if (@ "has_") (ret (field (@ "s_") "val")) (ret (cast T (tcall "forward" (U) v)))))
-       (:method "value_or" ((v (:rref U))) T (:constexpr t :template ((:type U)) :ref :rvalue)
+       (:method "value_or" ((v (:rref U))) T (:constexpr t :template ((:type U)) :ref :rvalue :mandates (and ("is_move_constructible_v" T) ("is_convertible_v" U T)))
          (if (@ "has_") (ret ("move" (field (@ "s_") "val"))) (ret (cast T (tcall "forward" (U) v)))))
-       (:method "error_or" ((e (:rref G))) E (:constexpr t :template ((:type G :default E)) :const t :ref :lvalue)
+       (:method "error_or" ((e (:rref G))) E (:constexpr t :template ((:type G :default E)) :const t :ref :lvalue :mandates (and ("is_copy_constructible_v" E) ("is_convertible_v" G E)))
          (if (@ "has_") (ret (tcall "forward" (G) e)) (ret (field (@ "s_") "unex"))))
-       (:method "error_or" ((e (:rref G))) E (:constexpr t :template ((:type G :default E)) :ref :rvalue)
+       (:method "error_or" ((e (:rref G))) E (:constexpr t :template ((:type G :default E)) :ref :rvalue :mandates (and ("is_move_constructible_v" E) ("is_convertible_v" G E)))
          (if (@ "has_") (ret (tcall "forward" (G) e)) (ret ("move" (field (@ "s_") "unex")))))
        (:method "and_then" ((f (:rref F))) :auto
          (:constexpr t :template ((:type F)) :ref :lvalue
-          :requires ("is_constructible_v" E (:decltype (field (@ "s_") "unex"))))
+          :requires ("is_constructible_v" E (:decltype (field (@ "s_") "unex"))) :mandates (and ("__is_expected_v" ("remove_cvref_t" ("invoke_result_t" F (:ref T)))) ("is_same_v" (:dep ("remove_cvref_t" ("invoke_result_t" F (:ref T))) "error_type") E)))
          (if (@ "has_")
              (ret (op "invoke" (tcall "forward" (F) f) (field (@ "s_") "val")))
              (ret (make ("remove_cvref_t" ("invoke_result_t" F (:ref T))) (make "unexpect_t") (field (@ "s_") "unex")))))
        (:method "or_else" ((f (:rref F))) :auto
          (:constexpr t :template ((:type F)) :ref :lvalue
-          :requires ("is_constructible_v" T (:decltype (field (@ "s_") "val"))))
+          :requires ("is_constructible_v" T (:decltype (field (@ "s_") "val"))) :mandates (and ("__is_expected_v" ("remove_cvref_t" ("invoke_result_t" F (:ref E)))) ("is_same_v" (:dep ("remove_cvref_t" ("invoke_result_t" F (:ref E))) "value_type") T)))
          (if (@ "has_")
              (ret (make ("remove_cvref_t" ("invoke_result_t" F (:ref E))) (make "in_place_t") (field (@ "s_") "val")))
              (ret (op "invoke" (tcall "forward" (F) f) (field (@ "s_") "unex")))))
        (:method "transform" ((f (:rref F))) :auto
          (:constexpr t :template ((:type F)) :ref :lvalue
-          :requires ("is_constructible_v" E (:decltype (field (@ "s_") "unex"))))
+          :requires ("is_constructible_v" E (:decltype (field (@ "s_") "unex"))) :mandates ("__valid_expected_value_v" ("remove_cv_t" ("invoke_result_t" F (:ref T)))))
          (if (@ "has_")
              (if-constexpr ("is_void_v" ("remove_cv_t" ("invoke_result_t" F (:ref T))))
                (progn (op "invoke" (tcall "forward" (F) f) (field (@ "s_") "val")) (ret (make ("expected" ("remove_cv_t" ("invoke_result_t" F (:ref T))) E))))
@@ -376,25 +387,25 @@
              (ret (make ("expected" ("remove_cv_t" ("invoke_result_t" F (:ref T))) E) (make "unexpect_t") (field (@ "s_") "unex")))))
        (:method "transform_error" ((f (:rref F))) :auto
          (:constexpr t :template ((:type F)) :ref :lvalue
-          :requires ("is_constructible_v" T (:decltype (field (@ "s_") "val"))))
+          :requires ("is_constructible_v" T (:decltype (field (@ "s_") "val"))) :mandates ("__valid_unexpected_v" ("remove_cv_t" ("invoke_result_t" F (:ref E)))))
          (if (@ "has_")
              (ret (make ("expected" T ("remove_cv_t" ("invoke_result_t" F (:ref E)))) (make "in_place_t") (field (@ "s_") "val")))
              (ret (make ("expected" T ("remove_cv_t" ("invoke_result_t" F (:ref E)))) (make "__unex_call_t") (tcall "forward" (F) f) (field (@ "s_") "unex")))))
        (:method "and_then" ((f (:rref F))) :auto
          (:constexpr t :template ((:type F)) :const t :ref :lvalue
-          :requires ("is_constructible_v" E (:decltype (field (@ "s_") "unex"))))
+          :requires ("is_constructible_v" E (:decltype (field (@ "s_") "unex"))) :mandates (and ("__is_expected_v" ("remove_cvref_t" ("invoke_result_t" F (:ref (:const T))))) ("is_same_v" (:dep ("remove_cvref_t" ("invoke_result_t" F (:ref (:const T)))) "error_type") E)))
          (if (@ "has_")
              (ret (op "invoke" (tcall "forward" (F) f) (field (@ "s_") "val")))
              (ret (make ("remove_cvref_t" ("invoke_result_t" F (:ref (:const T)))) (make "unexpect_t") (field (@ "s_") "unex")))))
        (:method "or_else" ((f (:rref F))) :auto
          (:constexpr t :template ((:type F)) :const t :ref :lvalue
-          :requires ("is_constructible_v" T (:decltype (field (@ "s_") "val"))))
+          :requires ("is_constructible_v" T (:decltype (field (@ "s_") "val"))) :mandates (and ("__is_expected_v" ("remove_cvref_t" ("invoke_result_t" F (:ref (:const E))))) ("is_same_v" (:dep ("remove_cvref_t" ("invoke_result_t" F (:ref (:const E)))) "value_type") T)))
          (if (@ "has_")
              (ret (make ("remove_cvref_t" ("invoke_result_t" F (:ref (:const E)))) (make "in_place_t") (field (@ "s_") "val")))
              (ret (op "invoke" (tcall "forward" (F) f) (field (@ "s_") "unex")))))
        (:method "transform" ((f (:rref F))) :auto
          (:constexpr t :template ((:type F)) :const t :ref :lvalue
-          :requires ("is_constructible_v" E (:decltype (field (@ "s_") "unex"))))
+          :requires ("is_constructible_v" E (:decltype (field (@ "s_") "unex"))) :mandates ("__valid_expected_value_v" ("remove_cv_t" ("invoke_result_t" F (:ref (:const T))))))
          (if (@ "has_")
              (if-constexpr ("is_void_v" ("remove_cv_t" ("invoke_result_t" F (:ref (:const T)))))
                (progn (op "invoke" (tcall "forward" (F) f) (field (@ "s_") "val")) (ret (make ("expected" ("remove_cv_t" ("invoke_result_t" F (:ref (:const T)))) E))))
@@ -402,25 +413,25 @@
              (ret (make ("expected" ("remove_cv_t" ("invoke_result_t" F (:ref (:const T)))) E) (make "unexpect_t") (field (@ "s_") "unex")))))
        (:method "transform_error" ((f (:rref F))) :auto
          (:constexpr t :template ((:type F)) :const t :ref :lvalue
-          :requires ("is_constructible_v" T (:decltype (field (@ "s_") "val"))))
+          :requires ("is_constructible_v" T (:decltype (field (@ "s_") "val"))) :mandates ("__valid_unexpected_v" ("remove_cv_t" ("invoke_result_t" F (:ref (:const E))))))
          (if (@ "has_")
              (ret (make ("expected" T ("remove_cv_t" ("invoke_result_t" F (:ref (:const E))))) (make "in_place_t") (field (@ "s_") "val")))
              (ret (make ("expected" T ("remove_cv_t" ("invoke_result_t" F (:ref (:const E))))) (make "__unex_call_t") (tcall "forward" (F) f) (field (@ "s_") "unex")))))
        (:method "and_then" ((f (:rref F))) :auto
          (:constexpr t :template ((:type F)) :ref :rvalue
-          :requires ("is_constructible_v" E (:decltype ("move" (field (@ "s_") "unex")))))
+          :requires ("is_constructible_v" E (:decltype ("move" (field (@ "s_") "unex")))) :mandates (and ("__is_expected_v" ("remove_cvref_t" ("invoke_result_t" F (:rref T)))) ("is_same_v" (:dep ("remove_cvref_t" ("invoke_result_t" F (:rref T))) "error_type") E)))
          (if (@ "has_")
              (ret (op "invoke" (tcall "forward" (F) f) ("move" (field (@ "s_") "val"))))
              (ret (make ("remove_cvref_t" ("invoke_result_t" F (:rref T))) (make "unexpect_t") ("move" (field (@ "s_") "unex"))))))
        (:method "or_else" ((f (:rref F))) :auto
          (:constexpr t :template ((:type F)) :ref :rvalue
-          :requires ("is_constructible_v" T (:decltype ("move" (field (@ "s_") "val")))))
+          :requires ("is_constructible_v" T (:decltype ("move" (field (@ "s_") "val")))) :mandates (and ("__is_expected_v" ("remove_cvref_t" ("invoke_result_t" F (:rref E)))) ("is_same_v" (:dep ("remove_cvref_t" ("invoke_result_t" F (:rref E))) "value_type") T)))
          (if (@ "has_")
              (ret (make ("remove_cvref_t" ("invoke_result_t" F (:rref E))) (make "in_place_t") ("move" (field (@ "s_") "val"))))
              (ret (op "invoke" (tcall "forward" (F) f) ("move" (field (@ "s_") "unex"))))))
        (:method "transform" ((f (:rref F))) :auto
          (:constexpr t :template ((:type F)) :ref :rvalue
-          :requires ("is_constructible_v" E (:decltype ("move" (field (@ "s_") "unex")))))
+          :requires ("is_constructible_v" E (:decltype ("move" (field (@ "s_") "unex")))) :mandates ("__valid_expected_value_v" ("remove_cv_t" ("invoke_result_t" F (:rref T)))))
          (if (@ "has_")
              (if-constexpr ("is_void_v" ("remove_cv_t" ("invoke_result_t" F (:rref T))))
                (progn (op "invoke" (tcall "forward" (F) f) ("move" (field (@ "s_") "val"))) (ret (make ("expected" ("remove_cv_t" ("invoke_result_t" F (:rref T))) E))))
@@ -428,25 +439,25 @@
              (ret (make ("expected" ("remove_cv_t" ("invoke_result_t" F (:rref T))) E) (make "unexpect_t") ("move" (field (@ "s_") "unex"))))))
        (:method "transform_error" ((f (:rref F))) :auto
          (:constexpr t :template ((:type F)) :ref :rvalue
-          :requires ("is_constructible_v" T (:decltype ("move" (field (@ "s_") "val")))))
+          :requires ("is_constructible_v" T (:decltype ("move" (field (@ "s_") "val")))) :mandates ("__valid_unexpected_v" ("remove_cv_t" ("invoke_result_t" F (:rref E)))))
          (if (@ "has_")
              (ret (make ("expected" T ("remove_cv_t" ("invoke_result_t" F (:rref E)))) (make "in_place_t") ("move" (field (@ "s_") "val"))))
              (ret (make ("expected" T ("remove_cv_t" ("invoke_result_t" F (:rref E)))) (make "__unex_call_t") (tcall "forward" (F) f) ("move" (field (@ "s_") "unex"))))))
        (:method "and_then" ((f (:rref F))) :auto
          (:constexpr t :template ((:type F)) :const t :ref :rvalue
-          :requires ("is_constructible_v" E (:decltype ("move" (field (@ "s_") "unex")))))
+          :requires ("is_constructible_v" E (:decltype ("move" (field (@ "s_") "unex")))) :mandates (and ("__is_expected_v" ("remove_cvref_t" ("invoke_result_t" F (:rref (:const T))))) ("is_same_v" (:dep ("remove_cvref_t" ("invoke_result_t" F (:rref (:const T)))) "error_type") E)))
          (if (@ "has_")
              (ret (op "invoke" (tcall "forward" (F) f) ("move" (field (@ "s_") "val"))))
              (ret (make ("remove_cvref_t" ("invoke_result_t" F (:rref (:const T)))) (make "unexpect_t") ("move" (field (@ "s_") "unex"))))))
        (:method "or_else" ((f (:rref F))) :auto
          (:constexpr t :template ((:type F)) :const t :ref :rvalue
-          :requires ("is_constructible_v" T (:decltype ("move" (field (@ "s_") "val")))))
+          :requires ("is_constructible_v" T (:decltype ("move" (field (@ "s_") "val")))) :mandates (and ("__is_expected_v" ("remove_cvref_t" ("invoke_result_t" F (:rref (:const E))))) ("is_same_v" (:dep ("remove_cvref_t" ("invoke_result_t" F (:rref (:const E)))) "value_type") T)))
          (if (@ "has_")
              (ret (make ("remove_cvref_t" ("invoke_result_t" F (:rref (:const E)))) (make "in_place_t") ("move" (field (@ "s_") "val"))))
              (ret (op "invoke" (tcall "forward" (F) f) ("move" (field (@ "s_") "unex"))))))
        (:method "transform" ((f (:rref F))) :auto
          (:constexpr t :template ((:type F)) :const t :ref :rvalue
-          :requires ("is_constructible_v" E (:decltype ("move" (field (@ "s_") "unex")))))
+          :requires ("is_constructible_v" E (:decltype ("move" (field (@ "s_") "unex")))) :mandates ("__valid_expected_value_v" ("remove_cv_t" ("invoke_result_t" F (:rref (:const T))))))
          (if (@ "has_")
              (if-constexpr ("is_void_v" ("remove_cv_t" ("invoke_result_t" F (:rref (:const T)))))
                (progn (op "invoke" (tcall "forward" (F) f) ("move" (field (@ "s_") "val"))) (ret (make ("expected" ("remove_cv_t" ("invoke_result_t" F (:rref (:const T)))) E))))
@@ -454,7 +465,7 @@
              (ret (make ("expected" ("remove_cv_t" ("invoke_result_t" F (:rref (:const T)))) E) (make "unexpect_t") ("move" (field (@ "s_") "unex"))))))
        (:method "transform_error" ((f (:rref F))) :auto
          (:constexpr t :template ((:type F)) :const t :ref :rvalue
-          :requires ("is_constructible_v" T (:decltype ("move" (field (@ "s_") "val")))))
+          :requires ("is_constructible_v" T (:decltype ("move" (field (@ "s_") "val")))) :mandates ("__valid_unexpected_v" ("remove_cv_t" ("invoke_result_t" F (:rref (:const E))))))
          (if (@ "has_")
              (ret (make ("expected" T ("remove_cv_t" ("invoke_result_t" F (:rref (:const E))))) (make "in_place_t") ("move" (field (@ "s_") "val"))))
              (ret (make ("expected" T ("remove_cv_t" ("invoke_result_t" F (:rref (:const E))))) (make "__unex_call_t") (tcall "forward" (F) f) ("move" (field (@ "s_") "unex")))))))
@@ -465,18 +476,18 @@
       (:friend
        (:function "operator==" ((x (:ref (:const "expected"))) (y (:ref (:const ("expected" T2 E2))))) :bool
          (:clause "[expected.object.eq]" :template ((:type T2) (:type E2)) :constexpr t
-          :requires (not ("is_void_v" T2)))
+          :requires (not ("is_void_v" T2)) :mandates (requires () (:expr (op "==" (deref x) (deref y)) :returns ("convertible_to" :bool)) (:expr (op "==" (mcall x "error") (mcall y "error")) :returns ("convertible_to" :bool))))
          (when (/= (mcall x "has_value") (mcall y "has_value")) (ret nil))
          (if (mcall x "has_value")
              (ret (op "==" (deref x) (deref y)))
              (ret (op "==" (mcall x "error") (mcall y "error"))))))
       (:friend
        (:function "operator==" ((x (:ref (:const "expected"))) (v (:ref (:const T2)))) :bool
-         (:clause "[expected.object.eq]" :template ((:type T2)) :constexpr t)
+         (:clause "[expected.object.eq]" :template ((:type T2)) :constexpr t :mandates (requires () (:expr (op "==" (deref x) v) :returns ("convertible_to" :bool))))
          (ret (and (mcall x "has_value") (cast :bool (op "==" (deref x) v))))))
       (:friend
        (:function "operator==" ((x (:ref (:const "expected"))) (e (:ref (:const ("unexpected" E2))))) :bool
-         (:clause "[expected.object.eq]" :template ((:type E2)) :constexpr t)
+         (:clause "[expected.object.eq]" :template ((:type E2)) :constexpr t :mandates (requires () (:expr (op "==" (mcall x "error") (mcall e "error")) :returns ("convertible_to" :bool))))
          (ret (and (not (mcall x "has_value")) (cast :bool (op "==" (mcall x "error") (mcall e "error"))))))))
     (:class "expected" (:clause "[expected.void]" :template ((:type T) (:type E)) :specializes (T E)
                         :requires ("is_void_v" T))
@@ -596,103 +607,103 @@
          (ret ("move" (field (@ "s_") "unex"))))
        (:method "error" () (:rref E) (:constexpr t :ref :rvalue :noexcept t)
          (ret ("move" (field (@ "s_") "unex"))))
-       (:method "error_or" ((e (:rref G))) E (:constexpr t :template ((:type G :default E)) :const t :ref :lvalue)
+       (:method "error_or" ((e (:rref G))) E (:constexpr t :template ((:type G :default E)) :const t :ref :lvalue :mandates (and ("is_copy_constructible_v" E) ("is_convertible_v" G E)))
          (if (@ "has_") (ret (tcall "forward" (G) e)) (ret (field (@ "s_") "unex"))))
-       (:method "error_or" ((e (:rref G))) E (:constexpr t :template ((:type G :default E)) :ref :rvalue)
+       (:method "error_or" ((e (:rref G))) E (:constexpr t :template ((:type G :default E)) :ref :rvalue :mandates (and ("is_move_constructible_v" E) ("is_convertible_v" G E)))
          (if (@ "has_") (ret (tcall "forward" (G) e)) (ret ("move" (field (@ "s_") "unex")))))
        (:method "and_then" ((f (:rref F))) :auto
          (:constexpr t :template ((:type F)) :ref :lvalue
-          :requires ("is_constructible_v" E (:decltype (field (@ "s_") "unex"))))
+          :requires ("is_constructible_v" E (:decltype (field (@ "s_") "unex"))) :mandates (and ("__is_expected_v" ("remove_cvref_t" ("invoke_result_t" F))) ("is_same_v" (:dep ("remove_cvref_t" ("invoke_result_t" F)) "error_type") E)))
          (if (@ "has_")
              (ret (op "invoke" (tcall "forward" (F) f)))
              (ret (make ("remove_cvref_t" ("invoke_result_t" F)) (make "unexpect_t") (field (@ "s_") "unex")))))
        (:method "or_else" ((f (:rref F))) :auto
-         (:constexpr t :template ((:type F)) :ref :lvalue)
+         (:constexpr t :template ((:type F)) :ref :lvalue :mandates (and ("__is_expected_v" ("remove_cvref_t" ("invoke_result_t" F (:ref E)))) ("is_same_v" (:dep ("remove_cvref_t" ("invoke_result_t" F (:ref E))) "value_type") T)))
          (if (@ "has_")
              (ret (make ("remove_cvref_t" ("invoke_result_t" F (:ref E)))))
              (ret (op "invoke" (tcall "forward" (F) f) (field (@ "s_") "unex")))))
        (:method "transform" ((f (:rref F))) :auto
          (:constexpr t :template ((:type F)) :ref :lvalue
-          :requires ("is_constructible_v" E (:decltype (field (@ "s_") "unex"))))
+          :requires ("is_constructible_v" E (:decltype (field (@ "s_") "unex"))) :mandates ("__valid_expected_value_v" ("remove_cv_t" ("invoke_result_t" F))))
          (if (@ "has_")
              (if-constexpr ("is_void_v" ("remove_cv_t" ("invoke_result_t" F)))
                (progn (op "invoke" (tcall "forward" (F) f)) (ret (make ("expected" ("remove_cv_t" ("invoke_result_t" F)) E))))
                (ret (make ("expected" ("remove_cv_t" ("invoke_result_t" F)) E) (make "__from_call_t") (tcall "forward" (F) f))))
              (ret (make ("expected" ("remove_cv_t" ("invoke_result_t" F)) E) (make "unexpect_t") (field (@ "s_") "unex")))))
        (:method "transform_error" ((f (:rref F))) :auto
-         (:constexpr t :template ((:type F)) :ref :lvalue)
+         (:constexpr t :template ((:type F)) :ref :lvalue :mandates ("__valid_unexpected_v" ("remove_cv_t" ("invoke_result_t" F (:ref E)))))
          (if (@ "has_")
              (ret (make ("expected" T ("remove_cv_t" ("invoke_result_t" F (:ref E))))))
              (ret (make ("expected" T ("remove_cv_t" ("invoke_result_t" F (:ref E)))) (make "__unex_call_t") (tcall "forward" (F) f) (field (@ "s_") "unex")))))
        (:method "and_then" ((f (:rref F))) :auto
          (:constexpr t :template ((:type F)) :const t :ref :lvalue
-          :requires ("is_constructible_v" E (:decltype (field (@ "s_") "unex"))))
+          :requires ("is_constructible_v" E (:decltype (field (@ "s_") "unex"))) :mandates (and ("__is_expected_v" ("remove_cvref_t" ("invoke_result_t" F))) ("is_same_v" (:dep ("remove_cvref_t" ("invoke_result_t" F)) "error_type") E)))
          (if (@ "has_")
              (ret (op "invoke" (tcall "forward" (F) f)))
              (ret (make ("remove_cvref_t" ("invoke_result_t" F)) (make "unexpect_t") (field (@ "s_") "unex")))))
        (:method "or_else" ((f (:rref F))) :auto
-         (:constexpr t :template ((:type F)) :const t :ref :lvalue)
+         (:constexpr t :template ((:type F)) :const t :ref :lvalue :mandates (and ("__is_expected_v" ("remove_cvref_t" ("invoke_result_t" F (:ref (:const E))))) ("is_same_v" (:dep ("remove_cvref_t" ("invoke_result_t" F (:ref (:const E)))) "value_type") T)))
          (if (@ "has_")
              (ret (make ("remove_cvref_t" ("invoke_result_t" F (:ref (:const E))))))
              (ret (op "invoke" (tcall "forward" (F) f) (field (@ "s_") "unex")))))
        (:method "transform" ((f (:rref F))) :auto
          (:constexpr t :template ((:type F)) :const t :ref :lvalue
-          :requires ("is_constructible_v" E (:decltype (field (@ "s_") "unex"))))
+          :requires ("is_constructible_v" E (:decltype (field (@ "s_") "unex"))) :mandates ("__valid_expected_value_v" ("remove_cv_t" ("invoke_result_t" F))))
          (if (@ "has_")
              (if-constexpr ("is_void_v" ("remove_cv_t" ("invoke_result_t" F)))
                (progn (op "invoke" (tcall "forward" (F) f)) (ret (make ("expected" ("remove_cv_t" ("invoke_result_t" F)) E))))
                (ret (make ("expected" ("remove_cv_t" ("invoke_result_t" F)) E) (make "__from_call_t") (tcall "forward" (F) f))))
              (ret (make ("expected" ("remove_cv_t" ("invoke_result_t" F)) E) (make "unexpect_t") (field (@ "s_") "unex")))))
        (:method "transform_error" ((f (:rref F))) :auto
-         (:constexpr t :template ((:type F)) :const t :ref :lvalue)
+         (:constexpr t :template ((:type F)) :const t :ref :lvalue :mandates ("__valid_unexpected_v" ("remove_cv_t" ("invoke_result_t" F (:ref (:const E))))))
          (if (@ "has_")
              (ret (make ("expected" T ("remove_cv_t" ("invoke_result_t" F (:ref (:const E)))))))
              (ret (make ("expected" T ("remove_cv_t" ("invoke_result_t" F (:ref (:const E))))) (make "__unex_call_t") (tcall "forward" (F) f) (field (@ "s_") "unex")))))
        (:method "and_then" ((f (:rref F))) :auto
          (:constexpr t :template ((:type F)) :ref :rvalue
-          :requires ("is_constructible_v" E (:decltype ("move" (field (@ "s_") "unex")))))
+          :requires ("is_constructible_v" E (:decltype ("move" (field (@ "s_") "unex")))) :mandates (and ("__is_expected_v" ("remove_cvref_t" ("invoke_result_t" F))) ("is_same_v" (:dep ("remove_cvref_t" ("invoke_result_t" F)) "error_type") E)))
          (if (@ "has_")
              (ret (op "invoke" (tcall "forward" (F) f)))
              (ret (make ("remove_cvref_t" ("invoke_result_t" F)) (make "unexpect_t") ("move" (field (@ "s_") "unex"))))))
        (:method "or_else" ((f (:rref F))) :auto
-         (:constexpr t :template ((:type F)) :ref :rvalue)
+         (:constexpr t :template ((:type F)) :ref :rvalue :mandates (and ("__is_expected_v" ("remove_cvref_t" ("invoke_result_t" F (:rref E)))) ("is_same_v" (:dep ("remove_cvref_t" ("invoke_result_t" F (:rref E))) "value_type") T)))
          (if (@ "has_")
              (ret (make ("remove_cvref_t" ("invoke_result_t" F (:rref E)))))
              (ret (op "invoke" (tcall "forward" (F) f) ("move" (field (@ "s_") "unex"))))))
        (:method "transform" ((f (:rref F))) :auto
          (:constexpr t :template ((:type F)) :ref :rvalue
-          :requires ("is_constructible_v" E (:decltype ("move" (field (@ "s_") "unex")))))
+          :requires ("is_constructible_v" E (:decltype ("move" (field (@ "s_") "unex")))) :mandates ("__valid_expected_value_v" ("remove_cv_t" ("invoke_result_t" F))))
          (if (@ "has_")
              (if-constexpr ("is_void_v" ("remove_cv_t" ("invoke_result_t" F)))
                (progn (op "invoke" (tcall "forward" (F) f)) (ret (make ("expected" ("remove_cv_t" ("invoke_result_t" F)) E))))
                (ret (make ("expected" ("remove_cv_t" ("invoke_result_t" F)) E) (make "__from_call_t") (tcall "forward" (F) f))))
              (ret (make ("expected" ("remove_cv_t" ("invoke_result_t" F)) E) (make "unexpect_t") ("move" (field (@ "s_") "unex"))))))
        (:method "transform_error" ((f (:rref F))) :auto
-         (:constexpr t :template ((:type F)) :ref :rvalue)
+         (:constexpr t :template ((:type F)) :ref :rvalue :mandates ("__valid_unexpected_v" ("remove_cv_t" ("invoke_result_t" F (:rref E)))))
          (if (@ "has_")
              (ret (make ("expected" T ("remove_cv_t" ("invoke_result_t" F (:rref E))))))
              (ret (make ("expected" T ("remove_cv_t" ("invoke_result_t" F (:rref E)))) (make "__unex_call_t") (tcall "forward" (F) f) ("move" (field (@ "s_") "unex"))))))
        (:method "and_then" ((f (:rref F))) :auto
          (:constexpr t :template ((:type F)) :const t :ref :rvalue
-          :requires ("is_constructible_v" E (:decltype ("move" (field (@ "s_") "unex")))))
+          :requires ("is_constructible_v" E (:decltype ("move" (field (@ "s_") "unex")))) :mandates (and ("__is_expected_v" ("remove_cvref_t" ("invoke_result_t" F))) ("is_same_v" (:dep ("remove_cvref_t" ("invoke_result_t" F)) "error_type") E)))
          (if (@ "has_")
              (ret (op "invoke" (tcall "forward" (F) f)))
              (ret (make ("remove_cvref_t" ("invoke_result_t" F)) (make "unexpect_t") ("move" (field (@ "s_") "unex"))))))
        (:method "or_else" ((f (:rref F))) :auto
-         (:constexpr t :template ((:type F)) :const t :ref :rvalue)
+         (:constexpr t :template ((:type F)) :const t :ref :rvalue :mandates (and ("__is_expected_v" ("remove_cvref_t" ("invoke_result_t" F (:rref (:const E))))) ("is_same_v" (:dep ("remove_cvref_t" ("invoke_result_t" F (:rref (:const E)))) "value_type") T)))
          (if (@ "has_")
              (ret (make ("remove_cvref_t" ("invoke_result_t" F (:rref (:const E))))))
              (ret (op "invoke" (tcall "forward" (F) f) ("move" (field (@ "s_") "unex"))))))
        (:method "transform" ((f (:rref F))) :auto
          (:constexpr t :template ((:type F)) :const t :ref :rvalue
-          :requires ("is_constructible_v" E (:decltype ("move" (field (@ "s_") "unex")))))
+          :requires ("is_constructible_v" E (:decltype ("move" (field (@ "s_") "unex")))) :mandates ("__valid_expected_value_v" ("remove_cv_t" ("invoke_result_t" F))))
          (if (@ "has_")
              (if-constexpr ("is_void_v" ("remove_cv_t" ("invoke_result_t" F)))
                (progn (op "invoke" (tcall "forward" (F) f)) (ret (make ("expected" ("remove_cv_t" ("invoke_result_t" F)) E))))
                (ret (make ("expected" ("remove_cv_t" ("invoke_result_t" F)) E) (make "__from_call_t") (tcall "forward" (F) f))))
              (ret (make ("expected" ("remove_cv_t" ("invoke_result_t" F)) E) (make "unexpect_t") ("move" (field (@ "s_") "unex"))))))
        (:method "transform_error" ((f (:rref F))) :auto
-         (:constexpr t :template ((:type F)) :const t :ref :rvalue)
+         (:constexpr t :template ((:type F)) :const t :ref :rvalue :mandates ("__valid_unexpected_v" ("remove_cv_t" ("invoke_result_t" F (:rref (:const E))))))
          (if (@ "has_")
              (ret (make ("expected" T ("remove_cv_t" ("invoke_result_t" F (:rref (:const E)))))))
              (ret (make ("expected" T ("remove_cv_t" ("invoke_result_t" F (:rref (:const E))))) (make "__unex_call_t") (tcall "forward" (F) f) ("move" (field (@ "s_") "unex")))))))
@@ -702,10 +713,10 @@
          (mcall x "swap" y)))
       (:friend
        (:function "operator==" ((x (:ref (:const "expected"))) (y (:ref (:const ("expected" T2 E2))))) :bool
-         (:clause "[expected.void.eq]" :template ((:type T2) (:type E2)) :constexpr t :requires ("is_void_v" T2))
+         (:clause "[expected.void.eq]" :template ((:type T2) (:type E2)) :constexpr t :requires ("is_void_v" T2) :mandates (requires () (:expr (op "==" (mcall x "error") (mcall y "error")) :returns ("convertible_to" :bool))))
          (when (/= (mcall x "has_value") (mcall y "has_value")) (ret nil))
          (ret (or (mcall x "has_value") (cast :bool (op "==" (mcall x "error") (mcall y "error")))))))
       (:friend
        (:function "operator==" ((x (:ref (:const "expected"))) (e (:ref (:const ("unexpected" E2))))) :bool
-         (:clause "[expected.void.eq]" :template ((:type E2)) :constexpr t)
+         (:clause "[expected.void.eq]" :template ((:type E2)) :constexpr t :mandates (requires () (:expr (op "==" (mcall x "error") (mcall e "error")) :returns ("convertible_to" :bool))))
          (ret (and (not (mcall x "has_value")) (cast :bool (op "==" (mcall x "error") (mcall e "error"))))))))))

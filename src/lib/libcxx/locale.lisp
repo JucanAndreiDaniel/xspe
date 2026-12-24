@@ -74,7 +74,7 @@
                 :refused "not drafted: the locale's facet table, shared between copies"))))
     (:function "use_facet" ((loc (:ref (:const "locale")))) (:ref (:const Facet))
       (:clause "[locale.global.templates]" :template ((:type Facet))
-               :refused "not drafted: the locale's facet table, shared between copies"))
+               :refused "not drafted: the locale's facet table, shared between copies" :mandates (requires () (:expr (static Facet "id")))))
     (:function "has_facet" ((loc (:ref (:const "locale")))) :bool
       (:clause "[locale.global.templates]" :template ((:type Facet)) :noexcept t
                :refused "not drafted: the locale's facet table, shared between copies"))

@@ -2,9 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Checked against [N4950]: [numeric.ops.overview] and each subclause of [numeric.ops] (signatures, constraints,
-;;;; effects). Not checked: [algorithms.parallel] beyond the overload rule, the complexity clauses. Each Mandates that
-;;;; is said here is a :requires, because the form has no static assertion. Not said: the other Mandates and the
-;;;; preconditions; that gcd and lcm refuse character types.
+;;;; effects). Not checked: [algorithms.parallel] beyond the overload rule, the complexity clauses. Not said: the preconditions; that gcd and lcm refuse character types.
 
 (in-package :libcxx)
 
@@ -44,7 +42,7 @@
         ("is_execution_policy_v" ("remove_cvref_t" EP)))
       (terminate-on-throw (ret ("std::transform_reduce" first1 last1 first2 init))))
     (:function "adjacent_difference" ((first I) (last I) (result O)) O
-      (:clause "[adjacent.difference]" :template ((:type I) (:type O)) :constexpr t)
+      (:clause "[adjacent.difference]" :template ((:type I) (:type O)) :constexpr t :mandates (and ("constructible_from" ("std::iter_value_t" I) (:decltype (deref first))) (requires ((acc ("std::iter_value_t" I)) (val ("std::iter_value_t" I))) (:expr (op "=" (deref result) acc)) (:expr (op "=" (deref result) (op "-" val ("std::move" acc)))))))
       (when (op "==" first last) (ret result))
       (let ((acc (deref first)))
         (declare (type (:dep ("iterator_traits" I) "value_type") acc))
@@ -61,7 +59,7 @@
         (ret result)))
     (:function "adjacent_difference" ((exec (:rref EP)) (first I) (last I) (result O)) O
       (:clause "[adjacent.difference]" :template ((:type EP) (:type I) (:type O)) :requires
-        ("is_execution_policy_v" ("remove_cvref_t" EP)))
+        ("is_execution_policy_v" ("remove_cvref_t" EP)) :mandates (requires () (:expr (op "=" (deref result) (op "-" (deref first) (deref first)))) (:expr (op "=" (deref result) (deref first)))))
       (terminate-on-throw
         (when (op "==" first last) (ret result))
         (op "=" (deref result) (deref first))
@@ -76,7 +74,7 @@
         (op "++" result)
         (ret result)))
     (:function "partial_sum" ((first I) (last I) (result O)) O
-      (:clause "[partial.sum]" :template ((:type I) (:type O)) :constexpr t)
+      (:clause "[partial.sum]" :template ((:type I) (:type O)) :constexpr t :mandates (and ("constructible_from" ("std::iter_value_t" I) (:decltype (deref first))) (requires ((acc ("std::iter_value_t" I))) (:expr (op "+" ("std::move" acc) (deref first)) :returns ("convertible_to" ("std::iter_value_t" I))) (:expr (op "=" (deref result) acc)))))
       (when (op "==" first last) (ret result))
       (let ((acc (deref first)))
         (declare (type (:dep ("iterator_traits" I) "value_type") acc))
@@ -112,7 +110,7 @@
     (:function "transform_reduce" ((first1 I) (last1 I) (first2 I2) (init T) (binary_op1 BinaryOp1)
             (binary_op2 BinaryOp2)) T
       (:clause "[transform.reduce]" :template ((:type I) (:type I2) (:type T) (:type BinaryOp1) (:type BinaryOp2))
-        :constexpr t)
+        :constexpr t :mandates (requires () (:expr (op "invoke" binary_op1 init init) :returns ("convertible_to" T)) (:expr (op "invoke" binary_op1 init (op "invoke" binary_op2 (deref first1) (deref first2))) :returns ("convertible_to" T)) (:expr (op "invoke" binary_op1 (op "invoke" binary_op2 (deref first1) (deref first2)) init) :returns ("convertible_to" T)) (:expr (op "invoke" binary_op1 (op "invoke" binary_op2 (deref first1) (deref first2)) (op "invoke" binary_op2 (deref first1) (deref first2))) :returns ("convertible_to" T))))
       (let ((acc ("std::move" init)))
         (declare (type T acc))
         (loop while (op "!=" first1 last1) do
@@ -124,10 +122,10 @@
     (:function "transform_reduce" ((exec (:rref EP)) (first1 I) (last1 I) (first2 I2) (init T) (binary_op1 BinaryOp1)
             (binary_op2 BinaryOp2)) T
       (:clause "[transform.reduce]" :template ((:type EP) (:type I) (:type I2) (:type T) (:type BinaryOp1)
-              (:type BinaryOp2)) :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+              (:type BinaryOp2)) :requires ("is_execution_policy_v" ("remove_cvref_t" EP)) :mandates (requires () (:expr (op "invoke" binary_op1 init init) :returns ("convertible_to" T)) (:expr (op "invoke" binary_op1 init (op "invoke" binary_op2 (deref first1) (deref first2))) :returns ("convertible_to" T)) (:expr (op "invoke" binary_op1 (op "invoke" binary_op2 (deref first1) (deref first2)) init) :returns ("convertible_to" T)) (:expr (op "invoke" binary_op1 (op "invoke" binary_op2 (deref first1) (deref first2)) (op "invoke" binary_op2 (deref first1) (deref first2))) :returns ("convertible_to" T))))
       (terminate-on-throw (ret ("std::transform_reduce" first1 last1 first2 init binary_op1 binary_op2))))
     (:function "adjacent_difference" ((first I) (last I) (result O) (binary_op BinaryOp)) O
-      (:clause "[adjacent.difference]" :template ((:type I) (:type O) (:type BinaryOp)) :constexpr t)
+      (:clause "[adjacent.difference]" :template ((:type I) (:type O) (:type BinaryOp)) :constexpr t :mandates (and ("constructible_from" ("std::iter_value_t" I) (:decltype (deref first))) (requires ((acc ("std::iter_value_t" I)) (val ("std::iter_value_t" I))) (:expr (op "=" (deref result) acc)) (:expr (op "=" (deref result) (op "invoke" binary_op val ("std::move" acc)))))))
       (when (op "==" first last) (ret result))
       (let ((acc (deref first)))
         (declare (type (:dep ("iterator_traits" I) "value_type") acc))
@@ -144,7 +142,7 @@
         (ret result)))
     (:function "adjacent_difference" ((exec (:rref EP)) (first I) (last I) (result O) (binary_op BinaryOp)) O
       (:clause "[adjacent.difference]" :template ((:type EP) (:type I) (:type O) (:type BinaryOp)) :requires
-        ("is_execution_policy_v" ("remove_cvref_t" EP)))
+        ("is_execution_policy_v" ("remove_cvref_t" EP)) :mandates (requires () (:expr (op "=" (deref result) (op "invoke" binary_op (deref first) (deref first)))) (:expr (op "=" (deref result) (deref first)))))
       (terminate-on-throw
         (when (op "==" first last) (ret result))
         (op "=" (deref result) (deref first))
@@ -159,7 +157,7 @@
         (op "++" result)
         (ret result)))
     (:function "partial_sum" ((first I) (last I) (result O) (binary_op BinaryOp)) O
-      (:clause "[partial.sum]" :template ((:type I) (:type O) (:type BinaryOp)) :constexpr t)
+      (:clause "[partial.sum]" :template ((:type I) (:type O) (:type BinaryOp)) :constexpr t :mandates (and ("constructible_from" ("std::iter_value_t" I) (:decltype (deref first))) (requires ((acc ("std::iter_value_t" I))) (:expr (op "invoke" binary_op ("std::move" acc) (deref first)) :returns ("convertible_to" ("std::iter_value_t" I))) (:expr (op "=" (deref result) acc)))))
       (when (op "==" first last) (ret result))
       (let ((acc (deref first)))
         (declare (type (:dep ("iterator_traits" I) "value_type") acc))
@@ -186,15 +184,15 @@
         ("is_execution_policy_v" ("remove_cvref_t" EP)))
       (terminate-on-throw (ret ("std::reduce" first last init))))
     (:function "reduce" ((first I) (last I) (init T) (binary_op BinaryOp)) T
-      (:clause "[reduce]" :template ((:type I) (:type T) (:type BinaryOp)) :constexpr t)
+      (:clause "[reduce]" :template ((:type I) (:type T) (:type BinaryOp)) :constexpr t :mandates (requires () (:expr (op "invoke" binary_op init (deref first)) :returns ("convertible_to" T)) (:expr (op "invoke" binary_op (deref first) init) :returns ("convertible_to" T)) (:expr (op "invoke" binary_op init init) :returns ("convertible_to" T)) (:expr (op "invoke" binary_op (deref first) (deref first)) :returns ("convertible_to" T))))
       ;; one of the groupings that the generalised sum allows
       (ret ("std::accumulate" first last ("std::move" init) binary_op)))
     (:function "reduce" ((exec (:rref EP)) (first I) (last I) (init T) (binary_op BinaryOp)) T
       (:clause "[reduce]" :template ((:type EP) (:type I) (:type T) (:type BinaryOp)) :requires
-        ("is_execution_policy_v" ("remove_cvref_t" EP)))
+        ("is_execution_policy_v" ("remove_cvref_t" EP)) :mandates (requires () (:expr (op "invoke" binary_op init (deref first)) :returns ("convertible_to" T)) (:expr (op "invoke" binary_op (deref first) init) :returns ("convertible_to" T)) (:expr (op "invoke" binary_op init init) :returns ("convertible_to" T)) (:expr (op "invoke" binary_op (deref first) (deref first)) :returns ("convertible_to" T))))
       (terminate-on-throw (ret ("std::reduce" first last init binary_op))))
     (:function "transform_reduce" ((first I) (last I) (init T) (binary_op BinaryOp) (unary_op UnaryOp)) T
-      (:clause "[transform.reduce]" :template ((:type I) (:type T) (:type BinaryOp) (:type UnaryOp)) :constexpr t)
+      (:clause "[transform.reduce]" :template ((:type I) (:type T) (:type BinaryOp) (:type UnaryOp)) :constexpr t :mandates (requires () (:expr (op "invoke" binary_op init init) :returns ("convertible_to" T)) (:expr (op "invoke" binary_op init (op "invoke" unary_op (deref first))) :returns ("convertible_to" T)) (:expr (op "invoke" binary_op (op "invoke" unary_op (deref first)) init) :returns ("convertible_to" T)) (:expr (op "invoke" binary_op (op "invoke" unary_op (deref first)) (op "invoke" unary_op (deref first))) :returns ("convertible_to" T))))
       (let ((acc ("std::move" init)))
         (declare (type T acc))
         (loop while (op "!=" first last) do
@@ -204,7 +202,7 @@
     (:function "transform_reduce" ((exec (:rref EP)) (first I) (last I) (init T) (binary_op BinaryOp)
             (unary_op UnaryOp)) T
       (:clause "[transform.reduce]" :template ((:type EP) (:type I) (:type T) (:type BinaryOp) (:type UnaryOp))
-        :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+        :requires ("is_execution_policy_v" ("remove_cvref_t" EP)) :mandates (requires () (:expr (op "invoke" binary_op init init) :returns ("convertible_to" T)) (:expr (op "invoke" binary_op init (op "invoke" unary_op (deref first))) :returns ("convertible_to" T)) (:expr (op "invoke" binary_op (op "invoke" unary_op (deref first)) init) :returns ("convertible_to" T)) (:expr (op "invoke" binary_op (op "invoke" unary_op (deref first)) (op "invoke" unary_op (deref first))) :returns ("convertible_to" T))))
       (terminate-on-throw (ret ("std::transform_reduce" first last init binary_op unary_op))))
     (:function "inclusive_scan" ((first I) (last I) (result O)) O
       (:clause "[inclusive.scan]" :template ((:type I) (:type O)) :constexpr t)
@@ -214,7 +212,7 @@
         ("is_execution_policy_v" ("remove_cvref_t" EP)))
       (terminate-on-throw (ret ("std::inclusive_scan" first last result))))
     (:function "inclusive_scan" ((first I) (last I) (result O) (binary_op BinaryOp)) O
-      (:clause "[inclusive.scan]" :template ((:type I) (:type O) (:type BinaryOp)) :constexpr t)
+      (:clause "[inclusive.scan]" :template ((:type I) (:type O) (:type BinaryOp)) :constexpr t :mandates (requires () (:expr (op "invoke" binary_op (deref first) (deref first)) :returns ("convertible_to" ("std::iter_value_t" I)))))
       (when (op "==" first last) (ret result))
       (let ((acc (deref first)))
         (declare (type (:dep ("iterator_traits" I) "value_type") acc))
@@ -229,10 +227,10 @@
         (ret result)))
     (:function "inclusive_scan" ((exec (:rref EP)) (first I) (last I) (result O) (binary_op BinaryOp)) O
       (:clause "[inclusive.scan]" :template ((:type EP) (:type I) (:type O) (:type BinaryOp)) :requires
-        ("is_execution_policy_v" ("remove_cvref_t" EP)))
+        ("is_execution_policy_v" ("remove_cvref_t" EP)) :mandates (requires () (:expr (op "invoke" binary_op (deref first) (deref first)) :returns ("convertible_to" ("std::iter_value_t" I)))))
       (terminate-on-throw (ret ("std::inclusive_scan" first last result binary_op))))
     (:function "inclusive_scan" ((first I) (last I) (result O) (binary_op BinaryOp) (init T)) O
-      (:clause "[inclusive.scan]" :template ((:type I) (:type O) (:type BinaryOp) (:type T)) :constexpr t)
+      (:clause "[inclusive.scan]" :template ((:type I) (:type O) (:type BinaryOp) (:type T)) :constexpr t :mandates (requires () (:expr (op "invoke" binary_op init init) :returns ("convertible_to" T)) (:expr (op "invoke" binary_op init (deref first)) :returns ("convertible_to" T)) (:expr (op "invoke" binary_op (deref first) (deref first)) :returns ("convertible_to" T))))
       (let ((acc ("std::move" init)))
         (declare (type T acc))
         (loop while (op "!=" first last) do
@@ -243,7 +241,7 @@
         (ret result)))
     (:function "inclusive_scan" ((exec (:rref EP)) (first I) (last I) (result O) (binary_op BinaryOp) (init T)) O
       (:clause "[inclusive.scan]" :template ((:type EP) (:type I) (:type O) (:type BinaryOp) (:type T)) :requires
-        ("is_execution_policy_v" ("remove_cvref_t" EP)))
+        ("is_execution_policy_v" ("remove_cvref_t" EP)) :mandates (requires () (:expr (op "invoke" binary_op init init) :returns ("convertible_to" T)) (:expr (op "invoke" binary_op init (deref first)) :returns ("convertible_to" T)) (:expr (op "invoke" binary_op (deref first) (deref first)) :returns ("convertible_to" T))))
       (terminate-on-throw (ret ("std::inclusive_scan" first last result binary_op init))))
     (:function "exclusive_scan" ((first I) (last I) (result O) (init T)) O
       (:clause "[exclusive.scan]" :template ((:type I) (:type O) (:type T)) :constexpr t)
@@ -253,7 +251,7 @@
         ("is_execution_policy_v" ("remove_cvref_t" EP)))
       (terminate-on-throw (ret ("std::exclusive_scan" first last result init))))
     (:function "exclusive_scan" ((first I) (last I) (result O) (init T) (binary_op BinaryOp)) O
-      (:clause "[exclusive.scan]" :template ((:type I) (:type O) (:type T) (:type BinaryOp)) :constexpr t)
+      (:clause "[exclusive.scan]" :template ((:type I) (:type O) (:type T) (:type BinaryOp)) :constexpr t :mandates (requires () (:expr (op "invoke" binary_op init init) :returns ("convertible_to" T)) (:expr (op "invoke" binary_op init (deref first)) :returns ("convertible_to" T)) (:expr (op "invoke" binary_op (deref first) (deref first)) :returns ("convertible_to" T))))
       (let ((acc ("std::move" init)))
         (declare (type T acc))
         (loop while (op "!=" first last) do
@@ -267,12 +265,12 @@
         (ret result)))
     (:function "exclusive_scan" ((exec (:rref EP)) (first I) (last I) (result O) (init T) (binary_op BinaryOp)) O
       (:clause "[exclusive.scan]" :template ((:type EP) (:type I) (:type O) (:type T) (:type BinaryOp)) :requires
-        ("is_execution_policy_v" ("remove_cvref_t" EP)))
+        ("is_execution_policy_v" ("remove_cvref_t" EP)) :mandates (requires () (:expr (op "invoke" binary_op init init) :returns ("convertible_to" T)) (:expr (op "invoke" binary_op init (deref first)) :returns ("convertible_to" T)) (:expr (op "invoke" binary_op (deref first) (deref first)) :returns ("convertible_to" T))))
       (terminate-on-throw (ret ("std::exclusive_scan" first last result init binary_op))))
     (:function "transform_exclusive_scan" ((first I) (last I) (result O) (init T) (binary_op BinaryOp)
             (unary_op UnaryOp)) O
       (:clause "[transform.exclusive.scan]" :template ((:type I) (:type O) (:type T) (:type BinaryOp) (:type UnaryOp))
-        :constexpr t)
+        :constexpr t :mandates (requires () (:expr (op "invoke" binary_op init init) :returns ("convertible_to" T)) (:expr (op "invoke" binary_op init (op "invoke" unary_op (deref first))) :returns ("convertible_to" T)) (:expr (op "invoke" binary_op (op "invoke" unary_op (deref first)) (op "invoke" unary_op (deref first))) :returns ("convertible_to" T))))
       (let ((acc ("std::move" init)))
         (declare (type T acc))
         (loop while (op "!=" first last) do
@@ -287,11 +285,11 @@
     (:function "transform_exclusive_scan" ((exec (:rref EP)) (first I) (last I) (result O) (init T)
             (binary_op BinaryOp) (unary_op UnaryOp)) O
       (:clause "[transform.exclusive.scan]" :template ((:type EP) (:type I) (:type O) (:type T) (:type BinaryOp)
-              (:type UnaryOp)) :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+              (:type UnaryOp)) :requires ("is_execution_policy_v" ("remove_cvref_t" EP)) :mandates (requires () (:expr (op "invoke" binary_op init init) :returns ("convertible_to" T)) (:expr (op "invoke" binary_op init (op "invoke" unary_op (deref first))) :returns ("convertible_to" T)) (:expr (op "invoke" binary_op (op "invoke" unary_op (deref first)) (op "invoke" unary_op (deref first))) :returns ("convertible_to" T))))
       (terminate-on-throw (ret ("std::transform_exclusive_scan" first last result init binary_op unary_op))))
     (:function "transform_inclusive_scan" ((first I) (last I) (result O) (binary_op BinaryOp) (unary_op UnaryOp)) O
       (:clause "[transform.inclusive.scan]" :template ((:type I) (:type O) (:type BinaryOp) (:type UnaryOp))
-        :constexpr t)
+        :constexpr t :mandates (requires () (:expr (op "invoke" binary_op (op "invoke" unary_op (deref first)) (op "invoke" unary_op (deref first))) :returns ("convertible_to" ("std::iter_value_t" I)))))
       (when (op "==" first last) (ret result))
       (let ((acc (op "invoke" unary_op (deref first))))
         (declare (type (:dep ("iterator_traits" I) "value_type") acc))
@@ -307,12 +305,12 @@
     (:function "transform_inclusive_scan" ((exec (:rref EP)) (first I) (last I) (result O) (binary_op BinaryOp)
             (unary_op UnaryOp)) O
       (:clause "[transform.inclusive.scan]" :template ((:type EP) (:type I) (:type O) (:type BinaryOp)
-              (:type UnaryOp)) :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+              (:type UnaryOp)) :requires ("is_execution_policy_v" ("remove_cvref_t" EP)) :mandates (requires () (:expr (op "invoke" binary_op (op "invoke" unary_op (deref first)) (op "invoke" unary_op (deref first))) :returns ("convertible_to" ("std::iter_value_t" I)))))
       (terminate-on-throw (ret ("std::transform_inclusive_scan" first last result binary_op unary_op))))
     (:function "transform_inclusive_scan" ((first I) (last I) (result O) (binary_op BinaryOp) (unary_op UnaryOp)
             (init T)) O
       (:clause "[transform.inclusive.scan]" :template ((:type I) (:type O) (:type BinaryOp) (:type UnaryOp) (:type T))
-        :constexpr t)
+        :constexpr t :mandates (requires () (:expr (op "invoke" binary_op init init) :returns ("convertible_to" T)) (:expr (op "invoke" binary_op init (op "invoke" unary_op (deref first))) :returns ("convertible_to" T)) (:expr (op "invoke" binary_op (op "invoke" unary_op (deref first)) (op "invoke" unary_op (deref first))) :returns ("convertible_to" T))))
       (let ((acc ("std::move" init)))
         (declare (type T acc))
         (loop while (op "!=" first last) do
@@ -324,16 +322,16 @@
     (:function "transform_inclusive_scan" ((exec (:rref EP)) (first I) (last I) (result O) (binary_op BinaryOp)
             (unary_op UnaryOp) (init T)) O
       (:clause "[transform.inclusive.scan]" :template ((:type EP) (:type I) (:type O) (:type BinaryOp) (:type UnaryOp)
-              (:type T)) :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
+              (:type T)) :requires ("is_execution_policy_v" ("remove_cvref_t" EP)) :mandates (requires () (:expr (op "invoke" binary_op init init) :returns ("convertible_to" T)) (:expr (op "invoke" binary_op init (op "invoke" unary_op (deref first))) :returns ("convertible_to" T)) (:expr (op "invoke" binary_op (op "invoke" unary_op (deref first)) (op "invoke" unary_op (deref first))) :returns ("convertible_to" T))))
       (terminate-on-throw (ret ("std::transform_inclusive_scan" first last result binary_op unary_op init))))
     (:function "iota" ((first I) (last I) (value T)) :void
-      (:clause "[numeric.iota]" :template ((:type I) (:type T)) :constexpr t)
+      (:clause "[numeric.iota]" :template ((:type I) (:type T)) :constexpr t :mandates (and ("is_convertible_v" T ("std::iter_value_t" I)) (requires ((val T)) (:expr (op "++" val)))))
       (loop while (op "!=" first last) do
         (op "=" (deref first) value)
         (op "++" first)
         (op "++" value)))
     (:function "gcd" ((m M) (n N)) ("common_type_t" M N)
-      (:clause "[numeric.ops.gcd]" :template ((:type M) (:type N)) :constexpr t :requires
+      (:clause "[numeric.ops.gcd]" :template ((:type M) (:type N)) :constexpr t :mandates
         (and ("integral" M) ("integral" N) (not ("same_as" ("remove_cv_t" M) :bool))
              (not ("same_as" ("remove_cv_t" N) :bool))))
       ;; the magnitudes, which the draft asks to be representable. The argument's sign decides: the common type of a
@@ -349,7 +347,7 @@
             (setq b remainder)))
         (ret a)))
     (:function "lcm" ((m M) (n N)) ("common_type_t" M N)
-      (:clause "[numeric.ops.lcm]" :template ((:type M) (:type N)) :constexpr t :requires
+      (:clause "[numeric.ops.lcm]" :template ((:type M) (:type N)) :constexpr t :mandates
         (and ("integral" M) ("integral" N) (not ("same_as" ("remove_cv_t" M) :bool))
              (not ("same_as" ("remove_cv_t" N) :bool))))
       (when (or (= m 0) (= n 0)) (ret 0))
@@ -381,7 +379,7 @@
               ((< y least) (ret (+ (op "/" a (cast T 2)) b)))
               (t (ret (+ (op "/" a (cast T 2)) (op "/" b (cast T 2))))))))
     (:function "midpoint" ((a (:ptr T)) (b (:ptr T))) (:ptr T)
-      (:clause "[numeric.ops.midpoint]" :template ((:type T)) :constexpr t :requires ("is_object_v" T))
+      (:clause "[numeric.ops.midpoint]" :template ((:type T)) :constexpr t :requires ("is_object_v" T) :mandates (> (sizeof T) 0))
       (ret (p+ a (truncate (p- b a) 2))))
     (:namespace "ranges"
       (:alias "iota_result" (:clause "[numeric.iota]" :template ((:type O) (:type T)))

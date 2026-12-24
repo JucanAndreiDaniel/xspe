@@ -1,11 +1,13 @@
 107 headers, 0 refusals, 5 names promised and not yet declared
-14363 declarations, 1948 refused
+14476 declarations, 1935 refused
 any: std::twice: duplicate FUNCTION std::twice (also in any)
 any: std::pair: duplicate name std::pair (also in utility)
+any: std::shared::twice: duplicate METHOD std::shared::twice (also in any)
 any: std::optional: std::optional is needed with 2 template arguments
 any: std::s: duplicate name std::s<(X) ((:TYPE X)) ("is_same_v" X :CHAR)> (also in any)
 any: std::unknown_type: unknown name no_such_type
 any: std::no_clause: no clause
+any: std::unknown_clause: the draft has no clause [no.such.clause]
 any: std::no_entity: unknown name no_such_function
 any: std::no_operator: undeclared operator FROBNICATE
 any: std::no_overload: no operator @@
@@ -20,6 +22,24 @@ any: std::quiet: noexcept, and throws bad_optional_access
 any: std::unlisted: throws bad_optional_access, which :throws does not list
 any: std::number: the number 65535: a limit comes from the ABI, a policy from a choice
 any: std::c::f: the class has no member b
+any: std::both::f: the class has no member none
+any: std::pointer_order: :POINTER-PRECEDES takes 2 operands
+any: std::pointer_builtin: :builtin-pointer-comparison asks about an (op ...)
+any: std::type_as_value: traits::same is a type, not a value
+any: std::positions::erase: an iterator that is a pointer makes a 0 ambiguous with a size
+any: std::valued: the number 65535: a limit comes from the ABI, a policy from a choice
+any: std::valued: an enumerator is "name" or ("name" value): ("shape")
+any: std::template_arity: TT takes 1 to 1 template arguments, given 2
+any: std::template_applied: not a type: (Y :INT)
+any: std::noreturn_result: a noreturn function has no result
+any: std::noreturn_returns: noreturn, and returns
+any: std::shared::static_volatile: a static member cannot be volatile
+any: std::shared::other_volatile: :volatile is t or :both
+any: std::mandated: undeclared variable NO_VALUE
+any: std::mandated_v: a variable has no attribute :MANDATES
+any: std::element: (pack-element i pack) takes a value pack: (PACK-ELEMENT 0 I)
+any: std::member_template::f: the class has no member g
+any: std::member_template::f: (mtcall object "name" (template-argument...) argument...): (MTCALL THIS "f" 0)
 any: std::adl_qualified: an adl call names std::swap unqualified
 any: std::adl_shape: an adl call is (adl "name" (option...) argument...)
 any: std::adl_no_argument: an adl call of swap needs an argument

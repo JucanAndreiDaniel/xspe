@@ -1,12 +1,17 @@
-;;;; mdspan.lisp - <mdspan>: the accessor and the view's own members; the extents and layouts need the
-;;;; elements of a value pack by index, which the form does not have.
+;;;; mdspan.lisp - <mdspan>: the accessor and the view's own members; the stored extents and the layouts are
+;;;; not drafted.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :libcxx)
 
 (defcxx "mdspan" (:clause "[views.multidim]" :uses ("type_traits" "concepts" "utility" "array" "span"))
   (:namespace "std"
-    (:class "extents" (:clause "[mdspan.extents.overview]" :template ((:type IndexType) (:value-pack Extents :size)))
+    (:variable "__is_extents_v" :bool (:clause "[mdspan.mdspan.overview]" :template ((:type T)) :constexpr t) nil)
+    (:variable "__is_extents_v" :bool
+      (:clause "[mdspan.mdspan.overview]" :template ((:type IndexType) (:value-pack Extents :size))
+       :specializes (("extents" IndexType (expand Extents))) :constexpr t)
+      t)
+    (:class "extents" (:clause "[mdspan.extents.overview]" :template ((:type IndexType) (:value-pack Extents :size)) :mandates (and ("__standard_integer" IndexType) (fold "&&" (or (= Extents "dynamic_extent") (tcall "std::in_range" (IndexType) Extents)))))
       (:alias "index_type" () IndexType)
       (:alias "size_type" () ("make_unsigned_t" IndexType))
       (:alias "rank_type" () :size)
@@ -14,7 +19,8 @@
       (:method "rank_dynamic" () "rank_type" (:static t :constexpr t :noexcept t)
         (ret (fold "+" (cast "rank_type" (= (expand Extents) "dynamic_extent")))))
       (:method "static_extent" ((r "rank_type")) :size
-        (:static t :constexpr t :noexcept t :refused "needs the elements of a value pack by index"))
+        (:static t :constexpr t :noexcept t)
+        (ret (pack-element r Extents)))
       (:method "extent" ((r "rank_type")) "index_type"
         (:constexpr t :const t :noexcept t :refused "needs an array of rank_dynamic() stored extents"))
       (:ctor () (:constexpr t :noexcept t :refused "needs the stored dynamic extents")))
@@ -25,13 +31,13 @@
                           :refused "needs a pack of Rank copies of dynamic_extent"))
     (:class "layout_left" (:clause "[mdspan.layout.left.overview]" :key :struct)
       (:class "mapping" (:clause "[mdspan.layout.left.overview]" :template ((:type Extents))
-                         :refused "the offsets need the extents by index")))
+                         :refused "not drafted: the offsets over the extents")))
     (:class "layout_right" (:clause "[mdspan.layout.right.overview]" :key :struct)
       (:class "mapping" (:clause "[mdspan.layout.right.overview]" :template ((:type Extents))
-                         :refused "the offsets need the extents by index")))
+                         :refused "not drafted: the offsets over the extents")))
     (:class "layout_stride" (:clause "[mdspan.layout.stride.overview]" :key :struct)
       (:class "mapping" (:clause "[mdspan.layout.stride.overview]" :template ((:type Extents))
-                         :refused "the offsets need the extents by index")))
+                         :refused "not drafted: the offsets over the extents")))
     (:class "default_accessor" (:clause "[mdspan.accessor.default]" :template ((:type ElementType)) :key :struct)
       (:alias "offset_policy" () "default_accessor")
       (:alias "element_type" () ElementType)
@@ -50,7 +56,7 @@
 
     (:class "mdspan" (:clause "[mdspan.mdspan.overview]"
                       :template ((:type ElementType) (:type Extents) (:type LayoutPolicy :default "layout_right")
-                                 (:type AccessorPolicy :default ("default_accessor" ElementType))))
+                                 (:type AccessorPolicy :default ("default_accessor" ElementType))) :mandates (and (> (sizeof ElementType) 0) ("is_object_v" ElementType) (not ("is_abstract_v" ElementType)) (not ("is_array_v" ElementType)) ("__is_extents_v" Extents) ("is_same_v" ElementType (:dep AccessorPolicy "element_type"))))
       (:alias "extents_type" () Extents)
       (:alias "layout_type" () LayoutPolicy)
       (:alias "accessor_type" () AccessorPolicy)

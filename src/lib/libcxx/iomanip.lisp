@@ -7,8 +7,13 @@
 
 (in-package :libcxx)
 
-(defcxx "iomanip" (:clause "[iomanip.syn]" :uses ("iomanip" "ios" "istream" "ostream" "iosfwd"))
+(defcxx "iomanip" (:clause "[iomanip.syn]" :uses ("iomanip" "ios" "istream" "ostream" "iosfwd" "string"))
   (:namespace "std"
+    (:variable "__is_basic_string_v" :bool (:clause "[ext.manip]" :template ((:type T)) :constexpr t) nil)
+    (:variable "__is_basic_string_v" :bool
+      (:clause "[ext.manip]" :template ((:type C) (:type Tr) (:type A)) :specializes (("basic_string" C Tr A))
+       :constexpr t)
+      t)
     (:class "resetiosflags_t" (:clause "[std.manip]" :key :struct) (:field "mask_" "ios_base::fmtflags"))
     (:class "setiosflags_t" (:clause "[std.manip]" :key :struct) (:field "mask_" "ios_base::fmtflags"))
     (:class "setbase_t" (:clause "[std.manip]" :key :struct) (:field "base_" :int))
@@ -97,10 +102,10 @@
     (:class "put_time_t" (:clause "[ext.manip]" :template ((:type charT)) :key :struct)
      (:field "tmb_" (:ptr (:const "tm"))) (:field "fmt_" (:ptr (:const charT))))
     (:function "get_money" ((mon (:ref MoneyT)) (intl :bool :default nil)) ("get_money_t" MoneyT)
-     (:clause "[ext.manip]" :template ((:type MoneyT)))
+     (:clause "[ext.manip]" :template ((:type MoneyT)) :mandates (or ("is_same_v" MoneyT :ldouble) ("__is_basic_string_v" MoneyT)))
       (ret (make ("get_money_t" MoneyT) mon intl)))
     (:function "put_money" ((mon (:ref (:const MoneyT))) (intl :bool :default nil)) ("put_money_t" MoneyT)
-     (:clause "[ext.manip]" :template ((:type MoneyT)))
+     (:clause "[ext.manip]" :template ((:type MoneyT)) :mandates (or ("is_same_v" MoneyT :ldouble) ("__is_basic_string_v" MoneyT)))
       (ret (make ("put_money_t" MoneyT) mon intl)))
     (:function "get_time" ((tmb (:ptr "tm")) (fmt (:ptr (:const charT)))) ("get_time_t" charT)
      (:clause "[ext.manip]" :template ((:type charT)))

@@ -2,8 +2,9 @@
 ;;;; the draft says in terms of those accesses is a body.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;; Checked against [N4950]: the synopsis, member declarations, noexcept, explicit, constexpr, clauses and bodies.
-;;;; Not checked: the order and consistency rules, the Mandates and the preconditions.
-;;;; The form has no volatile member qualifier: each member's volatile overload is missing. <memory> owes the
+;;;; Not checked: the order and consistency rules and the preconditions.
+;;;; A member of atomic and atomic_flag is declared without and with volatile (:volatile :both); the volatile ones
+;;;; take part even where the access is not always lock-free ([depr.atomics.volatile]). <memory> owes the
 ;;;; specialisations for shared_ptr and weak_ptr ([util.smartptr.atomic]); <stdatomic.h> is no header here.
 
 (in-package :libcxx)
@@ -60,38 +61,38 @@
     (:class "atomic" (:clause "[atomics.types.generic]" :template ((:type T)) :key :struct)
       (:alias "value_type" () T)
       (:variable "is_always_lock_free" :bool (:static t :constexpr t :refused "atomics: a fact of the ABI"))
-      (:method "is_lock_free" () :bool (:const t :noexcept t
+      (:method "is_lock_free" () :bool (:volatile :both :const t :noexcept t
          :refused "atomics: whether the ABI's operation takes no lock"))
-      (:method "store" ((desired T) (order "memory_order" :default "memory_order::seq_cst")) :void (:noexcept t
+      (:method "store" ((desired T) (order "memory_order" :default "memory_order::seq_cst")) :void (:volatile :both :noexcept t
          :refused "atomics: one atomic operation"))
-      (:method "load" ((order "memory_order" :default "memory_order::seq_cst")) T (:const t :noexcept t
+      (:method "load" ((order "memory_order" :default "memory_order::seq_cst")) T (:volatile :both :const t :noexcept t
                :refused "atomics: one atomic read"))
-      (:method "operator T" () T (:const t :noexcept t)
+      (:method "operator T" () T (:volatile :both :const t :noexcept t)
          (ret (mcall this "load")))
-      (:method "exchange" ((desired T) (order "memory_order" :default "memory_order::seq_cst")) T (:noexcept t
+      (:method "exchange" ((desired T) (order "memory_order" :default "memory_order::seq_cst")) T (:volatile :both :noexcept t
                :refused "atomics: one atomic swap"))
       (:method "compare_exchange_weak" ((expected (:ref T)) (desired T) (success "memory_order") (failure
                "memory_order")) :bool
-         (:noexcept t :refused "atomics: compare and swap"))
+         (:volatile :both :noexcept t :refused "atomics: compare and swap"))
       (:method "compare_exchange_weak" ((expected (:ref T)) (desired T) (order "memory_order"
-               :default "memory_order::seq_cst")) :bool (:noexcept t)
+               :default "memory_order::seq_cst")) :bool (:volatile :both :noexcept t)
          (ret (mcall this "compare_exchange_weak" expected desired order ("failure_order" order))))
       (:method "compare_exchange_strong" ((expected (:ref T)) (desired T) (success "memory_order") (failure
                "memory_order")) :bool
-         (:noexcept t :refused "atomics: compare and swap"))
+         (:volatile :both :noexcept t :refused "atomics: compare and swap"))
       (:method "compare_exchange_strong" ((expected (:ref T)) (desired T) (order "memory_order"
-               :default "memory_order::seq_cst")) :bool (:noexcept t)
+               :default "memory_order::seq_cst")) :bool (:volatile :both :noexcept t)
          (ret (mcall this "compare_exchange_strong" expected desired order ("failure_order" order))))
-      (:method "wait" ((old T) (order "memory_order" :default "memory_order::seq_cst")) :void (:const t :noexcept t
+      (:method "wait" ((old T) (order "memory_order" :default "memory_order::seq_cst")) :void (:volatile :both :const t :noexcept t
                :refused "atomics: block while the value is OLD"))
-      (:method "notify_one" () :void (:noexcept t :refused "atomics: wake one waiter"))
-      (:method "notify_all" () :void (:noexcept t :refused "atomics: wake all waiters"))
-      (:method "operator=" ((desired T)) T (:noexcept t)
+      (:method "notify_one" () :void (:volatile :both :noexcept t :refused "atomics: wake one waiter"))
+      (:method "notify_all" () :void (:volatile :both :noexcept t :refused "atomics: wake all waiters"))
+      (:method "operator=" ((desired T)) T (:volatile :both :noexcept t)
          (mcall this "store" desired)
          (ret desired))
-      (:method "operator=" ((x (:ref (:const "atomic")))) (:ref "atomic") (:deleted t))
+      (:method "operator=" ((x (:ref (:const "atomic")))) (:ref "atomic") (:volatile :both :deleted t))
       (:ctor () (:constexpr t :noexcept ("is_nothrow_default_constructible_v" T)
-         :refused "atomics: an object of atomic accesses"))
+         :refused "atomics: an object of atomic accesses" :mandates ("is_default_constructible_v" T)))
       (:ctor ((desired T)) (:constexpr t :noexcept t :refused "atomics: an object of atomic accesses"))
       (:ctor ((x (:ref (:const "atomic")))) (:deleted t)))
     (:class "atomic" (:clause "[atomics.types.int]" :template ((:type T :is "integral"))
@@ -99,163 +100,163 @@
       (:alias "value_type" () T)
       (:alias "difference_type" () "value_type")
       (:variable "is_always_lock_free" :bool (:static t :constexpr t :refused "atomics: a fact of the ABI"))
-      (:method "is_lock_free" () :bool (:const t :noexcept t
+      (:method "is_lock_free" () :bool (:volatile :both :const t :noexcept t
          :refused "atomics: whether the ABI's operation takes no lock"))
-      (:method "store" ((desired T) (order "memory_order" :default "memory_order::seq_cst")) :void (:noexcept t
+      (:method "store" ((desired T) (order "memory_order" :default "memory_order::seq_cst")) :void (:volatile :both :noexcept t
          :refused "atomics: one atomic operation"))
-      (:method "load" ((order "memory_order" :default "memory_order::seq_cst")) T (:const t :noexcept t
+      (:method "load" ((order "memory_order" :default "memory_order::seq_cst")) T (:volatile :both :const t :noexcept t
                :refused "atomics: one atomic read"))
-      (:method "operator T" () T (:const t :noexcept t)
+      (:method "operator T" () T (:volatile :both :const t :noexcept t)
          (ret (mcall this "load")))
-      (:method "exchange" ((desired T) (order "memory_order" :default "memory_order::seq_cst")) T (:noexcept t
+      (:method "exchange" ((desired T) (order "memory_order" :default "memory_order::seq_cst")) T (:volatile :both :noexcept t
                :refused "atomics: one atomic swap"))
       (:method "compare_exchange_weak" ((expected (:ref T)) (desired T) (success "memory_order") (failure
                "memory_order")) :bool
-         (:noexcept t :refused "atomics: compare and swap"))
+         (:volatile :both :noexcept t :refused "atomics: compare and swap"))
       (:method "compare_exchange_weak" ((expected (:ref T)) (desired T) (order "memory_order"
-               :default "memory_order::seq_cst")) :bool (:noexcept t)
+               :default "memory_order::seq_cst")) :bool (:volatile :both :noexcept t)
          (ret (mcall this "compare_exchange_weak" expected desired order ("failure_order" order))))
       (:method "compare_exchange_strong" ((expected (:ref T)) (desired T) (success "memory_order") (failure
                "memory_order")) :bool
-         (:noexcept t :refused "atomics: compare and swap"))
+         (:volatile :both :noexcept t :refused "atomics: compare and swap"))
       (:method "compare_exchange_strong" ((expected (:ref T)) (desired T) (order "memory_order"
-               :default "memory_order::seq_cst")) :bool (:noexcept t)
+               :default "memory_order::seq_cst")) :bool (:volatile :both :noexcept t)
          (ret (mcall this "compare_exchange_strong" expected desired order ("failure_order" order))))
-      (:method "wait" ((old T) (order "memory_order" :default "memory_order::seq_cst")) :void (:const t :noexcept t
+      (:method "wait" ((old T) (order "memory_order" :default "memory_order::seq_cst")) :void (:volatile :both :const t :noexcept t
                :refused "atomics: block while the value is OLD"))
-      (:method "notify_one" () :void (:noexcept t :refused "atomics: wake one waiter"))
-      (:method "notify_all" () :void (:noexcept t :refused "atomics: wake all waiters"))
-      (:method "operator=" ((desired T)) T (:noexcept t)
+      (:method "notify_one" () :void (:volatile :both :noexcept t :refused "atomics: wake one waiter"))
+      (:method "notify_all" () :void (:volatile :both :noexcept t :refused "atomics: wake all waiters"))
+      (:method "operator=" ((desired T)) T (:volatile :both :noexcept t)
          (mcall this "store" desired)
          (ret desired))
-      (:method "operator=" ((x (:ref (:const "atomic")))) (:ref "atomic") (:deleted t))
+      (:method "operator=" ((x (:ref (:const "atomic")))) (:ref "atomic") (:volatile :both :deleted t))
       (:ctor () (:constexpr t :noexcept t :refused "atomics: an object of atomic accesses"))
       (:ctor ((desired T)) (:constexpr t :noexcept t :refused "atomics: an object of atomic accesses"))
       (:ctor ((x (:ref (:const "atomic")))) (:deleted t))
-      (:method "fetch_add" ((operand T) (order "memory_order" :default "memory_order::seq_cst")) T (:noexcept t
+      (:method "fetch_add" ((operand T) (order "memory_order" :default "memory_order::seq_cst")) T (:volatile :both :noexcept t
                :refused "atomics: read, modify and write"))
-      (:method "fetch_sub" ((operand T) (order "memory_order" :default "memory_order::seq_cst")) T (:noexcept t
+      (:method "fetch_sub" ((operand T) (order "memory_order" :default "memory_order::seq_cst")) T (:volatile :both :noexcept t
                :refused "atomics: read, modify and write"))
-      (:method "fetch_and" ((operand T) (order "memory_order" :default "memory_order::seq_cst")) T (:noexcept t
+      (:method "fetch_and" ((operand T) (order "memory_order" :default "memory_order::seq_cst")) T (:volatile :both :noexcept t
                :refused "atomics: read, modify and write"))
-      (:method "fetch_or" ((operand T) (order "memory_order" :default "memory_order::seq_cst")) T (:noexcept t
+      (:method "fetch_or" ((operand T) (order "memory_order" :default "memory_order::seq_cst")) T (:volatile :both :noexcept t
                :refused "atomics: read, modify and write"))
-      (:method "fetch_xor" ((operand T) (order "memory_order" :default "memory_order::seq_cst")) T (:noexcept t
+      (:method "fetch_xor" ((operand T) (order "memory_order" :default "memory_order::seq_cst")) T (:volatile :both :noexcept t
                :refused "atomics: read, modify and write"))
-      (:method "operator+=" ((operand T)) T (:noexcept t)
+      (:method "operator+=" ((operand T)) T (:volatile :both :noexcept t)
          (ret (cast T (op "+" (cast ("make_unsigned_t" T) (mcall this "fetch_add" operand)) (cast ("make_unsigned_t" T)
                operand)))))
-      (:method "operator-=" ((operand T)) T (:noexcept t)
+      (:method "operator-=" ((operand T)) T (:volatile :both :noexcept t)
          (ret (cast T (op "-" (cast ("make_unsigned_t" T) (mcall this "fetch_sub" operand)) (cast ("make_unsigned_t" T)
                operand)))))
-      (:method "operator&=" ((operand T)) T (:noexcept t)
+      (:method "operator&=" ((operand T)) T (:volatile :both :noexcept t)
          (ret (op "&" (mcall this "fetch_and" operand) operand)))
-      (:method "operator|=" ((operand T)) T (:noexcept t)
+      (:method "operator|=" ((operand T)) T (:volatile :both :noexcept t)
          (ret (op "|" (mcall this "fetch_or" operand) operand)))
-      (:method "operator^=" ((operand T)) T (:noexcept t)
+      (:method "operator^=" ((operand T)) T (:volatile :both :noexcept t)
          (ret (op "^" (mcall this "fetch_xor" operand) operand)))
-      (:method "operator++" ((postfix :int)) T (:noexcept t) (ret (mcall this "fetch_add" 1)))
-      (:method "operator++" () T (:noexcept t) (ret (cast T (op "+" (cast ("make_unsigned_t" T) (mcall this "fetch_add"
+      (:method "operator++" ((postfix :int)) T (:volatile :both :noexcept t) (ret (mcall this "fetch_add" 1)))
+      (:method "operator++" () T (:volatile :both :noexcept t) (ret (cast T (op "+" (cast ("make_unsigned_t" T) (mcall this "fetch_add"
             1)) (cast ("make_unsigned_t" T) 1)))))
-      (:method "operator--" ((postfix :int)) T (:noexcept t) (ret (mcall this "fetch_sub" 1)))
-      (:method "operator--" () T (:noexcept t) (ret (cast T (op "-" (cast ("make_unsigned_t" T) (mcall this "fetch_sub"
+      (:method "operator--" ((postfix :int)) T (:volatile :both :noexcept t) (ret (mcall this "fetch_sub" 1)))
+      (:method "operator--" () T (:volatile :both :noexcept t) (ret (cast T (op "-" (cast ("make_unsigned_t" T) (mcall this "fetch_sub"
             1)) (cast ("make_unsigned_t" T) 1))))))
     (:class "atomic" (:clause "[atomics.types.float]" :template ((:type T :is "floating_point"))
              :key :struct :specializes (T))
       (:alias "value_type" () T)
       (:alias "difference_type" () "value_type")
       (:variable "is_always_lock_free" :bool (:static t :constexpr t :refused "atomics: a fact of the ABI"))
-      (:method "is_lock_free" () :bool (:const t :noexcept t
+      (:method "is_lock_free" () :bool (:volatile :both :const t :noexcept t
          :refused "atomics: whether the ABI's operation takes no lock"))
-      (:method "store" ((desired T) (order "memory_order" :default "memory_order::seq_cst")) :void (:noexcept t
+      (:method "store" ((desired T) (order "memory_order" :default "memory_order::seq_cst")) :void (:volatile :both :noexcept t
          :refused "atomics: one atomic operation"))
-      (:method "load" ((order "memory_order" :default "memory_order::seq_cst")) T (:const t :noexcept t
+      (:method "load" ((order "memory_order" :default "memory_order::seq_cst")) T (:volatile :both :const t :noexcept t
                :refused "atomics: one atomic read"))
-      (:method "operator T" () T (:const t :noexcept t)
+      (:method "operator T" () T (:volatile :both :const t :noexcept t)
          (ret (mcall this "load")))
-      (:method "exchange" ((desired T) (order "memory_order" :default "memory_order::seq_cst")) T (:noexcept t
+      (:method "exchange" ((desired T) (order "memory_order" :default "memory_order::seq_cst")) T (:volatile :both :noexcept t
                :refused "atomics: one atomic swap"))
       (:method "compare_exchange_weak" ((expected (:ref T)) (desired T) (success "memory_order") (failure
                "memory_order")) :bool
-         (:noexcept t :refused "atomics: compare and swap"))
+         (:volatile :both :noexcept t :refused "atomics: compare and swap"))
       (:method "compare_exchange_weak" ((expected (:ref T)) (desired T) (order "memory_order"
-               :default "memory_order::seq_cst")) :bool (:noexcept t)
+               :default "memory_order::seq_cst")) :bool (:volatile :both :noexcept t)
          (ret (mcall this "compare_exchange_weak" expected desired order ("failure_order" order))))
       (:method "compare_exchange_strong" ((expected (:ref T)) (desired T) (success "memory_order") (failure
                "memory_order")) :bool
-         (:noexcept t :refused "atomics: compare and swap"))
+         (:volatile :both :noexcept t :refused "atomics: compare and swap"))
       (:method "compare_exchange_strong" ((expected (:ref T)) (desired T) (order "memory_order"
-               :default "memory_order::seq_cst")) :bool (:noexcept t)
+               :default "memory_order::seq_cst")) :bool (:volatile :both :noexcept t)
          (ret (mcall this "compare_exchange_strong" expected desired order ("failure_order" order))))
-      (:method "wait" ((old T) (order "memory_order" :default "memory_order::seq_cst")) :void (:const t :noexcept t
+      (:method "wait" ((old T) (order "memory_order" :default "memory_order::seq_cst")) :void (:volatile :both :const t :noexcept t
                :refused "atomics: block while the value is OLD"))
-      (:method "notify_one" () :void (:noexcept t :refused "atomics: wake one waiter"))
-      (:method "notify_all" () :void (:noexcept t :refused "atomics: wake all waiters"))
-      (:method "operator=" ((desired T)) T (:noexcept t)
+      (:method "notify_one" () :void (:volatile :both :noexcept t :refused "atomics: wake one waiter"))
+      (:method "notify_all" () :void (:volatile :both :noexcept t :refused "atomics: wake all waiters"))
+      (:method "operator=" ((desired T)) T (:volatile :both :noexcept t)
          (mcall this "store" desired)
          (ret desired))
-      (:method "operator=" ((x (:ref (:const "atomic")))) (:ref "atomic") (:deleted t))
+      (:method "operator=" ((x (:ref (:const "atomic")))) (:ref "atomic") (:volatile :both :deleted t))
       (:ctor () (:constexpr t :noexcept t :refused "atomics: an object of atomic accesses"))
       (:ctor ((desired T)) (:constexpr t :noexcept t :refused "atomics: an object of atomic accesses"))
       (:ctor ((x (:ref (:const "atomic")))) (:deleted t))
-      (:method "fetch_add" ((operand T) (order "memory_order" :default "memory_order::seq_cst")) T (:noexcept t
+      (:method "fetch_add" ((operand T) (order "memory_order" :default "memory_order::seq_cst")) T (:volatile :both :noexcept t
                :refused "atomics: read, modify and write"))
-      (:method "fetch_sub" ((operand T) (order "memory_order" :default "memory_order::seq_cst")) T (:noexcept t
+      (:method "fetch_sub" ((operand T) (order "memory_order" :default "memory_order::seq_cst")) T (:volatile :both :noexcept t
                :refused "atomics: read, modify and write"))
-      (:method "operator+=" ((operand T)) T (:noexcept t)
+      (:method "operator+=" ((operand T)) T (:volatile :both :noexcept t)
          (ret (op "+" (mcall this "fetch_add" operand) operand)))
-      (:method "operator-=" ((operand T)) T (:noexcept t)
+      (:method "operator-=" ((operand T)) T (:volatile :both :noexcept t)
          (ret (op "-" (mcall this "fetch_sub" operand) operand))))
     (:class "atomic" (:clause "[atomics.types.pointer]" :template ((:type T)) :key :struct :specializes ((:ptr T)))
       (:alias "value_type" () (:ptr T))
       (:alias "difference_type" () :ptrdiff)
       (:variable "is_always_lock_free" :bool (:static t :constexpr t :refused "atomics: a fact of the ABI"))
-      (:method "is_lock_free" () :bool (:const t :noexcept t
+      (:method "is_lock_free" () :bool (:volatile :both :const t :noexcept t
          :refused "atomics: whether the ABI's operation takes no lock"))
       (:method "store" ((desired (:ptr T)) (order "memory_order" :default "memory_order::seq_cst"))
-               :void (:noexcept t
+               :void (:volatile :both :noexcept t
          :refused "atomics: one atomic operation"))
-      (:method "load" ((order "memory_order" :default "memory_order::seq_cst")) (:ptr T) (:const t :noexcept t
+      (:method "load" ((order "memory_order" :default "memory_order::seq_cst")) (:ptr T) (:volatile :both :const t :noexcept t
                :refused "atomics: one atomic read"))
-      (:method "operator T*" () (:ptr T) (:const t :noexcept t)
+      (:method "operator T*" () (:ptr T) (:volatile :both :const t :noexcept t)
          (ret (mcall this "load")))
       (:method "exchange" ((desired (:ptr T)) (order "memory_order" :default "memory_order::seq_cst")) (:ptr T)
-               (:noexcept t :refused "atomics: one atomic swap"))
+               (:volatile :both :noexcept t :refused "atomics: one atomic swap"))
       (:method "compare_exchange_weak" ((expected (:ref (:ptr T))) (desired (:ptr T)) (success "memory_order")
                (failure "memory_order")) :bool
-         (:noexcept t :refused "atomics: compare and swap"))
+         (:volatile :both :noexcept t :refused "atomics: compare and swap"))
       (:method "compare_exchange_weak" ((expected (:ref (:ptr T))) (desired (:ptr T)) (order "memory_order"
-               :default "memory_order::seq_cst")) :bool (:noexcept t)
+               :default "memory_order::seq_cst")) :bool (:volatile :both :noexcept t)
          (ret (mcall this "compare_exchange_weak" expected desired order ("failure_order" order))))
       (:method "compare_exchange_strong" ((expected (:ref (:ptr T))) (desired (:ptr T)) (success "memory_order")
                (failure "memory_order")) :bool
-         (:noexcept t :refused "atomics: compare and swap"))
+         (:volatile :both :noexcept t :refused "atomics: compare and swap"))
       (:method "compare_exchange_strong" ((expected (:ref (:ptr T))) (desired (:ptr T)) (order "memory_order"
-               :default "memory_order::seq_cst")) :bool (:noexcept t)
+               :default "memory_order::seq_cst")) :bool (:volatile :both :noexcept t)
          (ret (mcall this "compare_exchange_strong" expected desired order ("failure_order" order))))
-      (:method "wait" ((old (:ptr T)) (order "memory_order" :default "memory_order::seq_cst")) :void (:const t
+      (:method "wait" ((old (:ptr T)) (order "memory_order" :default "memory_order::seq_cst")) :void (:volatile :both :const t
                :noexcept t :refused "atomics: block while the value is OLD"))
-      (:method "notify_one" () :void (:noexcept t :refused "atomics: wake one waiter"))
-      (:method "notify_all" () :void (:noexcept t :refused "atomics: wake all waiters"))
-      (:method "operator=" ((desired (:ptr T))) (:ptr T) (:noexcept t)
+      (:method "notify_one" () :void (:volatile :both :noexcept t :refused "atomics: wake one waiter"))
+      (:method "notify_all" () :void (:volatile :both :noexcept t :refused "atomics: wake all waiters"))
+      (:method "operator=" ((desired (:ptr T))) (:ptr T) (:volatile :both :noexcept t)
          (mcall this "store" desired)
          (ret desired))
-      (:method "operator=" ((x (:ref (:const "atomic")))) (:ref "atomic") (:deleted t))
+      (:method "operator=" ((x (:ref (:const "atomic")))) (:ref "atomic") (:volatile :both :deleted t))
       (:ctor () (:constexpr t :noexcept t :refused "atomics: an object of atomic accesses"))
       (:ctor ((desired (:ptr T))) (:constexpr t :noexcept t :refused "atomics: an object of atomic accesses"))
       (:ctor ((x (:ref (:const "atomic")))) (:deleted t))
       (:method "fetch_add" ((operand :ptrdiff) (order "memory_order" :default "memory_order::seq_cst")) (:ptr T)
-               (:noexcept t :refused "atomics: read, modify and write"))
+               (:volatile :both :noexcept t :refused "atomics: read, modify and write" :mandates (and ("is_object_v" T) (> (sizeof T) 0))))
       (:method "fetch_sub" ((operand :ptrdiff) (order "memory_order" :default "memory_order::seq_cst")) (:ptr T)
-               (:noexcept t :refused "atomics: read, modify and write"))
-      (:method "operator+=" ((operand :ptrdiff)) (:ptr T) (:noexcept t)
+               (:volatile :both :noexcept t :refused "atomics: read, modify and write" :mandates (and ("is_object_v" T) (> (sizeof T) 0))))
+      (:method "operator+=" ((operand :ptrdiff)) (:ptr T) (:volatile :both :noexcept t)
          (ret (op "+" (mcall this "fetch_add" operand) operand)))
-      (:method "operator-=" ((operand :ptrdiff)) (:ptr T) (:noexcept t)
+      (:method "operator-=" ((operand :ptrdiff)) (:ptr T) (:volatile :both :noexcept t)
          (ret (op "-" (mcall this "fetch_sub" operand) operand)))
-      (:method "operator++" ((postfix :int)) (:ptr T) (:noexcept t) (ret (mcall this "fetch_add" 1)))
-      (:method "operator++" () (:ptr T) (:noexcept t) (ret (op "+" (mcall this "fetch_add" 1) 1)))
-      (:method "operator--" ((postfix :int)) (:ptr T) (:noexcept t) (ret (mcall this "fetch_sub" 1)))
-      (:method "operator--" () (:ptr T) (:noexcept t) (ret (op "-" (mcall this "fetch_sub" 1) 1))))
+      (:method "operator++" ((postfix :int)) (:ptr T) (:volatile :both :noexcept t) (ret (mcall this "fetch_add" 1)))
+      (:method "operator++" () (:ptr T) (:volatile :both :noexcept t) (ret (op "+" (mcall this "fetch_add" 1) 1)))
+      (:method "operator--" ((postfix :int)) (:ptr T) (:volatile :both :noexcept t) (ret (mcall this "fetch_sub" 1)))
+      (:method "operator--" () (:ptr T) (:volatile :both :noexcept t) (ret (op "-" (mcall this "fetch_sub" 1) 1))))
     (:class "atomic_ref" (:clause "[atomics.ref.generic]" :template ((:type T)) :key :struct)
       (:alias "value_type" () T)
       (:variable "required_alignment" :size (:static t :constexpr t :refused "atomics: a fact of the ABI"))
@@ -440,9 +441,9 @@
          (mcall this "store" desired)
          (ret desired))
       (:method "fetch_add" ((operand :ptrdiff) (order "memory_order" :default "memory_order::seq_cst")) (:ptr T)
-               (:const t :noexcept t :refused "atomics: read, modify and write"))
+               (:const t :noexcept t :refused "atomics: read, modify and write" :mandates (and ("is_object_v" T) (> (sizeof T) 0))))
       (:method "fetch_sub" ((operand :ptrdiff) (order "memory_order" :default "memory_order::seq_cst")) (:ptr T)
-               (:const t :noexcept t :refused "atomics: read, modify and write"))
+               (:const t :noexcept t :refused "atomics: read, modify and write" :mandates (and ("is_object_v" T) (> (sizeof T) 0))))
       (:method "operator+=" ((operand :ptrdiff)) (:ptr T) (:const t :noexcept t)
          (ret (op "+" (mcall this "fetch_add" operand) operand)))
       (:method "operator-=" ((operand :ptrdiff)) (:ptr T) (:const t :noexcept t)
@@ -458,17 +459,17 @@
     (:class "atomic_flag" (:clause "[atomics.flag]" :key :struct)
       (:ctor () (:constexpr t :noexcept t :refused "atomics: a clear flag"))
       (:ctor ((x (:ref (:const "atomic_flag")))) (:deleted t))
-      (:method "operator=" ((x (:ref (:const "atomic_flag")))) (:ref "atomic_flag") (:deleted t))
-      (:method "test" ((order "memory_order" :default "memory_order::seq_cst")) :bool (:const t :noexcept t
+      (:method "operator=" ((x (:ref (:const "atomic_flag")))) (:ref "atomic_flag") (:volatile :both :deleted t))
+      (:method "test" ((order "memory_order" :default "memory_order::seq_cst")) :bool (:volatile :both :const t :noexcept t
                :refused "atomics: one atomic read"))
-      (:method "wait" ((old :bool) (order "memory_order" :default "memory_order::seq_cst")) :void (:const t
+      (:method "wait" ((old :bool) (order "memory_order" :default "memory_order::seq_cst")) :void (:volatile :both :const t
                :noexcept t :refused "atomics: block while the flag is OLD"))
-      (:method "test_and_set" ((order "memory_order" :default "memory_order::seq_cst")) :bool (:noexcept t
+      (:method "test_and_set" ((order "memory_order" :default "memory_order::seq_cst")) :bool (:volatile :both :noexcept t
                :refused "atomics: set and read"))
-      (:method "clear" ((order "memory_order" :default "memory_order::seq_cst")) :void (:noexcept t
+      (:method "clear" ((order "memory_order" :default "memory_order::seq_cst")) :void (:volatile :both :noexcept t
                :refused "atomics: one atomic write"))
-      (:method "notify_one" () :void (:noexcept t :refused "atomics: wake one waiter"))
-      (:method "notify_all" () :void (:noexcept t :refused "atomics: wake all waiters")))
+      (:method "notify_one" () :void (:volatile :both :noexcept t :refused "atomics: wake one waiter"))
+      (:method "notify_all" () :void (:volatile :both :noexcept t :refused "atomics: wake all waiters")))
     (:function "atomic_is_lock_free" ((obj (:ptr (:const ("atomic" T))))) :bool
       (:clause "[atomics.types.operations]" :template ((:type T)) :noexcept t)
       (ret (mcall (deref obj) "is_lock_free")))

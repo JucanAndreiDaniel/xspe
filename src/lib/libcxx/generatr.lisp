@@ -15,7 +15,7 @@
   (:namespace "std"
     (:class "generator" (:clause "[coro.generator.class]"
                          :template ((:type Ref) (:type V :default :void) (:type Allocator :default :void))
-                         :bases ((:public ("ranges::view_interface" ("generator" Ref V Allocator)))))
+                         :bases ((:public ("ranges::view_interface" ("generator" Ref V Allocator)))) :mandates (and (or ("is_void_v" Allocator) ("is_pointer_v" (:dep ("allocator_traits" Allocator) "pointer"))) ("is_object_v" "value") (not ("is_const_v" "value")) (not ("is_volatile_v" "value")) (or ("is_reference_v" "reference") (and ("is_object_v" "reference") (not ("is_const_v" "reference")) (not ("is_volatile_v" "reference")) ("copy_constructible" "reference"))) ("common_reference_with" (:rref "reference") (:ref "value")) ("common_reference_with" (:rref "reference") (:rref ("conditional_t" ("is_reference_v" "reference") (:rref ("remove_reference_t" "reference")) "reference"))) ("common_reference_with" (:rref ("conditional_t" ("is_reference_v" "reference") (:rref ("remove_reference_t" "reference")) "reference")) (:ref (:const "value")))))
       (:private
        (:alias "value" () ("conditional_t" ("is_void_v" V) ("remove_cvref_t" Ref) V))
        (:alias "reference" () ("conditional_t" ("is_void_v" V) (:rref Ref) Ref)))

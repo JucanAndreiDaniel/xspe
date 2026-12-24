@@ -5,7 +5,7 @@
 
 (in-package :libcxx)
 
-(defcxx "shared_mutex" (:clause "[thread.sharedmutex]" :uses ("shared_mutex" "mutex" "utility" "memory" "chrono"))
+(defcxx "shared_mutex" (:clause "[thread.sharedmutex.class]" :uses ("shared_mutex" "mutex" "utility" "memory" "chrono"))
   (:namespace "std"
     (:class "shared_mutex" (:clause "[thread.sharedmutex.class]")
       (:ctor () (:refused "system: a shared mutex object"))

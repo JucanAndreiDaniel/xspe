@@ -3,8 +3,7 @@
 ;;;; Written from memory of [N4950], then checked against its LaTeX source (tag n4950): the declarations, their
 ;;;; noexcept and explicit, and the behaviour of each.
 ;;;;
-;;;; What belongs to the unwinder (the exception in flight, its count, a rethrow) is an intrinsic. The form has no
-;;;; word for [[noreturn]].
+;;;; What belongs to the unwinder (the exception in flight, its count, a rethrow) is an intrinsic.
 
 (in-package :libcxx)
 
@@ -44,7 +43,7 @@
                   (ret (p= (field a "ptr_") (field b "ptr_")))))))
     (:function "current_exception" () "exception_ptr" (:clause "[propagation]" :noexcept t)
       (ret (make "exception_ptr" (intrinsic :current-exception) 0)))
-    (:function "rethrow_exception" ((p "exception_ptr")) :void (:clause "[propagation]")
+    (:function "rethrow_exception" ((p "exception_ptr")) :void (:clause "[propagation]" :noreturn t)
       (intrinsic :rethrow-exception (field p "ptr_")))
     (:function "make_exception_ptr" ((e E)) "exception_ptr"
       (:clause "[propagation]" :template ((:type E)) :noexcept t)
@@ -59,7 +58,7 @@
       (ret (intrinsic :atomic-exchange (addr "__terminate_handler") f)))
     (:function "get_terminate" () "terminate_handler" (:clause "[get.terminate]" :noexcept t)
       (ret (intrinsic :atomic-load (addr "__terminate_handler"))))
-    (:function "terminate" () :void (:clause "[terminate]" :noexcept t)
+    (:function "terminate" () :void (:clause "[terminate]" :noreturn t :noexcept t)
       (let ((h ("get_terminate")))
         (declare (type "terminate_handler" h))
         (when (not (nullp h)) (call h)))
@@ -74,7 +73,7 @@
        (:method "operator=" ((e (:ref (:const "nested_exception")))) (:ref "nested_exception")
          (:noexcept t :defaulted t))
        (:dtor (:virtual t :defaulted t))
-       (:method "rethrow_nested" () :void (:const t)
+       (:method "rethrow_nested" () :void (:const t :noreturn t)
          (unless (mcall (@ "ptr_") "operator bool") ("terminate"))
          ("rethrow_exception" (@ "ptr_")))
        (:method "nested_ptr" () "exception_ptr" (:const t :noexcept t) (ret (@ "ptr_")))))
@@ -84,7 +83,7 @@
       (:ctor ((x (:ref (:const U)))) (:explicit t) (:init (:base U x)))
       (:ctor ((x (:rref U))) (:explicit t) (:init (:base U (cast (:rref U) x)))))
     (:function "throw_with_nested" ((x (:rref T))) :void
-      (:clause "[except.nested]" :template ((:type T))
+      (:clause "[except.nested]" :noreturn t :template ((:type T))
        :throws (("__with_nested" ("decay_t" T)) ("decay_t" T)))
       (if-constexpr (and ("is_class_v" ("decay_t" T)) (not ("is_final_v" ("decay_t" T)))
                          (not ("is_base_of_v" "nested_exception" ("decay_t" T))))

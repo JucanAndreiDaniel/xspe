@@ -54,7 +54,7 @@
                   (ret (op "+" p o))))
        (:field "state_" stateT)))
 
-    (:enum "io_errc" (:clause "[error.reporting]" :scoped t) "stream")
+    (:enum "io_errc" (:clause "[error.reporting]" :scoped t) ("stream" 1))
     (:class "is_error_code_enum" (:clause "[error.reporting]" :specializes ("io_errc")
              :bases ((:public "true_type"))
                                   :key :struct))

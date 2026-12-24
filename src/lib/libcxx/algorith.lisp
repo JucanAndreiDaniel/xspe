@@ -10,15 +10,15 @@
 ;;;; [algorithms.results]: members and conversions. [alg.fold], [alg.find.last], [alg.random.sample], [alg.shift]
 ;;;; and the returns of [alg.unique]: the bodies against the text. Other bodies: read for what they return and
 ;;;; change, against the text only where that was in doubt; they were not compared clause by clause.
-;;;; Not checked: complexity bounds (some forms may skip the shortcut that a bound asks), stability, preconditions,
-;;;; Mandates and [algorithms.parallel] beyond the constraint on ExecutionPolicy. The form has
+;;;; Not checked: complexity bounds (some forms may skip the shortcut that a bound asks), stability, preconditions
+;;;; and [algorithms.parallel] beyond the constraint on ExecutionPolicy. The form has
 ;;;; no [[no_unique_address]] for the result types.
 
 (in-package :libcxx)
 
 (defcxx "algorithm"
     (:clause "[algorithms]"
-     :uses ("concepts" "type_traits" "iterator" "ranges" "utility" "optional" "initializer_list" "random"))
+     :uses ("concepts" "type_traits" "iterator" "ranges" "utility" "optional" "initializer_list" "random" "compare"))
   (:namespace "std"
     (:needs :class "strong_ordering" (:header "compare" :clause "[cmp.strongord]"))
     (:needs :class "compare_three_way" (:header "compare" :clause "[comparisons.three.way]"))
@@ -65,7 +65,7 @@
        ("is_execution_policy_v" ("remove_cvref_t" EP)))
       (terminate-on-throw ("std::for_each" first last f)))
     (:function "for_each_n" ((first I) (n Size) (f F)) I
-      (:clause "[alg.foreach]" :template ((:type I) (:type Size) (:type F)) :constexpr t)
+      (:clause "[alg.foreach]" :template ((:type I) (:type Size) (:type F)) :constexpr t :mandates (requires () (:expr (op "+" n) :returns "integral")))
       (loop while (op ">" n 0) do
         (op "invoke" f (deref first))
         (op "++" first)
@@ -73,7 +73,7 @@
       (ret first))
     (:function "for_each_n" ((exec (:rref EP)) (first I) (n Size) (f F)) I
       (:clause "[alg.foreach]" :template ((:type EP) (:type I) (:type Size) (:type F)) :requires
-       ("is_execution_policy_v" ("remove_cvref_t" EP)))
+       ("is_execution_policy_v" ("remove_cvref_t" EP)) :mandates (requires () (:expr (op "+" n) :returns "integral")))
       (terminate-on-throw (ret ("std::for_each_n" first n f))))
     (:function "find" ((first I) (last I) (value (:ref (:const T)))) I
       (:clause "[alg.find]" :template ((:type I) (:type T)) :constexpr t)
@@ -297,19 +297,19 @@
        ("is_execution_policy_v" ("remove_cvref_t" EP)))
       (terminate-on-throw (ret ("std::equal" first1 last1 first2 last2 pred))))
     (:function "is_permutation" ((first1 I) (last1 I) (first2 I2)) :bool
-      (:clause "[alg.is.permutation]" :template ((:type I) (:type I2)) :constexpr t)
+      (:clause "[alg.is.permutation]" :template ((:type I) (:type I2)) :constexpr t :mandates ("is_same_v" ("std::iter_value_t" I) ("std::iter_value_t" I2)))
       (let ((last2 first2))
         (declare (type I2 last2))
         ("std::advance" last2 ("std::distance" first1 last1))
         (ret ("std::is_permutation" first1 last1 first2 last2))))
     (:function "is_permutation" ((first1 I) (last1 I) (first2 I2) (pred Pred)) :bool
-      (:clause "[alg.is.permutation]" :template ((:type I) (:type I2) (:type Pred)) :constexpr t)
+      (:clause "[alg.is.permutation]" :template ((:type I) (:type I2) (:type Pred)) :constexpr t :mandates ("is_same_v" ("std::iter_value_t" I) ("std::iter_value_t" I2)))
       (let ((last2 first2))
         (declare (type I2 last2))
         ("std::advance" last2 ("std::distance" first1 last1))
         (ret ("std::is_permutation" first1 last1 first2 last2 pred))))
     (:function "is_permutation" ((first1 I) (last1 I) (first2 I2) (last2 I2)) :bool
-      (:clause "[alg.is.permutation]" :template ((:type I) (:type I2)) :constexpr t)
+      (:clause "[alg.is.permutation]" :template ((:type I) (:type I2)) :constexpr t :mandates ("is_same_v" ("std::iter_value_t" I) ("std::iter_value_t" I2)))
       (when (op "!=" ("std::distance" first1 last1) ("std::distance" first2 last2)) (ret nil))
       (let ((i first1))
         (declare (type I i))
@@ -335,7 +335,7 @@
           (op "++" i)))
       (ret t))
     (:function "is_permutation" ((first1 I) (last1 I) (first2 I2) (last2 I2) (pred Pred)) :bool
-      (:clause "[alg.is.permutation]" :template ((:type I) (:type I2) (:type Pred)) :constexpr t)
+      (:clause "[alg.is.permutation]" :template ((:type I) (:type I2) (:type Pred)) :constexpr t :mandates ("is_same_v" ("std::iter_value_t" I) ("std::iter_value_t" I2)))
       (when (op "!=" ("std::distance" first1 last1) ("std::distance" first2 last2)) (ret nil))
       (let ((i first1))
         (declare (type I i))
@@ -394,7 +394,7 @@
       (:clause "[alg.search]" :template ((:type I) (:type Searcher)) :constexpr t)
       (ret (field (op "invoke" searcher first last) "first")))
     (:function "search_n" ((first I) (last I) (count Size) (value (:ref (:const T)))) I
-      (:clause "[alg.search]" :template ((:type I) (:type Size) (:type T)) :constexpr t)
+      (:clause "[alg.search]" :template ((:type I) (:type Size) (:type T)) :constexpr t :mandates (requires () (:expr (op "+" count) :returns "integral")))
       (when (op "<=" count 0) (ret first))
       (loop while (op "!=" first last) do
         (let ((i first) (n 0))
@@ -409,10 +409,10 @@
       (ret first))
     (:function "search_n" ((exec (:rref EP)) (first I) (last I) (count Size) (value (:ref (:const T)))) I
       (:clause "[alg.search]" :template ((:type EP) (:type I) (:type Size) (:type T)) :requires
-       ("is_execution_policy_v" ("remove_cvref_t" EP)))
+       ("is_execution_policy_v" ("remove_cvref_t" EP)) :mandates (requires () (:expr (op "+" count) :returns "integral")))
       (terminate-on-throw (ret ("std::search_n" first last count value))))
     (:function "search_n" ((first I) (last I) (count Size) (value (:ref (:const T))) (pred Pred)) I
-      (:clause "[alg.search]" :template ((:type I) (:type Size) (:type T) (:type Pred)) :constexpr t)
+      (:clause "[alg.search]" :template ((:type I) (:type Size) (:type T) (:type Pred)) :constexpr t :mandates (requires () (:expr (op "+" count) :returns "integral")))
       (when (op "<=" count 0) (ret first))
       (loop while (op "!=" first last) do
         (let ((i first) (n 0))
@@ -427,7 +427,7 @@
       (ret first))
     (:function "search_n" ((exec (:rref EP)) (first I) (last I) (count Size) (value (:ref (:const T))) (pred Pred)) I
       (:clause "[alg.search]" :template ((:type EP) (:type I) (:type Size) (:type T) (:type Pred)) :requires
-       ("is_execution_policy_v" ("remove_cvref_t" EP)))
+       ("is_execution_policy_v" ("remove_cvref_t" EP)) :mandates (requires () (:expr (op "+" count) :returns "integral")))
       (terminate-on-throw (ret ("std::search_n" first last count value pred))))
     (:function "copy" ((first I) (last I) (result O)) O
       (:clause "[alg.copy]" :template ((:type I) (:type O)) :constexpr t)
@@ -441,7 +441,7 @@
        ("is_execution_policy_v" ("remove_cvref_t" EP)))
       (terminate-on-throw (ret ("std::copy" first last result))))
     (:function "copy_n" ((first I) (n Size) (result O)) O
-      (:clause "[alg.copy]" :template ((:type I) (:type Size) (:type O)) :constexpr t)
+      (:clause "[alg.copy]" :template ((:type I) (:type Size) (:type O)) :constexpr t :mandates (requires () (:expr (op "+" n) :returns "integral")))
       (loop while (op ">" n 0) do
         (op "=" (deref result) (deref first))
         (op "++" result)
@@ -451,7 +451,7 @@
       (ret result))
     (:function "copy_n" ((exec (:rref EP)) (first I) (n Size) (result O)) O
       (:clause "[alg.copy]" :template ((:type EP) (:type I) (:type Size) (:type O)) :requires
-       ("is_execution_policy_v" ("remove_cvref_t" EP)))
+       ("is_execution_policy_v" ("remove_cvref_t" EP)) :mandates (requires () (:expr (op "+" n) :returns "integral")))
       (terminate-on-throw (ret ("std::copy_n" first n result))))
     (:function "copy_if" ((first I) (last I) (result O) (pred Pred)) O
       (:clause "[alg.copy]" :template ((:type I) (:type O) (:type Pred)) :constexpr t)
@@ -528,14 +528,14 @@
        ("is_execution_policy_v" ("remove_cvref_t" EP)))
       (terminate-on-throw (ret ("std::transform" first1 last1 first2 result binary_op))))
     (:function "replace" ((first I) (last I) (old_value (:ref (:const T))) (new_value (:ref (:const T)))) :void
-      (:clause "[alg.replace]" :template ((:type I) (:type T)) :constexpr t)
+      (:clause "[alg.replace]" :template ((:type I) (:type T)) :constexpr t :mandates (requires () (:expr (op "=" (deref first) new_value))))
       (loop while (op "!=" first last) do
         (when (op "==" (deref first) old_value) (op "=" (deref first) new_value))
         (op "++" first)))
     (:function "replace" ((exec (:rref EP)) (first I) (last I) (old_value (:ref (:const T)))
              (new_value (:ref (:const T)))) :void
       (:clause "[alg.replace]" :template ((:type EP) (:type I) (:type T)) :requires
-       ("is_execution_policy_v" ("remove_cvref_t" EP)))
+       ("is_execution_policy_v" ("remove_cvref_t" EP)) :mandates (requires () (:expr (op "=" (deref first) new_value))))
       (terminate-on-throw ("std::replace" first last old_value new_value)))
     (:function "replace_if" ((first I) (last I) (pred Pred) (new_value (:ref (:const T)))) :void
       (:clause "[alg.replace]" :template ((:type I) (:type Pred) (:type T)) :constexpr t)
@@ -548,7 +548,7 @@
       (terminate-on-throw ("std::replace_if" first last pred new_value)))
     (:function "replace_copy" ((first I) (last I) (result O) (old_value (:ref (:const T)))
              (new_value (:ref (:const T)))) O
-      (:clause "[alg.replace]" :template ((:type I) (:type O) (:type T)) :constexpr t)
+      (:clause "[alg.replace]" :template ((:type I) (:type O) (:type T)) :constexpr t :mandates (requires () (:expr (op "=" (deref result) (deref first))) (:expr (op "=" (deref result) new_value))))
       (loop while (op "!=" first last) do
         (if (op "==" (deref first) old_value)
             (op "=" (deref result) new_value)
@@ -559,7 +559,7 @@
     (:function "replace_copy" ((exec (:rref EP)) (first I) (last I) (result O) (old_value (:ref (:const T)))
              (new_value (:ref (:const T)))) O
       (:clause "[alg.replace]" :template ((:type EP) (:type I) (:type O) (:type T)) :requires
-       ("is_execution_policy_v" ("remove_cvref_t" EP)))
+       ("is_execution_policy_v" ("remove_cvref_t" EP)) :mandates (requires () (:expr (op "=" (deref result) (deref first))) (:expr (op "=" (deref result) new_value))))
       (terminate-on-throw (ret ("std::replace_copy" first last result old_value new_value))))
     (:function "replace_copy_if" ((first I) (last I) (result O) (pred Pred) (new_value (:ref (:const T)))) O
       (:clause "[alg.replace]" :template ((:type I) (:type O) (:type Pred) (:type T)) :constexpr t)
@@ -576,16 +576,16 @@
        ("is_execution_policy_v" ("remove_cvref_t" EP)))
       (terminate-on-throw (ret ("std::replace_copy_if" first last result pred new_value))))
     (:function "fill" ((first I) (last I) (value (:ref (:const T)))) :void
-      (:clause "[alg.fill]" :template ((:type I) (:type T)) :constexpr t)
+      (:clause "[alg.fill]" :template ((:type I) (:type T)) :constexpr t :mandates (requires () (:expr (op "=" (deref first) value))))
       (loop while (op "!=" first last) do
         (op "=" (deref first) value)
         (op "++" first)))
     (:function "fill" ((exec (:rref EP)) (first I) (last I) (value (:ref (:const T)))) :void
       (:clause "[alg.fill]" :template ((:type EP) (:type I) (:type T)) :requires
-       ("is_execution_policy_v" ("remove_cvref_t" EP)))
+       ("is_execution_policy_v" ("remove_cvref_t" EP)) :mandates (requires () (:expr (op "=" (deref first) value))))
       (terminate-on-throw ("std::fill" first last value)))
     (:function "fill_n" ((first O) (n Size) (value (:ref (:const T)))) O
-      (:clause "[alg.fill]" :template ((:type O) (:type Size) (:type T)) :constexpr t)
+      (:clause "[alg.fill]" :template ((:type O) (:type Size) (:type T)) :constexpr t :mandates (and (requires () (:expr (op "=" (deref first) value))) (requires () (:expr (op "+" n) :returns "integral"))))
       (loop while (op ">" n 0) do
         (op "=" (deref first) value)
         (op "++" first)
@@ -593,7 +593,7 @@
       (ret first))
     (:function "fill_n" ((exec (:rref EP)) (first O) (n Size) (value (:ref (:const T)))) O
       (:clause "[alg.fill]" :template ((:type EP) (:type O) (:type Size) (:type T)) :requires
-       ("is_execution_policy_v" ("remove_cvref_t" EP)))
+       ("is_execution_policy_v" ("remove_cvref_t" EP)) :mandates (and (requires () (:expr (op "=" (deref first) value))) (requires () (:expr (op "+" n) :returns "integral"))))
       (terminate-on-throw (ret ("std::fill_n" first n value))))
     (:function "generate" ((first I) (last I) (gen G)) :void
       (:clause "[alg.generate]" :template ((:type I) (:type G)) :constexpr t)
@@ -605,7 +605,7 @@
        ("is_execution_policy_v" ("remove_cvref_t" EP)))
       (terminate-on-throw ("std::generate" first last gen)))
     (:function "generate_n" ((first O) (n Size) (gen G)) O
-      (:clause "[alg.generate]" :template ((:type O) (:type Size) (:type G)) :constexpr t)
+      (:clause "[alg.generate]" :template ((:type O) (:type Size) (:type G)) :constexpr t :mandates (requires () (:expr (op "+" n) :returns "integral")))
       (loop while (op ">" n 0) do
         (op "=" (deref first) (op "invoke" gen))
         (op "++" first)
@@ -613,7 +613,7 @@
       (ret first))
     (:function "generate_n" ((exec (:rref EP)) (first O) (n Size) (gen G)) O
       (:clause "[alg.generate]" :template ((:type EP) (:type O) (:type Size) (:type G)) :requires
-       ("is_execution_policy_v" ("remove_cvref_t" EP)))
+       ("is_execution_policy_v" ("remove_cvref_t" EP)) :mandates (requires () (:expr (op "+" n) :returns "integral")))
       (terminate-on-throw (ret ("std::generate_n" first n gen))))
     (:function "remove" ((first I) (last I) (value (:ref (:const T)))) I
       (:clause "[alg.remove]" :template ((:type I) (:type T)) :constexpr t)
@@ -650,7 +650,7 @@
        ("is_execution_policy_v" ("remove_cvref_t" EP)))
       (terminate-on-throw (ret ("std::remove_if" first last pred))))
     (:function "remove_copy" ((first I) (last I) (result O) (value (:ref (:const T)))) O
-      (:clause "[alg.remove]" :template ((:type I) (:type O) (:type T)) :constexpr t)
+      (:clause "[alg.remove]" :template ((:type I) (:type O) (:type T)) :constexpr t :mandates (requires () (:expr (op "=" (deref result) (deref first)))))
       (loop while (op "!=" first last) do
         (unless (op "==" (deref first) value)
           (op "=" (deref result) (deref first))
@@ -659,7 +659,7 @@
       (ret result))
     (:function "remove_copy" ((exec (:rref EP)) (first I) (last I) (result O) (value (:ref (:const T)))) O
       (:clause "[alg.remove]" :template ((:type EP) (:type I) (:type O) (:type T)) :requires
-       ("is_execution_policy_v" ("remove_cvref_t" EP)))
+       ("is_execution_policy_v" ("remove_cvref_t" EP)) :mandates (requires () (:expr (op "=" (deref result) (deref first)))))
       (terminate-on-throw (ret ("std::remove_copy" first last result value))))
     (:function "remove_copy_if" ((first I) (last I) (result O) (pred Pred)) O
       (:clause "[alg.remove]" :template ((:type I) (:type O) (:type Pred)) :constexpr t)
@@ -708,7 +708,7 @@
        ("is_execution_policy_v" ("remove_cvref_t" EP)))
       (terminate-on-throw (ret ("std::unique" first last pred))))
     (:function "unique_copy" ((first I) (last I) (result O)) O
-      (:clause "[alg.unique]" :template ((:type I) (:type O)) :constexpr t)
+      (:clause "[alg.unique]" :template ((:type I) (:type O)) :constexpr t :mandates (requires () (:expr (op "=" (deref result) (deref first)))))
       (when (op "==" first last) (ret result))
       (if-constexpr ("forward_iterator" I)
         (let ((held first))
@@ -748,10 +748,10 @@
             (ret result)))))
     (:function "unique_copy" ((exec (:rref EP)) (first I) (last I) (result O)) O
       (:clause "[alg.unique]" :template ((:type EP) (:type I) (:type O)) :requires
-       ("is_execution_policy_v" ("remove_cvref_t" EP)))
+       ("is_execution_policy_v" ("remove_cvref_t" EP)) :mandates (requires () (:expr (op "=" (deref result) (deref first)))))
       (terminate-on-throw (ret ("std::unique_copy" first last result))))
     (:function "unique_copy" ((first I) (last I) (result O) (pred Pred)) O
-      (:clause "[alg.unique]" :template ((:type I) (:type O) (:type Pred)) :constexpr t)
+      (:clause "[alg.unique]" :template ((:type I) (:type O) (:type Pred)) :constexpr t :mandates (requires () (:expr (op "=" (deref result) (deref first)))))
       (when (op "==" first last) (ret result))
       (if-constexpr ("forward_iterator" I)
         (let ((held first))
@@ -791,7 +791,7 @@
             (ret result)))))
     (:function "unique_copy" ((exec (:rref EP)) (first I) (last I) (result O) (pred Pred)) O
       (:clause "[alg.unique]" :template ((:type EP) (:type I) (:type O) (:type Pred)) :requires
-       ("is_execution_policy_v" ("remove_cvref_t" EP)))
+       ("is_execution_policy_v" ("remove_cvref_t" EP)) :mandates (requires () (:expr (op "=" (deref result) (deref first)))))
       (terminate-on-throw (ret ("std::unique_copy" first last result pred))))
     (:function "reverse" ((first I) (last I)) :void
       (:clause "[alg.reverse]" :template ((:type I)) :constexpr t)
@@ -840,7 +840,7 @@
        ("is_execution_policy_v" ("remove_cvref_t" EP)))
       (terminate-on-throw (ret ("std::rotate_copy" first middle last result))))
     (:function "sample" ((first I) (last I) (out O) (n Distance) (g (:rref G))) O
-      (:clause "[alg.random.sample]" :template ((:type I) (:type O) (:type Distance) (:type G)))
+      (:clause "[alg.random.sample]" :template ((:type I) (:type O) (:type Distance) (:type G)) :mandates (and ("is_integral_v" Distance) (requires () (:expr (op "=" (deref out) (deref first))))))
       (if-constexpr ("forward_iterator" I)
         ;; selection sampling: each element is taken with probability needed/left, so the order is kept
         (let ((left ("std::distance" first last)) (needed n))
@@ -1183,7 +1183,7 @@
        ("is_execution_policy_v" ("remove_cvref_t" EP)))
       (terminate-on-throw ("std::partial_sort" first middle last comp)))
     (:function "partial_sort_copy" ((first I) (last I) (out I2) (out_last I2)) I2
-      (:clause "[partial.sort.copy]" :template ((:type I) (:type I2)) :constexpr t)
+      (:clause "[partial.sort.copy]" :template ((:type I) (:type I2)) :constexpr t :mandates (requires () (:expr (op "=" (deref out) (deref first)))))
       (let ((count 0) (room (op "-" out_last out)))
         (declare (type ("iter_difference_t" I2) count room))
         (when (= room 0) (ret out))
@@ -1201,10 +1201,10 @@
         (ret (op "+" out count))))
     (:function "partial_sort_copy" ((exec (:rref EP)) (first I) (last I) (out I2) (out_last I2)) I2
       (:clause "[partial.sort.copy]" :template ((:type EP) (:type I) (:type I2)) :requires
-       ("is_execution_policy_v" ("remove_cvref_t" EP)))
+       ("is_execution_policy_v" ("remove_cvref_t" EP)) :mandates (requires () (:expr (op "=" (deref out) (deref first)))))
       (terminate-on-throw (ret ("std::partial_sort_copy" first last out out_last))))
     (:function "partial_sort_copy" ((first I) (last I) (out I2) (out_last I2) (comp Compare)) I2
-      (:clause "[partial.sort.copy]" :template ((:type I) (:type I2) (:type Compare)) :constexpr t)
+      (:clause "[partial.sort.copy]" :template ((:type I) (:type I2) (:type Compare)) :constexpr t :mandates (requires () (:expr (op "=" (deref out) (deref first)))))
       (let ((count 0) (room (op "-" out_last out)))
         (declare (type ("iter_difference_t" I2) count room))
         (when (= room 0) (ret out))
@@ -1222,7 +1222,7 @@
         (ret (op "+" out count))))
     (:function "partial_sort_copy" ((exec (:rref EP)) (first I) (last I) (out I2) (out_last I2) (comp Compare)) I2
       (:clause "[partial.sort.copy]" :template ((:type EP) (:type I) (:type I2) (:type Compare)) :requires
-       ("is_execution_policy_v" ("remove_cvref_t" EP)))
+       ("is_execution_policy_v" ("remove_cvref_t" EP)) :mandates (requires () (:expr (op "=" (deref out) (deref first)))))
       (terminate-on-throw (ret ("std::partial_sort_copy" first last out out_last comp))))
     (:function "is_sorted" ((first I) (last I)) :bool
       (:clause "[is.sorted]" :template ((:type I)) :constexpr t)
@@ -1409,7 +1409,7 @@
        ("is_execution_policy_v" ("remove_cvref_t" EP)))
       (terminate-on-throw (ret ("std::stable_partition" first last pred))))
     (:function "partition_copy" ((first I) (last I) (out_true O) (out_false O2) (pred Pred)) ("pair" O O2)
-      (:clause "[alg.partitions]" :template ((:type I) (:type O) (:type O2) (:type Pred)) :constexpr t)
+      (:clause "[alg.partitions]" :template ((:type I) (:type O) (:type O2) (:type Pred)) :constexpr t :mandates (requires () (:expr (op "=" (deref out_true) (deref first))) (:expr (op "=" (deref out_false) (deref first)))))
       (loop while (op "!=" first last) do
         (if (op "invoke" pred (deref first))
             (progn (op "=" (deref out_true) (deref first)) (op "++" out_true))
@@ -1419,7 +1419,7 @@
     (:function "partition_copy" ((exec (:rref EP)) (first I) (last I) (out_true O) (out_false O2) (pred Pred))
       ("pair" O O2)
       (:clause "[alg.partitions]" :template ((:type EP) (:type I) (:type O) (:type O2) (:type Pred)) :requires
-       ("is_execution_policy_v" ("remove_cvref_t" EP)))
+       ("is_execution_policy_v" ("remove_cvref_t" EP)) :mandates (requires () (:expr (op "=" (deref out_true) (deref first))) (:expr (op "=" (deref out_false) (deref first)))))
       (terminate-on-throw (ret ("std::partition_copy" first last out_true out_false pred))))
     (:function "partition_point" ((first I) (last I) (pred Pred)) I
       (:clause "[alg.partitions]" :template ((:type I) (:type Pred)) :constexpr t)
@@ -1877,7 +1877,7 @@
       (terminate-on-throw (ret ("std::lexicographical_compare" first1 last1 first2 last2 comp))))
     (:function "lexicographical_compare_three_way" ((first1 I) (last1 I) (first2 I2) (last2 I2) (comp Cmp))
       (:decltype (op "invoke" comp (deref first1) (deref first2)))
-      (:clause "[alg.three.way]" :template ((:type I) (:type I2) (:type Cmp)) :constexpr t)
+      (:clause "[alg.three.way]" :template ((:type I) (:type I2) (:type Cmp)) :constexpr t :mandates (and (not ("is_void_v" (:decltype (op "invoke" comp (deref first1) (deref first2))))) ("is_same_v" (:decltype (op "invoke" comp (deref first1) (deref first2))) ("common_comparison_category_t" (:decltype (op "invoke" comp (deref first1) (deref first2)))))))
       (loop while (and (op "!=" first1 last1) (op "!=" first2 last2)) do
         (let ((order (op "invoke" comp (deref first1) (deref first2))))
           (declare (type :auto order))

@@ -7,7 +7,7 @@
                                                     "iterator" "ranges" "compare" "deque"))
   (:namespace "std"
     (:needs :class "from_range_t" (:header "ranges" :clause "[range.utility.conv.general]"))
-    (:needs :concept "__container_compatible_range" (:header "array" :clause "[container.intro.reqmts]"))
+    (:needs :concept "__container_compatible_range" (:header "array" :clause "[container.requirements.general]"))
 
     (:class "stack" (:clause "[stack.defn]" :template ((:type T) (:type Container :default ("deque" T))))
       (:alias "value_type" () (:dep Container "value_type"))

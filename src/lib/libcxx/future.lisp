@@ -1,7 +1,7 @@
 ;;;; future.lisp - <future>: the shared state is waited on, so its making and waiting are holes; the rest is bodies.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;; Checked against [N4950]: synopses, declarations, noexcept, explicit, constexpr, nodiscard, clauses and bodies.
-;;;; Not checked: the shared state's rules ([futures.state]), the Mandates and the error conditions.
+;;;; Not checked: the shared state's rules ([futures.state]) and the error conditions.
 
 (in-package :libcxx)
 
@@ -300,7 +300,7 @@
        (:ctor () (:noexcept t) (progn))
        (:ctor ((f (:rref F))) (:template ((:type F)) :explicit t
          :requires (not ("is_same_v" ("remove_cvref_t" F) "packaged_task"))
-         :refused "system: a shared state that stores the task"))
+         :refused "system: a shared state that stores the task" :mandates ("is_invocable_r_v" R (:ref F) (:pack ArgTypes))))
        (:dtor (:refused "system: abandon the shared state"))
        (:ctor ((rhs (:ref (:const "packaged_task")))) (:deleted t))
        (:method "operator=" ((rhs (:ref (:const "packaged_task")))) (:ref "packaged_task") (:deleted t))
@@ -333,11 +333,11 @@
 
     (:function "async" ((f (:rref F)) (args (:pack (:rref Args))))
         ("future" ("invoke_result_t" ("decay_t" F) (:pack ("decay_t" Args))))
-      (:clause "[futures.async]" :template ((:type F) (:pack Args)) :nodiscard t)
+      (:clause "[futures.async]" :template ((:type F) (:pack Args)) :nodiscard t :mandates (and (and ("is_constructible_v" ("decay_t" F) F) (fold "&&" ("is_constructible_v" ("decay_t" (:pack Args)) (:pack Args)))) ("is_invocable_v" ("decay_t" F) (:pack ("decay_t" Args)))))
       (ret ("async" (op "|" "launch::async" "launch::deferred") ("std::forward" f) (expand ("std::forward" args)))))
     (:function "async" ((policy "launch") (f (:rref F)) (args (:pack (:rref Args))))
         ("future" ("invoke_result_t" ("decay_t" F) (:pack ("decay_t" Args))))
       (:clause "[futures.async]" :template ((:type F) (:pack Args)) :nodiscard t
-       :refused "system: create a thread or a deferred state"))
+       :refused "system: create a thread or a deferred state" :mandates (and (and ("is_constructible_v" ("decay_t" F) F) (fold "&&" ("is_constructible_v" ("decay_t" (:pack Args)) (:pack Args)))) ("is_invocable_v" ("decay_t" F) (:pack ("decay_t" Args))))))
     (:needs :alias "decay_t" (:header "type_traits" :arity 1 :clause "[meta.trans.other]"))
     (:needs :class "allocator_arg_t" (:header "memory" :clause "[allocator.tag]"))))

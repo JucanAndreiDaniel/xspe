@@ -6,7 +6,7 @@
 
 (in-package :libcxx)
 
-(defcxx "iosfwd" (:clause "[iosfwd]" :uses ("iosfwd" "memory"))
+(defcxx "iosfwd" (:clause "[iosfwd.syn]" :uses ("iosfwd" "memory"))
   (:namespace "std"
     (:needs :class "char_traits" (:header "string" :arity 1 :clause "[char.traits]"))
     (:needs :class "allocator" (:header "memory" :arity 1 :clause "[default.allocator]"))

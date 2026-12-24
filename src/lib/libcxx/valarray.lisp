@@ -6,8 +6,7 @@
 ;;;; [template.indirect.array] and [valarray.range]: every declaration, and the bodies against Effects and Returns.
 ;;;; The non-member operators and transcendentals were checked by signature; of their bodies, which repeat one
 ;;;; shape, only a sample was read.
-;;;; NOT checked: the latitude of [valarray.syn] to return replacement types, which is not used here; the mandates,
-;;;; which are not said (the form has none).
+;;;; NOT checked: the latitude of [valarray.syn] to return replacement types, which is not used here.
 ;;;; The four proxy arrays are one thing here, a pointer to the elements and the indices that a selector names. Their
 ;;;; constructor is private: the form cannot declare the friendship by which valarray reaches it.
 
@@ -168,172 +167,172 @@
          (ret (make ("indirect_array" T) (@ "first_") (mcall this "indices_" selection))))
        (:method "operator[]" ((selection (:ref (:const ("valarray" :size))))) "valarray" (:const t)
          (ret (make "valarray" (make ("indirect_array" T) (@ "first_") (mcall this "indices_" selection)))))
-       (:method "operator+" () "valarray" (:const t)
+       (:method "operator+" () "valarray" (:const t :mandates (requires ((v T)) (:expr (op "+" v) :returns ("convertible_to" T))))
          (let ((result (make "valarray" (@ "count_"))) (i 0))
            (declare (type "valarray" result) (type :size i))
            (loop while (< i (@ "count_")) do
              (op "=" (op "[]" result i) (op "[]" (@ "first_") i))
              (setq i (+ i 1)))
            (ret result)))
-       (:method "operator-" () "valarray" (:const t)
+       (:method "operator-" () "valarray" (:const t :mandates (requires ((v T)) (:expr (op "-" v) :returns ("convertible_to" T))))
          (let ((result (make "valarray" (@ "count_"))) (i 0))
            (declare (type "valarray" result) (type :size i))
            (loop while (< i (@ "count_")) do
              (op "=" (op "[]" result i) (op "-" (op "[]" (@ "first_") i)))
              (setq i (+ i 1)))
            (ret result)))
-       (:method "operator~" () "valarray" (:const t)
+       (:method "operator~" () "valarray" (:const t :mandates (requires ((v T)) (:expr (op "~" v) :returns ("convertible_to" T))))
          (let ((result (make "valarray" (@ "count_"))) (i 0))
            (declare (type "valarray" result) (type :size i))
            (loop while (< i (@ "count_")) do
              (op "=" (op "[]" result i) (op "~" (op "[]" (@ "first_") i)))
              (setq i (+ i 1)))
            (ret result)))
-       (:method "operator!" () ("valarray" :bool) (:const t)
+       (:method "operator!" () ("valarray" :bool) (:const t :mandates (requires ((v T)) (:expr (op "!" v) :returns ("convertible_to" :bool))))
          (let ((result (make ("valarray" :bool) (@ "count_"))) (i 0))
            (declare (type ("valarray" :bool) result) (type :size i))
            (loop while (< i (@ "count_")) do
              (op "=" (op "[]" result i) (op "!" (op "[]" (@ "first_") i)))
              (setq i (+ i 1)))
            (ret result)))
-       (:method "operator*=" ((value (:ref (:const T)))) (:ref "valarray") ()
+       (:method "operator*=" ((value (:ref (:const T)))) (:ref "valarray") (:mandates (requires ((v T)) (:expr (op "*=" v v))))
          (let ((i 0))
            (declare (type :size i))
            (loop while (< i (@ "count_")) do
              (op "*=" (op "[]" (@ "first_") i) value)
              (setq i (+ i 1))))
          (ret (deref this)))
-       (:method "operator*=" ((v (:ref (:const "valarray")))) (:ref "valarray") ()
+       (:method "operator*=" ((v (:ref (:const "valarray")))) (:ref "valarray") (:mandates (requires ((v T)) (:expr (op "*=" v v))))
          (let ((i 0))
            (declare (type :size i))
            (loop while (< i (@ "count_")) do
              (op "*=" (op "[]" (@ "first_") i) (op "[]" v i))
              (setq i (+ i 1))))
          (ret (deref this)))
-       (:method "operator/=" ((value (:ref (:const T)))) (:ref "valarray") ()
+       (:method "operator/=" ((value (:ref (:const T)))) (:ref "valarray") (:mandates (requires ((v T)) (:expr (op "/=" v v))))
          (let ((i 0))
            (declare (type :size i))
            (loop while (< i (@ "count_")) do
              (op "/=" (op "[]" (@ "first_") i) value)
              (setq i (+ i 1))))
          (ret (deref this)))
-       (:method "operator/=" ((v (:ref (:const "valarray")))) (:ref "valarray") ()
+       (:method "operator/=" ((v (:ref (:const "valarray")))) (:ref "valarray") (:mandates (requires ((v T)) (:expr (op "/=" v v))))
          (let ((i 0))
            (declare (type :size i))
            (loop while (< i (@ "count_")) do
              (op "/=" (op "[]" (@ "first_") i) (op "[]" v i))
              (setq i (+ i 1))))
          (ret (deref this)))
-       (:method "operator%=" ((value (:ref (:const T)))) (:ref "valarray") ()
+       (:method "operator%=" ((value (:ref (:const T)))) (:ref "valarray") (:mandates (requires ((v T)) (:expr (op "%=" v v))))
          (let ((i 0))
            (declare (type :size i))
            (loop while (< i (@ "count_")) do
-             (op "=" (op "[]" (@ "first_") i) (op "%" (op "[]" (@ "first_") i) value))
+             (op "%=" (op "[]" (@ "first_") i) value)
              (setq i (+ i 1))))
          (ret (deref this)))
-       (:method "operator%=" ((v (:ref (:const "valarray")))) (:ref "valarray") ()
+       (:method "operator%=" ((v (:ref (:const "valarray")))) (:ref "valarray") (:mandates (requires ((v T)) (:expr (op "%=" v v))))
          (let ((i 0))
            (declare (type :size i))
            (loop while (< i (@ "count_")) do
-             (op "=" (op "[]" (@ "first_") i) (op "%" (op "[]" (@ "first_") i) (op "[]" v i)))
+             (op "%=" (op "[]" (@ "first_") i) (op "[]" v i))
              (setq i (+ i 1))))
          (ret (deref this)))
-       (:method "operator+=" ((value (:ref (:const T)))) (:ref "valarray") ()
+       (:method "operator+=" ((value (:ref (:const T)))) (:ref "valarray") (:mandates (requires ((v T)) (:expr (op "+=" v v))))
          (let ((i 0))
            (declare (type :size i))
            (loop while (< i (@ "count_")) do
              (op "+=" (op "[]" (@ "first_") i) value)
              (setq i (+ i 1))))
          (ret (deref this)))
-       (:method "operator+=" ((v (:ref (:const "valarray")))) (:ref "valarray") ()
+       (:method "operator+=" ((v (:ref (:const "valarray")))) (:ref "valarray") (:mandates (requires ((v T)) (:expr (op "+=" v v))))
          (let ((i 0))
            (declare (type :size i))
            (loop while (< i (@ "count_")) do
              (op "+=" (op "[]" (@ "first_") i) (op "[]" v i))
              (setq i (+ i 1))))
          (ret (deref this)))
-       (:method "operator-=" ((value (:ref (:const T)))) (:ref "valarray") ()
+       (:method "operator-=" ((value (:ref (:const T)))) (:ref "valarray") (:mandates (requires ((v T)) (:expr (op "-=" v v))))
          (let ((i 0))
            (declare (type :size i))
            (loop while (< i (@ "count_")) do
              (op "-=" (op "[]" (@ "first_") i) value)
              (setq i (+ i 1))))
          (ret (deref this)))
-       (:method "operator-=" ((v (:ref (:const "valarray")))) (:ref "valarray") ()
+       (:method "operator-=" ((v (:ref (:const "valarray")))) (:ref "valarray") (:mandates (requires ((v T)) (:expr (op "-=" v v))))
          (let ((i 0))
            (declare (type :size i))
            (loop while (< i (@ "count_")) do
              (op "-=" (op "[]" (@ "first_") i) (op "[]" v i))
              (setq i (+ i 1))))
          (ret (deref this)))
-       (:method "operator^=" ((value (:ref (:const T)))) (:ref "valarray") ()
+       (:method "operator^=" ((value (:ref (:const T)))) (:ref "valarray") (:mandates (requires ((v T)) (:expr (op "^=" v v))))
          (let ((i 0))
            (declare (type :size i))
            (loop while (< i (@ "count_")) do
-             (op "=" (op "[]" (@ "first_") i) (op "^" (op "[]" (@ "first_") i) value))
+             (op "^=" (op "[]" (@ "first_") i) value)
              (setq i (+ i 1))))
          (ret (deref this)))
-       (:method "operator^=" ((v (:ref (:const "valarray")))) (:ref "valarray") ()
+       (:method "operator^=" ((v (:ref (:const "valarray")))) (:ref "valarray") (:mandates (requires ((v T)) (:expr (op "^=" v v))))
          (let ((i 0))
            (declare (type :size i))
            (loop while (< i (@ "count_")) do
-             (op "=" (op "[]" (@ "first_") i) (op "^" (op "[]" (@ "first_") i) (op "[]" v i)))
+             (op "^=" (op "[]" (@ "first_") i) (op "[]" v i))
              (setq i (+ i 1))))
          (ret (deref this)))
-       (:method "operator&=" ((value (:ref (:const T)))) (:ref "valarray") ()
+       (:method "operator&=" ((value (:ref (:const T)))) (:ref "valarray") (:mandates (requires ((v T)) (:expr (op "&=" v v))))
          (let ((i 0))
            (declare (type :size i))
            (loop while (< i (@ "count_")) do
-             (op "=" (op "[]" (@ "first_") i) (op "&" (op "[]" (@ "first_") i) value))
+             (op "&=" (op "[]" (@ "first_") i) value)
              (setq i (+ i 1))))
          (ret (deref this)))
-       (:method "operator&=" ((v (:ref (:const "valarray")))) (:ref "valarray") ()
+       (:method "operator&=" ((v (:ref (:const "valarray")))) (:ref "valarray") (:mandates (requires ((v T)) (:expr (op "&=" v v))))
          (let ((i 0))
            (declare (type :size i))
            (loop while (< i (@ "count_")) do
-             (op "=" (op "[]" (@ "first_") i) (op "&" (op "[]" (@ "first_") i) (op "[]" v i)))
+             (op "&=" (op "[]" (@ "first_") i) (op "[]" v i))
              (setq i (+ i 1))))
          (ret (deref this)))
-       (:method "operator|=" ((value (:ref (:const T)))) (:ref "valarray") ()
+       (:method "operator|=" ((value (:ref (:const T)))) (:ref "valarray") (:mandates (requires ((v T)) (:expr (op "|=" v v))))
          (let ((i 0))
            (declare (type :size i))
            (loop while (< i (@ "count_")) do
-             (op "=" (op "[]" (@ "first_") i) (op "|" (op "[]" (@ "first_") i) value))
+             (op "|=" (op "[]" (@ "first_") i) value)
              (setq i (+ i 1))))
          (ret (deref this)))
-       (:method "operator|=" ((v (:ref (:const "valarray")))) (:ref "valarray") ()
+       (:method "operator|=" ((v (:ref (:const "valarray")))) (:ref "valarray") (:mandates (requires ((v T)) (:expr (op "|=" v v))))
          (let ((i 0))
            (declare (type :size i))
            (loop while (< i (@ "count_")) do
-             (op "=" (op "[]" (@ "first_") i) (op "|" (op "[]" (@ "first_") i) (op "[]" v i)))
+             (op "|=" (op "[]" (@ "first_") i) (op "[]" v i))
              (setq i (+ i 1))))
          (ret (deref this)))
-       (:method "operator<<=" ((value (:ref (:const T)))) (:ref "valarray") ()
+       (:method "operator<<=" ((value (:ref (:const T)))) (:ref "valarray") (:mandates (requires ((v T)) (:expr (op "<<=" v v))))
          (let ((i 0))
            (declare (type :size i))
            (loop while (< i (@ "count_")) do
-             (op "=" (op "[]" (@ "first_") i) (op "<<" (op "[]" (@ "first_") i) value))
+             (op "<<=" (op "[]" (@ "first_") i) value)
              (setq i (+ i 1))))
          (ret (deref this)))
-       (:method "operator<<=" ((v (:ref (:const "valarray")))) (:ref "valarray") ()
+       (:method "operator<<=" ((v (:ref (:const "valarray")))) (:ref "valarray") (:mandates (requires ((v T)) (:expr (op "<<=" v v))))
          (let ((i 0))
            (declare (type :size i))
            (loop while (< i (@ "count_")) do
-             (op "=" (op "[]" (@ "first_") i) (op "<<" (op "[]" (@ "first_") i) (op "[]" v i)))
+             (op "<<=" (op "[]" (@ "first_") i) (op "[]" v i))
              (setq i (+ i 1))))
          (ret (deref this)))
-       (:method "operator>>=" ((value (:ref (:const T)))) (:ref "valarray") ()
+       (:method "operator>>=" ((value (:ref (:const T)))) (:ref "valarray") (:mandates (requires ((v T)) (:expr (op ">>=" v v))))
          (let ((i 0))
            (declare (type :size i))
            (loop while (< i (@ "count_")) do
-             (op "=" (op "[]" (@ "first_") i) (op ">>" (op "[]" (@ "first_") i) value))
+             (op ">>=" (op "[]" (@ "first_") i) value)
              (setq i (+ i 1))))
          (ret (deref this)))
-       (:method "operator>>=" ((v (:ref (:const "valarray")))) (:ref "valarray") ()
+       (:method "operator>>=" ((v (:ref (:const "valarray")))) (:ref "valarray") (:mandates (requires ((v T)) (:expr (op ">>=" v v))))
          (let ((i 0))
            (declare (type :size i))
            (loop while (< i (@ "count_")) do
-             (op "=" (op "[]" (@ "first_") i) (op ">>" (op "[]" (@ "first_") i) (op "[]" v i)))
+             (op ">>=" (op "[]" (@ "first_") i) (op "[]" v i))
              (setq i (+ i 1))))
          (ret (deref this)))
        (:method "swap" ((v (:ref "valarray"))) :void (:noexcept t)
@@ -345,7 +344,7 @@
            (op "=" (field v "count_") n)))
        (:method "size" () :size (:const t)
          (ret (@ "count_")))
-       (:method "sum" () T (:const t)
+       (:method "sum" () T (:const t :mandates (requires ((v T)) (:expr (op "+=" v v))))
          (let ((acc (make T (op "[]" (@ "first_") 0))) (i 1))
            (declare (type T acc) (type :size i))
            (loop while (< i (@ "count_")) do
@@ -470,7 +469,7 @@
     (:guide "valarray" ((p (:ref (:const (:array T N)))) (n :size)) ("valarray" T)
       (:clause "[template.valarray]" :template ((:type T) (:value N :size))))
     (:function "operator*" ((x (:ref (:const ("valarray" T)))) (y (:ref (:const ("valarray" T))))) ("valarray" T)
-      (:clause "[valarray.binary]" :template ((:type T)))
+      (:clause "[valarray.binary]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op "*" v v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall x "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -479,7 +478,7 @@
         (ret result)))
     (:function "operator*" ((x (:ref (:const ("valarray" T)))) (y (:ref (:const (:dep ("valarray" T) "value_type")))))
       ("valarray" T)
-      (:clause "[valarray.binary]" :template ((:type T)))
+      (:clause "[valarray.binary]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op "*" v v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall x "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -488,7 +487,7 @@
         (ret result)))
     (:function "operator*" ((x (:ref (:const (:dep ("valarray" T) "value_type")))) (y (:ref (:const ("valarray" T)))))
       ("valarray" T)
-      (:clause "[valarray.binary]" :template ((:type T)))
+      (:clause "[valarray.binary]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op "*" v v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall y "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall y "size")) do
@@ -496,7 +495,7 @@
           (setq i (+ i 1)))
         (ret result)))
     (:function "operator/" ((x (:ref (:const ("valarray" T)))) (y (:ref (:const ("valarray" T))))) ("valarray" T)
-      (:clause "[valarray.binary]" :template ((:type T)))
+      (:clause "[valarray.binary]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op "/" v v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall x "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -505,7 +504,7 @@
         (ret result)))
     (:function "operator/" ((x (:ref (:const ("valarray" T)))) (y (:ref (:const (:dep ("valarray" T) "value_type")))))
       ("valarray" T)
-      (:clause "[valarray.binary]" :template ((:type T)))
+      (:clause "[valarray.binary]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op "/" v v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall x "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -514,7 +513,7 @@
         (ret result)))
     (:function "operator/" ((x (:ref (:const (:dep ("valarray" T) "value_type")))) (y (:ref (:const ("valarray" T)))))
       ("valarray" T)
-      (:clause "[valarray.binary]" :template ((:type T)))
+      (:clause "[valarray.binary]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op "/" v v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall y "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall y "size")) do
@@ -522,7 +521,7 @@
           (setq i (+ i 1)))
         (ret result)))
     (:function "operator%" ((x (:ref (:const ("valarray" T)))) (y (:ref (:const ("valarray" T))))) ("valarray" T)
-      (:clause "[valarray.binary]" :template ((:type T)))
+      (:clause "[valarray.binary]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op "%" v v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall x "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -531,7 +530,7 @@
         (ret result)))
     (:function "operator%" ((x (:ref (:const ("valarray" T)))) (y (:ref (:const (:dep ("valarray" T) "value_type")))))
       ("valarray" T)
-      (:clause "[valarray.binary]" :template ((:type T)))
+      (:clause "[valarray.binary]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op "%" v v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall x "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -540,7 +539,7 @@
         (ret result)))
     (:function "operator%" ((x (:ref (:const (:dep ("valarray" T) "value_type")))) (y (:ref (:const ("valarray" T)))))
       ("valarray" T)
-      (:clause "[valarray.binary]" :template ((:type T)))
+      (:clause "[valarray.binary]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op "%" v v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall y "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall y "size")) do
@@ -548,7 +547,7 @@
           (setq i (+ i 1)))
         (ret result)))
     (:function "operator+" ((x (:ref (:const ("valarray" T)))) (y (:ref (:const ("valarray" T))))) ("valarray" T)
-      (:clause "[valarray.binary]" :template ((:type T)))
+      (:clause "[valarray.binary]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op "+" v v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall x "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -557,7 +556,7 @@
         (ret result)))
     (:function "operator+" ((x (:ref (:const ("valarray" T)))) (y (:ref (:const (:dep ("valarray" T) "value_type")))))
       ("valarray" T)
-      (:clause "[valarray.binary]" :template ((:type T)))
+      (:clause "[valarray.binary]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op "+" v v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall x "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -566,7 +565,7 @@
         (ret result)))
     (:function "operator+" ((x (:ref (:const (:dep ("valarray" T) "value_type")))) (y (:ref (:const ("valarray" T)))))
       ("valarray" T)
-      (:clause "[valarray.binary]" :template ((:type T)))
+      (:clause "[valarray.binary]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op "+" v v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall y "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall y "size")) do
@@ -574,7 +573,7 @@
           (setq i (+ i 1)))
         (ret result)))
     (:function "operator-" ((x (:ref (:const ("valarray" T)))) (y (:ref (:const ("valarray" T))))) ("valarray" T)
-      (:clause "[valarray.binary]" :template ((:type T)))
+      (:clause "[valarray.binary]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op "-" v v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall x "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -583,7 +582,7 @@
         (ret result)))
     (:function "operator-" ((x (:ref (:const ("valarray" T)))) (y (:ref (:const (:dep ("valarray" T) "value_type")))))
       ("valarray" T)
-      (:clause "[valarray.binary]" :template ((:type T)))
+      (:clause "[valarray.binary]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op "-" v v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall x "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -592,7 +591,7 @@
         (ret result)))
     (:function "operator-" ((x (:ref (:const (:dep ("valarray" T) "value_type")))) (y (:ref (:const ("valarray" T)))))
       ("valarray" T)
-      (:clause "[valarray.binary]" :template ((:type T)))
+      (:clause "[valarray.binary]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op "-" v v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall y "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall y "size")) do
@@ -600,7 +599,7 @@
           (setq i (+ i 1)))
         (ret result)))
     (:function "operator^" ((x (:ref (:const ("valarray" T)))) (y (:ref (:const ("valarray" T))))) ("valarray" T)
-      (:clause "[valarray.binary]" :template ((:type T)))
+      (:clause "[valarray.binary]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op "^" v v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall x "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -609,7 +608,7 @@
         (ret result)))
     (:function "operator^" ((x (:ref (:const ("valarray" T)))) (y (:ref (:const (:dep ("valarray" T) "value_type")))))
       ("valarray" T)
-      (:clause "[valarray.binary]" :template ((:type T)))
+      (:clause "[valarray.binary]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op "^" v v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall x "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -618,7 +617,7 @@
         (ret result)))
     (:function "operator^" ((x (:ref (:const (:dep ("valarray" T) "value_type")))) (y (:ref (:const ("valarray" T)))))
       ("valarray" T)
-      (:clause "[valarray.binary]" :template ((:type T)))
+      (:clause "[valarray.binary]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op "^" v v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall y "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall y "size")) do
@@ -626,7 +625,7 @@
           (setq i (+ i 1)))
         (ret result)))
     (:function "operator&" ((x (:ref (:const ("valarray" T)))) (y (:ref (:const ("valarray" T))))) ("valarray" T)
-      (:clause "[valarray.binary]" :template ((:type T)))
+      (:clause "[valarray.binary]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op "&" v v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall x "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -635,7 +634,7 @@
         (ret result)))
     (:function "operator&" ((x (:ref (:const ("valarray" T)))) (y (:ref (:const (:dep ("valarray" T) "value_type")))))
       ("valarray" T)
-      (:clause "[valarray.binary]" :template ((:type T)))
+      (:clause "[valarray.binary]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op "&" v v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall x "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -644,7 +643,7 @@
         (ret result)))
     (:function "operator&" ((x (:ref (:const (:dep ("valarray" T) "value_type")))) (y (:ref (:const ("valarray" T)))))
       ("valarray" T)
-      (:clause "[valarray.binary]" :template ((:type T)))
+      (:clause "[valarray.binary]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op "&" v v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall y "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall y "size")) do
@@ -652,7 +651,7 @@
           (setq i (+ i 1)))
         (ret result)))
     (:function "operator|" ((x (:ref (:const ("valarray" T)))) (y (:ref (:const ("valarray" T))))) ("valarray" T)
-      (:clause "[valarray.binary]" :template ((:type T)))
+      (:clause "[valarray.binary]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op "|" v v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall x "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -661,7 +660,7 @@
         (ret result)))
     (:function "operator|" ((x (:ref (:const ("valarray" T)))) (y (:ref (:const (:dep ("valarray" T) "value_type")))))
       ("valarray" T)
-      (:clause "[valarray.binary]" :template ((:type T)))
+      (:clause "[valarray.binary]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op "|" v v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall x "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -670,7 +669,7 @@
         (ret result)))
     (:function "operator|" ((x (:ref (:const (:dep ("valarray" T) "value_type")))) (y (:ref (:const ("valarray" T)))))
       ("valarray" T)
-      (:clause "[valarray.binary]" :template ((:type T)))
+      (:clause "[valarray.binary]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op "|" v v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall y "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall y "size")) do
@@ -678,7 +677,7 @@
           (setq i (+ i 1)))
         (ret result)))
     (:function "operator<<" ((x (:ref (:const ("valarray" T)))) (y (:ref (:const ("valarray" T))))) ("valarray" T)
-      (:clause "[valarray.binary]" :template ((:type T)))
+      (:clause "[valarray.binary]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op "<<" v v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall x "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -687,7 +686,7 @@
         (ret result)))
     (:function "operator<<" ((x (:ref (:const ("valarray" T))))
             (y (:ref (:const (:dep ("valarray" T) "value_type"))))) ("valarray" T)
-      (:clause "[valarray.binary]" :template ((:type T)))
+      (:clause "[valarray.binary]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op "<<" v v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall x "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -696,7 +695,7 @@
         (ret result)))
     (:function "operator<<" ((x (:ref (:const (:dep ("valarray" T) "value_type"))))
             (y (:ref (:const ("valarray" T))))) ("valarray" T)
-      (:clause "[valarray.binary]" :template ((:type T)))
+      (:clause "[valarray.binary]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op "<<" v v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall y "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall y "size")) do
@@ -704,7 +703,7 @@
           (setq i (+ i 1)))
         (ret result)))
     (:function "operator>>" ((x (:ref (:const ("valarray" T)))) (y (:ref (:const ("valarray" T))))) ("valarray" T)
-      (:clause "[valarray.binary]" :template ((:type T)))
+      (:clause "[valarray.binary]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op ">>" v v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall x "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -713,7 +712,7 @@
         (ret result)))
     (:function "operator>>" ((x (:ref (:const ("valarray" T))))
             (y (:ref (:const (:dep ("valarray" T) "value_type"))))) ("valarray" T)
-      (:clause "[valarray.binary]" :template ((:type T)))
+      (:clause "[valarray.binary]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op ">>" v v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall x "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -722,7 +721,7 @@
         (ret result)))
     (:function "operator>>" ((x (:ref (:const (:dep ("valarray" T) "value_type"))))
             (y (:ref (:const ("valarray" T))))) ("valarray" T)
-      (:clause "[valarray.binary]" :template ((:type T)))
+      (:clause "[valarray.binary]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op ">>" v v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall y "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall y "size")) do
@@ -730,7 +729,7 @@
           (setq i (+ i 1)))
         (ret result)))
     (:function "operator&&" ((x (:ref (:const ("valarray" T)))) (y (:ref (:const ("valarray" T))))) ("valarray" :bool)
-      (:clause "[valarray.comparison]" :template ((:type T)))
+      (:clause "[valarray.comparison]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op "&&" v v) :returns ("convertible_to" :bool))))
       (let ((result (make ("valarray" :bool) (mcall x "size"))) (i 0))
         (declare (type ("valarray" :bool) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -739,7 +738,7 @@
         (ret result)))
     (:function "operator&&" ((x (:ref (:const ("valarray" T))))
             (y (:ref (:const (:dep ("valarray" T) "value_type"))))) ("valarray" :bool)
-      (:clause "[valarray.comparison]" :template ((:type T)))
+      (:clause "[valarray.comparison]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op "&&" v v) :returns ("convertible_to" :bool))))
       (let ((result (make ("valarray" :bool) (mcall x "size"))) (i 0))
         (declare (type ("valarray" :bool) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -748,7 +747,7 @@
         (ret result)))
     (:function "operator&&" ((x (:ref (:const (:dep ("valarray" T) "value_type"))))
             (y (:ref (:const ("valarray" T))))) ("valarray" :bool)
-      (:clause "[valarray.comparison]" :template ((:type T)))
+      (:clause "[valarray.comparison]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op "&&" v v) :returns ("convertible_to" :bool))))
       (let ((result (make ("valarray" :bool) (mcall y "size"))) (i 0))
         (declare (type ("valarray" :bool) result) (type :size i))
         (loop while (< i (mcall y "size")) do
@@ -756,7 +755,7 @@
           (setq i (+ i 1)))
         (ret result)))
     (:function "operator||" ((x (:ref (:const ("valarray" T)))) (y (:ref (:const ("valarray" T))))) ("valarray" :bool)
-      (:clause "[valarray.comparison]" :template ((:type T)))
+      (:clause "[valarray.comparison]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op "||" v v) :returns ("convertible_to" :bool))))
       (let ((result (make ("valarray" :bool) (mcall x "size"))) (i 0))
         (declare (type ("valarray" :bool) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -765,7 +764,7 @@
         (ret result)))
     (:function "operator||" ((x (:ref (:const ("valarray" T))))
             (y (:ref (:const (:dep ("valarray" T) "value_type"))))) ("valarray" :bool)
-      (:clause "[valarray.comparison]" :template ((:type T)))
+      (:clause "[valarray.comparison]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op "||" v v) :returns ("convertible_to" :bool))))
       (let ((result (make ("valarray" :bool) (mcall x "size"))) (i 0))
         (declare (type ("valarray" :bool) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -774,7 +773,7 @@
         (ret result)))
     (:function "operator||" ((x (:ref (:const (:dep ("valarray" T) "value_type"))))
             (y (:ref (:const ("valarray" T))))) ("valarray" :bool)
-      (:clause "[valarray.comparison]" :template ((:type T)))
+      (:clause "[valarray.comparison]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op "||" v v) :returns ("convertible_to" :bool))))
       (let ((result (make ("valarray" :bool) (mcall y "size"))) (i 0))
         (declare (type ("valarray" :bool) result) (type :size i))
         (loop while (< i (mcall y "size")) do
@@ -782,7 +781,7 @@
           (setq i (+ i 1)))
         (ret result)))
     (:function "operator==" ((x (:ref (:const ("valarray" T)))) (y (:ref (:const ("valarray" T))))) ("valarray" :bool)
-      (:clause "[valarray.comparison]" :template ((:type T)))
+      (:clause "[valarray.comparison]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op "==" v v) :returns ("convertible_to" :bool))))
       (let ((result (make ("valarray" :bool) (mcall x "size"))) (i 0))
         (declare (type ("valarray" :bool) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -791,7 +790,7 @@
         (ret result)))
     (:function "operator==" ((x (:ref (:const ("valarray" T))))
             (y (:ref (:const (:dep ("valarray" T) "value_type"))))) ("valarray" :bool)
-      (:clause "[valarray.comparison]" :template ((:type T)))
+      (:clause "[valarray.comparison]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op "==" v v) :returns ("convertible_to" :bool))))
       (let ((result (make ("valarray" :bool) (mcall x "size"))) (i 0))
         (declare (type ("valarray" :bool) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -800,7 +799,7 @@
         (ret result)))
     (:function "operator==" ((x (:ref (:const (:dep ("valarray" T) "value_type"))))
             (y (:ref (:const ("valarray" T))))) ("valarray" :bool)
-      (:clause "[valarray.comparison]" :template ((:type T)))
+      (:clause "[valarray.comparison]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op "==" v v) :returns ("convertible_to" :bool))))
       (let ((result (make ("valarray" :bool) (mcall y "size"))) (i 0))
         (declare (type ("valarray" :bool) result) (type :size i))
         (loop while (< i (mcall y "size")) do
@@ -808,7 +807,7 @@
           (setq i (+ i 1)))
         (ret result)))
     (:function "operator!=" ((x (:ref (:const ("valarray" T)))) (y (:ref (:const ("valarray" T))))) ("valarray" :bool)
-      (:clause "[valarray.comparison]" :template ((:type T)))
+      (:clause "[valarray.comparison]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op "!=" v v) :returns ("convertible_to" :bool))))
       (let ((result (make ("valarray" :bool) (mcall x "size"))) (i 0))
         (declare (type ("valarray" :bool) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -817,7 +816,7 @@
         (ret result)))
     (:function "operator!=" ((x (:ref (:const ("valarray" T))))
             (y (:ref (:const (:dep ("valarray" T) "value_type"))))) ("valarray" :bool)
-      (:clause "[valarray.comparison]" :template ((:type T)))
+      (:clause "[valarray.comparison]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op "!=" v v) :returns ("convertible_to" :bool))))
       (let ((result (make ("valarray" :bool) (mcall x "size"))) (i 0))
         (declare (type ("valarray" :bool) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -826,7 +825,7 @@
         (ret result)))
     (:function "operator!=" ((x (:ref (:const (:dep ("valarray" T) "value_type"))))
             (y (:ref (:const ("valarray" T))))) ("valarray" :bool)
-      (:clause "[valarray.comparison]" :template ((:type T)))
+      (:clause "[valarray.comparison]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op "!=" v v) :returns ("convertible_to" :bool))))
       (let ((result (make ("valarray" :bool) (mcall y "size"))) (i 0))
         (declare (type ("valarray" :bool) result) (type :size i))
         (loop while (< i (mcall y "size")) do
@@ -834,7 +833,7 @@
           (setq i (+ i 1)))
         (ret result)))
     (:function "operator<" ((x (:ref (:const ("valarray" T)))) (y (:ref (:const ("valarray" T))))) ("valarray" :bool)
-      (:clause "[valarray.comparison]" :template ((:type T)))
+      (:clause "[valarray.comparison]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op "<" v v) :returns ("convertible_to" :bool))))
       (let ((result (make ("valarray" :bool) (mcall x "size"))) (i 0))
         (declare (type ("valarray" :bool) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -843,7 +842,7 @@
         (ret result)))
     (:function "operator<" ((x (:ref (:const ("valarray" T)))) (y (:ref (:const (:dep ("valarray" T) "value_type")))))
       ("valarray" :bool)
-      (:clause "[valarray.comparison]" :template ((:type T)))
+      (:clause "[valarray.comparison]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op "<" v v) :returns ("convertible_to" :bool))))
       (let ((result (make ("valarray" :bool) (mcall x "size"))) (i 0))
         (declare (type ("valarray" :bool) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -852,7 +851,7 @@
         (ret result)))
     (:function "operator<" ((x (:ref (:const (:dep ("valarray" T) "value_type")))) (y (:ref (:const ("valarray" T)))))
       ("valarray" :bool)
-      (:clause "[valarray.comparison]" :template ((:type T)))
+      (:clause "[valarray.comparison]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op "<" v v) :returns ("convertible_to" :bool))))
       (let ((result (make ("valarray" :bool) (mcall y "size"))) (i 0))
         (declare (type ("valarray" :bool) result) (type :size i))
         (loop while (< i (mcall y "size")) do
@@ -860,7 +859,7 @@
           (setq i (+ i 1)))
         (ret result)))
     (:function "operator>" ((x (:ref (:const ("valarray" T)))) (y (:ref (:const ("valarray" T))))) ("valarray" :bool)
-      (:clause "[valarray.comparison]" :template ((:type T)))
+      (:clause "[valarray.comparison]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op ">" v v) :returns ("convertible_to" :bool))))
       (let ((result (make ("valarray" :bool) (mcall x "size"))) (i 0))
         (declare (type ("valarray" :bool) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -869,7 +868,7 @@
         (ret result)))
     (:function "operator>" ((x (:ref (:const ("valarray" T)))) (y (:ref (:const (:dep ("valarray" T) "value_type")))))
       ("valarray" :bool)
-      (:clause "[valarray.comparison]" :template ((:type T)))
+      (:clause "[valarray.comparison]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op ">" v v) :returns ("convertible_to" :bool))))
       (let ((result (make ("valarray" :bool) (mcall x "size"))) (i 0))
         (declare (type ("valarray" :bool) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -878,7 +877,7 @@
         (ret result)))
     (:function "operator>" ((x (:ref (:const (:dep ("valarray" T) "value_type")))) (y (:ref (:const ("valarray" T)))))
       ("valarray" :bool)
-      (:clause "[valarray.comparison]" :template ((:type T)))
+      (:clause "[valarray.comparison]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op ">" v v) :returns ("convertible_to" :bool))))
       (let ((result (make ("valarray" :bool) (mcall y "size"))) (i 0))
         (declare (type ("valarray" :bool) result) (type :size i))
         (loop while (< i (mcall y "size")) do
@@ -886,7 +885,7 @@
           (setq i (+ i 1)))
         (ret result)))
     (:function "operator<=" ((x (:ref (:const ("valarray" T)))) (y (:ref (:const ("valarray" T))))) ("valarray" :bool)
-      (:clause "[valarray.comparison]" :template ((:type T)))
+      (:clause "[valarray.comparison]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op "<=" v v) :returns ("convertible_to" :bool))))
       (let ((result (make ("valarray" :bool) (mcall x "size"))) (i 0))
         (declare (type ("valarray" :bool) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -895,7 +894,7 @@
         (ret result)))
     (:function "operator<=" ((x (:ref (:const ("valarray" T))))
             (y (:ref (:const (:dep ("valarray" T) "value_type"))))) ("valarray" :bool)
-      (:clause "[valarray.comparison]" :template ((:type T)))
+      (:clause "[valarray.comparison]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op "<=" v v) :returns ("convertible_to" :bool))))
       (let ((result (make ("valarray" :bool) (mcall x "size"))) (i 0))
         (declare (type ("valarray" :bool) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -904,7 +903,7 @@
         (ret result)))
     (:function "operator<=" ((x (:ref (:const (:dep ("valarray" T) "value_type"))))
             (y (:ref (:const ("valarray" T))))) ("valarray" :bool)
-      (:clause "[valarray.comparison]" :template ((:type T)))
+      (:clause "[valarray.comparison]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op "<=" v v) :returns ("convertible_to" :bool))))
       (let ((result (make ("valarray" :bool) (mcall y "size"))) (i 0))
         (declare (type ("valarray" :bool) result) (type :size i))
         (loop while (< i (mcall y "size")) do
@@ -912,7 +911,7 @@
           (setq i (+ i 1)))
         (ret result)))
     (:function "operator>=" ((x (:ref (:const ("valarray" T)))) (y (:ref (:const ("valarray" T))))) ("valarray" :bool)
-      (:clause "[valarray.comparison]" :template ((:type T)))
+      (:clause "[valarray.comparison]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op ">=" v v) :returns ("convertible_to" :bool))))
       (let ((result (make ("valarray" :bool) (mcall x "size"))) (i 0))
         (declare (type ("valarray" :bool) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -921,7 +920,7 @@
         (ret result)))
     (:function "operator>=" ((x (:ref (:const ("valarray" T))))
             (y (:ref (:const (:dep ("valarray" T) "value_type"))))) ("valarray" :bool)
-      (:clause "[valarray.comparison]" :template ((:type T)))
+      (:clause "[valarray.comparison]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op ">=" v v) :returns ("convertible_to" :bool))))
       (let ((result (make ("valarray" :bool) (mcall x "size"))) (i 0))
         (declare (type ("valarray" :bool) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -930,7 +929,7 @@
         (ret result)))
     (:function "operator>=" ((x (:ref (:const (:dep ("valarray" T) "value_type"))))
             (y (:ref (:const ("valarray" T))))) ("valarray" :bool)
-      (:clause "[valarray.comparison]" :template ((:type T)))
+      (:clause "[valarray.comparison]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op ">=" v v) :returns ("convertible_to" :bool))))
       (let ((result (make ("valarray" :bool) (mcall y "size"))) (i 0))
         (declare (type ("valarray" :bool) result) (type :size i))
         (loop while (< i (mcall y "size")) do
@@ -938,7 +937,7 @@
           (setq i (+ i 1)))
         (ret result)))
     (:function "abs" ((x (:ref (:const ("valarray" T))))) ("valarray" T)
-      (:clause "[valarray.transcend]" :template ((:type T)))
+      (:clause "[valarray.transcend]" :template ((:type T)) :mandates (requires ((v T)) (:expr (adl "abs" () v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall x "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -946,7 +945,7 @@
           (setq i (+ i 1)))
         (ret result)))
     (:function "acos" ((x (:ref (:const ("valarray" T))))) ("valarray" T)
-      (:clause "[valarray.transcend]" :template ((:type T)))
+      (:clause "[valarray.transcend]" :template ((:type T)) :mandates (requires ((v T)) (:expr (adl "acos" () v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall x "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -954,7 +953,7 @@
           (setq i (+ i 1)))
         (ret result)))
     (:function "asin" ((x (:ref (:const ("valarray" T))))) ("valarray" T)
-      (:clause "[valarray.transcend]" :template ((:type T)))
+      (:clause "[valarray.transcend]" :template ((:type T)) :mandates (requires ((v T)) (:expr (adl "asin" () v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall x "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -962,7 +961,7 @@
           (setq i (+ i 1)))
         (ret result)))
     (:function "atan" ((x (:ref (:const ("valarray" T))))) ("valarray" T)
-      (:clause "[valarray.transcend]" :template ((:type T)))
+      (:clause "[valarray.transcend]" :template ((:type T)) :mandates (requires ((v T)) (:expr (adl "atan" () v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall x "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -970,7 +969,7 @@
           (setq i (+ i 1)))
         (ret result)))
     (:function "cos" ((x (:ref (:const ("valarray" T))))) ("valarray" T)
-      (:clause "[valarray.transcend]" :template ((:type T)))
+      (:clause "[valarray.transcend]" :template ((:type T)) :mandates (requires ((v T)) (:expr (adl "cos" () v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall x "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -978,7 +977,7 @@
           (setq i (+ i 1)))
         (ret result)))
     (:function "cosh" ((x (:ref (:const ("valarray" T))))) ("valarray" T)
-      (:clause "[valarray.transcend]" :template ((:type T)))
+      (:clause "[valarray.transcend]" :template ((:type T)) :mandates (requires ((v T)) (:expr (adl "cosh" () v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall x "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -986,7 +985,7 @@
           (setq i (+ i 1)))
         (ret result)))
     (:function "exp" ((x (:ref (:const ("valarray" T))))) ("valarray" T)
-      (:clause "[valarray.transcend]" :template ((:type T)))
+      (:clause "[valarray.transcend]" :template ((:type T)) :mandates (requires ((v T)) (:expr (adl "exp" () v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall x "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -994,7 +993,7 @@
           (setq i (+ i 1)))
         (ret result)))
     (:function "log" ((x (:ref (:const ("valarray" T))))) ("valarray" T)
-      (:clause "[valarray.transcend]" :template ((:type T)))
+      (:clause "[valarray.transcend]" :template ((:type T)) :mandates (requires ((v T)) (:expr (adl "log" () v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall x "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -1002,7 +1001,7 @@
           (setq i (+ i 1)))
         (ret result)))
     (:function "log10" ((x (:ref (:const ("valarray" T))))) ("valarray" T)
-      (:clause "[valarray.transcend]" :template ((:type T)))
+      (:clause "[valarray.transcend]" :template ((:type T)) :mandates (requires ((v T)) (:expr (adl "log10" () v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall x "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -1010,7 +1009,7 @@
           (setq i (+ i 1)))
         (ret result)))
     (:function "sin" ((x (:ref (:const ("valarray" T))))) ("valarray" T)
-      (:clause "[valarray.transcend]" :template ((:type T)))
+      (:clause "[valarray.transcend]" :template ((:type T)) :mandates (requires ((v T)) (:expr (adl "sin" () v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall x "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -1018,7 +1017,7 @@
           (setq i (+ i 1)))
         (ret result)))
     (:function "sinh" ((x (:ref (:const ("valarray" T))))) ("valarray" T)
-      (:clause "[valarray.transcend]" :template ((:type T)))
+      (:clause "[valarray.transcend]" :template ((:type T)) :mandates (requires ((v T)) (:expr (adl "sinh" () v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall x "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -1026,7 +1025,7 @@
           (setq i (+ i 1)))
         (ret result)))
     (:function "sqrt" ((x (:ref (:const ("valarray" T))))) ("valarray" T)
-      (:clause "[valarray.transcend]" :template ((:type T)))
+      (:clause "[valarray.transcend]" :template ((:type T)) :mandates (requires ((v T)) (:expr (adl "sqrt" () v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall x "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -1034,7 +1033,7 @@
           (setq i (+ i 1)))
         (ret result)))
     (:function "tan" ((x (:ref (:const ("valarray" T))))) ("valarray" T)
-      (:clause "[valarray.transcend]" :template ((:type T)))
+      (:clause "[valarray.transcend]" :template ((:type T)) :mandates (requires ((v T)) (:expr (adl "tan" () v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall x "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -1042,7 +1041,7 @@
           (setq i (+ i 1)))
         (ret result)))
     (:function "tanh" ((x (:ref (:const ("valarray" T))))) ("valarray" T)
-      (:clause "[valarray.transcend]" :template ((:type T)))
+      (:clause "[valarray.transcend]" :template ((:type T)) :mandates (requires ((v T)) (:expr (adl "tanh" () v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall x "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -1050,7 +1049,7 @@
           (setq i (+ i 1)))
         (ret result)))
     (:function "atan2" ((x (:ref (:const ("valarray" T)))) (y (:ref (:const ("valarray" T))))) ("valarray" T)
-      (:clause "[valarray.transcend]" :template ((:type T)))
+      (:clause "[valarray.transcend]" :template ((:type T)) :mandates (requires ((v T)) (:expr (adl "atan2" () v v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall x "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -1059,7 +1058,7 @@
         (ret result)))
     (:function "atan2" ((x (:ref (:const ("valarray" T)))) (y (:ref (:const (:dep ("valarray" T) "value_type")))))
       ("valarray" T)
-      (:clause "[valarray.transcend]" :template ((:type T)))
+      (:clause "[valarray.transcend]" :template ((:type T)) :mandates (requires ((v T)) (:expr (adl "atan2" () v v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall x "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -1068,7 +1067,7 @@
         (ret result)))
     (:function "atan2" ((x (:ref (:const (:dep ("valarray" T) "value_type")))) (y (:ref (:const ("valarray" T)))))
       ("valarray" T)
-      (:clause "[valarray.transcend]" :template ((:type T)))
+      (:clause "[valarray.transcend]" :template ((:type T)) :mandates (requires ((v T)) (:expr (adl "atan2" () v v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall y "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall y "size")) do
@@ -1076,7 +1075,7 @@
           (setq i (+ i 1)))
         (ret result)))
     (:function "pow" ((x (:ref (:const ("valarray" T)))) (y (:ref (:const ("valarray" T))))) ("valarray" T)
-      (:clause "[valarray.transcend]" :template ((:type T)))
+      (:clause "[valarray.transcend]" :template ((:type T)) :mandates (requires ((v T)) (:expr (adl "pow" () v v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall x "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -1085,7 +1084,7 @@
         (ret result)))
     (:function "pow" ((x (:ref (:const ("valarray" T)))) (y (:ref (:const (:dep ("valarray" T) "value_type")))))
       ("valarray" T)
-      (:clause "[valarray.transcend]" :template ((:type T)))
+      (:clause "[valarray.transcend]" :template ((:type T)) :mandates (requires ((v T)) (:expr (adl "pow" () v v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall x "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall x "size")) do
@@ -1094,7 +1093,7 @@
         (ret result)))
     (:function "pow" ((x (:ref (:const (:dep ("valarray" T) "value_type")))) (y (:ref (:const ("valarray" T)))))
       ("valarray" T)
-      (:clause "[valarray.transcend]" :template ((:type T)))
+      (:clause "[valarray.transcend]" :template ((:type T)) :mandates (requires ((v T)) (:expr (adl "pow" () v v) :returns ("convertible_to" T))))
       (let ((result (make ("valarray" T) (mcall y "size"))) (i 0))
         (declare (type ("valarray" T) result) (type :size i))
         (loop while (< i (mcall y "size")) do
@@ -1189,8 +1188,7 @@
         (let ((i 0))
           (declare (type :size i))
           (loop while (< i (mcall (@ "where_") "size")) do
-            (op "=" (op "[]" (@ "data_") (op "[]" (@ "where_") i))
-                (op "%" (op "[]" (@ "data_") (op "[]" (@ "where_") i)) (op "[]" v i)))
+            (op "%=" (op "[]" (@ "data_") (op "[]" (@ "where_") i)) (op "[]" v i))
             (setq i (+ i 1)))))
        (:method "operator+=" ((v (:ref (:const ("valarray" T))))) :void (:const t :clause "[slice.arr.comp.assign]")
         (let ((i 0))
@@ -1208,36 +1206,31 @@
         (let ((i 0))
           (declare (type :size i))
           (loop while (< i (mcall (@ "where_") "size")) do
-            (op "=" (op "[]" (@ "data_") (op "[]" (@ "where_") i))
-                (op "^" (op "[]" (@ "data_") (op "[]" (@ "where_") i)) (op "[]" v i)))
+            (op "^=" (op "[]" (@ "data_") (op "[]" (@ "where_") i)) (op "[]" v i))
             (setq i (+ i 1)))))
        (:method "operator&=" ((v (:ref (:const ("valarray" T))))) :void (:const t :clause "[slice.arr.comp.assign]")
         (let ((i 0))
           (declare (type :size i))
           (loop while (< i (mcall (@ "where_") "size")) do
-            (op "=" (op "[]" (@ "data_") (op "[]" (@ "where_") i))
-                (op "&" (op "[]" (@ "data_") (op "[]" (@ "where_") i)) (op "[]" v i)))
+            (op "&=" (op "[]" (@ "data_") (op "[]" (@ "where_") i)) (op "[]" v i))
             (setq i (+ i 1)))))
        (:method "operator|=" ((v (:ref (:const ("valarray" T))))) :void (:const t :clause "[slice.arr.comp.assign]")
         (let ((i 0))
           (declare (type :size i))
           (loop while (< i (mcall (@ "where_") "size")) do
-            (op "=" (op "[]" (@ "data_") (op "[]" (@ "where_") i))
-                (op "|" (op "[]" (@ "data_") (op "[]" (@ "where_") i)) (op "[]" v i)))
+            (op "|=" (op "[]" (@ "data_") (op "[]" (@ "where_") i)) (op "[]" v i))
             (setq i (+ i 1)))))
        (:method "operator<<=" ((v (:ref (:const ("valarray" T))))) :void (:const t :clause "[slice.arr.comp.assign]")
         (let ((i 0))
           (declare (type :size i))
           (loop while (< i (mcall (@ "where_") "size")) do
-            (op "=" (op "[]" (@ "data_") (op "[]" (@ "where_") i))
-                (op "<<" (op "[]" (@ "data_") (op "[]" (@ "where_") i)) (op "[]" v i)))
+            (op "<<=" (op "[]" (@ "data_") (op "[]" (@ "where_") i)) (op "[]" v i))
             (setq i (+ i 1)))))
        (:method "operator>>=" ((v (:ref (:const ("valarray" T))))) :void (:const t :clause "[slice.arr.comp.assign]")
         (let ((i 0))
           (declare (type :size i))
           (loop while (< i (mcall (@ "where_") "size")) do
-            (op "=" (op "[]" (@ "data_") (op "[]" (@ "where_") i))
-                (op ">>" (op "[]" (@ "data_") (op "[]" (@ "where_") i)) (op "[]" v i)))
+            (op ">>=" (op "[]" (@ "data_") (op "[]" (@ "where_") i)) (op "[]" v i))
             (setq i (+ i 1)))))
        (:method "operator=" ((value (:ref (:const T)))) :void (:const t :clause "[slice.arr.fill]")
         (let ((i 0))
@@ -1287,8 +1280,7 @@
         (let ((i 0))
           (declare (type :size i))
           (loop while (< i (mcall (@ "where_") "size")) do
-            (op "=" (op "[]" (@ "data_") (op "[]" (@ "where_") i))
-                (op "%" (op "[]" (@ "data_") (op "[]" (@ "where_") i)) (op "[]" v i)))
+            (op "%=" (op "[]" (@ "data_") (op "[]" (@ "where_") i)) (op "[]" v i))
             (setq i (+ i 1)))))
        (:method "operator+=" ((v (:ref (:const ("valarray" T))))) :void (:const t :clause "[gslice.array.comp.assign]")
         (let ((i 0))
@@ -1306,36 +1298,31 @@
         (let ((i 0))
           (declare (type :size i))
           (loop while (< i (mcall (@ "where_") "size")) do
-            (op "=" (op "[]" (@ "data_") (op "[]" (@ "where_") i))
-                (op "^" (op "[]" (@ "data_") (op "[]" (@ "where_") i)) (op "[]" v i)))
+            (op "^=" (op "[]" (@ "data_") (op "[]" (@ "where_") i)) (op "[]" v i))
             (setq i (+ i 1)))))
        (:method "operator&=" ((v (:ref (:const ("valarray" T))))) :void (:const t :clause "[gslice.array.comp.assign]")
         (let ((i 0))
           (declare (type :size i))
           (loop while (< i (mcall (@ "where_") "size")) do
-            (op "=" (op "[]" (@ "data_") (op "[]" (@ "where_") i))
-                (op "&" (op "[]" (@ "data_") (op "[]" (@ "where_") i)) (op "[]" v i)))
+            (op "&=" (op "[]" (@ "data_") (op "[]" (@ "where_") i)) (op "[]" v i))
             (setq i (+ i 1)))))
        (:method "operator|=" ((v (:ref (:const ("valarray" T))))) :void (:const t :clause "[gslice.array.comp.assign]")
         (let ((i 0))
           (declare (type :size i))
           (loop while (< i (mcall (@ "where_") "size")) do
-            (op "=" (op "[]" (@ "data_") (op "[]" (@ "where_") i))
-                (op "|" (op "[]" (@ "data_") (op "[]" (@ "where_") i)) (op "[]" v i)))
+            (op "|=" (op "[]" (@ "data_") (op "[]" (@ "where_") i)) (op "[]" v i))
             (setq i (+ i 1)))))
        (:method "operator<<=" ((v (:ref (:const ("valarray" T))))) :void (:const t :clause "[gslice.array.comp.assign]")
         (let ((i 0))
           (declare (type :size i))
           (loop while (< i (mcall (@ "where_") "size")) do
-            (op "=" (op "[]" (@ "data_") (op "[]" (@ "where_") i))
-                (op "<<" (op "[]" (@ "data_") (op "[]" (@ "where_") i)) (op "[]" v i)))
+            (op "<<=" (op "[]" (@ "data_") (op "[]" (@ "where_") i)) (op "[]" v i))
             (setq i (+ i 1)))))
        (:method "operator>>=" ((v (:ref (:const ("valarray" T))))) :void (:const t :clause "[gslice.array.comp.assign]")
         (let ((i 0))
           (declare (type :size i))
           (loop while (< i (mcall (@ "where_") "size")) do
-            (op "=" (op "[]" (@ "data_") (op "[]" (@ "where_") i))
-                (op ">>" (op "[]" (@ "data_") (op "[]" (@ "where_") i)) (op "[]" v i)))
+            (op ">>=" (op "[]" (@ "data_") (op "[]" (@ "where_") i)) (op "[]" v i))
             (setq i (+ i 1)))))
        (:method "operator=" ((value (:ref (:const T)))) :void (:const t :clause "[gslice.array.fill]")
         (let ((i 0))
@@ -1385,8 +1372,7 @@
         (let ((i 0))
           (declare (type :size i))
           (loop while (< i (mcall (@ "where_") "size")) do
-            (op "=" (op "[]" (@ "data_") (op "[]" (@ "where_") i))
-                (op "%" (op "[]" (@ "data_") (op "[]" (@ "where_") i)) (op "[]" v i)))
+            (op "%=" (op "[]" (@ "data_") (op "[]" (@ "where_") i)) (op "[]" v i))
             (setq i (+ i 1)))))
        (:method "operator+=" ((v (:ref (:const ("valarray" T))))) :void (:const t :clause "[mask.array.comp.assign]")
         (let ((i 0))
@@ -1404,36 +1390,31 @@
         (let ((i 0))
           (declare (type :size i))
           (loop while (< i (mcall (@ "where_") "size")) do
-            (op "=" (op "[]" (@ "data_") (op "[]" (@ "where_") i))
-                (op "^" (op "[]" (@ "data_") (op "[]" (@ "where_") i)) (op "[]" v i)))
+            (op "^=" (op "[]" (@ "data_") (op "[]" (@ "where_") i)) (op "[]" v i))
             (setq i (+ i 1)))))
        (:method "operator&=" ((v (:ref (:const ("valarray" T))))) :void (:const t :clause "[mask.array.comp.assign]")
         (let ((i 0))
           (declare (type :size i))
           (loop while (< i (mcall (@ "where_") "size")) do
-            (op "=" (op "[]" (@ "data_") (op "[]" (@ "where_") i))
-                (op "&" (op "[]" (@ "data_") (op "[]" (@ "where_") i)) (op "[]" v i)))
+            (op "&=" (op "[]" (@ "data_") (op "[]" (@ "where_") i)) (op "[]" v i))
             (setq i (+ i 1)))))
        (:method "operator|=" ((v (:ref (:const ("valarray" T))))) :void (:const t :clause "[mask.array.comp.assign]")
         (let ((i 0))
           (declare (type :size i))
           (loop while (< i (mcall (@ "where_") "size")) do
-            (op "=" (op "[]" (@ "data_") (op "[]" (@ "where_") i))
-                (op "|" (op "[]" (@ "data_") (op "[]" (@ "where_") i)) (op "[]" v i)))
+            (op "|=" (op "[]" (@ "data_") (op "[]" (@ "where_") i)) (op "[]" v i))
             (setq i (+ i 1)))))
        (:method "operator<<=" ((v (:ref (:const ("valarray" T))))) :void (:const t :clause "[mask.array.comp.assign]")
         (let ((i 0))
           (declare (type :size i))
           (loop while (< i (mcall (@ "where_") "size")) do
-            (op "=" (op "[]" (@ "data_") (op "[]" (@ "where_") i))
-                (op "<<" (op "[]" (@ "data_") (op "[]" (@ "where_") i)) (op "[]" v i)))
+            (op "<<=" (op "[]" (@ "data_") (op "[]" (@ "where_") i)) (op "[]" v i))
             (setq i (+ i 1)))))
        (:method "operator>>=" ((v (:ref (:const ("valarray" T))))) :void (:const t :clause "[mask.array.comp.assign]")
         (let ((i 0))
           (declare (type :size i))
           (loop while (< i (mcall (@ "where_") "size")) do
-            (op "=" (op "[]" (@ "data_") (op "[]" (@ "where_") i))
-                (op ">>" (op "[]" (@ "data_") (op "[]" (@ "where_") i)) (op "[]" v i)))
+            (op ">>=" (op "[]" (@ "data_") (op "[]" (@ "where_") i)) (op "[]" v i))
             (setq i (+ i 1)))))
        (:method "operator=" ((value (:ref (:const T)))) :void (:const t :clause "[mask.array.fill]")
         (let ((i 0))
@@ -1487,8 +1468,7 @@
         (let ((i 0))
           (declare (type :size i))
           (loop while (< i (mcall (@ "where_") "size")) do
-            (op "=" (op "[]" (@ "data_") (op "[]" (@ "where_") i))
-                (op "%" (op "[]" (@ "data_") (op "[]" (@ "where_") i)) (op "[]" v i)))
+            (op "%=" (op "[]" (@ "data_") (op "[]" (@ "where_") i)) (op "[]" v i))
             (setq i (+ i 1)))))
        (:method "operator+=" ((v (:ref (:const ("valarray" T))))) :void
          (:const t :clause "[indirect.array.comp.assign]")
@@ -1509,40 +1489,35 @@
         (let ((i 0))
           (declare (type :size i))
           (loop while (< i (mcall (@ "where_") "size")) do
-            (op "=" (op "[]" (@ "data_") (op "[]" (@ "where_") i))
-                (op "^" (op "[]" (@ "data_") (op "[]" (@ "where_") i)) (op "[]" v i)))
+            (op "^=" (op "[]" (@ "data_") (op "[]" (@ "where_") i)) (op "[]" v i))
             (setq i (+ i 1)))))
        (:method "operator&=" ((v (:ref (:const ("valarray" T))))) :void
          (:const t :clause "[indirect.array.comp.assign]")
         (let ((i 0))
           (declare (type :size i))
           (loop while (< i (mcall (@ "where_") "size")) do
-            (op "=" (op "[]" (@ "data_") (op "[]" (@ "where_") i))
-                (op "&" (op "[]" (@ "data_") (op "[]" (@ "where_") i)) (op "[]" v i)))
+            (op "&=" (op "[]" (@ "data_") (op "[]" (@ "where_") i)) (op "[]" v i))
             (setq i (+ i 1)))))
        (:method "operator|=" ((v (:ref (:const ("valarray" T))))) :void
          (:const t :clause "[indirect.array.comp.assign]")
         (let ((i 0))
           (declare (type :size i))
           (loop while (< i (mcall (@ "where_") "size")) do
-            (op "=" (op "[]" (@ "data_") (op "[]" (@ "where_") i))
-                (op "|" (op "[]" (@ "data_") (op "[]" (@ "where_") i)) (op "[]" v i)))
+            (op "|=" (op "[]" (@ "data_") (op "[]" (@ "where_") i)) (op "[]" v i))
             (setq i (+ i 1)))))
        (:method "operator<<=" ((v (:ref (:const ("valarray" T))))) :void
          (:const t :clause "[indirect.array.comp.assign]")
         (let ((i 0))
           (declare (type :size i))
           (loop while (< i (mcall (@ "where_") "size")) do
-            (op "=" (op "[]" (@ "data_") (op "[]" (@ "where_") i))
-                (op "<<" (op "[]" (@ "data_") (op "[]" (@ "where_") i)) (op "[]" v i)))
+            (op "<<=" (op "[]" (@ "data_") (op "[]" (@ "where_") i)) (op "[]" v i))
             (setq i (+ i 1)))))
        (:method "operator>>=" ((v (:ref (:const ("valarray" T))))) :void
          (:const t :clause "[indirect.array.comp.assign]")
         (let ((i 0))
           (declare (type :size i))
           (loop while (< i (mcall (@ "where_") "size")) do
-            (op "=" (op "[]" (@ "data_") (op "[]" (@ "where_") i))
-                (op ">>" (op "[]" (@ "data_") (op "[]" (@ "where_") i)) (op "[]" v i)))
+            (op ">>=" (op "[]" (@ "data_") (op "[]" (@ "where_") i)) (op "[]" v i))
             (setq i (+ i 1)))))
        (:method "operator=" ((value (:ref (:const T)))) :void (:const t :clause "[indirect.array.fill]")
         (let ((i 0))

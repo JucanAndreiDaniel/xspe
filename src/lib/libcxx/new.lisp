@@ -2,8 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;; Written from memory of [N4950], then checked against its LaTeX source (tag n4950): each declaration of the
 ;;;; synopsis, its noexcept and nodiscard, and each default behaviour. The draft declares nothrow `extern const`;
-;;;; it is inline here, since the form has no extern. launder's Mandates and what a replaced function owes are not
-;;;; said.
+;;;; it is inline here, since the form has no extern. What a replaced function owes is not said.
 ;;;;
 ;;;; The form cannot say that a program may replace an allocation function ([new.delete]). A request of 0 bytes
 ;;;; asks libc for 1, since the result is not to be null.
@@ -35,7 +34,7 @@
       (ret (intrinsic :atomic-load (addr "__new_handler"))))
 
     (:function "launder" ((p (:ptr T))) (:ptr T)
-      (:clause "[ptr.launder]" :template ((:type T)) :constexpr t :noexcept t :nodiscard t :intrinsic :launder))
+      (:clause "[ptr.launder]" :template ((:type T)) :constexpr t :noexcept t :nodiscard t :intrinsic :launder :mandates (and (not ("is_function_v" T)) (not ("is_void_v" T)))))
     (:variable "hardware_destructive_interference_size" :size
       (:clause "[hardware.interference]" :inline t :constexpr t :intrinsic :destructive-interference-size))
     (:variable "hardware_constructive_interference_size" :size

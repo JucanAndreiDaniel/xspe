@@ -42,20 +42,20 @@
 ;; the attributes that each kind of declaration can have
 (defparameter *cxx-attributes*
   (let ((common '(:clause :template :requires))
-        (function '(:constexpr :consteval :noexcept :throws :explicit :nodiscard :inline
+        (function '(:mandates :constexpr :consteval :noexcept :throws :explicit :nodiscard :inline
                     :defaulted :deleted :intrinsic :unevaluated :refused)))
-    (list :function (append common function)
+    (list :function (append common function '(:noreturn))
           :ctor (append common function)
           :dtor (append common function '(:virtual :override :pure))
-          :method (append common function '(:static :const :ref :virtual :override :pure))
-          :class (append common '(:specializes :bases :key :final :refused))
+          :method (append common function '(:noreturn :volatile :static :const :ref :virtual :override :pure))
+          :class (append common '(:mandates :specializes :bases :key :final :refused))
           :concept (append common '(:refused))
           ;; a macro of the headers: no namespace, parameters with no types
           :macro '(:clause :refused)
           :variable (append common '(:constexpr :inline :static :specializes :intrinsic :refused))
           :alias (append common '(:refused))
           :enum (append common '(:scoped :base))
-          :guide (append common '(:explicit :refused))
+          :guide (append common '(:explicit :mandates :refused))
           :object (append common '(:adaptor))
           :using-c '(:clause)
           :needs '(:clause :header :arity))))
@@ -91,11 +91,22 @@
     ;; a coroutine's frame ([coroutine.handle]) and the one that does nothing
     :coroutine-resume :coroutine-destroy :coroutine-done :coroutine-promise :coroutine-from-promise :noop-coroutine
     ;; what only the compiler records: the run-time type's object and the place of a call
-    :type-info-equal :type-info-before :type-info-hash :type-info-name :source-location))
+    :type-info-equal :type-info-before :type-info-hash :type-info-name :source-location
+    ;; [defns.order.ptr]: (:pointer-precedes a b) is whether a comes before b in the implementation's strict total
+    ;; order over pointers, which agrees with < where < says an order. (:builtin-pointer-comparison (op ...)) is
+    ;; whether the operator of its unevaluated operand is a built-in one that compares pointers ([comparisons])
+        :pointer-precedes :builtin-pointer-comparison
+    ;; [bit.endian]: the value of endian::little, ::big or ::native, named by the text: the ABI's byte order says
+    ;; which of them are equal
+    :endian))
+
+;; the intrinsics whose number of operands the checker knows
+(defparameter *cxx-intrinsic-arity*
+  '((:pointer-precedes . 2) (:builtin-pointer-comparison . 1) (:endian . 1)))
 
 ;; the operators that (op name ...) and (fold name ...) can name: C++'s own, and INVOKE ([func.require])
 (defparameter *cxx-op-names*
-  '("=" "+=" "-=" "*=" "/=" "==" "!=" "<" "<=" ">" ">=" "<=>" "+" "-" "*" "/" "%" "++" "--" "!" "&&" "||" "[]"
+  '("=" "+=" "-=" "*=" "/=" "%=" "&=" "|=" "^=" "<<=" ">>=" "==" "!=" "<" "<=" ">" ">=" "<=>" "+" "-" "*" "/" "%" "++" "--" "!" "&&" "||" "[]"
     "&" "|" "^" "~" "<<" ">>" "invoke"))
 
 ;; an operator of a body or a constraint, and the shape of its operands:
@@ -114,8 +125,8 @@
     (deallocate :args) (deref :args) (addr :args) (destroy! :args) (rethrow :args) (throw :args) (expand :args)
     (noexcept-p :args) (on-unwind :args) (terminate-on-throw :args) (typeid :special) (unreachable :args)
     (try :special) (static :special) (scall :special) (draft :special) (decimal :special) (character :special) (call :args) (constant-evaluated-p :args)
-    (make :type) (cast :type) (bit-cast :type) (dynamic-cast :type) (const-cast :type) (new-at :special)
+    (make :type) (cast :type) (bit-cast :type) (dynamic-cast :type) (const-cast :type) (reinterpret-cast :type) (new-at :special)
     (sizeof :type) (alignof :type) (max-of :type) (min-of :type) (sizeof-pack :args)
     (let :special) (let* :special) (setq :special) (loop :special) (cond :special)
-    (op :special) (adl :special) (fold :special) (field :special) (@ :special) (mcall :special) (tcall :special) (requires :special)
+    (op :special) (adl :special) (fold :special) (field :special) (@ :special) (mcall :special) (mtcall :special) (tcall :special) (pack-element :special) (requires :special)
     (choice :special) (intrinsic :special) (text :special)))

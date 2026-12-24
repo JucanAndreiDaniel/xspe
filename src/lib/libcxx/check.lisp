@@ -28,6 +28,16 @@
 (defun cxx-clause-p (c)
   (and (stringp c) (> (length c) 2) (char= (char c 0) #\[) (char= (char c (- (length c) 1)) #\])))
 
+(defparameter *cxx-clause-table*
+  (let ((table (make-hash-table :test #'equal)))
+    (dolist (name *cxx-clause-names* table)
+      (setf (gethash (format nil "[~A]" name) table) t))))
+
+(defun cxx-clause (c)
+  (cond ((null c) (cxx-refuse "no clause"))
+        ((not (cxx-clause-p c)) (cxx-refuse "a clause is a stable name, \"[...]\": ~S" c))
+        ((not (gethash c *cxx-clause-table*)) (cxx-refuse "the draft has no clause ~A" c))))
+
 ;;; ---- the declarations' shape ------------------------------------------------------------------------------------
 
 ;; the name, attributes and rest of a declaration
@@ -44,9 +54,10 @@
     (:needs (values (third d) (fourth d) '()))
     (t (values nil nil nil))))
 
-;; what follows a template parameter's name: (:value N type options...) has its type before them
+;; what follows a template parameter's name: (:value N type options...) has its type before them, and
+;; (:template-template TT parameters options...) its own parameters
 (defun cxx-parameter-options (p)
-  (if (member (first p) '(:value :value-pack)) (cdddr p) (cddr p)))
+  (if (member (first p) '(:value :value-pack :template-template)) (cdddr p) (cddr p)))
 
 (defun cxx-arity (template)
   (let ((min 0) (max 0) (pack nil))
@@ -96,7 +107,15 @@
             ((:function :method) (cxx-param-types (third d)))
             (:ctor (cxx-param-types (second d)))
             (:guide (cxx-param-types (third d))))
-          (cxx-attr attrs :template) (cxx-attr attrs :requires) (cxx-attr attrs :const) (cxx-attr attrs :ref))))
+          (cxx-attr attrs :template) (cxx-attr attrs :requires) (cxx-attr attrs :const) (cxx-attr attrs :ref)
+          (cxx-attr attrs :volatile))))
+
+;; :volatile :both declares the member twice, without and with volatile
+(defun cxx-add-member (name kind min max d attrs)
+  (if (eq (cxx-attr attrs :volatile) :both)
+      (dolist (v '(nil t))
+        (cxx-add name kind min max (append (butlast (cxx-signature d)) (list v))))
+      (cxx-add name kind min max (cxx-signature d))))
 
 (defun cxx-flat (members)
   "the members of a class, the (:public ...), (:private ...) and (:protected ...) groups opened"
@@ -129,9 +148,10 @@
                                         :specialization min max nil)
                                (cxx-add q :variable min max nil)))
                 (:enum (cxx-add q :enum 0 0 nil)
-                       (dolist (e rest) (cxx-add (format nil "~A::~A" q e) :variable 0 0 nil)))
+                       (dolist (e rest)
+                         (cxx-add (format nil "~A::~A" q (if (consp e) (first e) e)) :variable 0 0 nil)))
                 (:alias (cxx-add q :alias min max (first rest)))
-                (t (cxx-add q (first d) min max (cxx-signature d))))))))))
+                (t (cxx-add-member q (first d) min max d attrs)))))))))
 
 ;; the entity that NAME means here: the innermost scope first. The first value is the entities, the second the name
 (defun cxx-scoped (name)
@@ -169,22 +189,30 @@
 
 ;;; ---- types ------------------------------------------------------------------------------------------------------
 
-;; VARS is ((symbol . sort) ...): :type, :value, :type-pack, :value-pack, or :var for an object of a body. The
-;; reader folds case, so a parameter args of a type Args is one symbol: types and values are looked up apart
+;; VARS is ((symbol . sort) ...): :type, :value, :type-pack, :value-pack, :var for an object of a body, or
+;; (min . max), the number of arguments of a template template parameter. The reader folds case, so a parameter
+;; args of a type Args is one symbol: types and values are looked up apart
 (defun cxx-type-var-p (x vars)
-  (some (lambda (v) (and (eq (car v) x) (member (cdr v) '(:type :type-pack)))) vars))
+  (some (lambda (v) (and (eq (car v) x) (or (consp (cdr v)) (member (cdr v) '(:type :type-pack))))) vars))
+
+;; (min . max) where X is a template template parameter
+(defun cxx-template-var (x vars)
+  (some (lambda (v) (and (eq (car v) x) (consp (cdr v)) (cdr v))) vars))
 
 (defun cxx-value-var-p (x vars)
-  (some (lambda (v) (and (eq (car v) x) (member (cdr v) '(:var :value :value-pack)))) vars))
+  (some (lambda (v) (and (eq (car v) x) (member (cdr v) '(:var :var-pack :value :value-pack)))) vars))
+
+(defun cxx-pack-var-p (x vars)
+  (some (lambda (v) (and (eq (car v) x) (member (cdr v) '(:var-pack :value-pack)))) vars))
 
 ;; whether a template argument is a value rather than a type
 (defun cxx-value-arg-p (a vars)
   (cond ((integerp a) t)
         ((and a (symbolp a) (not (keywordp a))) (not (cxx-type-var-p a vars)))
         ((stringp a) (cxx-constant-p a))
-        ((consp a) (if (stringp (first a))
-                       (cxx-constant-p (first a))
-                       (not (keywordp (first a)))))
+        ((consp a) (cond ((stringp (first a)) (cxx-constant-p (first a)))
+                         ((cxx-template-var (first a) vars) nil)
+                         (t (not (keywordp (first a))))))
         (t nil)))
 
 (defun cxx-constant-p (name)
@@ -199,7 +227,8 @@
       (if (eq kind :needs)
           (when (and (second sig) (/= n (second sig)) (not pack))
             (cxx-refuse "~A takes ~A template arguments, given ~A" name (second sig) n))
-          (unless (or pack (and (>= n min) (or (null max) (<= n max))))
+          ;; a function's arguments can be deduced, so only too many of them are a fault
+          (unless (or pack (and (or (eq kind :function) (>= n min)) (or (null max) (<= n max))))
             (cxx-refuse "~A takes ~A to ~A template arguments, given ~A" name min (or max "any number of") n))))
     ;; a template argument is a type or a value
     (dolist (a args)
@@ -222,6 +251,14 @@
              (if (member (first e) '(:class :alias :needs))
                  (cxx-template-args (first x) e (rest x) vars)
                  (cxx-refuse "~A is not a class or alias template" (first x))))))
+        ((cxx-template-var (first x) vars)
+         (let ((arity (cxx-template-var (first x) vars))
+               (n (length (rest x))))
+           (unless (or (some (lambda (a) (and (consp a) (eq (first a) :pack))) (rest x))
+                       (and (>= n (car arity)) (or (null (cdr arity)) (<= n (cdr arity)))))
+             (cxx-refuse "~A takes ~A to ~A template arguments, given ~A" (first x) (car arity)
+                         (or (cdr arity) "any number of") n))
+           (dolist (a (rest x)) (cxx-type a vars))))
         (t (case (first x)
              ((:const :volatile :ptr :ref :rref :pack) (cxx-type (second x) vars))
              (:member-ptr (cxx-type (second x) vars) (cxx-type (third x) vars))
@@ -236,12 +273,14 @@
 
 (defun cxx-exprs (xs vars) (dolist (x xs) (cxx-expr x vars)))
 
+;; whether CLASS or one of its bases, all of them, declares NAME
+(defun cxx-inherits-p (class name)
+  (or (gethash (format nil "~A::~A" class name) *cxx-table*)
+      (gethash (format nil "~A::~A" class name) *cxx-fields*)
+      (some (lambda (base) (cxx-inherits-p base name)) (gethash class *cxx-bases*))))
+
 (defun cxx-member-p (name)
-  (and *cxx-class*
-       (loop for class = *cxx-class* then (first (gethash class *cxx-bases*))
-             while class
-             thereis (or (gethash (format nil "~A::~A" class name) *cxx-table*)
-                         (gethash (format nil "~A::~A" class name) *cxx-fields*)))))
+  (and *cxx-class* (cxx-inherits-p *cxx-class* name)))
 
 (defun cxx-entity-call (x vars)
   (let ((e (cxx-resolve (first x))))
@@ -376,12 +415,30 @@
            (when (and (eq (second x) 'this) (not (cxx-member-p (third x))))
              (cxx-refuse "the class has no member ~A" (third x)))
            (cxx-exprs (cdddr x) vars))
+    ;; (mtcall object "name" (targument...) argument...): a member template with template arguments
+    (mtcall (cxx-expr (second x) vars)
+            (when (and (eq (second x) 'this) (not (cxx-member-p (third x))))
+              (cxx-refuse "the class has no member ~A" (third x)))
+            (if (listp (fourth x))
+                (dolist (a (fourth x)) (cxx-type-or-expr a vars))
+                (cxx-refuse "(mtcall object \"name\" (template-argument...) argument...): ~S" x))
+            (cxx-exprs (cddddr x) vars))
+    ;; (pack-element i Pack): element I of a value pack or of a function parameter pack
+    (pack-element (cxx-expr (second x) vars)
+                  (unless (and (null (cdddr x)) (cxx-pack-var-p (third x) vars))
+                    (cxx-refuse "(pack-element i pack) takes a value pack: ~S" x)))
     (tcall (let ((e (cxx-resolve (second x))))
              (when e (cxx-template-args (second x) e (third x) vars))
              (cxx-exprs (cdddr x) vars)))
     (requires (cxx-requires x vars))
     (choice (when (eq (getf *libc-choices* (second x) :none) :none) (cxx-refuse "no choice ~A" (second x))))
     (intrinsic (unless (member (second x) *cxx-intrinsics*) (cxx-refuse "no intrinsic ~A" (second x)))
+               (let ((arity (cdr (assoc (second x) *cxx-intrinsic-arity*))))
+                 (when (and arity (/= arity (length (cddr x))))
+                   (cxx-refuse "~S takes ~A operands" (second x) arity)))
+               (when (and (eq (second x) :builtin-pointer-comparison)
+                          (not (and (consp (third x)) (eq (first (third x)) 'op))))
+                 (cxx-refuse ":builtin-pointer-comparison asks about an (op ...)"))
                (dolist (a (cddr x))
                  (if (cxx-type-var-p a vars) (cxx-type a vars) (cxx-type-or-expr a vars))))
     (text (unless (stringp (second x)) (cxx-refuse "text takes a string")))
@@ -394,8 +451,12 @@
        (if (not (stringp name))
            (cxx-refuse "a static member is named by a string: ~S" name)
            (let ((class (if (consp type) (first type) type)))
-             (when (and (stringp class) (not (cxx-static-member-p class name)))
-               (cxx-refuse "~A has no member ~A" class name))))
+             (when (stringp class)
+               (let ((entity (first (cxx-lookup (format nil "~A::~A" class name)))))
+                 (cond ((and entity (member (first entity) '(:alias :class :enum)))
+                        (cxx-refuse "~A::~A is a type, not a value" class name))
+                       ((not (cxx-static-member-p class name))
+                        (cxx-refuse "~A has no member ~A" class name)))))))
        (if (eq (first x) 'scall)
            (cxx-exprs (cdddr x) vars)
            (when (cdddr x) (cxx-refuse "(static type name) takes no argument: say scall")))))
@@ -424,8 +485,7 @@
       (or (not (and e (eq (first e) :class) (eql (third e) 0) (eql (fourth e) 0)))
           (gethash (format nil "~A::~A" q name) *cxx-table*)
           (gethash (format nil "~A::~A" q name) *cxx-fields*)
-          (let ((base (first (gethash q *cxx-bases*))))
-            (and base (cxx-static-member-p base name)))))))
+          (some (lambda (base) (cxx-static-member-p base name)) (gethash q *cxx-bases*))))))
 
 ;; (try body (:catch (name type) form...)... (:catch :all form...))
 (defun cxx-try (x vars)
@@ -469,7 +529,13 @@
 
 (defun cxx-template (template vars)
   (dolist (p template vars)
-    (let ((sort (case (first p) (:type :type) (:pack :type-pack) (:value :value) (:value-pack :value-pack))))
+    (let ((sort (case (first p)
+                  (:type :type)
+                  (:pack :type-pack)
+                  (:value :value)
+                  (:value-pack :value-pack)
+                  (:template-template (cxx-template (third p) vars)
+                                      (multiple-value-bind (min max) (cxx-arity (third p)) (cons min max))))))
       (cond ((not (and sort (symbolp (second p)))) (cxx-refuse "not a template parameter: ~S" p))
             (t (when (member sort '(:value :value-pack)) (cxx-type (third p) vars))
                (setq vars (cons (cons (second p) sort) vars))
@@ -491,6 +557,10 @@
     (unless (member key (getf *cxx-attributes* kind))
       (cxx-refuse "a ~(~A~) has no attribute ~S" kind key))))
 
+(defun cxx-returns-p (x)
+  (and (consp x)
+       (or (eq (first x) 'ret) (some #'cxx-returns-p x))))
+
 (defun cxx-params (params vars)
   (let ((inner vars))
     (loop for (p . more) on params do
@@ -498,7 +568,8 @@
              (when more (cxx-refuse ":ellipsis ends a parameter list")))
             (t (cxx-type (second p) vars)
                (when (getf (cddr p) :default) (cxx-expr (getf (cddr p) :default) vars))
-               (setq inner (cons (cons (first p) :var) inner)))))
+               (let ((pack (and (consp (second p)) (eq (first (second p)) :pack))))
+                 (setq inner (cons (cons (first p) (if pack :var-pack :var)) inner))))))
     inner))
 
 ;; a function, method, constructor or destructor: its types, then its definition
@@ -508,7 +579,7 @@
          (inner (cxx-params params vars))
          (status (loop for k in '(:defaulted :deleted :intrinsic :unevaluated :refused :pure) count (cxx-attr attrs k))))
     (when result (cxx-type result inner))
-    (dolist (k '(:requires :noexcept :explicit))
+    (dolist (k '(:requires :mandates :noexcept :explicit))
       (when (cxx-attr attrs k) (cxx-expr (cxx-attr attrs k) inner)))
     (dolist (e (cxx-attr attrs :throws)) (cxx-type e vars))
     (when (cxx-attr attrs :intrinsic)
@@ -518,8 +589,14 @@
                (not (or (member kind '(:ctor :dtor)) (member name '("operator=" "operator==" "operator<=>")
                                                              :test #'equal))))
       (cxx-refuse "only a special member or a comparison can be defaulted"))
+    (let ((volatile (cxx-attr attrs :volatile)))
+      (unless (member volatile '(nil t :both)) (cxx-refuse ":volatile is t or :both"))
+      (when (and volatile (cxx-attr attrs :static)) (cxx-refuse "a static member cannot be volatile")))
     (cond ((and body (> status 0)) (cxx-refuse "a body and a status"))
           ((and (null body) (= status 0)) (cxx-refuse "no body and no reason (:defaulted, :deleted, :refused ...)")))
+    (when (cxx-attr attrs :noreturn)
+      (unless (eq result :void) (cxx-refuse "a noreturn function has no result"))
+      (when (some #'cxx-returns-p body) (cxx-refuse "noreturn, and returns")))
     (let ((thrown (cxx-thrown body)))
       (when (and thrown (eq (cxx-attr attrs :noexcept) t)) (cxx-refuse "noexcept, and throws ~A" (first thrown)))
       (dolist (ty thrown)
@@ -549,8 +626,7 @@
             ((null name) (cxx-refuse "not a declaration: ~S" kind))
             (t
              ;; a member takes its class's clause; each entity of a namespace has its own
-             (cond ((null own) (cxx-refuse "no clause"))
-                   ((and own (not (cxx-clause-p own))) (cxx-refuse "a clause is a stable name, \"[...]\": ~S" own)))
+             (cxx-clause own)
              (case kind
                (:function (cxx-routine kind name (third d) (fourth d) attrs rest vars))
                (:method (cxx-routine kind name (third d) (fourth d) attrs rest vars))
@@ -562,6 +638,7 @@
                 (cxx-attributes kind attrs)
                 (let ((vars (cxx-template (cxx-attr attrs :template) vars)))
                   (when (cxx-attr attrs :requires) (cxx-expr (cxx-attr attrs :requires) vars))
+                  (when (cxx-attr attrs :mandates) (cxx-expr (cxx-attr attrs :mandates) vars))
                   (case kind
                     (:concept (cxx-one kind attrs rest "a concept is one constraint")
                               (when rest (cxx-expr (first rest) vars)))
@@ -574,7 +651,13 @@
                                (unless (or rest (cxx-attr attrs :intrinsic) (cxx-attr attrs :refused))
                                  (cxx-refuse "no value and no reason"))
                                (cxx-exprs rest vars))
-                    (:enum (when (cxx-attr attrs :base) (cxx-type (cxx-attr attrs :base) vars)))
+                    ;; an enumerator is "name", or ("name" value) where the draft states the value
+                    (:enum (when (cxx-attr attrs :base) (cxx-type (cxx-attr attrs :base) vars))
+                           (dolist (e rest)
+                             (cond ((stringp e))
+                                   ((and (consp e) (stringp (first e)) (consp (rest e)) (null (cddr e)))
+                                    (cxx-expr (second e) vars))
+                                   (t (cxx-refuse "an enumerator is \"name\" or (\"name\" value): ~S" e)))))
                     (:guide (cxx-resolve name)
                             (cxx-params (third d) vars)
                             (cxx-type (fourth d) vars))
@@ -609,6 +692,49 @@
            (cxx-refuse "no body and no reason (:defaulted, :deleted, :refused ...)")))
     (cxx-exprs body vars)))
 
+;; a parameter's type with its aliases followed
+(defun cxx-unalias (x)
+  (if (stringp x)
+      (let ((e (first (cxx-lookup x))))
+        (if (and e (eq (first e) :alias) (not (equal (fifth e) x))) (cxx-unalias (fifth e)) x))
+      x))
+
+(defun cxx-integer-type-p (x)
+  (member x '(:short :ushort :int :uint :long :ulong :llong :ullong :size :ptrdiff)))
+
+;; The draft leaves an iterator's type to the implementation, and its overload sets give a position beside a size.
+;; Whether X is such a type that is a pointer and Y an integer there: a call with 0 is then ambiguous, both
+;; conversions being of one rank ([over.ics.rank])
+(defun cxx-pointer-iterator-p (x y)
+  (and (member x '("iterator" "const_iterator") :test #'equal)
+       (let ((type (cxx-unalias x)))
+         (and (consp type) (eq (first type) :ptr)))
+       (cxx-integer-type-p (cxx-unalias y))))
+
+;; whether the call of N arguments can be ambiguous between the parameter lists A and B for that reason
+(defun cxx-zero-ambiguous-p (a b n)
+  (let ((differ nil))
+    (dotimes (i n (and differ t))
+      (let ((x (second (nth i a)))
+            (y (second (nth i b))))
+        (cond ((or (cxx-pointer-iterator-p x y) (cxx-pointer-iterator-p y x)) (setq differ t))
+              ((not (equal (cxx-unalias x) (cxx-unalias y))) (return-from cxx-zero-ambiguous-p nil)))))))
+
+(defun cxx-overloads (members)
+  (let ((seen '()))
+    (dolist (m members)
+      (when (and (consp m) (eq (first m) :method) (not (member :ellipsis (third m))))
+        (let* ((params (third m))
+               (least (count-if (lambda (p) (not (getf (cddr p) :default))) params)))
+          (dolist (old seen)
+            (when (equal (second m) (first old))
+              (loop for n from (max 1 least (third old)) to (min (length params) (length (second old))) do
+                (when (cxx-zero-ambiguous-p params (second old) n)
+                  (let ((*cxx-where* (format nil "~A::~A" *cxx-class* (second m))))
+                    (cxx-refuse "an iterator that is a pointer makes a 0 ambiguous with a size"))
+                  (return)))))
+          (setq seen (cons (list (second m) params least) seen)))))))
+
 (defun cxx-class (scope name attrs members clause vars)
   (cxx-attributes :class attrs)
   (let* ((q (format nil "~A~A" scope (cxx-class-name name attrs)))
@@ -616,6 +742,7 @@
          (*cxx-scopes* (cons (format nil "~A::" q) *cxx-scopes*))
          (*cxx-class* q))
     (when (cxx-attr attrs :requires) (cxx-expr (cxx-attr attrs :requires) vars))
+    (when (cxx-attr attrs :mandates) (cxx-expr (cxx-attr attrs :mandates) vars))
     (when (cxx-attr attrs :specializes)
       (let ((primary (let ((*cxx-scopes* (rest *cxx-scopes*))) (cxx-resolve name))))
         (when primary
@@ -632,7 +759,8 @@
             ((eq (first m) :friend)
              (let ((*cxx-class* nil))
                (cxx-decl (second m) (format nil "~A::" q) clause vars)))
-            (t (cxx-decl m (format nil "~A::" q) clause vars))))))
+            (t (cxx-decl m (format nil "~A::" q) clause vars))))
+    (cxx-overloads (cxx-flat members))))
 
 ;; fields, bases and the names that a friend adds, before anything is checked
 (defun cxx-members (d scope)
@@ -647,7 +775,7 @@
                     (let ((*cxx-scopes* (list scope "std::" "")))
                       (multiple-value-bind (es bq) (cxx-lookup name)
                         (when (and es (not (equal bq q)))
-                          (setf (gethash q *cxx-bases*) (list bq))))))))
+                          (setf (gethash q *cxx-bases*) (append (gethash q *cxx-bases*) (list bq)))))))))
               (dolist (m (cxx-flat (cdddr d)))
                 (when (consp m)
                   (cond ((eq (first m) :field)
@@ -693,7 +821,7 @@
             (*cxx-where* "header"))
         (when (member (first h) done :test #'string=) (cxx-refuse "the header is declared twice"))
         (setq done (cons (first h) done))
-        (unless (cxx-clause-p (getf (second h) :clause)) (cxx-refuse "no clause"))
+        (cxx-clause (getf (second h) :clause))
         (dolist (u (getf (second h) :uses))
           (unless (member u *cxx-standard-headers* :test #'string=) (cxx-refuse "uses the unknown header ~A" u)))
         (dolist (d (third h)) (cxx-collect d ""))))

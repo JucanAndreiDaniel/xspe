@@ -8,7 +8,7 @@
                                                       "algorithm"))
   (:namespace "std"
     (:needs :class "from_range_t" (:header "ranges" :clause "[range.utility.conv.general]"))
-    (:needs :concept "__container_compatible_range" (:header "array" :clause "[container.intro.reqmts]"))
+    (:needs :concept "__container_compatible_range" (:header "array" :clause "[container.requirements.general]"))
     (:needs :class "less" (:header "functional" :clause "[comparisons.less]"))
     (:needs :function "push_heap" (:header "algorithm" :clause "[push.heap]"))
     (:needs :function "pop_heap" (:header "algorithm" :clause "[pop.heap]"))
@@ -216,13 +216,13 @@
          (adl "swap" (:using "std::swap") (@ "comp") (field q "comp")))))
     (:function "swap" ((x (:ref ("priority_queue" T Container Compare)))
                        (y (:ref ("priority_queue" T Container Compare)))) :void
-      (:clause "[priority_queue.special]" :template ((:type T) (:type Container)
+      (:clause "[priqueue.special]" :template ((:type T) (:type Container)
                                                      (:type Compare)) :requires
        (and ("is_swappable_v" Container) ("is_swappable_v" Compare))
        :noexcept
                                                        (noexcept-p (mcall x "swap" y)))
       (mcall x "swap" y))
-    (:class "uses_allocator" (:clause "[priority_queue.syn]" :template
+    (:class "uses_allocator" (:clause "[priqueue.overview]" :template
                               ((:type T) (:type Container) (:type Compare) (:type Alloc)) :specializes
                                 (("priority_queue" T Container Compare) Alloc) :key :struct)
       (:variable "value" (:const :bool) (:static t) ("uses_allocator_v" Container Alloc)))

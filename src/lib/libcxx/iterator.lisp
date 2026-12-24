@@ -19,8 +19,7 @@
 ;;;;
 ;;;; Not said, because the form has no word for it: whether iterator_traits<I> is the primary template
 ;;;; (__iter_traits, __iter_concept, and iter_value_t and iter_difference_t of a specialised iterator_traits);
-;;;; integer-class types (this library has none); a member template call with template arguments
-;;;; (common_iterator::operator= where the alternative changes).
+;;;; integer-class types (this library has none).
 
 (in-package :libcxx)
 
@@ -655,6 +654,70 @@
           (ret x))))
 
     ;; [predef.iterators]
+    ;; a contiguous iterator of its own class over a pointer P: where an iterator is a pointer, 0 is both a position
+    ;; and a size ([string.require] leaves the type to the implementation). The pointer's constructor is explicit
+    (:class "__wrap_iter" (:clause "[iterator.requirements.general]" :template ((:type P)))
+      (:alias "iterator_concept" () "contiguous_iterator_tag")
+      (:alias "iterator_category" () "random_access_iterator_tag")
+      (:alias "value_type" () (:dep ("iterator_traits" P) "value_type"))
+      (:alias "element_type" () ("remove_reference_t" ("iter_reference_t" P)))
+      (:alias "difference_type" () (:dep ("iterator_traits" P) "difference_type"))
+      (:alias "pointer" () P)
+      (:alias "reference" () ("iter_reference_t" P))
+      (:private (:field "ptr_" P :default (null-ptr)))
+      (:public
+       (:ctor () (:constexpr t :noexcept t) (:init ("ptr_" (null-ptr))))
+       (:ctor ((p P)) (:constexpr t :noexcept t :explicit t) (:init ("ptr_" p)))
+       ;; iterator to const_iterator
+       (:ctor ((u (:ref (:const ("__wrap_iter" Q))))) (:template ((:type Q)) :constexpr t :noexcept t
+                :requires (and (not ("is_same_v" P Q)) ("convertible_to" Q P)))
+         (:init ("ptr_" (mcall u "base"))))
+       (:method "base" () P (:constexpr t :const t :noexcept t) (ret (@ "ptr_")))
+       (:method "operator*" () "reference" (:constexpr t :const t :noexcept t) (ret (deref (@ "ptr_"))))
+       (:method "operator->" () P (:constexpr t :const t :noexcept t) (ret (@ "ptr_")))
+       (:method "operator[]" ((n "difference_type")) "reference" (:constexpr t :const t :noexcept t)
+         (ret (deref (p+ (@ "ptr_") n))))
+       (:method "operator++" () (:ref "__wrap_iter") (:constexpr t :noexcept t)
+         (op "++" (@ "ptr_"))
+         (ret (deref this)))
+       (:method "operator++" ((post :int)) "__wrap_iter" (:constexpr t :noexcept t)
+         (let ((tmp (deref this)))
+           (declare (type "__wrap_iter" tmp))
+           (op "++" (@ "ptr_"))
+           (ret tmp)))
+       (:method "operator--" () (:ref "__wrap_iter") (:constexpr t :noexcept t)
+         (op "--" (@ "ptr_"))
+         (ret (deref this)))
+       (:method "operator--" ((post :int)) "__wrap_iter" (:constexpr t :noexcept t)
+         (let ((tmp (deref this)))
+           (declare (type "__wrap_iter" tmp))
+           (op "--" (@ "ptr_"))
+           (ret tmp)))
+       (:method "operator+=" ((n "difference_type")) (:ref "__wrap_iter") (:constexpr t :noexcept t)
+         (op "+=" (@ "ptr_") n)
+         (ret (deref this)))
+       (:method "operator-=" ((n "difference_type")) (:ref "__wrap_iter") (:constexpr t :noexcept t)
+         (op "-=" (@ "ptr_") n)
+         (ret (deref this)))
+       (:method "operator+" ((n "difference_type")) "__wrap_iter" (:constexpr t :const t :noexcept t)
+         (ret (make "__wrap_iter" (op "+" (@ "ptr_") n))))
+       (:method "operator-" ((n "difference_type")) "__wrap_iter" (:constexpr t :const t :noexcept t)
+         (ret (make "__wrap_iter" (op "-" (@ "ptr_") n))))))
+    (:function "operator==" ((x (:ref (:const ("__wrap_iter" P)))) (y (:ref (:const ("__wrap_iter" Q))))) :bool
+      (:clause "[iterator.requirements.general]" :template ((:type P) (:type Q)) :constexpr t :noexcept t)
+      (ret (op "==" (mcall x "base") (mcall y "base"))))
+    (:function "operator<=>" ((x (:ref (:const ("__wrap_iter" P)))) (y (:ref (:const ("__wrap_iter" Q))))) (:dep ("compare_three_way_result" P Q) "type")
+      (:clause "[iterator.requirements.general]" :template ((:type P) (:type Q)) :constexpr t :noexcept t)
+      (ret (op "<=>" (mcall x "base") (mcall y "base"))))
+    (:function "operator-" ((x (:ref (:const ("__wrap_iter" P)))) (y (:ref (:const ("__wrap_iter" Q)))))
+        (:decltype (op "-" (mcall x "base") (mcall y "base")))
+      (:clause "[iterator.requirements.general]" :template ((:type P) (:type Q)) :constexpr t :noexcept t)
+      (ret (op "-" (mcall x "base") (mcall y "base"))))
+    (:function "operator+" ((n (:dep ("iterator_traits" P) "difference_type")) (x (:ref (:const ("__wrap_iter" P)))))
+        ("__wrap_iter" P)
+      (:clause "[iterator.requirements.general]" :template ((:type P)) :constexpr t :noexcept t)
+      (ret (make ("__wrap_iter" P) (op "+" (mcall x "base") n))))
+
     (:class "reverse_iterator" (:clause "[reverse.iterator]" :template ((:type It)))
       (:alias "iterator_type" () It)
       (:alias "iterator_concept" ()
@@ -726,7 +789,7 @@
        (:method "operator[]" ((n "difference_type")) "reference" (:constexpr t :const t)
          (ret (op "[]" (@ "current") (op "-" (op "-" n) 1))))
        (:friend (:function "iter_move" ((i (:ref (:const "reverse_iterator")))) ("iter_rvalue_reference_t" It)
-                  (:clause "[reverse.iter.cust]" :constexpr t
+                  (:clause "[reverse.iter.nonmember]" :constexpr t
                    :noexcept (and ("is_nothrow_copy_constructible_v" It)
                                   (noexcept-p ("ranges::iter_move" (op "--" (tcall "declval" ((:ref It))))))))
                   (let ((tmp (mcall i "base")))
@@ -734,7 +797,7 @@
                     (ret ("ranges::iter_move" (op "--" tmp))))))
        (:friend (:function "iter_swap" ((x (:ref (:const "reverse_iterator")))
                                         (y (:ref (:const ("reverse_iterator" It2))))) :void
-                  (:clause "[reverse.iter.cust]" :template ((:type It2 :is ("indirectly_swappable" It))) :constexpr t
+                  (:clause "[reverse.iter.nonmember]" :template ((:type It2 :is ("indirectly_swappable" It))) :constexpr t
                    :noexcept (and ("is_nothrow_copy_constructible_v" It) ("is_nothrow_copy_constructible_v" It2)
                                   (noexcept-p ("ranges::iter_swap" (op "--" (tcall "declval" ((:ref It))))
                                                                    (op "--" (tcall "declval" ((:ref It2))))))))
@@ -1167,12 +1230,12 @@
                   (:clause "[move.iter.nonmember]" :template ((:type S :is ("sized_sentinel_for" It))) :constexpr t)
                   (ret (op "-" (mcall x "base") (mcall y "base")))))
        (:friend (:function "iter_move" ((i (:ref (:const "move_iterator")))) ("iter_rvalue_reference_t" It)
-                  (:clause "[move.iter.cust]" :constexpr t
+                  (:clause "[move.iter.nonmember]" :constexpr t
                    :noexcept (noexcept-p ("ranges::iter_move" (field i "current"))))
                   (ret ("ranges::iter_move" (field i "current")))))
        (:friend (:function "iter_swap" ((x (:ref (:const "move_iterator")))
                                         (y (:ref (:const ("move_iterator" It2))))) :void
-                  (:clause "[move.iter.cust]" :template ((:type It2 :is ("indirectly_swappable" It))) :constexpr t
+                  (:clause "[move.iter.nonmember]" :template ((:type It2 :is ("indirectly_swappable" It))) :constexpr t
                    :noexcept (noexcept-p ("ranges::iter_swap" (field x "current") (field y "current"))))
                   ("ranges::iter_swap" (field x "current") (field y "current"))))))
     (:function "operator==" ((x (:ref (:const ("move_iterator" I1)))) (y (:ref (:const ("move_iterator" I2))))) :bool
@@ -1279,8 +1342,15 @@
          (:template ((:type I2) (:type S2)) :constexpr t
           :requires (and ("convertible_to" (:ref (:const I2)) I) ("convertible_to" (:ref (:const S2)) S)
                          ("assignable_from" (:ref I) (:ref (:const I2)))
-                         ("assignable_from" (:ref S) (:ref (:const S2))))
-          :refused "another alternative takes v_.emplace<i>, and mcall gives no template argument"))
+                         ("assignable_from" (:ref S) (:ref (:const S2)))))
+         (if (= (mcall (field x "v_") "index") 0)
+             (if (= (mcall (@ "v_") "index") 0)
+                 (op "=" (tcall "std::get" (0) (@ "v_")) (tcall "std::get" (0) (field x "v_")))
+                 (mtcall (@ "v_") "emplace" (0) (tcall "std::get" (0) (field x "v_"))))
+             (if (= (mcall (@ "v_") "index") 1)
+                 (op "=" (tcall "std::get" (1) (@ "v_")) (tcall "std::get" (1) (field x "v_")))
+                 (mtcall (@ "v_") "emplace" (1) (tcall "std::get" (1) (field x "v_")))))
+         (ret (deref this)))
        (:method "operator*" () :decltype-auto (:constexpr t) (ret (deref (tcall "std::get" (I) (@ "v_")))))
        (:method "operator*" () :decltype-auto
          (:constexpr t :const t :requires ("__dereferenceable" (:const I)))

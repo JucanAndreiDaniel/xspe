@@ -8,13 +8,13 @@
 ;;;; NOT checked: the seed sequence table [rand.req.seedseq] and the distribution table [rand.req.dist] beyond what
 ;;;; the synopses repeat; the densities and probability formulae of [rand.dist]; the textual forms of << and >>
 ;;;; (refused); [c.math.rand] (rand and srand are not here); the stated 10000th values (nothing runs these bodies).
-;;;; Not said here: the relations that the template arguments must satisfy (the form has no mandate on a class).
+;;;; Not said here: the relations that the template arguments must satisfy.
 ;;;; The draft is at odds with itself on the adaptors' ==: [rand.req.adapt] names the base engines only, but
 ;;;; [rand.req.eng] equal future sequences. The bodies compare the whole state.
 
 (in-package :libcxx)
 
-(defcxx "random" (:clause "[rand]" :uses ("concepts" "type_traits" "utility" "initializer_list" "limits" "vector"))
+(defcxx "random" (:clause "[rand]" :uses ("concepts" "type_traits" "utility" "initializer_list" "limits" "vector" "iterator"))
   (:namespace "std"
     (:needs :alias "string" (:header "string" :clause "[string.classes]"))
     (:needs :concept "unsigned_integral" (:header "concepts" :arity 1 :clause "[concepts.arithmetic]"))
@@ -636,11 +636,11 @@
       (:ctor () (:noexcept t) (progn))
       (:ctor ((il ("initializer_list" T))) (:template ((:type T)) :requires ("is_integral_v" T))
         (:init ("(delegate)" (mcall il "begin") (mcall il "end"))) (progn))
-      (:ctor ((begin InputIterator) (end InputIterator)) (:template ((:type InputIterator)))
+      (:ctor ((begin InputIterator) (end InputIterator)) (:template ((:type InputIterator)) :mandates ("is_integral_v" (:dep ("iterator_traits" InputIterator) "value_type")))
         (loop while (op "!=" begin end) do
           (mcall (@ "v_") "push_back" (cast "result_type" (op "&" (deref begin) (draft #xffffffff))))
           (op "++" begin)))
-      (:method "generate" ((begin RandomIt) (end RandomIt)) :void (:template ((:type RandomIt)))
+      (:method "generate" ((begin RandomIt) (end RandomIt)) :void (:template ((:type RandomIt)) :mandates (and ("unsigned_integral" (:dep ("iterator_traits" RandomIt) "value_type")) (>= (max-of (:dep ("iterator_traits" RandomIt) "value_type")) (draft 4294967295))))
         (when (op "==" begin end) (ret))
         ;; every operation is modulo 2^32 and every index modulo n; T (x) is x ^ (x >> 27)
         (let ((n (cast :size (op "-" end begin)))
@@ -696,7 +696,7 @@
             (setq k (+ k 1)))))
       (:method "size" () :size (:const t :noexcept t)
         (ret (mcall (@ "v_") "size")))
-      (:method "param" ((dest OutputIterator)) :void (:template ((:type OutputIterator)) :const t)
+      (:method "param" ((dest OutputIterator)) :void (:template ((:type OutputIterator)) :const t :mandates (requires ((x "result_type")) (:expr (op "=" (deref dest) x))))
         (let ((i 0))
           (declare (type :size i))
           (loop while (< i (mcall (@ "v_") "size")) do
@@ -1379,11 +1379,11 @@
       (:class "param_type" (:refused "the parameter set is the constructor's arguments"))
       (:ctor () (:refused "the normalised table of the weights is not drafted"))
       (:ctor ((firstW InputIterator) (lastW InputIterator))
-        (:template ((:type InputIterator)) :refused "the normalised table of the weights is not drafted"))
+        (:template ((:type InputIterator)) :refused "the normalised table of the weights is not drafted" :mandates ("is_convertible_v" (:dep ("iterator_traits" InputIterator) "value_type") :double)))
       (:ctor ((wl ("initializer_list" :double)))
         (:refused "the normalised table of the weights is not drafted"))
       (:ctor ((nw :size) (xmin :double) (xmax :double) (fw UnaryOperation))
-        (:template ((:type UnaryOperation)) :refused "the normalised table of the weights is not drafted"))
+        (:template ((:type UnaryOperation)) :refused "the normalised table of the weights is not drafted" :mandates ("is_invocable_r_v" :double (:ref UnaryOperation) :double)))
       (:ctor ((parm (:ref (:const "param_type")))) (:explicit t :refused "needs param_type"))
       (:method "reset" () :void (:refused "the cached state is the algorithm's"))
       (:method "probabilities" () ("vector" :double)
@@ -1414,11 +1414,11 @@
       (:ctor () (:refused "the normalised table of the weights is not drafted"))
       (:ctor ((firstB InputIteratorB) (lastB InputIteratorB) (firstW InputIteratorW))
         (:template ((:type InputIteratorB) (:type InputIteratorW))
-         :refused "the normalised table of the weights is not drafted"))
+         :refused "the normalised table of the weights is not drafted" :mandates (and ("is_convertible_v" (:dep ("iterator_traits" InputIteratorB) "value_type") :double) ("is_convertible_v" (:dep ("iterator_traits" InputIteratorW) "value_type") :double))))
       (:ctor ((bl ("initializer_list" RealType)) (fw UnaryOperation))
-        (:template ((:type UnaryOperation)) :refused "the normalised table of the weights is not drafted"))
+        (:template ((:type UnaryOperation)) :refused "the normalised table of the weights is not drafted" :mandates ("is_invocable_r_v" :double (:ref UnaryOperation) :double)))
       (:ctor ((nw :size) (xmin RealType) (xmax RealType) (fw UnaryOperation))
-        (:template ((:type UnaryOperation)) :refused "the normalised table of the weights is not drafted"))
+        (:template ((:type UnaryOperation)) :refused "the normalised table of the weights is not drafted" :mandates ("is_invocable_r_v" :double (:ref UnaryOperation) :double)))
       (:ctor ((parm (:ref (:const "param_type")))) (:explicit t :refused "needs param_type"))
       (:method "reset" () :void (:refused "the cached state is the algorithm's"))
       (:method "intervals" () ("vector" "result_type")
@@ -1453,9 +1453,9 @@
         (:template ((:type InputIteratorB) (:type InputIteratorW))
          :refused "the normalised table of the weights is not drafted"))
       (:ctor ((bl ("initializer_list" RealType)) (fw UnaryOperation))
-        (:template ((:type UnaryOperation)) :refused "the normalised table of the weights is not drafted"))
+        (:template ((:type UnaryOperation)) :refused "the normalised table of the weights is not drafted" :mandates ("is_invocable_r_v" :double (:ref UnaryOperation) :double)))
       (:ctor ((nw :size) (xmin RealType) (xmax RealType) (fw UnaryOperation))
-        (:template ((:type UnaryOperation)) :refused "the normalised table of the weights is not drafted"))
+        (:template ((:type UnaryOperation)) :refused "the normalised table of the weights is not drafted" :mandates ("is_invocable_r_v" :double (:ref UnaryOperation) :double)))
       (:ctor ((parm (:ref (:const "param_type")))) (:explicit t :refused "needs param_type"))
       (:method "reset" () :void (:refused "the cached state is the algorithm's"))
       (:method "intervals" () ("vector" "result_type")

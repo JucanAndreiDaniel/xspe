@@ -12,7 +12,7 @@
     ;; what a comparison with the literal 0 converts it to
     (:class "__zero" (:clause "[cmp.categories.pre]" :key :struct)
       (:ctor ((literal (:ptr "__zero"))) (:consteval t :noexcept t) (progn)))
-    (:class "partial_ordering" (:clause "[partialord]")
+    (:class "partial_ordering" (:clause "[cmp.partialord]")
       (:private
        ;; less -1, equal 0, greater 1, unordered 2
        (:field "value_" :signed-char)
@@ -49,7 +49,7 @@
            (:constexpr t :noexcept t)
                   (ret (if (= (field v "value_") -1) "partial_ordering::greater"
                       (if (= (field v "value_") 1) "partial_ordering::less" v)))))))
-    (:class "weak_ordering" (:clause "[weakord]")
+    (:class "weak_ordering" (:clause "[cmp.weakord]")
       (:private
        ;; less -1, equal 0, greater 1, unordered 2
        (:field "value_" :signed-char)
@@ -86,7 +86,7 @@
        (:friend (:function "operator<=>" ((z "__zero") (v "weak_ordering")) "weak_ordering" (:constexpr t :noexcept t)
                   (ret (if (= (field v "value_") -1) "weak_ordering::greater"
                       (if (= (field v "value_") 1) "weak_ordering::less" v)))))))
-    (:class "strong_ordering" (:clause "[strongord]")
+    (:class "strong_ordering" (:clause "[cmp.strongord]")
       (:private
        ;; less -1, equal 0, greater 1, unordered 2
        (:field "value_" :signed-char)
@@ -195,7 +195,13 @@
       (:method "operator()" ((a (:rref T)) (b (:rref U))) :auto
         (:template ((:type T) (:type U)) :constexpr t :const t
          :requires ("three_way_comparable_with" T U))
-        (ret (op "<=>" (cast (:rref T) a) (cast (:rref U) b))))
+        (if-constexpr (intrinsic :builtin-pointer-comparison (op "<=>" (cast (:rref T) a) (cast (:rref U) b)))
+          (ret (if (intrinsic :pointer-precedes (cast (:rref T) a) (cast (:rref U) b))
+                   "strong_ordering::less"
+                   (if (intrinsic :pointer-precedes (cast (:rref U) b) (cast (:rref T) a))
+                       "strong_ordering::greater"
+                       "strong_ordering::equal")))
+          (ret (op "<=>" (cast (:rref T) a) (cast (:rref U) b)))))
       (:alias "is_transparent" () :void))
     (:object "strong_order" (:clause "[cmp.alg]")
       (:call ((a (:rref E)) (b (:rref F))) :auto

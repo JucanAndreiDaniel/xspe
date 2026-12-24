@@ -2,19 +2,20 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;; Checked against [N4950] ranges.tex (all of [ranges]): names, template parameters, constraints, signatures,
 ;;;; noexcept, constexpr, explicit, nodiscard and clause names of the synopses, and the bodies against Effects and
-;;;; Returns, from one reading; the bodies were not compared again once written, and none was compiled or run.
+;;;; Returns, and the bodies compared again in a second reading; none was compiled or run.
 ;;;; Not read: the iterator adaptors that the views name (counted_iterator, common_iterator, const_iterator), which
 ;;;; are <iterator>'s.
 ;;;; Not written (:refused at the place): the iterators of zip_transform_view and adjacent_transform_view, the
 ;;;; iterator and end of cartesian_product_view, iter_swap of zip and adjacent, iter_move and iter_swap of
-;;;; join_with_view, its converting iterator constructor, chunk_by's find-prev, the template template forms of
-;;;; ranges::to and its closure forms.
+;;;; join_with_view, its converting iterator constructor, the closure forms of ranges::to.
+;;;; As in the draft's exposition, a view calls the private constructors of its iterators and a sentinel reads an
+;;;; iterator's private members: the friendships that C++ needs for this are not declared.
 ;;;; Not said, because the form cannot: std::views as a name for ranges::views; std::get named by a
 ;;;; using-declaration; a member alias that is present only for some arguments (iterator_category is always
 ;;;; declared); a member present only for some arguments (always a member).
 ;;;; Simplified: movable-box and non-propagating-cache are std::optional with the draft's assignments;
 ;;;; views::as_const keeps as_const_view for empty_view, span and ref_view; views::reverse does not unwrap a
-;;;; subrange of reverse_iterators; views::take and drop of a subrange that stores its size rebuild it without.
+;;;; subrange of reverse_iterators.
 
 (in-package :libcxx)
 
@@ -173,7 +174,7 @@
           (ret (make ("std::const_sentinel" (:decltype ("ranges::rend" ("__possibly_const_range" t))))
                      ("ranges::rend" ("__possibly_const_range" t))))))
 
-      ;; ---- [range.prim]: size, ssize, empty, data, cdata ----------------------------------------------------------
+      ;; ---- [range.prim.size] and after: size, ssize, empty, data, cdata ----------------------------------------------------------
       ;; [iterator.concept.winc]: integer-like is taken as the integral types without bool; this library has no
       ;; integer-class type
       (:concept "__integer_like" (:clause "[iterator.concept.winc]" :template ((:type I)))
@@ -597,10 +598,23 @@
       (:class "__to_element" (:clause "[range.utility.conv.to]" :template ((:type C)) :key :struct)
         (:method "operator()" ((elem (:rref E))) :auto (:template ((:type E)) :const t :constexpr t)
           (ret (tcall "ranges::to" (C E) (tcall "std::forward" (E) elem)))))
-      ;; Mandates: C is a cv-unqualified class type; where no way applies the program is ill-formed
+      ;; the iterator that DEDUCE_EXPR asks about
+      (:class "__input_iterator" (:clause "[range.utility.conv.to]" :template ((:type R)) :key :struct)
+        (:alias "iterator_category" () "std::input_iterator_tag")
+        (:alias "value_type" () ("range_value_t" R))
+        (:alias "difference_type" () :ptrdiff)
+        (:alias "pointer" () (:ptr ("std::remove_reference_t" ("range_reference_t" R))))
+        (:alias "reference" () ("range_reference_t" R))
+        (:method "operator*" () "reference" (:const t :unevaluated t))
+        (:method "operator->" () "pointer" (:const t :unevaluated t))
+        (:method "operator++" () (:ref "__input_iterator") (:unevaluated t))
+        (:method "operator++" ((post :int)) "__input_iterator" (:unevaluated t))
+        (:method "operator==" ((other (:ref (:const "__input_iterator")))) :bool (:const t :unevaluated t)))
+      ;; where no way applies the program is ill-formed
       (:function "to" ((r (:rref R)) (args (:pack (:rref Args)))) C
         (:clause "[range.utility.conv.to]" :template ((:type C) (:type R :is "input_range") (:pack Args))
-                 :requires (not ("view" C)) :constexpr t)
+                 :requires (not ("view" C)) :constexpr t
+                 :mandates (and (or (intrinsic :is-class C) (intrinsic :is-union C)) ("same_as" C ("remove_cv_t" C))))
         (if-constexpr (or (not ("input_range" C))
                           ("convertible_to" ("range_reference_t" R) ("range_value_t" C)))
           (if-constexpr ("constructible_from" C R (:pack Args))
@@ -628,16 +642,26 @@
             (declare (type :auto v))
             (ret (tcall "ranges::to" (C (:decltype v)) ("std::move" v)
                         (expand (tcall "std::forward" (Args) args)))))))
-      (:function "to" ((r (:rref R)) (args (:pack (:rref Args)))) :auto
-        (:clause "[range.utility.conv.to]" :template ((:type R :is "input_range") (:pack Args)) :constexpr t
-                 :refused "the form has no template template parameter"))
+(:function "to" ((r (:rref R)) (args (:pack (:rref Args)))) :auto
+        (:clause "[range.utility.conv.to]"
+                 :template ((:template-template C ((:pack Xs))) (:type R :is "input_range") (:pack Args)) :constexpr t)
+        (if-constexpr (requires () (:expr (make C (tcall "std::declval" (R)) (expand (tcall "std::declval" (Args))))))
+          (ret (tcall "ranges::to" ((:decltype (make C (tcall "std::declval" (R)) (expand (tcall "std::declval" (Args)))))) (tcall "std::forward" (R) r)
+                        (expand (tcall "std::forward" (Args) args))))
+          (if-constexpr (requires () (:expr (make C "std::from_range" (tcall "std::declval" (R)) (expand (tcall "std::declval" (Args))))))
+            (ret (tcall "ranges::to" ((:decltype (make C "std::from_range" (tcall "std::declval" (R)) (expand (tcall "std::declval" (Args)))))) (tcall "std::forward" (R) r)
+                        (expand (tcall "std::forward" (Args) args))))
+            (ret (tcall "ranges::to" ((:decltype (make C (tcall "std::declval" (("__input_iterator" R))) (tcall "std::declval" (("__input_iterator" R)))
+                          (expand (tcall "std::declval" (Args)))))) (tcall "std::forward" (R) r)
+                        (expand (tcall "std::forward" (Args) args)))))))
       (:function "to" ((args (:pack (:rref Args)))) :auto
         (:clause "[range.utility.conv.adaptors]" :template ((:type C) (:pack Args))
                  :requires (not ("view" C)) :constexpr t
+                 :mandates (and (or (intrinsic :is-class C) (intrinsic :is-union C)) ("same_as" C ("remove_cv_t" C)))
                  :refused "needs a perfect forwarding call wrapper over to<C>, which the form cannot name as a value"))
       (:function "to" ((args (:pack (:rref Args)))) :auto
-        (:clause "[range.utility.conv.adaptors]" :template ((:pack Args)) :constexpr t
-                 :refused "the form has no template template parameter"))
+        (:clause "[range.utility.conv.adaptors]" :template ((:template-template C ((:pack Xs))) (:pack Args)) :constexpr t
+                 :refused "needs a perfect forwarding call wrapper over to<C>, which the form cannot name as a value"))
 
       ;; ---- [range.adaptor.object], [range.move.wrap], [range.nonprop.cache], [range.adaptor.helpers] ---------------
       ;; a type that derives from range_adaptor_closure<itself> and is no range is a closure object: r | c is c(r),
@@ -692,7 +716,8 @@
          (:method "operator=" ((x (:rref U))) (:ref "__non_propagating_cache") (:template ((:type U)) :constexpr t)
            (mcall this "emplace" (tcall "std::forward" (U) x))
            (ret (deref this)))
-         (:method "__emplace_deref" ((i (:ref (:const I)))) (:ref T) (:template ((:type I)) :constexpr t)
+         (:method "__emplace_deref" ((i (:ref (:const I)))) (:ref T)
+           (:template ((:type I)) :mandates (requires () (:expr (make T (deref i)))) :constexpr t)
            (mcall this "reset")
            (mcall this "emplace" (deref i))
            (ret (deref (deref this))))))
@@ -951,16 +976,13 @@
             :requires (or (and ("same_as" W Bound) ("__advanceable" W))
                           (and ("__integer_like" W) ("__integer_like" Bound)) ("sized_sentinel_for" Bound W)))
            (if-constexpr (and ("__integer_like" W) ("__integer_like" Bound))
-             (let ((u (cast ("make_unsigned_t" ("common_type_t" W Bound)) 0)))
-               (declare (type :auto u))
-               (ret (if (op "<" (@ "value_") 0)
-                        (if (op "<" (@ "bound_") 0)
-                            (cast (:decltype u) (op "-" ("__to_unsigned_like" (op "-" (@ "value_")))
-                                                    ("__to_unsigned_like" (op "-" (@ "bound_")))))
-                            (cast (:decltype u) (op "+" ("__to_unsigned_like" (@ "bound_"))
-                                                    ("__to_unsigned_like" (op "-" (@ "value_"))))))
-                        (cast (:decltype u) (op "-" ("__to_unsigned_like" (@ "bound_"))
-                                                ("__to_unsigned_like" (@ "value_")))))))
+             (ret (if (op "<" (@ "value_") 0)
+                      (if (op "<" (@ "bound_") 0)
+                          (op "-" ("__to_unsigned_like" (op "-" (@ "value_")))
+                              ("__to_unsigned_like" (op "-" (@ "bound_"))))
+                          (op "+" ("__to_unsigned_like" (@ "bound_"))
+                              ("__to_unsigned_like" (op "-" (@ "value_")))))
+                      (op "-" ("__to_unsigned_like" (@ "bound_")) ("__to_unsigned_like" (@ "value_")))))
              (ret ("__to_unsigned_like" (op "-" (@ "bound_") (@ "value_"))))))))
       (:guide "iota_view" ((value W) (bound Bound)) ("iota_view" W Bound)
         (:clause "[range.iota.view]" :template ((:type W) (:type Bound))
@@ -1046,8 +1068,7 @@
            (:template ((:pack TArgs) (:pack BoundArgs))
             :requires (and ("constructible_from" T (:pack TArgs)) ("constructible_from" Bound (:pack BoundArgs)))
             :constexpr t :explicit t)
-           (:init ("value_" "std::in_place"
-                            (expand (tcall "std::forward" (TArgs) ("std::get" value_args))))
+           (:init ("value_" (tcall "std::make_from_tuple" (T) ("std::move" value_args)))
                   ("bound_" (tcall "std::make_from_tuple" (Bound) ("std::move" bound_args)))))
          (:method "begin" () "iterator" (:const t :constexpr t)
            (ret (make "iterator" ("std::addressof" (deref (@ "value_"))))))
@@ -1491,11 +1512,16 @@
               (:init ("end_" ("std::move" (field s "end_")))))
             (:method "base" () ("sentinel_t" "Base") (:const t :constexpr t) (ret (@ "end_")))
             (:friend (:function "operator=="
-                         ((y (:ref (:const ("counted_iterator" ("iterator_t" ("__maybe_const" OtherConst V)))))
-                          )
+                         ((y (:ref (:const ("counted_iterator" ("iterator_t" "Base")))))
                           (x (:ref (:const "sentinel"))))
                          :bool
-                       (:template ((:value OtherConst :bool)) :constexpr t
+                       (:constexpr t)
+                       (ret (or (op "==" (mcall y "count") 0) (op "==" (mcall y "base") (field x "end_"))))))
+            (:friend (:function "operator=="
+                         ((y (:ref (:const ("counted_iterator" ("iterator_t" ("__maybe_const" OtherConst V))))))
+                          (x (:ref (:const "sentinel"))))
+                         :bool
+                       (:template ((:value OtherConst :bool :default (not Const))) :constexpr t
                         :requires ("sentinel_for" ("sentinel_t" "Base") ("iterator_t" ("__maybe_const" OtherConst V))))
                        (ret (or (op "==" (mcall y "count") 0) (op "==" (mcall y "base") (field x "end_"))))))))
          (:ctor () (:requires ("default_initializable" V) :defaulted t))
@@ -1596,7 +1622,7 @@
                          ((x (:ref (:const ("iterator_t" ("__maybe_const" OtherConst V)))))
                           (y (:ref (:const "sentinel"))))
                          :bool
-                       (:template ((:value OtherConst :bool)) :constexpr t
+                       (:template ((:value OtherConst :bool :default (not Const))) :constexpr t
                         :requires ("sentinel_for" ("sentinel_t" "Base") ("iterator_t" ("__maybe_const" OtherConst V))))
                        (ret (or (op "==" (field y "end_") x)
                                 (not (op "invoke" (deref (field y "pred_")) (deref x)))))))))
@@ -1719,7 +1745,7 @@
          (:method "base" () V (:const t :ref :lvalue :constexpr t :requires ("copy_constructible" V))
            (ret (@ "base_")))
          (:method "base" () V (:ref :rvalue :constexpr t) (ret ("std::move" (@ "base_"))))
-         (:method "begin" () :auto (:constexpr t :requires (not ("__simple_view" V)))
+         (:method "begin" () :auto (:constexpr t)
            (if-constexpr (and ("random_access_range" V) ("sized_range" V))
              (ret ("ranges::begin" (@ "base_")))
              (ret (make ("std::common_iterator" ("iterator_t" V) ("sentinel_t" V)) ("ranges::begin" (@ "base_"))))))
@@ -1728,7 +1754,7 @@
              (ret ("ranges::begin" (@ "base_")))
              (ret (make ("std::common_iterator" ("iterator_t" (:const V)) ("sentinel_t" (:const V)))
                         ("ranges::begin" (@ "base_"))))))
-         (:method "end" () :auto (:constexpr t :requires (not ("__simple_view" V)))
+         (:method "end" () :auto (:constexpr t)
            (if-constexpr (and ("random_access_range" V) ("sized_range" V))
              (ret (op "+" ("ranges::begin" (@ "base_")) ("ranges::distance" (@ "base_"))))
              (ret (make ("std::common_iterator" ("iterator_t" V) ("sentinel_t" V)) ("ranges::end" (@ "base_"))))))
@@ -1837,6 +1863,10 @@
               (if-constexpr ("forward_range" "Base")
                 (ret (@ "outer_"))
                 (ret (deref (field (deref (@ "parent_")) "outer_")))))
+            (:method "__outer" () (:ref (:const "OuterIter")) (:const t :constexpr t)
+              (if-constexpr ("forward_range" "Base")
+                (ret (@ "outer_"))
+                (ret (deref (field (deref (@ "parent_")) "outer_")))))
             (:method "__satisfy" () :void (:constexpr t)
               (loop while (op "!=" (mcall this "__outer") ("ranges::end" (field (deref (@ "parent_")) "base_")))
                     do (if-constexpr ("is_reference_v" ("range_reference_t" "Base"))
@@ -1935,7 +1965,7 @@
                 (ret tmp)))
             (:friend (:function "operator==" ((x (:ref (:const "iterator"))) (y (:ref (:const "iterator")))) :bool
                        (:constexpr t :requires (and ("is_reference_v" ("range_reference_t" "Base"))
-                                                    ("equality_comparable" "OuterIter")
+                                                    ("forward_range" "Base")
                                                     ("equality_comparable" "InnerIter")))
                        (ret (and (op "==" (field x "outer_") (field y "outer_"))
                                  (op "==" (field x "inner_") (field y "inner_"))))))
@@ -2034,6 +2064,10 @@
               (if-constexpr ("forward_range" "Base")
                 (ret (@ "outer_it_"))
                 (ret (deref (field (deref (@ "parent_")) "outer_it_")))))
+            (:method "__outer" () (:ref (:const "OuterIter")) (:const t :constexpr t)
+              (if-constexpr ("forward_range" "Base")
+                (ret (@ "outer_it_"))
+                (ret (deref (field (deref (@ "parent_")) "outer_it_")))))
             (:method "__update_inner" () :auto (:constexpr t)
               (if-constexpr ("is_reference_v" "InnerBase")
                 (ret ("std::addressof" ("__as_lvalue" (deref (mcall this "__outer")))))
@@ -2048,7 +2082,7 @@
               (loop while t
                     do (if (op "==" (mcall (@ "inner_it_") "index") 0)
                            (progn
-                            (unless (op "==" ("std::get" (@ "inner_it_"))
+                            (unless (op "==" (tcall "std::get" (0) (@ "inner_it_"))
                                         ("ranges::end" (field (deref (@ "parent_")) "pattern_")))
                               (ret))
                             (op "=" (@ "inner_it_")
@@ -2111,8 +2145,14 @@
                           ("ranges::begin" (deref (mcall this "__update_inner")))))
                 (mcall this "__satisfy")))
             (:ctor ((i ("iterator" (not Const))))
-              (:constexpr t :requires Const :refused "the variant's alternative must be rebuilt by index"))
-            (:method "operator*" () :decltype-auto (:const t :constexpr t)
+              (:constexpr t
+               :requires (and Const ("convertible_to" ("iterator_t" V) "OuterIter")
+                              ("convertible_to" ("iterator_t" "InnerRng") "InnerIter")
+                              ("convertible_to" ("iterator_t" Pattern) "PatternIter"))
+               :refused "the variant's alternative must be rebuilt by index"))
+            (:method "operator*" ()
+                ("common_reference_t" ("iter_reference_t" "InnerIter") ("iter_reference_t" "PatternIter"))
+              (:const t :constexpr t)
               (if (op "==" (mcall (@ "inner_it_") "index") 0)
                   (ret (deref (tcall "std::get" (0) (@ "inner_it_"))))
                   (ret (deref (tcall "std::get" (1) (@ "inner_it_"))))))
@@ -2167,7 +2207,7 @@
                 (op "--" (deref this))
                 (ret tmp)))
             (:friend (:function "operator==" ((x (:ref (:const "iterator"))) (y (:ref (:const "iterator")))) :bool
-                       (:constexpr t :requires (and ("is_reference_v" "InnerBase") ("equality_comparable" "OuterIter")
+                       (:constexpr t :requires (and ("is_reference_v" "InnerBase") ("forward_range" "Base")
                                                     ("equality_comparable" "InnerIter")))
                        (ret (and (op "==" (field x "outer_it_") (field y "outer_it_"))
                                  (op "==" (field x "inner_it_") (field y "inner_it_"))))))
@@ -2266,6 +2306,10 @@
             (:method "__current" () (:ref ("iterator_t" "Base")) (:constexpr t)
               (if-constexpr ("forward_range" V)
                 (ret (@ "current_"))
+                (ret (deref (field (deref (@ "parent_")) "current_")))))
+            (:method "__current" () (:ref (:const ("iterator_t" "Base"))) (:const t :constexpr t)
+              (if-constexpr ("forward_range" V)
+                (ret (@ "current_"))
                 (ret (deref (field (deref (@ "parent_")) "current_"))))))
            (:public
             (:alias "iterator_concept" ()
@@ -2275,9 +2319,10 @@
             (:class "value_type" (:clause "[range.lazy.split.outer.value]"
                                   :bases ((:public ("view_interface" "value_type"))))
               (:private
-               (:field "i_" "outer-iterator")
-               (:ctor ((i "outer-iterator")) (:constexpr t :explicit t) (:init ("i_" ("std::move" i)))))
+               (:field "i_" "outer-iterator"))
               (:public
+               (:ctor () (:defaulted t))
+               (:ctor ((i "outer-iterator")) (:constexpr t :explicit t) (:init ("i_" ("std::move" i))))
                (:method "begin" () ("inner-iterator" Const) (:const t :constexpr t)
                  (ret (make ("inner-iterator" Const) (@ "i_"))))
                (:method "end" () "default_sentinel_t" (:const t :constexpr t :noexcept t) (ret "default_sentinel"))))
@@ -2384,21 +2429,22 @@
                        (let ((pattern (make "subrange" (field (deref (field (field x "i_") "parent_")) "pattern_")))
                              (end ("ranges::end" (field (deref (field (field x "i_") "parent_")) "base_"))))
                          (declare (type :auto pattern end))
-                         (let ((cur (mcall (field x "i_") "__current"))
-                               (pcur (mcall pattern "begin")) (pend (mcall pattern "end")))
-                           (declare (type :auto cur pcur pend))
+                         (let ((pcur (mcall pattern "begin")) (pend (mcall pattern "end")))
+                           (declare (type :auto pcur pend))
                            (if-constexpr ("__tiny_range" Pattern)
-                             (progn
-                              (when (op "==" cur end) (ret t))
-                              (when (op "==" pcur pend) (ret (field x "incremented_")))
-                              (ret (op "==" (deref cur) (deref pcur))))
-                             (progn
-                              (when (op "==" cur end) (ret t))
-                              (when (op "==" pcur pend) (ret (field x "incremented_")))
-                              (loop while t
-                                    do (when (op "!=" (deref cur) (deref pcur)) (ret nil))
-                                       (when (op "==" (op "++" pcur) pend) (ret t))
-                                       (when (op "==" (op "++" cur) end) (ret nil))))))))))
+                             (let ((cur (mcall (field x "i_") "__current")))
+                               (declare (type (:ref (:const :auto)) cur))
+                               (when (op "==" cur end) (ret t))
+                               (when (op "==" pcur pend) (ret (field x "incremented_")))
+                               (ret (op "==" (deref cur) (deref pcur))))
+                             (let ((cur (mcall (field x "i_") "__current")))
+                               (declare (type :auto cur))
+                               (when (op "==" cur end) (ret t))
+                               (when (op "==" pcur pend) (ret (field x "incremented_")))
+                               (loop while t
+                                     do (when (op "!=" (deref cur) (deref pcur)) (ret nil))
+                                        (when (op "==" (op "++" pcur) pend) (ret t))
+                                        (when (op "==" (op "++" cur) end) (ret nil))))))))))
             (:friend (:function "iter_move" ((i (:ref (:const "inner-iterator")))) :decltype-auto
                        (:constexpr t :noexcept (noexcept-p ("ranges::iter_move" (mcall (field i "i_") "__current"))))
                        (ret ("ranges::iter_move" (mcall (field i "i_") "__current")))))
@@ -2814,7 +2860,7 @@
                         :requires ("sized_sentinel_for" ("sentinel_t" "Base")
                                                         ("iterator_t" ("__maybe_const" OtherConst V))))
                        (ret (op "-" (field x "end_") (field y "current_")))))))
-         (:ctor () (:requires ("default_initializable" V) :defaulted t))
+         (:ctor () (:requires ("default_initializable" V) :constexpr t :defaulted t))
          (:ctor ((base V)) (:constexpr t :explicit t) (:init ("base_" ("std::move" base))))
          (:method "begin" () :auto (:constexpr t :requires (not ("__simple_view" V)))
            (ret (make ("iterator" nil) ("ranges::begin" (@ "base_")) 0)))
@@ -2944,7 +2990,11 @@
                                    (make ("index_sequence_for" (:pack Views)))))))
             (:friend (:function "iter_move" ((i (:ref (:const "iterator")))) :auto
                        (:constexpr t :noexcept
-                         (noexcept-p ("__tuple_transform" "ranges::iter_move" (field i "current_"))))
+                         (and (fold "&&" (noexcept-p ("ranges::iter_move"
+                                                      (tcall "std::declval"
+                                                        ((:ref (:const ("iterator_t" ("__maybe_const" Const Views)))))))))
+                              (fold "&&" ("is_nothrow_move_constructible_v"
+                                          ("range_rvalue_reference_t" ("__maybe_const" Const Views))))))
                        (ret ("__tuple_transform" "ranges::iter_move" (field i "current_")))))
             (:friend (:function "iter_swap" ((l (:ref (:const "iterator"))) (r (:ref (:const "iterator")))) :void
                        (:constexpr t
@@ -2964,12 +3014,16 @@
             (:friend (:function "operator=="
                        ((x (:ref (:const ("iterator" OtherConst)))) (y (:ref (:const "sentinel"))))
                          :bool
-                       (:template ((:value OtherConst :bool)) :constexpr t)
+                       (:template ((:value OtherConst :bool)) :constexpr t
+                        :requires (fold "&&" ("sentinel_for" ("sentinel_t" ("__maybe_const" Const Views))
+                                                             ("iterator_t" ("__maybe_const" OtherConst Views)))))
                        (ret ("__any_equal" (field x "current_") (field y "end_")
                                            (make ("index_sequence_for" (:pack Views)))))))
             (:friend (:function "operator-" ((x (:ref (:const ("iterator" OtherConst)))) (y (:ref (:const "sentinel"))))
                          ("common_type_t" (:pack ("range_difference_t" ("__maybe_const" OtherConst Views))))
-                       (:template ((:value OtherConst :bool)) :constexpr t)
+                       (:template ((:value OtherConst :bool)) :constexpr t
+                        :requires (fold "&&" ("sized_sentinel_for" ("sentinel_t" ("__maybe_const" Const Views))
+                                                                   ("iterator_t" ("__maybe_const" OtherConst Views)))))
                        (ret ("__nearest_difference"
                                    (make
                                      ("common_type_t"
@@ -2978,7 +3032,9 @@
                                    (make ("index_sequence_for" (:pack Views)))))))
             (:friend (:function "operator-" ((y (:ref (:const "sentinel"))) (x (:ref (:const ("iterator" OtherConst)))))
                          ("common_type_t" (:pack ("range_difference_t" ("__maybe_const" OtherConst Views))))
-                       (:template ((:value OtherConst :bool)) :constexpr t)
+                       (:template ((:value OtherConst :bool)) :constexpr t
+                        :requires (fold "&&" ("sized_sentinel_for" ("sentinel_t" ("__maybe_const" Const Views))
+                                                                   ("iterator_t" ("__maybe_const" OtherConst Views)))))
                        (ret (op "-" (op "-" x y)))))))
          (:ctor () (:defaulted t))
          (:ctor ((views (:pack Views))) (:constexpr t :explicit t)
@@ -3037,13 +3093,17 @@
            (:init ("fun_" "std::in_place" ("std::move" fun)) ("zip_" (expand ("std::move" views)))))
          (:method "begin" () :auto (:constexpr t)
            (ret (make ("iterator" nil) (deref this) (mcall (@ "zip_") "begin"))))
-         (:method "begin" () :auto (:const t :constexpr t :requires ("range" (:const ("zip_view" (:pack Views)))))
+         (:method "begin" () :auto
+           (:const t :constexpr t :requires (and ("range" (:const ("zip_view" (:pack Views))))
+                                                 ("regular_invocable" (:ref (:const F)) (:pack ("range_reference_t" (:const Views))))))
            (ret (make ("iterator" t) (deref this) (mcall (@ "zip_") "begin"))))
          (:method "end" () :auto (:constexpr t)
            (if-constexpr ("common_range" ("zip_view" (:pack Views)))
              (ret (make ("iterator" nil) (deref this) (mcall (@ "zip_") "end")))
              (ret (make ("sentinel" nil) (mcall (@ "zip_") "end")))))
-         (:method "end" () :auto (:const t :constexpr t :requires ("range" (:const ("zip_view" (:pack Views)))))
+         (:method "end" () :auto
+           (:const t :constexpr t :requires (and ("range" (:const ("zip_view" (:pack Views))))
+                                                 ("regular_invocable" (:ref (:const F)) (:pack ("range_reference_t" (:const Views))))))
            (if-constexpr ("common_range" (:const ("zip_view" (:pack Views))))
              (ret (make ("iterator" t) (deref this) (mcall (@ "zip_") "end")))
              (ret (make ("sentinel" t) (mcall (@ "zip_") "end")))))
@@ -3056,6 +3116,20 @@
         (:clause "[range.zip.transform.view]" :template ((:type F) (:pack Rs))))
 
       ;; ---- [range.adjacent], [range.adjacent.transform] ------------------------------------------------------------
+      ;; REPEAT(T, N) of [range.adjacent.view]: T once for each index of 0 to N - 1
+      (:alias "__repeated" (:clause "[range.adjacent.view]" :template ((:type T) (:value I :size))) T)
+      (:class "__repeat_tuple" (:clause "[range.adjacent.view]" :template ((:type T) (:type Seq)) :key :struct))
+      (:class "__repeat_tuple"
+        (:clause "[range.adjacent.view]" :template ((:type T) (:value-pack Ix :size))
+         :specializes (T ("index_sequence" (expand Ix))) :key :struct)
+        (:alias "type" () ("std::tuple" (:pack ("__repeated" T Ix)))))
+      (:variable "__repeat_invocable" :bool
+        (:clause "[range.adjacent.transform.view]" :template ((:type F) (:type R) (:type Seq)) :constexpr t) nil)
+      (:variable "__repeat_invocable" :bool
+        (:clause "[range.adjacent.transform.view]" :template ((:type F) (:type R) (:value-pack Ix :size))
+         :specializes (F R ("index_sequence" (expand Ix))) :constexpr t)
+        (and ("regular_invocable" F (:pack ("__repeated" R Ix)))
+             ("__can_reference" ("invoke_result_t" F (:pack ("__repeated" R Ix))))))
       (:class "__as_sentinel" (:clause "[range.adjacent.iterator]" :key :struct))
       (:class "adjacent_view"
         (:clause "[range.adjacent.view]" :template ((:type V :is "forward_range") (:value N :size))
@@ -3102,10 +3176,12 @@
               ("conditional_t" ("random_access_range" "Base") "random_access_iterator_tag"
                 ("conditional_t" ("bidirectional_range" "Base") "bidirectional_iterator_tag" "forward_iterator_tag")))
             (:alias "difference_type" () ("range_difference_t" "Base"))
+            (:alias "value_type" ()
+              (:dep ("__repeat_tuple" ("range_value_t" "Base") ("make_index_sequence" N)) "type"))
             (:ctor () (:defaulted t))
             (:ctor ((i ("iterator" (not Const))))
               (:constexpr t :requires (and Const ("convertible_to" ("iterator_t" V) ("iterator_t" "Base"))))
-              (:init ("current_" (field i "current_"))))
+              (:init ("current_" ("std::move" (field i "current_")))))
             (:method "operator*" () :auto (:const t :constexpr t)
               (ret ("__tuple_transform" (make "__deref_fn") (@ "current_"))))
             (:method "operator++" () (:ref "iterator") (:constexpr t)
@@ -3167,11 +3243,19 @@
                        (ret (op "-" (mcall (field x "current_") "back") (mcall (field y "current_") "back")))))
             (:friend (:function "iter_move" ((i (:ref (:const "iterator")))) :auto
                        (:constexpr t :noexcept
-                         (noexcept-p ("__tuple_transform" "ranges::iter_move" (field i "current_"))))
+                         (and (noexcept-p ("ranges::iter_move"
+                                           (tcall "std::declval" ((:ref (:const ("iterator_t" "Base")))))))
+                              ("is_nothrow_move_constructible_v" ("range_rvalue_reference_t" "Base"))))
                        (ret ("__tuple_transform" "ranges::iter_move" (field i "current_")))))
             (:friend (:function "iter_swap" ((l (:ref (:const "iterator"))) (r (:ref (:const "iterator")))) :void
                        (:constexpr t :requires ("indirectly_swappable" ("iterator_t" "Base"))
-                        :refused "noexcept is a conjunction over the N indices, which the form cannot write")))))
+                        :noexcept (noexcept-p ("ranges::iter_swap" (tcall "std::declval" (("iterator_t" "Base")))
+                                                                   (tcall "std::declval" (("iterator_t" "Base"))))))
+                       (let ((i (cast :size 0)))
+                         (declare (type :size i))
+                         (loop while (< i N)
+                               do ("ranges::iter_swap" (op "[]" (field l "current_") i) (op "[]" (field r "current_") i))
+                                  (setq i (+ i 1))))))))
          (:class "sentinel" (:clause "[range.adjacent.sentinel]" :template ((:value Const :bool)))
            (:private
             (:alias "Base" () ("__maybe_const" Const V))
@@ -3220,15 +3304,19 @@
                         ("ranges::end" (@ "base_"))))
              (ret (make ("sentinel" t) ("ranges::end" (@ "base_"))))))
          (:method "size" () :auto (:constexpr t :requires ("sized_range" V))
-           (let ((sz ("ranges::size" (@ "base_"))))
-             (declare (type :auto sz))
-             (op "-=" sz ("ranges::min" sz (cast (:decltype sz) (- N 1))))
-             (ret sz)))
+           (let ((st ("ranges::size" (@ "base_"))))
+             (declare (type :auto st))
+             (let ((sz (cast ("common_type_t" (:decltype st) :size) st)))
+               (declare (type :auto sz))
+               (op "-=" sz ("ranges::min" sz (cast (:decltype sz) (- N 1))))
+               (ret (cast (:decltype st) sz)))))
          (:method "size" () :auto (:const t :constexpr t :requires ("sized_range" (:const V)))
-           (let ((sz ("ranges::size" (@ "base_"))))
-             (declare (type :auto sz))
-             (op "-=" sz ("ranges::min" sz (cast (:decltype sz) (- N 1))))
-             (ret sz)))))
+           (let ((st ("ranges::size" (@ "base_"))))
+             (declare (type :auto st))
+             (let ((sz (cast ("common_type_t" (:decltype st) :size) st)))
+               (declare (type :auto sz))
+               (op "-=" sz ("ranges::min" sz (cast (:decltype sz) (- N 1))))
+               (ret (cast (:decltype st) sz)))))))
       (:variable "enable_borrowed_range" :bool
         (:clause "[range.adjacent.view]" :template ((:type V) (:value N :size)) :specializes (("adjacent_view" V N))
                  :inline t :constexpr t)
@@ -3236,7 +3324,8 @@
       (:class "adjacent_transform_view"
         (:clause "[range.adjacent.transform.view]"
          :template ((:type V :is "forward_range") (:type F :is "move_constructible") (:value N :size))
-         :requires (and ("view" V) (> N 0) ("is_object_v" F))
+         :requires (and ("view" V) (> N 0) ("is_object_v" F)
+                        ("__repeat_invocable" (:ref F) ("range_reference_t" V) ("make_index_sequence" N)))
          :bases ((:public ("view_interface" ("adjacent_transform_view" V F N)))))
         (:private
          (:field "fun_" ("__movable_box" F))
@@ -3254,13 +3343,17 @@
          (:method "base" () V (:ref :rvalue :constexpr t) (ret (mcall ("std::move" (@ "inner_")) "base")))
          (:method "begin" () :auto (:constexpr t)
            (ret (make ("iterator" nil) (deref this) (mcall (@ "inner_") "begin"))))
-         (:method "begin" () :auto (:const t :constexpr t :requires ("range" (:const ("adjacent_view" V N))))
+         (:method "begin" () :auto
+           (:const t :constexpr t :requires (and ("range" (:const ("adjacent_view" V N)))
+                                                 ("__repeat_invocable" (:ref (:const F)) ("range_reference_t" (:const V)) ("make_index_sequence" N))))
            (ret (make ("iterator" t) (deref this) (mcall (@ "inner_") "begin"))))
          (:method "end" () :auto (:constexpr t)
            (if-constexpr ("common_range" ("adjacent_view" V N))
              (ret (make ("iterator" nil) (deref this) (mcall (@ "inner_") "end")))
              (ret (make ("sentinel" nil) (mcall (@ "inner_") "end")))))
-         (:method "end" () :auto (:const t :constexpr t :requires ("range" (:const ("adjacent_view" V N))))
+         (:method "end" () :auto
+           (:const t :constexpr t :requires (and ("range" (:const ("adjacent_view" V N)))
+                                                 ("__repeat_invocable" (:ref (:const F)) ("range_reference_t" (:const V)) ("make_index_sequence" N))))
            (if-constexpr ("common_range" (:const ("adjacent_view" V N)))
              (ret (make ("iterator" t) (deref this) (mcall (@ "inner_") "end")))
              (ret (make ("sentinel" t) (mcall (@ "inner_") "end")))))
@@ -3295,7 +3388,7 @@
               (:init ("parent_" ("std::addressof" parent))))
             (:ctor ((other (:rref "inner-iterator"))) (:defaulted t))
             (:method "operator=" ((other (:rref "inner-iterator"))) (:ref "inner-iterator") (:defaulted t))
-            (:method "base" () (:ref (:const ("iterator_t" V))) (:const t :constexpr t)
+            (:method "base" () (:ref (:const ("iterator_t" V))) (:const t :ref :lvalue :constexpr t)
               (ret (deref (field (deref (@ "parent_")) "current_"))))
             (:method "operator*" () ("range_reference_t" V) (:const t :constexpr t)
               (ret (deref (deref (field (deref (@ "parent_")) "current_")))))
@@ -3747,8 +3840,15 @@
                                                          ("std::not_fn" ("std::ref" (deref (@ "pred_")))))
                                 1 ("ranges::end" (@ "base_")))))
          (:method "__find_prev" ((current ("iterator_t" V))) ("iterator_t" V)
-           (:constexpr t :requires ("bidirectional_range" V)
-            :refused "a search over reverse views with a lambda that swaps the predicate's arguments")))
+           (:constexpr t :requires ("bidirectional_range" V))
+           (let ((i ("ranges::prev" current)))
+             (declare (type :auto i))
+             (loop while (op "!=" i ("ranges::begin" (@ "base_")))
+                   do (let ((p ("ranges::prev" i)))
+                        (declare (type :auto p))
+                        (unless (op "invoke" (deref (@ "pred_")) (deref p) (deref i)) (ret i))
+                        (op "=" i p)))
+             (ret i))))
         (:public
          (:class "iterator" (:clause "[range.chunk.by.iter]")
            (:private
@@ -3990,7 +4090,7 @@
         (:public
          (:class "iterator" (:clause "[range.cartesian.iterator]" :template ((:value Const :bool))
                               :refused "next, prev and distance-from recurse on an index over the tuple"))
-         (:ctor () (:defaulted t))
+         (:ctor () (:constexpr t :defaulted t))
          (:ctor ((first_base First) (bases (:pack Vs))) (:constexpr t :explicit t)
            (:init ("bases_" ("std::move" first_base) (expand ("std::move" bases)))))
          (:method "begin" () ("iterator" nil)
@@ -4036,6 +4136,20 @@
       (:variable "__is_window" :bool
         (:clause "[range.adaptors]" :template ((:type I) (:type S) (:value K "subrange_kind"))
                  :specializes (("subrange" I S K)) :constexpr t) t)
+      (:variable "__is_span" :bool (:clause "[range.adaptors]" :template ((:type T)) :constexpr t) nil)
+      (:variable "__is_span" :bool
+        (:clause "[range.adaptors]" :template ((:type X) (:value E :size)) :specializes (("std::span" X E))
+                 :constexpr t) t)
+      (:variable "__is_subrange" :bool (:clause "[range.adaptors]" :template ((:type T)) :constexpr t) nil)
+      (:variable "__is_subrange" :bool
+        (:clause "[range.adaptors]" :template ((:type I) (:type S) (:value K "subrange_kind"))
+                 :specializes (("subrange" I S K)) :constexpr t) t)
+      ;; subrange's StoreSize: a sized one whose size the sentinel cannot give
+      (:variable "__stores_size" :bool (:clause "[range.adaptors]" :template ((:type T)) :constexpr t) nil)
+      (:variable "__stores_size" :bool
+        (:clause "[range.adaptors]" :template ((:type I) (:type S) (:value K "subrange_kind"))
+                 :specializes (("subrange" I S K)) :constexpr t)
+        (and (op "==" K "subrange_kind::sized") (not ("sized_sentinel_for" S I))))
       (:variable "__is_iota_view" :bool (:clause "[range.adaptors]" :template ((:type T)) :constexpr t) nil)
       (:variable "__is_iota_view" :bool
         (:clause "[range.adaptors]" :template ((:type W) (:type B)) :specializes (("iota_view" W B)) :constexpr t) t)
@@ -4076,8 +4190,7 @@
             (ret (make ("iota_view" ("decay_t" E)) (tcall "std::forward" (E) e))))
           (:call ((e (:rref E)) (f (:rref F))) :auto
             (:template ((:type E) (:type F)) :constexpr t)
-            (ret (make ("iota_view" ("decay_t" E) ("decay_t" F))
-                       (tcall "std::forward" (E) e) (tcall "std::forward" (F) f)))))
+            (ret (make "iota_view" (tcall "std::forward" (E) e) (tcall "std::forward" (F) f)))))
         (:object "repeat" (:clause "[range.repeat.overview]")
           (:call ((e (:rref E))) :auto
             (:template ((:type E)) :constexpr t)
@@ -4124,7 +4237,26 @@
           (:call ((e (:rref E)) (f (:rref F))) :auto
             (:template ((:type E :is "range") (:type F)) :constexpr t
            :requires (and ("convertible_to" F ("range_difference_t" E)) ("__is_window" ("remove_cvref_t" E))
-                       ("random_access_range" ("remove_cvref_t" E)) ("sized_range" ("remove_cvref_t" E))))
+                       ("random_access_range" ("remove_cvref_t" E)) ("sized_range" ("remove_cvref_t" E))
+                       ("__is_span" ("remove_cvref_t" E))))
+            (let ((n ("ranges::min" ("ranges::distance" e)
+                       (cast ("range_difference_t" E) (tcall "std::forward" (F) f)))))
+              (declare (type :auto n))
+              (ret (make ("std::span" (:dep ("remove_cvref_t" E) "element_type")) ("ranges::begin" e) (op "+" ("ranges::begin" e) n)))))
+          (:call ((e (:rref E)) (f (:rref F))) :auto
+            (:template ((:type E :is "range") (:type F)) :constexpr t
+           :requires (and ("convertible_to" F ("range_difference_t" E)) ("__is_window" ("remove_cvref_t" E))
+                       ("random_access_range" ("remove_cvref_t" E)) ("sized_range" ("remove_cvref_t" E))
+                       ("__is_subrange" ("remove_cvref_t" E))))
+            (let ((n ("ranges::min" ("ranges::distance" e)
+                       (cast ("range_difference_t" E) (tcall "std::forward" (F) f)))))
+              (declare (type :auto n))
+              (ret (make ("subrange" ("iterator_t" ("remove_cvref_t" E))) ("ranges::begin" e) (op "+" ("ranges::begin" e) n)))))
+          (:call ((e (:rref E)) (f (:rref F))) :auto
+            (:template ((:type E :is "range") (:type F)) :constexpr t
+           :requires (and ("convertible_to" F ("range_difference_t" E)) ("__is_window" ("remove_cvref_t" E))
+                       ("random_access_range" ("remove_cvref_t" E)) ("sized_range" ("remove_cvref_t" E))
+                       (not ("__is_span" ("remove_cvref_t" E))) (not ("__is_subrange" ("remove_cvref_t" E)))))
             (let ((n ("ranges::min" ("ranges::distance" e)
                        (cast ("range_difference_t" E) (tcall "std::forward" (F) f)))))
               (declare (type :auto n))
@@ -4164,11 +4296,29 @@
             (progn (cast :void f) (ret ("std::__decay_copy" (tcall "std::forward" (E) e)))))
           (:call ((e (:rref E)) (f (:rref F))) :auto
             (:template ((:type E :is "range") (:type F)) :constexpr t
+           :requires (and ("convertible_to" F ("range_difference_t" E)) ("__is_span" ("remove_cvref_t" E))
+                       ("random_access_range" ("remove_cvref_t" E)) ("sized_range" ("remove_cvref_t" E))))
+            (let ((n ("ranges::min" ("ranges::distance" e)
+                       (cast ("range_difference_t" E) (tcall "std::forward" (F) f)))))
+              (declare (type :auto n))
+              (ret (make ("std::span" (:dep ("remove_cvref_t" E) "element_type")) (op "+" ("ranges::begin" e) n) ("ranges::end" e)))))
+          (:call ((e (:rref E)) (f (:rref F))) :auto
+            (:template ((:type E :is "range") (:type F)) :constexpr t
+           :requires (and ("convertible_to" F ("range_difference_t" E)) ("__is_window" ("remove_cvref_t" E))
+                       ("random_access_range" ("remove_cvref_t" E)) ("sized_range" ("remove_cvref_t" E))
+                       ("__stores_size" ("remove_cvref_t" E))))
+            (let ((n ("ranges::min" ("ranges::distance" e)
+                       (cast ("range_difference_t" E) (tcall "std::forward" (F) f)))))
+              (declare (type :auto n))
+              (ret (make ("remove_cvref_t" E) (op "+" ("ranges::begin" e) n) ("ranges::end" e)
+                     ("__to_unsigned_like" (op "-" ("ranges::distance" e) n))))))
+          (:call ((e (:rref E)) (f (:rref F))) :auto
+            (:template ((:type E :is "range") (:type F)) :constexpr t
            :requires (and ("convertible_to" F ("range_difference_t" E))
-                       (or (and ("__is_window" ("remove_cvref_t" E)) ("random_access_range" ("remove_cvref_t" E))
-                             ("sized_range" ("remove_cvref_t" E)))
-                              (and ("__is_iota_view" ("remove_cvref_t" E))
-                                ("random_access_range" ("remove_cvref_t" E)) ("sized_range" ("remove_cvref_t" E))))))
+                       (or (and ("__is_window" ("remove_cvref_t" E)) (not ("__is_span" ("remove_cvref_t" E)))
+                             (not ("__stores_size" ("remove_cvref_t" E))))
+                          ("__is_iota_view" ("remove_cvref_t" E)))
+                       ("random_access_range" ("remove_cvref_t" E)) ("sized_range" ("remove_cvref_t" E))))
             (let ((n ("ranges::min" ("ranges::distance" e)
                        (cast ("range_difference_t" E) (tcall "std::forward" (F) f)))))
               (declare (type :auto n))
@@ -4281,7 +4431,10 @@
                        (tcall "std::forward" (F) f) (expand (tcall "std::forward" (Rs) rs)))))
           (:call ((f (:rref F))) :auto
             (:template ((:type F)) :constexpr t
-             :refused "the empty view of what the call of F decays to")))
+             :requires (and ("move_constructible" ("decay_t" F)) ("regular_invocable" (:ref ("decay_t" F)))
+                            ("is_object_v" ("decay_t" ("invoke_result_t" (:ref ("decay_t" F)))))))
+            (progn (cast :void f)
+                   (ret (make ("empty_view" ("decay_t" ("invoke_result_t" (:ref ("decay_t" F))))))))))
         (:object "adjacent" (:clause "[range.adjacent.overview]" :template ((:value N :size)) :adaptor t)
           (:call ((e (:rref E))) :auto
             (:template ((:type E)) :constexpr t
@@ -4300,8 +4453,8 @@
             (ret (make ("adjacent_transform_view" ("all_t" E) ("decay_t" F) N)
                        (tcall "std::forward" (E) e) (tcall "std::forward" (F) f))))
           (:call ((e (:rref E)) (f (:rref F))) :auto
-            (:template ((:type E) (:type F)) :constexpr t :requires (= N 0)
-             :refused "zip_transform of F alone")))
+            (:template ((:type E) (:type F)) :constexpr t :requires (= N 0))
+            (progn (cast :void e) (ret ("views::zip_transform" (tcall "std::forward" (F) f))))))
         (:variable "pairwise_transform" :auto
           (:clause "[range.adjacent.transform.overview]" :inline t :constexpr t) ("adjacent_transform" 2))
         (:object "chunk" (:clause "[range.chunk.overview]" :adaptor t)

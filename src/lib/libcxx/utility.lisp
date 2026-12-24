@@ -58,10 +58,9 @@
     (:function "forward" ((x (:ref ("remove_reference_t" T)))) (:rref T)
       (:clause "[forward]" :template ((:type T)) :constexpr t :noexcept t)
       (ret (cast (:rref T) x)))
-    ;; the draft's "Mandates" has no word in the form: a constraint stands in for it
     (:function "forward" ((x (:rref ("remove_reference_t" T)))) (:rref T)
       (:clause "[forward]" :template ((:type T)) :constexpr t :noexcept t
-       :requires (not ("is_lvalue_reference_v" T)))
+       :mandates (not ("is_lvalue_reference_v" T)))
       (ret (cast (:rref T) x)))
     (:function "move" ((x (:rref T))) (:rref ("remove_reference_t" T))
       (:clause "[forward]" :template ((:type T)) :constexpr t :noexcept t)
@@ -102,7 +101,7 @@
     (:needs :variable "is_nothrow_swappable_v" (:header "type_traits" :clause "[meta.unary.prop]"))
 
     (:function "forward_like" ((x (:rref U))) :decltype-auto
-      (:clause "[forward]" :template ((:type T) (:type U)) :constexpr t :noexcept t :nodiscard t)
+      (:clause "[forward]" :template ((:type T) (:type U)) :constexpr t :noexcept t :nodiscard t :mandates (requires () (:type (:ref T))))
       (if-constexpr ("is_const_v" ("remove_reference_t" T))
         (if-constexpr ("is_lvalue_reference_v" (:rref T))
           (ret (cast (:ref ("add_const_t" ("remove_reference_t" U))) x))
@@ -118,7 +117,7 @@
 
     ;; comparisons of integers of either signedness
     (:function "cmp_equal" ((x T) (y U)) :bool
-      (:clause "[utility.intcmp]" :template ((:type T) (:type U)) :constexpr t :noexcept t)
+      (:clause "[utility.intcmp]" :template ((:type T) (:type U)) :constexpr t :noexcept t :mandates (and ("__standard_integer" T) ("__standard_integer" U)))
       (if-constexpr (= (< (cast T -1) (cast T 0)) (< (cast U -1) (cast U 0)))
         (ret (= x y))
         (if-constexpr (< (cast T -1) (cast T 0))
@@ -128,7 +127,7 @@
       (:clause "[utility.intcmp]" :template ((:type T) (:type U)) :constexpr t :noexcept t)
       (ret (not ("cmp_equal" x y))))
     (:function "cmp_less" ((x T) (y U)) :bool
-      (:clause "[utility.intcmp]" :template ((:type T) (:type U)) :constexpr t :noexcept t)
+      (:clause "[utility.intcmp]" :template ((:type T) (:type U)) :constexpr t :noexcept t :mandates (and ("__standard_integer" T) ("__standard_integer" U)))
       (if-constexpr (= (< (cast T -1) (cast T 0)) (< (cast U -1) (cast U 0)))
         (ret (< x y))
         (if-constexpr (< (cast T -1) (cast T 0))
@@ -144,18 +143,18 @@
       (:clause "[utility.intcmp]" :template ((:type T) (:type U)) :constexpr t :noexcept t)
       (ret (not ("cmp_less" x y))))
     (:function "in_range" ((x T)) :bool
-      (:clause "[utility.intcmp]" :template ((:type R) (:type T)) :constexpr t :noexcept t)
+      (:clause "[utility.intcmp]" :template ((:type R) (:type T)) :constexpr t :noexcept t :mandates (and ("__standard_integer" T) ("__standard_integer" R)))
       (ret (and ("cmp_greater_equal" x (min-of R)) ("cmp_less_equal" x (max-of R)))))
 
     (:function "to_underlying" ((value T)) ("underlying_type_t" T)
       (:clause "[utility.underlying]" :template ((:type T)) :constexpr t :noexcept t)
       (ret (cast ("underlying_type_t" T) value)))
     (:function "unreachable" () :void
-      (:clause "[utility.unreachable]")
+      (:clause "[utility.unreachable]" :noreturn t)
       (unreachable))
 
     ;; [intseq]
-    (:class "integer_sequence" (:clause "[intseq.intseq]" :template ((:type T) (:value-pack I T)) :key :struct)
+    (:class "integer_sequence" (:clause "[intseq.intseq]" :template ((:type T) (:value-pack I T)) :key :struct :mandates ("is_integral_v" T))
       (:alias "value_type" () T)
       (:method "size" () :size (:static t :constexpr t :noexcept t) (ret (sizeof-pack I))))
     (:alias "index_sequence" (:clause "[utility.syn]" :template ((:value-pack I :size)))
@@ -189,6 +188,13 @@
       (make "piecewise_construct_t"))
 
     ;; [pairs.pair] and [tuple.cnstr]: "explicit" unless the type is copy-list-initializable from {}
+    ;; [basic.fundamental]: a signed or unsigned integer type, not bool and not a character type
+    (:variable "__standard_integer" :bool
+      (:clause "[basic.fundamental]" :template ((:type T)) :constexpr t)
+      (and ("is_integral_v" T)
+           (not (or ("is_same_v" ("remove_cv_t" T) :bool) ("is_same_v" ("remove_cv_t" T) :char)
+                    ("is_same_v" ("remove_cv_t" T) :wchar) ("is_same_v" ("remove_cv_t" T) :char8)
+                    ("is_same_v" ("remove_cv_t" T) :char16) ("is_same_v" ("remove_cv_t" T) :char32)))))
     (:concept "__implicitly_default_constructible"
       (:clause "[pairs.pair]" :template ((:type T))
        :refused "the form has no word for copy-list-initialization from an empty list"))
@@ -251,7 +257,7 @@
         (:init ("first" (tcall "get" (0) (tcall "forward" (P) p)))
                ("second" (tcall "get" (1) (tcall "forward" (P) p)))))
       (:ctor ((tag "piecewise_construct_t") (a ("tuple" (:pack A1))) (b ("tuple" (:pack A2))))
-        (:template ((:pack A1) (:pack A2)) :constexpr t)
+        (:template ((:pack A1) (:pack A2)) :constexpr t :mandates (and ("is_constructible_v" T1 (:pack A1)) ("is_constructible_v" T2 (:pack A2))))
         (:init ("(delegate)" a b (make ("index_sequence_for" (:pack A1))) (make ("index_sequence_for" (:pack A2))))))
       ;; the public constructor's way to name the indices of both tuples
       (:private
@@ -330,12 +336,12 @@
         (op "=" (@ "second") (tcall "get" (1) (tcall "forward" (P) p)))
         (ret (deref this)))
       (:method "swap" ((p (:ref "pair"))) :void
-        (:constexpr t :noexcept (and ("is_nothrow_swappable_v" T1) ("is_nothrow_swappable_v" T2)))
+        (:constexpr t :noexcept (and ("is_nothrow_swappable_v" T1) ("is_nothrow_swappable_v" T2)) :mandates (and ("is_swappable_v" T1) ("is_swappable_v" T2)))
         (adl "swap" (:using "std::swap") (@ "first") (field p "first"))
         (adl "swap" (:using "std::swap") (@ "second") (field p "second")))
       (:method "swap" ((p (:ref (:const "pair")))) :void
         (:constexpr t :const t
-         :noexcept (and ("is_nothrow_swappable_v" (:const T1)) ("is_nothrow_swappable_v" (:const T2))))
+         :noexcept (and ("is_nothrow_swappable_v" (:const T1)) ("is_nothrow_swappable_v" (:const T2))) :mandates (and ("is_swappable_v" (:const T1)) ("is_swappable_v" (:const T2))))
         (adl "swap" (:using "std::swap") (@ "first") (field p "first"))
         (adl "swap" (:using "std::swap") (@ "second") (field p "second"))))
     (:guide "pair" ((x T1) (y T2)) ("pair" T1 T2) (:clause "[pairs.pair]" :template ((:type T1) (:type T2))))
@@ -353,7 +359,17 @@
        :requires (and ("is_swappable_v" (:const T1)) ("is_swappable_v" (:const T2)))
        :noexcept (noexcept-p (mcall x "swap" y)))
       (mcall x "swap" y))
-    ;; [utility.syn] also specializes basic_common_reference, whose template template parameters the form lacks
+    ;; [utility.syn]
+    (:needs :class "basic_common_reference" (:header "type_traits" :arity 4 :clause "[meta.trans.other]"))
+    (:needs :alias "common_reference_t" (:header "type_traits" :clause "[meta.trans.other]"))
+    (:class "basic_common_reference" (:clause "[utility.syn]"
+             :template ((:type T1) (:type T2) (:type U1) (:type U2) (:template-template TQual ((:type X))) (:template-template UQual ((:type X))))
+             :specializes (("pair" T1 T2) ("pair" U1 U2) TQual UQual) :key :struct
+             :requires (requires () (:type ("pair" ("common_reference_t" (TQual T1) (UQual U1))
+                  ("common_reference_t" (TQual T2) (UQual U2))))))
+      (:alias "type" ()
+        ("pair" ("common_reference_t" (TQual T1) (UQual U1))
+                  ("common_reference_t" (TQual T2) (UQual U2)))))
     (:needs :class "common_type" (:header "type_traits" :clause "[meta.trans.other]"))
     (:needs :alias "common_type_t" (:header "type_traits" :clause "[meta.trans.other]"))
     (:class "common_type" (:clause "[utility.syn]" :template ((:type T1) (:type T2) (:type U1) (:type U2))
@@ -407,48 +423,48 @@
       (if-constexpr (= I 0) (ret (field p "first")) (ret (field p "second"))))
     (:function "get" ((p (:ref ("pair" T1 T2)))) (:ref (:dep ("tuple_element" I ("pair" T1 T2)) "type"))
       (:clause "[pair.astuple]" :template ((:value I :size) (:type T1 :default :void) (:type T2 :default :void))
-       :constexpr t :noexcept t)
+       :constexpr t :noexcept t :mandates (< I 2))
       (if-constexpr (= I 0) (ret (field p "first")) (ret (field p "second"))))
     (:function "get" ((p (:ref (:const ("pair" T1 T2)))))
         (:ref (:const (:dep ("tuple_element" I ("pair" T1 T2)) "type")))
       (:clause "[pair.astuple]" :template ((:value I :size) (:type T1 :default :void) (:type T2 :default :void))
-       :constexpr t :noexcept t)
+       :constexpr t :noexcept t :mandates (< I 2))
       (if-constexpr (= I 0) (ret (field p "first")) (ret (field p "second"))))
     (:function "get" ((p (:rref ("pair" T1 T2)))) (:rref (:dep ("tuple_element" I ("pair" T1 T2)) "type"))
       (:clause "[pair.astuple]" :template ((:value I :size) (:type T1 :default :void) (:type T2 :default :void))
-       :constexpr t :noexcept t)
+       :constexpr t :noexcept t :mandates (< I 2))
       (if-constexpr (= I 0)
         (ret (tcall "forward" (T1) (field p "first")))
         (ret (tcall "forward" (T2) (field p "second")))))
     (:function "get" ((p (:rref (:const ("pair" T1 T2)))))
         (:rref (:const (:dep ("tuple_element" I ("pair" T1 T2)) "type")))
       (:clause "[pair.astuple]" :template ((:value I :size) (:type T1 :default :void) (:type T2 :default :void))
-       :constexpr t :noexcept t)
+       :constexpr t :noexcept t :mandates (< I 2))
       (if-constexpr (= I 0)
         (ret (tcall "forward" ((:const T1)) (field p "first")))
         (ret (tcall "forward" ((:const T2)) (field p "second")))))
     ;; get by type, where one of the two is T
     (:function "get" ((p (:ref ("pair" T U)))) (:ref T)
-      (:clause "[pair.astuple]" :template ((:type T) (:type U)) :constexpr t :noexcept t)
+      (:clause "[pair.astuple]" :template ((:type T) (:type U)) :constexpr t :noexcept t :mandates (not ("is_same_v" T U)))
       (ret (field p "first")))
     (:function "get" ((p (:ref (:const ("pair" T U))))) (:ref (:const T))
-      (:clause "[pair.astuple]" :template ((:type T) (:type U)) :constexpr t :noexcept t)
+      (:clause "[pair.astuple]" :template ((:type T) (:type U)) :constexpr t :noexcept t :mandates (not ("is_same_v" T U)))
       (ret (field p "first")))
     (:function "get" ((p (:rref ("pair" T U)))) (:rref T)
-      (:clause "[pair.astuple]" :template ((:type T) (:type U)) :constexpr t :noexcept t)
+      (:clause "[pair.astuple]" :template ((:type T) (:type U)) :constexpr t :noexcept t :mandates (not ("is_same_v" T U)))
       (ret (tcall "forward" (T) (field p "first"))))
     (:function "get" ((p (:rref (:const ("pair" T U))))) (:rref (:const T))
-      (:clause "[pair.astuple]" :template ((:type T) (:type U)) :constexpr t :noexcept t)
+      (:clause "[pair.astuple]" :template ((:type T) (:type U)) :constexpr t :noexcept t :mandates (not ("is_same_v" T U)))
       (ret (tcall "forward" ((:const T)) (field p "first"))))
     (:function "get" ((p (:rref (:const ("pair" U T))))) (:rref (:const T))
-      (:clause "[pair.astuple]" :template ((:type T) (:type U)) :constexpr t :noexcept t)
+      (:clause "[pair.astuple]" :template ((:type T) (:type U)) :constexpr t :noexcept t :mandates (not ("is_same_v" T U)))
       (ret (tcall "forward" ((:const T)) (field p "second"))))
     (:function "get" ((p (:ref ("pair" U T)))) (:ref T)
-      (:clause "[pair.astuple]" :template ((:type T) (:type U)) :constexpr t :noexcept t)
+      (:clause "[pair.astuple]" :template ((:type T) (:type U)) :constexpr t :noexcept t :mandates (not ("is_same_v" T U)))
       (ret (field p "second")))
     (:function "get" ((p (:ref (:const ("pair" U T))))) (:ref (:const T))
-      (:clause "[pair.astuple]" :template ((:type T) (:type U)) :constexpr t :noexcept t)
+      (:clause "[pair.astuple]" :template ((:type T) (:type U)) :constexpr t :noexcept t :mandates (not ("is_same_v" T U)))
       (ret (field p "second")))
     (:function "get" ((p (:rref ("pair" U T)))) (:rref T)
-      (:clause "[pair.astuple]" :template ((:type T) (:type U)) :constexpr t :noexcept t)
+      (:clause "[pair.astuple]" :template ((:type T) (:type U)) :constexpr t :noexcept t :mandates (not ("is_same_v" T U)))
       (ret (tcall "forward" (T) (field p "second"))))))

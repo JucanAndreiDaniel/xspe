@@ -8,7 +8,7 @@
 (defcxx "mutex" (:clause "[thread.mutex]" :uses ("mutex" "utility" "memory" "chrono" "tuple"))
   (:namespace "std"
     (:needs :class "system_error" (:header "system_error" :clause "[syserr.syserr]"))
-    (:needs :function "make_error_code" (:header "system_error" :clause "[syserr.errc.nonmembers]"))
+    (:needs :function "make_error_code" (:header "system_error" :clause "[syserr.errcode.nonmembers]"))
     (:needs :variable "errc::operation_not_permitted" (:header "system_error" :clause "[system.error.syn]"))
     (:needs :variable "errc::resource_deadlock_would_occur" (:header "system_error" :clause "[system.error.syn]"))
 
@@ -216,4 +216,4 @@
       (:method "operator=" ((f (:ref (:const "once_flag")))) (:ref "once_flag") (:deleted t)))
     (:function "call_once" ((flag (:ref "once_flag")) (func (:rref Callable)) (args (:pack (:rref Args)))) :void
       (:clause "[thread.once.callonce]" :template ((:type Callable) (:pack Args)) :throws ("system_error")
-       :refused "system: run once among threads, the others waiting"))))
+       :refused "system: run once among threads, the others waiting" :mandates ("is_invocable_v" Callable (:pack Args))))))

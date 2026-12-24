@@ -1,8 +1,7 @@
 ;;;; limits.lisp - <limits>: numeric_limits.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;; Written from memory of [N4950], then checked against its LaTeX source (tag n4950): the members, the primary's
-;;;; values, the rules for integers and bool. The draft gives float_round_style's enumerators the values -1 to 3,
-;;;; which the form cannot say.
+;;;; values, the rules for integers and bool.
 ;;;;
 ;;;; The integers' values follow from the type's least and greatest; a floating type's are the ABI's and the
 ;;;; target's. has_denorm and has_denorm_loss, deprecated ([depr.numeric.limits.has.denorm]), are not declared.
@@ -12,8 +11,8 @@
 (defcxx "limits" (:clause "[limits.syn]" :uses ("type_traits"))
   (:namespace "std"
     (:enum "float_round_style" (:clause "[round.style]")
-      "round_indeterminate" "round_toward_zero" "round_to_nearest" "round_toward_infinity"
-      "round_toward_neg_infinity")
+      ("round_indeterminate" -1) ("round_toward_zero" 0) ("round_to_nearest" 1) ("round_toward_infinity" 2)
+      ("round_toward_neg_infinity" 3))
     ;; the bits of the value of an integer type, and the decimal digits that each value of so many keeps
     (:function "__bits" () :int (:clause "[numeric.limits.members]" :template ((:type I)) :consteval t)
       (let ((v (max-of I))

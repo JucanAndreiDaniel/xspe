@@ -2,12 +2,12 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;; Written from memory of [N4950], then checked against its LaTeX source (tag n4950): each name of the synopsis,
 ;;;; the parameters, the conditions of the tables that the language says, and Note A of common_type. Not checked:
-;;;; the preconditions on complete types and what each intrinsic must answer. common_reference and
-;;;; basic_common_reference are refused; is_implicit_lifetime has no intrinsic.
+;;;; the preconditions on complete types and what each intrinsic must answer.
+;;;; is_implicit_lifetime has no intrinsic.
 ;;;;
 ;;;; A trait that the language can say is an expression or a specialisation; one that only the compiler can answer
 ;;;; is an intrinsic. An intrinsic that stands for a type answers a value of it, which decltype takes.
-;;;; Not declared: the deprecated names of [depr.meta.types] and [depr.type.traits].
+;;;; Not declared: the deprecated names of [depr.meta.types].
 
 (in-package :libcxx)
 
@@ -424,7 +424,7 @@
     (:variable "alignment_of_v" :size (:clause "[meta.unary.prop.query]" :template ((:type T)) :constexpr t :inline t)
       (alignof T))
     (:class "alignment_of" (:clause "[meta.unary.prop.query]" :template ((:type T))
-      :bases ((:public ("integral_constant" :size ("alignment_of_v" T))))))
+      :bases ((:public ("integral_constant" :size ("alignment_of_v" T)))) :mandates (requires () (:expr (alignof T)))))
     (:variable "rank_v" :size (:clause "[meta.unary.prop.query]" :template ((:type T)) :constexpr t :inline t)
       0)
     (:class "rank" (:clause "[meta.unary.prop.query]" :template ((:type T))
@@ -589,22 +589,22 @@
       (:dep ("add_rvalue_reference" T) "type"))
 
     ;; [meta.trans.sign]: the other type of the pair, with the same cv-qualifiers
-    (:class "make_signed" (:clause "[meta.trans.sign]" :template ((:type T)))
+    (:class "make_signed" (:clause "[meta.trans.sign]" :template ((:type T)) :mandates (and (or ("is_integral_v" T) ("is_enum_v" T)) (not ("is_same_v" ("remove_cv_t" T) :bool))))
       (:alias "type" () (:decltype (intrinsic :signed-counterpart T))))
-    (:class "make_signed" (:clause "[meta.trans.sign]" :template ((:type T)) :specializes ((:const T)))
+    (:class "make_signed" (:clause "[meta.trans.sign]" :template ((:type T)) :specializes ((:const T)) :mandates (and (or ("is_integral_v" T) ("is_enum_v" T)) (not ("is_same_v" ("remove_cv_t" T) :bool))))
       (:alias "type" () ("add_const_t" ("make_signed_t" T))))
-    (:class "make_signed" (:clause "[meta.trans.sign]" :template ((:type T)) :specializes ((:volatile T)))
+    (:class "make_signed" (:clause "[meta.trans.sign]" :template ((:type T)) :specializes ((:volatile T)) :mandates (and (or ("is_integral_v" T) ("is_enum_v" T)) (not ("is_same_v" ("remove_cv_t" T) :bool))))
       (:alias "type" () ("add_volatile_t" ("make_signed_t" T))))
-    (:class "make_signed" (:clause "[meta.trans.sign]" :template ((:type T)) :specializes ((:const (:volatile T))))
+    (:class "make_signed" (:clause "[meta.trans.sign]" :template ((:type T)) :specializes ((:const (:volatile T))) :mandates (and (or ("is_integral_v" T) ("is_enum_v" T)) (not ("is_same_v" ("remove_cv_t" T) :bool))))
       (:alias "type" () ("add_cv_t" ("make_signed_t" T))))
     (:alias "make_signed_t" (:clause "[meta.type.synop]" :template ((:type T))) (:dep ("make_signed" T) "type"))
-    (:class "make_unsigned" (:clause "[meta.trans.sign]" :template ((:type T)))
+    (:class "make_unsigned" (:clause "[meta.trans.sign]" :template ((:type T)) :mandates (and (or ("is_integral_v" T) ("is_enum_v" T)) (not ("is_same_v" ("remove_cv_t" T) :bool))))
       (:alias "type" () (:decltype (intrinsic :unsigned-counterpart T))))
-    (:class "make_unsigned" (:clause "[meta.trans.sign]" :template ((:type T)) :specializes ((:const T)))
+    (:class "make_unsigned" (:clause "[meta.trans.sign]" :template ((:type T)) :specializes ((:const T)) :mandates (and (or ("is_integral_v" T) ("is_enum_v" T)) (not ("is_same_v" ("remove_cv_t" T) :bool))))
       (:alias "type" () ("add_const_t" ("make_unsigned_t" T))))
-    (:class "make_unsigned" (:clause "[meta.trans.sign]" :template ((:type T)) :specializes ((:volatile T)))
+    (:class "make_unsigned" (:clause "[meta.trans.sign]" :template ((:type T)) :specializes ((:volatile T)) :mandates (and (or ("is_integral_v" T) ("is_enum_v" T)) (not ("is_same_v" ("remove_cv_t" T) :bool))))
       (:alias "type" () ("add_volatile_t" ("make_unsigned_t" T))))
-    (:class "make_unsigned" (:clause "[meta.trans.sign]" :template ((:type T)) :specializes ((:const (:volatile T))))
+    (:class "make_unsigned" (:clause "[meta.trans.sign]" :template ((:type T)) :specializes ((:const (:volatile T))) :mandates (and (or ("is_integral_v" T) ("is_enum_v" T)) (not ("is_same_v" ("remove_cv_t" T) :bool))))
       (:alias "type" () ("add_cv_t" ("make_unsigned_t" T))))
     (:alias "make_unsigned_t" (:clause "[meta.type.synop]" :template ((:type T))) (:dep ("make_unsigned" T) "type"))
 
@@ -707,15 +707,91 @@
     (:alias "common_type_t" (:clause "[meta.type.synop]" :template ((:pack T)))
       (:dep ("common_type" (:pack T)) "type"))
 
-    (:class "basic_common_reference" (:clause "[meta.trans.other]" :template ((:type T) (:type U))
-      :refused "its two template template parameters have no word"))
-    (:class "common_reference" (:clause "[meta.trans.other]" :template ((:pack T))
-      :refused "XREF needs a template template parameter"))
+    (:class "basic_common_reference" (:clause "[meta.trans.other]"
+             :template ((:type T) (:type U) (:template-template TQual ((:type X))) (:template-template UQual ((:type X))))))
+
+    ;; [meta.trans.other]: COPYCV, XREF, COND-RES and COMMON-REF, then Note C
+    (:alias "__copy_cv" (:clause "[meta.trans.other]" :template ((:type From) (:type To)))
+      ("conditional_t" ("is_const_v" From)
+        ("conditional_t" ("is_volatile_v" From) ("add_cv_t" To) ("add_const_t" To))
+        ("conditional_t" ("is_volatile_v" From) ("add_volatile_t" To) To)))
+    (:class "__xref" (:clause "[meta.trans.other]" :template ((:type A)))
+      (:alias "apply" (:template ((:type U)))
+        ("conditional_t" ("is_lvalue_reference_v" A)
+          ("add_lvalue_reference_t" ("__copy_cv" ("remove_reference_t" A) U))
+          ("conditional_t" ("is_rvalue_reference_v" A)
+            ("add_rvalue_reference_t" ("__copy_cv" ("remove_reference_t" A) U))
+            ("__copy_cv" A U)))))
+    (:alias "__cond_res" (:clause "[meta.trans.other]" :template ((:type X) (:type Y)))
+      (:decltype (if (cast :bool 0) (call (tcall "__declval" ((:ref (:fn X)))))
+                                   (call (tcall "__declval" ((:ref (:fn Y))))))))
+    (:class "__common_ref" (:clause "[meta.trans.other]" :template ((:type A) (:type B))))
+    (:class "__common_ref" (:clause "[meta.trans.other]" :template ((:type X) (:type Y))
+             :specializes ((:ref X) (:ref Y))
+             :requires (and (requires () (:type ("__cond_res" (:ref ("__copy_cv" X Y)) (:ref ("__copy_cv" Y X)))))
+                            ("is_reference_v" ("__cond_res" (:ref ("__copy_cv" X Y)) (:ref ("__copy_cv" Y X))))))
+      (:alias "type" () ("__cond_res" (:ref ("__copy_cv" X Y)) (:ref ("__copy_cv" Y X)))))
+    (:alias "__common_rref" (:clause "[meta.trans.other]" :template ((:type X) (:type Y)))
+      (:rref ("remove_reference_t" (:dep ("__common_ref" (:ref X) (:ref Y)) "type"))))
+    (:class "__common_ref" (:clause "[meta.trans.other]" :template ((:type X) (:type Y))
+             :specializes ((:rref X) (:rref Y))
+             :requires (and (requires () (:type ("__common_rref" X Y)))
+                            ("is_convertible_v" (:rref X) ("__common_rref" X Y))
+                            ("is_convertible_v" (:rref Y) ("__common_rref" X Y))))
+      (:alias "type" () ("__common_rref" X Y)))
+    (:class "__common_ref" (:clause "[meta.trans.other]" :template ((:type X) (:type Y))
+             :specializes ((:rref X) (:ref Y))
+             :requires (and (requires () (:type (:dep ("__common_ref" (:ref (:const X)) (:ref Y)) "type")))
+                            ("is_convertible_v" (:rref X) (:dep ("__common_ref" (:ref (:const X)) (:ref Y)) "type"))))
+      (:alias "type" () (:dep ("__common_ref" (:ref (:const X)) (:ref Y)) "type")))
+    (:class "__common_ref" (:clause "[meta.trans.other]" :template ((:type X) (:type Y))
+             :specializes ((:ref X) (:rref Y))
+             :bases ((:public ("__common_ref" (:rref Y) (:ref X))))))
+
+    ;; two types: the first of these that names a type
+    (:class "__common_ref4" (:clause "[meta.trans.other]" :template ((:type T1) (:type T2) (:type D :default :void))))
+    (:class "__common_ref4" (:clause "[meta.trans.other]" :template ((:type T1) (:type T2))
+             :specializes (T1 T2 :void) :requires (requires () (:type ("common_type_t" T1 T2))))
+      (:alias "type" () ("common_type_t" T1 T2)))
+    (:class "__common_ref3" (:clause "[meta.trans.other]" :template ((:type T1) (:type T2) (:type D :default :void))
+             :bases ((:public ("__common_ref4" T1 T2)))))
+    (:class "__common_ref3" (:clause "[meta.trans.other]" :template ((:type T1) (:type T2))
+             :specializes (T1 T2 :void) :requires (requires () (:type ("__cond_res" T1 T2))))
+      (:alias "type" () ("__cond_res" T1 T2)))
+    (:alias "__basic_common_ref" (:clause "[meta.trans.other]" :template ((:type T1) (:type T2)))
+      (:dep ("basic_common_reference" ("remove_cvref_t" T1) ("remove_cvref_t" T2) (:dep ("__xref" T1) "apply")
+                    (:dep ("__xref" T2) "apply")) "type"))
+    (:class "__common_ref2" (:clause "[meta.trans.other]" :template ((:type T1) (:type T2) (:type D :default :void))
+             :bases ((:public ("__common_ref3" T1 T2)))))
+    (:class "__common_ref2" (:clause "[meta.trans.other]" :template ((:type T1) (:type T2))
+             :specializes (T1 T2 :void) :requires (requires () (:type ("__basic_common_ref" T1 T2))))
+      (:alias "type" () ("__basic_common_ref" T1 T2)))
+    (:class "__common_ref1" (:clause "[meta.trans.other]" :template ((:type T1) (:type T2) (:type D :default :void))
+             :bases ((:public ("__common_ref2" T1 T2)))))
+    (:class "__common_ref1" (:clause "[meta.trans.other]" :template ((:type T1) (:type T2))
+             :specializes (T1 T2 :void)
+             :requires (and ("is_reference_v" T1) ("is_reference_v" T2)
+                            (requires () (:type (:dep ("__common_ref" T1 T2) "type")))
+                            ("is_convertible_v" ("add_pointer_t" T1)
+                                                ("add_pointer_t" (:dep ("__common_ref" T1 T2) "type")))
+                            ("is_convertible_v" ("add_pointer_t" T2)
+                                                ("add_pointer_t" (:dep ("__common_ref" T1 T2) "type")))))
+      (:alias "type" () (:dep ("__common_ref" T1 T2) "type")))
+
+    (:class "common_reference" (:clause "[meta.trans.other]" :template ((:pack T))))
+    (:class "common_reference" (:clause "[meta.trans.other]" :template ((:type T0)) :specializes (T0))
+      (:alias "type" () T0))
+    (:class "common_reference" (:clause "[meta.trans.other]" :template ((:type T1) (:type T2)) :specializes (T1 T2)
+             :bases ((:public ("__common_ref1" T1 T2)))))
+    (:class "common_reference" (:clause "[meta.trans.other]" :template ((:type T1) (:type T2) (:type T3) (:pack R))
+             :specializes (T1 T2 T3 (:pack R))
+             :requires (requires () (:type (:dep ("common_reference" T1 T2) "type")))
+             :bases ((:public ("common_reference" (:dep ("common_reference" T1 T2) "type") T3 (:pack R))))))
     (:alias "common_reference_t" (:clause "[meta.type.synop]" :template ((:pack T)))
       (:dep ("common_reference" (:pack T)) "type"))
-    (:class "underlying_type" (:clause "[meta.trans.other]" :template ((:type T))))
+    (:class "underlying_type" (:clause "[meta.trans.other]" :template ((:type T)) :mandates (or (not ("is_enum_v" T)) (> (sizeof T) 0))))
     (:class "underlying_type"
-      (:clause "[meta.trans.other]" :template ((:type T)) :specializes (T) :requires ("is_enum_v" T))
+      (:clause "[meta.trans.other]" :template ((:type T)) :specializes (T) :requires ("is_enum_v" T) :mandates (or (not ("is_enum_v" T)) (> (sizeof T) 0)))
       (:alias "type" () (:decltype (intrinsic :underlying-type T))))
     (:alias "underlying_type_t" (:clause "[meta.type.synop]" :template ((:type T)))
       (:dep ("underlying_type" T) "type"))
@@ -766,10 +842,10 @@
     ;; [meta.member]
     (:function "is_pointer_interconvertible_with_class" ((mp (:member-ptr S M))) :bool
       (:clause "[meta.member]" :template ((:type S) (:type M)) :constexpr t :noexcept t
-       :refused "no intrinsic answers it"))
+       :refused "no intrinsic answers it" :mandates (> (sizeof S) 0)))
     (:function "is_corresponding_member" ((mp1 (:member-ptr S1 M1)) (mp2 (:member-ptr S2 M2))) :bool
       (:clause "[meta.member]" :template ((:type S1) (:type S2) (:type M1) (:type M2)) :constexpr t :noexcept t
-       :refused "no intrinsic answers it"))
+       :refused "no intrinsic answers it" :mandates (and (> (sizeof S1) 0) (> (sizeof S2) 0))))
     ;; [meta.const.eval]
     (:function "is_constant_evaluated" () :bool (:clause "[meta.const.eval]" :constexpr t :noexcept t)
       (ret (constant-evaluated-p)))))

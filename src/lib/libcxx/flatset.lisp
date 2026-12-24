@@ -19,7 +19,7 @@
     (:needs :variable "uses_allocator_v" (:header "memory" :clause "[allocator.uses.trait]"))
     (:needs :class "uses_allocator" (:header "memory" :clause "[allocator.uses.trait]"))
     (:needs :class "from_range_t" (:header "ranges" :clause "[range.utility.conv.general]"))
-    (:needs :concept "__container_compatible_range" (:header "array" :clause "[container.intro.reqmts]"))
+    (:needs :concept "__container_compatible_range" (:header "array" :clause "[container.requirements.general]"))
     (:class "sorted_unique_t" (:clause "[flat.map.syn]" :key :struct)
       (:ctor () (:explicit t :defaulted t)))
     (:variable "sorted_unique" "sorted_unique_t" (:clause "[flat.map.syn]" :inline t :constexpr t)

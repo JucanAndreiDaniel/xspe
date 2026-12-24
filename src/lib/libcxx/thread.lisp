@@ -1,7 +1,7 @@
 ;;;; thread.lisp - <thread>: thread and jthread over the system's threads, which are holes; the rest is bodies.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;; Checked against [N4950]: synopses, declarations, noexcept, explicit, constexpr, nodiscard, clauses and bodies.
-;;;; Not checked: the Mandates, the error conditions and the synchronisation wording.
+;;;; Not checked: the error conditions and the synchronisation wording.
 
 (in-package :libcxx)
 
@@ -22,7 +22,7 @@
        (:ctor ((f (:rref F)) (args (:pack (:rref Args))))
          (:template ((:type F) (:pack Args)) :explicit t :throws ("system_error")
           :requires (not ("is_same_v" ("remove_cvref_t" F) "thread"))
-          :refused "system: create a thread that invokes decayed copies"))
+          :refused "system: create a thread that invokes decayed copies" :mandates (and (and ("is_constructible_v" ("decay_t" F) F) (fold "&&" ("is_constructible_v" ("decay_t" (:pack Args)) (:pack Args)))) ("is_invocable_v" ("decay_t" F) (:pack ("decay_t" Args))))))
        (:dtor () (when (mcall this "joinable") ("std::terminate")))
        (:ctor ((other (:ref (:const "thread")))) (:deleted t))
        (:ctor ((other (:rref "thread"))) (:noexcept t)
@@ -71,7 +71,7 @@
        (:ctor ((f (:rref F)) (args (:pack (:rref Args))))
          (:template ((:type F) (:pack Args)) :explicit t :throws ("system_error")
           :requires (not ("is_same_v" ("remove_cvref_t" F) "jthread"))
-          :refused "system: create a thread, with the stop token when the callable takes one"))
+          :refused "system: create a thread, with the stop token when the callable takes one" :mandates (and (and ("is_constructible_v" ("decay_t" F) F) (fold "&&" ("is_constructible_v" ("decay_t" (:pack Args)) (:pack Args)))) (or ("is_invocable_v" ("decay_t" F) (:pack ("decay_t" Args))) ("is_invocable_v" ("decay_t" F) "stop_token" (:pack ("decay_t" Args)))))))
        (:dtor ()
          (when (mcall this "joinable")
            (mcall this "request_stop")

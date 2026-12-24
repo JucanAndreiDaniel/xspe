@@ -8,7 +8,7 @@
                                     "compare" "functional" "stdexcept" "iosfwd" "ostream" "istream"))
   (:namespace "std"
     (:needs :class "from_range_t" (:header "ranges" :clause "[range.utility.conv.general]"))
-    (:needs :concept "__container_compatible_range" (:header "array" :clause "[container.intro.reqmts]"))
+    (:needs :concept "__container_compatible_range" (:header "array" :clause "[container.requirements.general]"))
     (:needs :class "hash" (:header "functional" :arity 1 :clause "[unord.hash]"))
     (:needs :class "basic_ostream" (:header "ostream" :clause "[ostream]"))
     (:needs :class "basic_istream" (:header "istream" :clause "[istream]"))
@@ -386,7 +386,7 @@
       (:clause "[string.view.comparison]" :template ((:type CharT) (:type Traits)) :constexpr t :noexcept t)
       (ret (= (mcall x "compare" y) 0)))
     (:function "operator<=>" ((x ("basic_string_view" CharT Traits)) (y ("basic_string_view" CharT Traits))) :auto
-      (:clause "[string.view.comparison]" :template ((:type CharT) (:type Traits)) :constexpr t :noexcept t)
+      (:clause "[string.view.comparison]" :template ((:type CharT) (:type Traits)) :constexpr t :noexcept t :mandates (or (not (requires () (:type (:dep Traits "comparison_category")))) (and (not ("is_void_v" (:dep Traits "comparison_category"))) ("is_same_v" (:dep Traits "comparison_category") ("common_comparison_category_t" (:dep Traits "comparison_category"))))))
       (if-constexpr (requires () (:type (:dep Traits "comparison_category")))
         (ret (cast (:dep Traits "comparison_category") (op "<=>" (mcall x "compare" y) 0)))
         (ret (cast "weak_ordering" (op "<=>" (mcall x "compare" y) 0)))))
@@ -396,7 +396,7 @@
       (ret (= (mcall x "compare" y) 0)))
     (:function "operator<=>" ((x ("basic_string_view" CharT Traits))
                               (y ("type_identity_t" ("basic_string_view" CharT Traits)))) :auto
-      (:clause "[string.view.comparison]" :template ((:type CharT) (:type Traits)) :constexpr t :noexcept t)
+      (:clause "[string.view.comparison]" :template ((:type CharT) (:type Traits)) :constexpr t :noexcept t :mandates (or (not (requires () (:type (:dep Traits "comparison_category")))) (and (not ("is_void_v" (:dep Traits "comparison_category"))) ("is_same_v" (:dep Traits "comparison_category") ("common_comparison_category_t" (:dep Traits "comparison_category"))))))
       (if-constexpr (requires () (:type (:dep Traits "comparison_category")))
         (ret (cast (:dep Traits "comparison_category") (op "<=>" (mcall x "compare" y) 0)))
         (ret (cast "weak_ordering" (op "<=>" (mcall x "compare" y) 0)))))
@@ -406,7 +406,7 @@
       (ret (= (mcall x "compare" y) 0)))
     (:function "operator<=>" ((x ("type_identity_t" ("basic_string_view" CharT Traits)))
                               (y ("basic_string_view" CharT Traits))) :auto
-      (:clause "[string.view.comparison]" :template ((:type CharT) (:type Traits)) :constexpr t :noexcept t)
+      (:clause "[string.view.comparison]" :template ((:type CharT) (:type Traits)) :constexpr t :noexcept t :mandates (or (not (requires () (:type (:dep Traits "comparison_category")))) (and (not ("is_void_v" (:dep Traits "comparison_category"))) ("is_same_v" (:dep Traits "comparison_category") ("common_comparison_category_t" (:dep Traits "comparison_category"))))))
       (if-constexpr (requires () (:type (:dep Traits "comparison_category")))
         (ret (cast (:dep Traits "comparison_category") (op "<=>" (mcall x "compare" y) 0)))
         (ret (cast "weak_ordering" (op "<=>" (mcall x "compare" y) 0)))))

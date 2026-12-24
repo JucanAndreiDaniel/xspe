@@ -6,7 +6,7 @@
 ;;;; hh_mm_ss, the 12-hour functions, the clock conversions and clock_cast. Not checked: the effects of formatting,
 ;;;; parsing and the stream operators, the members of tzdb_list and of the time zone classes beyond their
 ;;;; declarations. Not expressed: "using namespace literals::chrono_literals" and the inline namespaces; the
-;;;; conversion ranking that constrains the months operators; the mandates of clock_cast and the conversions.
+;;;; conversion ranking that constrains the months operators; clock_cast's Mandates (a unique best conversion).
 
 (in-package :libcxx)
 
@@ -121,10 +121,10 @@
            (op "/=" (@ "rep_") r)
            (ret (deref this)))
          (:method "operator%=" ((r (:ref (:const "rep")))) (:ref "duration") (:constexpr t)
-           (op "=" (@ "rep_") (op "%" (@ "rep_") r))
+           (op "%=" (@ "rep_") r)
            (ret (deref this)))
          (:method "operator%=" ((d (:ref (:const "duration")))) (:ref "duration") (:constexpr t)
-           (op "=" (@ "rep_") (op "%" (@ "rep_") (mcall d "count")))
+           (op "%=" (@ "rep_") (mcall d "count"))
            (ret (deref this)))
          (:method "zero" () "duration" (:static t :constexpr t :noexcept t)
            (ret (make "duration" (scall ("duration_values" "rep") "zero"))))
@@ -556,26 +556,26 @@
         (:method "operator()" ((t_ (:ref (:const ("time_point" SourceClock Duration))))) (:decltype (scall SourceClock
               "to_sys" t_))
           (:const t :template ((:type Duration))
-           :requires (requires () (:expr (scall SourceClock "to_sys" t_))))
+           :requires (requires () (:expr (scall SourceClock "to_sys" t_))) :mandates ("is_same_v" (:decltype (scall SourceClock "to_sys" t_)) ("sys_time" (:dep (:decltype (scall SourceClock "to_sys" t_)) "duration"))))
           (ret (scall SourceClock "to_sys" t_))))
       (:class "clock_time_conversion" (:clause "[time.clock.cast.sys]" :key :struct :template ((:type DestClock))
             :specializes (DestClock "system_clock"))
         (:method "operator()" ((t_ (:ref (:const ("sys_time" Duration))))) (:decltype (scall DestClock "from_sys" t_))
           (:const t :template ((:type Duration))
-           :requires (requires () (:expr (scall DestClock "from_sys" t_))))
+           :requires (requires () (:expr (scall DestClock "from_sys" t_))) :mandates ("is_same_v" (:decltype (scall DestClock "from_sys" t_)) ("time_point" DestClock (:dep (:decltype (scall DestClock "from_sys" t_)) "duration"))))
           (ret (scall DestClock "from_sys" t_))))
       (:class "clock_time_conversion" (:clause "[time.clock.cast.utc]" :key :struct :template ((:type SourceClock))
             :specializes ("utc_clock" SourceClock))
         (:method "operator()" ((t_ (:ref (:const ("time_point" SourceClock Duration))))) (:decltype (scall SourceClock
               "to_utc" t_))
           (:const t :template ((:type Duration))
-           :requires (requires () (:expr (scall SourceClock "to_utc" t_))))
+           :requires (requires () (:expr (scall SourceClock "to_utc" t_))) :mandates ("is_same_v" (:decltype (scall SourceClock "to_utc" t_)) ("utc_time" (:dep (:decltype (scall SourceClock "to_utc" t_)) "duration"))))
           (ret (scall SourceClock "to_utc" t_))))
       (:class "clock_time_conversion" (:clause "[time.clock.cast.utc]" :key :struct :template ((:type DestClock))
             :specializes (DestClock "utc_clock"))
         (:method "operator()" ((t_ (:ref (:const ("utc_time" Duration))))) (:decltype (scall DestClock "from_utc" t_))
           (:const t :template ((:type Duration))
-           :requires (requires () (:expr (scall DestClock "from_utc" t_))))
+           :requires (requires () (:expr (scall DestClock "from_utc" t_))) :mandates ("is_same_v" (:decltype (scall DestClock "from_utc" t_)) ("time_point" DestClock (:dep (:decltype (scall DestClock "from_utc" t_)) "duration"))))
           (ret (scall DestClock "from_utc" t_))))
       ;; the expression with the fewest conversions; that only one is the fewest is a mandate
       (:function "clock_cast" ((t_ (:ref (:const ("time_point" SourceClock Duration))))) :auto
@@ -900,11 +900,11 @@
         (:private
          (:field "month_" "chrono::month")))
       (:function "operator==" ((x (:ref (:const "month_day_last"))) (y (:ref (:const "month_day_last")))) :bool
-        (:clause "[time.cal.mdlast.nonmembers]" :constexpr t :noexcept t)
+        (:clause "[time.cal.mdlast]" :constexpr t :noexcept t)
         (ret (op "==" (mcall x "month") (mcall y "month"))))
       (:function "operator<=>" ((x (:ref (:const "month_day_last"))) (y (:ref (:const "month_day_last"))))
             "std::strong_ordering"
-        (:clause "[time.cal.mdlast.nonmembers]" :constexpr t :noexcept t)
+        (:clause "[time.cal.mdlast]" :constexpr t :noexcept t)
         (ret (op "<=>" (mcall x "month") (mcall y "month"))))
       (:class "month_weekday" (:clause "[time.cal.mwd]")
         (:public

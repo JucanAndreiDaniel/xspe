@@ -7,8 +7,11 @@
 
 (defcxx "bit" (:clause "[bit]" :uses ("utility" "type_traits" "concepts"))
   (:namespace "std"
-    ;; the standard leaves the values to the implementation, and native's is the ABI's: names only
-    (:enum "endian" (:clause "[bit.endian]" :scoped t) "little" "big" "native")
+    ;; which of the three are equal depends on the ABI's byte order, so each value is its
+    (:enum "endian" (:clause "[bit.endian]" :scoped t)
+      ("little" (intrinsic :endian (text "little")))
+      ("big" (intrinsic :endian (text "big")))
+      ("native" (intrinsic :endian (text "native"))))
 
     (:function "bit_cast" ((from (:ref (:const From)))) To
       (:clause "[bit.cast]" :template ((:type To) (:type From)) :constexpr t :noexcept t
@@ -100,7 +103,7 @@
 
     ;; the bytes of the value in the other order, said on the value, so no byte order is named
     (:function "byteswap" ((value T)) T
-      (:clause "[bit.byteswap]" :template ((:type T :is "integral")) :constexpr t :noexcept t)
+      (:clause "[bit.byteswap]" :template ((:type T :is "integral")) :constexpr t :noexcept t :mandates ("has_unique_object_representations_v" T))
       (if-constexpr (= (sizeof T) 1)
         (ret value)
         (let ((v (cast ("make_unsigned_t" T) value))

@@ -5,7 +5,9 @@
 
 (defcxx "charconv" (:clause "[charconv]" :uses ("utility" "type_traits" "concepts" "system_error"))
   (:namespace "std"
-    (:enum "chars_format" (:clause "[charconv.syn]" :scoped t) "scientific" "fixed" "hex" "general")
+    (:enum "chars_format" (:clause "[charconv.syn]" :scoped t) 
+      ;; the draft fixes only general: the other values are the library's own, one bit each
+      ("scientific" 1) ("fixed" 2) ("hex" 4) ("general" (op "|" "chars_format::fixed" "chars_format::scientific")))
     (:class "to_chars_result" (:clause "[charconv.syn]" :key :struct)
       (:field "ptr" (:ptr :char))
       (:field "ec" "errc")

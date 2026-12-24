@@ -89,15 +89,15 @@
          (:init ("data_" (mcall s "data")) ("size_" (mcall s "size"))))
        (:method "operator=" ((other (:ref (:const "span")))) (:ref "span") (:constexpr t :noexcept t :defaulted t))
        (:method "first" () ("span" ElementType Count)
-         (:constexpr t :const t :template ((:value Count :size)) :requires (<= Count Extent))
+         (:constexpr t :const t :template ((:value Count :size)) :mandates (<= Count Extent))
          (ret (make ("span" ElementType Count) (@ "data_") Count)))
        (:method "last" () ("span" ElementType Count)
-         (:constexpr t :const t :template ((:value Count :size)) :requires (<= Count Extent))
+         (:constexpr t :const t :template ((:value Count :size)) :mandates (<= Count Extent))
          (ret (make ("span" ElementType Count) (p+ (@ "data_") (- (@ "size_") Count)) Count)))
        (:method "subspan" () ("span" ElementType
                               (if (/= Count "dynamic_extent") Count
                                   (if (/= Extent "dynamic_extent") (- Extent Offset) "dynamic_extent")))
-         (:constexpr t :const t :template ((:value Offset :size) (:value Count :size :default "dynamic_extent")))
+         (:constexpr t :const t :template ((:value Offset :size) (:value Count :size :default "dynamic_extent")) :mandates (and (<= Offset Extent) (or (= Count "dynamic_extent") (<= Count (- Extent Offset)))))
          (let ((n Count))
            (declare (type :size n))
            (when (= n "dynamic_extent") (setq n (- (@ "size_") Offset)))

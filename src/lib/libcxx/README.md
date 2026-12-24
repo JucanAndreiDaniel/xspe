@@ -13,6 +13,7 @@ together. It is not a type checker. A declaration that passes it can still be wr
 | File | Contents |
 |---|---|
 | `form.lisp` | `defcxx`, the fundamental types, attributes, operators, intrinsics and standard headers |
+| `clauses.lisp` | the stable clause names of [N4950] |
 | `check.lisp` | `(cxx-check)`: the refusals as strings, and the number of names still promised; `(cxx-count)` |
 | `choices.lisp` | the choices of xcc's library (`libc-choose`, names `:cxx-...`) |
 | `files.cmake` | `XSPE_LIBCXX`, the files in load order, one line for each group |
@@ -27,8 +28,7 @@ together. It is not a type checker. A declaration that passes it can still be wr
 Every header of [headers] has a file, and each is partial. A declaration that the draft makes can still be missing,
 and many functions have `:refused` and its reason in place of a body: the system, the atomics, the ABI or the form
 cannot say them yet. `lib_libcxx` counts the declarations and the refusals. A file's header comment says what was
-checked against the text of [N4950] and what was not; a file that says nothing was not checked. Known gaps of the
-form: a member function cannot be `volatile`.
+checked against the text of [N4950] and what was not; a file that says nothing was not checked.
 
 Test: `lib_libcxx` (`tests/lib/libcxx.lisp`) checks the headers and the planted faults. It has not run under ECL.
 
@@ -50,7 +50,7 @@ header can name, itself included, through the headers it uses.
 | concept | `(:concept name attributes constraint)` |
 | variable | `(:variable name type attributes value)` |
 | alias | `(:alias name attributes type)` |
-| enumeration | `(:enum name attributes enumerator...)` |
+| enumeration | `(:enum name attributes enumerator...)`; an enumerator is `"name"` or `("name" value)` |
 | deduction guide | `(:guide class params result attributes)` |
 | macro | `(:macro name params attributes body...)`, outside every namespace; `params` is `:constant` or names |
 | function object (customisation point, algorithm object, adaptor) | `(:object name attributes (:call params result attributes body...)...)` |
@@ -66,8 +66,10 @@ the groups `(:public member...)`, `(:private ...)`, `(:protected ...)`. An opera
 `args` and `Args` are one symbol; types and values are looked up apart.
 
 Attributes: `:clause` (each entity of a namespace has one; a member can take its class's), `:template`,
-`:requires`, `:constexpr`, `:consteval`, `:noexcept` (`t` or a constant expression), `:explicit` (the same),
-`:throws` (the types that the body throws itself), `:nodiscard`, `:static`, `:const`, `:ref` (`:lvalue`,
+`:requires`, `:mandates` (a constant expression that the
+program is ill-formed without, a static assertion: it takes no part in overload resolution), `:constexpr`, `:consteval`, `:noexcept` (`t` or a constant expression), `:explicit` (the same),
+`:throws` (the types that the body throws itself), `:nodiscard`, `:noreturn`, `:static`, `:const`, `:volatile` (`t`, or `:both` for a member declared
+without and with it), `:ref` (`:lvalue`,
 `:rvalue`), `:virtual`, `:override`, `:inline`, `:specializes` (the arguments of a partial or full
 specialisation), `:adaptor` (usable with `|`). A function has a body or exactly one of `:defaulted`, `:deleted`,
 `:pure`, `:unevaluated` (never defined: `declval`), `:intrinsic name`, `:refused "reason"`. Use `:refused` for what
@@ -75,12 +77,13 @@ the form or the drafting cannot say yet, and name the reason. A concept, alias o
 no definition. Two specialisations differ by their arguments, parameters or `:requires`.
 
 Template parameters: `(:type T [:is concept] [:default type])`, `(:pack Ts)`, `(:value N type [:default e])`,
-`(:value-pack Is type)`. `:is "c"` or `:is ("c" type...)` is a type constraint.
+`(:value-pack Is type)`, `(:template-template TT parameters)`. `:is "c"` or `:is ("c" type...)` is a type constraint.
 
 Types: a keyword (`:void :bool :char :int :size :ptrdiff :auto :decltype-auto` and the rest of
 `*cxx-fundamental*`), a parameter, `"name"`, `("template" argument...)`, `(:const x)`, `(:volatile x)`,
 `(:ptr x)`, `(:member-ptr class x)`, `(:ref x)`, `(:rref x)`, `(:array x [n])`, `(:fn result argument...)`, `(:pack x)`,
-`(:dep x "name" [argument...])` for `typename X::name` of a dependent `X`, `(:decltype e)`.
+`(:dep x "name" [argument...])` for `typename X::name` of a dependent `X`, `(:decltype e)`,
+`(TT argument...)` of a template template parameter.
 
 ## Bodies and constraints
 
@@ -106,7 +109,7 @@ One language, in the static subset: no conses, closures, `flet` or strings as va
 * `("name" argument...)` calls a function or an object, or applies a concept or variable template to types.
   `(tcall "name" (targument...) argument...)` gives template arguments.
 * `this`, `(deref p)`, `(addr x)`, `(@ "member")` of `*this`, `(field object "name")`, `(mcall object "name"
-  argument...)`, `(call f argument...)`.
+  argument...)`, `(mtcall object "name" (targument...) argument...)` of a member template, `(call f argument...)`.
 * `(make type argument...)`, `(cast type x)`, `(bit-cast type x)`, `(new-at p type argument...)`, `(destroy! p)`,
   `(allocate-aligned n a)`, `(deallocate p)`, `(expand pattern)`.
 * `(throw x)`, `(rethrow)`, `(on-unwind body cleanup...)`: the cleanup runs when the body leaves by an exception,
@@ -117,7 +120,8 @@ One language, in the static subset: no conses, closures, `flet` or strings as va
   function, of a dependent type too. Do not construct an object to reach a static member.
 * `(draft n)` is a number over 255 that the clause states itself. A limit of the target still comes from the ABI.
   `(decimal "3.25" type)` is a floating literal and `(character "a" type)` a character literal.
-* `(dynamic-cast type x)`, `(const-cast type x)`, `(typeid x)`, `(unreachable)`, `(sizeof-pack Ts)` of a pack.
+* `(dynamic-cast type x)`, `(const-cast type x)`, `(reinterpret-cast type x)`, `(typeid x)`, `(unreachable)`, `(sizeof-pack Ts)` of a pack, `(pack-element i Pack)` for element I
+  of a value pack.
 * `(if-constexpr c a b)`, `(constant-evaluated-p)`, `(noexcept-p e)`, `(requires params (:expr e [:returns
   concept])... (:type t)... (:nested e)...)`, `(sizeof t)`, `(alignof t)`, `(max-of t)`, `(min-of t)`,
   `(sizeof-pack args)`, `(choice :name)`, `(intrinsic :name argument...)`, `(text "...")`.
@@ -126,10 +130,18 @@ One language, in the static subset: no conses, closures, `flet` or strings as va
 
 The checker refuses: an unknown kind, attribute, type, name, operator, variable, member of `this` or of `@`, libc
 function, choice or intrinsic; a name that the header does not use; a wrong number of template arguments; a missing
-or ill-formed clause; a duplicate (an overload set differs by parameters, template, constraint or qualifiers); no
+or ill-formed clause, or one whose name is not in `clauses.lisp`; a duplicate (an overload set differs by parameters, template, constraint or qualifiers); no
 definition and no reason, or both; `noexcept` with a `throw` of its own; a `throw` that `:throws` does not list; a
 number over 255 outside `draft`; a promise that its definition does not keep. It cannot check `(field object ...)`, `(mcall
 object ...)` on another object, `(:dep ...)` or an overload's choice.
+
+`:mandates` states the draft's Mandates. Left out, because no expression here says them: properties that only
+a compiler knows (an implicit-lifetime type), a choice over every element of a pack by index (`visit`,
+`operator==` of tuple with a tuple-like), an unnamed type pack (`tuple_cat`), "not odr-used" (`declval`),
+"a unique best expression" (`clock_cast`), the size of a multidimensional index space (the mdspan layouts),
+what an alias or a type trait with no class here would carry (`make_integer_sequence`, `aligned_storage`), and
+`piecewise_linear_distribution`'s iterator constructor, whose clause names a parameter it does not have.
+"Convertible to an integral type" is read as unary `+` giving one.
 
 ## Drafting in parallel
 

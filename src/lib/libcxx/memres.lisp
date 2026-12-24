@@ -99,7 +99,7 @@
          (:method "delete_object" ((p (:ptr T))) :void (:template ((:type T)))
            ("std::destroy_at" p)
            (mcall this "deallocate_bytes" p (sizeof T) (alignof T)))
-         (:method "construct" ((p (:ptr T)) (args (:pack (:rref Args)))) :void (:template ((:type T) (:pack Args)))
+         (:method "construct" ((p (:ptr T)) (args (:pack (:rref Args)))) :void (:template ((:type T) (:pack Args)) :mandates (requires () (:expr ("std::uninitialized_construct_using_allocator" p (deref this) (expand (tcall "std::forward" (Args) args))))))
            ("std::uninitialized_construct_using_allocator" p (deref this)
             (expand (tcall "std::forward" (Args) args))))
          (:method "destroy" ((p (:ptr T))) :void (:template ((:type T)))

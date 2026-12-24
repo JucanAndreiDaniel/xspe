@@ -134,11 +134,11 @@
       (:clause "[stacktrace.basic.nonmem]" :template ((:type A)) :noexcept (noexcept-p (mcall a "swap" b)))
       (mcall a "swap" b))
     (:function "to_string" ((f (:ref (:const "stacktrace_entry")))) "std::string"
-             (:clause "[stacktrace.entry.nonmem]" :refused "system: the symbols of the program"))
+             (:clause "[stacktrace.basic.nonmem]" :refused "system: the symbols of the program"))
     (:function "to_string" ((st (:ref (:const ("basic_stacktrace" A))))) "std::string"
       (:clause "[stacktrace.basic.nonmem]" :template ((:type A)) :refused "system: the symbols of the program"))
     (:function "operator<<" ((os (:ref "ostream")) (f (:ref (:const "stacktrace_entry")))) (:ref "ostream")
-      (:clause "[stacktrace.entry.nonmem]")
+      (:clause "[stacktrace.basic.nonmem]")
       (ret (op "<<" os ("to_string" f))))
     (:function "operator<<" ((os (:ref "ostream")) (st (:ref (:const ("basic_stacktrace" A))))) (:ref "ostream")
       (:clause "[stacktrace.basic.nonmem]" :template ((:type A)))
