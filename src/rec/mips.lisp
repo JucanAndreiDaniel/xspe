@@ -780,6 +780,8 @@
 (defmacro define-mips-emitters (&key (isa '(rec-mips-isa)) (prefix 'rec) (key '(rec-mips-isel-host)) mask
                                      (access :memory))
   (let* ((defs nil) (cases nil) (names nil) (outside nil) (twoways nil) (isa (eval isa)) (key (eval key))
+         ;; the spill area of the state (MIPS-REC-CONTEXT's *REC-SPILL-BASE*), as REC-GUEST-EMITTERS binds it
+         (*rec-gen-spill-slots* (rec-spill-slots 'isa.mips::mips))
          (*rec-gen-vec-files* (if (and (> +rec-nvscratch+ 0) (eq isa 'isa.mips::rsp))
                                   (cons 'isa.mips::rspvr *rec-gen-vec-files*)
                                   *rec-gen-vec-files*)))

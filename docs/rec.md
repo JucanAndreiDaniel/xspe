@@ -201,7 +201,7 @@ left out under a static test.
 **The spill area.** A variant whose shared plans do not fit, and are more
 code as trees, keeps what they hold past the map's scratch registers in the guest state's
 spill area (`vec.lisp`; `variant-spill`, `spill-temps`): `rec-spill`, 128
-slots of 16 bytes in the SPU's and the PPU's state, at the context register
+slots of 16 bytes in the state of the SPU, the PPU and the MIPS guests, at the context register
 plus `*rec-spill-base*`, dead at the instruction's end (the lockstep
 mirror does not compare it). The least level that fits is taken: memory
 costs cycles. Each level copies every static 128-bit value read twice or
@@ -1650,8 +1650,12 @@ branch conditions (likely ones and those that link; J and JAL need none;
 BC1FL and BC1TL read FCR31's C as bit 23 of its state slot, the generic
 front's view, `guest-state-view`; BC1F and BC1T, which change the branch
 whose delay slot holds them, stay the interpreter's) and 7 loads (LB LBU LH LHU LW LWU LD: the
-address, the value and the address error). LWL LWR LDL LDR, SYSCALL and BREAK, the multipliers, the other multimedia instructions,
-the FPU, COP0 and VU0's macro mode call the interpreter.
+address, the value and the address error). Of the FPU, whose floats have no NaN and no infinity, MOV.S, ABS.S, NEG.S,
+MAX.S, MIN.S, ADD.S, SUB.S, ADDA.S, SUBA.S, DIV.S, SQRT.S, RSQRT.S, C.EQ.S, C.LT.S, C.LE.S and CVT.S.W are native,
+FCR31's flags with them (a sum is 91 host operations and holds more than the map's scratch: the spill area). The products
+(MUL.S, MULA.S and the multiply-adds) and TRUNC.W.S have no plan (issue #4350). LWL LWR
+LDL LDR, SYSCALL and BREAK, the multipliers, the other multimedia instructions, COP0 and most of VU0's macro mode call the
+interpreter.
 
 **Tests.** `rec_r5900_ps2` (a PS2 build): random programs of 48
 instructions (the covered ones, loads from RAM, its uncached mirror, the

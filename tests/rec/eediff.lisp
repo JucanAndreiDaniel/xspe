@@ -473,6 +473,12 @@
               (host-write-hex (aref *was* i) 16) (host-write-string "/") (host-write-hex (aref *got* i) 16)))))
     (host-newline)))
 
+(defmacro fpu-stepped ()
+  "the line that names the FPU instructions drawn that a block calls the interpreter for: no plan, or one that fits the
+   registers in no way"
+  (format nil "FPU instructions with no native code:~{ ~(~A~)~}"
+          (remove-if (lambda (n) (member n (rec-covered-names) :key #'symbol-name :test #'string=)) *fpu-names*)))
+
 (defmacro vu0-starts-outside-p ()
   "are VCALLMS and VCALLMSR outside the blocks (REC-OUTSIDE-P)?"
   `(and (rec-outside-p ,(zero-word 'isa.mips::vcallms)) (rec-outside-p ,(zero-word 'isa.mips::vcallmsr))))
@@ -512,6 +518,7 @@
       (compare (+ (if (= (mod k 3) 2) #x80000000 0) +org+) (+ +fpu-at+ (* k +rlen+)) +rlen+ (+ +nprogs+ +nmmi+ k))
       (say-fpu)
       (host-write-string ", interpreter calls ") (host-write-udec (- *rec-calls-run* c0)) (host-newline)))
+  (host-write-string (fpu-stepped)) (host-newline)
   (host-write-string "instructions that write nothing")
   (let ((c0 *rec-calls-run*))
     (declare (type u64 c0))
