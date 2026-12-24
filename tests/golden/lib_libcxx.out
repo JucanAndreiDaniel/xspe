@@ -1,8 +1,44 @@
-37 headers, 0 refusals, 7 names promised and not yet declared
-2745 declarations, 243 refused
+iterator: std::integral: needs of std::integral differ
+iterator: std::totally_ordered: needs of std::totally_ordered differ
+iterator: std::decay_t: needs of std::decay_t differ
+iterator: std::add_pointer_t: needs of std::add_pointer_t differ
+iterator: std::is_pointer_v: needs of std::is_pointer_v differ
+ranges: std::totally_ordered: needs of std::totally_ordered differ
+ranges: std::decay_t: needs of std::decay_t differ
+ranges: std::make_unsigned_t: needs of std::make_unsigned_t differ
+ranges: std::add_pointer_t: needs of std::add_pointer_t differ
+numeric: std::make_unsigned_t: needs of std::make_unsigned_t differ
+numeric: std::integral: needs of std::integral differ
+generator: std::is_reference_v: needs of std::is_reference_v differ
+random: std::string: needs of std::string differ
+random: std::string: needs of std::string differ
+random: std::unsigned_integral: needs of std::unsigned_integral differ
+algorithm: std::lexicographical_compare_three_way: std::strong_ordering is a type, not a value
+algorithm: std::lexicographical_compare_three_way: std::strong_ordering is a type, not a value
+algorithm: std::lexicographical_compare_three_way: std::strong_ordering is a type, not a value
+45 headers, 18 refusals, 5 names promised and not yet declared
+4755 declarations, 729 refused
+iterator: std::integral: needs of std::integral differ
+iterator: std::totally_ordered: needs of std::totally_ordered differ
+iterator: std::decay_t: needs of std::decay_t differ
+iterator: std::add_pointer_t: needs of std::add_pointer_t differ
+iterator: std::is_pointer_v: needs of std::is_pointer_v differ
+ranges: std::totally_ordered: needs of std::totally_ordered differ
+ranges: std::decay_t: needs of std::decay_t differ
+ranges: std::make_unsigned_t: needs of std::make_unsigned_t differ
+ranges: std::add_pointer_t: needs of std::add_pointer_t differ
+numeric: std::make_unsigned_t: needs of std::make_unsigned_t differ
+numeric: std::integral: needs of std::integral differ
+generator: std::is_reference_v: needs of std::is_reference_v differ
+random: std::string: needs of std::string differ
+random: std::string: needs of std::string differ
+random: std::unsigned_integral: needs of std::unsigned_integral differ
 any: std::twice: duplicate FUNCTION std::twice (also in any)
 any: std::pair: duplicate name std::pair (also in utility)
 any: std::optional: std::optional is needed with 2 template arguments
+algorithm: std::lexicographical_compare_three_way: std::strong_ordering is a type, not a value
+algorithm: std::lexicographical_compare_three_way: std::strong_ordering is a type, not a value
+algorithm: std::lexicographical_compare_three_way: std::strong_ordering is a type, not a value
 any: std::unknown_type: unknown name no_such_type
 any: std::no_clause: no clause
 any: std::no_entity: unknown name no_such_function

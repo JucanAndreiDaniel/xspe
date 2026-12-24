@@ -8,7 +8,7 @@ set(g1 typetrt concepts except new initlist cstddef cstdint climits cfloat limit
        typeinfo srcloc ratio)
 # tuple before utility: the checker takes the arity of get<I> from the first one declared
 set(g2 tuple utility memory optional bit variant any expected function memres scopedal typeidx syserr charconv)
-set(g3 iterator ranges algorith)
+set(g3 iterator ranges algorith numeric execpol generatr numbers cmath complex random valarray)
 set(g4 vector cstring)
 set(g5)
 set(XSPE_LIBCXX)
