@@ -1,6 +1,5 @@
 ;;;; ps2.lisp - an i8042 keyboard controller, its PS/2 keyboard and mouse, fed from the host's keys and pointer.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; The PC's 8042 as [QEMU-PC] models it (hw/input/pckbd.c with its
 ;;;; "extended-state", hw/input/ps2.c; read for facts), at ports 60h (data)
@@ -502,6 +501,7 @@
 
 ;;; ---- the controller's ports ----------------------------------------------------------------
 
+;;; BY HAND (#4131): the i8042's commands are a byte's value and no address. Wanted: a declared command set.
 (defun ctrl-command (c v)
   "a command to port 64h ([QEMU-PC] kbd_write_command)"
   (declare (type kbc c) (type u32 v))
@@ -546,33 +546,37 @@
     (ob-fill c))
   nil)
 
-(defun kbc-read (c port)
-  "a byte from port 60h (the output buffer: emptied, the next byte waiting taken) or 64h (the status)"
-  (declare (type kbc c) (type u32 port))
-  (if (= (logand port 4) 4)
-      (kc-status c)
-      (progn
-        (when (logbitp 0 (kc-status c))                                   ; [QEMU-PC] kbd_read_data
-          (setf (kc-status c) (logand (kc-status c) (wrap 32 (lognot (logior +st-obf+ +st-mouse-obf+)))))
-          (case (kc-obsrc c)
-            (1 (setf (kc-obdata c) (kq-take c)))
-            (2 (setf (kc-obdata c) (mq-take c)))
-            (t (setf (kc-obdata c) (kc-cbdata c)
-                     (kc-pending c) (logand (kc-pending c)
-                                            (wrap 32 (lognot (logior +pend-ctrl-kbd+ +pend-ctrl-aux+)))))))
-          (lines-update c)
-          (mouse-sync c 0)
-          (ob-fill c))
-        (kc-obdata c))))
+;;; The two ports are the address's bit 2 alone, so each is at four offsets of eight.
+(defun data-read (c)
+  "60h read: the output buffer emptied, the next byte waiting taken"
+  (declare (type kbc c))
+  (when (logbitp 0 (kc-status c))                                   ; [QEMU-PC] kbd_read_data
+    (setf (kc-status c) (logand (kc-status c) (wrap 32 (lognot (logior +st-obf+ +st-mouse-obf+)))))
+    (case (kc-obsrc c)
+      (1 (setf (kc-obdata c) (kq-take c)))
+      (2 (setf (kc-obdata c) (mq-take c)))
+      (t (setf (kc-obdata c) (kc-cbdata c)
+               (kc-pending c) (logand (kc-pending c)
+                                      (wrap 32 (lognot (logior +pend-ctrl-kbd+ +pend-ctrl-aux+)))))))
+    (lines-update c)
+    (mouse-sync c 0)
+    (ob-fill c))
+  (kc-obdata c))
+
+(defdevice i8042 :size 8 :width 8 :state (kbc c :declared t))
+(defdevreg i8042 data    (0 :count 4 :stride 1) :keep 0 :read (data-read c) :read-acts t
+  :write ((setf (kc-status c) (logand (kc-status c) (wrap 32 (lognot +st-cmd+))))
+          (ctrl-data c v)))
+(defdevreg i8042 status  (4 :count 4 :stride 1) :access :ro :place (kc-status c))
+(defdevreg i8042 command (4 :count 4 :stride 1) :access :wo :keep 0
+  :write ((setf (kc-status c) (logior (kc-status c) +st-cmd+))
+          (ctrl-command c v)))
+(define-device-access i8042 :read kbc-read :write i8042-write)
 
 (defun kbc-write (c port v)
   "a byte to port 60h (data) or 64h (command)"
   (declare (type kbc c) (type u32 port v))
-  (if (= (logand port 4) 4)
-      (progn (setf (kc-status c) (logior (kc-status c) +st-cmd+))
-             (ctrl-command c (logand v #xFF)))
-      (progn (setf (kc-status c) (logand (kc-status c) (wrap 32 (lognot +st-cmd+))))
-             (ctrl-data c (logand v #xFF))))
+  (i8042-write c port (logand v #xFF))
   nil)
 
 (defun kbc-reset (c)
