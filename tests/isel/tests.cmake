@@ -107,6 +107,10 @@ xspe_eval_test(isel_c16tiles ${XSPE_CORE} ${isel_c16_l} ${XSPE_ISEL_CORE} ${XSPE
 # DEFINE-FIXED-HOST (src/isel/host-acc.lisp): what it says of a slip in a declaration
 xspe_eval_test(isel_fixedhost ${XSPE_CORE} ${XSPE_AGC} ${XSPE_CEVA} ${isel_c16_l} ${XSPE_ISEL_CORE} ${XSPE_ISEL_AGC}
     ${XSPE_ISEL_CEVA} ${XSPE_ISEL_C16} ${CMAKE_CURRENT_LIST_DIR}/fixedhost.lisp)
+# hosts by their registered names (ISEL-HOST): the same table as their own functions give
+xspe_eval_test(isel_hostnames ${XSPE_CORE} ${XSPE_PRU} ${XSPE_FT32} ${XSPE_MEP} ${XSPE_IP2K} ${XSPE_CEVA} ${XSPE_ISEL_CORE}
+    ${XSPE_ISEL_PRU} ${XSPE_ISEL_FT32} ${XSPE_ISEL_MEP} ${XSPE_ISEL_IP2K} ${XSPE_ISEL_CEVA}
+    ${CMAKE_CURRENT_LIST_DIR}/hostnames.lisp)
 # the generic part of G10 (RV32I on the UNIVAC 1219): a sign extension and a MIN that ranges make no-ops fold
 # (SIMP), and a shift by a register count refused with its name (GUEST-SEARCH-ENTRY)
 xspe_eval_test(isel_shiftrange ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/shiftrange.lisp)

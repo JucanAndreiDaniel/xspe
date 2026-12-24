@@ -25,11 +25,8 @@
                :cost (lambda (op kind) (declare (ignore kind)) (isa.pru:pru-insn-cost-units op))))
 
   (register-host-bytes :pru 'isa.pru::pru)
-  (define-isel-host :pru
-    :tiles #'pru-tiles
-    :leaf-p (getf (pru-host) :leaf-p)
-    :cost (lambda (op kind) (declare (ignore kind)) (isa.pru:pru-insn-cost-units op))
-    :operand (getf (pru-host) :operand))
+  (loop with host = (pru-host) for (k) on host by #'cddr do (define-isel-host-entry :pru k (getf host k)))
+  (define-isel-host :pru)
 
   ;; Unary negation as 0 - x (covered directly by RSBI rd, rs1, 0)
   (defrewrite wrap-neg-is-zero-sub (w x)

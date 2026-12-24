@@ -23,8 +23,5 @@
                :cost (lambda (op kind) (declare (ignore kind)) (isa.mep:mep-insn-cost-units op))))
 
   (register-host-bytes :mep 'isa.mep::mep)
-  (define-isel-host :mep
-    :tiles #'mep-tiles
-    :leaf-p (getf (mep-host) :leaf-p)
-    :cost (lambda (op kind) (declare (ignore kind)) (isa.mep:mep-insn-cost-units op))
-    :operand (getf (mep-host) :operand)))
+  (loop with host = (mep-host) for (k) on host by #'cddr do (define-isel-host-entry :mep k (getf host k)))
+  (define-isel-host :mep))

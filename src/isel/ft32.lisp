@@ -23,11 +23,8 @@
                :cost (lambda (op kind) (declare (ignore kind)) (isa.ft32:ft32-insn-cost-units op))))
 
   (register-host-bytes :ft32 'isa.ft32::ft32)
-  (define-isel-host :ft32
-    :tiles #'ft32-tiles
-    :leaf-p (getf (ft32-host) :leaf-p)
-    :cost (lambda (op kind) (declare (ignore kind)) (isa.ft32:ft32-insn-cost-units op))
-    :operand (getf (ft32-host) :operand))
+  (loop with host = (ft32-host) for (k) on host by #'cddr do (define-isel-host-entry :ft32 k (getf host k)))
+  (define-isel-host :ft32)
 
   ;; Constant zero via LDK sext20(0) and unary negation as 0 - x (SUB + LDK 0)
   (defrewrite ft32-zero-is-sext20 ()

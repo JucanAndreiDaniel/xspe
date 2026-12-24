@@ -16,7 +16,7 @@
   :cost (lambda (model op) (declare (ignore model)) (isa.ceva:ceva-insn-cost-units op)))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (loop for (k v) on (ceva-host) by #'cddr do (define-isel-host-entry :ceva k v))
+  (loop with host = (ceva-host) for (k) on host by #'cddr do (define-isel-host-entry :ceva k (getf host k)))
   (define-isel-host :ceva)
 
   (defrewrite wrap-neg-is-zero-sub (w x)
