@@ -1,6 +1,5 @@
 ;;;; madam.lisp - 3DO MADAM ASIC registers and SPORT VRAM page fill/copy engine.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; Mapped at $03300000-$033FFFFF (word-aligned 32-bit registers):
 ;;;;   +$0000  MADAM_REV   ($01020000: Green revision)
@@ -19,29 +18,28 @@
 
 (defconstant +madam-rev+ #x01020000)
 
-(declaim (type u32 *madam-sysbits* *madam-mctl* *sport-src* *sport-color*
-               *sport-mask* *sport-dst* *cel-ctrl* *cel-next* *vdl-head*))
+;; a write of 1 to SPORT_CTRL fills a page, of 2 copies one
 
-(defparameter *madam-sysbits* #x00000038) ; 2 MiB DRAM + 1 MiB VRAM
-(defparameter *madam-mctl* 0)
-(defparameter *sport-src* 0)
-(defparameter *sport-color* 0)
-(defparameter *sport-mask* #xFFFFFFFF)
-(defparameter *sport-dst* 0)
-(defparameter *cel-ctrl* 0)
-(defparameter *cel-next* 0)
-(defparameter *vdl-head* 0)
+(defdevice madam :size #x10000)
+(defdevreg madam rev         #x0000 :access :ro :read +madam-rev+)
+(defdevreg madam sysbits     #x0004 :var *madam-sysbits* :reset #x00000038 ; 2 MiB DRAM + 1 MiB VRAM
+  :write ((setq *rom-overlay* (if (and (> *rom-size* 0) (= (logand v 1) 1)) 1 0))))
+(defdevreg madam mctl        #x0008 :var *madam-mctl*)
+(defdevreg madam sport-src   #x0040 :var *sport-src*)
+(defdevreg madam sport-color #x0044 :var *sport-color*)
+(defdevreg madam sport-mask  #x0048 :var *sport-mask* :reset #xFFFFFFFF)
+(defdevreg madam sport-ctrl  #x004C :access :wo :keep 0
+  :write ((cond ((= v 1) (sport-fill *sport-dst* *sport-color* *sport-mask*))
+                ((= v 2) (sport-copy *sport-src* *sport-dst* *sport-mask*)))))
+(defdevreg madam sport-dst   #x0050 :var *sport-dst*)
+(defdevreg madam cel-ctrl    #x0100 :var *cel-ctrl*)
+(defdevreg madam cel-next    #x0104 :var *cel-next*)
+(defdevreg madam vdl-head    #x0580 :var *vdl-head*)
+(define-device-access madam :read madam-read32 :write madam-write32)
 
 (defun madam-power-on ()
-  (setq *madam-sysbits* (if (> *rom-size* 0) #x00000039 #x00000038)
-        *madam-mctl* 0
-        *sport-src* 0
-        *sport-color* 0
-        *sport-mask* #xFFFFFFFF
-        *sport-dst* 0
-        *cel-ctrl* 0
-        *cel-next* 0
-        *vdl-head* 0)
+  (madam-registers-reset)
+  (when (> *rom-size* 0) (setq *madam-sysbits* #x00000039)) ; the boot ROM lies over address 0
   nil)
 
 (defun sport-fill (dst-off color mask)
@@ -73,38 +71,4 @@
              (val (logior (logand old inv) (logand src mask))))
         (declare (type u32 sa da src old val))
         (mem-write 32 da val :be))))
-  nil)
-
-(defun madam-read32 (off)
-  (declare (type u32 off))
-  (case (logand off #xFFFC)
-    (#x0000 +madam-rev+)
-    (#x0004 *madam-sysbits*)
-    (#x0008 *madam-mctl*)
-    (#x0040 *sport-src*)
-    (#x0044 *sport-color*)
-    (#x0048 *sport-mask*)
-    (#x0050 *sport-dst*)
-    (#x0100 *cel-ctrl*)
-    (#x0104 *cel-next*)
-    (#x0580 *vdl-head*)
-    (t 0)))
-
-(defun madam-write32 (off v)
-  (declare (type u32 off v))
-  (case (logand off #xFFFC)
-    (#x0004
-     (setq *madam-sysbits* v
-           *rom-overlay* (if (and (> *rom-size* 0) (= (logand v 1) 1)) 1 0)))
-    (#x0008 (setq *madam-mctl* v))
-    (#x0040 (setq *sport-src* v))
-    (#x0044 (setq *sport-color* v))
-    (#x0048 (setq *sport-mask* v))
-    (#x004C
-     (cond ((= v 1) (sport-fill *sport-dst* *sport-color* *sport-mask*))
-           ((= v 2) (sport-copy *sport-src* *sport-dst* *sport-mask*))))
-    (#x0050 (setq *sport-dst* v))
-    (#x0100 (setq *cel-ctrl* v))
-    (#x0104 (setq *cel-next* v))
-    (#x0580 (setq *vdl-head* v)))
   nil)

@@ -1,6 +1,7 @@
 bytes CA BE half BABE rev byte0 02
 mem dram CAFEBABE vram 03E07C00 nvram 5A A5
 madam rev 01020000 fill 12345678 copy 12340000
+peek madam 12345678 byte 34 nvram 000000A5 read 000000A5
 clio i0 08 irq 1 fiq0 0 reroute 0/1 clr 0
 rgb555 red FF0000 grn 00FF00 blu 0000FF
 lrform y0 000000 y1 AA0000

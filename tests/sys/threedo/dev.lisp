@@ -47,6 +47,9 @@
     (say 0 "madam rev " (hex rev 8)
          " fill " (hex (td-read32 #x00200800) 8)
          " copy " (hex (td-read32 #x00201000) 8)))
+  ;; a peek has what a read has, in the ASICs' registers and in NVRAM, whose word is its one byte
+  (say 0 "peek madam " (hex (td-peek32 #x03300044) 8) " byte " (hex (td-peek8 #x03300045) 2)
+       " nvram " (hex (td-peek32 #x03140004) 8) " read " (hex (td-read32 #x03140004) 8))
 
   ;; 3. CLIO Timer 1 underflow -> INT0 bit 3 -> IRQ, and FIQ routing
   (td-write32 #x03400108 10)            ; T1 counter = 10
