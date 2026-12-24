@@ -4,7 +4,7 @@
 # (model/<name>.lisp). A machine sets XSPE_CDC16_IO OFF to define the equipment (io.lisp).
 xspe_isa_models(cdc16 ${CMAKE_CURRENT_LIST_DIR} cdc1700 cy18)
 set(XSPE_PAIR_NAME_cdc16 c16)
-set(XSPE_ISEL_FAMILY_cdc16 cdc)
+set(XSPE_ISEL_FAMILY_cdc16 cdc acc)
 option(XSPE_CDC16_IO "src/isa/cdc16/io.lisp: no equipment (a machine sets it OFF and defines it)" ON)
 function(xspe_cdc16_files var models io)
     set(d ${CMAKE_CURRENT_FUNCTION_LIST_DIR})

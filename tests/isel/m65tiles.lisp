@@ -27,9 +27,9 @@
         ((member (car x) '(:reg :rf :flag :slot :effect mem-read mem-write wmem-read wmem-write)) nil)
         (t (every #'m65-pure-eval-p (cdr x)))))
 
-(let* ((model (m65-host-model))
+(let* ((model (first (isa.m6502::m6502-models)))
        (isa (isa.m6502::m6502-model-isa model))
-       (ts (m65-tiles model))
+       (ts (m65-tiles isa))
        (all (isa-insn-list isa))
        (samples '(0 1 2 7 15 31 #x7F #x80 #xAA #x55 #xFE #xFF))
        (sem-checked 0)
@@ -69,13 +69,13 @@
                (format t "ENC MISMATCH ~A word=~6,'0X want=~S winners=~S~%"
                        (getf tl :op) word want winners))))
   (format t "6502 ~(~A~) tiles: ~D total, gpr-width ~D~%"
-          model (length ts) (m65-gpr-width model))
+          model (length ts) (host-gpr-width isa))
   (format t "  soundness: ~D pure tiles checked, ~D semantic mismatches, ~D encode/decode mismatches~%"
           sem-checked sem-bad enc-bad)
   (dolist (op '(isa.m6502::lda-imm isa.m6502::lda-zp isa.m6502::sta-abs
                 isa.m6502::and-imm isa.m6502::ora-imm isa.m6502::eor-imm
                 isa.m6502::asl-acc isa.m6502::lsr-acc isa.m6502::inx-imp
                 isa.m6502::tax-imp isa.m6502::sbx-imm))
-    (let ((tl (m65-tile-of op model)))
+    (let ((tl (find op ts :key (lambda (x) (getf x :op)))))
       (format t "  ~(~A~) rkind=~(~S~) insn=~(~A~) body=~S~%"
               op (getf tl :rkind) (getf tl :insn) (getf tl :body)))))

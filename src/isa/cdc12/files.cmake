@@ -8,7 +8,7 @@
 xspe_isa_models(cdc12 ${CMAKE_CURRENT_LIST_DIR} cdc160 cdc160a pp6000 pp170)
 # its isel files are src/isel/c12.lisp (the host layer) and c12<host>.lisp
 set(XSPE_PAIR_NAME_cdc12 c12)
-set(XSPE_ISEL_FAMILY_cdc12 cdc)
+set(XSPE_ISEL_FAMILY_cdc12 cdc acc)
 option(XSPE_CDC12_IO "src/isa/cdc12/io.lisp: no devices on the channels (a machine sets it OFF and defines them)" ON)
 # xspe_cdc12_files(<var> <models> <io>): the files of a description of MODELS
 # in load order, with io.lisp when IO is true

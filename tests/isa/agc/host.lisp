@@ -24,6 +24,9 @@
   "CODE's instructions as text, their operands in octal"
   (mapcar (lambda (c) (format nil "(~(~A~)~{ ~O~})" (car c) (cdr c))) code))
 
+(defparameter *agc-a* '(:rf isa.agc::a) "the place of A in a value")
+(defun agc-extra-p (name) (isa.agc:agc-op-extra (find name (isa.agc:agc-ops) :key #'isa.agc:agc-op-name)))
+
 (defun agc-cover (e)
   (with-isel-host ((agc-host)) (cover (simp e) :a nil (make-hash-table :test 'equal))))
 

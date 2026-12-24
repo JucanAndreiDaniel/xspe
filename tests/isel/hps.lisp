@@ -6,7 +6,7 @@
                 (ts (fixed-pair-tilings guest h
                                         :result #'hps-insn-result
                                         :target #'hps-target
-                                        :kind (lambda (k) (nth (second k) *hps-kinds*))
+                                        :kind #'hps-place
                                         :strategy :cover-or-egraph)))
            (print-pair-tilings guest ts
                                :header (format nil "~(~A -> ~A~): ~D ~(~A~) tiles (prices: the generic CPU model)"

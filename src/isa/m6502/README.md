@@ -75,7 +75,7 @@ and `-idle`: its memory map, its I/O and its idle cycles.
 These parts exist:
 - enc.lisp: run-time encoders, `<MODEL>-ENC/<INSN>`, and `m6502-emit`.
 - cost.lisp: the price of a tile is its cycles.
-- src/isel/m65.lisp: the host layer. Its tiles come from the semantics:
+- src/isel/m65.lisp: the host layer, one `define-fixed-host` (src/isel/host-acc.lisp). Its tiles come from the semantics:
   an instruction with one register result or one store, whose flags are
   clobbers.
 - `src/isel/m65.lisp` + `src/isel/pair.lisp`: the 6502→6502 pair (`tests/isel/m65.lisp`).

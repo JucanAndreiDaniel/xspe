@@ -49,8 +49,8 @@ checked by an encoding test against [M9]'s octal words, cost less than a generat
 
 ## As a host
 
-- The tiles (`src/isel/agc.lisp`) come from the semantics: symbolic execution of each instruction. A
-  tile writes A and nothing else. The calls of the pure helpers and the MCT count are not effects.
+- The tiles (`src/isel/agc.lisp`, one `define-fixed-host` of `src/isel/host-acc.lisp`) come from the
+  semantics: symbolic execution of each instruction. A tile writes A and nothing else. The calls of the pure helpers and the MCT count are not effects.
 - "Set c(K) = b(K), re-editing" is the write `(agc-write cpu k (agc-read cpu k))`. It changes nothing
   outside 0020-0023, so the tile is defined only there: its body is `(if (<= 16 k 19) (undefined)
   ...)`, and the cover takes it only for a known K outside the editing registers.

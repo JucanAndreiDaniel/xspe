@@ -9,6 +9,7 @@ xspe_isa_models(m6502 ${CMAKE_CURRENT_LIST_DIR} mos6502)
 # its isel files are src/isel/m65.lisp (the host layer) and m65<host>.lisp,
 # <guest>m65.lisp (pairs): the name "m6502" would be cut by the 8-char rule
 set(XSPE_PAIR_NAME_m6502 m65)
+set(XSPE_ISEL_FAMILY_m6502 acc)
 # xspe_m6502_files(<var> <models> <bus>): the files of a description of
 # MODELS (a list of model names) in load order, with a machine's bus
 # (bus.lisp) when BUS is true. A test of some models calls it for them.

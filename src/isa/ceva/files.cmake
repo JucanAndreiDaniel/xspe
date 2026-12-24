@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # CEVA XpertTeak DSP (src/isa/ceva/README.md, package ISA.CEVA):
 # 16-bit/32-bit DSP guest and host roles (exec, asm, enc, cost).
+set(XSPE_ISEL_FAMILY_ceva acc)
 
 file(GLOB xspe_ceva_models RELATIVE ${CMAKE_CURRENT_LIST_DIR}/model ${CMAKE_CURRENT_LIST_DIR}/model/*.lisp)
 list(TRANSFORM xspe_ceva_models REPLACE "\\.lisp$" "")

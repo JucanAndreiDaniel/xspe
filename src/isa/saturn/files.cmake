@@ -5,6 +5,7 @@
 xspe_isa_models(saturn ${CMAKE_CURRENT_LIST_DIR} lr2 lk7 lf2)
 # its isel files are src/isel/hps.lisp (the host layer) and hps<host>.lisp
 set(XSPE_PAIR_NAME_saturn hps)
+set(XSPE_ISEL_FAMILY_saturn acc)
 # xspe_saturn_files(<var> <models>): the files of a description of MODELS in load order
 function(xspe_saturn_files var models)
     set(d ${CMAKE_CURRENT_FUNCTION_LIST_DIR})
