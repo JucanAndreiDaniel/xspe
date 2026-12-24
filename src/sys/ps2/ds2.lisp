@@ -7,22 +7,8 @@
 ;;;; mode byte's high nibble is the mode (4 digital, 7 analog, F config), its
 ;;;; low one the 16-bit words of data that follow: 41h digital, 73h analog,
 ;;;; 79h analog with the buttons' pressures (a DualShock 2), F3h in config
-;;;; mode, which every command but 42h and 43h answers with. The commands:
-;;;;   42h  the data: the buttons, active low, the first byte bits 0-7 of
-;;;;        the switch halfword ([PSXSPX] "Controllers"); with analog, the
-;;;;        sticks (right x, right y, left x, left y, 80h centred); with 79h,
-;;;;        the pressures of right, left, up, down, triangle, circle, cross,
-;;;;        square, L1, R1, L2, R2 (FFh pressed: the host gives no pressure)
-;;;;   43h  config mode on (its byte 1) or off (0); outside config mode it
-;;;;        answers the data as 42h does, without the pressures
-;;;;   44h  the mode: its byte 1 analog, 0 digital (the lock byte kept)
-;;;;   45h  the model: 03h (a DualShock 2), 02h, analog, 02h, 01h, 00h
-;;;;   46h, 47h, 4Ch  the constants ps2tek gives
-;;;;   4Dh  the rumble's bytes: the old ones answered (FFh after reset), the
-;;;;        new ones kept
-;;;;   4Fh  the poll mask: the pressures on (79h); answers 00h x5, 5Ah
-;;;;   41h  the poll mask: zeros in digital mode, else its 3 bytes, 0, 0, 5Ah
-;;;;   40h  00h, 00h, 02h, 00h, 00h, 5Ah ([PLAY] Iop_Sio2.cpp)
+;;;; mode, which every command but 42h and 43h answers with. The commands are
+;;;; DS2, below, each with what it answers.
 ;;;; The buttons and sticks are the host's (src/lib/hid.lisp's HOST-HID-SAMPLE
 ;;;; and PS2-PAD, solved onto the abstract HID state); a port the host has no pad on
 ;;;; answers nothing. A pad starts in digital mode. Bytes past what a command
@@ -66,6 +52,68 @@
             (ds2-put (+ 9 k) (if (logbitp bit b) #xFF 0)))))))
   nil)
 
+;;; ---- the commands -------------------------------------------------------------------------
+
+(defun ds2-bytes (b3 b4 b5 b6 b7 b8)
+  "a command's six bytes after the header"
+  (declare (type (unsigned-byte 32) b3 b4 b5 b6 b7 b8))
+  (ds2-put 3 b3) (ds2-put 4 b4) (ds2-put 5 b5) (ds2-put 6 b6) (ds2-put 7 b7) (ds2-put 8 b8)
+  nil)
+
+(defcommands ds2
+  :width 8 :order :le :with ((port u32) (st u64)) :items ((k) (aref *sio2-cmd* (+ 1 k))) :answers u32 :unknown (#xF3)
+  :doc "a DualShock 2's commands: the byte after the controller's address (01h) and the bytes after it, the first of them
+00h; what a command gives is the answer's mode byte, F3h in config mode")
+
+(definsn ds2 poll-mask-get "01000000" (:doc "40h: 00h, 00h, 02h, 00h, 00h, 5Ah")
+  (ds2-bytes 0 0 2 0 0 #x5A)
+  #xF3)
+(definsn ds2 query-mask "01000001"
+  (:doc "41h: the poll mask: zeros in digital mode, else its 3 bytes, 0, 0, 5Ah")
+  (let ((m (aref *ds2-mask* port)))
+    (declare (type (unsigned-byte 32) m))
+    (if (= (aref *ds2-mode* port) #x41)
+        (ds2-bytes 0 0 0 0 0 0)
+        (ds2-bytes (ldb (byte 8 0) m) (ldb (byte 8 8) m) (ldb (byte 8 16) m) 0 0 #x5A))
+    #xF3))
+(definsn ds2 read-data "01000010" (:doc "42h: the data: the buttons, the sticks, the pressures")
+  (ds2-data port st 1)
+  (if (= (aref *ds2-config* port) 1) #xF3 (aref *ds2-mode* port)))
+(definsn ds2 config-mode "01000011 -------- on:8"
+  (:doc "43h: config mode on (1) or off; outside config mode it answers the data as 42h does, without the pressures")
+  (let ((answer (if (= (aref *ds2-config* port) 1) #xF3 (aref *ds2-mode* port))))
+    (declare (type (unsigned-byte 32) answer))
+    (if (= (aref *ds2-config* port) 1) (ds2-bytes 0 0 0 0 0 0) (ds2-data port st 0))
+    (setf (aref *ds2-config* port) (if (= on 1) 1 0))
+    answer))
+(definsn ds2 set-mode "01000100 -------- analog:8" (:doc "44h: the mode: 1 analog, 0 digital (the lock byte kept)")
+  (ds2-bytes 0 0 0 0 0 0)
+  (setf (aref *ds2-mode* port) (if (= analog 1) #x73 #x41))
+  #xF3)
+(definsn ds2 query-model "01000101" (:doc "45h: the model: 03h (a DualShock 2), 02h, analog, 02h, 01h, 00h")
+  (ds2-bytes 3 2 (if (= (aref *ds2-mode* port) #x41) 0 1) 2 1 0)
+  #xF3)
+(definsn ds2 query-act "01000110 -------- part:8" (:doc "46h: the constants ps2tek gives")
+  (if (= part 0) (ds2-bytes 0 0 1 2 0 #x0A) (ds2-bytes 0 0 1 1 1 #x14))
+  #xF3)
+(definsn ds2 query-comb "01000111" (:doc "47h: the constants ps2tek gives")
+  (ds2-bytes 0 0 2 0 1 0)
+  #xF3)
+(definsn ds2 query-mode "01001100 -------- part:8" (:doc "4Ch: the constants ps2tek gives")
+  (if (= part 0) (ds2-bytes 0 0 0 4 0 0) (ds2-bytes 0 0 0 7 0 0))
+  #xF3)
+(definsn ds2 set-rumble "01001101 --------"
+  (:doc "4Dh: the rumble's six bytes: the old ones answered (FFh after reset), the new ones kept")
+  (dotimes (k 6)
+    (ds2-put (+ 3 k) (aref *ds2-rumble* (+ (* 6 port) k)))
+    (setf (aref *ds2-rumble* (+ (* 6 port) k)) (item (+ 2 k))))
+  #xF3)
+(definsn ds2 set-poll-mask "01001111 -------- mask:24" (:doc "4Fh: the poll mask: the pressures on (79h); 00h x5, 5Ah")
+  (ds2-bytes 0 0 0 0 0 #x5A)
+  (setf (aref *ds2-mask* port) mask (aref *ds2-mode* port) #x79)
+  #xF3)
+(define-commands ds2 :run ds2-command)
+
 (defun ds2-answer (port n)
   "the pad on PORT (0 or 1) answers the N bytes of *SIO2-CMD* in *SIO2-ANS* (already FFh) -> 1, or 0 with no pad
    there or a transfer that is not a controller's"
@@ -74,43 +122,7 @@
     (declare (type (unsigned-byte 64) st))
     (if (not (logbitp 32 st))
         0
-        (let ((cmd (aref *sio2-cmd* 1)) (a3 (aref *sio2-cmd* 3)) (config (aref *ds2-config* port)))
-          (declare (type (unsigned-byte 32) cmd a3 config))
-          (ds2-put 0 #xFF)
-          (ds2-put 1 (if (or (= config 1) (and (/= cmd #x42) (/= cmd #x43))) #xF3 (aref *ds2-mode* port)))
-          (ds2-put 2 #x5A)
-          (ds2-command port st cmd a3 config)
-          1))))
-
-(defun ds2-bytes (b3 b4 b5 b6 b7 b8)
-  "a command's six bytes after the header"
-  (declare (type (unsigned-byte 32) b3 b4 b5 b6 b7 b8))
-  (ds2-put 3 b3) (ds2-put 4 b4) (ds2-put 5 b5) (ds2-put 6 b6) (ds2-put 7 b7) (ds2-put 8 b8)
-  nil)
-
-(defun ds2-command (port st cmd a3 config)
-  "the command CMD's bytes, and what it changes on the pad"
-  (declare (type (unsigned-byte 32) port cmd a3 config) (type (unsigned-byte 64) st))
-  (let ((m (aref *ds2-mask* port)))
-    (case cmd
-      (#x40 (ds2-bytes 0 0 2 0 0 #x5A))
-      (#x41 (if (= (aref *ds2-mode* port) #x41)
-                (ds2-bytes 0 0 0 0 0 0)
-                (ds2-bytes (ldb (byte 8 0) m) (ldb (byte 8 8) m) (ldb (byte 8 16) m) 0 0 #x5A)))
-      (#x42 (ds2-data port st 1))
-      (#x43 (if (= config 1) (ds2-bytes 0 0 0 0 0 0) (ds2-data port st 0))
-            (setf (aref *ds2-config* port) (if (= a3 1) 1 0)))
-      (#x44 (ds2-bytes 0 0 0 0 0 0)
-            (setf (aref *ds2-mode* port) (if (= a3 1) #x73 #x41)))
-      (#x45 (ds2-bytes 3 2 (if (= (aref *ds2-mode* port) #x41) 0 1) 2 1 0))
-      (#x46 (if (= a3 0) (ds2-bytes 0 0 1 2 0 #x0A) (ds2-bytes 0 0 1 1 1 #x14)))
-      (#x47 (ds2-bytes 0 0 2 0 1 0))
-      (#x4C (if (= a3 0) (ds2-bytes 0 0 0 4 0 0) (ds2-bytes 0 0 0 7 0 0)))
-      (#x4D (dotimes (k 6)
-              (ds2-put (+ 3 k) (aref *ds2-rumble* (+ (* 6 port) k)))
-              (setf (aref *ds2-rumble* (+ (* 6 port) k)) (aref *sio2-cmd* (+ 3 k)))))
-      (#x4F (ds2-bytes 0 0 0 0 0 #x5A)
-            (setf (aref *ds2-mask* port) (logior a3 (ash (aref *sio2-cmd* 4) 8) (ash (aref *sio2-cmd* 5) 16))
-                  (aref *ds2-mode* port) #x79))
-      (t nil)))
-  nil)
+        (progn (ds2-put 0 #xFF)
+               (ds2-put 1 (ds2-command port st))
+               (ds2-put 2 #x5A)
+               1))))

@@ -3,7 +3,6 @@
 commands src/isa/rsx/fifo.lisp
 commands src/isa/spu/mfc.lisp
 commands src/isa/vu/vif.lisp
-commands src/sys/ps2/ds2.lisp
 commands src/sys/ps2/ipu.lisp
 commands src/sys/ps2/mcard.lisp
 commands src/sys/ps3/hw/flash.lisp

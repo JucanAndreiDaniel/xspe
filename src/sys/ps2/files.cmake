@@ -13,6 +13,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/mem.lisp
     ${CMAKE_CURRENT_LIST_DIR}/io.lisp
     ${CMAKE_CURRENT_LIST_DIR}/dmac.lisp
+    ${XSPE_CORE_COMMANDS}
     ${CMAKE_CURRENT_LIST_DIR}/ipu.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../../isa/vu/window.lisp
     ${CMAKE_CURRENT_LIST_DIR}/vu.lisp
