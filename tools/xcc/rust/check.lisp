@@ -454,6 +454,29 @@
           (when (mentions (pl (aref *df-targs* im) j) p 0) (setq found 1))))
       (when (= found 0) (check-fail-name +r-unconstrained+ (aref *df-node* p) (aref *df-sym* p))))))
 
+(defun bound-excludes (im list)
+  "has the impl IM, its parameters the types of LIST, a bound that cannot hold: for a trait of the
+crate, or for a type of the crate [RUSTREF trait implementation coherence, overlap]"
+  (declare (type (unsigned-byte 32) im list))
+  (dotimes (i (aref *df-nbnd* im))
+    (let ((b (+ (aref *df-bnd* im) i)))
+      (declare (type (unsigned-byte 32) b))
+      (let ((tr (aref *bn-trait* b)))
+        (declare (type (unsigned-byte 32) tr))
+        (when (/= (dk tr) +d-assoc+)
+          (sub-set im list)
+          (let ((self (zonk (ty-subst (aref *bn-self* b)))))
+            (declare (type (unsigned-byte 32) self))
+            (sub-clear im)
+            (let ((x self))
+              (declare (type (unsigned-byte 32) x))
+              (loop while (= (tk x) +ty-ref+) do (setq x (elem x)))
+              ;; core may later give its trait to a type that is not the crate's
+              (when (and (or (not (core-p tr)) (and (= (tk x) +ty-adt+) (not (core-p (ta x)))))
+                         (not (may-impl self tr 0)))
+                (return-from bound-excludes t))))))))
+  nil)
+
 (defun impl-pair (a b)
   "do the impls A and B, of one trait or both inherent, have a type in common"
   (declare (type (unsigned-byte 32) a b))
@@ -467,6 +490,7 @@
           (unless (unify (instance-type a la (pl (aref *df-targs* a) j))
                          (instance-type b lb (pl (aref *df-targs* b) j)))
             (setq ok 0)))))
+    (when (and (= ok 1) (or (bound-excludes a la) (bound-excludes b lb))) (setq ok 0))
     (rollback mark)
     (= ok 1)))
 
@@ -494,6 +518,7 @@
                (t (check-fail +r-orphan-foreign+ node))))))))
 
 (defun check-overlap ()
+  (setq *nenv* 0)
   (dotimes (i *nimpls*)
     (dotimes (j i)
       (let ((a (aref *impls* j)) (b (aref *impls* i)))

@@ -253,7 +253,6 @@
   (setq *fa-count* 0)
   (cond
     ((/= *bad* 0) +ty-error+)
-    ((and (/= *self-def* 0) (= self *self-ty*) (= (dk *self-def*) +d-impl+)) (impl-proj *self-def* sym node))
     ((= (tk self) +ty-param+)
      (let ((p (ta self)))
        (declare (type (unsigned-byte 32) p))
@@ -323,12 +322,15 @@
 (defvar *r-next* 0 "the first segment not yet taken: an item of the type")
 (defvar *r-self* 0 "or Self")
 
+(declaim (type (unsigned-byte 32) *gs-floor*))
+(defvar *gs-floor* 0 "the parameters below are not in scope: an alias sees its own alone")
+
 (defun generic-def (sym)
   "the type parameter of the name SYM in scope, or 0"
   (declare (type (unsigned-byte 32) sym))
   (let ((i *ngs*))
     (declare (type (unsigned-byte 32) i))
-    (loop while (> i 0)
+    (loop while (> i *gs-floor*)
           do (setq i (- i 1))
              (when (= (aref *gs-sym* i) sym) (return-from generic-def (aref *gs-def* i))))
     0))
@@ -636,7 +638,11 @@
         (declare (type (unsigned-byte 32) n d))
         (cond
           ((< *r-next* n)
-           (cond ((= *r-self* 1) (proj-rest *self-ty* path *r-next*))
+           (cond ((and (= *r-self* 1) (/= *self-def* 0) (= (dk *self-def*) +d-impl+))
+                  ;; Self::X in an impl is its own trait's
+                  (plain-seg path *r-next*)
+                  (proj-rest (impl-proj *self-def* (seg-sym path *r-next*) path) path (+ *r-next* 1)))
+                 ((= *r-self* 1) (proj-rest *self-ty* path *r-next*))
                  ((and (/= d 0) (= (dk d) +d-tparam+))
                   (plain-seg path (- *r-next* 1))
                   (proj-rest (mk0 +ty-param+ d) path *r-next*))
@@ -744,8 +750,10 @@
         ((= (aref *df-state* d) 1) (check-fail +r-const-cycle+ (aref *df-node* d)))
         (t (setf (aref *df-state* d) 1)
            (let ((node (aref *df-node* d)) (mod *cur-mod*) (ngs *ngs*) (nls *nls*) (self *self-ty*)
-                 (mode *lt-mode*) (infer *infer-ok*) (ty 0))
-             (declare (type (unsigned-byte 32) node mod ngs nls self mode infer ty))
+                 (mode *lt-mode*) (infer *infer-ok*) (ty 0)
+                 (floor *gs-floor*))
+             (declare (type (unsigned-byte 32) node mod ngs nls self mode infer ty floor))
+             (setq *gs-floor* ngs)
              (setq *cur-mod* (aref *df-mod* d) *self-ty* 0 *lt-mode* +lt-named+ *infer-ok* 0)
              ;; the alias sees its own parameters only
              (dotimes (i (aref *df-ngens* d))
@@ -761,7 +769,7 @@
                    (setq ty c))
                  (when (or (= (nk c) +n-where+) (= (nk c) +n-bounds+)) (check-fail +r-bound+ c))))
              (setf (aref *df-type* d) (lower-ty ty))
-             (setq *cur-mod* mod *ngs* ngs *nls* nls *self-ty* self *lt-mode* mode *infer-ok* infer))
+             (setq *cur-mod* mod *ngs* ngs *nls* nls *self-ty* self *lt-mode* mode *infer-ok* infer *gs-floor* floor))
            (setf (aref *df-state* d) 2))))
 
 ;;; ---- generics and bounds ------------------------------------------------------------------------
@@ -919,7 +927,7 @@
   "the scope in which the item D is written: its module, its owner's parameters and its own"
   (declare (type (unsigned-byte 32) d))
   (setq *cur-mod* (aref *df-mod* d) *ngs* 0 *nls* 0 *self-ty* 0 *self-def* 0 *lt-mode* +lt-free+
-        *lt-count* 0 *nlt-names* 0 *infer-ok* 0 *wf-owner* d *neq* 0 *eq-ok* 0 *proj-depth* 0)
+        *lt-count* 0 *nlt-names* 0 *infer-ok* 0 *gs-floor* 0 *wf-owner* d *neq* 0 *eq-ok* 0 *proj-depth* 0)
   (let ((o (aref *df-owner* d)))
     (declare (type (unsigned-byte 32) o))
     (when (and (/= o 0) (= (dk o) +d-impl+))

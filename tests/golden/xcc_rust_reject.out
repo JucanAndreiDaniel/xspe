@@ -301,7 +301,9 @@
 %% fn f() { let c = |x| x; }
   ! 1:18: not checked: a closure
 %% fn f() { for i in 0..3 {} }
-  ! 1:10: not checked: a for loop (it needs core's IntoIterator)
+  = typed, not borrow checked
+  f: fn() -> ()
+    i: i32
 %% fn f(x: &dyn Tr) {}
   ! 1:10: not checked: a trait object (dyn)
 %% fn f() { let x; x = 1; }
@@ -327,7 +329,7 @@
 %% trait T {} impl<A> T for A where Vec<A>: T {}
   ! 1:34: not checked: a name of core or std (they are not in xcc yet) `Vec`
 %% trait T {} trait U {} impl<A: U> T for A {} struct S; impl T for S {}
-  ! 1:55: not checked: implementations that may overlap (negative reasoning is not done)
+  = typed, not borrow checked
 %% fn f() { let a = [1, 2]; let x = a[2]; }
   ! 1:36: not checked: an operation that always panics (rustc's deny lints)
 %% fn f(x: u8) -> u8 { x / 0 }
@@ -355,7 +357,7 @@
 %% fn f(o: &(u8, u8)) -> u8 { let (a, b) = o; *a + b }
   ! 1:44: not checked: an operator on these types (it needs core's operator traits)
 %% fn f() { let a: [u8; 3] = [1, 2, 3]; let s: &[u8] = &a[..]; }
-  ! 1:56: not checked: a range expression (it needs core's Range types)
+  ! 1:56: not checked: indexing this type (it needs core's Index)
 %% fn f() { let x: i32 = -1; let y = x.abs(); }
   ! 1:35: not checked: a method that is not in this crate (core is not in xcc yet) `abs`
 %% fn f(a: u32) { let b = a < 3 < 4; }
@@ -433,7 +435,7 @@
 %% struct S; impl<T> From<T> for S { fn from(_: T) -> S { S } }
   ! 1:11: error E0119: conflicting implementations of a trait
 %% fn f<T>(x: Option<T>) -> bool { x == x }
-  ! 1:33: error E0369: this comparison does not apply to these types `PartialEq`
+  ! 1:33: error E0369: this comparison does not apply to these types
 %% fn f(a: &u8, b: u8) -> bool { a == b }
   ! 1:31: not checked: an operator on these types (it needs core's operator traits)
 %% fn f(a: u8, b: &u8) -> bool { a == b }
@@ -586,4 +588,64 @@
   ! 1:20: error E0379: a trait's function cannot be const
 %% trait Tr<T> { type X; } struct S; impl<T> Tr<T> for S { type X = T; } fn f<U: Tr<u8> + Tr<u16>>(a: U::X) {}
   ! 1:100: error E0221: more than one trait has an associated type of this name `X`
+%% struct C(u8); impl Iterator for C { type Item = u8; fn next(&mut self) -> Option<Self::Item> { None } } fn f(mut c: C) -> u16 { let mut t = 0u16; for x in &mut c { t += x; } t }
+  ! 1:165: error E0308: mismatched types
+%% struct V; impl IntoIterator for V { type Item = u8; type IntoIter = u8; fn into_iter(self) -> u8 { 0 } }
+  ! 1:53: error E0277: a trait bound is not satisfied `Iterator`
+%% struct V; fn f() { for x in V {} }
+  ! 1:29: error E0277: a trait bound is not satisfied `Iterator`
+%% struct V; fn f(v: V) { for x in &v {} }
+  ! 1:33: not checked: an impl of core that libcore does not declare
+%% fn f() { for x in 5 {} }
+  ! 1:19: error E0277: a trait bound is not satisfied `Iterator`
+%% fn f() { for x in 0.0..1.0 {} }
+  ! 1:19: error E0277: a trait bound is not satisfied `Step`
+%% fn f() { for x in ..5 {} }
+  ! 1:19: not checked: an impl of core that libcore does not declare
+%% fn f() { for x in true {} }
+  ! 1:19: error E0277: a trait bound is not satisfied `Iterator`
+%% fn f() { for Some(x) in [Some(1u8)] {} }
+  ! 1:14: error E0005: a refutable pattern in a let or a parameter
+%% fn f() -> u8 { for i in 0..3 { if i == 1 { return i; } } }
+  ! 1:16: error E0308: mismatched types
+%% fn f() { for i in 0..3 { break i; } }
+  ! 1:26: error E0571: break with a value outside loop
+%% fn g<I: IntoIterator<Item = u16>>(i: I) {} fn f() { g(0..3u8) }
+  ! 1:53: error E0271: an associated type is not the one that is asked for
+%% fn f() { let x: u8 = (0..3u16).start; }
+  ! 1:22: error E0308: mismatched types
+%% fn f() { let a = 1u8..2u16; }
+  ! 1:23: error E0308: mismatched types
+%% struct C; impl Iterator for C { fn next(&mut self) -> Option<u8> { None } }
+  ! 1:33: error E0046: not all trait items are implemented `Item`
+%% struct C; impl Iterator for C { type Item = u8; }
+  ! 1:11: error E0046: not all trait items are implemented `next`
+%% struct C; impl Iterator for C { type Item = u8; fn next(&mut self) -> Option<u16> { None } }
+  ! 1:49: error E0053: a method does not match the trait
+%% struct C; impl Iterator for C { type Item = u8; fn next(&mut self) -> Option<u8> { None } } fn f() { let x = C.count(); }
+  ! 1:110: not checked: a method that is not in this crate (core is not in xcc yet) `count`
+%% struct C; impl Iterator for C { type Item = u8; fn next(&mut self) -> Option<u8> { None } } trait M { fn map(&self); } impl M for C { fn map(&self) {} } fn f() { C.map() }
+  ! 1:163: not checked: a method that is not in this crate (core is not in xcc yet) `map`
+%% struct C; impl Iterator for C { type Item = u8; fn next(&mut self) -> Option<u8> { None } } impl C { fn map(&self) {} } fn f() { C.map() }
+  ! 1:130: not checked: a method that is not in this crate (core is not in xcc yet) `map`
+%% struct C; fn f() { C.next(); }
+  ! 1:20: error E0599: no such method or associated item `next`
+%% fn f() { let a = [1, 2]; let i = a.into_iter(); }
+  ! 1:34: not checked: an impl of core that libcore does not declare
+%% fn f(o: Option<u8>) { for x in o {} }
+  ! 1:32: not checked: an impl of core that libcore does not declare
+%% trait M { fn m(&self); } trait N { fn n(&self); } impl<T: M> N for T { fn n(&self) {} } struct S; impl M for S { fn m(&self) {} } impl N for S { fn n(&self) {} }
+  ! 1:131: not checked: implementations that may overlap (negative reasoning is not done)
+%% trait N { fn n(&self); } impl<T: Clone> N for T { fn n(&self) {} } impl N for u8 { fn n(&self) {} }
+  ! 1:68: not checked: implementations that may overlap (negative reasoning is not done)
+%% trait N { fn n(&self); } impl<T: Copy> N for T { fn n(&self) {} } impl N for str { fn n(&self) {} }
+  ! 1:67: not checked: implementations that may overlap (negative reasoning is not done)
+%% struct C; impl Iterator for C { type Item = u8; fn next(&mut self) -> Option<u8> { None } } impl IntoIterator for C { type Item = u8; type IntoIter = C; fn into_iter(self) -> C { self } }
+  ! 1:93: not checked: implementations that may overlap (negative reasoning is not done)
+%% struct S; fn f() { for x in C(S) {} } struct C<T>(T); impl<T: Copy> Iterator for C<T> { type Item = T; fn next(&mut self) -> Option<T> { Some(self.0) } }
+  ! 1:29: error E0277: a trait bound is not satisfied `Copy`
+%% fn f<T>() { type X = u8; } struct S; type Y = T; impl S { fn g<T>(a: Y) {} }
+  ! 1:47: error E0425: cannot find this type `T`
+%% type Y = T; fn g<T>(a: Y) {}
+  ! 1:10: error E0425: cannot find this type `T`
 [exit 0]

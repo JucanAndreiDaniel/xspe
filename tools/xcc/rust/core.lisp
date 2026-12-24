@@ -54,6 +54,14 @@
            (func (vis name generics params result body)
              (format nil "~Afn ~A~A(~A) -> ~A~A~%" vis name (generics generics) (seq params ", " #'param)
                      (ty result) (if body (format nil " { ~A }" (expr (car body))) ";")))
+           ;; a trait's (:type name bound...), an impl's (:type name type), a method
+           (member-text (m vis in-trait)
+             (cond ((eq (car m) :fn) (func vis (cadr m) '() (caddr m) (cadddr m) (cddddr m)))
+                   ((eq (car m) :missing) "")
+                   (in-trait (if (cddr m)
+                                 (format nil "type ~A: ~A;~%" (cadr m) (seq (cddr m) " + " #'bound))
+                                 (format nil "type ~A;~%" (cadr m))))
+                   (t (format nil "type ~A = ~A;~%" (cadr m) (ty (caddr m))))))
            (item (x self)
              (let ((head (car x)) (a (cdr x)))
                (cond
@@ -66,7 +74,18 @@
                  ((eq head :trait)
                   (format nil "pub trait ~A~A~A {~%~A}~%" (car a) (generics (cadr a))
                           (if (caddr a) (format nil ": ~A" (seq (caddr a) " + " #'bound)) "")
-                          (seq (cdddr a) "" (lambda (m) (func "" (cadr m) '() (caddr m) (cadddr m) (cddddr m))))))
+                          (seq (cdddr a) "" (lambda (m) (member-text m "" t)))))
+                 ((eq head :private-trait) (format nil "trait ~A {}~%" (car a)))
+                 ((eq head :struct)
+                  (format nil "pub struct ~A~A~A~%" (car a) (generics (cadr a))
+                          (if (cddr a)
+                              (format nil " { ~A }"
+                                      (seq (cddr a) ", "
+                                           (lambda (f)
+                                             (if (eq (car f) :pub)
+                                                 (format nil "pub ~A: ~A" (cadr f) (ty (caddr f)))
+                                                 (format nil "~A: ~A" (car f) (ty (cadr f)))))))
+                              ";")))
                  ((eq head :fn)
                   (func "pub " (car a) (cadr a) (caddr a) (cadddr a) (cddddr a)))
                  ((eq head :each)
@@ -88,8 +107,17 @@
                                             (seq where ", " (lambda (w) (format nil "~A: ~A" (car w) (bound (cadr w))))))
                                     "")
                                 (seq (subst-self rest self) ""
-                                     (lambda (m) (func (if trait "" "pub ") (cadr m) '() (caddr m) (cadddr m)
-                                                       (cddddr m)))))))))))
+                                     (lambda (m) (member-text m (if trait "" "pub ") nil))))))))))
+           (missing ()
+             (let ((out '()))
+               (dolist (m libcore:*core-table* out)
+                 (dolist (x (caddr m))
+                   (when (eq (car x) :trait)
+                     (dolist (y (cddddr x))
+                       (when (eq (car y) :missing)
+                         (push (list (list '= 'tr (list 'core-def (car m) (cadr x)))
+                                     (cons 'or (mapcar (lambda (name) (list 'sym-is 'sym name)) (cdr y))))
+                               out))))))))
            (subst-self (x self)
              (cond ((and self (equal x "$")) self)
                    ((consp x) (cons (subst-self (car x) self) (subst-self (cdr x) self)))
@@ -103,6 +131,10 @@
       (loop for i from (- (length text) 1) downto 0
             do (push (char-code (char text i)) codes))
       `(progn
+         (defun core-missing-p (tr sym)
+           "has core's trait TR a method SYM that libcore does not declare"
+           (declare (type (unsigned-byte 32) tr sym) (ignorable tr sym))
+           (cond ,@(missing) (t nil)))
          (defconstant +core-len+ ,(length text))
          (declaim (type (simple-array (unsigned-byte 8) (,(length text))) *core-text*))
          (defvar *core-text*

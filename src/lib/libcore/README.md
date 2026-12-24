@@ -18,6 +18,7 @@ declaration and each body is typed by the checker itself.
 | `marker.lisp` | `Copy`, `Clone` and the impls of the primitive types, references and raw pointers |
 | `cmp.lisp` | `PartialEq`, `Eq`, `PartialOrd`, `Ord`, `Ordering` |
 | `option.lisp` | `Option`, `Result`, `mem::replace`, `From` |
+| `iter.lisp` | `Iterator`, `IntoIterator`, `Step` and the range types |
 | `prelude.lisp` | the prelude |
 
 ## The form
@@ -28,7 +29,10 @@ declaration and each body is typed by the checker itself.
 
 | Item | Shape |
 | --- | --- |
-| trait | `(:trait name generics supertraits method...)` |
+| trait | `(:trait name generics supertraits member...)`; `(:private-trait name)` |
+| struct | `(:struct name generics field...)`: `(name type)` or `(:pub name type)` |
+| associated type | in a trait `(:type name bound...)`, in an impl `(:type name type)` |
+| methods not declared | `(:missing name...)` in a trait |
 | enum | `(:enum name generics (variant type...)...)` |
 | impl | `(:impl generics trait-or-() self-type [:args (type...)] [:where ((name bound)...)] method...)` |
 | function | `(:fn name generics params result [body])` |

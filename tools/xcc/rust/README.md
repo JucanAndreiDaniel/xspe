@@ -59,10 +59,9 @@ lookup.
 Refused by name, among others: macros and attributes that change the program,
 files of modules, `std`, what `core` has and libcore does not declare (also an
 arithmetic operator or a method on a type that is not the crate's), closures,
-`for`, ranges as
-values, `dyn`, `impl Trait`, associated constants in traits, const generics,
+indexing with a range, `dyn`, `impl Trait`, associated constants in traits, const generics,
 generic associated types, `<T as Trait>` in an expression, `const fn`,
-constant expressions beyond literals and names, `async`, `<T as Trait>`,
+constant expressions beyond literals and names, `async`,
 `where` bounds on a type that is not a parameter, slice patterns, or-patterns
 that bind, and `let` without a value.
 
@@ -109,6 +108,11 @@ of it:
 | `Copy`, `Clone` | Tuples, arrays and functions have them by their parts; `[x; n]`; E0204 |
 | `PartialEq`, `Eq`, `PartialOrd`, `Ord` | `==` and `<` on what is no primitive |
 | `Option`, `Result`, `From` | `?`, with the conversion of the error |
+| `Iterator`, `IntoIterator` | `for`; arrays and borrowed slices give their elements without an impl |
+| `Range` and its kin | `a..b`, `a..=b`, `a..`, `..b`, `..` |
+
+A method that a declared trait has and libcore does not (the `:missing` names:
+most of `Iterator`) is refused by name.
 
 The orphan rules hold for the traits and types of `core`. The real `core` has
 more impls than libcore declares (most of `From`, comparisons of arrays and
@@ -118,7 +122,6 @@ it and does not report an error. Still to declare:
 | Item | Needed by |
 | --- | --- |
 | `Add` to `Rem`, the bit, shift, `Neg`, `Not` and compound-assignment traits | Operators; they need associated types |
-| `Iterator`, `IntoIterator`, `Range` and its kin | `for`, `a..b`; they need associated types, which the checker does not have |
 | `Deref`, `Index`, `Drop` | Autoderef, `[]`, drops |
 | `Fn`, `FnMut`, `FnOnce` | Closures |
 | `Sized`, `Send`, `Sync`, `Default`, `Debug`, `CStr`, the macros | Bounds, `c"..."`, printing |

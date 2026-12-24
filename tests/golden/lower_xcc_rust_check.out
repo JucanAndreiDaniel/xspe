@@ -47,6 +47,14 @@ typed, not borrow checked
     b: P
 1:11: error E0277: a trait bound is not satisfied `Clone`
 typed, not borrow checked
+  C::next: fn(&mut C) -> Option<u8>
+    self: &mut C
+  f: fn() -> u8
+    mut t: u8
+    x: u8
+    i: u8
+1:19: error E0277: a trait bound is not satisfied `Iterator`
+typed, not borrow checked
   Tr::x: fn(&Self) -> <Self as Tr>::X
   S::x: fn(&S) -> u8
     self: &S

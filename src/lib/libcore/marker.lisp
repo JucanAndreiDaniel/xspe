@@ -8,7 +8,8 @@
 
 (defcore "clone" (:clause "core::clone")
   (:trait "Clone" () ()
-    (:fn "clone" ((:ref :self)) "Self")))
+    (:fn "clone" ((:ref :self)) "Self")
+    (:missing "clone_from")))
 
 (defcore "marker" (:clause "core::marker")
   (:trait "Copy" () ("Clone")))

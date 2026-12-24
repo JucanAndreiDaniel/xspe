@@ -5,6 +5,7 @@
 
 (defcore "prelude" (:clause "core::prelude")
   (:use "super::clone::Clone")
+  (:use "super::iter::{IntoIterator, Iterator}")
   (:use "super::marker::Copy")
   (:use "super::cmp::{Eq, Ord, PartialEq, PartialOrd}")
   (:use "super::convert::From")

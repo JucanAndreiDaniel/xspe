@@ -1096,4 +1096,176 @@ fn f() -> u8 { W(W(3u16)).show() }
   f: fn() -> bool
     .x = Tr::x Self=S : &str
     adjust S: &
+%% fn f() -> u32 { let mut s = 0; for i in 0..10 { s += i; } s }
+  = typed, not borrow checked
+  f: fn() -> u32
+    mut s: u32
+    i: u32
+%% fn f() { for i in 0..=10u8 { let x: u8 = i; } for c in 'a'..'z' { let d: char = c; } }
+  = typed, not borrow checked
+  f: fn() -> ()
+    i: u8
+    x: u8
+    c: char
+    d: char
+%% fn f() { let a = [1u8, 2]; for x in a { let y: u8 = x; } for x in &a { let y: &u8 = x; } let mut b = [1u8]; for x in &mut b { *x += 1; } }
+  = typed, not borrow checked
+  f: fn() -> ()
+    a: [u8; 2]
+    x: u8
+    y: u8
+    x: &u8
+    y: &u8
+    mut b: [u8; 1]
+    x: &mut u8
+%% fn f(s: &[u16]) -> u16 { let mut t = 0; for &x in s { t += x; } t }
+  = typed, not borrow checked
+  f: fn(&[u16]) -> u16
+    s: &[u16]
+    mut t: u16
+    x: u16
+%% struct C(u8); impl Iterator for C { type Item = u8; fn next(&mut self) -> Option<u8> { None } } fn f() -> u8 { let mut t = 0; for x in C(0) { t += x; } t }
+  = typed, not borrow checked
+  C::next: fn(&mut C) -> Option<u8>
+    self: &mut C
+  f: fn() -> u8
+    mut t: u8
+    x: u8
+%% struct C; impl Iterator for C { type Item = u8; fn next(&mut self) -> Option<u8> { None } } struct V; impl IntoIterator for V { type Item = u8; type IntoIter = C; fn into_iter(self) -> C { C } } fn f() { for x in V { let y: u8 = x; } }
+  = typed, not borrow checked
+  C::next: fn(&mut C) -> Option<u8>
+    self: &mut C
+  V::into_iter: fn(V) -> C
+    self: V
+  f: fn() -> ()
+    x: u8
+    y: u8
+%% struct C; impl Iterator for C { type Item = u8; fn next(&mut self) -> Option<u8> { None } } struct V; impl<'a> IntoIterator for &'a V { type Item = u8; type IntoIter = C; fn into_iter(self) -> C { C } } fn f(v: V) { for x in &v { let y: u8 = x; } }
+  = typed, not borrow checked
+  C::next: fn(&mut C) -> Option<u8>
+    self: &mut C
+  &V::into_iter: fn(&V) -> C
+    self: &V
+  f: fn(V) -> ()
+    v: V
+    x: u8
+    y: u8
+%% fn f() { for (a, b) in [(1u8, true)] { let c: u8 = a; let d: bool = b; } }
+  = typed, not borrow checked
+  f: fn() -> ()
+    a: u8
+    b: bool
+    c: u8
+    d: bool
+%% fn f() { 'o: for i in 0..3 { for j in i..3 { if j == 2 { break 'o; } continue; } } }
+  = typed, not borrow checked
+  f: fn() -> ()
+    i: i32
+    j: i32
+%% fn g<I: Iterator<Item = u8>>(i: I) -> u8 { let mut t = 0; for x in i { t += x; } t } struct C; impl Iterator for C { type Item = u8; fn next(&mut self) -> Option<u8> { None } } fn f() -> u8 { g(C) }
+  = typed, not borrow checked
+  g: fn(I) -> u8
+    i: I
+    mut t: u8
+    x: u8
+  C::next: fn(&mut C) -> Option<u8>
+    self: &mut C
+  f: fn() -> u8
+    g::<C>
+%% fn g<I: Iterator>(mut i: I) -> Option<I::Item> { i.next() } fn f() -> Option<u32> { g(0..3u32) }
+  = typed, not borrow checked
+  g: fn(I) -> Option<<I as Iterator>::Item>
+    mut i: I
+    .next = Iterator::next Self=I : Option<<I as Iterator>::Item>
+    adjust i: &mut
+  f: fn() -> Option<u32>
+    g::<Range<u32>>
+%% fn g<I: IntoIterator>(i: I) -> u8 { let mut n = 0; for _ in i { n += 1; } n } fn f() -> u8 { g(0..3) }
+  = typed, not borrow checked
+  g: fn(I) -> u8
+    i: I
+    mut n: u8
+  f: fn() -> u8
+    g::<Range<i32>>
+%% fn f() { let mut r = 0..3u8; let a: Option<u8> = r.next(); let b = r.start + r.end; let c = r.clone(); }
+  = typed, not borrow checked
+  f: fn() -> ()
+    mut r: Range<u8>
+    a: Option<u8>
+    b: u8
+    c: Range<u8>
+    .next = Iterator::next Self=Range<u8> : Option<u8>
+    adjust r: &mut
+    .clone = Clone::clone Self=Range<u8> : Range<u8>
+    adjust r: &
+%% fn f() { let r = ..; let s = 1..; let t = ..=2u8; let a: u8 = t.end; let b = s.start; }
+  = typed, not borrow checked
+  f: fn() -> ()
+    r: RangeFull
+    s: RangeFrom<i32>
+    t: RangeToInclusive<u8>
+    a: u8
+    b: i32
+%% trait M { fn m(&self) -> u8; } trait N { fn n(&self) -> u8; } impl<T: M> N for T { fn n(&self) -> u8 { self.m() } } struct S; impl N for S { fn n(&self) -> u8 { 1 } } fn f() -> u8 { S.n() }
+  = typed, not borrow checked
+  M::m: fn(&Self) -> u8
+  N::n: fn(&Self) -> u8
+  T::n: fn(&T) -> u8
+    self: &T
+    .m = M::m Self=T : u8
+  S::n: fn(&S) -> u8
+    self: &S
+  f: fn() -> u8
+    .n = N::n Self=S : u8
+    adjust S: &
+%% trait M { fn m(&self); } trait N { fn n(&self); } impl<T: M> N for T { fn n(&self) {} } impl N for u8 { fn n(&self) {} }
+  = typed, not borrow checked
+  M::m: fn(&Self) -> ()
+  N::n: fn(&Self) -> ()
+  T::n: fn(&T) -> ()
+    self: &T
+  u8::n: fn(&u8) -> ()
+    self: &u8
+%% trait N { fn n(&self); } impl<T: Clone> N for T { fn n(&self) {} } struct S; impl N for S { fn n(&self) {} } fn f() { S.n(); 1u8.n() }
+  = typed, not borrow checked
+  N::n: fn(&Self) -> ()
+  T::n: fn(&T) -> ()
+    self: &T
+  S::n: fn(&S) -> ()
+    self: &S
+  f: fn() -> ()
+    .n = N::n Self=S : ()
+    adjust S: &
+    .n = N::n Self=u8 : ()
+    adjust 1u8: &
+%% struct C; impl Iterator for C { type Item = u8; fn next(&mut self) -> Option<u8> { None } } struct V; impl IntoIterator for V { type Item = u8; type IntoIter = C; fn into_iter(self) -> C { C } } fn f() -> u8 { let mut t = 0; for x in V { t += x; } t }
+  = typed, not borrow checked
+  C::next: fn(&mut C) -> Option<u8>
+    self: &mut C
+  V::into_iter: fn(V) -> C
+    self: V
+  f: fn() -> u8
+    mut t: u8
+    x: u8
+%% struct C<T>(T); impl<T: Copy> Iterator for C<T> { type Item = T; fn next(&mut self) -> Option<T> { Some(self.0) } } fn f() { for x in C(1u16) { let y: u16 = x; } for x in &mut C(true) { let y: bool = x; } }
+  = typed, not borrow checked
+  C<T>::next: fn(&mut C<T>) -> Option<T>
+    self: &mut C<T>
+    adjust self: deref
+  f: fn() -> ()
+    x: u16
+    y: u16
+    x: bool
+    y: bool
+%% fn f() { let v: [(u8, u8); 2] = [(1, 2), (3, 4)]; let mut s = 0u8; for &(a, b) in &v { s += a + b; } }
+  = typed, not borrow checked
+  f: fn() -> ()
+    v: [(u8, u8); 2]
+    mut s: u8
+    a: u8
+    b: u8
+%% type P<T> = (T, T); fn g<U>(a: P<U>) -> (U, U) { a }
+  = typed, not borrow checked
+  g: fn((U, U)) -> (U, U)
+    a: (U, U)
 [exit 0]

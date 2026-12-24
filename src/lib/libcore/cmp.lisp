@@ -24,7 +24,8 @@
         ((:call "Some" "Ordering::Greater") "true") ((:call "Some" "Ordering::Equal") "true") ("_" "false"))))
   ;; a total order: `max` and `min` wait for a bound `Self: Sized` on a method
   (:trait "Ord" () ("Eq" ("PartialOrd" "Self"))
-    (:fn "cmp" ((:ref :self) ("other" (:ref "Self"))) "Ordering"))
+    (:fn "cmp" ((:ref :self) ("other" (:ref "Self"))) "Ordering")
+    (:missing "max" "min" "clamp"))
   (:each ("bool" "char" "i8" "i16" "i32" "i64" "i128" "isize" "u8" "u16" "u32" "u64" "u128" "usize" "f32" "f64")
     (:impl () "PartialEq" "$"
       (:fn "eq" ((:ref :self) ("other" (:ref "$"))) "bool" (:bin "==" (:deref "self") (:deref "other"))))
