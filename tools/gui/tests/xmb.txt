@@ -1048,6 +1048,24 @@ list: XPS H266 of the tests (Ready)
   info Build folder = xpsh266.lle
 said: The settings are not saved: No space left on device. They hold until the menu closes.
 file: opt.xpsh266.lle.--hda=WORK/d/win.img ui.picker=builtin 
+== save_home_file
+bar: Games Home consoles Handhelds Arcade Computers Other machines Making [Messages] Settings
+> item All messages = 1 line
+    about: Output from builds and running games.
+  item Clear messages
+said: The settings are not saved: Not a directory. They hold until the menu closes.
+== save_home_ro
+bar: Games Home consoles Handhelds Arcade Computers Other machines Making [Messages] Settings
+> item All messages = 1 line
+    about: Output from builds and running games.
+  item Clear messages
+said: The settings are not saved: Permission denied. They hold until the menu closes.
+== save_xdg_file
+bar: Games Home consoles Handhelds Arcade Computers Other machines Making [Messages] Settings
+> item All messages = 1 line
+    about: Output from builds and running games.
+  item Clear messages
+said: The settings are not saved: Not a directory. They hold until the menu closes.
 == other_changes
 bar: [Games] Home consoles Handhelds Arcade Computers Other machines Making Messages Settings
 > item Alpha = .CUE

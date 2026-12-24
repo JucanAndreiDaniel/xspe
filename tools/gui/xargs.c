@@ -54,7 +54,7 @@ static void usage(FILE *f, const char *prog, const char *screens, const char *di
 		"The source tree is --src (auto-cloned when libgit2 is built in and there is none).\n"
 		"The games folder is --games, else the ones chosen last time.\n"
 		"The choices are kept in --conf FILE, else %s.cfg in " STATE_CONF_TEXT ".\n"
-		"--shot reads them only from --conf, and writes them there only with --save.\n"
+		"--shot reads them only from --conf, and writes them only with --save (with no --conf: the file above).\n"
 		"The tools without a window:\n",
 		prog, xp_name, prog, screens, dialogs, prog);
 	cli_usage(f, prog);

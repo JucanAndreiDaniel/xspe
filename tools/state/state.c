@@ -137,8 +137,11 @@ static int mkdir_mode(const char *path, mode_t mode)
 			mkdir(p, mode);
 			*s = '/';
 		}
-	mkdir(p, mode);
-	return state_is_dir(p) ? 0 : -1;
+	int e = mkdir(p, mode) == 0 ? 0 : errno;
+	if (state_is_dir(p))
+		return 0;
+	errno = e && e != EEXIST ? e : ENOTDIR; /* (a file is there, or a link to nothing) */
+	return -1;
 }
 
 int state_mkapp(enum state_kind kind)

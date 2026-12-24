@@ -473,7 +473,8 @@ file:
 - `--log` reads a file as a build's output, with its progress.
 - `--size 390x800` shows the phone layout.
 - With `--shot`, the configuration file is read only when `--conf FILE`
-  names it, and written only with `--save`. A test gives its own file, for example
+  names it, and written only with `--save`; `--save` with no `--conf` reads and
+  writes the user's own. A test gives its own file, for example
   with `gpu.ps1=voodoo` or `opt.nx.mle.--keys=PATH`.
 
 Its screens and dialogs are `--screen games|consoles|console|build|log|settings`,

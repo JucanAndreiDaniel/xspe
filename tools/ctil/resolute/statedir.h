@@ -69,22 +69,30 @@ static inline int state_is_dir(const char *path)
 	return stat(path, &st) == 0 && S_ISDIR(st.st_mode);
 }
 
-/* HOME/TAIL */
+/* HOME/TAIL -> 0, or -1, with errno 0 when there is no home folder */
 static inline int state_home(const char *tail, char *out, size_t size)
 {
 	const char *h = getenv("HOME");
-	if (!h || !state_absolute(h) || !state_is_dir(h))
+	if (!h || !state_absolute(h) || !state_is_dir(h)) {
+		errno = 0;
 		return -1;
+	}
 	return state_join(out, size, h, tail);
 }
 
-/* the folder V names: 1 with it in OUT, 0 when V is no absolute path, -1 when it names a file or is too long */
+/* the folder V names: 1 with it in OUT, 0 when V is no absolute path, -1 when it names a file (errno: ENOTDIR) or is
+   too long */
 static inline int state_named(const char *v, char *out, size_t size)
 {
 	struct stat st;
 	if (!v || !state_absolute(v))
 		return 0;
-	if (stat(v, &st) == 0 ? !S_ISDIR(st.st_mode) : errno != ENOENT)
+	if (stat(v, &st) == 0) {
+		if (!S_ISDIR(st.st_mode)) {
+			errno = ENOTDIR;
+			return -1;
+		}
+	} else if (errno != ENOENT)
 		return -1;
 	return state_copy(out, size, v) == 0 ? 1 : -1;
 }

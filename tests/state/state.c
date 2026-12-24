@@ -316,6 +316,18 @@ static void config(void)
 	file(want, "new");
 	IS(state_conf("xmb", 1, p, sizeof p), want);
 	OK(holds(want, "new")); /* copied once */
+	if (!SPEC) {
+		/* no path: errno says whether one was named (a file) or there is no home folder, where nothing can be lost */
+		file("afile", "");
+		env("XDG_CONFIG_HOME", at("afile"));
+		errno = 0;
+		OK(state_conf("xmb", 1, p, sizeof p) == -1 && errno == ENOTDIR);
+		env("XDG_CONFIG_HOME", NULL);
+		env("HOME", NULL);
+		errno = EIO;
+		OK(state_conf("xmb", 1, p, sizeof p) == -1 && errno == 0);
+		env("HOME", at("home"));
+	}
 	if (SPEC) {
 		OK(holds("home/.config/xspe/xmb.cfg", "old"));
 		/* the portable build's own variable says where the old one is */

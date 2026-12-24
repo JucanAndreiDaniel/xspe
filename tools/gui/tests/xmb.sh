@@ -33,8 +33,8 @@ run() {
 	name=$1
 	shift
 	echo "== $name"
-	SDL_VIDEODRIVER=offscreen "$XMB" --src "$tree" --conf "${conf:-$work/$name.cfg}" --dump "$work/$name.txt" \
-		--wait 0 "$@" 2>&1 | sed "s|$work|WORK|g"
+	[ "${conf:-}" = own ] || set -- --conf "${conf:-$work/$name.cfg}" "$@" # (own: the one that it finds by itself)
+	SDL_VIDEODRIVER=offscreen "$XMB" --src "$tree" --dump "$work/$name.txt" --wait 0 "$@" 2>&1 | sed "s|$work|WORK|g"
 	# the sources' items say whether this program has libgit2 (Sources branch is there only with it): not the same
 	# on each computer
 	sed -e "s|$work|WORK|g" -e "/xspe sources = /d" -e "/item Sources branch = /d" "$work/$name.txt"
@@ -179,6 +179,16 @@ one save_full win "$CO/win.img
 "; ln -s /dev/full "$work/save_full.cfg.new"; run save_full $T --save --key up $R; kept save_full
 one save_full_set win ''; ln -s /dev/full "$work/save_full_set.cfg.new"
 run save_full_set $T --save --key enter --key right --key enter; kept save_full_set
+# the settings' own folder, with no --conf: one that can't be made, for a file or a read-only folder is in its place, and
+# XDG_CONFIG_HOME naming a file, are said as well
+mkdir -p "$work/h_file/.config" "$work/h_ro/.config" "$work/h_xdg"
+: > "$work/h_file/.config/xspe"; : > "$work/h_xdg/file"; chmod 555 "$work/h_ro/.config"
+J4="--save $S --key enter --key right --key enter --key left"
+conf=own
+(export HOME="$work/h_file"; unset XDG_CONFIG_HOME; run save_home_file $J4)
+(export HOME="$work/h_ro"; unset XDG_CONFIG_HOME; run save_home_ro $J4)
+(export HOME="$work/h_xdg" XDG_CONFIG_HOME="$work/h_xdg/file"; run save_xdg_file $J4)
+conf=; chmod 755 "$work/h_ro/.config"; rm -r "$work/h_file" "$work/h_ro" "$work/h_xdg"
 
 # the settings changed by another program while the menu is open: the emulator of this case does it. A setting changed here after
 # that keeps what the other one did, and the folder that it added is in the list. In the second case both change the same one

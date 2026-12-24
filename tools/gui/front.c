@@ -1273,12 +1273,28 @@ static void conf_merge(Fe *a, const char *p)
 static int fe_conf_save(Fe *a)
 {
 	char p[PATH_MAX + 16], s[PATH_MAX + 200];
-	if (!a->saveconf || !fe_conf_path(a, p, sizeof p, 1))
+	if (!a->saveconf)
 		return 1;
-	if (!a->conf_hold)
+	/* a folder that cannot be made still has its path, and the write to it fails; no path at all is a failure too when
+	   one was named (XDG_CONFIG_HOME is a file), and none without a home folder (errno 0) */
+	errno = 0;
+	int have = fe_conf_path(a, p, sizeof p, 1), e = 0, why = have ? 0 : errno;
+	if (!have) {
+		errno = 0;
+		have = fe_conf_path(a, p, sizeof p, 0);
+		e = have ? 0 : errno;
+		if (!have && !e)
+			return 1;
+	}
+	if (!have)
+		snprintf(p, sizeof p, "%s.cfg", a->prog);
+	else if (!a->conf_hold)
 		conf_merge(a, p);
 	char *text = conf_compose(a);
-	int e = conf_write(p, text, strlen(text));
+	if (have)
+		e = conf_write(p, text, strlen(text));
+	if (e == ENOENT && why)
+		e = why; /* why there is no folder says more */
 	if (!e) {
 		free(a->conf_base);
 		a->conf_base = text;
@@ -1477,7 +1493,10 @@ static void fe_conf_load(Fe *a)
 
 void fe_log_where(const Fe *a, char *out, size_t size)
 {
-	if (!a->logpath[0])
+	char dir[PATH_MAX];
+	if (!a->logpath[0] && XSPE_FILE_SPEC_COMPLIANT && state_app(ST_LOG, dir, sizeof dir) == 0)
+		snprintf(out, size, "No build has started since the menu opened. Each build writes log.txt in %s.", dir);
+	else if (!a->logpath[0])
 		snprintf(out, size,
 			 "No build has started since the menu opened. Each build writes gui/log.txt in its folder under "
 			 "%s/build-kit.",
