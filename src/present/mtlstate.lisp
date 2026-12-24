@@ -5,6 +5,7 @@
 
 (defmacro present-ds-states () 256)
 (defmacro present-retired-images () 1024)
+(defmacro present-clear-fs-slots () "the clear fragment functions kept: 5 by count, then 4 attachments x 3 kinds" 17)
 
 (define-present-state
   (queue 0 :type u64)
@@ -26,9 +27,9 @@
   (fs-len 0 :type u32)
   ;; masked-clear fragment shaders: 2..4 by attachment count (1 uses fs-lib / fs-fn); from 5, at
   ;; 5 + 3 * attachment + kind, the one-output shaders of a pass with an integer target
-  (cfs-lib (make-array 17 :element-type '(unsigned-byte 64) :initial-element 0)
+  (cfs-lib (make-array (present-clear-fs-slots) :element-type '(unsigned-byte 64) :initial-element 0)
    :type (simple-array (unsigned-byte 64) (17)))
-  (cfs-fn (make-array 17 :element-type '(unsigned-byte 64) :initial-element 0)
+  (cfs-fn (make-array (present-clear-fs-slots) :element-type '(unsigned-byte 64) :initial-element 0)
    :type (simple-array (unsigned-byte 64) (17)))
   (enc 0 :type u64)
   ;; third-frame retirement ring for triple-buffered Metal 4 frames in flight

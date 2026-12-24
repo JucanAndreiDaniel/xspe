@@ -1052,6 +1052,9 @@ endif()  # XSPE_DEV_GPU_NVGPU_GM20B AND XSPE_ISEL_MXGFX
 xspe_mtl_pinned(present_mtl_pinned spec)
 xspe_eval_test(present_mtl_trace ${XSPE_CORE} ${present_t}/mtlvfmt.lisp ${XSPE_AIR} ${present_mtl_pinned} ${XSPE_PRESENT_MTL}
     ${present_t}/mtltrace.lisp)
+# what an integer colour target is cleared with, and the clear functions let go (mtlintclear.lisp)
+xspe_eval_test(present_mtl_intclear ${XSPE_CORE} ${XSPE_AIR} ${present_mtl_pinned} ${XSPE_PRESENT_MTL}
+    ${present_t}/mtlintclear.lisp)
 # Metal dynamic-state dirty bitmask, shared bufcache, and dirty-band texture upload parity
 xspe_eval_test(present_mtl_opt_parity ${XSPE_CORE} ${present_t}/mtlvfmt.lisp ${XSPE_AIR} ${present_mtl_pinned} ${XSPE_PRESENT_MTL}
     ${present_t}/mtl_opt_parity.lisp)
