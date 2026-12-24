@@ -20,14 +20,14 @@ cmake --build build-hz --target kit
 
 ## The calls come from the descriptions
 
-The resolute (`tools/ctil/resolute/horizon`) holds no SVC number, no register and no place in an IPC message. It asks
-for each one at the start of a line:
+The resolute (`tools/ctil/resolute/horizon`) holds no SVC number, no register and no bit position in an IPC message.
+The order of a message's words alone is its own (`hzipc.h`, `hzsend.h`). It asks for the rest at the start of a line:
 
 | Line | Made from |
 | --- | --- |
 | `HZ_SVC(SetHeapSize);` | `defsvc-decl` (`src/os/horizon/gen/svc.lisp`) |
 | `HZ_IPC(fs_open_file, "nn::fssrv::sf::IFileSystem", "OpenFile");` | `defipc-command` (`src/os/horizon/service/`); only the head is read |
-| `HZ_CONST(rc-fs-path-not-found);` | the `defconstant` of that name |
+| `HZ_CONST(rc-fs-path-not-found);` | the `defconstant` of that name in a file of `xspe_hzgen_decls` |
 
 `tools/horizon/hzgen.lisp` writes `<build>/gen/hzsys.h`. The fields of a message are `src/os/horizon/ipc/wire.lisp`,
 which the kernel that answers a guest reads too. The generator refuses what it cannot pass: an object as an input, a
@@ -52,11 +52,12 @@ a new block costs the remap of the chunk or two that it lies in. The blocks, stu
 `console/concode.h`, which LV2 uses too.
 
 The process handle is the loader's (the config entry `ProcessHandle`). With no handle the run ends and names
-`--interp`.
+`--interp`. A program that returns gives the chunks back first; when Horizon refuses one, the process ends and not the
+program alone, for the loader's heap is still lent.
 
 Horizon gives no auxiliary vector, so the host's crypto instructions are not used.
 
-This is libnx's older JIT way *(unverified)*. The newer one, `svcCreateCodeMemory`, writes and runs through two
+This is libnx's older JIT way. The newer one, `svcCreateCodeMemory`, writes and runs through two
 mappings and needs no remap. The `nx` kit copies a view and does not keep two mappings coherent
 (`src/os/horizon/kernel/codemem.lisp`), so no test here could run it. Host threads will need it, or a lock: a remap
 takes the chunk from a thread that runs in it.
@@ -64,7 +65,9 @@ takes the chunk from a thread that runs in it.
 ## What a run does
 
 - The program's folder is the NRO's, from the loader's argv (else `/switch`).
-- Options: `<name>.txt` in that folder, then the loader's argv.
+- Options: `<name>.txt` in that folder, then the loader's argv. One of 4096 bytes or more is refused.
+- An entry of the loader's config that is marked mandatory and has a key that the program does not know ends the run
+  with the result of the homebrew ABI, and the key is said.
 - Output: `<name>.log` there (the run before as `<name>.old.log`), and `svcOutputDebugString`.
 - The guest's files are below `fs/` there, or `--fs-root`.
 - The program returns to the loader when the loader gave a return address. Else it calls `svcExitProcess`.

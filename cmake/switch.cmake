@@ -243,14 +243,14 @@ include(${CMAKE_CURRENT_LIST_DIR}/hostrow.cmake)
 # the platform the binary runs on: unix (a POSIX system), dos (MS-DOS under the loader XSPE.COM,
 # tools/dosload; cmake/dosplat.cmake), android (Android: the unix resolute and the android back
 # ends, the kit alone compiled by the NDK's clang; cmake/android.cmake, docs/android.md) or win32 (Windows: the
-# win32 resolute, the kit alone compiled by mingw-w64's gcc; cmake/win32plat.cmake), or lv2 (the PS3's GameOS: the
+# win32 resolute, the kit alone compiled by mingw-w64's gcc; cmake/win32plat.cmake), lv2 (the PS3's GameOS: the
 # lv2 resolute, the kit alone compiled freestanding for the PPU; cmake/lv2plat.cmake) or horizon (the Switch: the
 # horizon resolute, the kit alone compiled freestanding for AArch64 as an NRO; cmake/horizonplat.cmake). DOS has no threads: a
 # dos build carries the deterministic scheduler alone, whatever the machine says.
-set(XSPE_PLATFORM unix CACHE STRING "the platform: unix, dos (MS-DOS, XSPE_HOST=i386; cmake/dosplat.cmake), android (cmake/android.cmake), win32 (Windows by mingw-w64; cmake/win32plat.cmake) lv2 (the PS3's GameOS, XSPE_HOST=ppc; cmake/lv2plat.cmake) or horizon (the Switch, XSPE_HOST=a64; cmake/horizonplat.cmake)")
+set(XSPE_PLATFORM unix CACHE STRING "the platform: unix, dos (MS-DOS, XSPE_HOST=i386; cmake/dosplat.cmake), android (cmake/android.cmake), win32 (Windows by mingw-w64; cmake/win32plat.cmake), lv2 (the PS3's GameOS, XSPE_HOST=ppc; cmake/lv2plat.cmake) or horizon (the Switch, XSPE_HOST=a64; cmake/horizonplat.cmake)")
 set_property(CACHE XSPE_PLATFORM PROPERTY STRINGS unix dos android win32 lv2 horizon)
-# XSPE_KIT_RUNS: the kit is a binary of the building system, so the tests run it (not on dos, android, win32 or lv2:
-# the loader under 86Box, a device, a Windows machine, or a PS3)
+# XSPE_KIT_RUNS: the kit is a binary of the building system, so the tests run it (not on dos, android, win32, lv2 or
+# horizon: the loader under 86Box, a device, a Windows machine, a PS3 or a Switch)
 if(XSPE_PLATFORM STREQUAL "unix")
     set(XSPE_KIT_RUNS ON)
 else()

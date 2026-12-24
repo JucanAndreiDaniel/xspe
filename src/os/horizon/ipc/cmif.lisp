@@ -46,7 +46,6 @@
 
 (in-package :os.horizon.ipc)
 
-
 ;;; ---- one message for each kind -----------------------------------------------------------------
 
 (defconstant said-max 128)

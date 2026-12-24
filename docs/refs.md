@@ -2581,10 +2581,14 @@ they belong to.
   a Switch 2-only command (`:layout` names the dump; `:note` gives where the
   two firmwares differ). Not tracked either.
 - **[SWITCHBREW]** Switchbrew, https://switchbrew.org/wiki. For the Switch as
-  a host (docs/nx-host.md, tools/ctil/resolute/horizon) the facts "Homebrew
-  ABI", applet mode's memory, SetHeapSize's 2 MiB units and the result of a
-  reply that is none, and the loader's ProcessHandle entry (key 10) and libnx's
-  JIT ways, are from memory *(unverified)*, not from a dated read.
+  a host (docs/nx-host.md, tools/ctil/resolute/horizon), read 2026-12-24:
+  "Homebrew ABI" (the entry registers, the config's keys, the mandatory flag
+  and its result, ProcessHandle as key 10), "SVC" (SetHeapSize's 2 MiB units,
+  what SetProcessMemoryPermission refuses), libnx's jit.c (the order of the
+  calls of both JIT ways) and result.h (InvalidCmifOutHeader), and nx-hbloader's
+  main.c (the entries that it gives: OverrideHeap alone is mandatory). Facts
+  only, no code. That applet mode's memory is small is from memory
+  *(unverified)*.
   The pages
   "NSO", "NRO", "NPDM" and "SVC" as of 2026-12-02, "IPC Marshalling"
   and "Error codes" as of 2026-12-03, "Rtld" as of 2026-12-06, and "NRR"
