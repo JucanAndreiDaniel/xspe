@@ -198,7 +198,7 @@ class TestParsingAndClassification(unittest.TestCase):
     def test_classify_refusal_reasons(self):
         cases = {
             "no covering: the host's tiles cover none of its cases": "missing_host_tile",
-            "no covering: a shift by a register count, which the host's tiles do not cover": "register_count_shift",
+            "no covering: a write to (:GPR RD), whose value has a shift by a register count": "register_count_shift",
             "past the effort budget of 40000000 search steps": "effort_budget",
             "the cons container is full (its search or proof)": "container_full",
             "not proved: refuted": "sat_refuted",

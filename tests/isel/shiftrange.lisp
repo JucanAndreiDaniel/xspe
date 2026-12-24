@@ -37,12 +37,24 @@
                   (guest-search-entry 'sll t (list (list nil (list (cons '(:gpr rd) '(wrap 32 (ash (:reg rs1) (logand (:reg rs2) 31)))))
                                                          nil))
                                       nil)
-                  '(sll :refused "no covering: a shift by a register count, which the host's tiles do not cover"))
+                  '(sll :refused "no covering: a write, whose value has a shift by a register count"))
 (shiftrange-check "refusal of SLLI"
                   (guest-search-entry 'slli t (list (list nil (list (cons '(:gpr rd) '(wrap 32 (ash (:reg rs1) shamt))))
                                                           nil))
                                       nil)
                   '(slli :refused "no covering: the host's tiles cover none of its cases"))
+
+;; the write the search lost is named, and a shift in another write is not told
+(defparameter *shiftrange-two*
+  (list (list nil (list (cons '(:gpr rd) '(wrap 32 (ash (:reg rs1) (logand (:reg rs2) 31)))) (cons '(:gpr rs) '(:reg rs1)))
+              nil)))
+(shiftrange-check "refusal of a lost write that shifts"
+                  (guest-search-entry 'two t *shiftrange-two* nil '((:gpr rd)))
+                  '(two :refused
+                    "no covering: a write to (:GPR RD), whose value has a shift by a register count"))
+(shiftrange-check "refusal of a lost write without a shift"
+                  (guest-search-entry 'two t *shiftrange-two* nil '((:gpr rs)))
+                  '(two :refused "no covering: the host's tiles cover none of its cases"))
 
 ;; UWIDTH of a quotient and a remainder of values that are never negative (the Allegrex's DIVU writes them to
 ;; LO and HI with no wrap). The quotient's bound only where the divisor's range excludes 0 (at 0 Lisp's

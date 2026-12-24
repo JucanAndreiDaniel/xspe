@@ -10,18 +10,18 @@ lwu: trivial: no covering of one of its cases: a write to (:GPR ISA.MIPS::RT)
 sb: no covering: the host's tiles cover none of its cases
 sh: no covering: the host's tiles cover none of its cases
 sw: no covering: the host's tiles cover none of its cases
-vrcp: no covering: a shift by a register count, which the host's tiles do not cover
-vrcpl: no covering: a shift by a register count, which the host's tiles do not cover
-vrsq: no covering: a shift by a register count, which the host's tiles do not cover
-vrsql: no covering: a shift by a register count, which the host's tiles do not cover
+vrcp: no covering: a write to (:SLOT RSPDIVOUT 16), whose value has a shift by a register count
+vrcpl: no covering: a write to (:SLOT RSPDIVOUT 16), whose value has a shift by a register count
+vrsq: no covering: a write to (:SLOT RSPDIVOUT 16), whose value has a shift by a register count
+vrsql: no covering: a write to (:SLOT RSPDIVOUT 16), whose value has a shift by a register count
 mfc2: trivial: no covering of one of its cases: a write to (:GPR ISA.MIPS::RT)
 mtc2: no covering: the host's tiles cover none of its cases
 lbv: no covering: the host's tiles cover none of its cases
 lsv: no covering: the host's tiles cover none of its cases
 llv: no covering: the host's tiles cover none of its cases
 ldv: no covering: the host's tiles cover none of its cases
-lqv: no covering: a shift by a register count, which the host's tiles do not cover
-lrv: no covering: a shift by a register count, which the host's tiles do not cover
+lqv: no covering: a write to (:RF RSPVR ISA.MIPS::VT), whose value has a shift by a register count
+lrv: no covering: a write to (:RF RSPVR ISA.MIPS::VT), whose value has a shift by a register count
 lpv: no covering: the host's tiles cover none of its cases
 luv: no covering: the host's tiles cover none of its cases
 lhv: no covering: the host's tiles cover none of its cases
