@@ -111,6 +111,14 @@
   (ssg-pitch "ssg TP 125" 125 360)                      ; 20000 * 144 / (64 * 125)
   (ssg-pitch "ssg TP 400" 400 112)                      ; 112.5
 
+  ;; 5. ADPCM-A's accumulator has 12 bits and wraps ([MAME] 3rdparty/ymfm/src/ymfm_adpcm.cpp:204-207): six of the
+  ;;    largest nibble add 30, 69, 165, 391, 926 and 2186
+  (ym2610-reset)
+  (dotimes (i 5) (opnb-adpcma-decode 0 7))
+  (chk "aa-acc-5" (aref *opnb-aa-acc* 0) 1581)
+  (opnb-adpcma-decode 0 7)
+  (chk "aa-acc-wraps" (aref *opnb-aa-acc* 0) -329)      ; 3767 - 4096
+
   (format t "dev_ym2610: ~D failures~%" *fails*)
   (when (> *fails* 0) (error "dev_ym2610 failed")))
 
