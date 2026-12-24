@@ -997,8 +997,9 @@
 ;;;
 ;;;   (define-code-watch :base 0 :bytes #x200000 :views (0 #x80000000 #xA0000000))
 ;;;
-;;; BASE and BYTES: the memory's physical range; LINE-SHIFT: its lines (256 bytes by default); QUEUE: how many
-;;; written lines are kept before every block is dropped; VIEWS: the virtual windows through which the CPU fetches
+;;; BASE and BYTES (BYTES a number or a constant): the memory's physical range; LINE-SHIFT: its lines (256 bytes by
+;;; default); QUEUE: how many written lines are kept before every block is dropped; VIEWS: the virtual windows through
+;;; which the CPU fetches
 ;;; that memory one to one (an address of a view is the view OR the physical address), which the platform's memory
 ;;; map gives. It makes, in that package:
 ;;;
@@ -1011,61 +1012,97 @@
 ;;;                       the N bytes from physical P were written
 ;;;
 ;;; and records the declaration (*code-watches*), from which src/rec's DEFINE-REC-CODE-CHECK makes the drop of the
-;;; blocks that may hold a written line under every view. The variables are the run's (DEFINE-RUN-VARIABLES): no save
+;;; blocks that may hold a written line under every view.
+;;;
+;;; A memory whose lines no base and size give (several memories, at any mirror) has :LINES instead of :BASE and :BYTES:
+;;; how many lines the machine has (a number or a constant), its own (CODE-LINE a), the line of the code fetched at A, and
+;;; (CODE-LINE-ADDRESS ln), where a block reads line LN's first byte. CODE-LINE-CHECK then takes a line (a line of
+;;; :LINES or more is none), (CODE-ALL-CHANGED) says that the map of code changed, and there is no CODE-RANGE-CHECK.
+;;; :STORED T: a running block is to stop at a write that reached code: *CODE-STORED* is 1 from that write until the
+;;; recompiler drops the blocks.
+;;;
+;;; The variables are the run's (DEFINE-RUN-VARIABLES): no save
 ;;; state holds them, and a machine drops its blocks when one was loaded. A build whose CPU runs in its interpreter
 ;;; only calls none of it (the machine's CODE-WRITE is a BUILD-CASE).
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defvar *code-watches* nil "((package-name . (:base :bytes :line-shift :queue :views)) ...): DEFINE-CODE-WATCH's"))
 
-(defmacro define-code-watch (&key (base 0) bytes (line-shift 8) (queue 64) views)
+(defmacro define-code-watch (&key (base 0) bytes lines (line-shift 8) (queue 64) views stored)
   "the memory a recompiler reads code from, in this package (above)"
-  (unless (and (integerp base) (integerp bytes) (> bytes 0) (= 0 (mod base (ash 1 line-shift)))
-               (= 0 (mod bytes (ash 1 line-shift))) views)
-    (error "define-code-watch: :base ~S and :bytes ~S must be whole lines of ~D bytes, with :views ~S"
-           base bytes (ash 1 line-shift) views))
+  (when (and bytes (symbolp bytes)) (setq bytes (symbol-value bytes)))
+  (unless (and views
+               (if lines
+                   (null bytes)
+                   (and (integerp base) (integerp bytes) (> bytes 0) (= 0 (mod base (ash 1 line-shift)))
+                        (= 0 (mod bytes (ash 1 line-shift))))))
+    (error "define-code-watch: :base ~S and :bytes ~S must be whole lines of ~D bytes (or :lines ~S, no :bytes), with :views ~S"
+           base bytes (ash 1 line-shift) lines views))
   (flet ((s (n) (intern n *package*)))
-    (let ((lines (ash bytes (- line-shift)))
-          (end (+ base bytes))
-          (lines* (s "*CODE-LINES*")) (dirty (s "*CODE-DIRTY*")) (ndirty (s "*CODE-NDIRTY*"))
-          (over (s "*CODE-OVERFLOW*")) (check (s "CODE-LINE-CHECK")))
+    (let* ((n-lines (if lines (if (symbolp lines) (symbol-value lines) lines) (ash bytes (- line-shift))))
+           (end (and bytes (+ base bytes)))
+           (lines* (s "*CODE-LINES*")) (dirty (s "*CODE-DIRTY*")) (ndirty (s "*CODE-NDIRTY*"))
+           (over (s "*CODE-OVERFLOW*")) (check (s "CODE-LINE-CHECK")) (stored* (and stored (s "*CODE-STORED*")))
+           ;; the line LN written
+           (queued (lambda (ln)
+                     `(when (/= (aref ,lines* ,ln) 0)
+                        (setf (aref ,lines* ,ln) 0)
+                        (if (< ,ndirty ,queue)
+                            (progn (setf (aref ,dirty ,ndirty) ,ln)
+                                   (setq ,ndirty (+ ,ndirty 1)))
+                            (setq ,over 1))
+                        ,@(when stored `((setq ,stored* 1)))))))
       (setq *code-watches* (acons (package-name *package*)
-                                  (list :base base :bytes bytes :line-shift line-shift :queue queue :views views)
+                                  (list :base base :bytes bytes :lines n-lines :line-shift line-shift :queue queue
+                                        :views views :stored stored :by-line (and lines t))
                                   *code-watches*))
       `(progn
-         (declaim (type (simple-array (unsigned-byte 8) (,lines)) ,lines*)
+         (declaim (type (simple-array (unsigned-byte 8) (,n-lines)) ,lines*)
                   (type (simple-array (unsigned-byte 32) (,queue)) ,dirty)
-                  (type (unsigned-byte 8) ,ndirty ,over))
-         (defparameter ,lines* (make-array ,lines :element-type '(unsigned-byte 8) :initial-element 0)
+                  (type (unsigned-byte 8) ,ndirty ,over ,@(when stored `(,stored*))))
+         (defparameter ,lines* (make-array ,n-lines :element-type '(unsigned-byte 8) :initial-element 0)
            "1 for each line of the code memory a recompiled block holds code of")
          (defparameter ,dirty (make-array ,queue :element-type '(unsigned-byte 32) :initial-element 0)
            "the marked lines written since the recompiler last looked")
          (defparameter ,ndirty 0)
          (defparameter ,over 0 "1: more lines were written than the queue holds")
-         (define-run-variables ,lines* ,dirty ,ndirty ,over) ; the recompiler's, in no save state
-         (defun ,(s "CODE-MARK") (p)
-           "the line of physical P (in the code memory) holds a block's code"
-           (declare (type (unsigned-byte 64) p))
-           (setf (aref ,lines* (ash (- p ,base) ,(- line-shift))) 1)
-           nil)
-         (defun ,check (p)
-           "physical P was written: a marked line of the code memory there is unmarked and queued"
-           (declare (type (unsigned-byte 64) p))
-           (when (and ,@(unless (= base 0) `((>= p ,base))) (< p ,end))
-             (let ((ln (ash (- p ,base) ,(- line-shift))))
-               (when (/= (aref ,lines* ln) 0)
-                 (setf (aref ,lines* ln) 0)
-                 (if (< ,ndirty ,queue)
-                     (progn (setf (aref ,dirty ,ndirty) ln)
-                            (setq ,ndirty (+ ,ndirty 1)))
-                     (setq ,over 1)))))
-           nil)
-         (defun ,(s "CODE-RANGE-CHECK") (p n)
-           "the N bytes from physical P were written (CODE-LINE-CHECK for each line they touch)"
-           (declare (type (unsigned-byte 64) p n))
-           (when (and (> n 0) (< p ,end) (> (+ p n) ,base))
-             (let ((last (min (+ p n -1) ,(- end 1))))
-               (loop for a of-type (unsigned-byte 64) from (logandc2 (max p ,base) ,(1- (ash 1 line-shift))) to last
-                     by ,(ash 1 line-shift)
-                     do (,check a))))
-           nil)))))
+         ,@(when stored
+             `((defparameter ,stored* 0 "1: a write reached a line of code, and its blocks are not dropped yet")))
+         (define-run-variables ,lines* ,dirty ,ndirty ,over ,@(when stored `(,stored*))) ; in no save state
+         ,@(if lines
+               `((defun ,(s "CODE-MARK") (a)
+                   "the line of the code the CPU fetches at A holds a block's code"
+                   (declare (type (unsigned-byte 32) a))
+                   (let ((ln (,(s "CODE-LINE") a)))
+                     (when (< ln ,n-lines) (setf (aref ,lines* ln) 1)))
+                   nil)
+                 (defun ,check (ln)
+                   "line LN was written: unmarked and queued where it is marked (a line past the last one is none of code)"
+                   (declare (type (unsigned-byte 32) ln))
+                   (when (< ln ,n-lines) ,(funcall queued 'ln))
+                   nil)
+                 (defun ,(s "CODE-ALL-CHANGED") ()
+                   "the machine's map of code changed: every block dropped before the next one runs"
+                   (setq ,over 1 ,@(when stored `(,stored* 1)))
+                   nil))
+               `((defun ,(s "CODE-MARK") (p)
+                   "the line of physical P (in the code memory) holds a block's code"
+                   (declare (type (unsigned-byte 64) p))
+                   (setf (aref ,lines* (ash (- p ,base) ,(- line-shift))) 1)
+                   nil)
+                 (defun ,check (p)
+                   "physical P was written: a marked line of the code memory there is unmarked and queued"
+                   (declare (type (unsigned-byte 64) p))
+                   (when (and ,@(unless (= base 0) `((>= p ,base))) (< p ,end))
+                     (let ((ln (ash (- p ,base) ,(- line-shift))))
+                       ,(funcall queued 'ln)))
+                   nil)
+                 (defun ,(s "CODE-RANGE-CHECK") (p n)
+                   "the N bytes from physical P were written (CODE-LINE-CHECK for each line they touch)"
+                   (declare (type (unsigned-byte 64) p n))
+                   (when (and (> n 0) (< p ,end) (> (+ p n) ,base))
+                     (let ((last (min (+ p n -1) ,(- end 1))))
+                       (loop for a of-type (unsigned-byte 64) from (logandc2 (max p ,base) ,(1- (ash 1 line-shift))) to last
+                             by ,(ash 1 line-shift)
+                             do (,check a))))
+                   nil)))))))
