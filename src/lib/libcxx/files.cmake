@@ -9,7 +9,7 @@ set(g1 typetrt concepts except new initlist cstddef cstdint climits cfloat limit
 # tuple before utility: the checker takes the arity of get<I> from the first one declared
 set(g2 tuple utility memory optional bit variant any expected function memres scopedal typeidx syserr charconv)
 set(g3 iterator ranges algorith numeric execpol generatr numbers cmath complex random valarray)
-set(g4 vector cstring)
+set(g4 array vector deque list fwdlist map set umap uset flatmap flatset stack queue bitset span mdspan strview string format cstring cctype cwchar cwctype cuchar cstdlib)
 set(g5)
 set(XSPE_LIBCXX)
 foreach(f ${libc} ${form} ${g1} ${g2} ${g3} ${g4} ${g5})
