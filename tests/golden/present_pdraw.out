@@ -47,6 +47,27 @@ ok divisor u64 overflow clears vb buffer
 ok divisor u64 overflow clears staged size
 ok valid draw succeeds
 ok bound vertex buffer exact size
+present: a draw has 8 colour targets, and this host draws the first 4: target 4 and those after it stay undrawn
+ok 8 targets, 8 blend states: opens
+ok 8 targets, 8 blend states: the pass
+ok 8 targets, 8 blend states: the state
+ok 8 targets, 8 blend states: the pipeline's counts
+ok 8 targets, 8 blend states: the key
+ok 2 targets, 8 blend states: opens
+ok 2 targets, 8 blend states: the pass
+ok 2 targets, 8 blend states: the state
+ok 2 targets, 8 blend states: the pipeline's counts
+ok 2 targets, 8 blend states: the key
+ok 3 targets, 1 blend states: opens
+ok 3 targets, 1 blend states: the pass
+ok 3 targets, 1 blend states: the state
+ok 3 targets, 1 blend states: the pipeline's counts
+ok 3 targets, 1 blend states: the key
+ok 1 targets, 1 blend states: opens
+ok 1 targets, 1 blend states: the pass
+ok 1 targets, 1 blend states: the state
+ok 1 targets, 1 blend states: the pipeline's counts
+ok 1 targets, 1 blend states: the key
 ok vk pass dup 0+F opens
 ok vk pass dup 0+F drops silent slot 0
 ok vk pass dup 0+F keeps writing slot 1

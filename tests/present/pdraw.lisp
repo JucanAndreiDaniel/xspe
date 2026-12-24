@@ -271,6 +271,34 @@
         (check "valid draw succeeds" (present-draw p g (pr-vs p) (pr-fs p)) 1)
         (check "bound vertex buffer exact size" (gfx-ref mg vertex-buffer 0 size) 48)
 
+        ;; 8g2. A guest with 8 targets, or with more blend states than targets: the pipeline has as many of both as the
+        ;; open rendering, no slot past them holds a format that is read, and the key made without a copy is the key of the
+        ;; state that the pipeline is made from
+        (let ((pg (make-gfx)))
+          (dolist (c '((8 8 4) (2 8 2) (3 1 3) (1 1 1)))
+            (destructuring-bind (targets blends open) c
+              (setup-valid-draw)
+              (setf (gfx-ref g color-target count) targets
+                    (gfx-ref g blend count) blends)
+              (dotimes (i 8)
+                (setf (gfx-ref g attachment i address) (+ #x1000 (* #x10000 i))
+                      (gfx-ref g color-target i format) #x1F200
+                      (gfx-ref g blend i write-enable) 1
+                      (gfx-ref g blend i write-mask) #xF))
+              (let ((name (format nil "~D targets, ~D blend states: " targets blends)))
+                (check (concatenate 'string name "opens") (present-pass p g) 1)
+                (check (concatenate 'string name "the pass") (pr-pass-count p) open)
+                (check (concatenate 'string name "the state") (present-draw-state p pg g 5 6) 0)
+                (check (concatenate 'string name "the pipeline's counts")
+                       (list (gfx-ref pg color-target count) (gfx-ref pg blend count)) (list open open))
+                (check (concatenate 'string name "the key")
+                       (= (present-draw-key p g 5 6) (present-pipeline-key pg)) t)))))
+        (dotimes (i 8)
+          (setf (gfx-ref g attachment i address) 0
+                (gfx-ref g color-target i format) 0
+                (gfx-ref g blend i write-enable) 0
+                (gfx-ref g blend i write-mask) 0))
+
         ;; 8h. Duplicate color target write-mask awareness & pass-cache invalidation
         (setup-valid-draw)
         (setf (gfx-ref g color-target count) 2

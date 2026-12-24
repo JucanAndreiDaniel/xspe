@@ -866,6 +866,24 @@
            (/= (logand (gfx-ref g blend i write-mask) #xF) 0))
       1 0))
 
+(declaim (type u1 *present-targets-cut-said*))
+(defvar *present-targets-cut-said* 0)
+
+(defun present-note-targets-cut (g)
+  "say once that the state G writes a colour target past the fourth: a rendering here has 4 at most, so it stays undrawn"
+  (declare (type gfx g))
+  (when (= *present-targets-cut-said* 0)
+    (loop for i of-type u32 from 4 below (min 8 (gfx-ref g color-target count)) do
+      (when (and (/= (gfx-ref g attachment i address) 0) (/= (gfx-ref g color-target i format) 0)
+                 (= (present-slot-writes-p g i) 1))
+        (setq *present-targets-cut-said* 1)
+        (host-write-string "present: a draw has ") (host-write-udec (gfx-ref g color-target count))
+        (host-write-string " colour targets, and this host draws the first 4: target ") (host-write-udec i)
+        (host-write-string " and those after it stay undrawn")
+        (host-newline)
+        (return))))
+  nil)
+
 (defun present-pass (p g)
   "the rendering to the colour and depth targets of the state G, open -> 1, or 0 when there is
    nothing to render to"
@@ -933,6 +951,7 @@
                          (or (= (present-slot-writes-p g k) 1) (< k i)))
                 (setq bad 1))))
           (when (/= bad 0) (setf (aref want i) 0)))))
+    (when (> (gfx-ref g color-target count) 4) (present-note-targets-cut g))
     (setq any (if (/= depth 0) 1 0))
     (dotimes (i 4) (unless (= (aref want i) 0) (setq any 1)))
     (when (= any 0)
