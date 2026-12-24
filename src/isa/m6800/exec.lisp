@@ -5,14 +5,13 @@
 
 ;;; ---- Interrupts & Stack Frame Helpers ---------------------------------------------------------
 
-(defun m6800-push-frame (cpu)
+(defsemantics m6800 m6800-push-frame ()
   "push 7-byte MC6800 interrupt frame: PCL, PCH, XL, XH, A, B, CC"
-  (declare (type m6800 cpu))
   (m6800-push16 cpu (m6800-pc cpu))
-  (m6800-push16 cpu (m6800-x cpu))
-  (m6800-push8  cpu (m6800-a cpu))
-  (m6800-push8  cpu (m6800-b cpu))
-  (m6800-push8  cpu (logior (m6800-cc cpu) +cc-fixed+))
+  (m6800-push16 cpu (reg x))
+  (m6800-push8  cpu (reg a))
+  (m6800-push8  cpu (reg b))
+  (m6800-push8  cpu (logior (reg cc) +cc-fixed+))
   nil)
 
 (defun m6800-take-vector (cpu vec cyc)
@@ -59,27 +58,25 @@
 
 ;;; ---- Addressing Mode Helpers ------------------------------------------------------------------
 
-(defun m6800-ea (cpu mode)
+(defsemantics m6800 m6800-ea ((mode u8))
   "compute effective address for mode: 1=DIR (00xx), 2=IDX (X + unsigned u8), 3=EXT (u16)"
-  (declare (type m6800 cpu) (type u8 mode))
   (case mode
     (1 (m6800-fetch8 cpu))
-    (2 (wrap 16 (+ (m6800-x cpu) (m6800-fetch8 cpu))))
+    (2 (wrap 16 (+ (reg x) (m6800-fetch8 cpu))))
     (t (m6800-fetch16 cpu))))
 
-(defun m6800-op8-read (cpu mode)
-  (declare (type m6800 cpu) (type u8 mode))
+(defsemantics m6800 m6800-op8-read ((mode u8))
   (if (= mode 0)
       (m6800-fetch8 cpu)
       (m6800-rd8 (m6800-ea cpu mode))))
 
-(defun m6800-op16-read (cpu mode)
-  (declare (type m6800 cpu) (type u8 mode))
+(defsemantics m6800 m6800-op16-read ((mode u8))
   (if (= mode 0)
       (m6800-fetch16 cpu)
       (m6800-rd16 (m6800-ea cpu mode))))
 
-(defun m6800-mode-cyc (mode imm-c dir-c idx-c ext-c)
+(defun-in-place m6800-mode-cyc (mode imm-c dir-c idx-c ext-c)
+  "the cycles of addressing mode MODE, of the four given"
   (declare (type u8 mode) (type u32 imm-c dir-c idx-c ext-c))
   (case mode (0 imm-c) (1 dir-c) (2 idx-c) (t ext-c)))
 
@@ -422,8 +419,7 @@
     (m6800-add-cycles cpu (m6800-mode-cyc mode 0 4 5 5)))
   nil)
 
-(defun m6800-illegal (cpu insn)
-  (declare (type m6800 cpu) (type (unsigned-byte 8) insn))
+(defsemantics m6800 m6800-illegal ((insn (unsigned-byte 8)))
   (setf (m6800-exc cpu) +exc-refused+
         (m6800-refused cpu) insn)
   nil)
