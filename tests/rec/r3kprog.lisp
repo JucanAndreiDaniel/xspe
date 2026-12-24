@@ -154,21 +154,73 @@
        loop (xori 1 1 1) (bne 1 0 odd) (sll 0 0 0)
        (lw 2 0 9) (lw 3 4 9) (lw 4 8 9) (sll 0 0 0) (j loop) (sll 0 0 0)
        odd (addiu 5 5 1) (j loop) (sll 0 0 0))
-     #x80018000)))
+     #x80018000))
+
+  ;; The cache isolated (SR.IsC) and not, a jump after each: the blocks between load and store the cache, not RAM
+  (defparameter *isolated*
+    (isa.mips::mips-assemble
+     :r3000a
+     '(start (lui 9 #x8004) (lui 8 1) (addu 3 0 0)
+       loop (addiu 3 3 1) (sw 3 0 9) (mtc0 8 12) (sll 0 0 0) (lw 4 0 9) (j iso) (sll 0 0 0)
+       iso (sw 8 4 9) (lw 5 4 9) (lw 6 0 9) (addu 7 7 4) (addu 7 7 5) (addu 7 7 6) (mtc0 0 12) (sll 0 0 0)
+       (j open) (sll 0 0 0)
+       open (lw 4 0 9) (lw 5 4 9) (addu 7 7 4) (addu 7 7 5) (j loop) (sll 0 0 0))
+     #x8001A000))
+
+  ;; Interrupts, of timer 2 and of a bit the loop sets in Cause: its handler, copied to 80000080h, adds up where each
+  ;; came and makes the timer's next period 13 cycles longer, so that they come at every place of the loop. The loop's
+  ;; block is long, of the stores that load (SWL, SWR) and a wait for the multiplier, and runs uncached, where each
+  ;; fetch takes its most: a worst time taken too short lets an interrupt come late
+  (defparameter *interrupts*
+    (isa.mips::mips-assemble
+     :r3000a
+     (append '(start (j go) (sll 0 0 0)
+               (mfc0 26 14) (mtc0 0 13) (addu 25 25 26) (sw 0 #x70 27) (addiu 24 24 13) (sw 24 #x128 27) (jr 26) (rfe)
+               go (lui 4 #x8001) (ori 4 4 #xC008) (lui 5 #x8000) (addiu 6 0 8)
+               copy (lw 7 0 4) (addiu 6 6 -1) (sw 7 #x80 5) (addiu 4 4 4) (bne 6 0 copy) (addiu 5 5 4)
+               (addiu 7 0 #x40) (sw 7 #x74 27) (addiu 24 0 501) (sw 24 #x128 27) (addiu 7 0 #x58) (sw 7 #x124 27)
+               (lui 9 #x8004) (addiu 8 0 #x100) (addiu 7 0 #x501) (mtc0 7 12) (sll 0 0 0)
+               loop)
+             (loop for i below 10 append `((swl 3 ,(+ 3 (* 8 i)) 9) (swr 3 ,(* 8 i) 9) (addu 10 10 3)))
+             '((mult 10 3) (mflo 11) (addu 12 12 11) (j on) (addiu 3 3 1)
+               on (mtc0 8 13) (addu 11 11 3) (addu 12 12 11) (j loop) (addiu 3 3 1)))
+     #x8001C000))
+
+  ;; A DMA burst (channel 6 clears 32 words) and loads from RAM right after it, which wait for its end
+  (defparameter *burst*
+    (isa.mips::mips-assemble
+     :r3000a
+     '(start (lui 9 #x8004) (lui 4 #x0800) (sw 4 #xF0 27) (lui 5 4) (ori 5 5 #x7C) (addiu 6 0 #x20)
+       (lui 7 #x1100) (ori 7 7 2)
+       loop (sw 5 #xE0 27) (sw 6 #xE4 27) (sw 7 #xE8 27) (lw 2 #x100 9) (addu 3 3 2) (lw 2 #x104 9) (addu 3 3 2)
+       (j loop) (addiu 8 8 1))
+     #x8001E000))
+
+  ;; Loads at both sides of each end of the plain memory: RAM's mirrors (8 MiB), the scratchpad, KSEG2's start; and of
+  ;; the ROM. One of no memory raises, and the handler goes on after it
+  (defparameter *edges*
+    (isa.mips::mips-assemble
+     :r3000a
+     `(start (lui 4 #x8080) (lui 5 #x1F80) (lui 6 #xC000) (lui 7 #xBFC0) (lui 8 #x0080) (sw 5 -4 4)
+       loop ,@(loop for (offset base) in '((-4 4) (0 4) (#x3FC 5) (#x400 5) (-4 5) (-4 6) (0 6) (0 7) (-4 8) (0 8))
+                    append `((lw 2 ,offset ,base) (sll 0 0 0) (addu 3 3 2)))
+       (j loop) (addiu 9 9 1))
+     #x80020000)))
 
 (defmacro define-programs ()
-  (let* ((progs (all-programs)) (words (append (apply #'append progs) *selfmod* *selfmod-far* *stack* *two-ways*)))
+  (let* ((progs (all-programs))
+         (parts (list (apply #'append progs) *selfmod* *selfmod-far* *stack* *two-ways* *isolated* *interrupts* *burst* *edges*))
+         (words (apply #'append parts)))
     `(progn
        (defconstant +nprogs+ ,(length progs))
-       (defconstant +selfmod-at+ ,(* +rlen+ (length progs)) "where the self-modifying loop's words are in *WORDS*")
-       (defconstant +selfmod-len+ ,(length *selfmod*))
-       (defconstant +selfmod-far-at+ ,(+ (* +rlen+ (length progs)) (length *selfmod*)) "and the far one's")
-       (defconstant +selfmod-far-len+ ,(length *selfmod-far*))
-       (defconstant +stack-at+ ,(+ (* +rlen+ (length progs)) (length *selfmod*) (length *selfmod-far*))
-         "and the stack's")
-       (defconstant +stack-len+ ,(length *stack*))
-       (defconstant +two-ways-at+ ,(- (length words) (length *two-ways*)) "and the alternating loop's")
-       (defconstant +two-ways-len+ ,(length *two-ways*))
+       ;; where the words of each program written by hand are in *WORDS*, and how many
+       ,@(loop for (at len) in '((+selfmod-at+ +selfmod-len+) (+selfmod-far-at+ +selfmod-far-len+)
+                                 (+stack-at+ +stack-len+) (+two-ways-at+ +two-ways-len+)
+                                 (+isolated-at+ +isolated-len+) (+interrupts-at+ +interrupts-len+)
+                                 (+burst-at+ +burst-len+) (+edges-at+ +edges-len+))
+               for from on (rest parts)
+               append `((defconstant ,at ,(- (length words) (reduce #'+ (mapcar #'length from))))
+                        (defconstant ,len ,(length (first from)))))
        (declaim (type (simple-array u32 (,(length words))) *words*)
                 (type (simple-array u32 (,(* 32 (length progs)))) *init*)
                 (type (simple-array u32 (5)) *handler-words*))

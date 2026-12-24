@@ -249,8 +249,9 @@
         (declare (type u32 w op))
         (setq sum (+ sum (if (= sys.ps1::*cpi* 0)
                              (+ 7
-                                ;; a load (LB LH LWL LW LBU LHU LWR, LWC2)
-                                (if (or (and (>= op #x20) (<= op #x26)) (= op #x32)) 6 0)
+                                ;; a load (LB LH LWL LW LBU LHU LWR, LWC2), and SWL and SWR, which read the word
+                                ;; that they merge into
+                                (if (or (and (>= op #x20) (<= op #x26)) (= op #x2A) (= op #x2E) (= op #x32)) 6 0)
                                 (if (or (= (isa.mips::r3k-reads-hilo w) 1) (= (isa.mips::r3k-waits-gte w) 1)) 45 0))
                              sys.ps1::*cpi*)))))
     sum))
