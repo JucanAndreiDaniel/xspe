@@ -95,7 +95,7 @@
       (field-twice 62 "a field is given twice")
       (pattern-fields 27 "the pattern does not name every field")
       (pattern-arity 23 "the pattern has the wrong number of fields")
-      (literal-range 600 "a literal out of its type's range (deny lint overflowing_literals)")
+      (literal-range 1 "a literal out of its type's range (deny lint overflowing_literals)")
       (not-sized 277 "the size of this type is not known")
       (unsatisfied 277 "a trait bound is not satisfied")
       (missing-item 46 "not all trait items are implemented")

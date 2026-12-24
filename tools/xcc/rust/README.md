@@ -26,6 +26,9 @@ gives `+rs-ok+` with the file's node in `*root*`, `+rs-refused+` with `*why*`
 and `*why-pos*`, or `+rs-syntax+` with `*fail-pos*` and `*fail-id*`.
 `rs-report` writes one line: `ok`, or the line, the column and the reason.
 
+**Rule: xcc compiles no `.rs` file until a borrow checker exists.** A program
+that the checker types can still break the borrow rules.
+
 ## The checker
 
 `rs-check` parses and checks the source in `*src*`, one crate, checked as a
@@ -34,7 +37,7 @@ library. It stops at the first reason. `rs-check-report` writes one line.
 | Result | Meaning |
 | --- | --- |
 | `+ck-ok+` | `typed, not borrow checked`. rustc can still refuse it: see the gaps |
-| `+ck-error+` | `error Ennnn:`, a rule that the program breaks, with rustc's code (or the deny lint) |
+| `+ck-error+` | `error Ennnn:`, a rule that the program breaks, with rustc's code; `error:` with no code for a deny lint |
 | `+ck-refused+` | `not checked:`, something that this checker does not do yet |
 | `+ck-syntax+` | `rs-parse` did not take it |
 

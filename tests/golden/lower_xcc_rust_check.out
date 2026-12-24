@@ -27,7 +27,7 @@ typed, not borrow checked
     n: u8
     n: u8
 1:30: error E0004: non-exhaustive patterns
-1:22: error E0600: a literal out of its type's range (deny lint overflowing_literals)
+1:22: error: a literal out of its type's range (deny lint overflowing_literals)
 1:13: error E0277: a trait bound is not satisfied `Tr`
 1:10: not checked: a macro (macros are not expanded)
 typed, not borrow checked

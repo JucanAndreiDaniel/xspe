@@ -1,9 +1,9 @@
 %% fn f() -> u8 { true }
   ! 1:16: error E0308: mismatched types
 %% fn f() { let x: u8 = 256; }
-  ! 1:22: error E0600: a literal out of its type's range (deny lint overflowing_literals)
+  ! 1:22: error: a literal out of its type's range (deny lint overflowing_literals)
 %% fn f() { let x = -129i8; }
-  ! 1:19: error E0600: a literal out of its type's range (deny lint overflowing_literals)
+  ! 1:19: error: a literal out of its type's range (deny lint overflowing_literals)
 %% fn f(a: u8, b: u16) { let c = a + b; }
   ! 1:31: error E0308: mismatched types
 %% fn f() { g(); }
@@ -231,9 +231,9 @@
 %% fn f(c: bool) -> u8 { while c { return 1; } }
   ! 1:23: error E0308: mismatched types
 %% fn f() { let x: i32 = 2147483648; }
-  ! 1:23: error E0600: a literal out of its type's range (deny lint overflowing_literals)
+  ! 1:23: error: a literal out of its type's range (deny lint overflowing_literals)
 %% fn f() { let y = 2147483648; }
-  ! 1:18: error E0600: a literal out of its type's range (deny lint overflowing_literals)
+  ! 1:18: error: a literal out of its type's range (deny lint overflowing_literals)
 %% mod m { pub struct S; impl S { pub(super) fn a() {} fn b() {} } } fn f() { m::S::a(); m::S::b(); }
   ! 1:87: error E0624: this method is private `b`
 %% mod m { enum P { A } pub fn f() -> u8 { 0 } } fn f() { m::P::A; }

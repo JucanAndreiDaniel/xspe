@@ -666,6 +666,8 @@
        (let ((code (reason-code *bad*)))
          (declare (type (unsigned-byte 32) code))
          (cond ((= code 0) (host-write-string ": not checked: "))
+               ;; a deny lint: rustc's error has no code
+               ((= code 1) (host-write-string ": error: "))
                (t (host-write-string ": error E")
                   (when (< code 1000) (host-write-string "0"))
                   (when (< code 100) (host-write-string "0"))
