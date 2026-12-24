@@ -29,11 +29,11 @@
     (mx-tsc-sampler gfx 0 cmp-tsc)
     (check-eq "1da-shadow-idem" (gs texture 0 kind) (gfx-code texture-kind d2-array-shadow)))
 
-  ;; TWO_D_ARRAY (type=5): 16x8, 4 layers, max-mip=15 clamped to 5 (16->8->4->2->1), res-view-min-mip=2, border-sampler-color
+  ;; TWO_D_ARRAY (type=5): 16x8, 4 layers, max-mip=15 clamped to 5 (16->8->4->2->1), view from level 2 to the last, border-sampler-color
   (let ((t-2da (mk-tic #x58D24908 0 #x600000 (ash 15 28)
                        (logior (ash (mxtv :tic-bl border-size border-sampler-color) 29) (ash 5 23) 15)
                        (logior (ash 3 16) 7)
-                       0 2)))
+                       0 (logior (ash 15 4) 2))))
     (check-eq "2da-ok" (mx-tic-texture gfx 1 t-2da) 1)
     (check-eq "2da-kind" (gs texture 1 kind) (gfx-code texture-kind d2-array))
     (check-eq "2da-layers" (gs texture 1 layers) 4)

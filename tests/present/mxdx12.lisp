@@ -423,7 +423,7 @@
     (wmem-write 32 t3 #x58D24908) (wmem-write 32 (+ t3 4) #x388000)
     (wmem-write 32 (+ t3 8) #x600000) (wmem-write 32 (+ t3 12) #x10000000)
     (wmem-write 32 (+ t3 16) #x800003) (wmem-write 32 (+ t3 20) #x80000003)
-    (wmem-write 32 (+ t3 24) 0) (wmem-write 32 (+ t3 28) 0)
+    (wmem-write 32 (+ t3 24) 0) (wmem-write 32 (+ t3 28) #x10)   ; the view ends at the last level
     ;; TIC 4: 2x2 block-linear 2D A8B8G8R8_UINT at #x38A000
     (wmem-write 32 t4 #x58D49208) (wmem-write 32 (+ t4 4) #x38A000)
     (wmem-write 32 (+ t4 8) #x600000) (wmem-write 32 (+ t4 12) 0)

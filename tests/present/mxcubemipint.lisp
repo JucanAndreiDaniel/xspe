@@ -161,7 +161,7 @@
     (gput (+ b 16) (logior (ash tex-type 23) (- w 1)))
     (gput (+ b 20) (logior #x80000000 (- h 1)))
     (gput (+ b 24) 0)
-    (gput (+ b 28) 0))
+    (gput (+ b 28) (ash max-lvl 4)))                       ; the view's last level: the texture's
   nil)
 
 (defun set-cb0 (w0 w1 w2 w3)
