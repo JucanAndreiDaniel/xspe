@@ -21,7 +21,7 @@ set(xspe_slips_files src/core/package.lisp src/core/types.lisp src/core/bits.lis
     src/lib/sound.lisp src/dev/audio/fm/package.lisp src/dev/audio/fm/fm.lisp tests/dev/audio/soundchip/slipbox.lisp)
 list(TRANSFORM xspe_slips_files PREPEND ${PROJECT_SOURCE_DIR}/)
 list(JOIN xspe_slips_files "|" xspe_slips_files)
-add_test(NAME dev_voice_slips COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil>
+add_test(NAME dev_voice_slips COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
     "-DFILES=${xspe_slips_files}" -DSLIPS=${CMAKE_CURRENT_LIST_DIR}/slips.lisp
     -DGOLDEN=${XSPE_GOLDEN_DIR}/dev_voice_slips.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/voiceslips
     -P ${PROJECT_SOURCE_DIR}/tests/core/devregslips.cmake)
