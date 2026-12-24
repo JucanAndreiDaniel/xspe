@@ -14,7 +14,6 @@
 # unless its files.cmake sets XSPE_ISEL_FAMILY_<isa>: IA-32's is x86; it may
 # name several, the last one loaded first: CDC 160's are cdc and acc, the
 # hosts with fixed registers).
-# unless its files.cmake sets XSPE_ISEL_FAMILY_<isa>: IA-32's is x86).
 # A host whose vector lanes are in another layer's file names it: XSPE_ISEL_VEC_<isa> (PowerPC's VMX: cellvec).
 #
 # A guest of a family (XSPE_ISEL_GUEST_FAMILY_<isa>: GCN's and RDNA's is
