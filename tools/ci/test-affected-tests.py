@@ -348,8 +348,27 @@ with tempfile.TemporaryDirectory() as tmp:
     case("base of the tree's machine", tool('--build', build_flash, 'HEAD~1..HEAD'),
          has=["-R '^(t_py|t_x)$'", 'configure: CMakeLists.txt changed; base tree configured'],
          hasnot=['t_flash:', 'XSPE_MACHINE is'])
-    sh('git', '-C', repo, 'worktree', 'remove', '--force', os.path.join(build_flash, 'affected-base', 'src'))
-    sh('git', '-C', repo, 'worktree', 'remove', '--force', os.path.join(build, 'affected-base', 'src'))
+    # affected-base/src shares repo's object store without registering a git worktree
+    wt_out = sh('git', '-C', repo, 'worktree', 'list', '--porcelain')
+    wts = [line[len('worktree '):] for line in wt_out.splitlines() if line.startswith('worktree ')]
+    if len(wts) != 1 or any('affected-base' in w for w in wts):
+        bad += 1
+        print('FAIL worktree leak: expected only main repo in worktree list, got %s' % wts)
+
+    # running from a linked worktree must also leave zero affected-base entries in git worktree list
+    wt_dir = os.path.join(tmp, 'linked-wt')
+    wt_build = os.path.join(wt_dir, 'build')
+    sh('git', '-C', repo, 'worktree', 'add', '-q', '--detach', wt_dir, 'HEAD')
+    configure(wt_dir, wt_build, '-DXSPE_MACHINE=flash')
+    case('linked worktree base checkout', tool('--build', wt_build, 'HEAD~1..HEAD'),
+         has=["-R '^(t_py|t_x)$'", 'configure: CMakeLists.txt changed; base tree configured'],
+         hasnot=['t_flash:'])
+    wt_out2 = sh('git', '-C', repo, 'worktree', 'list', '--porcelain')
+    wts2 = [line[len('worktree '):] for line in wt_out2.splitlines() if line.startswith('worktree ')]
+    if len(wts2) != 2 or any('affected-base' in w for w in wts2):
+        bad += 1
+        print('FAIL linked worktree leak: expected 2 worktrees, got %s' % wts2)
+    sh('git', '-C', repo, 'worktree', 'remove', '--force', wt_dir)
 
     # --targets flag: maps affected tests to their minimal CMake build targets, and Windows-style path parity
     # Create a dedicated repo for --targets and Lisp definition-level reachability

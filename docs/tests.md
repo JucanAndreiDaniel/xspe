@@ -486,7 +486,7 @@ own glob check, run apart, decide), is refused, with both values. A test reaches
 A CMake file the configure step reads (`CMakeLists.txt`, a `.cmake` file) whose comments or layout alone changed
 reaches nothing. Any other change to a file the configure step reads (those, `cpmfile.json`, a file it copies)
 reaches the tests that are new, or whose command line, build inputs or configure-written files differ from a tree
-configured from the merge base, as `suite-set.py` compares them. The script makes that tree itself in `DIR/affected-base` (a detached worktree and a configure-only build
+configured from the merge base, as `suite-set.py` compares them. The script makes that tree itself in `DIR/affected-base` (a detached checkout sharing the repository's object store, with no worktree registered, and a configure-only build
 with DIR's cache keys; a key declared in a changed file takes the base's own default, said with both values),
 says where and how long it took, and keeps it for the next run; `--base-build` names one instead. When DIR's
 `XSPE_MACHINE` has no `src/sys/<machine>/machine.cmake` at the merge base (a range that adds the machine), the

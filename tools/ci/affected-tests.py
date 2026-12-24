@@ -23,8 +23,9 @@ A test reaches a changed file when it reads it:
 A changed file the configure step reads (CMakeLists.txt, a .cmake file, cpmfile.json): a change to its comments
 or layout alone reaches nothing; any other reaches the tests that are new, or whose command line, build inputs
 or configure-written files differ from a tree configured from the merge base (suite-set.py's comparison). That
-tree is made by this script in DIR/affected-base (a detached worktree and a configure-only build, with DIR's
-cache keys but those the change declares anew) and kept for the next run; --base-build names one instead. When DIR's XSPE_MACHINE has no
+tree is made by this script in DIR/affected-base (a detached checkout sharing the repository's object store,
+with no worktree registered, and a configure-only build, with DIR's cache keys but those the change declares
+anew) and kept for the next run; --base-build names one instead. When DIR's XSPE_MACHINE has no
 src/sys/<machine>/machine.cmake at the merge base, that configure is skipped and every test of DIR is new. A changed file no test reads and the
 configure step does not read is said, with the tests that run its folder's targets in another configuration
 (a generator's regen tests under XSPE_REGEN=ON).
@@ -829,6 +830,35 @@ def base_keys(head, declared):
     return keys, left
 
 
+def _init_shared_base(head_src, src, rev):
+    """create a detached checkout of REV at SRC sharing HEAD_SRC's object store via alternates,
+    registering no entry in .git/worktrees/"""
+    common = run(['git', '-C', head_src, 'rev-parse', '--git-common-dir']).strip()
+    if not os.path.isabs(common):
+        common = os.path.join(head_src, common)
+    common = os.path.realpath(common)
+    os.makedirs(src, exist_ok=True)
+    run(['git', 'init', '-q', src])
+    alt = os.path.join(src, '.git', 'objects', 'info', 'alternates')
+    os.makedirs(os.path.dirname(alt), exist_ok=True)
+    with open(alt, 'w') as f:
+        f.write(os.path.join(common, 'objects').replace('\\', '/') + '\n')
+    # If HEAD_SRC is a partial clone, forward its promisor remote so missing blobs can fault in.
+    pr = subprocess.run(['git', '-C', head_src, 'config', '--get', 'extensions.partialclone'],
+                        capture_output=True, text=True)
+    prom = pr.stdout.strip() if pr.returncode == 0 else ''
+    if prom:
+        run(['git', '-C', src, 'config', 'core.repositoryformatversion', '1'])
+        run(['git', '-C', src, 'config', 'extensions.partialclone', prom])
+        for suffix in ('url', 'promisor', 'partialclonefilter'):
+            key = 'remote.%s.%s' % (prom, suffix)
+            val = subprocess.run(['git', '-C', head_src, 'config', '--get', key],
+                                 capture_output=True, text=True)
+            if val.returncode == 0 and val.stdout.strip():
+                run(['git', '-C', src, 'config', key, val.stdout.strip()])
+    run(['git', '-C', src, 'checkout', '-q', '--detach', rev])
+
+
 def make_base(head, rng, declared):
     """the merge base's configure-only tree in HEAD's build tree (BASE_DIR), made or brought to the merge base;
     returns its Reads and what was done"""
@@ -838,17 +868,19 @@ def make_base(head, rng, declared):
     t0 = time.time()
     if os.path.isdir(src):
         if not os.path.exists(os.path.join(src, '.git')):
-            raise Refused('%s is not a worktree of %s: move it aside' % (src, head.src))
+            raise Refused('%s is not a base checkout of %s: move it aside' % (src, head.src))
         dirty = run(['git', '-C', src, 'status', '--porcelain', '--untracked-files=no']).split('\n')
         dirty = [d for d in dirty if d.strip()]
         if dirty:
             raise Refused('%s, the base tree this script keeps, has changes of its own (%s): move it aside'
                           % (src, ' '.join(d[3:] for d in dirty[:4])))
-        if run(['git', '-C', src, 'rev-parse', 'HEAD']).strip() != rng.base:
+        cur = subprocess.run(['git', '-C', src, 'rev-parse', '--verify', '-q', 'HEAD'],
+                             capture_output=True, text=True)
+        if cur.returncode != 0 or cur.stdout.strip() != rng.base:
             run(['git', '-C', src, 'checkout', '-q', '--detach', rng.base])
     else:
         os.makedirs(top, exist_ok=True)
-        run(['git', '-C', head.src, 'worktree', 'add', '-q', '--detach', src, rng.base])
+        _init_shared_base(head.src, src, rng.base)
     src_r, build_r = os.path.realpath(src), os.path.realpath(build)
     args = []
     for k, (typ, val) in keys.items():
