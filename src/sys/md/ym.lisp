@@ -1,7 +1,6 @@
 ;;;; ym.lisp - the Mega Drive's YM2612: status register, timers A and B, 6-channel 4-op FM synthesis,
 ;;;;           Channel 3 special mode, LFO (AM/PM), SSG-EG, DAC and 48 kHz stereo mixer.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; [GENSOFT] "Sound", [NEMESIS-YM2612], [SPRITESMIND] YM2612 hardware notes:
 ;;;; the YM2612 sits at A04000h-A04003h (Z80 4000h-4003h): address and data
@@ -309,65 +308,80 @@
                   (setf (aref *ym-eg-state* idx) 3))))))))
   nil)
 
-(defun ym-op-write (part reg v)
-  "operator register 30h..9Fh in PART (0 or 1); slot order: +0=S1(0), +4=S3(2), +8=S2(1), +12=S4(3)"
-  (declare (type u8 part reg v))
-  (let ((c (logand reg 3)))
-    (declare (type u8 c))
-    (when (< c 3)
-      (let* ((slot (case (logand (ash reg -2) 3) (0 0) (1 2) (2 1) (t 3)))
-             (idx (+ (* (+ c (* part 3)) 4) slot)))
-        (declare (type u8 slot idx))
-        (case (logand reg #xF0)
-          (#x30 (setf (aref *ym-dt* idx) (logand (ash v -4) 7)
-                      (aref *ym-mul* idx) (logand v #x0F)))
-          (#x40 (setf (aref *ym-tl* idx) (logand v #x7F)))
-          (#x50 (setf (aref *ym-rs* idx) (logand (ash v -6) 3)
-                      (aref *ym-ar* idx) (logand v #x1F)))
-          (#x60 (setf (aref *ym-am* idx) (ash v -7)
-                      (aref *ym-d1r* idx) (logand v #x1F)))
-          (#x70 (setf (aref *ym-d2r* idx) (logand v #x1F)))
-          (#x80 (let ((sl (ash v -4)))
-                  (declare (type u8 sl))
-                  (setf (aref *ym-d1l* idx) (if (= sl 15) 31 sl)
-                        (aref *ym-rr* idx) (logand v #x0F))))
-          (#x90 (setf (aref *ym-ssg* idx) (logand v #x0F)))
-          (t nil)))))
-  nil)
+;;; ---- the registers -------------------------------------------------------------------------------
 
-(defun ym-ch-write (part reg v)
-  "channel register A0h..B7h in PART (0 or 1), including Ch3 special mode A8h..AEh in Part I"
-  (declare (type u8 part reg v))
-  (cond
-    ;; Channel 3 special mode per-operator frequencies in Part I: A8/AC=S3(2), A9/AD=S1(0), AA/AE=S2(1)
-    ((and (= part 0) (>= reg #xA8) (<= reg #xAE) (/= (logand reg 3) 3))
-     (let ((slot (case (logand reg 3) (0 2) (1 0) (t 1))))
-       (declare (type u8 slot))
-       (if (logbitp 2 reg)
-           (setf (aref *ym-ch3-hi* slot) v)
-           (let ((hi (aref *ym-ch3-hi* slot)))
-             (declare (type u8 hi))
-             (setf (aref *ym-ch3-fnum* slot) (logior v (ash (logand hi 7) 8))
-                   (aref *ym-ch3-blk* slot) (logand (ash hi -3) 7))))))
-    (t
-     (let ((c (logand reg 3)))
-       (declare (type u8 c))
-       (when (< c 3)
-         (let ((ch (+ c (* part 3))))
-           (declare (type u8 ch))
-           (case (logand reg #xFC)
-             (#xA4 (setf (aref *ym-fnum-hi* ch) v))
-             (#xA0 (let ((hi (aref *ym-fnum-hi* ch)))
-                     (declare (type u8 hi))
-                     (setf (aref *ym-fnum* ch) (logior v (ash (logand hi 7) 8))
-                           (aref *ym-blk* ch) (logand (ash hi -3) 7))))
-             (#xB0 (setf (aref *ym-alg* ch) (logand v 7)
-                         (aref *ym-fb* ch) (logand (ash v -3) 7)))
-             (#xB4 (setf (aref *ym-pan* ch) (ash v -6)
-                         (aref *ym-ams* ch) (logand (ash v -4) 3)
-                         (aref *ym-fms* ch) (logand v 7)))
-             (t nil)))))))
-  nil)
+;; two parts of 256 registers, part II from 100h; *YM-REG* keeps every byte written, declared or not
+(defdevice ym-reg :size #x200 :width 8 :rest-write ((setf (aref *ym-reg* off) v)))
+
+(defmacro defymreg (name offset &rest write)
+  "a register of part I alone"
+  `(defdevreg ym-reg ,name ,offset :place (aref *ym-reg* ,offset) :write ,write))
+
+(defymreg lfo #x22
+  (setq *ym-lfo-on* (if (logbitp 3 v) 1 0) *ym-lfo-freq* (logand v 7))
+  (when (= *ym-lfo-on* 0) (setq *ym-lfo-sub* 0 *ym-lfo-cnt* 0)))
+(defymreg control #x27 (ym-ctl-write v))
+(defymreg key     #x28 (ym-key-on v))
+(defymreg dac     #x2A (setq *ym-dac* v))
+(defymreg dac-on  #x2B (setq *ym-dac-on* (if (logbitp 7 v) 1 0)))
+
+(defmacro defymop (name base &rest write)
+  "an operator's register: three channels (I0) of four slots (I1) in each part (I2), IDX the operator"
+  `(defdevreg ym-reg ,name (,base :count (3 4 2) :stride (1 4 #x100))
+     :place (aref *ym-reg* (+ ,base i0 (* 4 i1) (* #x100 i2)))
+     ;; the slots' order: +0 = S1, +4 = S3, +8 = S2, +12 = S4
+     :write ((let ((idx (+ (* (+ i0 (* i2 3)) 4) (case i1 (0 0) (1 2) (2 1) (t 3)))))
+               (declare (type u8 idx))
+               ,@write))))
+
+(defymop detune-multiple #x30 (setf (aref *ym-dt* idx) (logand (ash v -4) 7)
+                                    (aref *ym-mul* idx) (logand v #x0F)))
+(defymop total-level     #x40 (setf (aref *ym-tl* idx) (logand v #x7F)))
+(defymop scale-attack    #x50 (setf (aref *ym-rs* idx) (logand (ash v -6) 3)
+                                    (aref *ym-ar* idx) (logand v #x1F)))
+(defymop am-decay        #x60 (setf (aref *ym-am* idx) (ash v -7)
+                                    (aref *ym-d1r* idx) (logand v #x1F)))
+(defymop sustain-rate    #x70 (setf (aref *ym-d2r* idx) (logand v #x1F)))
+(defymop level-release   #x80 (let ((sl (ash v -4)))
+                                (declare (type u8 sl))
+                                (setf (aref *ym-d1l* idx) (if (= sl 15) 31 sl)
+                                      (aref *ym-rr* idx) (logand v #x0F))))
+(defymop ssg-eg          #x90 (setf (aref *ym-ssg* idx) (logand v #x0F)))
+
+(defmacro defymch (name base &rest write)
+  "a channel's register: three channels (I0) in each part (I1), CH the channel"
+  `(defdevreg ym-reg ,name (,base :count (3 2) :stride (1 #x100))
+     :place (aref *ym-reg* (+ ,base i0 (* #x100 i1)))
+     :write ((let ((ch (+ i0 (* 3 i1))))
+               (declare (type u8 ch))
+               ,@write))))
+
+;; the high byte (block and bits 10..8) waits for the low byte's write
+(defymch frequency-low  #xA0 (let ((hi (aref *ym-fnum-hi* ch)))
+                               (declare (type u8 hi))
+                               (setf (aref *ym-fnum* ch) (logior v (ash (logand hi 7) 8))
+                                     (aref *ym-blk* ch) (logand (ash hi -3) 7))))
+(defymch frequency-high #xA4 (setf (aref *ym-fnum-hi* ch) v))
+(defymch feedback       #xB0 (setf (aref *ym-alg* ch) (logand v 7)
+                                   (aref *ym-fb* ch) (logand (ash v -3) 7)))
+(defymch panning        #xB4 (setf (aref *ym-pan* ch) (ash v -6)
+                                   (aref *ym-ams* ch) (logand (ash v -4) 3)
+                                   (aref *ym-fms* ch) (logand v 7)))
+
+(defmacro defymch3 (name base &rest write)
+  "channel 3's own frequencies, part I alone: A8h/ACh = S3 (2), A9h/ADh = S1 (0), AAh/AEh = S2 (1), SLOT the operator"
+  `(defdevreg ym-reg ,name (,base :count 3)
+     :place (aref *ym-reg* (+ ,base i))
+     :write ((let ((slot (case i (0 2) (1 0) (t 1))))
+               (declare (type u8 slot))
+               ,@write))))
+
+(defymch3 ch3-frequency-low  #xA8 (let ((hi (aref *ym-ch3-hi* slot)))
+                                    (declare (type u8 hi))
+                                    (setf (aref *ym-ch3-fnum* slot) (logior v (ash (logand hi 7) 8))
+                                          (aref *ym-ch3-blk* slot) (logand (ash hi -3) 7))))
+(defymch3 ch3-frequency-high #xAC (setf (aref *ym-ch3-hi* slot) v))
+(define-device-access ym-reg)
 
 (defun ym-eg-step-inc (eff)
   "attenuation increment for effective rate EFF (0..63) at current 12-bit *YM-EG-CNT* [NEMESIS-YM2612]"
@@ -562,21 +576,8 @@
   (case (logand a 3)
     (0 (setq *ym-addr* v))
     (2 (setq *ym-addr* (+ #x100 v)))
-    (t (let* ((part (if (= (logand a 3) 3) 1 0))
-              (reg (logand *ym-addr* #xFF))
-              (r (logior reg (if (= part 1) #x100 0))))
-         (declare (type u8 part reg) (type u16 r))
-         (setf (aref *ym-reg* r) v)
-         (cond ((and (= part 0) (= reg #x22))
-                (setq *ym-lfo-on* (if (logbitp 3 v) 1 0) *ym-lfo-freq* (logand v 7))
-                (when (= *ym-lfo-on* 0) (setq *ym-lfo-sub* 0 *ym-lfo-cnt* 0)))
-               ((and (= part 0) (= reg #x27)) (ym-ctl-write v))
-               ((and (= part 0) (= reg #x28)) (ym-key-on v))
-               ((and (= part 0) (= reg #x2A)) (setq *ym-dac* v))
-               ((and (= part 0) (= reg #x2B)) (setq *ym-dac-on* (if (logbitp 7 v) 1 0)))
-               ((and (>= reg #x30) (< reg #xA0)) (ym-op-write part reg v))
-               ((and (>= reg #xA0) (< reg #xB8)) (ym-ch-write part reg v))
-               (t nil)))))
+    ;; a data port names its part, the address port only the register
+    (t (ym-reg-write (logior (logand *ym-addr* #xFF) (if (= (logand a 3) 3) #x100 0)) v)))
   nil)
 
 (defun ym-power-on ()

@@ -91,37 +91,26 @@
     (declare (type u8 ctrl data th lines))
     (logior (logand data (logior ctrl #x80)) (logand lines (logand (lognot ctrl) #x7F)))))
 
+;; a byte register at each odd address; the even one below it gives the same (IO-READ8)
+(defdevice md-io :size #x20 :width 8)
+(defdevreg md-io version 1 :access :ro :read (version-reg))
+(defdevreg md-io data    (3  :count 3 :stride 2) :place (aref *port-data* i) :read (port-read i)
+  :write ((when (and (< i 2) (logbitp 6 (aref *port-ctrl* i)))
+            (pad-update-th i (logand (ash v -6) 1)))))
+(defdevreg md-io control (9  :count 3 :stride 2) :place (aref *port-ctrl* i)
+  :write ((when (< i 2)
+            (pad-update-th i (if (logbitp 6 v) (logand (ash (aref *port-data* i) -6) 1) 1)))))
+(defdevreg md-io serial  (15 :count 9 :stride 2) :place (aref *serial* (+ i 7)))
+(define-device-access md-io)
+
 (defun io-read8 (a)
   "the I/O register at A10000h + (A & 1Fh)"
   (declare (type u32 a))
-  (let ((r (logand (ash a -1) #xF)))
-    (declare (type u8 r))
-    (case r
-      (0 (version-reg))
-      ((1 2 3) (port-read (- r 1)))
-      ((4 5 6) (aref *port-ctrl* (- r 4)))
-      (t (aref *serial* r)))))
+  (md-io-read (logior (logand a #x1F) 1)))
 
 (defun io-write8 (a v)
   (declare (type u32 a) (type u8 v))
-  (let ((r (logand (ash a -1) #xF)))
-    (declare (type u8 r))
-    (case r
-      (0 nil)
-      ((1 2 3)
-       (let ((p (- r 1)))
-         (declare (type u8 p))
-         (setf (aref *port-data* p) v)
-         (when (and (< p 2) (logbitp 6 (aref *port-ctrl* p)))
-           (pad-update-th p (logand (ash v -6) 1)))))
-      ((4 5 6)
-       (let ((p (- r 4)))
-         (declare (type u8 p))
-         (setf (aref *port-ctrl* p) v)
-         (when (< p 2)
-           (pad-update-th p (if (logbitp 6 v) (logand (ash (aref *port-data* p) -6) 1) 1)))))
-      (t (setf (aref *serial* r) v))))
-  nil)
+  (md-io-write (logior (logand a #x1F) 1) v))
 
 ;; the Mega Drive's 6-button pad (Up Down Left Right B C A Start Z Y X Mode) solved onto *HID-CONTROLS*
 (defhid-pad md-pad

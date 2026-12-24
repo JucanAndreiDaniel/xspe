@@ -61,16 +61,14 @@
 (defparameter *tmss* 0)                 ; A14000h's long
 (defparameter *unmapped* 0)             ; accesses where nothing answers
 
-(defun unmapped (a)
-  "an access at A where nothing answers: counted, the first said -> 0"
-  (declare (type u32 a))
-  (setq *unmapped* (+ *unmapped* 1))
+(defun unmapped (a n)
+  "an access at A where nothing answers: counted as N, the first said -> 0"
+  (declare (type u32 a n))
+  (setq *unmapped* (+ *unmapped* n))
   (when (= *said-unmapped* 0)
     (setq *said-unmapped* 1)
     (say 1 "md: nothing answers at " (hex a 6) " (pc " (hex (m68k-pc *cpu*) 6) "): reads 0 and writes nothing, counted"))
   0)
-
-(defun z80-granted-p () (= *z80-busreq* 1))
 
 (defun z80-check ()
   "reset the Z80 when reset is asserted; catch up before state transitions"
@@ -79,240 +77,74 @@
     (setq *z80-bank* 0))
   nil)
 
-;;; ---- the cartridge's battery RAM --------------------------------------------------------------------
+(defun z80-busreq-write (v)
+  "A11100h's byte written: bit 0 asks for the Z80's bus"
+  (declare (type u8 v))
+  (setq *z80-busreq* (logand v 1))
+  (z80-check))
 
-(defun sram-index (a)
-  "the battery RAM's byte at 68000 address A -> its index, or #xFFFFFFFF where it has none (outside its range,
-   unmapped, or the other byte of a word of an odd or even kind)"
-  (declare (type u32 a))
-  (if (or (= *sram-kind* 0) (= *sram-on* 0) (< a *sram-start*) (> a *sram-end*))
-      #xFFFFFFFF
-      (let ((i (case *sram-kind*
-                 (1 (if (logbitp 0 a) (ash (- a *sram-start*) -1) #xFFFFFFFF))
-                 (2 (if (logbitp 0 a) #xFFFFFFFF (ash (- a *sram-start*) -1)))
-                 (t (- a *sram-start*)))))
-        (declare (type u32 i))
-        (if (< i *sram-size*) i #xFFFFFFFF))))
-
-(defun cart-read8 (a)
-  (declare (type u32 a))
-  (let ((i (sram-index a)))
-    (declare (type u32 i))
-    (if (/= i #xFFFFFFFF) (mem-read 8 (+ +sram+ i)) (rom8 a))))
-
-(defun cart-write8 (a v)
-  "a write to the cartridge: the battery RAM's when it has the byte and is not protected; the ROM ignores it"
-  (declare (type u32 a) (type u8 v))
-  (let ((i (sram-index a)))
-    (declare (type u32 i))
-    (when (and (/= i #xFFFFFFFF) (= *sram-wp* 0))
-      (mem-write 8 (+ +sram+ i) v)
-      (setq *cart-dirty* 1)))
-  nil)
-
-;;; ---- the Z80's space, the control area, the VDP's ports ---------------------------------------------
-
-(defun zspace-read8 (a)
-  (declare (type u32 a))
-  (z80-catch-up)
-  (let ((z (logand a #x7FFF)))
-    (declare (type u32 z))
-    (cond ((< z #x4000) (mem-read 8 (+ +zram+ (logand z #x1FFF))))
-          ((< z #x6000) (ym-read z))
-          (t (unmapped a)))))
-
-(defun zspace-write8 (a v)
-  (declare (type u32 a) (type u8 v))
-  (z80-catch-up)
-  (let ((z (logand a #x7FFF)))
-    (declare (type u32 z))
-    (cond ((< z #x4000) (mem-write 8 (+ +zram+ (logand z #x1FFF)) v))
-          ((< z #x6000) (ym-write z v))
-          ((< z #x6100) (z80-bank-write v))
-          ((= (logand z #x7FF9) #x7F11) (psg-write v))
-          (t (unmapped a))))
-  nil)
-
-(defun ctrl-read8 (a)
-  "the control area A11000h-A11FFFh: the bus request's state at A11100h's even byte"
-  (declare (type u32 a))
-  (z80-catch-up)
-  (if (= (logand a #x0F01) #x100) (if (z80-granted-p) 0 1) 0))
-
-(defun ctrl-write8 (a v)
-  "a byte of the control area: A11100h's and A11200h's bit 0 (the word's bit 8)"
-  (declare (type u32 a) (type u8 v))
-  (z80-catch-up)
-  (case (logand a #x0F01)
-    (#x100 (setq *z80-busreq* (logand v 1)) (z80-check))
-    (#x200 (setq *z80-reset* (logxor (logand v 1) 1)) (z80-check))
-    (t nil))
-  nil)
-
-(defun vdp-port (a)
-  "the VDP's port at A (C00000h-DFFFFFh): its offset 0-1Fh, or #xFF where the address is not one of its"
-  (declare (type u32 a))
-  (if (= (logand a #x0700E0) 0) (logand a #x1F) #xFF))
-
-(defun vdp-read16 (a)
-  (declare (type u32 a))
-  (let ((p (vdp-port a)))
-    (declare (type u8 p))
-    (cond ((< p 4) (vdp-data-read))
-          ((< p 8) (vdp-status-read))
-          ((< p #x10) (vdp-hv-read))
-          (t (unmapped a)))))
-
-(defun vdp-read8 (a)
-  (declare (type u32 a))
-  (let ((p (vdp-port a)))
-    (declare (type u8 p))
-    (if (< p #x10)
-        (let ((w (vdp-read16 a)))
-          (declare (type u16 w))
-          (if (logbitp 0 a) (logand w #xFF) (ash w -8)))
-        (unmapped a))))
-
-(defun vdp-write16 (a v)
-  (declare (type u32 a) (type u16 v))
-  (let ((p (vdp-port a)))
-    (declare (type u8 p))
-    (cond ((< p 4) (vdp-data-write v))
-          ((< p 8) (vdp-ctrl-write v))
-          ((and (>= p #x10) (< p #x18)) (psg-write (logand v #xFF)))
-          ((or (= p #x1C) (= p #x1E)) nil)                ; the test register: nothing
-          (t (unmapped a))))
-  nil)
-
-(defun vdp-write8 (a v)
-  "a byte written to a port is written as a word of it twice; the PSG takes its odd bytes"
-  (declare (type u32 a) (type u8 v))
-  (let ((p (vdp-port a)))
-    (declare (type u8 p))
-    (if (and (>= p #x10) (< p #x18))
-        (if (logbitp 0 p) (psg-write v) nil)
-        (vdp-write16 a (logior (ash v 8) v))))
-  nil)
+(defun z80-reset-write (v)
+  "A11200h's byte written: bit 0 clear holds the Z80 in reset"
+  (declare (type u8 v))
+  (setq *z80-reset* (logxor (logand v 1) 1))
+  (z80-check))
 
 ;;; ---- the map ------------------------------------------------------------------------------------------
 
-(defun md-read8 (a)
-  "the byte at 68000 address A (24 bits)"
-  (declare (type u32 a))
-  (cond ((< a #x400000) (cart-read8 a))
-        ((>= a #xE00000) (mem-read 8 (+ +ram+ (logand a #xFFFF))))
-        ((< a #xA00000) (unmapped a))
-        ((< a #xA10000) (zspace-read8 a))
-        ((< a #xA10020) (io-read8 a))
-        ((and (>= a #xA11000) (< a #xA12000)) (ctrl-read8 a))
-        ((and (>= a #xC00000) (< a #xE00000)) (vdp-read8 a))
-        (t (unmapped a))))
+;; the Z80's space as the 68000 sees it, twice in 64 KiB: 8 data lines
+(defbusmap zspace (:bits 16 :sizes (8) :default (:read (unmapped (logior #xA00000 a) 1) :write (unmapped (logior #xA00000 a) 1)))
+  (zram     #x0000 #x4000 :count 2 :stride #x8000 :ram +zram+ :mirror #x2000)
+  (ym       #x4000 #x2000 :count 2 :stride #x8000 :mirror 4 :read (ym-read off) :write (ym-write off v))
+  (bank     #x6000 #x0100 :count 2 :stride #x8000 :write (z80-bank-write v))
+  (psg      (:decode #x7FF9 #x7F11) :write (psg-write v)))
 
-(defun md-read16 (a)
-  "the word at 68000 address A (even, 24 bits)"
-  (declare (type u32 a))
-  (cond ((< a #x400000)
-         (if (and (= *sram-on* 0) (< (+ a 1) *rom-size*))
-             (logior (ash (mem-read 8 (+ +rom+ a)) 8) (mem-read 8 (+ +rom+ (+ a 1))))
-             (logior (ash (cart-read8 a) 8) (cart-read8 (+ a 1)))))
-        ((>= a #xE00000)
-         (let ((off (logand a #xFFFF)))
-           (declare (type u32 off))
-           (logior (ash (mem-read 8 (+ +ram+ off)) 8) (mem-read 8 (+ +ram+ (logand (+ off 1) #xFFFF))))))
-        ((< a #xA00000) (unmapped a))
-        ((< a #xA10000) (let ((b (zspace-read8 a))) (declare (type u8 b)) (logior (ash b 8) b)))
-        ((< a #xA10020) (let ((b (io-read8 a))) (declare (type u8 b)) (logior (ash b 8) b)))
-        ((and (>= a #xA11000) (< a #xA12000)) (ash (ctrl-read8 a) 8))
-        ((and (>= a #xC00000) (< a #xE00000)) (vdp-read16 a))
-        (t (unmapped a))))
+;; the Z80's bus request and reset, on the high half of the 68000's data lines
+(defbusmap zctl (:bits 12 :sizes (8) :open 0)
+  (busreq   #x100 #x100 :lane (0 2) :read (logxor *z80-busreq* 1) :write (z80-busreq-write v))
+  (reset    #x200 #x100 :lane (0 2) :write (z80-reset-write v)))
 
-(defun md-write8 (a v)
-  (declare (type u32 a) (type u8 v))
-  (cond ((< a #x400000) (cart-write8 a v))
-        ((>= a #xE00000)
-         (let ((off (logand a #xFFFF)))
-           (declare (type u32 off))
-           (mem-write 8 (+ +ram+ off) v)
-           (code-line-check (logior #xFF0000 off))))
-        ((< a #xA00000) (unmapped a))
-        ((< a #xA10000) (zspace-write8 a v))
-        ((< a #xA10020) (io-write8 a v))
-        ((and (>= a #xA11000) (< a #xA12000)) (ctrl-write8 a v))
-        ((= a #xA130F1) (setq *sram-on* (logand v 1) *sram-wp* (logand (ash v -1) 1)))
-        ((and (>= a #xA13000) (< a #xA13100)) nil)        ; a cartridge's own registers: none described
-        ((and (>= a #xA14000) (< a #xA14004))
-         (let ((s (* 8 (- 3 (logand a 3)))))
-           (declare (type u32 s))
-           (setq *tmss* (logior (logand *tmss* (logxor #xFFFFFFFF (ash #xFF s))) (ash v s)))))
-        ((and (>= a #xC00000) (< a #xE00000)) (vdp-write8 a v))
-        (t (unmapped a)))
-  nil)
-
-(defun md-write16 (a v)
-  (declare (type u32 a) (type u16 v))
-  (cond ((>= a #xE00000)
-         (let ((off (logand a #xFFFF)))
-           (declare (type u32 off))
-           (mem-write 16 (+ +ram+ off) v :be)
-           (code-line-check (logior #xFF0000 off))))
-        ((and (>= a #xC00000) (< a #xE00000)) (vdp-write16 a v))
-        ((and (>= a #xA00000) (< a #xA10000)) (zspace-write8 a (ash v -8)))
-        ((and (>= a #xA10000) (< a #xA10020)) (io-write8 (logior a 1) (logand v #xFF)))
-        ((and (>= a #xA11000) (< a #xA12000)) (ctrl-write8 a (ash v -8)))
-        (t (md-write8 a (ash v -8)) (md-write8 (+ a 1) (logand v #xFF))))
-  nil)
-
-(defun md-peek16 (a)
-  "the word at A with no effect: the cartridge's and the RAM's, 0 elsewhere"
-  (declare (type u32 a))
-  (cond ((< a #x400000) (logior (ash (cart-read8 a) 8) (cart-read8 (+ a 1))))
-        ((>= a #xE00000)
-         (let ((off (logand a #xFFFF)))
-           (declare (type u32 off))
-           (logior (ash (mem-read 8 (+ +ram+ off)) 8) (mem-read 8 (+ +ram+ (logand (+ off 1) #xFFFF))))))
-        (t 0)))
+;; The bus has 16 data lines and no address bit 0. The 68000 drives a byte on both halves of it: the VDP takes the word. On the
+;; Z80's side and in the I/O chip a word read gives the one byte twice. The cartridge's battery RAM is a chip on the odd bytes,
+;; on the even ones, or two of them, where its header says
+(defbusmap md (:bits 24 :sizes (8 16) :order :be :aligned :even
+               :default (:read (unmapped a 1) :write (unmapped a bytes) :peek 0)
+               :peek (8 16 (16 isa.m68k::m68k-bus-peek16))
+               :for ((isa.m68k::m68k-bus :sizes (8 16 32) :width 16 :before (md-cycles +bus-clocks+))))
+  (sram-wp    #x000000 #x400000 :write :ignored :when (= *sram-wp* 1))
+  (sram-odd   #x000000 #x400000 :lane (1 2) :window (*sram-start* (- (+ *sram-end* 1) *sram-start*)) :ram +sram+ :limit *sram-size*
+              :when (and (= *sram-on* 1) (= *sram-kind* 1)) :after-write (setq *cart-dirty* 1))
+  (sram-even  #x000000 #x400000 :lane (0 2) :window (*sram-start* (- (+ *sram-end* 1) *sram-start*)) :ram +sram+ :limit *sram-size*
+              :when (and (= *sram-on* 1) (= *sram-kind* 2)) :after-write (setq *cart-dirty* 1))
+  (sram-word  #x000000 #x400000 :window (*sram-start* (- (+ *sram-end* 1) *sram-start*)) :ram +sram+ :limit *sram-size*
+              :when (and (= *sram-on* 1) (= *sram-kind* 3)) :after-write (setq *cart-dirty* 1))
+  (rom        #x000000 #x400000 :rom +rom+ :limit *rom-size*)
+  (no-rom     #x000000 #x400000 :width 8 :read #xFF :quiet t :write :ignored)
+  (zbyte      #xA00000 #x010000 :sizes (8) :before (z80-catch-up) :read (zspace-read8 off) :write (zspace-write8 off v))
+  (zword      #xA00000 #x010000 :sizes (16) :before (z80-catch-up)
+              :read (* #x101 (zspace-read8 off)) :write (zspace-write8 off (ldb (byte 8 8) v)))
+  (io-byte    #xA10000 #x000020 :sizes (8) :read (io-read8 a) :write (io-write8 a v))
+  (io-word    #xA10000 #x000020 :sizes (16) :read (* #x101 (io-read8 a)) :write (io-write8 (+ a 1) (ldb (byte 8 0) v)))
+  (zctl-byte  #xA11000 #x001000 :sizes (8) :before (z80-catch-up) :read (zctl-read8 off) :write (zctl-write8 off v))
+  (zctl-word  #xA11000 #x001000 :sizes (16) :before (z80-catch-up)
+              :read (ash (zctl-read8 off) 8) :write (zctl-write8 off (ldb (byte 8 8) v)))
+  (sram-ctl   #xA130F0 2 :lane (1 2) :write (setq *sram-on* (logand v 1) *sram-wp* (ldb (byte 1 1) v)))
+  (cart-regs  #xA13000 #x000100 :width 8 :write :ignored) ; a cartridge's own registers: none described
+  (tmss       #xA14000 4 :value *tmss* :width 32 :part t :access :wo)
+  (data-byte  (:decode #xE700FC #xC00000) :sizes (8) :write (vdp-data-write (* v #x101)))
+  (data       (:decode #xE700FC #xC00000) :width 16 :part t :read (vdp-data-read) :write (vdp-data-write v))
+  (ctrl-byte  (:decode #xE700FC #xC00004) :sizes (8) :write (vdp-ctrl-write (* v #x101)))
+  (ctrl       (:decode #xE700FC #xC00004) :width 16 :part t :read (vdp-status-read) :write (vdp-ctrl-write v))
+  (hv         (:decode #xE700F8 #xC00008) :width 16 :part t :read (vdp-hv-read))
+  (psg        (:decode #xE700F9 #xC00011) :write (psg-write v))
+  (psg-even   (:decode #xE700F9 #xC00010) :width 8 :write :ignored)
+  (vdp-test   (:decode #xE700FD #xC0001C) :write :ignored)
+  (vdp-none   #xC00000 #x200000 :write (unmapped a 1))
+  (ram        #xE00000 #x200000 :ram +ram+ :mirror #x10000 :after-write (code-line-check (logior #xFF0000 off))))
 
 (defun md-dma-read16 (a)
   "a DMA's read of the 68000's bus at A: no cycle of the 68000's"
   (declare (type u32 a))
   (md-read16 (logand a #xFFFFFE)))
-
-;;; ---- the bus functions (src/isa/m68k/bus.lisp's) -----------------------------------------------------
-
-(defun m68k-bus-read8 (a)
-  (declare (type u32 a))
-  (md-cycles +bus-clocks+)
-  (md-read8 (logand a #xFFFFFF)))
-
-(defun m68k-bus-read16 (a)
-  (declare (type u32 a))
-  (md-cycles +bus-clocks+)
-  (md-read16 (logand a #xFFFFFF)))
-
-(defun m68k-bus-read32 (a)
-  (declare (type u32 a))
-  (let ((hi (m68k-bus-read16 a)))
-    (declare (type u16 hi))
-    (logior (ash hi 16) (m68k-bus-read16 (logand (+ a 2) #xFFFFFF)))))
-
-(defun m68k-bus-write8 (a v)
-  (declare (type u32 a) (type u8 v))
-  (md-cycles +bus-clocks+)
-  (md-write8 (logand a #xFFFFFF) v))
-
-(defun m68k-bus-write16 (a v)
-  (declare (type u32 a) (type u16 v))
-  (md-cycles +bus-clocks+)
-  (md-write16 (logand a #xFFFFFF) v))
-
-(defun m68k-bus-write32 (a v)
-  (declare (type u32 a) (type u32 v))
-  (m68k-bus-write16 a (ash v -16))
-  (m68k-bus-write16 (logand (+ a 2) #xFFFFFF) (logand v #xFFFF)))
-
-(defun m68k-bus-peek16 (a)
-  (declare (type u32 a))
-  (md-peek16 (logand a #xFFFFFF)))
 
 (defun m68k-bus-iack (level ivec)
   "the 68000's acknowledge of LEVEL: the VDP's pending flag cleared; every level is autovectored (the VDP's
