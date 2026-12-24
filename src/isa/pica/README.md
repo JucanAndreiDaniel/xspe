@@ -125,7 +125,7 @@ describe the PICA's register command lists and the registers as GPU state
 ## In the machine
 
 `src/sys/ctr/gpu.lisp` and `gpulcd.lisp` (package SYS.CTR) are the 3DS's
-side: `ctr-gpu-io-read`/`-write` (the registers at physical #x1EF00000),
+side: `ctr-gpu-io-read32`/`-write32` (the registers at physical #x1EF00000),
 `ctr-gx-run` (GSP's GX commands: command lists, fills, display transfers,
 texture copies, cache flushes), `ctr-gpu-take-irq`, `ctr-lcd-set-fb` and
 `ctr-gpu-vblank` (both screens as one 400 x 480 picture). They replaced
