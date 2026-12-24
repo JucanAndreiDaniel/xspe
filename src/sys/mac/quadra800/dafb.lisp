@@ -1,6 +1,5 @@
 ;;;; dafb.lisp - Quadra 800 DAFB video controller, 256-entry RAMDAC CLUT and 640x480 renderer.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; Mapped at $F9800000-$F98003FF (32-bit big-endian registers):
 ;;;;   +$0000  DAFB_BASE      (VRAM byte offset of display start)
@@ -13,27 +12,44 @@
 
 (in-package :sys.mac)
 
-(declaim (type u32 *dafb-base* *dafb-stride* *dafb-depth* *dafb-ctrl* *dafb-irq*)
-         (type u8 *clut-idx* *clut-chan*)
+(declaim (type u8 *clut-idx* *clut-chan*)
          (type (simple-array u32 (256)) *dafb-clut*))
 
-(defparameter *dafb-base* 0)
-(defparameter *dafb-stride* 0)
-(defparameter *dafb-depth* 1)           ; 8bpp default
-(defparameter *dafb-ctrl* 1)            ; display enabled
-(defparameter *dafb-irq* 0)
 (defparameter *clut-idx* 0)
 (defparameter *clut-chan* 0)
 (defparameter *dafb-clut* (make-array 256 :element-type 'u32 :initial-element 0))
 
+;;; The registers (this file's head).
+(defdevice dafb :size #x400 :width 32)
+(defdevreg dafb base      #x000 :var *dafb-base* :keep #x000FFFFC)
+(defdevreg dafb stride    #x004 :var *dafb-stride* :keep #x0000FFFF)
+(defdevreg dafb depth     #x008 :var *dafb-depth* :keep #x3 :reset 1) ; 8bpp default
+(defdevreg dafb ctrl      #x00C :var *dafb-ctrl* :reset 1             ; display enabled
+  :fields ((enable 0) (irq-enable 1)))
+(defdevreg dafb irq-stat  #x010 :var *dafb-irq* :fields ((vblank 0 1 :w1c)))
+(defdevreg dafb clut-addr #x200 :place *clut-idx* :reset 0 :keep #xFF :write ((setq *clut-chan* 0)))
+;; R, G, B one write each, then the index moves on
+(defdevreg dafb clut-data #x204 :access :wo :keep 0
+  :write ((let* ((idx *clut-idx*)
+                 (cur (aref *dafb-clut* idx))
+                 (c (logand v #xFF)))
+            (declare (type u8 idx c) (type u32 cur))
+            (cond
+              ((= *clut-chan* 0)
+               (setf (aref *dafb-clut* idx) (logior (logand cur #x00FFFF) (ash c 16)))
+               (setq *clut-chan* 1))
+              ((= *clut-chan* 1)
+               (setf (aref *dafb-clut* idx) (logior (logand cur #xFF00FF) (ash c 8)))
+               (setq *clut-chan* 2))
+              (t
+               (setf (aref *dafb-clut* idx) (logior (logand cur #xFFFF00) c))
+               (setq *clut-chan* 0
+                     *clut-idx* (wrap 8 (+ idx 1))))))))
+(define-device-access dafb :read dafb-read32 :write dafb-write32)
+
 (defun dafb-power-on ()
-  (setq *dafb-base* 0
-        *dafb-stride* 0
-        *dafb-depth* 1
-        *dafb-ctrl* 1
-        *dafb-irq* 0
-        *clut-idx* 0
-        *clut-chan* 0)
+  (dafb-registers-reset)
+  (setq *clut-chan* 0)
   ;; Default 256-entry greyscale ramp (index 0 = white, 255 = black, Mac convention)
   (dotimes (i 256)
     (let ((g (- 255 i)))
@@ -54,48 +70,6 @@
          (b (logior (ash b5 3) (ash b5 -2))))
     (declare (type u8 r5 g5 b5 r g b))
     (logior (ash r 16) (ash g 8) b)))
-
-(defun dafb-read32 (off)
-  (declare (type u32 off))
-  (case (logand off #x3FC)
-    (#x000 *dafb-base*)
-    (#x004 *dafb-stride*)
-    (#x008 *dafb-depth*)
-    (#x00C *dafb-ctrl*)
-    (#x010 *dafb-irq*)
-    (#x200 *clut-idx*)
-    (t 0)))
-
-(defun dafb-write32 (off v)
-  (declare (type u32 off v))
-  (case (logand off #x3FC)
-    (#x000 (setq *dafb-base* (logand v #x000FFFFC)))
-    (#x004 (setq *dafb-stride* (logand v #x0000FFFF)))
-    (#x008 (setq *dafb-depth* (logand v 3)))
-    (#x00C (setq *dafb-ctrl* (logand v 3)))
-    (#x010
-     (when (/= (logand v 1) 0)
-       (setq *dafb-irq* 0)))
-    (#x200
-     (setq *clut-idx* (logand v #xFF)
-           *clut-chan* 0))
-    (#x204
-     (let* ((idx *clut-idx*)
-            (cur (aref *dafb-clut* idx))
-            (c (logand v #xFF)))
-       (declare (type u8 idx c) (type u32 cur))
-       (cond
-         ((= *clut-chan* 0)
-          (setf (aref *dafb-clut* idx) (logior (logand cur #x00FFFF) (ash c 16)))
-          (setq *clut-chan* 1))
-         ((= *clut-chan* 1)
-          (setf (aref *dafb-clut* idx) (logior (logand cur #xFF00FF) (ash c 8)))
-          (setq *clut-chan* 2))
-         (t
-          (setf (aref *dafb-clut* idx) (logior (logand cur #xFFFF00) c))
-          (setq *clut-chan* 0
-                *clut-idx* (wrap 8 (+ idx 1))))))))
-  nil)
 
 (defun dafb-vram8 (off)
   (declare (type u32 off))
