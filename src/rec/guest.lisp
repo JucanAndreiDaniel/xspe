@@ -2505,3 +2505,83 @@
            (host-write-string ")")
            (host-newline)
            nil)))))
+
+;;; ---- a machine whose native instructions all take the same time -------------------------------------------------
+;;; (define-rec-prefix-run STATE :step S :cost C :charge FORM [:stops (PLACE ...)]): the run of a block for a machine
+;;; whose clock is time, on a processor whose native instructions touch registers alone, so that each costs it C. A
+;;; block may then stop before any of its instructions (DEFINE-REC-PREFIX-EXIT), and one interpreted instruction, S,
+;;; ends it: what S costs, it charges itself. FORM charges N native instructions at once (N and CPU are bound), before
+;;; S or after the run. The interpreter's reference, for a Lisp, ends at an exception and where a place of STATE in
+;;; STOPS is not 0 (HALT, STOP).
+;;;
+;;;   (rec-run-prefix cpu slot budget room)
+;;;                    the block in SLOT at the pc: as many of its instructions as end before BUDGET of the time passes,
+;;;                    at most ROOM (0: no bound) -> how many ran; 0, none: the machine steps the interpreter
+;;;   (rec-say-runs [INSNS])   for the summary: blocks run, instructions, native ones, what of INSNS was stepped
+
+(defmacro define-rec-prefix-run (state &key step cost charge stops)
+  "the run of a block whose native instructions cost COST each (above)"
+  (let ((pc (rec-guest-place (getf (find-control state) :pc) "pc (DEFCONTROL :pc)" state)))
+    (unless charge (error "define-rec-prefix-run: ~S gives no :charge (a form that charges N native instructions)" state))
+    `(progn
+       (declaim (type u8 *rec-enabled*) (type u32 *rec-blk-native* *rec-charged*))
+       (defparameter *rec-enabled* 1 "0: the machine interprets, as without src/rec (--interp)")
+       (defparameter *rec-blk-native* 0 "leading native instructions in the running block")
+       (defparameter *rec-charged* 0 "native instructions already charged in the running block")
+       (defun rec-account (cpu upto)
+         "charge the running block's native instructions from *REC-CHARGED* to UPTO"
+         (declare (type ,state cpu) (type u32 upto) (ignorable cpu))
+         (when (> upto *rec-charged*)
+           (let ((n (- upto *rec-charged*)))
+             (declare (type u32 n))
+             (setq *rec-charged* upto)
+             ,charge))
+         nil)
+       (define-entry rec-step "rec_step" (cpu insn)
+         (declare (type ,state cpu) (type u32 insn) (ignore insn))
+         (rec-account cpu *rec-blk-native*)
+         (,step cpu)
+         t)
+       (defun rec-step-address (insn)
+         (declare (type u32 insn) (ignore insn))
+         (entry-address rec-step))
+       (define-rec-prefix-exit ,state :cost ,cost)
+       (defhost host-code-run-upto ((entry u32) (cpu ,state) (fit u32)) u32
+         (rec-reference-run entry cpu fit))
+       (defun rec-reference-run (entry cpu fit)
+         (let* ((slot (rec-slot ,pc)) (len (min fit (aref *rec-len* slot))) (n 0))
+           (unless (= (aref *rec-entry* slot) entry) (error "no block at ~X has entry ~D" ,pc entry))
+           (loop
+             (when (>= n len) (return))
+             (setq n (+ n 1))
+             (,step cpu)
+             (when (or ,@(loop for p in (cons (core::exct-place (find-exceptions state)) stops)
+                               collect `(/= ,(rec-guest-place p "a stop" state) 0)))
+               (return)))
+           ;; the interpreter charged them all
+           (setq *rec-charged* (min n *rec-blk-native*))
+           n))
+       (defun rec-run-prefix (cpu slot budget room)
+         "the block in SLOT within BUDGET and ROOM -> the instructions run (above)"
+         (declare (type ,state cpu) (type u32 slot) (type u64 budget room))
+         (let* ((len (aref *rec-len* slot)) (k (logcount (aref *rec-mask* slot)))
+                ;; all of the block when its native instructions all end in time, else those that do (its prefix exit)
+                (natives (rec-fit budget))
+                (fit (min (if (= room 0) len (min len room)) (if (>= natives k) len natives))))
+           (declare (type u32 len k natives fit))
+           (if (or (= k 0) (= fit 0))
+               0
+               (progn
+                 (setq *rec-blk-native* k *rec-charged* 0 *rec-entered* (+ *rec-entered* 1))
+                 (let ((ran (host-code-run-upto (aref *rec-entry* slot) cpu fit)))
+                   (declare (type u32 ran))
+                   (rec-account cpu (min ran k))
+                   (rec-count-run slot ran)))))))))
+
+(defmacro rec-say-runs (&optional insns)
+  `(progn (host-write-string "; ran ") (host-write-udec *rec-entered*) (host-write-string " blocks, ")
+          (host-write-udec (rec-ran)) (host-write-string " instructions (") (host-write-udec (rec-ran-native))
+          (host-write-string " native)")
+          ,@(when insns `((host-write-string ", stepped ") (host-write-udec (- ,insns (rec-ran)))))
+          (host-newline)
+          nil))

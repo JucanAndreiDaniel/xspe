@@ -1,6 +1,5 @@
 ;;;; m68k.lisp - shared 68000 recompiler glue for machines using the auto pair.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#1283): a block's time, one price an instruction. Wanted: DEFINE-ACCESS-COSTS in src/core.
 ;;;;
 ;;;; Loaded automatically by src/rec/files.cmake for every machine naming
 ;;;; XSPE_MACHINE_REC m68k. Keeps the shared bus-cycle accounting, prefix-exit
@@ -16,12 +15,6 @@
 
 (define-rec-auto-guest :m68k :x86)
 
-(declaim (type u8 *rec-enabled*)
-         (type u32 *rec-blk-native* *rec-charged*))
-(defparameter *rec-enabled* 1 "0: the machine interprets, as without src/rec (--interp)")
-(defparameter *rec-blk-native* 0 "leading native instructions in the running block")
-(defparameter *rec-charged* 0 "native instructions already charged to *NOW* in the running block")
-
 (defun rec-irq-pending-p (cpu)
   "true when an interrupt will be taken before the next instruction (exec.lisp)"
   (declare (type isa.m68k::m68k cpu))
@@ -29,21 +22,6 @@
         (ipl (ldb (byte 3 8) (isa.m68k::m68k-sr cpu))))
     (declare (type u8 lvl ipl))
     (and (> lvl 0) (or (> lvl ipl) (and (= lvl 7) (/= (isa.m68k::m68k-irqlast cpu) 7))))))
-
-(defhost host-code-run-upto ((entry u32) (cpu isa.m68k::m68k) (fit u32)) u32
-  (rec-reference-run entry cpu fit))
-
-(defun rec-reference-run (entry cpu fit)
-  (let* ((slot (rec-slot (isa.m68k::m68k-pc cpu)))
-         (len (min fit (aref *rec-len* slot))) (n 0))
-    (unless (= (aref *rec-entry* slot) entry)
-      (error "no block at ~X has entry ~D" (isa.m68k::m68k-pc cpu) entry))
-    (loop
-      (when (>= n len) (return n))
-      (setq n (+ n 1))
-      (isa.m68k::m68000-step cpu)
-      (when (or (/= (isa.m68k::m68k-exc cpu) 0) (/= (isa.m68k::m68k-stop cpu) 0))
-        (return n)))))
 
 (defmacro define-rec-m68k-machine (&key step step-block peek16 cycles bus-clocks
                                         now next-event insns insn-limit
@@ -80,27 +58,8 @@
          (logior (ash (,peek16 a) 16)
                  (,peek16 (logand (+ a 2) #xFFFFFF)))))
 
-     (defun rec-account (upto)
-       "charge the running block's native instructions from *REC-CHARGED* to UPTO"
-       (declare (type u32 upto))
-       (when (> upto *rec-charged*)
-         (let ((n (- upto *rec-charged*)))
-           (declare (type u32 n))
-           (setq *rec-charged* upto)
-           (,cycles (* n ,bus-clocks))))
-       nil)
-
-     (define-entry rec-step "rec_step" (cpu insn)
-       (declare (type isa.m68k::m68k cpu) (type u32 insn) (ignore insn))
-       (rec-account *rec-blk-native*)
-       (isa.m68k::m68000-step cpu)
-       t)
-
-     (defun rec-step-address (insn)
-       (declare (type u32 insn) (ignore insn))
-       (entry-address rec-step))
-
-     (define-rec-prefix-exit isa.m68k::m68k :cost ,bus-clocks)
+     (define-rec-prefix-run isa.m68k::m68k :step isa.m68k::m68000-step :stops ((isa.m68k::m68k-stop cpu))
+       :cost ,bus-clocks :charge (,cycles (* n ,bus-clocks)))
 
      (define-rec-code-check ,machine isa.m68k::m68k)
 
@@ -121,44 +80,21 @@
              (,step cpu)
              (progn
                (rec-code-check)
-               (let* ((slot (rec-lookup pc))
-                      (len (aref *rec-len* slot))
-                      (mask (aref *rec-mask* slot))
-                      (k (logcount mask))
-                      (budget (if (> ,next-event ,now)
-                                  (- ,next-event ,now)
-                                  0))
-                      ;; the native instructions that end before the next event: all of the block when its native ones
-                      ;; all do, else those (its prefix exit), and no more than the run's limit leaves
-                      (natives (rec-fit budget))
-                      (room (cond ((= ,insn-limit 0) len)
-                                  ((> ,insn-limit ,insns)
-                                   (min len (- ,insn-limit ,insns)))
-                                  (t 0)))
-                      (fit (min room (if (>= natives k) len natives))))
-                 (declare (type u32 slot len k natives room fit) (type u64 mask budget))
-                 (if (and (> k 0) (> fit 0))
+               (let ((ran (if (and (/= ,insn-limit 0) (>= ,insns ,insn-limit))
+                              0         ; the run's limit is reached
+                              (rec-run-prefix cpu (rec-lookup pc) (if (> ,next-event ,now) (- ,next-event ,now) 0)
+                                              (if (= ,insn-limit 0) 0 (- ,insn-limit ,insns))))))
+                 (declare (type u32 ran))
+                 (if (= ran 0)
+                     (,step cpu)
                      (progn
-                       (setq *rec-blk-native* k *rec-charged* 0
-                             *rec-entered* (+ *rec-entered* 1))
-                       (let ((ran (host-code-run-upto (aref *rec-entry* slot) cpu fit)))
-                         (declare (type u32 ran))
-                         (rec-account (min ran k))
-                         (rec-count-run slot ran)
-                         (setq ,insns (wrap 64 (+ ,insns ran)))
-                         (when (= (isa.m68k::m68k-stop cpu) 1)
-                           (,cycles (max ,bus-clocks (- ,next-event ,now))))))
-                     (,step cpu))))))
+                       (setq ,insns (wrap 64 (+ ,insns ran)))
+                       (when (= (isa.m68k::m68k-stop cpu) 1)
+                         (,cycles (max ,bus-clocks (- ,next-event ,now))))))))))
        nil)
 
      (defun rec-summary ()
        "the recompiler's counts, after the run's summary"
-       (let ((ran (rec-ran)) (nat (rec-ran-native)))
-         (declare (type u64 ran nat))
-         (rec-say-blocks)
-         (host-write-string ", code lines dropped ") (host-write-udec *rec-dropped*)
-         (host-write-string "; ran ") (host-write-udec *rec-entered*) (host-write-string " blocks, ")
-         (host-write-udec ran) (host-write-string " instructions (") (host-write-udec nat)
-         (host-write-string " native), stepped ") (host-write-udec (- ,insns ran))
-         (host-newline))
-       nil)))
+       (rec-say-blocks)
+       (host-write-string ", code lines dropped ") (host-write-udec *rec-dropped*)
+       (rec-say-runs ,insns))))

@@ -1,6 +1,5 @@
 ;;;; z80.lisp - shared Z80 recompiler glue: single-byte 4 T-state blocks, R/cycle accounting, run entry.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#1283): a block's time, one price an instruction. Wanted: DEFINE-ACCESS-COSTS in src/core.
 ;;;;
 ;;;; Shared by every machine whose machine.cmake sets XSPE_MACHINE_REC z80.
 ;;;; Uses the zero-file automatic pair (XSPE_AUTO_PAIR_z80x86 / z80a64 in
@@ -14,10 +13,9 @@
 ;;;;  - Time & R. Every native instruction in the block is a single-byte,
 ;;;;    4 T-state, side-effect-free register/ALU/flag/exchange instruction
 ;;;;    (src/isa/z80/ops.lisp). Each increments the 7-bit refresh counter R
-;;;;    (preserving bit 7) and consumes exactly 4 T-states. REC-ACCOUNT
-;;;;    commits both before any trailing interpreter step (REC-STEP) and on
-;;;;    block return. Prefix exits (DEFINE-REC-PREFIX-EXIT :cost 4) keep
-;;;;    every block strictly within the board's scanline/event budget.
+;;;;    (preserving bit 7) and consumes exactly 4 T-states: the :charge of
+;;;;    DEFINE-REC-PREFIX-RUN (guest.lisp), whose blocks stop strictly within
+;;;;    the board's scanline/event budget.
 ;;;;  - Interrupts & HALT. A block runs only when no NMI edge, maskable IRQ,
 ;;;;    EI delay, HALT, or exception is pending. Fallback-only addresses
 ;;;;    step directly through Z80-STEP-DT without entering the block table.
@@ -38,57 +36,16 @@
 
 ;;; ---- R / T-state accounting, invalidation, and interpreter entry -----------------------------------
 
-(declaim (type u8 *rec-enabled* *rec-z80-dirty*)
-         (type u32 *rec-blk-native* *rec-charged*)
-         (type u64 *rec-z80-resets*))
-(defparameter *rec-enabled* 1 "0: interpret only (--interp)")
+(declaim (type u8 *rec-z80-dirty*) (type u64 *rec-z80-resets*))
 (defparameter *rec-z80-dirty* 0 "1: drop the block cache before the next lookup")
-(defparameter *rec-blk-native* 0 "leading native instructions in the running block")
-(defparameter *rec-charged* 0 "native instructions already accounted in the running block")
 (defparameter *rec-z80-resets* 0 "block cache drops requested by Z80-REC-INVALIDATE")
 
-(defun rec-account (cpu upto)
-  "charge UPTO - *REC-CHARGED* native 4 T-state instructions (cycles and 7-bit R) on CPU"
-  (declare (type isa.z80::z80 cpu) (type u32 upto))
-  (when (> upto *rec-charged*)
-    (let* ((n (- upto *rec-charged*))
-           (r (isa.z80::z80-r cpu)))
-      (declare (type u32 n) (type u8 r))
-      (setq *rec-charged* upto)
-      (setf (isa.z80::z80-r cpu) (logior (logand r #x80) (logand (+ r n) #x7F))
-            (isa.z80::z80-cycles cpu) (wrap 64 (+ (isa.z80::z80-cycles cpu) (* 4 n))))))
-  nil)
-
-(define-entry rec-step "rec_step" (cpu insn)
-  (declare (type isa.z80::z80 cpu) (type u32 insn) (ignore insn))
-  (rec-account cpu *rec-blk-native*)
-  (isa.z80::z80-step cpu)
-  t)
-
-(defun rec-step-address (insn)
-  (declare (type u32 insn) (ignore insn))
-  (entry-address rec-step))
-
-(define-rec-prefix-exit isa.z80::z80 :cost 4)
-
-(defhost host-code-run-upto ((entry u32) (cpu isa.z80::z80) (fit u32)) u32
-  (rec-reference-run entry cpu fit))
-
-(defun rec-reference-run (entry cpu fit)
-  (let* ((slot (rec-slot (isa.z80::z80-pc cpu)))
-         (len (min fit (aref *rec-len* slot)))
-         (n 0))
-    (unless (= (aref *rec-entry* slot) entry)
-      (error "no block at ~X has entry ~D" (isa.z80::z80-pc cpu) entry))
-    (loop
-      (when (>= n len)
-        (setq *rec-charged* (min n *rec-blk-native*))
-        (return n))
-      (setq n (+ n 1))
-      (isa.z80::z80-step cpu)
-      (when (or (/= (isa.z80::z80-exc cpu) 0) (/= (isa.z80::z80-halt cpu) 0))
-        (setq *rec-charged* (min n *rec-blk-native*))
-        (return n)))))
+;; a native instruction: 4 T-states, and one more in the 7 bits of R that count
+(define-rec-prefix-run isa.z80::z80 :step isa.z80::z80-step :cost 4 :stops ((isa.z80::z80-halt cpu))
+  :charge (let ((r (isa.z80::z80-r cpu)))
+            (declare (type u8 r))
+            (setf (isa.z80::z80-r cpu) (logior (logand r #x80) (logand (+ r n) #x7F))
+                  (isa.z80::z80-cycles cpu) (wrap 64 (+ (isa.z80::z80-cycles cpu) (* 4 n))))))
 
 (defun isa.z80::z80-rec-invalidate ()
   "mark the Z80 block cache dirty (dropped safely before the next lookup)"
@@ -127,39 +84,15 @@
           (isa.z80::z80-step-dt cpu min-cycles))
         (progn
           (rec-z80-check-dirty)
-          (let* ((slot (rec-lookup pc))
-                 (len (aref *rec-len* slot))
-                 (mask (aref *rec-mask* slot))
-                 (k (logcount mask))
-                 (natives (rec-fit budget))
-                 (cap (if (= room 0) len (min len room)))
-                 (fit (min cap (if (>= natives k) len natives))))
-            (declare (type u32 slot len k natives cap fit) (type u64 mask))
-            (if (and (> k 0) (> fit 0))
-                (let ((before (isa.z80::z80-cycles cpu)))
-                  (declare (type u64 before))
-                  (setq *rec-blk-native* k *rec-charged* 0
-                        *rec-entered* (+ *rec-entered* 1))
-                  (let ((ran (host-code-run-upto (aref *rec-entry* slot) cpu fit)))
-                    (declare (type u32 ran))
-                    (rec-account cpu (min ran k))
-                    (rec-count-run slot ran)
-                    (setq isa.z80::*z80-last-ran* (if (= ran 0) 1 ran))
-                    (let ((dt (wrap 32 (- (isa.z80::z80-cycles cpu) before))))
-                      (declare (type u32 dt))
-                      (if (< dt min-cycles) min-cycles dt))))
-                (progn
-                  (setq isa.z80::*z80-last-ran* 1)
-                  (isa.z80::z80-step-dt cpu min-cycles))))))))
+          (let* ((before (isa.z80::z80-cycles cpu)) (ran (rec-run-prefix cpu (rec-lookup pc) budget room)))
+            (declare (type u64 before) (type u32 ran))
+            (setq isa.z80::*z80-last-ran* (max ran 1))
+            (if (= ran 0)
+                (isa.z80::z80-step-dt cpu min-cycles)
+                (max min-cycles (wrap 32 (- (isa.z80::z80-cycles cpu) before)))))))))
 
 (defun rec-summary ()
   "print the Z80 recompiler's block and native-instruction counts"
-  (let ((ran (rec-ran)) (nat (rec-ran-native)))
-    (declare (type u64 ran nat))
-    (rec-say-blocks)
-    (host-write-string " (invalidations ") (host-write-udec *rec-z80-resets*) (host-write-string ")")
-    (host-write-string "; ran ") (host-write-udec *rec-entered*) (host-write-string " blocks, ")
-    (host-write-udec ran) (host-write-string " instructions (") (host-write-udec nat)
-    (host-write-string " native)")
-    (host-newline))
-  nil)
+  (rec-say-blocks)
+  (host-write-string " (invalidations ") (host-write-udec *rec-z80-resets*) (host-write-string ")")
+  (rec-say-runs))
