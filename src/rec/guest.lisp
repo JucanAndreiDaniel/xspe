@@ -1552,15 +1552,22 @@
             (rec-guest-place (core::exct-place (find-exceptions state)) "exception (DEFEXCEPTIONS :place)" state)
             (or insn-bytes (getf (find-control state) :insn-bytes)))))
 
+(defmacro rec-insn-step (state fn &optional insn-bytes)
+  "one instruction of STATE's ISA (its function FN) as the step runs it, INSN its word"
+  (multiple-value-bind (pc exc ib) (rec-step-facts state insn-bytes)
+    (declare (ignore pc))
+    `(with-isa (,state)
+       (step-begin ,ib)
+       (,fn cpu insn)
+       (when (= ,exc 0)
+         (step-end)))))
+
 (defmacro rec-step-body-of (state fn &key before leave insn-bytes)
   (multiple-value-bind (pc exc ib) (rec-step-facts state insn-bytes)
     `(with-isa (,state)
        (let ((pc ,pc))
          ,@(when before (list before))
-         (step-begin ,ib)
-         (,fn cpu insn)
-         (when (= ,exc 0)
-           (step-end))
+         (rec-insn-step ,state ,fn ,ib)
          (or (/= ,exc 0) (/= ,pc (wrap 64 (+ pc ,ib))) ,@(when leave (list leave)))))))
 
 (defmacro define-rec-step-entry (state step &key insn-bytes step-pos)
@@ -2383,7 +2390,8 @@
 
 ;;; ---- a machine's half of its recompiler ------------------------------------------------------------------------
 ;;; (define-rec-machine MACHINE ISA :step S :steps LOOP :insns N [:run R [:retired PLACE]] [:clock C]
-;;;                     [:costs C :inside RANGES :takes E] [:pending (P ...)] [:hooks H])
+;;;                     [:costs C :inside RANGES] [:takes E] [:pending (P ...)] [:hooks H]
+;;;                     [:translate T] [:touch FORM] [:entries :guest])
 ;;; (define-rec-machine MACHINE ISA :second Q :step S :steps LOOP :retired PLACE [:moves (M ...)] [:pending (P ...)]
 ;;;                     [:takes E] :on SWITCH :running R [:at A] [:from F]):
 ;;; the machine's half of its recompiler. MACHINE is the package whose DEFINE-CODE-WATCH says where its code lies and
@@ -2407,7 +2415,12 @@
 ;;; (DEFINE-REC-TIMED-STEP, below). With :costs, each has its own (DEFINE-REC-COSTED-STEP, below), and RANGES, (:below
 ;;; TOP :mask M (START SIZE) ...), are the machine's plain memory: the addresses below TOP whose bits under M lie in a
 ;;; range. A block leaves before a load or store of anything else, a device's, and the interpreter makes it. E takes
-;;; the exception that a run ended with.
+;;; the exception that a run ended with (with :clock too).
+;;;
+;;; T says that the CPU's addresses are translated (DEFINE-REC-TRANSLATED, below). FORM runs before the word at the
+;;; physical address P is read for a block: memory that is kept elsewhere is written back. With :entries :guest the ISA's
+;;; own DEFINE-REC-GUEST comes after the machine's form and makes the entries of the instructions, from the machine's
+;;; REC-STEP-BODY, and the links' facts.
 ;;;
 ;;; A block's normal end leaves all that a start asks, so blocks link two ways and by the table; but for the load in
 ;;; flight of an ISA with a load delay, which the exit tests (REC-EMIT-LINK-GUARD), and with :costs one way, since a
@@ -2422,20 +2435,24 @@
 ;;; the machine's variable that turns its blocks on, and R holds while this CPU runs. A and F: DEFINE-REC-CODE-VIEWS.
 ;;; DEFINE-REC-CPUS then gives the translator the two CPUs' hooks.
 
-(defmacro define-rec-code-views (machine isa &key (prefix 'rec) (fetch (rec-guest-name prefix "FETCH")) at (from 0))
+(defmacro define-rec-code-views (machine isa &key (prefix 'rec) (fetch (rec-guest-name prefix "FETCH")) at (from 0) grain touch)
   "P-PHYS and FETCH, from the code memory that MACHINE declares (DEFINE-CODE-WATCH). AT: where the CPU has that
-   memory, when guest memory holds it elsewhere; FROM: how many bytes at its start are no blocks' code (a constant)"
+   memory, when guest memory holds it elsewhere; FROM: how many bytes at its start are no blocks' code (a constant);
+   GRAIN: a block ends at each multiple of it, so also at the memory's end; TOUCH: DEFINE-REC-MACHINE's"
   (let* ((pkg (or (find-package machine) (error "define-rec-code-views: no package ~S" machine)))
          (w (or (cdr (assoc (package-name pkg) *code-watches* :test #'string=))
                 (error "define-rec-code-views: ~S declares no code memory (DEFINE-CODE-WATCH)" machine)))
          (state (isa-state (find-isa isa)))
          (base (getf w :base)) (bytes (getf w :bytes)) (at (or at base))
+         (ones (1- (ash 1 (integer-length (1- bytes)))))   ; the bits of an address in it
          (ib (getf (find-control state) :insn-bytes)))
     (unless (integerp ib)
       (error "define-rec-code-views: ~S's instructions have no one size (DEFCONTROL :insn-bytes ~S)" state ib))
-    (unless (and (= (logcount bytes) 1) (= (mod base bytes) 0) (= (mod at bytes) 0))
-      (error "define-rec-code-views: ~S's code memory, ~D bytes from ~X (the CPU's ~X), is no power of two at a multiple of it"
-             machine bytes base at))
+    (unless (and (= (logand base ones) 0) (= (logand at ones) 0))
+      (error "define-rec-code-views: ~S's code memory, ~D bytes, is at ~X (the CPU's ~X), not at a multiple of ~D"
+             machine bytes base at (1+ ones)))
+    (unless (or (null grain) (= (mod bytes grain) 0))
+      (error "define-rec-code-views: ~S's code memory, ~D bytes, ends in the middle of ~D translated together" machine bytes grain))
     `(progn
        (defun ,(rec-guest-name prefix "PHYS") (pc)
          "the physical address of PC when a block may start there (above), else #xFFFFFFFF"
@@ -2444,32 +2461,103 @@
                   (or ,@(loop for v in (getf w :views)
                               for start = (logior v at)
                               collect `(< (wrap 32 (- pc ,(if (eql from 0) start `(+ ,start ,from))))
-                                          (- ,bytes ,@(unless (eql from 0) (list from)) (* ,ib +rec-max-insns+))))))
-             (logior ,at (logand pc ,(1- bytes)))
+                                          (- ,bytes ,from ,(if grain 0 `(* ,ib +rec-max-insns+)))))))
+             (logior ,at (logand pc ,ones))
              #xFFFFFFFF))
        (defun ,fetch (addr)
          "the instruction word at ADDR (a block's); its line marked"
          (declare (type u64 addr))
-         (let ((p (logior ,base (logand addr ,(- bytes ib)))))
+         (let ((p (logior ,base (logand addr ,(logandc2 ones (1- ib))))))
            (,(or (find-symbol "CODE-MARK" pkg) (error "define-rec-code-views: ~S has no CODE-MARK" machine)) p)
+           ,@(when touch (list touch))
            (with-isa (,isa) (mem-read ,(* 8 ib) p ,(getf (find-mem state) :order))))))))
 
-;;; (define-rec-timed-step LOOP STATE :one ONE :insns N :limit L :each E :now NOW :next-event NEXT :events F
-;;;                        [:waits W]):
+;;; (define-rec-translated MACHINE STATE :by F :reads R :grain G [:native N]): the code memory of a CPU that translates
+;;; its addresses. (F cpu address 1) is where the CPU fetches ADDRESS, (F cpu address 0) where it loads and stores it; all
+;;; of G bytes at a multiple of G go together, and what the two answer rests on the u32 forms that the function R gives
+;;; while the kit is built, (R 1 VAR) and (R 0 VAR), of the variable VAR that holds the CPU. A block is known by its
+;;; address, so it is made, kept and run only where the machine's views are translated to the code memory byte for byte:
+;;;
+;;;   REC-STOP-P (address)   a block ends at each multiple of G, for the next bytes may go elsewhere
+;;;   REC-TRANSLATED-P (cpu) asked at the pc, a place in a view: does its fetch go to the code memory? Every block goes
+;;;                          when a form of (R 1 VAR) changed. With N true (a form, asked while the kit is built) the
+;;;                          host's code reaches the machine's memory through the views itself, and all of them have to
+;;;                          go there for loads and stores too, looked at again when a form of (R 0 VAR) changed; else the
+;;;                          CPU is stepped (*REC-UNMAPPED-STEPS*)
+
+(defmacro rec-changed-p (seen &rest forms)
+  "is one of the u32 FORMS another than SEEN has kept, or is it the first time? SEEN keeps them, after a 1"
+  `(let ((changed (= (aref ,seen 0) 0)))
+     (setf (aref ,seen 0) 1)
+     ,@(loop for f in forms for k from 1
+             collect `(let ((x ,f))
+                        (declare (type u32 x))
+                        (when (/= (aref ,seen ,k) x) (setf (aref ,seen ,k) x) (setq changed t))))
+     changed))
+
+(defmacro define-rec-translated (machine state &key by reads grain native)
+  "REC-STOP-P and REC-TRANSLATED-P for a CPU that translates its addresses (above)"
+  (let* ((w (rec-code-watch-of machine "define-rec-translated"))
+         (pc (rec-guest-place (getf (find-control state) :pc) "pc (DEFCONTROL :pc)" state))
+         (native (eval native)) (fetch (funcall reads 1 'cpu)) (data (funcall reads 0 'cpu)))
+    `(progn
+       (declaim (type (simple-array u32 (,(1+ (length fetch)))) *rec-fetch-seen*) (type u64 *rec-unmapped-steps*))
+       (defparameter *rec-fetch-seen* (make-array ,(1+ (length fetch)) :element-type 'u32 :initial-element 0)
+         "what the blocks' addresses were translated by (REC-CHANGED-P)")
+       (defparameter *rec-unmapped-steps* 0 "steps because a view of the code memory was not all mapped to it")
+       ,@(when native
+           `((declaim (type (simple-array u32 (,(1+ (length data)))) *rec-data-seen*) (type u8 *rec-data-mapped*))
+             (defparameter *rec-data-seen* (make-array ,(1+ (length data)) :element-type 'u32 :initial-element 0)
+               "what loads and stores were translated by as *REC-DATA-MAPPED* was found")
+             (defparameter *rec-data-mapped* 0 "1: every view of the code memory is mapped to it for loads and stores")
+             (defun rec-data-mapped-p (cpu)
+               "is every view of the code memory mapped to it, byte for byte, for loads and stores?"
+               (declare (type ,state cpu))
+               (loop for p of-type u32 from ,(getf w :base) below ,(+ (getf w :base) (getf w :bytes)) by ,grain
+                     do (unless (and ,@(loop for v in (getf w :views) collect `(= (,by cpu (logior ,v p) 0) p)))
+                          (return-from rec-data-mapped-p nil)))
+               t)))
+       (defun rec-stop-p (a)
+         "does a block end before the address A? (above)"
+         (declare (type u64 a))
+         (= (logand a ,(1- grain)) 0))
+       (defun rec-translated-p (cpu)
+         "may blocks run at CPU's pc, by how its addresses are translated? (above)"
+         (declare (type ,state cpu))
+         (and (= (,by cpu ,pc 1) (rec-phys ,pc))
+              (let ((kept (aref *rec-fetch-seen* 0)))
+                (when (and (rec-changed-p *rec-fetch-seen* ,@fetch) (= kept 1))
+                  (rec-reset)
+                  (rec-link-forget))
+                ,(if native
+                     `(progn
+                        (when (rec-changed-p *rec-data-seen* ,@data)
+                          (setq *rec-data-mapped* (if (rec-data-mapped-p cpu) 1 0)))
+                        (when (= *rec-data-mapped* 0)
+                          (setq *rec-unmapped-steps* (+ *rec-unmapped-steps* 1)))
+                        (= *rec-data-mapped* 1))
+                     t)))))))
+
+;;; (define-rec-timed-step LOOP STATE :one ONE :insns N :limit L :each E :now NOW :next-event NEXT [:events F]
+;;;                        [:waits W] [:takes X] [:links LINKS]):
 ;;; (LOOP cpu E), the machine's step: the blocks at the pc that end before the next event, else ONE's one instruction.
 ;;; Each instruction takes E of the time that NOW counts, an interpreted one too; F runs the events that are due once
-;;; NOW reaches NEXT. N and L: the instructions so far and the run's limit (0: none). Where W holds after a run (SLEEP),
-;;; the CPU does nothing before the next event. A block that holds no native instruction is stepped. An interpreted
-;;; instruction in a block finds NOW right: (rec-account upto) charges the run's instructions up to it first.
+;;; NOW reaches NEXT; without F the machine's own loop does. N and L: the instructions so far and the run's limit (0:
+;;; none). Where W holds after a run (SLEEP), the CPU does nothing before the next event. (X cpu) takes the exception that
+;;; a run ended with. A block that holds no native instruction is stepped. An interpreted instruction in a block finds NOW
+;;; right: (rec-account upto) charges the run's instructions up to it first. One that brought the next event forward
+;;; (*REC-UNTIL*) leaves its block. LINKS, a form asked while the kit is built: nil on a host whose blocks do not link.
 
-(defmacro define-rec-timed-step (name state &key one insns limit each now next-event events waits)
+(defmacro define-rec-timed-step (name state &key one insns limit each now next-event events waits takes (links t))
   "NAME, a machine's step through blocks up to the next event (above)"
-  (let ((pc (rec-guest-place (getf (find-control state) :pc) "pc (DEFCONTROL :pc)" state)))
+  (let ((pc (rec-guest-place (getf (find-control state) :pc) "pc (DEFCONTROL :pc)" state))
+        (links (eval links)))
     `(progn
-       (declaim (type u8 *rec-enabled*) (type u32 *rec-charged* *rec-each*))
+       (declaim (type u8 *rec-enabled*) (type u32 *rec-charged* *rec-each*) (type u64 *rec-until*))
        (defparameter *rec-enabled* 1 "0: the machine interprets, as without src/rec")
        (defparameter *rec-charged* 0 "the running blocks' instructions charged so far")
        (defparameter *rec-each* 1 "what each of them takes")
+       (defparameter *rec-until* 0 "the time of the next event as they started")
        (defun rec-account (upto)
          "charge the running blocks' instructions from *REC-CHARGED* to UPTO"
          (declare (type u32 upto))
@@ -2485,15 +2573,25 @@
                       (time (if (> ,next-event ,now) (floor (- ,next-event ,now) ,each) 0))
                       (left (min #xFFFFFFFF (cond ((= ,limit 0) time) ((> ,limit ,insns) (min time (- ,limit ,insns))) (t 0)))))
                  (declare (type u32 slot len) (type u64 time left))
-                 (rec-link-after pc slot len)
+                 ,@(when links '((rec-link-after pc slot len)))
                  (when (and (/= len 0) (/= (aref *rec-mask* slot) 0) (<= len left))
-                   (setq *rec-charged* 0 *rec-each* ,each)
-                   (let ((n (host-code-run-chain (aref *rec-entry* slot) cpu left)))
+                   (setq *rec-charged* 0 *rec-each* ,each *rec-until* ,next-event)
+                   (let ((n ,(if links
+                                 '(host-code-run-chain (aref *rec-entry* slot) cpu left)
+                                 '(host-code-run (aref *rec-entry* slot) cpu))))
                      (declare (type u32 n))
                      (rec-account n)
-                     (setq ran (rec-count-chain len n ,pc) ,insns (wrap 64 (+ ,insns ran))))
+                     (setq ran ,(if links
+                                    `(rec-count-chain len n ,pc)
+                                    '(progn (setq *rec-entered* (+ *rec-entered* 1)) (rec-count-run slot n) n))
+                           ,insns (wrap 64 (+ ,insns ran))))
+                   ,@(when takes
+                       `((unless (= ,(rec-guest-place (core::exct-place (find-exceptions state))
+                                                      "exception (DEFEXCEPTIONS :place)" state)
+                                    0)
+                           (,takes cpu))))
                    ,@(when waits `((when (and ,waits (> ,next-event ,now)) (setq ,now ,next-event))))
-                   (when (>= ,now ,next-event) (,events)))))
+                   ,@(when events `((when (>= ,now ,next-event) (,events)))))))
            (when (= ran 0) (rec-link-forget) (,one cpu ,each)))
          nil))))
 
@@ -2915,7 +3013,7 @@
           (rec-guard-finish))))))
 
 (defmacro define-rec-machine (machine isa &key step run steps insns pending retired clock costs inside hooks second moves
-                                            takes on running at (from 0))
+                                            takes on running at (from 0) translate touch (entries :machine))
   "MACHINE's half of its recompiler (above)"
   (let* ((pkg (or (find-package machine) (error "define-rec-machine: no package ~S" machine)))
          (state (isa-state (find-isa isa)))
@@ -2943,8 +3041,12 @@
       (error "define-rec-machine: ~S: :costs ~S and :inside ~S go together" machine costs inside))
     (when (and (not second) (or moves on running at (not (eql from 0))))
       (error "define-rec-machine: ~S: :moves, :on, :running, :at and :from are a :second CPU's" machine))
-    (when (and takes (not (or second costs)))
-      (error "define-rec-machine: ~S: :takes ~S is a :second CPU's, or with :costs" machine takes))
+    (when (and takes (not (or second costs clock)))
+      (error "define-rec-machine: ~S: :takes ~S is a :second CPU's, or with :costs or :clock" machine takes))
+    (unless (member entries '(:machine :guest))
+      (error "define-rec-machine: ~S: :entries ~S is not :machine or :guest" machine entries))
+    (when (and (eq entries :guest) (or second costs hooks))
+      (error "define-rec-machine: ~S: with :second, :costs or :hooks the machine makes the entries, not DEFINE-REC-GUEST" machine))
     (when second (setq *rec-second* (list second running)))
     (when (core::exct-interrupts (find-exceptions state))
       (setq pending (append pending `((with-isa (,isa) (interrupt-p))))))
@@ -2953,7 +3055,9 @@
         (when (and (symbolp p) (not (member p (getf ctrl :carried) :key #'car)))
           (error "define-rec-machine: :pending ~S is no place of ~S's DEFCONTROL :carried ~S" p state (getf ctrl :carried))))
       `(progn
-         (define-rec-code-views ,machine ,isa :prefix ,q :fetch ,fetch :at ,at :from ,from)
+         (define-rec-code-views ,machine ,isa :prefix ,q :fetch ,fetch :at ,at :from ,from
+                                :grain ,(getf translate :grain) :touch ,touch)
+         ,@(when translate `((define-rec-translated ,machine ,state ,@translate)))
          ,@(when inside `((define-rec-outside ,isa ,@inside)))
          ,@(when stack `((define-rec-stack-ram ,machine ,isa)))
          ,@(when second
@@ -2970,6 +3074,8 @@
                                       ;; a store into translated code: the next instruction may be new
                                       (/= ,(of "*CODE-NDIRTY*") 0) (/= ,(of "*CODE-OVERFLOW*") 0)
                                       ,@(loop for m in moves for k from 0 collect `(/= ,m ,(rec-moved-name second k)))
+                                      ;; an event before the one that the run was measured to
+                                      ,@(when clock `((< ,(getf clock :next-event) *rec-until*)))
                                       ,@(mapcar (lambda (p) (if (symbolp p) `(/= (,p cpu) 0) p)) pending)))))
                       `(let ((pc ,pc))
                          (declare (type (unsigned-byte ,aw) pc))
@@ -2989,13 +3095,13 @@
          (define-entry ,step-name ,(substitute #\_ #\- (string-downcase (symbol-name step-name))) ,args
            (declare (type ,state cpu) (type u32 ,@(cdr args)) ,@(unless costs '((ignore insn))))
            (,body-name (,step cpu)))
-         ,(if own
-              `(,own ,(intern (symbol-name isa) :keyword) ,step-name ,body-name :pos ,pos :address ,address
-                     ,@(when costs '(:fetch t))
-                     ,@(when second `(:prefix ,(symbol-name step-name))))
-              `(defun ,address (insn) (declare (type u32 insn) (ignore insn)) (entry-address ,step-name)))
+         ,@(cond ((eq entries :guest) nil)
+                 (own `((,own ,(intern (symbol-name isa) :keyword) ,step-name ,body-name :pos ,pos :address ,address
+                              ,@(when costs '(:fetch t))
+                              ,@(when second `(:prefix ,(symbol-name step-name))))))
+                 (t `((defun ,address (insn) (declare (type u32 insn) (ignore insn)) (entry-address ,step-name)))))
          ;; the translator's, one for both CPUs
-         ,@(unless second
+         ,@(unless (or second (eq entries :guest))
              `((defun rec-links-p () t)
                ,@(when pos '((defun rec-step-pos-p () t)))
                ,@(unless costs
@@ -3010,7 +3116,7 @@
              `((defhost host-code-run-chain ((entry u32) (cpu ,state) (left u32)) u32
                  (rec-reference-links entry cpu left))))
          ,@(cond (second nil)
-                 (clock `((define-rec-timed-step ,steps ,state :insns ,insns ,@clock)))
+                 (clock `((define-rec-timed-step ,steps ,state :insns ,insns :takes ,takes ,@clock)))
                  (costs `((define-rec-costed-step ,steps ,machine ,isa :insns ,insns :takes ,takes ,@costs)))
                  (t `((define-rec-slice-steps ,steps ,state :run ,run :step ,step ,@(when retired `(:retired ,retired))))))
          (define-rec-code-check ,machine ,state :prefix ,q :at ,at :key ,key)
@@ -3024,7 +3130,8 @@
                     (flet ((of (k) (rec-guest-place (getf load k) "load (DEFCONTROL :load-delay)" state)))
                       `((= ,(of :copy) ,(of :value)))))
                 ,@(loop for p in pending unless (symbolp p) collect `(not ,p))
-                (/= (,(rec-guest-name q "PHYS") ,pc) #xFFFFFFFF)))
+                (/= (,(rec-guest-name q "PHYS") ,pc) #xFFFFFFFF)
+                ,@(when translate '((rec-translated-p cpu)))))
          ,(if second
               `(define-rec-called-summary ,second ,on ,say)
               `(defun rec-summary ()
@@ -3032,6 +3139,8 @@
                  (rec-say-blocks)
                  ,@(when say `((,say)))
                  ,@(when costs '((host-write-string ", device exits ") (host-write-udec *rec-io-exits*)))
+                 ,@(when translate
+                     '((host-write-string ", stepped for addresses mapped elsewhere ") (host-write-udec *rec-unmapped-steps*)))
                  (host-write-string "; ") (rec-say-chains)
                  (host-write-string ")")
                  ,@(when retired '((host-write-string ", interpreter calls ") (host-write-udec *rec-calls-run*)))
