@@ -251,46 +251,49 @@
   (dotimes (i 6) (setf (aref *rtc-alarms* i) 0))
   nil)
 
+;; the chip's registers, a byte each: the offset is the command's bits 4-6 and the byte's number in it
+(defun rtc-status1-write (v)
+  "status 1 written: bit 0 resets the chip"
+  (declare (type u8 v))
+  (when (logbitp 0 v)
+    (setq *rtc-status1* 0 *rtc-adjust* 0 *rtc-free* 0 *rtc-lines* 0 *clock-weekday* 0)
+    (dotimes (i 6) (setf (aref *rtc-alarms* i) 0))
+    (rtc-clock-set 946684800)              ; 2000-01-01
+    (rtc-status2-write 0))
+  (setq *rtc-status1* (logior (logand *rtc-status1* #xF0) (logand v #x0E)))
+  nil)
+
+(defdevice nds-rtc :size #x80 :width 8)
+(defdevreg nds-rtc status1 #x00 :access :ro
+  :read (let ((s *rtc-status1*)) (setq *rtc-status1* (logand s #x0F)) s) :read-acts t
+  :write ((rtc-status1-write v)))
+;; alarm 1: the day, the hour and the minute with status 2's bit 2, else INT1's frequencies alone
+(defdevreg nds-rtc alarm1-day    #x10 :place (aref *rtc-alarms* 0) :when (logbitp 2 *rtc-status2*))
+(defdevreg nds-rtc alarm1-rate   #x10 :place (aref *rtc-alarms* 2))
+(defdevreg nds-rtc alarm1-hour   #x11 :place (aref *rtc-alarms* 1) :when (logbitp 2 *rtc-status2*))
+(defdevreg nds-rtc alarm1-minute #x12 :place (aref *rtc-alarms* 2) :when (logbitp 2 *rtc-status2*))
+(defdevreg nds-rtc date (#x20 :count 7) :access :ro :read (aref *clock-bytes* i) :write ((rtc-date-write i v)))
+(defdevreg nds-rtc adjust #x30 :place *rtc-adjust*)
+(defdevreg nds-rtc status2 #x40 :access :ro :place *rtc-status2* :write ((rtc-status2-write v)))
+(defdevreg nds-rtc alarm2 (#x50 :count 3) :place (aref *rtc-alarms* (+ 3 i)))
+(defdevreg nds-rtc time (#x60 :count 3) :access :ro :read (aref *clock-bytes* (+ 4 i))
+  :write ((rtc-date-write (+ 4 i) v)))
+(defdevreg nds-rtc free #x70 :place *rtc-free*)
+(define-device-access nds-rtc :read rtc-reg-read :write rtc-reg-write)
+
 (defun rtc-command-read ()
   "a read command: its bytes into *RTC-OUT*"
-  (let ((c (logand *rtc-cmd* #x70)))
-    (case c
-      (#x00 (setf (aref *rtc-out* 0) *rtc-status1*) (setq *rtc-status1* (logand *rtc-status1* #x0F)))
-      (#x40 (setf (aref *rtc-out* 0) *rtc-status2*))
-      ((#x20 #x60)
-       (clock-date (ldb (byte 1 1) *rtc-status1*))
-       (if (= c #x20)
-           (dotimes (i 7) (setf (aref *rtc-out* i) (aref *clock-bytes* i)))
-           (dotimes (i 3) (setf (aref *rtc-out* i) (aref *clock-bytes* (+ 4 i))))))
-      (#x10 (if (logbitp 2 *rtc-status2*)
-                (dotimes (i 3) (setf (aref *rtc-out* i) (aref *rtc-alarms* i)))
-                (setf (aref *rtc-out* 0) (aref *rtc-alarms* 2))))
-      (#x50 (dotimes (i 3) (setf (aref *rtc-out* i) (aref *rtc-alarms* (+ 3 i)))))
-      (#x30 (setf (aref *rtc-out* 0) *rtc-adjust*))
-      (t (setf (aref *rtc-out* 0) *rtc-free*))))
+  (let* ((c (logand *rtc-cmd* #x70))
+         (n (case c (#x20 7) (#x60 3) (#x50 3) (#x10 (if (logbitp 2 *rtc-status2*) 3 1)) (t 1))))
+    (when (or (= c #x20) (= c #x60)) (clock-date (ldb (byte 1 1) *rtc-status1*)))
+    (dotimes (i n) (setf (aref *rtc-out* i) (rtc-reg-read (+ c i)))))
   nil)
 
 (defun rtc-command-write (v)
   "byte *RTC-IN-POS* (from 1) of a write command"
   (declare (type u8 v))
   (let ((n *rtc-in-pos*))
-    (case (logand *rtc-cmd* #x70)
-      (#x00 (when (= n 1)
-              (when (logbitp 0 v)
-                (setq *rtc-status1* 0 *rtc-adjust* 0 *rtc-free* 0 *rtc-lines* 0 *clock-weekday* 0)
-                (dotimes (i 6) (setf (aref *rtc-alarms* i) 0))
-                (rtc-clock-set 946684800)              ; 2000-01-01
-                (rtc-status2-write 0))
-              (setq *rtc-status1* (logior (logand *rtc-status1* #xF0) (logand v #x0E)))))
-      (#x40 (when (= n 1) (rtc-status2-write v)))
-      (#x20 (when (<= n 7) (rtc-date-write (- n 1) v)))
-      (#x60 (when (<= n 3) (rtc-date-write (+ n 3) v)))
-      (#x10 (if (logbitp 2 *rtc-status2*)
-                (when (<= n 3) (setf (aref *rtc-alarms* (- n 1)) v))
-                (when (= n 1) (setf (aref *rtc-alarms* 2) v))))
-      (#x50 (when (<= n 3) (setf (aref *rtc-alarms* (+ 2 n)) v)))
-      (#x30 (when (= n 1) (setq *rtc-adjust* v)))
-      (t (when (= n 1) (setq *rtc-free* v)))))
+    (when (and (>= n 1) (<= n 8)) (rtc-reg-write (+ (logand *rtc-cmd* #x70) (- n 1)) v)))
   nil)
 
 (defun rtc-byte-in (v)

@@ -1,6 +1,5 @@
 ;;;; io.lisp - the ARM9's registers at 04000000h: the keys, the interrupts, the divider, the square root, the IPC port, and where each other one goes.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; GBATEK's "DS I/O Map" *(unverified)*, as [SCARLETNX-NDS] src/nds/board/io.c
 ;;;; has it (the divider's and the FIFO's corner cases are melonDS's NDS.cpp
@@ -130,11 +129,6 @@
     (setq *sqrt-result* (ldb (byte 32 0) root)))
   nil)
 
-(defmacro part16 (v off) `(ldb (byte 16 (* 8 (logand ,off 6))) ,v))
-(defmacro set-part16 (place off half mask)
-  `(let* ((sh (* 8 (logand ,off 6))) (old (ldb (byte 16 sh) ,place)))
-     (setq ,place (dpb (logior (logand old (lognot ,mask)) (logand ,half ,mask)) (byte 16 sh) ,place))))
-
 ;;; ---- the IPC port ------------------------------------------------------------------------------------
 
 (declaim (type u16 *ipcsync* *ipcfifocnt*) (type (simple-array u32 (64)) *ipc-recv*)
@@ -211,10 +205,15 @@
       (board-schedule +ev-ipc+ (+ *cycles* +ipc-latency+)))
   nil)
 
-(defun ipcfifocnt-write (v mask)
-  (declare (type u16 v mask))
-  (let* ((old *ipcfifocnt*) (nv (logior (logand old (lognot mask)) (logand v mask))) (err (logand old #x4000)))
-    (declare (type u16 old nv err))
+(defun ipcsync-say (v)
+  (declare (type u16 v))
+  (say 3 "ipc: IPCSYNC " (hex v 4) " at frame " (udec *frames*))
+  nil)
+
+(defun ipcfifocnt-write (nv)
+  (declare (type u16 nv))
+  (let* ((old *ipcfifocnt*) (err (logand old #x4000)))
+    (declare (type u16 old err))
     (when (logbitp 3 nv) (setq *ipc-sq-at* 0 *ipc-sq-count* 0) (board-schedule +ev-ipc+ +ev-never+))
     (when (and (logbitp 2 nv) (not (logbitp 2 old)) (= *ipc-sq-count* 0)) (board-irq-raise +irq-ipc-send-empty+))
     (when (and (logbitp 10 nv) (not (logbitp 10 old)) (/= *ipc-count* 0)) (board-irq-raise +irq-ipc-recv+))
@@ -237,185 +236,140 @@
         (say 2 "nds io: a write of " (hex v 4) " to the unknown register " (hex (+ #x04000000 off) 8))))
   nil)
 
-(defun key2-seed-p (off)
-  "KEY2's seeds, 1B0h-1BBh, written only: the console's hardware does KEY2 on both ways, so nothing sees them"
-  (declare (type u32 off))
-  (and (>= off #x1B0) (< off #x1BC)))
+;;; ---- the registers by their offsets ----------------------------------------------------------------
+;;; READ16 and WRITE16 are the halfword registers: OFF even, a write's bits MASK of V. The ARM7's side (io7.lisp) reaches
+;;; the card slot's by them while the slot is its own.
 
-(defun gpu-reg-p (off)
-  "the GPU's register at OFF (04000000h + OFF): the brief's ranges"
-  (declare (type u32 off))
-  (or (and (< off #x70) (/= (logand off #xFFFC) 4))
-      (and (>= off #x1000) (< off #x1070))
-      (and (>= off #x304) (< off #x306))
-      (and (>= off #x320) (< off #x6A4))))
+(defdevice nds-io :size #x2000 :width 16 :order :le :lanes t
+  :rest (progn (io-say-unknown 0 off 0) 0)
+  :rest-write ((io-say-unknown 1 off v)))
 
-(defun read16 (off)
-  "the halfword register at OFF (even)"
-  (declare (type u32 off))
-  (cond ((= off 4) *dispstat*)
-        ((= off 6) *vcount*)
-        ((and (>= off #xB0) (< off #xE0))
-         (let* ((ch (floor (- off #xB0) 12)) (r (mod (- off #xB0) 12))
-                (v (cond ((< r 4) (aref *dma-src* ch)) ((< r 8) (aref *dma-dst* ch)) (t (aref *dma-cnt* ch)))))
-           (ldb (byte 16 (if (logbitp 1 r) 16 0)) v)))
-        ((and (>= off #xE0) (< off #xF0))
-         (ldb (byte 16 (if (logbitp 1 off) 16 0)) (aref *dma-fill* (ash (- off #xE0) -2))))
-        ((and (>= off #x100) (< off #x110))
-         (timer-read off))
-        ((and (>= off #x1A8) (< off #x1B0))
-         (logior (aref *card-cmd* (- off #x1A8)) (ash (aref *card-cmd* (- off #x1A7)) 8)))
-        ((and (>= off #x240) (< off #x24A))
-         (let ((lo (- off #x240)))
-           (logior (vramcnt-byte lo) (ash (vramcnt-byte (+ lo 1)) 8))))
-        ((and (>= off #x290) (< off #x298)) (part16 *div-numer* off))
-        ((and (>= off #x298) (< off #x2A0)) (part16 *div-denom* off))
-        ((and (>= off #x2A0) (< off #x2A8)) (part16 *div-quot* off))
-        ((and (>= off #x2A8) (< off #x2B0)) (part16 *div-rem* off))
-        ((and (>= off #x2B8) (< off #x2C0)) (part16 *sqrt-param* off))
-        ((key2-seed-p off) 0)
-        (t (case off
-             (#x130 *keyinput*)
-             (#x132 *keycnt*)
-             (#x180 (if (= *arm7-lle* 1) (ipc2-sync-read 0) *ipcsync*))
-             (#x184 (if (= *arm7-lle* 1) (ipc2-cnt-read 0) (ipc-status)))
-             (#x186 0)
-             (#x1A0 (auxspicnt-read))
-             (#x1A2 (auxspidata-read))
-             (#x1A4 (ldb (byte 16 0) *romctrl*))
-             (#x1A6 (ldb (byte 16 16) *romctrl*))
-             (#x204 *exmemcnt*)
-             (#x208 (logand *ime* 1))
-             (#x20A 0)
-             (#x210 (ldb (byte 16 0) *ie*))
-             (#x212 (ldb (byte 16 16) *ie*))
-             (#x214 (ldb (byte 16 0) *if*))
-             (#x216 (ldb (byte 16 16) *if*))
-             (#x280 *divcnt*)
-             (#x2B0 *sqrtcnt*)
-             (#x2B4 (ldb (byte 16 0) *sqrt-result*))
-             (#x2B6 (ldb (byte 16 16) *sqrt-result*))
-             (#x300 *postflg*)
-             (t (io-say-unknown 0 off 0) 0)))))
+;; the lines' (lcd.lisp)
+(defdevreg nds-io dispstat #x004 :place *dispstat*
+  :fields ((flags 0 3 :ro) (irqs 3 3) (nothing 6 1 :ro) (match 7 9)))
+(defdevreg nds-io vcount   #x006 :access :ro :read *vcount*)
 
-(defun vramcnt-byte (i)
-  "byte I (0-9) of 04000240h: VRAMCNT_A..G, WRAMCNT, VRAMCNT_H, I"
-  (declare (type u32 i))
-  (cond ((< i 7) (aref *vramcnt* i)) ((= i 7) *wramcnt*) (t (aref *vramcnt* (- i 1)))))
+;; the DMA channels' (dma.lisp) and their fill words
+(defdevreg nds-io dma-src-l (#x0B0 :count 4 :stride 12) :place (ldb (byte 16 0) (aref *dma-src* i)))
+(defdevreg nds-io dma-src-h (#x0B2 :count 4 :stride 12) :place (ldb (byte 16 16) (aref *dma-src* i)))
+(defdevreg nds-io dma-dst-l (#x0B4 :count 4 :stride 12) :place (ldb (byte 16 0) (aref *dma-dst* i)))
+(defdevreg nds-io dma-dst-h (#x0B6 :count 4 :stride 12) :place (ldb (byte 16 16) (aref *dma-dst* i)))
+(defdevreg nds-io dma-cnt-l (#x0B8 :count 4 :stride 12) :place (ldb (byte 16 0) (aref *dma-cnt* i)))
+(defdevreg nds-io dma-cnt-h (#x0BA :count 4 :stride 12) :access :ro :place (ldb (byte 16 16) (aref *dma-cnt* i))
+  :write ((dma-control-write i (logior (ash v 16) (ldb (byte 16 0) (aref *dma-cnt* i))))))
+(defdevreg nds-io dma-fill-l (#x0E0 :count 4 :stride 4) :place (ldb (byte 16 0) (aref *dma-fill* i)))
+(defdevreg nds-io dma-fill-h (#x0E2 :count 4 :stride 4) :place (ldb (byte 16 16) (aref *dma-fill* i)))
 
-(defun write16 (off v mask)
-  "the halfword register at OFF (even): the bits MASK of V"
-  (declare (type u32 off) (type u16 v mask))
-  (cond ((= off 4) (dispstat-write v mask))
-        ((= off 6) nil)
-        ((and (>= off #xB0) (< off #xE0))
-         (let* ((ch (floor (- off #xB0) 12)) (r (mod (- off #xB0) 12)) (sh (if (logbitp 1 r) 16 0))
-                (m32 (ash mask sh)) (v32 (ash v sh)))
-           (declare (type u32 m32 v32))
-           (cond ((< r 4) (setf (aref *dma-src* ch) (logior (logand (aref *dma-src* ch) (lognot m32)) (logand v32 m32))))
-                 ((< r 8) (setf (aref *dma-dst* ch) (logior (logand (aref *dma-dst* ch) (lognot m32)) (logand v32 m32))))
-                 (t (let ((c (logior (logand (aref *dma-cnt* ch) (lognot m32)) (logand v32 m32))))
-                      (declare (type u32 c))
-                      (if (logbitp 1 r)
-                          (dma-control-write ch c)
-                          (setf (aref *dma-cnt* ch) (logior (logand (aref *dma-cnt* ch) #x80000000)
-                                                            (logand c #x7FFFFFFF)))))))))
-        ((and (>= off #xE0) (< off #xF0))
-         (let* ((i (ash (- off #xE0) -2)) (sh (if (logbitp 1 off) 16 0)) (m32 (ash mask sh)))
-           (declare (type u32 m32))
-           (setf (aref *dma-fill* i) (logior (logand (aref *dma-fill* i) (lognot m32)) (logand (ash v sh) m32)))))
-        ((and (>= off #x100) (< off #x110))
-         (timer-write off (logior (logand (timer-written off) (lognot mask)) (logand v mask))))
-        ((and (>= off #x1A8) (< off #x1B0))
-         (when (/= (logand mask #xFF) 0) (setf (aref *card-cmd* (- off #x1A8)) (ldb (byte 8 0) v)))
-         (when (/= (logand mask #xFF00) 0) (setf (aref *card-cmd* (- off #x1A7)) (ldb (byte 8 8) v))))
-        ((and (>= off #x240) (< off #x24A))
-         (dotimes (k 2)
-           (when (/= (ldb (byte 8 (* 8 k)) mask) 0)
-             (let ((i (+ (- off #x240) k)) (b (ldb (byte 8 (* 8 k)) v)))
-               (cond ((< i 7) (vramcnt-write i b))
-                     ((= i 7) (setq *wramcnt* (logand b 3)))
-                     (t (vramcnt-write (- i 1) b)))))))
-        ((and (>= off #x290) (< off #x2A0))
-         (if (< off #x298) (set-part16 *div-numer* off v mask) (set-part16 *div-denom* off v mask))
-         (divide))
-        ((and (>= off #x2B8) (< off #x2C0)) (set-part16 *sqrt-param* off v mask) (square-root))
-        ((key2-seed-p off) nil)
-        (t (case off
-             (#x130 nil)
-             (#x132 (setq *keycnt* (logior (logand *keycnt* (lognot mask)) (logand v mask))) (keypad-irq-check))
-             (#x180 (say 3 "ipc: IPCSYNC " (hex v 4) " at frame " (udec *frames*))
-                    (cond ((= *arm7-lle* 1)
-                           (ipc2-sync-write 0 (logior (logand (ipc2-sync-read 0) (lognot mask)) (logand v mask))))
-                          ((/= (logand mask #xFF00) 0)
-                           (setq *ipcsync* (logior (logand *ipcsync* #x000F) (logand v #x4F00)))
-                           (arm7-sync))))
-             (#x184 (if (= *arm7-lle* 1)
-                        ;; the error bit kept is no 1 written: a write to the other byte leaves it
-                        (ipc2-cnt-write 0 (logior (logand (aref *ipc2-cnt* 0) #xBFFF (lognot mask)) (logand v mask)))
-                        (ipcfifocnt-write v mask)))
-             (#x186 nil)
-             (#x1A0 (auxspicnt-write (logior (logand *auxspicnt* (lognot mask)) (logand v mask))))
-             (#x1A2 (when (/= (logand mask #xFF) 0) (auxspidata-write (logand v #xFF))))
-             (#x1A4 (setq *romctrl* (logior (logand *romctrl* #xFFFF0000)
-                                            (logand (logior (logand *romctrl* (lognot mask)) (logand v mask)) #xFFFF))))
-             (#x1A6 (card-romctrl-write
-                     (logior (logand *romctrl* #x7F7FFFFF (lognot (ash mask 16))) (ash (logand v mask) 16))))
-             (#x204 (setq *exmemcnt* (logior (logand *exmemcnt* (lognot mask)) (logand v mask))))
-             (#x208 (when (logbitp 0 mask) (setq *ime* (logand v 1))))
-             (#x20A nil)
-             (#x210 (setq *ie* (logior (logand *ie* (lognot mask)) (logand v mask))))
-             (#x212 (setq *ie* (logior (logand *ie* (lognot (ash mask 16))) (ash (logand v mask) 16))))
-             (#x214 (setq *if* (logand *if* (lognot (logand v mask)))))
-             (#x216 (setq *if* (logand *if* (lognot (ash (logand v mask) 16)))))
-             (#x280 (setq *divcnt* (logior (logand *divcnt* #xC000) (logand v mask 3) (logand *divcnt* (lognot mask) 3)))
-                    (divide))
-             (#x2B0 (setq *sqrtcnt* (logior (logand v mask 1) (logand *sqrtcnt* (lognot mask) 1))) (square-root))
-             (#x300 (when (/= (logand mask #xFF) 0) (setq *postflg* (logior (logand *postflg* 1) (logand v 3)))))
-             (t (io-say-unknown 1 off v)))))
-  nil)
+;; the timers': the count is read, the reload written
+(defdevreg nds-io timers (#x100 :count 8) :access :ro :place (timer-written (+ #x100 (* 2 i)))
+  :read (timer-read (+ #x100 (* 2 i))) :moves t :write ((timer-write (+ #x100 (* 2 i)) v)))
 
-;;; ---- the dispatch ---------------------------------------------------------------------------------------
+;; the keypad
+(defdevreg nds-io keyinput #x130 :access :ro :read *keyinput*)
+(defdevreg nds-io keycnt   #x132 :place *keycnt* :write ((keypad-irq-check)))
 
-(defun card-reg-p (off)
-  "the card slot's registers (card.lisp): AUXSPI, ROMCTRL, the command"
-  (declare (type u32 off))
-  (and (>= off #x1A0) (< off #x1B0)))
+;; the IPC port, to an ARM7 that runs its program (ipc.lisp) or to this file's
+(defdevreg nds-io ipcsync-lle #x180 :when (= *arm7-lle* 1) :access :ro :place (ipc2-sync-read 0)
+  :write ((ipcsync-say written) (ipc2-sync-write 0 v)))
+(defdevreg nds-io ipcsync #x180 :access :ro :read *ipcsync*
+  :write ((ipcsync-say written)
+          (when (/= (logand mask #xFF00) 0)
+            (setq *ipcsync* (logior (logand *ipcsync* #x000F) (logand v #x4F00)))
+            (arm7-sync))))
+;; the error bit (4000h) kept is no 1 written: a write to the other byte leaves it
+(defdevreg nds-io ipcfifocnt-lle #x184 :when (= *arm7-lle* 1) :access :ro :place (aref *ipc2-cnt* 0) :read (ipc2-cnt-read 0)
+  :write ((ipc2-cnt-write 0 (logior (logand v #xBFFF) (logand written #x4000)))))
+(defdevreg nds-io ipcfifocnt #x184 :access :ro :place *ipcfifocnt* :read (ipc-status) :write ((ipcfifocnt-write v)))
+(defdevreg nds-io ipcfifocnt-h #x186 :access :ro :read 0)
 
-;; the card slot the ARM7's: the ARM9 reads 0 there and writes nothing (as [MELONDS] src/NDS.cpp's ARM9IORead)
-(defmacro card-shut (off) `(and (= (card-cpu) 1) (or (card-reg-p ,off) (= ,off #x100010))))
+;; the card slot's: AUXSPI, ROMCTRL (its high half starts a command), the command's eight bytes (card.lisp, save.lisp)
+(defdevreg nds-io auxspicnt  #x1A0 :access :ro :place *auxspicnt* :read (auxspicnt-read) :moves t :write ((auxspicnt-write v)))
+(defdevreg nds-io auxspidata #x1A2 :access :ro :read (auxspidata-read) :moves t
+  :write ((when (/= (logand mask #xFF) 0) (auxspidata-write (logand v #xFF)))))
+(defdevreg nds-io romctrl-l  #x1A4 :place (ldb (byte 16 0) *romctrl*))
+;; the start and the data flag kept (8080h) are no 1 written
+(defdevreg nds-io romctrl-h  #x1A6 :access :ro :place (ldb (byte 16 16) *romctrl*)
+  :write ((card-romctrl-write (logior (ldb (byte 16 0) *romctrl*) (ash (logand v (logior mask #x7F7F)) 16)))))
+(defdevreg nds-io card-cmd   (#x1A8 :count 4) :access :ro
+  :read (logior (aref *card-cmd* (* 2 i)) (ash (aref *card-cmd* (+ (* 2 i) 1)) 8))
+  :write ((when (/= (logand mask #xFF) 0) (setf (aref *card-cmd* (* 2 i)) (ldb (byte 8 0) v)))
+          (when (/= (logand mask #xFF00) 0) (setf (aref *card-cmd* (+ (* 2 i) 1)) (ldb (byte 8 8) v)))))
+;; written only: the console's hardware does KEY2 on both ways, so nothing sees them
+(defdevreg nds-io key2-seeds (#x1B0 :count 6) :access :ro :read 0)
+
+;; the memories' and the interrupts'
+(defdevreg nds-io exmemcnt #x204 :place *exmemcnt*)
+(defdevreg nds-io ime      #x208 :place *ime* :keep 1)
+(defdevreg nds-io ime-h    #x20A :access :ro :read 0)
+(defdevreg nds-io ie-l     #x210 :place (ldb (byte 16 0) *ie*))
+(defdevreg nds-io ie-h     #x212 :place (ldb (byte 16 16) *ie*))
+(defdevreg nds-io if-l     #x214 :place (ldb (byte 16 0) *if*) :fields ((raised 0 16 :w1c)))
+(defdevreg nds-io if-h     #x216 :place (ldb (byte 16 16) *if*) :fields ((raised 0 16 :w1c)))
+
+;; the divider and the square root (their operands: NDS-OPERANDS); a write to a result is one to no register
+(defdevreg nds-io divcnt     #x280 :place *divcnt* :fields ((mode 0 2) (by-zero 14 2 :ro)) :write ((divide)))
+(defdevreg nds-io div-quot   (#x2A0 :count 4) :access :ro :read (ldb (byte 16 (* 16 i)) *div-quot*) :write ((io-say-unknown 1 off v)))
+(defdevreg nds-io div-rem    (#x2A8 :count 4) :access :ro :read (ldb (byte 16 (* 16 i)) *div-rem*) :write ((io-say-unknown 1 off v)))
+(defdevreg nds-io sqrtcnt    #x2B0 :place *sqrtcnt* :keep 1 :write ((square-root)))
+(defdevreg nds-io sqrt-result (#x2B4 :count 2) :access :ro :read (ldb (byte 16 (* 16 i)) *sqrt-result*)
+  :write ((io-say-unknown 1 off v)))
+
+;; bit 0 stays once set
+(defdevreg nds-io postflg #x300 :access :ro :place *postflg*
+  :write ((setq *postflg* (logior (logand *postflg* 1) (logand v 3)))))
+
+(define-device-access nds-io :read read16 :write write16 :parts (nds-io-part-read nds-io-part-write))
+
+;; the operands, 64 bits each: OFF is the address's low six bits
+(defdevice nds-operands :size #x40 :width 64 :order :le :lanes t)
+(defdevreg nds-operands div-numer  #x10 :place *div-numer* :write ((divide)))
+(defdevreg nds-operands div-denom  #x18 :place *div-denom* :write ((divide)))
+(defdevreg nds-operands sqrt-param #x38 :place *sqrt-param* :write ((square-root)))
+(define-device-access nds-operands :parts (nds-operands-part-read nds-operands-part-write))
+
+;; 04000240h, a byte each: VRAMCNT_A..G, WRAMCNT, VRAMCNT_H, I
+(defdevice nds-vramcnt :size 16 :width 8)
+(defdevreg nds-vramcnt banks-ag (0 :count 7) :access :ro :read (aref *vramcnt* i) :write ((vramcnt-write i v)))
+(defdevreg nds-vramcnt wramcnt  7 :place *wramcnt* :keep 3)
+(defdevreg nds-vramcnt banks-hi (8 :count 2) :access :ro :read (aref *vramcnt* (+ 7 i)) :write ((vramcnt-write (+ 7 i) v)))
+(define-device-access nds-vramcnt :parts (nds-vramcnt-part-read nds-vramcnt-part-write))
+
+;;; ---- the window ------------------------------------------------------------------------------------------
+
+(defmacro lle-p () "does the ARM7 run its program?" '(= *arm7-lle* 1))
+
+(defbusmap nds-io-map (:bits 24 :order :le :sizes (8 16 32) :aligned t :default (:read 0 :write nil))
+  ;; the GPU's go to it at their width
+  (engine-a-disp #x0000 4     :read (nds-gpu-io-read (* 8 bytes) (+ #x04000000 a)) :write (nds-gpu-io-write (* 8 bytes) (+ #x04000000 a) v))
+  (engine-a      #x0008 #x68  :read (nds-gpu-io-read (* 8 bytes) (+ #x04000000 a)) :write (nds-gpu-io-write (* 8 bytes) (+ #x04000000 a) v))
+  (engine-b      #x1000 #x70  :read (nds-gpu-io-read (* 8 bytes) (+ #x04000000 a)) :write (nds-gpu-io-write (* 8 bytes) (+ #x04000000 a) v))
+  (powcnt1       #x0304 2     :read (nds-gpu-io-read (* 8 bytes) (+ #x04000000 a)) :write (nds-gpu-io-write (* 8 bytes) (+ #x04000000 a) v))
+  (engine-3d     #x0320 #x384 :read (nds-gpu-io-read (* 8 bytes) (+ #x04000000 a)) :write (nds-gpu-io-write (* 8 bytes) (+ #x04000000 a) v))
+  ;; the card slot the ARM7's: the ARM9 reads 0 there and writes nothing (as [MELONDS] src/NDS.cpp's ARM9IORead)
+  (card-shut      #x0001A0 16 :when (= (card-cpu) 1) :value 0 :write :ignored)
+  (card-data-shut #x100010 1  :when (= (card-cpu) 1) :value 0 :write :ignored)
+  ;; the ports that take a whole word
+  (ipc-send-lle  #x000188 4 :sizes (32) :when (lle-p) :write (ipc2-send 0 v))
+  (ipc-send      #x000188 4 :sizes (32) :write (ipc-send v))
+  (romctrl       #x0001A4 4 :sizes (32) :write (card-romctrl-write v))
+  (vramcnt       #x000240 10 :width 8 :read nds-vramcnt-part-read :write nds-vramcnt-part-write)
+  (div-operands  #x000290 16 :width 16 :read (nds-operands-part-read a bytes) :write (nds-operands-part-write a bytes v))
+  (sqrt-operand  #x0002B8 8  :width 16 :read (nds-operands-part-read a bytes) :write (nds-operands-part-write a bytes v))
+  (registers     #x000000 #x2000 :width 16 :read nds-io-part-read :write nds-io-part-write)
+  (ipc-recv-lle  #x100000 1 :when (lle-p) :read (ipc2-recv 0))
+  (ipc-recv      #x100000 1 :read (ipc-recv-read))
+  (card-data     #x100010 1 :read (card-data-read))
+  (debug-port    #xFFFA1C 1 :write (debug-char 0 (logand v #xFF))))
 
 (defun io-read (width a)
   "WIDTH bits of the register at A (04xxxxxxh)"
   (declare (type u8 width) (type u32 a))
-  (let ((off (logand a #xFFFFFF)))
-    (cond ((gpu-reg-p off) (nds-gpu-io-read width a))
-          ((card-shut off) 0)
-          ((= off #x100000) (if (= *arm7-lle* 1) (ipc2-recv 0) (ipc-recv-read)))
-          ((= off #x100010) (card-data-read))
-          ((>= off #x2000) 0)
-          ((= width 32) (logior (read16 (logand off #xFFFFFC)) (ash (read16 (+ (logand off #xFFFFFC) 2)) 16)))
-          ((= width 16) (read16 off))
-          (t (ldb (byte 8 (* 8 (logand off 1))) (read16 (logand off #xFFFFFE)))))))
+  (case width (8 (nds-io-map-read8 a)) (16 (nds-io-map-read16 a)) (t (nds-io-map-read32 a))))
 
 (defun io-write (width a v)
   "WIDTH bits of V to the register at A"
   (declare (type u8 width) (type u32 a v))
-  (let ((off (logand a #xFFFFFF)))
-    (cond ((gpu-reg-p off) (nds-gpu-io-write width a v))
-          ((card-shut off) nil)
-          ((= off #xFFFA1C) (debug-char 0 (logand v #xFF)))
-          ((>= off #x2000) nil)
-          ((= width 32)
-           (case off
-             (#x188 (if (= *arm7-lle* 1) (ipc2-send 0 v) (ipc-send v)))
-             (#x1A4 (card-romctrl-write v))
-             (#x208 (setq *ime* (logand v 1)))
-             (t (write16 off (ldb (byte 16 0) v) #xFFFF)
-                (write16 (+ off 2) (ldb (byte 16 16) v) #xFFFF))))
-          ((= width 16) (write16 off (ldb (byte 16 0) v) #xFFFF))
-          (t (let ((sh (* 8 (logand off 1))))
-               (write16 (logand off #xFFFFFE) (ash (logand v #xFF) sh) (ash #xFF sh))))))
+  (case width (8 (nds-io-map-write8 a (logand v #xFF))) (16 (nds-io-map-write16 a (logand v #xFFFF))) (t (nds-io-map-write32 a v)))
   nil)
 
 ;;; ---- no$gba's debug port --------------------------------------------------------------------------------

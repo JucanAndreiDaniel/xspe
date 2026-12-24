@@ -1,6 +1,5 @@
 ;;;; gpu.lisp - the DS's display on the board: the 2D engines, the 3D engine, POWCNT1, the two screens' frame.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; The glue between the nds board and the display areas: engine A and B
 ;;;; (src/isa/nds2d) and the 3D engine (src/isa/ndsgx). The board calls:
@@ -35,12 +34,11 @@
 
 (declaim (type isa.ndsgx:gx *nds-gx*) (type isa.nds2d:e2d *nds-ea* *nds-eb*)
          (type (simple-array (unsigned-byte 32) (98304)) *nds-frame*)
-         (type u32 *powcnt1*) (type u64 *gpu-frames*))
+         (type u64 *gpu-frames*))
 (defvar *nds-gx* (isa.ndsgx:make-gx))
 (defvar *nds-ea* (isa.nds2d:make-e2d))
 (defvar *nds-eb* (isa.nds2d:make-e2d :id 1))
 (defvar *nds-frame* (make-array 98304 :element-type '(unsigned-byte 32) :initial-element 0))
-(defvar *powcnt1* #x820F)                ; as nds-gpu-reset leaves it
 (defvar *gpu-frames* 0)
 
 ;;; ---- the areas' hooks over the board's memories ----
@@ -83,13 +81,13 @@
 
 ;;; ---- the registers ----
 
-(defun set-powcnt1 (v)
-  (declare (type u32 v))
-  (setq *powcnt1* (logand v #x820F))
-  (setf (isa.ndsgx:gx-powcnt *nds-gx*) (logand v #x0C)
-        (isa.nds2d:e2d-on *nds-ea*) (bit-at v 1)
-        (isa.nds2d:e2d-on *nds-eb*) (bit-at v 9))
-  nil)
+;; POWCNT1 (4000304h): bits 1-3 and 9 turn the engines on, bit 15 swaps the screens
+(defdevice nds-power :size 4)
+(defdevreg nds-power powcnt1 0 :var *powcnt1* :reset #x820F :keep #x820F   ; reset as nds-gpu-reset leaves it
+  :write ((setf (isa.ndsgx:gx-powcnt *nds-gx*) (logand v #x0C)
+                (isa.nds2d:e2d-on *nds-ea*) (bit-at v 1)
+                (isa.nds2d:e2d-on *nds-eb*) (bit-at v 9))))
+(define-device-access nds-power :read powcnt1-read :write powcnt1-write)
 
 (defun gx-irq-check ()
   (when (= (isa.ndsgx:gx-irq-level *nds-gx*) 1) (board-irq-raise 21))
@@ -103,7 +101,7 @@
     (cond ((and (>= a #x060) (< a #x064)) (isa.ndsgx:gx-io-read *nds-gx* width a))
           ((< a #x070) (isa.nds2d:e2d-io-read *nds-ea* width a))
           ((and (>= a #x1000) (< a #x1070)) (isa.nds2d:e2d-io-read *nds-eb* width (- a #x1000)))
-          ((and (>= a #x304) (< a #x308)) (bit-field *powcnt1* (* 8 (- a #x304)) width))
+          ((and (>= a #x304) (< a #x308)) (bit-field (powcnt1-read 0) (* 8 (- a #x304)) width))
           ((and (>= a #x320) (< a #x6A4)) (isa.ndsgx:gx-io-read *nds-gx* width a))
           (t 0))))
 
@@ -115,8 +113,8 @@
     (cond ((and (>= a #x060) (< a #x064)) (isa.ndsgx:gx-io-write *nds-gx* width a value))
           ((< a #x070) (isa.nds2d:e2d-io-write *nds-ea* width a value))
           ((and (>= a #x1000) (< a #x1070)) (isa.nds2d:e2d-io-write *nds-eb* width (- a #x1000) value))
-          ((= a #x304) (set-powcnt1 (if (= width 32) value (logior (logand *powcnt1* #xFFFF0000) (logand value #xFFFF)))))
-          ((= a #x305) (set-powcnt1 (logior (logand *powcnt1* #xFF) (ash (logand value #xFF) 8))))
+          ((= a #x304) (powcnt1-write 0 (if (= width 32) value (logior (logand *powcnt1* #xFFFF0000) (logand value #xFFFF)))))
+          ((= a #x305) (powcnt1-write 0 (logior (logand *powcnt1* #xFF) (ash (logand value #xFF) 8))))
           ((and (>= a #x320) (< a #x6A4))
            (isa.ndsgx:gx-io-write *nds-gx* width a value)
            (gx-irq-check))))
@@ -181,6 +179,6 @@
   (isa.ndsgx:gx-reset *nds-gx*)
   (isa.nds2d:e2d-reset *nds-ea* 0)
   (isa.nds2d:e2d-reset *nds-eb* 1)
-  (set-powcnt1 #x820F)
+  (powcnt1-write 0 #x820F)
   (setq *gpu-frames* 0)
   nil)

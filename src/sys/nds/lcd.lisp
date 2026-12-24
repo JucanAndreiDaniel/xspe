@@ -30,13 +30,6 @@
   (board-schedule +ev-lcd+ (+ *line-start* +hblank-cycle+))
   nil)
 
-(defun dispstat-write (v mask)
-  "DISPSTAT written: its interrupt enables and VCOUNT's match line (bits 3-5, 7-15), the flags are read only"
-  (declare (type u16 v mask))
-  (let ((m (logand mask #xFFB8)))
-    (setq *dispstat* (logior (logand *dispstat* (lognot m)) (logand v m))))
-  nil)
-
 (defun dispstat7-read ()
   "the ARM7's DISPSTAT: the blanks' flags the ARM9's, its own match, interrupts and match line"
   (logior (logand *dispstat* 3) (logand *dispstat7* #xFFFC)))

@@ -214,8 +214,7 @@
   (let ((n (aref *cap-n* k)) (at (* 8 k)))
     (declare (type u32 n at))
     (dotimes (i count)
-      (let ((g (mem7-addr (wrap 32 (+ (aref *cap-to* k) (aref *cap-out* k))))))
-        (plain-write 32 g (aref *cap-wait* (+ at i))))
+      (arm7-memory-write32 (wrap 32 (+ (aref *cap-to* k) (aref *cap-out* k))) (aref *cap-wait* (+ at i)))
       (setf (aref *cap-out* k) (+ (aref *cap-out* k) 4))
       (when (>= (aref *cap-out* k) (cap-bytes k)) (setf (aref *cap-out* k) 0)))
     (loop for i from count below n do (setf (aref *cap-wait* (- (+ at i) count)) (aref *cap-wait* (+ at i))))
@@ -316,52 +315,50 @@
     (when (and (logbitp 31 v) (not (logbitp 31 old))) (setf (aref *ch-keyon* i) 1)))
   nil)
 
+;;; ---- the registers ----------------------------------------------------------------------------------------
+
+;; the two capture units' controls, a byte each
+(defdevice nds-capture :size 4 :width 8)
+(defdevreg nds-capture control (0 :count 2) :access :ro :place (aref *cap-cnt* i) :write ((cap-cnt-set i v)))
+(define-device-access nds-capture :parts (capture-read capture-write))
+
+;; the channels' and the mixer's, and where the capture units write. A source, a timer and a length cannot be read
+(defdevice nds-sound :size #x1000 :width 32 :order :le :lanes t)
+(defdevreg nds-sound ch-control (#x400 :count 16 :stride 16) :access :ro :place (aref *ch-cnt* i)
+  :write ((ch-cnt-set i v)))
+(defdevreg nds-sound ch-source (#x404 :count 16 :stride 16) :access :wo :place (aref *ch-src* i) :keep #x07FFFFFC)
+(defdevreg nds-sound ch-timer (#x408 :count 16 :stride 16) :access :ro    ; bits 16-31: the loop's start, words
+  :place (logior (ash (ash (aref *ch-loop* i) -2) 16) (aref *ch-reload* i)) :read 0
+  :write ((setf (aref *ch-reload* i) (ldb (byte 16 0) v) (aref *ch-loop* i) (ash (ash v -16) 2))))
+(defdevreg nds-sound ch-length (#x40C :count 16 :stride 16) :access :ro :place (ash (aref *ch-len* i) -2) :read 0
+  :write ((setf (aref *ch-len* i) (ash (logand v #x003FFFFF) 2))))
+(defdevreg nds-sound control #x500 :place *soundcnt* :keep #xBF7F)
+(defdevreg nds-sound bias    #x504 :place *soundbias* :keep #x3FF)
+(defdevreg nds-sound capture-to (#x510 :count 2 :stride 8) :place (aref *cap-to* i) :keep #x07FFFFFC)
+;; WRITTEN, not V: the bytes that a write leaves out are 0
+(defdevreg nds-sound capture-length (#x514 :count 2 :stride 8) :access :wo :keep 0
+  :write ((setf (aref *cap-len* i) (logand written #xFFFF))))
+(define-device-access nds-sound :parts (sound-part-read sound-part-write))
+
+(defbusmap nds-snd (:bits 12 :order :le :sizes (8 16 32) :aligned t :open 0)
+  (capture #x508 4      :width 8 :read capture-read :write capture-write)
+  (sound   #x000 #x1000 :read sound-part-read :write sound-part-write))
+
 (defun spu-read (width a)
   "WIDTH bits of the sound register at A"
   (declare (type u8 width) (type u32 a))
   ;; a program waits for a capture unit's end here: the mix up to now
   (when (= (logand a #xFFC) #x508) (spu-run))
-  (let* ((off (logand a #xFFF)) (w (logand off #xFFC))
-         (v (cond ((and (>= off #x400) (< off #x500)) (if (= (logand off #xC) 0) (aref *ch-cnt* (ldb (byte 4 4) off)) 0))
-                  ((= w #x500) *soundcnt*)
-                  ((= w #x504) *soundbias*)
-                  ((= w #x508) (logior (aref *cap-cnt* 0) (ash (aref *cap-cnt* 1) 8)))
-                  ((or (= w #x510) (= w #x518)) (aref *cap-to* (ldb (byte 1 3) off)))
-                  (t 0)))
-         (s (ash v (- (* 8 (logand off 3))))))
-    (declare (type u32 v s))
-    (case width (8 (logand s #xFF)) (16 (logand s #xFFFF)) (t s))))
+  (case width (8 (nds-snd-read8 a)) (16 (nds-snd-read16 a)) (t (nds-snd-read32 a))))
 
 (defun spu-write (width a value)
   "WIDTH bits of VALUE to the sound register at A"
   (declare (type u8 width) (type u32 a value))
-  (let* ((off (logand a #xFFF)) (sh (* 8 (logand off 3)))
-         (mask (wrap 32 (ash (case width (8 #xFF) (16 #xFFFF) (t #xFFFFFFFF)) sh)))
-         (v (logand (wrap 32 (ash value sh)) mask)) (w (logand off #xFFC)))
-    (declare (type u32 sh mask v w))
-    (spu-run)
-    (cond ((and (>= off #x400) (< off #x500))
-           (let ((i (ldb (byte 4 4) off)))
-             (case (logand off #xC)
-               (0 (ch-cnt-set i (logior (logand (aref *ch-cnt* i) (lognot mask)) v)))
-               (4 (setf (aref *ch-src* i) (logand (logior (logand (aref *ch-src* i) (lognot mask)) v) #x07FFFFFC)))
-               (8 (let ((both (logior (logand (logior (ash (ash (aref *ch-loop* i) -2) 16) (aref *ch-reload* i))
-                                              (lognot mask))
-                                      v)))
-                    (declare (type u32 both))
-                    (setf (aref *ch-reload* i) (ldb (byte 16 0) both) (aref *ch-loop* i) (ash (ash both -16) 2))))
-               (t (setf (aref *ch-len* i)
-                        (ash (logand (logior (logand (ash (aref *ch-len* i) -2) (lognot mask)) v) #x003FFFFF) 2))))))
-          ((= w #x500) (setq *soundcnt* (logand (logior (logand *soundcnt* (lognot mask)) v) #xBF7F)))
-          ((= w #x504) (setq *soundbias* (logand (logior (logand *soundbias* (lognot mask)) v) #x3FF)))
-          ((= w #x508)
-           (when (/= (logand mask #xFF) 0) (cap-cnt-set 0 (logand v #xFF)))
-           (when (/= (logand mask #xFF00) 0) (cap-cnt-set 1 (logand (ash v -8) #xFF))))
-          ((or (= w #x510) (= w #x518))
-           (let ((k (ldb (byte 1 3) off)))
-             (setf (aref *cap-to* k) (logand (logior (logand (aref *cap-to* k) (lognot mask)) v) #x07FFFFFC))))
-          ((or (= w #x514) (= w #x51C)) (setf (aref *cap-len* (ldb (byte 1 3) off)) (logand v #xFFFF)))
-          (t nil)))
+  (spu-run)
+  (case width
+    (8 (nds-snd-write8 a (wrap 8 value)))
+    (16 (nds-snd-write16 a (wrap 16 value)))
+    (t (nds-snd-write32 a value)))
   nil)
 
 (defun spu-playing-p (i)

@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; --gba-card's image (.gba) is read whole to +GBACARD-BASE+ (params.lisp);
-;;;; bus.lisp's SLOT-READ and SLOT-WRITE give it to the CPU that EXMEMCNT's
+;;;; the buses (bus.lisp, bus7.lisp) give it to the CPU that EXMEMCNT's
 ;;;; bit 7 names, after [MELONDS]'s src/GBACart.cpp and src/NDS.cpp. Without
 ;;;; the option the slot is empty.
 ;;;;

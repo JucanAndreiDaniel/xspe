@@ -60,7 +60,20 @@
   (setf (aref *pm-regs* 4) #x40)
   nil)
 
-(defun pm-mask (r) (declare (type u32 r)) (case r (0 #x7F) (2 #x01) (3 #x03) (4 #x0F) (t 0)))
+;; the power chip's registers, by the index byte's low 3 bits: melonDS's write masks, the other bits stay as they are
+(defdevice nds-power-chip :size 8 :width 8)
+(defdevreg nds-power-chip power0 0 :place (aref *pm-regs* 0) :fields ((writable 0 7) (kept 7 1 :ro))
+  :write ((when (logbitp 6 v)
+            ;; the run stops here: no vertical blank comes
+            (saves-flush)
+            (say 0 "nds: the ARM7 turned the power off (power chip register 0, bit 6): the run ends")
+            (setq *board-stop* 2))))
+(defdevreg nds-power-chip power1 1 :place (aref *pm-regs* 1) :access :ro)
+(defdevreg nds-power-chip power2 2 :place (aref *pm-regs* 2) :fields ((writable 0) (kept 1 7 :ro)))
+(defdevreg nds-power-chip power3 3 :place (aref *pm-regs* 3) :fields ((writable 0 2) (kept 2 6 :ro)))
+(defdevreg nds-power-chip power4 4 :place (aref *pm-regs* 4) :fields ((writable 0 4) (kept 4 4 :ro)))
+(defdevreg nds-power-chip power-rest (5 :count 3) :place (aref *pm-regs* (+ 5 i)) :access :ro)
+(define-device-access nds-power-chip :read power-read :write power-write)
 
 (defun pm-write (v)
   "a byte to the power chip"
@@ -69,13 +82,8 @@
       (setq *pm-index* v *spi-data* 0)
       (let ((r (logand *pm-index* 7)))
         (cond ((/= *spi-pos* 1) (setq *spi-data* 0))
-              ((logbitp 7 *pm-index*) (setq *spi-data* (aref *pm-regs* r)))
-              (t (setf (aref *pm-regs* r) (logior (logand (aref *pm-regs* r) (lognot (pm-mask r))) (logand v (pm-mask r))))
-                 (when (and (= r 0) (logbitp 6 v))
-                   ;; the run stops here: no vertical blank comes
-                   (saves-flush)
-                   (say 0 "nds: the ARM7 turned the power off (power chip register 0, bit 6): the run ends")
-                   (setq *board-stop* 2))))))
+              ((logbitp 7 *pm-index*) (setq *spi-data* (power-read r)))
+              (t (power-write r v)))))
   nil)
 
 (defun fw-put (at v)
@@ -139,6 +147,13 @@
 
 (defmacro pen-sample (px k) `(build-case (:services (ash ,px 4)) (t (calibrated ,px ,k))))
 
+;; the touch screen controller's channels, by the control byte's bits 4-6 (an offset each two bytes)
+(defdevice nds-touch :size #x10 :width 16 :rest #xFFF)
+(defdevreg nds-touch y    #x2 :access :ro :read (if (= *touching* 1) (pen-sample *touch-y* 1) #xFFF))
+(defdevreg nds-touch x    #xA :access :ro :read (if (= *touching* 1) (pen-sample *touch-x* 0) 0))
+(defdevreg nds-touch mic  #xC :access :ro :read #x800)
+(define-device-access nds-touch :read touch-read)
+
 (defun tsc-write (v)
   "a byte to the touch screen's controller"
   (declare (type u8 v))
@@ -146,11 +161,7 @@
   (if (logbitp 7 v)
       (progn
         (setq *tsc-control* v *tsc-pos* 1)
-        (setq *tsc-result* (case (logand v #x70)
-                             (#x10 (if (= *touching* 1) (pen-sample *touch-y* 1) #xFFF))
-                             (#x50 (if (= *touching* 1) (pen-sample *touch-x* 0) 0))
-                             (#x60 #x800)
-                             (t #xFFF)))
+        (setq *tsc-result* (touch-read (ash (logand v #x70) -3)))
         (when (logbitp 3 v) (setq *tsc-result* (logand *tsc-result* #xFF0))))
       (setq *tsc-pos* (+ *tsc-pos* 1)))
   nil)

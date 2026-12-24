@@ -98,7 +98,7 @@
                      (3 (bank-at +vram-tex+ (* ofs 8) bank size))
                      (4 (when (= bank 2) (bank-at +vram-bgb+ 0 bank size))
                         (when (= bank 3) (bank-at +vram-objb+ 0 bank size)))
-                     ;; C's and D's mode 2 is the ARM7's memory, which the ARM9 does not see (VRAM7-ADDR)
+                     ;; C's and D's mode 2 is the ARM7's memory, which the ARM9 does not see (VRAM7-BANK)
                      (t nil)))
                   ((= bank 4)                  ; E
                    (case mode
@@ -133,8 +133,8 @@
 
 ;;; ---- what a line of the 2D engines reads, as marked by its writers ----------------------------------
 ;;; A bit for each 16 KiB of the VRAM store (0-40), one for the palettes, one for OAM, one for the spaces' pages. The
-;;; CPUs, their DMA and the sound capture mark (PLAIN-WRITE), and VRAMCNT-WRITE; the display capture does not: the
-;;; engine that writes there has the bytes. bands.lisp takes the marks.
+;;; CPUs, their DMA and the sound capture mark (the maps of bus.lisp and bus7.lisp), and VRAMCNT-WRITE; the display
+;;; capture does not: the engine that writes there has the bytes. bands.lisp takes the marks.
 
 (declaim (type u64 *picture-changed*))
 (defconstant +changed-pal+ 41)
@@ -143,20 +143,7 @@
 (defconstant +changed-all+ (- (ash 1 44) 1))
 (defparameter *picture-changed* +changed-all+)
 
-(defun picture-wrote (g)
-  "a CPU's write at the store's address G, in the palettes, in OAM or from the VRAM store up"
-  (declare (type u32 g))
-  (let ((bit (cond ((= (ash g -24) 5) +changed-pal+)
-                   ((= (ash g -24) 7) +changed-oam+)
-                   ((and (>= g +vram-store+) (< g (+ +vram-store+ +vram-size+))) (ash (- g +vram-store+) -14))
-                   (t 64))))
-    (declare (type u32 bit))
-    (when (< bit 64) (setq *picture-changed* (logior *picture-changed* (wrap 64 (ash 1 bit))))))
-  nil)
-
-(defmacro mark-picture (g)
-  "main memory and the work RAM, most of all writes, are past it with one test"
-  `(when (or (= (logand (ash ,g -24) #xFD) 5) (>= ,g +vram-store+)) (picture-wrote ,g)))
+(defmacro picture-changed (bit) `(setq *picture-changed* (logior *picture-changed* (wrap 64 (ash 1 ,bit)))))
 
 (declaim (type u8 *textures-changed*))
 (defparameter *textures-changed* 0)     ; 1: a bank became or was the 3D engine's since it last drew
@@ -174,7 +161,7 @@
     (unless (= old nv)
       (when (or (bank-textures-p bank old) (bank-textures-p bank nv)) (setq *textures-changed* 1))
       (setf (aref *vramcnt* bank) nv)
-      (setq *picture-changed* (logior *picture-changed* (ash 1 +changed-map+)))
+      (picture-changed +changed-map+)
       (vram-remap)))
   nil)
 
@@ -213,6 +200,14 @@
         (t (mem-write 32 (logand a #xFFFFFFFC) value :le)))))
   nil)
 
+(defun vram-changed (space offset)
+  "a CPU's or a DMA channel's write at OFFSET of SPACE: the 16 KiB of the store that it reaches are marked"
+  (declare (type u8 space) (type u32 offset))
+  (let ((g (vram-addr space offset)))
+    (declare (type u32 g))
+    (unless (= g 0) (picture-changed (ash (- g +vram-store+) -14))))
+  nil)
+
 (defun nds-pal-read (width offset)
   "WIDTH bits of the palettes (2 KiB at 05000000h: engine A's BG and OBJ, then engine B's) at OFFSET"
   (declare (type u8 width) (type u32 offset))
@@ -231,20 +226,6 @@
       (16 (mem-read 16 (logand a #xFFFFFFFE) :le))
       (t (mem-read 32 (logand a #xFFFFFFFC) :le)))))
 
-;;; ---- the ARM9's view: 06000000h-06FFFFFFh -----------------------------------------------------------
-
-(defun vram-cpu-addr (a)
-  "the store's guest address of the ARM9's VRAM address A, 0 where no bank is: bits 21-23 choose the space
-   (BG A, BG B, OBJ A, OBJ B, then the LCDC space), each mirrored through its range *(unverified)*"
-  (declare (type u32 a))
-  (let ((r (ldb (byte 3 21) a)))
-    (case r
-      (0 (vram-addr +vram-bga+ (logand a #x7FFFF)))
-      (1 (vram-addr +vram-bgb+ (logand a #x1FFFF)))
-      (2 (vram-addr +vram-obja+ (logand a #x3FFFF)))
-      (3 (vram-addr +vram-objb+ (logand a #x1FFFF)))
-      (t (vram-addr +vram-lcdc+ (logand a #xFFFFF))))))
-
 ;;; ---- the ARM7's view: 06000000h-06FFFFFFh -----------------------------------------------------------
 
 (defun vram7-bank (bank slot)
@@ -254,16 +235,9 @@
     (declare (type u8 c))
     (and (= (logand c #x87) #x82) (= (ldb (byte 1 3) c) slot))))
 
-(defun vram7-addr (a)
-  "the store's guest address of the ARM7's VRAM address A, 0 where no bank is: two slots of 128 KiB, mirrored
-   (GBATEK \"DS Memory Control - VRAM\" *(unverified)*, [MELONDS] src/GPU.h's ReadVRAM_ARM7); with both banks at one
-   slot D is the one seen, the later one, as in the other spaces"
-  (declare (type u32 a))
-  (let ((slot (ldb (byte 1 17) a)) (at (+ +vram-store+ (logand a #x1FFFF))))
-    (declare (type u32 slot at))
-    (cond ((vram7-bank 3 slot) (+ at (bank-lcdc 3)))
-          ((vram7-bank 2 slot) (+ at (bank-lcdc 2)))
-          (t 0))))
+(defmacro vram-bank-at (bank) "BANK's place in the store" `(+ +vram-store+ (bank-lcdc ,bank)))
+
+(defmacro vram7-changed (bank offset) `(picture-changed (ash (+ (bank-lcdc ,bank) ,offset) -14)))
 
 (defun vramstat ()
   "VRAMSTAT, the ARM7's 04000240h: bit 0 bank C is its, bit 1 bank D"
