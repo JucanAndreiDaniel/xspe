@@ -1,47 +1,42 @@
-;;;; sample.lisp - instructional USB host controller: root-hub port + DMA TD doorbell.
+;;;; sample.lisp - sample USB host: a run bit and a doorbell that takes one transfer descriptor.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Demonstrates how to model a USB host controller under src/dev/usb/:
-;;;;   - Derive from DEV (:include dev) for root-hub, ring/list, and IRQ registers.
-;;;;   - Real controllers (ohci, ehci, xhci) derive from DEV.USB.CORE (src/dev/usb/core)
-;;;;     for USB 2.0/3.0 SETUP constants and DMA helpers, with zero host USB APIs.
+;;;; Shows an :act bit beside a stored one. A real controller derives from dev.usb.core.
 
 (in-package :dev.usb.sample)
 
-(defconstant +reg-cmd+ #x00)       ; bit 0: run, bit 1: doorbell
-(defconstant +reg-status+ #x04)    ; bit 0: xfer-done (W1C)
-(defconstant +reg-portsc+ #x08)    ; bit 0: device-connected, bit 1: port-enabled
-(defconstant +reg-td-pa+ #x0C)     ; physical address of transfer descriptor
-
-(defstruct (sample-usb (:include dev) (:conc-name susb-))
+(defstruct (sample-usb (:include dev))
+  (cmd 0 :type u32)
+  (status 0 :type u32)
+  (portsc 0 :type u32)
+  (td-pa 0 :type u32)
   (xfers 0 :type u64))
+
+(defun doorbell (u)
+  (declare (type sample-usb u))
+  (when (logbitp 0 (sample-usb-cmd u))
+    (let ((td-hdr (dev-dma-read32 (sample-usb-td-pa u))))
+      (declare (ignore td-hdr))
+      (set-devfield sample-usb status done 1)
+      (setf (sample-usb-xfers u) (+ (sample-usb-xfers u) 1)
+            (dev-irq u) 1)))
+  nil)
+
+(defdevice sample-usb :size #x1000 :lanes t :state (sample-usb u :declared t)
+  :rest (dev-read u off)
+  :rest-write ((dev-store u off v mask)))
+
+(defdevreg sample-usb cmd    #x00 :fields ((run 0) (ring 1 1 :act ((doorbell u)))))
+(defdevreg sample-usb status #x04 :fields ((done 0 1 :w1c))
+  :write ((when (= (sample-usb-status u) 0) (setf (dev-irq u) 0))))
+(defdevreg sample-usb portsc #x08 :fields ((connected 0) (enabled 1)))
+(defdevreg sample-usb td-pa  #x0C)
+
+(define-device-access sample-usb)
 
 (defun sample-usb-reset (u)
   (declare (type sample-usb u))
   (dev-reset u)
-  (setf (susb-xfers u) 0)
-  nil)
-
-(defun sample-usb-read (u off)
-  (declare (type sample-usb u) (type u32 off))
-  (dev-read u off))
-
-(defun sample-usb-write (u off v mask)
-  (declare (type sample-usb u) (type u32 off v mask))
-  (case (logand off #xFFC)
-    (#.+reg-cmd+
-     (dev-store u +reg-cmd+ v mask)
-     (when (and (logbitp 0 (dev-reg u +reg-cmd+))
-                (= (logand v mask 2) 2))
-       (let ((td-hdr (dev-dma-read32 (dev-reg u +reg-td-pa+))))
-         (declare (ignore td-hdr))
-         (setf (susb-xfers u) (+ (susb-xfers u) 1))
-         (dev-set-bits u +reg-status+ 1)
-         (setf (dev-irq u) 1))))
-    (#.+reg-status+
-     (dev-w1c u +reg-status+ v mask)
-     (when (= (logand (dev-reg u +reg-status+) 1) 0)
-       (setf (dev-irq u) 0)))
-    (otherwise
-     (dev-store u off v mask)))
+  (sample-usb-registers-reset u)
+  (setf (sample-usb-xfers u) 0)
   nil)

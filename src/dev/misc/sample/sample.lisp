@@ -1,49 +1,37 @@
-;;;; sample.lisp - instructional misc board-glue device: selector/data firmware config.
+;;;; sample.lisp - sample board glue: a selector, its data and an ID.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Demonstrates how to model firmware config or board-glue blocks under src/dev/misc/:
-;;;;   - Derive from DEV (:include dev) for selector/data MMIO registers and refusals.
-;;;;   - Keep static tables fixed-size and allocation-free at run time.
+;;;; Shows a register kept in an array element (:place), :when, and a :ro constant.
 
 (in-package :dev.misc.sample)
 
-(defconstant +reg-sel+ #x00)
-(defconstant +reg-data+ #x04)
-(defconstant +reg-id+ #x08)
-(defconstant +sample-id+ #x58535045) ; "XSPE"
 (defconstant +rf-bad-sel+ 0)
 
-(defstruct (sample-misc (:include dev) (:conc-name smisc-))
+(defstruct (sample-misc (:include dev))
+  (sel 0 :type u32)
   (slots (make-array 16 :element-type 'u32 :initial-element 0) :type (simple-array u32 (16))))
+
+(defun bad-selector (d)
+  (declare (type sample-misc d))
+  (dev-refuse d +rf-bad-sel+ "sample-misc: selector " (hex (sample-misc-sel d) 8) " out of range")
+  nil)
+
+(defdevice sample-misc :size #x1000 :lanes t :state (sample-misc d :declared t)
+  :rest (dev-read d off)
+  :rest-write ((dev-store d off v mask)))
+
+(defdevreg sample-misc sel  #x00)
+(defdevreg sample-misc data #x04 :when (< (sample-misc-sel d) 16)
+  :place (aref (sample-misc-slots d) (sample-misc-sel d)))
+(defdevreg sample-misc data-none #x04 :keep 0 :read (progn (bad-selector d) 0) :read-acts t
+  :write ((bad-selector d)))
+(defdevreg sample-misc id   #x08 :access :ro :read #x58535045)            ; "XSPE"
+
+(define-device-access sample-misc)
 
 (defun sample-misc-reset (d)
   (declare (type sample-misc d))
   (dev-reset d)
-  (dotimes (i 16) (setf (aref (smisc-slots d) i) 0))
-  (setf (dev-reg d +reg-id+) +sample-id+)
-  nil)
-
-(defun sample-misc-read (d off)
-  (declare (type sample-misc d) (type u32 off))
-  (case (logand off #xFFC)
-    (#.+reg-id+ +sample-id+)
-    (#.+reg-data+
-     (let ((sel (dev-reg d +reg-sel+)))
-       (if (< sel 16)
-           (aref (smisc-slots d) sel)
-           (progn
-             (dev-refuse d +rf-bad-sel+ "sample-misc: selector ~X out of range" sel)
-             0))))
-    (otherwise (dev-read d off))))
-
-(defun sample-misc-write (d off v mask)
-  (declare (type sample-misc d) (type u32 off v mask))
-  (case (logand off #xFFC)
-    (#.+reg-id+ nil)
-    (#.+reg-data+
-     (let ((sel (dev-reg d +reg-sel+)))
-       (if (< sel 16)
-           (setf (aref (smisc-slots d) sel) (dev-merge (aref (smisc-slots d) sel) v mask))
-           (dev-refuse d +rf-bad-sel+ "sample-misc: write selector ~X out of range" sel))))
-    (otherwise (dev-store d off v mask)))
+  (sample-misc-registers-reset d)
+  (dotimes (i 16) (setf (aref (sample-misc-slots d) i) 0))
   nil)

@@ -6,5 +6,6 @@ Instructional template showing how to model a reusable block, flash, or disk con
 ## Modeling rules
 
 - **Layout & package:** Declare `:dev.storage.sample` in `package.lisp` and list files in `files.cmake` ([src/dev/README.md](../../README.md)).
+- **Registers:** declared once, `defdevice` and a `defdevreg` line each ([src/core/devreg.lisp](../../../core/devreg.lisp)), and `define-device-access` makes the storage, reset, read and write. Shown here: a command register and a `:w1c` done bit.
 - **Shared block medium & DMA:** Derive from `:dev` ([src/dev/dev/dev.lisp](../../dev/dev.lisp)), transfer via `dev-dma-read*`/`dev-dma-write*`, and back real disks/SD cards with `:dev.storage.blk` ([src/dev/storage/blk/blk.lisp](../blk/blk.lisp)) for raw/sparse images and `.xov` overlays.
 - **No `machine.cmake` or host specifics:** Never call host filesystem APIs directly from `src/dev/`.

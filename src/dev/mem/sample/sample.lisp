@@ -1,50 +1,52 @@
-;;;; sample.lisp - instructional memory controller: aperture bounds & wide-space mapping.
+;;;; sample.lisp - sample memory controller: one aperture and the address it last refused.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Demonstrates how to model a memory controller, DRAM config block, or mapper under src/dev/mem/:
-;;;;   - Derive from DEV (:include dev) for aperture, remap, and fault-status registers.
-;;;;   - Translate/check physical ranges cleanly against core's wide space (WMEM-READ / WMEM-WRITE).
-;;;;   - Keep host VM primitives (mmap, VirtualAlloc, etc.) out of src/dev/.
+;;;; Shows :fields with a :w1c bit that takes the interrupt back, a :ro register that only the device writes, and a
+;;;; translation that reads registers.
 
 (in-package :dev.mem.sample)
 
-(defconstant +reg-base+ #x00)      ; aperture base (page-aligned)
-(defconstant +reg-limit+ #x04)     ; aperture size in bytes
-(defconstant +reg-ctrl+ #x08)      ; bit 0: aperture enable
-(defconstant +reg-fault-addr+ #x0C)
 (defconstant +rf-out-of-range+ 0)
 
-(defstruct (sample-mem (:include dev) (:conc-name smem-))
+(defstruct (sample-mem (:include dev))
+  (base 0 :type u32)
+  (limit 0 :type u32)
+  (ctrl 0 :type u32)
+  (fault-addr 0 :type u32)
   (phys-bias 0 :type u64))
+
+(defdevice sample-mem :size #x1000 :lanes t :state (sample-mem m :declared t)
+  :rest (dev-read m off)
+  :rest-write ((dev-store m off v mask)))
+
+(defdevreg sample-mem base       #x00)
+(defdevreg sample-mem limit      #x04)                                    ; bytes
+(defdevreg sample-mem ctrl       #x08 :fields ((enable 0) (fault 1 1 :w1c))
+  :write ((when (= (devfield sample-mem ctrl fault) 0) (setf (dev-irq m) 0))))
+(defdevreg sample-mem fault-addr #x0C :access :ro)
+
+(define-device-access sample-mem)
 
 (defun sample-mem-reset (m)
   (declare (type sample-mem m))
   (dev-reset m)
-  (setf (smem-phys-bias m) 0)
+  (sample-mem-registers-reset m)
+  (setf (sample-mem-phys-bias m) 0)
   nil)
 
 (defun sample-mem-translate (m ea)
-  "Translate guest address EA through the enabled aperture, or signal out-of-range."
+  "Where EA lies behind the aperture; outside it: the fault bit, the interrupt and 0."
   (declare (type sample-mem m) (type u64 ea))
-  (let ((base (dev-reg m +reg-base+))
-        (limit (dev-reg m +reg-limit+)))
+  (let ((base (sample-mem-base m))
+        (limit (sample-mem-limit m)))
     (declare (type u64 base limit))
-    (if (and (logbitp 0 (dev-reg m +reg-ctrl+))
+    (if (and (= (devfield sample-mem ctrl enable) 1)
              (>= ea base)
              (< (- ea base) limit))
-        (+ (smem-phys-bias m) (- ea base))
+        (+ (sample-mem-phys-bias m) (- ea base))
         (progn
-          (setf (dev-reg m +reg-fault-addr+) (wrap 32 ea))
-          (dev-refuse m +rf-out-of-range+ "sample-mem: address ~X outside aperture" ea)
-          (dev-set-bits m +reg-ctrl+ 2)
+          (setf (sample-mem-fault-addr m) (wrap 32 ea))
+          (dev-refuse m +rf-out-of-range+ "sample-mem: address " (hex ea 8) " outside aperture")
+          (set-devfield sample-mem ctrl fault 1)
           (setf (dev-irq m) 1)
           0))))
-
-(defun sample-mem-read (m off)
-  (declare (type sample-mem m) (type u32 off))
-  (dev-read m off))
-
-(defun sample-mem-write (m off v mask)
-  (declare (type sample-mem m) (type u32 off v mask))
-  (dev-store m off v mask)
-  nil)

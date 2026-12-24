@@ -1,59 +1,53 @@
-;;;; sample.lisp - instructional video/display device: scanout MMIO + core:gfx flip.
+;;;; sample.lisp - sample display controller: the scanout surface flipped into the graphics state.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Demonstrates how to model a display/CRTC/scanout controller under src/dev/video/:
-;;;;   - Derive from DEV (:include dev) for scanout address/geometry/vblank MMIO.
-;;;;   - Emit scanout flips into core's abstract GFX state (GFX-FLIP in src/core/gfx/gfx.lisp)
-;;;;     and compose with DEV.VIDEO.FB (src/dev/video/fb) when scanning out RGBA pixels.
-;;;;   - Keep zero host windowing/GPU APIs (no X11, SDL, Vulkan, DX12, Metal, hostisa.*).
+;;;; Shows core's GFX-FLIP as the one way out; a surface of RGBA pixels goes through dev.video.fb.
 
 (in-package :dev.video.sample)
 
-(defconstant +reg-ctrl+ #x00)       ; bit 0: scanout enable, bit 1: vblank-irq-enable
-(defconstant +reg-status+ #x04)     ; bit 0: vblank (W1C)
-(defconstant +reg-fb-addr+ #x08)
-(defconstant +reg-width+ #x0C)
-(defconstant +reg-height+ #x10)
-(defconstant +reg-pitch+ #x14)
+;; the draw state, and one as it is at power-on, from which a reset fills it: a state is made once, never in a call
+(defparameter *video-gfx* (make-gfx))
+(defparameter *video-gfx-fresh* (make-gfx))
 
-(defstruct (sample-video (:include dev) (:conc-name svid-))
-  (gfx (make-gfx) :type gfx)
+(defstruct (sample-video (:include dev))
+  (ctrl 0 :type u32)
+  (status 0 :type u32)
+  (fb-addr 0 :type u32)
+  (width 0 :type u32)
+  (height 0 :type u32)
+  (pitch 0 :type u32)
   (frames 0 :type u64))
 
-(defun sample-video-reset (v)
-  (declare (type sample-video v))
-  (dev-reset v)
-  (setf (svid-gfx v) (make-gfx) (svid-frames v) 0)
+(defdevice sample-video :size #x1000 :lanes t :state (sample-video s :declared t)
+  :rest (dev-read s off)
+  :rest-write ((dev-store s off v mask)))
+
+(defdevreg sample-video ctrl    #x00 :fields ((enable 0) (vblank-irq 1)))
+(defdevreg sample-video status  #x04 :fields ((vblank 0 1 :w1c))
+  :write ((when (= (sample-video-status s) 0) (setf (dev-irq s) 0))))
+(defdevreg sample-video fb-addr #x08)
+(defdevreg sample-video width   #x0C)
+(defdevreg sample-video height  #x10)
+(defdevreg sample-video pitch   #x14)
+
+(define-device-access sample-video)
+
+(defun sample-video-reset (s)
+  (declare (type sample-video s))
+  (dev-reset s)
+  (sample-video-registers-reset s)
+  (gfx-copy-state *video-gfx* *video-gfx-fresh*)
+  (setf (sample-video-frames s) 0)
   nil)
 
-(defun sample-video-scanout (v)
-  "Commit the configured scanout surface to core's abstract GFX state and latch vblank."
-  (declare (type sample-video v))
-  (when (logbitp 0 (dev-reg v +reg-ctrl+))
-    (gfx-flip (svid-gfx v)
-              0
-              (dev-reg v +reg-fb-addr+)
-              (dev-reg v +reg-width+)
-              (dev-reg v +reg-height+)
-              (dev-reg v +reg-pitch+)
-              0)
-    (setf (svid-frames v) (+ (svid-frames v) 1))
-    (dev-set-bits v +reg-status+ 1)
-    (when (logbitp 1 (dev-reg v +reg-ctrl+))
-      (setf (dev-irq v) 1)))
-  nil)
-
-(defun sample-video-read (v off)
-  (declare (type sample-video v) (type u32 off))
-  (dev-read v off))
-
-(defun sample-video-write (v off val mask)
-  (declare (type sample-video v) (type u32 off val mask))
-  (case (logand off #xFFC)
-    (#.+reg-status+
-     (dev-w1c v +reg-status+ val mask)
-     (when (= (logand (dev-reg v +reg-status+) 1) 0)
-       (setf (dev-irq v) 0)))
-    (otherwise
-     (dev-store v off val mask)))
+(defun sample-video-scanout (s)
+  "Flip the configured surface and latch vblank."
+  (declare (type sample-video s))
+  (when (= (devfield sample-video ctrl enable) 1)
+    (gfx-flip *video-gfx* 0 (sample-video-fb-addr s) (sample-video-width s) (sample-video-height s)
+              (sample-video-pitch s) 0)
+    (setf (sample-video-frames s) (+ (sample-video-frames s) 1))
+    (set-devfield sample-video status vblank 1)
+    (when (= (devfield sample-video ctrl vblank-irq) 1)
+      (setf (dev-irq s) 1)))
   nil)

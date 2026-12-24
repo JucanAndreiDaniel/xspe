@@ -1,74 +1,75 @@
-;;;; sample.lisp - instructional interrupt controller: pending/enable/claim/EOI bitmasks.
+;;;; sample.lisp - sample interrupt controller: pending, enable, claim and end of interrupt.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Demonstrates how to model a programmable interrupt controller under src/dev/irq/:
-;;;;   - Derive from DEV (:include dev) and drive DEV-IRQ as the CPU line.
-;;;;   - Keep routing/masking pure and deterministic with zero host-threading assumptions.
+;;;; Shows a :ro register, a read that acts (:read-acts), and a :wo command register, which acts where the write has its
+;;;; low byte (MASK).
 
 (in-package :dev.irq.sample)
 
-(defconstant +reg-pending+ #x00)   ; bitmask of asserted lines (RO)
-(defconstant +reg-enable+ #x04)    ; bitmask of enabled lines
-(defconstant +reg-claim+ #x08)     ; highest-priority enabled pending index + 1, or 0
-(defconstant +reg-eoi+ #x0C)       ; write index (0..31) to acknowledge
-
-(defstruct (sample-irq (:include dev) (:conc-name sirq-))
+(defstruct (sample-irq (:include dev))
+  (pending 0 :type u32)
+  (enable 0 :type u32)
   (active 0 :type u32))
+
+(defun unserved (ic)
+  "the lines that are pending, enabled and not claimed"
+  (declare (type sample-irq ic))
+  (logand (sample-irq-pending ic) (sample-irq-enable ic) (wrap 32 (lognot (sample-irq-active ic)))))
+
+(defun update-irq-line (ic)
+  (declare (type sample-irq ic))
+  (setf (dev-irq ic) (if (/= (unserved ic) 0) 1 0))
+  nil)
+
+(defun claim (ic)
+  "the lowest unserved line plus 1, which is then claimed; 0 for none"
+  (declare (type sample-irq ic))
+  (let ((vis (unserved ic)))
+    (declare (type u32 vis))
+    (if (= vis 0)
+        0
+        (let ((idx (ctz 32 vis)))
+          (setf (sample-irq-active ic) (logior (sample-irq-active ic) (ash 1 idx)))
+          (update-irq-line ic)
+          (+ idx 1)))))
+
+(defun complete (ic line)
+  (declare (type sample-irq ic) (type u32 line))
+  (setf (sample-irq-active ic) (logand (sample-irq-active ic) (wrap 32 (lognot (ash 1 line)))))
+  (update-irq-line ic))
+
+(defdevice sample-irq :size #x1000 :lanes t :state (sample-irq ic :declared t)
+  :rest (dev-read ic off)
+  :rest-write ((dev-store ic off v mask)))
+
+(defdevreg sample-irq pending #x00 :access :ro)
+(defdevreg sample-irq enable  #x04 :write ((update-irq-line ic)))
+(defdevreg sample-irq claim   #x08 :access :ro :read (claim ic) :read-acts t)
+(defdevreg sample-irq eoi     #x0C :access :wo :keep 0 :write ((when (logtest mask #xFF) (complete ic (logand written 31)))))
+
+(define-device-access sample-irq)
 
 (defun sample-irq-reset (ic)
   (declare (type sample-irq ic))
   (dev-reset ic)
-  (setf (sirq-active ic) 0)
-  nil)
-
-(defun update-irq-line (ic)
-  (declare (type sample-irq ic))
-  (let ((vis (logand (dev-reg ic +reg-pending+) (dev-reg ic +reg-enable+) (lognot (sirq-active ic)))))
-    (setf (dev-irq ic) (if (/= vis 0) 1 0)))
+  (sample-irq-registers-reset ic)
+  (setf (sample-irq-active ic) 0)
   nil)
 
 (defun sample-irq-raise (ic line)
   (declare (type sample-irq ic) (type u32 line))
   (when (< line 32)
-    (dev-set-bits ic +reg-pending+ (ash 1 line))
+    (setf (sample-irq-pending ic) (logior (sample-irq-pending ic) (ash 1 line)))
     (update-irq-line ic))
   nil)
 
 (defun sample-irq-lower (ic line)
   (declare (type sample-irq ic) (type u32 line))
   (when (< line 32)
-    (dev-clear-bits ic +reg-pending+ (ash 1 line))
+    (setf (sample-irq-pending ic) (logand (sample-irq-pending ic) (wrap 32 (lognot (ash 1 line)))))
     (update-irq-line ic))
   nil)
 
 (defun sample-irq-pending-p (ic)
   (declare (type sample-irq ic))
   (/= (dev-irq ic) 0))
-
-(defun sample-irq-read (ic off)
-  (declare (type sample-irq ic) (type u32 off))
-  (case (logand off #xFFC)
-    (#.+reg-claim+
-     (let ((vis (logand (dev-reg ic +reg-pending+) (dev-reg ic +reg-enable+) (lognot (sirq-active ic)))))
-       (declare (type u32 vis))
-       (if (= vis 0)
-           0
-           (let ((idx (ctz vis)))
-             (setf (sirq-active ic) (logior (sirq-active ic) (ash 1 idx)))
-             (update-irq-line ic)
-             (+ idx 1)))))
-    (otherwise (dev-read ic off))))
-
-(defun sample-irq-write (ic off v mask)
-  (declare (type sample-irq ic) (type u32 off v mask))
-  (case (logand off #xFFC)
-    (#.+reg-pending+ nil)
-    (#.+reg-enable+
-     (dev-store ic +reg-enable+ v mask)
-     (update-irq-line ic))
-    (#.+reg-eoi+
-     (let ((idx (logand v 31)))
-       (setf (sirq-active ic) (logand (sirq-active ic) (wrap 32 (lognot (ash 1 idx)))))
-       (update-irq-line ic)))
-    (otherwise (dev-store ic off v mask)))
-  nil)

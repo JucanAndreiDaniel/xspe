@@ -6,5 +6,6 @@ Instructional template showing how to model reusable board glue or firmware conf
 ## Modeling rules
 
 - **Layout & package:** Declare `:dev.misc.sample` in `package.lisp` and list files in `files.cmake` ([src/dev/README.md](../../README.md)).
-- **Declarative state:** Derive from `:dev` ([src/dev/dev/dev.lisp](../../dev/dev.lisp)), keep slot tables fixed-size, and refuse unsupported selectors once via `dev-refuse`.
+- **Registers:** declared once, `defdevice` and a `defdevreg` line each ([src/core/devreg.lisp](../../../core/devreg.lisp)), and `define-device-access` makes the storage, reset, read and write. Shown here: a register kept in an array element (`:place`), `:when`, a `:ro` constant.
+- **State:** Derive from `:dev` ([src/dev/dev/dev.lisp](../../dev/dev.lisp)), keep slot tables fixed-size, and refuse unsupported selectors once via `dev-refuse`.
 - **No `machine.cmake` or host specifics:** Machine-specific firmware blobs or board wiring belong in `src/sys/<machine>/`.

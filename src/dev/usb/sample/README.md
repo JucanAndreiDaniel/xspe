@@ -6,5 +6,6 @@ Instructional template showing how to model a reusable USB host controller under
 ## Modeling rules
 
 - **Layout & package:** Declare `:dev.usb.sample` in `package.lisp` and list files in `files.cmake` ([src/dev/README.md](../../README.md)).
+- **Registers:** declared once, `defdevice` and a `defdevreg` line each ([src/core/devreg.lisp](../../../core/devreg.lisp)), and `define-device-access` makes the storage, reset, read and write. Shown here: an `:act` bit beside a stored one, a `:w1c` done bit.
 - **Shared USB core:** Derive from `:dev` ([src/dev/dev/dev.lisp](../../dev/dev.lisp)), and for real OHCI/EHCI/xHCI controllers inherit `:dev.usb.core` ([src/dev/usb/core/package.lisp](../core/package.lisp)) for standard USB descriptors, SETUP packet fields, and DMA/port helpers.
 - **No `machine.cmake` or host specifics:** Never call libusb or host USB stack APIs from `src/dev/`.

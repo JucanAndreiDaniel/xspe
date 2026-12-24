@@ -4,5 +4,5 @@
 (defpackage :dev.bus.sample
   (:use :cl :core :lib :dev)
   (:export
-    #:sample-bus #:make-sample-bus #:sample-bus-reset
-    #:sample-bus-attach #:sample-bus-read #:sample-bus-write))
+    #:sample-bridge #:make-sample-bridge #:*bridge* #:sample-bus-reset
+    #:sample-bus-attach #:sample-bus-read32 #:sample-bus-write32))

@@ -1,58 +1,54 @@
-;;;; sample.lisp - instructional network device: MMIO MAC/ring + abstract lib:net state.
+;;;; sample.lisp - sample network card: a link switch and a transmit length that sends.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Demonstrates how to model a NIC, Wi-Fi, or Bluetooth controller under src/dev/net/:
-;;;;   - Derive from DEV (:include dev) for MAC/ring/IRQ MMIO registers.
-;;;;   - Route host/loopback packet I/O through src/lib/net.lisp (NET-OPEN, NET-CLOSE)
-;;;;     rather than calling host socket APIs directly.
+;;;; Shows sockets through lib:net alone, and writes that act after the value is stored.
 
 (in-package :dev.net.sample)
 
-(defconstant +reg-ctrl+ #x00)       ; bit 0: link up / open socket
-(defconstant +reg-status+ #x04)     ; bit 0: link active, bit 1: tx-done (W1C)
-(defconstant +reg-tx-pa+ #x08)      ; physical address of TX frame header
-(defconstant +reg-tx-len+ #x0C)     ; frame byte length (writes trigger TX)
-
-(defstruct (sample-net (:include dev) (:conc-name snet-))
+(defstruct (sample-net (:include dev))
+  (ctrl 0 :type u32)
+  (status 0 :type u32)
+  (tx-pa 0 :type u32)
+  (tx-len 0 :type u32)
   (sock +net-fail+ :type u32)
   (tx-frames 0 :type u64))
+
+(defun link (n)
+  "the socket is opened when the link first comes up"
+  (declare (type sample-net n))
+  (when (and (logbitp 0 (sample-net-ctrl n)) (= (sample-net-sock n) +net-fail+))
+    (setf (sample-net-sock n) (net-open +net-inet+ +net-dgram+ 0)))
+  (set-devfield sample-net status up (logand (sample-net-ctrl n) 1))
+  nil)
+
+(defun transmit (n)
+  (declare (type sample-net n))
+  (when (> (sample-net-tx-len n) 0)
+    (let ((first-byte (dev-dma-read8 (sample-net-tx-pa n))))
+      (declare (ignore first-byte))
+      (setf (sample-net-tx-frames n) (+ (sample-net-tx-frames n) 1))
+      (set-devfield sample-net status sent 1)
+      (setf (dev-irq n) 1)))
+  nil)
+
+(defdevice sample-net :size #x1000 :lanes t :state (sample-net n :declared t)
+  :rest (dev-read n off)
+  :rest-write ((dev-store n off v mask)))
+
+(defdevreg sample-net ctrl   #x00 :write ((link n)))
+(defdevreg sample-net status #x04 :fields ((up 0 1 :ro) (sent 1 1 :w1c))
+  :write ((when (= (devfield sample-net status sent) 0) (setf (dev-irq n) 0))))
+(defdevreg sample-net tx-pa  #x08)
+(defdevreg sample-net tx-len #x0C :write ((transmit n)))
+
+(define-device-access sample-net)
 
 (defun sample-net-reset (n)
   (declare (type sample-net n))
   (dev-reset n)
-  (when (/= (snet-sock n) +net-fail+)
-    (net-close (snet-sock n))
-    (setf (snet-sock n) +net-fail+))
-  (setf (snet-tx-frames n) 0)
-  nil)
-
-(defun sample-net-read (n off)
-  (declare (type sample-net n) (type u32 off))
-  (dev-read n off))
-
-(defun sample-net-write (n off v mask)
-  (declare (type sample-net n) (type u32 off v mask))
-  (case (logand off #xFFC)
-    (#.+reg-ctrl+
-     (dev-store n +reg-ctrl+ v mask)
-     (if (= (logand (dev-reg n +reg-ctrl+) 1) 1)
-         (progn
-           (when (= (snet-sock n) +net-fail+)
-             (setf (snet-sock n) (net-open +net-inet+ +net-dgram+ 0)))
-           (dev-set-bits n +reg-status+ 1))
-         (dev-clear-bits n +reg-status+ 1)))
-    (#.+reg-status+
-     (dev-w1c n +reg-status+ (logand v 2) mask)
-     (when (= (logand (dev-reg n +reg-status+) 2) 0)
-       (setf (dev-irq n) 0)))
-    (#.+reg-tx-len+
-     (dev-store n +reg-tx-len+ v mask)
-     (when (> (dev-reg n +reg-tx-len+) 0)
-       (let ((first-byte (dev-dma-read8 (dev-reg n +reg-tx-pa+))))
-         (declare (ignore first-byte))
-         (setf (snet-tx-frames n) (+ (snet-tx-frames n) 1))
-         (dev-set-bits n +reg-status+ 2)
-         (setf (dev-irq n) 1))))
-    (otherwise
-     (dev-store n off v mask)))
+  (sample-net-registers-reset n)
+  (when (/= (sample-net-sock n) +net-fail+)
+    (net-close (sample-net-sock n))
+    (setf (sample-net-sock n) +net-fail+))
+  (setf (sample-net-tx-frames n) 0)
   nil)

@@ -1,58 +1,52 @@
-;;;; sample.lisp - instructional storage controller: LBA/DMA command registers.
+;;;; sample.lisp - sample block controller: a command that moves a sector by DMA.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Demonstrates how to model a block storage controller under src/dev/storage/:
-;;;;   - Derive from DEV (:include dev) for LBA, sector-count, DMA, and status MMIO.
-;;;;   - Real disk/flash controllers compose with DEV.STORAGE.BLK (src/dev/storage/blk)
-;;;;     for raw/sparse images and write overlays, with zero host-specific I/O code.
+;;;; Shows a command register and a :w1c done bit. A real controller takes its image from dev.storage.blk.
 
 (in-package :dev.storage.sample)
 
-(defconstant +reg-cmd+ #x00)       ; 1: read sector to DMA_PA, 2: write sector from DMA_PA
-(defconstant +reg-status+ #x04)    ; bit 0: done (W1C)
-(defconstant +reg-lba+ #x08)
-(defconstant +reg-dma-pa+ #x0C)
 (defconstant +rf-bad-cmd+ 0)
 
-(defstruct (sample-storage (:include dev) (:conc-name sstor-))
-  (sectors 256 :type u32)
+(defstruct (sample-storage (:include dev))
+  (cmd 0 :type u32)
+  (status 0 :type u32)
+  (lba 0 :type u32)
+  (dma-pa 0 :type u32)
   (buf (make-array 512 :element-type 'u8 :initial-element 0) :type (simple-array u8 (512)))
   (io-count 0 :type u64))
+
+(defun transfer (s cmd)
+  "1 writes the sector to memory at DMA-PA, 2 reads it from there."
+  (declare (type sample-storage s) (type u32 cmd))
+  (let ((pa (sample-storage-dma-pa s)))
+    (declare (type u64 pa))
+    (cond ((= cmd 1)
+           (dotimes (i 512) (dev-dma-write8 (+ pa i) (aref (sample-storage-buf s) i))))
+          ((= cmd 2)
+           (dotimes (i 512) (setf (aref (sample-storage-buf s) i) (dev-dma-read8 (+ pa i)))))
+          ((/= cmd 0)
+           (dev-refuse s +rf-bad-cmd+ "sample-storage: unknown cmd " (hex cmd 8))))
+    (when (<= 1 cmd 2)
+      (set-devfield sample-storage status done 1)
+      (setf (sample-storage-io-count s) (+ (sample-storage-io-count s) 1)
+            (dev-irq s) 1)))
+  nil)
+
+(defdevice sample-storage :size #x1000 :lanes t :state (sample-storage s :declared t)
+  :rest (dev-read s off)
+  :rest-write ((dev-store s off v mask)))
+
+(defdevreg sample-storage cmd    #x00 :write ((transfer s written)))
+(defdevreg sample-storage status #x04 :fields ((done 0 1 :w1c))
+  :write ((when (= (sample-storage-status s) 0) (setf (dev-irq s) 0))))
+(defdevreg sample-storage lba    #x08)
+(defdevreg sample-storage dma-pa #x0C)
+
+(define-device-access sample-storage)
 
 (defun sample-storage-reset (s)
   (declare (type sample-storage s))
   (dev-reset s)
-  (setf (sstor-io-count s) 0)
-  nil)
-
-(defun sample-storage-read (s off)
-  (declare (type sample-storage s) (type u32 off))
-  (dev-read s off))
-
-(defun sample-storage-write (s off v mask)
-  (declare (type sample-storage s) (type u32 off v mask))
-  (case (logand off #xFFC)
-    (#.+reg-cmd+
-     (dev-store s +reg-cmd+ v mask)
-     (let ((cmd (logand v mask))
-           (pa (dev-reg s +reg-dma-pa+)))
-       (declare (type u32 cmd) (type u64 pa))
-       (cond ((= cmd 1)
-              (dotimes (i 512) (dev-dma-write8 (+ pa i) (aref (sstor-buf s) i)))
-              (setf (sstor-io-count s) (+ (sstor-io-count s) 1))
-              (dev-set-bits s +reg-status+ 1)
-              (setf (dev-irq s) 1))
-             ((= cmd 2)
-              (dotimes (i 512) (setf (aref (sstor-buf s) i) (dev-dma-read8 (+ pa i))))
-              (setf (sstor-io-count s) (+ (sstor-io-count s) 1))
-              (dev-set-bits s +reg-status+ 1)
-              (setf (dev-irq s) 1))
-             ((/= cmd 0)
-              (dev-refuse s +rf-bad-cmd+ "sample-storage: unknown cmd ~X" cmd)))))
-    (#.+reg-status+
-     (dev-w1c s +reg-status+ v mask)
-     (when (= (logand (dev-reg s +reg-status+) 1) 0)
-       (setf (dev-irq s) 0)))
-    (otherwise
-     (dev-store s off v mask)))
+  (sample-storage-registers-reset s)
+  (setf (sample-storage-io-count s) 0)
   nil)

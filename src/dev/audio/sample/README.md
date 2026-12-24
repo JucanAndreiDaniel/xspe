@@ -6,6 +6,7 @@ Instructional template showing how to model a reusable audio chip under `src/dev
 ## Modeling rules
 
 - **Layout & package:** Follow the 2-level convention in [src/dev/README.md](../../README.md) (`package.lisp` declaring `:dev.audio.sample`, `files.cmake` appending to `XSPE_LISP`).
-- **Declarative device state:** Derive from `:dev` (`(:include dev)`) in [src/dev/dev/dev.lisp](../../dev/dev.lisp) for the 32-bit register file, byte-lane merging, W1C status bits, IRQ lines, and one-shot `dev-refuse` diagnostics.
+- **Registers:** declared once, `defdevice` and a `defdevreg` line each ([src/core/devreg.lisp](../../../core/devreg.lisp)), and `define-device-access` makes the storage, reset, read and write. Shown here: `:fields` with a `:w1c` bit, a `:wo` data register that keeps its value, for a word that comes in two bytes, `:keep`, a reset value, `:rest` for the offsets with no register.
+- **Device state:** Derive from `:dev` (`(:include dev)`) in [src/dev/dev/dev.lisp](../../dev/dev.lisp) for IRQ lines and one-shot `dev-refuse` diagnostics.
 - **Abstract `core:audio` interface:** Use `defaudbank`, `aud-q15`, `aud-sat16`, `aud-evq`, and `aud-rs` from [src/core/audio/audio.lisp](../../../core/audio/audio.lisp) (see [docs/audio.md](../../../../docs/audio.md)) instead of referencing host mixers or audio backends (`sdl3`, `alsa`, `pulse`, `hostisa.*`).
 - **No `machine.cmake` or host specifics:** Machines in `src/sys/` wire the device onto their bus and choose the host audio backend at build time.
