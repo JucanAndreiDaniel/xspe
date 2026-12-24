@@ -1,6 +1,5 @@
 ;;;; bcm4318.lisp - a Broadcom BCM4318 wireless card behind an SD bus: its cores, with nobody in the air.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4131): a device's registers decoded by a case. Wanted: DEFDEVREG (src/core/devreg.lisp).
 ;;;;
 ;;;; The chip is a Sonics backplane with four cores of 4 KiB each from 18000000h, which the SD card's IO function 1 reaches:
 ;;;;   10000h on   the card's own registers; 1000Ah to 1000Ch choose the 32 KiB of the backplane that are seen (bits 15-31)
@@ -152,67 +151,75 @@
   (declare (type wlan w))
   (+ 4096 (ldb (byte 12 16) (wl-reg w 1 #x3F4))))
 
-(defun wl-mac-read (w off)
-  "the wireless core's word at OFF"
-  (declare (type wlan w) (type u32 off))
-  (cond ((= off #x164)
-         (let* ((at (wl-shm-at w)) (v (if (= at #xFFFFFFFF) 0 (aref (wl-shm w) at))))
-           (declare (type u32 at v))
-           (wl-shm-step w 25)
-           v))
-        ((= off #x604) (wl-reg w 1 #x18C))
-        ((= off #x3F8) (let ((v (aref (wl-phy w) (wl-radio-at w)))) (declare (type u32 v)) (logior (ash v -16) (wrap 32 (ash v 16)))))
-        ((= off #x3FC) (logior (logand (wl-reg w 1 #x3FC) #xFFFF) (wrap 32 (ash (aref (wl-phy w) (wl-phy-at w)) 16))))
-        (t (wl-reg w 1 off))))
+;;; ---- the registers -------------------------------------------------------------------------------
 
-(defun wl-mac-write (w off v mask)
-  "the lanes MASK of V to the wireless core's word at OFF"
-  (declare (type wlan w) (type u32 off v mask))
-  (cond ((= off #x164)
-         (let ((at (wl-shm-at w)))
-           (declare (type u32 at))
-           (unless (= at #xFFFFFFFF)
-             (setf (aref (wl-shm w) at) (logior (logandc2 (aref (wl-shm w) at) mask) (logand v mask))))
-           (wl-shm-step w 24)))
-        ((= off #x3E0) (setf (wl-reg w 1 off) (logior (logandc2 (wl-reg w 1 off) (logand mask #xFFFF0000)) (logand v mask #xFFFF0000))))
-        ((= off #x3F8)
-         (let* ((at (wl-radio-at w)) (m (logior (ash mask -16) (wrap 32 (ash mask 16)))) (x (logior (ash v -16) (wrap 32 (ash v 16)))))
-           (declare (type u32 at m x))
-           (unless (= at 4097) (setf (aref (wl-phy w) at) (logior (logandc2 (aref (wl-phy w) at) m) (logand x m))))))
-        ((= off #x3FC)
-         (setf (wl-reg w 1 off) (logior (logandc2 (wl-reg w 1 off) (logand mask #xFFFF)) (logand v mask #xFFFF)))
-         (when (/= (logand mask #xFFFF0000) 0) (setf (aref (wl-phy w) (wl-phy-at w)) (ash v -16))))
-        (t (let ((at (if (= off #x604) #x18C off)))
-             (declare (type u32 at))
-             (setf (wl-reg w 1 at) (logior (logandc2 (wl-reg w 1 at) mask) (logand v mask))))))
-  nil)
+(defmacro wl-halves (word) "WORD with its halves the other way round"
+  `(logior (ash ,word -16) (wrap 32 (ash ,word 16))))
+
+;; the four cores' words as the backplane lays them, 4 KiB a core from +WL-ENUM+; a word with nothing said of it keeps
+;; what is written
+(defdevice wl-core :size #x4000 :width 32 :lanes t :state (wlan w :declared t))
+(defdevreg wl-core chipcommon (#x0000 :count 1024 :stride 4) :place (aref (wl-regs w) i))
+;; the wireless core, the second: its words between the ones that do more
+(defdevreg wl-core mac-low (#x1000 :count 89 :stride 4) :place (aref (wl-regs w) (+ 1024 i)))
+;; 164h: the word of the stores that 160h chooses; for none it reads 0 and keeps nothing
+(defdevreg wl-core shm-data #x1164 :when (/= (wl-shm-at w) #xFFFFFFFF) :place (aref (wl-shm w) (wl-shm-at w))
+  :read-acts t :read (prog1 (aref (wl-shm w) (wl-shm-at w)) (wl-shm-step w 25))
+  :write ((wl-shm-step w 24)))
+(defdevreg wl-core shm-none #x1164 :access :ro :read-acts t :read (progn (wl-shm-step w 25) 0)
+  :write ((wl-shm-step w 24)))
+(defdevreg wl-core mac-mid (#x1168 :count 158 :stride 4) :place (aref (wl-regs w) (+ 1114 i)))
+;; 3E0h: the PHY's kind, the lower half the chip's own
+(defdevreg wl-core phy-version #x13E0 :access :ro :place (aref (wl-regs w) 1272)
+  :write ((setf (aref (wl-regs w) 1272) (logior (logandc2 old #xFFFF0000) (logand v #xFFFF0000)))))
+(defdevreg wl-core mac-3e4 (#x13E4 :count 5 :stride 4) :place (aref (wl-regs w) (+ 1273 i)))
+;; 3F8h: the chosen radio register, its halves the other way round; register 1 says which radio and stays
+(defdevreg wl-core radio-data #x13F8 :keep 0
+  :read (wl-halves (aref (wl-phy w) (wl-radio-at w)))
+  :write ((unless (= (wl-radio-at w) 4097)
+            (setf (aref (wl-phy w) (wl-radio-at w))
+                  (logior (logandc2 (aref (wl-phy w) (wl-radio-at w)) (wl-halves mask)) (wl-halves written))))))
+;; 3FCh: the low half chooses the PHY's register, the high half, where written, is it
+(defdevreg wl-core phy-port #x13FC :place (aref (wl-regs w) 1279) :keep #xFFFF
+  :read (logior (logand (wl-reg w 1 #x3FC) #xFFFF) (wrap 32 (ash (aref (wl-phy w) (wl-phy-at w)) 16)))
+  :write ((when (/= (logand mask #xFFFF0000) 0) (setf (aref (wl-phy w) (wl-phy-at w)) (ash written -16)))))
+(defdevreg wl-core mac-high (#x1400 :count 129 :stride 4) :place (aref (wl-regs w) (+ 1280 i)))
+(defdevreg wl-core chipaccess #x1604 :place (aref (wl-regs w) 1123))   ; 604h: the halves of 18Ch
+(defdevreg wl-core mac-top (#x1608 :count 638 :stride 4) :place (aref (wl-regs w) (+ 1410 i)))
+(defdevreg wl-core pci (#x2000 :count 1024 :stride 4) :place (aref (wl-regs w) (+ 2048 i)))
+(defdevreg wl-core pcmcia (#x3000 :count 1024 :stride 4) :place (aref (wl-regs w) (+ 3072 i)))
+(define-device-access wl-core :read wl-core-read :write wl-core-write)
+
+(defun wl-window-chosen (w)
+  "the card's registers 0Ah to 0Ch choose the 32 KiB of the backplane that are seen"
+  (declare (type wlan w))
+  (setf (wl-window w) (logior (ash (logand (aref (wl-card w) #x0A) #x80) 8) (ash (aref (wl-card w) #x0B) 16)
+                              (ash (aref (wl-card w) #x0C) 24))))
+
+;; the card's own registers
+(defdevice wl-card :size #x100 :width 8 :state (wlan w :declared t))
+(defdevreg wl-card low (0 :count 10) :place (aref (wl-card w) i))
+(defdevreg wl-card window (#x0A :count 3) :place (aref (wl-card w) (+ 10 i))
+  :write ((wl-window-chosen w)))
+(defdevreg wl-card high (#x0D :count 243) :place (aref (wl-card w) (+ 13 i)))
+(define-device-access wl-card :read wl-card-read :write wl-card-write)
 
 (defun wl-read (w addr)
   "the backplane's word at ADDR"
   (declare (type wlan w) (type u32 addr))
-  (let ((core (ash (wrap 32 (- addr +wl-enum+)) -12)) (off (logand addr #xFFC)))
-    (declare (type u32 core off))
-    (cond ((>= core +wl-cores+) 0)
-          ((= core 1) (wl-mac-read w off))
-          (t (wl-reg w core off)))))
+  (let ((at (wrap 32 (- addr +wl-enum+))))
+    (declare (type u32 at))
+    (if (< at (* 4096 +wl-cores+)) (wl-core-read w (logand at #x3FFC)) 0)))
 
 (defun wl-write (w addr v mask)
   (declare (type wlan w) (type u32 addr v mask))
-  (let ((core (ash (wrap 32 (- addr +wl-enum+)) -12)) (off (logand addr #xFFC)))
-    (declare (type u32 core off))
-    (cond ((or (>= core +wl-cores+) (>= off #xFF8)) nil)
-          ((= core 1) (wl-mac-write w off v mask))
-          (t (setf (wl-reg w core off) (logior (logandc2 (wl-reg w core off) mask) (logand v mask))))))
-  nil)
-
-(defun wl-card-write (w addr v)
-  (declare (type wlan w) (type u32 addr) (type u8 v))
-  (let ((r (logand addr #xFF)))
-    (declare (type u32 r))
-    (setf (aref (wl-card w) r) v)
-    (when (and (>= r #x0A) (<= r #x0C))
-      (setf (wl-window w) (logior (ash (logand (aref (wl-card w) #x0A) #x80) 8) (ash (aref (wl-card w) #x0B) 16)
-                                  (ash (aref (wl-card w) #x0C) 24)))))
+  (let ((at (wrap 32 (- addr +wl-enum+))))
+    (declare (type u32 at))
+    (let ((off (logand at #x3FFC)))
+      (declare (type u32 off))
+      ;; a core's last two words say who it is: nobody writes them
+      (unless (or (>= at (* 4096 +wl-cores+)) (>= (logand addr #xFFC) #xFF8))
+        (wl-core-write w off v mask))))
   nil)
 
 (defun wlan-io (w fn addr ea n rising write)
@@ -224,8 +231,8 @@
           do (let* ((a (if (= rising 1) (+ addr i) addr)) (sb (logior (wl-window w) (logand a #x7FFF))) (sh (* 8 (logand a 3)))
                     (len (if (>= a #x10000) 1 (min (- n i) (- 4 (logand a 3))))) (v 0))
                (declare (type u32 a sb sh len v))
-               (cond ((and (>= a #x10000) (= write 1)) (wl-card-write w a (mem-read 8 (+ ea i))))
-                     ((>= a #x10000) (mem-write 8 (+ ea i) (aref (wl-card w) (logand a #xFF))))
+               (cond ((and (>= a #x10000) (= write 1)) (wl-card-write w (logand a #xFF) (mem-read 8 (+ ea i))))
+                     ((>= a #x10000) (mem-write 8 (+ ea i) (wl-card-read w (logand a #xFF))))
                      ((= write 1)
                       (dotimes (k len) (setq v (logior v (ash (mem-read 8 (+ ea i k)) (+ sh (* 8 k))))))
                       (wl-write w (logandc2 sb 3) v (wrap 32 (ash (- (ash 1 (* 8 len)) 1) sh))))
