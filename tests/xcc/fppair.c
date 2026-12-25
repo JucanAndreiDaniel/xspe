@@ -130,7 +130,49 @@ pair_ieee_edge(double x0, double y0, double x1, double y1, double m, double mag)
 	       (d2u(b[1].vx) * 1099511628211ull) ^ d2u(b[1].vy);
 }
 
-const int ncheck = 5;
+__attribute__((noinline))
+uint64_t
+pair_switch_fallthrough(struct body *b, int sel, int idx)
+{
+	double x = b[0].x;
+	double y = b[0].y;
+	double out[2] = {0.0, 0.0};
+
+	/* Dense 6-case switch lowers to a jump table (#x35 jr). Case 1 falls through
+	 * from case 0 where (x, y) is a packed pair, while case 1 entered directly via
+	 * the jump table must not inherit stale high-lane state in x's XMM register. */
+	switch (sel) {
+	case 0:
+		x = b[1].x;
+		y = b[1].y;
+		/* fall through */
+	case 1:
+		out[0] = x - b[2].x;
+		out[1] = y - b[2].y;
+		break;
+	case 2:
+		x = b[idx].x;
+		y = b[idx].y;
+		out[0] = x + b[3].x;
+		out[1] = y + b[3].y;
+		break;
+	case 3:
+		out[0] = x * 2.0;
+		out[1] = y * 3.0;
+		break;
+	case 4:
+		out[0] = b[1].vx + x;
+		out[1] = b[1].vy + y;
+		break;
+	default:
+		out[0] = x - y;
+		out[1] = y - x;
+		break;
+	}
+	return (d2u(out[0]) * 1315423911ull) ^ d2u(out[1]);
+}
+
+const int ncheck = 7;
 
 uint64_t
 check(int k)
@@ -148,6 +190,12 @@ check(int k)
 	case 4:
 		return pair_ieee_edge(u2d(0x7FF8000000000123ull), -1.0,
 		                      u2d(0x7FF8000000000456ull), 2.0, 1.0, 1.0);
+	case 5:
+		return pair_switch_fallthrough(g_b, 0, 2) ^
+		       (pair_switch_fallthrough(g_b, 1, 2) * 3ull);
+	case 6:
+		return pair_switch_fallthrough(g_b, 2, 3) ^
+		       (pair_switch_fallthrough(g_b, 3, 1) * 5ull);
 	}
 	return 0;
 }
