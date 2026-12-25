@@ -624,7 +624,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$" AND XSPE_HOST STREQU
         list(APPEND rec_a64_a64_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     xspe_rec_auto_regmap(rec_a64_a64_lisp "${rec_auto_gen}" a64 a64)
-    foreach(f hosts emit emita64 vec space gen gena64 block lcode guest a64)
+    foreach(f hosts emit emitcore emita64 vec space gen gena64 block lcode guest a64)
         list(APPEND rec_a64_a64_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     add_test(NAME rec_a64_a64
@@ -920,7 +920,7 @@ xspe_rec_auto_regmap(rec_a64emit_regmap "${rec_auto_gen}" ppc a64)
 xspe_eval_test(rec_a64emit ${XSPE_CORE} ${XSPE_PPC} ${XSPE_A64_EL0} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
     ${isel_ppu_start} ${XSPE_ISEL_PPCX86} ${XSPE_ISEL_A64} ${XSPE_ISEL_PPCA64}
     ${rec_core}/package.lisp ${rec_core}/regmap.lisp
-    ${rec_a64emit_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp
+    ${rec_a64emit_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_core}/emitcore.lisp
     ${rec_core}/emita64.lisp ${rec_core}/vec.lisp ${rec_core}/space.lisp
     ${rec_core}/gen.lisp ${rec_core}/gena64.lisp ${rec_t}/a64emit.lisp)
 set_tests_properties(rec_a64emit PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
@@ -930,7 +930,7 @@ set(rec_a64lseemit_regmap)
 xspe_rec_auto_regmap(rec_a64lseemit_regmap "${rec_auto_gen}" cbc a64)
 xspe_eval_test(rec_a64lseemit ${XSPE_CORE} ${XSPE_CBC} ${XSPE_A64_A78C} ${XSPE_ISEL_CORE} ${XSPE_ISEL_A64}
     ${rec_core}/package.lisp ${rec_core}/regmap.lisp
-    ${rec_a64lseemit_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp
+    ${rec_a64lseemit_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_core}/emitcore.lisp
     ${rec_core}/emita64.lisp ${rec_core}/vec.lisp ${rec_core}/space.lisp
     ${rec_core}/gen.lisp ${rec_core}/gena64.lisp ${rec_t}/a64lseemit.lisp)
 # A64 host FP mode switching (FPCR), chain-entry offset (+12 bytes), and :v128 trap check encoding
@@ -938,7 +938,7 @@ set(rec_fpmode_a64_regmap)
 xspe_rec_auto_regmap(rec_fpmode_a64_regmap "${rec_auto_gen}" spu a64)
 xspe_eval_test(rec_fpmode_a64 ${XSPE_CORE} ${XSPE_SPU} ${XSPE_A64_EL0} ${XSPE_ISEL_CORE} ${XSPE_ISEL_A64}
     ${rec_core}/package.lisp ${rec_core}/regmap.lisp
-    ${rec_fpmode_a64_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp
+    ${rec_fpmode_a64_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_core}/emitcore.lisp
     ${rec_core}/emita64.lisp ${rec_core}/vec.lisp ${rec_core}/space.lisp
     ${rec_core}/gen.lisp ${rec_core}/gena64.lisp ${rec_core}/guest.lisp ${rec_t}/fpmodea64.lisp)
 # AArch64 NEON JIT loop-idiom fast-path (emitidiom.lisp + emita64idiom.lisp) executed bit-exact on isa.a64
@@ -946,7 +946,7 @@ set(rec_a64idiom_regmap)
 xspe_rec_auto_regmap(rec_a64idiom_regmap "${rec_auto_gen}" cbc a64)
 xspe_eval_test(rec_a64_idiom ${XSPE_CORE} ${XSPE_CBC} ${XSPE_A64_EL0} ${XSPE_ISEL_CORE} ${XSPE_ISEL_A64}
     ${rec_core}/package.lisp ${rec_core}/regmap.lisp
-    ${rec_a64idiom_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp
+    ${rec_a64idiom_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_core}/emitcore.lisp
     ${rec_core}/emita64.lisp ${rec_core}/vec.lisp ${rec_core}/space.lisp
     ${rec_core}/idiom.lisp ${rec_core}/emita64idiom.lisp ${rec_core}/emitidiom.lisp
     ${rec_t}/a64idiom.lisp)
@@ -957,19 +957,19 @@ set(rec_rv64emit_regmap)
 xspe_rec_auto_regmap(rec_rv64emit_regmap "${rec_auto_gen}" cbc rv64)
 xspe_eval_test(rec_rv64emit ${XSPE_CORE} ${XSPE_CBC} ${rec_rv64emit_isa} ${XSPE_ISEL_CORE} ${XSPE_ISEL_RV64}
     ${rec_core}/package.lisp ${rec_core}/regmap.lisp
-    ${rec_rv64emit_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp
+    ${rec_rv64emit_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_core}/emitcore.lisp
     ${rec_core}/emitrv64.lisp ${rec_core}/gen.lisp ${rec_core}/genrv64.lisp ${rec_t}/rv64emit.lisp)
 # RV64 direct block-to-block linking, cell repatch, and table probe executed bit-exact on isa.rv64
 xspe_eval_test(rec_rv64_link ${XSPE_CORE} ${XSPE_CBC} ${rec_rv64emit_isa} ${XSPE_ISEL_CORE} ${XSPE_ISEL_RV64}
     ${rec_core}/package.lisp ${rec_core}/regmap.lisp
-    ${rec_rv64emit_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp
+    ${rec_rv64emit_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_core}/emitcore.lisp
     ${rec_core}/emitrv64.lisp ${rec_core}/gen.lisp ${rec_core}/genrv64.lisp ${rec_t}/rv64link.lisp)
 # RV64 :word-64 loop-idiom kernels (tools/cbcaot/idiom.lisp) executed bit-exact through isa.rv64's interpreter
 xspe_eval_test(rec_rv64_idiom ${XSPE_CORE} ${XSPE_CBC} ${rec_rv64emit_isa} ${XSPE_ISEL_CORE} ${XSPE_ISEL_RV64}
     ${PROJECT_SOURCE_DIR}/src/lib/package.lisp ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp
     ${PROJECT_SOURCE_DIR}/src/run/package.lisp ${PROJECT_SOURCE_DIR}/src/run/hosts.lisp
     ${rec_core}/package.lisp ${rec_core}/regmap.lisp
-    ${rec_rv64emit_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp
+    ${rec_rv64emit_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_core}/emitcore.lisp
     ${rec_core}/emitrv64.lisp ${rec_core}/gen.lisp ${rec_core}/genrv64.lisp
     ${rec_core}/elfout.lisp ${rec_core}/aot.lisp
     ${PROJECT_SOURCE_DIR}/tools/cbcaot/idiom.lisp ${rec_t}/rv64idiom.lisp)
@@ -979,7 +979,7 @@ xspe_eval_test(rec_rv64_float ${XSPE_CORE} ${XSPE_CBC} ${rec_rv64emit_isa} ${XSP
     ${PROJECT_SOURCE_DIR}/src/lib/package.lisp ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp
     ${PROJECT_SOURCE_DIR}/src/run/package.lisp ${PROJECT_SOURCE_DIR}/src/run/hosts.lisp
     ${rec_core}/package.lisp ${rec_core}/regmap.lisp
-    ${rec_rv64emit_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp
+    ${rec_rv64emit_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_core}/emitcore.lisp
     ${rec_core}/emitrv64.lisp ${rec_core}/gen.lisp ${rec_core}/genrv64.lisp
     ${rec_core}/elfout.lisp ${rec_core}/aot.lisp
     ${PROJECT_SOURCE_DIR}/tools/cbcaot/fpreg.lisp ${rec_t}/rv64float.lisp)
@@ -990,13 +990,13 @@ set(rec_ppcemit_regmap)
 xspe_rec_auto_regmap(rec_ppcemit_regmap "${rec_auto_gen}" cbc ppc)
 xspe_eval_test(rec_ppcemit ${XSPE_CORE} ${XSPE_CBC} ${rec_ppcemit_isa} ${XSPE_ISEL_CORE} ${XSPE_ISEL_PPC}
     ${rec_core}/package.lisp ${rec_core}/regmap.lisp
-    ${rec_ppcemit_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp
+    ${rec_ppcemit_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_core}/emitcore.lisp
     ${rec_core}/emitppc.lisp ${rec_core}/vec.lisp ${rec_core}/space.lisp
     ${rec_core}/gen.lisp ${rec_core}/genppc.lisp ${rec_t}/ppcemit.lisp)
 # the same under ELFv2: a build with the switch ppc-elfv2 (ppcelfv2.lisp)
 xspe_eval_test(rec_ppcemit_elfv2 ${XSPE_CORE} ${rec_t}/ppcelfv2.lisp ${XSPE_CBC} ${rec_ppcemit_isa} ${XSPE_ISEL_CORE} ${XSPE_ISEL_PPC}
     ${rec_core}/package.lisp ${rec_core}/regmap.lisp
-    ${rec_ppcemit_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp
+    ${rec_ppcemit_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_core}/emitcore.lisp
     ${rec_core}/emitppc.lisp ${rec_core}/vec.lisp ${rec_core}/space.lisp
     ${rec_core}/gen.lisp ${rec_core}/genppc.lisp ${rec_t}/ppcemit.lisp)
 # src/rec/ppc.lisp syntactic predicates (ppu-hook-p, ppu-writes-msr-p, ppu-ends-block-p) against

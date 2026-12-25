@@ -25,41 +25,12 @@
 
 ;;; ---- the encoder ------------------------------------------------------------------------------------
 
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun rv64-enc-insn (name)
-    (find-insn 'isa.rv64::rv64 (intern (symbol-name name) :isa.rv64))))
-
-(defmacro rv64w (name &rest fields)
-  "the 32-bit word of RV64 instruction NAME (src/isa/rv64) with FIELDS (:field value ...) filled"
-  (let* ((i (rv64-enc-insn name)) (parts nil))
-    (loop for (k v) on fields by #'cddr
-          do (let ((f (find (symbol-name k) (insn-fields i) :key (lambda (f) (symbol-name (first f))) :test #'string=)))
-               (unless f
-                 (error "rv64w: ~S has no field ~S (its fields: ~S)" name k (mapcar #'first (insn-fields i))))
-               (push `(ash (logand ,v ,(1- (ash 1 (third f)))) ,(second f)) parts)))
-    `(logior ,(insn-match i) ,@(nreverse parts))))
-
-(defun rec-rv64 (w)
-  "append the 32-bit RISC-V instruction word W, little-endian"
-  (declare (type u64 w))
-  (dotimes (k 4) (setf (aref *rec-code* (+ *rec-pos* k)) (ldb (byte 8 (* 8 k)) w)))
-  (setq *rec-pos* (+ *rec-pos* 4))
-  nil)
+(define-rec-word-encoder isa.rv64::rv64 rv64-enc-insn rv64w rec-rv64
+  :nop-word (rv64w addi :rd 0 :rs1 0 :imm12 0))
 
 ;; calling-convention registers and frame geometry derived from DEFABI (src/core/abi.lisp)
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun rv64-abi () (abi-of-host :rv64))
-  (defun rv64-frame () (abi-frame-layout (rv64-abi) :extra-slots 1))
-  (defun rv64-call-frame () (abi-call-frame-layout (rv64-abi) 5)))
-
-(defmacro rv64-abi-val (kind &optional arg)
-  (ecase kind
-    (:reg      (abi-reg-number (rv64-abi) (abi (rv64-abi) arg)))
-    (:reserved (abi-reg-number (rv64-abi) (abi-reserved (rv64-abi) arg)))
-    (:arg      (nth arg (abi-arg-numbers (rv64-abi))))
-    (:result   (nth arg (abi-result-numbers (rv64-abi))))
-    (:frame    (getf (rv64-frame) arg))
-    (:cframe   (getf (rv64-call-frame) arg))))
+(define-rec-abi-layout :rv64 rv64-abi rv64-frame rv64-call-frame rv64-abi-val rec-rv64-chain-entry-off
+  :extra-slots 1 :call-args 5 :chain-fixed-words 3)
 
 (defconstant +rv64-zr+   (rv64-abi-val :reserved :zero) "zero register (DEFABI :reserved :zero)")
 (defconstant +rv64-ra+   (rv64-abi-val :reg :link) "link register (DEFABI :link)")
@@ -279,46 +250,19 @@
   (rec-rv64 (rv64w addi :rd +rv64-sp+ :rs1 +rv64-sp+ :imm12 +rv64-frame-size+))
   nil)
 
-(defun rec-emit-epilogue ()
-  (when (= *rec-chain* 1)
-    (rec-rv64 (rv64w ld :rd +rv64-ip0+ :rs1 +rv64-sp+ :imm12 +rv64-chain-slot+))
-    (rec-rv64 (rv64w lwu :rd +rv64-ip1+ :rs1 +rv64-ip0+ :imm12 0))
-    (rec-rv64 (rv64w addw :rd +rv64-ret0+ :rs1 +rv64-ret0+ :rs2 +rv64-ip1+)))
-  (rec-emit-pops)
-  (rec-rv64 (rv64w jalr :rd +rv64-zr+ :rs1 +rv64-ra+ :imm12 0))
-  nil)
-
-(defmacro rec-rv64-chain-entry-off ()
-  "exact byte offset from a chained RV64 block's C entry to its post-prologue chain entry"
-  (let* ((abi (rv64-abi))
-         (args (abi-arg-numbers abi))
-         (nwords (+ 3 (length (getf (rv64-frame) :save-regs))))
-         (ctx (first (regmap-numbers :context)))
-         (mem (first (regmap-numbers-opt :membase))))
-    (+ (* 4 nwords)
-       (if (eql ctx (first args)) 0 4)
-       (if (or (null mem) (eql mem (second args))) 0 4))))
-
-(defun rec-emit-prologue ()
-  "-> the entry offset. Exit epilogue is placed at offset 0 so early exits jump to *rec-exit*."
-  (setq *rec-npool* 0 *rec-nfix* 0)
-  (when (= *rec-aot-internal* 1)
-    (let ((entry (rec-prologue-begin)))
-      (declare (type u32 entry))
-      (setq *rec-aot-inner* entry *rec-dirty* (1- (ash 1 (+ *rec-nalias* *rec-aot-extra-n*))))
-      (return-from rec-emit-prologue entry)))
-  (let ((entry (rec-prologue-begin)))
-    (declare (type u32 entry))
-    (rec-rv64 (rv64w addi :rd +rv64-sp+ :rs1 +rv64-sp+ :imm12 (ldb (byte 12 0) (- +rv64-frame-size+))))
-    (rec-rv64 (rv64-store sd +rv64-ra+ +rv64-sp+ +rv64-lr-off+))
-    (rec-rv64-emit-callee-saves t)
-    (when (= *rec-chain* 1)
-      (rec-rv64 (rv64-store sd +rv64-a2+ +rv64-sp+ +rv64-chain-slot+)))
-    (rec-mov (rec-reg :context) +rv64-a0+)
-    (rec-mov (rec-reg :membase) +rv64-a1+)
-    (when (= *rec-aot* 1)
-      (setq *rec-aot-save-k* (- *rec-pos* entry)))
-    (rec-prologue-finish entry)))
+(define-rec-fixed-frame
+  :a0 +rv64-a0+ :a1 +rv64-a1+
+  :chain-epilogue (progn
+                    (rec-rv64 (rv64w ld :rd +rv64-ip0+ :rs1 +rv64-sp+ :imm12 +rv64-chain-slot+))
+                    (rec-rv64 (rv64w lwu :rd +rv64-ip1+ :rs1 +rv64-ip0+ :imm12 0))
+                    (rec-rv64 (rv64w addw :rd +rv64-ret0+ :rs1 +rv64-ret0+ :rs2 +rv64-ip1+)))
+  :ret-insn (rec-rv64 (rv64w jalr :rd +rv64-zr+ :rs1 +rv64-ra+ :imm12 0))
+  :save-frame (progn
+                (rec-rv64 (rv64w addi :rd +rv64-sp+ :rs1 +rv64-sp+ :imm12 (ldb (byte 12 0) (- +rv64-frame-size+))))
+                (rec-rv64 (rv64-store sd +rv64-ra+ +rv64-sp+ +rv64-lr-off+))
+                (rec-rv64-emit-callee-saves t)
+                (when (= *rec-chain* 1)
+                  (rec-rv64 (rv64-store sd +rv64-a2+ +rv64-sp+ +rv64-chain-slot+)))))
 
 (defun rec-rv64-imm64-fixed (r v)
   "materialize any 64-bit value V into register R in exactly 8 words (32 bytes) so rec-cell-repatch-at
@@ -343,15 +287,7 @@
     (rec-rv64 (rv64w addi :rd r :rs1 r :imm12 (ldb (byte 12 0) c0))))
   nil)
 
-(defun rec-cell-repatch-at (imm-pos cell)
-  "rewrite the 8-word fixed imm64 sequence ending at IMM-POS in *rec-code* to CELL's host address"
-  (declare (type u32 imm-pos cell))
-  (let ((saved *rec-pos*))
-    (declare (type u32 saved))
-    (setq *rec-pos* (- imm-pos 32))
-    (rec-rv64-imm64-fixed 28 (host-code-link-at cell))
-    (setq *rec-pos* saved))
-  nil)
+(define-rec-cell-repatch 32 28 rec-rv64-imm64-fixed)
 
 (defun rec-rv64-record-add (base off v sub)
   "add V (or subtract when SUB is 1) to the u32 chain record field at [BASE + OFF] (clobbers ip0/ip1)"
@@ -367,12 +303,6 @@
   (rec-rv64 (rv64-store sw +rv64-ip0+ base off))
   nil)
 
-(defun rec-emit-chain-add-native (delta)
-  "credit DELTA native instructions to the chain record on an early exit"
-  (declare (type u32 delta))
-  (rec-rv64 (rv64w ld :rd 7 :rs1 +rv64-sp+ :imm12 +rv64-chain-slot+))
-  (rec-rv64-record-add 7 16 delta 0))
-
 (defmacro rv64-link-epoch-page (off)
   `(progn
      (rec-rv64 (rv64w lbu :rd 31 :rs1 28 :imm12 ,off))
@@ -382,73 +312,47 @@
      (rec-rv64 (rv64-branch bltu +rv64-ip1+ 31 0))
      *rec-pos*))
 
-(defun rec-probe-stub-write-at (tags entries lens hooks base shift bits)
-  "RV64 table probe stub in *rec-code* from 0 -> its length: keeps t2 (x7, chain record) and t3 (x28, cell),
-   returns target block entry host address in t0 (+rv64-ip0+) or 0 on miss, with RVWMO fence r, rw after tag load"
-  (declare (type u64 tags entries lens hooks base) (type u8 shift bits))
-  (setq *rec-pos* 0)
-  (let ((loop 0) (found 0) (empty 0) (hooked 0) (unfit 0))
-    (declare (type u32 loop found empty hooked unfit))
-    ;; t4 (x29): key = guest pc; a1 (x11): home slot
-    (rec-rv64-ctx (if (= *rec-pc-bytes* 8) 8 4) 1 29 (rec-pc-off))
-    (if (= shift 0)
-        (rec-mov 11 29)
-        (rec-rv64 (rv64w srli :rd 11 :rs1 29 :shamtd shift)))
-    (rec-mov-imm 30 #x9E3779B97F4A7C15)
-    (rec-rv64 (rv64w mul :rd 11 :rs1 11 :rs2 30))
-    (rec-rv64 (rv64w srli :rd 11 :rs1 11 :shamtd (- 64 bits)))
-    ;; t4: tag = key + 1; t5 (x30): tags base
-    (rec-rv64 (rv64w addi :rd 29 :rs1 29 :imm12 1))
-    (rec-mov-imm 30 tags)
-    (setq loop *rec-pos*)
-    (rec-rv64 (rv64w slli :rd 31 :rs1 11 :shamtd 3))
-    (rec-rv64 (rv64w add :rd 31 :rs1 30 :rs2 31))
-    (rec-rv64 (rv64w ld :rd +rv64-ip1+ :rs1 31 :imm12 0))
-    ;; acquire ordering for RVWMO against host_rec_tag_set release store
-    (rec-rv64 (rv64w fence :fm 0 :pred #b0010 :succ #b0011 :rs1 0 :rd 0))
-    (rec-rv64 (rv64-branch beq +rv64-ip1+ 29 0))
-    (setq found *rec-pos*)
-    (rec-rv64 (rv64-branch beq +rv64-ip1+ +rv64-zr+ 0))
-    (setq empty *rec-pos*)
-    (rec-rv64 (rv64w addi :rd 11 :rs1 11 :imm12 1))
-    (rec-mov-imm 31 (- (ash 1 bits) 1))
-    (rec-rv64 (rv64w and :rd 11 :rs1 11 :rs2 31))
-    (rec-emit-jmp loop)
-    (rec-patch-rel32 found)
-    ;; no hook; 0 < len <= left (unsigned: len - 1 < left)
-    (rec-mov-imm 30 hooks)
-    (rec-rv64 (rv64w add :rd 31 :rs1 30 :rs2 11))
-    (rec-rv64 (rv64w lbu :rd +rv64-ip1+ :rs1 31 :imm12 0))
-    (rec-rv64 (rv64-branch bne +rv64-ip1+ +rv64-zr+ 0))
-    (setq hooked *rec-pos*)
-    (rec-mov-imm 30 lens)
-    (rec-rv64 (rv64w add :rd 31 :rs1 30 :rs2 11))
-    (rec-rv64 (rv64w lbu :rd +rv64-ip1+ :rs1 31 :imm12 0))
-    (rec-rv64 (rv64w addiw :rd +rv64-ip1+ :rs1 +rv64-ip1+ :imm12 (ldb (byte 12 0) -1)))
-    (rec-rv64 (rv64w lwu :rd 30 :rs1 7 :imm12 4))
-    ;; zero-extend 32-bit len-1 in ip1 before unsigned compare with left
-    (rec-rv64 (rv64w slli :rd +rv64-ip1+ :rs1 +rv64-ip1+ :shamtd 32))
-    (rec-rv64 (rv64w srli :rd +rv64-ip1+ :rs1 +rv64-ip1+ :shamtd 32))
-    (rec-rv64 (rv64-branch bgeu +rv64-ip1+ 30 0))
-    (setq unfit *rec-pos*)
-    ;; t0: base + entries[a1], increment chain->probed at [t2 + 36]
-    (rec-mov-imm 30 entries)
-    (rec-rv64 (rv64w slli :rd 31 :rs1 11 :shamtd 2))
-    (rec-rv64 (rv64w add :rd 31 :rs1 30 :rs2 31))
-    (rec-rv64 (rv64w lwu :rd +rv64-ip0+ :rs1 31 :imm12 0))
-    (rec-mov-imm 30 base)
-    (rec-rv64 (rv64w add :rd +rv64-ip0+ :rs1 30 :rs2 +rv64-ip0+))
-    (rec-rv64 (rv64w lwu :rd 30 :rs1 7 :imm12 36))
-    (rec-rv64 (rv64w addiw :rd 30 :rs1 30 :imm12 1))
-    (rec-rv64 (rv64-store sw 30 7 36))
-    (rec-rv64 (rv64w jalr :rd +rv64-zr+ :rs1 +rv64-ra+ :imm12 0))
-    ;; miss: t0 = 0
-    (rec-patch-rel32 empty)
-    (rec-patch-rel32 hooked)
-    (rec-patch-rel32 unfit)
-    (rec-mov +rv64-ip0+ +rv64-zr+)
-    (rec-rv64 (rv64w jalr :rd +rv64-zr+ :rs1 +rv64-ra+ :imm12 0)))
-  *rec-pos*)
+(define-rec-probe-stub
+  :ctx rec-rv64-ctx :key 29 :tbl 30
+  :shr-key (if (= shift 0)
+               (rec-mov 11 29)
+               (rec-rv64 (rv64w srli :rd 11 :rs1 29 :shamtd shift)))
+  :mul (rec-rv64 (rv64w mul :rd 11 :rs1 11 :rs2 30))
+  :shr-slot (rec-rv64 (rv64w srli :rd 11 :rs1 11 :shamtd (- 64 bits)))
+  :add1-key (rec-rv64 (rv64w addi :rd 29 :rs1 29 :imm12 1))
+  :load-tag-acq (progn
+                  (rec-rv64 (rv64w slli :rd 31 :rs1 11 :shamtd 3))
+                  (rec-rv64 (rv64w add :rd 31 :rs1 30 :rs2 31))
+                  (rec-rv64 (rv64w ld :rd +rv64-ip1+ :rs1 31 :imm12 0))
+                  (rec-rv64 (rv64w fence :fm 0 :pred #b0010 :succ #b0011 :rs1 0 :rd 0)))
+  :beq-tag (progn (rec-rv64 (rv64-branch beq +rv64-ip1+ 29 0)) *rec-pos*)
+  :bez-tag (progn (rec-rv64 (rv64-branch beq +rv64-ip1+ +rv64-zr+ 0)) *rec-pos*)
+  :next-slot (progn
+               (rec-rv64 (rv64w addi :rd 11 :rs1 11 :imm12 1))
+               (rec-mov-imm 31 (- (ash 1 bits) 1))
+               (rec-rv64 (rv64w and :rd 11 :rs1 11 :rs2 31)))
+  :jmp (rec-emit-jmp loop)
+  :load-u8 (progn (rec-rv64 (rv64w add :rd 31 :rs1 30 :rs2 11))
+                  (rec-rv64 (rv64w lbu :rd +rv64-ip1+ :rs1 31 :imm12 0)))
+  :bnz-u8 (progn (rec-rv64 (rv64-branch bne +rv64-ip1+ +rv64-zr+ 0)) *rec-pos*)
+  :sub1-u32 (rec-rv64 (rv64w addiw :rd +rv64-ip1+ :rs1 +rv64-ip1+ :imm12 (ldb (byte 12 0) -1)))
+  :load-left (rec-rv64 (rv64w lwu :rd 30 :rs1 7 :imm12 4))
+  :bgeu-u32 (progn
+              (rec-rv64 (rv64w slli :rd +rv64-ip1+ :rs1 +rv64-ip1+ :shamtd 32))
+              (rec-rv64 (rv64w srli :rd +rv64-ip1+ :rs1 +rv64-ip1+ :shamtd 32))
+              (rec-rv64 (rv64-branch bgeu +rv64-ip1+ 30 0))
+              *rec-pos*)
+  :load-entry (progn
+                (rec-rv64 (rv64w slli :rd 31 :rs1 11 :shamtd 2))
+                (rec-rv64 (rv64w add :rd 31 :rs1 30 :rs2 31))
+                (rec-rv64 (rv64w lwu :rd +rv64-ip0+ :rs1 31 :imm12 0)))
+  :add-base (rec-rv64 (rv64w add :rd +rv64-ip0+ :rs1 30 :rs2 +rv64-ip0+))
+  :inc-probed (progn
+                (rec-rv64 (rv64w lwu :rd 30 :rs1 7 :imm12 36))
+                (rec-rv64 (rv64w addiw :rd 30 :rs1 30 :imm12 1))
+                (rec-rv64 (rv64-store sw 30 7 36)))
+  :zero-ret (rec-mov +rv64-ip0+ +rv64-zr+)
+  :ret-insn (rec-rv64 (rv64w jalr :rd +rv64-zr+ :rs1 +rv64-ra+ :imm12 0)))
 
 (define-rec-link-helpers :write-from-at t)
 
@@ -520,19 +424,17 @@
 (define-rec-scalar-host)
 (define-rec-block-exit 10 rv64-skip)
 
-(defun rec-seed-check (off mask expect)
-  "test masked field at [context + OFF] equals EXPECT, else branch to interpreter -> patch pos"
-  (declare (type u32 off mask expect))
-  (rec-flush-dirty)
-  (rec-fp-restore-chain)
-  (rec-rv64-ctx 4 1 +rv64-ip1+ off)
-  (rec-mov-imm +rv64-ip0+ mask)
-  (rec-rv64 (rv64w and :rd +rv64-ip1+ :rs1 +rv64-ip1+ :rs2 +rv64-ip0+))
-  (if (= expect 0)
-      (rec-rv64 (rv64-branch bne +rv64-ip1+ +rv64-zr+ 0))
-      (progn (when (/= expect mask) (rec-mov-imm +rv64-ip0+ expect))
-             (rec-rv64 (rv64-branch bne +rv64-ip1+ +rv64-ip0+ 0))))
-  *rec-pos*)
+(define-rec-scalar-ops
+  :ctx rec-rv64-ctx :ip0 +rv64-ip0+ :ip1 +rv64-ip1+
+  :and32 (rec-rv64 (rv64w and :rd +rv64-ip1+ :rs1 +rv64-ip1+ :rs2 +rv64-ip0+))
+  :or32 (rec-rv64 (rv64w or :rd +rv64-ip1+ :rs1 +rv64-ip1+ :rs2 +rv64-ip0+))
+  :seed-zero (progn (rec-rv64 (rv64w and :rd +rv64-ip1+ :rs1 +rv64-ip1+ :rs2 +rv64-ip0+))
+                    (rec-rv64 (rv64-branch bne +rv64-ip1+ +rv64-zr+ 0))
+                    *rec-pos*)
+  :seed-nonzero (progn (rec-rv64 (rv64w and :rd +rv64-ip1+ :rs1 +rv64-ip1+ :rs2 +rv64-ip0+))
+                       (when (/= expect mask) (rec-mov-imm +rv64-ip0+ expect))
+                       (rec-rv64 (rv64-branch bne +rv64-ip1+ +rv64-ip0+ 0))
+                       *rec-pos*))
 
 (defun rec-trap-check (r)
   "branch to fallback when low 32 bits of R /= 0 -> patch pos"
@@ -548,18 +450,6 @@
   (rec-rv64 (rv64-branch beq +rv64-ip0+ +rv64-zr+ 0))
   *rec-pos*)
 
-(defun rec-slot-mask-update (off clear-mask or-val)
-  "update 32-bit state slot at OFF: clear CLEAR-MASK and OR in OR-VAL"
-  (declare (type u32 off clear-mask or-val))
-  (rec-rv64-ctx 4 1 +rv64-ip1+ off)
-  (rec-mov-imm +rv64-ip0+ (wrap 32 (lognot clear-mask)))
-  (rec-rv64 (rv64w and :rd +rv64-ip1+ :rs1 +rv64-ip1+ :rs2 +rv64-ip0+))
-  (when (/= or-val 0)
-    (rec-mov-imm +rv64-ip0+ or-val)
-    (rec-rv64 (rv64w or :rd +rv64-ip1+ :rs1 +rv64-ip1+ :rs2 +rv64-ip0+)))
-  (rec-rv64-ctx 4 0 +rv64-ip1+ off)
-  nil)
-
 (defun rec-emit-entry-call (addr kind)
   "call runtime entry ADDR: AUIPC ra + JALR ra (noted as KIND for R_RISCV_CALL_PLT) in AOT mode, else imm64 + JALR"
   (declare (type u64 addr) (type u8 kind))
@@ -571,40 +461,28 @@
              (rec-rv64 (rv64w jalr :rd +rv64-ra+ :rs1 +rv64-ip0+ :imm12 0))))
   nil)
 
-(defun rec-rv64-save-args (nargs a0 a1 a2 a3 a4)
-  (declare (type u8 nargs a0 a1 a2 a3 a4))
-  (rec-rv64 (rv64w addi :rd +rv64-sp+ :rs1 +rv64-sp+ :imm12 (ldb (byte 12 0) (- +rv64-arg-frame-size+))))
-  (dotimes (k nargs)
-    (rec-rv64 (rv64-store sd (rec-call-arg-reg k a0 a1 a2 a3 a4) +rv64-sp+ (+ +rv64-arg-save-base+ (* 8 k)))))
-  nil)
-
-(defun rec-rv64-restore-args (nargs)
-  (declare (type u8 nargs))
-  (dotimes (k nargs)
-    (rec-rv64 (rv64w ld :rd (+ +rv64-a1+ k) :rs1 +rv64-sp+ :imm12 (+ +rv64-arg-save-base+ (* 8 k)))))
-  (rec-rv64 (rv64w addi :rd +rv64-sp+ :rs1 +rv64-sp+ :imm12 +rv64-arg-frame-size+))
-  nil)
-
 (defun rec-rv64-step-continues ()
   "branch past early exit if C bool return in a0 (low byte) is 0 -> patch pos"
   (rec-rv64 (rv64w andi :rd +rv64-ip0+ :rs1 +rv64-ret0+ :imm12 #xFF))
   (rec-rv64 (rv64-branch beq +rv64-ip0+ +rv64-zr+ 0))
   *rec-pos*)
 
-(defun rec-rv64-mask-clear (exit-off exit-mask)
-  (declare (type u32 exit-off exit-mask))
-  (rec-rv64-ctx 4 1 +rv64-ip1+ exit-off)
-  (rec-mov-imm +rv64-ip0+ exit-mask)
-  (rec-rv64 (rv64w and :rd +rv64-ip1+ :rs1 +rv64-ip1+ :rs2 +rv64-ip0+))
-  (rec-rv64 (rv64-branch beq +rv64-ip1+ +rv64-zr+ 0))
-  *rec-pos*)
-
-(defun rec-rv64-chain-pos (r i)
-  (declare (type u8 r) (type u32 i))
-  (rec-rv64 (rv64w ld :rd r :rs1 +rv64-sp+ :imm12 +rv64-chain-slot+))
-  (rec-rv64 (rv64w lwu :rd r :rs1 r :imm12 0))
-  (unless (= i 0) (rec-rv64 (rv64w addiw :rd r :rs1 r :imm12 i)))
-  nil)
+(define-rec-call-helpers
+  :ctx rec-rv64-ctx :ip0 +rv64-ip0+ :ip1 +rv64-ip1+
+  :save-args-fn rec-rv64-save-args :restore-args-fn rec-rv64-restore-args
+  :mask-clear-fn rec-rv64-mask-clear :chain-pos-fn rec-rv64-chain-pos
+  :sp-sub-arg (rec-rv64 (rv64w addi :rd +rv64-sp+ :rs1 +rv64-sp+ :imm12 (ldb (byte 12 0) (- +rv64-arg-frame-size+))))
+  :sp-add-arg (rec-rv64 (rv64w addi :rd +rv64-sp+ :rs1 +rv64-sp+ :imm12 +rv64-arg-frame-size+))
+  :save-arg-k (rec-rv64 (rv64-store sd r +rv64-sp+ (+ +rv64-arg-save-base+ (* 8 k))))
+  :load-arg-k (rec-rv64 (rv64w ld :rd (+ +rv64-a1+ k) :rs1 +rv64-sp+ :imm12 (+ +rv64-arg-save-base+ (* 8 k))))
+  :mask-clear-branch (progn (rec-rv64 (rv64w and :rd +rv64-ip1+ :rs1 +rv64-ip1+ :rs2 +rv64-ip0+))
+                            (rec-rv64 (rv64-branch beq +rv64-ip1+ +rv64-zr+ 0))
+                            *rec-pos*)
+  :load-chain-r (rec-rv64 (rv64w ld :rd r :rs1 +rv64-sp+ :imm12 +rv64-chain-slot+))
+  :load-chain-u32 (rec-rv64 (rv64w lwu :rd r :rs1 r :imm12 0))
+  :add-chain-imm (rec-rv64 (rv64w addiw :rd r :rs1 r :imm12 i))
+  :chain-add-native (progn (rec-rv64 (rv64w ld :rd 7 :rs1 +rv64-sp+ :imm12 +rv64-chain-slot+))
+                           (rec-rv64-record-add 7 16 delta 0)))
 
 (define-rec-scalar-calls +rv64-a0+ +rv64-a1+ +rv64-a2+ +rv64-ret0+ rec-rv64-save-args rec-rv64-restore-args rec-rv64-step-continues rec-rv64-mask-clear
   :fallback-chain t :call-chain t :chain-pos rec-rv64-chain-pos)
@@ -683,51 +561,29 @@
 
 (defun rec-aot-jump-len () 8)
 
-(defun rec-aot-nop-bytes (n)
-  "fill *rec-code*[0..N-1] with RV64 NOP words (#x00000013) -> N"
-  (declare (type u32 n))
-  (let ((i 0))
-    (declare (type u32 i))
-    (loop while (< i n) do
-      (setf (aref *rec-code* i) #x13 (aref *rec-code* (+ i 1)) #x00
-            (aref *rec-code* (+ i 2)) #x00 (aref *rec-code* (+ i 3)) #x00)
-      (setq i (+ i 4)))
-    (setq *rec-pos* n)
-    n))
-
 (define-rec-fixed-frame-aot +rv64-ip1+)
 
-(defun rec-aot-emit-indirect-stubs (base ncode table-sym text-sym save-k)
-  "emit the single shared cold AOT stubs (ind_jump, indmiss, epilogue) into *rec-code*"
-  (declare (type u64 base ncode) (type u32 table-sym text-sym save-k))
-  (rec-prologue-begin)
-  (setq *rec-aot-stub-slowret* *rec-pos* *rec-aot-stub-indjump* *rec-pos*)
-  (rec-mov-imm +rv64-ip0+ base)
-  (rec-rv64 (rv64w sub :rd +rv64-ip0+ :rs1 +rv64-ip1+ :rs2 +rv64-ip0+))
-  (rec-mov-imm 7 (* 8 ncode))
-  (rec-rv64 (rv64-branch bgeu +rv64-ip0+ 7 0))
-  (let ((past *rec-pos*) (none 0))
-    (declare (type u32 past none))
-    (rec-rv64 (rv64w srli :rd +rv64-ip0+ :rs1 +rv64-ip0+ :shamtd 3))
-    (rec-rv64 (rv64w slli :rd +rv64-ip0+ :rs1 +rv64-ip0+ :shamtd 2))
-    (rec-rv64-aot-addr 7 table-sym)
-    (rec-rv64 (rv64w add :rd 7 :rs1 7 :rs2 +rv64-ip0+))
-    (rec-rv64 (rv64w lwu :rd 7 :rs1 7 :imm12 0))
-    (rec-rv64 (rv64-branch beq 7 +rv64-zr+ 0))
-    (setq none *rec-pos*)
-    (rec-rv64-aot-addr +rv64-ip0+ text-sym)
-    (rec-rv64 (rv64w add :rd +rv64-ip0+ :rs1 +rv64-ip0+ :rs2 7))
-    (rec-rv64 (rv64w addi :rd +rv64-ip0+ :rs1 +rv64-ip0+ :imm12 (ldb (byte 12 0) (- (the (signed-byte 32) save-k) 1))))
-    (rec-rv64 (rv64w jalr :rd +rv64-zr+ :rs1 +rv64-ip0+ :imm12 0))
-    (rec-patch-rel32 past)
-    (rec-patch-rel32 none))
-  (setq *rec-aot-stub-indmiss* *rec-pos*)
-  (rec-rv64-ctx 8 0 +rv64-ip1+ (rec-pc-off))
-  (rec-rv64-ctx 8 0 +rv64-ip1+ (rec-npc-off))
-  (rec-mov-imm +rv64-a0+ 1)
-  (setq *rec-aot-stub-epilogue* *rec-pos*)
-  (rec-emit-epilogue)
-  nil)
+(define-rec-aot-indirect-stubs
+  :ctx rec-rv64-ctx :ip1 +rv64-ip1+ :a0 +rv64-a0+
+  :range-check (progn
+                 (rec-mov-imm +rv64-ip0+ base)
+                 (rec-rv64 (rv64w sub :rd +rv64-ip0+ :rs1 +rv64-ip1+ :rs2 +rv64-ip0+))
+                 (rec-mov-imm 7 (* 8 ncode))
+                 (rec-rv64 (rv64-branch bgeu +rv64-ip0+ 7 0))
+                 *rec-pos*)
+  :load-entry-zero (progn
+                     (rec-rv64 (rv64w srli :rd +rv64-ip0+ :rs1 +rv64-ip0+ :shamtd 3))
+                     (rec-rv64 (rv64w slli :rd +rv64-ip0+ :rs1 +rv64-ip0+ :shamtd 2))
+                     (rec-rv64-aot-addr 7 table-sym)
+                     (rec-rv64 (rv64w add :rd 7 :rs1 7 :rs2 +rv64-ip0+))
+                     (rec-rv64 (rv64w lwu :rd 7 :rs1 7 :imm12 0))
+                     (rec-rv64 (rv64-branch beq 7 +rv64-zr+ 0))
+                     *rec-pos*)
+  :compute-target (progn
+                    (rec-rv64-aot-addr +rv64-ip0+ text-sym)
+                    (rec-rv64 (rv64w add :rd +rv64-ip0+ :rs1 +rv64-ip0+ :rs2 7))
+                    (rec-rv64 (rv64w addi :rd +rv64-ip0+ :rs1 +rv64-ip0+ :imm12 (ldb (byte 12 0) (- (the (signed-byte 32) save-k) 1)))))
+  :jump-target (rec-rv64 (rv64w jalr :rd +rv64-zr+ :rs1 +rv64-ip0+ :imm12 0)))
 
 (defmacro rv64-atomic-ll (width rd rs1)
   "emit the LL instruction and ordering fields for WIDTH derived from core:atomic-strategy on isa.rv64::rv64"
