@@ -32,6 +32,7 @@
   :write ((unless (logbitp 5 written) (setq *aiscnt* (ai-count-of old)))
           (setq *ai-start* *now*)
           (ai-schedule)
+          (unless (eq (logbitp 6 old) (logbitp 6 *aicr*)) (aid-schedule))
           (ai-update-interrupts)))
 (defdevreg ai aivr #x04 :var *aivr*)
 (defdevreg ai aiscnt #x08 :access :ro :read (ai-count) :moves t)

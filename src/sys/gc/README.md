@@ -28,7 +28,8 @@ PowerPC manual's ([PPC32PEM]); each file says which it takes and what it leaves 
 | `vi.lisp` | the video interface: its registers, the half-lines of each field, DI0-DI3, the beam's position, the XFB's address, width, stride and weave |
 | `exi.lisp` | the expansion interface: three channels, immediate and DMA transfers, the IPL device's RTC, SRAM and UART |
 | `si.lisp` | the serial interface: four channels, the poll, the communication buffer, a standard controller on each connected host pad |
-| `dsp.lisp` | the DSP's interface: the mailboxes, the control register, the init microcode's mail (no DSP runs), ARAM and its DMA, the audio DMA's registers |
+| `dsp.lisp` | the DSP's interface: the mailboxes, the control register, the init microcode's mail, ARAM and its DMA, the audio DMA's registers and 32/48 kHz sample output |
+| `ax.lisp` | GameCube AX and Wii AXWii DSP HLE command-list processor, DSP-ADPCM/PCM voice decoder, SRC, filters, and stereo/AUX mixer |
 | `ai.lisp` | the audio interface: its control, the stream's sample counter and interrupt |
 | `rvz.lisp` | WIA and RVZ headers, group lookup, Zstandard decoding and packed junk reconstruction |
 | `di.lisp` | the disc interface: cover status, disc image mounting, DI commands (`INQUIRY`, `READ`, `READ_DISC_ID`, `SEEK`, `REQUEST_ERROR`) and DMA reads into RAM |

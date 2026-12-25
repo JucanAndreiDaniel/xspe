@@ -47,7 +47,7 @@
          (type gcdsp *dsp*)
          (type (simple-array u32 (8)) *dsp-unknown-crcs*)
          (type u32 *dsp-cpu-mail* *dsp-mail-latched* *dsp-pending-mail* *dsp-mails-sent* *dsp-said*
-               *dsp-acsa* *dsp-acea* *dsp-acca*)
+               *dsp-ucode-crc* *dsp-acsa* *dsp-acea* *dsp-acca*)
          (type u32 *ar-mm* *ar-ar* *ar-cnt* *aid-start* *aid-cur-addr* *aid-rs-rate*
                *dsp-iram-mm* *dsp-iram-len* *dsp-iram-dst*
                *dsp-dram-mm* *dsp-dram-len* *dsp-dram-dst*
@@ -70,6 +70,7 @@
 (defparameter *dsp-init-mail* 0)       ; 1: the init microcode's mail waits for HALT clear
 (defparameter *dsp-mail-state* 0)      ; 1: INIT PC; 2: AX cmdlist; 3: INIT param; 4: Zelda ARAM-DMA; 5: Zelda 1-param
 (defparameter *dsp-ucode-kind* 0)      ; 0: unknown/INIT, 1: AX, 2: Zelda/JAudio, 3: CARD, 4: GBA
+(defparameter *dsp-ucode-crc* 0)       ; HashEctor CRC of the currently loaded ucode (0: none)
 (defparameter *dsp-init-slot* 0)       ; 1..6: IRAM mm/len/dst, DRAM mm/len/dst
 (defparameter *dsp-zelda-left* 0)      ; remaining parameter words in Zelda ARAM-DMA sequence
 (defparameter *dsp-iram-mm* 0)
@@ -167,7 +168,7 @@
   (dotimes (i 8) (setf (aref *dsp-unknown-crcs* i) 0))
   (setq *dsp-cpu-mail* 0 *dsp-mail-head* 0 *dsp-mail-count* 0 *dsp-mail-latched* 0
         *dsp-pending-mail* 0
-        *dsp-init-mail* 0 *dsp-mail-state* 0 *dsp-ucode-kind* 0 *dsp-init-slot* 0 *dsp-zelda-left* 0
+        *dsp-init-mail* 0 *dsp-mail-state* 0 *dsp-ucode-kind* 0 *dsp-ucode-crc* 0 *dsp-init-slot* 0 *dsp-zelda-left* 0
         *dsp-iram-mm* 0 *dsp-iram-len* 0 *dsp-iram-dst* 0
         *dsp-dram-mm* 0 *dsp-dram-len* 0 *dsp-dram-dst* 0
         *dsp-zelda-mm* 0 *dsp-zelda-ar* 0
@@ -175,6 +176,7 @@
         *dsp-lle-active* 0 *dsp-initcode-until* 0
         *ar-mm* 0 *ar-ar* 0 *ar-cnt* 0 *aid-start* 0 *aid-cur-addr* 0 *aid-rs-rate* 0)
   (gcdsp-reset *dsp*)
+  (ax-reset)
   (sched-cancel ev-aid)
   (sched-cancel ev-dsp-mail)
   nil)
@@ -184,11 +186,11 @@
   (if (logbitp 6 *aicr*) 32000 48000))
 
 (defun aid-block-cycles ()
-  "core cycles for one 32-byte audio DMA block (8 stereo 16-bit samples; UNVERIFIED against live games)"
+  "core cycles for one 32-byte audio DMA block (8 stereo 16-bit frames at AIDFR: 32 or 48 kHz, [DOLPHIN] DSP.cpp)"
   (max 1 (floor (* 8 +cpu-hz+) (aid-rate))))
 
 (defun aid-schedule ()
-  "schedule the next audio DMA block completion tick (UNVERIFIED against live games)"
+  "schedule the next audio DMA block completion tick (8 stereo frames per 32-byte block at AIDFR)"
   (if (and (logbitp 15 *aid-control*) (> *aid-left* 0))
       (sched-in ev-aid (aid-block-cycles))
       (sched-cancel ev-aid))
@@ -248,12 +250,13 @@
   "the control's RES: done at once"
   (dsp-ifx-registers-reset)
   (setq *aid-control* 0 *aid-left* 0 *aid-cur-addr* 0 *aid-rs-rate* 0 *dsp-mail-state* 0 *dsp-ucode-kind* 0
-        *dsp-init-slot* 0 *dsp-zelda-left* 0
+        *dsp-ucode-crc* 0 *dsp-init-slot* 0 *dsp-zelda-left* 0
         *dsp-iram-mm* 0 *dsp-iram-len* 0 *dsp-iram-dst* 0
         *dsp-dram-mm* 0 *dsp-dram-len* 0 *dsp-dram-dst* 0
         *dsp-zelda-mm* 0 *dsp-zelda-ar* 0
         *dsp-mail-head* 0 *dsp-mail-count* 0 *dsp-mail-latched* 0 *dsp-pending-mail* 0)
   (gcdsp-reset *dsp*)
+  (ax-reset)
   (sched-cancel ev-aid)
   (sched-cancel ev-dsp-mail)
   nil)
@@ -666,7 +669,9 @@
              (declare (type u32 crc))
              (setq *dsp-mail-state* 0
                    *dsp-zelda-left* 0
+                   *dsp-ucode-crc* crc
                    *dsp-ucode-kind* (dsp-identify-ucode crc))
+             (when (= *dsp-ucode-kind* 1) (ax-reset))
              (when (and (= *dsp-ucode-kind* 0) (/= *dsp-iram-len* 0))
                (dsp-note-unknown-ucode crc *dsp-iram-len* *dsp-dram-len*))
              (say 2 "dsp: boot ucode kind=" (udec *dsp-ucode-kind*)
@@ -680,6 +685,8 @@
                    *dsp-dram-mm* 0 *dsp-dram-len* 0 *dsp-dram-dst* 0)))
           ((= *dsp-mail-state* 2)
            (setq *dsp-mail-state* 0)
+           (ax-process-cmdlist m *ax-cmdlist-size*)
+           (setq *ax-cmdlist-size* 0)
            (dsp-send-mail #xDCD10002))
           ((= *dsp-mail-state* 3)
            (case *dsp-init-slot*
@@ -726,12 +733,13 @@
            ;; MAIL_RESUME: acknowledge silently; replying #xDCD10002 causes an infinite DSPINT storm
            nil)
           ((= m #xCDD10002)
-           (setq *dsp-ucode-kind* 0 *dsp-zelda-left* 0)
+           (setq *dsp-ucode-kind* 0 *dsp-ucode-crc* 0 *dsp-zelda-left* 0)
+           (ax-reset)
            (dsp-send-mail #xDCD10003))
           ((= m #xCDD10003)
            (dsp-send-mail #xDCD10004))
           ((= (logand m #xFFFF0000) #xBABE0000)
-           (setq *dsp-mail-state* 2 *dsp-ucode-kind* 1))
+           (setq *dsp-mail-state* 2 *dsp-ucode-kind* 1 *ax-cmdlist-size* (logand m #xFFFF)))
           ((= (logand m #xFFFF0000) #xF3550000)
            (setq *dsp-ucode-kind* 2)
            (dsp-send-mail (if (= (logand m #xFFFF) 0) #xF3551111 m)))

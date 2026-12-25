@@ -1,0 +1,6 @@
+dsp: the mail 3ABE000D goes to no microcode (the DSP's are not run): taken at once, each counted
+gc-adpcm-oneshot: cur 20B8->216E->2002 run 1->1->0 s0=(31,15) s1=(63,31) silent=0
+gc-adpcm-loop: run=1 cur=2018 last-l=-32
+gc-pcm: pcm16-cur=2010 l10=499 pcm8-cur=5020 r0=4095
+gc-guards-aidfr: unmapped=0 t48=81000 t32=121500
+[exit 0]

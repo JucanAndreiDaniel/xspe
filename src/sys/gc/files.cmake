@@ -18,6 +18,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/exi.lisp
     ${CMAKE_CURRENT_LIST_DIR}/si.lisp
     ${CMAKE_CURRENT_LIST_DIR}/dsp.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/ax.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ai.lisp
     ${CMAKE_CURRENT_LIST_DIR}/rvz.lisp
     ${CMAKE_CURRENT_LIST_DIR}/di.lisp
