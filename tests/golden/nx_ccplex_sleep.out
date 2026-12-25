@@ -563,6 +563,12 @@ nx soc: CCPLEX core 0 out of reset at 007C010000
 nx ccplex: core 0 starts at EL3 at 007C010000
 ok quiet core woken in a full turn is not cached
 nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok WFE after WFE with a masked interrupt pending: as full steps
+ok the masked interrupt pends and the core goes round
+nx soc: CCPLEX core 0 out of reset at 007C010000
 nx soc: CCPLEX core 1 out of reset at 007C010000
 nx soc: CCPLEX core 2 out of reset at 007C010000
 nx soc: CCPLEX core 3 out of reset at 007C010000

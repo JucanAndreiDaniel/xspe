@@ -747,6 +747,27 @@
          (list (logand *ccplex-core-valid* 1) (a64-wait (aref *ccplex* 0)))
          (list 0 0)))
 
+(defun masked-wfe-run (force)
+  "core 0 with interrupt 34 pending and PSTATE.I set: each WFE ends at once, and the next is met in the same turn"
+  (setup-spi-wait 0)
+  (loop for insn in '(#xD503205F              ; wfe
+                      #xD503205F              ; wfe
+                      #xD503205F              ; wfe
+                      #x91000400              ; add x0, x0, #1
+                      #x17FFFFFC)             ; b the first
+        for i from 0 do (w32 (+ +tzram+ (* i 4)) insn))
+  (let ((c (aref *ccplex* 0)))
+    (setf (a64-pc c) +tzram+ (a64-wait c) 0 (a64-event c) 0 (aref (a64-x c) 0) 0
+          (isa.a64::a64-pstate c) (logior (isa.a64::a64-pstate c) #x80))
+    (gic-spi *gic* 34 1)
+    (loop repeat 24 do (sleep-step force)
+          collect (list (a64-pc c) (a64-wait c) (aref (a64-x c) 0) (aref *ccplex-insns* 0) (gic-irq *gic* 0)))))
+
+(defun test-masked-wfe-goes-on ()
+  (let ((nt (masked-wfe-run 0)))
+    (check "WFE after WFE with a masked interrupt pending: as full steps" nt (masked-wfe-run 1))
+    (check "the masked interrupt pends and the core goes round" (list (nth 4 (nth 23 nt)) (> (nth 2 (nth 23 nt)) 3)) '(1 t))))
+
 (defconstant +sleep-step3-steps+ 2000)
 
 (defun sleep-step3-snapshot ()
@@ -834,6 +855,7 @@
 (test-pmc-write-wake-from-awake-core)
 (test-sleeping-core-timer-while-awake-core-works)
 (test-cache-only-while-quiet)
+(test-masked-wfe-goes-on)
 (test-step3-side-by-side)
 (setf (fdefinition 'a64-step) (fdefinition 'sleep-orig-a64-step))
 (format t "nx_ccplex_sleep: all passed~%")
