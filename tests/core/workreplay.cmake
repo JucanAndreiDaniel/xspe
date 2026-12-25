@@ -2,6 +2,7 @@
 # Regression test for issue #4853: two consecutive isolated WORKER-MAP rounds
 # with %cache-read / %cache-write between them, run with --workers 1 and --workers 4.
 # Expects: -DCTIL=... -DCORE=... -DTEST=... -DCACHE_FILE=... -DRUN_CACHE=OFF
+cmake_minimum_required(VERSION 3.28)
 
 set(expected "r1=(1 4 9 (:FAILED 4 \"boom-1-4\") 25 36 49 (:FAILED 8 \"boom-1-8\") 81 100)\nr2=(101 (:FAILED 2 \"boom-2-2\") 103 104)\n")
 
