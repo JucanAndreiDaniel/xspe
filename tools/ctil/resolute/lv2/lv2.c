@@ -415,6 +415,43 @@ extern uint32_t lv2_code_prof_lookup(uint32_t off, uint32_t *blk_at, uint32_t *b
 /* when lv2rsx.c is linked, non-blocking atomic RSX context release for emergency/watchdog exits */
 extern void lv2rsx_emergency_close(void) __attribute__((weak));
 
+static uint32_t active_spu_group;
+
+/* Tear down an active Cell SPU thread group (registered by src/os/lv2/sputhread.lisp) on exit/die/exitspawn so
+ * _sys_process_exit never leaves an SPU thread group running on LV2. */
+static void spu_group_close(void)
+{
+	uint32_t id = __atomic_exchange_n(&active_spu_group, 0u, __ATOMIC_ACQ_REL);
+	int32_t cause = 0, status = 0;
+	int64_t r;
+	if (!id)
+		return;
+	lv2_step("ends the SPU thread group");
+	r = LV2_SC(sys_spu_thread_group_terminate, id, 0);
+	if (r == 0 || (uint32_t)r == LV2_ESTAT)
+		LV2_SC(sys_spu_thread_group_join, id, lv2_ptr(&cause), lv2_ptr(&status));
+	__asm__ __volatile__("sync" : : : "memory");
+	LV2_SC(sys_spu_thread_group_destroy, id);
+}
+
+/* Non-blocking atomic SPU thread group terminate+destroy for emergency/watchdog/timeout exits (never blocks in join). */
+static void spu_group_emergency_close(void)
+{
+	uint32_t id = __atomic_exchange_n(&active_spu_group, 0u, __ATOMIC_ACQ_REL);
+	if (!id)
+		return;
+	LV2_SC(sys_spu_thread_group_terminate, id, 0);
+	__asm__ __volatile__("sync" : : : "memory");
+	LV2_SC(sys_spu_thread_group_destroy, id);
+}
+
+void lv2_spu_group_set(uint32_t id)
+{
+	__atomic_store_n(&active_spu_group, id, __ATOMIC_RELEASE);
+	if (id)
+		lv2_closer(spu_group_close);
+}
+
 static void leave_watch(void *start);
 static void last_start(void);
 
@@ -507,8 +544,10 @@ static __attribute__((noreturn)) void die(void)
 			leaving = 0;
 		}
 		log_end(70);
-	} else if (lv2rsx_emergency_close) {
-		lv2rsx_emergency_close();
+	} else {
+		spu_group_emergency_close();
+		if (lv2rsx_emergency_close)
+			lv2rsx_emergency_close();
 	}
 	lv2_exit(70);
 }
@@ -642,6 +681,7 @@ static void leave_watch(void *start)
 	LV2_SC(sys_timer_usleep, LEAVE_US);
 	if (leaving != (uint32_t)(uintptr_t)start)
 		return;
+	spu_group_emergency_close();
 	if (lv2rsx_emergency_close)
 		lv2rsx_emergency_close();
 	step_verbose = 1;
@@ -668,6 +708,7 @@ static void last_resort(void *arg)
 	LV2_SC(sys_timer_usleep, CTIL_LV2_LAST_US);
 	step_verbose = 1;
 	lv2_step("the program was to end and did not: the console starts again");
+	spu_group_emergency_close();
 	if (lv2rsx_emergency_close)
 		lv2rsx_emergency_close();
 	LV2_CALL(0, "the last way out", sys_sm_shutdown, LV2_SM_SOFT_REBOOT, 0, 0);
@@ -707,6 +748,7 @@ static void watch(void *arg)
 			put_num(watchdog_secs, 10, 1);
 			lv2_puts(" s; rebooting\n");
 			log_sync();
+			spu_group_emergency_close();
 			if (lv2rsx_emergency_close)
 				lv2rsx_emergency_close();
 			LV2_CALL(0, "RSX watchdog reboot", sys_sm_shutdown, LV2_SM_SOFT_REBOOT, 0, 0);
@@ -1631,6 +1673,11 @@ int32_t CTIL_N(host_lv2_start)(uint32_t path, uint64_t argv)
 	return -1;
 }
 
+void CTIL_N(host_lv2_spu_group)(uint32_t id)
+{
+	lv2_spu_group_set(id);
+}
+
 int32_t CTIL_N(host_self_dir)(uint32_t ea, uint32_t max)
 {
 	size_t n = strlen(self_dir);
@@ -1687,8 +1734,8 @@ int main(int argc, char **argv, char **envp)
 			main_stack_lo = main_stack_hi > 0x100000u ? main_stack_hi - 0x100000u : 0x10000u;
 		}
 	}
-	for (f = __init_array_start; f < __init_array_end; f++)
-		(*f)();
+	/* Open and flush xspe.log (and initialise the timebase) BEFORE running __init_array constructors so
+	 * any constructor trap or hang still leaves a diagnostic log and never divides by zero in lv2_usec(). */
 	lv2_tick_hz = (uint64_t)LV2_SC(sys_time_get_timebase_frequency);
 	usec_start = lv2_usec();
 	self_find(argc, argv);
@@ -1698,6 +1745,9 @@ int main(int argc, char **argv, char **envp)
 	lv2_putc('\n');
 	if (self_unknown)
 		lv2_puts(CTIL_NAME ": that is no path of LV2's: the options and the files are in " DIR_TMP "\n");
+	log_sync();
+	for (f = __init_array_start; f < __init_array_end; f++)
+		(*f)();
 	args_file();
 	for (i = 1; i < argc; i++)
 		arg_add(argv[i]);

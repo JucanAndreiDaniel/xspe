@@ -46,6 +46,7 @@ int64_t CTIL_N(host_lv2_answer)(const char *call, uint32_t nr, const char *what,
 uint32_t CTIL_N(host_lv2_file_path)(uint32_t name, uint32_t len);
 int64_t CTIL_N(host_lv2_file_answer)(const char *call, uint32_t nr, uint32_t expected, int64_t r);
 int32_t CTIL_N(host_lv2_start)(uint32_t path, uint64_t argv);
+void CTIL_N(host_lv2_spu_group)(uint32_t id);
 #endif
 
 /* the kit's machine, which main (lv2.c) runs */

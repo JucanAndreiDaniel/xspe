@@ -11,9 +11,11 @@
 
 /* LV2's errors that the resolute tells apart, the low 32 bits of a call's answer (src/sys/ps3/lv2/error.lisp) */
 #define LV2_EINVAL 0x80010002u
+#define LV2_ESRCH 0x80010005u
 #define LV2_ENOENT 0x80010006u
 #define LV2_EBUSY 0x8001000Au
 #define LV2_ETIMEDOUT 0x8001000Bu
+#define LV2_ESTAT 0x8001000Fu
 #define LV2_EISDIR 0x80010012u
 #define LV2_EEXIST 0x80010014u
 #define LV2_ENFILE 0x80010022u
@@ -52,6 +54,9 @@ extern int32_t lv2_second;
 /* CLOSE is called on process exit (normal, fatal/exit-70, or before another program starts): what the firmware's
  * modules and RSX have open for the program (the sound, the pads, the window, the RSX context). LIFO order. */
 void lv2_closer(void (*close)(void));
+/* Register the active Cell SPU thread group ID (0: cleared) so fatal/exit-70, watchdog, and exitspawn teardown
+ * terminate and destroy it before _sys_process_exit. */
+void lv2_spu_group_set(uint32_t id);
 /* a line of the log that is on the disk when this comes back: what is about to be done */
 void lv2_step(const char *what);
 /* the main thread got on (a picture, a block of sound, a file's bytes, new code): the sign of life that the watching thread

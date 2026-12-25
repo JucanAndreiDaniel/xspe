@@ -49,6 +49,7 @@
     (spu-must "sys_spu_initialize" 1 0)
     (spu-must "sys_spu_thread_group_create" (spu-addr answer 4) 1 +spu-priority+ (spu-addr group (guest-sizeof sys-spu-group-attribute)))
     (setq *spu-group* (mem-read 32 answer))
+    (host-lv2-spu-group *spu-group*)
     (spu-must "sys_spu_thread_initialize" (spu-addr (+ answer 4) 4) *spu-group* 0 (spu-addr a (guest-sizeof sys-spu-image))
               (spu-addr thread (guest-sizeof sys-spu-thread-attribute)) (spu-addr given (guest-sizeof sys-spu-thread-argument)))
     (spu-must "sys_spu_thread_group_start" *spu-group*)
@@ -63,6 +64,7 @@
     (declare (type s32 r))
     (when (and (/= r 0) (/= *spu-group* 0))
       (lv2-call ("sys_spu_thread_group_destroy" :quiet) *spu-group*)
+      (host-lv2-spu-group 0)
       (setq *spu-group* 0))
     r))
 
@@ -78,5 +80,5 @@
       (setq r (lv2-call ("sys_spu_thread_group_join" what) *spu-group* (spu-addr answer 4) (spu-addr (+ answer 4) 4))))
     (host-lv2-sync)
     (if (= r 0)
-        (progn (lv2-call ("sys_spu_thread_group_destroy" what) *spu-group*) (setq *spu-group* 0) 1)
+        (progn (lv2-call ("sys_spu_thread_group_destroy" what) *spu-group*) (host-lv2-spu-group 0) (setq *spu-group* 0) 1)
         0)))

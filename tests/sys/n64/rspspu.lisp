@@ -53,6 +53,11 @@
 (defvar *link-asleep* nil "LV2 holds the thread back: T; or in the middle of the next run of the RSP, :run, or at the
  next piece of a program, :piece, which a second copy follows at once")
 (defvar *link-last* nil "what it still does while LV2 ends it: nil, :all its job, :part of what it writes")
+(defvar *link-registered-group* 0 "last SPU thread group id registered with host-lv2-spu-group")
+
+(os.lv2::defhost-body os.lv2::host-lv2-spu-group (id)
+  (setq *link-registered-group* id)
+  nil)
 
 (defun link-at (p) "guest memory's address of a pointer that LV2 is given" (ldb (byte 32 0) p))
 
@@ -217,8 +222,10 @@
   (link-close)
   (dolist (refused '(169 170 172))
     (link-start)
-    (setq *link-refused* refused *link-calls* nil)
+    (setq *link-refused* refused *link-calls* nil *link-registered-group* 0)
     (format t "LV2 refuses ~D: open ~D, its calls ~A~%" refused (rsp-unit-open 0) (reverse *link-calls*))
+    (unless (= *link-registered-group* 0)
+      (error "host-lv2-spu-group not cleared after refusal ~D: ~D" refused *link-registered-group*))
     (link-say "and then" steps (link-run))
     (link-close))
   (setq *rsp-unit-check* 5)
@@ -234,7 +241,10 @@
   ;; does not end it, where nobody may wait for its end. And a copy that is done while LV2 ends it
   (dolist (last '(nil :all :part :gone :stays :copy))
     (link-start)
+    (setq *link-registered-group* 0)
     (rsp-unit-open 0)
+    (unless (= *link-registered-group* 77)
+      (error "host-lv2-spu-group not registered on start: ~D" *link-registered-group*))
     (case last
       (:gone (setq *link-refused* 177 *link-why* #x8001000F))
       (:stays (setq *link-refused* 177))
@@ -248,6 +258,8 @@
       (format t "its calls ~A, the run ~:[goes on~;ends~]~%" (reverse *link-calls*) (= *n64-stop* 4))
       (when (= *n64-stop* 0) (link-say (if (eq last :copy) "an SPU that LV2 holds back in a copy" "an SPU that LV2 holds back from the seventh window to the tenth") steps on)))
     (setq *link-refused* 0 *link-why* #x8001000A)
+    (unless (= *link-registered-group* (if (eq last :stays) 77 0))
+      (error "host-lv2-spu-group unexpected after ~S: ~D" last *link-registered-group*))
     (link-close)))
 
 ;; a kit that writes no code for an SPU has DEFUNIT's own function

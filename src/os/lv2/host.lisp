@@ -12,6 +12,7 @@
 ;;;;   HOST-LV2-ANSWER       the line that an error of LV2's prints
 ;;;;   HOST-LV2-FILE-PATH    a guest's name as a path of LV2's: the folder the program is in is known there
 ;;;;   HOST-LV2-START        another program in the place of this one: a function of the firmware's library
+;;;;   HOST-LV2-SPU-GROUP    register the active SPU thread group with the LV2 host closer (0: cleared)
 ;;;; and the argument block and the address of guest memory, as for a driver's kernel (HOST-DEV-ARG-ADDR,
 ;;;; HOST-DEV-GUEST-ADDR, src/core/kmd.lisp).
 
@@ -42,6 +43,11 @@
   "the program at PATH (HOST-LV2-FILE-PATH's) in the place of this one, with ARGV, an array of 32-bit addresses with a 0 at
    its end, after its own name: no return, but -1 when it does not start"
   -1)
+
+(defhost host-lv2-spu-group ((id u32)) nil
+  "register active Cell SPU thread group ID with the LV2 host closer (0: cleared) so fatal/watchdog/exitspawn
+   teardown terminates and destroys the group before _sys_process_exit"
+  nil)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun lv2-out-bytes (type)
