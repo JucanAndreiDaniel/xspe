@@ -15,5 +15,7 @@
     #:gx-vblank #:gx-draw-frame #:gx-irq-level #:gx-fifo-level #:gx-wants-dma #:*gx-trace*
     ;; the formats (format.lisp)
     #:+gx-format-base+
-    ;; the rendering engine (render.lisp, draw.lisp)
-    #:gx-render #:gx-line-rgba #:gx-picture-hash))
+    ;; the rendering engine and passplan (render.lisp, draw.lisp, passplan.lisp)
+    #:gx-render #:gx-line-rgba #:gx-picture-hash
+    #:+gx-frame-pixels+ #:+gx-poly-pixels+
+    #:gx-register-pass-host #:gx-frame-pass-ops #:gx-plan-frame))

@@ -1,0 +1,9 @@
+sw-domains: 1
+sw-mems: 1
+sw-small: 0
+sw-large: 0
+het-domains: 2
+het-mems: 2
+het-small-draw: 0
+het-frame-disp: 1
+het-frame-draw: 1

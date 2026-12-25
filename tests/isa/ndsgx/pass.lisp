@@ -16,7 +16,8 @@
 (in-package :isa.ndsgx)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (import '(isel::define-judge isel::judge-random isel::judge-below isel::judge-give isel::judge-drawn isel::judge-left-out-p)))
+  (import '(isel::define-judge isel::judge-random isel::judge-below isel::judge-give isel::judge-give-node
+            isel::judge-drawn isel::judge-left-out-p isel::judge-x isel::judge-y isel::judge-table)))
 
 (declaim (type gx *today*) (type picture *made*) (type (simple-array (unsigned-byte 16) (262144)) *tex-mem*) (type u32 *first*))
 (defvar *today* (make-gx))
@@ -93,11 +94,81 @@
     (setf (aref (gx-col p) i) c (aref (gx-dep p) i) z (aref (gx-att p) i) att)
     new))
 
+;;; the same as a core:grv graph: texture image, picture buffers, edge-color and fog-table in judge memory
+
+(defun isel::judge-memory (addr)
+  "dword at byte ADDR: 0..7FFFFh texture, 80000h target, C0000h target-z, 100000h target-att,
+   140000h edge-color, 140010h fog-table"
+  (declare (type u32 addr))
+  (let ((p *made*))
+    (macrolet ((two (file k) `(let ((f ,file) (j ,k)) (declare (type u32 j)) (logior (aref f j) (ash (aref f (+ j 1)) 16)))))
+      (cond ((< addr #x80000) (two (pixel-texture p) (logand (ash addr -1) #x3FFFE)))
+            ((< addr #xC0000) (aref (gx-col p) (ash (- addr #x80000) -2)))
+            ((< addr #x100000) (aref (gx-dep p) (ash (- addr #xC0000) -2)))
+            ((< addr #x140000) (aref (gx-att p) (ash (- addr #x100000) -2)))
+            ((< addr #x140010) (two (picture-edge-color p) (logand (ash (- addr #x140000) -1) 6)))
+            ((< addr #x140030)
+             (let ((f (picture-fog-table p)) (j (logand (- addr #x140010) #x1C)))
+               (declare (type u32 j))
+               (logior (aref f j) (ash (aref f (+ j 1)) 8) (ash (aref f (+ j 2)) 16) (ash (aref f (+ j 3)) 24))))
+            (t 0)))))
+
+(defun pass-word-node (from place)
+  (declare (type u32 from place))
+  (isel::judge-load (grv "add" (pixel-const from) (grv "shl" place (pixel-const 2)))))
+
+(defun pass-halfword-node (from place)
+  (declare (type u32 from place))
+  (let ((at (grv "add" (pixel-const from) (grv "shl" place (pixel-const 1)))))
+    (declare (type u32 at))
+    (grv "and" (grv "shr" (isel::judge-load at) (grv "shl" (grv "and" at (pixel-const 2)) (pixel-const 3))) (pixel-const 65535))))
+
+(defmacro pass-word (memory place)
+  (flet ((named (n) (core::same-name-p memory n)))
+    (cond ((named 'texture) `(pass-halfword-node 0 ,place))
+          ((named 'target) `(pass-word-node #x80000 ,place))
+          ((named 'target-z) `(pass-word-node #xC0000 ,place))
+          ((named 'target-att) `(pass-word-node #x100000 ,place))
+          ((named 'edge-color) `(pass-halfword-node #x140000 ,place))
+          ((named 'fog-table) `(isel::judge-byte (grv "add" (pixel-const #x140010) ,place)))
+          (t (error "pass-word: no memory ~S" memory)))))
+
+(define-pixel-nodes pass-nodes pass :read pass-word)
+(defvar *pass-nodes* (make-array (pixel-registers pass-nodes) :element-type 'u32 :initial-element 0))
+
+(defun pass-stored-node (storage old)
+  "word of picture memory STORAGE after the pass program, OLD before it"
+  (declare (type u32 storage old))
+  (dotimes (i *pixel-store-n*)
+    (when (= (aref *pixel-store-storage* i) storage)
+      (setq old (grv "select" (grv "ne" (aref *pixel-store-when* i) (pixel-const 0)) (aref *pixel-store-value* i) old))))
+  old)
+
+(defun pass-graph ()
+  "the pass program as a core:grv graph -> colour node; depth and attributes given beside it"
+  (let ((p *made*) (at (grv "add" (grv "shl" (judge-y) (pixel-const 8)) (judge-x))))
+    (declare (type u32 at))
+    (pixel-begin)
+    (setf (aref isel::*judge-banks* isel::+gf-bank+) (picture-fog-color p)
+          (aref isel::*judge-banks* (+ isel::+gf-bank+ 1)) (picture-fog-offset p))
+    (dotimes (k (pixel-registers pass-nodes)) (setf (aref *pass-nodes* k) +pixel-unset+))
+    (setf (aref *pass-nodes* (pixel-register pass-nodes x)) (judge-x)
+          (aref *pass-nodes* (pixel-register pass-nodes y)) (judge-y)
+          (aref *pass-nodes* (pixel-register pass-nodes fog-color)) (judge-table (pixel-const 0))
+          (aref *pass-nodes* (pixel-register pass-nodes fog-offset)) (judge-table (pixel-const 1)))
+    (dotimes (k (pixel-steps p)) (pass-nodes (aref (pixel-program p) k) *pass-nodes*))
+    (unless (= *pixel-why* 0)
+      (host-write-string "ndsgx: the pass program is no graph, ") (host-write-udec *pixel-why*) (host-newline))
+    (judge-give-node 1 (pass-stored-node (pixel-storage pass-nodes target-z) (pass-word-node #xC0000 at)))
+    (judge-give-node 2 (pass-stored-node (pixel-storage pass-nodes target-att) (pass-word-node #x100000 at)))
+    (pass-stored-node (pixel-storage pass-nodes target) (pass-word-node #x80000 at))))
+
 (define-judge ds-rear :size (256 192) :states 24 :lines 24 :words 3
   :state ((registers) (raster-clear *today*) (pass-assemble-rear *made*))
   :say ((say-state))
   :today ((x y) (as-drawn (+ x (* 256 y))))
   :made ((x y) (by-program x y))
+  :graph ((pass-graph))
   :without 4)
 
 (define-judge ds-end :size (256 192) :states 60 :lines 32 :words 3
@@ -108,6 +179,7 @@
   :say ((say-state))
   :today ((x y) (as-drawn (+ x (* 256 y))))
   :made ((x y) (by-program x y))
+  :graph ((pass-graph))
   :without 6)
 
 (define-entry main "main" ()

@@ -1,0 +1,20 @@
+hosts: sw=1 het=2 auto=2
+shadow-accesses: tex=5 notex=3
+end-pass-accesses: edge=4 fog=4 both=5
+passplan full-edge-fog ndsgx-het: ops=5 ok=1
+passplan full-edge-fog ndsgx-auto: ops=5 ok=1
+passplan full-edge-fog ndsgx-sw: ops=5 ok=1
+passplan full-edge-fog cpu: ops=5 ok=1
+passplan clearimg-shadow ndsgx-het: ops=4 ok=1
+passplan clearimg-shadow ndsgx-auto: ops=4 ok=1
+passplan clearimg-shadow ndsgx-sw: ops=4 ok=1
+passplan clearimg-shadow cpu: ops=4 ok=1
+passplan empty-clear ndsgx-het: ops=2 ok=1
+passplan empty-clear ndsgx-auto: ops=2 ok=1
+passplan empty-clear ndsgx-sw: ops=2 ok=1
+passplan empty-clear cpu: ops=2 ok=1
+passplan opaque-fog ndsgx-het: ops=4 ok=1
+passplan opaque-fog ndsgx-auto: ops=4 ok=1
+passplan opaque-fog ndsgx-sw: ops=4 ok=1
+passplan opaque-fog cpu: ops=4 ok=1
+[exit 0]

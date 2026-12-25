@@ -16,6 +16,10 @@ xspe_lower_test(ndsgx_pixel ${ndsgx_judge} ${ndsgx_t}/many.lisp ${ndsgx_t}/pixel
 # the passes over the whole picture (pass.lisp) against the same by hand on random pictures: the rear plane, edges, fog
 xspe_eval_test(ndsgx_pass ${ndsgx_judge} ${ndsgx_t}/pass.lisp ${ndsgx_t}/run.lisp)
 xspe_lower_test(ndsgx_pass ${ndsgx_judge} ${ndsgx_t}/pass.lisp)
+# declarative core:passplan host derivation, frame DAG verification, and lowered C99 runtime table
+xspe_eval_test(ndsgx_passplan ${XSPE_CORE} ${XSPE_NDSGX} ${ndsgx_t}/passplan.lisp)
+xspe_eval_test(ndsgx_passplan_rt ${XSPE_CORE} ${XSPE_NDSGX} ${ndsgx_t}/passplan_rt.lisp ${ndsgx_t}/run.lisp)
+xspe_lower_test(ndsgx_passplan_rt ${XSPE_CORE} ${XSPE_NDSGX} ${ndsgx_t}/passplan_rt.lisp)
 # whole polygons and pictures by those rules (prim.lisp, draw.lisp) against the same by hand: a pixel at a time, and in lines of
 # pixels (loops.lisp, line.lisp)
 set(ndsgx_draws ${ndsgx_t}/before.lisp ${ndsgx_t}/draw.lisp)

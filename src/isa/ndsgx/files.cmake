@@ -11,6 +11,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/format.lisp
     ${CMAKE_CURRENT_LIST_DIR}/pixel.lisp
     ${CMAKE_CURRENT_LIST_DIR}/pass.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/passplan.lisp
     ${CMAKE_CURRENT_LIST_DIR}/prim.lisp
     ${CMAKE_CURRENT_LIST_DIR}/draw.lisp
     ${CMAKE_CURRENT_LIST_DIR}/render.lisp
