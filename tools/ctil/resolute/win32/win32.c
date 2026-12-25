@@ -2444,7 +2444,13 @@ static int win32_final_path(const char *p, wchar_t *out, DWORD cap)
 		return 0;
 	n = GetFullPathNameW(wp, cap, out, NULL);
 	free(hb);
-	return n > 0 && n < cap;
+	if (n == 0 || n >= cap)
+		return 0;
+	while (n > 1 && (out[n - 1] == L'\\' || out[n - 1] == L'/') &&
+	       !(n == 3 && ((out[0] >= L'A' && out[0] <= L'Z') || (out[0] >= L'a' && out[0] <= L'z')) &&
+		 out[1] == L':'))
+		out[--n] = L'\0';
+	return 1;
 #else
 	HANDLE h = win32_create_file(p, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
 				     OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);

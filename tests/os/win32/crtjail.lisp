@@ -215,7 +215,24 @@
     (let ((h1 (mm-io-open-impl np 0 0 0))
           (h2 (mm-io-open-impl wp 0 0 1)))
       (cj-check "in-drive mmioOpenA" (if (/= h1 0) 1 0) 1)
-      (cj-check "in-drive mmioOpenW" (if (/= h2 0) 1 0) 1))))
+      (cj-check "in-drive mmioOpenW" (if (/= h2 0) 1 0) 1))
+    ;; arg-item preserves Windows drive colons (X:\ and X:/) while still splitting on :
+    (let ((core:*ref-host-args* '("kit" "C:\\Users\\t\\dlldir" "C:\\a:D:/b" ".:/usr/lib"))
+          (abuf #x248000))
+      (cj-check "arg-item win single k0" (arg-item 1 0 58 abuf) 17)
+      (cj-check "arg-item win single k0 text"
+                (if (string= (lib::ref-host-string abuf 17) "C:\\Users\\t\\dlldir") 1 0) 1)
+      (cj-check "arg-item win single k1" (arg-item 1 1 58 abuf) -1)
+      (cj-check "arg-item win multi k0" (arg-item 2 0 58 abuf) 4)
+      (cj-check "arg-item win multi k0 text"
+                (if (string= (lib::ref-host-string abuf 4) "C:\\a") 1 0) 1)
+      (cj-check "arg-item win multi k1" (arg-item 2 1 58 abuf) 4)
+      (cj-check "arg-item win multi k1 text"
+                (if (string= (lib::ref-host-string abuf 4) "D:/b") 1 0) 1)
+      (cj-check "arg-item win multi k2" (arg-item 2 2 58 abuf) -1)
+      (cj-check "arg-item unix dot-colon k0" (arg-item 3 0 58 abuf) 1)
+      (cj-check "arg-item unix dot-colon k1" (arg-item 3 1 58 abuf) 8)
+      (cj-check "arg-item unix dot-colon k2" (arg-item 3 2 58 abuf) -1))))
 
 (if (= *cj-fail* 0)
     (format t "PASS: win32 CRT/MMIO path jail~%")

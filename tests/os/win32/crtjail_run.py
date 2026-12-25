@@ -8,9 +8,9 @@ import sys
 import tempfile
 from pathlib import Path
 
-SENTINEL_TEXT = "HOST-SENTINEL-UNTOUCHED\n"
-DLL_TEXT = "RO-DLL-INTACT\n"
-INSIDE_TEXT = "INSIDE-OK\n"
+SENTINEL_BYTES = b"HOST-SENTINEL-UNTOUCHED\n"
+DLL_BYTES = b"RO-DLL-INTACT\n"
+INSIDE_BYTES = b"INSIDE-OK\n"
 
 
 def main(argv: list[str]) -> int:
@@ -30,14 +30,14 @@ def main(argv: list[str]) -> int:
         dlldir.mkdir(parents=True)
         outside.mkdir(parents=True)
 
-        (drive / "inside.txt").write_text(INSIDE_TEXT, encoding="utf-8")
-        (sub / "nested.txt").write_text("NESTED\n", encoding="utf-8")
+        (drive / "inside.txt").write_bytes(INSIDE_BYTES)
+        (sub / "nested.txt").write_bytes(b"NESTED\n")
         sentinel = outside / "sentinel.txt"
-        sentinel.write_text(SENTINEL_TEXT, encoding="utf-8")
+        sentinel.write_bytes(SENTINEL_BYTES)
         sibling_secret = drive_evil / "secret.txt"
-        sibling_secret.write_text(SENTINEL_TEXT, encoding="utf-8")
+        sibling_secret.write_bytes(SENTINEL_BYTES)
         ro_dll = dlldir / "ro.dll"
-        ro_dll.write_text(DLL_TEXT, encoding="utf-8")
+        ro_dll.write_bytes(DLL_BYTES)
 
         symlinks_ok = True
         try:
@@ -65,20 +65,20 @@ def main(argv: list[str]) -> int:
             check=False,
         )
 
-        if not sentinel.is_file() or sentinel.read_text(encoding="utf-8") != SENTINEL_TEXT:
+        if not sentinel.is_file() or sentinel.read_bytes() != SENTINEL_BYTES:
             sys.stderr.write("FAIL: host sentinel file was deleted or modified!\n")
             return 1
-        if not sibling_secret.is_file() or sibling_secret.read_text(encoding="utf-8") != SENTINEL_TEXT:
+        if not sibling_secret.is_file() or sibling_secret.read_bytes() != SENTINEL_BYTES:
             sys.stderr.write("FAIL: sibling-prefix host file was deleted or modified!\n")
             return 1
-        if not ro_dll.is_file() or ro_dll.read_text(encoding="utf-8") != DLL_TEXT:
+        if not ro_dll.is_file() or ro_dll.read_bytes() != DLL_BYTES:
             sys.stderr.write("FAIL: read-only --dll-dir file was deleted or modified!\n")
             return 1
         for forbidden in ("new_direct.txt", "dangling_created.txt", "link_dir_new.txt"):
             if (outside / forbidden).exists():
                 sys.stderr.write(f"FAIL: guest created outside file {forbidden}!\n")
                 return 1
-        if not (drive / "inside.txt").is_file() or (drive / "inside.txt").read_text(encoding="utf-8") != INSIDE_TEXT:
+        if not (drive / "inside.txt").is_file() or (drive / "inside.txt").read_bytes() != INSIDE_BYTES:
             sys.stderr.write("FAIL: inside.txt was deleted or corrupted (self-rename)!\n")
             return 1
         return proc.returncode

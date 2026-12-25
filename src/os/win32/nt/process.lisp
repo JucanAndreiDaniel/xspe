@@ -55,14 +55,28 @@
 
 (defun arg-item (i k sep dst)
   "item K (from 0) of command-line argument I split at the byte SEP, written at DST -> its length, -1 when
-   there is none"
+   there is none; when SEP is #\\:, a Windows drive prefix X:\\ or X:/ stays literal"
   (declare (type u32 i k sep dst))
-  (let* ((all (+ dst 1024)) (n (host-arg i all 1024)) (item 0) (len 0) (r -1))
-    (declare (type u32 item len) (type (signed-byte 32) r))
-    (dotimes (j (max n 0))
-      (let ((c (mem-read 8 (+ all j))))
-        (cond ((= c sep) (when (= item k) (setq r len)) (setq item (+ item 1) len 0))
-              ((= item k) (mem-write 8 (+ dst len) c) (setq len (+ len 1))))))
+  (let* ((all (+ dst 1024)) (n (host-arg i all 1024)) (lim (if (> n 0) (wrap 32 n) 0))
+         (item 0) (cur 0) (len 0) (r -1))
+    (declare (type u32 lim item cur len) (type (signed-byte 32) n r))
+    (dotimes (j lim)
+      (let* ((c (mem-read 8 (+ all j)))
+             (drive-colon
+               (and (= sep 58) (= c 58) (= cur 1) (< (+ j 1) lim)
+                    (let ((prv (mem-read 8 (- (+ all j) 1)))
+                          (nxt (mem-read 8 (+ all j 1))))
+                      (and (or (and (>= prv 65) (<= prv 90))
+                               (and (>= prv 97) (<= prv 122)))
+                           (or (= nxt 92) (= nxt 47)))))))
+        (cond ((and (= c sep) (not drive-colon))
+               (when (= item k) (setq r len))
+               (setq item (+ item 1) cur 0 len 0))
+              (t
+               (setq cur (+ cur 1))
+               (when (= item k)
+                 (mem-write 8 (+ dst len) c)
+                 (setq len (+ len 1)))))))
     (when (and (> n 0) (= item k)) (setq r len))
     r))
 
