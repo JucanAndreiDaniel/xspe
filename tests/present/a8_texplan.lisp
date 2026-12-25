@@ -15,8 +15,8 @@
 (setf (aref (isa.adreno::kmd-map *a8r-k*) 6) (isa.adreno::host-adreno-map 0 0 65536))
 
 (defun texplan-field (f name off)
-  "field NAME of a texel of the host format F at byte OFF of the texture's map: (numerator . denominator), or the half
-float's bits"
+  "field NAME of a texel of the host format F at byte OFF of the texture's map: (numerator . denominator), (:f32 . bits),
+or the half float's bits"
   (let* ((m (cdr (assoc (aref (isa.adreno::kmd-map *a8r-k*) 6) isa.adreno::*kmd-maps*)))
          (fl (texfmt-field f name)) (n (second fl)) (kind (symbol-name (third fl))) (v 0))
     (loop for (byte . bit) in (core::texfmt-field-bits f name :little) for k from 0
@@ -24,6 +24,7 @@ float's bits"
     (cond ((string= kind "UNORM") (cons v (1- (ash 1 n))))
           ((string= kind "SNORM") (let ((top (1- (ash 1 (1- n)))))
                                     (cons (max (- top) (if (logbitp (1- n) v) (- v (ash 1 n)) v)) top)))
+          ((and (string= kind "SFLOAT") (= n 32)) (cons :f32 v))
           (t v))))
 
 (defun texplan-block-texel (codec off x y)
@@ -47,9 +48,14 @@ SWIZZLE its components"
                           (t (let ((ch (nth c (tf-channels f)))) (if (integerp ch) (cons ch 1) (texplan-field f ch off)))))))))
 
 (defun texplan-same-p (want bits)
-  "is the single BITS the channel WANT: the fraction, to a fiftieth of its step, or the half float of these bits (a NaN
-is any NaN: which one the sampler returns is not described)"
-  (cond ((consp want) (< (abs (- (* (bits-f32 bits) (float (cdr want) 1.0)) (float (car want) 1.0))) 0.02))
+  "is the single BITS the channel WANT: the fraction, to a fiftieth of its step, an f32 word, or the half float of these
+bits (a NaN is any NaN: which one the sampler returns is not described)"
+  (cond ((and (consp want) (eq (car want) :f32))
+         (let ((w (cdr want)))
+           (if (> (logand w #x7FFFFFFF) #x7F800000)
+               (> (logand bits #x7FFFFFFF) #x7F800000)
+               (= bits w))))
+        ((consp want) (< (abs (- (* (bits-f32 bits) (float (cdr want) 1.0)) (float (car want) 1.0))) 0.02))
         ((> (logand want #x7FFF) #x7C00) (> (logand bits #x7FFFFFFF) #x7F800000))
         (t (= bits (fcvt :f32 :f16 :rne want)))))
 

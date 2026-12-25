@@ -1,0 +1,8 @@
+classify: a8r8g8b8=rt0 f16=rt4 f32x4=rt5 f32=rt6 tex-f32-nearest-only=OK
+present: the Adreno draws into copies: the machine names no guest memory
+roundtrip: f16=OK f32x4=OK f32=OK
+single-rt-pm4: f16=OK f32x4=OK f32=OK logic-op-refused=OK
+mixed-mrt-pm4: rt0=RGBA8 rt1=RGBA16F rt2=RGBA32F OK
+hdr-clear-pm4: f16=OK
+a8_floatrt: PASS (chip A6XX)
+[exit 0]

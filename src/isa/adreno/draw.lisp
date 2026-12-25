@@ -16,7 +16,9 @@
 ;;;;       the commands from the command buffer's dword AT: COUNT vertices at VBUF (a triangle list: 4 + 4 NVARY
 ;;;;       floats a vertex, the position in clip space) drawn into the target at TARGET (RT 0: RGBA8 unorm, 4 bytes
 ;;;;       a pixel; RT 1: RGBA32 uint, 16 bytes a pixel, the colour register's bits as they are; RT 2: RGBA8 unorm in
-;;;;       the bytes A R G B (a console's A8R8G8B8 in its own memory: swap ZYXW, as Mesa's A8R8G8B8); PITCH bytes a row,
+;;;;       the bytes A R G B (a console's A8R8G8B8 in its own memory: swap ZYXW, as Mesa's A8R8G8B8); RT 3: depth-only,
+;;;;       no colour writes; RT 4: RGBA16 float, 8 bytes a pixel; RT 5: RGBA32 float, 16 bytes a pixel; RT 6: R32 float,
+;;;;       4 bytes a pixel; PITCH bytes a row,
 ;;;;       WIDTH x HEIGHT, the viewport and the scissor its whole), the vertex program VS (VS-INSTR instructions:
 ;;;;       none needed but its end) and the fragment program FS (FS-INSTR instructions, FS-REGS full registers, a branch
 ;;;;       stack FS-STACK deep (0 for a program with no branch), FS-QUAD 1 when it takes a fine derivative (its quads
@@ -319,11 +321,21 @@
             (apr-reg m (adreno-reg "RB_STENCIL_CNTL") 0)))))
   nil)
 
+(defun adr-rt-bpp (rt)
+  "bytes per pixel of render target kind RT (0/2/3/6: 4, 4: 8, 1/5: 16)"
+  (declare (type (unsigned-byte 32) rt))
+  (cond ((or (= rt 1) (= rt 5)) 16)
+        ((= rt 4) 8)
+        (t 4)))
+
 (defmacro adr-rt-format (rt reg &rest fields)
-  "REG's value with the colour format of target kind RT (0 RGBA8 unorm, 1 RGBA32 uint) and FIELDS"
-  `(if (= ,rt 1)
-       (adreno-reg-value ,reg :color_format "FMT6_32_32_32_32_UINT" ,@fields)
-       (adreno-reg-value ,reg :color_format "FMT6_8_8_8_8_UNORM" ,@fields)))
+  "REG's value with the colour format of target kind RT (0/2/3 RGBA8 unorm, 1 RGBA32 uint, 4 RGBA16F, 5 RGBA32F, 6 R32F) and FIELDS"
+  `(case ,rt
+     (1 (adreno-reg-value ,reg :color_format "FMT6_32_32_32_32_UINT" ,@fields))
+     (4 (adreno-reg-value ,reg :color_format "FMT6_16_16_16_16_FLOAT" ,@fields))
+     (5 (adreno-reg-value ,reg :color_format "FMT6_32_32_32_32_FLOAT" ,@fields))
+     (6 (adreno-reg-value ,reg :color_format "FMT6_32_FLOAT" ,@fields))
+     (otherwise (adreno-reg-value ,reg :color_format "FMT6_8_8_8_8_UNORM" ,@fields))))
 
 ;; The chip clips x and y at its guard band, not at the viewport's edges; the scissor cuts the rest. The band is a multiple of
 ;; the viewport, GRAS_CL_GUARDBAND_CLIP_ADJ, 3 bits of exponent and 6 of fraction: 254 at most. Its rasterizer's coordinates end
@@ -502,11 +514,11 @@
     ((and (/= +apr-chip+ 6) (/= +apr-chip+ 8))
      (host-write-string "adreno: the draw has a state for the a6xx and the a8xx (their captures): this build's chip is A")
      (host-write-udec +apr-chip+) (host-write-string "XX") (host-newline) 0)
-    ((> rt 3)
+    ((> rt 6)
      (host-write-string "adreno: a draw's target kind ") (host-write-udec rt)
-     (host-write-string " is refused: 0 (RGBA8 unorm), 1 (RGBA32 uint), 2 (RGBA8 unorm, bytes A R G B) or 3 (depth only)") (host-newline) 0)
+     (host-write-string " is refused: 0 (RGBA8 unorm), 1 (RGBA32 uint), 2 (A8R8G8B8 unorm), 3 (depth only), 4 (RGBA16F), 5 (RGBA32F) or 6 (R32F)") (host-newline) 0)
     ((or (= width 0) (= height 0) (> width 16384) (> height 16384) (/= (logand pitch 63) 0)
-         (< pitch (* (if (= rt 1) 16 4) width)))
+         (< pitch (* (adr-rt-bpp rt) width)))
      (host-write-string "adreno: a draw's target of ") (host-write-udec width) (host-write-string "x")
      (host-write-udec height) (host-write-string ", ") (host-write-udec pitch)
      (host-write-string " bytes a row, is refused: 1 to 16384 a side, rows 64-byte aligned and holding the width")

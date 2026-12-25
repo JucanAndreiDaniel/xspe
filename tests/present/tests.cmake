@@ -1468,6 +1468,12 @@ foreach(m a610 a830)
         ${PROJECT_SOURCE_DIR}/src/isel/ir3forms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvadreno.lisp
         ${PROJECT_SOURCE_DIR}/src/isa/rsx/package.lisp ${PROJECT_SOURCE_DIR}/src/isa/rsx/format.lisp
         ${XSPE_PRESENT_A8} ${present_t}/a8_texplan.lisp)
+    # declarative float render targets (RGBA16F, RGBA32F, R32F), HDR roundtrip, and mixed-format MRT PM4 emission
+    xspe_eval_test(present_a8_floatrt_${m} ${XSPE_CORE} ${XSPE_LIB} ${XSPE_ADRENO_${M}}
+        ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
+        ${PROJECT_SOURCE_DIR}/src/isel/ir3forms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvadreno.lisp
+        ${PROJECT_SOURCE_DIR}/src/isa/rsx/package.lisp ${PROJECT_SOURCE_DIR}/src/isa/rsx/format.lisp
+        ${XSPE_PRESENT_A8} ${present_t}/a8_floatrt.lisp)
 endforeach()
 # Adreno O(1) 1,024-entry program/texture caches and shared block-level BC1/BC2/BC3 decode parity
 xspe_eval_test(present_a8_opt ${XSPE_CORE} ${XSPE_LIB} ${XSPE_ADRENO_A610}

@@ -18,10 +18,10 @@ rsx-tex-r5g5b5a1: ADRENO-1_5_5_5_UNORM-WZYX, 2 bytes reversed, r g b a read Z Y 
 rsx-tex-hilo8: ADRENO-8_8_UNORM-WZYX, 1 bytes reversed, r g b a read X Y X Y: same
 rsx-tex-hilo-s8: ADRENO-8_8_SNORM-WZYX, 1 bytes reversed, r g b a read X Y X Y: same
 rsx-tex-w16-z16-y16-x16-float: ADRENO-16_16_16_16_FLOAT-WZYX, 2 bytes reversed, r g b a read X Y Z W: same
-rsx-tex-w32-z32-y32-x32-float: decoded
-rsx-tex-x32-float: decoded
+rsx-tex-w32-z32-y32-x32-float: ADRENO-32_32_32_32_FLOAT-WZYX, 4 bytes reversed, r g b a read X Y Z W: same
+rsx-tex-x32-float: ADRENO-32_FLOAT-WZYX, 4 bytes reversed, r g b a read X X X X: same
 rsx-tex-d1r5g5b5: ADRENO-5_5_5_1_UNORM-WZYX, 2 bytes reversed, r g b a read Z Y X 1: same
 rsx-tex-d8r8g8b8: ADRENO-8_8_8_8_UNORM-WZYX, 1 bytes reversed, r g b a read Y Z W 1: same
 rsx-tex-y16-x16-float: ADRENO-16_16_FLOAT-WZYX, 2 bytes reversed, r g b a read Y X Y X: same
-20 formats sampled as they are, 0 texels differ
+22 formats sampled as they are, 0 texels differ
 [exit 0]

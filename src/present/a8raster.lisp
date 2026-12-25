@@ -829,22 +829,49 @@ round, as the table may have been given back between two targets of one draw"
 
 ;;; ---- surfaces
 
-;; the guest colour formats an RGBA8 copy holds exactly: every field unorm (or padding) of 8 bits at most
+;; declarative guest colour format -> Adreno RT kind (0 RGBA8 unorm, 4 RGBA16F, 5 RGBA32F, 6 R32F, 255 unsupported)
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun a8r-classify-color-format (f)
+    "classify guest :color texfmt F into Adreno RT kind (0 RGBA8, 4 RGBA16F, 5 RGBA32F, 6 R32F, 255 none)"
+    (let ((fields (texfmt-fields f)))
+      (cond
+        ((null fields) 255)
+        ((every (lambda (fl)
+                  (and (<= (second fl) 8)
+                       (member (symbol-name (third fl)) '("UNORM" "X" "PAD") :test #'string=)))
+                fields)
+         0)
+        ((and (= (length fields) 4)
+              (every (lambda (fl) (and (= (second fl) 16) (string= (symbol-name (third fl)) "SFLOAT"))) fields))
+         4)
+        ((and (= (length fields) 4)
+              (every (lambda (fl) (and (= (second fl) 32) (string= (symbol-name (third fl)) "SFLOAT"))) fields))
+         5)
+        ((and (= (length fields) 1)
+              (= (second (first fields)) 32)
+              (string= (symbol-name (third (first fields))) "SFLOAT"))
+         6)
+        (t 255)))))
+
 (defmacro define-a8r-format-ok ()
-  (let ((codes nil))
+  (let ((pairs nil))
     (dolist (f *texfmts*)
-      (when (and (member :color (tf-usage f)) (not (tf-host f)) (tf-words f)
-                 (every (lambda (w)
-                          (every (lambda (fl)
-                                   (and (consp fl) (<= (second fl) 8)
-                                        (member (symbol-name (third fl)) '("UNORM" "X" "PAD") :test #'string=)))
-                                 (cdr w)))
-                        (tf-words f)))
-        (pushnew (tf-code f) codes)))
-    `(defun a8r-format-ok (code)
-       "1 when guest colour format CODE is one an RGBA8 copy holds exactly"
-       (declare (type u32 code))
-       (case code (,(sort codes #'<) 1) (otherwise 0)))))
+      (when (and (member :color (tf-usage f)) (not (tf-host f)) (tf-words f))
+        (let ((k (a8r-classify-color-format f)))
+          (unless (= k 255)
+            (pushnew (cons (tf-code f) k) pairs :key #'car)))))
+    (setq pairs (sort pairs #'< :key #'car))
+    `(progn
+       (defun a8r-rt-kind (code)
+         "Adreno render target kind for guest colour format CODE (0 RGBA8, 4 RGBA16F, 5 RGBA32F, 6 R32F, 255 unsupported)"
+         (declare (type u32 code))
+         (case code
+           ,@(loop for (c . k) in pairs collect `(,c ,k))
+           (otherwise 255)))
+       (defun a8r-format-ok (code)
+         "1 when guest colour format CODE has a native Adreno colour target format"
+         (declare (type u32 code))
+         (if (/= (a8r-rt-kind code) 255) 1 0)))))
 (define-a8r-format-ok)
 
 (defmacro define-a8r-format-say ()
@@ -876,16 +903,34 @@ round, as the table may have been given back between two targets of one draw"
   nil)
 
 (defun a8r-colour-ok (slot)
-  "1 when colour surface SLOT's format is one an RGBA8 copy holds exactly"
+  "1 when colour surface SLOT's format has a native Adreno render target format"
   (declare (type u32 slot))
   (a8r-format-ok (aref *sw-sf-format* slot)))
+
+(defun a8r-slot-rt (slot)
+  "Adreno render target kind for colour surface SLOT (2 in-place A8R8G8B8, 4 RGBA16F, 5 RGBA32F, 6 R32F, else 0 RGBA8)"
+  (declare (type u32 slot))
+  (if (= (aref *a8r-sf-inplace* slot) 1)
+      2
+      (let ((k (a8r-rt-kind (aref *sw-sf-format* slot))))
+        (declare (type u32 k))
+        (if (= k 255) 0 k))))
+
+(defun a8r-slot-bpp (slot)
+  "bytes per pixel of colour surface SLOT's Adreno GPU copy"
+  (declare (type u32 slot))
+  (isa.adreno::adr-rt-bpp (a8r-slot-rt slot)))
+
+(defun a8r-pitch (slot)
+  (declare (type u32 slot))
+  (logand (+ (* (a8r-slot-bpp slot) (aref *sw-sf-width* slot)) 63) (lognot 63)))
 
 (defun a8r-surface (slot depth)
   "the copy of surface SLOT (DEPTH 1: its D32 buffer) made when missing -> 1, or 0 when there is no room"
   (declare (type u32 slot depth))
   (let* ((w (aref *sw-sf-width* slot)) (h (aref *sw-sf-height* slot))
          (size (if (= depth 1) (* (logand (+ (* 4 w) 255) (lognot 255)) (logand (+ h 31) (lognot 31)))
-                   (* (logand (+ (* 4 w) 63) (lognot 63)) h))))
+                   (* (a8r-pitch slot) h))))
     (declare (type u32 w h size))
     (when (/= (aref *a8r-sf-size* slot) size)
       (if (= depth 1)
@@ -928,37 +973,93 @@ round, as the table may have been given back between two targets of one draw"
   "per-ring-slot 192-byte clear quad offset at top of BO 2 (avoids clobbering in-flight ring slots)"
   (- +a8r-vtx-bytes+ (* 192 (+ 1 *a8r-ring-cur*))))
 
-(defun a8r-pitch (slot) (declare (type u32 slot)) (logand (+ (* 4 (aref *sw-sf-width* slot)) 63) (lognot 63)))
-
 (defun a8r-upload (slot)
-  "colour surface SLOT's floats into its RGBA8 copy (cleaned for GPU if placed in :host-wb by bufplan)"
+  "colour surface SLOT's floats into its GPU copy (RGBA8, RGBA16F, RGBA32F, or R32F; cleaned for GPU on :host-wb)"
   (declare (type u32 slot))
   (let ((m (aref (isa.adreno::kmd-map *a8r-k*) 4)) (w (aref *sw-sf-width* slot)) (h (aref *sw-sf-height* slot))
-        (base (aref *sw-sf-base* slot)) (pitch (a8r-pitch slot)) (at (aref *a8r-sf-at* slot)))
-    (declare (type u32 m w h base pitch at))
-    (dotimes (y h)
-      (dotimes (x w)
-        (let ((p (+ base (* 4 (+ (* y w) x)))))
-          (declare (type u32 p))
-          (isa.adreno::host-adreno-map-write32
-           m (+ at (* y pitch) (* 4 x))
-           (logior (sw-unorm-int (aref *sw-color* p) 8) (ash (sw-unorm-int (aref *sw-color* (+ p 1)) 8) 8)
-                   (ash (sw-unorm-int (aref *sw-color* (+ p 2)) 8) 16) (ash (sw-unorm-int (aref *sw-color* (+ p 3)) 8) 24)))))))
+        (base (aref *sw-sf-base* slot)) (pitch (a8r-pitch slot)) (at (aref *a8r-sf-at* slot))
+        (rt (a8r-slot-rt slot)))
+    (declare (type u32 m w h base pitch at rt))
+    (cond
+      ((= rt 4)
+       (dotimes (y h)
+         (dotimes (x w)
+           (let ((p (+ base (* 4 (+ (* y w) x)))) (dst (+ at (* y pitch) (* 8 x))))
+             (declare (type u32 p dst))
+             (isa.adreno::host-adreno-map-write32
+              m dst (logior (f16-bits (f32-bits (aref *sw-color* p)))
+                            (ash (f16-bits (f32-bits (aref *sw-color* (+ p 1)))) 16)))
+             (isa.adreno::host-adreno-map-write32
+              m (+ dst 4) (logior (f16-bits (f32-bits (aref *sw-color* (+ p 2))))
+                                  (ash (f16-bits (f32-bits (aref *sw-color* (+ p 3)))) 16)))))))
+      ((= rt 5)
+       (dotimes (y h)
+         (dotimes (x w)
+           (let ((p (+ base (* 4 (+ (* y w) x)))) (dst (+ at (* y pitch) (* 16 x))))
+             (declare (type u32 p dst))
+             (dotimes (c 4)
+               (isa.adreno::host-adreno-map-write32 m (+ dst (* 4 c)) (f32-bits (aref *sw-color* (+ p c)))))))))
+      ((= rt 6)
+       (dotimes (y h)
+         (dotimes (x w)
+           (let ((p (+ base (* 4 (+ (* y w) x)))))
+             (declare (type u32 p))
+             (isa.adreno::host-adreno-map-write32 m (+ at (* y pitch) (* 4 x)) (f32-bits (aref *sw-color* p)))))))
+      (t
+       (dotimes (y h)
+         (dotimes (x w)
+           (let ((p (+ base (* 4 (+ (* y w) x)))))
+             (declare (type u32 p))
+             (isa.adreno::host-adreno-map-write32
+              m (+ at (* y pitch) (* 4 x))
+              (logior (sw-unorm-int (aref *sw-color* p) 8) (ash (sw-unorm-int (aref *sw-color* (+ p 1)) 8) 8)
+                      (ash (sw-unorm-int (aref *sw-color* (+ p 2)) 8) 16) (ash (sw-unorm-int (aref *sw-color* (+ p 3)) 8) 24)))))))))
   (a8r-sync-surf slot 1))
 
 (defun a8r-download (slot)
-  "colour surface SLOT's RGBA8 copy into its floats (invalidated first via bufplan-buffer-obliged on :host-wb)"
+  "colour surface SLOT's GPU copy into its floats (RGBA8, RGBA16F, RGBA32F, or R32F; invalidated first on :host-wb)"
   (declare (type u32 slot))
   (incf *a8r-readbacks*)
   (a8r-sync-surf slot 2)
   (let ((m (aref (isa.adreno::kmd-map *a8r-k*) 4)) (w (aref *sw-sf-width* slot)) (h (aref *sw-sf-height* slot))
-        (base (aref *sw-sf-base* slot)) (pitch (a8r-pitch slot)) (at (aref *a8r-sf-at* slot)))
-    (declare (type u32 m w h base pitch at))
-    (dotimes (y h)
-      (dotimes (x w)
-        (let ((v (isa.adreno::host-adreno-map-read32 m (+ at (* y pitch) (* 4 x)))) (p (+ base (* 4 (+ (* y w) x)))))
-          (declare (type u32 v p))
-          (dotimes (c 4) (setf (aref *sw-color* (+ p c)) (/ (float (ldb (byte 8 (* 8 c)) v) 1.0) 255.0))))))))
+        (base (aref *sw-sf-base* slot)) (pitch (a8r-pitch slot)) (at (aref *a8r-sf-at* slot))
+        (rt (a8r-slot-rt slot)))
+    (declare (type u32 m w h base pitch at rt))
+    (cond
+      ((= rt 4)
+       (dotimes (y h)
+         (dotimes (x w)
+           (let* ((src (+ at (* y pitch) (* 8 x)))
+                  (w0 (isa.adreno::host-adreno-map-read32 m src))
+                  (w1 (isa.adreno::host-adreno-map-read32 m (+ src 4)))
+                  (p (+ base (* 4 (+ (* y w) x)))))
+             (declare (type u32 src w0 w1 p))
+             (setf (aref *sw-color* p) (bits-f32 (bits16-f32 (ldb (byte 16 0) w0)))
+                   (aref *sw-color* (+ p 1)) (bits-f32 (bits16-f32 (ldb (byte 16 16) w0)))
+                   (aref *sw-color* (+ p 2)) (bits-f32 (bits16-f32 (ldb (byte 16 0) w1)))
+                   (aref *sw-color* (+ p 3)) (bits-f32 (bits16-f32 (ldb (byte 16 16) w1))))))))
+      ((= rt 5)
+       (dotimes (y h)
+         (dotimes (x w)
+           (let ((src (+ at (* y pitch) (* 16 x))) (p (+ base (* 4 (+ (* y w) x)))))
+             (declare (type u32 src p))
+             (dotimes (c 4)
+               (setf (aref *sw-color* (+ p c)) (bits-f32 (isa.adreno::host-adreno-map-read32 m (+ src (* 4 c))))))))))
+      ((= rt 6)
+       (dotimes (y h)
+         (dotimes (x w)
+           (let ((v (isa.adreno::host-adreno-map-read32 m (+ at (* y pitch) (* 4 x)))) (p (+ base (* 4 (+ (* y w) x)))))
+             (declare (type u32 v p))
+             (setf (aref *sw-color* p) (bits-f32 v)
+                   (aref *sw-color* (+ p 1)) 0.0
+                   (aref *sw-color* (+ p 2)) 0.0
+                   (aref *sw-color* (+ p 3)) 1.0)))))
+      (t
+       (dotimes (y h)
+         (dotimes (x w)
+           (let ((v (isa.adreno::host-adreno-map-read32 m (+ at (* y pitch) (* 4 x)))) (p (+ base (* 4 (+ (* y w) x)))))
+             (declare (type u32 v p))
+             (dotimes (c 4) (setf (aref *sw-color* (+ p c)) (/ (float (ldb (byte 8 (* 8 c)) v) 1.0) 255.0))))))))))
 
 (defun a8r-flush-zcpu (slot)
   "apply a deferred CPU depth clear for depth surface SLOT into *sw-depth* when a CPU path is about to read it"
@@ -1032,7 +1133,7 @@ round, as the table may have been given back between two targets of one draw"
                                              sw sh (+ (aref iova 2) q) 6 1
                                              (aref iova 1) *a8r-vs-n* (+ (aref iova 1) +a8r-clear-fs-at+) 16 2 0 0 4
                                              isa.adreno::*adr-no-consts* 0
-                                             (if (= (aref *a8r-sf-inplace* slot) 1) 2 0) 0 st))
+                                             (a8r-slot-rt slot) 0 st))
           (setq isa.adreno::*adr-pre-sync* 2 isa.adreno::*adr-post-sync* 2
                 *a8r-last-pass* 1 *a8r-need-cache-flush* 1)
           (when (> res at) (setq *a8r-last-full-dw* (- res at)))
@@ -1371,7 +1472,8 @@ round, as the table may have been given back between two targets of one draw"
   (when (and (= *a8r-state* 1) (= *sw-open* 1))
     (dotimes (i +sw-surfaces+)
       (when (and (= (aref *sw-sf-used* i) 1) (= (aref *sw-sf-depth* i) 0) (= (aref *sw-sf-address* i) address)
-                 (= (aref *a8r-sf-gpu* i) 1))
+                 (= (aref *a8r-sf-gpu* i) 1)
+                 (let ((rk (a8r-slot-rt i))) (or (= rk 0) (= rk 2))))
         (gpumeta-on-use *a8r-gm-tbl* *a8r-gm-prof* (+ 1 i) +gm-use-scanout+)
         (let ((w (min width (aref *sw-sf-width* i))) (h (min height (aref *sw-sf-height* i))))
           (declare (type u32 w h))
@@ -1446,7 +1548,7 @@ round, as the table may have been given back between two targets of one draw"
       (when (= *a8r-dispatch-mode* 2)
         (let* ((cw (- x1 x0)) (ch (- y1 y0))
                (items (* (logand cw #xFFFFFFFF) (logand ch #xFFFFFFFF)))
-               (bytes (* items 4))
+               (bytes (* items (a8r-slot-bpp slot)))
                (gpu-res (if (or (= (aref *a8r-sf-gpu* slot) 1) (= (aref *a8r-sf-cclear* slot) 1)) 1 0))
                (dom (pp-rt-pick-domain *a8r-pp-rt* +pp-op-clear+ items bytes +a8r-mem-host+ #xFFFFFFFF)))
           (declare (type u32 cw ch gpu-res dom) (type u64 items bytes))
@@ -1561,7 +1663,7 @@ round, as the table may have been given back between two targets of one draw"
                                             sw sh (+ (aref iova 2) q) 6 1
                                             (aref iova 1) *a8r-vs-n* (+ (aref iova 1) +a8r-clear-fs-at+) 16 2 0 0 4
                                             isa.adreno::*adr-no-consts* 0
-                                            (if (= (aref *a8r-sf-inplace* slot) 1) 2 0) 0 st))
+                                            (a8r-slot-rt slot) 0 st))
           (setq isa.adreno::*adr-pre-sync* 2 isa.adreno::*adr-post-sync* 2))
         (when (= (a8r-submit at) 0) (present-sw-gpu-sync) (return-from present-sw-gpu-clear 0))
         (setf (aref *a8r-sf-gpu* slot) 1 (aref *sw-sf-dirty* slot) 1)
@@ -1621,11 +1723,15 @@ round, as the table may have been given back between two targets of one draw"
          (let ((r #xFF) (k0 (if (> *sw-ntri* 0) (aref *sw-tkind* 0) 0)))
            (declare (type u32 r k0))
            (dotimes (i *sw-ncolor*)
-             (when (and (= r #xFF) (= (a8r-colour-ok (aref *sw-cslot* i)) 0))
-               (a8r-refuse-format (aref *sw-sf-format* (aref *sw-cslot* i)))
-               (setq r +a8r-r-format+))
-             (when (and (= r #xFF) (= (a8r-blend-for i) #xFFFFFFFF))
-               (setq r +a8r-r-blend+)))
+             (let ((cs (aref *sw-cslot* i)))
+               (declare (type u32 cs))
+               (when (and (= r #xFF) (= (a8r-colour-ok cs) 0))
+                 (a8r-refuse-format (aref *sw-sf-format* cs))
+                 (setq r +a8r-r-format+))
+               (when (and (= r #xFF) (= *sw-logic* 1) (>= (a8r-slot-rt cs) 4))
+                 (setq r +a8r-r-state+))
+               (when (and (= r #xFF) (= (a8r-blend-for i) #xFFFFFFFF))
+                 (setq r +a8r-r-blend+))))
            (when (and (= r #xFF) (> k0 2))
              (setq r +a8r-r-kind+))
            (when (= r #xFF)
@@ -1638,26 +1744,31 @@ round, as the table may have been given back between two targets of one draw"
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun a8r-tex-hosts ()
-    "the chip's formats a texture may be sampled through, filtered: a codec's (Mesa has BC on every model but the A702:
-     textureCompressionBC, tu_device.cc), normalized fields and half floats"
+    "the chip's formats a texture may be sampled through: codecs (BCn), normalized fields, half floats, and 32-bit floats
+     (32-bit floats tagged nearest-only in A8R-TEX-PLAN-WORD bit 30)"
     (remove-if-not
      (lambda (f)
        (and (tf-host f) (<= #x1A000 (tf-code f) #x1A3FF)
             (every (lambda (x) (let ((k (symbol-name (third x))))
-                                 (or (string= k "UNORM") (string= k "SNORM") (and (string= k "SFLOAT") (= (second x) 16)))))
+                                 (or (string= k "UNORM") (string= k "SNORM")
+                                     (and (string= k "SFLOAT") (or (= (second x) 16) (= (second x) 32))))))
                    (texfmt-fields f))))
      (reverse *texfmts*)))
 
   (defun a8r-tex-plan-word (guest hosts)
     "core's plan of the guest texture format GUEST over HOSTS (TEXFMT-SELECT) as a word: the descriptor's format and swap
      in bits 0 to 9, the bytes the upload reverses in 10 to 14 (1 none), the host component of the format's R G B A in 16
-     to 27 (3 bits each: 0 to 3, 4 zero, 5 one), bit 31; 0 where the texels are decoded: a repack, no host"
+     to 27 (3 bits each: 0 to 3, 4 zero, 5 one), bit 30 nearest-only (32-bit float), bit 31 valid; 0 where decoded"
     (let* ((p (texfmt-select guest hosts)) (tr (getf p :transform)))
       (if (or (null p) (eq tr :repack))
           0
-          (logior (ash 1 31) (logand (tf-code (getf p :host)) #x3FF) (ash (if (consp tr) (second tr) 1) 10)
-                  (loop for c in (texfmt-swizzle guest p) for i from 0
-                        sum (ash (position c '(:r :g :b :a :zero :one)) (+ 16 (* 3 i)))))))))
+          (let* ((hf (getf p :host))
+                 (f32p (some (lambda (x) (and (string= (symbol-name (third x)) "SFLOAT") (= (second x) 32)))
+                             (texfmt-fields hf))))
+            (logior (ash 1 31) (if f32p (ash 1 30) 0)
+                    (logand (tf-code hf) #x3FF) (ash (if (consp tr) (second tr) 1) 10)
+                    (loop for c in (texfmt-swizzle guest p) for i from 0
+                          sum (ash (position c '(:r :g :b :a :zero :one)) (+ 16 (* 3 i))))))))))
 
 (defmacro define-a8r-tex-plan ()
   (let ((hosts (a8r-tex-hosts)))
@@ -1791,10 +1902,14 @@ round, as the table may have been given back between two targets of one draw"
           (let* ((w (max 1 (aref *sw-tx-width* u))) (h (max 1 (aref *sw-tx-height* u)))
                  ;; past 4096 the unit is refused below; its bytes might not fit 32 bits
                  (raw (if (or (> w 4096) (> h 4096)) 0 (a8r-tex-raw-bytes u w h)))
-                 (plan (if (and (= (aref *sw-tx-edge* u) 0)
-                                ;; rows that go round the top of guest memory are read a texel at a time
-                                (<= (+ (aref *sw-tx-address* u) raw) #x100000000))
-                           (a8r-tex-plan (aref *sw-tx-format* u)) 0))
+                 (raw-plan (if (and (= (aref *sw-tx-edge* u) 0)
+                                    ;; rows that go round the top of guest memory are read a texel at a time
+                                    (<= (+ (aref *sw-tx-address* u) raw) #x100000000))
+                               (a8r-tex-plan (aref *sw-tx-format* u)) 0))
+                 (plan (if (and (/= raw-plan 0)
+                                (or (not (logbitp 30 raw-plan))
+                                    (= (aref *sw-tx-mag* u) (gfx-code filter nearest))))
+                           raw-plan 0))
                  (hfmt (if (= plan 0) isa.adreno::+adreno-tex-rgba8+ (ldb (byte 10 0) plan)))
                  (row (isa.adreno::adreno-texture-row-bytes hfmt w)) (rows (isa.adreno::adreno-texture-rows hfmt h))
                  (pitch (logand (+ row 63) (lognot 63)))
@@ -2409,7 +2524,7 @@ round, as the table may have been given back between two targets of one draw"
                             (a8r-target-iova mslot)
                             (+ (aref iova 4) (aref *a8r-sf-at* mslot))))
                  (mpitch (if (= (aref *a8r-sf-inplace* mslot) 1) (a8r-gpitch mslot) (a8r-pitch mslot)))
-                 (mkind (if (= (aref *a8r-sf-inplace* mslot) 1) 2 0))
+                 (mkind (a8r-slot-rt mslot))
                  (mb (a8r-blend-for i))
                  (base (+ isa.adreno::+adr-ex-mrt-base+ (* 6 (- i 1)))))
             (declare (type u32 mslot mpitch mkind mb base) (type (unsigned-byte 64) miova))
@@ -2440,7 +2555,7 @@ round, as the table may have been given back between two targets of one draw"
       (let* ((dw (max 0 (- *sw-rx1* *sw-rx0*))) (dh (max 0 (- *sw-ry1* *sw-ry0*)))
              (px (* (logand dw #xFFFFFFFF) (logand dh #xFFFFFFFF)))
              (items (* px (logand *sw-ntri* #xFFFFFFFF)))
-             (bytes (* px 4))
+             (bytes (* px (a8r-slot-bpp slot)))
              (gpu-res (if (or (= (aref *a8r-sf-gpu* slot) 1) (= (aref *a8r-sf-cclear* slot) 1)) 1 0))
              (dom (pp-rt-pick-domain *a8r-pp-rt* +pp-op-draw+ items bytes +a8r-mem-host+ #xFFFFFFFF)))
         (declare (type u32 dw dh gpu-res dom) (type u64 px items bytes))
@@ -2604,7 +2719,7 @@ round, as the table may have been given back between two targets of one draw"
                           (a8r-target-iova slot)
                           (+ (aref iova 4) (aref *a8r-sf-at* slot))))
              (rt-pitch (if (= (aref *a8r-sf-inplace* slot) 1) (a8r-gpitch slot) (a8r-pitch slot)))
-             (rt-kind (if (= (aref *a8r-sf-inplace* slot) 1) 2 0))
+             (rt-kind (a8r-slot-rt slot))
              (ext-fp (a8r-fill-ext pkind zslot iova))
              (cbn (aref *a8r-p-cbn* p))
              (cb-hash 0) (vs-word (a8r-vp-state)))
