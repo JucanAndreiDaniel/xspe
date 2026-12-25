@@ -204,8 +204,10 @@
   (declare (type (unsigned-byte 32) e))
   (when (eflag e +ef-instance+)
     (dotimes (i *nsp*)
-      (when (= (aref *sp-ent* i) e)
-        (return-from mg-find-spec (+ i 1)))))
+      (let ((tmpl (aref *sp-tmpl* i)))
+        (declare (type (unsigned-byte 32) tmpl))
+        (when (and (/= tmpl 0) (= (ek tmpl) +e-ftmpl+) (= (aref *sp-ent* i) e))
+          (return-from mg-find-spec (+ i 1))))))
   0)
 
 (defun mg-is-ctor (e)
@@ -448,8 +450,9 @@
            (dotimes (j nargs)
              (when (= (pl args (* 2 j)) +ta-type+) (it-type (pl args (+ (* 2 j) 1)))))
            (mg-byte 69))))) ; 'E'
-    ;; template specializations include return type before parameters in Itanium ABI
-    (when (/= spec 0) (it-type (fn-ret ty)))
+    ;; template specializations include return type before parameters in Itanium ABI (except ctors/dtors, 5.1.4)
+    (when (and (/= spec 0) (not (mg-is-ctor e)) (not (mg-is-dtor e)))
+      (it-type (fn-ret ty)))
     (it-params ty)))
 
 (defun it-mangle-var (e)
@@ -1344,8 +1347,9 @@
           (rq (cond ((fn-flag ty +fn-lref+) 1) ((fn-flag ty +fn-rref+) 2) (t 0))))
       (declare (type (unsigned-byte 32) cvq rq))
       (mng-entity-name f ctor-kind cvq rq spec))
-    ;; Itanium ABI: function template specializations encode the return type before parameter types
-    (when (/= spec 0) (mng-type (fn-ret ty) 0))
+    ;; Itanium ABI 5.1.4: function template specializations encode return type except for constructors/destructors
+    (when (and (/= spec 0) (= ctor-kind 0) (not (eflag f +ef-ctor+)) (not (eflag f +ef-dtor+)))
+      (mng-type (fn-ret ty) 0))
     (mng-bare-params ty 0)
     (let ((sym (xcc::sym-intern-scr s (- (xcc::tx xcc::nscr) s))))
       (declare (type (unsigned-byte 32) sym))

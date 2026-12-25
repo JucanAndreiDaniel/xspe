@@ -204,7 +204,9 @@
     (declare (type (unsigned-byte 32) q sym e i is-final))
     (loop while (and (< i (nn n)) (= (nk (kid n i)) +n-attr+)) do (setq i (+ i 1)))
     (when (/= q 0)
-      (when (or (> (nn q) 1) (and (/= (id-targs q) 0) (= instance-of 0))) (fail +r-nested-class+ q))
+      (when (or (> (nn q) (if (and (/= instance-of 0) (/= (id-targs q) 0)) 2 1))
+                (and (/= (id-targs q) 0) (= instance-of 0)))
+        (fail +r-nested-class+ q))
       (setq sym (id-sym q) i (+ i 1)))
     ;; skip optional 'final' contextual keyword leaf and trailing attributes
     (loop while (and (< i (nn n)) (or (= (nk (kid n i)) +n-leaf+) (= (nk (kid n i)) +n-attr+)))

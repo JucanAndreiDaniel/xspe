@@ -753,7 +753,7 @@
                                        (when (/= pq 0) (setq score (+ score 10)))
                                        (cond ((= (aref *deduced* idx) 0) (setf (aref *deduced* idx) d))
                                              ((/= (aref *deduced* idx) d) (setq ok 0))))))))
-                         ((deduce-match pty av 0)
+                         ((deduce-match pty av 0 1)
                           (setq score (+ score 10)))
                          (t (setq ok 0))))))
                 ((= ak +ta-val+)
@@ -764,10 +764,15 @@
                        (cond
                          ((/= *bad* 0) (setq ok 0 *bad* bad0 *bad-tok* bt0 *bad-sym* bs0))
                          ((/= *cfail* 0)
-                          ;; pattern names a non-type template parameter of ps-node
+                          ;; pattern names a non-type template parameter of ps-node: bind and clear +ef-depconst+
+                          ;; so repeated occurrences (e.g. Same<N, N>) check equality instead of overwriting
                           (setq *cfail* 0)
                           (if (and (= (xop px) +x-var+) (= (ek (xa px)) +e-tconst+))
-                              (setf (aref *en-val* (xa px)) (aref *tv-val* av))
+                              (let ((pe (xa px)))
+                                (declare (type (unsigned-byte 32) pe))
+                                (setf (aref *en-val* pe) (aref *tv-val* av)
+                                      (aref *en-flags* pe)
+                                      (logior (logandc2 (aref *en-flags* pe) +ef-depconst+) +ef-const+)))
                               (setq ok 0)))
                          ((= pv (aref *tv-val* av))
                           (setq score (+ score 10)))
@@ -1007,7 +1012,8 @@
           (when (and (= *bad* 0) (func-p ty))
             (let ((g (new-entity +e-func+ (esym f) ty tn)))
               (declare (type (unsigned-byte 32) g))
-              (setf (aref *en-scope* g) s)
+              (setf (aref *en-scope* g) s
+                    (aref *en-access* g) (aref *en-access* f))
               (set-eflag g (logior +ef-instance+ +ef-internal+
                                    (if (eflag f +ef-defined+) +ef-defined+ 0)
                                    (if (eflag f +ef-member+) +ef-member+ 0)
@@ -1045,7 +1051,10 @@
       (let* ((tn (aref *en-node* f)) (decl (last-kid tn)))
         (declare (type (unsigned-byte 32) tn decl))
         (when (= (nk decl) +n-function+)
-          (queue-instance g (aref *sp-params* i) (last-kid decl) spec f n))))
+          (let ((b (last-kid decl)))
+            (declare (type (unsigned-byte 32) b))
+            (when (= (nk b) +n-deferred+) (setq b (kid b 0)))
+            (queue-instance g (aref *sp-params* i) b spec f n)))))
     g))
 
 ;;; ---- deduction ----------------------------------------------------------------------------------
@@ -1144,7 +1153,7 @@
                     (let* ((pty (param-type-of c))
                            (a (deduction-argument pty (pl args pi-idx))))
                       (declare (type (unsigned-byte 32) pty a))
-                      (when (= *bad* 0)
+                      (when (and (= *bad* 0) (/= (tparams-in pty 0) 0) (not (has-dep-type-p pty)))
                         (unless (deduce-match (if (ref-p pty) (elem pty) (unqual pty)) a 0)
                           (setq match-ok 0)))))
                   (setq pi-idx (+ pi-idx 1))))))
@@ -1272,21 +1281,23 @@
          (lref-to (xty x)))
         (t (xty x))))
 
-(defun deduce-match (p a depth)
-  "match the type P, which holds auto or template parameters, against A: *DEDUCED*"
-  (declare (type (unsigned-byte 32) p a depth))
+(defun deduce-match (p a depth &optional (strict-cv 0))
+  "match the type P, which holds auto or template parameters, against A: *DEDUCED*.
+   When STRICT-CV is 1 (partial specialization matching), every CV qualifier on P must be present on A."
+  (declare (type (unsigned-byte 32) p a depth strict-cv))
   (let ((k (tkind p)))
     (declare (type (unsigned-byte 32) k))
     (cond
       ((> depth 32) nil)
+      ((and (= strict-cv 1) (/= (logandc2 (cv p) (cv-of a)) 0)) nil)
       ((or (= k +tk-auto+) (= k +tk-tparam+))
        (let ((d (add-cv (strip-cv a) (logandc2 (cv-of a) (cv p))))
              (i (if (= k +tk-auto+) 0 (ta p))))
          (declare (type (unsigned-byte 32) d i))
          (cond ((= (aref *deduced* i) 0) (setf (aref *deduced* i) d) t)
                (t (= (aref *deduced* i) d)))))
-      ((= k +tk-ptr+) (and (ptr-p a) (deduce-match (elem p) (elem a) (+ depth 1))))
-      ((= k +tk-lref+) (and (= (tkind a) +tk-lref+) (deduce-match (elem p) (elem a) (+ depth 1))))
-      ((= k +tk-rref+) (and (= (tkind a) +tk-rref+) (deduce-match (elem p) (elem a) (+ depth 1))))
-      ((= k +tk-array+) (and (array-p a) (= (ta p) (ta a)) (deduce-match (elem p) (elem a) (+ depth 1))))
+      ((= k +tk-ptr+) (and (ptr-p a) (deduce-match (elem p) (elem a) (+ depth 1) strict-cv)))
+      ((= k +tk-lref+) (and (= (tkind a) +tk-lref+) (deduce-match (elem p) (elem a) (+ depth 1) strict-cv)))
+      ((= k +tk-rref+) (and (= (tkind a) +tk-rref+) (deduce-match (elem p) (elem a) (+ depth 1) strict-cv)))
+      ((= k +tk-array+) (and (array-p a) (= (ta p) (ta a)) (deduce-match (elem p) (elem a) (+ depth 1) strict-cv)))
       (t (= p a)))))

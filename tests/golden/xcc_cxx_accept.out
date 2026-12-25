@@ -100,3 +100,18 @@ ok
 == template_dep_constexpr
 ok
 [exit 0]
+== member_tmpl_conv
+ok
+[exit 0]
+== partial_spec_cv
+ok
+[exit 0]
+== partial_spec_nontype
+ok
+[exit 0]
+== inline_static_redecl
+ok
+[exit 0]
+== adl_class_tmpl
+ok
+[exit 0]

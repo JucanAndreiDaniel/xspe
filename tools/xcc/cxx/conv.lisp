@@ -298,7 +298,7 @@
            (rvalue x))
           ((and (class-p from) (derived-p from to))
            (rvalue (to-base (if (= (xcat x) +prvalue+) (temp x) x) to)))
-          (t (let ((c (converting-ctor x to)))
+          (t (let ((c (converting-ctor x to 1)))
                (declare (type (unsigned-byte 32) c))
                (if (= c 0)
                    (progn (fail +r-no-convert+ 0) x)

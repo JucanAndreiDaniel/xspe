@@ -131,3 +131,13 @@ template <class T> int f(T t) { if constexpr (sizeof(T) > 4) return t.big(); els
 template <class T> void f(T) { if constexpr (sizeof(T) > 4) { static_assert(false); } } void g() { f(1); }
 //-- template_dep_constexpr
 template <class T> void f(T) { constexpr int n = sizeof(T); int a[n]; if constexpr (n > 4) {} }
+//-- member_tmpl_conv
+struct S { int k; template <class T> long f(T x, long y) { return x + y + k; } }; S s{3}; long r = s.f(1, 2);
+//-- partial_spec_cv
+template <class T> struct RC { static constexpr int v = 1; }; template <class T> struct RC<const T> { static constexpr int v = 2; }; template <class T> struct RP { static constexpr int v = 1; }; template <class T> struct RP<const T*> { static constexpr int v = 2; }; static_assert(RC<int>::v == 1 && RC<const int>::v == 2 && RP<int*>::v == 1 && RP<const int*>::v == 2);
+//-- partial_spec_nontype
+template <int A, int B> struct Same { static constexpr int v = 0; }; template <int N> struct Same<N, N> { static constexpr int v = 1; }; static_assert(Same<3, 3>::v == 1 && Same<1, 2>::v == 0);
+//-- inline_static_redecl
+struct I { inline static int x = 5; }; int I::x;
+//-- adl_class_tmpl
+namespace N { template <class T> struct Box { T v; }; int pick(Box<int> b) { return b.v; } } int q = pick(N::Box<int>{7});
