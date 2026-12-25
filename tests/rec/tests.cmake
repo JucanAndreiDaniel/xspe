@@ -880,6 +880,8 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
     endforeach()
     xspe_eval_test(rec_hostfeat ${rec_hostfeat_lisp} ${CMAKE_CURRENT_LIST_DIR}/hostfeat.lisp)
     xspe_eval_test(rec_x86_idiom ${rec_hostfeat_lisp} ${CMAKE_CURRENT_LIST_DIR}/x86idiom.lisp)
+    # the glue's forms worked out in the middle of another walk of plans
+    xspe_eval_test(rec_glueids ${rec_hostfeat_lisp} ${CMAKE_CURRENT_LIST_DIR}/glueids.lisp)
 endif()
 
 # devirtualisation (src/rec/devirt.lisp): the fold made from the A64 description over a block of virtual calls, the

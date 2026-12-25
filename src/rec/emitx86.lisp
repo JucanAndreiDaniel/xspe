@@ -89,7 +89,10 @@
                  "rec-glue"
                  (list :v2 goal width (if (rec-i386-p) :i386 :x86) (core::build-features))
                  (lambda ()
-                   (let* ((w (if (rec-i386-p) 32 64))
+                   ;; asked for in the middle of a walk (the spill's prices, SPILL-KEY-PRICE): the cover's own plans
+                   ;; are not in that walk's ID table
+                   (let* ((isel::*walk-shared-ids* nil)
+                          (w (if (rec-i386-p) 32 64))
                           (host (isel::isel-host (if (rec-i386-p) :i386 :x86))))
                      (case (second (assoc goal isel:*glue-goals*))
                        ;; a jump, a call, a return, a push or a pop: the form whose effects are the goal's
