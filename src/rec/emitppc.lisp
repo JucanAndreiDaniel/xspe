@@ -439,17 +439,23 @@
 
 (define-rec-cell-repatch 20 +ppc-t3+ rec-ppc-imm64-fixed)
 
+(defun rec-ppc-add-imm (r v sub)
+  "R += V (or -= V when SUB = 1), using 1-insn ADDI when signed 16-bit else ip1 + ADD"
+  (declare (type u8 r sub) (type u32 v))
+  (let ((d (if (= sub 1) (wrap 64 (- (wrap 64 v))) (wrap 64 v))))
+    (declare (type u64 d))
+    (if (and (>= (sext 64 d) -32768) (<= (sext 64 d) 32767))
+        (rec-ppc (ppcw addi :rt r :ra r :si (ldb (byte 16 0) d)))
+        (progn
+          (rec-mov-imm +ppc-ip1+ d)
+          (rec-ppc (ppcw add :rt r :ra r :rb +ppc-ip1+)))))
+  nil)
+
 (defun rec-ppc-record-add (base off v sub)
   "add V (or subtract when SUB is 1) to the u32 chain record field at [BASE + OFF] (clobbers ip0/ip1)"
   (declare (type u8 base sub) (type u32 off v))
   (rec-ppc (ppcw lwz :rt +ppc-ip0+ :ra base :d off))
-  (let ((d (if (= sub 1) (wrap 64 (- (wrap 64 v))) (wrap 64 v))))
-    (declare (type u64 d))
-    (if (and (>= (sext 64 d) -32768) (<= (sext 64 d) 32767))
-        (rec-ppc (ppcw addi :rt +ppc-ip0+ :ra +ppc-ip0+ :si (ldb (byte 16 0) d)))
-        (progn
-          (rec-mov-imm +ppc-ip1+ d)
-          (rec-ppc (ppcw add :rt +ppc-ip0+ :ra +ppc-ip0+ :rb +ppc-ip1+)))))
+  (rec-ppc-add-imm +ppc-ip0+ v sub)
   (rec-ppc (ppcw stw :rs +ppc-ip0+ :ra base :d off))
   nil)
 
@@ -517,16 +523,33 @@
   (rec-ppc-bc +ppc-bo-false+ +ppc-bi-eq+ (wrap 64 (- hit *rec-pos*)))
   nil)
 
+(defun rec-emit-end-pc-keep (r)
+  "keep 32-bit guest PC in +ppc-t4+ so rec-emit-link skips reloading [ctx + pc] (avoids PPU LHS stall)"
+  (declare (type u8 r))
+  (when (= *rec-pc-bytes* 4)
+    (rec-mov +ppc-t4+ r)
+    (setq *rec-pc-preloaded* 1))
+  nil)
+
 (defun rec-emit-link (n cost)
   "PPC64 linked block exit (2-way inline cache, direct post-prologue chain jump, optional table probe):
-   r6 (+ppc-t2+) = chain record, r7 (+ppc-t3+) = cell, r11 (+ppc-ip0+) = target entry, r8 (+ppc-t4+) = guest PC"
+   r5 (+ppc-a2+) = updated chain->left, r6 (+ppc-t2+) = chain record, r7 (+ppc-t3+) = cell,
+   r8 (+ppc-t4+) = guest PC, r11 (+ppc-ip0+) = target entry"
   (declare (type u32 n cost))
   (emit-rec-two-way-link
     :begin (progn
+             ;; Interleave loads/adds/stores for total(0), left(4), native(16) and keep updated left in +ppc-a2+
+             ;; so :test-short compares directly without reloading 4(r6) (eliminates PPU load-to-use and LHS stalls).
              (rec-ppc (ppcw ld :rt +ppc-t2+ :ra +ppc-sp+ :ds (ash +ppc-chain-slot+ -2)))
-             (rec-ppc-record-add +ppc-t2+ 0 n 0)
-             (rec-ppc-record-add +ppc-t2+ 4 cost 1)
-             (rec-ppc-record-add +ppc-t2+ 16 *rec-native-before* 0))
+             (rec-ppc (ppcw lwz :rt +ppc-ip0+ :ra +ppc-t2+ :d 0))
+             (rec-ppc (ppcw lwz :rt +ppc-a2+  :ra +ppc-t2+ :d 4))
+             (rec-ppc (ppcw lwz :rt +ppc-t5+  :ra +ppc-t2+ :d 16))
+             (rec-ppc-add-imm +ppc-ip0+ n 0)
+             (rec-ppc-add-imm +ppc-a2+ cost 1)
+             (rec-ppc-add-imm +ppc-t5+ *rec-native-before* 0)
+             (rec-ppc (ppcw stw :rs +ppc-ip0+ :ra +ppc-t2+ :d 0))
+             (rec-ppc (ppcw stw :rs +ppc-a2+  :ra +ppc-t2+ :d 4))
+             (rec-ppc (ppcw stw :rs +ppc-t5+  :ra +ppc-t2+ :d 16)))
     :zero-ret (rec-ppc (ppcw addi :rt +ppc-a0+ :ra 0 :si 0))
     :load-cell (rec-ppc-imm64-fixed +ppc-t3+ (host-code-link-at *rec-cell-now*))
     :guard-byte (progn
@@ -539,7 +562,8 @@
                  (rec-ppc-sldi +ppc-ip0+ +ppc-ip0+ (if (= *rec-link-ways* 2) 6 5))
                  (rec-ppc (ppcw add :rt +ppc-t3+ :ra +ppc-t3+ :rb +ppc-ip0+)))
     :load-pc (progn
-               (rec-ppc-ctx (if (= *rec-pc-bytes* 8) 8 4) 1 +ppc-t4+ (rec-pc-off))
+               (unless (= *rec-pc-preloaded* 1)
+                 (rec-ppc-ctx (if (= *rec-pc-bytes* 8) 8 4) 1 +ppc-t4+ (rec-pc-off)))
                (when (>= *rec-link-ctx-off* 0)
                  (rec-ppc-ctx 8 1 +ppc-ip0+ *rec-link-ctx-off*)
                  (rec-ppc (ppcw xor :rs +ppc-t4+ :ra +ppc-t4+ :rb +ppc-ip0+))))
@@ -559,8 +583,7 @@
     :epoch-page ppc-link-epoch-page
     :test-short (progn
                   (rec-ppc (ppcw lwz :rt +ppc-ip1+ :ra +ppc-t3+ :d 16))
-                  (rec-ppc (ppcw lwz :rt +ppc-t5+ :ra +ppc-t2+ :d 4))
-                  (rec-ppc (ppcw cmpl :bf 0 :l 0 :ra +ppc-t5+ :rb +ppc-ip1+))
+                  (rec-ppc (ppcw cmpl :bf 0 :l 0 :ra +ppc-a2+ :rb +ppc-ip1+))
                   (rec-ppc-bc +ppc-bo-true+ +ppc-bi-lt+ 0)
                   *rec-pos*)
     :emit-hit (progn
@@ -570,6 +593,7 @@
     :advance-way1 (rec-ppc (ppcw addi :rt +ppc-t3+ :ra +ppc-t3+ :si 32))
     :store-missed (rec-ppc (ppcw std :rs +ppc-t3+ :ra +ppc-t2+ :ds 2))
     :probe (rec-emit-link-probe hit))
+  (setq *rec-pc-preloaded* 0)
   nil)
 
 ;;; ---- scalar host protocol, exits, traps, seeds and calls --------------------------------------------
@@ -635,28 +659,41 @@
 (defun rec-emit-cmp-u32-branch (r imm cond)
   "branch out when R's low 32 bits, unsigned, stand to IMM as COND says (0: <, 1: >=, 2: >) -> patch pos"
   (declare (type u8 r cond) (type u32 imm))
-  (if (< imm #x10000)
-      (rec-ppc (ppcw cmpli :bf 0 :l 0 :ra r :ui imm))
-      (progn (rec-mov-imm +ppc-ip0+ imm)
-             (rec-ppc (ppcw cmpl :bf 0 :l 0 :ra r :rb +ppc-ip0+))))
+  (cond ((< imm #x10000)
+         (rec-ppc (ppcw cmpli :bf 0 :l 0 :ra r :ui imm)))
+        ((= (logand imm #xFFFF) 0)
+         ;; addis sign-extends bit 31 into 64 bits; cmplw (:l 0) compares low 32 bits unsigned
+         (rec-ppc (ppcw addis :rt +ppc-ip0+ :ra 0 :si (ash imm -16)))
+         (rec-ppc (ppcw cmpl :bf 0 :l 0 :ra r :rb +ppc-ip0+)))
+        (t
+         (rec-mov-imm +ppc-ip0+ imm)
+         (rec-ppc (ppcw cmpl :bf 0 :l 0 :ra r :rb +ppc-ip0+))))
   (case cond
-    (0 (rec-ppc-bc-long +ppc-bo-true+ +ppc-bi-lt+))
-    (1 (rec-ppc-bc-long +ppc-bo-false+ +ppc-bi-lt+))
-    (t (rec-ppc-bc-long +ppc-bo-true+ +ppc-bi-gt+))))
+    (0 (rec-ppc-bc +ppc-bo-true+ +ppc-bi-lt+ 0))
+    (1 (rec-ppc-bc +ppc-bo-false+ +ppc-bi-lt+ 0))
+    (t (rec-ppc-bc +ppc-bo-true+ +ppc-bi-gt+ 0)))
+  *rec-pos*)
 
 (defun rec-emit-sext32-guard (k0 k1)
   "branch out unless K0 holds a sign-extended 32-bit value (K1 clobbered) -> patch pos"
   (declare (type u8 k0 k1))
   (rec-ppc (ppcw extsw :rs k0 :ra k1))
   (rec-ppc (ppcw cmp :bf 0 :l 1 :ra k0 :rb k1))
-  (rec-ppc-bc-long +ppc-bo-false+ +ppc-bi-eq+))
+  (rec-ppc-bc +ppc-bo-false+ +ppc-bi-eq+ 0)
+  *rec-pos*)
 
 (defun rec-emit-test-u32-nz (r mask)
   "branch out when R & MASK is not 0 -> patch pos"
   (declare (type u8 r) (type u32 mask))
-  (rec-mov-imm +ppc-ip1+ mask)
-  (rec-ppc (ppcw and :rs r :ra +ppc-ip1+ :rb +ppc-ip1+ :rc 1))
-  (rec-ppc-bc-long +ppc-bo-false+ +ppc-bi-eq+))
+  (cond ((< mask #x10000)
+         (rec-ppc (ppcw andi. :rs r :ra +ppc-ip1+ :ui mask)))
+        ((= (logand mask #xFFFF) 0)
+         (rec-ppc (ppcw andis. :rs r :ra +ppc-ip1+ :ui (ash mask -16))))
+        (t
+         (rec-mov-imm +ppc-ip1+ mask)
+         (rec-ppc (ppcw and :rs r :ra +ppc-ip1+ :rb +ppc-ip1+ :rc 1))))
+  (rec-ppc-bc +ppc-bo-false+ +ppc-bi-eq+ 0)
+  *rec-pos*)
 
 (defun rec-emit-state-branch-zero (off width nz)
   "branch when the WIDTH-bit state slot at OFF is 0 (NZ 1: is not) -> patch pos"
@@ -712,14 +749,23 @@
            (rec-ppc (ppcw addi :rt +ppc-ip0+ :ra +ppc-ip0+ :si 4))
            (rec-ppc (ppcw stwbrx :rs +ppc-ip1+ :ra 0 :rb +ppc-ip0+)))))
     (t
-     (rec-mov-imm +ppc-ip0+ (wrap 64 off))
-     (rec-ppc (if (= load 1)
-                  (if (= width 16)
-                      (ppcw lhbrx :rt r :ra h :rb +ppc-ip0+)
-                      (ppcw lwbrx :rt r :ra h :rb +ppc-ip0+))
-                  (if (= width 16)
-                      (ppcw sthbrx :rs r :ra h :rb +ppc-ip0+)
-                      (ppcw stwbrx :rs r :ra h :rb +ppc-ip0+))))))
+     (if (= off 0)
+         (rec-ppc (if (= load 1)
+                      (if (= width 16)
+                          (ppcw lhbrx :rt r :ra 0 :rb h)
+                          (ppcw lwbrx :rt r :ra 0 :rb h))
+                      (if (= width 16)
+                          (ppcw sthbrx :rs r :ra 0 :rb h)
+                          (ppcw stwbrx :rs r :ra 0 :rb h))))
+         (progn
+           (rec-mov-imm +ppc-ip0+ (wrap 64 off))
+           (rec-ppc (if (= load 1)
+                        (if (= width 16)
+                            (ppcw lhbrx :rt r :ra h :rb +ppc-ip0+)
+                            (ppcw lwbrx :rt r :ra h :rb +ppc-ip0+))
+                        (if (= width 16)
+                            (ppcw sthbrx :rs r :ra h :rb +ppc-ip0+)
+                            (ppcw stwbrx :rs r :ra h :rb +ppc-ip0+))))))))
   nil)
 
 (defun rec-emit-branch-select (r off target past indirect)
@@ -819,12 +865,14 @@
   :code-line-shr (rec-ppc-srdi k k shift)
   :code-line-load-bnz (progn (rec-ppc (ppcw lbzx :rt +ppc-ip0+ :ra l :rb k))
                              (rec-ppc (ppcw cmpi :bf 0 :l 1 :ra +ppc-ip0+ :si 0))
-                             (rec-ppc-bc-long +ppc-bo-false+ +ppc-bi-eq+))
+                             (rec-ppc-bc +ppc-bo-false+ +ppc-bi-eq+ 0)
+                             *rec-pos*)
   :stack-sub64 (rec-ppc (ppcw subf :rt k :ra membase :rb h))
   :stack-shr64 (rec-ppc-srdi k k shift)
   :stack-load-bnz (progn (rec-ppc (ppcw lbzx :rt +ppc-ip0+ :ra l :rb k))
                          (rec-ppc (ppcw cmpi :bf 0 :l 1 :ra +ppc-ip0+ :si 0))
-                         (rec-ppc-bc-long +ppc-bo-false+ +ppc-bi-eq+))
+                         (rec-ppc-bc +ppc-bo-false+ +ppc-bi-eq+ 0)
+                         *rec-pos*)
   :xor64 (rec-ppc (ppcw xor :rs +ppc-t5+ :ra +ppc-t5+ :rb +ppc-t6+))
   :or64 (rec-ppc (ppcw or :rs +ppc-t5+ :ra +ppc-t5+ :rb +ppc-t6+))
   :guard-finish (progn (rec-ppc (ppcw cmpi :bf 0 :l 1 :ra +ppc-t5+ :si 0))
@@ -839,7 +887,9 @@
   :restore-cell-chain (progn
                         (rec-ppc (ppcw ld :rt +ppc-t2+ :ra +ppc-sp+ :ds (ash +ppc-arg-save-base+ -2)))
                         (rec-ppc (ppcw ld :rt +ppc-t3+ :ra +ppc-sp+ :ds (ash (+ +ppc-arg-save-base+ 8) -2)))
-                        (rec-ppc (ppcw addi :rt +ppc-sp+ :ra +ppc-sp+ :si +ppc-arg-frame-size+)))
+                        (rec-ppc (ppcw addi :rt +ppc-sp+ :ra +ppc-sp+ :si +ppc-arg-frame-size+))
+                        (rec-ppc (ppcw lwz :rt +ppc-a2+ :ra +ppc-t2+ :d 4))
+                        (setq *rec-pc-preloaded* 0))
   :guard-call-bnz (progn (rec-ppc (ppcw rlwinm :rs +ppc-ret0+ :ra +ppc-ret0+ :sh 0 :mb 24 :me 31))
                          (rec-ppc (ppcw cmpi :bf 0 :l 1 :ra +ppc-ret0+ :si 0))
                          (rec-ppc-bc +ppc-bo-false+ +ppc-bi-eq+ 0)

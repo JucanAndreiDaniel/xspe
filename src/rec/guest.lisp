@@ -2682,9 +2682,10 @@
       (flet ((physical (a) `(logior ,base (logand ,a ,ones)))
              (unless-each (x) (if each `(if (= ,each 0) ,x ,each) x)))
         `(progn
-           (declaim (type u8 *rec-enabled*) (type u32 *rec-acc* *rec-acc-slot* *rec-acc-base* *rec-acc-end* *rec-acc-pc*)
-                    (type u64 *rec-acc-loads* *rec-worst-steps*)
-                    (type (simple-array u64 (,slots)) *rec-loads*) (type (simple-array u32 (,slots)) *rec-worst* *rec-worst-all*))
+           (declaim (type u8 *rec-enabled*) (type u32 *rec-acc* *rec-acc-slot* *rec-acc-base* *rec-acc-end* *rec-acc-pc* *rec-acc-lcyc*)
+                    (type u64 *rec-acc-loads* *rec-worst-steps* *rec-until*)
+                    (type (simple-array u64 (,slots)) *rec-loads*)
+                    (type (simple-array u32 (,slots)) *rec-load-cycles* *rec-worst* *rec-worst-all*))
            (defparameter *rec-enabled* 1 "0: the machine interprets, as without src/rec")
            (defparameter *rec-acc* 0 "the run's instructions charged so far (REC-ACCOUNT)")
            (defparameter *rec-acc-slot* 0 "the slot of the block of the run the next of them is in")
@@ -2692,9 +2693,13 @@
            (defparameter *rec-acc-end* 0 "and to its end")
            (defparameter *rec-acc-pc* 0 "its address")
            (defparameter *rec-acc-loads* 0 "its loads (*REC-LOADS*)")
+           (defparameter *rec-acc-lcyc* 0 "its total load wait cycles (*REC-LOAD-CYCLES*)")
            (defparameter *rec-worst-steps* 0 "steps run because a block's worst cost passed the next event")
+           (defparameter *rec-until* 0 "the time of the next event as the running run of blocks started")
            (defparameter *rec-loads* (make-array ,slots :element-type '(unsigned-byte 64) :initial-element 0)
              "the loads of the block in each slot (bit i: its i-th instruction)")
+           (defparameter *rec-load-cycles* (make-array ,slots :element-type '(unsigned-byte 32) :initial-element 0)
+             "the total load wait cycles (* LOAD (logcount loads)) of the block in each slot")
            (defparameter *rec-worst* (make-array ,slots :element-type '(unsigned-byte 32) :initial-element 0)
              "the most cycles the instructions of the block in each slot but its last may take (REC-WORST)")
            (defparameter *rec-worst-all* (make-array ,slots :element-type '(unsigned-byte 32) :initial-element 0)
@@ -2704,7 +2709,8 @@
              "the run's block in SLOT starts after BASE of its instructions: REC-ACCOUNT's place set to it"
              (declare (type u32 slot base))
              (setq *rec-acc-slot* slot *rec-acc-base* base *rec-acc-end* (+ base (aref *rec-len* slot))
-                   *rec-acc-pc* (wrap 32 (- (aref *rec-tag* slot) 1)) *rec-acc-loads* (aref *rec-loads* slot))
+                   *rec-acc-pc* (wrap 32 (- (aref *rec-tag* slot) 1)) *rec-acc-loads* (aref *rec-loads* slot)
+                   *rec-acc-lcyc* (aref *rec-load-cycles* slot))
              nil)
 
            (defun rec-account (upto)
@@ -2712,44 +2718,93 @@
               the blocks of the run one after the other through the cells their normal ends went on through, as the run
               loop last filled them (no fill comes in a run); the last one's record as its step leaves it"
              (declare (type u32 upto))
-             (let ((f 0) (d 0) (a 0) (i 0) (n 0) (c 0))
-               (declare (type u32 f d a i n c))
+             (when (>= *rec-acc* upto) (return-from rec-account nil))
+             (let ((f 0) (d 0) (a 0) (i 0) (n 0) (c 0)
+                   (acc *rec-acc*) (slot *rec-acc-slot*) (bbase *rec-acc-base*)
+                   (bend *rec-acc-end*) (bpc *rec-acc-pc*) (bloads *rec-acc-loads*) (blcyc *rec-acc-lcyc*)
+                   (now ,now)
+                   (anchor #xFFFFFFFF) (anchor-acc 0) (anchor-now 0) (steps 0) (lim 1))
+               (declare (type u32 f d a i n c acc slot bbase bend bpc blcyc anchor anchor-acc steps lim)
+                        (type u64 bloads now anchor-now))
                (loop
-                 (when (>= *rec-acc* upto) (return))
+                 (when (>= acc upto) (return))
                  ;; past the block's end: the run went on into the block its cell names
                  (loop
-                   (when (< *rec-acc* *rec-acc-end*) (return))
-                   (let ((to (aref *rec-cell-to* (aref *rec-cell* *rec-acc-slot*))))
-                     (declare (type u32 to))
+                   (when (< acc bend) (return))
+                   (let* ((cell (aref *rec-cell* slot))
+                          (to (if (= cell +code-full+) 0 (aref *rec-cell-to* cell))))
+                     (declare (type u32 cell to))
                      (when (= to 0)
                        ;; a run goes on only through a cell the run loop filled: none here is a fault of the links, said
                        ;; with where, and the run's time left as charged so far
-                       (host-write-string "rec: the run's time is charged up to instruction ") (host-write-udec *rec-acc*)
+                       (host-write-string "rec: the run's time is charged up to instruction ") (host-write-udec acc)
                        (host-write-string " of ") (host-write-udec upto) (host-write-string ": it went past the block at ")
-                       (host-write-hex (wrap 32 (- (aref *rec-tag* *rec-acc-slot*) 1)) 8)
-                       (host-write-string " (") (host-write-udec (aref *rec-len* *rec-acc-slot*))
+                       (host-write-hex (wrap 32 (- (aref *rec-tag* slot) 1)) 8)
+                       (host-write-string " (") (host-write-udec (aref *rec-len* slot))
                        (host-write-string " instructions), whose cell names no block") (host-newline)
-                       (setq *rec-acc* upto)
+                       (setq *rec-acc* upto *rec-acc-slot* slot *rec-acc-base* bbase *rec-acc-end* bend
+                             *rec-acc-pc* bpc *rec-acc-loads* bloads *rec-acc-lcyc* blcyc ,now now)
                        (return-from rec-account nil))
-                     (rec-acc-block (- to 1) *rec-acc-end*)))
-                 (setq i (- *rec-acc* *rec-acc-base*) n (- *rec-acc-end* *rec-acc*)
-                       c (if (and (= i 0) (>= upto *rec-acc-end*) ,@(when each `((= ,each 0))))
-                             (,run-fetch *rec-acc-pc* ,(physical '*rec-acc-pc*) n)
+                     (setq slot (- to 1) bbase bend bend (+ bend (aref *rec-len* slot))
+                           bpc (wrap 32 (- (aref *rec-tag* slot) 1))
+                           bloads (aref *rec-loads* slot) blcyc (aref *rec-load-cycles* slot))))
+                 (setq i (- acc bbase) n (- bend acc)
+                       c (if (and (= i 0) (>= upto bend))
+                             (,run-fetch bpc ,(physical 'bpc) n)
                              0))
                  (if (/= c 0)
-                     ;; the whole block at once: each fetch takes C and changes nothing
-                     (setq i (- n 1)
-                           a (wrap 32 (+ *rec-acc-pc* (* ,ib i)))
-                           f c
-                           d (if (logbitp i *rec-acc-loads*) ,load 0)
-                           ,now (wrap 64 (+ ,now (* c n) (* ,load (logcount *rec-acc-loads*))))
-                           *rec-acc* *rec-acc-end*)
+                     ;; the whole block at once: each fetch takes C and changes no icache tag
+                     (let ((bcost ,(if each `(if (= ,each 0) (+ (* c n) blcyc) (* ,each n)) `(+ (* c n) blcyc))))
+                       (declare (type u32 bcost))
+                       (setq i (- n 1)
+                             a (wrap 32 (+ bpc (* ,ib i)))
+                             f c
+                             d (if (logbitp i bloads) ,load 0)
+                             now (wrap 64 (+ now bcost))
+                             acc bend)
+                       ;; O(1) cycle fast-forwarding: since every block in a clean cycle hit without changing
+                       ;; icache tags, all remaining full iterations of a self-loop or multi-block cycle are identical
+                       (when (< acc upto)
+                         (let* ((cell (aref *rec-cell* slot))
+                                (to (if (= cell +code-full+) 0 (aref *rec-cell-to* cell))))
+                           (declare (type u32 cell to))
+                           (unless (= to 0)
+                             (let ((nxt (- to 1)))
+                               (declare (type u32 nxt))
+                               (cond
+                                 ((= nxt slot)
+                                  (let ((reps (floor (- upto acc) n)))
+                                    (declare (type u32 reps))
+                                    (when (> reps 0)
+                                      (let ((skip (* reps n)))
+                                        (declare (type u32 skip))
+                                        (setq now (wrap 64 (+ now (* (the u64 reps) (the u64 bcost))))
+                                              acc (+ acc skip) bbase (+ bbase skip) bend (+ bend skip))))))
+                                 ((= nxt anchor)
+                                  (let ((cins (- acc anchor-acc)))
+                                    (declare (type u32 cins))
+                                    (when (and (> cins 0) (>= (- upto acc) cins))
+                                      (let ((reps (floor (- upto acc) cins))
+                                            (ccyc (wrap 64 (- now anchor-now))))
+                                        (declare (type u32 reps) (type u64 ccyc))
+                                        (let ((skip (* reps cins)))
+                                          (declare (type u32 skip))
+                                          (setq now (wrap 64 (+ now (* (the u64 reps) ccyc)))
+                                                acc (+ acc skip) bbase (+ bbase skip) bend (+ bend skip)))))))
+                                 (t
+                                  (setq steps (+ steps 1))
+                                  (when (= steps lim)
+                                    (setq anchor nxt anchor-acc acc anchor-now now steps 0)
+                                    (when (< lim #x40000000) (setq lim (ash lim 1)))))))))))
                      (progn
-                       (setq a (wrap 32 (+ *rec-acc-pc* (* ,ib i)))
+                       (setq anchor #xFFFFFFFF steps 0 lim 1
+                             a (wrap 32 (+ bpc (* ,ib i)))
                              f (,one-fetch a ,(physical 'a))
-                             d (if (logbitp i *rec-acc-loads*) ,load 0))
-                       (setq ,now (wrap 64 (+ ,now ,(unless-each '(+ f d)))))
-                       (setq *rec-acc* (+ *rec-acc* 1)))))
+                             d (if (logbitp i bloads) ,load 0)
+                             now (wrap 64 (+ now ,(unless-each '(+ f d))))
+                             acc (+ acc 1)))))
+               (setq *rec-acc* acc *rec-acc-slot* slot *rec-acc-base* bbase *rec-acc-end* bend
+                     *rec-acc-pc* bpc *rec-acc-loads* bloads *rec-acc-lcyc* blcyc ,now now)
                (unless (= f 0)
                  (setq ,f-at f ,d-at d
                        ,w-at (with-isa (,isa) (mem-read ,(* 8 ib) (logior ,base (logand a ,(logandc2 ones (1- ib))))
@@ -2796,9 +2851,12 @@
                (declare (type u32 pc slot len) (type u64 made))
                (unless (= made *rec-blocks*)
                  ;; translated now: its loads and its worst costs
-                 (setf (aref *rec-loads* slot) (rec-block-loads pc len)
-                       (aref *rec-worst* slot) (rec-worst pc len)
-                       (aref *rec-worst-all* slot) (rec-worst pc (+ len 1))))
+                 (let ((loads (rec-block-loads pc len)))
+                   (declare (type u64 loads))
+                   (setf (aref *rec-loads* slot) loads
+                         (aref *rec-load-cycles* slot) (* ,load (logcount loads))
+                         (aref *rec-worst* slot) (rec-worst pc len)
+                         (aref *rec-worst-all* slot) (rec-worst pc (+ len 1)))))
                (rec-link-after pc slot (aref *rec-worst-all* slot))
                (cond
                  ;; an instruction no block holds at the pc
@@ -2807,7 +2865,7 @@
                   (setq *rec-worst-steps* (+ *rec-worst-steps* 1))
                   (,one cpu))
                  (t
-                  (setq *rec-acc* 0 *rec-entered* (+ *rec-entered* 1))
+                  (setq *rec-acc* 0 *rec-entered* (+ *rec-entered* 1) *rec-until* ,next-event)
                   (rec-acc-block slot 0)
                   ;; the run's cycles: those before the next event less one (every instruction of a linked block starts
                   ;; before it), at least this block's worst, which its normal end takes from them (it runs on the
@@ -3032,14 +3090,21 @@
            entry of a block that links (rec-choose-saved)"
           (rec-guard-scratch-mask))
         (defun rec-emit-link-guard ()
-          (rec-guard-begin-diff64 ,(off :copy) ,(off :value))
-          (rec-guard-or-slot8 ,(off :reg))
-          ,@(when stack
-              '((rec-stack-if
-                 (when (and (= *rec-sp-direct* 1) (= *rec-sp-known* 0))
-                   (rec-guard-or-gpr-sub-mask (rec-sp-reg) *rec-sp-base*
-                                              (logior (wrap 32 (lognot (- *rec-sp-size* 1))) (- (rec-sp-align) 1)))))))
-          (rec-guard-finish))))))
+          (let ((need-ld (rec-load-may-be-inflight-p))
+                (need-sp ,(if stack '(rec-stack-if (and (= *rec-sp-direct* 1) (= *rec-sp-known* 0)) nil) nil)))
+            (if (or need-ld need-sp)
+                (progn
+                  (if need-ld
+                      (progn
+                        (rec-guard-begin-diff64 ,(off :copy) ,(off :value))
+                        (rec-guard-or-slot8 ,(off :reg)))
+                      (rec-guard-begin-zero))
+                  ,@(when stack
+                      '((when need-sp
+                          (rec-guard-or-gpr-sub-mask (rec-sp-reg) *rec-sp-base*
+                                                     (logior (wrap 32 (lognot (- *rec-sp-size* 1))) (- (rec-sp-align) 1))))))
+                  (rec-guard-finish))
+                0)))))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun rec-left-after (insns body)
@@ -3133,9 +3198,26 @@
                                     (setq *rec-calls-run* (+ *rec-calls-run* 1)))))
                          ,@(when (or clock costs) '((rec-account pos)))
                          ,@(if costs
-                               `((if (rec-io-p insn cpu)
-                                     (progn (setq *rec-unrun* 1 *rec-io-exits* (+ *rec-io-exits* 1)) t)
-                                     (progn (setq ,@(mapcan #'list (copy-list (getf costs :record)) (list 1 0 0))) ,@step)))
+                               (let ((now-sym (getf costs :now))
+                                     (next-sym (getf costs :next-event))
+                                     (each-sym (getf costs :each))
+                                     (data-sym (second (getf costs :record)))
+                                     (load-cyc (getf costs :load)))
+                                 `((let ((io (rec-io-p insn cpu)))
+                                     (setq ,@(mapcan #'list (copy-list (getf costs :record)) (list 1 0 0)))
+                                     the-step
+                                     (,(getf costs :charge) cpu)
+                                     (setq *rec-acc* (+ pos 1))
+                                     (let ((leave (or (/= ,exc 0) (/= ,pc (wrap ,aw (+ pc ,ib)))
+                                                      (/= ,(of "*CODE-NDIRTY*") 0) (/= ,(of "*CODE-OVERFLOW*") 0)
+                                                      (< ,next-sym *rec-until*)
+                                                      (>= ,now-sym ,next-sym)
+                                                      ,(if each-sym
+                                                           `(and (= ,each-sym 0) (> ,data-sym ,load-cyc))
+                                                           `(> ,data-sym ,load-cyc))
+                                                      ,@(mapcar (lambda (p) (if (symbolp p) `(/= (,p cpu) 0) p)) pending))))
+                                       (when (and io leave) (setq *rec-io-exits* (+ *rec-io-exits* 1)))
+                                       leave))))
                                step))))))
          ;; the whole step, which fetches and decodes: for a word that no instruction decodes, and for the reference
          (define-entry ,step-name ,(substitute #\_ #\- (string-downcase (symbol-name step-name))) ,args

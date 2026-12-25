@@ -1255,11 +1255,15 @@
 (defmacro define-rec-lines-at (machine &key (host 'host-rec-lines-at))
   (let* ((pkg (or (find-package machine) (error "define-rec-lines-at: no package ~S" machine)))
          (w (or (cdr (assoc (package-name pkg) *code-watches* :test #'string=))
-                (error "define-rec-lines-at: ~S declares no code memory (DEFINE-CODE-WATCH)" machine))))
-    (push (cons (package-name pkg) host) *rec-lines-at*)
-    `(defhost ,host ((lines (simple-array u8 (,(ash (getf w :bytes) (- (getf w :line-shift))))))) u64
-       (declare (ignore lines))
-       0)))
+                (error "define-rec-lines-at: ~S declares no code memory (DEFINE-CODE-WATCH)" machine)))
+         (prev (assoc (package-name pkg) *rec-lines-at* :test #'string=)))
+    (if (and prev (eq (cdr prev) host))
+        nil
+        (progn
+          (push (cons (package-name pkg) host) *rec-lines-at*)
+          `(defhost ,host ((lines (simple-array u8 (,(ash (getf w :bytes) (- (getf w :line-shift))))))) u64
+             (declare (ignore lines))
+             0)))))
 
 ;;; (define-rec-code-check MACHINE STATE): REC-CODE-CHECK and *REC-DROPPED* for a guest whose machine declared
 ;;; the memory it runs code from with core's DEFINE-CODE-WATCH in its package MACHINE (src/core/mem.lisp). From

@@ -1131,6 +1131,10 @@
 (defparameter *rec-ld* 0
   "32 + the GPR the instruction just translated put a value in flight to (r0 too), 0 when it put none (REC-INFLIGHT)")
 
+(defun rec-load-may-be-inflight-p ()
+  "whether the block's last instruction put a delayed load in flight (skips link-guard load checks when 0)"
+  (/= *rec-ld* 0))
+
 (defun rec-land (prev insn)
   "INSN, native, ran with a value in flight (PREV: 32 + its GPR, 0 none,
    *REC-LD*'s): as the step leaves the state after it, lfv holds that value,
@@ -1297,11 +1301,13 @@
                native))
 
            (defun ,next (r)
-             "host register R (a scratch one) = the pc after the slot: the condition
-              in nnpc selects the target or the address past the slot, branch-free;
-              a register jump's target is in nnpc itself"
+             "host register R (a scratch one) = the pc after the slot: constant target/fallthrough for
+              unconditional jumps/plan-calls, else the condition in nnpc selects the target or the
+              address past the slot, branch-free; a register jump's target is in nnpc itself"
              (declare (type u8 r))
-             (rec-emit-branch-select r (rec-nnpc-off) *rec-br-target* ,(cut `(+ *rec-br-pc* ,past)) *rec-br-reg*))
+             (cond ((= *rec-br-exit* 1) (rec-mov-imm r *rec-br-target*))
+                   ((= *rec-br-exit* 3) (rec-mov-imm r ,(cut `(+ *rec-br-pc* ,past))))
+                   (t (rec-emit-branch-select r (rec-nnpc-off) *rec-br-target* ,(cut `(+ *rec-br-pc* ,past)) *rec-br-reg*))))
 
            (defun ,link-out (insn pc)
              "the branch's link, a static value, to its register (on IA-32 its two
@@ -1336,8 +1342,9 @@
                       (rec-begin-insn)
                       (rec-state-out (rec-nnpc-off) 32 (rec-gpr-in (,breg insn))))
                      ((= (logand kind 3) 2)
-                      ;; a jump: taken; a call with its plan (REC-CALL-DECIDE): not, the plan in its place
-                      (rec-store-state-imm (rec-nnpc-off) 32 ,(if cpu '(if (= *rec-call-plan* 0) 1 0) 1)))
+                      ;; an unconditional jump (or call with plan): target/taken is static (*rec-br-exit* 1 or 3),
+                      ;; so no round-trip through [ctx + nnpc] is needed
+                      nil)
                      (t (,bcond insn t)))
                (,link-out insn (wrap 32 at))
                ,@(funcall land 'prev)
@@ -1359,7 +1366,9 @@
               condition, bd 1 (with a load delay, bt the condition; the Allegrex's and the R5900's bd the
               condition, the Allegrex's slotk not 0 when taken); the pc's sync left out (*REC-NO-SYNC*)"
              (let ((taken (rec-reg :scratch 1)) (pc (rec-reg :scratch)))
-               (rec-emit-branch-taken taken (rec-nnpc-off) *rec-br-reg*)
+               (cond ((= *rec-br-exit* 1) (rec-mov-imm taken 1))
+                     ((= *rec-br-exit* 3) (rec-mov-imm taken 0))
+                     (t (rec-emit-branch-taken taken (rec-nnpc-off) *rec-br-reg*)))
                (rec-state-out ,(mips-control-off (getf control :taken)) 8 taken)
                ,@(when delay
                    `((rec-state-out ,(mips-control-off (getf slot :taken) t) 8 taken)))
@@ -1434,12 +1443,16 @@
                                                                                (wrap 32 (+ *rec-br-pc* ,past))))))
                ,@(when target-slot
                    ;; a taken branch: the slot's step left slota its target
-                   `((let ((patch (rec-emit-state-branch-zero (rec-nnpc-off) 32 0)))
-                       (rec-store-state-imm ,(mips-control-off (getf slot :target)) 32 *rec-br-target*)
-                       (rec-patch-rel32 patch))))
+                   `((cond ((= *rec-br-exit* 1)
+                            (rec-store-state-imm ,(mips-control-off (getf slot :target)) 32 *rec-br-target*))
+                           ((= *rec-br-exit* 3) nil)
+                           (t (let ((patch (rec-emit-state-branch-zero (rec-nnpc-off) 32 0)))
+                                (rec-store-state-imm ,(mips-control-off (getf slot :target)) 32 *rec-br-target*)
+                                (rec-patch-rel32 patch))))))
                (let ((r (rec-reg :scratch)))
                  (,next r)
                  (rec-state-out (rec-pc-off) 32 r)
+                 (rec-emit-end-pc-keep r)
                  (rec-emit-end-pc-step r ,bytes ,(or mask 0))
                  (rec-store-next-pc r)
                  (rec-state-out (rec-nnpc-off) 32 r))
@@ -1595,10 +1608,8 @@
    after it (the store read the register's old value)"
   (declare (type u64 at) (type u32 i insn) (type u8 prev))
   (rec-stack-if
-   (let ((n (rec-acc-bits insn)) (off (sext 32 (rec-acc-off insn))) (done 0))
-     (declare (type u32 n done) (type (signed-byte 32) off))
-     ;; the interpreter's way reads the state
-     (rec-flush-dirty)
+   (let ((n (rec-acc-bits insn)) (off (sext 32 (rec-acc-off insn))) (done 0) (pre-dirty *rec-dirty*))
+     (declare (type u32 n done) (type (signed-byte 32) off) (type u64 pre-dirty))
      (setq *rec-reserved* 0 *rec-nouts* 0)
      (rec-begin-insn)
      (let ((v (rec-gpr-in (rec-acc-src insn))))
@@ -1610,6 +1621,8 @@
        (declare (type u64 dirty))
        (setq done (rec-emit-skip))
        (dotimes (k *rec-nouts*) (rec-patch-rel32 (aref *rec-outs* k)))
+       ;; flush pre-store dirty aliases only on the slow path before calling the interpreter
+       (setq *rec-dirty* pre-dirty)
        (rec-access-fallback at i insn)
        (setq *rec-dirty* dirty))
      (rec-patch-rel32 done))
@@ -1637,10 +1650,8 @@
   "store INSN at AT, the block's I-th, PREV the GPR a value is in flight to (0 none): to the machine's memory
    natively, else through the interpreter"
   (declare (type u64 at) (type u32 i insn) (type u8 prev))
-  (let ((done 0))
-    (declare (type u32 done))
-    ;; the interpreter's way reads the state
-    (rec-flush-dirty)
+  (let ((done 0) (pre-dirty *rec-dirty*))
+    (declare (type u32 done) (type u64 pre-dirty))
     (setq *rec-reserved* 0 *rec-nouts* 0)
     (rec-begin-insn)
     (rec-store-addr insn t)
@@ -1652,6 +1663,8 @@
       (declare (type u64 dirty))
       (setq done (rec-emit-skip))
       (dotimes (k *rec-nouts*) (rec-patch-rel32 (aref *rec-outs* k)))
+      ;; flush pre-store dirty aliases only on the slow path before calling the interpreter
+      (setq *rec-dirty* pre-dirty)
       (rec-access-fallback at i insn)
       (setq *rec-dirty* dirty))
     (rec-patch-rel32 done))
@@ -1784,8 +1797,11 @@
         (error "~(~A~): a store into a memory that may hold code ends with (:code M): ~S" who steps))
       `(,@(loop for st in steps
                 append (cond ((and (consp st) (eq (car st) :window))
-                              ;; k1 = the address - B; below S: the window, its offset in guest memory the address
-                              `((setq windows (rec-emit-window-guard k1 k0 ,(second st) ,(third st)))))
+                              ;; k1 = (k0 [& M]) - B; below S: the window, its offset in guest memory k0 [& M]
+                              (if (fourth st)
+                                  `((rec-emit-mask-u32 k1 k0 ,(fourth st))
+                                    (setq windows (rec-emit-window-guard k1 k1 ,(second st) ,(third st))))
+                                  `((setq windows (rec-emit-window-guard k1 k0 ,(second st) ,(third st))))))
                              ((eq st :sext32)
                               '((rec-record-out (rec-emit-sext32-guard k0 k1))))
                              ((and (consp st) (eq (car st) :range))
@@ -1818,17 +1834,20 @@
                               `((rec-record-out (rec-emit-cmp-u32-branch k1 ,(second st) 0))
                                 (rec-record-out (rec-emit-cmp-u32-branch k1 ,(third st) 1))))
                              (t (error "~(~A~): no step ~S" who st))))
-        ,@(cond ((and store-p (not (find-if (lambda (st) (and (consp st) (eq (car st) :code))) steps)))
-                 ;; past the window (or with none), the interpreter's way
-                 `((rec-record-out (rec-emit-skip))
-                   ,@(when window-p
-                       '((rec-patch-rel32 windows)
-                         (rec-mov-u32 k1 k0)))))
-                (window-p
-                 '((setq past (rec-emit-skip))
-                   (rec-patch-rel32 windows)
-                   (rec-mov-u32 k1 k0)
-                   (rec-patch-rel32 past))))))))
+        ,@(let ((win-addr (if (and window-p (fourth window-p))
+                              `(rec-emit-mask-u32 k1 k0 ,(fourth window-p))
+                              '(rec-mov-u32 k1 k0))))
+            (cond ((and store-p (not (find-if (lambda (st) (and (consp st) (eq (car st) :code))) steps)))
+                   ;; past the window (or with none), the interpreter's way
+                   `((rec-record-out (rec-emit-skip))
+                     ,@(when window-p
+                         `((rec-patch-rel32 windows)
+                           ,win-addr))))
+                  (window-p
+                   `((setq past (rec-emit-skip))
+                     (rec-patch-rel32 windows)
+                     ,win-addr
+                     (rec-patch-rel32 past)))))))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun ram-transfer (steps store &optional base)
@@ -1923,9 +1942,8 @@
   "load INSN at AT, the block's I-th, PREV the GPR a value is in flight to
    (0 none): from the machine's memory natively, else through the interpreter"
   (declare (type u64 at) (type u32 i insn) (type u8 prev))
-  (let ((n (rec-load-bits insn)) (done 0))
-    (declare (type u32 n done))
-    (rec-flush-dirty)
+  (let ((n (rec-load-bits insn)) (done 0) (pre-dirty *rec-dirty*))
+    (declare (type u32 n done) (type u64 pre-dirty))
     ;; the temporaries free again: REC-NATIVE-LOAD-P counted the plans
     (setq *rec-reserved* 0 *rec-nouts* 0)
     (rec-begin-insn)
@@ -1941,8 +1959,7 @@
     ;; the value in flight lands on the native way only: the interpreter's way runs the load's step from the state
     ;; before it, which reads the base's old value and lands it itself (the base may be the register it lands in)
     (unless (= prev 0)
-      (rec-land prev insn)
-      (rec-flush-dirty))
+      (rec-land prev insn))
     (rec-load-value insn t)
     (setq *rec-reserved* 0)
     (let ((rt (rec-inflight insn)))
@@ -1951,9 +1968,9 @@
     (let ((dirty *rec-dirty*))
       (declare (type u64 dirty))
       (setq done (rec-emit-skip))
-      ;; the interpreter's way; after it the aliases are what the state
-      ;; holds, so the native way's dirty ones stay right
+      ;; the interpreter's way; flush pre-load dirty aliases only on this slow path, then reload hot aliases
       (dotimes (k *rec-nouts*) (rec-patch-rel32 (aref *rec-outs* k)))
+      (setq *rec-dirty* pre-dirty)
       (rec-access-fallback at i insn)
       (setq *rec-dirty* dirty))
     (rec-patch-rel32 done))

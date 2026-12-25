@@ -22,12 +22,13 @@
 
 (in-package :rec)
 
-;; A load from RAM. The machine's map (src/sys/ps1/bus.lisp): an address below C0000000h whose physical one (AND
-;; 1FFFFFFFh) is below 800000h is RAM, mirrored every 2 MiB: guest memory's host address + (address AND 1FFFFFh), its
-;; bytes in the guest's order, which is the host's (little-endian). A store through the map: none (RAM holds code); one
-;; through the stack pointer is native
+;; A load or store through the machine's map (src/sys/ps1/bus.lisp): an address below C0000000h whose physical one
+;; (AND 1FFFFFFFh) is below 800000h is RAM, mirrored every 2 MiB: guest memory's host address + (address AND 1FFFFFh),
+;; its bytes in the guest's order, which is the host's (little-endian). Stores to KUSEG/KSEG0 scratchpad
+;; (1F800000h/9F800000h + 0..3FFh, excluding KSEG1 BF800000h) write directly with zero waitstates; stores to RAM
+;; check the code-line watch table first and fall back to the interpreter when a line holds translated code.
 (define-rec-ram-read (:below #xC0000000) (:clear #x1F800000) :align (:mask #x1FFFFF))
-(define-rec-ram-write)
+(define-rec-ram-write :align (:window #x1F800000 #x400 #x7FFFFFFF) (:below #xC0000000) (:clear #x1F800000) (:mask #x1FFFFF) (:code :sys.ps1))
 
 (define-rec-machine :sys.ps1 isa.mips::r3000a
   :step isa.mips::r3000a-step :steps sys.ps1::ps1-cpu-run :insns sys.ps1::*insns* :takes isa.mips::r3000a-take-exception

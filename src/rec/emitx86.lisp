@@ -907,6 +907,11 @@
    R8 on x86-64 (caller-saved), EBX on IA-32 (callee-saved, saved by rec-choose-saved)"
   (rec-host-case :x86-64 ((ash 1 8)) :i386 ((ash 1 3))))
 
+(defun rec-guard-begin-zero ()
+  "start a link guard with the accumulator zeroed"
+  (rec-x86 (rec-form xor.r32.r/m32) 0 0 0 0)
+  nil)
+
 (defun rec-guard-begin-diff64 (off-a off-b)
   "start a link guard with the accumulator nonzero unless the 64-bit state slots at OFF-A and OFF-B are equal"
   (declare (type u32 off-a off-b))

@@ -345,6 +345,11 @@
        "link-guard primitives use volatile scratch registers only; no extra callee-saved registers"
        0)
 
+     (defun rec-guard-begin-zero ()
+       "start a link guard with the accumulator zeroed"
+       (rec-mov-imm ,acc 0)
+       nil)
+
      (defun rec-guard-begin-diff64 (off-a off-b)
        "start a link guard: nonzero unless the 64-bit state slots at OFF-A and OFF-B are equal"
        (declare (type u32 off-a off-b))

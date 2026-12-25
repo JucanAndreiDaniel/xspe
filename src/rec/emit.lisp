@@ -101,7 +101,7 @@
             *rec-exit-varies* *rec-exit-probes* *rec-cell-per-inst* *rec-step-pos*
             *rec-exit-ntargets* *rec-exit-target0* *rec-exit-target1*
             *rec-native-before* *rec-prefix-exit* *rec-prefix-n*
-            *rec-writes-npc* *rec-npc-set* *rec-no-sync* *rec-insn-pc* *rec-pc-exact*
+            *rec-writes-npc* *rec-npc-set* *rec-no-sync* *rec-insn-pc* *rec-pc-exact* *rec-pc-preloaded*
             *rec-track-off* *rec-track-mask* *rec-noted-writes* *rec-noted-read* *rec-dead-fields*
             *rec-tfree* *rec-reserved* *rec-kept* *rec-loaded* *rec-pinned* *rec-vpinned*
             *rec-alias-scratch* *rec-call-hook* *rec-call-hook-on* *rec-insn-word*
@@ -436,7 +436,7 @@
                    msr-off tlb-ea-off tlb-pa-off ram-lim lines-addr))
   nil)
 
-(declaim (notinline rec-link-guard-regs rec-emit-link-guard))
+(declaim (notinline rec-link-guard-regs rec-emit-link-guard rec-load-may-be-inflight-p rec-emit-end-pc-keep))
 (defun rec-link-guard-regs ()
   "the host registers (a bit each) the guest's own test before a linked block's exit writes (rec-emit-link-guard;
    its machine's glue redefines both): a callee-saved one among them is saved at the entry of a block that links,
@@ -448,6 +448,16 @@
    the link's chain record and cell registers and ends in a branch taken where the exit must return to the run
    loop -> where that branch ends; 0, no code: none"
   0)
+
+(defun rec-load-may-be-inflight-p ()
+  "whether a delayed load may still be in flight at a normal block exit (mips.lisp narrows this from *rec-ld*)"
+  t)
+
+(defun rec-emit-end-pc-keep (r)
+  "optional host hook right after storing guest PC from R in block-end-pc: keeps R in the link PC register so
+   rec-emit-link skips reloading [ctx + pc] (avoids a Load-Hit-Store stall on in-order hosts)"
+  (declare (type u8 r) (ignore r))
+  nil)
 
 ;; the prefix exit's test (block.lisp): the host layer's (emitx86.lisp, x86-64), which says so at build time
 ;; (rec-prefix-exit-host-p); define-rec-prefix-exit refuses a host without one, so this one is never asked
@@ -583,10 +593,14 @@
    facts start from (mips.lisp: the guest stack pointer's host address); none by default"
   nil)
 
+(declaim (type u8 *rec-pc-preloaded*))
+(defparameter *rec-pc-preloaded* 0
+  "1: the host's link PC register already holds the guest PC just stored at block-end-pc")
+
 (defun rec-begin-insn ()
   (setq *rec-ntemp* 0 *rec-nvtemp* 0 *rec-tfree* (logand (- (ash 1 +rec-nscratch+) 1) (lognot *rec-reserved*)
                                           (lognot *rec-alias-scratch*))
-        *rec-pinned* 0 *rec-vpinned* 0 *rec-call-result* +no-reg+
+        *rec-pinned* 0 *rec-vpinned* 0 *rec-call-result* +no-reg+ *rec-pc-preloaded* 0
         *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0)
   nil)
 
@@ -1237,7 +1251,7 @@
   "reset block emission state, choose callee-saved registers, emit the early-exit epilogue at offset 0 -> entry offset.
    Ahead of time (*rec-aot* = 1) blocks share one cold epilogue at the end of .text instead of repeating it at 0."
   (setq *rec-pos* 0 *rec-dirty* 0 *rec-exit* 0 *rec-npc-set* 0 *rec-aot-nrel* 0 *rec-aot-ended* 0 *rec-eh-n* 0
-        *rec-scold-n* 0 *rec-tcold-n* 0 *rec-fp-cur-word* *rec-fp-chain-word*
+        *rec-scold-n* 0 *rec-tcold-n* 0 *rec-fp-cur-word* *rec-fp-chain-word* *rec-pc-preloaded* 0
         *rec-exit-probes* 0 *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0
         *rec-blk-known* 0 *rec-blk-exit-n* 0 *rec-blk-exit-t0* 0 *rec-blk-exit-t1* 0)
   (rec-choose-saved)

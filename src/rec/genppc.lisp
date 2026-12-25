@@ -116,7 +116,7 @@
                (let ((vt (nth ncmp vals)) (vf (nth (1+ ncmp) vals)))
                  `(progn
                     (rec-ppc (ppcw ,insn-name ,@fields))
-                    (rec-ppc (ppcw mfocrf :rt +ppc-ip0+ :one 0 :fxm 0))
+                    (rec-ppc (ppcw mfocrf :rt +ppc-ip0+ :one 1 :fxm #x80))
                     (rec-ppc (ppcw rlwinm :rs +ppc-ip0+ :ra +ppc-ip0+ :sh ,(1+ (getf tile :cr-bit)) :mb 31 :me 31))
                     ,@(when (getf tile :invert)
                         `((rec-ppc (ppcw xori :rs +ppc-ip0+ :ra +ppc-ip0+ :ui 1))))
@@ -126,7 +126,7 @@
                     (rec-ppc (ppcw or :rs ,rd :ra ,rd :rb +ppc-ip1+))))
                `(progn
                   (rec-ppc (ppcw ,insn-name ,@fields))
-                  (rec-ppc (ppcw mfocrf :rt ,rd :one 0 :fxm 0))
+                  (rec-ppc (ppcw mfocrf :rt ,rd :one 1 :fxm #x80))
                   (rec-ppc (ppcw rlwinm :rs ,rd :ra ,rd :sh ,(1+ (getf tile :cr-bit)) :mb 31 :me 31))
                   ,@(when (getf tile :invert)
                       `((rec-ppc (ppcw xori :rs ,rd :ra ,rd :ui 1))))))))
@@ -136,7 +136,7 @@
             (rec-ppc (ppcw fcmpu :bf 0 :fra ,(first vals) :frb ,(second vals)))
             ,@(when (getf tile :cror-ba)
                 `((rec-ppc (ppcw cror :bt 2 :ba ,(getf tile :cror-ba) :bb 2))))
-            (rec-ppc (ppcw mfocrf :rt ,rd :one 0 :fxm 0))
+            (rec-ppc (ppcw mfocrf :rt ,rd :one 1 :fxm #x80))
             (rec-ppc (ppcw rlwinm :rs ,rd :ra ,rd :sh ,(1+ (getf tile :cr-bit)) :mb 31 :me 31))))
         ;; base DEFPPU, :clrlwi, and :ra0 memory tiles
         (t
