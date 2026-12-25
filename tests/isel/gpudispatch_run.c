@@ -66,7 +66,7 @@ static uint32_t ref_ro(uint32_t i, uint32_t tbl_val)
 {
 	uint32_t x = tbl_val;
 	uint32_t r;
-	for (r = 0; r < 32u; r++)
+	for (r = 0; r < 128u; r++)
 		x = x * UINT32_C(2654435761) + r + i;
 	return x;
 }
@@ -273,9 +273,10 @@ int main(void)
 	ctil_gpu_get_stats(&st);
 	if (st.gpu_dispatches == 0 || st.cpu_fallbacks != 0 || st.last_groups_x == 0 ||
 	    st.last_exec_counter != st.last_groups_x || !is_real_gpu_backend(st.last_backend)) {
-		fprintf(stderr, "FAIL(b): gpu=%llu fb=%llu groups=%u exec=%u backend=%s\n",
-		        (unsigned long long)st.gpu_dispatches,
-		        (unsigned long long)st.cpu_fallbacks, st.last_groups_x, st.last_exec_counter,
+		fprintf(stderr, "FAIL(b): gpu=%llu fb=%llu skips=%llu small=%llu nodev=%llu groups=%u exec=%u slot=%u backend=%s\n",
+		        (unsigned long long)st.gpu_dispatches, (unsigned long long)st.cpu_fallbacks,
+		        (unsigned long long)st.cpu_priced_skips, (unsigned long long)st.small_skips,
+		        (unsigned long long)st.no_device_skips, st.last_groups_x, st.last_exec_counter, st.last_slot,
 		        st.last_backend ? st.last_backend : "(null)");
 		return 1;
 	}
@@ -296,9 +297,10 @@ int main(void)
 	ctil_gpu_get_stats(&st);
 	if (st.gpu_dispatches == 0 || st.cpu_fallbacks != 0 || st.last_exec_counter != st.last_groups_x ||
 	    !is_real_gpu_backend(st.last_backend)) {
-		fprintf(stderr, "FAIL(c): gpu=%llu fb=%llu groups=%u exec=%u backend=%s\n",
+		fprintf(stderr, "FAIL(c): gpu=%llu fb=%llu skips=%llu small=%llu nodev=%llu groups=%u exec=%u slot=%u backend=%s\n",
 		        (unsigned long long)st.gpu_dispatches, (unsigned long long)st.cpu_fallbacks,
-		        st.last_groups_x, st.last_exec_counter,
+		        (unsigned long long)st.cpu_priced_skips, (unsigned long long)st.small_skips,
+		        (unsigned long long)st.no_device_skips, st.last_groups_x, st.last_exec_counter, st.last_slot,
 		        st.last_backend ? st.last_backend : "(null)");
 		return 1;
 	}
@@ -509,29 +511,35 @@ int main(void)
 		}
 	}
 
-	/* (h) Active-slice transfer (CTIL_GPU_BUF_SLICE_N): run_u32(50000) on GPU over a 100000-element
-	 *     array must compute [0..49999] identically and leave [50000..99999] untouched. */
+	/* (h) Active-slice transfer (CTIL_GPU_BUF_SLICE_N): run_u32(100000) on GPU over a 150000-element
+	 *     array must compute [0..99999] identically, leave [100000..149999] untouched, and only transfer
+	 *     the active 100000-element slice. Running n=100000 matches case (b), so under --gpu-plan the
+	 *     static compile-time cascade enters CTIL_GPU_FOR_KERNEL whenever case (b) does (#5050). */
 	{
 		struct ctil_gpu_stats hst;
-		kit_fill_u32(100000u, UINT32_C(0xDEADBEEF));
+		kit_fill_u32(150000u, UINT32_C(0xDEADBEEF));
 		ctil_gpu_reset_stats();
 		ctil_gpu_force_gpu(1);
-		kit_run_u32(50000u);
+		kit_run_u32(100000u);
 		ctil_gpu_force_gpu(0);
 		ctil_gpu_get_stats(&hst);
-		if (hst.gpu_dispatches != 1u || hst.cpu_fallbacks != 0) {
-			fprintf(stderr, "FAIL(h): expected gpu=1 fb=0, got gpu=%llu fb=%llu\n",
-			        (unsigned long long)hst.gpu_dispatches, (unsigned long long)hst.cpu_fallbacks);
+		if (hst.gpu_dispatches != 1u || hst.cpu_fallbacks != 0 || hst.last_xfer_bytes > UINT64_C(900000)) {
+			fprintf(stderr,
+			        "FAIL(h): expected gpu=1 fb=0 xfer<=900000, got gpu=%llu fb=%llu skips=%llu small=%llu nodev=%llu xfer=%llu slot=%u backend=%s\n",
+			        (unsigned long long)hst.gpu_dispatches, (unsigned long long)hst.cpu_fallbacks,
+			        (unsigned long long)hst.cpu_priced_skips, (unsigned long long)hst.small_skips,
+			        (unsigned long long)hst.no_device_skips, (unsigned long long)hst.last_xfer_bytes,
+			        hst.last_slot, hst.last_backend ? hst.last_backend : "(null)");
 			return 1;
 		}
-		for (i = 0; i < 50000u; i++) {
+		for (i = 0; i < 100000u; i++) {
 			uint32_t got = kit_get_u32(i), want = ref_u32(i);
 			if (got != want) {
 				fprintf(stderr, "FAIL(h): mismatch at %u: got 0x%08x want 0x%08x\n", i, got, want);
 				return 1;
 			}
 		}
-		for (i = 50000u; i < 100000u; i++) {
+		for (i = 100000u; i < 150000u; i++) {
 			if (kit_get_u32(i) != UINT32_C(0xDEADBEEF)) {
 				fprintf(stderr, "FAIL(h): out-of-slice write at %u: 0x%08x\n", i, kit_get_u32(i));
 				return 1;
@@ -638,9 +646,12 @@ int main(void)
 		if (jst.gpu_dispatches != 1u || jst.ro_resident_uploads != 1u || jst.ro_resident_hits != 0u ||
 		    jst.last_xfer_bytes < (UINT64_C(1) << 20)) {
 			fprintf(stderr,
-			        "FAIL(j1): cold ro run got disp=%llu up=%llu hits=%llu xfer=%llu\n",
-			        (unsigned long long)jst.gpu_dispatches, (unsigned long long)jst.ro_resident_uploads,
-			        (unsigned long long)jst.ro_resident_hits, (unsigned long long)jst.last_xfer_bytes);
+			        "FAIL(j1): cold ro run got disp=%llu fb=%llu skips=%llu small=%llu nodev=%llu up=%llu hits=%llu xfer=%llu slot=%u backend=%s\n",
+			        (unsigned long long)jst.gpu_dispatches, (unsigned long long)jst.cpu_fallbacks,
+			        (unsigned long long)jst.cpu_priced_skips, (unsigned long long)jst.small_skips,
+			        (unsigned long long)jst.no_device_skips, (unsigned long long)jst.ro_resident_uploads,
+			        (unsigned long long)jst.ro_resident_hits, (unsigned long long)jst.last_xfer_bytes,
+			        jst.last_slot, jst.last_backend ? jst.last_backend : "(null)");
 			return 1;
 		}
 		for (i = 0; i < n_ro; i++) {

@@ -11,8 +11,8 @@ file(MAKE_DIRECTORY ${OUT})
 
 file(WRITE ${OUT}/kernels.lisp
 "(in-package :core)
-(declaim (type (simple-array (unsigned-byte 32) (100000)) *gd-u32*))
-(defvar *gd-u32* (make-array 100000 :element-type '(unsigned-byte 32) :initial-element 0))
+(declaim (type (simple-array (unsigned-byte 32) (150000)) *gd-u32*))
+(defvar *gd-u32* (make-array 150000 :element-type '(unsigned-byte 32) :initial-element 0))
 
 (declaim (type (simple-array (unsigned-byte 8) (100000)) *gd-u8-in* *gd-u8-out*))
 (defvar *gd-u8-in* (make-array 100000 :element-type '(unsigned-byte 8) :initial-element 0))
@@ -102,7 +102,7 @@ file(WRITE ${OUT}/kernels.lisp
     (declare (independent))
     (let ((x (aref *gd-ro-tbl* (logand (* i 17) 262143))))
       (declare (type (unsigned-byte 32) x))
-      (dotimes (r 32) (setq x (logand (+ (* x 2654435761) r i) #xFFFFFFFF)))
+      (dotimes (r 128) (setq x (logand (+ (* x 2654435761) r i) #xFFFFFFFF)))
       (setf (aref *gd-ro-out* i) x)))
   (aref *gd-ro-out* 0))
 ")
