@@ -152,45 +152,34 @@
 ;;; ---- the dispatch ---------------------------------------------------------------------------------
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defvar *w32-order-cache-order* nil "cached *WIN32-EXPORT-ORDER* head for W32-FUNCTION-ORDER")
-  (defvar *w32-order-cache-key* nil "cached table counts for W32-FUNCTION-ORDER")
-  (defvar *w32-order-cache-val* nil "memoized (FUNCS TARGETS ORDERED INDEX) for W32-FUNCTION-ORDER")
-
   (defun w32-function-order ()
     "the virtual DLLs' functions -> (values FUNCS TARGETS ORDERED INDEX): every function export in the order
      read, the entry each one's forward chain ends at, the targets that get a thunk (the ones with a body
      first) and a table from a target to its thunk's index. The dispatch and the DLL images (vdll.lisp) share it"
-    (let ((ckey (list (hash-table-count *win32-exports*) (hash-table-count *win32-apisets*))))
-      (when (and (eq *win32-export-order* *w32-order-cache-order*)
-                 (equal ckey *w32-order-cache-key*))
-        (return-from w32-function-order (values-list *w32-order-cache-val*)))
-      (let* ((entries (mapcar (lambda (k) (gethash k *win32-exports*)) (reverse *win32-export-order*)))
-             (apiset-tab (w32-apiset-table))
-             (ord-tab (let ((tab (make-hash-table :test #'equal)))
-                        (dolist (e entries tab)
-                          (let ((o (getf e :ordinal)))
-                            (when o
-                              (let ((k (cons (string-downcase (getf e :dll)) o)))
-                                (unless (gethash k tab) (setf (gethash k tab) e))))))))
-             (funcs (remove-if-not (lambda (e) (eq (getf e :kind) :function)) entries))
-             (targets (mapcar (lambda (e) (or (w32-forward-target e 0 apiset-tab ord-tab) e)) funcs))
-             ;; O(N) eq-deduplication keeping the last occurrence, matching (remove-duplicates targets :test #'eq)
-             (own (let ((seen (make-hash-table :test #'eq)) (out nil))
-                    (dolist (e (reverse targets) out)
-                      (unless (gethash e seen)
-                        (setf (gethash e seen) t)
-                        (push e out)))))
-             (bodied (remove-if-not (lambda (e) (getf e :body)) own))
-             (ordered (append bodied (remove-if (lambda (e) (getf e :body)) own)))
-             (index (make-hash-table :test #'eq)))
-        (when (> (length ordered) +hle-max+)
-          (error "~D functions of the virtual DLLs: more than the ~D thunks (params.lisp's +hle-max+)"
-                 (length ordered) +hle-max+))
-        (loop for e in ordered for i from 0 do (setf (gethash e index) i))
-        (setq *w32-order-cache-order* *win32-export-order*
-              *w32-order-cache-key* ckey
-              *w32-order-cache-val* (list funcs targets ordered index))
-        (values funcs targets ordered index)))))
+    (let* ((entries (mapcar (lambda (k) (gethash k *win32-exports*)) (reverse *win32-export-order*)))
+           (apiset-tab (w32-apiset-table))
+           (ord-tab (let ((tab (make-hash-table :test #'equal)))
+                      (dolist (e entries tab)
+                        (let ((o (getf e :ordinal)))
+                          (when o
+                            (let ((k (cons (string-downcase (getf e :dll)) o)))
+                              (unless (gethash k tab) (setf (gethash k tab) e))))))))
+           (funcs (remove-if-not (lambda (e) (eq (getf e :kind) :function)) entries))
+           (targets (mapcar (lambda (e) (or (w32-forward-target e 0 apiset-tab ord-tab) e)) funcs))
+           ;; O(N) eq-deduplication keeping the last occurrence, matching (remove-duplicates targets :test #'eq)
+           (own (let ((seen (make-hash-table :test #'eq)) (out nil))
+                  (dolist (e (reverse targets) out)
+                    (unless (gethash e seen)
+                      (setf (gethash e seen) t)
+                      (push e out)))))
+           (bodied (remove-if-not (lambda (e) (getf e :body)) own))
+           (ordered (append bodied (remove-if (lambda (e) (getf e :body)) own)))
+           (index (make-hash-table :test #'eq)))
+      (when (> (length ordered) +hle-max+)
+        (error "~D functions of the virtual DLLs: more than the ~D thunks (params.lisp's +hle-max+)"
+               (length ordered) +hle-max+))
+      (loop for e in ordered for i from 0 do (setf (gethash e index) i))
+      (values funcs targets ordered index))))
 
 (defmacro define-win32-dispatch ()
   (multiple-value-bind (funcs targets ordered index) (w32-function-order)

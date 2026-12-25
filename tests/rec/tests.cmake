@@ -999,6 +999,26 @@ xspe_eval_test(rec_ppcemit_elfv2 ${XSPE_CORE} ${rec_t}/ppcelfv2.lisp ${XSPE_CBC}
     ${rec_ppcemit_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp
     ${rec_core}/emitppc.lisp ${rec_core}/vec.lisp ${rec_core}/space.lisp
     ${rec_core}/gen.lisp ${rec_core}/genppc.lisp ${rec_t}/ppcemit.lisp)
+# src/rec/ppc.lisp syntactic predicates (ppu-hook-p, ppu-writes-msr-p, ppu-ends-block-p) against
+# isel:ppu-writes across every non-FP instruction of Broadway, Cell, CellHV, Espresso, and Xenon
+set(rec_ppcwalk_regmap)
+xspe_rec_auto_regmap(rec_ppcwalk_regmap "${rec_auto_gen}" ppc x86)
+foreach(_ppcwalk_model broadway cell cellhv espresso xenon)
+    xspe_ppc_files(rec_ppcwalk_${_ppcwalk_model}_isa ${_ppcwalk_model} OFF)
+    xspe_eval_test(rec_ppc_walk_${_ppcwalk_model}
+        ${XSPE_CORE} ${rec_ppcwalk_${_ppcwalk_model}_isa} ${XSPE_X86_BUILD}
+        ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${PROJECT_SOURCE_DIR}/src/isel/guest-ppc.lisp
+        ${rec_t}/ppctilings.lisp
+        ${rec_core}/package.lisp ${rec_core}/regmap.lisp ${rec_ppcwalk_regmap}
+        ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_emitx86}
+        ${rec_core}/vec.lisp ${rec_core}/space.lisp
+        ${rec_core}/gen.lisp ${rec_core}/genx86.lisp
+        ${rec_core}/block.lisp ${rec_core}/lcode.lisp
+        ${PROJECT_SOURCE_DIR}/src/isel/liveness.lisp
+        ${rec_core}/guest.lisp ${rec_core}/devirt.lisp ${rec_core}/idiom.lisp
+        ${rec_core}/emitx86idiom.lisp ${rec_core}/emitidiom.lisp ${rec_core}/place.lisp
+        ${rec_core}/ppc.lisp ${rec_t}/ppcwalk.lisp)
+endforeach()
 # PS3 (PPU + SPU) on A64: full recompiler stack (src/rec/files.cmake with XSPE_HOST=a64),
 # verifying emitter coverage/decode and bit-exact differential execution through isa.a64
 block(PROPAGATE rec_a64)
