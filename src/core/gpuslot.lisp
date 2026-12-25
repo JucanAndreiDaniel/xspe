@@ -104,6 +104,18 @@
     (let ((v (or (getf slot :fadd-fs) (getf slot :cycle-fs) (getf slot :op-fs))))
       (and (integerp v) (> v 0) v)))
 
+  (defun gpu-model-copy-mbps (model)
+    "Host-visible buffer transfer bandwidth in MB/s derived from MODEL's measured
+     defvkcost fit of vkCmdCopyBuffer (\"src host-visible\"), or nil when unmeasured."
+    (let ((m (and model (find-cost-model model nil))))
+      (when (and m (costm-commands m))
+        (let ((t0 (cost-command-price m "vkCmdCopyBuffer" :group "src host-visible"
+                                      :counts '(:bytes 0) :metric :gpu))
+              (t1 (cost-command-price m "vkCmdCopyBuffer" :group "src host-visible"
+                                      :counts '(:bytes 1048576) :metric :gpu)))
+          (when (and (numberp t0) (numberp t1) (> t1 t0))
+            (max 1 (round (/ (* 1048576.0d0 1000.0d0) (- t1 t0)))))))))
+
   (defun gpu-raw-items-units (items)
     "Fallback item count sum when no cost model is loaded for a runtime-calibrated slot."
     (let ((sum 0))
@@ -242,7 +254,8 @@
                    (total-xfer (+ up-b rb-b))
                    (shared (or (eq (getf slot :host) :sw) (eq (getf slot :memory) :shared)))
                    (mbps (or (let ((v (getf slot :link-mbps))) (and (integerp v) (> v 0) v))
-                             (let ((v (getf slot :copy-mbps))) (and (integerp v) (> v 0) v))))
+                             (let ((v (getf slot :copy-mbps))) (and (integerp v) (> v 0) v))
+                             (and m (not shared) (gpu-model-copy-mbps m))))
                    (move (if (and (> total-xfer 0) (not shared) mbps)
                              (gpu-probe-bytes-fs up-b rb-b mbps)
                              0))

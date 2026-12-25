@@ -11,7 +11,9 @@
     #:*rec-blocks* #:*rec-native* #:*rec-fallback* #:rec-entered #:rec-linked #:*rec-enabled*
     #:rec-ran #:rec-ran-native #:*rec-resets* #:*rec-lock-waits*
     ;; the emitters made from the isel plans (gen.lisp)
-    #:rec-native #:rec-ends-block-p #:rec-hook-p #:rec-covered-names))
+    #:rec-native #:rec-ends-block-p #:rec-hook-p #:rec-covered-names
+    ;; host-calibrated CPU vs GPU placement (place.lisp)
+    #:place-cpu-mhz #:place-derive-params))
 
 ;; the x86 family's forms by their names (emitx86.lisp, genx86.lisp), in a build whose CPU host is x86-64 or IA-32:
 ;; an A64 build loads no isa/x86

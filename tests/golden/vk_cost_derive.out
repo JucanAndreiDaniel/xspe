@@ -1,0 +1,6 @@
+hook navi22: viewport=1 pipeline=6 begin-render=2 create=100000
+hook ad102: viewport=1 pipeline=9 begin-render=10 create=100000
+hook raphael: viewport=1 pipeline=4 begin-render=1 create=100000
+pass-host navi22: launch-ps=62419500 xfer=2 | raphael: launch-ps=21588801 xfer=0
+picks navi22=cpu/cpu/graphics raphael=cpu/graphics/graphics probe=cpu/graphics
+[exit 0]

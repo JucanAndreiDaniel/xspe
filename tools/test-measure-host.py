@@ -231,6 +231,29 @@ class MeasureHostTests(unittest.TestCase):
         self.assertNotEqual(p.returncode, 0)
         self.assertIn("unknown step", p.stderr)
 
+    def test_parse_and_format_placecal(self):
+        sample = (
+            "device: AMD Radeon RX 6700 XT (RADV NAVI22) (vendor 0x1002, device 0x73df), timestamp period 10.000 ns\n"
+            "D: empty dispatch round trip, 2000 runs: median 64.0 us, p10 58.1 us, p90 71.2 us\n"
+            "a 256 KiB window there and back, 500 runs: median 1266.3 us (per instance)\n"
+            "F_gpu: 524288 invocations x 8 chains x 8192 fadds in 5.341 ms (best of 7): 2.01e+11 warp-fadds/s (warp 32)\n"
+            "f_cpu: one core, dependent ADDs: 5.168 GHz (best of 5)\n"
+            "K = f_cpu / F_gpu = 0.02568 CPU units per GPU unit: +place-k-ppm+ 25683\n"
+            "D = 64.0 us x f_cpu: +place-dispatch-units+ 330637929\n"
+            "the window = 1266.3 us x f_cpu: +place-window-units+ 6544755200\n"
+        )
+        parsed = MH.parse_placecal_output(sample)
+        self.assertEqual(parsed["k_ppm"], 25683)
+        self.assertEqual(parsed["dispatch_units"], 330637929)
+        self.assertEqual(parsed["window_units"], 6544755200)
+        self.assertAlmostEqual(parsed["fcpu_ghz"], 5.168)
+        self.assertAlmostEqual(parsed["dispatch_us"], 64.0)
+        sexp = MH.format_placecal_sexp(parsed, SAMPLE_HOST)
+        self.assertIn("(place-recalibrate 25683 330637929 6544755200)", sexp)
+        self.assertEqual(MH.select_steps(SAMPLE_HOST, "placecal", None), ["placecal"])
+        with self.assertRaises(ValueError):
+            MH.parse_placecal_output("device: mock\n")
+
 
 class FindCCompilerTests(unittest.TestCase):
     """#2970: the compiler comes from --cc, never from the CC environment variable."""

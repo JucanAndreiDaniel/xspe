@@ -118,19 +118,145 @@
 ;;;     host's code runs either way (no GPU runner exists yet), and when the
 ;;;     GPU was cheaper that is said.
 
-;; K, D and the window are measured once per GPU (the maintainer's choice,
-;; #74) by tools/placecal, on the machine named here.
-;; K, CPU units per GPU unit, in millionths. A GPU unit is 1/1000 of an fadd
-;; issued by one warp with the GPU full; a CPU unit 1/1000 of a cycle of one
-;; core: f_cpu / F_gpu, 5.168 GHz / 2.01e11 warp-fadds/s = 0.02568.
+;; Baseline constants measured by tools/placecal on an AMD Radeon RX 6700 XT
+;; and a Ryzen 5 7500F core (5.168 GHz, 2026-12-03), used only as fallbacks
+;; when neither live silicon probes nor the build's cost models supply the
+;; corresponding hardware fact:
+;;   K, CPU units per GPU unit, in millionths (f_cpu / F_gpu).
+;;   D, an empty dispatch round trip, submit to fence, in CPU units (64.0 us).
+;;   window, a 256 KiB local store host -> device -> host, in CPU units (1266 us).
+(defconstant +place-baseline-cpu-mhz+ 5168)
 (defconstant +place-k-ppm+ 25683)
-;; D, a dispatch, in CPU units: its round trip, submit to fence, 64.0 us
 (defconstant +place-dispatch-units+ 330637929)
-;; the window, in CPU units: a 256 KiB local store host -> device -> host,
-;; 1266 us, what a program pays per instance for the part of it the program
-;; touches (its code's pages and every page written while it ran)
 (defconstant +place-window-units+ 6544755200)
 (defconstant +place-window-bytes+ 262144)
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+
+  (defun place-cpu-mhz (&key (cpu-model *cost-cpu*) cpu-mhz cpu-probe)
+    "CPU core clock in MHz for placement unit conversion, derived in priority order:
+     live CPU-PROBE (:cycle-fs), explicit CPU-MHZ, fastest cluster in core:*cpu-clusters*,
+     or CPU-MODEL's :clock-mhz prop; nil when none is known."
+    (cond
+      ((and cpu-probe (getf cpu-probe :ok)
+            (integerp (getf cpu-probe :cycle-fs)) (> (getf cpu-probe :cycle-fs) 0))
+       (max 1 (round 1000000000 (getf cpu-probe :cycle-fs))))
+      ((and (integerp cpu-mhz) (> cpu-mhz 0))
+       cpu-mhz)
+      ((and (boundp 'core::*cpu-clusters*) (symbol-value 'core::*cpu-clusters*))
+       (let ((best 0))
+         (dolist (c (symbol-value 'core::*cpu-clusters*) (and (> best 0) best))
+           (let ((mhz (getf (cdr c) :clock-mhz)))
+             (when (and (integerp mhz) (> mhz best))
+               (setq best mhz))))))
+      (t
+       (let* ((m (and cpu-model (core::find-cost-model cpu-model nil)))
+              (mhz (and m (getf (core::costm-props m) :clock-mhz))))
+         (and (integerp mhz) (> mhz 0) mhz)))))
+
+  (defun place-derive-params (&key (gpu-model *cost-gpu*) (cpu-model *cost-cpu*)
+                                   cpu-mhz memory link-mbps cpu-probe gpu-probe)
+    "Derive SPU CPU-vs-GPU placement parameters (:k-ppm, :dispatch-units, :window-units,
+     :cpu-mhz, :source, :k-source, :dispatch-source, :window-source) from live silicon probes
+     (CPU-PROBE / GPU-PROBE) and the build's cost models (DEFCOSTMODEL :fadd-fs/:warp and
+     DEFVKCOST vkWaitForFences/vkCmdDispatch/vkCmdCopyBuffer fits). Falls back field-by-field
+     to the RX 6700 XT baseline only when a model/probe lacks that measurement."
+    (let* ((gm (and gpu-model (core::find-cost-model gpu-model nil)))
+           (gprops (and gm (core::costm-props gm)))
+           (warp (or (and gprops (getf gprops :warp))
+                     (and gpu-probe (getf gpu-probe :wg-size))
+                     32))
+           (mhz-known (place-cpu-mhz :cpu-model cpu-model :cpu-mhz cpu-mhz :cpu-probe cpu-probe))
+           (mhz (or mhz-known +place-baseline-cpu-mhz+))
+           (gp-ok (and gpu-probe (getf gpu-probe :ok)))
+           (shared-p (or (eq memory :shared)
+                         (and gp-ok (getf gpu-probe :uma))))
+           ;; 1. K = f_cpu / F_gpu in ppm; 1 GPU unit = 1/1000 warp-fadd = warp * fadd-fs / 1000 fs
+           (gp-op-fs (and gp-ok
+                          (let ((v (getf gpu-probe :op-fs)))
+                            (and (integerp v) (> v 0) v))))
+           (gm-fadd-fs (and gprops
+                            (let ((v (getf gprops :fadd-fs)))
+                              (and (integerp v) (> v 0) v))))
+           (k-source (cond (gp-op-fs :probe) (gm-fadd-fs :model) (t :baseline)))
+           (k-ppm (cond
+                    (gp-op-fs (max 1 (round (* mhz warp gp-op-fs) 1000)))
+                    (gm-fadd-fs (max 1 (round (* mhz warp gm-fadd-fs) 1000)))
+                    (t +place-k-ppm+)))
+           ;; 2. D = submit-to-fence round-trip + empty dispatch, in CPU units (1 ns * mhz = mhz units)
+           (gp-launch-fs (and gp-ok
+                              (let ((v (getf gpu-probe :launch-fs)))
+                                (and (integerp v) (> v 0) v))))
+           (vk-rt-ns (and gm (core::costm-commands gm)
+                          (core::cost-command-price gm "vkWaitForFences"
+                                                    :group "submit+wait round trip" :metric :cpu)))
+           (vk-disp-ns (and gm (core::costm-commands gm)
+                            (core::cost-command-price gm "vkCmdDispatch"
+                                                      :counts '(:groups-of-64 1) :metric :gpu)))
+           (dispatch-source (cond (gp-launch-fs :probe)
+                                  ((and (numberp vk-rt-ns) (> vk-rt-ns 0)) :vkcost)
+                                  (t :baseline)))
+           (dispatch-units (cond
+                             (gp-launch-fs
+                              (max 1 (round (* gp-launch-fs mhz) 1000000)))
+                             ((and (numberp vk-rt-ns) (> vk-rt-ns 0))
+                              (max 1 (round (* (+ vk-rt-ns (or vk-disp-ns 0)) mhz))))
+                             (t +place-dispatch-units+)))
+           ;; 3. Window = 256 KiB host -> device -> host round-trip in CPU units
+           (gp-mbps (and gp-ok
+                         (let ((v (getf gpu-probe :copy-mbps)))
+                           (and (integerp v) (> v 0) v))))
+           (vk-copy-ns (and gm (core::costm-commands gm)
+                            (core::cost-command-price gm "vkCmdCopyBuffer"
+                                                      :group "src host-visible"
+                                                      :counts (list :bytes +place-window-bytes+)
+                                                      :metric :gpu)))
+           (window-source
+             (cond
+               (shared-p
+                (cond (gp-launch-fs :uma-probe)
+                      ((and (numberp vk-rt-ns) (> vk-rt-ns 0)) :uma-vkcost)
+                      (t :uma)))
+               (gp-mbps :probe)
+               ((and (integerp link-mbps) (> link-mbps 0)) :link)
+               ((and (numberp vk-copy-ns) (> vk-copy-ns 0)) :vkcost)
+               (t :baseline)))
+           (window-units
+             (case window-source
+               (:uma-probe dispatch-units)
+               (:uma-vkcost (max 1 (round (* vk-rt-ns mhz))))
+               (:uma 0)
+               (:probe
+                (let ((xfer-ns (/ (* 2.0d0 +place-window-bytes+ 1000.0d0) gp-mbps)))
+                  (+ dispatch-units (max 1 (round (* xfer-ns mhz))))))
+               (:link
+                (let ((xfer-ns (/ (* 2.0d0 +place-window-bytes+ 1000.0d0) link-mbps)))
+                  (+ dispatch-units (max 1 (round (* xfer-ns mhz))))))
+               (:vkcost
+                (let ((base-rt (if (and (numberp vk-rt-ns) (> vk-rt-ns 0)) vk-rt-ns 0.0d0)))
+                  (max 1 (round (* (+ base-rt (* 2.0d0 vk-copy-ns)) mhz)))))
+               (t +place-window-units+)))
+           (any-probe (or (eq k-source :probe) (eq dispatch-source :probe)
+                          (member window-source '(:probe :uma-probe))))
+           (all-baseline (and (eq k-source :baseline)
+                              (eq dispatch-source :baseline)
+                              (eq window-source :baseline)))
+           (gname (if gm
+                      (let ((cn (core::costm-name gm)))
+                        (string-downcase (if (symbolp cn) (symbol-name cn) cn)))
+                      "gpu"))
+           (source (cond
+                     (all-baseline "measured on an RX 6700 XT")
+                     (any-probe (format nil "calibrated on host (~A, ~D MHz)" gname mhz))
+                     (t (format nil "derived from ~A at ~D MHz" gname mhz)))))
+      (list :k-ppm k-ppm
+            :dispatch-units dispatch-units
+            :window-units window-units
+            :cpu-mhz mhz
+            :source source
+            :k-source k-source
+            :dispatch-source dispatch-source
+            :window-source window-source))))
 
 (defmacro define-placement (isa &key decode)
   "the run-time pricing of a program of ISA (its decoder DECODE: word ->
@@ -138,7 +264,12 @@
    DEFINE-PLACE-PRICES made"
   (let* ((warp (getf (core::costm-props (core::find-cost-model *cost-gpu*)) :warp))
          (ninst (symbol-value '+lcode-instances+)) (nslots (symbol-value '+lcode-slots+))
-         (insns (isa-insn-list isa)))
+         (insns (isa-insn-list isa))
+         (params (place-derive-params :gpu-model *cost-gpu* :cpu-model *cost-cpu*))
+         (k-ppm (getf params :k-ppm))
+         (disp-u (getf params :dispatch-units))
+         (win-u (getf params :window-units))
+         (src-label (getf params :source)))
     (unless (integerp warp) (error "define-placement: the GPU model ~S gives no :warp" *cost-gpu*))
     `(progn
        (defconstant +place-warp+ ,warp)
@@ -148,7 +279,16 @@
                 (type (simple-array u64 (,ninst)) *place-pages*)
                 (type (simple-array u32 (,nslots)) *place-seen*)
                 (type (simple-array u64 (4096)) *place-said*)
-                (type u32 *place-next*))
+                (type u32 *place-next* *place-calibrated*)
+                (type u64 *place-k-ppm* *place-dispatch-units* *place-window-units*))
+       (defparameter *place-k-ppm* ,k-ppm
+         "CPU units per GPU unit in ppm (derived from host cost models or calibrated at run time)")
+       (defparameter *place-dispatch-units* ,disp-u
+         "empty dispatch round-trip in CPU units (derived from host cost models or calibrated at run time)")
+       (defparameter *place-window-units* ,win-u
+         "256 KiB local-store round-trip in CPU units (derived from host cost models or calibrated at run time)")
+       (defparameter *place-calibrated* 0
+         "1 after PLACE-RECALIBRATE updates the parameters from live silicon measurements")
        (defparameter *place-x86-sum* (make-array +lcode-instances+ :element-type '(unsigned-byte 64) :initial-element 0))
        (defparameter *place-spv-sum* (make-array +lcode-instances+ :element-type '(unsigned-byte 64) :initial-element 0))
        (defparameter *place-insns* (make-array +lcode-instances+ :element-type '(unsigned-byte 32) :initial-element 0))
@@ -168,6 +308,15 @@
        (defparameter *place-said* (make-array 4096 :element-type '(unsigned-byte 64) :initial-element 0)
          "the programs already said (a key of their entry, size, prices, parallelism, end and window; 0: none)")
        (defparameter *place-next* 1 "the next program's number")
+
+       (defun place-recalibrate (k-ppm dispatch-units window-units)
+         "Update runtime CPU-vs-GPU placement parameters from live host silicon calibration."
+         (declare (type u64 k-ppm dispatch-units window-units))
+         (when (> k-ppm 0) (setq *place-k-ppm* k-ppm))
+         (setq *place-dispatch-units* dispatch-units
+               *place-window-units* window-units
+               *place-calibrated* 1)
+         nil)
 
        (defun place-name (op)
          "say instruction OP's name"
@@ -245,11 +394,11 @@
          "INST's program on the GPU, per instance at parallelism N, its
           window WINDOW bytes, in CPU units"
          (declare (type u32 inst n window))
-         (+ (floor (+ +place-dispatch-units+
-                      (* (floor (* (aref *place-spv-sum* inst) +place-k-ppm+) 1000000)
+         (+ (floor (+ *place-dispatch-units*
+                      (* (floor (* (aref *place-spv-sum* inst) *place-k-ppm*) 1000000)
                          (floor (+ n (- +place-warp+ 1)) +place-warp+)))
                    n)
-            (floor (* +place-window-units+ window) +place-window-bytes+)))
+            (floor (* *place-window-units* window) +place-window-bytes+)))
 
        (defun place-close (inst n end)
          "INST's program ended at the instruction at END, N instances of its
@@ -284,11 +433,15 @@
                  (if on-gpu
                      (progn (host-write-string ", gpu ") (host-write-udec gpu)
                             (host-write-string " per instance at ") (host-write-udec n)
-                            (host-write-string " (K ") (host-write-udec +place-k-ppm+)
-                            (host-write-string " ppm, dispatch ") (host-write-udec +place-dispatch-units+)
+                            (host-write-string " (K ") (host-write-udec *place-k-ppm*)
+                            (host-write-string " ppm, dispatch ") (host-write-udec *place-dispatch-units*)
                             (host-write-string ", a window of ") (host-write-udec window)
-                            (host-write-string " bytes ") (host-write-udec (floor (* +place-window-units+ window) +place-window-bytes+))
-                            (host-write-string "; measured on an RX 6700 XT)"))
+                            (host-write-string " bytes ") (host-write-udec (floor (* *place-window-units* window) +place-window-bytes+))
+                            (host-write-string "; ")
+                            (if (= *place-calibrated* 1)
+                                (host-write-string "calibrated on host")
+                                (host-write-string ,src-label))
+                            (host-write-string ")"))
                      (progn (host-write-string ", not on the gpu: ") (place-name op)
                             (host-write-string " at ") (host-write-hex off 5)))
                  (if (= cheaper 1)

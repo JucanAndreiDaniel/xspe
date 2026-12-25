@@ -68,7 +68,12 @@
           (format t "calibrate-ok: order=~D,~D pick=~D,~D,~D nogpu=~D~%"
                   (getf (first sel) :index) (getf (second sel) :index) s16 s4k s250k snogpu))))))
 
-;; 5. Live %cpu-probe and %gpu-probe structural invariants (degrades cleanly on nogpu/headless)
+;; 5. DEFVKCOST copy bandwidth derivation (gpu-model-copy-mbps -> gpu-slot-price fallback)
+(assert (null (gpu-model-copy-mbps 'isa.spirv::navi44)))
+(let ((mbps (gpu-model-copy-mbps 'isa.spirv::navi22)))
+  (assert (and (integerp mbps) (> mbps 10000) (< mbps 200000))))
+
+;; 6. Live %cpu-probe and %gpu-probe structural invariants (degrades cleanly on nogpu/headless)
 (when (fboundp '%cpu-probe)
   (let ((cp (funcall '%cpu-probe)))
     (assert (listp cp))
