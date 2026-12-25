@@ -1194,6 +1194,12 @@ endif()
 xspe_eval_test(present_gsgrv ${XSPE_CORE} ${XSPE_LIB} ${XSPE_GS} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
     ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${PROJECT_SOURCE_DIR}/src/present/swpkg.lisp
     ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp ${xspe_gs_shaders} ${present_t}/gsgrv.lisp)
+# Multisample/TIR coverage-bit and coverage-resolve shaders (src/core/gfx/covshade.lisp) run on grvrun (no GPU needed)
+xspe_eval_test(present_covshade ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
+    ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${present_t}/covshade.lisp)
+# Fixed-function envshade stages, lighting, proctex, fog, and alpha test (src/core/gfx/envshade.lisp) run on grvrun (no GPU needed)
+xspe_eval_test(present_envshade ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
+    ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${present_t}/envshade.lisp)
 # GameCube/Wii GX TEV stages (src/core/gfx/gxtev.lisp) built as host-neutral grv graphs and run on grvrun against isa.gx reference (no GPU needed)
 if(XSPE_GX)
     xspe_eval_test(present_gxtev ${XSPE_CORE} ${XSPE_GX} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}

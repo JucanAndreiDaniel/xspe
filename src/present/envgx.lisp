@@ -22,6 +22,71 @@
 
 (in-package :present)
 
+(declaim (type u32 *es-f32* *es-v4* *es-u32* *es-i32* *es-bool* *es-glsl* *es-data* *es-p-u32*
+               *es-zero* *es-one* *es-half*))
+(defparameter *es-f32* 0)
+(defparameter *es-v4* 0)
+(defparameter *es-u32* 0)
+(defparameter *es-i32* 0)
+(defparameter *es-bool* 0)
+(defparameter *es-glsl* 0)
+(defparameter *es-data* 0)
+(defparameter *es-p-u32* 0)
+(defparameter *es-zero* 0)
+(defparameter *es-one* 0)
+(defparameter *es-half* 0)
+
+(defmacro es-m () '*present-spv*)
+
+(defun es-fconst (x)
+  (declare (type u32 x))
+  (isa.spirv:spv-op (es-m) OpConstant *es-f32* :new x))
+
+(defun es-add (vec a b)
+  (declare (type u1 vec) (type u32 a b) (ignore vec))
+  (isa.spirv:spv-op (es-m) OpFAdd *es-f32* :new a b))
+
+(defun es-mul (vec a b)
+  (declare (type u1 vec) (type u32 a b) (ignore vec))
+  (isa.spirv:spv-op (es-m) OpFMul *es-f32* :new a b))
+
+(defun es-word (index)
+  (declare (type u32 index))
+  (let ((m (es-m)))
+    (isa.spirv:spv-op m OpLoad *es-u32* :new
+                      (isa.spirv:spv-op m OpAccessChain *es-p-u32* :new *es-data*
+                                        (isa.spirv:spv-op m OpConstant *es-i32* :new 0) index))))
+
+(defun es-word-at (k)
+  (declare (type u32 k))
+  (es-word (isa.spirv:spv-op (es-m) OpConstant *es-u32* :new k)))
+
+(defun es-chan (v k)
+  (declare (type u32 v) (type (unsigned-byte 2) k))
+  (isa.spirv:spv-op (es-m) OpCompositeExtract *es-f32* :new v k))
+
+(defun es-glsl1 (inst ty a)
+  (declare (type u32 inst ty a))
+  (isa.spirv:spv-op (es-m) OpExtInst ty :new *es-glsl* inst a))
+
+(defun es-floor (x)
+  (declare (type u32 x))
+  (es-glsl1 (isa.spirv::glsl-inst Floor) *es-f32* x))
+
+(defun es-header (m)
+  "capability, memory model, the GLSL import and the common types for EFB copy shaders"
+  (declare (type isa.spirv::spv-module m))
+  (present-spv-clear m)
+  (isa.spirv:spv-op m OpCapability 'Shader)
+  (setq *es-glsl* (isa.spirv:spv-op m OpExtInstImport :new "GLSL.std.450"))
+  (isa.spirv:spv-op m OpMemoryModel 'Logical 'GLSL450)
+  (setq *es-f32* (isa.spirv:spv-op m OpTypeFloat :new 32)
+        *es-u32* (isa.spirv:spv-op m OpTypeInt :new 32 0)
+        *es-i32* (isa.spirv:spv-op m OpTypeInt :new 32 1)
+        *es-bool* (isa.spirv:spv-op m OpTypeBool :new)
+        *es-v4* (isa.spirv:spv-op m OpTypeVector :new *es-f32* 4))
+  nil)
+
 (defun gi (k)
   "an i32 constant of the integer K"
   (declare (type (signed-byte 32) k))

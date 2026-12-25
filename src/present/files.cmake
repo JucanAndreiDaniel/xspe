@@ -23,6 +23,8 @@ set(XSPE_PRESENT_VK
     ${PROJECT_SOURCE_DIR}/src/isel/package.lisp
     ${PROJECT_SOURCE_DIR}/src/core/fmodelunsafe.lisp
     ${PROJECT_SOURCE_DIR}/src/core/grv.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/gfx/covshade.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/gfx/envshade.lisp
     ${PROJECT_SOURCE_DIR}/src/core/gfx/gxtev.lisp
     ${PROJECT_SOURCE_DIR}/src/core/grvexp.lisp
     ${PROJECT_SOURCE_DIR}/src/core/grvpass.lisp

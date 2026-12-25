@@ -41,7 +41,7 @@ areas, before `src/isel` (whose pairs use it).
 | `texcache.lisp` | the generic texture cache, for every GPU and both hosts: entries by key (address, format, size, levels, layout, tile mode, pitch), a fixed bound of 256 taken over in turn, and page buckets whose write serials make an entry invalid, skipping bumps on unread buckets (`texcache-find`, `-uploaded`, `-wrote`, `-range-now`) |
 | `input.lisp` | the generic vertex input and constant buffers: a draw's buffers, named by guest address in the abstract state, staged into the upload space (`present-stage-inputs`) through `present-guest-put`, which a machine defines over its memory; at most 64 KiB a buffer |
 | `detile.lisp` | a texture layout's detile compute shader, written through SX from the machine's own offset lane function, as the Vita's layouts are (`docs/texfmt.md`, "Layouts"; `define-detile`; the Switch's from `mx-bl-offset`), a word path and a byte path; blocks of at most 16 MiB (`detile-reserve`) |
-| `covshade.lisp` | cached SPIR-V coverage-mask/resolve fragment shaders and multi-pass multisample/TIR/alpha-to-coverage/modulation draw driver (`present-cov-draw`, `present-cov-clear-ms-depth`) |
+| `covshade.lisp` | cached coverage-mask/resolve fragment shaders lowered from host-neutral `core:grv` (`src/core/gfx/covshade.lisp`) via `grvspv` + `spvadapt` and multi-pass multisample/TIR/alpha-to-coverage/modulation draw driver (`present-cov-draw`, `present-cov-clear-ms-depth`) |
 | `vkcache.lisp` | generic Vulkan `VkImageView`, `VkSampler`, and render-target crop ring caches, constant-bank staging, paged guest-memory helpers, unit descriptor binding, and two-stage texture-unit continuation cache (`present-vkcache-*`, `present-texpart-*`, `present-stage-cbufs`) |
 | `texup.lisp` | generic Vulkan texture upload, detile/decode/repack staging, render-target alias/crop lookup, view/format/corner helpers, and mip/slice/band cache-sync orchestration (`present-vk-tex-*`, `present-upload-region-body`, `present-tex-cache-sync`) |
 | `vkhook.lisp` | what the shared replay layer (`src/core/gfx/pairtab.lisp`, `replay.lisp`: `present-replay-*`) asks of its host, as Vulkan's calls: the `rh-*` macros |
@@ -208,16 +208,16 @@ triangles.
 
 A GPU whose fragments are coloured by fixed-function combiner stages (the
 3DS's six TEV stages) says them in the abstract state: `env-stage`,
-`env-buffer`, `fog` of source `depth-lut` with `fog-lut` and `fog-depth`,
-`alpha-test`, textures 0-2. `present-env-module` writes the vertex shader
-(location 0 to `Position` with y and z negated, locations 1-3 through) or
-the fragment shader of a state from those fields: each stage's sources,
-operands and operation as SPIR-V instructions, then the fog and the alpha
-test. `present-env-key` is the hash of the fields the fragment shader is
-written from, for a cache. What varies per draw (the stages' constants, the
-buffer's first colour, the fog colour and table, the alpha reference) is
-read from the draw's data block (set 1, binding 2). The file's header has
-the binding contract. The pair `src/isel/picavk.lisp` uses it.
+`env-buffer`, `lighting`, `proctex`, `fog` of source `depth-lut` with
+`fog-lut` and `fog-depth`, `alpha-test`, textures 0-2. `present-env-module`
+builds the host-neutral `core:grv` vertex or fragment graph
+(`src/core/gfx/envshade.lisp`) and lowers it through `isel:grvspv-compile-iface`.
+`present-env-key` delegates to `core:env-shade-key`, hashing the fields the
+fragment shader is built from for the pipeline cache. What varies per draw
+(the stages' constants, the buffer's first colour, the fog colour and table,
+the alpha reference, lighting and procedural texture tables) is read from
+the draw's data block (set 1, binding 2). The file's header has the binding
+contract. The pair `src/isel/picavk.lisp` uses it.
 
 GX's stages (the GameCube's TEV: `tev-stage`, `tev-swap`, `tev-alpha`) have
 a mode of their own, in integers (`envgx.lisp`): `present-gx-fragment-shader`
