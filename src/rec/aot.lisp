@@ -1216,6 +1216,11 @@
            (if (= fall 1) (aot-text-nop-align 16) (aot-text-align 16)))
           ((/= (logand m 32) 0)
            (if (= fall 1) (aot-text-nop-align 16) (aot-text-align 16))))
+    ;; hosts with 4-byte PC-relative inline literal pools on 2-byte instructions (e.g. SH-4)
+    ;; require every block in .text to start 4-byte aligned so block-relative alignment matches .text
+    (let ((ta (rec-aot-text-align)))
+      (declare (type u32 ta))
+      (when (> ta 1) (aot-text-nop-align ta)))
     ;; --place=N: a function 0 to 7 cache lines further on, by draw N of its address
     (when (and (/= *aot-place* 0) (/= (logand m 4) 0) (= *aot-ret-pc* 0))
       (dotimes (i (* 64 (ldb (byte 3 40) (wrap 64 (* (+ (ash key -3) (* *aot-place* #x10001)) #x9E3779B97F4A7C15)))))

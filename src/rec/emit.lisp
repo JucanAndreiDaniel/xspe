@@ -209,10 +209,13 @@
 (declaim (notinline rec-aot-fp-load-frame rec-aot-fp-load-frame-live rec-aot-fp-flush-frame rec-aot-fp-flush-local
                     rec-aot-fp-flush-live rec-aot-fp-store-live rec-aot-fp-flush-all rec-aot-fp-reset-local rec-aot-pre-insn rec-aot-post-insn
                     rec-aot-load-hot-entry rec-aot-callr-flush-csave rec-aot-callr-reload-post rec-aot-split-p
-                    rec-aot-switch-p rec-aot-emit-switch rec-aot-switch-entry rec-aot-jump-notes
+                    rec-aot-switch-p rec-aot-emit-switch rec-aot-switch-entry rec-aot-jump-notes rec-aot-text-align
                     rec-aot-or-reg rec-aot-store-ret-hi rec-aot-atomic-p))
 (defun rec-aot-jump-notes ()
   "number of relocation notes recorded by one unconditional rec-aot-emit-jump (1 by default; 2 for 2-insn pairs)"
+  1)
+(defun rec-aot-text-align ()
+  "minimum .text byte alignment required for every committed AOT block (1 by default; 4 for 2-byte ISAs with 4-byte literal pools)"
   1)
 (defun rec-aot-or-reg (dst src)
   "on 32-bit hosts: bitwise OR SRC into DST (used for 64-bit guest zero test in rec-aot-branch); unused on 64-bit"
@@ -1277,18 +1280,25 @@
       (,access 4 0 r (rec-npc-off)))
 
     (defun rec-load-npc (r)
-      "load [context + npc] into host GPR R at *rec-pc-bytes* (capped to host word width)"
+      "load [context + npc] into host GPR R at *rec-pc-bytes* (capped to host word width, endian-aware)"
       (declare (type u8 r))
-      (,access (if (< (rec-word-bytes) *rec-pc-bytes*) (rec-word-bytes) *rec-pc-bytes*) 1 r (rec-npc-off)))
+      (if (and (= (rec-word-bytes) 4) (= *rec-pc-bytes* 8))
+          (,access 4 1 r (if (rec-host-be-p) (+ (rec-npc-off) 4) (rec-npc-off)))
+          (,access *rec-pc-bytes* 1 r (rec-npc-off))))
 
     (defun rec-copy-npc-to-pc ()
       "pc = npc in the state (after a native branch, or a call that left the block)"
       (if (and (= (rec-word-bytes) 4) (= *rec-pc-bytes* 8))
-          ;; copy high word first so OTHER (eax on :i386) finishes holding npc_lo
-          (progn (,access 4 1 ,other (+ (rec-npc-off) 4))
-                 (,access 4 0 ,other (+ (rec-pc-off) 4))
-                 (,access 4 1 ,other (rec-npc-off))
-                 (,access 4 0 ,other (rec-pc-off)))
+          ;; copy high word first so OTHER finishes holding npc_lo (endian-aware on 32-bit LE and BE hosts)
+          (let ((hi-n (if (rec-host-be-p) (rec-npc-off) (+ (rec-npc-off) 4)))
+                (hi-p (if (rec-host-be-p) (rec-pc-off) (+ (rec-pc-off) 4)))
+                (lo-n (if (rec-host-be-p) (+ (rec-npc-off) 4) (rec-npc-off)))
+                (lo-p (if (rec-host-be-p) (+ (rec-pc-off) 4) (rec-pc-off))))
+            (declare (type u32 hi-n hi-p lo-n lo-p))
+            (,access 4 1 ,other hi-n)
+            (,access 4 0 ,other hi-p)
+            (,access 4 1 ,other lo-n)
+            (,access 4 0 ,other lo-p))
           (progn (,access *rec-pc-bytes* 1 ,other (rec-npc-off))
                  (,access *rec-pc-bytes* 0 ,other (rec-pc-off)))))
 
@@ -1929,7 +1939,7 @@
            (host-rec-unlock)))
        nil)))
 
-(defmacro define-rec-fixed-frame-aot (ind-target-reg)
+(defmacro define-rec-fixed-frame-aot (ind-target-reg &key custom-stack-args)
   "host-neutral fixed-frame save helper and non-native-call AOT hooks shared by emit{a64,rv64,ppc}.lisp"
   `(progn
      ;; no unwind tables without the host's calls
@@ -1990,10 +2000,11 @@
        (declare (type u8 bytes) (ignore bytes)) nil)
      (defun rec-aot-hcall-indirect-call () nil)
      (defun rec-aot-callr-host-post () nil)
-     (defun rec-aot-stack-arg-pad (count)
-       (declare (type u32 count) (ignore count)) nil)
-     (defun rec-aot-stack-arg-push (g indirect deref-bytes wide)
-       (declare (type u16 g) (type u8 indirect deref-bytes wide) (ignore g indirect deref-bytes wide)) nil)
+     ,@(unless custom-stack-args
+         '((defun rec-aot-stack-arg-pad (count)
+             (declare (type u32 count) (ignore count)) nil)
+           (defun rec-aot-stack-arg-push (g indirect deref-bytes wide)
+             (declare (type u16 g) (type u8 indirect deref-bytes wide) (ignore g indirect deref-bytes wide)) nil)))
      (defun rec-aot-hcall-va-gpr (dst g)
        (declare (type u8 dst) (type u16 g) (ignore dst g)) nil)
      (defun rec-aot-hcall-va-fp (double v g)

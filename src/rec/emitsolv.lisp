@@ -351,7 +351,9 @@
                                 ,(solv-pack-step iname fixed (list (cons dest 'dst) (cons other 'b))))))))
                 (tied-a
                  `((if (and (= dst b) (/= dst a))
-                       (let ((treg (if (= dst +isa-ip2+) +isa-ip0+ +isa-ip2+)))
+                       (let ((treg (cond ((and (/= dst +isa-ip2+) (/= a +isa-ip2+)) +isa-ip2+)
+                                         ((and (/= dst +isa-ip0+) (/= a +isa-ip0+)) +isa-ip0+)
+                                         (t +isa-ip1+))))
                          (declare (type u8 treg))
                          (:mov treg b)
                          (:mov dst a)
@@ -1055,8 +1057,9 @@
                                for e = (gethash sz tbl)
                                collect `((and ,(if (= sz 4) `(>= size 4) `(= size ,sz)) ,(guard-one e))
                                          ,(emit-one e load-p sz)))
-                       (t (let ((addr (if ,(if load-p '(= base +isa-ip0+) '(or (= r +isa-ip0+) (= base +isa-ip0+)))
-                                          +isa-ip1+ +isa-ip0+)))
+                       (t (let ((addr (cond ((and (/= base +isa-ip0+) (/= r +isa-ip0+)) +isa-ip0+)
+                                            ((and (/= base +isa-ip1+) (/= r +isa-ip1+)) +isa-ip1+)
+                                            (t +isa-ip2+))))
                             (declare (type u8 addr))
                             (:imm addr off)
                             (:add addr base addr)
@@ -1749,31 +1752,52 @@
                      (append (getf imm-info :lit-pool)
                              (list :bra-insn (insn-name (first uncond-jump))
                                    :bra-field (rec-field-key (getf (fourth uncond-jump) :field)))))))
-            (list :entries entries
-                  :jump-reloc need-long-jump
-                  :jump-len (cond (need-long-jump (if (getf imm-info :lit-pool) 0
-                                                      (* 4 (length jump-aot-steps))))
-                                  (uncond-jump (let ((ib (floor (isa-word-bits (find-isa isa)) 8)))
-                                                 (if (third uncond-jump) (* 2 ib) ib)))
-                                  (t 4))
-                  :jump jump-steps
-                  :jump-aot jump-aot-steps
-                  :jump-reg jreg-steps
-                  :ret ret-steps
-                  :call-aot call-steps
-                  :branch-eq br-eq
-                  :branch-ne br-ne
-                  :branch-geu br-geu
-                  :branch-z br-z-eq
-                  :lit-pool lit-pool-full
-                  :save-link (when read-link
-                               `(,(solv-pack-step (insn-name (first read-link)) (second read-link)
-                                                  (list (cons (third read-link) '+isa-ip0+)))
-                                 (:store-mem ,(floor wb 8) +isa-ip0+ +isa-sp+ off)))
-                  :restore-link (when write-link
-                                  `((:load-mem ,(floor wb 8) +isa-ip0+ +isa-sp+ off)
-                                    ,(solv-pack-step (insn-name (first write-link)) (second write-link)
-                                                     (list (cons (third write-link) '+isa-ip0+))))))))))))
+            (labels ((count-steps-bytes (steps ib)
+                       "exact static emitted byte count of STEPS, or 0 if dynamic/variable-length"
+                       (let ((total 0))
+                         (dolist (st steps total)
+                           (cond
+                             ((or (null st) (not (consp st))) nil)
+                             ((member (car st) '(declare :mark :note)) nil)
+                             ((eq (car st) 'progn)
+                              (let ((sub (count-steps-bytes (cdr st) ib)))
+                                (if (= sub 0) (return-from count-steps-bytes 0) (incf total sub))))
+                             ((member (car st) '(let let*))
+                              (let ((sub (count-steps-bytes (cddr st) ib)))
+                                (if (= sub 0) (return-from count-steps-bytes 0) (incf total sub))))
+                             ((eq (car st) :delay) (incf total ib))
+                             ((eq (car st) :word) (incf total ib))
+                             ((eq (car st) :ext16) (incf total 2))
+                             ((eq (car st) :ext32) (incf total 4))
+                             ((and (symbolp (car st)) (not (keywordp (car st)))
+                                   (not (member (car st) '(if when unless cond case setq dotimes))))
+                              (incf total ib))
+                             (t (return-from count-steps-bytes 0)))))))
+              (let ((ib (floor (isa-word-bits (find-isa isa)) 8)))
+                (list :entries entries
+                      :jump-reloc need-long-jump
+                      :jump-len (cond (need-long-jump (if (getf imm-info :lit-pool) 0
+                                                          (count-steps-bytes jump-aot-steps ib)))
+                                      (uncond-jump (if (third uncond-jump) (* 2 ib) ib))
+                                      (t 4))
+                      :jump jump-steps
+                      :jump-aot jump-aot-steps
+                      :jump-reg jreg-steps
+                      :ret ret-steps
+                      :call-aot call-steps
+                      :branch-eq br-eq
+                      :branch-ne br-ne
+                      :branch-geu br-geu
+                      :branch-z br-z-eq
+                      :lit-pool lit-pool-full
+                      :save-link (when read-link
+                                   `(,(solv-pack-step (insn-name (first read-link)) (second read-link)
+                                                      (list (cons (third read-link) '+isa-ip0+)))
+                                     (:store-mem ,(floor wb 8) +isa-ip0+ +isa-sp+ off)))
+                      :restore-link (when write-link
+                                      `((:load-mem ,(floor wb 8) +isa-ip0+ +isa-sp+ off)
+                                        ,(solv-pack-step (insn-name (first write-link)) (second write-link)
+                                                         (list (cons (third write-link) '+isa-ip0+))))))))))))))
 
   ;;; ---- top-level cached solver for active host ----------------------------------------------------
 

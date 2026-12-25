@@ -214,20 +214,22 @@
   (let ((lit (isa-emit-fact :lit-pool)))
     (if lit
         (destructuring-bind (&key load-insn reg-field disp-field bra-insn bra-field) lit
-          `(defun rec-isa-lit-load (r val note-addr note-kind)
-             "load 32-bit constant or symbol address into R via inline PC-relative literal pool"
-             (declare (type u8 r note-kind) (type u64 val note-addr))
-             (let ((aligned (= (logand *rec-pos* 2) 0)))
-               (rec-isa-word ,(rec-isa-pack-form load-insn reg-field 'r disp-field 1))
-               (rec-isa-word ,(rec-isa-pack-form bra-insn bra-field '(if aligned 3 2)))
-               (rec-isa-nop)
-               (when aligned (rec-isa-nop))
-               (let ((lpos *rec-pos*))
-                 (declare (type u32 lpos))
-                 (rec-isa-u32 val)
-                 (when (/= note-kind 255)
-                   (rec-aot-note-at lpos note-addr note-kind))))
-             nil))
+          `(progn
+             (defun rec-aot-text-align () 4)
+             (defun rec-isa-lit-load (r val note-addr note-kind)
+               "load 32-bit constant or symbol address into R via inline PC-relative literal pool"
+               (declare (type u8 r note-kind) (type u64 val note-addr))
+               (let ((aligned (= (logand *rec-pos* 2) 0)))
+                 (rec-isa-word ,(rec-isa-pack-form load-insn reg-field 'r disp-field 1))
+                 (rec-isa-word ,(rec-isa-pack-form bra-insn bra-field '(if aligned 3 2)))
+                 (rec-isa-nop)
+                 (when aligned (rec-isa-nop))
+                 (let ((lpos *rec-pos*))
+                   (declare (type u32 lpos))
+                   (rec-isa-u32 val)
+                   (when (/= note-kind 255)
+                     (rec-aot-note-at lpos note-addr note-kind))))
+               nil)))
         '(defun rec-isa-lit-load (r val note-addr note-kind)
            (declare (type u8 r note-kind) (type u64 val note-addr) (ignore r val note-addr note-kind))
            nil))))
@@ -350,11 +352,11 @@
     `(let* ((,vd ,dst) (,vs ,src) (,vp ,pos) (,vw ,width)
             (mask (ash (1- (ash 1 ,vw)) ,vp)))
        (declare (type u8 ,vd ,vs ,vp ,vw) (type u64 mask))
-       (rec-mov-imm +isa-ip1+ (wrap ,wb (lognot mask)))
-       (rec-isa-and ,vd ,vd +isa-ip1+)
-       (rec-isa-shli +isa-ip1+ ,vs (- ,wb ,vw))
-       (rec-isa-shri +isa-ip1+ +isa-ip1+ (- ,wb ,vw ,vp))
-       (rec-isa-or ,vd ,vd +isa-ip1+))))
+       (rec-mov-imm +isa-ip0+ (wrap ,wb (lognot mask)))
+       (rec-isa-and ,vd ,vd +isa-ip0+)
+       (rec-isa-shli +isa-ip0+ ,vs (- ,wb ,vw))
+       (rec-isa-shri +isa-ip0+ +isa-ip0+ (- ,wb ,vw ,vp))
+       (rec-isa-or ,vd ,vd +isa-ip0+))))
 
 (define-rec-state rec-isa-ctx isa-narrow isa-insert +isa-ip0+ +isa-ip1+ :custom-u64 t)
 
@@ -403,10 +405,25 @@
 
 ;;; ---- branches and DEFABI-RELOCS derived patcher -----------------------------------------------------
 
+(defun rec-isa-branch-overflow (p target w)
+  "refuse an out-of-range intra-block branch instead of silently writing 0"
+  (declare (type u32 p target) (type u64 w))
+  (host-write-string "rec: host branch (word ")
+  (host-write-hex w 8)
+  (host-write-string ") at ")
+  (host-write-hex p 8)
+  (host-write-string " to ")
+  (host-write-hex target 8)
+  (host-write-string " is out of range")
+  (host-newline)
+  (setf (aref *rec-code* (+ (length *rec-code*) 1)) 0)
+  nil)
+
 (defmacro define-isa-branches ()
   `(progn
      (define-rec-reloc-patcher ,(rec-host-key) ,(rec-host-isa-sym)
-       :entries ,(or (core:abi-relocs (host-abi)) (isa-solved :entries)))
+       :entries ,(or (core:abi-relocs (host-abi)) (isa-solved :entries))
+       :on-overflow (rec-isa-branch-overflow p target w))
 
      (defun rec-isa-emit-jump-raw (d)
        "emit unconditional PC-relative jump by signed byte offset D -> patch end pos"
@@ -468,7 +485,8 @@
          (has-reg-args (isa-reg-args-p))
          (has-membase (host-layer (rec-host-key) :membase))
          (save-link (isa-emit-fact :save-link))
-         (restore-link (isa-emit-fact :restore-link)))
+         (restore-link (isa-emit-fact :restore-link))
+         (back-chain (and lr-caller (= wb 4) (>= (or (abi-frame a :linkage) 0) 8))))
     `(progn
        (defun rec-emit-pops ()
          "restore callee-saved registers, link register and release the ABI frame"
@@ -499,7 +517,11 @@
            ,@(when (and lr-caller save-link)
                `((let ((off ,lr-caller)) (declare (type u32 off) (ignorable off))
                    ,(isa-emit-template :save-link))))
-           (rec-isa-add-sp ,(- size))
+           ,@(if back-chain
+                 `((rec-mov +isa-ip0+ +isa-sp+)
+                   (rec-isa-add-sp ,(- size))
+                   (rec-isa-base-mem ,wb 0 +isa-ip0+ +isa-sp+ 0))
+                 `((rec-isa-add-sp ,(- size))))
            ,@(when (and (not lr-caller) lr-off)
                (if save-link
                    `((let ((off ,lr-off)) (declare (type u32 off) (ignorable off))
@@ -576,8 +598,12 @@
          (reg-args (isa-reg-args-p))
          (u64-align (abi a :u64-arg-align))
          (align (or (abi a :align) wb))
+         (param-save (or (abi-frame a :param-save) 0))
          (step-stack (core::abi-align-up (* 3 wb) align))
-         (arg-regs (abi-arg-numbers a :int)))
+         (arg-regs (abi-arg-numbers a :int))
+         (rest-regs (rest arg-regs))
+         (n-rest-regs (length rest-regs))
+         (need-reg-spill (and reg-args (< n-rest-regs 5))))
     `(progn
        (defun rec-emit-entry-call (addr kind)
          "call external/runtime symbol ADDR noted as KIND"
@@ -595,15 +621,49 @@
 
        (defun rec-isa-restore-args (nargs)
          (declare (type u8 nargs))
-         ,@(when reg-args
+         ,@(when (and reg-args (not need-reg-spill))
              `((dotimes (k nargs)
                  (let ((dst (case k
-                              ,@(loop for r in (rest arg-regs) for i from 0 collect `(,i ,r))
+                              ,@(loop for r in rest-regs for i from 0 collect `(,i ,r))
                               (t +isa-a1+))))
                    (declare (type u8 dst))
                    (rec-isa-base-mem ,wb 1 dst +isa-sp+ (+ +isa-arg-save-base+ (* ,wb k)))))))
          (rec-isa-add-sp +isa-arg-frame-size+)
          nil)
+
+       ,@(when need-reg-spill
+           `((defun rec-isa-call-invoke (addr nargs)
+               "marshal NARGS saved args into register + stack slots for 4-arg-register ABIs, then call ADDR"
+               (declare (type u64 addr) (type u8 nargs))
+               (if (<= nargs ,n-rest-regs)
+                   (progn
+                     (dotimes (k nargs)
+                       (let ((dst (case k
+                                    ,@(loop for r in rest-regs for i from 0 collect `(,i ,r))
+                                    (t +isa-a1+))))
+                         (declare (type u8 dst))
+                         (rec-isa-base-mem ,wb 1 dst +isa-sp+ (+ +isa-arg-save-base+ (* ,wb k)))))
+                     (rec-isa-add-sp +isa-arg-frame-size+)
+                     (rec-mov +isa-a0+ (rec-reg :context))
+                     (rec-emit-entry-call addr 1))
+                   (let* ((extra-n (- nargs ,n-rest-regs))
+                          (fsize (wrap 32 (* ,align (ceiling (+ ,param-save (* ,wb extra-n)) ,align)))))
+                     (declare (type u32 extra-n fsize))
+                     (rec-isa-add-sp (- (the (signed-byte 32) fsize)))
+                     (dotimes (k extra-n)
+                       (rec-isa-base-mem ,wb 1 +isa-ip0+ +isa-sp+
+                                         (+ fsize +isa-arg-save-base+ (* ,wb (+ ,n-rest-regs k))))
+                       (rec-isa-base-mem ,wb 0 +isa-ip0+ +isa-sp+ (+ ,param-save (* ,wb k))))
+                     (dotimes (k ,n-rest-regs)
+                       (let ((dst (case k
+                                    ,@(loop for r in rest-regs for i from 0 collect `(,i ,r))
+                                    (t +isa-a1+))))
+                         (declare (type u8 dst))
+                         (rec-isa-base-mem ,wb 1 dst +isa-sp+ (+ fsize +isa-arg-save-base+ (* ,wb k)))))
+                     (rec-mov +isa-a0+ (rec-reg :context))
+                     (rec-emit-entry-call addr 1)
+                     (rec-isa-add-sp (+ (the (signed-byte 32) fsize) +isa-arg-frame-size+))))
+               nil)))
 
        (defun rec-isa-step-continues ()
          "branch past early exit if C bool return in +isa-ret0+ (low byte) is 0 -> patch pos"
@@ -663,19 +723,40 @@
                  (rec-isa-add-sp (+ (the (signed-byte 32) fsize) +isa-arg-frame-size+)))
                nil)
 
-             (defun rec-aot-stack-args (mask count)
-               "marshal COUNT guest GPR arguments (bitmask MASK) onto the stack for stack-arg ABI hcalls"
-               (declare (type u32 mask count))
+             (defun rec-aot-stack-arg-pad (count)
+               "align stack before pushing COUNT word-sized stack arguments"
+               (declare (type u32 count))
                (when (> count 0)
-                 (let ((bytes (wrap 32 (* ,align (ceiling (* ,wb count) ,align))))
-                       (idx 0))
-                   (declare (type u32 bytes idx))
-                   (rec-isa-add-sp (- (the (signed-byte 32) bytes)))
-                   (dotimes (g 12)
-                     (when (/= (logand mask (ash 1 g)) 0)
+                 (let* ((bytes (* ,wb count))
+                        (aligned (wrap 32 (* ,align (ceiling bytes ,align))))
+                        (pad (- aligned bytes)))
+                   (declare (type u32 bytes aligned pad))
+                   (when (> pad 0)
+                     (rec-isa-add-sp (- (the (signed-byte 32) pad))))))
+               nil)
+
+             (defun rec-aot-stack-arg-push (g indirect deref-bytes wide)
+               "push guest arg G onto the stack (WIDE=1 pushes both 32-bit halves in host endian order)"
+               (declare (type u16 g) (type u8 indirect deref-bytes wide) (ignore indirect deref-bytes))
+               ,(if (and (= wb 4) be)
+                    ;; 32-bit big-endian: high word sits at [sp + 0], low word at [sp + 4];
+                    ;; push low first then high so decrementing SP places high at lower address
+                    `(progn
                        (rec-load-gpr +isa-ip0+ g)
-                       (rec-isa-base-mem ,wb 0 +isa-ip0+ +isa-sp+ (* ,wb idx))
-                       (setq idx (+ idx 1))))))
+                       (rec-isa-add-sp ,(- wb))
+                       (rec-isa-base-mem ,wb 0 +isa-ip0+ +isa-sp+ 0)
+                       (when (= wide 1)
+                         (rec-load-gpr +isa-ip0+ (+ g *rec-gpr-count*))
+                         (rec-isa-add-sp ,(- wb))
+                         (rec-isa-base-mem ,wb 0 +isa-ip0+ +isa-sp+ 0)))
+                    `(progn
+                       (when (= wide 1)
+                         (rec-load-gpr +isa-ip0+ (+ g *rec-gpr-count*))
+                         (rec-isa-add-sp ,(- wb))
+                         (rec-isa-base-mem ,wb 0 +isa-ip0+ +isa-sp+ 0))
+                       (rec-load-gpr +isa-ip0+ g)
+                       (rec-isa-add-sp ,(- wb))
+                       (rec-isa-base-mem ,wb 0 +isa-ip0+ +isa-sp+ 0)))
                nil)
 
              (defun rec-aot-drop-args (count)
@@ -687,7 +768,7 @@
        (define-rec-scalar-calls +isa-a0+ +isa-a1+ +isa-a2+ +isa-ret0+
          rec-isa-save-args rec-isa-restore-args rec-isa-step-continues rec-isa-mask-clear
          :fallback-call rec-isa-fallback-call
-         ,@(unless reg-args '(:call-invoke rec-isa-call-invoke))))))
+         ,@(when (or (not reg-args) need-reg-spill) '(:call-invoke rec-isa-call-invoke))))))
 (define-isa-calls)
 
 ;;; ---- ahead-of-time host hooks (aot.lisp) ------------------------------------------------------------
@@ -698,16 +779,28 @@
 
 (defmacro isa-patch-bytes-rt () (isa-patch-bytes))
 
-(defun rec-aot-store-ret-hi (signed)
-  "on 32-bit hosts, store the upper 32 bits of guest r0 after an hcall return in +isa-ret0+"
-  (declare (type u8 signed))
+(defun rec-aot-store-ret-hi (mode)
+  "on 32-bit hosts, store the upper 32 bits of guest r0 after an hcall return:
+   MODE 0=zero-extend, 1=sign-extend +isa-ret0+, 2=64-bit integer return (+isa-ret0+/+isa-ret1+, endian-aware)"
+  (declare (type u8 mode))
   (when (= (rec-word-bytes) 4)
     (let ((hi-off (rec-gpr-off *rec-gpr-count*)))
       (declare (type u32 hi-off))
-      (if (= signed 1)
-          (rec-isa-srai +isa-ip0+ +isa-ret0+ 31)
-          (rec-mov-imm +isa-ip0+ 0))
-      (rec-isa-base-mem 4 0 +isa-ip0+ (rec-reg :context) hi-off)))
+      (cond
+        ((= mode 2)
+         (if (rec-host-be-p)
+             ;; 32-bit BE 64-bit return: ret0 holds high 32 bits, ret1 holds low 32 bits
+             (progn
+               (rec-isa-base-mem 4 0 +isa-ret0+ (rec-reg :context) hi-off)
+               (rec-isa-base-mem 4 0 +isa-ret1+ (rec-reg :context) (rec-gpr-off 0)))
+             ;; 32-bit LE 64-bit return: ret0 holds low 32 bits (already stored), ret1 holds high 32 bits
+             (rec-isa-base-mem 4 0 +isa-ret1+ (rec-reg :context) hi-off)))
+        ((= mode 1)
+         (rec-isa-srai +isa-ip0+ +isa-ret0+ 31)
+         (rec-isa-base-mem 4 0 +isa-ip0+ (rec-reg :context) hi-off))
+        (t
+         (rec-mov-imm +isa-ip0+ 0)
+         (rec-isa-base-mem 4 0 +isa-ip0+ (rec-reg :context) hi-off)))))
   nil)
 
 (defmacro define-isa-aot-jump ()
@@ -750,6 +843,10 @@
                    (rec-isa-sub +isa-ip0+ +isa-ip1+ +isa-ip2+)
                    (rec-mov-imm +isa-ip2+ (* 8 ncode))
                    (rec-isa-branch-geu +isa-ip0+ +isa-ip2+))
+    :align-check (progn
+                   (rec-mov-imm +isa-ip2+ 7)
+                   (rec-isa-and +isa-ip2+ +isa-ip0+ +isa-ip2+)
+                   (rec-aot-emit-branch-z-skip +isa-ip2+ 1))
     :load-entry-zero (progn
                        (rec-isa-shri +isa-ip0+ +isa-ip0+ 3)
                        (rec-isa-shli +isa-ip0+ +isa-ip0+ 2)
@@ -769,7 +866,9 @@
   `(defun rec-aot-jump-len () ,(or (isa-emit-fact :jump-len) 4)))
 (define-isa-jump-len)
 
-(define-rec-fixed-frame-aot +isa-ip1+)
+(defmacro define-isa-fixed-frame ()
+  `(define-rec-fixed-frame-aot +isa-ip1+ :custom-stack-args ,(not (isa-reg-args-p))))
+(define-isa-fixed-frame)
 
 (defun rec-aot-emit-indirect-stubs (base ncode table-sym text-sym save-k)
   "emit the shared cold AOT stubs (ind_jump, indmiss, epilogue) into *rec-code*"
@@ -779,8 +878,11 @@
   (rec-mov-imm +isa-ip2+ base)
   (rec-isa-sub +isa-ip0+ +isa-ip1+ +isa-ip2+)
   (rec-mov-imm +isa-ip2+ (* 8 ncode))
-  (let ((past (rec-isa-branch-geu +isa-ip0+ +isa-ip2+)) (none 0))
-    (declare (type u32 past none))
+  (let ((past (rec-isa-branch-geu +isa-ip0+ +isa-ip2+)) (odd 0) (none 0))
+    (declare (type u32 past odd none))
+    (rec-mov-imm +isa-ip2+ 7)
+    (rec-isa-and +isa-ip2+ +isa-ip0+ +isa-ip2+)
+    (setq odd (rec-aot-emit-branch-z-skip +isa-ip2+ 1))
     (rec-isa-shri +isa-ip0+ +isa-ip0+ 3)
     (rec-isa-shli +isa-ip0+ +isa-ip0+ 2)
     (rec-isa-aot-addr +isa-ip2+ table-sym)
@@ -789,10 +891,14 @@
     (setq none (rec-aot-emit-branch-z-skip +isa-ip2+ 0))
     (rec-isa-aot-addr +isa-ip0+ text-sym)
     (rec-isa-add +isa-ip0+ +isa-ip0+ +isa-ip2+)
-    (rec-mov-imm +isa-ip2+ (wrap 32 (- (the (signed-byte 32) save-k) 1)))
+    (rec-mov-imm +isa-ip2+
+                 (if (= (rec-word-bytes) 8)
+                     (wrap 64 (- (the (signed-byte 64) save-k) 1))
+                     (wrap 32 (- (the (signed-byte 32) save-k) 1))))
     (rec-isa-add +isa-ip0+ +isa-ip0+ +isa-ip2+)
     (rec-isa-jump-reg +isa-ip0+)
     (rec-patch-rel32 past)
+    (rec-patch-rel32 odd)
     (rec-patch-rel32 none))
   (setq *rec-aot-stub-indmiss* *rec-pos*)
   (rec-isa-ctx 8 0 +isa-ip1+ (rec-pc-off))
@@ -862,6 +968,7 @@
          (lr-restore (if lr-caller (+ frame-bytes lr-caller) lr-slot))
          (save-link (isa-emit-fact :save-link))
          (restore-link (isa-emit-fact :restore-link))
+         (back-chain (and lr-caller (= wb 4) (>= (or (abi-frame a :linkage) 0) 8)))
          (lo-delta (if (and (= wb 4) be) 4 0))
          (hi-delta (if (and (= wb 4) be) 0 4)))
     `(defun rec-aot-emit-thunk ()
@@ -870,7 +977,11 @@
        ,@(when (and lr-caller save-link)
            `((let ((off ,lr-caller)) (declare (type u32 off) (ignorable off))
                ,(isa-emit-template :save-link))))
-       (rec-isa-add-sp ,(- frame-bytes))
+       ,@(if back-chain
+             `((rec-mov +isa-ip0+ +isa-sp+)
+               (rec-isa-add-sp ,(- frame-bytes))
+               (rec-isa-base-mem ,wb 0 +isa-ip0+ +isa-sp+ 0))
+             `((rec-isa-add-sp ,(- frame-bytes))))
        ,@(when lr-slot
            (if save-link
                `((let ((off ,lr-slot)) (declare (type u32 off) (ignorable off))
