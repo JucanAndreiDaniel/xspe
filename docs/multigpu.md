@@ -191,7 +191,7 @@ The placement (`topo-place`) gives a thread a set of cores. The resolutes pin it
 ([src/core/sched/hosts.lisp](../src/core/sched/hosts.lisp)): Linux's `sched_setaffinity` system call, FreeBSD's
 `cpuset_setaffinity`, Windows' `SetThreadAffinityMask` (one processor group). DOS (an i486) and macOS have none: the
 build's `*cpu-affinity*` is nil, and the placement leaves the threads to the system (`:os`). Inside a GPU, the
-affinity is the host's (`*gpu-host-affinity*` in [src/core/gpuslot.lisp](../src/core/gpuslot.lisp)): a set of
+affinity is the host's (`*gpu-slot-hosts*` in [src/core/gpuslot.lisp](../src/core/gpuslot.lisp)): a set of
 compute units on ROCm (*unverified*), none on Vulkan, Metal, Direct3D 12, a DRM context or a Voodoo: there the
 device as a whole is the placement's unit.
 

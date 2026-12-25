@@ -10,4 +10,5 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (unless (string= (cost-key *cost-cpu*) "GENERIC-CPU")
     (error "tests/sched/spinpriced.lisp: the CPU cost model is ~A, not the generic one it prices" *cost-cpu*))
-  (push (cons "GENERIC-CPU" 5240) *wait-clock-mhz*))
+  (let ((m (find-cost-model *cost-cpu*)))
+    (setf (costm-props m) (list* :wait-clock-mhz 5240 (costm-props m)))))
