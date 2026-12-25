@@ -715,6 +715,19 @@
           (t (or (rjid-expr-uses-field-p (car expr) field)
                  (rjid-expr-uses-field-p (cdr expr) field)))))
 
+  (defun rjid-immediate-p (expr fields)
+    "T when EXPR is worked out from the instruction's word alone: integers, the names in FIELDS and arithmetic on them.
+     Any other form reads something, and what it reads is not known when the block is compiled"
+    (cond ((integerp expr) t)
+          ((symbolp expr) (and (member expr fields) t))
+          ((atom expr) nil)
+          (t (and (symbolp (car expr))
+                  (member (symbol-name (car expr))
+                          '("WRAP" "ZEXT" "SEXT" "ASH" "LDB" "BYTE" "BIT-AT" "BIT-FIELD" "ROTR"
+                            "LOGAND" "LOGIOR" "LOGXOR" "LOGNOT" "+" "-" "*")
+                          :test #'string=)
+                  (every (lambda (x) (rjid-immediate-p x fields)) (cdr expr))))))
+
   (defun rjid-compile-field-extract (insn)
     (loop for (f pos w) in (insn-fields insn)
           collect `(,f (ldb (byte ,w ,pos) insn))))
@@ -1219,8 +1232,8 @@
                                          (declare (ignorable ,@fnames))
                                          (idiom-sym-sext32 ,rd ,ra))))
                             t)))
-                       ;; 2d. Load immediate (pure non-register RHS, e.g. (WRAP 64 (SEXT 32 imm)))
-                       ((and (= outer-w gw) (not (rjid-expr-uses-field-p rhs :reg)))
+                       ;; 2d. Load immediate, e.g. (WRAP 64 (SEXT 32 imm)). A load from a fixed address has no register either
+                       ((and (= outer-w gw) (rjid-immediate-p inner fnames))
                         (setq form
                               `(let ,fbinds
                                  (declare (ignorable ,@fnames))
