@@ -172,8 +172,344 @@
     (check "forced instruction stretch calls a64-step every core every step"
            (list (nth 2 fr) (nth 3 fr)) '(20 20))))
 
+(defconstant +lic+ #x60004000)
+
+(defun sleep-clear-events ()
+  (dotimes (n 4)
+    (setf (a64-event (aref *ccplex* n)) 0
+          (a64-excl-on (aref *ccplex* n)) 0))
+  nil)
+
+(defun setup-one-wait (insn)
+  "core 0 runs INSN then NOP from TZRAM and waits; cores 1..3 are held in reset"
+  (soc-reset)
+  (ccplex-reset)
+  (sleep-clear-events)
+  (setq *soc-cpu* 0 *soc-ns* 0)
+  (w32 +tzram+ insn)
+  (w32 (+ +tzram+ 4) #xD503201F)
+  (power-on-cores '(0 15 14))
+  (w32 (+ +flow+ #x040) 1)
+  (w32 (+ +sb+ #x230) +tzram+)
+  (w32 (+ +sb+ #x234) 0)
+  (w32 (+ +car+ #x454) (logior 1 (ash 1 16) (ash 1 29)))
+  (ccplex-step)
+  (ccplex-step))
+
+(defun sleep-skip-check (label)
+  (setq *sleep-a64-calls* 0)
+  (ccplex-step)
+  (check label *sleep-a64-calls* 0))
+
+(defun setup-spi-wait (fiq)
+  (soc-reset)
+  (ccplex-reset)
+  (sleep-clear-events)
+  (setq *soc-cpu* 0 *soc-ns* 0)
+  (w32 +tzram+ #xD503207F)
+  (w32 (+ +tzram+ 4) #xD503201F)
+  (w32 (+ +gicd+ #x000) 1)
+  (w32 (+ +gicc+ #x00) (if (= fiq 1) 9 1))
+  (w32 (+ +gicc+ #x04) #xF0)
+  (w32 (+ +gicd+ #x104) 4)                    ; enable SPI 34
+  (w32 (+ +gicd+ #x820) (ash 1 16))           ; target CPU 0
+  (power-on-cores '(0 15 14))
+  (w32 (+ +flow+ #x040) 1)
+  (w32 (+ +sb+ #x230) +tzram+)
+  (w32 (+ +sb+ #x234) 0)
+  (w32 (+ +car+ #x454) (logior 1 (ash 1 16) (ash 1 29)))
+  (ccplex-step)
+  (ccplex-step))
+
+(defun spi-wake-run (fiq)
+  (setup-spi-wait fiq)
+  (setq *sleep-a64-calls* 0)
+  (ccplex-step)
+  (let ((skip *sleep-a64-calls*)
+        (c (aref *ccplex* 0)))
+    (gic-spi *gic* 34 1)
+    (let ((line (list (gic-irq-out *gic*) (gic-fiq-out *gic*))))
+      (setq *sleep-a64-calls* 0)
+      (ccplex-step)
+      (list skip line *sleep-a64-calls* (a64-wait c) (a64-pc c)))))
+
+(defun test-wake-spi-line ()
+  (let ((irq (spi-wake-run 0))
+        (fiq (spi-wake-run 1)))
+    (check "SPI IRQ line wakes from skipped stretch in one full step"
+           irq (list 0 (list 1 0) 1 0 (+ +tzram+ 8)))
+    (check "SPI FIQ line wakes from skipped stretch in one full step"
+           fiq (list 0 (list 0 1) 1 0 (+ +tzram+ 8)))))
+
+(defun test-flow-write-release ()
+  (soc-reset)
+  (ccplex-reset)
+  (sleep-clear-events)
+  (setq *soc-cpu* 0 *soc-ns* 0)
+  (w32 +tzram+ #xD503207F)
+  (w32 (+ +tzram+ 4) #xD503201F)
+  (w32 (+ +flow+ #x014) #x80000000)           ; halt core 1, STOP_UNTIL_IRQ
+  (power-on-cores '(0 15 14 9))
+  (w32 (+ +flow+ #x040) 1)
+  (w32 (+ +sb+ #x230) +tzram+)
+  (w32 (+ +sb+ #x234) 0)
+  (w32 (+ +car+ #x454) (logior 3 (ash 3 16) (ash 1 29))) ; release cores 0 and 1
+  (ccplex-step)
+  (ccplex-step)
+  (sleep-skip-check "flow halted core: cache hit breaks on flow-controller write")
+  (check "flow halted core 1 before release"
+         (list (flow-cpu-halted-p 1) (aref *ccplex-insns* 1)) '(1 0))
+  (w32 (+ +flow+ #x014) 0)                    ; clear halt mode
+  (check "flow-controller write clears core 1 halt" (flow-cpu-halted-p 1) 0)
+  (setq *sleep-a64-calls* 0)
+  (ccplex-step)
+  (let ((c (aref *ccplex* 1)))
+    (check "flow-controller write releases halted core in a full step"
+           (list *sleep-a64-calls* (a64-wait c) (a64-pc c) (aref *ccplex-insns* 1))
+           (list 2 1 (+ +tzram+ 4) 1))))
+
+(defun test-flow-sync-touch ()
+  (setup-one-wait #xD503207F)
+  (w32 (+ +flow+ #x008) #x103)                ; CPU0 CSR: ENABLE, EVENT_ENABLE, WFI bitmap bit 0
+  (let ((t0 *soc-touch-gen*))
+    (ccplex-step)
+    (check "flow-cpu-sync powergate raises the touch number"
+           (if (> *soc-touch-gen* t0) 1 0) 1))
+  (check "core 0 is powergated by flow-cpu-sync"
+         (list (if (logbitp 0 *flow-cpu-pwrgated*) 1 0)
+               (if (logbitp 0 *flow-cpu-halted*) 1 0))
+         '(1 1))
+  (let ((t0 *soc-touch-gen*))
+    (let ((woken (flow-cpu-sync 0 1 0 0 1)))
+      (check "flow-cpu-sync wake raises the touch number"
+             (list woken (if (> *soc-touch-gen* t0) 1 0))
+             '(1 1)))))
+
+(defun setup-pmc-power-on ()
+  (soc-reset)
+  (ccplex-reset)
+  (sleep-clear-events)
+  (setq *soc-cpu* 0 *soc-ns* 0)
+  (w32 +tzram+ #xD503207F)
+  (w32 (+ +tzram+ 4) #xD503201F)
+  (power-on-cores '(0 15 14))                 ; core 1 partition CE1 stays off
+  (w32 (+ +flow+ #x040) 1)
+  (w32 (+ +sb+ #x230) +tzram+)
+  (w32 (+ +sb+ #x234) 0)
+  (w32 (+ +car+ #x454) (logior 3 (ash 3 16) (ash 1 29)))
+  (ccplex-step)
+  (ccplex-step))
+
+(defun test-pmc-power-on ()
+  (setup-pmc-power-on)
+  (sleep-skip-check "PMC power-on: core 1 partition is off in skipped stretch")
+  (check "PMC_PWRGATE_STATUS has CE1 off"
+         (ldb (byte 1 9) (r32 (+ +pmc+ #x38))) 0)
+  (w32 (+ +pmc+ #x30) (logior #x100 9))       ; PWRGATE_TOGGLE START, CE1
+  (check "PMC_PWRGATE_STATUS has CE1 on"
+         (ldb (byte 1 9) (r32 (+ +pmc+ #x38))) 1)
+  (setq *sleep-a64-calls* 0)
+  (ccplex-step)
+  (let ((c (aref *ccplex* 1)))
+    (check "PMC power-on starts core 1 in a full step"
+           (list *sleep-a64-calls* (a64-wait c) (a64-pc c) (aref *ccplex-insns* 1))
+           (list 2 1 (+ +tzram+ 4) 1))))
+
+(defun test-lic-write ()
+  (setup-one-wait #xD503207F)
+  (sleep-skip-check "LIC write: skipped WFI stretch starts quiet")
+  (check "LIC FIR is clear before the write" (r32 (+ +lic+ #x10)) 0)
+  (w32 (+ +lic+ #x018) 1)                     ; LIC0 FIR_SET bit 0
+  (check "LIC write sets FIR bit 0" (r32 (+ +lic+ #x10)) 1)
+  (setq *sleep-a64-calls* 0)
+  (ccplex-step)
+  (let ((c (aref *ccplex* 0)))
+    (check "LIC write breaks the skipped stretch with a full step"
+           (list *sleep-a64-calls* (a64-wait c) (a64-pc c))
+           (list 1 1 (+ +tzram+ 4)))))
+
+(defun test-wfe-events ()
+  (setup-one-wait #xD503205F)
+  (sleep-skip-check "WFE SEV: skipped WFE stretch starts quiet")
+  (let ((c (aref *ccplex* 0)))
+    (let ((t0 *soc-touch-gen*))
+      (a64-send-event c)
+      (check "SEV raises the touch number"
+             (if (/= *soc-touch-gen* t0) 1 0) 1))
+    (setq *sleep-a64-calls* 0)
+    (ccplex-step)
+    (check "SEV wakes WFE from skipped stretch"
+           (list *sleep-a64-calls* (a64-wait c) (a64-pc c))
+           (list 1 0 (+ +tzram+ 8))))
+  (setup-one-wait #xD503205F)
+  (sleep-skip-check "WFE memory event: skipped WFE stretch starts quiet")
+  (let ((c (aref *ccplex* 0)))
+    (setf (a64-excl-on c) 1 (a64-excl-addr c) #x40000000)
+    (let ((t0 *soc-touch-gen*))
+      (let ((old *soc-cpu*))
+        (setq *soc-cpu* 1)
+        (ccplex-snoop #x40000000)
+        (setq *soc-cpu* old))
+      (check "memory event raises the touch number"
+             (if (/= *soc-touch-gen* t0) 1 0) 1))
+    (check "memory event clears exclusive and sets event"
+           (list (a64-excl-on c) (a64-event c)) '(0 1))
+    (setq *sleep-a64-calls* 0)
+    (ccplex-step)
+    (check "memory event wakes WFE from skipped stretch"
+           (list *sleep-a64-calls* (a64-wait c) (a64-pc c))
+           (list 1 0 (+ +tzram+ 8))))
+  (setup-one-wait #xD503205F)
+  (sleep-skip-check "WFE event register: skipped WFE stretch starts quiet")
+  (let ((c (aref *ccplex* 0)))
+    (setf (a64-event c) 1)
+    (setq *sleep-a64-calls* 0)
+    (ccplex-step)
+    (check "event register set wakes WFE from skipped stretch"
+           (list *sleep-a64-calls* (a64-wait c) (a64-pc c))
+           (list 1 0 (+ +tzram+ 8)))))
+
+(defun test-direct-soc-us ()
+  (setup-timer-wfi)
+  (dotimes (i 6) (ccplex-step))
+  (sleep-skip-check "direct *soc-us*: skipped timer WFI stretch starts quiet")
+  (setq *soc-us* 10)                          ; 192 ticks, past CNTP tval 100
+  (setq *sleep-a64-calls* 0)
+  (ccplex-step)
+  (let ((c (aref *ccplex* 0)))
+    (check "direct *soc-us* set wakes timer WFI from skipped stretch"
+           (list *sleep-a64-calls* (gic-irq *gic* 0) (a64-wait c) (a64-pc c))
+           (list 1 1 0 (+ +tzram+ 24)))))
+
+(defun test-timer-gen-cache ()
+  (setup-one-wait #xD503207F)
+  (sleep-skip-check "timer generation: skipped WFI stretch starts quiet")
+  (isa.a64::a64-timer-changed)
+  (setq *sleep-a64-calls* 0)
+  (ccplex-step)
+  (check "timer generation change breaks skipped stretch"
+         (list *sleep-a64-calls* (a64-wait (aref *ccplex* 0)))
+         (list 1 1)))
+
+(defun test-ccplex-reset-forgets-cache ()
+  (setup-one-wait #xD503207F)
+  (sleep-skip-check "ccplex reset: skipped WFI stretch starts quiet")
+  (ccplex-reset)
+  (setq *sleep-a64-calls* 0)
+  (ccplex-step)
+  (check "ccplex-reset forgets the cache"
+         (list *sleep-a64-calls* (a64-wait (aref *ccplex* 0)))
+         (list 1 1))
+  (let ((t0 *soc-touch-gen*))
+    (soc-reset)
+    (check "soc-reset raises the touch number"
+           (if (/= *soc-touch-gen* t0) 1 0) 1)))
+
+(defun sleep-reg-hash (d)
+  "FNV-1a digest of all DEV register words of device D"
+  (let ((h #xCBF29CE484222325)
+        (regs (dev-regs d)))
+    (declare (type u64 h))
+    (dotimes (i +dev-words+ h)
+      (setq h (wrap 64 (* (logxor h (aref regs i)) #x100000001B3))))))
+
+(defun sleep-trace-snapshot ()
+  (list
+    (loop for n below 4
+          collect (let ((c (aref *ccplex* n)))
+                    (list (a64-pc c) (a64-wait c) (aref *ccplex-insns* n))))
+    (gic-irq-out *gic*)
+    (gic-fiq-out *gic*)
+    *flow-cpu-halted*
+    *flow-cpu-pwrgated*
+    (sleep-reg-hash *flow*)
+    (sleep-reg-hash *pmc*)))
+
+(defconstant +sleep-trace-steps+ 3000)
+
+(defun setup-sleep-loop ()
+  (soc-reset)
+  (ccplex-reset)
+  (sleep-clear-events)
+  (setq *soc-cpu* 0 *soc-ns* 0)
+  (w32 (+ +tzram+ 0) #xD503207F)              ; wfi
+  (w32 (+ +tzram+ 4) #x91000400)              ; add x0, x0, #1
+  (w32 (+ +tzram+ 8) #xD503205F)              ; wfe
+  (w32 (+ +tzram+ 12) #x91000400)             ; add x0, x0, #1
+  (w32 (+ +tzram+ 16) #x17FFFFFC)             ; b -16
+  (w32 (+ +gicd+ #x000) 1)
+  (w32 (+ +gicd+ #x104) 4)                    ; enable SPI 34
+  (w32 (+ +gicd+ #x820) (ash #xFF 16))        ; target all CPUs
+  (dotimes (n 4)
+    (setq *soc-cpu* n)
+    (w32 (+ +gicc+ #x00) 1)
+    (w32 (+ +gicc+ #x04) #xF0))
+  (setq *soc-cpu* 0)
+  (w32 (+ +flow+ #x008) #x103)                ; CPU0 WFI powergate and event enable
+  (power-on-cores '(0 15 14 9 10 11))
+  (w32 (+ +flow+ #x040) 1)
+  (w32 (+ +sb+ #x230) +tzram+)
+  (w32 (+ +sb+ #x234) 0)
+  (w32 (+ +car+ #x454) (logior #xF (ash #xF 16) (ash 1 29)))
+  (dotimes (i 4) (ccplex-step)))
+
+(defun sleep-trace-stimulus (i)
+  (let ((m (logand i 31)))
+    (cond ((= m 0) (soc-advance 1))
+          ((= m 4) (gic-spi *gic* 34 1))
+          ((= m 6) (gic-spi *gic* 34 0))
+          ((= m 10) (a64-send-event (aref *ccplex* 0)))
+          ((= m 14) (w32 (+ +lic+ #x018) 1))
+          ((= m 18) (setq *soc-us* (+ *soc-us* 1)))
+          ((= m 22) (w32 (+ +flow+ #x040) 1))))
+  nil)
+
+(defun sleep-trace-run (force)
+  (setup-sleep-loop)
+  (setq *sleep-a64-calls* 0)
+  (let ((trace (loop for i below +sleep-trace-steps+
+                     do (sleep-trace-stimulus i)
+                        (sleep-step force)
+                     collect (sleep-trace-snapshot))))
+    (list trace *sleep-a64-calls*)))
+
+(defun sleep-trace-mismatch (a b)
+  "index of the first differing snapshot, or 1000000 when both traces match"
+  (let ((i 0))
+    (declare (type u32 i))
+    (loop
+      (cond ((and (null a) (null b)) (return 1000000))
+            ((or (null a) (null b)) (return i))
+            ((not (equal (car a) (car b))) (return i))
+            (t (setq a (cdr a) b (cdr b) i (+ i 1)))))))
+
+(defun test-side-by-side ()
+  (let* ((nr (sleep-trace-run 0))
+         (fr (sleep-trace-run 1))
+         (nt (nth 0 nr))
+         (ft (nth 0 fr))
+         (nc (nth 1 nr))
+         (fc (nth 1 fr)))
+    (check "normal and forced traces both run 3000 steps"
+           (list (length nt) (length ft)) (list +sleep-trace-steps+ +sleep-trace-steps+))
+    (check "3000-step side-by-side state matches forced full steps"
+           (sleep-trace-mismatch nt ft) 1000000)
+    (check "normal trace skips work that forced full steps do"
+           (list (if (< nc fc) 1 0) (if (> nc 0) 1 0) (if (> fc 0) 1 0))
+           '(1 1 1))))
+
 (test-skip-wfi)
 (test-timer-wake-after-skip)
 (test-insns-match-full-steps)
+(test-wake-spi-line)
+(test-flow-write-release)
+(test-flow-sync-touch)
+(test-pmc-power-on)
+(test-lic-write)
+(test-wfe-events)
+(test-direct-soc-us)
+(test-timer-gen-cache)
+(test-ccplex-reset-forgets-cache)
+(test-side-by-side)
 (setf (fdefinition 'a64-step) (fdefinition 'sleep-orig-a64-step))
 (format t "nx_ccplex_sleep: all passed~%")

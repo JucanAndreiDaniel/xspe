@@ -38,5 +38,458 @@ ok instruction counts mid and after skipped stretch equal full steps
 ok instruction counts are 7 mid-stretch and 12 after
 ok normal instruction stretch calls no a64-step
 ok forced instruction stretch calls a64-step every core every step
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok SPI IRQ line wakes from skipped stretch in one full step
+ok SPI FIQ line wakes from skipped stretch in one full step
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok flow halted core: cache hit breaks on flow-controller write
+ok flow halted core 1 before release
+ok flow-controller write clears core 1 halt
+nx ccplex: core 1 starts at EL3 at 007C010000
+ok flow-controller write releases halted core in a full step
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok flow-cpu-sync powergate raises the touch number
+ok core 0 is powergated by flow-cpu-sync
+ok flow-cpu-sync wake raises the touch number
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok PMC power-on: core 1 partition is off in skipped stretch
+ok PMC_PWRGATE_STATUS has CE1 off
+ok PMC_PWRGATE_STATUS has CE1 on
+nx ccplex: core 1 starts at EL3 at 007C010000
+ok PMC power-on starts core 1 in a full step
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok LIC write: skipped WFI stretch starts quiet
+ok LIC FIR is clear before the write
+ok LIC write sets FIR bit 0
+ok LIC write breaks the skipped stretch with a full step
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok WFE SEV: skipped WFE stretch starts quiet
+ok SEV raises the touch number
+ok SEV wakes WFE from skipped stretch
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok WFE memory event: skipped WFE stretch starts quiet
+ok memory event raises the touch number
+ok memory event clears exclusive and sets event
+ok memory event wakes WFE from skipped stretch
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok WFE event register: skipped WFE stretch starts quiet
+ok event register set wakes WFE from skipped stretch
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok direct *soc-us*: skipped timer WFI stretch starts quiet
+ok direct *soc-us* set wakes timer WFI from skipped stretch
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok timer generation: skipped WFI stretch starts quiet
+ok timer generation change breaks skipped stretch
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok ccplex reset: skipped WFI stretch starts quiet
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok ccplex-reset forgets the cache
+ok soc-reset raises the touch number
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010000
+nx soc: CCPLEX core 2 out of reset at 007C010000
+nx soc: CCPLEX core 3 out of reset at 007C010000
+nx ccplex: core 1 starts at EL3 at 007C010000
+nx ccplex: core 2 starts at EL3 at 007C010000
+nx ccplex: core 3 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010000
+nx soc: CCPLEX core 2 out of reset at 007C010000
+nx soc: CCPLEX core 3 out of reset at 007C010000
+nx ccplex: core 1 starts at EL3 at 007C010000
+nx ccplex: core 2 starts at EL3 at 007C010000
+nx ccplex: core 3 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok normal and forced traces both run 3000 steps
+ok 3000-step side-by-side state matches forced full steps
+ok normal trace skips work that forced full steps do
 nx_ccplex_sleep: all passed
 [exit 0]
