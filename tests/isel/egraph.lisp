@@ -111,9 +111,9 @@
                 ((and (axiom-params vars (list lhs rhs)) (null (all t))) (list :proved-own (length insts) (car bad)))
                 (t bad)))))))
 
-;; a product of wide operands the solver cannot settle soon stays unknown:
-;; the budget only bounds how long that takes
-(let ((*print-pretty* nil) (n 0) (bad 0) (*prove-budget* 20000))
+;; under the prover's own budget (*PROVE-BUDGET*), as the plans are proved: a - b - c = a - (b + c) is two chains of
+;; adders over 72 bits, and stays unknown with 20,000 conflicts
+(let ((*print-pretty* nil) (n 0) (bad 0))
   (dolist (ax (append *axioms* (rewrite-axioms)))
     (let ((r (prove-axiom ax)))
       (incf n)
