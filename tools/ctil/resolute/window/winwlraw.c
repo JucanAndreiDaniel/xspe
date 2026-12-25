@@ -11,13 +11,14 @@
  *
  * As winxraw.c does, in issues and completions:
  *   the globals   at the first connect, two round trips (wl_display.get_registry, then wl_display.sync's done):
- *                 wl_compositor (version 4, for damage_buffer), wl_shm, xdg_wm_base, the first wl_output (its
- *                 current mode: the display's size and refresh), and where the compositor has them
- *                 wp_presentation (the vsync stamps) and wp_viewporter (a picture scaled to the window); the globals
- *                 of the ways the build may take (below), and zwp_linux_dmabuf_v1's default feedback (its format
- *                 table, its main device, its tranches)
+ *                 wl_compositor (version 4, for damage_buffer), wl_shm, xdg_wm_base (version 2 where offered, for
+ *                 tiled states, else 1), the first wl_output (its current mode: the display's size and refresh), and
+ *                 where the compositor has them wp_presentation (the vsync stamps) and wp_viewporter (a picture
+ *                 scaled to the window); the globals of the ways the build may take (below), and
+ *                 zwp_linux_dmabuf_v1's default feedback (its format table, its main device, its tranches)
  *   the pump      wl_read until the socket has nothing (never a wait), each event noted in place:
- *                 xdg_toplevel.configure RESIZE (a size of 0 the client's: the size kept), its states MODE
+ *                 xdg_toplevel.configure RESIZE (a size of 0 the client's: the floating size when leaving
+ *                 maximised/tiled/fullscreen, else the size kept), its states MAXIMISE (maximised or tiled), MODE
  *                 (fullscreen) and FOCUS (activated), then xdg_surface.configure acknowledged; xdg_toplevel.close
  *                 CLOSE; xdg_wm_base.ping answered (a pong, or the compositor says the client hangs);
  *                 wl_buffer.release a buffer free; wp_presentation_feedback.presented the vsync stamp (UST, MSC);
@@ -334,15 +335,17 @@ static void toplevel_configured(uint32_t i, uint64_t ns)
 					   1u << XDG_TOPLEVEL_STATE_TILED_RIGHT | 1u << XDG_TOPLEVEL_STATE_TILED_TOP |
 					   1u << XDG_TOPLEVEL_STATE_TILED_BOTTOM);
 	uint32_t was_fixed = s->flags[i] & CTIL_WIN_MAXIMISED;
-	if (fixed && !was_fixed && s->mode[i] == CTIL_WIN_WINDOWED) {
+	uint32_t was_full = s->mode[i] != CTIL_WIN_WINDOWED;
+	if (fixed && !was_fixed && !was_full) {
 		windowed_w[i] = cur_w[i];
 		windowed_h[i] = cur_h[i];
 	}
-	/* a size of 0 is the client's to choose: the floating size when un-maximising, else the one it has */
-	if (conf_w[i] && conf_h[i] && (conf_w[i] != cur_w[i] || conf_h[i] != cur_h[i])) {
+	/* a non-zero configure is the compositor's to dictate; 0 x 0 is the client's to choose (the floating size
+	   when leaving maximised/tiled/fullscreen, else the size it already has) */
+	if (conf_w[i] && conf_h[i]) {
 		cur_w[i] = conf_w[i];
 		cur_h[i] = conf_h[i];
-	} else if (was_fixed && !fixed && mode == CTIL_WIN_WINDOWED && windowed_w[i] && windowed_h[i]) {
+	} else if ((was_fixed || was_full) && !fixed && mode == CTIL_WIN_WINDOWED && windowed_w[i] && windowed_h[i]) {
 		cur_w[i] = windowed_w[i];
 		cur_h[i] = windowed_h[i];
 	}
@@ -510,7 +513,7 @@ static void wl_on_event(uint32_t id, uint32_t op, const uint32_t *p, uint32_t le
 			want = 1;
 		} else if (!strcmp(name, "xdg_wm_base")) {
 			slot = &g_wm;
-			want = 1;
+			want = ver >= 2 ? 2 : 1;
 		} else if (!strcmp(name, "wl_output") && ver >= 2 && !g_output) {
 			slot = &g_output;
 			want = 2;
@@ -1384,14 +1387,10 @@ static void apply_wants(uint32_t i)
 			windowed_h[i] = cur_h[i];
 		}
 		asked_mode[i] = m;
-		if (m != CTIL_WIN_WINDOWED) {
+		if (m != CTIL_WIN_WINDOWED)
 			wl_req(toplevel[i], XDG_TOPLEVEL_SET_FULLSCREEN, 1)[0] = 0;
-		} else {
+		else
 			wl_req(toplevel[i], XDG_TOPLEVEL_UNSET_FULLSCREEN, 0);
-			/* the size before, where the compositor leaves it to the client (a configure of 0 x 0) */
-			cur_w[i] = windowed_w[i];
-			cur_h[i] = windowed_h[i];
-		}
 	}
 	if (f && s->mode[i] == CTIL_WIN_WINDOWED) {
 		if (!(s->flags[i] & CTIL_WIN_MAXIMISED)) {

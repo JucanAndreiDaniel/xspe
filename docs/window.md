@@ -42,7 +42,9 @@ and no loop in the code.
   counts the entries it lost when it falls more than the ring's 64 entries behind. The close and resize stamps
   also stay in the state, so a lost entry loses no close.
 - **Wants**: the run's requests (mode, present mode, cursor, fit to a logical size, title) are inline stores of a
-  value plus a serial. The next pump applies them. A pump where nothing changed costs one compare.
+  value plus a serial. The next pump applies them. A pump where nothing changed costs one compare. A fit request is
+  ignored while `CTIL_WIN_MAXIMISED` is set (compositor-maximised or Wayland `xdg_wm_base` v2+ tiled windows; on Win32
+  `win_raw`/`win_gdi` tracks `SIZE_MAXIMIZED` via `WM_SIZE` and does not currently detect Aero Snap `SIZE_RESTORED`).
 - **Stamps** are the back end's monotonic nanoseconds (`host-win-now`). sdl3 uses SDL's own event timestamps. x11
   uses CLOCK_MONOTONIC at the pump that takes the event; X's timestamps are server milliseconds on another clock,
   and not every event carries one. A run that ends on a close says at `--log 1` how long after the close it stopped.
@@ -589,6 +591,9 @@ for now. x11_raw allocates no buffers (it has no GBM), so on X11 the GPU host ex
 ## Tests
 
 - `window_state`, `lower_window_state`: the transitions, eval and lowered, one golden.
+- `window_max`, `lower_window_max`: `WIN-EV-MAXIMISE` / `WIN-MAXIMISED`, `WIN-WANT-FIT` and `WINDOW-FOLLOW-STEP`
+  suppression while maximised, deferred-mode auto-apply in `WINDOW-EVENTS-STEP` on un-maximise, drag preservation across
+  maximise/un-maximise, and multi-window isolation (eval and lowered).
 - `window_x11_raw_{1,2}`, `window_x11_raw_iouring_{1,2}`, `window_x11_xlib_{1,2}`: as x11_xcb's, below. x11_raw
   and x11_raw_iouring run without Vulkan (no WSI); all check Present's completions (the vsync stamp, the MSC rising
   by one a FIFO show) and the connection fd (`X.ring.fd` on x11_raw_iouring).
@@ -615,7 +620,8 @@ for now. x11_raw allocates no buffers (it has no GBM), so on X11 the GPU host ex
   on a socketpair given as WAYLAND_SOCKET: never the session's compositor, and no socket path. The server checks
   each request as a compositor does (no buffer before the configure is acknowledged), reads the pictures back from
   the pool's memfd, answers each commit with a release and a presentation feedback, and sends a ping, the full
-  screen's configure and a close. A second server with no xdg_wm_base must be refused.
+  screen's configure, maximised/tiled (`xdg_wm_base` v2+)/un-maximised configures (including non-zero equal-size
+  un-maximise and fullscreen-from-maximised), and a close. A second server with no xdg_wm_base must be refused.
 - `window_wayland_raw_mux`: the same with `CTIL_WIN_N` 2, then a case of two windows on one connection. Each has
   its size, FOCUS, pictures (the server tells window 1's pattern apart), presentation stamps (MSC 1002 each) and
   title. The close of window 1 sets CLOSE on it only, window 0 shows again after it (MSC 1003), and a dma-buf is

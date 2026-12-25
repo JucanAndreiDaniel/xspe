@@ -121,6 +121,7 @@ static int with_wm = 1;
    latch (no syncobj), 4 a build of the floor's ways, 5 a build that baked dma-buf pictures */
 static int s_case, s_mux;
 static uint32_t s_bound;                /* the globals bound, a bit each (their names) */
+static uint32_t s_wm_ver;               /* version client bound xdg_wm_base at */
 static int s_has;                       /* the case's globals and rules (H_*) */
 static int s_out_fd = -1;               /* an fd sent with the next flush (the format table) */
 static int s_rfd = -1;                  /* the server's render node, for the syncobj timeline (-1 none) */
@@ -463,6 +464,8 @@ static void request(uint32_t id, uint32_t op, const uint32_t *p, uint32_t words)
 		if (name == 2) {
 			ev(nid, 0, 1)[0] = 0;                   /* format argb8888, xrgb8888 */
 			ev(nid, 0, 1)[0] = 1;
+		} else if (name == 3) {
+			s_wm_ver = ver;
 		} else if (name == 4) {
 			uint32_t *q = ev(nid, 1, 4);            /* mode: current, 1920x1080, 60 Hz */
 			q[0] = 1;
@@ -783,10 +786,14 @@ static void request(uint32_t id, uint32_t op, const uint32_t *p, uint32_t words)
 				ev(id, 1, 0);                   /* close */
 			else if (!strcmp(s_title[i], "maximise"))
 				configure(i, 1920, 1036, 1u << 1 | 1u << 4);
-			else if (!strcmp(s_title[i], "tile"))
+			else if (!strcmp(s_title[i], "tile")) {
+				if (s_wm_ver < 2)
+					SFAIL("xdg_wm_base bound at version %u, tiled states want >= 2", s_wm_ver);
 				configure(i, 960, 1036, 1u << 5 | 1u << 4);
-			else if (!strcmp(s_title[i], "unmaximise"))
+			} else if (!strcmp(s_title[i], "unmaximise"))
 				configure(i, 0, 0, 1u << 4);
+			else if (!strcmp(s_title[i], "unmaximise-same"))
+				configure(i, 1920, 1036, 1u << 4);
 			else if (s_case == 12 && !strcmp(s_title[i], "seat-press") && s_keyboard && s_pointer) {
 				uint32_t *q, kinit = 42u; /* KEY_LEFTSHIFT */
 				/* wl_keyboard.enter(serial, surface, keys=[KEY_LEFTSHIFT]) */
@@ -1760,6 +1767,27 @@ int main(int argc, char **argv)
 		title("unmaximise");
 		CHECK(pump_until(CTIL_WIN_GET_FLAGS, CTIL_WIN_MAXIMISED, 0), "tiled MAXIMISED not cleared");
 		CHECK(CTIL_N(host_win_get)(0, CTIL_WIN_GET_PIXELS) == (400u | 300u << 16), "untiled size %08x, 400x300",
+		      CTIL_N(host_win_get)(0, CTIL_WIN_GET_PIXELS));
+		/* non-zero un-maximise configure equal to current size: compositor's size must win over windowed_w/h */
+		title("maximise");
+		CHECK(pump_until(CTIL_WIN_GET_FLAGS, CTIL_WIN_MAXIMISED, CTIL_WIN_MAXIMISED), "re-MAXIMISED not set");
+		title("unmaximise-same");
+		CHECK(pump_until(CTIL_WIN_GET_FLAGS, CTIL_WIN_MAXIMISED, 0), "unmaximise-same MAXIMISED not cleared");
+		CHECK(CTIL_N(host_win_get)(0, CTIL_WIN_GET_PIXELS) == (1920u | 1036u << 16),
+		      "unmaximise-same overwritten to %08x, 1920x1036 wanted",
+		      CTIL_N(host_win_get)(0, CTIL_WIN_GET_PIXELS));
+		/* restore floating 400x300, then maximised -> fullscreen -> windowed preserves original floating 400x300 */
+		CTIL_N(host_win_want)(0, CTIL_WIN_WANT_FIT, 400u | 300u << 16);
+		CHECK(pump_until(CTIL_WIN_GET_PIXELS, ~0u, 400u | 300u << 16), "re-fit 400x300: got %08x",
+		      CTIL_N(host_win_get)(0, CTIL_WIN_GET_PIXELS));
+		title("maximise");
+		CHECK(pump_until(CTIL_WIN_GET_FLAGS, CTIL_WIN_MAXIMISED, CTIL_WIN_MAXIMISED), "fs-from-max not set");
+		CTIL_N(host_win_want)(0, CTIL_WIN_WANT_MODE, CTIL_WIN_BORDERLESS);
+		CHECK(pump_until(CTIL_WIN_GET_MODE, ~0u, CTIL_WIN_BORDERLESS), "fs-from-max mode not borderless");
+		CTIL_N(host_win_want)(0, CTIL_WIN_WANT_MODE, CTIL_WIN_WINDOWED);
+		CHECK(pump_until(CTIL_WIN_GET_MODE, ~0u, CTIL_WIN_WINDOWED), "fs-from-max return not windowed");
+		CHECK(CTIL_N(host_win_get)(0, CTIL_WIN_GET_PIXELS) == (400u | 300u << 16),
+		      "fs-from-max lost floating 400x300: got %08x",
 		      CTIL_N(host_win_get)(0, CTIL_WIN_GET_PIXELS));
 		/* a dma-buf: refused, said */
 		CHECK(CTIL_N(win_dmabuf_import)(0, 0, -1, 64, 64, 256, 0, 0x34325258u, 0) == -1, "a dma-buf taken");

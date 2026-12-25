@@ -129,7 +129,9 @@ static DWORD pump_id;
 static CRITICAL_SECTION lock;               /* the state's ring and flags: the pump thread's notes, the run's injects */
 static int opened;
 static uint32_t asked_mode[CTIL_WIN_N];
-static RECT windowed_rect[CTIL_WIN_N];      /* the window's place before full screen */
+static RECT windowed_rect[CTIL_WIN_N];      /* fallback rect before full screen when GetWindowPlacement fails */
+static WINDOWPLACEMENT windowed_place[CTIL_WIN_N];
+static int windowed_place_ok[CTIL_WIN_N];
 static uint32_t cursor_want[CTIL_WIN_N];
 /* the picture: a DIB section a window, its memory DC */
 static HBITMAP dib[CTIL_WIN_N];
@@ -746,11 +748,15 @@ static LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 		note(i, CTIL_WIN_EV_CLOSE, 0);
 		return 0;
 	case WM_SIZE:
+		if (wp == SIZE_MAXHIDE || wp == SIZE_MAXSHOW)
+			return 0;
 		if (wp == SIZE_MINIMIZED) {
 			note(i, CTIL_WIN_EV_MINIMISE, 1);
 			return 0;
 		}
-		if (CTIL_N(win).flags[i] & CTIL_WIN_MINIMISED)
+		if (wp != SIZE_RESTORED && wp != SIZE_MAXIMIZED)
+			return 0;
+		if (CTIL_N(win_load32)(&CTIL_N(win).flags[i]) & CTIL_WIN_MINIMISED)
 			note(i, CTIL_WIN_EV_MINIMISE, 0);
 		note(i, CTIL_WIN_EV_MAXIMISE, wp == SIZE_MAXIMIZED ? 1 : 0);
 		note(i, CTIL_WIN_EV_RESIZE, (uint32_t)(LOWORD(lp)) | (uint32_t)HIWORD(lp) << 16);
@@ -903,11 +909,20 @@ static void set_mode(uint32_t i, uint32_t m)
 		/* no monitor's rectangle: the mode stays as it is (no MODE event: the want is not met) */
 		if (!GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi))
 			return;
-		if (CTIL_N(win).mode[i] == CTIL_WIN_WINDOWED)
+		if (CTIL_N(win).mode[i] == CTIL_WIN_WINDOWED) {
+			windowed_place[i].length = sizeof windowed_place[i];
+			windowed_place_ok[i] = GetWindowPlacement(h, &windowed_place[i]) ? 1 : 0;
 			GetWindowRect(h, &windowed_rect[i]);
+		}
 		SetWindowLongPtrW(h, GWL_STYLE, WS_POPUP | WS_VISIBLE);
 		SetWindowPos(h, HWND_TOP, mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right - mi.rcMonitor.left,
 			     mi.rcMonitor.bottom - mi.rcMonitor.top, SWP_FRAMECHANGED);
+	} else if (windowed_place_ok[i]) {
+		int was_max = windowed_place[i].showCmd == SW_SHOWMAXIMIZED;
+		SetWindowLongPtrW(h, GWL_STYLE, WS_OVERLAPPEDWINDOW | (was_max ? WS_MAXIMIZE : 0) | WS_VISIBLE);
+		SetWindowPlacement(h, &windowed_place[i]);
+		SetWindowPos(h, HWND_NOTOPMOST, 0, 0, 0, 0,
+			     SWP_NOMOVE | SWP_NOSIZE | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
 	} else {
 		RECT *r = &windowed_rect[i];
 		SetWindowLongPtrW(h, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
@@ -929,7 +944,7 @@ static void apply_wants(void)
 		if (m <= CTIL_WIN_BORDERLESS)
 			set_mode(i, m);
 		if (f && s->mode[i] == CTIL_WIN_WINDOWED) {
-			if (!(s->flags[i] & CTIL_WIN_MAXIMISED))
+			if (!(CTIL_N(win_load32)(&s->flags[i]) & CTIL_WIN_MAXIMISED))
 				fit(i, f & 0xFFFF, f >> 16);
 			s->want[CTIL_WIN_WANT_FIT][i] = 0;
 		}

@@ -4,10 +4,13 @@ ok maximised suppresses same-shape mode
 ok maximised suppresses new-shape mode
 ok want-fit ignored while maximised
 ok maximised flag cleared
-ok un-maximise applies latest mode 1280x720
-ok window resized to 1280x720
+ok un-maximise auto-applied 1280x720 via window-events
 ok no-mode-change maximise cycle keeps following 960x540
-ok user drag holds same-shape mode
-ok user drag still holds after un-maximise
-ok window stayed at dragged 1024x576
+ok drag without mode change stays 1024x576 after un-maximise
+ok dragged window still holds same-shape mode after un-maximise
+ok same-shape mode while maximised suppressed
+ok dragged window kept 1024x576 across deferred same-shape mode
+ok new-shape mode resizes dragged window to 960x720
+ok window 1 maximise does not touch window 0 mode-maxed
+ok window 0 still follows mode to 640x480
 [exit 0]

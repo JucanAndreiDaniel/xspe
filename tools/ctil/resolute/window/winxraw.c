@@ -12,7 +12,7 @@
  *                 applied; one xr_flush
  *   the events    ConfigureNotify RESIZE, ClientMessage WM_DELETE_WINDOW CLOSE [ICCCM], FocusIn/Out FOCUS,
  *                 PropertyNotify of _NET_WM_STATE: its GetProperty issued, its reply (a completion, not a wait)
- *                 MODE and MINIMISE [EWMH], Unmap/MapNotify MINIMISE with no window manager, RRScreenChangeNotify
+ *                 MODE, MINIMISE and MAXIMISE [EWMH], Unmap/MapNotify MINIMISE with no window manager, RRScreenChangeNotify
  *                 REFRESH (its GetScreenResourcesCurrent a completion too), Present's CompleteNotify the vsync
  *                 stamp (UST, MSC) and IdleNotify a picture free; the device events (core and XI2's) the input
  *                 back end's (hidxraw.c, CTIL_XRAW_INPUT), dropped without it

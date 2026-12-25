@@ -10,7 +10,8 @@
  *   ConfigureNotify   RESIZE (a move, the same size, changes nothing: win_note drops it)
  *   ClientMessage     WM_PROTOCOLS / WM_DELETE_WINDOW: CLOSE [ICCCM 4.2.8.1]
  *   FocusIn/FocusOut  FOCUS (the grab's own NotifyGrab/NotifyUngrab left out)
- *   PropertyNotify    _NET_WM_STATE: MODE (_NET_WM_STATE_FULLSCREEN) and MINIMISE (_NET_WM_STATE_HIDDEN) [EWMH]
+ *   PropertyNotify    _NET_WM_STATE: MODE (_NET_WM_STATE_FULLSCREEN), MINIMISE (_NET_WM_STATE_HIDDEN) and
+ *                     MAXIMISE (_NET_WM_STATE_MAXIMIZED_HORZ/_VERT) [EWMH]
  *   UnmapNotify/Map   MINIMISE where no window manager says _NET_WM_STATE
  *   RRScreenChangeNotify  REFRESH (the RandR CRTC's mode) [RANDR]
  * A stamp is CLOCK_MONOTONIC when the pump takes the event: X's own timestamps are the server's milliseconds, on

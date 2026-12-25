@@ -150,6 +150,8 @@ static bool SDLCALL watch(void *userdata, SDL_Event *e)
 		break;
 	case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
 		CTIL_N(win_note)(i, CTIL_WIN_EV_MODE, CTIL_WIN_WINDOWED, ns);
+		CTIL_N(win_note)(i, CTIL_WIN_EV_MAXIMISE,
+				 (SDL_GetWindowFlags(window[i]) & SDL_WINDOW_MAXIMIZED) ? 1 : 0, ns);
 		break;
 	case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
 		CTIL_N(win_note)(i, CTIL_WIN_EV_SCALE, scale_now(i), ns);
