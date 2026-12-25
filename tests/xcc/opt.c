@@ -343,6 +343,30 @@ static unsigned int test_dom_load_fwd_width(const unsigned int *src, int l, int 
 	return b[r * 4] + src[r];
 }
 
+__attribute__((noinline))
+static int test_dom_load_fwd_self_loop(int *src, int n)
+{
+	int acc = src[0];
+	do {
+		int v = src[0];
+		acc += v;
+		src[0] = v + 1;
+		n--;
+	} while (n > 0);
+	return acc;
+}
+
+__attribute__((noinline))
+static unsigned int test_dom_load_fwd_shift_edge(const unsigned int *src, uint64_t x)
+{
+	uint64_t a = (x << 63) >> 63;
+	uint64_t b = (x * 2ULL) >> 1;
+	unsigned int v0 = src[a & 1ULL];
+	if (v0 > src[(b & 1ULL)])
+		return v0 + src[((x << 63) >> 63) & 1ULL];
+	return src[a & 1ULL] + src[((x * 2ULL) >> 1) & 1ULL];
+}
+
 static int test_dom_load_fwd(void)
 {
 	int a[4] = { 10, 30, 20, 40 };
@@ -359,6 +383,9 @@ static int test_dom_load_fwd(void)
 	s += test_dom_load_fwd_merge(a, 1, 0, 1) + test_dom_load_fwd_merge(a, 0, 0, 1);
 	unsigned int u[2] = { 0x12345678u, 0x9ABCDEF0u };
 	s += (int)(test_dom_load_fwd_width(u, 0, 1) ^ test_dom_load_fwd_width(u, 1, 0));
+	int loop_val = 5;
+	s += test_dom_load_fwd_self_loop(&loop_val, 4);
+	s += (int)(test_dom_load_fwd_shift_edge(u, 1ULL) ^ test_dom_load_fwd_shift_edge(u, 2ULL));
 	return s;
 }
 
