@@ -283,7 +283,7 @@
                                      (t (isa.adreno::host-adreno-map-read32 tm (+ off (* 4 c))))))
                      (d (- (bits-f32 got-bits) want)))
                 (declare (type single-float base want d) (type u32 got-bits))
-                (when (or (> d 0.015625) (< d -0.015625)) (setq ok 0))))
+                (unless (and (< d 0.015625) (> d -0.015625)) (setq ok 0))))
             (when (= ok 0) (when (= bad 0) (setq bx x by y)) (setq bad (+ bad 1)))))))
     (txd-verdict what bad bx by)
     (when (> bad 0)
@@ -379,7 +379,7 @@
           (txd-float-target "HDR RGBA16F target with additive blend" 4 1 15)
           (txd-float-target "HDR RGBA16F target with write mask R+B" 4 0 5)
           (txd-float-target "HDR RGBA32F target (RT 5)" 5 0 15)
-          (txd-float-target "HDR RGBA32F target with additive blend (probe)" 5 1 15)
+          (txd-float-target "HDR RGBA32F target with additive blend" 5 1 15)
           (txd-float-target "HDR R32F target (RT 6)" 6 0 15)
           (host-write-string (if (= *txd-fails* 0) "texdev: PASS" "texdev: FAIL")) (host-newline)))))
 

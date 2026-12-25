@@ -899,7 +899,7 @@ round, as the table may have been given back between two targets of one draw"
     (setf (aref *a8r-refused-formats* *a8r-nrefused-formats*) code)
     (incf *a8r-nrefused-formats*)
     (host-write-string "present: draws into colour format ") (host-write-hex code 5) (host-write-string " (")
-    (a8r-format-say code) (host-write-string ") are the CPU's: an RGBA8 copy does not hold it") (host-newline))
+    (a8r-format-say code) (host-write-string ") are the CPU's: no native Adreno colour target format") (host-newline))
   nil)
 
 (defun a8r-colour-ok (slot)
@@ -1728,7 +1728,7 @@ round, as the table may have been given back between two targets of one draw"
                (when (and (= r #xFF) (= (a8r-colour-ok cs) 0))
                  (a8r-refuse-format (aref *sw-sf-format* cs))
                  (setq r +a8r-r-format+))
-               (when (and (= r #xFF) (= *sw-logic* 1) (>= (a8r-slot-rt cs) 4))
+               (when (and (= r #xFF) (or (= *sw-logic* 1) (= *sw-alpha-test* 1)) (>= (a8r-slot-rt cs) 4))
                  (setq r +a8r-r-state+))
                (when (and (= r #xFF) (= (a8r-blend-for i) #xFFFFFFFF))
                  (setq r +a8r-r-blend+))))

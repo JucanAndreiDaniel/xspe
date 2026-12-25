@@ -496,12 +496,12 @@ context has the priority LOW, and every wait has a timeout of one second.
 The software path takes the state, shades the vertices and assembles the triangles as on the CPU; where the draw is
 one the Adreno takes, `a8raster.lisp` draws those triangles through KGSL (`src/isa/adreno/draw.lisp`) in place of
 the CPU's tiles (`present-sw-gpu-draw`). It knows no machine: the surfaces are the software path's, mirrored in GPU
-memory (RGBA8 copies of the 8-bit colour formats, D32 depth buffers) and brought back whenever the CPU reads or writes
+memory (RGBA8 copies of 8-bit colour formats, native RGBA16F/RGBA32F/R32F copies of float colour formats, D32 depth buffers) and brought back whenever the CPU reads or writes
 them (`present-sw-gpu-sync`: its tiles, a clear, a write-back, a flip, a pixel asked); the draw's state (depth,
 blending, viewport, scissor) is the software path's; the hardware samples the textures (`src/isa/adreno/tex.lisp`), each uploaded in the chip's format `core`'s texel plan
 finds for the guest's (`a8r-tex-plan`, made at build time from the two descriptions, docs/texfmt.md): a linear level's
 rows copied in bulk, their bytes as they are or reversed in groups, the components put right by the descriptor; BC1 to
-BC3 by rows of blocks, as they are. A format with no such plan (a repack, 32-bit floats) is decoded into RGBA8 texel by texel (`sw-texel`: every format the
+BC3 by rows of blocks, as they are; 32-bit floats when sampled nearest. A format with no such plan (a repack, or linearly filtered 32-bit floats) is decoded into RGBA8 texel by texel (`sw-texel`: every format the
 software path reads); the closing summary counts those, and the textures whose contents changed. What it does not take
 (each reason counted in the closing summary) the CPU draws.
 
