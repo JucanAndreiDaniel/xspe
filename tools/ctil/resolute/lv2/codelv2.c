@@ -63,6 +63,7 @@ static void con_code_put(uint32_t at, const uint8_t *buf, uint32_t n)
 	for (p = to - (at % LINE); p < to + n; p += LINE)
 		__asm__ __volatile__("icbi 0,%0" : : "r"(p) : "memory");
 	__asm__ __volatile__("sync\n\tisync" : : : "memory");
+	lv2_heartbeat();
 }
 
 #include "concode.h"

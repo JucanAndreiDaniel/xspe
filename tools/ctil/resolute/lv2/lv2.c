@@ -32,6 +32,7 @@
 #include "lv2prx.h"
 #include "lv2core.h"
 #include "concodes.h"
+#include "standstill.h"
 #include "lv2parts.h" /* CTIL_LV2_PARTS, the build's (cmake/lv2plat.cmake) */
 
 uint8_t *CTIL_N(mem);
@@ -131,6 +132,7 @@ static int64_t gfs_read(int32_t fd, void *p, uint64_t n)
 		if (k == 0)
 			break;
 		done += k;
+		lv2_heartbeat();
 	}
 	return (int64_t)done;
 }
@@ -352,15 +354,23 @@ static volatile uint32_t leaving; /* the number of the exit/start guard that goe
 static uint32_t leave_seq;
 static int leave_dying;
 static volatile uint32_t watchdog_beat;
+static volatile uint32_t beat_from; /* the code that beat last */
+static uint64_t main_storage;       /* r13 of the thread that runs the machine */
 static volatile uint32_t watchdog_stop_req;
 static uint32_t watchdog_secs;
-static uint64_t watchdog_id;
+/* --hang-guard: a run with no sign of life for so long ends. The slowest that worked on a console took 2.5 s a frame
+ * (an interpreted N64), and a start 2 s before its first one */
+enum { GUARD_SECS = 60 };
+static uint32_t guard_secs = GUARD_SECS;
+static int guard_given;
 static int watchdog_running;
+static struct still watched;
 
 /* when lv2rsx.c is linked, non-blocking atomic RSX context release for emergency/watchdog exits */
 extern void lv2rsx_emergency_close(void) __attribute__((weak));
 
 static void leave_watch(void *start);
+static void last_start(void);
 
 void lv2_closer(void (*close)(void))
 {
@@ -383,9 +393,32 @@ void lv2_step(const char *what)
 	log_sync();
 }
 
+static uint64_t thread_storage(void)
+{
+	uint64_t r13;
+	__asm__ __volatile__("mr %0, 13" : "=r"(r13));
+	return r13;
+}
+
+/* the machine's thread alone: another one that goes on (a sound's, a pad's) says nothing of the run */
 void lv2_heartbeat(void)
 {
+	if (thread_storage() != main_storage)
+		return;
+	beat_from = (uint32_t)(uintptr_t)__builtin_return_address(0);
 	__atomic_fetch_add(&watchdog_beat, 1u, __ATOMIC_RELAXED);
+}
+
+/* what changes while the run gets on: the beats, and the run loop's own words, one of which changes with each of its
+ * turns (src/run/machine.lisp, WATCHDOG-STEP) */
+static uint64_t life_sign(void)
+{
+	uint64_t sign = __atomic_load_n(&watchdog_beat, __ATOMIC_RELAXED);
+#ifdef CTIL_HAVE_HOST_VAR_RUN_FRAMES
+	sign += __atomic_load_n(&CTIL_N(run_frames), __ATOMIC_RELAXED) << 40;
+	sign += __atomic_load_n(&CTIL_N(run_still_us), __ATOMIC_RELAXED);
+#endif
+	return sign;
 }
 
 static void close_all(int verbose)
@@ -416,6 +449,7 @@ static __attribute__((noreturn)) void die(void)
 {
 	static uint32_t die_once;
 	__atomic_store_n(&watchdog_stop_req, 1u, __ATOMIC_RELEASE);
+	last_start();
 	if (!__atomic_exchange_n(&die_once, 1u, __ATOMIC_ACQ_REL)) {
 		if (closers_n) {
 			uint64_t id = 0;
@@ -567,31 +601,57 @@ static void leave_watch(void *start)
 	step_verbose = 1;
 	lv2_step(leave_dying ? "teardown did not finish in 5 seconds: this one ends"
 			     : "the next program did not come in 5 seconds: this one ends");
+	last_start();
 	lv2_exit(70);
 }
 
-/* opt-in heartbeat/RSX watchdog (--rsx-watchdog N, default 0 = off): checks monotonic heartbeat every 50 ms at higher
- * priority than the main thread; if stalled for N seconds, releases RSX and soft-reboots via sys_sm_shutdown (379) */
+/* the thread that looks for a sign of life every 50 ms, before the main thread in LV2's order. It has two limits
+ * (standstill.h): --hang-guard's, on by default, ends the program, and the menu is back; --rsx-watchdog's, off by
+ * default, starts the console again (sys_sm_shutdown, 379), for runs with nobody beside it */
 enum { WATCHDOG_POLL_US = 50000u, LV2_SM_SOFT_REBOOT = 0x0200u };
+#ifndef CTIL_LV2_LAST_US /* a test's is shorter */
+#define CTIL_LV2_LAST_US 10000000u
+#endif
 
-static void rsx_watchdog(void *arg)
+/* a program that asked to end and is still there: on a console of 4.92 one of two runs with the same fault did not come
+ * back from _sys_process_exit, and nothing but the button on the case ended that. Where LV2 stops this thread before it
+ * hangs, this does not help either */
+static void last_resort(void *arg)
 {
-	uint64_t limit_us = (uint64_t)watchdog_secs * 1000000ull;
-	uint32_t last_beat = __atomic_load_n(&watchdog_beat, __ATOMIC_RELAXED);
-	uint64_t last_us = lv2_usec();
 	(void)arg;
-	while (!__atomic_load_n(&watchdog_stop_req, __ATOMIC_ACQUIRE)) {
-		uint32_t now_beat;
-		uint64_t now_us;
+	LV2_SC(sys_timer_usleep, CTIL_LV2_LAST_US);
+	step_verbose = 1;
+	lv2_step("the program was to end and did not: the console starts again");
+	if (lv2rsx_emergency_close)
+		lv2rsx_emergency_close();
+	LV2_CALL(0, "the last way out", sys_sm_shutdown, LV2_SM_SOFT_REBOOT, 0, 0);
+	log_end(70);
+	lv2_exit(70);
+}
+
+static void last_start(void)
+{
+	static uint32_t once;
+	uint64_t id = 0;
+	if (guard_secs && !__atomic_exchange_n(&once, 1u, __ATOMIC_ACQ_REL))
+		lv2_thread_start(&id, last_resort, NULL, 0, 0x4000, "last");
+}
+
+static void stood_still(uint64_t us);
+
+static void watch(void *arg)
+{
+	(void)arg;
+	still_begin(&watched, life_sign(), lv2_usec());
+	for (;;) {
 		LV2_SC(sys_timer_usleep, WATCHDOG_POLL_US);
 		if (__atomic_load_n(&watchdog_stop_req, __ATOMIC_ACQUIRE))
 			return;
-		now_beat = __atomic_load_n(&watchdog_beat, __ATOMIC_RELAXED);
-		now_us = lv2_usec();
-		if (now_beat != last_beat) {
-			last_beat = now_beat;
-			last_us = now_us;
-		} else if (now_us >= last_us && now_us - last_us >= limit_us) {
+		switch (still_step(&watched, life_sign(), lv2_usec(), guard_secs * 1000000ull, watchdog_secs * 1000000ull)) {
+		case STILL_CLOSE:
+			stood_still(watched.us);
+			return;
+		case STILL_RESET:
 			CTIL_N(host_console_error)(1);
 			CTIL_N(host_fresh_line)();
 			lv2_puts(CTIL_NAME ": RSX watchdog: no heartbeat for ");
@@ -609,23 +669,33 @@ static void rsx_watchdog(void *arg)
 
 static void watchdog_start(void)
 {
-	if (!watchdog_secs || watchdog_running)
+	uint64_t id = 0;
+	if ((!watchdog_secs && !guard_secs) || watchdog_running)
 		return;
 	__atomic_store_n(&watchdog_stop_req, 0u, __ATOMIC_RELEASE);
-	lv2_puts(CTIL_NAME ": RSX watchdog armed for ");
-	put_num(watchdog_secs, 10, 1);
-	lv2_puts(" s\n");
-	if (lv2_thread_start(&watchdog_id, rsx_watchdog, NULL, 500, 0x4000, "rsxwd") == 0)
+	if (watchdog_secs) {
+		lv2_puts(CTIL_NAME ": RSX watchdog armed for ");
+		put_num(watchdog_secs, 10, 1);
+		lv2_puts(" s\n");
+	}
+	if (lv2_thread_start(&id, watch, NULL, 500, 0x4000, "watch") == 0)
 		watchdog_running = 1;
+	else
+		lv2_puts(CTIL_NAME ": no watch: a run that stands still does not end by itself\n");
 }
 
+/* the thread ends at its next look. Nobody waits for that: the sound's port, still open, would play its blocks again */
 static void watchdog_stop(void)
 {
 	if (!watchdog_running)
 		return;
 	__atomic_store_n(&watchdog_stop_req, 1u, __ATOMIC_RELEASE);
-	lv2_thread_join(watchdog_id);
 	watchdog_running = 0;
+	if (guard_given) { /* what a limit is chosen by */
+		lv2_puts(CTIL_NAME ": the longest without a sign of life was ");
+		put_num(__atomic_load_n(&watched.longest, __ATOMIC_RELAXED) / 1000u, 10, 1);
+		lv2_puts(" ms\n");
+	}
 }
 
 /* the program at PATH in the place of this one, with ARGV (sys_game_process_exitspawn2's); it comes back when that did
@@ -809,6 +879,10 @@ static void mem_init(void)
 
 #define FAULT_KEY 0xFFFE000000000000ull
 static uint32_t watch_queue;
+static int mem_watched;
+/* what STOOD-STILL asks of this thread: where is the main one? */
+enum { ASK_NONE, ASK_OPEN, ASK_TAKEN, ASK_OVER };
+static uint32_t where_asked;
 
 struct fault_context { /* sys_ppu_thread_icontext_t */
 	uint64_t gpr[32];
@@ -827,14 +901,23 @@ static void mem_watch(void *arg)
 		if (e.r3)
 			return; /* the queue is gone: the process ends */
 	} while (e.r4 != FAULT_KEY);
-	/* the thread that touched it is stopped, so the console is this one's */
-	CTIL_N(host_console_error)(1);
-	CTIL_N(host_fresh_line)();
-	lv2_puts(CTIL_NAME ": guest memory offset ");
-	put_num((uint32_t)e.r5 - lv2_ptr(CTIL_N(mem)), 16, 8);
-	lv2_puts(" has no memory behind it (address ");
-	put_num((uint32_t)e.r5, 16, 8);
-	lv2_puts(")\n");
+	if (__atomic_load_n(&where_asked, __ATOMIC_ACQUIRE) != ASK_NONE) {
+		uint32_t open = ASK_OPEN;
+		if (!__atomic_compare_exchange_n(&where_asked, &open, ASK_TAKEN, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+			return; /* too late: STOOD-STILL is at the end already */
+		lv2_puts(CTIL_NAME ": it still touches guest memory, now offset ");
+		put_num((uint32_t)e.r5 - lv2_ptr(CTIL_N(mem)), 16, 8);
+		lv2_putc('\n');
+	} else {
+		/* the thread that touched it is stopped, so the console is this one's */
+		CTIL_N(host_console_error)(1);
+		CTIL_N(host_fresh_line)();
+		lv2_puts(CTIL_NAME ": guest memory offset ");
+		put_num((uint32_t)e.r5 - lv2_ptr(CTIL_N(mem)), 16, 8);
+		lv2_puts(" has no memory behind it (address ");
+		put_num((uint32_t)e.r5, 16, 8);
+		lv2_puts(")\n");
+	}
 	if (!LV2_CALL(0, "the stopped thread's registers", sys_ppu_thread_get_page_fault_context, (uint32_t)e.r6,
 		      lv2_ptr(&ctx))) {
 		lv2_puts(CTIL_NAME ": the access is at ");
@@ -861,6 +944,44 @@ static void mem_watch_start(uint32_t area)
 	    LV2_CALL(0, "the watch on guest memory", sys_mmapper_enable_page_fault_notification, area, watch_queue) ||
 	    lv2_thread_start(&id, mem_watch, NULL, 0, 0x4000, "memhole"))
 		lv2_puts(CTIL_NAME ": no watch: an access where guest memory has no part ends the run with no word\n");
+	else
+		mem_watched = 1;
+}
+
+/* the end of a run with no sign of life for US. LV2 tells nobody another thread's registers but for one that a page fault
+ * stopped, so guest memory is taken away: a main thread that still touches it stops there, and MEM_WATCH says where and
+ * ends the program. One that touches none in 200 ms waits in a call or goes round in code of the host's own */
+static void stood_still(uint64_t us)
+{
+	uint32_t i;
+	last_start(); /* first: what comes now may hang as the run does */
+	CTIL_N(host_console_error)(1);
+	CTIL_N(host_fresh_line)();
+	lv2_puts(CTIL_NAME ": the run stood still for ");
+	put_num(us / 1000000u, 10, 1);
+	lv2_puts(" s, so it ends here (--hang-guard); its last sign of life came from ");
+	put_num(beat_from, 16, 8);
+#ifdef CTIL_HAVE_HOST_VAR_RUN_FRAMES
+	lv2_puts(", its last frame was ");
+	put_num(CTIL_N(run_frames), 10, 1);
+#endif
+	lv2_putc('\n');
+	log_sync();
+	if (mem_watched) {
+		uint32_t open = ASK_OPEN;
+		__atomic_store_n(&where_asked, ASK_OPEN, __ATOMIC_RELEASE);
+		for (i = 0; i < MEM_PARTS; i++) {
+			uint32_t gone = 0;
+			LV2_CALL(0, "guest memory, to see who touches it", sys_mmapper_unmap_shared_memory,
+				 lv2_ptr(CTIL_N(mem)) + mem_parts[i].at, lv2_ptr(&gone));
+		}
+		LV2_SC(sys_timer_usleep, 200000u);
+		if (!__atomic_compare_exchange_n(&where_asked, &open, ASK_OVER, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+			return; /* MEM_WATCH has it */
+		lv2_puts(CTIL_NAME ": it touches no guest memory: it waits in a call, or goes round in the host's own code\n");
+	}
+	say_when();
+	die();
 }
 
 /* ---- the command line: xspe.txt's options, then LV2's (conhost.h) ---- */
@@ -883,43 +1004,44 @@ static int parse_u32(const char *s, uint32_t *out)
 	return 0;
 }
 
-/* consume --rsx-watchdog N / --rsx-watchdog=N from args[] (xspe.txt and argv) before the machine sees them */
-static void args_rsx_watchdog(void)
+/* the watching thread's options, N or =N, taken out of args[] (xspe.txt's and the system's) before the machine sees them */
+static void args_watch(void)
 {
-	uint32_t i = 0, out = 0;
-	while (i < args_n) {
-		const char *a = args[i], *val = NULL;
-		uint32_t take = 1;
-		if (!strcmp(a, "--")) {
-			while (i < args_n)
-				args[out++] = args[i++];
-			break;
+	static const struct {
+		const char *name;
+		uint32_t *secs;
+	} opts[] = { { "--rsx-watchdog", &watchdog_secs }, { "--hang-guard", &guard_secs } };
+	uint32_t i = 0, out = 0, k;
+	while (i < args_n && strcmp(args[i], "--")) {
+		const char *a = args[i++], *val = NULL;
+		size_t n = 0;
+		for (k = 0; k < sizeof opts / sizeof opts[0]; k++) {
+			n = strlen(opts[k].name);
+			if (!strncmp(a, opts[k].name, n) && (a[n] == 0 || a[n] == '='))
+				break;
 		}
-		if (!strcmp(a, "--rsx-watchdog")) {
-			if (i + 1 < args_n) {
-				val = args[i + 1];
-				take = 2;
-			} else {
-				lv2_puts(CTIL_NAME ": --rsx-watchdog expects seconds (0: off)\n");
-				watchdog_secs = 0;
-				i++;
-				continue;
-			}
-		} else if (!strncmp(a, "--rsx-watchdog=", 15)) {
-			val = a + 15;
-		} else {
+		if (k == sizeof opts / sizeof opts[0]) {
 			args[out++] = a;
-			i++;
 			continue;
 		}
-		if (parse_u32(val, &watchdog_secs) != 0) {
-			lv2_puts(CTIL_NAME ": --rsx-watchdog expects seconds (0: off): ");
-			lv2_puts(val);
+		if (a[n] == '=')
+			val = a + n + 1;
+		else if (i < args_n)
+			val = args[i++];
+		if (parse_u32(val, opts[k].secs) != 0) {
+			lv2_puts(CTIL_NAME ": ");
+			lv2_puts(opts[k].name);
+			lv2_puts(" takes seconds (0: off), not \"");
+			lv2_puts(val ? val : "");
+			lv2_puts("\": it is ");
+			put_num(*opts[k].secs, 10, 1);
 			lv2_putc('\n');
-			watchdog_secs = 0;
+		} else if (opts[k].secs == &guard_secs) {
+			guard_given = 1;
 		}
-		i += take;
 	}
+	while (i < args_n)
+		args[out++] = args[i++];
 	args_n = out;
 }
 
@@ -1074,6 +1196,7 @@ int main(int argc, char **argv, char **envp)
 	int i;
 	(void)envp;
 	fp_init();
+	main_storage = thread_storage();
 	for (f = __init_array_start; f < __init_array_end; f++)
 		(*f)();
 	lv2_tick_hz = (uint64_t)LV2_SC(sys_time_get_timebase_frequency);
@@ -1088,7 +1211,7 @@ int main(int argc, char **argv, char **envp)
 	args_file();
 	for (i = 1; i < argc; i++)
 		arg_add(argv[i]);
-	args_rsx_watchdog();
+	args_watch();
 	args_interpret();
 	mem_init();
 	watchdog_start();
@@ -1105,6 +1228,7 @@ int main(int argc, char **argv, char **envp)
 		lv2_putc('\n');
 		start_other(menu, 0); /* back here, the end is the system's menu */
 	}
+	last_start();
 	close_all(0);
 	log_end(exit_status);
 	return exit_status; /* the process's exit is liblv2's (start.c) */

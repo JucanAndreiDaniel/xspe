@@ -54,7 +54,8 @@ extern int32_t lv2_second;
 void lv2_closer(void (*close)(void));
 /* a line of the log that is on the disk when this comes back: what is about to be done */
 void lv2_step(const char *what);
-/* lock-free monotonic progress heartbeat for the opt-in --rsx-watchdog thread (0 = off) */
+/* the main thread got on (a picture, a block of sound, a file's bytes, new code): the sign of life that the watching thread
+ * looks for (--hang-guard, --rsx-watchdog). From another thread it does nothing */
 void lv2_heartbeat(void);
 
 /* the time base (mftb), its ticks a second, and microseconds of it */

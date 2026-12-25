@@ -20,6 +20,11 @@ if(CMAKE_C_COMPILER_ID STREQUAL "Clang")
         -P ${CMAKE_CURRENT_LIST_DIR}/count.cmake)
 endif()
 
+# lv2_standstill: the rule by which a kit's watching thread says that the run stood still, on this host
+add_executable(lv2_standstill ${CMAKE_CURRENT_LIST_DIR}/standstill.c)
+target_include_directories(lv2_standstill PRIVATE ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common)
+add_test(NAME lv2_standstill COMMAND lv2_standstill)
+
 find_program(XSPE_PYTHON3 python3)
 if(XSPE_PYTHON3)
     # the packer (tools/lv2/lv2pack.py): a known program gives known bytes, and what is none is refused
@@ -49,7 +54,8 @@ if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND TARGET ${XSP
         xspe_test_input(XSPE_TEST_PS3_FLASH PATH "a PS3's dev_flash folder, of the user's own firmware" lv2_first
             lv2_memory lv2_clock lv2_math lv2_threads lv2_files lv2_args lv2_args_kept lv2_trap lv2_pads lv2_pads_lisp lv2_port lv2_sound lv2_blocks
             lv2_ahead lv2_round lv2_rename lv2_rename_cut lv2_spus lv2_fault lv2_fault_turns lv2_newcode lv2_code lv2_rsxio lv2_rsxexit lv2_rsxexit_fatal
-            lv2_watchdog lv2_watchdog_fire lv2_show lv2_draw lv2_whole lv2_texture lv2_screen lv2_path)
+            lv2_watchdog lv2_watchdog_fire lv2_still_spin lv2_still_wait lv2_still_spu lv2_still_beater lv2_still_last lv2_still_slow lv2_still_off
+            lv2_still_refused lv2_show lv2_draw lv2_whole lv2_texture lv2_screen lv2_path)
         set(lv2_flash_given ${XSPE_TEST_PS3_FLASH_GIVEN})
     endif()
     if(lv2_flash_given)
@@ -148,7 +154,7 @@ if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND TARGET ${XSP
             elseif(t MATCHES "^(port|sound|blocks|ahead)$")
                 set(defs -UCTIL_AUDIO_NONE -DCTIL_AUDIO_LV2_AUDIO)
                 if(t STREQUAL "sound")
-                    set(more -DMORE=lv2/audlv2.c -DSOUND=adcd70fc5dd57a8177ed766d6a5a58f0a0e3ba5d5bb2d658e93622ae2f0f7ff3)
+                    set(more -DMORE=lv2/audlv2.c -DSOUND=9bd5d093d3f8ab2344202707bdf602d4adf4dd92641861bfddac602e33d50873)
                 elseif(t STREQUAL "blocks")
                     set(more -DMORE=lv2/audlv2.c -DSOUND=0c4a3a4abb30840b96f06c43b0e66ac50e7de4200c4bf574188c3fbb2a8d7066)
                 endif()
@@ -184,6 +190,48 @@ if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND TARGET ${XSP
                 "-DWANT=sputrip: PASS" -DSTATUS=0 -DHOST=2 "-DSPU=${XSPE_CORE};${XSPE_SPU}"
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lv2_sputrip -P ${xspe_tests}/lv2/core.cmake)
         set_tests_properties(lv2_sputrip PROPERTIES TIMEOUT 400)
+        # lv2_still_*: a run that stands still ends by itself and says where it stood, one that works on does not (still.c)
+        set(stood "kit: the run stood still for 1 s, so it ends here \\(--hang-guard\\); its last sign of life came from [0-9A-F]+\n")
+        set(waits "kit: it touches no guest memory: it waits in a call, or goes round in the host's own code\nkit: after [0-9]+ ms")
+        foreach(t spin wait spu beater last slow off refused)
+            set(txt "--hang-guard 1\n")
+            set(want "${stood}${waits}")
+            set(status 70)
+            set(spu)
+            if(t STREQUAL "spin")
+                set(how 1)
+                set(want "${stood}kit: it still touches guest memory, now offset 02000040\nkit: the access is at [0-9A-F]+, its return address [0-9A-F]+\nkit: called from( [0-9A-F]+)+\nkit: after [0-9]+ ms")
+            elseif(t STREQUAL "wait")
+                set(how 2)
+            elseif(t STREQUAL "spu")
+                set(how 3)
+                set(spu "${XSPE_CORE};${XSPE_SPU}")
+            elseif(t STREQUAL "beater")
+                set(how 4)
+            elseif(t STREQUAL "last")
+                set(how "5;-DCTIL_LV2_LAST_US=1000000")
+                set(want "${want}\nkit: the program was to end and did not: the console starts again\nkit: sys_sm_shutdown \\(379\\) answered 80010003: the last way out")
+            elseif(t STREQUAL "slow")
+                set(how 6)
+                set(want "still: PASS\nkit: the longest without a sign of life was [67][0-9][0-9] ms")
+                set(status 0)
+            else()
+                set(how 7)
+                set(want "still: PASS")
+                set(status 0)
+                if(t STREQUAL "off")
+                    set(txt "--hang-guard=0\n")
+                else()
+                    set(txt "--hang-guard soon\n")
+                    set(want "kit: --hang-guard takes seconds \\(0: off\\), not \"soon\": it is 60\n.*still: PASS")
+                endif()
+            endif()
+            add_test(NAME lv2_still_${t}
+                COMMAND ${CMAKE_COMMAND} ${lv2_core_args} -DCTIL_OPTS=@${xspe_ctil_optdir}/lv2_still_${t}.rsp -DNAME=still
+                    "-DTXT=${txt}" "-DWANT=${want}" -DSTATUS=${status} "-DDEFS=-DHOW=${how}" "-DSPU=${spu}"
+                    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lv2_still_${t} -P ${xspe_tests}/lv2/core.cmake)
+            set_tests_properties(lv2_still_${t} PROPERTIES TIMEOUT 200)
+        endforeach()
         # lv2_files_lisp: the same program with the host files in Lisp over LV2's calls (XSPE_LV2_LISP_HOST's)
         add_test(NAME lv2_files_lisp
             COMMAND ${CMAKE_COMMAND} ${lv2_core_args} -DCTIL_OPTS=@${xspe_ctil_optdir}/lv2_files_lisp.rsp -DNAME=files

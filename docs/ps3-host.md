@@ -271,7 +271,7 @@ The XMB starts a program with no options, and a console shows nobody its TTY. So
 | File | What it is |
 |---|---|
 | `xspe.txt` | the options, one a line, an option's value after the first blank (`--scale 2`), or a file's name alone; `#` starts a comment. Options that LV2 itself gives come after them |
-| `xspe.log` | all the run said, each line with the seconds since the start before it (`[   75.312] `). A failed call is one line with its name, its number and LV2's answer. The last line of every run that ended by itself is `exit status N`, or `starts PATH` where another program came in its place; without either, LV2 ended the program. The first 256 lines are written to the disk one by one. If the folder takes no file, the log is in `/dev_hdd0/tmp` |
+| `xspe.log` | all the run said, each line with the seconds since the start before it (`[   75.312] `). A failed call is one line with its name, its number and LV2's answer. The last line of every run that ended by itself is `exit status N` (70: it could not go on, or stood still), or `starts PATH` where another program came in its place; without either, LV2 ended the program. The first 256 lines are written to the disk one by one. If the folder takes no file, the log is in `/dev_hdd0/tmp` |
 | `NAME.txt`, `NAME.log` | the same of another program of the folder, `NAME` or `NAME.self`: a menu, `bar.self`, and the kits that it starts (`host-exec-run`). The system starts `EBOOT.BIN` alone, which starts the menu (`tools/lv2/launch.c`). A kit's end starts the menu again. L3 and R3, held for a second, end it; the XMB's "Quit Game" ends it too, and goes to the XMB. Before the change the sound, the pads and the window are closed, a line of the log before each step, and a program that is still there after 5 seconds ends. All but `EBOOT.BIN` are plain signed programs: a console of 4.92 starts those from a running program, and one signed for the store (NPDRM) not |
 | `xspe.old.log` | the log of the run before |
 | `fs/` | the guest's files (saves), unless `--fs-root` names another folder. A save is written as `<name>.part` and then takes the old one's place |
@@ -301,6 +301,8 @@ the PS3's kit, in hle and mle, 327 and 58 on host threads only.
 | locks | 100 to 102 and 104 (mutex), 105 to 108 (condition) | C |
 | the end | liblv2's `sys_process_exit` | C |
 | the end after a trap | 22 `_sys_process_exit` | P |
+| a run that stands still: whether its thread still touches guest memory (below) | 335 `sys_mmapper_unmap_shared_memory`, under a thread that may be in that memory | ? |
+| a program that does not end | 379 `sys_sm_shutdown`, which only a program with root rights may call [RPCS3] (`lv2.cpp`) | ? |
 
 **What 327 takes.** A PS3 of 4.92 was asked 96 times (`tests/lv2/fault.c`; its words are `tests/lv2/fault.console`, and the
 PS3's kit is held to them). Pages of 1 MiB or 64 KiB, memory mapped before or after, and three kinds of queue make no
@@ -317,6 +319,37 @@ A queue that is not there gives `ESRCH`, even for an area that would be refused;
 has the key 0xFFFE000000000000, the address, the thread's id and the cause 2, 58 gives its registers with the pc at the
 access itself, and after memory is mapped there 57 lets it go on, the access made. The core's area is 0xF with 0x10000, so
 that SPU programs of a kit may read guest memory.
+
+**A run that stands still.** Where a kit hangs, the console hangs with it, and only the button on its case ends that. So a
+thread that LV2 runs before the main one looks 20 times a second for a sign of life (`watch` in
+[lv2.c](../tools/ctil/resolute/lv2/lv2.c), the rule alone in
+[standstill.h](../tools/ctil/resolute/common/standstill.h)). A sign is a turn of the run loop, whose own words for
+`--watchdog` say it ([machine.lisp](../src/run/machine.lisp)), and what the main thread does outside it: a file's bytes read,
+code made, a picture, a block of sound. Another thread's work is none.
+
+| Option in `xspe.txt` | Default | What it does |
+|---|---|---|
+| `--hang-guard S` | 60 | after S seconds without a sign of life the program ends with status 70, all that it has open closed first; 0: never. Given, it also has the log say the longest time without a sign in a run that ended well |
+| `--rsx-watchdog S` | 0: off | after S seconds the console starts again (379), for runs with nobody beside it |
+
+The default is 24 times the slowest that was seen to work on a console: 2.5 s a frame, an interpreted N64 kit on 2026-12-22.
+A guest that goes round without a frame is no such case: the run loop turns, the XMB's "Quit Game" works, and `--watchdog`
+says what its threads do.
+
+The log's last lines say how long it was, the code that gave the last sign and the last frame, and where the main thread
+is as far as that can be known: LV2 gives a program the registers of another thread only when a page fault stopped it. So
+the guest's memory is unmapped. A thread that still touches it stops, and its pc and callers are said as for any other
+fault; one that touches none in 200 ms waits in a call or goes round in the host's own code, and the log says that.
+A wait for a job of an SPU's has a limit of its own of 2 seconds ([spulink.lisp](../src/rec/spulink.lisp)); the guard is for
+the wait after it, for the SPU's thread to end.
+
+A program that asked to end and is still there 10 seconds later has the console start again, unless `--hang-guard` is 0. On
+2026-12-25 one of two runs with the same fault did not come back from `_sys_process_exit`. It is not known whether LV2 had
+stopped the program's threads by then; if so, this one does not help.
+
+What cannot be caught is a fault of the host's own code outside guest memory. LV2 ends the program, and nothing is closed
+first. The handler that the system's debug library offers (`sys_dbg_register_ppu_exception_handler`) is refused on consoles
+with HEN, `CELL_LV2DBG_ERROR_DEOPERATIONDENIED` (0x8001042C), as other programs' authors found; it was not tried here.
 
 Refused by name: save states, a fresh directory for one run (`--deterministic` needs `--fs-root`). There is no
 control mode and no network.

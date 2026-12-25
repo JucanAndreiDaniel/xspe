@@ -889,6 +889,10 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
 (defparameter *wd-frames* 0 "the frames at the last new one")
 (defparameter *wd-insns* 0 "the instructions run at the last new frame")
 (defparameter *wd-run-us* 0 "microseconds of running since the last new frame")
+;; one of the two changes with each turn of the loop: its sign of life for a host that watches it from another thread
+;; (LV2's, tools/ctil/resolute/lv2/lv2.c)
+(define-host-var *wd-frames* "run_frames")
+(define-host-var *wd-run-us* "run_still_us")
 (defparameter *wd-fired* 0 "1: the watchdog fired (once a run)")
 (defparameter *wd-fired-frame* 0 "the frame it fired at")
 (defparameter *wd-fired-insns* 0 "the instructions run with no new frame when it fired")
