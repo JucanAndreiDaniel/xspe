@@ -225,12 +225,12 @@ static void observe(uint32_t i)
 	if (layers[i].contentsScale != scale)
 		layers[i].contentsScale = scale;
 	CTIL_N(win_note)(i, CTIL_WIN_EV_SCALE, (uint32_t)(scale * 65536.0 + 0.5), ns);
+	CTIL_N(win_note)(i, CTIL_WIN_EV_MAXIMISE, window.isZoomed, ns);
 	uint32_t pixels = packed(size);
 	if (pixels && CTIL_N(win_note)(i, CTIL_WIN_EV_RESIZE, pixels, ns) && metal[i])
 		metal[i].drawableSize = size;
 	CTIL_N(win_note)(i, CTIL_WIN_EV_FOCUS, window.isKeyWindow, ns);
 	CTIL_N(win_note)(i, CTIL_WIN_EV_MINIMISE, window.isMiniaturized, ns);
-	CTIL_N(win_note)(i, CTIL_WIN_EV_MAXIMISE, window.isZoomed, ns);
 	if (@available(macOS 12.0, *)) {
 		NSScreen *screen = window.screen ?: NSScreen.mainScreen;
 		NSInteger hz = screen.maximumFramesPerSecond;
@@ -261,8 +261,8 @@ static void mode(uint32_t i, uint32_t wanted)
 	window.styleMask = wanted ? NSWindowStyleMaskBorderless : windowStyle;
 	if (!wanted)
 		title(i);
-	[window setFrame:frame display:YES];
 	CTIL_N(win_note)(i, CTIL_WIN_EV_MODE, wanted, CTIL_N(win_now_ns)());
+	[window setFrame:frame display:YES];
 }
 
 static void wants(uint32_t i);

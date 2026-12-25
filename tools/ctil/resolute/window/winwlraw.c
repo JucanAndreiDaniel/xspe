@@ -336,7 +336,7 @@ static void toplevel_configured(uint32_t i, uint64_t ns)
 					   1u << XDG_TOPLEVEL_STATE_TILED_BOTTOM);
 	uint32_t was_fixed = s->flags[i] & CTIL_WIN_MAXIMISED;
 	uint32_t was_full = s->mode[i] != CTIL_WIN_WINDOWED;
-	if (fixed && !was_fixed && !was_full) {
+	if ((fixed || mode != CTIL_WIN_WINDOWED) && !was_fixed && !was_full) {
 		windowed_w[i] = cur_w[i];
 		windowed_h[i] = cur_h[i];
 	}
@@ -350,8 +350,8 @@ static void toplevel_configured(uint32_t i, uint64_t ns)
 		cur_h[i] = windowed_h[i];
 	}
 	CTIL_N(win_note)(i, CTIL_WIN_EV_MAXIMISE, fixed ? 1 : 0, ns);
-	CTIL_N(win_note)(i, CTIL_WIN_EV_RESIZE, cur_w[i] | cur_h[i] << 16, ns);
 	CTIL_N(win_note)(i, CTIL_WIN_EV_MODE, mode, ns);
+	CTIL_N(win_note)(i, CTIL_WIN_EV_RESIZE, cur_w[i] | cur_h[i] << 16, ns);
 	CTIL_N(win_note)(i, CTIL_WIN_EV_FOCUS, conf_states[i] & 1u << XDG_TOPLEVEL_STATE_ACTIVATED ? 1 : 0, ns);
 }
 

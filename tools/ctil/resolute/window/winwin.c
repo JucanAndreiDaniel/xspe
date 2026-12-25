@@ -914,21 +914,23 @@ static void set_mode(uint32_t i, uint32_t m)
 			windowed_place_ok[i] = GetWindowPlacement(h, &windowed_place[i]) ? 1 : 0;
 			GetWindowRect(h, &windowed_rect[i]);
 		}
+		note(i, CTIL_WIN_EV_MODE, m);
 		SetWindowLongPtrW(h, GWL_STYLE, WS_POPUP | WS_VISIBLE);
 		SetWindowPos(h, HWND_TOP, mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right - mi.rcMonitor.left,
 			     mi.rcMonitor.bottom - mi.rcMonitor.top, SWP_FRAMECHANGED);
 	} else if (windowed_place_ok[i]) {
-		int was_max = windowed_place[i].showCmd == SW_SHOWMAXIMIZED;
-		SetWindowLongPtrW(h, GWL_STYLE, WS_OVERLAPPEDWINDOW | (was_max ? WS_MAXIMIZE : 0) | WS_VISIBLE);
+		note(i, CTIL_WIN_EV_MODE, m);
+		/* leave WS_MAXIMIZE off here so SetWindowPlacement applies SW_SHOWMAXIMIZED and fires WM_SIZE */
+		SetWindowLongPtrW(h, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
 		SetWindowPlacement(h, &windowed_place[i]);
 		SetWindowPos(h, HWND_NOTOPMOST, 0, 0, 0, 0,
 			     SWP_NOMOVE | SWP_NOSIZE | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
 	} else {
 		RECT *r = &windowed_rect[i];
+		note(i, CTIL_WIN_EV_MODE, m);
 		SetWindowLongPtrW(h, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
 		SetWindowPos(h, HWND_NOTOPMOST, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_FRAMECHANGED);
 	}
-	note(i, CTIL_WIN_EV_MODE, m);
 }
 
 /* the wants of every window (the pump thread, on MSG_WANTS) */
@@ -980,6 +982,7 @@ static void make_window(void)
 	DWORD style = WS_OVERLAPPEDWINDOW;
 	RECT r;
 	int32_t x = (int32_t)CW_USEDEFAULT, y = (int32_t)CW_USEDEFAULT;
+	windowed_place_ok[i] = 0;
 	r.left = r.top = 0;
 	r.right = (LONG)req.w;
 	r.bottom = (LONG)req.h;

@@ -138,4 +138,49 @@
                                  *win-mode-maxed* 0)))
     (setq fails (+ fails (wx-say "window 0 still follows mode to 640x480"
                                  (wx-step-apply 640 480 4 3 1920 1080) (wx-pack 640 480))))
+    (host-win-pump)
+    (wx-events)
+
+    ;; 8. EV_RESIZE before EV_MAXIMISE in the same batch (e.g. Cocoa/X11/SDL3) must not latch user-pulled
+    (host-win-inject win-ev-resize (wx-pack 1920 1036) 5000000000020)
+    (host-win-inject win-ev-maximise 1 5000000000021)
+    (host-win-pump)
+    (wx-events)
+    (host-win-inject win-ev-resize (wx-pack 640 480) 5000000000022)
+    (host-win-inject win-ev-maximise 0 5000000000023)
+    (host-win-pump)
+    (wx-events)
+    (setq fails (+ fails (wx-say "resize-before-maximise batch keeps following 960x720"
+                                 (wx-step-apply 256 240 4 3 1920 1080) (wx-pack 960 720))))
+    (host-win-pump)
+    (wx-events)
+
+    ;; 9. EV_RESIZE before EV_MODE BORDERLESS in the same batch must not latch user-pulled
+    (host-win-inject win-ev-resize (wx-pack 1920 1080) 5000000000024)
+    (host-win-inject win-ev-mode win-borderless 5000000000025)
+    (host-win-pump)
+    (wx-events)
+    (host-win-inject win-ev-mode win-windowed 5000000000026)
+    (host-win-inject win-ev-resize (wx-pack 960 720) 5000000000027)
+    (host-win-pump)
+    (wx-events)
+    (setq fails (+ fails (wx-say "resize-before-mode batch keeps following 640x480"
+                                 (wx-step-apply 640 480 4 3 1920 1080) (wx-pack 640 480))))
+    (host-win-pump)
+    (wx-events)
+
+    ;; 10. Console mode change while maximised BEFORE window-events drains EV_MAXIMISE 1 keeps deferred mode
+    (host-win-inject win-ev-maximise 1 5000000000028)
+    (host-win-inject win-ev-resize (wx-pack 1920 1036) 5000000000029)
+    (host-win-pump)
+    (setq fails (+ fails (wx-say "mode before draining maximise event suppressed"
+                                 (wx-step-apply 1280 720 16 9 1920 1080) 0)))
+    (wx-events)
+    (host-win-inject win-ev-maximise 0 5000000000030)
+    (host-win-inject win-ev-resize (wx-pack 640 480) 5000000000031)
+    (host-win-pump)
+    (wx-events)
+    (host-win-pump)
+    (setq fails (+ fails (wx-say "deferred mode before maximise drain auto-applied 1280x720"
+                                 (host-win-get 0 win-size) (wx-pack 1280 720))))
     (if (= fails 0) 0 1)))

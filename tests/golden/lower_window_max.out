@@ -13,3 +13,7 @@ ok dragged window kept 1024x576 across deferred same-shape mode
 ok new-shape mode resizes dragged window to 960x720
 ok window 1 maximise does not touch window 0 mode-maxed
 ok window 0 still follows mode to 640x480
+ok resize-before-maximise batch keeps following 960x720
+ok resize-before-mode batch keeps following 640x480
+ok mode before draining maximise event suppressed
+ok deferred mode before maximise drain auto-applied 1280x720
