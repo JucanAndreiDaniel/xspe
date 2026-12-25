@@ -25,7 +25,7 @@
          (type (simple-array s32 (256)) *id-imm*)
          (type u32 *id-count* *id-live-fn-lo*)
          (type u8 *id-kind* *id-val-imm-p* *id-rd* *id-rs* *id-ri* *id-rn* *id-rv*
-               *id-signed32-p* *id-n-imm-p* *id-racc* *id-acc32-p* *id-dowhile-p*)
+               *id-signed32-p* *id-n-imm-p* *id-racc* *id-acc32-p* *id-dowhile-p* *id-ptr-p*)
          (type s32 *id-const-v* *id-n-imm* *id-doff* *id-soff*)
          (type u64 *id-hdr-pc* *id-body-pc* *id-exit-pc* *id-found-pc*)
          (type u32 *id-hdr-n*))
@@ -55,6 +55,7 @@
 (defparameter *id-racc* 0)
 (defparameter *id-acc32-p* 0)
 (defparameter *id-dowhile-p* 0)
+(defparameter *id-ptr-p* 0)
 (defparameter *id-const-v* 0)
 (defparameter *id-n-imm* 0)
 (defparameter *id-doff* 0)
@@ -331,7 +332,7 @@
     (return-from idiom-sym-ld 0))
   (let ((ta (aref *id-tag* ra)))
     (declare (type u8 ta))
-    (cond ((and (= wc 0) (= ta 0))
+    (cond ((and (or (= wc 0) (= wc 2)) (= ta 0))
            (setq *id-ld-ak* 0 *id-ld-a* (aref *id-a* ra) *id-ld-b* 0 *id-ld-off* 0 *id-ld-s32* 0))
           ((and (= wc 0) (or (= ta 3) (= ta 22)))
            (setq *id-ld-ak* 1 *id-ld-a* (aref *id-a* ra) *id-ld-b* (aref *id-b* ra) *id-ld-off* 0
@@ -351,7 +352,7 @@
     (return-from idiom-sym-st 0))
   (let ((ta (aref *id-tag* ra)) (tb (aref *id-tag* rb)))
     (declare (type u8 ta tb))
-    (cond ((and (= wc 0) (= ta 0))
+    (cond ((and (or (= wc 0) (= wc 2)) (= ta 0))
            (setq *id-st-ak* 0 *id-st-a* (aref *id-a* ra) *id-st-b* 0 *id-st-off* 0 *id-st-s32* 0))
           ((and (= wc 0) (or (= ta 3) (= ta 22)))
            (setq *id-st-ak* 1 *id-st-a* (aref *id-a* ra) *id-st-b* (aref *id-b* ra) *id-st-off* 0
@@ -436,7 +437,7 @@
   "Attempt to formally recognize a copy/fill/scan idiom at loop header HDR-PC. Returns 1 on match, 0 otherwise."
   (declare (type u64 hdr-pc))
   ;; a register the idiom has none of is r0, which no float register holds (aot-frame-begin)
-  (setq *id-kind* 0 *id-rd* 0 *id-rs* 0 *id-ri* 0 *id-rn* 0 *id-rv* 0 *id-racc* 0 *id-dowhile-p* 0)
+  (setq *id-kind* 0 *id-rd* 0 *id-rs* 0 *id-ri* 0 *id-rn* 0 *id-rv* 0 *id-racc* 0 *id-dowhile-p* 0 *id-ptr-p* 0)
   (when (or (= *rec-aot-frame* 0) (= (logand *aot-flags* 1) 0)
             (< hdr-pc *aot-fn-lo*) (>= hdr-pc *aot-fn-hi*))
     (return-from idiom-match-cbc 0))
@@ -497,12 +498,41 @@
                            (or (= nimmp 1) (/= racc rn))
                            (= (aref *id-mod* rs) 0)
                            (idiom-exit-clean-p exit-w ri racc 256))
-                  (setq *id-kind* 8 *id-dowhile-p* 1 *id-rs* rs *id-ri* ri *id-rn* rn *id-racc* racc
+                  (setq *id-kind* 8 *id-dowhile-p* 1 *id-ptr-p* 0 *id-rs* rs *id-ri* ri *id-rn* rn *id-racc* racc
                         *id-signed32-p* s32p *id-n-imm-p* nimmp *id-n-imm* himm
                         *id-acc32-p* (if (= *id-acc-w* 2) 1 0)
                         *id-hdr-pc* hdr-pc *id-body-pc* body-pc *id-exit-pc* exit-pc
                         *id-hdr-n* (+ (- hw hw0) 1))
                   (return-from idiom-match-cbc 1))))
+            ;; 0a-ptr: bottom-tested sum-u8-ptr (do { acc += *p; p++; } while (p < end))
+            ;;         or stepped pointer with separate counter (do { acc += *p; i++; p++; } while (i < n))
+            (when (and step-ok (= *id-nst* 0) (= *id-nld* 1) (= *id-ld-w* 0)
+                       (= *id-ld-ak* 0) (< *id-ld-a* 256)
+                       (= *id-acc-ok* 1) (< *id-acc-r* 256)
+                       (= (aref *id-tag* *id-acc-r*) 14))
+              (let ((rs (wrap 8 *id-ld-a*))
+                    (racc (wrap 8 *id-acc-r*)))
+                (declare (type u8 rs racc))
+                (cond
+                  ((and (= rs ri) (= s32p 0) (= nimmp 0)
+                        (/= racc ri) (/= racc rn)
+                        (idiom-exit-clean-p exit-w ri racc 256))
+                   (setq *id-kind* 8 *id-dowhile-p* 1 *id-ptr-p* 1 *id-rs* 0 *id-ri* ri *id-rn* rn *id-racc* racc
+                         *id-signed32-p* 0 *id-n-imm-p* 0 *id-n-imm* 0
+                         *id-acc32-p* (if (= *id-acc-w* 2) 1 0)
+                         *id-hdr-pc* hdr-pc *id-body-pc* body-pc *id-exit-pc* exit-pc
+                         *id-hdr-n* (+ (- hw hw0) 1))
+                   (return-from idiom-match-cbc 1))
+                  ((and (/= rs ri) (idiom-inc1-p rs 1)
+                        (/= rs racc) (/= racc ri)
+                        (or (= nimmp 1) (and (/= racc rn) (/= rs rn)))
+                        (idiom-exit-clean-p exit-w ri racc rs))
+                   (setq *id-kind* 8 *id-dowhile-p* 1 *id-ptr-p* 2 *id-rs* rs *id-ri* ri *id-rn* rn *id-racc* racc
+                         *id-signed32-p* s32p *id-n-imm-p* nimmp *id-n-imm* himm
+                         *id-acc32-p* (if (= *id-acc-w* 2) 1 0)
+                         *id-hdr-pc* hdr-pc *id-body-pc* body-pc *id-exit-pc* exit-pc
+                         *id-hdr-n* (+ (- hw hw0) 1))
+                   (return-from idiom-match-cbc 1)))))
             ;; 0b: bottom-tested copy-u32-idx (do { d[i] = s[i]; i++; } while (i < n))
             (when (and step-ok (= *id-nst* 1) (= *id-nld* 1)
                        (= *id-st-w* 2) (= *id-ld-w* 2)
@@ -516,9 +546,26 @@
                            (or (/= rd rs) (/= *id-st-off* *id-ld-off*))
                            (= (aref *id-mod* rd) 0) (= (aref *id-mod* rs) 0)
                            (idiom-exit-clean-p exit-w ri 256 256))
-                  (setq *id-kind* 9 *id-dowhile-p* 1 *id-rd* rd *id-rs* rs *id-ri* ri *id-rn* rn
+                  (setq *id-kind* 9 *id-dowhile-p* 1 *id-ptr-p* 0 *id-rd* rd *id-rs* rs *id-ri* ri *id-rn* rn
                         *id-signed32-p* s32p *id-n-imm-p* nimmp *id-n-imm* himm
                         *id-doff* *id-st-off* *id-soff* *id-ld-off*
+                        *id-hdr-pc* hdr-pc *id-body-pc* body-pc *id-exit-pc* exit-pc
+                        *id-hdr-n* (+ (- hw hw0) 1))
+                  (return-from idiom-match-cbc 1))))
+            ;; 0b-ptr: bottom-tested copy-u32-ptr (do { *d = *s; i++; s += 4; d += 4; } while (i < n))
+            (when (and step-ok (= *id-nst* 1) (= *id-nld* 1)
+                       (= *id-st-w* 2) (= *id-ld-w* 2)
+                       (= *id-st-ak* 0) (= *id-ld-ak* 0) (= *id-st-vk* 0)
+                       (< *id-st-a* 256) (< *id-ld-a* 256))
+              (let ((rd (wrap 8 *id-st-a*)) (rs (wrap 8 *id-ld-a*)))
+                (declare (type u8 rd rs))
+                (when (and (/= rd ri) (/= rs ri) (/= rd rs)
+                           (or (= nimmp 1) (and (/= rd rn) (/= rs rn)))
+                           (idiom-inc1-p rd 4) (idiom-inc1-p rs 4)
+                           (idiom-exit-clean-p exit-w ri rd rs))
+                  (setq *id-kind* 9 *id-dowhile-p* 1 *id-ptr-p* 2 *id-rd* rd *id-rs* rs *id-ri* ri *id-rn* rn
+                        *id-signed32-p* s32p *id-n-imm-p* nimmp *id-n-imm* himm
+                        *id-doff* 0 *id-soff* 0
                         *id-hdr-pc* hdr-pc *id-body-pc* body-pc *id-exit-pc* exit-pc
                         *id-hdr-n* (+ (- hw hw0) 1))
                   (return-from idiom-match-cbc 1)))))))
@@ -606,12 +653,42 @@
                                (= (aref *id-mod* rs) 0) (= (aref *id-hmod* rs) 0)
                                (= (aref *id-hmod* racc) 0)
                                (idiom-exit-clean-p exit-w ri racc 256))
-                      (setq *id-kind* 8 *id-rs* rs *id-ri* ri *id-rn* rn *id-racc* racc
+                      (setq *id-kind* 8 *id-ptr-p* 0 *id-rs* rs *id-ri* ri *id-rn* rn *id-racc* racc
                             *id-signed32-p* s32p *id-n-imm-p* nimmp *id-n-imm* himm
                             *id-acc32-p* (if (= *id-acc-w* 2) 1 0)
                             *id-hdr-pc* hdr-pc *id-body-pc* body-pc *id-exit-pc* exit-pc
                             *id-hdr-n* (+ (- hw hw0) 1))
                       (return-from idiom-match-cbc 1))))
+                ;; 2a-1b: sum-u8-ptr (for (p < end) acc += *p, or stepped *p alongside i < n)
+                (when (and step-ok n-clean (= *id-nst* 0) (= *id-nld* 1) (= *id-ld-w* 0)
+                           (= *id-ld-ak* 0) (< *id-ld-a* 256)
+                           (= *id-acc-ok* 1) (< *id-acc-r* 256)
+                           (= (aref *id-tag* *id-acc-r*) 14))
+                  (let ((rs (wrap 8 *id-ld-a*))
+                        (racc (wrap 8 *id-acc-r*)))
+                    (declare (type u8 rs racc))
+                    (cond
+                      ((and (= rs ri) (= s32p 0) (= nimmp 0)
+                            (/= racc ri) (/= racc rn)
+                            (= (aref *id-hmod* racc) 0)
+                            (idiom-exit-clean-p exit-w ri racc 256))
+                       (setq *id-kind* 8 *id-ptr-p* 1 *id-rs* 0 *id-ri* ri *id-rn* rn *id-racc* racc
+                             *id-signed32-p* 0 *id-n-imm-p* 0 *id-n-imm* 0
+                             *id-acc32-p* (if (= *id-acc-w* 2) 1 0)
+                             *id-hdr-pc* hdr-pc *id-body-pc* body-pc *id-exit-pc* exit-pc
+                             *id-hdr-n* (+ (- hw hw0) 1))
+                       (return-from idiom-match-cbc 1))
+                      ((and (/= rs ri) (idiom-inc1-p rs 1)
+                            (/= rs racc) (/= racc ri)
+                            (or (= nimmp 1) (and (/= racc rn) (/= rs rn)))
+                            (= (aref *id-hmod* rs) 0) (= (aref *id-hmod* racc) 0)
+                            (idiom-exit-clean-p exit-w ri racc rs))
+                       (setq *id-kind* 8 *id-ptr-p* 2 *id-rs* rs *id-ri* ri *id-rn* rn *id-racc* racc
+                             *id-signed32-p* s32p *id-n-imm-p* nimmp *id-n-imm* himm
+                             *id-acc32-p* (if (= *id-acc-w* 2) 1 0)
+                             *id-hdr-pc* hdr-pc *id-body-pc* body-pc *id-exit-pc* exit-pc
+                             *id-hdr-n* (+ (- hw hw0) 1))
+                       (return-from idiom-match-cbc 1)))))
                 ;; 2a-2: copy-u32-idx (d[i] = s[i] with 32-bit scaled elements)
                 (when (and step-ok n-clean (= *id-nst* 1) (= *id-nld* 1)
                            (= *id-st-w* 2) (= *id-ld-w* 2)
@@ -1438,10 +1515,18 @@
                  (rec-x86 (rec-form cmp.r/m64.r64) 1 11 0 0)
                  (setq edge (id-x86-jcc-fwd (if (= *id-signed32-p* 1) (rec-form jge.rel32) (rec-form jae.rel32))))
                  (rec-x86 (rec-form sub.r/m64.r64) 11 1 0 0) ; rcx = n - i
-                 (rec-load-gpr 0 *id-rs*)
-                 (rec-x86 (rec-form add.r/m64.r64) 11 0 0 0) ; rax = s + i
+                 (cond
+                   ((= *id-ptr-p* 1)
+                    (rec-x86 (rec-form mov.r/m64.r64) 11 0 0 0)) ; rax = p
+                   ((= *id-ptr-p* 2)
+                    (rec-load-gpr 0 *id-rs*))                    ; rax = stepped p
+                   (t
+                    (rec-load-gpr 0 *id-rs*)
+                    (rec-x86 (rec-form add.r/m64.r64) 11 0 0 0))) ; rax = s + i
                  (rec-load-gpr 2 *id-racc*)     ; rdx = acc
                  (id-x86-sum-u8-core)
+                 (when (= *id-ptr-p* 2)
+                   (rec-store-gpr *id-rs* 0))
                  (when (= *id-acc32-p* 1)
                    (rec-x86 (rec-form mov.r32.r/m32) 2 2 0 0))
                  (rec-store-gpr *id-racc* 2)
@@ -1457,9 +1542,18 @@
                        (setq done (id-x86-jcc-fwd (rec-form jmp.rel32)))
                        ;; Bottom-tested edge (i >= n): 1 scalar iteration + wraparound check
                        (rec-patch-rel32 edge)
-                       (rec-load-gpr 0 *id-rs*)
-                       (rec-x86 (rec-form add.r/m64.r64) 11 0 0 0)
+                       (cond
+                         ((= *id-ptr-p* 1)
+                          (rec-x86 (rec-form mov.r/m64.r64) 11 0 0 0))
+                         ((= *id-ptr-p* 2)
+                          (rec-load-gpr 0 *id-rs*))
+                         (t
+                          (rec-load-gpr 0 *id-rs*)
+                          (rec-x86 (rec-form add.r/m64.r64) 11 0 0 0)))
                        (id-x86-m (rec-form movzx.r32.r/m8) 8 0 0)
+                       (when (= *id-ptr-p* 2)
+                         (rec-x86 (rec-form add.r/m64.imm8) 0 0 0 1)
+                         (rec-store-gpr *id-rs* 0))
                        (rec-load-gpr 2 *id-racc*)
                        (rec-x86 (rec-form add.r/m64.r64) 8 2 0 0)
                        (when (= *id-acc32-p* 1)
@@ -1489,7 +1583,7 @@
                                       (* 4 *id-n-imm*)
                                       0)))
                  (declare (type u8 tier) (type s32 fixed-bytes))
-                 (if (and (>= tier 1) (>= fixed-bytes 32) (<= fixed-bytes 64))
+                 (if (and (= *id-ptr-p* 0) (>= tier 1) (>= fixed-bytes 32) (<= fixed-bytes 64))
                      ;; Fast straight-line path for constant 32..64B copies (e.g. 40B stack copy)
                      (let ((slow 0) (slow2 0) (done 0))
                        (declare (type u32 slow slow2 done))
@@ -1587,12 +1681,20 @@
                          (setq edge (id-x86-jcc-fwd (if (= *id-signed32-p* 1) (rec-form jge.rel32) (rec-form jae.rel32))))
                          (rec-x86 (rec-form sub.r/m64.r64) 11 1 0 0) ; rcx = n - i (elements)
                          (rec-x86 (rec-form shl.r/m64.imm8) 0 1 0 2) ; rcx = (n - i) * 4 bytes
-                         (rec-x86 (rec-form shl.r/m64.imm8) 0 11 0 2) ; r11 = i * 4
-                         (rec-load-gpr 0 *id-rd*)
-                         (rec-emit-m (rec-form lea.r64.m) 0 0 11 1 *id-doff* 0 0) ; rax = d + doff + i*4
-                         (rec-load-gpr 2 *id-rs*)
-                         (rec-emit-m (rec-form lea.r64.m) 2 2 11 1 *id-soff* 0 0) ; rdx = s + soff + i*4
+                         (if (= *id-ptr-p* 2)
+                             (progn
+                               (rec-load-gpr 0 *id-rd*)
+                               (rec-load-gpr 2 *id-rs*))
+                             (progn
+                               (rec-x86 (rec-form shl.r/m64.imm8) 0 11 0 2) ; r11 = i * 4
+                               (rec-load-gpr 0 *id-rd*)
+                               (rec-emit-m (rec-form lea.r64.m) 0 0 11 1 *id-doff* 0 0) ; rax = d + doff + i*4
+                               (rec-load-gpr 2 *id-rs*)
+                               (rec-emit-m (rec-form lea.r64.m) 2 2 11 1 *id-soff* 0 0))) ; rdx = s + soff + i*4
                          (id-x86-copy-core)
+                         (when (= *id-ptr-p* 2)
+                           (rec-store-gpr *id-rd* 0)
+                           (rec-store-gpr *id-rs* 2))
                          (when ri-live
                            (if (= *id-n-imm-p* 1)
                                (rec-mov-imm 1 (wrap 64 (if (= *id-signed32-p* 1) (logand *id-n-imm* #xFFFFFFFF) *id-n-imm*)))
@@ -1607,8 +1709,17 @@
                                (rec-patch-rel32 edge)
                                (rec-load-gpr 0 *id-rd*)
                                (rec-load-gpr 2 *id-rs*)
-                               (rec-emit-m (rec-form mov.r32.r/m32) 8 2 11 4 *id-soff* 0 0)
-                               (rec-emit-m (rec-form mov.r/m32.r32) 8 0 11 4 *id-doff* 0 0)
+                               (if (= *id-ptr-p* 2)
+                                   (progn
+                                     (id-x86-m (rec-form mov.r32.r/m32) 8 2 0)
+                                     (id-x86-m (rec-form mov.r/m32.r32) 8 0 0)
+                                     (rec-x86 (rec-form add.r/m64.imm8) 0 0 0 4)
+                                     (rec-x86 (rec-form add.r/m64.imm8) 0 2 0 4)
+                                     (rec-store-gpr *id-rd* 0)
+                                     (rec-store-gpr *id-rs* 2))
+                                   (progn
+                                     (rec-emit-m (rec-form mov.r32.r/m32) 8 2 11 4 *id-soff* 0 0)
+                                     (rec-emit-m (rec-form mov.r/m32.r32) 8 0 11 4 *id-doff* 0 0)))
                                (if (= *id-signed32-p* 1)
                                    (progn
                                      (rec-x86 (rec-form add.r/m32.imm8) 0 11 0 1)
@@ -1938,14 +2049,22 @@
                (rec-a64 (a64w subs-addsub-shift-64 :shift 0 :imm6 0 :rn 4 :rm 2 :rd 31))
                (setq edge *rec-pos*) (rec-a64 0)
                (rec-a64 (a64w sub-addsub-shift-64 :shift 0 :imm6 0 :rn 2 :rm 4 :rd 2))
-               (rec-load-gpr 0 *id-rs*)
-               (rec-a64 (a64w add-addsub-shift-64 :shift 0 :imm6 0 :rn 0 :rm 4 :rd 0))
+               (cond
+                 ((= *id-ptr-p* 1)
+                  (rec-a64 (a64w orr-log-shift-64 :shift 0 :imm6 0 :rn 31 :rm 4 :rd 0)))
+                 ((= *id-ptr-p* 2)
+                  (rec-load-gpr 0 *id-rs*))
+                 (t
+                  (rec-load-gpr 0 *id-rs*)
+                  (rec-a64 (a64w add-addsub-shift-64 :shift 0 :imm6 0 :rn 0 :rm 4 :rd 0))))
                (rec-load-gpr 1 *id-racc*)
                (setq stop *rec-pos*)
                (rec-a64 (a64w ldrb-post :imm9 1 :rn 0 :rt 3))
                (rec-a64 (a64w add-addsub-shift-64 :shift 0 :imm6 0 :rn 1 :rm 3 :rd 1))
                (rec-a64 (a64w subs-addsub-imm-64 :sh 0 :imm12 1 :rn 2 :rd 2))
                (id-a64-bcond-back stop 1)
+               (when (= *id-ptr-p* 2)
+                 (rec-store-gpr *id-rs* 0))
                (when (= *id-acc32-p* 1)
                  (rec-a64 (a64w orr-log-shift-32 :shift 0 :imm6 0 :rn 31 :rm 1 :rd 1)))
                (rec-store-gpr *id-racc* 1)
@@ -1960,9 +2079,18 @@
                    (progn
                      (setq done *rec-pos*) (rec-a64 0)
                      (id-a64-patch-bcond edge (if (= *id-signed32-p* 1) 10 2))
-                     (rec-load-gpr 0 *id-rs*)
-                     (rec-a64 (a64w add-addsub-shift-64 :shift 0 :imm6 0 :rn 0 :rm 4 :rd 0))
+                     (cond
+                       ((= *id-ptr-p* 1)
+                        (rec-a64 (a64w orr-log-shift-64 :shift 0 :imm6 0 :rn 31 :rm 4 :rd 0)))
+                       ((= *id-ptr-p* 2)
+                        (rec-load-gpr 0 *id-rs*))
+                       (t
+                        (rec-load-gpr 0 *id-rs*)
+                        (rec-a64 (a64w add-addsub-shift-64 :shift 0 :imm6 0 :rn 0 :rm 4 :rd 0))))
                      (rec-a64 (a64w ldrb-uimm :imm12 0 :rn 0 :rt 3))
+                     (when (= *id-ptr-p* 2)
+                       (rec-a64 (a64w add-addsub-imm-64 :sh 0 :imm12 1 :rn 0 :rd 0))
+                       (rec-store-gpr *id-rs* 0))
                      (rec-load-gpr 1 *id-racc*)
                      (rec-a64 (a64w add-addsub-shift-64 :shift 0 :imm6 0 :rn 1 :rm 3 :rd 1))
                      (when (= *id-acc32-p* 1)
@@ -1997,18 +2125,26 @@
                (setq edge *rec-pos*) (rec-a64 0)
                (rec-a64 (a64w sub-addsub-shift-64 :shift 0 :imm6 0 :rn 2 :rm 4 :rd 2))
                (rec-a64 (a64w ubfm-64 :n 1 :immr 62 :imms 61 :rn 2 :rd 2))
-               (rec-a64 (a64w ubfm-64 :n 1 :immr 62 :imms 61 :rn 4 :rd 4))
-               (rec-load-gpr 0 *id-rd*)
-               (rec-a64 (a64w add-addsub-shift-64 :shift 0 :imm6 0 :rn 0 :rm 4 :rd 0))
-               (when (/= *id-doff* 0)
-                 (rec-mov-imm 3 (wrap 64 *id-doff*))
-                 (rec-a64 (a64w add-addsub-shift-64 :shift 0 :imm6 0 :rn 0 :rm 3 :rd 0)))
-               (rec-load-gpr 1 *id-rs*)
-               (rec-a64 (a64w add-addsub-shift-64 :shift 0 :imm6 0 :rn 1 :rm 4 :rd 1))
-               (when (/= *id-soff* 0)
-                 (rec-mov-imm 3 (wrap 64 *id-soff*))
-                 (rec-a64 (a64w add-addsub-shift-64 :shift 0 :imm6 0 :rn 1 :rm 3 :rd 1)))
+               (if (= *id-ptr-p* 2)
+                   (progn
+                     (rec-load-gpr 0 *id-rd*)
+                     (rec-load-gpr 1 *id-rs*))
+                   (progn
+                     (rec-a64 (a64w ubfm-64 :n 1 :immr 62 :imms 61 :rn 4 :rd 4))
+                     (rec-load-gpr 0 *id-rd*)
+                     (rec-a64 (a64w add-addsub-shift-64 :shift 0 :imm6 0 :rn 0 :rm 4 :rd 0))
+                     (when (/= *id-doff* 0)
+                       (rec-mov-imm 3 (wrap 64 *id-doff*))
+                       (rec-a64 (a64w add-addsub-shift-64 :shift 0 :imm6 0 :rn 0 :rm 3 :rd 0)))
+                     (rec-load-gpr 1 *id-rs*)
+                     (rec-a64 (a64w add-addsub-shift-64 :shift 0 :imm6 0 :rn 1 :rm 4 :rd 1))
+                     (when (/= *id-soff* 0)
+                       (rec-mov-imm 3 (wrap 64 *id-soff*))
+                       (rec-a64 (a64w add-addsub-shift-64 :shift 0 :imm6 0 :rn 1 :rm 3 :rd 1)))))
                (id-a64-copy-core)
+               (when (= *id-ptr-p* 2)
+                 (rec-store-gpr *id-rd* 0)
+                 (rec-store-gpr *id-rs* 1))
                (if (= *id-n-imm-p* 1)
                    (rec-mov-imm 2 (wrap 64 (if (= *id-signed32-p* 1) (logand *id-n-imm* #xFFFFFFFF) *id-n-imm*)))
                    (progn
@@ -2020,19 +2156,30 @@
                    (progn
                      (setq done *rec-pos*) (rec-a64 0)
                      (id-a64-patch-bcond edge (if (= *id-signed32-p* 1) 10 2))
-                     (rec-a64 (a64w ubfm-64 :n 1 :immr 62 :imms 61 :rn 4 :rd 3))
-                     (rec-load-gpr 0 *id-rd*)
-                     (rec-a64 (a64w add-addsub-shift-64 :shift 0 :imm6 0 :rn 0 :rm 3 :rd 0))
-                     (when (/= *id-doff* 0)
-                       (rec-mov-imm 5 (wrap 64 *id-doff*))
-                       (rec-a64 (a64w add-addsub-shift-64 :shift 0 :imm6 0 :rn 0 :rm 5 :rd 0)))
-                     (rec-load-gpr 1 *id-rs*)
-                     (rec-a64 (a64w add-addsub-shift-64 :shift 0 :imm6 0 :rn 1 :rm 3 :rd 1))
-                     (when (/= *id-soff* 0)
-                       (rec-mov-imm 5 (wrap 64 *id-soff*))
-                       (rec-a64 (a64w add-addsub-shift-64 :shift 0 :imm6 0 :rn 1 :rm 5 :rd 1)))
-                     (rec-a64 (a64w ldr-32-uimm :imm12 0 :rn 1 :rt 5))
-                     (rec-a64 (a64w str-32-uimm :imm12 0 :rn 0 :rt 5))
+                     (if (= *id-ptr-p* 2)
+                         (progn
+                           (rec-load-gpr 0 *id-rd*)
+                           (rec-load-gpr 1 *id-rs*)
+                           (rec-a64 (a64w ldr-32-uimm :imm12 0 :rn 1 :rt 5))
+                           (rec-a64 (a64w str-32-uimm :imm12 0 :rn 0 :rt 5))
+                           (rec-a64 (a64w add-addsub-imm-64 :sh 0 :imm12 4 :rn 0 :rd 0))
+                           (rec-a64 (a64w add-addsub-imm-64 :sh 0 :imm12 4 :rn 1 :rd 1))
+                           (rec-store-gpr *id-rd* 0)
+                           (rec-store-gpr *id-rs* 1))
+                         (progn
+                           (rec-a64 (a64w ubfm-64 :n 1 :immr 62 :imms 61 :rn 4 :rd 3))
+                           (rec-load-gpr 0 *id-rd*)
+                           (rec-a64 (a64w add-addsub-shift-64 :shift 0 :imm6 0 :rn 0 :rm 3 :rd 0))
+                           (when (/= *id-doff* 0)
+                             (rec-mov-imm 5 (wrap 64 *id-doff*))
+                             (rec-a64 (a64w add-addsub-shift-64 :shift 0 :imm6 0 :rn 0 :rm 5 :rd 0)))
+                           (rec-load-gpr 1 *id-rs*)
+                           (rec-a64 (a64w add-addsub-shift-64 :shift 0 :imm6 0 :rn 1 :rm 3 :rd 1))
+                           (when (/= *id-soff* 0)
+                             (rec-mov-imm 5 (wrap 64 *id-soff*))
+                             (rec-a64 (a64w add-addsub-shift-64 :shift 0 :imm6 0 :rn 1 :rm 5 :rd 1)))
+                           (rec-a64 (a64w ldr-32-uimm :imm12 0 :rn 1 :rt 5))
+                           (rec-a64 (a64w str-32-uimm :imm12 0 :rn 0 :rt 5))))
                      (rec-a64 (a64w add-addsub-imm-64 :sh 0 :imm12 1 :rn 4 :rd 4))
                      (if (= *id-signed32-p* 1)
                          (progn
@@ -2418,8 +2565,14 @@
                (declare (type u32 fast-top edge done stop))
                (setq edge *rec-pos*) (rec-rv64 0)
                (rec-rv64 (rv64w sub :rd 12 :rs1 12 :rs2 17))
-               (rec-load-gpr 10 *id-rs*)
-               (rec-rv64 (rv64w add :rd 10 :rs1 10 :rs2 17))
+               (cond
+                 ((= *id-ptr-p* 1)
+                  (rec-rv64 (rv64w addi :rd 10 :rs1 17 :imm12 0)))
+                 ((= *id-ptr-p* 2)
+                  (rec-load-gpr 10 *id-rs*))
+                 (t
+                  (rec-load-gpr 10 *id-rs*)
+                  (rec-rv64 (rv64w add :rd 10 :rs1 10 :rs2 17))))
                (rec-load-gpr 11 *id-racc*)
                (setq stop *rec-pos*)
                (rec-rv64 (rv64w lbu :rd 13 :rs1 10 :imm12 0))
@@ -2427,6 +2580,8 @@
                (rec-rv64 (rv64w addi :rd 10 :rs1 10 :imm12 1))
                (rec-rv64 (rv64w addi :rd 12 :rs1 12 :imm12 #xFFF))
                (rec-rv64 (rv64-branch bne 12 0 (wrap 64 (- stop *rec-pos*))))
+               (when (= *id-ptr-p* 2)
+                 (rec-store-gpr *id-rs* 10))
                (when (= *id-acc32-p* 1)
                  (rec-rv64 (rv64w slli :rd 11 :rs1 11 :shamtd 32))
                  (rec-rv64 (rv64w srli :rd 11 :rs1 11 :shamtd 32)))
@@ -2445,9 +2600,18 @@
                      (if (= *id-signed32-p* 1)
                          (id-rv64-patch-br edge (rv64-branch bge 17 12 (wrap 64 (- *rec-pos* edge))))
                          (id-rv64-patch-bgeu edge 17 12))
-                     (rec-load-gpr 10 *id-rs*)
-                     (rec-rv64 (rv64w add :rd 10 :rs1 10 :rs2 17))
+                     (cond
+                       ((= *id-ptr-p* 1)
+                        (rec-rv64 (rv64w addi :rd 10 :rs1 17 :imm12 0)))
+                       ((= *id-ptr-p* 2)
+                        (rec-load-gpr 10 *id-rs*))
+                       (t
+                        (rec-load-gpr 10 *id-rs*)
+                        (rec-rv64 (rv64w add :rd 10 :rs1 10 :rs2 17))))
                      (rec-rv64 (rv64w lbu :rd 13 :rs1 10 :imm12 0))
+                     (when (= *id-ptr-p* 2)
+                       (rec-rv64 (rv64w addi :rd 10 :rs1 10 :imm12 1))
+                       (rec-store-gpr *id-rs* 10))
                      (rec-load-gpr 11 *id-racc*)
                      (rec-rv64 (rv64w add :rd 11 :rs1 11 :rs2 13))
                      (when (= *id-acc32-p* 1)
@@ -2487,18 +2651,26 @@
                (setq edge *rec-pos*) (rec-rv64 0)
                (rec-rv64 (rv64w sub :rd 12 :rs1 12 :rs2 17))
                (rec-rv64 (rv64w slli :rd 12 :rs1 12 :shamtd 2))
-               (rec-rv64 (rv64w slli :rd 17 :rs1 17 :shamtd 2))
-               (rec-load-gpr 10 *id-rd*)
-               (rec-rv64 (rv64w add :rd 10 :rs1 10 :rs2 17))
-               (when (/= *id-doff* 0)
-                 (rec-mov-imm 13 (wrap 64 *id-doff*))
-                 (rec-rv64 (rv64w add :rd 10 :rs1 10 :rs2 13)))
-               (rec-load-gpr 11 *id-rs*)
-               (rec-rv64 (rv64w add :rd 11 :rs1 11 :rs2 17))
-               (when (/= *id-soff* 0)
-                 (rec-mov-imm 13 (wrap 64 *id-soff*))
-                 (rec-rv64 (rv64w add :rd 11 :rs1 11 :rs2 13)))
+               (if (= *id-ptr-p* 2)
+                   (progn
+                     (rec-load-gpr 10 *id-rd*)
+                     (rec-load-gpr 11 *id-rs*))
+                   (progn
+                     (rec-rv64 (rv64w slli :rd 17 :rs1 17 :shamtd 2))
+                     (rec-load-gpr 10 *id-rd*)
+                     (rec-rv64 (rv64w add :rd 10 :rs1 10 :rs2 17))
+                     (when (/= *id-doff* 0)
+                       (rec-mov-imm 13 (wrap 64 *id-doff*))
+                       (rec-rv64 (rv64w add :rd 10 :rs1 10 :rs2 13)))
+                     (rec-load-gpr 11 *id-rs*)
+                     (rec-rv64 (rv64w add :rd 11 :rs1 11 :rs2 17))
+                     (when (/= *id-soff* 0)
+                       (rec-mov-imm 13 (wrap 64 *id-soff*))
+                       (rec-rv64 (rv64w add :rd 11 :rs1 11 :rs2 13)))))
                (id-rv64-copy-core)
+               (when (= *id-ptr-p* 2)
+                 (rec-store-gpr *id-rd* 10)
+                 (rec-store-gpr *id-rs* 11))
                (if (= *id-n-imm-p* 1)
                    (rec-mov-imm 12 (wrap 64 (if (= *id-signed32-p* 1) (logand *id-n-imm* #xFFFFFFFF) *id-n-imm*)))
                    (progn
@@ -2513,19 +2685,30 @@
                      (if (= *id-signed32-p* 1)
                          (id-rv64-patch-br edge (rv64-branch bge 17 12 (wrap 64 (- *rec-pos* edge))))
                          (id-rv64-patch-bgeu edge 17 12))
-                     (rec-rv64 (rv64w slli :rd 13 :rs1 17 :shamtd 2))
-                     (rec-load-gpr 10 *id-rd*)
-                     (rec-rv64 (rv64w add :rd 10 :rs1 10 :rs2 13))
-                     (when (/= *id-doff* 0)
-                       (rec-mov-imm 14 (wrap 64 *id-doff*))
-                       (rec-rv64 (rv64w add :rd 10 :rs1 10 :rs2 14)))
-                     (rec-load-gpr 11 *id-rs*)
-                     (rec-rv64 (rv64w add :rd 11 :rs1 11 :rs2 13))
-                     (when (/= *id-soff* 0)
-                       (rec-mov-imm 14 (wrap 64 *id-soff*))
-                       (rec-rv64 (rv64w add :rd 11 :rs1 11 :rs2 14)))
-                     (rec-rv64 (rv64w lw :rd 14 :rs1 11 :imm12 0))
-                     (rec-rv64 (rv64-store sw 14 10 0))
+                     (if (= *id-ptr-p* 2)
+                         (progn
+                           (rec-load-gpr 10 *id-rd*)
+                           (rec-load-gpr 11 *id-rs*)
+                           (rec-rv64 (rv64w lw :rd 14 :rs1 11 :imm12 0))
+                           (rec-rv64 (rv64-store sw 14 10 0))
+                           (rec-rv64 (rv64w addi :rd 10 :rs1 10 :imm12 4))
+                           (rec-rv64 (rv64w addi :rd 11 :rs1 11 :imm12 4))
+                           (rec-store-gpr *id-rd* 10)
+                           (rec-store-gpr *id-rs* 11))
+                         (progn
+                           (rec-rv64 (rv64w slli :rd 13 :rs1 17 :shamtd 2))
+                           (rec-load-gpr 10 *id-rd*)
+                           (rec-rv64 (rv64w add :rd 10 :rs1 10 :rs2 13))
+                           (when (/= *id-doff* 0)
+                             (rec-mov-imm 14 (wrap 64 *id-doff*))
+                             (rec-rv64 (rv64w add :rd 10 :rs1 10 :rs2 14)))
+                           (rec-load-gpr 11 *id-rs*)
+                           (rec-rv64 (rv64w add :rd 11 :rs1 11 :rs2 13))
+                           (when (/= *id-soff* 0)
+                             (rec-mov-imm 14 (wrap 64 *id-soff*))
+                             (rec-rv64 (rv64w add :rd 11 :rs1 11 :rs2 14)))
+                           (rec-rv64 (rv64w lw :rd 14 :rs1 11 :imm12 0))
+                           (rec-rv64 (rv64-store sw 14 10 0))))
                      (if (= *id-signed32-p* 1)
                          (progn
                            (rec-rv64 (rv64w addiw :rd 17 :rs1 17 :imm12 1))
