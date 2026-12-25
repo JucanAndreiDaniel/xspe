@@ -17,10 +17,9 @@
  * free block before it. A freed large block waits in .kept for a request it
  * fits (up to twice its size) while the kept ones span at most KEPT slabs
  * (16 MiB, what they keep resident); past that its pages go back to the page
- * source and its index to the unused ones. The page source never gives an
- * address twice: without the classes up to 16 KiB and the kept blocks, a
- * program that takes and frees middle-sized blocks by the million (xcc on
- * the nx kit's C) would use up its addresses.
+ * source (which recycles their address ranges) and its index to the unused
+ * ones. The classes up to 16 KiB and the kept blocks avoid syscall churn on
+ * small and middle-sized blocks.
  *
  * Its limits: XCC_MALLOC_SLABS slabs at once (a handle keeps 19 bits for the
  * index: 32 GiB of small slabs), 2^32 slabs in one block, addresses below

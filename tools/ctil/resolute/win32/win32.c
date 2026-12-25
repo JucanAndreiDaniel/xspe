@@ -2503,34 +2503,66 @@ static int64_t cbc_rename(const char *from, const char *to)
 }
 
 #if CTIL_WMEM_NATIVE
+#include "cbc_map_pool.h"
 /* map in the native memory mode (cbcaot_exe on Windows): 64 KiB-aligned committed pages from a
- * reserved region, matching unix.c's cbc_map */
+ * reserved region with coalescing free-span recycling, matching unix.c's cbc_map */
 #define CBC_MAP_ROOM ((uint64_t)1 << 34)
-static uint64_t cbc_map_base, cbc_map_next;
+static struct cbc_map_pool cbc_map_state;
+static SRWLOCK cbc_map_mu = SRWLOCK_INIT;
 
 uint64_t CTIL_N(cbc_map)(uint64_t n)
 {
-	uint64_t size = (n + 0xFFFFu) & ~(uint64_t)0xFFFFu, at;
+	uint64_t size = cbc_map_round(n), at = 0;
+	uint32_t idx = 0;
 	void *m;
 
-	if (size < n)
+	if (size == 0)
 		return 0;
-	if (cbc_map_base == 0) {
+	AcquireSRWLockExclusive(&cbc_map_mu);
+	if (cbc_map_state.base == 0) {
 		m = VirtualAlloc(NULL, (SIZE_T)CBC_MAP_ROOM, MEM_RESERVE, PAGE_NOACCESS);
 		if (m != NULL) {
-			cbc_map_base = (uint64_t)(uintptr_t)m;
-			cbc_map_next = cbc_map_base;
+			cbc_map_state.base = (uint64_t)(uintptr_t)m;
+			cbc_map_state.next = cbc_map_state.base;
+			cbc_map_state.room = CBC_MAP_ROOM;
 		}
 	}
-	if (cbc_map_base != 0 && size <= cbc_map_base + CBC_MAP_ROOM - cbc_map_next) {
-		at = cbc_map_next;
-		if (VirtualAlloc((void *)(uintptr_t)at, (SIZE_T)size, MEM_COMMIT, PAGE_READWRITE) == NULL)
+	if (cbc_map_state.base != 0)
+		at = cbc_map_pool_find(&cbc_map_state, size, &idx);
+	if (at != 0) {
+		if (VirtualAlloc((void *)(uintptr_t)at, (SIZE_T)size, MEM_COMMIT, PAGE_READWRITE) == NULL) {
+			ReleaseSRWLockExclusive(&cbc_map_mu);
 			return 0;
-		cbc_map_next += size;
+		}
+		cbc_map_pool_take(&cbc_map_state, size, idx);
+		ReleaseSRWLockExclusive(&cbc_map_mu);
 		return at;
 	}
+	ReleaseSRWLockExclusive(&cbc_map_mu);
 	m = VirtualAlloc(NULL, (SIZE_T)size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
 	return m == NULL ? 0 : (uint64_t)(uintptr_t)m;
+}
+
+static int64_t cbc_unmap(uint64_t addr, uint64_t n)
+{
+	uint64_t size = cbc_map_round(n);
+	uint32_t pos = 0;
+	BOOL ok;
+
+	if (size == 0 || (addr & (CBC_MAP_ALIGN - 1u)) != 0)
+		return cbc_err(EINVAL);
+	AcquireSRWLockExclusive(&cbc_map_mu);
+	if (!cbc_map_pool_check_free(&cbc_map_state, addr, size, &pos)) {
+		int outside = (cbc_map_state.base == 0 || addr < cbc_map_state.base ||
+			       addr >= cbc_map_state.base + cbc_map_state.room);
+		ReleaseSRWLockExclusive(&cbc_map_mu);
+		return outside ? 0 : cbc_err(EINVAL);
+	}
+	ok = VirtualFree((void *)(uintptr_t)addr, (SIZE_T)size, MEM_DECOMMIT);
+	if (ok)
+		cbc_map_pool_insert_free(&cbc_map_state, addr, size, pos);
+	ReleaseSRWLockExclusive(&cbc_map_mu);
+	return ok ? 0 : cbc_err(EINVAL);
 }
 #endif
 
@@ -2606,8 +2638,12 @@ int64_t CTIL_N(host_cbc_sys)(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, 
 
 		return at ? (int64_t)at : cbc_err(ENOMEM);
 	}
-	case 11: /* unmap: map never gives the pages again, so they stay as they are */
+	case 11: /* unmap: decommit and recycle pages in native mode */
+#if CTIL_WMEM_NATIVE
+		return cbc_unmap(a0, a1);
+#else
 		return 0;
+#endif
 	case 12: /* arg: the command line's argument a0 after the kit's name (host_arg's) */
 	case 13: { /* env: the environment's a0 */
 		const char *v;

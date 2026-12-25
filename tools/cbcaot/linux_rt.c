@@ -13,6 +13,7 @@
  */
 #include <stddef.h>
 #include <stdint.h>
+#include "cbc_map_pool.h"
 #include "dispatch.h"
 
 #ifndef CTIL_PREFIX
@@ -424,6 +425,7 @@ __attribute__((used)) rt_u128 __umodti3(rt_u128 n, rt_u128 d)
 #define L_MAP_ANON          0x20
 #define L_MAP_NORESERVE     0x4000
 #define L_MAP_FIXED_NOREPL  0x100000
+#define L_MADV_DONTNEED     4
 #define L_MADV_HUGEPAGE     14
 #define L_MFD_CLOEXEC       0x0001u
 #define L_MFD_ALLOW_SEALING 0x0002u
@@ -1994,31 +1996,55 @@ int32_t CTIL_N(host_arg_setting)(const char *name, uint32_t i)
 
 /* ---- cbc_map reservation (sys 10/11) ---- */
 #define CBC_MAP_ROOM ((uint64_t)1 << 36)
-static uint64_t cbc_map_base, cbc_map_next;
+static struct cbc_map_pool cbc_map_state;
 static uint32_t cbc_map_mu;
 
 static uint64_t rt_cbc_map(uint64_t n)
 {
-	uint64_t size = (n + 0xFFFFu) & ~(uint64_t)0xFFFFu, at;
+	uint64_t size = cbc_map_round(n), at;
+	uint32_t idx = 0;
+
+	if (size == 0)
+		return 0;
 	rt_lock(&cbc_map_mu);
-	if (cbc_map_base == 0) {
-		int64_t m = rt_mmap(0, CBC_MAP_ROOM + 0x10000u, L_PROT_READ | L_PROT_WRITE,
+	if (cbc_map_state.base == 0) {
+		int64_t m = rt_mmap(0, CBC_MAP_ROOM + CBC_MAP_ALIGN, L_PROT_READ | L_PROT_WRITE,
 				    L_MAP_PRIVATE | L_MAP_ANON | L_MAP_NORESERVE, -1, 0);
 		if (rt_mmap_err(m)) {
 			rt_unlock(&cbc_map_mu);
 			return 0;
 		}
-		cbc_map_base = ((uint64_t)m + 0xFFFFu) & ~(uint64_t)0xFFFFu;
-		cbc_map_next = cbc_map_base;
+		cbc_map_state.base = ((uint64_t)m + (CBC_MAP_ALIGN - 1u)) & ~(CBC_MAP_ALIGN - 1u);
+		cbc_map_state.next = cbc_map_state.base;
+		cbc_map_state.room = CBC_MAP_ROOM;
 	}
-	if (size < n || size > cbc_map_base + CBC_MAP_ROOM - cbc_map_next) {
-		rt_unlock(&cbc_map_mu);
-		return 0;
-	}
-	at = cbc_map_next;
-	cbc_map_next += size;
+	at = cbc_map_pool_find(&cbc_map_state, size, &idx);
+	if (at != 0)
+		cbc_map_pool_take(&cbc_map_state, size, idx);
 	rt_unlock(&cbc_map_mu);
 	return at;
+}
+
+static int64_t rt_cbc_unmap(uint64_t addr, uint64_t n)
+{
+	uint64_t size = cbc_map_round(n);
+	uint32_t pos = 0;
+	int64_t rc;
+
+	if (size == 0 || (addr & (CBC_MAP_ALIGN - 1u)) != 0)
+		return -L_EINVAL;
+	rt_lock(&cbc_map_mu);
+	if (!cbc_map_pool_check_free(&cbc_map_state, addr, size, &pos)) {
+		rt_unlock(&cbc_map_mu);
+		return -L_EINVAL;
+	}
+	/* MADV_DONTNEED on Linux MAP_PRIVATE|MAP_ANON releases physical pages immediately,
+	 * guarantees fresh zero pages on reuse, and keeps the single 64 GiB VMA unsplit. */
+	rc = lsys3(LNR_madvise, (long)addr, (long)size, L_MADV_DONTNEED);
+	if (rc == 0)
+		cbc_map_pool_insert_free(&cbc_map_state, addr, size, pos);
+	rt_unlock(&cbc_map_mu);
+	return rc;
 }
 
 /* ---- stat packing (x86-64 direct 144B, AArch64/RV64 unpack 128B -> 144B) ---- */
@@ -2202,9 +2228,7 @@ int64_t CTIL_N(host_cbc_sys)(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, 
 		return at ? (int64_t)at : -L_ENOMEM;
 	}
 	case 11: /* unmap */
-		if (a1 == 0 || (a0 & 0xFFFFu) || a0 < cbc_map_base || a0 >= cbc_map_next || a1 > cbc_map_next - a0)
-			return -L_EINVAL;
-		return lsys2(LNR_munmap, (long)a0, (long)((a1 + 0xFFFFu) & ~(uint64_t)0xFFFFu));
+		return rt_cbc_unmap(a0, a1);
 	case 12: { /* arg */
 		const char *v = a0 == 0xFFFFFFFEu ? (rt_argc > 0 ? rt_argv[0] : NULL)
 			      : (a0 + 1 < (uint64_t)rt_argc ? rt_argv[a0 + 1] : NULL);

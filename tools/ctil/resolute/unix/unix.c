@@ -598,19 +598,23 @@ static int64_t cbc_err(int e)
 }
 
 #if CTIL_WMEM_NATIVE
-/* map in the native memory mode: pages in order from one reservation, which the system gives memory when they
- * are touched, as the flat memory's map gives them from 1 GiB up (unix.h) */
+#include "cbc_map_pool.h"
+/* map in the native memory mode: 64 KiB-aligned pages from one reservation, recycling freed ranges
+ * via a coalescing free-list so cumulative allocations past CBC_MAP_ROOM never exhaust addresses */
 #define CBC_MAP_ROOM ((uint64_t)1 << 36)
-static uint64_t cbc_map_base, cbc_map_next; /* map's reservation and its next free page */
+static struct cbc_map_pool cbc_map_state;
 static pthread_mutex_t cbc_map_mu = PTHREAD_MUTEX_INITIALIZER;
 uint64_t CTIL_N(cbc_map)(uint64_t n)
 {
-	uint64_t size = (n + 0xFFFFu) & ~(uint64_t)0xFFFFu, at;
+	uint64_t size = cbc_map_round(n), at;
+	uint32_t idx = 0;
 	void *m;
 
+	if (size == 0)
+		return 0;
 	pthread_mutex_lock(&cbc_map_mu);
-	if (cbc_map_base == 0) {
-		m = mmap(NULL, (size_t)(CBC_MAP_ROOM + 0x10000u), PROT_READ | PROT_WRITE,
+	if (cbc_map_state.base == 0) {
+		m = mmap(NULL, (size_t)(CBC_MAP_ROOM + CBC_MAP_ALIGN), PROT_READ | PROT_WRITE,
 			 MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
 		if (m == MAP_FAILED) {
 			pthread_mutex_unlock(&cbc_map_mu);
@@ -618,17 +622,42 @@ uint64_t CTIL_N(cbc_map)(uint64_t n)
 			    "failed: %s\n", CBC_MAP_ROOM, strerror(errno));
 			return 0;
 		}
-		cbc_map_base = ((uint64_t)(uintptr_t)m + 0xFFFFu) & ~(uint64_t)0xFFFFu;
-		cbc_map_next = cbc_map_base;
+		cbc_map_state.base = ((uint64_t)(uintptr_t)m + (CBC_MAP_ALIGN - 1u)) & ~(CBC_MAP_ALIGN - 1u);
+		cbc_map_state.next = cbc_map_state.base;
+		cbc_map_state.room = CBC_MAP_ROOM;
 	}
-	if (size < n || size > cbc_map_base + CBC_MAP_ROOM - cbc_map_next) {
-		pthread_mutex_unlock(&cbc_map_mu);
-		return 0;
-	}
-	at = cbc_map_next;
-	cbc_map_next += size;
+	at = cbc_map_pool_find(&cbc_map_state, size, &idx);
+	if (at != 0)
+		cbc_map_pool_take(&cbc_map_state, size, idx);
 	pthread_mutex_unlock(&cbc_map_mu);
 	return at;
+}
+
+static int64_t cbc_unmap(uint64_t addr, uint64_t n)
+{
+	uint64_t size = cbc_map_round(n);
+	uint32_t pos = 0;
+	int err = 0;
+
+	if (size == 0 || (addr & (CBC_MAP_ALIGN - 1u)) != 0)
+		return cbc_err(EINVAL);
+	pthread_mutex_lock(&cbc_map_mu);
+	if (!cbc_map_pool_check_free(&cbc_map_state, addr, size, &pos)) {
+		pthread_mutex_unlock(&cbc_map_mu);
+		return cbc_err(EINVAL);
+	}
+#if defined(__linux__) && defined(MADV_DONTNEED)
+	if (madvise((void *)(uintptr_t)addr, (size_t)size, MADV_DONTNEED) != 0)
+		err = errno;
+#else
+	if (mmap((void *)(uintptr_t)addr, (size_t)size, PROT_READ | PROT_WRITE,
+		 MAP_PRIVATE | MAP_ANON | MAP_FIXED | MAP_NORESERVE, -1, 0) == MAP_FAILED)
+		err = errno;
+#endif
+	if (err == 0)
+		cbc_map_pool_insert_free(&cbc_map_state, addr, size, pos);
+	pthread_mutex_unlock(&cbc_map_mu);
+	return err == 0 ? 0 : cbc_err(err);
 }
 
 int *__xcc_errno(void)
@@ -2562,15 +2591,9 @@ int64_t CTIL_N(host_cbc_sys)(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, 
 
 		return at ? (int64_t)at : cbc_err(ENOMEM);
 	}
-	case 11: /* unmap: map never gives the pages again */
+	case 11: /* unmap: release physical pages and recycle addresses in native mode */
 #if CTIL_WMEM_NATIVE
-		/* in the native memory mode they are the host's own pages, in map's reservation: their memory goes
-		 * back, so that a program's freed blocks do not stay resident; their addresses stay unused, as map
-		 * takes pages in order */
-		if (a1 == 0 || (a0 & 0xFFFFu) || a0 < cbc_map_base || a0 >= cbc_map_next || a1 > cbc_map_next - a0)
-			return cbc_err(EINVAL);
-		return munmap((void *)(uintptr_t)a0, (size_t)((a1 + 0xFFFFu) & ~(uint64_t)0xFFFFu)) == 0
-			? 0 : cbc_err(errno);
+		return cbc_unmap(a0, a1);
 #else
 		return 0;
 #endif

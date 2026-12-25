@@ -443,7 +443,7 @@ if(XSPE_XCC_A64_CC)
             ${cbcaot_gen}/cbcaot_rt_a64.o ${cbcaot_gen}/linux_rt_a64.o
         DEPENDS ${cbcaot_gen}/cbcaot_rt.c ${CMAKE_CURRENT_SOURCE_DIR}/linux_rt.c
             ${CMAKE_CURRENT_SOURCE_DIR}/linux_rt.ld ${CMAKE_CURRENT_SOURCE_DIR}/runtime.h
-            ${CMAKE_CURRENT_SOURCE_DIR}/ways.h
+            ${CMAKE_CURRENT_SOURCE_DIR}/ways.h ${xspe_rt}/common/cbc_map_pool.h
         COMMENT "cbcaot: cbcaot_exe_a64, freestanding AArch64 runtime (X1), by ${XSPE_XCC_A64_CC}"
         VERBATIM)
     add_custom_target(cbcaot_a64_runtime DEPENDS ${cbcaot_gen}/cbcaot_exe_a64)

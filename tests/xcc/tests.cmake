@@ -286,6 +286,8 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         xcc_aot_only(host_float host_float.c)
         # the allocator's slab table at a small limit
         xcc_aot_only(mallocmax mallocmax.c -DXCC_MALLOC_SLABS=8)
+        # freed map ranges coalesce, zero, and recycle past 64 GiB cumulative (#4895)
+        xcc_aot_only(map_recycle map_recycle.c)
     endif()
     xcc_program(agg agg.c)
     # __attribute__((cleanup)): every way out of a scope, the build's C compiler the same
