@@ -1102,6 +1102,28 @@
   (fp-dup-clear)
   nil)
 
+(defun fp-hi-sync-target (pc)
+  "ensure every frame-FP packed pair expected at entry to block PC actually holds its high lane"
+  (declare (type u64 pc) (ignorable pc))
+  (fp-host-case
+    :x86 ((when (and (/= pc 0) (> *fp-pblk-n* 0) (> *fp-fn-n* 1))
+            (let ((b (fp-pblk-find pc)))
+              (declare (type u32 b))
+              (when (< b *fp-pblk-n*)
+                (let ((base (* b 12)))
+                  (declare (type u32 base))
+                  (dotimes (s0 *fp-fn-n*)
+                    (let ((s1 (aref *fp-pblk-in* (+ base s0))))
+                      (declare (type u8 s1))
+                      (when (< s1 *fp-fn-n*)
+                        (let ((v0 (fp-frame-hreg (wrap 8 s0)))
+                              (v1 (fp-frame-hreg s1)))
+                          (declare (type u8 v0 v1))
+                          (unless (fp-hi-match-p v0 v1)
+                            (rec-x86 (rec-form vunpcklpd.xmm.xmm.xmm/m128) v0 v1 v0 0)
+                            (setf (aref *fp-hi-of* v0) v1))))))))))))
+  nil)
+
 (defun fp-loc-flush-live (pc1 pc2)
   "flush only block-local FP cache entries that are live at PC1 or PC2 (or PC2=0 -> only PC1), then clear"
   (declare (type u64 pc1 pc2))
@@ -1115,6 +1137,8 @@
         (fp-hi-kill (fp-local-hreg (wrap 8 s))))
       (setf (aref *fp-loc-gpr* s) 65535
             (aref *fp-loc-dirty* s) 0)))
+  (fp-hi-sync-target pc1)
+  (when (/= pc2 0) (fp-hi-sync-target pc2))
   (fp-dup-clear)
   nil)
 

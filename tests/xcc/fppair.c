@@ -196,7 +196,117 @@ pair_switch_half_write(double x0, double y0, int c, int n)
 	return (d2u(q[0]) * 1315423911ull) ^ d2u(q[1]);
 }
 
-const int ncheck = 9;
+/* 64-word block-cut torture: sweep 0..32 filler statements before a carried-pair loop
+ * (both load-only and with a store pair) so the 64-word cut lands at every offset inside
+ * the initial carried-pair update. */
+#define FILL0(t, x) do { (void)(t); (void)(x); } while (0)
+#define FILL1(t, x) do { (t) = (t) * 3 + (x)[0]; } while (0)
+#define FILL2(t, x) do { FILL1(t, x); (t) = (t) * 5 + (x)[0]; } while (0)
+#define FILL4(t, x) do { FILL2(t, x); (t) = (t) * 7 + (x)[0]; (t) = (t) * 9 + (x)[0]; } while (0)
+#define FILL8(t, x) do { FILL4(t, x); FILL4(t, x); } while (0)
+#define FILL16(t, x) do { FILL8(t, x); FILL8(t, x); } while (0)
+#define FILL32(t, x) do { FILL16(t, x); FILL16(t, x); } while (0)
+
+#define DEF_CUT_LOAD(K, BODY) \
+__attribute__((noinline)) \
+static double cut_load_##K(double *p, const double *q, long *x, int n, double m, double g) { \
+	long t = x[0]; \
+	BODY; \
+	double a = p[0], b = p[1], c = q[0], d = q[1]; \
+	int i = 0; \
+	do { \
+		c = q[i & 1]; d = q[2 + (i & 1)]; \
+		a = g * (m * c) + a; b = g * (m * d) + b; \
+	} while (++i < n); \
+	x[1] = t; \
+	return a - b * 2.0; \
+}
+
+#define DEF_CUT_STORE(K, BODY) \
+__attribute__((noinline)) \
+static double cut_store_##K(double *p, const double *q, long *x, int n, double m, double g) { \
+	long t = x[0]; \
+	BODY; \
+	double a = p[0], b = p[1], c = q[0], d = q[1]; \
+	int i = 0; \
+	do { \
+		c = q[i & 1]; d = q[2 + (i & 1)]; \
+		a = g * (m * c) + a; b = g * (m * d) + b; \
+		p[0] = a; p[1] = b; \
+	} while (++i < n); \
+	x[1] = t; \
+	return a - b * 2.0; \
+}
+
+#define DEF_CUT_PAIR(K, BODY) DEF_CUT_LOAD(K, BODY) DEF_CUT_STORE(K, BODY)
+
+DEF_CUT_PAIR(0, FILL0(t, x))
+DEF_CUT_PAIR(1, FILL1(t, x))
+DEF_CUT_PAIR(2, FILL2(t, x))
+DEF_CUT_PAIR(3, FILL2(t, x); FILL1(t, x))
+DEF_CUT_PAIR(4, FILL4(t, x))
+DEF_CUT_PAIR(5, FILL4(t, x); FILL1(t, x))
+DEF_CUT_PAIR(6, FILL4(t, x); FILL2(t, x))
+DEF_CUT_PAIR(7, FILL4(t, x); FILL2(t, x); FILL1(t, x))
+DEF_CUT_PAIR(8, FILL8(t, x))
+DEF_CUT_PAIR(9, FILL8(t, x); FILL1(t, x))
+DEF_CUT_PAIR(10, FILL8(t, x); FILL2(t, x))
+DEF_CUT_PAIR(11, FILL8(t, x); FILL2(t, x); FILL1(t, x))
+DEF_CUT_PAIR(12, FILL8(t, x); FILL4(t, x))
+DEF_CUT_PAIR(13, FILL8(t, x); FILL4(t, x); FILL1(t, x))
+DEF_CUT_PAIR(14, FILL8(t, x); FILL4(t, x); FILL2(t, x))
+DEF_CUT_PAIR(15, FILL8(t, x); FILL4(t, x); FILL2(t, x); FILL1(t, x))
+DEF_CUT_PAIR(16, FILL16(t, x))
+DEF_CUT_PAIR(17, FILL16(t, x); FILL1(t, x))
+DEF_CUT_PAIR(18, FILL16(t, x); FILL2(t, x))
+DEF_CUT_PAIR(19, FILL16(t, x); FILL2(t, x); FILL1(t, x))
+DEF_CUT_PAIR(20, FILL16(t, x); FILL4(t, x))
+DEF_CUT_PAIR(21, FILL16(t, x); FILL4(t, x); FILL1(t, x))
+DEF_CUT_PAIR(22, FILL16(t, x); FILL4(t, x); FILL2(t, x))
+DEF_CUT_PAIR(23, FILL16(t, x); FILL4(t, x); FILL2(t, x); FILL1(t, x))
+DEF_CUT_PAIR(24, FILL16(t, x); FILL8(t, x))
+DEF_CUT_PAIR(25, FILL16(t, x); FILL8(t, x); FILL1(t, x))
+DEF_CUT_PAIR(26, FILL16(t, x); FILL8(t, x); FILL2(t, x))
+DEF_CUT_PAIR(27, FILL16(t, x); FILL8(t, x); FILL2(t, x); FILL1(t, x))
+DEF_CUT_PAIR(28, FILL16(t, x); FILL8(t, x); FILL4(t, x))
+DEF_CUT_PAIR(29, FILL16(t, x); FILL8(t, x); FILL4(t, x); FILL1(t, x))
+DEF_CUT_PAIR(30, FILL16(t, x); FILL8(t, x); FILL4(t, x); FILL2(t, x))
+DEF_CUT_PAIR(31, FILL16(t, x); FILL8(t, x); FILL4(t, x); FILL2(t, x); FILL1(t, x))
+DEF_CUT_PAIR(32, FILL32(t, x))
+
+typedef double (*cut_fn_t)(double *, const double *, long *, int, double, double);
+
+static uint64_t
+run_cut_sweep(int with_store)
+{
+	static const cut_fn_t f_load[33] = {
+		cut_load_0, cut_load_1, cut_load_2, cut_load_3, cut_load_4, cut_load_5, cut_load_6, cut_load_7,
+		cut_load_8, cut_load_9, cut_load_10, cut_load_11, cut_load_12, cut_load_13, cut_load_14, cut_load_15,
+		cut_load_16, cut_load_17, cut_load_18, cut_load_19, cut_load_20, cut_load_21, cut_load_22, cut_load_23,
+		cut_load_24, cut_load_25, cut_load_26, cut_load_27, cut_load_28, cut_load_29, cut_load_30, cut_load_31,
+		cut_load_32
+	};
+	static const cut_fn_t f_store[33] = {
+		cut_store_0, cut_store_1, cut_store_2, cut_store_3, cut_store_4, cut_store_5, cut_store_6, cut_store_7,
+		cut_store_8, cut_store_9, cut_store_10, cut_store_11, cut_store_12, cut_store_13, cut_store_14, cut_store_15,
+		cut_store_16, cut_store_17, cut_store_18, cut_store_19, cut_store_20, cut_store_21, cut_store_22, cut_store_23,
+		cut_store_24, cut_store_25, cut_store_26, cut_store_27, cut_store_28, cut_store_29, cut_store_30, cut_store_31,
+		cut_store_32
+	};
+	const double q[4] = { 1.0, 2.0, 3.0, 5.0 };
+	uint64_t h = 0;
+	int k;
+
+	for (k = 0; k <= 32; k++) {
+		double p[2] = { 1.0, 10.0 };
+		long x[2] = { 5, 0 };
+		double r = (with_store ? f_store[k] : f_load[k])(p, q, x, 3, 1.0, 1.0);
+		h = (h * 1099511628211ull) ^ d2u(r) ^ d2u(p[0]) ^ (d2u(p[1]) * 3ull);
+	}
+	return h;
+}
+
+const int ncheck = 11;
 
 uint64_t
 check(int k)
@@ -234,6 +344,10 @@ check(int k)
 			h = (h * 1099511628211ull) ^ pair_switch_half_write(-1.5, 3.25, c, 5);
 		return h;
 	}
+	case 9:
+		return run_cut_sweep(0);
+	case 10:
+		return run_cut_sweep(1);
 	}
 	return 0;
 }
