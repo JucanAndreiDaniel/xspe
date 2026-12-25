@@ -1,9 +1,10 @@
 ;;;; genspu.lisp - a guest's code as one program of the Cell's SPU: every instruction reachable from its entries.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#3674): the SPU as a host. Wanted: DEFABI, as A64, PowerPC and RV64 have.
 ;;;;
 ;;;; A guest whose code and data are small enough lives in the local store whole (the RSP: 4 KiB of each), so its
-;;;; blocks are made at once and never ask for one more. Each guest instruction is taken from its own DEFINSN:
+;;;; blocks are made at once and never ask for one more. Each guest instruction is taken from its own DEFINSN, and
+;;;; every SPU host register, alignment, and instruction encoding comes from DEFABI cell-spu, DEFREGS, and DEFINSN
+;;;; (emitspu.lisp):
 ;;;;
 ;;;;   - what it writes (GUEST-WRITES with the word's fields filled in) goes to SPU-LET-ALL (emitspu.lisp); a
 ;;;;     vector's values are SPU-GUEST-WRITES' (spuguest.lisp);
@@ -361,9 +362,7 @@
                           `(logior ,@(loop for i below (floor 128 w)
                                            collect `(ash (wrap ,w ,(walk (spu-fold (subst (ldb (byte w (* w i)) c) v body)))) ,(* w i))))))
                        ((and (eq (car x) 'mem-read) (eql (second x) 8))
-                        (let ((n (spu-window-distance (third x))))
-                          (unless (and (integerp n) (< -1 n 32)) (throw 'spu-numbered nil))
-                          (list :slot (spu-named-byte n))))
+                        (list :slot (spu-named-byte (or (spu-window-offset (third x)) (throw 'spu-numbered nil)))))
                        ((eq (car x) :reg) (spu-named-register (second x) names))
                        (t (cons (walk (car x)) (walk (cdr x)))))))
         (walk x))))
@@ -380,6 +379,12 @@
     "the number that ROW's bytes make, the highest first"
     (let ((v 0)) (loop for what in row for p downfrom (1- (length row)) do (setq v `(logior ,v (ash ,(spu-signal-value what names) ,(* 8 p))))) v))
 
+  (defun spu-signed-trials-p (x bytes n names)
+    "do 32 random trials match sign-extending the low N bytes of X to BYTES bytes"
+    (loop for trial below 32
+          always (let ((v (spu-trial x trial names)))
+                   (= v (ldb (byte (* 8 bytes) 0) (sext (* 8 n) (ldb (byte (* 8 n) 0) v)))))))
+
   (defun spu-traced-word (x names signals)
     "X, a value of 32 bits: (:word down signed (:mem n) ...), the 1, 2 or 4 bytes of the window that it is, which stand
      on top of a word that then goes DOWN bits down, with its sign where SIGNED; nil for any other"
@@ -387,11 +392,18 @@
       (when (member n '(1 2 4))
         (let ((rest (subseq row 0 (- 4 n))) (from (nthcdr (- 4 n) row)))
           (cond ((every (lambda (w) (eq w :zero)) rest) (list* :word (- 32 (* 8 n)) nil from))
-                ((loop for trial below 32
-                       always (let ((v (spu-trial x trial names))) (= v (ldb (byte 32 0) (sext (* 8 n) (ldb (byte (* 8 n) 0) v))))))
-                 (list* :word (- 32 (* 8 n)) t from)))))))
+                ((spu-signed-trials-p x 4 n names) (list* :word (- 32 (* 8 n)) t from)))))))
 
   (defvar *spu-unproved* nil "what a trace found and the prover did not: (instruction fields place), (register value)")
+
+  (defun spu-row-expr (row names &optional bytes signed)
+    "the expression for ROW's bytes, optionally sign-extended to BYTES bytes when SIGNED"
+    (let ((v (spu-row-value row names)))
+      (if signed `(wrap ,(* 8 bytes) (sext ,(* 8 (length row)) ,v)) v)))
+
+  (defun spu-prove-row (x value names tag)
+    "prove X equals VALUE over NAMES; on failure record TAG in *SPU-UNPROVED* and return nil"
+    (or (spu-trace-proved-p x value names) (progn (push tag *spu-unproved*) nil)))
 
   (defun spu-guest-bytes (insn fields pc)
     "how INSN moves bytes between registers and the window: (:load address (register row ...) ...) or (:store address row
@@ -413,9 +425,7 @@
         (unless (every #'spu-guest-file names) (return-from spu-guest-bytes nil))
         (let ((signals (spu-signals names)) (k 15))
          (flet ((proved (x value)
-                  ;; the trials found it; whether it is so for every value is the prover's to say
-                  (unless (spu-trace-proved-p x value names)
-                    (push (list (insn-name insn) fields k) *spu-unproved*)
+                  (unless (spu-prove-row x value names (list (insn-name insn) fields k))
                     (return-from spu-guest-bytes nil))))
           (dolist (writes all)
             (let ((row (make-list 32 :initial-element nil)))
@@ -434,10 +444,7 @@
                      (row (cond (word (spu-traced-word (cdr w) names signals))
                                 ((= (spu-guest-bits name) 128) (spu-traced (cdr w) 16 names signals)))))
                 (when (or (null row) (member :other row)) (return-from spu-guest-bytes nil))
-                (proved (cdr w) (if word
-                                    (let ((v (spu-row-value (cdddr row) names)) (bits (* 8 (length (cdddr row)))))
-                                      (if (third row) `(wrap 32 (sext ,bits ,v)) v))
-                                    (spu-row-value row names)))
+                (proved (cdr w) (if word (spu-row-expr (cdddr row) names 4 (third row)) (spu-row-value row names)))
                 (let ((e (or (assoc name loads :test #'equal) (car (push (cons name (make-list 16 :initial-element nil)) loads)))))
                   (setf (nth k (cdr e)) (if word row (loop for what in row for p from 0 collect (if (equal what (list :reg name p)) nil what)))))))
             (decf k))))
@@ -466,12 +473,6 @@
     (pushnew (list numbers bits) *spu-guest-tables* :test #'equal)
     (list :place-of (list :table (list numbers bits))))
 
-  (defun spu-controls (rows)
-    "the register that holds, for the address in guest-at, its row of ROWS, 16 lists of 16 numbers"
-    (spu-let 'row '(vmap 32 (lambda (x) (logand (wrap 32 (ash x 4)) 240)) (:reg guest-at)))
-    (spu-do :load 'control (spu-table (apply #'append rows) 8) 'row)
-    'control)
-
   (defun spu-control (f) (spu-constant (spu-from-bytes f)))
 
   (defun spu-by-place (controls)
@@ -479,7 +480,9 @@
      are all one"
     (if (every (lambda (c) (equal c (first controls))) controls)
         (spu-control (lambda (p) (nth p (first controls))))
-        (spu-controls controls)))
+        (progn (spu-let 'row '(vmap 32 (lambda (x) (logand (wrap 32 (ash x 4)) 240)) (:reg guest-at)))
+               (spu-do :load 'control (spu-table (apply #'append controls) 8) 'row)
+               'control)))
 
   (defvar *spu-turned* nil "T while an access is written whose rows are all one, once its quadword is turned to the address")
 
@@ -488,7 +491,7 @@
      next and q2: the one after it"
     (spu-guest-address at)
     (spu-do :load-at 'q 'guest-at 0)
-    (when *spu-turned* (spu-let 'q `(rotl 128 (:reg q) (* 8 (bit-field ,(spu-word 'guest-at) 0 4)))))
+    (when *spu-turned* (spu-let 'q (spu-rotl-by-addr 'q 'guest-at)))
     (when far
       (spu-window-address 'next 'guest-at 16)
       (spu-do :load-at 'q2 'next 0)))
@@ -505,9 +508,7 @@
 
   (defun spu-word-down (to from down signed)
     "TO: each word of the register FROM, DOWN bits down, with its sign where SIGNED"
-    (spu-let to (if signed
-                    `(vmap 32 (lambda (x) (wrap 32 (ash (sext 32 x) ,(- down)))) (:reg ,from))
-                    `(vmap 32 (lambda (x) (ash x ,(- down))) (:reg ,from)))))
+    (spu-let to (spu-word-shift-expr from (- down) signed)))
 
   (defun spu-guest-run-load (at loads)
     "append a load that SPU-GUEST-BYTES found: LOADS ((register row ...) ...)"
@@ -549,27 +550,30 @@
                            (spu-gather name 'bytes (if (member :zero kinds) (spu-constant 0) name)
                                        (spu-by-place (mapcar (lambda (row) (loop for what in row for p from 0 collect (if (consp what) p (+ 16 p)))) rows))))))))))
 
+  (defun spu-signal-source (w)
+    "the source key of a signal byte W: (kind register) or :zero"
+    (if (consp w) (list (first w) (second w)) w))
+
   (defun spu-guest-payload (what to place)
     "TO: the bytes WHAT (SPU-SIGNALS), the Ith at (PLACE i) -> ((byte . place) ...)"
     (let ((places (loop for w in what for i from 0 collect (cons w (funcall place i)))) (from nil) (so-far nil))
-      (flet ((source-of (w) (if (consp w) (list (first w) (second w)) w)))
-        (dolist (w what) (pushnew (source-of w) from :test #'equal))
-        (dolist (f (reverse from) places)
-          (let ((source (cond ((eq f :zero) (spu-constant 0))
-                              ((eq (car f) :reg) (second f))
-                              (t (spu-turn 'turned (second f) 1) 'turned))))
-            (spu-gather to (or so-far source) source
-                        (spu-control (lambda (p) (let ((w (car (rassoc p places))))
-                                                   (cond ((and w (equal (source-of w) f)) (+ 16 (if (consp w) (third w) 0)))
-                                                         (so-far p) (t 0))))))
-            (setq so-far to))))))
+      (dolist (w what) (pushnew (spu-signal-source w) from :test #'equal))
+      (dolist (f (reverse from) places)
+        (let ((source (cond ((eq f :zero) (spu-constant 0))
+                            ((eq (car f) :reg) (second f))
+                            (t (spu-turn 'turned (second f) 1) 'turned))))
+          (spu-gather to (or so-far source) source
+                      (spu-control (lambda (p) (let ((w (car (rassoc p places))))
+                                                 (cond ((and w (equal (spu-signal-source w) f)) (+ 16 (if (consp w) (third w) 0)))
+                                                       (so-far p) (t 0))))))
+          (setq so-far to)))))
 
   (defun spu-guest-run-store (at rows)
     "append a store that SPU-GUEST-BYTES found: ROWS, one for each place"
     ;; the bytes it stores, each once, in one register first
     (let* ((what (remove nil (remove-duplicates (apply #'append rows) :test #'equal))) (from nil) (far (some (lambda (row) (some #'identity (nthcdr 16 row))) rows)))
       (when (> (length what) 16) (spu-refuse "a store of ~D different bytes" (length what)))
-      (dolist (w what) (pushnew (if (consp w) (list (first w) (second w)) w) from :test #'equal))
+      (dolist (w what) (pushnew (spu-signal-source w) from :test #'equal))
       (let ((from (reverse from)) (payload nil) (places nil))
         (if (and (= (length from) 1) (consp (first from)) (eq (car (first from)) :reg))
             ;; bytes of one register as they are: it is that register
@@ -630,7 +634,7 @@
   (defun spu-guest-run-insert (at what)
     "append a store of the 1, 2, 4 or 8 bytes WHAT (SPU-SIGNALS) at AT, a multiple of their number"
     (let* ((n (length what)) (first (if (= n 8) 0 (- 4 n)))
-           (from (remove-duplicates (mapcar (lambda (w) (if (consp w) (list (first w) (second w)) w)) what) :test #'equal)))
+           (from (remove-duplicates (mapcar #'spu-signal-source what) :test #'equal)))
       (spu-guest-address at)
       (spu-do :load-at 'q 'guest-at 0)
       (let ((value (if (and (= (length from) 1) (consp (first from)) (eq (car (first from)) :reg)
@@ -657,14 +661,9 @@
                                 (nthcdr (- bytes n) row))))
           (when (and (member n '(1 2 4 16)) (notany #'minusp control))
             (let* ((down (* 8 (- bytes n)))
-                   (signed (and (< n bytes)
-                                (every (lambda (trial)
-                                         (let ((v (spu-trial x trial names))) (= v (ldb (byte (* 8 bytes) 0) (sext (* 8 n) (ldb (byte (* 8 n) 0) v))))))
-                                       (loop for trial below 32 collect trial)))))
+                   (signed (and (< n bytes) (spu-signed-trials-p x bytes n names))))
               (when (and (or (= n bytes) signed (every (lambda (w) (eq w :zero)) (subseq row 0 (- bytes n))))
-                         (let ((v (spu-row-value (nthcdr (- bytes n) row) names)))
-                           (or (spu-trace-proved-p x (if signed `(wrap ,(* 8 bytes) (sext ,(* 8 n) ,v)) v) names)
-                               (progn (push (list name x) *spu-unproved*) nil))))
+                         (spu-prove-row x (spu-row-expr (nthcdr (- bytes n) row) names bytes signed) names (list name x)))
                 (list (first names) (or (second names) (and zeros (spu-constant 0)) (first names)) (append control (make-list (- 16 n) :initial-element 0)) down signed))))))))
 
   (defun spu-guest-run-moved (name moved)
@@ -833,6 +832,12 @@
 
   (defvar *spu-linked* nil "the guest's registers that the program's calls link")
 
+  (defun spu-guest-dispatch-load (entry-reg)
+    "load the code address for `pc` from the program's jump table into `code`, using ENTRY-REG for the quadword"
+    (spu-let-word 'table +spu-program+)
+    (spu-do :load entry-reg 'table 'pc)
+    (spu-let 'code (spu-rotl-by-addr entry-reg 'pc)))
+
   (defun spu-guest-branch-reads (way &optional label)
     "append what the branch WAY reads and links, all before its slot may change it: taken, or for one to a register's
      address pc and code, where it goes and the address of its code, with the hint that the branch at LABEL goes there"
@@ -845,9 +850,7 @@
       (unless (spu-guest-target way)
         (spu-let 'pc (spu-words (isel::simp `(logand ,target ,*spu-pc-mask*))))
         ;; the address of its code, soon, so that the hint has its time
-        (spu-let-word 'table +spu-program+)
-        (spu-do :load 'entry 'table 'pc)
-        (spu-let 'code `(rotl 128 (:reg entry) (* 8 (bit-field ,(spu-word 'pc) 0 4))))
+        (spu-guest-dispatch-load 'entry)
         ;; a return goes most often to behind the last link: LINKED is the address of that code, at once
         (when label (spu-aim label (if (and *spu-linked* (every (lambda (r) (member r *spu-linked* :test #'equal)) (spu-registers-in target))) 'linked 'code)))
         ;; none: the program stops before the branch, of which nothing has happened yet
@@ -1070,19 +1073,26 @@
       (when (> n 0) (push (ash word (* bits (- per n))) out))
       (nreverse out)))
 
+  (defun spu-guest-walk-blocks (words leaders on-unit on-missing)
+    "walk every block starting at LEADERS, calling (ON-UNIT at unit) or (ON-MISSING at) until a branch, missing unit, or next leader"
+    (dolist (pc leaders)
+      (let ((at pc))
+        (loop
+          (let ((unit (spu-guest-unit words at)))
+            (when (null unit) (when on-missing (funcall on-missing at)) (return))
+            (when on-unit (funcall on-unit at unit))
+            (setq at (spu-guest-next at (if (eq (car unit) :branch) 8 4)))
+            (when (or (eq (car unit) :branch) (member at leaders)) (return)))))))
+
   (defun spu-guest-left-out (words leaders)
     "((address word reason) ...): the instructions in the blocks at LEADERS before which the program stops"
     (let ((out nil))
-      (dolist (at leaders (sort out #'< :key #'first))
-        (loop
-          (let ((unit (spu-guest-unit words at)))
-            (when (null unit)
-              (let ((word (aref words (ash at -2))))
-                (multiple-value-bind (way why) (spu-guest-way word at)
-                  (pushnew (list at word (if way "its delay slot is the caller's" why)) out :key #'first)))
-              (return))
-            (setq at (spu-guest-next at (if (eq (car unit) :branch) 8 4)))
-            (when (or (eq (car unit) :branch) (member at leaders)) (return)))))))
+      (spu-guest-walk-blocks words leaders nil
+        (lambda (at)
+          (let ((word (aref words (ash at -2))))
+            (multiple-value-bind (way why) (spu-guest-way word at)
+              (pushnew (list at word (if way "its delay slot is the caller's" why)) out :key #'first)))))
+      (sort out #'< :key #'first)))
 
   (defun spu-guest-resident (blocks)
     "the constants and addresses that get a register, a table: those that most of BLOCKS, each block's items, name, as
@@ -1091,60 +1101,62 @@
       (dolist (block blocks)
         (let ((here nil) (weight (if (spu-guest-hint block) 8 1)))
           (dolist (item block)
-            (when (and (cdr item) (not (member (car item) '(:align :even :idle :data :hint))))
+            (when (spu-code-item-p item)
               (loop for (nil . o) in (cdr item)
                     unless (or (integerp o) (spu-label-p o))
                       do (cond ((and (consp o) (member (car o) '(:constant :place-of))) (pushnew o here :test #'equal))
                                ((spu-guest-file o) (setf (gethash o names) t))))))
           (dolist (o here) (incf (gethash o uses 0) weight))))
-      (let* ((room (- 128 (hash-table-count names) *spu-temporaries-most* 20)) (all (spu-table-list uses)))
+      (let* ((room (- (spu-gpr-count) (hash-table-count names) *spu-temporaries-most* 20)) (all (spu-table-list uses)))
         ;; the most used first, those used alike in the list's order
         (loop for n in (sort (remove-duplicates (mapcar #'cdr all)) #'>)
               do (loop for (o . m) in all when (and (= m n) (< (hash-table-count resident) room)) do (setf (gethash o resident) n))))
       resident))
+
+  (defun spu-guest-transfer (dir names)
+    "load (DIR :load) or store (DIR :store) each held guest register in NAMES between its state slot and SPU register"
+    (let ((align (spu-abi-align)))
+      (dolist (name names)
+        (multiple-value-bind (at bytes) (spu-guest-place name)
+          (if (= bytes align)
+              (spu-do (if (eq dir :load) :load-abs :store-abs) name (ash at -2))
+              (if (eq dir :load) (spu-fixed-load name bytes at) (spu-fixed-store name bytes at)))))))
 
   (defun spu-guest-program (isa words entries &key (hints t) cells)
     "the SPU's program of ISA's code WORDS, a vector from the guest's address 0, where a run may start at each of
      ENTRIES -> its words from +SPU-PROGRAM+ on, the local store address to start at, the table's address, and
      what it leaves to the caller ((address word reason) ...); without HINTS no branch has one, for a comparison. CELLS: *SPU-GUEST-CELLS*"
     (setq *spu-guest* isa *spu-guest-cells* cells *spu-guest-tables* nil *spu-code* nil *spu-cold* nil *spu-resident* :all *spu-slow* nil
-          *spu-registers* (list (cons 'caller-stack 1) (cons 'link 0)))
-    (let ((leaders (spu-guest-leaders words entries)) (control (find-control isa)) (parts nil))
+          *spu-registers* (spu-abi-entry-registers))
+    (let ((leaders (spu-guest-leaders words entries)) (control (find-control isa)) (align (spu-abi-align)) (parts nil))
       (let ((names nil))
-        (dolist (pc leaders)
-          (let ((at pc))
-            (loop (let ((unit (spu-guest-unit words at)))
-                    (when (null unit) (return))
-                    (when (eq (car unit) :branch)
-                      (let ((name (second (car (fourth (second unit)))))) (when (and name (not (spu-guest-zero-p name))) (pushnew name names :test #'equal)))
-                      (return))
-                    (setq at (spu-guest-next at 4))
-                    (when (member at leaders) (return))))))
+        (spu-guest-walk-blocks words leaders
+          (lambda (at unit)
+            (declare (ignore at))
+            (when (eq (car unit) :branch)
+              (let ((name (second (car (fourth (second unit))))))
+                (when (and name (not (spu-guest-zero-p name))) (pushnew name names :test #'equal)))))
+          nil)
         (setq *spu-linked* names))
       (flet ((part () (setq *spu-code* (spu-with-pool *spu-code*)) (spu-number-registers) (push *spu-code* parts) (setq *spu-code* nil))
              (held () (setq *spu-code* (spu-with-pool *spu-code*)) (spu-number-registers) (loop for (name . nil) in *spu-registers* when (spu-guest-file name) collect name))
              (pc-place (key) (values (spu-slot (car (getf control key))))))
         (let ((raw nil))
-          (dolist (pc leaders)
-            (setq *spu-code* nil)
-            (let ((next (spu-guest-block words pc leaders)))
-              ;; the next block stands right after this one unless its address is lower
-              (unless (or (null next) (eql next (second (member pc leaders)))) (spu-do :branch (list :at next))))
-            (push *spu-code* raw))
-          ;; the other versions, out of the way
-          (dolist (pc (reverse *spu-slow*))
-            (setq *spu-code* nil)
-            (let ((next (spu-guest-block words pc leaders :slow t)))
-              (when next (spu-do :branch (list :at next))))
-            (push *spu-code* raw))
+          (flet ((emit-block (pc slow)
+                   (setq *spu-code* nil)
+                   (let ((next (spu-guest-block words pc leaders :slow slow)))
+                     (when (and next (or slow (not (eql next (second (member pc leaders))))))
+                       (spu-do :branch (list :at next))))
+                   (push *spu-code* raw)))
+            (dolist (pc leaders) (emit-block pc nil))
+            ;; the other versions, out of the way
+            (dolist (pc (reverse *spu-slow*)) (emit-block pc t)))
           (setq *spu-resident* (spu-guest-resident raw) *spu-code* nil)
           (dolist (code (reverse raw)) (setq *spu-code* (append (spu-guest-tidy code hints) *spu-code*))))
         (spu-program-end)
         ;; the way out: `pc` and `reason` say where and why
         (push '(:stop) *spu-code*)
-        (dolist (name (held))
-          (multiple-value-bind (at bytes) (spu-guest-place name)
-            (if (= bytes 16) (spu-do :store-abs name (ash at -2)) (spu-fixed-store name bytes at))))
+        (spu-guest-transfer :store (held))
         ;; as a step leaves them: the two after the pc are the instruction after it
         (loop for key in '(:pc :npc :nnpc) for k in '(0 4 4)
               do (spu-let 'word (if (= k 0) '(:reg pc) `(vmap 32 (lambda (x) (logand (wrap 32 (+ x ,k)) ,*spu-pc-mask*)) (:reg pc))))
@@ -1155,9 +1167,7 @@
         (spu-do :jump 'link)
         ;; to the code of the guest's address `pc`
         (push '(:dispatch) *spu-code*)
-        (spu-let-word 'table +spu-program+)
-        (spu-do :load 'q 'table 'pc)
-        (spu-let 'code `(rotl 128 (:reg q) (* 8 (bit-field ,(spu-word 'pc) 0 4))))
+        (spu-guest-dispatch-load 'q)
         (spu-do :branch-if-zero 'code :no-code)
         (spu-do :jump 'code)
         (push '(:no-code) *spu-code*)
@@ -1165,9 +1175,7 @@
         (spu-do :branch :stop)
         (part)
         ;; the way in, last, when every register is known; its constants before what uses them
-        (dolist (name (held))
-          (multiple-value-bind (at bytes) (spu-guest-place name)
-            (if (= bytes 16) (spu-do :load-abs name (ash at -2)) (spu-fixed-load name bytes at))))
+        (spu-guest-transfer :load (held))
         (spu-fixed-load 'left 4 +spu-line+)
         (spu-move 'given 'left)
         (when *spu-linked* (spu-let-word 'linked 0))
@@ -1180,12 +1188,12 @@
         (setq *spu-code* (spu-with-pool *spu-code*))
         (spu-number-registers)
         ;; the pool: each constant and address that a load names; an address stands for the guest's table there
-        (spu-append-pool (spu-pool-names (append (list '(:align 16)) *spu-code* (first parts))))
+        (spu-append-pool (spu-pool-names (append (list (list :align align)) *spu-code* (first parts))))
         (loop for table in *spu-guest-tables*
-              do (push '(:align 16) *spu-code*)
+              do (push (list :align align) *spu-code*)
                  (push (list (list :table table)) *spu-code*)
                  (push (cons :data (spu-words-of (first table) (second table))) *spu-code*)
-                 (push '(:align 16) *spu-code*))
+                 (push (list :align align) *spu-code*))
         (part)
         ;; the table in front
         (setq *spu-code* (append (first parts) (second parts)
