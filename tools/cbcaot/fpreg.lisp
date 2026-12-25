@@ -70,6 +70,9 @@
 (defparameter *bs-best-nwr* 0)
 (defparameter *bs-cache-pc* #xFFFFFFFFFFFFFFFF)
 (defparameter *bs-cache-pc-lo* 0)
+(declaim (type u8 *fp-extra-susp-from*))
+(defparameter *fp-extra-susp-from* 0
+  "first extra alias slot suspended by rec-aot-pre-insn (restored in rec-aot-post-insn)")
 
 (defun fp-k-reset ()
   (setq *fp-k-gen* (+ *fp-k-gen* 1) *fp-k-just-elided* 0 *bs-cache-pc* #xFFFFFFFFFFFFFFFF)
@@ -152,6 +155,10 @@
     :x86 ((if (rec-x86-has-feature-p :avx) 11 9))
     :a64 (11)
     :rv64 (8)))
+
+(defun rec-aot-extra-suspend-p ()
+  "true: fpreg.lisp suspends borrowed scratch aliases around instructions whose scratch demand exceeds free scratch"
+  t)
 
 (defun rec-aot-fp-reset-local ()
   (fp-host-case :x86 ((setq *rec-store-end* 0)))
@@ -738,16 +745,34 @@
 
 ;;; ---- high-temp extra-alias guard & FP<->INT coherency hooks ----------------------------------------
 
-(defun fp-high-temp-insn-p (insn)
-  "true when INSN may need > 4 scratch GPRs on x86-64 (div/rem, 8/16-bit int cmp, ftoi/ftou)"
-  (declare (type u64 insn))
-  (if (not (aot-host-is :x86-64))
-      nil
-      (let ((op (ldb (byte 8 56) insn)) (wc (ldb (byte 4 52) insn)))
-        (declare (type u8 op wc))
-        (or (and (>= op #x04) (<= op #x07))
-            (and (>= op #x10) (<= op #x15) (< wc 2))
-            (= op #x4F) (= op #x50)))))
+(defun fp-insn-scratch-need (insn own free)
+  "scratch GPRs needed by INSN given whether rec-aot-own handles it and FREE unborrowed scratch count"
+  (declare (type u64 insn) (type u8 free))
+  (let ((op (ldb (byte 8 56) insn)) (wc (ldb (byte 4 52) insn)))
+    (declare (type u8 op wc))
+    (cond
+      ((not own) (aot-insn-temps insn))
+      ((and (aot-host-is :x86-64) (>= op #x24) (<= op #x29)) 4)
+      ((and (aot-host-is :x86-64) (< free 3))
+       (cond
+         ((and (= op #x01) (= wc 3))
+          (let ((ra (ldb (byte 8 16) insn)) (rb (ldb (byte 8 0) insn)))
+            (declare (type u8 ra rb))
+            (if (and (= (aref *rec-alias* ra) +no-reg+) (/= rb ra) (= (aref *rec-alias* rb) +no-reg+)) 3 2)))
+         ((= op #x1A)
+          (if (or (fp-can-fuse-li-shl-add-mem-p *rec-insn-pc* *rec-insn-index* insn)
+                  (fp-can-fuse-li-shl-add-lea-p *rec-insn-pc* *rec-insn-index* insn))
+              (let* ((w1 (rec-fetch (+ *rec-insn-pc* 8))) (roff (ldb (byte 8 32) w1)) (ridx (ldb (byte 8 16) w1))
+                     (w2 (rec-fetch (+ *rec-insn-pc* 16))) (ra2 (ldb (byte 8 16) w2)) (rb2 (ldb (byte 8 0) w2))
+                     (rbase (if (= rb2 roff) ra2 rb2)))
+                (declare (type u64 w1 w2) (type u8 roff ridx ra2 rb2 rbase))
+                (if (and (= (aref *rec-alias* rbase) +no-reg+) (/= ridx rbase) (= (aref *rec-alias* ridx) +no-reg+))
+                    3 2))
+              2))
+         ((= op #x4E)
+          (if (= (aref *rec-alias* (ldb (byte 8 16) insn)) +no-reg+) 3 2))
+         (t 2)))
+      (t 0))))
 
 (defun fp-last-gpr-read-p (pc w off)
   "A single read of the stored slot with no live successor. Restrict
@@ -821,29 +846,37 @@
                                    (logbitp (logand g 63) (aref *aot-lv-bits* (ash g -6))))
                           (setf (aref *fp-loc-gpr* s) 65535
                                 (aref *fp-loc-dirty* s) 0)))))))))))
-    ;; Suspend extra GPR aliases around x86-64 high-temp instructions (div/rem/ftoi/ftou)
-    (when (and (not own) (> *rec-aot-extra-n* 0) (fp-high-temp-insn-p insn))
-      (rec-aot-fp-flush-local)
-      ;; Also flush Frame-FP operand if ftoi/ftou reads a Frame-FP register!
-      (let ((op (ldb (byte 8 56) insn)))
-        (declare (type u8 op))
-        (when (or (= op #x4F) (= op #x50))
-          (let* ((ra (ldb (byte 8 16) insn))
-                 (fs (aref *fp-fn-map* ra)))
-            (declare (type u8 ra fs))
-            (when (< fs +fp-fmax+)
-              (fp-emit-ctx-store ra (fp-frame-hreg fs) (fp-home-w ra))))))
-      (dotimes (e *rec-aot-extra-n*)
-        (let ((g (aref *rec-aot-extra-gpr* e))
-              (r (aref *rec-aot-extra-reg* e))
-              (idx (aref *rec-aot-extra-idx* e)))
-          (declare (type u16 g) (type u8 r idx))
-          (when (and (< g 256) (/= r +no-reg+))
-            (rec-store-gpr g r)
-            (setf (aref *rec-alias* g) +no-reg+)
-            (setq *rec-alias-scratch* (logand *rec-alias-scratch* (lognot (ash 1 idx)))
-                  *rec-tfree* (logior *rec-tfree* (ash 1 idx))))))
-      (setq *rec-aot-extra-suspended* 1))
+    ;; Suspend only the extra GPR alias slots needed when INSN's scratch demand exceeds free scratch
+    (when (> *rec-aot-extra-n* 0)
+      (let* ((free (if (> +rec-nscratch+ *rec-aot-extra-n*) (- +rec-nscratch+ *rec-aot-extra-n*) 0))
+             (need (fp-insn-scratch-need insn own free)))
+        (declare (type u8 free need))
+        (when (> need free)
+          (let ((from (if (>= need +rec-nscratch+) 0
+                          (min *rec-aot-extra-n* (- +rec-nscratch+ need)))))
+            (declare (type u8 from))
+            (when (< from *rec-aot-extra-n*)
+              (unless own (rec-aot-fp-flush-local))
+              ;; Also flush Frame-FP operand if ftoi/ftou reads a Frame-FP register!
+              (let ((op (ldb (byte 8 56) insn)))
+                (declare (type u8 op))
+                (when (or (= op #x4F) (= op #x50))
+                  (let* ((ra (ldb (byte 8 16) insn))
+                         (fs (aref *fp-fn-map* ra)))
+                    (declare (type u8 ra fs))
+                    (when (< fs +fp-fmax+)
+                      (fp-emit-ctx-store ra (fp-frame-hreg fs) (fp-home-w ra))))))
+              (loop for e from from below *rec-aot-extra-n* do
+                (let ((g (aref *rec-aot-extra-gpr* e))
+                      (r (aref *rec-aot-extra-reg* e))
+                      (idx (aref *rec-aot-extra-idx* e)))
+                  (declare (type u16 g) (type u8 r idx))
+                  (when (and (< g 256) (/= r +no-reg+))
+                    (rec-store-gpr g r)
+                    (setf (aref *rec-alias* g) +no-reg+)
+                    (setq *rec-alias-scratch* (logand *rec-alias-scratch* (lognot (ash 1 idx)))
+                          *rec-tfree* (logior *rec-tfree* (ash 1 idx))))))
+              (setq *rec-aot-extra-suspended* 1 *fp-extra-susp-from* from))))))
     ;; If ftoi/ftou runs without extra aliases suspended, still ensure Frame-FP source is flushed to ctx!
     (when (and (not own) (= *rec-aot-extra-suspended* 0))
       (let ((op (ldb (byte 8 56) insn)))
@@ -875,7 +908,7 @@
                            (logbitp (logand g 63) (aref *aot-lv-bits* (ash g -6))))
                   (fp-emit-ctx-load (fp-frame-hreg (wrap 8 s)) g (fp-home-w (wrap 8 g))))))))))
   (when (= *rec-aot-extra-suspended* 1)
-    (dotimes (e *rec-aot-extra-n*)
+    (loop for e from *fp-extra-susp-from* below *rec-aot-extra-n* do
       (let ((g (aref *rec-aot-extra-gpr* e))
             (r (aref *rec-aot-extra-reg* e))
             (idx (aref *rec-aot-extra-idx* e)))
@@ -884,7 +917,7 @@
           (setf (aref *rec-alias* g) r)
           (setq *rec-alias-scratch* (logior *rec-alias-scratch* (ash 1 idx)))
           (rec-load-gpr r g))))
-    (setq *rec-aot-extra-suspended* 0))
+    (setq *rec-aot-extra-suspended* 0 *fp-extra-susp-from* 0))
   ;; Maintain per-block known 32-bit sign-extended constant state for x86-64 immediate folding
   ;; (skip instructions emptied by aotopt — they emitted nothing and must not set or kill constants)
   (when (and (= *rec-aot-frame* 1) (aot-host-is :x86-64) (not (aot-emptied-p *rec-insn-pc*)))

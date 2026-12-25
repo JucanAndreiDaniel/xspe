@@ -301,6 +301,8 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     xcc_program(statics statics.c)
     # what cbcaot's aotopt (src/rec/aot.lisp) changes in a block, each answer the C compiler's
     xcc_program(aotopt aotopt.c)
+    # per-function extra GPR alias expansion and partial scratch suspension (src/rec/aot.lisp, fpreg.lisp, #964)
+    xcc_program(aotecap aotecap.c)
     # calls lowered in place (lower.c, "inlining"), each answer a call's; the listing without the call
     xcc_program(inline inline.c)
     add_test(NAME xcc_inline_listing
@@ -612,6 +614,10 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                 COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot> ${cc_regs_extra}
                     -DLIBC=${PROJECT_SOURCE_DIR}/tools/xcc/libc -DSRC=${cc_t}/native_regs.c
                     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_native_regs -P ${cc_t}/native_regs.cmake)
+            add_test(NAME xcc_aotecap_regs
+                COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot> ${cc_regs_extra}
+                    -DLIBC=${PROJECT_SOURCE_DIR}/tools/xcc/libc -DDRIVER=${cc_t}/driver.c -DSRC=${cc_t}/aotecap.c
+                    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_aotecap_regs -P ${cc_t}/aotecap.cmake)
         endif()
         add_test(NAME xcc_opt
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCC=${CMAKE_C_COMPILER}
