@@ -79,8 +79,8 @@
   (rec-emit-stack-access 21 1 16 9 6)
   (rec-emit-stack-access 21 0 32 9 -4)
   (a64emit-check p '(#xb9400689 #x7100013f #xd2800290 #xd2800191 #x1a911209 #x11001129
-                     #xd2801ff1 #x0a110129 #xb9400a8a #xf9400290 #xd281fff1 #x0a110210
-                     #x8b304295 #xd10042b5 #x910022b5 #x79400ea9 #x92800070 #xb8306aa9)))
+                     #x12001d29 #xb9400a8a #xf9400290 #x12002e10 #x8b304295 #xd10042b5
+                     #x910022b5 #x79400ea9 #x92800070 #xb8306aa9)))
 
 ;; RAM-map guards, code-watch line checks, byte-swapped RAM reads/writes, and indexed window accesses.
 (let ((p *rec-pos*))
@@ -100,14 +100,13 @@
     (rec-emit-window-access 1 16 9 10 16 1)
     (rec-emit-window-access 0 32 9 10 16 1)
     (dolist (g (list g1 g2 g3 g4 g5 g6 g7 g8)) (rec-patch-rel32 g)))
-  (a64emit-check p '(#x93407d2a #xeb0a013f #x54000581 #xd29ffff1 #xf2a3fff1 #x0a11012a
-                     #x5104014a #x7108015f #x540004c2 #x5104012a #x7108015f #x54000463
-                     #x7100413f #x54000423 #x7100413f #x540003e8 #xd2800071 #x6a11013f
-                     #x54000381 #x2a0a03eb #x53087d6b #xd282468c #x386b4990 #x350002f0
-                     #xcb1402ab #xd100116b #xd348fd6b #xd282468c #x386b6990 #x35000230
-                     #xd29ffff1 #xf2a003f1 #x0a11012a #x786a4a69 #x5ac00529 #xb86a4a69
-                     #x5ac00929 #xf86a4a69 #xdac00d29 #xb82a4a69 #x11004150 #x5ac00531
-                     #x78304a71 #x11004150 #xb8704a69 #x5ac00929)))
+  (a64emit-check p '(#x93407d2a #xeb0a013f #x540004e1 #x1200712a #x5104014a #x7108015f
+                     #x54000462 #x5104012a #x7108015f #x54000403 #x7100413f #x540003c3
+                     #x7100413f #x54000388 #x7200053f #x54000341 #x2a0a03eb #x53087d6b
+                     #xd282468c #x386b4990 #x350002b0 #xcb1402ab #xd100116b #xd348fd6b
+                     #xd282468c #x386b6990 #x350001f0 #x1200512a #x786a4a69 #x5ac00529
+                     #xb86a4a69 #x5ac00929 #xf86a4a69 #xdac00d29 #xb82a4a69 #x11004150
+                     #x5ac00531 #x78304a71 #x11004150 #xb8704a69 #x5ac00929)))
 
 ;; Link-guard accumulator primitives and inline bulk-mem fill/copy loops.
 (let ((p *rec-pos*))
@@ -121,11 +120,10 @@
       (rec-patch-rel32 ov)
       (rec-patch-rel32 g)))
   (a64emit-check p '(#xf940128a #xf940168b #xca0b014a #x3940c28b #xaa0b014a #xb940368b
-                     #xd2a00031 #x0a11016b #xaa0b014a #xf940768b #xd2b00011 #x4b11016b
-                     #xd2800071 #xf2bffc11 #x0a11016b #xaa0b014a #xb500022a #x8b2a426a
-                     #xd280080d #xd2800b4e #x3800154e #xf10005ad #x54ffffc1 #x4b0b014c
-                     #x7100819f #x54000103 #x8b2b426b #x8b2a426a #xd280040d #x3840156e
-                     #x3800154e #xf10005ad #x54ffffa1)))
+                     #x1210016b #xaa0b014a #xf940768b #x5201016b #x120b316b #xaa0b014a
+                     #xb500022a #x8b2a426a #xd280080d #xd2800b4e #x3800154e #xf10005ad
+                     #x54ffffc1 #x4b0b014c #x7100819f #x54000103 #x8b2b426b #x8b2a426a
+                     #xd280040d #x3840156e #x3800154e #xf10005ad #x54ffffa1)))
 
 (let ((p *rec-pos*))
   (rec-mov 4 4)
@@ -569,3 +567,218 @@
   (setq *rec-gpr-base* old-base *rec-gpr-stride* old-stride *rec-gpr-bytes* old-bytes
         *rec-host-features* old-feats)
   (format t "el0 aot atomics (no :lse): ~D op/width cases emit ARMv8.0 LL/SC + DMB ISH~%" checked))
+
+;; A64 L1 direct-mapped IBTC probe stub: cold fill, warm hit (tags zeroed), unaligned-PC guard,
+;; short-budget rejection, invalidated slot miss, and X9/X15/ctx preservation.
+(let* ((a64 (isa.a64:make-a64))
+       (ctx (rec-reg :context))
+       (shift 2) (bits 4) (n (ash 1 bits))
+       (stub-at #x100000) (ctx-base #x120000) (rec #x130000) (sp-base #x140000) (ret-pc #x180000)
+       (tags #x200000) (entries #x201000) (lens #x202000) (hooks #x203000)
+       (ibtc #x210000) (base #x4000000) (probed 0))
+  (setq *rec-pc-bytes* 8 *rec-pc-at* 512)
+  (host-wmem-reserve 39)
+  (labels ((poke (a bits v)
+             (with-isa (isa.a64::a64)
+               (ecase bits (8 (set-mem 8 a v)) (32 (set-mem 32 a v)) (64 (set-mem 64 a v)))))
+           (peek (a bits)
+             (with-isa (isa.a64::a64)
+               (ecase bits (8 (mem 8 a)) (32 (mem 32 a)) (64 (mem 64 a)))))
+           (load-code (at) (dotimes (i *rec-pos*) (poke (+ at i) 8 (aref *rec-code* i))))
+           (probe-home (k) (ldb (byte bits (- 64 bits)) (wrap 64 (* (ash k (- shift)) #x9E3779B97F4A7C15))))
+           (key-at (h from) (loop for k from from by 4 when (= (probe-home k) h) return k))
+           (fill-slot (s k len hook entry)
+             (poke (+ tags (* 8 s)) 64 (+ k 1))
+             (poke (+ lens s) 8 len) (poke (+ hooks s) 8 hook) (poke (+ entries (* 4 s)) 32 entry))
+           (run-ibtc (key left)
+             (poke (+ ctx-base 512) 64 key)
+             (poke (+ rec 4) 32 left)
+             (setf (aref (isa.a64:a64-x a64) ctx) ctx-base (aref (isa.a64:a64-x a64) 15) rec
+                   (aref (isa.a64:a64-x a64) 9) #x5A5A (aref (isa.a64:a64-x a64) 10) #xDEAD
+                   (aref (isa.a64:a64-x a64) 30) ret-pc (aref (isa.a64:a64-x a64) 31) sp-base
+                   (isa.a64:a64-pc a64) stub-at)
+             (isa.a64:a64-run a64 ret-pc 10000)
+             (unless (and (= (isa.a64:a64-pc a64) ret-pc) (= (isa.a64:a64-exc a64) 0)
+                          (= (aref (isa.a64:a64-x a64) 9) #x5A5A) (= (aref (isa.a64:a64-x a64) 15) rec)
+                          (= (aref (isa.a64:a64-x a64) ctx) ctx-base))
+               (error "A64 IBTC probe stub failed return/clobber check"))
+             (aref (isa.a64:a64-x a64) 10)))
+    (dotimes (s n) (poke (+ tags (* 8 s)) 64 0))
+    (dotimes (i 2048) (poke (+ ibtc (* 8 i)) 64 0))
+    (poke (+ rec 36) 32 0)
+    (let* ((k1 (key-at 5 #x80001000))
+           (idx (logand (ash k1 (- shift)) 2047)))
+      (fill-slot 5 k1 6 0 #x120)
+      (rec-probe-stub-write-at tags entries lens hooks base shift bits ibtc)
+      (load-code stub-at)
+      ;; Cold miss in IBTC -> hash hit populates IBTC slot
+      (unless (= (run-ibtc k1 10) (+ base #x120))
+        (error "A64 IBTC cold lookup failed"))
+      (incf probed)
+      (let ((packed (peek (+ ibtc (* 8 idx)) 64))
+            (want (logior (ash (ash k1 (- (+ shift 11))) 36) (ash #x120 7) 6)))
+        (unless (= packed want)
+          (error "A64 IBTC fill mismatch: got ~16,'0X want ~16,'0X" packed want)))
+      ;; Unaligned PC (k1 + 2) must NOT alias k1 in IBTC
+      (unless (= (run-ibtc (+ k1 2) 10) 0)
+        (error "A64 IBTC unaligned PC aliased k1"))
+      ;; Short budget (left = 5 < len = 6) must reject IBTC hit
+      (unless (= (run-ibtc k1 5) 0)
+        (error "A64 IBTC short budget did not reject"))
+      ;; Zero hash tag to prove warm hit comes straight from IBTC without touching *rec-tag*
+      (poke (+ tags (* 8 5)) 64 0)
+      (unless (= (run-ibtc k1 10) (+ base #x120))
+        (error "A64 IBTC warm hit failed"))
+      (incf probed)
+      ;; Zero IBTC slot (as rec-drop does) -> now misses cleanly
+      (poke (+ ibtc (* 8 idx)) 64 0)
+      (unless (= (run-ibtc k1 10) 0)
+        (error "A64 IBTC invalidated slot did not miss"))
+      ;; Edge 1: want_tag == 0 on an empty slot (pc = #x100) must miss (len = 0 -> (len-1) >= left)
+      (unless (= (run-ibtc #x100 10) 0)
+        (error "A64 IBTC empty slot with want_tag=0 did not miss"))
+      ;; Edge 2: want_tag > #x0FFFFFFF -> hash hit returns entry, must NOT fill IBTC with truncated tag
+      (let* ((k-hi (key-at 1 (ash #x10000000 (+ shift 11))))
+             (idx-hi (logand (ash k-hi (- shift)) 2047)))
+        (fill-slot 1 k-hi 4 0 #x240)
+        (unless (= (run-ibtc k-hi 10) (+ base #x240))
+          (error "A64 IBTC want_tag > 28-bit hash lookup failed"))
+        (incf probed)
+        (unless (= (peek (+ ibtc (* 8 idx-hi)) 64) 0)
+          (error "A64 IBTC filled slot for want_tag > 28-bit")))
+      ;; Edge 3: entry > #x1FFFFFFF -> hash hit returns entry, must NOT fill IBTC with truncated entry
+      (let* ((k-ent (key-at 2 #x80004000))
+             (idx-ent (logand (ash k-ent (- shift)) 2047)))
+        (fill-slot 2 k-ent 4 0 #x20000100)
+        (unless (= (run-ibtc k-ent 10) (+ base #x20000100))
+          (error "A64 IBTC entry > 29-bit hash lookup failed"))
+        (incf probed)
+        (unless (= (peek (+ ibtc (* 8 idx-ent)) 64) 0)
+          (error "A64 IBTC filled slot for entry > 29-bit")))
+      (unless (= (peek (+ rec 36) 32) probed)
+        (error "A64 IBTC probed counter mismatch: got ~D want ~D" (peek (+ rec 36) 32) probed))))
+  (format t "a64 ibtc-probe: cold-fill + warm-hit + unaligned-guard + short-budget + drop bit-exact~%"))
+
+;; A64 :fallback-chain t accounting: rec-emit-fallback credits chain->native with *rec-native-before*
+;; on early exit (step /= 0), preserves callee-saved regs/SP/LR, and continues cleanly when step == 0.
+(let* ((a64 (isa.a64:make-a64))
+       (blk-at #x100000) (step-at #x110000) (ctx-base #x120000) (mem-base #x124000)
+       (chain-base #x130000) (sp-base #x140000) (ret-pc #x180000) (entry-fb 0))
+  (labels ((poke (a bits v)
+             (with-isa (isa.a64::a64)
+               (ecase bits (8 (set-mem 8 a v)) (32 (set-mem 32 a v)) (64 (set-mem 64 a v)))))
+           (peek (a bits)
+             (with-isa (isa.a64::a64)
+               (ecase bits (8 (mem 8 a)) (32 (mem 32 a)) (64 (mem 64 a)))))
+           (load-code (at) (dotimes (i *rec-pos*) (poke (+ at i) 8 (aref *rec-code* i))))
+           (run-fb (ret-flag init-total init-native)
+             (poke ctx-base 64 0)
+             (poke (+ ctx-base 24) 32 0)
+             (poke (+ ctx-base 28) 32 0)
+             (poke (+ ctx-base 32) 32 ret-flag)
+             (poke chain-base 32 init-total)
+             (poke (+ chain-base 4) 32 100)
+             (poke (+ chain-base 16) 32 init-native)
+             (setf (aref (isa.a64:a64-x a64) 0) ctx-base
+                   (aref (isa.a64:a64-x a64) 1) mem-base
+                   (aref (isa.a64:a64-x a64) 2) chain-base
+                   (aref (isa.a64:a64-x a64) 30) ret-pc
+                   (aref (isa.a64:a64-x a64) 31) sp-base
+                   (isa.a64:a64-pc a64) entry-fb)
+             (loop for r from 19 to 29 do (setf (aref (isa.a64:a64-x a64) r) (+ #xEE00 r)))
+             (isa.a64:a64-run a64 ret-pc 10000)
+             (unless (and (= (isa.a64:a64-pc a64) ret-pc) (= (isa.a64:a64-exc a64) 0)
+                          (= (aref (isa.a64:a64-x a64) 31) sp-base))
+               (error "A64 fallback-chain run failed: pc=~X exc=~D" (isa.a64:a64-pc a64) (isa.a64:a64-exc a64)))
+             (loop for r from 19 to 29 do
+               (unless (= (aref (isa.a64:a64-x a64) r) (+ #xEE00 r))
+                 (error "A64 fallback-chain clobbered X~D" r)))
+             (list (aref (isa.a64:a64-x a64) 0) (peek ctx-base 64) (peek (+ ctx-base 24) 32)
+                   (peek (+ ctx-base 28) 32) (peek (+ chain-base 16) 32))))
+    ;; Step callee: stores w1 (insn) at [x0+24], w2 (pos) at [x0+28], returns [x0+32]
+    (setq *rec-pos* 0)
+    (rec-a64 (a64w str-32-uimm :rt 1 :rn 0 :imm12 6))
+    (rec-a64 (a64w str-32-uimm :rt 2 :rn 0 :imm12 7))
+    (rec-a64 (a64w ldr-32-uimm :rt 0 :rn 0 :imm12 8))
+    (rec-a64 (a64w ret :rn 30))
+    (load-code step-at)
+    ;; Chained block with *rec-step-pos* = 1 and *rec-native-before* = 3
+    (setq *rec-pc-bytes* 4 *rec-pc-at* 512 *rec-npc-at* 516 *rec-gpr-base* 0 *rec-gpr-stride* 8 *rec-gpr-bytes* 8
+          *rec-chain* 1 *rec-aot* 0 *rec-aot-internal* 0 *rec-step-pos* 1 *rec-no-sync* 1 *rec-nalias* 0
+          *rec-native-before* 3)
+    (dotimes (g *rec-gprs-held*) (setf (aref *rec-alias* g) +no-reg+))
+    (let ((e (rec-emit-prologue)))
+      (rec-emit-fallback #x8000100C 4 #x8C430010 step-at)
+      ;; Reached only when step returned 0 (continue)
+      (rec-mov-imm 10 77)
+      (rec-a64-ctx 8 0 10 0)
+      (rec-exit-with 6)
+      (load-code blk-at)
+      (setq entry-fb (+ blk-at e)))
+    ;; Case 1: step returns 0 (continue) -> insn & pos=14 recorded, ctx[0]=77, ret=16, native stays 5
+    (unless (equal (run-fb 0 10 5) (list 16 77 #x8C430010 14 5))
+      (error "A64 fallback-chain continue=0 mismatch: got ~S" (run-fb 0 10 5)))
+    ;; Case 2: step returns 1 (early exit) -> ctx[0]=0, ret=15 (10+4+1), native=8 (5 + *rec-native-before* 3)
+    (unless (equal (run-fb 1 10 5) (list 15 0 #x8C430010 14 8))
+      (error "A64 fallback-chain early-exit=1 mismatch: got ~S" (run-fb 1 10 5))))
+  (format t "a64 fallback-chain: step-pos + continue + early-exit chain->native bit-exact~%"))
+
+;; A64 compact logical/shifted-immediate guards: AND-imm, TST-imm, EOR #x80000000, SUB/CMP LSL #12
+(let* ((a64 (isa.a64:make-a64))
+       (code-at #x100000) (ret-pc #x180000) (src #xFEDCBA9876543210))
+  (labels ((run-snippet (in-regs)
+             (rec-a64 (a64w ret :rn 30))
+             (dotimes (i *rec-pos*)
+               (with-isa (isa.a64::a64) (set-mem 8 (+ code-at i) (aref *rec-code* i))))
+             (dolist (p in-regs) (setf (aref (isa.a64:a64-x a64) (car p)) (cdr p)))
+             (setf (aref (isa.a64:a64-x a64) 30) ret-pc (isa.a64:a64-pc a64) code-at)
+             (isa.a64:a64-run a64 ret-pc 10000)
+             (unless (and (= (isa.a64:a64-pc a64) ret-pc) (= (isa.a64:a64-exc a64) 0))
+               (error "A64 compact-guards snippet trap: exc=~D" (isa.a64:a64-exc a64)))))
+    (dolist (tc '((#x00000000 4) (#xFFFFFFFF 4) (#x001FFFFF 4) (#xFFFF0000 4)
+                  (#xDFFFFFFF 4) (#x80000001 4) (#x0F0F0F0F 12)))
+      (let ((mask (first tc)) (max-b (second tc)))
+        (setq *rec-pos* 0)
+        (rec-emit-mask-u32 8 7 mask)
+        (when (> *rec-pos* max-b)
+          (error "a64 mask-u32 #x~8,'0X emitted ~D bytes (> ~D)" mask *rec-pos* max-b))
+        (run-snippet `((7 . ,src)))
+        (let ((got (aref (isa.a64:a64-x a64) 8)) (want (logand src mask)))
+          (unless (= got want)
+            (error "a64 mask-u32 #x~8,'0X mismatch: got ~16,'0X want ~16,'0X" mask got want)))))
+    ;; N64 (:range #xDFFFFFFF #x80000000 #x800000): AND-imm (4 B) + EOR-imm (4 B) + CMP LSL#12/B.HS (8 B) = 16 B (was 32 B)
+    (setq *rec-pos* 0)
+    (let ((miss (rec-emit-range-guard 8 7 #xDFFFFFFF #x80000000 #x800000 0)))
+      (unless (= *rec-pos* 16)
+        (error "a64 N64 range-guard expected 16 bytes, got ~D" *rec-pos*))
+      (rec-mov-imm 9 1)
+      (let ((done (rec-emit-skip)))
+        (rec-patch-rel32 miss)
+        (rec-mov-imm 9 0)
+        (rec-patch-rel32 done)))
+    (run-snippet '((7 . #xFFFFFFFFA0123450)))
+    (unless (and (= (aref (isa.a64:a64-x a64) 9) 1) (= (aref (isa.a64:a64-x a64) 8) #x123450))
+      (error "a64 N64 range-guard hit mismatch"))
+    (run-snippet '((7 . #xFFFFFFFFA4000000)))
+    (unless (= (aref (isa.a64:a64-x a64) 9) 0)
+      (error "a64 N64 range-guard miss mismatch"))
+    ;; TST-imm for #x1F800000 (8 B vs 16 B) and #x3 (8 B vs 12 B)
+    (dolist (tc '((#x1F800000 8 #x80010000 #x1F800010) (#x00000003 8 #x80010004 #x80010006)
+                  (#xFFFFFFFF 4 #x00000000 #x00000001)))
+      (let ((mask (first tc)) (want-b (second tc)) (ok-v (third tc)) (nz-v (fourth tc)))
+        (setq *rec-pos* 0)
+        (let ((nz (rec-emit-test-u32-nz 7 mask)))
+          (unless (= *rec-pos* want-b)
+            (error "a64 test-u32-nz #x~8,'0X expected ~D bytes, got ~D" mask want-b *rec-pos*))
+          (rec-mov-imm 9 0)
+          (let ((done (rec-emit-skip)))
+            (rec-patch-rel32 nz)
+            (rec-mov-imm 9 1)
+            (rec-patch-rel32 done)))
+        (run-snippet `((7 . ,ok-v)))
+        (unless (= (aref (isa.a64:a64-x a64) 9) 0)
+          (error "a64 test-u32-nz #x~8,'0X zero case mismatch" mask))
+        (run-snippet `((7 . ,nz-v)))
+        (unless (= (aref (isa.a64:a64-x a64) 9) 1)
+          (error "a64 test-u32-nz #x~8,'0X nonzero case mismatch" mask)))))
+  (format t "a64 compact-guards: logimm32 mask (7/7) + N64 range-guard (16 B) + TST-imm ok~%"))

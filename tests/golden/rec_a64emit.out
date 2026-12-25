@@ -124,4 +124,7 @@ D63F0200
 B5FFFF6A
 table probe stub in isa.a64: 9 cases, 5 probed, 0 differ from the table's rule
 el0 aot atomics (no :lse): 48 op/width cases emit ARMv8.0 LL/SC + DMB ISH
+a64 ibtc-probe: cold-fill + warm-hit + unaligned-guard + short-budget + drop bit-exact
+a64 fallback-chain: step-pos + continue + early-exit chain->native bit-exact
+a64 compact-guards: logimm32 mask (7/7) + N64 range-guard (16 B) + TST-imm ok
 [exit 0]
