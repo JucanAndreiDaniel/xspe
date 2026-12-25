@@ -34,7 +34,15 @@ set(XSPE_MIPS_BUS ON)
 # USB host controller (src/dev/usb/ohci, on the baseline device src/dev/dev)
 set(XSPE_MACHINE_BASE dev/timer/rcnt dev/audio/spu dev/audio/spu2 dev/dev dev/usb/ohci)
 # the binary only: the picture shown through the presenter, the entry
-set(XSPE_MACHINE_GPUS vk mtl)
+# sw allows CPU-rendered GS pictures on hosts without a GPU GS pair; rsx on LV2 (XSPE_GPU_HAS_RASTER OFF -> showgen.lisp)
+# shows CPU-rendered GS pictures directly through LV2 RSX scanout without loading swgrvraster
+set(XSPE_MACHINE_GPUS vk mtl sw rsx)
+# for a host that gives guest memory a window of addresses and puts RAM behind the parts the machine uses alone
+# (cmake/lv2plat.cmake): 1 GiB window; 0xOFFSET+MIB each: 32 MiB EE RAM, 1 MiB VU0/VU1 memories, 4 MiB IOP RAM +
+# IOP scratchpad (1C200000h) + EE scratchpad (1C300000h in a <2 GiB window), 16 MiB staging (20000000h: ELF + pic-buf)
+set(XSPE_MACHINE_MEM_WINDOW 1073741824)
+set(XSPE_MACHINE_MEM_PARTS 0x00000000+32 0x11000000+1 0x1C000000+4 0x20000000+16)
+set(XSPE_MACHINE_PICTURE_PIXELS 524288)
 if(XSPE_GPU_HAS_RASTER)
     # the GS on the graphics chip: its programs of the nodes that the kit's build writes, then the queue
     set(XSPE_MACHINE_PIXELS gs:gs-row gs:gs-pixel)

@@ -88,7 +88,9 @@
 (defvar *ee* (make-mips) "the EE's R5900 core")
 
 (defconstant +ram-size+ #x2000000)
-(defconstant +spr-flat+ #x70000000)
+;; EE 16 KiB scratchpad in flat guest memory: at its virtual address 70000000h in a 4 GiB window,
+;; or at 1C300000h (after IOP RAM and IOP scratchpad) when the host's window is smaller (LV2: 1 GiB)
+(defconstant +spr-flat+ (if (< (build-value :mem-size #x100000000) #x80000000) #x1C300000 #x70000000))
 (defconstant +iop-flat+ #x1C000000)
 (defconstant +iop-size+ #x200000)
 (defconstant +vu0-micro+ #x11000000)

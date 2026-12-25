@@ -62,14 +62,16 @@
 ;;; held in guest memory at that same address (mem.lisp, +SPR-FLAT+): a load
 ;;; there reads it natively too (the window step). The read is zero-extended,
 ;;; as the value's plans take it (:reg +LOADED-REG+).
-(define-rec-ram-read-of ee :align (:window #x70000000 #x4000) (:clear #xD0000000) (:mask #x1FFFFFF))
-;; A store is written natively where a load is read (mips.lisp, DEFINE-REC-RAM-WRITE): the EE's bus writes RAM
-;; and the scratchpad as guest memory, nothing else but RAM's code lines (mem.lisp, EE-BUS-WRITE, CODE-WRITE).
-;; No block runs from the scratchpad (REC-PHYS: RAM only), so a store there changes no code; a store to RAM
-;; tests the line it writes (the code step: a line a block holds code of goes the interpreter's way, which drops
-;; the blocks). Any other address is the interpreter's, inside the block.
-(define-rec-lines-at :sys.ps2)
-(define-rec-ram-write-of ee :align (:window #x70000000 #x4000) (:clear #xD0000000) (:mask #x1FFFFFF) (:code :sys.ps2))
+;; The native scratchpad window requires a >=2 GiB flat guest memory window (where +SPR-FLAT+ is 70000000h);
+;; on a smaller window (e.g. LV2's 1 GiB window, where +SPR-FLAT+ is 1C300000h), scratchpad accesses go through
+;; the EE bus map cleanly instead.
+(defmacro define-ps2-ee-ram ()
+  (let ((spr (when (>= (build-value :mem-size #x100000000) #x80000000) '((:window #x70000000 #x4000)))))
+    `(progn
+       (define-rec-ram-read-of ee :align ,@spr (:clear #xD0000000) (:mask #x1FFFFFF))
+       (define-rec-lines-at :sys.ps2)
+       (define-rec-ram-write-of ee :align ,@spr (:clear #xD0000000) (:mask #x1FFFFFF) (:code :sys.ps2)))))
+(define-ps2-ee-ram)
 
 ;;; ---- the machine ---------------------------------------------------------------------------------------
 

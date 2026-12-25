@@ -45,6 +45,8 @@ double fma(double x, double y, double z);
 float fmaf(float x, float y, float z);
 double log2(double x);
 float log2f(float x);
+double exp(double x);
+float expf(float x);
 double exp2(double x);
 float exp2f(float x);
 float powf(float x, float y);
