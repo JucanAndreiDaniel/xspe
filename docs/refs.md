@@ -147,6 +147,7 @@
 * [Where state goes (tools/state)](#where-state-goes-toolsstate)
 * [GNU Hurd (src/os/hurd, src/os/mach)](#gnu-hurd-srcoshurd-srcosmach)
 * [MS-DOS (src/os/dos)](#ms-dos-srcosdos)
+* [Shared hardware peripherals (src/dev)](#shared-hardware-peripherals-srcdev)
 
 xspe cites its sources. **Rule:** every fact, algorithm or table taken
 from somewhere else is cited here, and the code or document that uses it
@@ -10513,3 +10514,75 @@ code is never translated or copied. Cite the file and the commit.
   `INC/{SYSCALL,ERROR,PDB,ARENA,EXE,CPMFCB,SF,VERSIONA}.INC` (numbers and layouts) and `DOS/{ALLOC,EXEC,PROC,ABORT,
   FCB,HANDLE,CPMIO,STRIN,GETSET,MS_TABLE}.ASM` (behaviour, written again in Lisp; no file is copied). The names of
   `src/os/dos/svc.lisp` are SYSCALL.INC's. No file of the release and no DOS binary is in the tree.
+
+## Shared hardware peripherals (src/dev)
+
+- **[RVPLIC]** RISC-V International. *RISC-V Platform-Level Interrupt Controller Specification*, Version 1.0.0, 2023.
+  https://github.com/riscv/riscv-plic-spec. Used for `src/dev/irq/plic/`.
+- **[SIFIVE-CLINT]** SiFive Inc. *SiFive E31 / U54 Core Complex Manual* (Core-Local Interruptor).
+  Used for `src/dev/irq/clint/`.
+- **[RVACLINT]** RISC-V International. *RISC-V Advanced Core Local Interruptor Specification*, Version 1.0, 2021.
+  https://github.com/riscv/riscv-aclint. Used for `src/dev/irq/clint/`.
+- **[RVAIA]** RISC-V International. *The RISC-V Advanced Interrupt Architecture*, Version 1.0, 2023.
+  https://github.com/riscv/riscv-aia. Used for `src/dev/irq/aia/`.
+- **[OPENPIC]** AMD and Cyrix. *The Open Programmable Interrupt Controller (PIC) Register Interface Specification*,
+  Revision 1.2, October 1995. Used for `src/dev/irq/mpic/`.
+- **[MPIC]** Freescale Semiconductor / NXP. *MPC85xx / QorIQ Programmable Interrupt Controller (PIC) Reference Manual*.
+  Used for `src/dev/irq/mpic/`.
+- **[PL190]** Arm Ltd. *ARM PrimeCell Vectored Interrupt Controller (PL190) Technical Reference Manual*,
+  ARM DDI 0181E, 2004. Used for `src/dev/irq/pl190/`.
+- **[ARMV7M]** Arm Ltd. *ARMv7-M Architecture Reference Manual*, ARM DDI 0403E.e, 2021. Used for `src/dev/irq/nvic/`.
+- **[PL031]** Arm Ltd. *ARM PrimeCell Real Time Clock (PL031) Technical Reference Manual*, ARM DDI 0224B, 2005.
+  Used for `src/dev/timer/pl031/`.
+- **[SP804]** Arm Ltd. *ARM Dual-Timer Module (SP804) Technical Reference Manual*, ARM DDI 0271D, 2004.
+  Used for `src/dev/timer/sp804/`.
+- **[GOLDFISH-RTC]** Google / Android Open Source Project. *Goldfish Virtual Hardware Specification (RTC)* and Linux
+  `drivers/rtc/rtc-goldfish.c` (GPL-2.0-or-later, facts reference) *(unverified)*. Used for `src/dev/timer/goldfish/`.
+- **[INTEL-E1000]** Intel Corporation. *PCI/PCI-X Family of Gigabit Ethernet Controllers Software Developer's Manual*,
+  Rev. 4.0, 2009. Used for `src/dev/net/e1000/`.
+- **[RTL8139]** Realtek Semiconductor Corp. *RTL8139(A/B) Single-Chip-Multifunction 100/10Mbps Ethernet Controller
+  Datasheet*, Rev. 1.4. Used for `src/dev/net/rtl8139/`.
+- **[DP8390]** National Semiconductor. *DP8390D/NS32490D NIC Network Interface Controller Datasheet*, June 1995.
+  Used for `src/dev/net/ne2000/`.
+- **[AMD-PCNET]** Advanced Micro Devices. *Am79C970A PCnet-PCI II Single-Chip Full-Duplex Ethernet Controller for PCI
+  Local Bus Technical Manual*, Publication #19436, Rev. E, 2000. Used for `src/dev/net/pcnet/`.
+- **[AC97-23]** Intel Corporation. *Audio Codec '97 Revision 2.3 Specification*, April 2002.
+  Used for `src/dev/audio/ac97/`.
+- **[INTEL-ICH]** Intel Corporation. *Intel 82801AA (ICH), 82801AB (ICH0), and 82801BA (ICH2) I/O Controller Hub
+  Programmer's Reference Manual*. Used for `src/dev/audio/ac97/`.
+- **[INTEL-HDA]** Intel Corporation. *High Definition Audio Specification*, Revision 1.0a, June 2010.
+  Used for `src/dev/audio/hda/`.
+- **[ES1370]** Ensoniq Corp. *ES1370 / AudioPCI Hardware Specification* (cross-checked against Linux ALSA
+  `sound/pci/ens1370.c` GPL-2.0-or-later and QEMU `hw/audio/es1370.c` as facts-only reference) *(unverified)*.
+  Used for `src/dev/audio/es1370/`.
+- **[UHCI11]** Intel Corporation. *Universal Host Controller Interface (UHCI) Design Guide*, Revision 1.1, March 1996.
+  Used for `src/dev/usb/uhci/`.
+- **[APPLE-ADB]** Apple Computer, Inc. *Guide to the Macintosh Family Hardware*, 2nd ed., Addison-Wesley, 1990,
+  Chapter 8. Used for `src/dev/input/adb/`.
+- **[APPLE-HW01]** Apple Computer, Inc. *Technical Note HW01: ADB — The Untold Story*. Used for `src/dev/input/adb/`.
+- **[82077AA]** Intel Corporation. *82077AA CHMOS Single-Chip Floppy Disk Controller Datasheet*, order number 290166.
+  Used for `src/dev/storage/fdc/`.
+- **[SPC4]** T10. *SCSI Primary Commands - 4 (SPC-4)*. Used for `src/dev/storage/scsi/`.
+- **[SBC3]** T10. *SCSI Block Commands - 3 (SBC-3)*. Used for `src/dev/storage/scsi/`.
+- **[LSI895A]** LSI Logic Corporation. *SYM53C895A PCI-Ultra2 SCSI I/O Processor Technical Manual*.
+  Used for `src/dev/storage/scsi/`.
+- **[NCR53C9X]** NCR Corporation. *NCR 53C90A / 53C90B / 53C94 / 53C95 / 53C96 Advanced SCSI Controller Data Manual*.
+  Used for `src/dev/storage/scsi/`.
+- **[PL011]** Arm Ltd. *ARM PrimeCell UART (PL011) Technical Reference Manual*, ARM DDI 0183G.
+  Used for `src/dev/io/pl011/`.
+- **[PL061]** Arm Ltd. *ARM PrimeCell General Purpose Input/Output (PL061) Technical Reference Manual*, ARM DDI 0190B.
+  Used for `src/dev/io/pl061/`.
+- **[Z8530]** Zilog, Inc. *Z8530 / Z85C30 SCC / ESCC User's Manual*, UM0109. Used for `src/dev/io/z8530/`.
+- **[PIIX4]** Intel Corporation. *82371AB PCI-TO-ISA / IDE Xcelerator (PIIX4) Datasheet*, order number 290562.
+  Used for `src/dev/bus/smbus/`.
+- **[SMBUS20]** System Management Interface Forum. *System Management Bus (SMBus) Specification*, Version 2.0.
+  Used for `src/dev/bus/smbus/`.
+- **[PL110]** Arm Ltd. *ARM PrimeCell Color LCD Controller (PL110) Technical Reference Manual*, ARM DDI 0161E.
+  Used for `src/dev/video/pl110/`.
+- **[PL111]** Arm Ltd. *ARM PrimeCell Color LCD Controller (PL111) Technical Reference Manual*, ARM DDI 0293C.
+  Used for `src/dev/video/pl110/`.
+- **[TCGPTP]** Trusted Computing Group. *TCG PC Client Platform TPM Profile (PTP) Specification*, Family 2.0, Level 00,
+  Version 1.05 Revision 14. Used for `src/dev/misc/tpmtis/`.
+- **[QEMU-EDU]** QEMU. `docs/specs/edu.txt` *(unverified: facts only)*. Used for `src/dev/misc/edu/`.
+- **[SIFIVE-TEST]** SiFive / QEMU. *SiFive FE310 / `sifive,test0` Test Finisher MMIO specification*
+  *(unverified: facts only)*. Used for `src/dev/misc/sftest/`.
