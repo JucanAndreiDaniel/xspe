@@ -9,7 +9,7 @@
 
 ;;; ---- enumerations -------------------------------------------------------------------------------
 
-(defun head-name (n)
+(defun name-of-head (n)
   "the name node of a class or enum specifier, or 0"
   (declare (type (unsigned-byte 32) n))
   (let ((c (kid n 0)))
@@ -19,7 +19,7 @@
 (defun elaborated (n kind declares-only)
   "a class or enum name after its key, with no body: the entity of KIND that it names"
   (declare (type (unsigned-byte 32) n kind declares-only))
-  (let ((q (head-name n)))
+  (let ((q (name-of-head n)))
     (declare (type (unsigned-byte 32) q))
     (cond
       ((or (= q 0) (/= (nn n) 1) (/= (id-targs q) 0)) (fail +r-construct+ n) 0)
@@ -69,7 +69,7 @@
   (cond
     ((= (nk n) +n-elab+) (elaborated n +e-enum+ 0))
     (t
-     (let* ((q (head-name n))
+     (let* ((q (name-of-head n))
             (scoped (let ((k (tk (+ (t0 n) 1))))
                       (declare (type (unsigned-byte 32) k))
                       (if (or (= k +k-class+) (= k +k-struct+)) 1 0)))
@@ -180,7 +180,7 @@
 
 (defun define-class (n key instance-of cache)
   (declare (type (unsigned-byte 32) n key instance-of cache))
-  (let ((q (head-name n)) (sym 0) (e cache) (i 0))
+  (let ((q (name-of-head n)) (sym 0) (e cache) (i 0))
     (declare (type (unsigned-byte 32) q sym e i))
     (when (/= q 0)
       (when (or (> (nn q) 1) (and (/= (id-targs q) 0) (= instance-of 0))) (fail +r-nested-class+ q))
