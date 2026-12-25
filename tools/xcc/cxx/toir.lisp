@@ -554,7 +554,7 @@
            (xcc::ir-pass-args 8 all nil 0 nil 0)
            (when (/= dslot 0) (xcc::ir-pass-result-ptr (- dslot 1)))
            (if (/= pointer 0)
-               (xcc::ir-call-reg (lw-r 20))
+               (xcc::ir-call-reg (lw-r 20) 0)
                (xcc::ir-call-label lab))
            (when (and (= dslot 0) (not (void-p ty)))
              (xcc::ir-move (lw-r 0) 0)

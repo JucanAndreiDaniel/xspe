@@ -708,7 +708,7 @@
         (when (/= *rl-bad* 0) (return-from rl-call 0))
         (xcc::ir-pass-args 8 (- count k) nil 0 big res)
         (if (= pointer 1)
-            (xcc::ir-call-reg (xcc::rr 20))
+            (xcc::ir-call-reg (xcc::rr 20) 0)
             (xcc::ir-call-label lab))
         (cond
           ((= next 0) (xcc::ir-br *rl-panic*))
