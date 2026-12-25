@@ -13,6 +13,9 @@
   (defparameter *jid-host-specs*
     '((:x86-64
        :pkg :isa.x86
+       :form-fn "X86-FORM-NAMED"
+       :feature-var "*REC-X86-FEATURE-BITS*"
+       :feature-fn "REC-X86-FEATURE-BIT"
        :regs (:budget 0 :cnt 2 :lim 11 :save 11 :dst 8 :src 1 :val 0 :rem 2)
        :post-inc nil
        :byte (:load movzx.r32.r/m8 :store mov.r/m8.r8)
@@ -52,25 +55,33 @@
       (when (and entry (find-package (getf (cdr entry) :pkg)))
         (values hk (cdr entry)))))
 
-  (defun jid-tier-available-p (pkg-kw tier)
+  (defun jid-feature-var-bound-p (spec)
+    (let* ((vname (getf spec :feature-var))
+           (sym (and vname (find-symbol vname :rec))))
+      (or (null vname) (and sym (boundp sym)))))
+
+  (defun jid-tier-available-p (spec tier)
     (let ((checks (getf tier :check-forms)))
       (if (null checks)
           t
-          (let* ((pkg (find-package pkg-kw))
-                 (fn (and pkg (find-symbol "X86-FORM-NAMED" pkg))))
-            (and fn (boundp '*rec-x86-feature-bits*)
+          (let* ((pkg (find-package (getf spec :pkg)))
+                 (fname (getf spec :form-fn))
+                 (fn (and pkg fname (find-symbol fname pkg))))
+            (and fn (fboundp fn) (jid-feature-var-bound-p spec)
                  (every (lambda (name) (funcall fn (intern name pkg))) checks))))))
 
-  (defun jid-tier-mask (tier)
-    (let ((feats (getf tier :features)))
-      (if (and feats (boundp '*rec-x86-feature-bits*))
+  (defun jid-tier-mask (spec tier)
+    (let* ((feats (getf tier :features))
+           (fname (getf spec :feature-fn))
+           (fn (and feats fname (find-symbol fname :rec))))
+      (if (and fn (fboundp fn) (jid-feature-var-bound-p spec))
           (reduce #'logior feats
-                  :key (lambda (kw) (ash 1 (rec-x86-feature-bit kw)))
+                  :key (lambda (kw) (ash 1 (funcall fn kw)))
                   :initial-value 0)
           0)))
 
   (defun jid-active-tiers (spec)
-    (remove-if-not (lambda (tr) (jid-tier-available-p (getf spec :pkg) tr))
+    (remove-if-not (lambda (tr) (jid-tier-available-p spec tr))
                    (getf spec :tiers)))
 
   (defun jid-a64-insn (template regs)
@@ -289,7 +300,7 @@
                (r-val (getf regs :val))       (r-rem (getf regs :rem))
                (tiers (jid-active-tiers spec))
                (tier-conds (loop for tr in (butlast tiers)
-                                 for mask = (jid-tier-mask tr)
+                                 for mask = (jid-tier-mask spec tr)
                                  collect `((and (/= ,mask 0)
                                                 (= (logand *rec-host-features* ,mask) ,mask))
                                            ,(getf tr :id))))
