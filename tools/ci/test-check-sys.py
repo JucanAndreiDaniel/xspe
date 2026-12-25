@@ -383,6 +383,48 @@ def main():
             },
             '',
         ),
+        expect_case(
+            'machine with define-picture-show lacking present-video-mode rejected',
+            {
+                'src/sys/picno/machine.cmake': 'set(XSPE_GUESTS m6502)\n',
+                'src/sys/picno/show.lisp': '(define-picture-show picno-show (+ 160 (* 65536 144)) (x y) 0)\n',
+            },
+            'src/sys/picno/machine.cmake: machine shows a picture (or defines machine-size) without calling present:present-video-mode',
+        ),
+        expect_case(
+            'machine with machine-size lacking present-video-mode rejected',
+            {
+                'src/sys/sizeno/machine.cmake': 'set(XSPE_GUESTS a32)\n',
+                'src/sys/sizeno/main.lisp': '(defun machine-size () (+ 240 (* 65536 160)))\n',
+            },
+            'src/sys/sizeno/machine.cmake: machine shows a picture (or defines machine-size) without calling present:present-video-mode',
+        ),
+        expect_case(
+            'machine with picture and present-video-mode accepted',
+            {
+                'src/sys/picok/machine.cmake': 'set(XSPE_GUESTS m6502)\n',
+                'src/sys/picok/show.lisp': '(define-picture-show picok-show (+ 160 (* 65536 144)) (x y) 0)\n',
+                'src/sys/picok/main.lisp': '(defun machine-open () (present:present-video-mode 160 144 10 9) 0)\n',
+            },
+            '',
+        ),
+        expect_case(
+            'machine inheriting present-video-mode via XSPE_MACHINE_MAIN accepted',
+            {
+                'src/sys/base/runmain.lisp': '(defun machine-open () (present:present-video-mode 240 160 240 160) 0)\n',
+                'src/sys/child/machine.cmake': 'set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/../base/runmain.lisp)\n',
+                'src/sys/child/main.lisp': '(defun machine-size () (+ 240 (* 65536 160)))\n',
+            },
+            '',
+        ),
+        expect_case(
+            'headless machine without picture or machine-size accepted',
+            {
+                'src/sys/headless/machine.cmake': 'set(XSPE_GUESTS z80)\n',
+                'src/sys/headless/main.lisp': '(defun machine-boot () 0)\n',
+            },
+            '',
+        ),
     ]
     bad = [c for c in cases if c]
 

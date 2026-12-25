@@ -47,6 +47,7 @@
   (setq *fmt-verbose* (min *opt-log* 3) *dsp-hash* (if (= *opt-hashes* 1) 1 0)))
 
 (defun machine-size () (+ 960 (* 65536 544)))
+(defun machine-open () (present:present-video-mode 960 544 960 544) 0)
 (defun machine-title-id ()
   (and (= sys.vita::*game-title-from-sfo* 1)
        (title-bytes sys.vita::+game-title+ sys.vita::*game-title-len*)))

@@ -34,6 +34,8 @@
 (defun apply-options () (setq *fmt-verbose* (min *opt-log* 3)))
 
 (defun machine-size () (+ 640 (* 65536 480)))
+;; EEPROM XC_VIDEO = 0 (no widescreen flag, kernel/misc.lisp): 4:3
+(defun machine-open () (present:present-video-mode 640 480 4 3) 0)
 (defun machine-title-id () (title-hex *xbe-title-id* 8))
 (define-machine-counters :frames *vblanks* :insns *cpu-insns* :clock (floor (* *ticks* 1000000) +cpu-hz+)
                          :loaded ((apply-options) (mem-realias) (isa.i386:i386-cache-flush)))

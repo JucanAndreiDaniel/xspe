@@ -29,6 +29,7 @@
 
 ;;; ---- the run interface's hooks (src/run/machine.lisp) ----------------------------------------
 
+(defun machine-open () (present:present-video-mode 640 480 4 3) 0)
 (define-machine-counters :insns *cpu-insns* :loaded ((apply-options)))
 
 (defun machine-boot ()

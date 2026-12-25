@@ -36,7 +36,12 @@
   nil)
 
 (defun machine-size () (vv-size))
-(define-machine-counters :frames *frames* :insns *insns* :clock (vv-clock-usec) :loaded ((apply-options)))
+(defun machine-open ()
+  (setq sys.varvara::*vv-told-size* 0)
+  (sys.varvara::vv-video-mode)
+  0)
+(define-machine-counters :frames *frames* :insns *insns* :clock (vv-clock-usec)
+                         :loaded ((apply-options) (setq sys.varvara::*vv-told-size* 0)))
 (defun machine-peek (address) (declare (type u32 address)) (uxn-ram8 (logand address #xfffff)))
 
 (defun open-arg (i)

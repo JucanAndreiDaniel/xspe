@@ -18,6 +18,7 @@
 (defun apply-options () (setq *fmt-verbose* (min *opt-log* 3)))
 
 (defun machine-size () (+ 480 (* 65536 272)))
+(defun machine-open () (present:present-video-mode 480 272 480 272) 0)
 (defun machine-title-id ()
   (let ((img sys.psp::*img*) (len sys.psp::*img-len*))
     (declare (type u32 img len))

@@ -15,13 +15,20 @@
       (present:present-clear p g)))
   nil)
 
+(declaim (type u32 *w3d-told-w* *w3d-told-h*))
+(defparameter *w3d-told-w* 0)
+(defparameter *w3d-told-h* 0)
+
 (defun w3d-hook-show (gva width height format)
   "the picture of the render target at GVA shown; GVA 0 shows black -> 1 when a picture was shown, else 0"
   (declare (type u64 gva) (type u32 width height format))
   (let ((p present:*present*))
     (cond ((or (null p) (= (present:pr-open p) 0)) 0)
           ((= gva 0) (present:present-show-black) 0)
-          (t (let ((img (present:present-target p gva width height format)))
+          (t (when (and (> width 0) (> height 0) (or (/= width *w3d-told-w*) (/= height *w3d-told-h*)))
+               (setq *w3d-told-w* width *w3d-told-h* height)
+               (present:present-video-mode width height width height))
+             (let ((img (present:present-target p gva width height format)))
                (declare (type u32 img))
                (if (/= img 0)
                    (progn (present:present-frame-end p img) 1)

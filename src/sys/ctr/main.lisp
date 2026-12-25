@@ -53,8 +53,9 @@
 
 (defun apply-options () (setq *fmt-verbose* (min *opt-log* 3)))
 
-;; the top screen above the bottom one, as the console's two LCDs: 400x240 and 320x240
+;; the top screen above the bottom one, as the console's two LCDs: 400x240 and 320x240, square pixels
 (defun machine-size () (+ 400 (* 65536 480)))
+(defun machine-open () (present:present-video-mode 400 480 400 480) 0)
 (defun machine-title-id () (title-hex *title-id* 16))
 (define-machine-counters :frames *vblanks* :insns *cpu-insns* :clock (floor (* *ticks* 1000000) +cpu-hz+)
                          :loaded ((apply-options) (mem-realias) (rec-reset-if-any)))

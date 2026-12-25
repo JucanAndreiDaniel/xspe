@@ -70,10 +70,23 @@
 
 ;;; ---- the run interface's hooks (src/run/machine.lisp) --------------------------------------------
 
+(defun a2600-video-mode ()
+  "the console's output mode for the presenter: 160 colour clocks of 228, pixel aspect from the colour clock and the
+   Rec.601 square-pixel rate (as src/sys/nes/main.lisp): NTSC 315/88 MHz vs 135/22 MHz -> PAR 12:7 -> 160x228 is
+   160:133; PAL/SECAM 3546895 Hz vs 7375000 Hz -> PAR 1475000:709379 -> 160x264 is 20*1475000 : 33*709379"
+  (if (/= *region* +ntsc+)
+      (present:present-video-mode +win-w+ +win-h+ (* 20 1475000) (* 33 709379))
+      (present:present-video-mode +win-w+ 228 160 133))
+  nil)
+
 (defun machine-size ()
   (+ +win-w+ (* 65536 (win-height))))
 
-(define-machine-counters :frames *frames* :insns *insns* :clock (virtual-usec) :loaded ((apply-options)))
+(defun machine-open ()
+  (a2600-video-mode)
+  0)
+
+(define-machine-counters :frames *frames* :insns *insns* :clock (virtual-usec) :loaded ((apply-options) (a2600-video-mode)))
 (defun machine-peek (address) (declare (type u32 address)) (m6502-bus-peek8 (wrap 13 address)))
 
 (defun machine-boot ()

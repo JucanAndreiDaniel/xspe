@@ -29,6 +29,8 @@
 
 ;;; ---- the run interface's hooks (src/run/machine.lisp) ----------------------------------------
 
+(defun machine-size () (+ 1280 (* 65536 720)))
+(defun machine-open () (present:present-video-mode 1280 720 16 9) 0)
 (define-machine-counters :insns *cpu-insns* :loaded ((apply-options) (hle-loaded)))
 
 (defun title-folder (p n)

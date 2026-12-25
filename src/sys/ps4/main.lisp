@@ -21,6 +21,7 @@
 ;;; ---- the run interface's hooks (src/run/machine.lisp) ----------------------------------------
 
 (defun machine-size () (+ 1280 (* 65536 720)))
+(defun machine-open () (present:present-video-mode 1280 720 16 9) 0)
 (defun machine-title-id ()
   (cond ((/= os.orbis::*game-sfo* 0) (title-sfo-id os.orbis::*game-sfo* os.orbis::*game-sfo-size* 0))
         ((/= os.orbis::*game-param-json* 0)

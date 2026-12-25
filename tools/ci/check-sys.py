@@ -32,6 +32,9 @@ Rules enforced across src/sys/, src/os/, and src/dev/:
   9. State names: a variable that define-state or define-run-variables names is one that its file's package sees. A name
      of a used package that does not give it out makes a new symbol, which names nothing: an exception then has no
      effect, and a load takes over what the saving run had there.
+ 10. Video mode: a machine that shows a picture (define-picture-show, present:present-picture/show/frame-end/target/
+     sw-flip/raster-open/clear, or a machine-size definition) calls present-video-mode so the presenter does not
+     stretch the picture to fill the window.
 
 No rule names an ISA or API package as host-only: any of them (an AMDGPU, a Voodoo2, SPIR-V, ...) may be a
 guest that a machine or device runs, or a host that a pair targets, and the pair or machine picks the direction.
@@ -435,6 +438,61 @@ def _check_state_names(root, failures):
 _HOOK_RE = re.compile(r'^\s*\(defun\s+(machine-[^\s()]+)', re.M | re.I)
 
 
+_VIDEO_MODE_RE = re.compile(r'(?<![A-Za-z0-9_.*+-])(?:present:+)?present-video-mode(?![A-Za-z0-9_.*+-])', re.I)
+_PICTURE_RE = re.compile(
+    r'(?<![A-Za-z0-9_.*+-])(?:'
+    r'define-picture-show'
+    r'|present:+(?:present-picture|present-show|present-show-black|present-frame-end|present-target|'
+    r'present-show-target|present-sw-flip|present-raster-open|present-clear)'
+    r')(?![A-Za-z0-9_.*+-])'
+    r'|\(\s*defun\s+(?:run:+)?machine-size(?:\s|\()',
+    re.I,
+)
+_MACHINE_BASE_RE = re.compile(r'\bset\s*\(\s*XSPE_MACHINE_BASE\s+([^)]+)\)', re.I)
+_CMAKE_LISP_REF_RE = re.compile(r'\$\{CMAKE_CURRENT_LIST_DIR\}/([^\s\)\"]+\.lisp)')
+
+
+def _machine_lisp_files(root, mrel):
+    """All .lisp files belonging to machine MREL, including XSPE_MACHINE_BASE sys/ areas and explicit machine.cmake refs."""
+    mdir = root / 'src' / 'sys' / mrel
+    files = list(mdir.rglob('*.lisp'))
+    mc = mdir / 'machine.cmake'
+    if mc.is_file():
+        mc_text = strip_cmake_comments(mc.read_text(encoding='utf-8', errors='replace'))
+        for m in _MACHINE_BASE_RE.finditer(mc_text):
+            for tok in m.group(1).split():
+                if tok.startswith('sys/'):
+                    bdir = root / 'src' / tok
+                    if bdir.is_dir():
+                        files.extend(bdir.rglob('*.lisp'))
+        for m in _CMAKE_LISP_REF_RE.finditer(mc_text):
+            p = (mdir / m.group(1)).resolve()
+            if p.is_file():
+                files.append(p)
+    return in_order(set(files))
+
+
+def _check_video_mode(root, failures):
+    """Rule 10: every machine with a picture calls present-video-mode so its output is not stretched to the window."""
+    for mrel in discover_machines(root):
+        has_pic = False
+        has_vm = False
+        for path in _machine_lisp_files(root, mrel):
+            clean = strip_lisp_comments_and_strings(path.read_text(encoding='utf-8', errors='replace'))
+            if _VIDEO_MODE_RE.search(clean):
+                has_vm = True
+                break
+            if not has_pic and _PICTURE_RE.search(clean):
+                has_pic = True
+        if has_pic and not has_vm:
+            failures.add(
+                f'src/sys/{mrel}/machine.cmake',
+                0,
+                'machine shows a picture (or defines machine-size) without calling present:present-video-mode; '
+                'its picture would stretch to fill the window',
+            )
+
+
 def _check_machine_hooks(root, failures):
     """Rule 8. A tree with no src/run/package.lisp is not checked."""
     package = root / 'src' / 'run' / 'package.lisp'
@@ -777,6 +835,7 @@ def check(
     _check_state_devices(root, failures, state_left_out, check_stale)
     _check_machine_hooks(root, failures)
     _check_state_names(root, failures)
+    _check_video_mode(root, failures)
 
     if check_stale:
         for rel in sorted(legacy_backend_files):

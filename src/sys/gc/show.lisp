@@ -14,3 +14,10 @@
 ;; (gpuvk.lisp overrides GC-SHOW to show a kept GX display copy when one matches;
 ;; gpugen.lisp calls GC-SHOW-MEMORY directly)
 (define-picture-show gc-show-memory (xfb-picture-size) (x y) (xfb-pixel x y))
+
+(defun run:machine-open ()
+  ;; the Wii's SYSCONF sets IPL.AR = 1 (16:9 widescreen, src/sys/wii/ios_fs.lisp); the GameCube is 4:3
+  (if (= +gc-wii+ 1)
+      (present:present-video-mode 854 480 16 9)
+      (present:present-video-mode 640 480 4 3))
+  0)

@@ -7,4 +7,21 @@
 
 (in-package :sys.varvara)
 
-(define-picture-show vv-show (vv-size) (x y) (vv-pixel x y))
+(declaim (type u32 *vv-told-size*))
+(defparameter *vv-told-size* 0)
+
+(defun vv-video-mode ()
+  "tell the presenter the screen's square-pixel size when it changes"
+  (let* ((s (vv-size)) (w (ldb (byte 16 0) s)) (h (ldb (byte 16 16) s)))
+    (declare (type u32 s w h))
+    (when (and (> w 0) (> h 0) (/= s *vv-told-size*))
+      (setq *vv-told-size* s)
+      (present:present-video-mode w h w h)))
+  nil)
+
+(define-picture-show vv-show-pixels (vv-size) (x y) (vv-pixel x y))
+
+(defun vv-show ()
+  (vv-video-mode)
+  (vv-show-pixels)
+  nil)

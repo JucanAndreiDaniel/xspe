@@ -110,6 +110,7 @@
     (if (<= n 0) -1 (host-file-open p (wrap 32 n)))))
 
 (defun machine-size () (+ +scr-w+ (* 65536 +scr-h+)))
+(defun machine-open () (present:present-video-mode +scr-w+ +scr-h+ +scr-w+ +scr-h+) 0)
 
 (define-machine-counters :frames *frames* :insns (+ *pp-insns* *cp-insns*) :clock *usec* :loaded ((apply-options)))
 

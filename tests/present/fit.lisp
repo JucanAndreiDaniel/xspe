@@ -20,6 +20,12 @@
   (check "16:9 in 1280x1024: bars of 152" (place (present-fit-rect 1280 1024 16 9)) '(0 152 1280 720))
   (check "16:9 in 1920x1080: all of it" (place (present-fit-rect 1920 1080 16 9)) '(0 0 1920 1080))
   (check "4:3 in 640x448: 597 wide, rounded" (place (present-fit-rect 640 448 4 3)) '(21 0 597 448))
+  (check "a2600 NTSC 160:133 in 1280x720" (place (present-fit-rect 1280 720 160 133)) '(207 0 866 720))
+  (check "a2600 PAL in 1280x720" (place (present-fit-rect 1280 720 (* 20 1475000) (* 33 709379))) '(186 0 907 720))
+  (check "gba 240:160 in 1920x1080" (place (present-fit-rect 1920 1080 240 160)) '(150 0 1620 1080))
+  (check "nds 256:384 in 1920x1080" (place (present-fit-rect 1920 1080 256 384)) '(600 0 720 1080))
+  (check "ctr 400:480 in 1920x1080" (place (present-fit-rect 1920 1080 400 480)) '(510 0 900 1080))
+  (check "psp 480:272 in 1920x1080" (place (present-fit-rect 1920 1080 480 272)) '(7 0 1906 1080))
   (check "no aspect, or no image: 0" (list (present-fit-rect 1920 1080 0 0) (present-fit-rect 0 0 4 3)) '(0 0))
   ;; the device layer told the mode, then the place once, at the next frame's end
   (let ((p *present*))

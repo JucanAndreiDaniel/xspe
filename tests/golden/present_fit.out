@@ -2,6 +2,12 @@ ok 4:3 in 1920x1080: pillars of 240
 ok 16:9 in 1280x1024: bars of 152
 ok 16:9 in 1920x1080: all of it
 ok 4:3 in 640x448: 597 wide, rounded
+ok a2600 NTSC 160:133 in 1280x720
+ok a2600 PAL in 1280x720
+ok gba 240:160 in 1920x1080
+ok nds 256:384 in 1920x1080
+ok ctr 400:480 in 1920x1080
+ok psp 480:272 in 1920x1080
 ok no aspect, or no image: 0
 vkp video-mode 640 480
 vkp show-rect 240 0 1440 1080

@@ -107,6 +107,7 @@
               (t t)))
 
 (defun machine-size () (+ 1280 (* 65536 720)))
+(defun machine-open () (present:present-video-mode 1280 720 16 9) 0)
 
 (defun machine-title-id ()
   (title-hex *npdm-title* 16))

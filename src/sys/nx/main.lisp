@@ -132,6 +132,12 @@
   ;; boot-direct: the panel as the console shows it, 1280 x 720, at half its size
   (build-case (:boot-direct (+ 640 (* 65536 360))) (t (+ 1280 (* 65536 720)))))
 
+(defun machine-open ()
+  (let* ((s (machine-size)) (w (ldb (byte 16 0) s)) (h (ldb (byte 16 16) s)))
+    (declare (type u32 s w h))
+    (present:present-video-mode w h 16 9))
+  0)
+
 ;; Switch never calls host-vkp-upload-to-guest (it uses present-readback-get via dedicated writeback buffers):
 ;; the upload buffer may be device memory (ReBAR / UMA).
 (defun machine-upload-write-only-p () t)

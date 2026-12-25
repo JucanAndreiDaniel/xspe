@@ -20,6 +20,12 @@
   (setq *fmt-verbose* (min *opt-log* 3) *board-deterministic* (if (= *opt-deterministic* 1) 1 0)))
 
 ;; a state loaded: the recompiler's blocks of the code before it dropped
+(defun machine-open ()
+  ;; square pixels: GBA 240x160 (3:2), DS 256x384 (two 256x192 screens stacked, 2:3)
+  (let* ((s (machine-size)) (w (ldb (byte 16 0) s)) (h (ldb (byte 16 16) s)))
+    (declare (type u32 s w h))
+    (present:present-video-mode w h w h))
+  0)
 (defun machine-loaded () (apply-options) (rec-reset-if-any) (board-loaded) nil)
 (defun machine-frames () *frames*)
 (defun machine-insns () *insns*)
