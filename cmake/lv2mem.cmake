@@ -3,7 +3,7 @@
 # cmake/switch.cmake before it writes the build's model: the Lisp and the C take the numbers from here.
 #   xspe_lv2_parts     the machine's parts (XSPE_MACHINE_MEM_PARTS, 0xOFFSET+MIB each) as C: {offset,MiB},...
 #   xspe_lv2_mib       their MiB together
-#   xspe_lv2_code_mib  the recompiler's code region: what is left, 64 MiB at most
+#   xspe_lv2_code_mib  the recompiler's code region: what is left, 48 MiB at most
 # The region lies in the program's own code segment, the only memory there that may run (tools/ctil/resolute/lv2/codelv2.c), and
 # LV2 gives a program that segment, all of it, before its first instruction: its size is the build's to say, not the run's.
 if(NOT XSPE_MACHINE_MEM_PARTS)
@@ -43,9 +43,12 @@ if(XSPE_GPU STREQUAL "rsx")
 endif()
 set(xspe_lv2_free_mib 32)
 math(EXPR xspe_lv2_code_mib "${XSPE_LV2_RAM_MIB} - ${xspe_lv2_mib} - ${xspe_lv2_kit_mib} - ${xspe_lv2_free_mib}")
-# 64 hold about as many blocks as the tables do (32768, src/rec/hosts.lisp; a block takes 2.5 KiB of PowerPC code)
-if(xspe_lv2_code_mib GREATER 64)
-    set(xspe_lv2_code_mib 64)
+# Cap at 48 MiB: .codecache lives in static R E PT_LOAD Segment 00, which LV2 allocates and zeroes up-front in kernel
+# mode (and PS3HEN flips to RWX) before main(). 48 MiB preserves N64 (44 MiB) and Wii (39 MiB) unchanged while cutting
+# 16 MiB off PS2 (64 -> 48 MiB), leaving more headroom during back-to-back title transitions while VSH/webMAN finish
+# reclaiming memory from the prior process.
+if(xspe_lv2_code_mib GREATER 48)
+    set(xspe_lv2_code_mib 48)
 endif()
 if(xspe_lv2_code_mib LESS 4)
     if(NOT XSPE_MACHINE_INTERP)

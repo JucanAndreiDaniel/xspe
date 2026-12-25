@@ -77,7 +77,18 @@ struct code_link {
 	uint64_t epoch;
 };
 _Static_assert(sizeof(struct code_link) == 32, "a link cell is 32 bytes");
+#ifdef CON_CODE_LINKS_ALLOC
+static struct code_link *links;
+static struct code_link *con_links(void)
+{
+	if (!links)
+		links = (struct code_link *)CON_CODE_LINKS_ALLOC((uint32_t)(CON_CODE_LINKS * sizeof(struct code_link)));
+	return links;
+}
+#else
 static struct code_link links[CON_CODE_LINKS];
+static struct code_link *con_links(void) { return links; }
+#endif
 
 static struct {
 	uint32_t total, left;
@@ -92,14 +103,14 @@ CTIL_CHAIN_LAYOUT(__typeof__(chain));
 uint64_t CTIL_N(host_code_link_at)(uint32_t cell)
 {
 	CTIL_CHECK(cell < CON_CODE_LINKS, "link cell out of range", "CTIL_N(host_code_link_at)");
-	return (uint64_t)(uintptr_t)&links[cell];
+	return (uint64_t)(uintptr_t)&con_links()[cell];
 }
 
 void CTIL_N(host_code_link)(uint32_t cell, uint32_t entry, uint64_t pc, uint32_t len)
 {
 	struct code_link *l;
 	CTIL_CHECK(cell < CON_CODE_LINKS, "link cell out of range", "CTIL_N(host_code_link)");
-	l = &links[cell];
+	l = &con_links()[cell];
 	l->entry = entry == CODE_FULL ? 0 : (uint64_t)(uintptr_t)(con_code_base() + entry);
 	l->pc = pc;
 	l->len = len;
@@ -113,6 +124,10 @@ uint32_t CTIL_N(host_code_unlink)(uint64_t lo, uint64_t hi, uint32_t n)
 {
 	uint32_t c, k = 0;
 	CTIL_CHECK(n <= CON_CODE_LINKS, "link cells out of range", "CTIL_N(host_code_unlink)");
+#ifdef CON_CODE_LINKS_ALLOC
+	if (!links)
+		return 0;
+#endif
 	for (c = 0; c < n; c++)
 		if (links[c].entry && links[c].pc >= lo && links[c].pc < hi) {
 			CTIL_N(host_code_link)(c, CODE_FULL, 0, 0);
@@ -155,7 +170,11 @@ uint32_t CTIL_N(host_code_chain_native)(void) { return chain.native; }
 
 uint32_t CTIL_N(host_code_last_cell)(void)
 {
+#ifdef CON_CODE_LINKS_ALLOC
+	return (chain.last && links) ? (uint32_t)((struct code_link *)(uintptr_t)chain.last - links) : CODE_FULL;
+#else
 	return chain.last ? (uint32_t)((struct code_link *)(uintptr_t)chain.last - links) : CODE_FULL;
+#endif
 }
 
 void CTIL_N(host_rec_pending_set)(uint32_t cell, uint64_t pc, uint32_t gen)

@@ -986,10 +986,42 @@ static uint32_t mem_map(uint32_t page)
 
 static void mem_watch_start(uint32_t area);
 
+static void mem_wait_room(void)
+{
+	uint64_t need = 0, want;
+	uint32_t i, waited = 0;
+	struct {
+		uint32_t total, free;
+	} info = { 0, 0 };
+	for (i = 0; i < MEM_PARTS; i++)
+		need += (uint64_t)mem_parts[i].mib * MIB;
+	want = need + 8u * MIB;
+	/* On back-to-back title transitions, VSH/webMAN may still be reclaiming pages from the previous process.
+	 * Wait briefly (up to 2 s in 100 ms steps) if free user RAM is transiently below guest parts + 8 MiB headroom. */
+	while (waited < 20u) {
+		if (LV2_SC(sys_memory_get_user_memory_size, lv2_ptr(&info)) != 0 || (uint64_t)info.free >= want)
+			break;
+		LV2_SC(sys_timer_usleep, 100000u);
+		waited++;
+	}
+	if (waited) {
+		lv2_puts(CTIL_NAME ": waited ");
+		put_num((uint64_t)waited * 100u, 10, 1);
+		lv2_puts(" ms for LV2 memory (");
+		put_num(info.free >> 10, 10, 1);
+		lv2_puts(" KiB free, want ");
+		put_num(want >> 10, 10, 1);
+		lv2_puts(" KiB)\n");
+		log_sync();
+	}
+}
+
 static void mem_init(void)
 {
 	const char *page = " in pages of 1 MiB";
-	uint32_t area = mem_map(PAGE_1M), i;
+	uint32_t area, i;
+	mem_wait_room();
+	area = mem_map(PAGE_1M);
 	if (!area) {
 		page = " in pages of 64 KiB, for LV2 gave none of 1 MiB";
 		area = mem_map(PAGE_64K);
@@ -1745,6 +1777,7 @@ int main(int argc, char **argv, char **envp)
 	lv2_putc('\n');
 	if (self_unknown)
 		lv2_puts(CTIL_NAME ": that is no path of LV2's: the options and the files are in " DIR_TMP "\n");
+	say_free();
 	log_sync();
 	for (f = __init_array_start; f < __init_array_end; f++)
 		(*f)();

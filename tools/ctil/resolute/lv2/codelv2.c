@@ -66,6 +66,20 @@ static void con_code_put(uint32_t at, const uint8_t *buf, uint32_t n)
 	lv2_heartbeat();
 }
 
+/* Allocate the 2 MiB link-cell table lazily via sys_memory_allocate instead of static .bss to keep static PT_LOAD
+ * segments compact and avoid allocating it at all when interpreting (--interp). Left for LV2 to reclaim at process
+ * exit (like winlv2's allocations): freeing it in a closer could unmap link cells still referenced by recompiled code
+ * on the main thread when hang-guard or another thread calls die(). */
+static void *lv2_code_links_alloc(uint32_t bytes)
+{
+	int64_t err = 0;
+	void *p = lv2_alloc(bytes, &err);
+	if (!p)
+		lv2_fatal("LV2 gave no memory for the recompiler's link cells", "lv2_code_links_alloc");
+	return p;
+}
+#define CON_CODE_LINKS_ALLOC(bytes) lv2_code_links_alloc(bytes)
+
 #include "concode.h"
 
 uint32_t lv2_code_blocks_bytes(void) { return CON_CODE_BYTES; }
@@ -91,10 +105,12 @@ uint32_t lv2_code_prof_lookup(uint32_t off, uint32_t *blk_at, uint32_t *blk_len,
 			*blk_len = len;
 			*guest_pc = 0;
 			entry_addr = (uint64_t)(uintptr_t)(lv2_codecache + at);
-			for (c = 0; c < CON_CODE_LINKS; c++) {
-				if (links[c].entry == entry_addr) {
-					*guest_pc = links[c].pc;
-					break;
+			if (links) {
+				for (c = 0; c < CON_CODE_LINKS; c++) {
+					if (links[c].entry == entry_addr) {
+						*guest_pc = links[c].pc;
+						break;
+					}
 				}
 			}
 			return 1u;
