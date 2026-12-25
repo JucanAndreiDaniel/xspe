@@ -1,0 +1,159 @@
+program 0: pairs 55, cycles 214, stalls 131 same
+program 1: pairs 77, cycles 272, stalls 173 same
+program 2: pairs 40, cycles 58, stalls 15 same
+program 3: pairs 52, cycles 88, stalls 17 same
+program 4: pairs 86, cycles 133, stalls 28 same
+program 5: pairs 98, cycles 156, stalls 55 same
+program 6: pairs 104, cycles 153, stalls 39 same
+program 7: pairs 104, cycles 517, stalls 354 same
+program 8: pairs 39, cycles 58, stalls 16 same
+program 9: pairs 77, cycles 372, stalls 242 same
+program 10: pairs 98, cycles 183, stalls 61 same
+program 11: pairs 54, cycles 73, stalls 16 same
+program 12: pairs 33, cycles 76, stalls 23 same
+program 13: pairs 56, cycles 113, stalls 38 same
+program 14: pairs 69, cycles 120, stalls 32 same
+program 15: pairs 53, cycles 196, stalls 111 same
+program 16: pairs 22, cycles 45, stalls 4 same
+program 17: pairs 31, cycles 62, stalls 28 same
+program 18: pairs 62, cycles 102, stalls 21 same
+program 19: pairs 35, cycles 265, stalls 170 same
+program 20: pairs 97, cycles 192, stalls 76 same
+program 21: pairs 64, cycles 92, stalls 9 same
+program 22: pairs 66, cycles 125, stalls 40 same
+program 23: pairs 98, cycles 224, stalls 66 same
+program 24: pairs 70, cycles 166, stalls 77 same
+program 25: pairs 67, cycles 81, stalls 11 same
+program 26: pairs 82, cycles 151, stalls 59 same
+program 27: pairs 64, cycles 122, stalls 39 same
+program 28: pairs 89, cycles 195, stalls 59 same
+program 29: pairs 105, cycles 203, stalls 79 same
+program 30: pairs 37, cycles 77, stalls 15 same
+program 31: pairs 88, cycles 370, stalls 279 same
+program 32: pairs 58, cycles 89, stalls 12 same
+program 33: pairs 96, cycles 167, stalls 52 same
+program 34: pairs 98, cycles 155, stalls 38 same
+program 35: pairs 46, cycles 73, stalls 24 same
+program 36: pairs 31, cycles 66, stalls 16 same
+program 37: pairs 75, cycles 127, stalls 33 same
+program 38: pairs 99, cycles 240, stalls 109 same
+program 39: pairs 67, cycles 154, stalls 68 same
+program 40: pairs 6, cycles 25, stalls 0 same
+program 41: pairs 5, cycles 8, stalls 0 same
+program 42: pairs 10, cycles 13, stalls 0 same
+program 43: pairs 132, cycles 155, stalls 16 same
+blocks 129, pairs 1642, run 207, the slow way 107, stepped 0; uppers as their plans 130, lowers as theirs 1478; called: no plan 1395 and 67, no room in the buffer 0 and 0, none in the pool 0 and 0
+held: VI 374, VF and ACC 48; calls synced 1425
+program 0: pairs 55, cycles 214, stalls 131 same
+program 1: pairs 77, cycles 252, stalls 169 same
+program 2: pairs 40, cycles 58, stalls 15 same
+program 3: pairs 52, cycles 72, stalls 17 same
+program 4: pairs 86, cycles 117, stalls 28 same
+program 5: pairs 98, cycles 156, stalls 55 same
+program 6: pairs 104, cycles 153, stalls 39 same
+program 7: pairs 104, cycles 504, stalls 341 same
+program 8: pairs 39, cycles 58, stalls 16 same
+program 9: pairs 77, cycles 372, stalls 242 same
+program 10: pairs 98, cycles 219, stalls 97 same
+program 11: pairs 54, cycles 89, stalls 16 same
+program 12: pairs 33, cycles 73, stalls 20 same
+program 13: pairs 56, cycles 110, stalls 35 same
+program 14: pairs 69, cycles 104, stalls 32 same
+program 15: pairs 53, cycles 196, stalls 111 same
+program 16: pairs 22, cycles 28, stalls 3 same
+program 17: pairs 31, cycles 62, stalls 28 same
+program 18: pairs 62, cycles 103, stalls 22 same
+program 19: pairs 35, cycles 214, stalls 135 same
+program 20: pairs 97, cycles 192, stalls 76 same
+program 21: pairs 64, cycles 76, stalls 9 same
+program 22: pairs 66, cycles 123, stalls 38 same
+program 23: pairs 98, cycles 224, stalls 66 same
+program 24: pairs 70, cycles 175, stalls 86 same
+program 25: pairs 67, cycles 81, stalls 11 same
+program 26: pairs 82, cycles 167, stalls 59 same
+program 27: pairs 64, cycles 121, stalls 38 same
+program 28: pairs 89, cycles 195, stalls 59 same
+program 29: pairs 105, cycles 183, stalls 75 same
+program 30: pairs 37, cycles 77, stalls 15 same
+program 31: pairs 88, cycles 370, stalls 279 same
+program 32: pairs 58, cycles 73, stalls 12 same
+program 33: pairs 96, cycles 151, stalls 52 same
+program 34: pairs 98, cycles 155, stalls 38 same
+program 35: pairs 46, cycles 89, stalls 24 same
+program 36: pairs 31, cycles 66, stalls 16 same
+program 37: pairs 75, cycles 111, stalls 33 same
+program 38: pairs 99, cycles 240, stalls 109 same
+program 39: pairs 67, cycles 138, stalls 68 same
+program 40: pairs 6, cycles 25, stalls 0 same
+program 41: pairs 5, cycles 8, stalls 0 same
+program 42: pairs 10, cycles 13, stalls 0 same
+program 43: pairs 132, cycles 155, stalls 16 same
+lockstep: blocks checked 207, mismatches 0
+program 43: pairs 132, cycles 155, stalls 16 same
+program 42: pairs 10, cycles 42, stalls 0 same
+program 41: pairs 5, cycles 27, stalls 0 same
+program 40: pairs 6, cycles 9, stalls 0 same
+program 39: pairs 67, cycles 176, stalls 90 same
+program 38: pairs 99, cycles 256, stalls 109 same
+program 37: pairs 75, cycles 111, stalls 33 same
+program 36: pairs 31, cycles 66, stalls 16 same
+program 35: pairs 46, cycles 73, stalls 24 same
+program 34: pairs 98, cycles 139, stalls 38 same
+program 33: pairs 96, cycles 151, stalls 52 same
+program 32: pairs 58, cycles 94, stalls 17 same
+program 31: pairs 88, cycles 404, stalls 297 same
+program 30: pairs 37, cycles 61, stalls 15 same
+program 29: pairs 105, cycles 183, stalls 75 same
+program 28: pairs 89, cycles 215, stalls 63 same
+program 27: pairs 64, cycles 103, stalls 36 same
+program 26: pairs 82, cycles 192, stalls 84 same
+program 25: pairs 67, cycles 81, stalls 11 same
+program 24: pairs 70, cycles 115, stalls 42 same
+program 23: pairs 98, cycles 208, stalls 66 same
+program 22: pairs 66, cycles 123, stalls 38 same
+program 21: pairs 64, cycles 92, stalls 9 same
+program 20: pairs 97, cycles 176, stalls 76 same
+program 19: pairs 35, cycles 230, stalls 135 same
+program 18: pairs 62, cycles 103, stalls 22 same
+program 17: pairs 31, cycles 78, stalls 28 same
+program 16: pairs 22, cycles 48, stalls 7 same
+program 15: pairs 53, cycles 196, stalls 111 same
+program 14: pairs 69, cycles 104, stalls 32 same
+program 13: pairs 56, cycles 94, stalls 35 same
+program 12: pairs 33, cycles 73, stalls 20 same
+program 11: pairs 54, cycles 73, stalls 16 same
+program 10: pairs 98, cycles 185, stalls 63 same
+program 9: pairs 77, cycles 429, stalls 283 same
+program 8: pairs 39, cycles 74, stalls 16 same
+program 7: pairs 104, cycles 488, stalls 341 same
+program 6: pairs 104, cycles 172, stalls 42 same
+program 5: pairs 98, cycles 174, stalls 57 same
+program 4: pairs 86, cycles 133, stalls 28 same
+program 3: pairs 52, cycles 72, stalls 17 same
+program 2: pairs 40, cycles 74, stalls 15 same
+program 1: pairs 77, cycles 252, stalls 169 same
+program 0: pairs 55, cycles 214, stalls 131 same
+blocks 129, found by content 256, words changed 72
+vu1: a lower at 0000 or after it reads status, and no write of micro memory was told: blocks before it left status out (vu-status)
+program 0: pairs 55, cycles 87, stalls 29 same
+program 1: pairs 77, cycles 252, stalls 169 same
+without status: uppers 448, programs 134, with a reader 33, readers untold 1
+instructions taken back for want of registers 0
+vu-upper emitters: each instruction's words tried, over their count 0, taken back in a full block 0, with more than 4096 bytes of code 0
+rec: vu-upper mul at 0000000000000118 holds more registers at once than the map's 16 scratch XMM: interpreted
+refused, the block as it was
+refused, the block as it was
+taken back 2
+vu-lower emitters: each instruction's words tried, over their count 0, taken back in a full block 0, with more than 1024 bytes of code 1
+rec: vu-lower div at 0000000000000118 holds more registers at once than the map's 16 scratch XMM: interpreted
+refused, the block as it was
+refused, the block as it was
+taken back 2
+vu-upper emitters: each instruction's words tried, over their count 0, taken back in a full block 0, with more than 4096 bytes of code 0
+refused, the block as it was
+refused, the block as it was
+taken back 2
+vu-lower emitters: each instruction's words tried, over their count 0, taken back in a full block 0, with more than 1024 bytes of code 1
+refused, the block as it was
+refused, the block as it was
+taken back 2

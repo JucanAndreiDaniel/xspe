@@ -188,9 +188,11 @@
   :unknown ((setf (vif-unknown v) (wrap 32 (+ (vif-unknown v) 1))))
   :doc "the VIF codes: the interrupt bit, CMD, NUM, IMMEDIATE, [VUUM] ch. 6")
 
-;; whether micro memory was written since a recompiler last asked (src/rec/vu.lisp, VU-REC-STATUS-ASK)
-(declaim (type (unsigned-byte 8) *vu-micro-written*))
+;; whether micro memory was written since a recompiler last asked (src/rec/vu.lisp, VU-REC-STATUS-ASK),
+;; and whether a program ran whose blocks left status out (the weakening VU-STATUS, src/isa/vu/state.lisp)
+(declaim (type (unsigned-byte 8) *vu-micro-written* *vu-status-gone*))
 (defparameter *vu-micro-written* 1)
+(defparameter *vu-status-gone* 0 "1: a program ran whose blocks left status out")
 
 (defmacro num-or (n most) "a count whose 0 is MOST" `(if (= ,n 0) ,most ,n))
 

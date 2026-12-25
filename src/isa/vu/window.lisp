@@ -19,11 +19,6 @@
 (defparameter *vu-window-status* 0 "reads of status among them")
 (defparameter *vu-window-unknown* 0 "accesses of a register this file does not know")
 
-;; An hle build's recompiler may leave status out (the weakening VU-STATUS, src/isa/vu/state.lisp). Its sticky bits are
-;; then gone for good, so a read of it here has no right answer any more, and the machine stops the run
-(declaim (type (unsigned-byte 8) *vu-status-gone*))
-(defparameter *vu-status-gone* 0 "1: a program ran whose blocks left status out")
-
 ;;; The control registers of 48-63 by CFC2's numbers, lane x: register N at offset 4 (N - 16)
 (defdevice vu-control :size #x40 :width 32 :state (vu u :declared t)
   :rest (progn (setq *vu-window-unknown* (wrap 64 (+ *vu-window-unknown* 1))) 0)

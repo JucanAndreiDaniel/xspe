@@ -53,7 +53,7 @@ adds, changes or drops a relaxation.
 | Syscall-like entries dispatch as declared | hooks with a :selector (the PS1 BIOS's A0h/B0h/C0h, t1) | a call site whose selector the fold knows binds to its hook with no run-time lookup; the dispatch's setup writes (t2, t1) to caller-saved registers are dead past the call | a program that patches a table entry (the binding is guarded on it, as inline sites are) or reads t1/t2 after a BIOS call (none that follows o32) | decision and counts in place on the PS1 (src/rec/mips.lisp); the bound host code and the dropped writes next |
 | Observable state at observable points | every recompiled guest | dead flags, fewer state writes | a fault or HLE reads exact state (guards) | in place (guards, dead fields) |
 | The machine lock | the HLE of the machines with host threads (PS3, Switch) | an uncontended call runs without the lock | ctil refuses the program; under contention the lock is taken | in place |
-| The VU's status flags | the PS2's VU1, HLE alone, while no loaded program reads status | no flags computed where MAC is dead too | a program that brings a reader finds only the sticky bits set since; a read through VU0's window stops the run; a saved state lacks the bits | in progress (#4119) |
+| The VU's status flags | the PS2's VU1, HLE alone, while no loaded program reads status | no flags computed where MAC is dead too | a program that brings a reader finds only the sticky bits set since; a read through VU0's window stops the run; a saved state lacks the bits | in place (#4119) |
 
 ## Code is read and execute only
 

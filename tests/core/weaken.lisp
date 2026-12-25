@@ -25,5 +25,17 @@
 (format t "noted: ~(~S~)~%" (weakenings-taken))
 ;; as a run says them: one without a condition is marked
 (format t "said: ~{~A~^, ~}~%" (mapcar #'weakening-label '(a-nan first-flag a-lock)))
+;; register contracts from DEFREGS + DEFWEAKENING: active in :hle alone, exact in :mle and :lle
+(defisa cpu :width 32 :endian :le)
+(defregs cpu
+  (mac :width 16 :whole t)
+  (flag :width 12)
+  (plain :width 32))
+(dolist (mode '(:hle :mle :lle))
+  (eval `(defmodel build :family build :role :build :machine :test :mode ,mode))
+  (format t "contracts ~(~A~): ~(~S~)~%" mode (register-contracts 'cpu #'identity)))
+(let ((guards '((= a 1) (dead-fields mac #xFFFF) (weakened first-flag flag #xFFF))))
+  (format t "guards stripped: ~(~S~), masks: ~(~S~)~%"
+          (strip-contract-guards guards) (contract-dead-masks guards)))
 ;; and a name that nobody declared stops the build
 (weakened-p third-flag)

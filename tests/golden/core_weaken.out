@@ -17,5 +17,9 @@ lle: NIL NIL
 (:mle (:weak-locks)): a-lock NIL, taken nil
 noted: (a-nan)
 said: a-nan (always), first-flag, a-lock
+contracts hle: ((mac dead-fields mac 65535) (flag weakened first-flag flag 4095))
+contracts mle: nil
+contracts lle: nil
+guards stripped: ((= a 1)), masks: ((mac . 65535) (flag . 4095))
 ctil: <src>/src/core/weaken.lisp:<line>: no weakening THIRD-FLAG is declared (DEFWEAKENING): there are a-lock, a-nan, first-flag: (ERROR "no weakening ~S is declared (DEFWEAKENING): there ~:[are~;is~] ~{~(~A~)~^, ~}" NAME (= (LENGTH *WEAKENINGS*) 1) (OR (MAPCAR #'CAR *WEAKENINGS*) '(NONE)))
 [exit 1]
