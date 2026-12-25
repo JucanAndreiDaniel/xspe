@@ -1184,4 +1184,10 @@ if(TARGET cbcaot AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
             -DSRC=${CMAKE_CURRENT_LIST_DIR}/cxx/run
             -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/golden/xcc_cxx_run.out -DACCEPT=${XSPE_ACCEPT}
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_cxx_run -P ${CMAKE_CURRENT_LIST_DIR}/cxx/exec.cmake)
+    if(TARGET cxxcheck)
+        add_test(NAME xcc_cxx_stream_regress
+            COMMAND ${CMAKE_COMMAND} -DCXXCHECK=$<TARGET_FILE:cxxcheck> -DXCC=$<TARGET_FILE:xcc>
+                -DCBCAOT=$<TARGET_FILE:cbcaot> -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_cxx_stream_regress
+                -P ${CMAKE_CURRENT_LIST_DIR}/cxx/stream_regress.cmake)
+    endif()
 endif()

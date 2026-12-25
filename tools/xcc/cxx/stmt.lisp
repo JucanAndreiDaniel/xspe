@@ -540,15 +540,23 @@
 (defvar *cinit* 0 "the mem-initializer-list node of the constructor being checked")
 (declaim (type (unsigned-byte 32) *cinit*))
 
+(defun has-new-class-p (from)
+  "true if any +E-CLASS+ entity was added after FROM"
+  (declare (type (unsigned-byte 32) from))
+  (loop for e from (+ from 1) to *nents*
+        do (when (= (ek e) +e-class+) (return-from has-new-class-p t)))
+  nil)
+
 (defun check-body (f params body)
-  "the body of the function F (parsing a lazy +N-DEFERRED+ body on demand and reclaiming its AST afterwards)"
+  "the body of the function F (parsing a lazy +N-DEFERRED+ body on demand and reclaiming its AST when safe)"
   (declare (type (unsigned-byte 32) f params body))
   (let ((scope *scope*) (this *this*) (class *cur-class*) (fn *cur-fn*) (ret *ret*) (pat *ret-pattern*)
         (loops *loops*) (switches *switches*) (inits *inits*) (depth *depth*)
         (s (aref *en-scope* f)) (ty (etype f)) (from *ntmp*)
-        (orig-body body) (nn0 *nnodes*) (nl0 *nlst*) (ncv0 *ncv*) (reclaim 0))
+        (orig-body body) (nn0 *nnodes*) (nl0 *nlst*) (ncv0 *ncv*)
+        (nq0 *nq*) (ndd0 *ndd*) (nents0 *nents*) (reclaim 0))
     (declare (type (unsigned-byte 32) scope this class fn ret pat loops switches inits depth s ty from
-                   orig-body nn0 nl0 ncv0 reclaim))
+                   orig-body nn0 nl0 ncv0 nq0 ndd0 nents0 reclaim))
     (when (= (nk body) +n-deferred+)
       (if (> (nn body) 0)
           (setq body (kid body 0))
@@ -601,8 +609,8 @@
           (fail +r-auto-mismatch+ body)))
     (when (and (= *bad* 0) (/= *ret* (fn-ret ty)))
       (setf (aref *en-type* f) (with-result ty *ret*)))
-    (when (= reclaim 1)
-      ;; reclaim the on-demand parsed body's AST immediately after checking into SIR
+    (when (and (= reclaim 1) (= *prune-ast* 1) (= *nq* nq0) (= *ndd* ndd0) (not (has-new-class-p nents0)))
+      ;; reclaim the on-demand parsed body's AST only when pruning and no queued bodies/defaults/local classes retain AST refs
       (setq *nnodes* nn0 *nlst* nl0 *ncv* ncv0)
       (setf (aref *nd-n* orig-body) 0))
     (setq *scope* scope *this* this *cur-class* class *cur-fn* fn *ret* ret *ret-pattern* pat

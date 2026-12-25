@@ -1627,11 +1627,7 @@
     (declare (type (unsigned-byte 32) k))
     (cond
       ((= k +n-const+)
-       (let* ((ak (aref *nd-op* n))
-              (x (xconst (aref *cv-val* (aref *nd-first* n)) (arith ak))))
-         (declare (type (unsigned-byte 32) ak x))
-         (when (/= ak +a-bool+) (setf (aref *x-b* x) 1))
-         x))
+       (xconst (aref *cv-val* (aref *nd-first* n)) (arith (aref *nd-op* n))))
       ((= k +n-leaf+)
        (let ((w (leaf-tk n)))
          (declare (type (unsigned-byte 32) w))

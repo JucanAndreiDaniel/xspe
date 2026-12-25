@@ -52,7 +52,17 @@
       (+a-int128+ "n" "_L" "j")
       (+a-uint128+ "o" "_M" "uj")
       (+a-double+ "d" "N" "d")
-      (+a-ldouble+ "e" "O" "g")))
+      (+a-ldouble+ "e" "O" "g")
+      (+a-float128+ "g" "O" "g")
+      (+a-float16+ "DF16_" "M" "f")
+      (+a-bfloat16+ "DF16b" "M" "f")
+      (+a-float32+ "DF32_" "M" "f")
+      (+a-float64+ "DF64_" "N" "d")
+      (+a-float32x+ "DF32x" "N" "d")
+      (+a-float64x+ "DF64x" "O" "g")
+      (+a-cfloat+ "Cf" "M" "f")
+      (+a-cdouble+ "Cd" "N" "d")
+      (+a-cldouble+ "Ce" "O" "g")))
 
   ;; (op-const itanium-unary itanium-binary msvc borland)
   (defparameter *mangle-ops*
@@ -1111,7 +1121,8 @@
   (+a-int128+ "n") (+a-uint128+ "o")
   (+a-float+ "f") (+a-double+ "d") (+a-ldouble+ "e") (+a-float128+ "g")
   (+a-float16+ "DF16_") (+a-bfloat16+ "DF16b") (+a-float32+ "DF32_")
-  (+a-float64+ "DF64_") (+a-float32x+ "DF32x") (+a-float64x+ "DF64x"))
+  (+a-float64+ "DF64_") (+a-float32x+ "DF32x") (+a-float64x+ "DF64x")
+  (+a-cfloat+ "Cf") (+a-cdouble+ "Cd") (+a-cldouble+ "Ce"))
 
 (defmacro def-mangle-ops (fn-name &rest pairs)
   `(defun ,fn-name (op unary)

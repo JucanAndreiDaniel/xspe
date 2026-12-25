@@ -86,6 +86,7 @@
           ((= why +ul-delete+) (lw-no x "delete"))
           ((= why +ul-throw+) (lw-no x "throw"))
           ((= why +ul-dynamic-cast+) (lw-no x "dynamic_cast"))
+          ((= why +ul-asm+) (lw-no x "inline asm"))
           (t (lw-no x "this construct")))))
 
 (defun lw-signed (ty)
@@ -750,6 +751,7 @@
       ((and (= op +x-call+) (= (xcat x) +prvalue+)) (cx-call x (+ dslot 1)))
       ((and (= op +x-cond+) (= (xcat x) +prvalue+)) (cx-cond x (+ dslot 1)))
       ((= op +x-comma+) (cx-discard (xk x 0)) (cx-into (xk x 1) dslot))
+      ((and (= op +x-conv+) (= (xa x) +cv-bits+)) (cx-into (xk x 0) dslot))
       ((= op +x-load+)
        ;; a copy; an array from a shorter string literal ends in zeros
        (let ((size (type-size ty)) (from (type-size (xty (xk x 0)))))

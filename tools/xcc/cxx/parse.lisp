@@ -102,13 +102,16 @@
     (setq *sp* sp *nmk* nmk *pos* pos *nss* nss *ncls* ncls *defbase* base *npool* save)
     (dotimes (i nss) (setf (aref *ss* i) (aref *pool* (+ save i))))))
 
+(defvar *in-on-demand* 0 "1 while inside parse-body-on-demand")
+(declaim (type (unsigned-byte 32) *in-on-demand*))
+
 (defun class-done ()
-  "after the outermost class: when not lazy, parse held bodies (reclaiming AST per body when pruning)"
+  "after the outermost class: when not lazy, parse held bodies (reclaiming AST per body only in syntax-only cxxparse)"
   (when (and (= *lazy-bodies* 0) (= *ncls* 0) (> *ndef* *defbase*) (= *dfail* 0))
     (let ((n *ndef*) (i *defbase*))
       (declare (type (unsigned-byte 32) n i))
       (loop while (and (< i n) (= *dfail* 0))
-            do (if (= *prune-ast* 1)
+            do (if (and (= *prune-ast* 1) (= *in-on-demand* 0))
                    (let ((nn0 *nnodes*) (nl0 *nlst*) (ncv0 *ncv*))
                      (declare (type (unsigned-byte 32) nn0 nl0 ncv0))
                      (parse-deferred i)
@@ -125,15 +128,15 @@
 (defun parse-body-on-demand (body)
   "parse a lazy +N-DEFERRED+ function body on demand -> parsed +N-BODY+ node, or 0 on syntax error"
   (declare (type (unsigned-byte 32) body))
-  (let ((d (aref *nd-op* body)) (save-lazy *lazy-bodies*) (save-df *dfail*)
+  (let ((d (aref *nd-op* body)) (save-lazy *lazy-bodies*) (save-df *dfail*) (save-od *in-on-demand*)
         (save-nck *nck*) (save-nundo *nundo*) (save-nsc *nscopes*) (save-nln *nlinks*))
-    (declare (type (unsigned-byte 32) d save-lazy save-df save-nck save-nundo save-nsc save-nln))
-    (setq *lazy-bodies* 0 *dfail* 0 *lazy-parse-err* 0 *nck* (+ save-nck 1))
+    (declare (type (unsigned-byte 32) d save-lazy save-df save-od save-nck save-nundo save-nsc save-nln))
+    (setq *lazy-bodies* 0 *in-on-demand* 1 *dfail* 0 *lazy-parse-err* 0 *nck* (+ save-nck 1))
     (parse-deferred d)
     ;; roll back parser name-table mutations made inside the function body's local scopes
     (undo-to save-nundo)
-    (setq *nck* save-nck *nscopes* save-nsc *nlinks* save-nln *lazy-bodies* save-lazy)
-    (let ((res (if (and (= *dfail* 0) (> (aref *nd-n* body) 0)) (child body 0) 0)))
+    (setq *nck* save-nck *nscopes* save-nsc *nlinks* save-nln *lazy-bodies* save-lazy *in-on-demand* save-od)
+    (let ((res (if (and (= *dfail* 0) (= *why* 0) (> (aref *nd-n* body) 0)) (child body 0) 0)))
       (declare (type (unsigned-byte 32) res))
       (when (= res 0)
         (setq *lazy-parse-err*

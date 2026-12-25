@@ -550,6 +550,16 @@
               (fail +r-unnamed+ d))
              (t (declare-constructor class ty flags params init body d qualified)))))))))
 
+(defun mark-deleted-ctor (class f ty)
+  "mark constructor F deleted; if it is a copy constructor of CLASS, mark CLASS +EF-DELETED+ for copy checks"
+  (declare (type (unsigned-byte 32) class f ty))
+  (set-eflag f (logior +ef-deleted+ +ef-defined+))
+  (when (= (fn-nparams ty) 1)
+    (let ((p (fn-param ty 0)))
+      (declare (type (unsigned-byte 32) p))
+      (when (and (= (tkind p) +tk-lref+) (class-p (unqual (elem p))) (= (ta (unqual (elem p))) class))
+        (set-eflag class +ef-deleted+)))))
+
 (defun declare-constructor (class ty flags params init body d qualified)
   (declare (type (unsigned-byte 32) class ty flags params init body d))
   (let ((s (aref *en-members* class)) (f 0))
@@ -582,7 +592,7 @@
          ;; = delete or = default on a declaration
          (let ((w (if (= (nk init) +n-init+) (leaf-tk (kid init 0)) 0)))
            (declare (type (unsigned-byte 32) w))
-           (cond ((= w +k-delete+) (set-eflag f (logior +ef-deleted+ +ef-defined+)))
+           (cond ((= w +k-delete+) (mark-deleted-ctor class f ty))
                  ((= w +k-default+)
                   (set-eflag f (logior +ef-defaulted+ +ef-defined+))
                   (when (= (fn-nparams ty) 0) (queue-body f params 0)))
@@ -591,7 +601,7 @@
          (when (eflag f +ef-defined+) (fail +r-redefinition+ d))
          (cond
            ((and (= (nk body) +n-body+) (= (leaf-tk (kid body 0)) +k-delete+))
-            (set-eflag f (logior +ef-deleted+ +ef-defined+)))
+            (mark-deleted-ctor class f ty))
            ((and (= (nk body) +n-body+) (= (leaf-tk (kid body 0)) +k-default+))
             (set-eflag f (logior +ef-defaulted+ +ef-defined+))
             (when (= (fn-nparams ty) 0) (queue-body f params 0)))

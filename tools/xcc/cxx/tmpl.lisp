@@ -522,14 +522,15 @@
         f)))
 
 (defun check-template-def (f params body tscope)
-  "check the argument-independent parts of the function template F at its definition (reclaiming lazy body AST)"
+  "check the argument-independent parts of the function template F at its definition (reclaiming lazy body AST when safe)"
   (declare (type (unsigned-byte 32) f params body tscope))
   (let ((scope *scope*) (tscope0 *tscope*) (in *in-template*) (this *this*) (class *cur-class*)
         (fn *cur-fn*) (ret *ret*) (pat *ret-pattern*) (loops *loops*) (switches *switches*)
         (inits *inits*) (depth *depth*) (from *ntmp*) (ty (etype f))
-        (orig-body body) (nn0 *nnodes*) (nl0 *nlst*) (ncv0 *ncv*) (reclaim 0))
+        (orig-body body) (nn0 *nnodes*) (nl0 *nlst*) (ncv0 *ncv*)
+        (nq0 *nq*) (ndd0 *ndd*) (nents0 *nents*) (reclaim 0))
     (declare (type (unsigned-byte 32) scope tscope0 in this class fn ret pat loops switches
-                   inits depth from ty orig-body nn0 nl0 ncv0 reclaim))
+                   inits depth from ty orig-body nn0 nl0 ncv0 nq0 ndd0 nents0 reclaim))
     (when (= (nk body) +n-deferred+)
       (if (> (nn body) 0)
           (setq body (kid body 0))
@@ -551,7 +552,7 @@
                 (t (fail +r-construct+ c)))))
       (when (= compound 0) (fail +r-construct+ body))
       (when (= *bad* 0) (check-block compound)))
-    (when (= reclaim 1)
+    (when (and (= reclaim 1) (= *prune-ast* 1) (= *nq* nq0) (= *ndd* ndd0) (not (has-new-class-p nents0)))
       (setq *nnodes* nn0 *nlst* nl0 *ncv* ncv0)
       (setf (aref *nd-n* orig-body) 0))
     (setf (aref *en-params* f) 0 (aref *en-init* f) 0)

@@ -46,6 +46,7 @@
 (defconstant +ul-delete+ 5)
 (defconstant +ul-throw+ 6)
 (defconstant +ul-dynamic-cast+ 7)
+(defconstant +ul-asm+ 8)
 ;; statements
 (defconstant +x-sexpr+ 40)
 (defconstant +x-decl+ 41 "A: the variable; its initializer, when it has one")
@@ -387,8 +388,6 @@
          (declare (type (unsigned-byte 32) op ty d))
          (cond
            ((or (= op +x-depval+) (dependent-p ty)) (cno +cf-dep+))
-           ((= op +x-var+)
-            (if (eflag (xa x) +ef-depconst+) (cno +cf-dep+) (cno +r-const-form+)))
            ((= op +x-const+) (aref *x-val* x))
            ((= op +x-zero+) 0)
            ((float-p ty) (cno +r-float-const+))
@@ -398,7 +397,7 @@
               (cond ((/= slot 0) (aref *ce-val* (- slot 1)))
                     ((eflag e +ef-const+) (aref *en-val* e))
                     ((eflag e +ef-depconst+) (cno +cf-dep+))
-                    (t (cno +r-not-constant+)))))
+                    (t (cno +r-const-form+)))))
            ((= op +x-load+)
             (let ((k (xk x 0)))
               (declare (type (unsigned-byte 32) k))

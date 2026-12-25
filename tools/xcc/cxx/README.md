@@ -141,7 +141,8 @@ shared IR (`../ir.md`) on 32-bit and 64-bit targets, with IEEE `float`/`double`
 support and Itanium C++ ABI symbol export. Global `extern "C"` function
 declarations resolve against C units and the built-in C library. Variadic
 functions, dynamic initializers of static local variables, 128-bit integers,
-`long double`, unimplemented builtins, `goto`, `try`/`catch`, `<=>`, `delete`,
+`long double`, extended floating types, `_Complex`, `dynamic_cast`, inline
+`asm`, unimplemented builtins, `goto`, `try`/`catch`, `<=>`, `delete`,
 `throw`, and undefined functions are refused by name during lowering.
 
 ## Test

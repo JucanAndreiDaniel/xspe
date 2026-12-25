@@ -1304,7 +1304,8 @@
   "the operand of a fold is a cast-expression ([expr.prim.fold]): an operator there needs parentheses"
   (let* ((top (top-node)) (k (aref *nd-kind* top)) (t0 (aref *nd-t0* top)) (t1 (aref *nd-t1* top)))
     (declare (type (unsigned-byte 32) top k t0 t1))
-    (when (and (or (= k +n-binary+) (= k +n-cond+) (= k +n-assign+) (= k +n-comma+))
+    (when (and (or (= k +n-binary+) (= k +n-cond+) (= k +n-assign+) (= k +n-comma+)
+                   (and (= k +n-const+) (>= (- t1 t0) 3)))
                (not (and (> t0 0) (= (tk (- t0 1)) +k-lparen+) (= (match-of (- t0 1)) t1))))
       (refuse +why-fold+))))
 
