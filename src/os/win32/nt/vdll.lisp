@@ -42,14 +42,21 @@
      ENTRIES the u64 entries of the DLL in image order, NAME-BYTES its names' NUL-terminated bytes"
     (multiple-value-bind (funcs targets ordered index) (w32-function-order)
       (declare (ignore ordered))
-      (let ((rows nil))
+      (let ((by-dll (make-hash-table :test #'equal))
+            (data-by-dll (make-hash-table :test #'equal))
+            (rows nil))
+        (loop for e in funcs for tg in targets
+              do (push (cons e (gethash tg index)) (gethash (string-downcase (getf e :dll)) by-dll)))
+        (dolist (k *win32-export-order*)
+          (let ((e (gethash k *win32-exports*)))
+            (unless (eq (getf e :kind) :function)
+              (let ((dl (string-downcase (getf e :dll))))
+                (setf (gethash dl data-by-dll) (1+ (gethash dl data-by-dll 0)))))))
         (dolist (d *win32-dlls*)
           (let* ((dll (first d))
-                 (mine (loop for e in funcs for tg in targets
-                             when (string-equal (getf e :dll) dll) collect (cons e (gethash tg index))))
-                 (data (loop for k in *win32-export-order*
-                             for e = (gethash k *win32-exports*)
-                             count (and (string-equal (getf e :dll) dll) (not (eq (getf e :kind) :function)))))
+                 (dl (string-downcase dll))
+                 (mine (nreverse (gethash dl by-dll)))
+                 (data (gethash dl data-by-dll 0))
                  (top (reduce #'max (mapcar (lambda (x) (or (getf (car x) :ordinal) 0)) mine) :initial-value 0))
                  (next top)
                  (ords (mapcar (lambda (x) (or (getf (car x) :ordinal) (incf next))) mine)))

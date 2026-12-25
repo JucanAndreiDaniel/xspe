@@ -51,31 +51,40 @@
 ;;; ---- the PPU as a guest, on every host ------------------------------------------------------------
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defparameter *insn-writes* (make-hash-table :test #'eq) "an instruction -> its PPU-WRITES, which runs its body on symbols")
+  (defun ppu-calls-p (insn fns)
+    "does INSN's canonical body contain a call to one of FNS?"
+    (labels ((walk (x)
+               (cond ((or (atom x) (eq (car x) 'quote)) nil)
+                     ((member (car x) '(let let*))
+                      (or (some (lambda (b) (and (consp b) (walk (second b)))) (second x))
+                          (some #'walk (cddr x))))
+                     ((and (symbolp (car x)) (member (car x) fns :test #'eq)) t)
+                     (t (or (walk (car x)) (walk (cdr x)))))))
+      (walk (isel::insn-canon insn))))
 
-  (defun insn-writes (insn)
-    "PPU-WRITES of INSN, worked out once: the three questions below ask it for every instruction, each more than once"
-    (multiple-value-bind (writes known) (gethash insn *insn-writes*)
-      (if known writes (setf (gethash insn *insn-writes*) (ppu-writes insn)))))
+  (defun ppu-writes-place-p (insn accessor)
+    "does INSN's canonical body contain a SETF to a place headed by ACCESSOR?"
+    (labels ((walk (x)
+               (cond ((or (atom x) (eq (car x) 'quote)) nil)
+                     ((eq (car x) 'setf)
+                      (loop for (p v) on (cdr x) by #'cddr
+                            thereis (or (and (consp p) (eq (car p) accessor))
+                                        (walk p)
+                                        (walk v))))
+                     (t (or (walk (car x)) (walk (cdr x)))))))
+      (walk (isel::insn-canon insn))))
 
   (defun ppu-hook-p (insn)
     "does INSN call the HLE's hooks (sc, an HLE thunk)? Those come only first
      in a block: a run loop that dispatches them itself (the loader's) then
      sees each one before it runs a block"
-    (let ((hooks (list (find-symbol "LV2-SYSCALL" :isa.ppc) (find-symbol "HLE-TRAP" :isa.ppc))))
-      (and (some (lambda (w)
-                   (let ((k (car w)))
-                     (and (consp k) (eq (car k) :effect) (member (second k) hooks))))
-                 (insn-writes insn))
-           t)))
+    (let ((hooks (remove nil (list (find-symbol "LV2-SYSCALL" :isa.ppc)
+                                   (find-symbol "HLE-TRAP" :isa.ppc)))))
+      (and hooks (ppu-calls-p insn hooks))))
 
   (defun ppu-writes-msr-p (insn)
     "does INSN write the MSR (mtmsr, mtmsrd, the returns from an interrupt)?"
-    (and (some (lambda (w)
-                 (let ((k (car w)))
-                   (and (consp k) (eq (car k) :place) (consp (second k)) (eq (car (second k)) 'ppu-msr))))
-               (insn-writes insn))
-         t))
+    (ppu-writes-place-p insn 'ppu-msr))
 
   (defun ppu-ends-block-p (insn)
     "does INSN (may) change the flow of control: write npc, or call the HLE?
@@ -88,10 +97,7 @@
      block; its exit has no link either (REC-PPU-GUEST's :no-chain-p)"
     (and (or (ppu-hook-p insn)
              (and (or (rec-gc "GC-STEPS") (rec-hw "HW-CPU-BLOCK")) (ppu-writes-msr-p insn))
-             (some (lambda (w)
-                     (let ((k (car w)))
-                       (and (consp k) (eq (car k) :place) (consp (second k)) (eq (car (second k)) 'ppu-npc))))
-                   (insn-writes insn)))
+             (ppu-writes-place-p insn 'ppu-npc))
          t)))
 
 (defmacro ppu-step-body (fn)
