@@ -167,18 +167,24 @@
   (setq *cxx-tg* tg)
   (setf (xcc::pp xcc::cxx) 1)
   ;; -D before the unit: C++26's __cplusplus and feature-test macros, and no C version
-  (let ((at (xcc::tx xcc::ntext)))
-    (declare (type (unsigned-byte 32) at))
-    (when (> (+ at 54 (xcc::pp xcc::defs-len)) xcc::+text-cap+)
-      (xcc::xcc-full xcc::+full-text+)
-      (return-from cxx-preprocess 0))
-    (let ((n 0))
-      (declare (type (unsigned-byte 32) n))
-      (macrolet ((put (text)
-                   `(progn ,@(loop for c across text
-                                   collect `(progn (setf (xcc::tx xcc::text (+ at n)) ,(char-code c))
-                                                   (setq n (+ n 1)))))))
-        (put "#undef __STDC_VERSION__
+  (macrolet ((emit-predefs (text)
+               `(let ((at (xcc::tx xcc::ntext)))
+                  (declare (type (unsigned-byte 32) at))
+                  (when (> (+ at ,(1+ (length text)) (xcc::pp xcc::defs-len)) xcc::+text-cap+)
+                    (xcc::xcc-full xcc::+full-text+)
+                    (return-from cxx-preprocess 0))
+                  (let ((n 0))
+                    (declare (type (unsigned-byte 32) n))
+                    ,@(loop for c across text
+                            collect `(progn (setf (xcc::tx xcc::text (+ at n)) ,(char-code c))
+                                            (setq n (+ n 1))))
+                    ;; then the definitions of the command line, which the C units keep
+                    (dotimes (i (xcc::pp xcc::defs-len))
+                      (setf (xcc::tx xcc::text (+ at n)) (xcc::tx xcc::text (+ (xcc::pp xcc::defs-start) i))
+                            n (+ n 1)))
+                    (setf (xcc::tx xcc::text (+ at n)) 0 (xcc::tx xcc::ntext) (+ at n 1)
+                          (xcc::pp xcc::defs-start) at (xcc::pp xcc::defs-len) n)))))
+    (emit-predefs "#undef __STDC_VERSION__
 #define __cplusplus 202400L
 #define __cpp_pack_indexing 202311L
 #define __cpp_deleted_function 202403L
@@ -187,12 +193,6 @@
 #define __cpp_structured_bindings 202411L
 #define __cpp_variadic_friend 202403L
 "))
-      ;; then the definitions of the command line, which the C units keep
-      (dotimes (i (xcc::pp xcc::defs-len))
-        (setf (xcc::tx xcc::text (+ at n)) (xcc::tx xcc::text (+ (xcc::pp xcc::defs-start) i))
-              n (+ n 1)))
-      (setf (xcc::tx xcc::text (+ at n)) 0 (xcc::tx xcc::ntext) (+ at n 1)
-            (xcc::pp xcc::defs-start) at (xcc::pp xcc::defs-len) n)))
   (xcc::cf-preprocess nstart nlen tstart tlen tg))
 
 ;;; ---- what the programs share -----------------------------------------------------------------------

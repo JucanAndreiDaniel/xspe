@@ -66,6 +66,27 @@
 (defun lw-ptr-size () (xcc::tg-size-ptr *cxx-tg*))
 (defun lw-ptr-width () (lw-width (lw-ptr-size)))
 
+(defun lw-unsupported-scalar-p (ty)
+  "true if TY is a 128-bit integer or long double not yet lowered by toir.lisp"
+  (declare (type (unsigned-byte 32) ty))
+  (and (arith-p ty)
+       (let ((a (ta ty)))
+         (declare (type (unsigned-byte 32) a))
+         (or (= a +a-int128+) (= a +a-uint128+) (= a +a-ldouble+)))))
+
+(defun lw-unlowered (x)
+  "refuse an +X-UNLOWERED+ SIR node by name rather than emitting silently wrong code"
+  (declare (type (unsigned-byte 32) x))
+  (let ((why (xa x)))
+    (declare (type (unsigned-byte 32) why))
+    (cond ((= why +ul-builtin+) (lw-no x "this builtin"))
+          ((= why +ul-goto+) (lw-no x "goto"))
+          ((= why +ul-try+) (lw-no x "try/catch"))
+          ((= why +ul-spaceship+) (lw-no x "<=>"))
+          ((= why +ul-delete+) (lw-no x "delete"))
+          ((= why +ul-throw+) (lw-no x "throw"))
+          (t (lw-no x "this construct")))))
+
 (defun lw-signed (ty)
   (declare (type (unsigned-byte 32) ty))
   (and (or (arith-p ty) (enum-p ty)) (a-signed (int-arith ty))))
@@ -165,7 +186,7 @@
 
 (defun has-this (f)
   (declare (type (unsigned-byte 32) f))
-  (and (= (sk (aref *en-scope* f)) +s-class+) (not (eflag f +ef-static+))))
+  (and (/= (enclosing-class-scope (aref *en-scope* f)) 0) (not (eflag f +ef-static+))))
 
 (defun fn-address (f x)
   "R0 = the address of the function F, named at the node X"
@@ -188,11 +209,11 @@
   "R0 = the address of the variable E of static storage; its bytes are zero until its initializer runs"
   (declare (type (unsigned-byte 32) e))
   (when (= (aref *glob-at* e) 0)
-    (let ((ty (etype e)))
-      (declare (type (unsigned-byte 32) ty))
+    (let ((ty (etype e)) (psz (lw-ptr-size)))
+      (declare (type (unsigned-byte 32) ty psz))
       (setf (aref *glob-at* e)
-            (+ 1 (xcc::ir-data-place (if (ref-p ty) 8 (max 1 (type-size ty)))
-                                     (if (ref-p ty) 8 (max 1 (type-align ty))) t 0)))))
+            (+ 1 (xcc::ir-data-place (if (ref-p ty) psz (max 1 (type-size ty)))
+                                     (if (ref-p ty) psz (max 1 (type-align ty))) t 0)))))
   (xcc::ir-addr (lw-r 0) (xcc::ir-zeroed-address (- (aref *glob-at* e) 1))))
 
 (defun var-address (e x)
@@ -201,7 +222,7 @@
   (cond
     ((eflag e +ef-static+)
      (if (eflag e +ef-defined+)
-         (progn (global-address e) (when (ref-p (etype e)) (xcc::ir-load 3 (lw-r 0) (lw-r 0) 0)))
+         (progn (global-address e) (when (ref-p (etype e)) (xcc::ir-load (lw-ptr-width) (lw-r 0) (lw-r 0) 0)))
          (lw-no x "a variable that this file does not define")))
     ((= (aref *var-slot* e) 0) (lw-no x "this variable"))
     ((or (ref-p (etype e)) (= (aref *var-ind* e) 1)) (lw-get 0 (- (aref *var-slot* e) 1)))
@@ -253,6 +274,8 @@
   (let ((op (xop x)) (ty (xty x)) (pr (= (xcat x) +prvalue+)))
     (declare (type (unsigned-byte 32) op ty))
     (cond
+      ((lw-unsupported-scalar-p ty) (lw-no x "128-bit integer or long double"))
+      ((= op +x-unlowered+) (lw-unlowered x))
       ;; a prvalue of a class or an array is made in a place of its own
       ((and pr (lw-aggregate ty) (/= op +x-temp+) (/= op +x-member+) (/= op +x-base+) (/= op +x-comma+))
        (cx-to-temp x))
@@ -309,6 +332,9 @@
   (declare (type (unsigned-byte 32) x))
   (let ((how (xa x)) (ty (xty x)) (k (xk x 0)))
     (declare (type (unsigned-byte 32) how ty k))
+    (when (or (lw-unsupported-scalar-p ty) (lw-unsupported-scalar-p (xty k)))
+      (lw-no x "128-bit integer or long double")
+      (return-from cx-conv 0))
     (cond
       ((= how +cv-discard+) (cx-discard k))
       ((= how +cv-float+)
@@ -563,7 +589,7 @@
     (declare (type (unsigned-byte 32) f))
     (cx-expr (xk x 0))
     (add-const (aref *en-size* f))
-    (cond ((ref-p (etype f)) (xcc::ir-load 3 (lw-r 0) (lw-r 0) 0))
+    (cond ((ref-p (etype f)) (xcc::ir-load (lw-ptr-width) (lw-r 0) (lw-r 0) 0))
           ((and (= (xcat x) +prvalue+) (not (lw-aggregate (xty x)))) (load-at (xty x))))))
 
 (defun cx-arguments (x first count)
@@ -822,7 +848,7 @@
   (cond ((ref-p (etype field))
          (cx-expr value)
          (lw-get 1 dslot)
-         (xcc::ir-store 3 (lw-r 0) (lw-r 1) 0))
+         (xcc::ir-store (lw-ptr-width) (lw-r 0) (lw-r 1) 0))
         (t (cx-into value dslot))))
 
 (defun cx-initlist (x dslot)
@@ -997,6 +1023,7 @@
       ((= op +x-break+) (xcc::ir-br *lw-break*))
       ((= op +x-continue+) (xcc::ir-br *lw-continue*))
       ((= op +x-return+) (cx-return x))
+      ((= op +x-unlowered+) (lw-unlowered x))
       (t (lw-no x "this statement")))))
 
 (defun cx-sexpr (x)
@@ -1017,6 +1044,9 @@
   (declare (type (unsigned-byte 32) x))
   (let* ((e (xa x)) (ty (etype e)))
     (declare (type (unsigned-byte 32) e ty))
+    (when (lw-unsupported-scalar-p ty)
+      (lw-no x "128-bit integer or long double")
+      (return-from cx-decl 0))
     (cond
       ;; a static local is initialized before main, which only a constant initializer may be
       ((eflag e +ef-static+)
@@ -1059,6 +1089,7 @@
     (when (lw-aggregate *lw-ret*)
       (setq *lw-result* (xcc::ir-save-result)))
     (when (fn-flag ty +fn-variadic+) (lw-no body "a variadic function"))
+    (when (lw-unsupported-scalar-p *lw-ret*) (lw-no body "128-bit integer or long double"))
     (when (has-this f)
       (let ((at (slot 8 8)))
         (declare (type (unsigned-byte 32) at))
@@ -1072,6 +1103,7 @@
       (dotimes (j np)
         (let* ((e (pl params (+ j 1))) (pt (etype e)) (at (slot 8 8)) (k (+ i j)))
           (declare (type (unsigned-byte 32) e pt at k))
+          (when (lw-unsupported-scalar-p pt) (lw-no body "128-bit integer or long double"))
           (if (< k 8)
               (xcc::ir-store 3 k xcc::+r-sp+ (off at))
               (progn
@@ -1080,8 +1112,9 @@
                 (xcc::ir-store 3 (lw-r 0) xcc::+r-sp+ (off at))))
           ;; a parameter of a class is the caller's temporary
           (setf (aref *var-slot* e) (+ at 1) (aref *var-ind* e) (if (class-p pt) 1 0)))))
-    ;; main runs the initializers of the variables first
-    (when (and (= (esym f) *main-sym*) (= (aref *en-scope* f) +global2+))
+    ;; main runs the initializers of the variables first (omit in -c mode when there are no globals)
+    (when (and (= (esym f) *main-sym*) (= (aref *en-scope* f) +global2+)
+               (or (= *lw-obj* 0) (> *ngl* 0)))
       (xcc::ir-call-label *lw-init*))
     (cx-stmt body)
     ;; main that ends without a return gives 0 ([basic.start.main])
@@ -1105,7 +1138,7 @@
       (cond ((ref-p ty)
              (cx-expr x)
              (lw-get 1 d)
-             (xcc::ir-store 3 (lw-r 0) (lw-r 1) 0))
+             (xcc::ir-store (lw-ptr-width) (lw-r 0) (lw-r 1) 0))
             (t (cx-into x d)))
       (setq *lw-static* 0))))
 

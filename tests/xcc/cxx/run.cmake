@@ -4,9 +4,9 @@
 #   cmake -DCXXPARSE=<program> "-DFILES=a.cpp;b.cpp" [-DTREE=ON] -DEXPECTED=f.out [-DACCEPT=ON] -P run.cmake
 cmake_minimum_required(VERSION 3.28)
 include(${CMAKE_CURRENT_LIST_DIR}/../../goldcmp.cmake)
-set(args)
+set(args -t x86_64-sysv)
 if(TREE)
-    set(args --tree)
+    list(APPEND args --tree)
 endif()
 set(all "")
 foreach(f ${FILES})

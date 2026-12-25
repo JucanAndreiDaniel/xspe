@@ -158,7 +158,7 @@
         (cond ((/= *bad* 0) (return-from eval-xform +t-error+))
               ((or (= *cfail* +cf-dep+) (dependent-p (xty ix))) (return-from eval-xform +t-dep+))
               ((/= *cfail* 0) (fail (cfail-reason) c) (return-from eval-xform +t-error+))
-              ((>= (+ idx 1) (nn c)) (fail +r-template-args+ c) (return-from eval-xform +t-error+))
+              ((or (< (nn c) 2) (>= idx (- (nn c) 1))) (fail +r-template-args+ c) (return-from eval-xform +t-error+))
               (t (return-from eval-xform (type-of-type-id (kid c (+ (ldb (byte 32 0) idx) 1))))))))
     (let ((ty (type-of-type-id (kid c 0))))
       (declare (type (unsigned-byte 32) ty))
@@ -815,7 +815,7 @@
                   (when (and (/= e 0) (= (ek e) +e-enum+))
                     (let ((es (aref *en-members* e)))
                       (declare (type (unsigned-byte 32) es))
-                      (loop for i from 1 below *nents*
+                      (loop for i from 1 to *nents*
                             do (when (and (= (ek i) +e-enumerator+) (= (aref *en-scope* i) es))
                                  (import-name i n)))))))))
            ((= k +n-alias+) (check-alias n))
@@ -895,13 +895,13 @@
              (declare (type (unsigned-byte 32) k))
              (cond ((and (= k +k-lparen+) (= len 2)) (+ +sym-op+ +op-call+))
                    ((and (= k +k-lbracket+) (= len 2)) (+ +sym-op+ +op-index+))
-                   ((= k +k-new+) (+ +sym-op+ (if (> len 1) 2003 2002)))
-                   ((= k +k-delete+) (+ +sym-op+ (if (> len 1) 2005 2004)))
-                   ((= k +k-string+) (+ +sym-op+ 2006))
+                   ((= k +k-new+) (+ +sym-op+ (if (> len 1) +op-new-arr+ +op-new+)))
+                   ((= k +k-delete+) (+ +sym-op+ (if (> len 1) +op-del-arr+ +op-del+)))
+                   ((= k +k-string+) (+ +sym-op+ +op-udl+))
                    (t (+ +sym-op+ (op-of i))))))
-          (t (let ((ty (type-of-type-id (kid c 0))))
+          (t (let ((ty (type-of-type-id (kid (kid c 0) 0))))
                (declare (type (unsigned-byte 32) ty))
-               (+ +sym-conv+ (if (= *bad* 0) ty 0)))))))
+               (+ +sym-conv+ (if (= *bad* 0) (logand ty #x3FFFFF) 0)))))))
 
 (defun check-declarator (d type flags init)
   "one declarator of a simple declaration"

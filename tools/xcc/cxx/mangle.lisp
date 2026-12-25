@@ -58,6 +58,10 @@
   (defparameter *mangle-ops*
     '((+op-call+ "cl" "cl" "?R" "$bcall")
       (+op-index+ "ix" "ix" "?A" "$bsubs")
+      (+op-new+ "nw" "nw" "?2" "$bnew")
+      (+op-new-arr+ "na" "na" "?_U" "$bnwa")
+      (+op-del+ "dl" "dl" "?3" "$bdele")
+      (+op-del-arr+ "da" "da" "?_V" "$bdla")
       (+k-plus+ "ps" "pl" "?H" "$badd")
       (+k-minus+ "ng" "mi" "?G" "$bsub")
       (+k-star+ "de" "ml" "?D" "$bmul")
@@ -302,11 +306,16 @@
 
 (defun it-unqual-name (e)
   (declare (type (unsigned-byte 32) e))
-  (cond ((mg-is-ctor e) (mg-str "C1"))
-        ((mg-is-dtor e) (mg-str "D1"))
-        ((>= (esym e) +sym-op+)
-         (mg-op-it (- (esym e) +sym-op+) (if (= (mg-operator-arity e) 1) 1 0)))
-        (t (it-source-name (esym e)))))
+  (let ((sym (esym e)))
+    (declare (type (unsigned-byte 32) sym))
+    (cond ((mg-is-ctor e) (mg-str "C1"))
+          ((or (mg-is-dtor e) (= sym +sym-dtor+)) (mg-str "D1"))
+          ((and (>= sym +sym-conv+) (< sym +sym-ctor+))
+           (mg-str "cv")
+           (it-type (fn-ret (etype e))))
+          ((and (>= sym +sym-op+) (< sym +sym-conv+))
+           (mg-op-it (- sym +sym-op+) (if (= (mg-operator-arity e) 1) 1 0)))
+          (t (it-source-name sym)))))
 
 (defun it-type (ty)
   "mangle type TY under the Itanium ABI"
@@ -649,11 +658,14 @@
     (declare (type (unsigned-byte 32) ty spec mem smem acc s))
     (mg-byte 63) ; '?'
     ;; unqualified name
-    (cond ((mg-is-ctor e) (mg-str "?0"))
-          ((mg-is-dtor e) (mg-str "?1"))
-          ((>= (esym e) +sym-op+) (mg-op-msvc (- (esym e) +sym-op+)))
-          ((/= spec 0) (ms-template-name e spec))
-          (t (ms-name-emit (esym e))))
+    (let ((sym (esym e)))
+      (declare (type (unsigned-byte 32) sym))
+      (cond ((mg-is-ctor e) (mg-str "?0"))
+            ((or (mg-is-dtor e) (= sym +sym-dtor+)) (mg-str "?1"))
+            ((and (>= sym +sym-conv+) (< sym +sym-ctor+)) (mg-str "?B"))
+            ((and (>= sym +sym-op+) (< sym +sym-conv+)) (mg-op-msvc (- sym +sym-op+)))
+            ((/= spec 0) (ms-template-name e spec))
+            (t (ms-name-emit sym))))
     ;; scopes (innermost -> outermost) + '@'
     (ms-emit-scopes s)
     ;; access / member code
@@ -815,20 +827,25 @@
     (mg-byte 64) ; '@'
     (bo-emit-scope-chain s)
     ;; unqualified name
-    (cond ((mg-is-ctor e) (mg-str "$bctr"))
-          ((mg-is-dtor e) (mg-str "$bdtr"))
-          ((>= (esym e) +sym-op+) (mg-op-borland (- (esym e) +sym-op+)))
-          ((/= spec 0)
-           (let* ((si (- spec 1)) (nargs (aref *sp-nargs* si)) (args (aref *sp-args* si)))
-             (declare (type (unsigned-byte 32) si nargs args))
-             (mg-byte 37) ; '%'
-             (mg-sym-raw (esym e))
-             (dotimes (j nargs)
-               (when (= (pl args (* 2 j)) +ta-type+)
-                 (mg-byte 36) ; '$'
-                 (bo-type (pl args (+ (* 2 j) 1)))))
-             (mg-byte 37))) ; '%'
-          (t (mg-sym-raw (esym e))))
+    (let ((sym (esym e)))
+      (declare (type (unsigned-byte 32) sym))
+      (cond ((mg-is-ctor e) (mg-str "$bctr"))
+            ((or (mg-is-dtor e) (= sym +sym-dtor+)) (mg-str "$bdtr"))
+            ((and (>= sym +sym-conv+) (< sym +sym-ctor+))
+             (mg-str "$o")
+             (bo-type (fn-ret ty)))
+            ((and (>= sym +sym-op+) (< sym +sym-conv+)) (mg-op-borland (- sym +sym-op+)))
+            ((/= spec 0)
+             (let* ((si (- spec 1)) (nargs (aref *sp-nargs* si)) (args (aref *sp-args* si)))
+               (declare (type (unsigned-byte 32) si nargs args))
+               (mg-byte 37) ; '%'
+               (mg-sym-raw sym)
+               (dotimes (j nargs)
+                 (when (= (pl args (* 2 j)) +ta-type+)
+                   (mg-byte 36) ; '$'
+                   (bo-type (pl args (+ (* 2 j) 1)))))
+               (mg-byte 37))) ; '%'
+            (t (mg-sym-raw sym))))
     ;; signature introducer: $[w][x]q[q|s]
     (mg-byte 36) ; '$'
     (when (fn-flag ty +fn-volatile+) (mg-byte 119)) ; 'w'
@@ -1149,27 +1166,57 @@
       ((= ctor-kind 3) (mng-lit "D1"))
       ((= ctor-kind 4) (mng-lit "D2"))
       ((= ctor-kind 5) (mng-lit "D0"))
-      ((= sym +sym-ctor+) (mng-lit "C1"))
-      ((>= sym +sym-op+)
+      ((or (= sym +sym-ctor+) (eflag e +ef-ctor+)) (mng-lit "C1"))
+      ((or (= sym +sym-dtor+) (eflag e +ef-dtor+)) (mng-lit "D1"))
+      ((and (>= sym +sym-conv+) (< sym +sym-ctor+))
+       (mng-lit "cv")
+       (mng-type (fn-ret (etype e)) 0))
+      ((and (>= sym +sym-op+) (< sym +sym-conv+))
        (let ((op (- sym +sym-op+)))
          (declare (type (unsigned-byte 32) op))
          (cond ((= op +op-call+) (mng-lit "cl"))
                ((= op +op-index+) (mng-lit "ix"))
+               ((= op +op-new+) (mng-lit "nw"))
+               ((= op +op-new-arr+) (mng-lit "na"))
+               ((= op +op-del+) (mng-lit "dl"))
+               ((= op +op-del-arr+) (mng-lit "da"))
                (t (let ((unary (if (and (= (ek e) +e-func+) (<= (fn-nparams (etype e)) (if (eflag e +ef-member+) 0 1))) 1 0)))
                     (declare (type (unsigned-byte 32) unary))
                     (mng-op-code op unary))))))
       ((= sym 0) (mng-lit "Ut_"))
       (t (mng-source-name sym)))))
 
-(defun mng-entity-name (e ctor-kind cv-qual ref-qual)
-  "emit <name> for entity E with optional member CV-QUAL (1 const, 2 volatile) and REF-QUAL (1 &, 2 &&)"
-  (declare (type (unsigned-byte 32) e ctor-kind cv-qual ref-qual))
+(defun mng-template-args (spec)
+  "emit Itanium I<template-arg>+E for 1-based specialization index SPEC"
+  (declare (type (unsigned-byte 32) spec))
+  (let* ((si (- spec 1)) (nargs (aref *sp-nargs* si)) (args (aref *sp-args* si)))
+    (declare (type (unsigned-byte 32) si nargs args))
+    (mng-byte 73) ; 'I'
+    (dotimes (j nargs)
+      (let ((ak (pl args (* 2 j))) (av (pl args (+ (* 2 j) 1))))
+        (declare (type (unsigned-byte 32) ak av))
+        (cond ((= ak +ta-type+) (mng-type av 0))
+              ((= ak +ta-val+)
+               (let ((vty (aref *tv-ty* av)) (vval (aref *tv-val* av)))
+                 (declare (type (unsigned-byte 32) vty) (type (unsigned-byte 64) vval))
+                 (mng-byte 76) ; 'L'
+                 (mng-type vty 0)
+                 (if (and (arith-p vty) (a-signed (ta vty)) (neg-p vval))
+                     (progn (mng-byte 110) (mng-udec (magnitude vval))) ; 'n'
+                     (mng-udec vval))
+                 (mng-byte 69)))))) ; 'E'
+    (mng-byte 69))) ; 'E'
+
+(defun mng-entity-name (e ctor-kind cv-qual ref-qual &optional (spec 0))
+  "emit <name> for entity E with optional member CV-QUAL (1 const, 2 volatile), REF-QUAL (1 &, 2 &&) and template SPEC"
+  (declare (type (unsigned-byte 32) e ctor-kind cv-qual ref-qual spec))
   (let* ((sc (aref *en-scope* e)) (n (mng-collect-scopes sc)))
     (declare (type (unsigned-byte 32) sc n))
     (cond
       ((and (= n 0) (= cv-qual 0) (= ref-qual 0))
-       (mng-unqual-entity e ctor-kind))
-      ((and (= n 1) (= cv-qual 0) (= ref-qual 0)
+       (mng-unqual-entity e ctor-kind)
+       (when (/= spec 0) (mng-template-args spec)))
+      ((and (= n 1) (= cv-qual 0) (= ref-qual 0) (= spec 0)
             (= (sk (aref *mng-chain* 0)) +s-namespace+)
             (/= (aref *s2-entity* (aref *mng-chain* 0)) 0)
             (mng-sym-is-std (esym (aref *s2-entity* (aref *mng-chain* 0)))))
@@ -1198,6 +1245,7 @@
                           (if (/= se 0) (mng-unqual-entity se 0) (mng-lit "12_GLOBAL__N_1"))
                           (mng-sub-add 2 s))))))
        (mng-unqual-entity e ctor-kind)
+       (when (/= spec 0) (mng-template-args spec))
        (mng-byte 69))))) ; 'E'
 
 ;;; ---- type mangling ------------------------------------------------------------------------------
@@ -1287,14 +1335,17 @@
   (when (or (eflag f +ef-cname+)
             (and (= (aref *en-scope* f) +global2+) (= (esym f) (main-sym))))
     (return-from mng-function-sym (esym f)))
-  (let ((s (xcc::tx xcc::nscr)) (ty (etype f)))
-    (declare (type (unsigned-byte 32) s ty))
+  (let ((s (xcc::tx xcc::nscr)) (ty (etype f)) (spec (mg-find-spec f)))
+    (declare (type (unsigned-byte 32) s ty spec))
     (setq *mng-nsub* 0)
     (mng-lit "_Z")
-    (let ((cvq (if (fn-flag ty +fn-const+) 1 0))
+    (let ((cvq (logior (if (fn-flag ty +fn-const+) 1 0)
+                       (if (fn-flag ty +fn-volatile+) 2 0)))
           (rq (cond ((fn-flag ty +fn-lref+) 1) ((fn-flag ty +fn-rref+) 2) (t 0))))
       (declare (type (unsigned-byte 32) cvq rq))
-      (mng-entity-name f ctor-kind cvq rq))
+      (mng-entity-name f ctor-kind cvq rq spec))
+    ;; Itanium ABI: function template specializations encode the return type before parameter types
+    (when (/= spec 0) (mng-type (fn-ret ty) 0))
     (mng-bare-params ty 0)
     (let ((sym (xcc::sym-intern-scr s (- (xcc::tx xcc::nscr) s))))
       (declare (type (unsigned-byte 32) sym))

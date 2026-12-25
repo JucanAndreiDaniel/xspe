@@ -38,6 +38,13 @@
 (defconstant +x-zero+ 27 "value-initialization with zero")
 (defconstant +x-this+ 28)
 (defconstant +x-depval+ 29 "a value-dependent expression in a template body")
+(defconstant +x-unlowered+ 30 "checked construct not lowered by toir.lisp; A: +UL-...+ reason")
+(defconstant +ul-builtin+ 1)
+(defconstant +ul-goto+ 2)
+(defconstant +ul-try+ 3)
+(defconstant +ul-spaceship+ 4)
+(defconstant +ul-delete+ 5)
+(defconstant +ul-throw+ 6)
 ;; statements
 (defconstant +x-sexpr+ 40)
 (defconstant +x-decl+ 41 "A: the variable; its initializer, when it has one")
@@ -183,6 +190,7 @@
 (defun ceval-binary (op x y a)
   "the operator OP of X and Y, both of the arithmetic type A"
   (declare (type (unsigned-byte 32) op a) (type (unsigned-byte 64) x y))
+  (when (> (a-bits a) 64) (return-from ceval-binary (cno +r-const-form+)))
   (let ((s (a-signed a)) (wide (= (a-size a) 8)))
     (cond
       ((= op +k-plus+)
@@ -378,6 +386,8 @@
          (declare (type (unsigned-byte 32) op ty d))
          (cond
            ((or (= op +x-depval+) (dependent-p ty)) (cno +cf-dep+))
+           ((= op +x-var+)
+            (if (eflag (xa x) +ef-depconst+) (cno +cf-dep+) (cno +r-const-form+)))
            ((= op +x-const+) (aref *x-val* x))
            ((= op +x-zero+) 0)
            ((float-p ty) (cno +r-float-const+))
@@ -459,7 +469,8 @@
                     ((or (= o +k-shl+) (= o +k-shr+))
                      (let ((ra (int-arith (xty (xk x 1)))))
                        (declare (type (unsigned-byte 32) ra))
-                       (cond ((or (and (a-signed ra) (neg-p r)) (>= r (a-bits at))) (cno +r-not-constant+))
+                       (cond ((> (a-bits at) 64) (cno +r-const-form+))
+                             ((or (and (a-signed ra) (neg-p r)) (>= r (a-bits at))) (cno +r-not-constant+))
                              ((= o +k-shl+) (norm-val (wrap 64 (ash l r)) at))
                              ((and (a-signed at) (neg-p l))
                               (wrap 64 (lognot (ash (logxor l #xFFFFFFFFFFFFFFFF) (- r)))))

@@ -76,6 +76,11 @@
 (defconstant +sym-op+ #x7F000000)
 (defconstant +op-call+ 2000)
 (defconstant +op-index+ 2001)
+(defconstant +op-new+ 2002)
+(defconstant +op-new-arr+ 2003)
+(defconstant +op-del+ 2004)
+(defconstant +op-del-arr+ 2005)
+(defconstant +op-udl+ 2006)
 
 (defconstant +acc-public+ 0)
 (defconstant +acc-protected+ 1)
@@ -164,6 +169,15 @@
 
 (defun sk (s) (declare (type (unsigned-byte 32) s)) (aref *s2-kind* s))
 (defun sparent (s) (declare (type (unsigned-byte 32) s)) (aref *s2-parent* s))
+
+(defun enclosing-class-scope (s)
+  "if S is a class scope, or a template-parameter scope nested inside a class scope, return that class scope, else 0"
+  (declare (type (unsigned-byte 32) s))
+  (let ((cur s))
+    (declare (type (unsigned-byte 32) cur))
+    (loop while (and (/= cur 0) (= (sk cur) +s-param+))
+          do (setq cur (sparent cur)))
+    (if (and (/= cur 0) (= (sk cur) +s-class+)) cur 0)))
 
 (defun new-scope (kind parent entity)
   (declare (type (unsigned-byte 32) kind parent entity))

@@ -25,7 +25,7 @@ foreach(part IN LISTS parts)
     string(REPLACE "${open}" "[" body "${body}")
     string(REPLACE "${close}" "]" body "${body}")
     file(WRITE ${WORK}/${name}.cpp "${body}\n")
-    execute_process(COMMAND ${CXXCHECK} ${name}.cpp WORKING_DIRECTORY ${WORK}
+    execute_process(COMMAND ${CXXCHECK} -t x86_64-sysv ${name}.cpp WORKING_DIRECTORY ${WORK}
         OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT 60)
     string(APPEND all "== ${name}\n${out}${err}[exit ${rc}]\n")
 endforeach()

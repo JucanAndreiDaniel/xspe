@@ -55,7 +55,9 @@
           *vis* (aref *q-vis* i) *instance* (aref *q-instance* i)
           *this* 0 *cur-fn* 0
           *tscope* (if (= (sk *scope*) +s-param+) *scope* 0)
-          *cur-class* (if (= (sk *scope*) +s-class+) (aref *s2-entity* *scope*) 0))
+          *cur-class* (let ((cs (enclosing-class-scope *scope*)))
+                        (declare (type (unsigned-byte 32) cs))
+                        (if (/= cs 0) (aref *s2-entity* cs) 0)))
     (cond ((/= body 0) (check-body f params body))
           (t (check-defaulted f)))
     ;; an instance's member that nothing uses need not be valid: a reason there is no error of the
