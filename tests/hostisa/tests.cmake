@@ -58,13 +58,22 @@ add_test(NAME hostisa_defhost_widths_64
         ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${xspe_tests}/lowcmp.cmake)
 set_tests_properties(hostisa_defhost_widths_64 PROPERTIES LABELS golden)
 xspe_ctil_opts(TESTS hostisa_defhost_widths_64 OPTS --word-bits 64)
+add_test(NAME hostisa_defhost_widths_64_c
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
+        -DCTIL_OPTS=@${xspe_ctil_optdir}/hostisa_defhost_widths_64_c.rsp
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower -DNAME=defhost_widths_64_c
+        "-DINPUT=${hostisa_defhost_widths_lisp}"
+        "-DMATCH=kit_host_wnative_add\\(\\(\\(uint64_t\\);kit_host_wnative_diff\\(\\(\\(uint64_t\\);uint64_t f_core__host_wbody_scale_[0-9]+\\(uint64_t"
+        "-DNOMATCH=uint32_t f_core__host_wbody_scale_;uint16_t f_core__host_wbody_scale_;kit_host_wbody_scale"
+        -P ${xspe_tests}/cmatch.cmake)
+xspe_ctil_opts(TESTS hostisa_defhost_widths_64_c OPTS --word-bits 64)
 add_test(NAME hostisa_defhost_widths_32_c
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
         -DCTIL_OPTS=@${xspe_ctil_optdir}/hostisa_defhost_widths_32_c.rsp
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower -DNAME=defhost_widths_32_c
         "-DINPUT=${hostisa_defhost_widths_lisp}"
-        "-DMATCH=kit_host_wnative_add\\(\\(\\(uint32_t\\);kit_host_wnative_diff\\(\\(\\(uint32_t\\);kit_host_wfixed_32\\(\\(\\(uint32_t\\);kit_host_wfixed_64\\(\\(\\(uint64_t\\);kit_host_wmold_read_32\\(\\(\\(uint32_t\\);\\(uint32_t\\)\\(uintptr_t\\)"
-        "-DNOMATCH=kit_host_wnative_add\\(\\(\\(uint64_t\\);kit_host_wnative_diff\\(\\(\\(uint64_t\\);kit_host_wmold_read\\(;kit_host_wbody_scale"
+        "-DMATCH=kit_host_wnative_add\\(\\(\\(uint32_t\\);kit_host_wnative_diff\\(\\(\\(uint32_t\\);kit_host_wfixed_32\\(\\(\\(uint32_t\\);kit_host_wfixed_64\\(\\(\\(uint64_t\\);kit_host_wmold_read_32\\(\\(\\(uint32_t\\);\\(uint32_t\\)\\(uintptr_t\\);uint32_t f_core__host_wbody_scale_[0-9]+\\(uint32_t"
+        "-DNOMATCH=kit_host_wnative_add\\(\\(\\(uint64_t\\);kit_host_wnative_diff\\(\\(\\(uint64_t\\);kit_host_wmold_read\\(;kit_host_wbody_scale;uint64_t f_core__host_wbody_scale_"
         -P ${xspe_tests}/cmatch.cmake)
 xspe_ctil_opts(TESTS hostisa_defhost_widths_32_c OPTS --word-bits 32)
 add_test(NAME hostisa_defhost_widths_24_c
@@ -72,8 +81,8 @@ add_test(NAME hostisa_defhost_widths_24_c
         -DCTIL_OPTS=@${xspe_ctil_optdir}/hostisa_defhost_widths_24_c.rsp
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower -DNAME=defhost_widths_24_c
         "-DINPUT=${hostisa_defhost_widths_lisp}"
-        "-DMATCH=kit_host_wnative_add\\(\\(\\(uint32_t\\);kit_host_wfixed_64\\(\\(\\(uint64_t\\)"
-        "-DNOMATCH=kit_host_wnative_add\\(\\(\\(uint64_t\\);kit_host_wnative_diff\\(\\(\\(uint64_t\\)"
+        "-DMATCH=kit_host_wnative_add\\(\\(\\(uint32_t\\);kit_host_wfixed_64\\(\\(\\(uint64_t\\);uint32_t f_core__host_wbody_scale_[0-9]+\\(uint32_t"
+        "-DNOMATCH=kit_host_wnative_add\\(\\(\\(uint64_t\\);kit_host_wnative_diff\\(\\(\\(uint64_t\\);uint64_t f_core__host_wbody_scale_"
         -P ${xspe_tests}/cmatch.cmake)
 xspe_ctil_opts(TESTS hostisa_defhost_widths_24_c OPTS --word-bits 24)
 add_test(NAME hostisa_defhost_widths_16_c
@@ -81,8 +90,8 @@ add_test(NAME hostisa_defhost_widths_16_c
         -DCTIL_OPTS=@${xspe_ctil_optdir}/hostisa_defhost_widths_16_c.rsp
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower -DNAME=defhost_widths_16_c
         "-DINPUT=${hostisa_defhost_widths_lisp}"
-        "-DMATCH=kit_host_wnative_add\\(\\(\\(uint16_t\\);kit_host_wnative_diff\\(\\(\\(uint16_t\\);kit_host_wfixed_32\\(\\(\\(uint32_t\\);kit_host_wfixed_64\\(\\(\\(uint64_t\\)"
-        "-DNOMATCH=kit_host_wnative_add\\(\\(\\(uint64_t\\);kit_host_wnative_diff\\(\\(\\(uint64_t\\)"
+        "-DMATCH=kit_host_wnative_add\\(\\(\\(uint16_t\\);kit_host_wnative_diff\\(\\(\\(uint16_t\\);kit_host_wfixed_32\\(\\(\\(uint32_t\\);kit_host_wfixed_64\\(\\(\\(uint64_t\\);uint16_t f_core__host_wbody_scale_[0-9]+\\(uint16_t"
+        "-DNOMATCH=kit_host_wnative_add\\(\\(\\(uint64_t\\);kit_host_wnative_diff\\(\\(\\(uint64_t\\);uint64_t f_core__host_wbody_scale_"
         -P ${xspe_tests}/cmatch.cmake)
 xspe_ctil_opts(TESTS hostisa_defhost_widths_16_c OPTS --word-bits 16)
 if(XSPE_HAVE_I486)

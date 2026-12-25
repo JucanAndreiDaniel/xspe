@@ -831,8 +831,15 @@ static char *mangle_cname(const char *prefix, L sym)
 	return out;
 }
 
+static int cbc_host_word_bits(void);
+
 static int parse_int_type_spec(L spec, int *out_bits, int *out_sgn)
 {
+	if (SYMBOLP(spec) && SYM_HOME(spec) && NV_EQ(SYM_HOME(spec)->nv, NV(CORE))) {
+		const char *sn = SYM_NAME(spec);
+		if (!strcmp(sn, "UWORD")) { *out_bits = cbc_host_word_bits(); *out_sgn = 0; return 1; }
+		if (!strcmp(sn, "SWORD")) { *out_bits = cbc_host_word_bits(); *out_sgn = 1; return 1; }
+	}
 	spec = expand_deftype(spec, spec);
 	if (SYMBOLP(spec)) {
 		const char *n = SYM_NAME(spec);

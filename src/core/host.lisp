@@ -213,13 +213,14 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun host-lisp-type (spec &optional width)
     "Resolve a DEFHOST native/semantic type SPEC (:uword, :sword, :addr, :count, :scount, :time, uword, sword)
-     to a concrete Lisp integer type of WIDTH bits (default *CTIL-HOST-WORD-BITS*). Fixed types pass through."
-    (let ((w (or width *ctil-host-word-bits* 64)))
-      (cond ((or (eq spec :uword) (eq spec :addr) (eq spec :count) (eq spec :time) (eq spec 'uword))
-             `(unsigned-byte ,w))
-            ((or (eq spec :sword) (eq spec :scount) (eq spec 'sword))
-             `(signed-byte ,w))
-            (t spec)))))
+     to a Lisp integer type. Without WIDTH, return UWORD/SWORD so lowering resolves the active --word-bits
+     or DEFINE-HOST-WORD-BITS regardless of load order; with an explicit WIDTH (DEFHOST-32/-64), pin to
+     WIDTH bits. Fixed types pass through."
+    (cond ((or (eq spec :uword) (eq spec :addr) (eq spec :count) (eq spec :time) (eq spec 'uword))
+           (if width `(unsigned-byte ,width) 'uword))
+          ((or (eq spec :sword) (eq spec :scount) (eq spec 'sword))
+           (if width `(signed-byte ,width) 'sword))
+          (t spec))))
 
 ;; (define-host-word-bits N): declare the native host ABI word width in bits (8..64) for native-width
 ;; DEFHOST/DEFOS-CALL declarations (e.g. 64 on x86-64/A64, 32 on i486/DOS, 24 on S/370, 16 on 6502, 60 on CDC).
