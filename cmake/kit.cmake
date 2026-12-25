@@ -1000,11 +1000,13 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         endif()
     elseif(XSPE_INPUT_HOST_IS STREQUAL "evdev")
         target_sources(${XSPE_PREFIX} PRIVATE ${xspe_rt}/unix/evdev.c)
+    elseif(XSPE_INPUT_HOST_IS STREQUAL "hidraw")
+        target_sources(${XSPE_PREFIX} PRIVATE ${xspe_rt}/unix/hidraw.c)
     elseif(XSPE_INPUT_HOST_IS STREQUAL "ainput")
         target_sources(${XSPE_PREFIX} PRIVATE ${xspe_rt}/android/ainput.c)
     elseif(XSPE_INPUT_HOST_IS MATCHES "^x11_raw")
         # the x11_raw window's connection (cmake/switch.cmake refuses another window host): the core events, XI2's
-        # raw events, or both
+        # raw events, or both; composed rows add kernel evdev or hidraw gamepads at build time
         target_sources(${XSPE_PREFIX} PRIVATE ${xspe_rt}/hid/hidxraw.c)
         target_compile_definitions(${XSPE_PREFIX} PRIVATE CTIL_XRAW_INPUT)
         if(NOT XSPE_INPUT_HOST_IS STREQUAL "x11_raw_core")
@@ -1012,6 +1014,12 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         endif()
         if(XSPE_INPUT_HOST_IS STREQUAL "x11_raw_xi2")
             target_compile_definitions(${XSPE_PREFIX} PRIVATE CTIL_XRAW_XI2_ONLY)
+        elseif(XSPE_INPUT_HOST_IS STREQUAL "x11_raw_evdev")
+            target_sources(${XSPE_PREFIX} PRIVATE ${xspe_rt}/unix/evdev.c)
+            target_compile_definitions(${XSPE_PREFIX} PRIVATE CTIL_EVDEV_PADS_ONLY)
+        elseif(XSPE_INPUT_HOST_IS STREQUAL "x11_raw_hidraw")
+            target_sources(${XSPE_PREFIX} PRIVATE ${xspe_rt}/unix/hidraw.c)
+            target_compile_definitions(${XSPE_PREFIX} PRIVATE CTIL_HIDRAW_PADS_ONLY)
         endif()
     elseif(XSPE_INPUT_HOST_IS STREQUAL "x11_xinput" OR XSPE_INPUT_HOST_IS STREQUAL "x11_core")
         # the x11_xcb (or x11_xlib) window's XCB connection
@@ -1019,6 +1027,18 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         target_compile_definitions(${XSPE_PREFIX} PRIVATE CTIL_XCB_INPUT)
         if(XSPE_INPUT_HOST_IS STREQUAL "x11_xinput")
             target_compile_definitions(${XSPE_PREFIX} PRIVATE CTIL_XCB_XI2)
+        endif()
+    elseif(XSPE_INPUT_HOST_IS MATCHES "^wayland_raw")
+        # the wayland_raw window's wl_seat (cmake/switch.cmake refuses another window host); composed rows add
+        # kernel evdev or hidraw gamepads at build time
+        target_sources(${XSPE_PREFIX} PRIVATE ${xspe_rt}/hid/hidwlraw.c)
+        target_compile_definitions(${XSPE_PREFIX} PRIVATE CTIL_WLRAW_INPUT)
+        if(XSPE_INPUT_HOST_IS STREQUAL "wayland_raw_evdev")
+            target_sources(${XSPE_PREFIX} PRIVATE ${xspe_rt}/unix/evdev.c)
+            target_compile_definitions(${XSPE_PREFIX} PRIVATE CTIL_EVDEV_PADS_ONLY)
+        elseif(XSPE_INPUT_HOST_IS STREQUAL "wayland_raw_hidraw")
+            target_sources(${XSPE_PREFIX} PRIVATE ${xspe_rt}/unix/hidraw.c)
+            target_compile_definitions(${XSPE_PREFIX} PRIVATE CTIL_HIDRAW_PADS_ONLY)
         endif()
     endif()
     if(XSPE_INPUT_HOST_IS STREQUAL "winmm")

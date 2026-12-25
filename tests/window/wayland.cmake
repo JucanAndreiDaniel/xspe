@@ -34,6 +34,8 @@ elseif(WAYS STREQUAL "leasebaked")
     set(ways -DWL_TEST_MODE=5 -DCTIL_WINDOW_WAYLAND_LEASE -DHOSTISA_WAYLAND_LEASE_DISPLAY=1)
 elseif(WAYS STREQUAL "leasefloor")
     set(ways -DWL_TEST_MODE=5 -DCTIL_WINDOW_WAYLAND_LEASE -DHOSTISA_WAYLAND_LEASE_DISPLAY=2)
+elseif(WAYS STREQUAL "seat")
+    set(ways -DWL_TEST_MODE=6 -DCTIL_WLRAW_INPUT -DCTIL_INPUT_EXTERN)
 else()
     set(ways -DWL_TEST_MODE=0)
 endif()
@@ -46,10 +48,16 @@ set(backend winwlraw.c)
 if(WAYS MATCHES "^lease")
     set(backend winlease.c)
 endif()
+set(extra_srcs)
+set(extra_inc)
+if(WAYS STREQUAL "seat")
+    list(APPEND extra_srcs ${RT}/hid/hidwlraw.c)
+    list(APPEND extra_inc -I${RT}/hid)
+endif()
 file(MAKE_DIRECTORY ${dir})
 execute_process(COMMAND ${CC} -std=c99 -O1 -Wall -Wextra -Werror -DCTIL_PREFIX=t_ -DCTIL_WINDOW_WAYLAND ${hdefs}
-        -DCTIL_WIN_N=${WINS} ${ways} -DCTIL_WINDOW_NO_VULKAN -I${RT}/common -I${RT}/window
-        ${T}/wayland.c ${RT}/window/window.c ${RT}/window/${backend} -o ${dir}/wayland
+        -DCTIL_WIN_N=${WINS} ${ways} -DCTIL_WINDOW_NO_VULKAN -I${RT}/common -I${RT}/window ${extra_inc}
+        ${T}/wayland.c ${RT}/window/window.c ${RT}/window/${backend} ${extra_srcs} -o ${dir}/wayland
     ERROR_VARIABLE err RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "wayland.c (${HOST}): ${err}")

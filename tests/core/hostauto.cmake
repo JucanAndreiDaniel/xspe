@@ -124,20 +124,20 @@ check_hosts(fbsd-ci-sdl
     "-DTEST_SYS=FreeBSD;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=dynamic;-DTEST_WIN_MODEL=dynamic;${yes_sdl}"
     "HOSTS: win=sdl3 in=sdl3 aud=oss med=lisp net=sockets file=mmap wait=kevent")
 
-# Linux native with Wayland present: prioritizes wayland_raw over X11 on Linux auto (even when SDL3 is installed)
+# Linux native with Wayland present: prioritizes wayland_raw + wayland_raw_hidraw over X11/SDL3 on Linux auto
 check_hosts(linux-native-wayland
     "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=amdgpu;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${yes_sdl};${yes_wl}"
-    "HOSTS: win=wayland_raw in=(evdev|none) aud=(pipewire|alsa|tinyalsa) med=lisp net=(io_uring_raw|sockets) file=(io_uring_raw|mmap) wait=(io_uring|epoll)")
+    "HOSTS: win=wayland_raw in=wayland_raw_hidraw aud=(pipewire|alsa|tinyalsa) med=lisp net=(io_uring_raw|sockets) file=(io_uring_raw|mmap) wait=(io_uring|epoll)")
 
-# Linux native without Wayland library: falls back to x11_raw + x11_raw_xi2
+# Linux native without Wayland library: falls back to x11_raw + x11_raw_hidraw
 check_hosts(linux-native-nowayland
     "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=amdgpu;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${yes_sdl};${no_wl}"
-    "HOSTS: win=x11_raw in=x11_raw_xi2 aud=(pipewire|alsa|tinyalsa) med=lisp net=(io_uring_raw|sockets) file=(io_uring_raw|mmap) wait=(io_uring|epoll)")
+    "HOSTS: win=x11_raw in=x11_raw_hidraw aud=(pipewire|alsa|tinyalsa) med=lisp net=(io_uring_raw|sockets) file=(io_uring_raw|mmap) wait=(io_uring|epoll)")
 
 # Linux native with Intel i915 GPU (no Wayland): XSPE_MEDIA_HOST=auto selects native HW MFX (i915) ahead of lisp
 check_hosts(linux-native-i915
     "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=i915;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${yes_sdl};${no_wl}"
-    "HOSTS: win=x11_raw in=x11_raw_xi2 aud=(pipewire|alsa|tinyalsa) med=i915 net=(io_uring_raw|sockets) file=(io_uring_raw|mmap) wait=(io_uring|epoll)")
+    "HOSTS: win=x11_raw in=x11_raw_hidraw aud=(pipewire|alsa|tinyalsa) med=i915 net=(io_uring_raw|sockets) file=(io_uring_raw|mmap) wait=(io_uring|epoll)")
 
 # Linux native with Vulkan: prefers WSI-capable X11 host (x11_xcb/x11_xlib/sdl3) so present.c has a surface
 check_hosts(linux-native-vk
@@ -152,7 +152,7 @@ check_hosts(linux-ci-sdl
 # Linux CI (dynamic) without SDL3: falls back cleanly to WSI-capable X11 (or x11_raw if no XCB/Xlib) and never fails
 check_hosts(linux-ci-nosdl
     "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=dynamic;-DTEST_WIN_MODEL=dynamic;${no_sdl}"
-    "HOSTS: win=(x11_xcb|x11_xlib|x11_raw) in=(x11_xinput|x11_core|x11_raw) aud=(pipewire|pulse|alsa|tinyalsa|none) med=lisp net=sockets file=mmap wait=poll")
+    "HOSTS: win=(x11_xcb|x11_xlib|x11_raw) in=(x11_xinput|x11_core|x11_raw_hidraw|x11_raw_evdev|x11_raw) aud=(pipewire|pulse|alsa|tinyalsa|none) med=lisp net=sockets file=mmap wait=poll")
 
 # Windows native (dx12) without SDL3: raw Win32 window + rawinput_hid_xinput + wasapi + iocp + wsapoll
 check_hosts(win-native-dx12
@@ -221,12 +221,12 @@ check_refused(lv2-parts "${lv2};-DTEST_NO_PARTS=1" "does not say which parts of 
 # window includes <drm/drm.h>, which xcc does not have
 check_hosts(linux-xcc-raw
     "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=amdgpu;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;-DTEST_CC_ID=XCC;${yes_sdl};${yes_wl}"
-    "HOSTS: win=x11_raw in=x11_raw(_xi2)? aud=(tinyalsa|oss|none) med=lisp net=(io_uring_raw|sockets) file=(io_uring_raw|mmap) wait=(io_uring|poll)")
+    "HOSTS: win=x11_raw in=(x11_raw_evdev|x11_raw_xi2|x11_raw) aud=(tinyalsa|oss|none) med=lisp net=(io_uring_raw|sockets) file=(io_uring_raw|mmap) wait=(io_uring|poll)")
 
 # Linux with XSPE_KIT_CC=xcc (dynamic model with SDL3 installed, no Wayland): still resolves exclusively to self-contained backends
 check_hosts(linux-kitcc-xcc-raw
     "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=sw;-DTEST_MODEL=dynamic;-DTEST_WIN_MODEL=dynamic;-DTEST_KIT_CC=xcc;${yes_sdl};${no_wl}"
-    "HOSTS: win=x11_raw in=x11_raw aud=(tinyalsa|oss|none) med=lisp net=sockets file=mmap wait=poll")
+    "HOSTS: win=x11_raw in=x11_raw_hidraw aud=(tinyalsa|oss|none) med=lisp net=sockets file=mmap wait=poll")
 
 if(failed)
     message(FATAL_ERROR "hostauto:${failed}")

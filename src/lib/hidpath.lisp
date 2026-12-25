@@ -73,10 +73,25 @@
                  (:pad :sample :abstract host-hid-sample))
       (:x11_raw_core (:keyboard :events :usage host-key-event) (:keyboard :sample :abstract host-hid-key)
                  (:pad :sample :abstract host-hid-sample))
+      (:x11_raw_evdev (:keyboard :events :usage host-key-event) (:keyboard :sample :abstract host-hid-key)
+                 (:pad :sample :abstract host-hid-sample
+                  :doc "x11_raw focused keyboard pad 0 composed with kernel evdev gamepads"))
+      (:x11_raw_hidraw (:keyboard :events :usage host-key-event) (:keyboard :sample :abstract host-hid-key)
+                 (:pad :sample :abstract host-hid-sample
+                  :doc "x11_raw focused keyboard pad 0 composed with Linux /dev/hidraw* gamepads"))
       (:x11_xinput (:keyboard :events :usage host-key-event) (:keyboard :sample :abstract host-hid-key)
                  (:pad :sample :abstract host-hid-sample))
       (:x11_core (:keyboard :events :usage host-key-event) (:keyboard :sample :abstract host-hid-key)
                  (:pad :sample :abstract host-hid-sample))
+      (:wayland_raw (:keyboard :events :usage host-key-event :doc "raw Wayland wl_seat/wl_keyboard evdev keycodes")
+                 (:keyboard :sample :abstract host-hid-key)
+                 (:pad :sample :abstract host-hid-sample))
+      (:wayland_raw_evdev (:keyboard :events :usage host-key-event) (:keyboard :sample :abstract host-hid-key)
+                 (:pad :sample :abstract host-hid-sample
+                  :doc "wayland_raw focused wl_seat keyboard pad 0 composed with kernel evdev gamepads"))
+      (:wayland_raw_hidraw (:keyboard :events :usage host-key-event) (:keyboard :sample :abstract host-hid-key)
+                 (:pad :sample :abstract host-hid-sample
+                  :doc "wayland_raw focused wl_seat keyboard pad 0 composed with Linux /dev/hidraw* gamepads"))
       (:rawinput (:keyboard :events :usage host-key-event) (:keyboard :sample :abstract host-hid-key)
                  (:pad :sample :abstract host-hid-sample))
       (:rawinput_hid (:keyboard :events :usage host-key-event) (:keyboard :sample :abstract host-hid-key)
@@ -91,6 +106,10 @@
                  (:pad :sample :abstract host-hid-sample))
       (:evdev (:keyboard :events :usage host-key-event) (:keyboard :sample :abstract host-hid-key)
                  (:pad :sample :abstract host-hid-sample))
+      (:hidraw (:keyboard :events :usage host-key-event :doc "Linux /dev/hidraw* HID report descriptor keyboard events")
+                 (:keyboard :sample :abstract host-hid-key)
+                 (:pad :sample :abstract host-hid-sample
+                  :doc "Linux /dev/hidraw* raw HID gamepad reports, io_uring/epoll watched"))
       (:ainput (:keyboard :events :usage host-key-event) (:keyboard :sample :abstract host-hid-key)
                  (:pad :sample :abstract host-hid-sample))
       (:none (:keyboard :events :usage host-key-event :doc "the pad script's key events alone")

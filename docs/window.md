@@ -426,8 +426,10 @@ What it does not do yet, each refused and said once:
   is refused: win_dmabuf_import makes each buffer once. Configure refuses wayland_raw with Vulkan, Metal or
   Direct3D 12.
 - **Vulkan**: no WSI. VK_KHR_wayland_surface takes libwayland-client's wl_display and wl_surface.
-- **Input**: no wl_seat. The input default is none with wayland_raw, and configure refuses an input host that
-  reads another window (only none and evdev are taken).
+- **Input**: with `XSPE_INPUT_HOST=wayland_raw`, `wayland_raw_evdev`, or `wayland_raw_hidraw` (`CTIL_WLRAW_INPUT`),
+  `winwlraw.c` binds `wl_seat`, `wl_keyboard`, and `wl_pointer` on the same wire socket (docs/hid.md,
+  "The wayland_raw back end"). Without `CTIL_WLRAW_INPUT` (`hidraw`, `evdev`, or `none`), no `wl_seat` is bound.
+  Configure refuses an input host that reads another window.
 - **The scale**: the buffer scale is 1.
 
 ## Build-time Wayland facts

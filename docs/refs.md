@@ -7587,12 +7587,17 @@ read 2026-12-12; no licence stated.
   from 2; the interfaces wl_display, wl_registry, wl_callback,
   wl_compositor, wl_shm (format xrgb8888 = 1), wl_shm_pool, wl_buffer,
   wl_surface (damage_buffer from version 4), wl_output (mode's flag
-  current = 1). The opcodes are positions in the XML, checked by
-  `window_wayland_proto`. The environment (WAYLAND_SOCKET, then
-  WAYLAND_DISPLAY in XDG_RUNTIME_DIR, "wayland-0" by default) is
-  libwayland-client's `wl_display_connect` of the same release
+  current = 1), wl_seat (capabilities pointer = 1, keyboard = 2;
+  get_pointer, get_keyboard, release since v5), wl_keyboard (keymap with
+  out-of-band fd, enter, leave, key with Linux evdev keycodes and
+  released/pressed/repeated states, release since v3), and wl_pointer
+  (enter, leave, motion with 24.8 surface coordinates, button with Linux
+  evdev button codes, set_cursor, release since v3). The opcodes are
+  positions in the XML, checked by `window_wayland_proto`. The environment
+  (WAYLAND_SOCKET, then WAYLAND_DISPLAY in XDG_RUNTIME_DIR, "wayland-0" by
+  default) is libwayland-client's `wl_display_connect` of the same release
   *(unverified: from memory of its behaviour, not read for this)*.
-  Used by tools/ctil/resolute/window/wlraw.c and winwlraw.c.
+  Used by tools/ctil/resolute/window/wlraw.c, winwlraw.c, and hid/hidwlraw.c.
 - **[XDGSHELL]** xdg-shell, stable, wayland-protocols 1.50:
   `stable/xdg-shell/xdg-shell.xml` (SHA-256
   `8cd3980d0783e1f55d12901ac51533204af71487cc4dc69ee00bb7096647d9de`, MIT,
@@ -10263,6 +10268,17 @@ code is never translated or copied. Cite the file and the commit.
 - [LINUX-INPUT] Linux `include/uapi/linux/input.h` and `input-event-codes.h` as r30's sysroot has them; FreeBSD's
   `dev/evdev/input.h` (FreeBSD 15). [LINUX-GAMEPAD] the kernel's Documentation/input/gamepad.rst (6.19): BTN_SOUTH
   etc. by place. [HID-UT] USB HID Usage Tables 1.5, page 07h.
+- **[LINUX-HIDRAW]** Linux kernel uAPI `include/uapi/linux/hidraw.h` (`/usr/include/linux/hidraw.h`, Linux 7.4,
+  SHA-256 `8d199ef04d2028df4f0ecd93f669cefb0cffc62798ffcd5b003cfd8c83ee499f`, GPL-2.0 WITH Linux-syscall-note,
+  read 2026-12-25): `struct hidraw_report_descriptor`, `struct hidraw_devinfo`, `HIDIOCGRDESCSIZE` (`_IOR('H', 0x01, int)`),
+  `HIDIOCGRDESC` (`_IOR('H', 0x02, struct hidraw_report_descriptor)`), `HIDIOCGRAWINFO` (`_IOR('H', 0x03, struct hidraw_devinfo)`),
+  and `HIDRAW_MAX_DEVICES` (64). Used by `tools/ctil/resolute/unix/hidraw.c`.
+- **[HID-111]** USB Implementers Forum, *Device Class Definition for Human Interface Devices (HID)*, version 1.11
+  (2001-06-27, Section 6.2.2 "Report Descriptor"): short-item prefix encoding (`bSize`, `bType`, `bTag`), long items
+  (`0xFE`), Main items (`Input`, `Collection`, `End Collection`), Global items (`Usage Page`, `Logical Minimum`,
+  `Logical Maximum`, `Report Size`, `Report ID`, `Report Count`, `Push`, `Pop`), Local items (`Usage`,
+  `Usage Minimum`, `Usage Maximum`), and little-endian bit-field packing in input reports. Used by
+  `tools/ctil/resolute/unix/hidraw.c`.
 - [LINUX-KMS] Linux `include/uapi/drm/drm.h` and `drm_mode.h` as r30's sysroot has them: the atomic ioctl,
   DRM_MODE_ATOMIC_NONBLOCK, DRM_MODE_PAGE_FLIP_EVENT, the dumb buffers, PRIME; IN_FENCE_FD and OUT_FENCE_PTR from
   Linux 4.10.

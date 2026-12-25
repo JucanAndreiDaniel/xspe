@@ -517,6 +517,31 @@ if(WIN32)
     target_link_libraries(hid_win32_xinput_dll PRIVATE user32)
     add_test(NAME hid_win32_xinput_dll COMMAND hid_win32_xinput_dll)
 endif()
+# the Linux hidraw back end (tools/ctil/resolute/unix/hidraw.c): HIDIOCGRDESC report-descriptor parsing,
+# DualSense / Switch Pro / boot keyboard reports, epoll and io_uring watches, and pads-only composition
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND XSPE_HAVE_HIDRAW)
+    set(hid_linux_inc ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/hid ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix)
+
+    add_executable(hid_linux_hidraw_epoll ${CMAKE_CURRENT_LIST_DIR}/hidlinux.c)
+    target_include_directories(hid_linux_hidraw_epoll PRIVATE ${hid_linux_inc})
+    target_compile_options(hid_linux_hidraw_epoll PRIVATE -std=c99 -O2 -Wall -Wextra -Werror)
+    add_test(NAME hid_linux_hidraw_epoll COMMAND hid_linux_hidraw_epoll)
+
+    add_executable(hid_linux_hidraw_pads ${CMAKE_CURRENT_LIST_DIR}/hidlinux.c)
+    target_include_directories(hid_linux_hidraw_pads PRIVATE ${hid_linux_inc})
+    target_compile_definitions(hid_linux_hidraw_pads PRIVATE CTIL_HIDRAW_PADS_ONLY)
+    target_compile_options(hid_linux_hidraw_pads PRIVATE -std=c99 -O2 -Wall -Wextra -Werror)
+    add_test(NAME hid_linux_hidraw_pads COMMAND hid_linux_hidraw_pads)
+
+    if(NOT DEFINED XSPE_HOST_AVAIL_XSPE_WAIT_HOST_io_uring OR XSPE_HOST_AVAIL_XSPE_WAIT_HOST_io_uring)
+        add_executable(hid_linux_hidraw_iouring ${CMAKE_CURRENT_LIST_DIR}/hidlinux.c)
+        target_include_directories(hid_linux_hidraw_iouring PRIVATE ${hid_linux_inc})
+        target_compile_definitions(hid_linux_hidraw_iouring PRIVATE CTIL_WAIT_IO_URING)
+        target_compile_options(hid_linux_hidraw_iouring PRIVATE -std=c99 -O2 -Wall -Wextra -Werror)
+        add_test(NAME hid_linux_hidraw_iouring COMMAND hid_linux_hidraw_iouring)
+    endif()
+endif()
 # the dos back end's set-1 table (tools/ctil/resolute/dos/hidset1.h, committed) made again from src/dev/input/ps2's
 # (tools/isagen/set1.lisp) and required to be the same
 list(JOIN XSPE_CORE "|" hid_core)

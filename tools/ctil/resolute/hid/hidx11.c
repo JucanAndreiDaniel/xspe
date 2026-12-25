@@ -1,43 +1,32 @@
-/* hidx11.c - what the X11 input back ends share (hidxraw.c: x11_raw, x11_raw_xi2, x11_raw_core; hidxcb.c: x11_xinput,
- * x11_core): the keys by usage, the key events, the pointer as a touch panel, and hid.h's back end functions on them.
+/* hidx11.c - what the X11 input back ends share (hidxraw.c: x11_raw, x11_raw_xi2, x11_raw_core, x11_raw_evdev,
+ * x11_raw_hidraw; hidxcb.c: x11_xinput, x11_core): the keys by usage, the key events, the pointer as a touch panel,
+ * optional build-time composed kernel gamepads (evdev or hidraw), and hid.h's back end functions on them.
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Included by those files after they define x11_input_pump(), the window back end's pump that hands them the
  * device events (host_win_pump: one non-blocking drain of the connection, every event in place).
  *
  * Keys: an X keycode is the Linux evdev code + 8 on every server that uses the evdev keycodes (xkeyboard-config's
- * keycodes/evdev, Xorg with libinput or evdev, Xvfb, Xwayland [XKB-EVDEV]); the table below takes the evdev code
+ * keycodes/evdev, Xorg with libinput or evdev, Xvfb, Xwayland [XKB-EVDEV]); hidevdev.h takes the evdev code
  * to its USB HID usage, page 07h ([EVDEV-CODES] [HID-UT], the pairs as [KEYCODEMAPDB] lists them). The keys down
  * are an array by usage, CTIL_HID_KEYS bytes, read in place by the state (hidb_keys), as sdl3's.
  * Focus: keys are taken only while a window of ours has the focus (XI2's raw events come whichever window has it),
  * and every key is let go when the focus leaves, as the server sends no release to a window without it.
  */
 #include "hid.h"
+#include "hidevdev.h"
 #include "../window/window.h"
 
-/* the evdev code -> its usage (0: none) [EVDEV-CODES] [HID-UT] [KEYCODEMAPDB] */
-static const uint8_t x11_usage_of_evdev[256] = {
-	[1] = 0x29, [2] = 0x1E, [3] = 0x1F, [4] = 0x20, [5] = 0x21, [6] = 0x22, [7] = 0x23, [8] = 0x24, [9] = 0x25,
-	[10] = 0x26, [11] = 0x27, [12] = 0x2D, [13] = 0x2E, [14] = 0x2A, [15] = 0x2B, [16] = 0x14, [17] = 0x1A,
-	[18] = 0x08, [19] = 0x15, [20] = 0x17, [21] = 0x1C, [22] = 0x18, [23] = 0x0C, [24] = 0x12, [25] = 0x13,
-	[26] = 0x2F, [27] = 0x30, [28] = 0x28, [29] = 0xE0, [30] = 0x04, [31] = 0x16, [32] = 0x07, [33] = 0x09,
-	[34] = 0x0A, [35] = 0x0B, [36] = 0x0D, [37] = 0x0E, [38] = 0x0F, [39] = 0x33, [40] = 0x34, [41] = 0x35,
-	[42] = 0xE1, [43] = 0x31, [44] = 0x1D, [45] = 0x1B, [46] = 0x06, [47] = 0x19, [48] = 0x05, [49] = 0x11,
-	[50] = 0x10, [51] = 0x36, [52] = 0x37, [53] = 0x38, [54] = 0xE5, [55] = 0x55, [56] = 0xE2, [57] = 0x2C,
-	[58] = 0x39, [59] = 0x3A, [60] = 0x3B, [61] = 0x3C, [62] = 0x3D, [63] = 0x3E, [64] = 0x3F, [65] = 0x40,
-	[66] = 0x41, [67] = 0x42, [68] = 0x43, [69] = 0x53, [70] = 0x47, [71] = 0x5F, [72] = 0x60, [73] = 0x61,
-	[74] = 0x56, [75] = 0x5C, [76] = 0x5D, [77] = 0x5E, [78] = 0x57, [79] = 0x59, [80] = 0x5A, [81] = 0x5B,
-	[82] = 0x62, [83] = 0x63, [85] = 0x94, [86] = 0x64, [87] = 0x44, [88] = 0x45, [89] = 0x87, [90] = 0x92,
-	[91] = 0x93, [92] = 0x8A, [93] = 0x88, [94] = 0x8B, [95] = 0x8C, [96] = 0x58, [97] = 0xE4, [98] = 0x54,
-	[99] = 0x46, [100] = 0xE6, [102] = 0x4A, [103] = 0x52, [104] = 0x4B, [105] = 0x50, [106] = 0x4F,
-	[107] = 0x4D, [108] = 0x51, [109] = 0x4E, [110] = 0x49, [111] = 0x4C, [113] = 0x7F, [114] = 0x81,
-	[115] = 0x80, [116] = 0x66, [117] = 0x67, [118] = 0xD7, [119] = 0x48, [121] = 0x85, [122] = 0x90,
-	[123] = 0x91, [124] = 0x89, [125] = 0xE3, [126] = 0xE7, [127] = 0x65, [128] = 0x78, [129] = 0x79,
-	[130] = 0x76, [131] = 0x7A, [132] = 0x77, [133] = 0x7C, [134] = 0x74, [135] = 0x7D, [136] = 0x7E,
-	[137] = 0x7B, [138] = 0x75, [179] = 0xB6, [180] = 0xB7, [183] = 0x68, [184] = 0x69, [185] = 0x6A,
-	[186] = 0x6B, [187] = 0x6C, [188] = 0x6D, [189] = 0x6E, [190] = 0x6F, [191] = 0x70, [192] = 0x71,
-	[193] = 0x72, [194] = 0x73,
-};
+#ifdef CTIL_EVDEV_PADS_ONLY
+void CTIL_N(evdev_pad_pump)(void);
+int CTIL_N(evdev_pad_read)(uint32_t slot, uint32_t *digital, int16_t axis[6]);
+uint64_t CTIL_N(evdev_pad_stamp)(uint32_t slot);
+#endif
+#ifdef CTIL_HIDRAW_PADS_ONLY
+void CTIL_N(hidraw_pad_pump)(void);
+int CTIL_N(hidraw_pad_read)(uint32_t slot, uint32_t *digital, int16_t axis[6]);
+uint64_t CTIL_N(hidraw_pad_stamp)(uint32_t slot);
+#endif
 
 static void x11_input_pump(void);
 
@@ -80,7 +69,7 @@ static void x11_usage(uint32_t u, int down, uint64_t ns)
 
 static void x11_key(uint32_t kc, int down, uint64_t ns)
 {
-	uint32_t u = kc >= 8 && kc < 264 ? x11_usage_of_evdev[kc - 8] : 0;
+	uint32_t u = kc >= 8 && kc < 264 ? ctil_usage_of_evdev[kc - 8] : 0;
 	if (u)
 		x11_usage(u, down, ns);
 }
@@ -107,18 +96,32 @@ void CTIL_N(hidb_pump)(void)
 		x11_held = 0;
 		x11_buttons = 0;
 	}
+#ifdef CTIL_EVDEV_PADS_ONLY
+	CTIL_N(evdev_pad_pump)();
+#endif
+#ifdef CTIL_HIDRAW_PADS_ONLY
+	CTIL_N(hidraw_pad_pump)();
+#endif
 }
 
 int CTIL_N(hidb_pad)(uint32_t slot, uint32_t *buttons, int16_t axis[6])
 {
 	uint32_t d = 0;
-	int i;
+	int i, on = slot == 0;
 	for (i = 0; i < 6; i++)
 		axis[i] = 0;
+#ifdef CTIL_EVDEV_PADS_ONLY
+	if (CTIL_N(evdev_pad_read)(slot, &d, axis) == 0)
+		on = 1;
+#endif
+#ifdef CTIL_HIDRAW_PADS_ONLY
+	if (CTIL_N(hidraw_pad_read)(slot, &d, axis) == 0)
+		on = 1;
+#endif
 	if (slot == 0)
 		ctil_hid_keypad(x11_keys, &d, axis);
 	*buttons = d;
-	return slot == 0 ? 0 : -1;
+	return on ? 0 : -1;
 }
 
 const unsigned char *CTIL_N(hidb_keys)(void)
@@ -160,5 +163,13 @@ uint64_t CTIL_N(hidb_now)(void)
 
 uint64_t CTIL_N(hidb_stamp)(uint32_t slot)
 {
-	return slot == 0 ? x11_stamp : 0;
+	uint64_t k = slot == 0 ? x11_stamp : 0;
+	uint64_t p = 0;
+#ifdef CTIL_EVDEV_PADS_ONLY
+	p = CTIL_N(evdev_pad_stamp)(slot);
+#endif
+#ifdef CTIL_HIDRAW_PADS_ONLY
+	p = CTIL_N(hidraw_pad_stamp)(slot);
+#endif
+	return k > p ? k : p;
 }

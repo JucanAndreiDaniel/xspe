@@ -1,4 +1,5 @@
-/* evdev.c - the evdev input back end (XSPE_INPUT_HOST=evdev: rooted Android, bare Linux, FreeBSD's evdev(4)): the
+/* evdev.c - the evdev input back end (XSPE_INPUT_HOST=evdev: rooted Android, bare Linux, FreeBSD's evdev(4);
+ * also compiled with CTIL_EVDEV_PADS_ONLY as the gamepad layer of x11_raw_evdev and wayland_raw_evdev): the
  * abstract HID state (tools/ctil/resolute/hid) from the kernel's input devices, /dev/input/event* [LINUX-INPUT]
  * [LINUX-GAMEPAD] (docs/hid.md, "Back ends"; docs/android.md, "Input").
  * SPDX-License-Identifier: GPL-3.0-or-later
@@ -64,6 +65,7 @@
 
 enum { EVDEV_MAX = 32, EVDEV_KEYBOARD = 1, EVDEV_PAD = 2, EVDEV_TOUCH = 4 };
 
+#ifndef CTIL_EVDEV_PADS_ONLY
 /* the Linux key codes 0 to 255 (by name, input-event-codes.h) as USB HID usages, page 07h [HID-UT] [LINUX-INPUT] (0: no key of the page) */
 static const uint8_t evdev_usage[256] = {
 	[KEY_ESC] = 0x29, [KEY_1] = 0x1E, [KEY_2] = 0x1F, [KEY_3] = 0x20, [KEY_4] = 0x21, [KEY_5] = 0x22, [KEY_6] = 0x23,
@@ -91,6 +93,7 @@ static const uint8_t evdev_usage[256] = {
 	[KEY_F13] = 0x68, [KEY_F14] = 0x69, [KEY_F15] = 0x6A, [KEY_F16] = 0x6B, [KEY_F17] = 0x6C, [KEY_F18] = 0x6D,
 	[KEY_F19] = 0x6E, [KEY_F20] = 0x6F, [KEY_F21] = 0x70, [KEY_F22] = 0x71, [KEY_F23] = 0x72, [KEY_F24] = 0x73,
 };
+#endif
 
 /* the abstract buttons (src/lib/hid.lisp *HID-CONTROLS*), as hidsdl.c's */
 enum { SELECT = 0x01, L3 = 0x02, R3 = 0x04, START = 0x08, UP = 0x10, RIGHT = 0x20, DOWN = 0x40, LEFT = 0x80,
@@ -104,12 +107,14 @@ static const struct { uint16_t code; uint32_t bit; } evdev_buttons[] = {
 	{BTN_THUMBR, R3}, {BTN_DPAD_UP, UP}, {BTN_DPAD_DOWN, DOWN}, {BTN_DPAD_LEFT, LEFT}, {BTN_DPAD_RIGHT, RIGHT},
 };
 
+#ifndef CTIL_EVDEV_PADS_ONLY
 /* the keyboard as slot 0's pad, as hidsdl.c's (usages) */
 static const struct { uint8_t usage; uint32_t bit; } evdev_keypad[] = {
 	{0x52, UP}, {0x51, DOWN}, {0x50, LEFT}, {0x4F, RIGHT}, {0x1B, CROSS}, {0x06, CIRCLE}, {0x1D, SQUARE},
 	{0x19, TRIANGLE}, {0x14, L1}, {0x08, R1}, {0x1E, L2}, {0x20, R2}, {0x09, L3}, {0x0B, R3}, {0x28, START},
 	{0x2A, SELECT},
 };
+#endif
 
 static struct {
 	int n, opened;
@@ -119,20 +124,24 @@ static struct {
 	uint32_t buttons[CTIL_HID_SLOTS];
 	int16_t axis[CTIL_HID_SLOTS][6];
 	uint64_t stamp[CTIL_HID_SLOTS];
+#ifndef CTIL_EVDEV_PADS_ONLY
 	unsigned char down[CTIL_HID_KEYS];
 	uint32_t key_q[256];
 	unsigned key_at, key_n;
 	int touching;
 	int32_t tx, ty;
 	int touch_dev;
+#endif
 } ev;
 
+#ifndef CTIL_EVDEV_PADS_ONLY
 static uint64_t evdev_clock(void)
 {
 	struct timespec ts;
 	clock_gettime(CLOCK_MONOTONIC, &ts);
 	return (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec;
 }
+#endif
 
 static int bit_of(const unsigned long *bits, unsigned n)
 {
@@ -181,6 +190,9 @@ static void evdev_add(const char *path)
 	ev.fd[i] = fd;
 	ioctl(fd, EVIOCSCLOCKID, &clk);
 	ev.kind[i] = evdev_kind(i);
+#ifdef CTIL_EVDEV_PADS_ONLY
+	ev.kind[i] &= EVDEV_PAD;
+#endif
 	if (!ev.kind[i]) {
 		close(fd);
 		return;
@@ -200,7 +212,9 @@ static void evdev_open(void)
 	char path[256];
 	int i;
 	ev.opened = 1;
+#ifndef CTIL_EVDEV_PADS_ONLY
 	ev.touch_dev = -1;
+#endif
 	if (list && *list) {
 		while (*list) {
 			size_t n = strcspn(list, ",");
@@ -216,9 +230,14 @@ static void evdev_open(void)
 			snprintf(path, sizeof path, "/dev/input/event%d", i);
 			evdev_add(path);
 		}
+#ifdef CTIL_EVDEV_PADS_ONLY
+	if (!ev.n && list && *list)
+		fprintf(stderr, CTIL_NAME ": input: no evdev gamepad opened (%s)\n", list);
+#else
 	if (!ev.n)
 		fprintf(stderr, CTIL_NAME ": input: no evdev device opened (%s): the pad script alone\n",
 			list && *list ? list : "/dev/input/event*: root, or the input group");
+#endif
 }
 
 /* an axis's value as the state's: sticks -32768..32767, triggers 0..32767 */
@@ -239,6 +258,7 @@ static void evdev_key(int i, unsigned code, int value, uint64_t ns)
 {
 	int s = ev.slot[i];
 	size_t b;
+#ifndef CTIL_EVDEV_PADS_ONLY
 	if ((ev.kind[i] & EVDEV_KEYBOARD) && code < 256 && evdev_usage[code] && value != 2) {
 		uint8_t u = evdev_usage[code];
 		ev.down[u] = value != 0;
@@ -255,6 +275,7 @@ static void evdev_key(int i, unsigned code, int value, uint64_t ns)
 		ev.touching = value != 0;
 		ev.touch_dev = i;
 	}
+#endif
 	if (s < 0)
 		return;
 	for (b = 0; b < sizeof evdev_buttons / sizeof evdev_buttons[0]; b++)
@@ -270,6 +291,7 @@ static void evdev_key(int i, unsigned code, int value, uint64_t ns)
 static void evdev_abs(int i, unsigned code, int32_t value, uint64_t ns)
 {
 	int s = ev.slot[i];
+#ifndef CTIL_EVDEV_PADS_ONLY
 	if ((ev.kind[i] & EVDEV_TOUCH) && (code == ABS_MT_POSITION_X || code == ABS_X) && s < 0) {
 		ev.tx = (int32_t)((int64_t)(value - ev.lo[i][code]) * 65535 / (ev.hi[i][code] - ev.lo[i][code]));
 		ev.touch_dev = i;
@@ -279,6 +301,7 @@ static void evdev_abs(int i, unsigned code, int32_t value, uint64_t ns)
 		ev.ty = (int32_t)((int64_t)(value - ev.lo[i][code]) * 65535 / (ev.hi[i][code] - ev.lo[i][code]));
 		return;
 	}
+#endif
 	if (s < 0 || code >= 64)
 		return;
 	ev.stamp[s] = ns;
@@ -299,7 +322,7 @@ static void evdev_abs(int i, unsigned code, int32_t value, uint64_t ns)
 	}
 }
 
-void CTIL_N(hidb_pump)(void)
+static void evdev_pump_impl(void)
 {
 	struct input_event e[64];
 	int i;
@@ -329,7 +352,7 @@ void CTIL_N(hidb_pump)(void)
 	}
 }
 
-int CTIL_N(hidb_pad)(uint32_t slot, uint32_t *digital, int16_t axis[6])
+static int evdev_pad_impl(uint32_t slot, uint32_t *digital, int16_t axis[6])
 {
 	uint32_t d = 0;
 	size_t i;
@@ -344,6 +367,39 @@ int CTIL_N(hidb_pad)(uint32_t slot, uint32_t *digital, int16_t axis[6])
 		d |= L2;
 	if (slot < CTIL_HID_SLOTS && axis[5] > 16384)
 		d |= R2;
+	*digital = d;
+	return any ? 0 : -1;
+}
+
+#ifdef CTIL_EVDEV_PADS_ONLY
+
+void CTIL_N(evdev_pad_pump)(void)
+{
+	evdev_pump_impl();
+}
+
+int CTIL_N(evdev_pad_read)(uint32_t slot, uint32_t *digital, int16_t axis[6])
+{
+	return evdev_pad_impl(slot, digital, axis);
+}
+
+uint64_t CTIL_N(evdev_pad_stamp)(uint32_t slot)
+{
+	return slot < CTIL_HID_SLOTS ? ev.stamp[slot] : 0;
+}
+
+#else
+
+void CTIL_N(hidb_pump)(void)
+{
+	evdev_pump_impl();
+}
+
+int CTIL_N(hidb_pad)(uint32_t slot, uint32_t *digital, int16_t axis[6])
+{
+	uint32_t d = 0;
+	size_t i;
+	int any = evdev_pad_impl(slot, &d, axis) == 0;
 	if (slot == 0) {
 		for (i = 0; i < sizeof evdev_keypad / sizeof evdev_keypad[0]; i++)
 			if (ev.down[evdev_keypad[i].usage])
@@ -389,6 +445,8 @@ uint64_t CTIL_N(hidb_stamp)(uint32_t slot)
 {
 	return slot < CTIL_HID_SLOTS ? ev.stamp[slot] : 0;
 }
+
+#endif
 
 /* the devices' descriptors, for a wait that multiplexes them (the command ISA's poll, docs/hostisa.md) -> how many */
 int CTIL_N(evdev_fds)(int *fds, int max)

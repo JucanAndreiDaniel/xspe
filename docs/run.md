@@ -1752,13 +1752,16 @@ and with a ROM image (`XSPE_TEST_MD_GAME`) the game run `gamerun_md_game`
 
 The input back end is a build option, `-DXSPE_INPUT_HOST` (docs/hid.md),
 defaulting to `auto`: it pairs with the resolved `XSPE_WINDOW_HOST` and picks
-the most raw and lightweight back end on native builds (for example
-`x11_raw_xi2` on FreeBSD/Linux with `x11_raw`, falling back to `x11_raw_core`
-if the probed server lacks XI 2.0; `rawinput_hid_xinput` on Windows with
-`win_raw`, ahead of `sdl3` so native Win32 HID + XInput pads work without SDL 3;
-`dos` on MS-DOS; `ainput`/`evdev` on Android) or the broadest-coverage back end
-on non-native/CI builds (`sdl3` with `sdl3`, `x11_raw` with `x11_raw`,
-`rawinput_hid_xinput` with `win_raw`), falling back cleanly to `none`.
+native input hosts on Linux (`wayland_raw_hidraw` -> `wayland_raw_evdev` ->
+`wayland_raw` with `wayland_raw*`, `x11_raw_hidraw` -> `x11_raw_evdev` ->
+`x11_raw_xi2` with `x11_raw*`), raw/lightweight back ends on other native
+builds (for example `x11_raw_xi2` on FreeBSD with `x11_raw`, falling back to
+`x11_raw_core` if the probed server lacks XI 2.0; `rawinput_hid_xinput` on
+Windows with `win_raw`, ahead of `sdl3` so native Win32 HID + XInput pads work
+without SDL 3; `dos` on MS-DOS; `ainput`/`evdev` on Android), or the
+broadest-coverage back end on non-native/CI builds (`sdl3` with `sdl3`,
+`x11_raw` with `x11_raw`, `rawinput_hid_xinput` with `win_raw`), falling back
+cleanly to `none`.
 Configure prints what `auto` resolves to. Only the chosen back end is compiled in;
 it replaces the `KIT_INPUT` setting of earlier kits. The guest reads the
 host's state at its own poll, with no queue between (docs/hid.md,

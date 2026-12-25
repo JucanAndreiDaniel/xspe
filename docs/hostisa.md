@@ -981,7 +981,13 @@ forces:
 | none | hidb-pump | pad :sample | | 40 ns (estimate) |
 | sdl3 | sdl-pump-events, pad-read | keyboard :events :usage, pointer, pad :sample | SDL's event thread where SDL has one (Android, web): `:thread (:forced nil)` on unix | 6.5 us (SDL_PumpEvents 6 us, the coordinator's figure) |
 | evdev | read-device a device (non-blocking; `:blocking-read` for a helper) | keyboard :events :linux-key, pointer, pad | | 2 us (estimate) |
+| hidraw | read-report via `io_uring` (`IORING_OP_POLL_ADD`) or `epoll_wait(..., 0)` + HID 1.11 decode | keyboard :events :usage, pad :stream :hid-report | | 20 ns p50 / 30 ns p99 idle (`io_uring`), 280 ns p50 / 510 ns p99 idle (`epoll`), 1.09 us p50 / 1.56 us p99 active report (measured on Linux 7.4) |
 | x11_raw, x11_xinput, x11_core | the parse alone: the read is the window's (`:shares-read (:window win-pump)`) | keyboard :events :x-keycode, pointer | | 0.3 us (estimate) |
+| x11_raw_evdev | window parse + evdev pad read | keyboard :events :x-keycode, pointer, pad :events :linux-key-abs | | 1.2 us (estimate) |
+| x11_raw_hidraw | window parse + hidraw pad watch poll | keyboard :events :x-keycode, pointer, pad :stream :hid-report | | 580 ns (`epoll`) / 320 ns (`io_uring`) idle (hidraw measured on Linux 7.4) |
+| wayland_raw | `wl_seat` / `wl_keyboard` / `wl_pointer` parse on `wayland_raw`'s wire socket (`:shares-read (:window win-pump)`) | keyboard :events :linux-key, pointer | | 0.3 us (estimate) |
+| wayland_raw_evdev | `wl_seat` parse + evdev pad read | keyboard :events :linux-key, pointer, pad :events :linux-key-abs | | 1.2 us (estimate) |
+| wayland_raw_hidraw | `wl_seat` parse + hidraw pad watch poll | keyboard :events :linux-key, pointer, pad :stream :hid-report | | 580 ns (`epoll`) / 320 ns (`io_uring`) idle (hidraw measured on Linux 7.4) |
 | ainput | drain-queue (hasEvents, getEvent, preDispatch, finish) | keyboard :android-keycode, touch, pad :android-axis | | 4 us (estimate) |
 | rawinput | get-raw-input-buffer on the window's pump thread | keyboard :pc-set1, pointer, pad :stream :hid-report | `:thread (:forced :helper)` | 3 us (estimate) |
 | rawinput_hid | get-raw-input-data + hidp-parse on win_raw pump thread; hidb-pump seqlock snapshot | keyboard :pc-set1, pointer, pad :stream :hid-report | `:thread (:forced :helper)` | 50 ns p50 / 100 ns p99 (measured on Windows) |

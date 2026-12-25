@@ -63,6 +63,12 @@
 #define WL_SURFACE_DAMAGE 2
 #define WL_SURFACE_COMMIT 6
 #define WL_SURFACE_DAMAGE_BUFFER 9
+#define WL_SEAT_GET_POINTER 0
+#define WL_SEAT_GET_KEYBOARD 1
+#define WL_SEAT_RELEASE 3
+#define WL_KEYBOARD_RELEASE 0
+#define WL_POINTER_SET_CURSOR 0
+#define WL_POINTER_RELEASE 1
 #define XDG_WM_BASE_PONG 3
 #define XDG_WM_BASE_GET_XDG_SURFACE 2
 #define XDG_SURFACE_DESTROY 0
@@ -114,6 +120,20 @@
 #define WL_CALLBACK_DONE 0
 #define WL_BUFFER_RELEASE 0
 #define WL_OUTPUT_MODE 1
+#define WL_SEAT_CAPABILITIES 0
+#define WL_SEAT_NAME 1
+#define WL_KEYBOARD_KEYMAP 0
+#define WL_KEYBOARD_ENTER 1
+#define WL_KEYBOARD_LEAVE 2
+#define WL_KEYBOARD_KEY 3
+#define WL_KEYBOARD_MODIFIERS 4
+#define WL_KEYBOARD_REPEAT_INFO 5
+#define WL_POINTER_ENTER 0
+#define WL_POINTER_LEAVE 1
+#define WL_POINTER_MOTION 2
+#define WL_POINTER_BUTTON 3
+#define WL_POINTER_AXIS 4
+#define WL_POINTER_FRAME 5
 #define XDG_WM_BASE_PING 0
 #define XDG_SURFACE_CONFIGURE 0
 #define XDG_TOPLEVEL_CONFIGURE 0
@@ -144,6 +164,13 @@
 /* ---- the enumerations used ---- */
 #define WL_SHM_FORMAT_XRGB8888 1          /* wl_shm.format: B G R X in memory on a little-endian host */
 #define WL_OUTPUT_MODE_CURRENT 0x1        /* wl_output.mode's flags */
+#define WL_SEAT_CAPABILITY_POINTER 1      /* wl_seat.capability */
+#define WL_SEAT_CAPABILITY_KEYBOARD 2
+#define WL_KEYBOARD_KEY_STATE_RELEASED 0  /* wl_keyboard.key_state */
+#define WL_KEYBOARD_KEY_STATE_PRESSED 1
+#define WL_KEYBOARD_KEY_STATE_REPEATED 2
+#define WL_POINTER_BUTTON_STATE_RELEASED 0 /* wl_pointer.button_state */
+#define WL_POINTER_BUTTON_STATE_PRESSED 1
 #define XDG_TOPLEVEL_STATE_FULLSCREEN 2   /* xdg_toplevel.state */
 #define XDG_TOPLEVEL_STATE_ACTIVATED 4
 #define ZWP_LINUX_DMABUF_FEEDBACK_V1_TRANCHE_FLAGS_SCANOUT 1

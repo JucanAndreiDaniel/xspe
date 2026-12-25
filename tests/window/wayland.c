@@ -56,10 +56,13 @@
 
 #include "window.h"
 #include "hostframe.h"
+#ifdef CTIL_WLRAW_INPUT
+#include "hid.h"
+#endif
 
 #ifndef WL_TEST_MODE
 /* 0 the run's ways; 1 a build of the floor's ways; 2 a build that baked dma-buf pictures; 3 tools/wlprobe; 4 the
-   server of a program given (dispmem.lisp, lowered) */
+   server of a program given (dispmem.lisp, lowered); 5 wayland_lease; 6 wl_seat/wl_keyboard/wl_pointer input */
 #define WL_TEST_MODE 0
 #endif
 
@@ -100,7 +103,7 @@ static uint32_t pattern(uint32_t x, uint32_t y, uint32_t k)
 enum { T_NONE, T_DISPLAY, T_REGISTRY, T_CALLBACK, T_COMPOSITOR, T_SHM, T_WM, T_OUTPUT, T_PRESENTATION,
        T_VIEWPORTER, T_SURFACE, T_XSURFACE, T_TOPLEVEL, T_POOL, T_BUFFER, T_FEEDBACK, T_VIEWPORT,
        T_DMABUF, T_PARAMS, T_DFEEDBACK, T_TEARMGR, T_TEAR, T_FIFOMGR, T_FIFO, T_TIMEMGR, T_TIMER, T_SYNCMGR,
-       T_SYNCSURF, T_TIMELINE, T_LEASEDEV, T_LREQ, T_LEASE };
+       T_SYNCSURF, T_TIMELINE, T_LEASEDEV, T_LREQ, T_LEASE, T_SEAT, T_KEYBOARD, T_POINTER };
 /* the globals a case's server gives beyond the core ones, and its rules */
 enum { H_DMA = 1, H_TEAR = 2, H_FIFO = 4, H_TIME = 8, H_SYNC = 16, H_PITCH256 = 32, H_LEASE = 64 };
 #define XR24 0x34325258u
@@ -138,6 +141,7 @@ static uint32_t s_tl_handle, s_acq_set, s_latched;
 #define HOSTISA_WAYLAND_LEASE_DISPLAY 0   /* the build's `display' way (wayland_lease.lisp): 0 the run's */
 #endif
 static uint32_t s_conn[2], s_lease_conn, s_lease_submits, s_lease_fds, s_lease_destroyed, s_srv_destroys;
+static uint32_t s_seat, s_keyboard, s_pointer, s_seat_rel, s_kb_rel, s_ptr_rel, s_cursor_hidden;
 static uint32_t s_guest_k[4096], s_guest_pics, s_resampled;   /* display buffers of guest memory (case 7) */
 static uint64_t s_acq, s_rel;
 /* the windows, in the order of their surfaces: SW at most */
@@ -445,9 +449,9 @@ static void request(uint32_t id, uint32_t op, const uint32_t *p, uint32_t words)
 		break;
 	case T_REGISTRY: {                                      /* bind: name, interface, version, id */
 		uint32_t name = p[0], n = (p[1] + 3) / 4, ver = p[2 + n], nid = p[3 + n];
-		static const uint8_t of[14] = { 0, T_COMPOSITOR, T_SHM, T_WM, T_OUTPUT, T_PRESENTATION, T_VIEWPORTER, 0,
+		static const uint8_t of[14] = { 0, T_COMPOSITOR, T_SHM, T_WM, T_OUTPUT, T_PRESENTATION, T_VIEWPORTER, T_SEAT,
 						T_DMABUF, T_TEARMGR, T_FIFOMGR, T_TIMEMGR, T_SYNCMGR, T_LEASEDEV };
-		if (name < 1 || name > 13 || name == 7 || (name == 3 && !with_wm) ||
+		if (name < 1 || name > 13 || (name == 7 && s_case != 12) || (name == 3 && !with_wm) ||
 		    (name >= 8 && name <= 12 && !(s_has & (1 << (name - 8)))) || (name == 13 && !(s_has & H_LEASE))) {
 			SFAIL("bind of global %u", name);
 			break;
@@ -469,6 +473,11 @@ static void request(uint32_t id, uint32_t op, const uint32_t *p, uint32_t words)
 				ev(nid, 2, 0);                  /* done */
 		} else if (name == 5) {
 			ev(nid, 0, 1)[0] = CLOCK_MONOTONIC;     /* clock_id */
+		} else if (name == 7) {
+			s_seat = nid;
+			ev(nid, 0, 1)[0] = 3;                   /* capabilities: pointer (1) | keyboard (2) */
+			if (ver >= 2)
+				put_str(ev(nid, 1, str_words("seat0")), "seat0");
 		} else if (name == 8 && ver != 4) {
 			SFAIL("zwp_linux_dmabuf_v1 bound at version %u, 4 wanted (the feedback)", ver);
 		} else if (name == 13) {
@@ -519,6 +528,49 @@ static void request(uint32_t id, uint32_t op, const uint32_t *p, uint32_t words)
 		if (op == 0) {                                  /* destroy */
 			type[id] = 0;
 			s_lease_destroyed++;
+		}
+		break;
+	case T_SEAT:
+		if (op == 0) {                                  /* get_pointer */
+			s_new(p[0], T_POINTER);
+			s_pointer = p[0];
+		} else if (op == 1) {                           /* get_keyboard */
+			s_new(p[0], T_KEYBOARD);
+			s_keyboard = p[0];
+			/* Send a dummy keymap fd to verify the client consumes and closes SCM_RIGHTS fds. */
+			if (s_out_fd < 0) {
+				int kfd = open("/dev/null", O_RDONLY | O_CLOEXEC);
+				if (kfd >= 0) {
+					uint32_t *q = ev(p[0], 0, 2); /* keymap: format, size (+ fd out of band) */
+					s_out_fd = kfd;
+					q[0] = 1; /* xkb_v1 */
+					q[1] = 4;
+				}
+			}
+		} else if (op == 3) {                           /* release */
+			type[id] = 0;
+			s_seat_rel++;
+		} else {
+			SFAIL("wl_seat request %u", op);
+		}
+		break;
+	case T_KEYBOARD:
+		if (op == 0) {                                  /* release */
+			type[id] = 0;
+			s_kb_rel++;
+		} else {
+			SFAIL("wl_keyboard request %u", op);
+		}
+		break;
+	case T_POINTER:
+		if (op == 0) {                                  /* set_cursor: serial, surface, hx, hy */
+			if (p[1] == 0)
+				s_cursor_hidden++;
+		} else if (op == 1) {                           /* release */
+			type[id] = 0;
+			s_ptr_rel++;
+		} else {
+			SFAIL("wl_pointer request %u", op);
 		}
 		break;
 	case T_COMPOSITOR:
@@ -729,6 +781,34 @@ static void request(uint32_t id, uint32_t op, const uint32_t *p, uint32_t words)
 			snprintf(s_title[i], sizeof s_title[i], "%s", (const char *)(p + 1));
 			if (!strcmp(s_title[i], "bye"))
 				ev(id, 1, 0);                   /* close */
+			else if (s_case == 12 && !strcmp(s_title[i], "seat-press") && s_keyboard && s_pointer) {
+				uint32_t *q, kinit = 42u; /* KEY_LEFTSHIFT */
+				/* wl_keyboard.enter(serial, surface, keys=[KEY_LEFTSHIFT]) */
+				q = ev(s_keyboard, 1, 4);
+				q[0] = ++s_serial;
+				q[1] = s_surface[i];
+				put_array(q + 2, &kinit, 4);
+				/* wl_keyboard.key: KEY_A(30) press, repeat (must drop), KEY_UP(103) press, KEY_A release */
+				q = ev(s_keyboard, 3, 4); q[0] = ++s_serial; q[1] = 10; q[2] = 30; q[3] = 1;
+				q = ev(s_keyboard, 3, 4); q[0] = ++s_serial; q[1] = 11; q[2] = 30; q[3] = 2;
+				q = ev(s_keyboard, 3, 4); q[0] = ++s_serial; q[1] = 12; q[2] = 103; q[3] = 1;
+				/* wl_pointer.enter(serial, surface, 160.0, 120.0) + BTN_LEFT(0x110) press */
+				q = ev(s_pointer, 0, 4);
+				q[0] = ++s_serial;
+				q[1] = s_surface[i];
+				q[2] = 160u << 8;
+				q[3] = 120u << 8;
+				q = ev(s_pointer, 3, 4); q[0] = ++s_serial; q[1] = 13; q[2] = 0x110u; q[3] = 1;
+				/* wl_pointer.motion(80.0, 60.0) + BTN_RIGHT(0x111) press */
+				q = ev(s_pointer, 2, 3); q[0] = 14; q[1] = 80u << 8; q[2] = 60u << 8;
+				q = ev(s_pointer, 3, 4); q[0] = ++s_serial; q[1] = 15; q[2] = 0x111u; q[3] = 1;
+			} else if (s_case == 12 && !strcmp(s_title[i], "seat-release") && s_keyboard && s_pointer) {
+				uint32_t *q;
+				/* KEY_A release, then keyboard leave + pointer leave (must auto-release held keys and buttons) */
+				q = ev(s_keyboard, 3, 4); q[0] = ++s_serial; q[1] = 20; q[2] = 30; q[3] = 0;
+				q = ev(s_keyboard, 2, 2); q[0] = ++s_serial; q[1] = s_surface[i];
+				q = ev(s_pointer, 1, 2); q[0] = ++s_serial; q[1] = s_surface[i];
+			}
 		} else if (op == 11) {
 			s_fullscreen_asked++;
 			configure(i, 1920, 1080, 1u << 2 | 1u << 4);
@@ -1013,6 +1093,14 @@ static int server(int fd)
 			      s_srv_destroys, s_bound, s_nwin, want_win);
 		printf("server: lease case %d: submits %u, lease fds %u, leases destroyed %u, windows %u, %s\n", s_case,
 		       s_lease_submits, s_lease_fds, s_lease_destroyed, s_nwin, s_fail ? "FAILED" : "as wanted");
+	}
+	if (s_case == 12) {
+		if (!s_seat || !s_keyboard || !s_pointer || !s_seat_rel || !s_kb_rel || !s_ptr_rel || !s_cursor_hidden)
+			SFAIL("seat case: seat=%u kb=%u ptr=%u rel=%u/%u/%u cursor_hidden=%u", s_seat, s_keyboard, s_pointer,
+			      s_seat_rel, s_kb_rel, s_ptr_rel, s_cursor_hidden);
+		printf("server: seat case: bound seat=%u kb=%u ptr=%u, released=%u/%u/%u, cursor_hidden=%u, %s\n",
+		       s_seat, s_keyboard, s_pointer, s_seat_rel, s_kb_rel, s_ptr_rel, s_cursor_hidden,
+		       s_fail ? "FAILED" : "as wanted");
 	}
 	fflush(stdout);   /* the child ends with _exit */
 	return s_fail ? 1 : 0;
@@ -1356,6 +1444,89 @@ int main(int argc, char **argv)
 		st = server_status(srv);
 		CHECK(st == 0, "its server: exit %d", st);
 	}
+	printf("%s\n", failed ? "FAILED" : "PASS");
+	return failed ? 1 : 0;
+#endif
+#if WL_TEST_MODE == 6
+	/* self-hosted wl_seat / wl_keyboard / wl_pointer input test (CTIL_WLRAW_INPUT + hidwlraw.c) */
+	(void)k;
+	pid = fork();
+	if (pid == 0) {
+		pid_t srv = start_server(1, 12, 0);
+		uint32_t d = 0, px = 0, py = 0, evw = 0;
+		int16_t ax[6];
+		int saw_a_down = 0, saw_a_up = 0, saw_up_down = 0, saw_up_up = 0, a_down_count = 0, r;
+		failed = 0;
+		CHECK(CTIL_N(win_available)() == 1, "seat server not taken");
+		CHECK(CTIL_N(win_open)(0, 320, 240, 0) == 0, "seat window not opened");
+		CHECK(pump_until(CTIL_WIN_GET_FLAGS, CTIL_WIN_FOCUS, CTIL_WIN_FOCUS), "seat FOCUS not set");
+
+		/* Trigger seat enter + key presses + pointer enter/motion/buttons */
+		title("seat-press");
+		for (r = 0; r < 200; r++) {
+			CTIL_N(hidb_pump)();
+			if (CTIL_N(hidb_keys)()[0x04] && CTIL_N(hidb_keys)()[0x52])
+				break;
+			sleep_ms(5);
+		}
+		CHECK(CTIL_N(hidb_keys)()[0xE1] == 1, "wl_keyboard.enter Left Shift not set");
+		CHECK(CTIL_N(hidb_keys)()[0x04] == 1, "wl_keyboard.key A not pressed");
+		CHECK(CTIL_N(hidb_keys)()[0x52] == 1, "wl_keyboard.key Up not pressed");
+		CHECK(CTIL_N(hidb_stamp)(0) > 0, "wl_seat stamp 0");
+		CHECK(CTIL_N(hidb_pad)(0, &d, ax) == 0 && (d & CTIL_HID_UP), "keypad Up not mapped (0x%x)", d);
+		CHECK(CTIL_N(hidb_pad)(1, &d, ax) == -1, "slot 1 unexpectedly connected");
+		/* Pointer at (80, 60) in 320x240 -> ~16384 each axis, both left (panel 0) and right (panel 1) held */
+		CHECK(CTIL_N(hidb_pointer)(0, &px, &py) == 0, "pointer panel 0 not active");
+		CHECK(px > 15000 && px < 18000 && py > 15000 && py < 18000, "pointer panel 0 pos %u,%u", px, py);
+		CHECK(CTIL_N(hidb_pointer)(1, &px, &py) == 0, "pointer panel 1 not active");
+
+		/* Hide cursor through wl_pointer.set_cursor */
+		CTIL_N(host_win_want)(0, CTIL_WIN_WANT_CURSOR, 1);
+		CTIL_N(host_win_pump)();
+
+		/* Trigger key release + keyboard/pointer leave */
+		title("seat-release");
+		for (r = 0; r < 200; r++) {
+			CTIL_N(hidb_pump)();
+			if (!CTIL_N(hidb_keys)()[0x04] && !CTIL_N(hidb_keys)()[0x52] && !CTIL_N(hidb_keys)()[0xE1])
+				break;
+			sleep_ms(5);
+		}
+		CHECK(CTIL_N(hidb_keys)()[0x04] == 0, "key A still held");
+		CHECK(CTIL_N(hidb_keys)()[0x52] == 0, "key Up not released on leave");
+		CHECK(CTIL_N(hidb_keys)()[0xE1] == 0, "Left Shift not released on leave");
+		CHECK(CTIL_N(hidb_pointer)(0, &px, &py) == -1, "pointer panel 0 still active after leave");
+		CHECK(CTIL_N(hidb_pointer)(1, &px, &py) == -1, "pointer panel 1 still active after leave");
+
+		/* Drain key event queue: verify A down (with Left Shift mod bit 1, repeat dropped), A up, Up down/up */
+		while (CTIL_N(hidb_key_event)(&evw) == 0) {
+			uint32_t u = evw & 0xFFFFu;
+			int down = (evw >> 16) & 1;
+			uint32_t mods = evw >> 24;
+			if (u == 0x04u && down) {
+				saw_a_down = 1;
+				a_down_count++;
+				CHECK((mods & 2u) != 0, "key A down missing Left Shift mod (0x%x)", mods);
+			}
+			if (u == 0x04u && !down)
+				saw_a_up = 1;
+			if (u == 0x52u && down)
+				saw_up_down = 1;
+			if (u == 0x52u && !down)
+				saw_up_up = 1;
+		}
+		CHECK(saw_a_down && a_down_count == 1 && saw_a_up && saw_up_down && saw_up_up,
+		      "key events a=%d(cnt=%d)/%d up=%d/%d", saw_a_down, a_down_count, saw_a_up, saw_up_down, saw_up_up);
+
+		CTIL_N(win_close)(0);
+		st = server_status(srv);
+		CHECK(st == 0, "seat server: exit %d", st);
+		printf("client: seat %s\n", failed ? "FAILED" : "wl_seat, wl_keyboard, wl_pointer, keymap fd, leave, release");
+		fflush(stdout);
+		_exit(failed ? 1 : 0);
+	}
+	st = server_status(pid);
+	CHECK(st == 0, "seat run: exit %d", st);
 	printf("%s\n", failed ? "FAILED" : "PASS");
 	return failed ? 1 : 0;
 #endif
