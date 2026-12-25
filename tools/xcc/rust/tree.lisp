@@ -8,6 +8,86 @@
 
 (in-package :xcc.rust)
 
+;;; ---- shared macros ------------------------------------------------------------------------------
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun const-val (x) (if (symbolp x) (symbol-value x) x)))
+
+(defmacro defenum (prefix &rest specs)
+  "declare sequential constants +PREFIX-NAME+; optional (:start N) first"
+  (let ((start 0))
+    (when (and (consp (first specs)) (eq (caar specs) :start))
+      (setq start (second (first specs)) specs (rest specs)))
+    `(progn
+       ,@(loop for spec in specs for i from start
+               for name = (if (consp spec) (first spec) spec)
+               for doc = (if (consp spec) (second spec) nil)
+               for sym = (intern (format nil "+~A-~A+" (string-upcase (string prefix))
+                                         (string-upcase (string name))) :xcc.rust)
+               collect (if doc `(defconstant ,sym ,i ,doc) `(defconstant ,sym ,i))))))
+
+(defmacro defbits (prefix &rest specs)
+  "declare power-of-two bitmask constants +PREFIX-NAME+; optional (:shift N) first"
+  (let ((shift 0))
+    (when (and (consp (first specs)) (eq (caar specs) :shift))
+      (setq shift (second (first specs)) specs (rest specs)))
+    `(progn
+       ,@(loop for spec in specs for i from shift
+               for name = (if (consp spec) (first spec) spec)
+               for doc = (if (consp spec) (second spec) nil)
+               for sym = (intern (format nil "+~A-~A+" (string-upcase (string prefix))
+                                         (string-upcase (string name))) :xcc.rust)
+               collect (if doc `(defconstant ,sym ,(ash 1 i) ,doc) `(defconstant ,sym ,(ash 1 i)))))))
+
+(defmacro def-u32s (size &rest names)
+  "declare and allocate zeroed u32 arrays of length SIZE"
+  (let ((n (const-val size)))
+    `(progn
+       (declaim (type (simple-array (unsigned-byte 32) (,n)) ,@names))
+       ,@(loop for v in names
+               collect `(defvar ,v (make-array ,size :element-type '(unsigned-byte 32) :initial-element 0))))))
+
+(defmacro def-u32-vars (&rest specs)
+  "declare and define u32 globals: NAME (init 0) or (NAME INIT [DOC])"
+  (let ((names (loop for s in specs collect (if (consp s) (first s) s))))
+    `(progn
+       (declaim (type (unsigned-byte 32) ,@names))
+       ,@(loop for s in specs
+               collect (if (consp s) `(defvar ,(first s) ,(second s) ,@(cddr s)) `(defvar ,s 0))))))
+
+(defmacro letu (bindings &body body)
+  "LET* where every bound variable is declared (unsigned-byte 32)"
+  `(let* ,bindings
+     (declare (type (unsigned-byte 32) ,@(loop for b in bindings collect (if (consp b) (first b) b))))
+     ,@body))
+
+(defmacro kcase (key &rest clauses)
+  "CASE whose keys are compile-time integer constants or lists of them"
+  `(case ,key
+     ,@(loop for (keys . body) in clauses
+             collect (cons (cond ((eq keys 't) 't)
+                                 ((consp keys) (mapcar #'const-val keys))
+                                 (t (list (const-val keys))))
+                           body))))
+
+(defmacro in-set (val &rest keys)
+  "is VAL equal to one of the compile-time constants KEYS"
+  (if (<= (length keys) 3)
+      (let ((v (gensym "V")))
+        `(letu ((,v ,val))
+           (or ,@(loop for k in keys collect `(= ,v ,(const-val k))))))
+      `(kcase ,val (,keys t) (t nil))))
+
+(defmacro defpred (name &body body)
+  "define a zero-arg grammar predicate returning 1 or 0"
+  `(defun ,name () (b2u (progn ,@body))))
+
+(defmacro def-refusals (&rest pairs)
+  `(progn ,@(loop for (name why) in pairs collect `(defun ,name () (refuse-here ,why)))))
+
+(defmacro def-cx-actions (&rest specs)
+  `(progn ,@(loop for (name flags ictx) in specs collect `(defun ,name () (cx-push ,flags ,ictx)))))
+
 ;;; ---- the node kinds -----------------------------------------------------------------------------
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
@@ -51,94 +131,50 @@
   (kinds))
 
 ;; the flags of a node
-(defconstant +fl-mut+ 1)
-(defconstant +fl-unsafe+ 2)
-(defconstant +fl-const+ 4)
-(defconstant +fl-async+ 8)
-(defconstant +fl-safe+ 16)
-(defconstant +fl-move+ 32)
-(defconstant +fl-ref+ 64)
-(defconstant +fl-comma+ 128 "a tuple with a trailing comma")
-(defconstant +fl-haslet+ 256 "an expression that holds a let")
-(defconstant +fl-global+ 512 "a path that starts with ::")
-(defconstant +fl-body+ 1024 "a body, a value or a result type")
-(defconstant +fl-raw+ 2048)
-(defconstant +fl-extern+ 4096)
-(defconstant +fl-maybe+ 8192 "a ?Trait bound")
-(defconstant +fl-incl+ 16384 "an inclusive range")
-(defconstant +fl-noleft+ 32768 "a range with no start")
-(defconstant +fl-trait+ 65536 "a trait impl")
-(defconstant +fl-tuple+ 131072 "a tuple struct or variant")
-(defconstant +fl-call+ 262144 "a method call")
-(defconstant +fl-semi+ 524288 "a statement with its ;")
-(defconstant +fl-else+ 1048576 "let with else")
-(defconstant +fl-repeat+ 2097152 "[x; n]")
-(defconstant +fl-guard+ 4194304 "an arm with a guard")
-(defconstant +fl-neg+ 8388608)
+(defbits fl
+  mut unsafe const async safe move ref
+  (comma "a tuple with a trailing comma")
+  (haslet "an expression that holds a let")
+  (global "a path that starts with ::")
+  (body "a body, a value or a result type")
+  raw extern
+  (maybe "a ?Trait bound")
+  (incl "an inclusive range")
+  (noleft "a range with no start")
+  (trait "a trait impl")
+  (tuple "a tuple struct or variant")
+  (call "a method call")
+  (semi "a statement with its ;")
+  (else "let with else")
+  (repeat "[x; n]")
+  (guard "an arm with a guard")
+  neg)
 
 ;;; ---- the stores ---------------------------------------------------------------------------------
 
 (defconstant +node-cap+ (let ((s (build-setting "xcc-rust-nodes"))) (if s (parse-integer s) 262144)))
 (defconstant +stk-cap+ 65536 "the nodes and the marks that are open")
 (defconstant +depth-cap+ 512)
+(defconstant +no-stmt+ #xFFFFFFFF)
 
-(declaim (type (simple-array (unsigned-byte 32) (#.+node-cap+))
-               *nd-kind* *nd-flags* *nd-t0* *nd-t1* *nd-op* *nd-first* *nd-n* *lst*)
-         (type (simple-array (unsigned-byte 32) (65536)) *stk* *mk-sp* *mk-t0* *mk-op* *mk-flags*)
-         (type (simple-array (unsigned-byte 32) (4096)) *cx-flags* *cx-stmt* *cx-ictx*)
-         (type (unsigned-byte 32) *nnodes* *nlst* *sp* *nmk* *ncx* *cx* *stmt-start* *stmt-end* *ictx* *in-arm*
-               *depth* *pos* *failed* *fail-pos* *fail-id* *refused* *refused-tok*))
-(defmacro defarray (name size)
-  `(defvar ,name (make-array ,size :element-type '(unsigned-byte 32) :initial-element 0)))
-(defarray *nd-kind* +node-cap+)
-(defarray *nd-flags* +node-cap+)
-(defarray *nd-t0* +node-cap+)
-(defarray *nd-t1* +node-cap+)
-(defarray *nd-op* +node-cap+)
-(defarray *nd-first* +node-cap+)
-(defarray *nd-n* +node-cap+)
-(defarray *lst* +node-cap+)
-(defarray *stk* +stk-cap+)
-(defarray *mk-sp* +stk-cap+)
-(defarray *mk-t0* +stk-cap+)
-(defarray *mk-op* +stk-cap+)
-(defarray *mk-flags* +stk-cap+)
-(defarray *cx-flags* 4096)
-(defarray *cx-stmt* 4096)
-(defarray *cx-ictx* 4096)
-(defarray *cx-arm* 4096)
-(defvar *nnodes* 0)
-(defvar *nlst* 0)
-;; the parser adds after these: node 0 is none, and check.lisp keeps core's tree below them
-(declaim (type (unsigned-byte 32) *nnodes-base* *nlst-base*))
-(defvar *nnodes-base* 1)
-(defvar *nlst-base* 0)
-(defvar *sp* 0)
-(defvar *nmk* 0)
-(defvar *ncx* 0)
+(def-u32s +node-cap+ *nd-kind* *nd-flags* *nd-t0* *nd-t1* *nd-op* *nd-first* *nd-n* *lst*)
+(def-u32s +stk-cap+ *stk* *mk-sp* *mk-t0* *mk-op* *mk-flags*)
+(def-u32s 4096 *cx-flags* *cx-stmt* *cx-ictx* *cx-arm*)
+
 ;; the context: restrictions, the token that starts the statement, whether the statement ended, and
 ;; what holds the items
-(defconstant +cx-nostruct+ 1)
-(defconstant +cx-letok+ 2)
-(defconstant +cx-fnty+ 4 "the parameters of a function pointer type")
-(defvar *cx* 0)
-(defconstant +no-stmt+ #xFFFFFFFF)
-(defvar *stmt-start* 0)
-(defvar *stmt-end* 0)
-(defvar *in-arm* 0 "the statement is a match arm's body, where a macro with braces does not end it")
-(defconstant +in-free+ 0)
-(defconstant +in-trait+ 1)
-(defconstant +in-impl+ 2)
-(defconstant +in-trait-impl+ 3)
-(defconstant +in-extern+ 4)
-(defvar *ictx* 0)
-(defvar *depth* 0)
-(defvar *pos* 0 "the parser's token")
-(defvar *failed* 0)
-(defvar *fail-pos* 0)
-(defvar *fail-id* 0)
-(defvar *refused* 0 "0, or why an action refused the source")
-(defvar *refused-tok* 0)
+(defbits cx nostruct letok (fnty "the parameters of a function pointer type"))
+(defenum in free trait impl trait-impl extern)
+
+(def-u32-vars
+  *nnodes* *nlst*
+  ;; the parser adds after these: node 0 is none, and check.lisp keeps core's tree below them
+  (*nnodes-base* 1) *nlst-base*
+  *sp* *nmk* *ncx* *cx* *stmt-start* *stmt-end*
+  (*in-arm* 0 "the statement is a match arm's body, where a macro with braces does not end it")
+  *ictx* *depth* (*pos* 0 "the parser's token")
+  *failed* *fail-pos* *fail-id*
+  (*refused* 0 "0, or why an action refused the source") *refused-tok*)
 
 (defun refuse-tok (why tok)
   (declare (type (unsigned-byte 32) why tok))
@@ -272,59 +308,53 @@
 (defun check-node (i)
   "what a node may not be, which the grammar does not say"
   (declare (type (unsigned-byte 32) i))
-  (let ((kind (aref *nd-kind* i)) (flags (aref *nd-flags* i)) (t0 (aref *nd-t0* i)) (t1 (aref *nd-t1* i))
-        (body 0))
-    (declare (type (unsigned-byte 32) kind flags t0 t1 body))
-    (setq body (logand flags +fl-body+))
-    (cond
-      ((or (= kind +n-or+) (= kind +n-assign+) (= kind +n-range+))
+  (letu ((kind (aref *nd-kind* i)) (flags (aref *nd-flags* i))
+         (t0 (aref *nd-t0* i)) (t1 (aref *nd-t1* i)) (body (logand flags +fl-body+)))
+    (kcase kind
+      ((+n-or+ +n-assign+ +n-range+)
        (dotimes (k (aref *nd-n* i))
          (when (/= (logand (aref *nd-flags* (child i k)) +fl-haslet+) 0) (refuse-tok +why-let-chain+ t0))))
-      ((= kind +n-let+)
+      (+n-let+
        (when (/= (logand flags +fl-else+) 0)
-         (let ((init 0))
-           (declare (type (unsigned-byte 32) init))
-           ;; the initializer is the child before the else block
-           (setq init (child i (- (aref *nd-n* i) 2)))
-           (when (or (= (tok-kind (- (aref *nd-t1* init) 1)) +k-rbrace+) (= (aref *nd-kind* init) +n-and+)
-                     (= (aref *nd-kind* init) +n-or+))
+         ;; the initializer is the child before the else block
+         (letu ((init (child i (- (aref *nd-n* i) 2))))
+           (when (or (= (tok-kind (- (aref *nd-t1* init) 1)) +k-rbrace+)
+                     (in-set (aref *nd-kind* init) +n-and+ +n-or+))
              (refuse-tok +why-let-else+ t0)))))
-      ((= kind +n-fn+)
+      (+n-fn+
        ;; a ; at the end says that there is no body
        (let ((bare (= (tok-kind (- t1 1)) +k-semi+)))
          (cond ((and bare (/= *ictx* +in-trait+) (/= *ictx* +in-extern+)) (refuse-tok +why-no-body+ t0))
                ((and (not bare) (= *ictx* +in-extern+)) (refuse-tok +why-extern-body+ t0)))))
-      ((or (= kind +n-const+) (= kind +n-static+))
+      ((+n-const+ +n-static+)
        (cond ((and (= body 0) (/= *ictx* +in-trait+) (/= *ictx* +in-extern+)) (refuse-tok +why-no-value+ t0))
              ((and (/= body 0) (= *ictx* +in-extern+)) (refuse-tok +why-extern-body+ t0))))
-      ((= kind +n-type-alias+)
+      (+n-type-alias+
        (cond ((= *ictx* +in-extern+) (refuse-tok +why-extern-type+ t0))
              ((and (= body 0) (/= *ictx* +in-trait+)) (refuse-tok +why-no-alias+ t0))))
-      ((= kind +n-extern-block+)
+      (+n-extern-block+
        (when (= (logand flags +fl-unsafe+) 0) (refuse-tok +why-extern-safe+ t0)))
-      ((= kind +n-variadic+)
+      (+n-variadic+
        (when (and (/= *ictx* +in-extern+) (/= (logand *cx* +cx-fnty+) +cx-fnty+)) (refuse-tok +why-variadic+ t0)))
-      ((= kind +n-self-param+)
-       (let ((before (tok-kind (- t0 1))))
-         (declare (type (unsigned-byte 32) before))
-         (when (and (/= before +k-lparen+) (/= before +k-rbrack+) (/= before +k-odoc+))
+      (+n-self-param+
+       (letu ((before (tok-kind (- t0 1))))
+         (unless (in-set before +k-lparen+ +k-rbrack+ +k-odoc+)
            (refuse-tok +why-self-param+ t0))
          (when (and (/= (logand flags +fl-ref+) 0) (/= body 0)) (refuse-tok +why-self-param+ t0))))
-      ((= kind +n-vis+)
+      (+n-vis+
        (when (or (= *ictx* +in-trait+) (= *ictx* +in-trait-impl+)) (refuse-tok +why-vis+ t0)))
-      ((= kind +n-item-macro+)
+      (+n-item-macro+
        (when (= (aref *nd-kind* (child i 0)) +n-vis+) (refuse-tok +why-vis+ t0)))
-      ((= kind +n-base+)
+      (+n-base+
        (when (= (tok-kind t1) +k-comma+) (refuse-tok +why-rest-last+ t0)))
-      ((= kind +n-pat-ref+)
-       (let ((c (aref *nd-kind* (child i 0))))
-         (declare (type (unsigned-byte 32) c))
-         (when (or (= c +n-pat-range+) (= c +n-pat-range-to+)) (refuse-tok +why-ref-range+ t0))))
-      ((= kind +n-pat-at+)
+      (+n-pat-ref+
+       (when (in-set (aref *nd-kind* (child i 0)) +n-pat-range+ +n-pat-range-to+)
+         (refuse-tok +why-ref-range+ t0)))
+      (+n-pat-at+
        (unless (plain-name-p (child i 0)) (refuse-tok +why-binding+ t0)))
-      ((= kind +n-pat-field+)
+      (+n-pat-field+
        (when (and (/= body 0) (/= (logand flags (logior +fl-ref+ +fl-mut+)) 0)) (refuse-tok +why-field-mode+ t0)))
-      ((or (= kind +n-assoc-eq+) (= kind +n-assoc-bound+))
+      ((+n-assoc-eq+ +n-assoc-bound+)
        (unless (and (= (aref *nd-kind* (child i 0)) +n-path+) (= (aref *nd-n* (child i 0)) 1))
          (refuse-tok +why-assoc+ t0)))
       (t nil))))
@@ -405,24 +435,19 @@
 ;;; ---- token trees --------------------------------------------------------------------------------
 
 (defconstant +tt-cap+ 4096)
-(declaim (type (simple-array (unsigned-byte 32) (4096)) *tt-stk*))
-(defarray *tt-stk* +tt-cap+)
+(def-u32s +tt-cap+ *tt-stk*)
 
 (defun closer-of (kind)
   (declare (type (unsigned-byte 32) kind))
-  (cond ((= kind +k-lparen+) +k-rparen+) ((= kind +k-lbrack+) +k-rbrack+) ((= kind +k-lbrace+) +k-rbrace+)
-        (t +k-eof+)))
+  (kcase kind (+k-lparen+ +k-rparen+) (+k-lbrack+ +k-rbrack+) (+k-lbrace+ +k-rbrace+) (t +k-eof+)))
 
 (defun frag-p (i)
   "is token I a fragment specifier"
   (declare (type (unsigned-byte 32) i))
   (and (= (tok-kind i) +k-ident+)
-       (let ((s (aref *tk-start* i)) (n (aref *tk-len* i)))
-         (declare (type (unsigned-byte 32) s n))
-         (or (word-is s n "block") (word-is s n "expr") (word-is s n "expr_2021") (word-is s n "ident")
-             (word-is s n "item") (word-is s n "lifetime") (word-is s n "literal") (word-is s n "meta")
-             (word-is s n "pat") (word-is s n "pat_param") (word-is s n "path") (word-is s n "stmt")
-             (word-is s n "tt") (word-is s n "ty") (word-is s n "vis")))))
+       (letu ((s (aref *tk-start* i)) (n (aref *tk-len* i)))
+         (word-in s n "block" "expr" "expr_2021" "ident" "item" "lifetime" "literal" "meta"
+                  "pat" "pat_param" "path" "stmt" "tt" "ty" "vis"))))
 
 (defun name-or-keyword-p (kind)
   (declare (type (unsigned-byte 32) kind))
@@ -476,16 +501,17 @@
     (setq *cx* (aref *cx-flags* *ncx*) *stmt-start* (aref *cx-stmt* *ncx*) *ictx* (aref *cx-ictx* *ncx*)
           *in-arm* (aref *cx-arm* *ncx*) *stmt-end* 0)))
 
-(defun cx-none () (cx-push 0 *ictx*))
-(defun cx-free () (cx-push 0 +in-free+))
-(defun cx-cond () (cx-push (logior +cx-nostruct+ +cx-letok+) *ictx*))
-(defun cx-scrut () (cx-push +cx-nostruct+ *ictx*))
-(defun cx-guard () (cx-push +cx-letok+ *ictx*))
-(defun cx-nolet () (cx-push (logand *cx* +cx-nostruct+) *ictx*))
-(defun cx-trait () (cx-push 0 +in-trait+))
-(defun cx-impl () (cx-push 0 (if (has-flag +fl-trait+) +in-trait-impl+ +in-impl+)))
-(defun cx-extern () (cx-push 0 +in-extern+))
-(defun cx-fnty () (cx-push +cx-fnty+ *ictx*))
+(def-cx-actions
+  (cx-none 0 *ictx*)
+  (cx-free 0 +in-free+)
+  (cx-cond (logior +cx-nostruct+ +cx-letok+) *ictx*)
+  (cx-scrut +cx-nostruct+ *ictx*)
+  (cx-guard +cx-letok+ *ictx*)
+  (cx-nolet (logand *cx* +cx-nostruct+) *ictx*)
+  (cx-trait 0 +in-trait+)
+  (cx-impl 0 (if (has-flag +fl-trait+) +in-trait-impl+ +in-impl+))
+  (cx-extern 0 +in-extern+)
+  (cx-fnty +cx-fnty+ *ictx*))
 
 (defun stmt-begin () (setq *stmt-start* *pos* *stmt-end* 0 *in-arm* 0))
 (defun arm-begin () (setq *stmt-start* *pos* *stmt-end* 0 *in-arm* 1))
@@ -509,17 +535,13 @@
 
 ;;; ---- refusals of constructs ---------------------------------------------------------------------
 
-(defun refuse-const-trait () (refuse-here +why-const-trait+))
-(defun refuse-const-bound () (refuse-here +why-const-bound+))
-(defun refuse-restriction () (refuse-here +why-restriction+))
-(defun refuse-trait-alias () (refuse-here +why-trait-alias+))
-(defun refuse-const-closure () (refuse-here +why-const-closure+))
-(defun refuse-super-let () (refuse-here +why-super-let+))
-(defun refuse-neg () (refuse-here +why-neg-impl+))
-(defun refuse-auto () (refuse-here +why-auto-trait+))
-(defun refuse-default () (refuse-here +why-default-impl+))
-(defun refuse-tilde () (refuse-here +why-tilde-const+))
-(defun refuse-dots () (refuse-here +why-dotdotdot+))
+(def-refusals
+  (refuse-const-trait +why-const-trait+) (refuse-const-bound +why-const-bound+)
+  (refuse-restriction +why-restriction+) (refuse-trait-alias +why-trait-alias+)
+  (refuse-const-closure +why-const-closure+) (refuse-super-let +why-super-let+)
+  (refuse-neg +why-neg-impl+) (refuse-auto +why-auto-trait+)
+  (refuse-default +why-default-impl+) (refuse-tilde +why-tilde-const+)
+  (refuse-dots +why-dotdotdot+))
 (defun check-rest-last ()
   "the .. of a struct pattern is its last field"
   (when (/= (g-peek 0) +k-rbrace+) (refuse-here +why-rest-last+)))
@@ -545,13 +567,13 @@
 
 (defun b2u (b) (if b 1 0))
 
-(defun struct-ok () (b2u (= (logand *cx* +cx-nostruct+) 0)))
-(defun cont () (b2u (= *stmt-end* 0)))
-(defun let-here () (b2u (and (= (g-peek 0) +k-let+) (/= (logand *cx* +cx-letok+) 0))))
-(defun is-let () (b2u (= (g-peek 0) +k-let+)))
-(defun at-rbrace () (b2u (= (g-peek 0) +k-rbrace+)))
-(defun stmt-done () (b2u (or (= (g-peek 0) +k-rbrace+) (/= *stmt-end* 0))))
-(defun ended-block () (b2u (/= *stmt-end* 0)))
+(defpred struct-ok (= (logand *cx* +cx-nostruct+) 0))
+(defpred cont (= *stmt-end* 0))
+(defpred let-here (and (= (g-peek 0) +k-let+) (/= (logand *cx* +cx-letok+) 0)))
+(defpred is-let (= (g-peek 0) +k-let+))
+(defpred at-rbrace (= (g-peek 0) +k-rbrace+))
+(defpred stmt-done (or (= (g-peek 0) +k-rbrace+) (/= *stmt-end* 0)))
+(defpred ended-block (/= *stmt-end* 0))
 
 (defun literal-kind-p (k)
   (declare (type (unsigned-byte 32) k))
@@ -559,92 +581,78 @@
 
 (defun path-word-p (k)
   (declare (type (unsigned-byte 32) k))
-  (or (= k +k-ident+) (= k +k-self+) (= k +k-selfty+) (= k +k-super+) (= k +k-crate+)))
+  (in-set k +k-ident+ +k-self+ +k-selfty+ +k-super+ +k-crate+))
 
-(defun expr-start ()
-  (let ((k (g-peek 0)))
-    (declare (type (unsigned-byte 32) k))
-    (b2u (or (literal-kind-p k) (path-word-p k)
-             (and (= k +k-lbrace+) (= (logand *cx* +cx-nostruct+) 0))
-             (= k +k-pathsep+) (= k +k-lt+) (= k +k-lparen+) (= k +k-lbrack+) (= k +k-minus+) (= k +k-bang+)
-             (= k +k-star+) (= k +k-amp+) (= k +k-pipe+) (= k +k-dotdot+) (= k +k-dotdoteq+)
-             (= k +k-pound+) (= k +k-lifetime+) (= k +k-return+) (= k +k-break+) (= k +k-continue+)
-             (= k +k-async+) (= k +k-move+) (= k +k-unsafe+) (= k +k-const+) (= k +k-loop+)
-             (= k +k-while+) (= k +k-for+) (= k +k-if+) (= k +k-match+) (= k +k-under+)))))
+(defpred expr-start
+  (letu ((k (g-peek 0)))
+    (or (literal-kind-p k) (path-word-p k)
+        (and (= k +k-lbrace+) (= (logand *cx* +cx-nostruct+) 0))
+        (in-set k +k-pathsep+ +k-lt+ +k-lparen+ +k-lbrack+ +k-minus+ +k-bang+ +k-star+ +k-amp+
+                +k-pipe+ +k-dotdot+ +k-dotdoteq+ +k-pound+ +k-lifetime+ +k-return+ +k-break+
+                +k-continue+ +k-async+ +k-move+ +k-unsafe+ +k-const+ +k-loop+ +k-while+ +k-for+
+                +k-if+ +k-match+ +k-under+))))
 
-(defun fn-ahead ()
-  "do the qualifiers from here lead to fn"
-  (let ((i 0))
-    (declare (type (unsigned-byte 32) i))
+(defpred fn-ahead
+  (letu ((i 0))
     (when (= (g-peek i) +k-const+) (setq i (+ i 1)))
     (when (= (g-peek i) +k-async+) (setq i (+ i 1)))
     (when (or (= (g-peek i) +k-unsafe+) (= (weak-at i) +weak-safe+)) (setq i (+ i 1)))
     (when (= (g-peek i) +k-extern+)
       (setq i (+ i 1))
       (when (= (g-peek i) +k-str+) (setq i (+ i 1))))
-    (b2u (= (g-peek i) +k-fn+))))
+    (= (g-peek i) +k-fn+)))
 
-(defun is-union () (b2u (and (= (weak-at 0) +weak-union+) (= (g-peek 1) +k-ident+))))
-(defun is-auto () (b2u (and (= (weak-at 0) +weak-auto+) (= (g-peek 1) +k-trait+))))
-(defun is-default ()
-  (b2u (and (= (weak-at 0) +weak-default+) (/= (g-peek 1) +k-bang+) (/= (g-peek 1) +k-pathsep+))))
-(defun is-macro-rules ()
-  (b2u (and (= (weak-at 0) +weak-macro-rules+) (= (g-peek 1) +k-bang+) (= (g-peek 2) +k-ident+))))
-(defun safe-word () (b2u (= (weak-at 0) +weak-safe+)))
+(defpred is-union (and (= (weak-at 0) +weak-union+) (= (g-peek 1) +k-ident+)))
+(defpred is-auto (and (= (weak-at 0) +weak-auto+) (= (g-peek 1) +k-trait+)))
+(defpred is-default (and (= (weak-at 0) +weak-default+) (/= (g-peek 1) +k-bang+) (/= (g-peek 1) +k-pathsep+)))
+(defpred is-macro-rules (and (= (weak-at 0) +weak-macro-rules+) (= (g-peek 1) +k-bang+) (= (g-peek 2) +k-ident+)))
+(defpred safe-word (= (weak-at 0) +weak-safe+))
 
-(defun const-trait ()
-  (b2u (and (= (g-peek 0) +k-const+)
-            (or (= (g-peek 1) +k-trait+) (= (g-peek 1) +k-impl+)
-                (and (= (g-peek 1) +k-unsafe+) (or (= (g-peek 2) +k-trait+) (= (g-peek 2) +k-impl+)))))))
+(defpred const-trait
+  (and (= (g-peek 0) +k-const+)
+       (or (in-set (g-peek 1) +k-trait+ +k-impl+)
+           (and (= (g-peek 1) +k-unsafe+) (in-set (g-peek 2) +k-trait+ +k-impl+)))))
 
-(defun impl-restriction () (b2u (and (= (g-peek 0) +k-impl+) (= (g-peek 1) +k-lparen+)
-                                     (or (= (g-peek 2) +k-self+) (= (g-peek 2) +k-crate+)
-                                         (= (g-peek 2) +k-super+) (= (g-peek 2) +k-in+)))))
+(defpred impl-restriction
+  (and (= (g-peek 0) +k-impl+) (= (g-peek 1) +k-lparen+)
+       (in-set (g-peek 2) +k-self+ +k-crate+ +k-super+ +k-in+)))
 
-(defun item-start ()
-  (let ((k (g-peek 0)) (n (g-peek 1)))
-    (declare (type (unsigned-byte 32) k n))
-    (b2u (or (/= (fn-ahead) 0)
-             (= k +k-struct+) (= k +k-enum+) (= k +k-trait+) (= k +k-impl+) (= k +k-mod+) (= k +k-use+)
-             (= k +k-pub+) (= k +k-extern+) (= k +k-type+)
-             (and (= k +k-static+) (/= n +k-pipe+) (/= n +k-move+))
-             (and (= k +k-const+) (/= n +k-lbrace+) (/= n +k-pipe+) (/= n +k-move+))
-             (and (= k +k-unsafe+) (or (= n +k-trait+) (= n +k-impl+) (= n +k-mod+) (= n +k-extern+)))
-             (/= (const-trait) 0) (/= (impl-restriction) 0) (/= (is-union) 0) (/= (is-auto) 0) (/= (is-macro-rules) 0)))))
+(defpred item-start
+  (letu ((k (g-peek 0)) (n (g-peek 1)))
+    (or (/= (fn-ahead) 0)
+        (in-set k +k-struct+ +k-enum+ +k-trait+ +k-impl+ +k-mod+ +k-use+ +k-pub+ +k-extern+ +k-type+)
+        (and (= k +k-static+) (/= n +k-pipe+) (/= n +k-move+))
+        (and (= k +k-const+) (not (in-set n +k-lbrace+ +k-pipe+ +k-move+)))
+        (and (= k +k-unsafe+) (in-set n +k-trait+ +k-impl+ +k-mod+ +k-extern+))
+        (/= (const-trait) 0) (/= (impl-restriction) 0) (/= (is-union) 0) (/= (is-auto) 0)
+        (/= (is-macro-rules) 0))))
 
-(defun pub-restrict ()
-  (let ((k (g-peek 1)))
-    (declare (type (unsigned-byte 32) k))
-    (b2u (and (= (g-peek 0) +k-lparen+)
-              (or (= k +k-in+)
-                  (and (or (= k +k-crate+) (= k +k-self+) (= k +k-super+)) (= (g-peek 2) +k-rparen+)))))))
+(defpred pub-restrict
+  (letu ((k (g-peek 1)))
+    (and (= (g-peek 0) +k-lparen+)
+         (or (= k +k-in+) (and (in-set k +k-crate+ +k-self+ +k-super+) (= (g-peek 2) +k-rparen+))))))
 
-(defun self-ahead ()
-  (let ((i 0))
-    (declare (type (unsigned-byte 32) i))
+(defpred self-ahead
+  (letu ((i 0))
     (when (= (g-peek i) +k-amp+)
       (setq i (+ i 1))
       (when (= (g-peek i) +k-lifetime+) (setq i (+ i 1))))
     (when (= (g-peek i) +k-mut+) (setq i (+ i 1)))
-    (b2u (and (= (g-peek i) +k-self+) (/= (g-peek (+ i 1)) +k-pathsep+)))))
+    (and (= (g-peek i) +k-self+) (/= (g-peek (+ i 1)) +k-pathsep+))))
 
-(defun named-param ()
-  (b2u (and (or (= (g-peek 0) +k-ident+) (= (g-peek 0) +k-under+)) (= (g-peek 1) +k-colon+))))
+(defpred named-param (and (in-set (g-peek 0) +k-ident+ +k-under+) (= (g-peek 1) +k-colon+)))
 
-(defun impl-generics ()
-  "after impl: is this < the impl's generics, and not a qualified path [RUSTREF paths]"
-  (let ((a (g-peek 1)) (b (g-peek 2)))
-    (declare (type (unsigned-byte 32) a b))
-    (b2u (and (= (g-peek 0) +k-lt+)
-              (or (= a +k-gt+) (= a +k-pound+) (= a +k-const+)
-                  (and (or (= a +k-ident+) (= a +k-lifetime+))
-                       (or (= b +k-gt+) (= b +k-comma+) (= b +k-colon+) (= b +k-eq+))))))))
+(defpred impl-generics
+  (letu ((a (g-peek 1)) (b (g-peek 2)))
+    (and (= (g-peek 0) +k-lt+)
+         (or (in-set a +k-gt+ +k-pound+ +k-const+)
+             (and (in-set a +k-ident+ +k-lifetime+) (in-set b +k-gt+ +k-comma+ +k-colon+ +k-eq+))))))
 
 (defun check-where ()
   "where < that looks like generics is reserved for a where clause's own"
   (when (/= (impl-generics) 0) (refuse-here +why-where-generics+)))
 
-(defun assoc-head () (b2u (or (= (g-peek 0) +k-eq+) (= (g-peek 0) +k-colon+))))
+(defpred assoc-head (in-set (g-peek 0) +k-eq+ +k-colon+))
 
 (defun joined (second)
   "does this token touch a following token of kind SECOND"
@@ -655,70 +663,46 @@
   (declare (type (unsigned-byte 32) second third))
   (and (joined second) (joint-p 1) (= (g-peek 2) third)))
 
-(defun amp-assign () (b2u (and (= (g-peek 0) +k-amp+) (joined +k-eq+))))
-(defun pipe-assign () (b2u (and (= (g-peek 0) +k-pipe+) (joined +k-eq+))))
-(defun shl-assign () (b2u (and (= (g-peek 0) +k-lt+) (joined3 +k-lt+ +k-eq+))))
-(defun shr-assign () (b2u (and (= (g-peek 0) +k-gt+) (joined3 +k-gt+ +k-eq+))))
+(defpred amp-assign (and (= (g-peek 0) +k-amp+) (joined +k-eq+)))
+(defpred pipe-assign (and (= (g-peek 0) +k-pipe+) (joined +k-eq+)))
+(defpred shl-assign (and (= (g-peek 0) +k-lt+) (joined3 +k-lt+ +k-eq+)))
+(defpred shr-assign (and (= (g-peek 0) +k-gt+) (joined3 +k-gt+ +k-eq+)))
 
-(defun assign-next ()
-  (let ((k (g-peek 0)))
-    (declare (type (unsigned-byte 32) k))
-    (b2u (and (= *stmt-end* 0)
-              (or (= k +k-eq+) (and (>= k +k-pluseq+) (<= k +k-careteq+))
-                  (/= (amp-assign) 0) (/= (pipe-assign) 0) (/= (shl-assign) 0) (/= (shr-assign) 0))))))
+(defpred assign-next
+  (letu ((k (g-peek 0)))
+    (and (= *stmt-end* 0)
+         (or (= k +k-eq+) (and (>= k +k-pluseq+) (<= k +k-careteq+))
+             (/= (amp-assign) 0) (/= (pipe-assign) 0) (/= (shl-assign) 0) (/= (shr-assign) 0)))))
 
-(defun oror () (b2u (and (= *stmt-end* 0) (= (g-peek 0) +k-pipe+) (joined +k-pipe+))))
-(defun andand () (b2u (and (= *stmt-end* 0) (= (g-peek 0) +k-amp+) (joined +k-amp+))))
-(defun pipe1 ()
-  (b2u (and (= *stmt-end* 0) (= (g-peek 0) +k-pipe+) (not (joined +k-pipe+)) (not (joined +k-eq+)))))
-(defun amp1 ()
-  (b2u (and (= *stmt-end* 0) (= (g-peek 0) +k-amp+) (not (joined +k-amp+)) (not (joined +k-eq+)))))
-(defun shiftop ()
-  (let ((k (g-peek 0)))
-    (declare (type (unsigned-byte 32) k))
-    (b2u (and (= *stmt-end* 0) (or (= k +k-lt+) (= k +k-gt+)) (joined k) (not (joined3 k +k-eq+))))))
-(defun cmpop ()
-  (let ((k (g-peek 0)))
-    (declare (type (unsigned-byte 32) k))
-    (b2u (and (= *stmt-end* 0)
-              (or (= k +k-eqeq+) (= k +k-ne+)
-                  (and (or (= k +k-lt+) (= k +k-gt+)) (not (joined k))))))))
-(defun eq-joined ()
-  "is this = the second character of <= or >="
-  (b2u (and (= (g-peek 0) +k-eq+) (> *pos* 0) (/= (logand (aref *tk-flags* (- *pos* 1)) 1) 0))))
-
-(defun raw-ref ()
-  (b2u (and (= (weak-at 0) +weak-raw+) (or (= (g-peek 1) +k-const+) (= (g-peek 1) +k-mut+)))))
-
-(defun turbofish () (b2u (and (= (g-peek 0) +k-pathsep+) (= (g-peek 1) +k-lt+))))
-(defun more-seg () (b2u (and (= (g-peek 0) +k-pathsep+) (path-word-p (g-peek 1)))))
-(defun bang-macro ()
-  (b2u (and (= (g-peek 0) +k-bang+) (> *pos* 0) (/= (tok-kind (- *pos* 1)) +k-rbrace+))))
-
-(defun more-bound ()
-  "a + with a bound after it"
-  (let ((k (g-peek 1)))
-    (declare (type (unsigned-byte 32) k))
-    (b2u (and (= (g-peek 0) +k-plus+)
-              (or (= k +k-lifetime+) (path-word-p k) (= k +k-pathsep+) (= k +k-ques+) (= k +k-tilde+)
-                  (= k +k-lparen+) (= k +k-for+) (= k +k-use+) (= k +k-const+) (= k +k-lbrack+))))))
-
-(defun type-args ()
-  "a ( or a < of generic arguments after a type's segment: <= is a comparison"
-  (b2u (or (= (g-peek 0) +k-lparen+)
-           (and (= (g-peek 0) +k-lt+) (not (and (joint-p 0) (= (g-peek 1) +k-eq+)))))))
-
-(defun inner-ahead ()
-  (b2u (or (= (g-peek 0) +k-idoc+) (and (= (g-peek 0) +k-pound+) (= (g-peek 1) +k-bang+)))))
-
-(defun const-closure () (b2u (and (= (g-peek 0) +k-const+) (or (= (g-peek 1) +k-pipe+) (= (g-peek 1) +k-move+)))))
-(defun super-let () (b2u (and (= (g-peek 0) +k-super+) (= (g-peek 1) +k-let+))))
-
-(defun colon-args ()
-  "a :: with generic arguments after it, in a type's path"
-  (b2u (and (= (g-peek 0) +k-pathsep+) (or (= (g-peek 1) +k-lt+) (= (g-peek 1) +k-lparen+)))))
-
-(defun pat-bound-start ()
-  (let ((k (g-peek 0)))
-    (declare (type (unsigned-byte 32) k))
-    (b2u (or (literal-kind-p k) (path-word-p k) (= k +k-minus+) (= k +k-pathsep+) (= k +k-lt+)))))
+(defpred oror (and (= *stmt-end* 0) (= (g-peek 0) +k-pipe+) (joined +k-pipe+)))
+(defpred andand (and (= *stmt-end* 0) (= (g-peek 0) +k-amp+) (joined +k-amp+)))
+(defpred pipe1 (and (= *stmt-end* 0) (= (g-peek 0) +k-pipe+) (not (joined +k-pipe+)) (not (joined +k-eq+))))
+(defpred amp1 (and (= *stmt-end* 0) (= (g-peek 0) +k-amp+) (not (joined +k-amp+)) (not (joined +k-eq+))))
+(defpred shiftop
+  (letu ((k (g-peek 0)))
+    (and (= *stmt-end* 0) (in-set k +k-lt+ +k-gt+) (joined k) (not (joined3 k +k-eq+)))))
+(defpred cmpop
+  (letu ((k (g-peek 0)))
+    (and (= *stmt-end* 0)
+         (or (in-set k +k-eqeq+ +k-ne+) (and (in-set k +k-lt+ +k-gt+) (not (joined k)))))))
+(defpred eq-joined (and (= (g-peek 0) +k-eq+) (> *pos* 0) (/= (logand (aref *tk-flags* (- *pos* 1)) 1) 0)))
+(defpred raw-ref (and (= (weak-at 0) +weak-raw+) (in-set (g-peek 1) +k-const+ +k-mut+)))
+(defpred turbofish (and (= (g-peek 0) +k-pathsep+) (= (g-peek 1) +k-lt+)))
+(defpred more-seg (and (= (g-peek 0) +k-pathsep+) (path-word-p (g-peek 1))))
+(defpred bang-macro (and (= (g-peek 0) +k-bang+) (> *pos* 0) (/= (tok-kind (- *pos* 1)) +k-rbrace+)))
+(defpred more-bound
+  (letu ((k (g-peek 1)))
+    (and (= (g-peek 0) +k-plus+)
+         (or (path-word-p k)
+             (in-set k +k-lifetime+ +k-pathsep+ +k-ques+ +k-tilde+ +k-lparen+ +k-for+ +k-use+
+                     +k-const+ +k-lbrack+)))))
+(defpred type-args
+  (or (= (g-peek 0) +k-lparen+)
+      (and (= (g-peek 0) +k-lt+) (not (and (joint-p 0) (= (g-peek 1) +k-eq+))))))
+(defpred inner-ahead (or (= (g-peek 0) +k-idoc+) (and (= (g-peek 0) +k-pound+) (= (g-peek 1) +k-bang+))))
+(defpred const-closure (and (= (g-peek 0) +k-const+) (in-set (g-peek 1) +k-pipe+ +k-move+)))
+(defpred super-let (and (= (g-peek 0) +k-super+) (= (g-peek 1) +k-let+)))
+(defpred colon-args (and (= (g-peek 0) +k-pathsep+) (in-set (g-peek 1) +k-lt+ +k-lparen+)))
+(defpred pat-bound-start
+  (letu ((k (g-peek 0)))
+    (or (literal-kind-p k) (path-word-p k) (in-set k +k-minus+ +k-pathsep+ +k-lt+))))

@@ -7,9 +7,100 @@
 
 (in-package :xcc.rust)
 
-(defmacro def-u32s (size &rest names)
-  `(progn ,@(loop for n in names
-                  collect `(defvar ,n (make-array ,size :element-type '(unsigned-byte 32) :initial-element 0)))))
+;;; ---- checker macros and compound operators ------------------------------------------------------
+
+;; multi-token operator codes (as OP-CODE packs them: big-endian base-256 token kinds)
+(defconstant +op-shl+ (+ (* +k-lt+ 256) +k-lt+))
+(defconstant +op-shr+ (+ (* +k-gt+ 256) +k-gt+))
+(defconstant +op-le+ (+ (* +k-lt+ 256) +k-eq+))
+(defconstant +op-ge+ (+ (* +k-gt+ 256) +k-eq+))
+(defconstant +op-ampeq+ (+ (* +k-amp+ 256) +k-eq+))
+(defconstant +op-pipeeq+ (+ (* +k-pipe+ 256) +k-eq+))
+(defconstant +op-shleq+ (+ (* +k-lt+ 65536) (* +k-lt+ 256) +k-eq+))
+(defconstant +op-shreq+ (+ (* +k-gt+ 65536) (* +k-gt+ 256) +k-eq+))
+
+(defmacro push-to (counter cap on-full &rest array-val-pairs)
+  "append an entry to parallel arrays at COUNTER (below CAP), else run ON-FULL"
+  `(if (>= ,counter ,cap)
+       ,on-full
+       (progn
+         (setf ,@(loop for (arr val) on array-val-pairs by #'cddr
+                       nconc `((aref ,arr ,counter) ,val)))
+         (setq ,counter (+ ,counter 1)))))
+
+(defmacro with-pool (&body body)
+  "collect TMP-PUSHes in BODY into *POOL* -> pool offset"
+  (let ((f (gensym "FR")))
+    `(letu ((,f *ntmp*))
+       ,@body
+       (pool-take ,f))))
+
+(defmacro with-saved ((&rest vars) &body body)
+  "save u32 globals VARS (each VAR or (VAR NEW-VAL)), run void BODY, and restore"
+  (let* ((specs (loop for v in vars collect (if (consp v) v (list v))))
+         (saves (loop for nil in specs collect (gensym "SV"))))
+    `(letu (,@(loop for s in specs for sv in saves collect `(,sv ,(first s))))
+       ,@(loop for s in specs when (= (length s) 2) collect `(setq ,(first s) ,(second s)))
+       ,@body
+       (setq ,@(loop for s in specs for sv in saves nconc (list (first s) sv))))))
+
+(defmacro with-saved-u32 ((&rest vars) &body body)
+  "save u32 globals VARS (each VAR or (VAR NEW-VAL)), run BODY, restore, and return its u32 value"
+  (let* ((specs (loop for v in vars collect (if (consp v) v (list v))))
+         (saves (loop for nil in specs collect (gensym "SV")))
+         (res (gensym "R")))
+    `(letu (,@(loop for s in specs for sv in saves collect `(,sv ,(first s))))
+       ,@(loop for s in specs when (= (length s) 2) collect `(setq ,(first s) ,(second s)))
+       (letu ((,res (progn ,@body)))
+         (setq ,@(loop for s in specs for sv in saves nconc (list (first s) sv)))
+         ,res))))
+
+(defmacro do-kids ((var node &optional (start 0)) &body body)
+  "iterate VAR over children of NODE from START to (NN NODE)"
+  (let ((n (gensym "N")) (i (gensym "I")))
+    `(letu ((,n ,node))
+       (loop for ,i from ,start below (nn ,n)
+             do (letu ((,var (kid ,n ,i)))
+                  ,@body)))))
+
+(defmacro do-ukids ((var node &optional (start 0)) &body body)
+  "iterate VAR over unwrapped children of NODE from START to (NN NODE)"
+  (let ((n (gensym "N")) (i (gensym "I")))
+    `(letu ((,n ,node))
+       (loop for ,i from ,start below (nn ,n)
+             do (letu ((,var (unwrap (kid ,n ,i))))
+                  ,@body)))))
+
+(defmacro do-df-kids ((var def) &body body)
+  "iterate VAR over child definitions (DF-KID DEF i)"
+  (let ((d (gensym "D")) (i (gensym "I")))
+    `(letu ((,d ,def))
+       (dotimes (,i (aref *df-nkids* ,d))
+         (letu ((,var (df-kid ,d ,i)))
+           ,@body)))))
+
+(defmacro do-bounds ((var def) &body body)
+  "iterate VAR over bound indices of DEF"
+  (let ((d (gensym "D")) (i (gensym "I")))
+    `(letu ((,d ,def))
+       (dotimes (,i (aref *df-nbnd* ,d))
+         (letu ((,var (+ (aref *df-bnd* ,d) ,i)))
+           ,@body)))))
+
+(defmacro do-env ((var) &body body)
+  "iterate VAR over active bounds in *ENV*"
+  (let ((i (gensym "I")))
+    `(dotimes (,i *nenv*)
+       (letu ((,var (aref *env* ,i)))
+         ,@body))))
+
+(defmacro do-items ((var &optional (start 0)) &body body)
+  "iterate VAR over items in *ITEMS* from START"
+  (let ((i (gensym "I")))
+    `(loop for ,i from ,start below *nitems*
+           do (letu ((,var (aref *items* ,i)))
+                ,@body))))
+
 ;;; ---- the reasons --------------------------------------------------------------------------------
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
@@ -203,10 +294,7 @@
                       (t (host-write-string "no reason"))))))))
   (reasons))
 
-(declaim (type (unsigned-byte 32) *bad* *bad-tok* *bad-sym*))
-(defvar *bad* 0 "0, or the first reason")
-(defvar *bad-tok* 0 "its token")
-(defvar *bad-sym* 0 "a name that it is about, or 0")
+(def-u32-vars (*bad* 0 "0, or the first reason") (*bad-tok* 0 "its token") (*bad-sym* 0 "a name that it is about, or 0"))
 
 ;;; ---- the nodes ----------------------------------------------------------------------------------
 
@@ -247,20 +335,10 @@
 (defconstant +sym-cap+ 65536)
 (defconstant +sym-hash+ 131072)
 
-(declaim (type (simple-array (unsigned-byte 32) (65536)) *sym-at* *sym-len*)
-         (type (simple-array (unsigned-byte 32) (131072)) *sym-hash*)
-         (type (simple-array (unsigned-byte 32) (65536)) *sym-slot*)
-         (type (unsigned-byte 32) *nsym*))
-(defvar *sym-at* (make-array +sym-cap+ :element-type '(unsigned-byte 32) :initial-element 0))
-(defvar *sym-len* (make-array +sym-cap+ :element-type '(unsigned-byte 32) :initial-element 0))
-(defvar *sym-hash* (make-array +sym-hash+ :element-type '(unsigned-byte 32) :initial-element 0))
-(defvar *nsym* 0)
-;; each name's slot, so that a new source clears only what the last one used
-(def-u32s +sym-cap+ *sym-slot*)
-
-;; how many names core has: they stay
-(declaim (type (unsigned-byte 32) *nsym0*))
-(defvar *nsym0* 0)
+;; *SYM-SLOT*: each name's slot, so that a new source clears only what the last one used
+(def-u32s +sym-cap+ *sym-at* *sym-len* *sym-slot*)
+(def-u32s +sym-hash+ *sym-hash*)
+(def-u32-vars *nsym* (*nsym0* 0 "how many names core has: they stay"))
 
 (defun names-reset ()
   ;; open addressing: what came last can be taken off, and what came before is found as it was
@@ -322,6 +400,21 @@
               (and ,@(loop for c across text for i from 0
                            collect `(= (aref *src* (+ ,at ,i)) ,(char-code c)))))))))
 
+(defmacro sym-in (sym &rest texts)
+  "is interned symbol SYM equal to any string in TEXTS"
+  (let ((s (gensym "S")))
+    `(letu ((,s ,sym))
+       (or ,@(loop for tx in texts collect `(sym-is ,s ,tx))))))
+
+(defmacro sym-case (sym &rest clauses)
+  "dispatch on interned symbol SYM by exact name string"
+  (let ((s (gensym "S")))
+    `(letu ((,s ,sym))
+       (cond ,@(loop for (keys . body) in clauses
+                     collect (cond ((eq keys 't) `(t ,@body))
+                                   ((consp keys) `((or ,@(loop for k in keys collect `(sym-is ,s ,k))) ,@body))
+                                   (t `((sym-is ,s ,keys) ,@body))))))))
+
 (defun sym-write (s)
   (declare (type (unsigned-byte 32) s))
   (if (= s 0)
@@ -333,19 +426,13 @@
 ;; a list is a place in *POOL*: it is built on the stack *TMP* and then copied
 (defconstant +pool-cap+ (let ((s (build-setting "xcc-rust-pool"))) (if s (parse-integer s) 262144)))
 (defconstant +tmp-cap+ 65536)
-(declaim (type (simple-array (unsigned-byte 32) (#.+pool-cap+)) *pool*)
-         (type (simple-array (unsigned-byte 32) (65536)) *tmp*)
-         (type (unsigned-byte 32) *npool* *ntmp*))
-(defvar *pool* (make-array +pool-cap+ :element-type '(unsigned-byte 32) :initial-element 0))
-(defvar *tmp* (make-array +tmp-cap+ :element-type '(unsigned-byte 32) :initial-element 0))
-(defvar *npool* 1)
-(defvar *ntmp* 0)
+(def-u32s +pool-cap+ *pool*)
+(def-u32s +tmp-cap+ *tmp*)
+(def-u32-vars (*npool* 1) *ntmp*)
 
 (defun tmp-push (x)
   (declare (type (unsigned-byte 32) x))
-  (if (>= *ntmp* +tmp-cap+)
-      (when (= *bad* 0) (setq *bad* +r-full+))
-      (progn (setf (aref *tmp* *ntmp*) x) (setq *ntmp* (+ *ntmp* 1)))))
+  (push-to *ntmp* +tmp-cap+ (when (= *bad* 0) (setq *bad* +r-full+)) *tmp* x))
 
 (defun pool-take (from)
   "the entries of *TMP* from FROM, moved to the pool -> their place"

@@ -197,6 +197,10 @@
         ,@(loop for c across text for i from 0
                 collect `(= (aref *src* (+ ,s ,i)) ,(char-code c)))))
 
+(defmacro word-in (s n &rest texts)
+  "is the word of N bytes at S equal to any string in TEXTS"
+  `(or ,@(loop for tx in texts collect `(word-is ,s ,n ,tx))))
+
 (defmacro word-table (s n)
   "the kind of the word of N bytes at S: its keyword's, +K-RESERVED+, or +K-IDENT+"
   `(cond ,@(loop for w in *keywords*
@@ -224,12 +228,9 @@
 (defun suffix-class (s n)
   (declare (type (unsigned-byte 32) s n))
   (cond ((= n 0) +suf-none+)
-        ((or (word-is s n "i8") (word-is s n "i16") (word-is s n "i32") (word-is s n "i64")
-             (word-is s n "i128") (word-is s n "isize") (word-is s n "u8") (word-is s n "u16")
-             (word-is s n "u32") (word-is s n "u64") (word-is s n "u128") (word-is s n "usize"))
-         +suf-int+)
-        ((or (word-is s n "f32") (word-is s n "f64")) +suf-float+)
-        ((or (word-is s n "f16") (word-is s n "f128")) +suf-unstable+)
+        ((word-in s n "i8" "i16" "i32" "i64" "i128" "isize" "u8" "u16" "u32" "u64" "u128" "usize") +suf-int+)
+        ((word-in s n "f32" "f64") +suf-float+)
+        ((word-in s n "f16" "f128") +suf-unstable+)
         (t +suf-other+)))
 
 (defun take-suffix ()

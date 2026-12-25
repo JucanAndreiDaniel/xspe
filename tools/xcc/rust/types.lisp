@@ -7,29 +7,25 @@
 
 (in-package :xcc.rust)
 
-(defconstant +ty-none+ 0)
-(defconstant +ty-error+ 1 "after a reason: it unifies with every type")
-(defconstant +ty-bool+ 2)
-(defconstant +ty-char+ 3)
-(defconstant +ty-str+ 4)
-(defconstant +ty-never+ 5)
-(defconstant +ty-int+ 6 "A: i8 i16 i32 i64 i128 isize u8 u16 u32 u64 u128 usize, from 0")
-(defconstant +ty-float+ 7 "A: 32 or 64")
-(defconstant +ty-tuple+ 8)
-(defconstant +ty-adt+ 9 "A: the struct or enum; the list: its generic arguments")
-(defconstant +ty-ref+ 10 "A: 1 for &mut; the list: the referent")
-(defconstant +ty-ptr+ 11 "A: 1 for *mut; the list: the pointee")
-(defconstant +ty-array+ 12 "A: the length; the list: the element")
-(defconstant +ty-slice+ 13)
-(defconstant +ty-fnptr+ 14 "A: 1 unsafe, 2 extern; the list: the parameters and the result")
-(defconstant +ty-fnitem+ 15 "A: the function; the list: its generic arguments")
-(defconstant +ty-param+ 16 "A: the parameter's definition")
-(defconstant +ty-var+ 17 "A: the variable")
-(defconstant +ty-proj+ 18 "A: the associated type; the list: Self and the trait's arguments")
+(defenum ty
+  none
+  (error "after a reason: it unifies with every type")
+  bool char str never
+  (int "A: i8 i16 i32 i64 i128 isize u8 u16 u32 u64 u128 usize, from 0")
+  (float "A: 32 or 64")
+  tuple
+  (adt "A: the struct or enum; the list: its generic arguments")
+  (ref "A: 1 for &mut; the list: the referent")
+  (ptr "A: 1 for *mut; the list: the pointee")
+  (array "A: the length; the list: the element")
+  slice
+  (fnptr "A: 1 unsafe, 2 extern; the list: the parameters and the result")
+  (fnitem "A: the function; the list: its generic arguments")
+  (param "A: the parameter's definition")
+  (var "A: the variable")
+  (proj "A: the associated type; the list: Self and the trait's arguments"))
 
-(defconstant +var-any+ 0)
-(defconstant +var-int+ 1)
-(defconstant +var-float+ 2)
+(defenum var any int float)
 
 (defconstant +int-i32+ 2)
 (defconstant +int-isize+ 5)
@@ -43,16 +39,10 @@
 (defconstant +ty-hash+ 524288)
 (defconstant +var-cap+ 262144)
 
-(declaim (type (simple-array (unsigned-byte 32) (262144)) *ty-kind* *ty-a* *ty-first* *ty-n* *ty-vars* *ty-slot*
-               *vr-bind* *vr-kind* *vr-node* *tr-var* *tr-bind* *tr-kind*)
-         (type (simple-array (unsigned-byte 32) (524288)) *ty-hash*)
-         (type (unsigned-byte 32) *nty* *nvar* *ntrail*))
 (def-u32s +ty-cap+ *ty-kind* *ty-a* *ty-first* *ty-n* *ty-vars* *ty-slot*)
 (def-u32s +var-cap+ *vr-bind* *vr-kind* *vr-node* *tr-var* *tr-bind* *tr-kind*)
 (def-u32s +ty-hash+ *ty-hash*)
-(defvar *nty* 0)
-(defvar *nvar* 0)
-(defvar *ntrail* 0)
+(def-u32-vars *nty* *nvar* *ntrail* (*nty0* 0 "how many types core has: they stay"))
 
 (defun tk (ty) (declare (type (unsigned-byte 32) ty)) (aref *ty-kind* ty))
 (defun ta (ty) (declare (type (unsigned-byte 32) ty)) (aref *ty-a* ty))
@@ -99,20 +89,20 @@
         (setf (aref *ty-hash* slot) ty (aref *ty-slot* ty) slot)
         ty))))
 
+(defmacro with-mk-type ((kind a) &body body)
+  "collect TMP-PUSHes in BODY into a hash-consed type of KIND and A"
+  (let ((f (gensym "FR")))
+    `(letu ((,f *ntmp*))
+       ,@body
+       (mk-type ,kind ,a ,f))))
+
 (defun mk0 (kind a)
   (declare (type (unsigned-byte 32) kind a))
   (mk-type kind a *ntmp*))
 
 (defun mk1 (kind a x)
   (declare (type (unsigned-byte 32) kind a x))
-  (let ((from *ntmp*))
-    (declare (type (unsigned-byte 32) from))
-    (tmp-push x)
-    (mk-type kind a from)))
-
-;; how many types core has: they stay
-(declaim (type (unsigned-byte 32) *nty0*))
-(defvar *nty0* 0)
+  (with-mk-type (kind a) (tmp-push x)))
 
 (defun types-reset ()
   "core's types, or else the types of the fixed numbers, in their order"
@@ -156,17 +146,11 @@
 (defun zonk (ty)
   "TY with each bound variable replaced"
   (declare (type (unsigned-byte 32) ty))
-  (let ((t1 (shallow ty)))
-    (declare (type (unsigned-byte 32) t1))
-    (if (= (aref *ty-vars* t1) 0)
+  (letu ((t1 (shallow ty)))
+    (if (or (= (aref *ty-vars* t1) 0) (= (tk t1) +ty-var+))
         t1
-        (if (= (tk t1) +ty-var+)
-            t1
-            (let ((from *ntmp*))
-              (declare (type (unsigned-byte 32) from))
-              (dotimes (i (tn t1))
-                (tmp-push (zonk (targ t1 i))))
-              (mk-type (tk t1) (ta t1) from))))))
+        (with-mk-type ((tk t1) (ta t1))
+          (dotimes (i (tn t1)) (tmp-push (zonk (targ t1 i))))))))
 
 (defun has-vars (ty)
   "has the zonked TY a variable that is not bound"
@@ -190,47 +174,44 @@
 
 (defun trail (v)
   (declare (type (unsigned-byte 32) v))
-  (if (>= *ntrail* +var-cap+)
-      (when (= *bad* 0) (setq *bad* +r-full+))
-      (progn (setf (aref *tr-var* *ntrail*) v (aref *tr-bind* *ntrail*) (aref *vr-bind* v)
-                   (aref *tr-kind* *ntrail*) (aref *vr-kind* v))
-             (setq *ntrail* (+ *ntrail* 1)))))
+  (push-to *ntrail* +var-cap+ (when (= *bad* 0) (setq *bad* +r-full+))
+           *tr-var* v *tr-bind* (aref *vr-bind* v) *tr-kind* (aref *vr-kind* v)))
 
 (defun rollback (mark)
   "undo the bindings made since *NTRAIL* was MARK"
   (declare (type (unsigned-byte 32) mark))
   (loop while (> *ntrail* mark)
         do (setq *ntrail* (- *ntrail* 1))
-           (let ((v (aref *tr-var* *ntrail*)))
-             (declare (type (unsigned-byte 32) v))
+           (letu ((v (aref *tr-var* *ntrail*)))
              (setf (aref *vr-bind* v) (aref *tr-bind* *ntrail*)
                    (aref *vr-kind* v) (aref *tr-kind* *ntrail*)))))
+
+(defmacro with-trial (&body body)
+  "run BODY and always roll back the unification trail afterwards"
+  (let ((m (gensym "MK")))
+    `(letu ((,m *ntrail*))
+       ,@body
+       (rollback ,m))))
 
 (defun bind-var (var ty)
   "bind the unbound variable type VAR to TY"
   (declare (type (unsigned-byte 32) var ty))
-  (let ((v (ta var)))
-    (declare (type (unsigned-byte 32) v))
-    (let ((kind (aref *vr-kind* v)))
-      (declare (type (unsigned-byte 32) kind))
-      (cond ((= (tk ty) +ty-var+)
-             (let ((w (ta ty)))
-               (declare (type (unsigned-byte 32) w))
-               (let ((other (aref *vr-kind* w)))
-                 (declare (type (unsigned-byte 32) other))
-                 (cond ((and (/= kind 0) (/= other 0) (/= kind other)) nil)
-                       (t (when (and (= other 0) (/= kind 0))
-                            (trail w)
-                            (setf (aref *vr-kind* w) kind))
-                          (trail v)
-                          (setf (aref *vr-bind* v) ty)
-                          t)))))
-            ((and (= kind +var-int+) (/= (tk ty) +ty-int+) (/= ty +ty-error+)) nil)
-            ((and (= kind +var-float+) (/= (tk ty) +ty-float+) (/= ty +ty-error+)) nil)
-            ((occurs v ty) nil)
-            (t (trail v)
-               (setf (aref *vr-bind* v) ty)
-               t)))))
+  (letu ((v (ta var)) (kind (aref *vr-kind* v)))
+    (cond ((= (tk ty) +ty-var+)
+           (letu ((w (ta ty)) (other (aref *vr-kind* w)))
+             (cond ((and (/= kind 0) (/= other 0) (/= kind other)) nil)
+                   (t (when (and (= other 0) (/= kind 0))
+                        (trail w)
+                        (setf (aref *vr-kind* w) kind))
+                      (trail v)
+                      (setf (aref *vr-bind* v) ty)
+                      t))))
+          ((and (= kind +var-int+) (/= (tk ty) +ty-int+) (/= ty +ty-error+)) nil)
+          ((and (= kind +var-float+) (/= (tk ty) +ty-float+) (/= ty +ty-error+)) nil)
+          ((occurs v ty) nil)
+          (t (trail v)
+             (setf (aref *vr-bind* v) ty)
+             t))))
 
 (defun unify (a b)
   "make A and B equal; false when they cannot be. A failure may leave bindings: see ROLLBACK"

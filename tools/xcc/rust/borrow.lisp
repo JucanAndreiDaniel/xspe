@@ -7,10 +7,8 @@
 
 (in-package :xcc.rust)
 
-(declaim (type (simple-array (unsigned-byte 32) (#.+bits-cap+)) *lsc* *res*)
-         (type (unsigned-byte 32) *wn*))
 (def-u32s +bits-cap+ *lsc* *res*)
-(defvar *wn* 1 "words of a set of loans")
+(def-u32-vars (*wn* 1 "words of a set of loans"))
 
 ;;; ---- which loans reach each statement -----------------------------------------------------------
 
@@ -51,15 +49,12 @@
       (mir-full)
       (progn
         (dotimes (i (* *wn* *nst*)) (setf (aref *lsc* i) 0))
-        (setq *grew* 1)
-        (loop while (= *grew* 1)
-              do (setq *grew* 0)
-                 (loop for s from 1 below *nst*
-                       do (when (= (aref *reach* s) 1)
-                            (dotimes (w *wn*) (setf (aref *tb* w) (aref *lsc* (+ (* s *wn*) w))))
-                            (loan-step s)
-                            (loan-into (aref *sx1* s))
-                            (loan-into (aref *sx2* s))))))))
+        (fixpoint
+          (do-reach (s)
+            (dotimes (w *wn*) (setf (aref *tb* w) (aref *lsc* (+ (* s *wn*) w))))
+            (loan-step s)
+            (loan-into (aref *sx1* s))
+            (loan-into (aref *sx2* s)))))))
 
 (defun reservations ()
   "for each two-phase loan, the statements between its borrow and the call that activates it"
@@ -67,19 +62,16 @@
   (if (>= (* *wp* *nln*) +bits-cap+)
       (mir-full)
       (loop for l from 1 below *nln*
-            do (let ((act (aref *ln-act* l)) (row (* l *wp*)) (start (aref *ln-st* l)))
-                 (declare (type (unsigned-byte 32) act row start))
+            do (letu ((act (aref *ln-act* l)) (row (* l *wp*)) (start (aref *ln-st* l)))
                  (dotimes (w *wp*) (setf (aref *res* (+ row w)) 0))
                  (when (= act #xFFFFFFFF) (setf (aref *ln-act* l) 0) (setq act 0))
                  (when (and (/= act 0) (/= (aref *sx1* start) 0))
                    (bit-set *res* row (aref *sx1* start))
-                   (setq *grew* 1)
-                   (loop while (= *grew* 1)
-                         do (setq *grew* 0)
-                            (loop for s from 1 below *nst*
-                                  do (when (and (bit-on *res* row s) (/= s act))
-                                       (reserve-into row (aref *sx1* s))
-                                       (reserve-into row (aref *sx2* s))))))))))
+                   (fixpoint
+                     (loop for s from 1 below *nst*
+                           do (when (and (bit-on *res* row s) (/= s act))
+                                (reserve-into row (aref *sx1* s))
+                                (reserve-into row (aref *sx2* s))))))))))
 
 (defun reserve-into (row to)
   (declare (type (unsigned-byte 32) row to))
@@ -89,22 +81,16 @@
 
 ;;; ---- conflicts ----------------------------------------------------------------------------------
 
-(defconstant +ac-copy+ 1)
-(defconstant +ac-move+ 2)
-(defconstant +ac-assign+ 3)
-(defconstant +ac-mut+ 4)
-(defconstant +ac-shared+ 5)
-(defconstant +ac-dead+ 6)
+(defenum ac (:start 1) copy move assign mut shared dead)
 
 (defun write-access (a)
   (declare (type (unsigned-byte 32) a))
-  (or (= a +ac-move+) (= a +ac-assign+) (= a +ac-mut+) (= a +ac-dead+)))
+  (in-set a +ac-move+ +ac-assign+ +ac-mut+ +ac-dead+))
 
 (defun place-depth (p)
   (declare (type (unsigned-byte 32) p))
-  (let ((q p) (n 0))
-    (declare (type (unsigned-byte 32) q n))
-    (loop while (/= (aref *pl-up* q) 0) do (setq q (aref *pl-up* q) n (+ n 1)))
+  (letu ((n 0))
+    (do-place-up (q p) (setq n (+ n 1)))
     n))
 
 (defun overlaps (a b deep)
@@ -142,13 +128,15 @@
 
 (defun conflict-code (l a)
   (declare (type (unsigned-byte 32) l a))
-  (cond ((= (aref *ln-mut* l) 2) +r-bk-guard+)
-        ((= a +ac-move+) +r-move-borrowed+)
-        ((= a +ac-copy+) +r-use-mut-borrowed+)
-        ((= a +ac-assign+) +r-assign-borrowed+)
-        ((= a +ac-mut+) (if (= (aref *ln-mut* l) 1) +r-mut-mut+ +r-shared-mut+))
-        ((= a +ac-shared+) +r-shared-mut+)
-        (t (dead-code l))))
+  (if (= (aref *ln-mut* l) 2)
+      +r-bk-guard+
+      (kcase a
+        (+ac-move+ +r-move-borrowed+)
+        (+ac-copy+ +r-use-mut-borrowed+)
+        (+ac-assign+ +r-assign-borrowed+)
+        (+ac-mut+ (if (= (aref *ln-mut* l) 1) +r-mut-mut+ +r-shared-mut+))
+        (+ac-shared+ +r-shared-mut+)
+        (t (dead-code l)))))
 
 (defun access (s place deep a self)
   "the statement S accesses PLACE as A, beside the loans that reach it but SELF"
@@ -174,55 +162,48 @@
 
 (defun check-rvalue (s)
   (declare (type (unsigned-byte 32) s))
-  (let ((p (rv-place s)))
-    (declare (type (unsigned-byte 32) p))
+  (letu ((p (rv-place s)))
     (when (/= p 0)
-      (let ((rv (aref *st-b* s)) (mut (aref *st-d* s)))
-        (declare (type (unsigned-byte 32) rv mut))
-        (cond ((= rv +rv-ref+)
-               (let ((l (aref *st-e* s)))
-                 (declare (type (unsigned-byte 32) l))
-                 ;; a two-phase borrow starts as a read; pass 0 for self so a loan
-                 ;; still alive from an earlier loop iteration conflicts with itself
-                 (if (and (= mut 1) (or (= l 0) (= (aref *ln-act* l) 0)))
-                     (access s p 1 +ac-mut+ 0)
-                     (access s p 1 +ac-shared+ 0))))
-              ((= rv +rv-raw+) (access s p 1 (if (= mut 1) +ac-mut+ +ac-shared+) 0))
-              ((= rv +rv-next+) (access s p 1 (if (= mut 1) +ac-mut+ +ac-copy+) 0))
-              ((= rv +rv-discr+) (access s p 0 +ac-copy+ 0))
-              (t (access s p 1 +ac-copy+ 0)))))))
+      (letu ((mut (aref *st-d* s)))
+        (kcase (aref *st-b* s)
+          (+rv-ref+
+           (letu ((l (aref *st-e* s)))
+             ;; a two-phase borrow starts as a read; pass 0 for self so a loan
+             ;; still alive from an earlier loop iteration conflicts with itself
+             (if (and (= mut 1) (or (= l 0) (= (aref *ln-act* l) 0)))
+                 (access s p 1 +ac-mut+ 0)
+                 (access s p 1 +ac-shared+ 0))))
+          (+rv-raw+ (access s p 1 (if (= mut 1) +ac-mut+ +ac-shared+) 0))
+          (+rv-next+ (access s p 1 (if (= mut 1) +ac-mut+ +ac-copy+) 0))
+          (+rv-discr+ (access s p 0 +ac-copy+ 0))
+          (t (access s p 1 +ac-copy+ 0)))))))
 
 (defun check-return (s)
   "no loan of what the function owns outlives it"
   (declare (type (unsigned-byte 32) s))
   (loop for l from 1 below *nln*
         do (when (and (= *bad* 0) (bit-on *lsc* (* s *wn*) l) (/= (aref *ln-mut* l) 2))
-             (let ((p (aref *ln-pl* l)))
-               (declare (type (unsigned-byte 32) p))
-               (let ((k (aref *lv-kind* (place-local p))) (q p) (through nil))
-                 (declare (type (unsigned-byte 32) k q))
-                 (loop while (/= (aref *pl-up* q) 0)
-                       do (when (= (aref *pl-kind* q) +pj-deref+) (setq through t))
-                          (setq q (aref *pl-up* q)))
+             (letu ((p (aref *ln-pl* l)) (k (aref *lv-kind* (place-local p))))
+               (let ((through nil))
+                 (do-place-up (q p) (when (= (aref *pl-kind* q) +pj-deref+) (setq through t)))
                  (unless (or through (= k +lv-static+) (= k +lv-promoted+))
                    (check-fail (dead-code l) *here*)))))))
 
 (defun check-conflicts ()
-  (loop for s from 1 below *nst*
-        do (when (and (= (aref *reach* s) 1) (= *bad* 0))
-             (setq *here* (aref *st-node* s))
-             (let ((k (aref *st-kind* s)) (d (dest-place s)))
-               (declare (type (unsigned-byte 32) k d))
-               (check-operands s)
-               (check-rvalue s)
-               (when (= k +s-access+) (access s (aref *st-a* s) 1 (if (= (aref *st-b* s) 1) +ac-mut+ +ac-copy+) 0))
-               ;; the call activates its two-phase borrows
-               (when (= k +s-call+)
-                 (loop for l from 1 below *nln*
-                       do (when (= (aref *ln-act* l) s) (access s (aref *ln-pl* l) 1 +ac-mut+ l))))
-               (when (/= d 0) (access s d 0 +ac-assign+ 0))
-               (when (= k +s-dead+) (access s (lv-place (aref *st-a* s)) 0 +ac-dead+ 0))
-               (when (= k +s-return+) (check-return s))))))
+  (do-reach (s)
+    (when (= *bad* 0)
+      (setq *here* (aref *st-node* s))
+      (letu ((k (aref *st-kind* s)) (d (dest-place s)))
+        (check-operands s)
+        (check-rvalue s)
+        (when (= k +s-access+) (access s (aref *st-a* s) 1 (if (= (aref *st-b* s) 1) +ac-mut+ +ac-copy+) 0))
+        ;; the call activates its two-phase borrows
+        (when (= k +s-call+)
+          (loop for l from 1 below *nln*
+                do (when (= (aref *ln-act* l) s) (access s (aref *ln-pl* l) 1 +ac-mut+ l))))
+        (when (/= d 0) (access s d 0 +ac-assign+ 0))
+        (when (= k +s-dead+) (access s (lv-place (aref *st-a* s)) 0 +ac-dead+ 0))
+        (when (= k +s-return+) (check-return s))))))
 
 ;;; ---- a function ---------------------------------------------------------------------------------
 
@@ -419,9 +400,7 @@ the parameter SELF)"
   (dotimes (i (+ *ndef* 1)) (setf (aref *sg-at* i) 0 (aref *var-at* i) 0 (aref *io-at* i) 0 (aref *io-n* i) 0))
   (setq *nrp* 0 *nrs* 0 *nunder-r* 0)
   (variances)
-  (loop for i from *nitems0* below *nitems*
-        do (let ((d (aref *items* i)))
-             (declare (type (unsigned-byte 32) d))
-             (when (and (= *bad* 0) (= (dk d) +d-fn+) (not (df-is d +df-foreign+)))
-               (check-impl-sig d)
-               (when (= *bad* 0) (borrowck-fn d))))))
+  (do-items (d *nitems0*)
+    (when (and (= *bad* 0) (= (dk d) +d-fn+) (not (df-is d +df-foreign+)))
+      (check-impl-sig d)
+      (when (= *bad* 0) (borrowck-fn d)))))
