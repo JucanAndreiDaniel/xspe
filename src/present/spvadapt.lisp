@@ -129,7 +129,8 @@
                     (if (= nk 1)
                         (progn (setq need-out-u 1) (when (= v4u32 0) (setq need-v4u32 1)))
                         (setq need-out-i 1))))))))))
-    (dotimes (k ucount)
+    ;; KEY has kinds for 16 units (bits 32 to 63): a unit past them samples floats
+    (dotimes (k (min ucount 16))
       (let ((u (+ ubase k)))
         (declare (type (unsigned-byte 32) u))
         (when (< u 20)

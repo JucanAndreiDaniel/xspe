@@ -703,11 +703,12 @@
   (isel:mxgfx-unit-handle *mx-gfx* ch stage (present::progs-unit-bindless entry u) word))
 
 (defun mx-vk-prepare-draw (p ch e0 capable)
-  "before mx-vk-data: determine eligible FS corner slots -> mask, and refresh any needed target crop copies"
+  "before mx-vk-data: determine eligible FS corner slots -> mask, and refresh any needed target crop copies.
+   Units 0 to 15 have a corner slot in the program's key and the data block; a corner on 16 to 19 is always a copy"
   (declare (type present:present p) (type (unsigned-byte 32) ch e0 capable))
   (let ((mask 0) (gfx *mx-gfx*))
     (declare (type (unsigned-byte 32) mask))
-    (dotimes (u 16)
+    (dotimes (u 20)
       (let ((word (present::progs-unit e0 u)))
         (declare (type (unsigned-byte 32) word))
         (when (and (/= word #xFFFFFFFF)
@@ -732,7 +733,7 @@
                      (fb (mx-vk-target-attached-p p rt-image)))
                 (declare (type (unsigned-byte 32) rt-image rw rh w h code comps vkf tvkf alias-vkf))
                 (when tok
-                  (if (and (logbitp u capable) sub (not fb) (= (mx-vk-corner-refusal p u target) (+mx-corner-ok+)))
+                  (if (and (< u 16) (logbitp u capable) sub (not fb) (= (mx-vk-corner-refusal p u target) (+mx-corner-ok+)))
                       (setq mask (logior mask (ash 1 u)))
                       (when (or sub fb)
                         (mx-vk-target-crop p rt-image w h alias-vkf comps))))))))))
@@ -1104,7 +1105,7 @@
                                            (/= (ldb (byte 3 24) fs-base) 0))
                                        1 0))
           (when (= (mx-vk-high-units-ok-p p ch ev (aref *mx-vk-entry* 1)) 0)
-            (when (mx-say-once 57)
+            (when (mx-say-once 60)
               (say 0 "maxwell: a draw is not drawn: its fragment program needs a texture unit of 16 to 19 that it cannot have"))
             (return-from mx-vk-draw (mx-vk-unshaded p 7)))
           ;; the data block first: its window takes 16 MiB of a chunk, the textures' uploads less

@@ -833,6 +833,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
         ${present_t}/mxldg.lisp
         ${present_t}/mxops.lisp
         ${present_t}/mxstaged.lisp
+        ${present_t}/mxunits.lisp
         ${present_t}/mxkit.lisp)
     add_test(NAME present_mx_kit
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/present_mx_kit.rsp
@@ -941,6 +942,9 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
         ${CMAKE_CURRENT_BINARY_DIR}/mxldg)
     _present_mx_kit_test(present_mxops mxops ${XSPE_GOLDEN_DIR}/present_mxops.out
         ${CMAKE_CURRENT_BINARY_DIR}/mxops)
+    # a fragment program's texture units 16 to 19, which are the vertex stage's bindings (mxunits.lisp)
+    _present_mx_kit_test(present_mxunits mxunits ${XSPE_GOLDEN_DIR}/present_mxunits.out
+        ${CMAKE_CURRENT_BINARY_DIR}/mxunits)
     _present_vk_gpu_test(present_mxcubemipint "${XSPE_CC_ARG}" ${present_vk_res_dir} xspe_vk_resolute
         "${present_mx_dev_lisp};${present_t}/mxcubemipint.lisp" ${XSPE_GOLDEN_DIR}/present_mxcubemipint.out
         ${CMAKE_CURRENT_BINARY_DIR}/mxcubemipint)
