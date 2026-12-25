@@ -46,6 +46,12 @@ b2i-fsubnormal-p-32-bits: :proved
 b2i-fsubnormal-p-64-bits: :proved
 fsign-32-is-bit-31: :proved
 fsign-64-is-bit-63: :proved
+bit-is-one: :proved
+add-overflow-no-cin-signs: :proved
+add-overflow-no-cin-wide: :proved
+sub-overflow-no-borrow-signs: :proved
+sub-overflow-no-borrow-wide: :proved
+add-overflow-complement-is-sub: :proved
 gather-bits-8: :proved
 gather-bits-16: :proved
 gather-bits-32: :proved

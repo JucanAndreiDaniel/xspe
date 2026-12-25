@@ -21,11 +21,11 @@
     out))
 
 (defun corerules-width-vars (pattern vars)
-  "the VARS of PATTERN used as a width parameter in (wrap w ...) or (sext k ...)"
+  "the VARS of PATTERN used as a width parameter in (wrap w ...), (sext k ...), (add-overflow w ...), or (sub-overflow w ...)"
   (let ((out nil))
     (labels ((walk (x)
                (when (consp x)
-                 (when (and (member (car x) '(wrap sext)) (member (second x) vars))
+                 (when (and (member (car x) '(wrap sext add-overflow sub-overflow)) (member (second x) vars))
                    (pushnew (second x) out))
                  (mapc #'walk (cdr x)))))
       (walk pattern))

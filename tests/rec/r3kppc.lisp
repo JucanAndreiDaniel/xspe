@@ -16,6 +16,20 @@
 ;; Standalone single-block returns inside isa.ppc:ppu-run (no host-pointer link cells)
 (defun rec-links-p () nil)
 
+(defconstant +ppc-code-base+ #x400000)
+(defconstant +ppc-sp-base+   #x500000)
+(defconstant +ppc-ctx-base+  #x600000)
+(defconstant +ppc-mem-base+  #x700000)
+(defconstant +ppc-ret-pc+    #x800000)
+
+;; Compile-time assertion: signed trapping arithmetic (ADD/ADDI/SUB) plus LUI/SRA/SRLV are native on mipsppc
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (let ((cov (rec-covered-names)))
+    (dolist (op '(isa.mips::add isa.mips::addi isa.mips::sub
+                  isa.mips::lui isa.mips::sra isa.mips::srlv))
+      (unless (member op cov)
+        (error "r3kppc: expected ~S in rec-covered-names, got ~S" op cov)))))
+
 ;; Satisfy isa.ppc's :hle hooks under r3kps1.lisp's :hle build model
 (defun isa.ppc:hle-trap (cpu index)
   (declare (type isa.ppc::ppu cpu) (type u32 index) (ignore cpu index))
@@ -24,12 +38,6 @@
 (defun isa.ppc:lv2-syscall (cpu)
   (declare (type isa.ppc::ppu cpu) (ignore cpu))
   nil)
-
-(defconstant +ppc-code-base+ #x400000)
-(defconstant +ppc-sp-base+   #x500000)
-(defconstant +ppc-ctx-base+  #x600000)
-(defconstant +ppc-mem-base+  #x700000)
-(defconstant +ppc-ret-pc+    #x800000)
 
 (declaim (type u32 *fail-count* *pass-count*))
 (defparameter *fail-count* 0)
@@ -176,14 +184,76 @@
 (def-r3k-prog *r3k-selfmod-b*
   (isa.mips::addiu :rt 10 :rs 0 :imm 2))
 
+;; Program 12: signed trapping arithmetic (ADD, ADDI, SUB) on non-overflowing inputs + boundary values
+(def-r3k-prog *r3k-overflow-ok*
+  (isa.mips::add   :rd 10 :rs 1 :rt 4)         ; 0x12345678 + 5
+  (isa.mips::addi  :rt 11 :rs 1 :imm #x7FFF)   ; +32767
+  (isa.mips::addi  :rt 12 :rs 1 :imm #x8000)   ; -32768
+  (isa.mips::sub   :rd 13 :rs 1 :rt 4)         ; 0x12345678 - 5
+  (isa.mips::sub   :rd 14 :rs 2 :rt 3)         ; negative - negative (no overflow)
+  (isa.mips::lui   :rt 15 :imm #x7FFF)
+  (isa.mips::ori   :rt 15 :rs 15 :imm #xFFFE)  ; 0x7FFFFFFE
+  (isa.mips::addi  :rt 16 :rs 15 :imm 1)       ; 0x7FFFFFFF (max s32, no overflow)
+  (isa.mips::addi  :rt 17 :rs 16 :imm #xFFFF)  ; 0x7FFFFFFF + (-1) = 0x7FFFFFFE (no overflow)
+  (isa.mips::lui   :rt 18 :imm #x8000)
+  (isa.mips::ori   :rt 19 :rs 18 :imm 1)       ; 0x80000001
+  (isa.mips::addi  :rt 20 :rs 19 :imm #xFFFF)  ; 0x80000000 (min s32, no overflow)
+  (isa.mips::add   :rd 21 :rs 18 :rt 0)        ; 0x80000000 + 0 (no overflow)
+  (isa.mips::add   :rd 0  :rs 1 :rt 4))        ; rd = r0 variant (no overflow)
+
+;; Program 13a: ADD positive overflow (0x7FFFFFFF + 1 -> trap at insn 3, r25 untouched)
+(def-r3k-prog *r3k-add-ov-pos*
+  (isa.mips::lui   :rt 15 :imm #x7FFF)
+  (isa.mips::ori   :rt 15 :rs 15 :imm #xFFFF)  ; 0x7FFFFFFF
+  (isa.mips::ori   :rt 16 :rs 0  :imm 1)       ; 1
+  (isa.mips::add   :rd 25 :rs 15 :rt 16)       ; OVERFLOW -> trap!
+  (isa.mips::ori   :rt 26 :rs 0  :imm #xBEEF)) ; must not execute
+
+;; Program 13b: ADD negative overflow (0x80000000 + 0x80000000 -> trap at insn 1, r25 untouched)
+(def-r3k-prog *r3k-add-ov-neg*
+  (isa.mips::lui   :rt 15 :imm #x8000)         ; 0x80000000
+  (isa.mips::add   :rd 25 :rs 15 :rt 15)       ; OVERFLOW -> trap!
+  (isa.mips::ori   :rt 26 :rs 0  :imm #xBEEF))
+
+;; Program 13c: ADDI positive overflow (0x7FFFFFFF + 1 -> trap at insn 2, r25 untouched)
+(def-r3k-prog *r3k-addi-ov-pos*
+  (isa.mips::lui   :rt 15 :imm #x7FFF)
+  (isa.mips::ori   :rt 15 :rs 15 :imm #xFFFF)  ; 0x7FFFFFFF
+  (isa.mips::addi  :rt 25 :rs 15 :imm 1)       ; OVERFLOW -> trap!
+  (isa.mips::ori   :rt 26 :rs 0  :imm #xBEEF))
+
+;; Program 13d: ADDI negative overflow (0x80000000 + (-1) -> trap at insn 1, r25 untouched)
+(def-r3k-prog *r3k-addi-ov-neg*
+  (isa.mips::lui   :rt 15 :imm #x8000)         ; 0x80000000
+  (isa.mips::addi  :rt 25 :rs 15 :imm #xFFFF)  ; -1 -> OVERFLOW -> trap!
+  (isa.mips::ori   :rt 26 :rs 0  :imm #xBEEF))
+
+;; Program 13e: SUB negative-minus-positive overflow (0x80000000 - 1 -> trap at insn 2, r25 untouched)
+(def-r3k-prog *r3k-sub-ov-neg*
+  (isa.mips::lui   :rt 15 :imm #x8000)         ; 0x80000000
+  (isa.mips::ori   :rt 16 :rs 0  :imm 1)       ; 1
+  (isa.mips::sub   :rd 25 :rs 15 :rt 16)       ; OVERFLOW -> trap!
+  (isa.mips::ori   :rt 26 :rs 0  :imm #xBEEF))
+
+;; Program 13f: SUB positive-minus-negative overflow (0x7FFFFFFF - (-1) -> trap at insn 3, r25 untouched)
+(def-r3k-prog *r3k-sub-ov-pos*
+  (isa.mips::lui   :rt 15 :imm #x7FFF)
+  (isa.mips::ori   :rt 15 :rs 15 :imm #xFFFF)  ; 0x7FFFFFFF
+  (isa.mips::addiu :rt 16 :rs 0  :imm #xFFFF)  ; 0xFFFFFFFF (-1)
+  (isa.mips::sub   :rd 25 :rs 15 :rt 16)       ; OVERFLOW -> trap!
+  (isa.mips::ori   :rt 26 :rs 0  :imm #xBEEF))
+
 ;;; ---- Runtime PPC64 execution harness (big-endian isa.ppc:ppu-run) ------------------------------
 
 (declaim (type isa.ppc::ppu *ppu-cpu*)
-         (type isa.mips::mips *mips-ref*)
-         (type (simple-array u64 (18)) *ppc-saved*))
+         (type isa.mips::mips *mips-ref* *mips-trap*)
+         (type (simple-array u64 (18)) *ppc-saved*)
+         (type u32 *ppc-trap-calls*))
 (defparameter *ppu-cpu* (isa.ppc::make-ppu))
 (defparameter *mips-ref* (isa.mips::make-mips))
+(defparameter *mips-trap* (isa.mips::make-mips))
 (defparameter *ppc-saved* (make-array 18 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *ppc-trap-calls* 0)
 
 (defun ppc-verify-decode (label entry code-len)
   (declare (type string label) (type u32 entry code-len))
@@ -239,6 +309,9 @@
   (dotimes (g 32)
     (mem-write 64 (+ ctx-base (slot-offset isa.mips::mips gpr) (* 8 g))
                (aref (isa.mips::mips-gpr cpu) g)))
+  (dotimes (c 32)
+    (mem-write 32 (+ ctx-base (slot-offset isa.mips::mips cop0) (* 4 c))
+               (aref (isa.mips::mips-cop0 cpu) c)))
   (mem-write 64 (+ ctx-base (slot-offset isa.mips::mips hi)) (isa.mips::mips-hi cpu))
   (mem-write 64 (+ ctx-base (slot-offset isa.mips::mips lo)) (isa.mips::mips-lo cpu))
   (mem-write 32 (+ ctx-base (slot-offset isa.mips::mips pc)) (isa.mips::mips-pc cpu))
@@ -254,9 +327,99 @@
   (mem-write 8  (+ ctx-base (slot-offset isa.mips::mips exc)) (isa.mips::mips-exc cpu))
   nil)
 
+(defun mips-sync-from-ppc (cpu ctx-base)
+  "Read isa.mips::mips fields back from big-endian host memory at CTX-BASE"
+  (declare (type isa.mips::mips cpu) (type u64 ctx-base))
+  (dotimes (g 32)
+    (setf (aref (isa.mips::mips-gpr cpu) g)
+          (mem-read 64 (+ ctx-base (slot-offset isa.mips::mips gpr) (* 8 g)))))
+  (dotimes (c 32)
+    (setf (aref (isa.mips::mips-cop0 cpu) c)
+          (mem-read 32 (+ ctx-base (slot-offset isa.mips::mips cop0) (* 4 c)))))
+  (setf (isa.mips::mips-hi cpu)   (mem-read 64 (+ ctx-base (slot-offset isa.mips::mips hi)))
+        (isa.mips::mips-lo cpu)   (mem-read 64 (+ ctx-base (slot-offset isa.mips::mips lo)))
+        (isa.mips::mips-pc cpu)   (mem-read 32 (+ ctx-base (slot-offset isa.mips::mips pc)))
+        (isa.mips::mips-npc cpu)  (mem-read 32 (+ ctx-base (slot-offset isa.mips::mips npc)))
+        (isa.mips::mips-nnpc cpu) (mem-read 32 (+ ctx-base (slot-offset isa.mips::mips nnpc)))
+        (isa.mips::mips-bd cpu)   (mem-read 8  (+ ctx-base (slot-offset isa.mips::mips bd)))
+        (isa.mips::mips-jmp cpu)  (mem-read 8  (+ ctx-base (slot-offset isa.mips::mips jmp)))
+        (isa.mips::mips-ldr cpu)  (mem-read 8  (+ ctx-base (slot-offset isa.mips::mips ldr)))
+        (isa.mips::mips-ldv cpu)  (mem-read 64 (+ ctx-base (slot-offset isa.mips::mips ldv)))
+        (isa.mips::mips-lfr cpu)  (mem-read 8  (+ ctx-base (slot-offset isa.mips::mips lfr)))
+        (isa.mips::mips-lfv cpu)  (mem-read 64 (+ ctx-base (slot-offset isa.mips::mips lfv)))
+        (isa.mips::mips-bt cpu)   (mem-read 8  (+ ctx-base (slot-offset isa.mips::mips bt)))
+        (isa.mips::mips-exc cpu)  (mem-read 8  (+ ctx-base (slot-offset isa.mips::mips exc))))
+  nil)
+
+(defun ppc-exec-block-trapping (label entry code-end ctx-base mem-base step-addr trap-word)
+  "Run emitted PPC64 block, intercepting rec-emit-entry-call to STEP-ADDR (ELFv1 ld r0,0(r12) or
+   ELFv2 mtctr r12) and executing the trapping R3000A instruction through isa.mips::r3000a-step."
+  (declare (type string label) (type u32 entry code-end trap-word) (type u64 ctx-base mem-base step-addr))
+  (ppc-verify-decode label 0 code-end)
+  ;; Copy full [0 .. code-end) so *rec-exit* (at offset 0) is reachable from cold trap stubs!
+  (dotimes (i code-end)
+    (mem-write 8 (+ +ppc-code-base+ i) (aref *rec-code* i)))
+  (setq *ppc-trap-calls* 0)
+  (let ((ppu *ppu-cpu*))
+    (dotimes (r 32) (setf (aref (isa.ppc::ppu-gpr ppu) r) 0))
+    (setf (isa.ppc::ppu-cr ppu) 0 (isa.ppc::ppu-xer ppu) 0 (isa.ppc::ppu-ctr ppu) 0
+          (isa.ppc::ppu-exc ppu) 0)
+    (dotimes (k 18)
+      (let ((v (wrap 64 (+ #xCAFEBABE00000000 (* (+ k 1) #x0102030405060708)))))
+        (setf (aref *ppc-saved* k) v
+              (aref (isa.ppc::ppu-gpr ppu) (+ 14 k)) v)))
+    (setf (aref (isa.ppc::ppu-gpr ppu) 1) +ppc-sp-base+
+          (aref (isa.ppc::ppu-gpr ppu) 2) #x1122334455667788
+          (aref (isa.ppc::ppu-gpr ppu) 3) ctx-base
+          (aref (isa.ppc::ppu-gpr ppu) 4) mem-base
+          (aref (isa.ppc::ppu-gpr ppu) 5) 0
+          (isa.ppc::ppu-lr ppu) +ppc-ret-pc+
+          (isa.ppc::ppu-pc ppu) (+ +ppc-code-base+ entry))
+    (let ((steps 0))
+      (declare (type u32 steps))
+      (loop
+        (let ((pc (isa.ppc::ppu-pc ppu)))
+          (declare (type u64 pc))
+          (when (or (= pc +ppc-ret-pc+) (/= (isa.ppc::ppu-exc ppu) 0) (>= steps 100000))
+            (return))
+          (let ((w (mem-read 32 pc))
+                (r12 (aref (isa.ppc::ppu-gpr ppu) 12)))
+            (declare (type u32 w) (type u64 r12))
+            ;; Intercept rec-emit-entry-call right before dereferencing host C pointer in r12:
+            ;; ELFv1 emits ld r0,0(r12) (#xE80C0000) + ld r2,8(r12) + mtctr r0 + bctrl (16 bytes);
+            ;; ELFv2 emits mtctr r12 (#x7D8903A6) + bctrl (8 bytes).
+            (cond ((and (= r12 step-addr) (or (= w #xE80C0000) (= w #x7D8903A6)))
+                   (setq *ppc-trap-calls* (+ *ppc-trap-calls* 1))
+                   (unless (= (aref (isa.ppc::ppu-gpr ppu) 3) ctx-base)
+                     (fail-hex label "trap stub ctx arg (r3)" (aref (isa.ppc::ppu-gpr ppu) 3) ctx-base))
+                   (unless (= (ldb (byte 32 0) (aref (isa.ppc::ppu-gpr ppu) 4)) trap-word)
+                     (fail-hex label "trap stub insn arg (r4)" (ldb (byte 32 0) (aref (isa.ppc::ppu-gpr ppu) 4)) trap-word))
+                   (mips-sync-from-ppc *mips-trap* ctx-base)
+                   (isa.mips::r3000a-step *mips-trap*)
+                   (when (/= (isa.mips::mips-exc *mips-trap*) 0)
+                     (isa.mips::r3000a-take-exception *mips-trap*))
+                   (mips-sync-to-ppc *mips-trap* ctx-base)
+                   ;; Nonzero C bool return tells cold stub to leave block with (i + 1) run
+                   (setf (aref (isa.ppc::ppu-gpr ppu) 3) 1
+                         (isa.ppc::ppu-pc ppu) (wrap 64 (+ pc (if (= w #xE80C0000) 16 8)))))
+                  (t
+                   (isa.ppc::ppu-step ppu)
+                   (setq steps (+ steps 1))))))))
+    (unless (and (= (isa.ppc::ppu-pc ppu) +ppc-ret-pc+) (= (isa.ppc::ppu-exc ppu) 0))
+      (fail-hex label "PPC64 fault pc" (isa.ppc::ppu-pc ppu) +ppc-ret-pc+)
+      (fail-hex label "PPC64 fault exc" (isa.ppc::ppu-exc ppu) 0)
+      (fail-hex label "PPC64 fault word" (mem-read 32 (isa.ppc::ppu-pc ppu)) 0))
+    (dotimes (k 18)
+      (unless (= (aref (isa.ppc::ppu-gpr ppu) (+ 14 k)) (aref *ppc-saved* k))
+        (fail-hex label "PPC64 callee-saved GPR clobbered" (+ 14 k) 0)))
+    (unless (= (aref (isa.ppc::ppu-gpr ppu) 1) +ppc-sp-base+)
+      (fail-msg label "PPC64 SP (r1) clobbered"))
+    (ldb (byte 32 0) (aref (isa.ppc::ppu-gpr ppu) 3))))
+
 (defun r3k-init-state (cpu pc)
   (declare (type isa.mips::mips cpu) (type u32 pc))
   (dotimes (g 32) (setf (aref (isa.mips::mips-gpr cpu) g) 0))
+  (dotimes (c 32) (setf (aref (isa.mips::mips-cop0 cpu) c) 0))
   (setf (isa.mips::mips-hi cpu) #x0000000011223344
         (isa.mips::mips-lo cpu) #x0000000099AABBCC
         (isa.mips::mips-pc cpu) pc
@@ -653,6 +816,78 @@
       (host-write-string "ok r3000a ") (host-write-string label) (host-newline)))
   nil)
 
+(defun r3k-diff-trap-block (label words n trap-idx)
+  "Verify an overflowing ADD/ADDI/SUB compiles natively (0 fallbacks), enters its PPC64 cold trap
+   stub at TRAP-IDX, raises :overflow (Cause.ExcCode = 12, EPC = trap PC), leaves destination r25
+   untouched, and matches isa.mips::r3000a-step bit-for-bit."
+  (declare (type string label) (type (simple-array u32 (32)) words) (type u32 n trap-idx))
+  (let* ((pc #x80000400) (phys #x400) (cpu *mips-ref*) (fails-before *fail-count*)
+         (sentinel #x0000000055667788)
+         (expect-ran (+ trap-idx 1))
+         (expect-epc (wrap 32 (+ pc (* 4 trap-idx)))))
+    (declare (type u32 pc phys fails-before expect-ran expect-epc) (type u64 sentinel))
+    (dotimes (i n)
+      (mem-write 32 (+ phys (* 4 i)) (bswap 32 (aref words i))))
+    (mem-write 32 (+ phys (* 4 n)) (bswap 32 #x03E00008))
+    (mem-write 32 (+ phys (* 4 (+ n 1))) (bswap 32 #x03E00008))
+    (rec-reset)
+    (let* ((fb-before *rec-fallback*)
+           (slot (rec-translate-key pc pc 0))
+           (entry (aref *rec-entry* slot))
+           (len (aref *rec-len* slot))
+           (code-len (- *rec-pos* entry)))
+      (declare (type u32 fb-before slot entry len code-len))
+      (unless (= len n) (fail-hex label "block len" len n))
+      (unless (= *rec-fallback* fb-before)
+        (fail-hex label "unexpected R3000A fallback(s)" (- *rec-fallback* fb-before) 0))
+      (r3k-init-state cpu pc)
+      (setf (aref (isa.mips::mips-gpr cpu) 25) sentinel)
+      (mips-sync-to-ppc cpu +ppc-ctx-base+)
+      (let* ((trap-word (aref words trap-idx))
+             (step-addr (rec-step-address trap-word))
+             (ran (ppc-exec-block-trapping label entry *rec-pos* +ppc-ctx-base+ +ppc-mem-base+ step-addr trap-word)))
+        (declare (type u32 trap-word ran) (type u64 step-addr))
+        (unless (= *ppc-trap-calls* 1)
+          (fail-hex label "trap stub call count" *ppc-trap-calls* 1))
+        (unless (= ran expect-ran)
+          (fail-hex label "returned insn count on trap" ran expect-ran)))
+      ;; Reference interpreter: run up to and including the overflowing instruction, taking its exception
+      (dotimes (i expect-ran)
+        (isa.mips::r3000a-step cpu)
+        (when (/= (isa.mips::mips-exc cpu) 0)
+          (isa.mips::r3000a-take-exception cpu)))
+      ;; Verify Cause.ExcCode = 12 (#x30), EPC = trapping instruction PC, destination r25 untouched
+      (let ((got-r25 (mem-read 64 (+ +ppc-ctx-base+ (slot-offset isa.mips::mips gpr) (* 8 25))))
+            (got-cause (mem-read 32 (+ +ppc-ctx-base+ (slot-offset isa.mips::mips cop0) (* 4 13))))
+            (got-epc (mem-read 32 (+ +ppc-ctx-base+ (slot-offset isa.mips::mips cop0) (* 4 14))))
+            (got-sr (mem-read 32 (+ +ppc-ctx-base+ (slot-offset isa.mips::mips cop0) (* 4 12)))))
+        (unless (= got-r25 sentinel)
+          (fail-hex label "overflow clobbered dest r25" got-r25 sentinel))
+        (unless (= (ldb (byte 5 2) got-cause) 12)
+          (fail-hex label "Cause.ExcCode" (ldb (byte 5 2) got-cause) 12))
+        (unless (= got-epc expect-epc)
+          (fail-hex label "COP0 EPC" got-epc expect-epc))
+        (unless (= got-sr (aref (isa.mips::mips-cop0 cpu) 12))
+          (fail-hex label "COP0 Status" got-sr (aref (isa.mips::mips-cop0 cpu) 12)))
+        (unless (= got-cause (aref (isa.mips::mips-cop0 cpu) 13))
+          (fail-hex label "COP0 Cause" got-cause (aref (isa.mips::mips-cop0 cpu) 13))))
+      ;; Full GPR + PC + NPC parity against reference interpreter
+      (dotimes (g 32)
+        (let ((got (mem-read 64 (+ +ppc-ctx-base+ (slot-offset isa.mips::mips gpr) (* 8 g))))
+              (want (aref (isa.mips::mips-gpr cpu) g)))
+          (unless (= got want)
+            (fail-hex label "GPR mismatch on trap" got want))))
+      (let ((got-pc (mem-read 32 (+ +ppc-ctx-base+ (slot-offset isa.mips::mips pc))))
+            (want-pc (isa.mips::mips-pc cpu)))
+        (unless (= got-pc want-pc) (fail-hex label "PC mismatch on trap" got-pc want-pc)))
+      (let ((got-npc (mem-read 32 (+ +ppc-ctx-base+ (slot-offset isa.mips::mips npc))))
+            (want-npc (isa.mips::mips-npc cpu)))
+        (unless (= got-npc want-npc) (fail-hex label "NPC mismatch on trap" got-npc want-npc))))
+    (when (= *fail-count* fails-before)
+      (setq *pass-count* (+ *pass-count* 1))
+      (host-write-string "ok r3000a ") (host-write-string label) (host-newline)))
+  nil)
+
 (define-entry main "main" ()
   (r3k-diff-block "alu" *r3k-alu* 21)
   (r3k-diff-block "br-taken" *r3k-br-taken* 3)
@@ -669,6 +904,13 @@
   (r3k-test-zero-wait-note "zero-wait-note")
   (r3k-test-selfmod-and-isc "selfmod-and-isc")
   (r3k-test-sp-coexist "sp-coexist")
+  (r3k-diff-block "overflow-ok" *r3k-overflow-ok* 14)
+  (r3k-diff-trap-block "add-ov-pos" *r3k-add-ov-pos* 5 3)
+  (r3k-diff-trap-block "add-ov-neg" *r3k-add-ov-neg* 3 1)
+  (r3k-diff-trap-block "addi-ov-pos" *r3k-addi-ov-pos* 4 2)
+  (r3k-diff-trap-block "addi-ov-neg" *r3k-addi-ov-neg* 3 1)
+  (r3k-diff-trap-block "sub-ov-neg" *r3k-sub-ov-neg* 4 2)
+  (r3k-diff-trap-block "sub-ov-pos" *r3k-sub-ov-pos* 5 3)
   (host-write-string "rec_r3000a_ppc: ") (host-write-udec *pass-count*)
   (host-write-string " passed, ") (host-write-udec *fail-count*)
   (host-write-string " failed") (host-newline)

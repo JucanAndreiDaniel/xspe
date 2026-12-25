@@ -303,3 +303,41 @@
   :cover t)
 (defidentity fsign-32-is-bit-31 (x) (fsign :f32 x) (bit-at x 31) :cover t)
 (defidentity fsign-64-is-bit-63 (x) (fsign :f64 x) (bit-at x 63) :cover t)
+
+;;; ---- 1-bit flag tests and signed overflow without carry/borrow in ----
+
+;; a 1-bit value equals 1 exactly when it is itself
+(defidentity bit-is-one (x)
+  (b2i (= x 1))
+  x
+  :widths ((x 1)) :cover t)
+
+;; signed overflow of a + b (no carry in): operands' signs agree and sum's differs [HD13, 2-13]
+(defidentity add-overflow-no-cin-signs (w a b)
+  (add-overflow w a b)
+  (ash (wrap w (logand (logxor (wrap w a) (wrap w (+ a b))) (logxor (wrap w b) (wrap w (+ a b))))) (- 1 w))
+  :cover t)
+
+;; same without pre-wrapping a and b: bit w-1 of a xor (a+b) and b xor (a+b) ignores bits >= w
+(defidentity add-overflow-no-cin-wide (w a b)
+  (add-overflow w a b)
+  (ash (wrap w (logand (logxor a (wrap w (+ a b))) (logxor b (wrap w (+ a b))))) (- 1 w))
+  :cover t)
+
+;; signed overflow of a - b (no borrow in): operands' signs differ and difference's differs from a's [HD13, 2-13]
+(defidentity sub-overflow-no-borrow-signs (w a b)
+  (sub-overflow w a b)
+  (ash (wrap w (logand (logxor (wrap w a) (wrap w b)) (logxor (wrap w a) (wrap w (- a b))))) (- 1 w))
+  :cover t)
+
+;; same without pre-wrapping a and b: bit w-1 of a xor b and a xor (a-b) ignores bits >= w
+(defidentity sub-overflow-no-borrow-wide (w a b)
+  (sub-overflow w a b)
+  (ash (wrap w (logand (logxor a b) (logxor a (wrap w (- a b))))) (- 1 w))
+  :cover t)
+
+;; signed overflow of a + ~b + 1 = sub-overflow of a - b (3-arg form)
+(defidentity add-overflow-complement-is-sub (w a b)
+  (add-overflow w a (wrap w (lognot b)) 1)
+  (sub-overflow w a b)
+  :cover t)
