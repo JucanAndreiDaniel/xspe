@@ -62,7 +62,18 @@
     (setq fails (+ fails (check-u32 "long-futex" (pconc:pconc-sync-mode pconc:+pconc-sync-dx12-wait+) +cc-sync-futex+)))
     (setq fails (+ fails (check-u32 "long-spin0" (if (= (pconc:pconc-spin-budget pconc:+pconc-sync-dx12-wait+) 0) 1 0) 1)))
 
-    ;; 4. gputrack fence wait automatically observes into pconc
+    ;; 4. E-core-before-P-core probe order sorts fastest-first by capacity*clock
+    (setf (ccrt-nclusters pconc:*pconc-table*) 0
+          (ccrt-total-cores pconc:*pconc-table*) 0)
+    (pconc:pconc-add-cluster pconc:*pconc-table* 0 4 1950 384)
+    (pconc:pconc-add-cluster pconc:*pconc-table* 1 4 4800 1024)
+    (pconc:pconc-recompute)
+    (setq fails (+ fails (check-u32 "topo-pcore-0" (aref (ccrt-cl-id pconc:*pconc-table*) 0) 1)))
+    (setq fails (+ fails (check-u32 "topo-ecore-1" (aref (ccrt-cl-id pconc:*pconc-table*) 1) 0)))
+    (setq fails (+ fails (check-u32 "topo-submit-e" pconc:*pconc-submit-cluster* 0)))
+    (setq fails (+ fails (check-u32 "topo-pso-p" pconc:*pconc-pso-cluster* 1)))
+
+    ;; 5. gputrack fence wait automatically observes into pconc
     (gputrack:gputrack-init *gt-test* 0 (* 1024 1024) 2)
     (gputrack:gputrack-wait-for-fence *gt-test* 1)
     (gputrack:gputrack-wait-for-fence *gt-test* 2)

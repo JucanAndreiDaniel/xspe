@@ -36,7 +36,7 @@
     #:*pconc-submit-cluster* #:*pconc-pso-cluster* #:*pconc-sw-cluster*
     #:*pconc-sync-lw* #:*pconc-sync-waits* #:*pconc-sync-wait-ns* #:*pconc-sync-last-mode*
     ;; lifecycle, policy & adaptive wait API
-    #:pconc-host-threads-p
+    #:pconc-host-threads-p #:pconc-add-cluster
     #:pconc-reset #:pconc-recompute #:pconc-init #:pconc-mode-flags
     #:pconc-want-submit-thread-p #:pconc-want-pso-thread-p #:pconc-sw-workers
     #:pconc-observe-wait #:pconc-spin-budget #:pconc-sync-mode
@@ -196,6 +196,32 @@
                     forms)))
         `(progn ,@(nreverse forms) nil)))))
 
+(defun pconc-add-cluster (tbl id cores clock-mhz capacity)
+  "Insert cluster ID into TBL sorted fastest-first by floor(capacity * clock-mhz / 1024),
+   matching pconc-build-clusters and cc-rt-pick-cluster."
+  (declare (type conc-rt-table tbl) (type u32 id cores clock-mhz capacity))
+  (let* ((nc (ccrt-nclusters tbl))
+         (cap (if (> capacity 0) capacity 1024))
+         (mhz (if (> clock-mhz 0) clock-mhz 1000))
+         (c (max 1 cores))
+         (speed (max 1 (wrap 32 (ash (* (wrap 64 cap) (wrap 64 mhz)) -10))))
+         (at nc))
+    (declare (type u32 nc cap mhz c speed at))
+    (when (< nc +cc-max-clusters+)
+      (loop while (and (> at 0) (> speed (aref (ccrt-cl-speed tbl) (- at 1)))) do
+        (let ((from (- at 1)))
+          (declare (type u32 from))
+          (setf (aref (ccrt-cl-id tbl) at) (aref (ccrt-cl-id tbl) from)
+                (aref (ccrt-cl-cores tbl) at) (aref (ccrt-cl-cores tbl) from)
+                (aref (ccrt-cl-speed tbl) at) (aref (ccrt-cl-speed tbl) from))
+          (setq at from)))
+      (setf (aref (ccrt-cl-id tbl) at) id
+            (aref (ccrt-cl-cores tbl) at) c
+            (aref (ccrt-cl-speed tbl) at) speed
+            (ccrt-nclusters tbl) (+ nc 1)
+            (ccrt-total-cores tbl) (+ (ccrt-total-cores tbl) c))))
+  nil)
+
 (defmacro %maybe-probe-cputopo (tbl)
   (let* ((pkg (find-package :lib))
          (probe (and pkg (find-symbol "HOST-CPUTOPO-PROBE" pkg)))
@@ -204,18 +230,17 @@
         `(let ((n (,probe)))
            (declare (type u32 n))
            (when (> n 0)
-             (let ((nc (min n +cc-max-clusters+)) (tot 0))
-               (declare (type u32 nc tot))
+             (let ((nc (min n +cc-max-clusters+)))
+               (declare (type u32 nc))
+               (setf (ccrt-nclusters ,tbl) 0
+                     (ccrt-total-cores ,tbl) 0)
                (dotimes (i nc)
-                 (let ((cores (max 1 (wrap 32 (,field i 2))))
-                       (speed (max 1 (wrap 32 (,field i 4)))))
-                   (declare (type u32 cores speed))
-                   (setf (aref (ccrt-cl-id ,tbl) i) i
-                         (aref (ccrt-cl-cores ,tbl) i) cores
-                         (aref (ccrt-cl-speed ,tbl) i) speed)
-                   (setq tot (+ tot cores))))
-               (setf (ccrt-nclusters ,tbl) nc
-                     (ccrt-total-cores ,tbl) (max 1 tot)))))
+                 (pconc-add-cluster ,tbl i
+                                    (wrap 32 (,field i 2))
+                                    (wrap 32 (,field i 4))
+                                    (wrap 32 (,field i 6))))
+               (when (= (ccrt-total-cores ,tbl) 0)
+                 (setf (ccrt-total-cores ,tbl) 1)))))
         nil)))
 
 ;;; ---- Runtime solver & presenter policy ------------------------------------------------------------

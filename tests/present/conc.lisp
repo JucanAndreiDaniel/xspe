@@ -135,6 +135,20 @@
     (check "1core-submit-off" (= (pconc:pconc-want-submit-thread-p) 0))
     (check "1core-pso-off"    (= (pconc:pconc-want-pso-thread-p) 0))
     (check "1core-sw-1"       (= (pconc:pconc-sw-workers) 1))
+
+    ;; Runtime topology sorting: E-core probed before P-core must sort P-core fastest-first by capacity*clock
+    (pconc:pconc-init 0)
+    (setf (ccrt-nclusters pconc:*pconc-table*) 0
+          (ccrt-total-cores pconc:*pconc-table*) 0)
+    (pconc:pconc-add-cluster pconc:*pconc-table* 0 4 1950 384)
+    (pconc:pconc-add-cluster pconc:*pconc-table* 1 4 4800 1024)
+    (pconc:pconc-recompute)
+    (check "topo-pcore-first"  (= (aref (ccrt-cl-id pconc:*pconc-table*) 0) 1))
+    (check "topo-ecore-second" (= (aref (ccrt-cl-id pconc:*pconc-table*) 1) 0))
+    (check "topo-total-8"      (= (ccrt-total-cores pconc:*pconc-table*) 8))
+    (check "topo-submit-ecore" (= pconc:*pconc-submit-cluster* 0))
+    (check "topo-pso-pcore"    (= pconc:*pconc-pso-cluster* 1))
+    (check "topo-sw-pcore"     (= pconc:*pconc-sw-cluster* 1))
     (format t "runtime-mode-policy: ok~%")
 
     ;; 3. Adaptive EWMA wait observation & bounded spin budget
