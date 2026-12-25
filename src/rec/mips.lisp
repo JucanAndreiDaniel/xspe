@@ -1301,12 +1301,12 @@
                native))
 
            (defun ,next (r)
-             "host register R (a scratch one) = the pc after the slot: constant target/fallthrough for
-              unconditional jumps/plan-calls, else the condition in nnpc selects the target or the
-              address past the slot, branch-free; a register jump's target is in nnpc itself"
+             "host register R (a scratch one) = the pc after the slot: an unconditional jump's target, a
+              constant, else the condition in nnpc selects the target or the address past the slot,
+              branch-free; a register jump's target is in nnpc itself. A call with its plan is one of the
+              selected ones: the plan's code writes nnpc, 1 where a guard fails and the call is made"
              (declare (type u8 r))
              (cond ((= *rec-br-exit* 1) (rec-mov-imm r *rec-br-target*))
-                   ((= *rec-br-exit* 3) (rec-mov-imm r ,(cut `(+ *rec-br-pc* ,past))))
                    (t (rec-emit-branch-select r (rec-nnpc-off) *rec-br-target* ,(cut `(+ *rec-br-pc* ,past)) *rec-br-reg*))))
 
            (defun ,link-out (insn pc)
@@ -1344,9 +1344,13 @@
                       (rec-state-out (rec-nnpc-off) 32 (rec-gpr-in (,breg insn)))
                       (setq *rec-br-capture* #xFFFFFFFF))
                      ((= (logand kind 3) 2)
-                      ;; an unconditional jump (or call with plan): target/taken is static (*rec-br-exit* 1 or 3),
-                      ;; so no round-trip through [ctx + nnpc] is needed
-                      nil)
+                      ;; an unconditional jump: its target is static (*rec-br-exit* 1), so no round-trip through
+                      ;; [ctx + nnpc] is needed. A call with its plan (3): not taken for the slot, and after it
+                      ;; the plan's code writes nnpc, for only the run knows whether its guards hold
+                      ;; (REC-EMIT-CALL-PLAN)
+                      ,(if cpu
+                           '(when (= *rec-br-exit* 3) (rec-store-state-imm (rec-nnpc-off) 32 0))
+                           nil))
                      (t (setq *rec-br-capture* (rec-nnpc-off))
                         (,bcond insn t)
                         (setq *rec-br-capture* #xFFFFFFFF)))
@@ -1371,7 +1375,6 @@
               condition, the Allegrex's slotk not 0 when taken); the pc's sync left out (*REC-NO-SYNC*)"
              (let ((taken (rec-reg :scratch 1)) (pc (rec-reg :scratch)))
                (cond ((= *rec-br-exit* 1) (rec-mov-imm taken 1))
-                     ((= *rec-br-exit* 3) (rec-mov-imm taken 0))
                      (t (rec-emit-branch-taken taken (rec-nnpc-off) *rec-br-reg*)))
                (rec-state-out ,(mips-control-off (getf control :taken)) 8 taken)
                ,@(when delay
@@ -1452,7 +1455,6 @@
                    ;; a taken branch: the slot's step left slota its target
                    `((cond ((= *rec-br-exit* 1)
                             (rec-store-state-imm ,(mips-control-off (getf slot :target)) 32 *rec-br-target*))
-                           ((= *rec-br-exit* 3) nil)
                            (t (let ((patch (rec-emit-state-branch-zero (rec-nnpc-off) 32 0)))
                                 (rec-store-state-imm ,(mips-control-off (getf slot :target)) 32 *rec-br-target*)
                                 (rec-patch-rel32 patch))))))
