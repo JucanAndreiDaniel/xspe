@@ -232,6 +232,7 @@ In `hle` and `mle` a build takes `--keys`, `--title-keys` and `--update`, for a 
 | `--mod DIR` | none | only in `hle` and `mle`: a mod folder (`exefs/`, `romfs/`) laid over the game's ExeFS and RomFS; given again, the later one wins |
 | `--mods-dir DIR` | none | only in `hle` and `mle`: a folder of mod folders, applied in sorted order |
 | `--save DIR` | `/nx/save` | only in `hle` and `mle`: the root folder of the save data |
+| `--firmware DIR` | none | only in `hle` and `mle`: a folder with the system's data archives, for what no game carries: registered `.nca` files, `system/archives/<id>.romfs`, or `fonts/` |
 | `--sd FILE` | no card | only in an `lle` build: the SD card's backing image, raw or Android sparse (`img2simg`), in SDMMC1's slot; what the guest writes lasts for the run |
 | `--emmc FILE\|@SECTOR` | no eMMC | only in an `lle` build: the eMMC in SDMMC4; a file laid out as an emuMMC (BOOT0, BOOT1, the user area; its writes refused), or `@SECTOR` (decimal, or hex after `0x`): the SD card's image from that sector, its writes the card's |
 | `--bootrom FILE` | none | only in an `lle` build: the T210's internal boot ROM (up to 96 KiB), mapped at 0010_0000h and at the vectors' alias 0; the BPMP starts there |
