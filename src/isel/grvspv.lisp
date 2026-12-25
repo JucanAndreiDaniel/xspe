@@ -1933,7 +1933,7 @@
   "lower the active grv graph for STAGE (shade-stage code) -> words in *GS-WORDS*, or 0 (*GRVSPV-WHY*)"
   (declare (type u32 stage spec-wg spec-wg-id spec-wg-default))
   (setq *grvspv-why* 0 *grvspv-why-kind* 0 *gs-words-n* 0)
-  (grv-expand-graph *grvspv-expanded* +grvspv-expand-slot+)
+  (grv-expand-graph *grvspv-expanded* +grvspv-expand-slot+ *gs-allow-fpow*)
   (when (/= *grv-full* 0) (gs-refuse 4 0) (return-from grvspv-compile-stage-raw 0))
   (grv-dead)
   (when (= (grv-p-outs 1 0 1) 1) (gs-refuse 4 0) (return-from grvspv-compile-stage-raw 0))
@@ -2004,7 +2004,7 @@
          (setq *grvspv-why* 0 *grvspv-why-kind* 0 *gs-words-n* 0)
          (if (= relaxed 0)
              (grv-expand-graph (grv-exact-expand-fill *grvspv-expanded* (logand fma 1)) 0)
-             (grv-expand-graph *grvspv-expanded* +grvspv-expand-slot+))
+             (grv-expand-graph *grvspv-expanded* +grvspv-expand-slot+ 1))
          (cond
            ((/= *grv-full* 0) (gs-refuse 4 0))
            (t

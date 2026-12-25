@@ -104,6 +104,115 @@
     (dolist (nm '("fdiv" "frcp" "fsqrt" "frsq" "fex2" "flg2" "fsin" "fcos"))
       (unless (= (aref tbl (grv-kind-number nm)) 1)
         (error "grvexp_elem: grv-exact-expand-fill missed ~A" nm))))
+
+  ;; fpow exp-0 guard: select(feq(b, 0), 1.0, exp2(b * log2(a)))
+  (let ((base (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)))
+    (labels ((eval-node (x pa pb)
+               (let ((k (aref *grv-kind* x)))
+                 (cond ((= k (grv-kind "const")) (grv-imm-of x))
+                       ((= k (grv-kind "param")) (if (= (grv-imm-of x) 0) pa pb))
+                       ((= k (grv-kind "fpow"))
+                        (let* ((va (eval-node (grv-arg-of x 0) pa pb))
+                               (vb (eval-node (grv-arg-of x 1) pa pb))
+                               (lg (wrap 32 (grv-fold (grv-kind "flg2") va 0 0)))
+                               (pr (wrap 32 (grv-fold (grv-kind "fmul") vb lg 0))))
+                          (wrap 32 (grv-fold (grv-kind "fex2") pr 0 0))))
+                       (t
+                        (let* ((na (aref *grv-nargs* x))
+                               (a (if (> na 0) (eval-node (grv-arg-of x 0) pa pb) 0))
+                               (b (if (> na 1) (eval-node (grv-arg-of x 1) pa pb) 0))
+                               (c (if (> na 2) (eval-node (grv-arg-of x 2) pa pb) 0)))
+                          (wrap 32 (grv-fold k a b c))))))))
+      ;; Dynamic exponent expands once (+feq +select +2 consts) and is idempotent
+      (grv-reset)
+      (let* ((s (grv "state0" :imm 0)) (a (grv "param" :imm 0)) (b (grv "param" :imm 1))
+             (p (grv "fpow" a b)))
+        (grv-root (grv "output" s p :imm 0))
+        (let ((n0 *grv-n*))
+          ;; guard-fpow = 0 leaves fpow untouched
+          (unless (= (grv-expand-graph base 0) 0)
+            (error "grvexp_elem: guard-fpow=0 must not expand fpow"))
+          ;; guard-fpow = 1 guards fpow with one feq and one select
+          (unless (= (grv-expand-graph base 0 1) 1)
+            (error "grvexp_elem: dynamic fpow must expand"))
+          (let ((n1 *grv-n*)
+                (root-v (grv-arg-of (aref *grv-root* 0) 1)))
+            (unless (<= (- n1 n0) 4)
+              (error "grvexp_elem: guarded fpow grew by ~D nodes, expected <= 4" (- n1 n0)))
+            ;; Evaluate guarded graph against exp2(b * log2(a)) model on 0^0, 0^pos, 0^neg, 0^NaN, x^0
+            (dolist (tc '((#x00000000 #x00000000 #x3F800000) ; +0 ^ +0 -> 1.0
+                          (#x00000000 #x80000000 #x3F800000) ; +0 ^ -0 -> 1.0
+                          (#x80000000 #x00000000 #x3F800000) ; -0 ^ +0 -> 1.0
+                          (#x80000000 #x80000000 #x3F800000) ; -0 ^ -0 -> 1.0
+                          (#x40000000 #x00000000 #x3F800000) ; 2.0 ^ 0 -> 1.0
+                          (#x7F800000 #x00000000 #x3F800000) ; +inf ^ 0 -> 1.0
+                          (#xBF800000 #x00000000 #x3F800000) ; -1.0 ^ 0 -> 1.0
+                          (#x00000000 #x3F000000 #x00000000) ; +0 ^ +0.5 -> +0
+                          (#x00000000 #x3F800000 #x00000000) ; +0 ^ +1.0 -> +0
+                          (#x00000000 #x40000000 #x00000000) ; +0 ^ +2.0 -> +0
+                          (#x00000000 #x4019999A #x00000000) ; +0 ^ +2.4 -> +0
+                          (#x80000000 #x3F800000 #x00000000) ; -0 ^ +1.0 -> +0
+                          (#x80000000 #x40000000 #x00000000) ; -0 ^ +2.0 -> +0
+                          (#x00000000 #xBF000000 #x7F800000) ; +0 ^ -0.5 -> +inf
+                          (#x00000000 #xBF800000 #x7F800000) ; +0 ^ -1.0 -> +inf
+                          (#x00000000 #xC0000000 #x7F800000) ; +0 ^ -2.0 -> +inf
+                          (#x00000000 #xC2FFFE00 #x7F800000) ; +0 ^ -127.9961 -> +inf
+                          (#x80000000 #xBF800000 #x7F800000) ; -0 ^ -1.0 -> +inf
+                          (#x80000000 #xC0000000 #x7F800000))) ; -0 ^ -2.0 -> +inf
+              (let ((got (eval-node root-v (first tc) (second tc))))
+                (unless (= got (third tc))
+                  (error "grvexp_elem: guarded fpow(#x~8,'0X, #x~8,'0X) = #x~8,'0X, expected #x~8,'0X"
+                         (first tc) (second tc) got (third tc)))))
+            (let ((got (eval-node root-v 0 #x7FC00000)))
+              (unless (> (logand got #x7FFFFFFF) #x7F800000)
+                (error "grvexp_elem: guarded fpow(0, NaN) did not produce NaN")))
+            (unless (= (grv-expand-graph base 0 1) 0)
+              (error "grvexp_elem: guarded fpow must be idempotent"))
+            (unless (= *grv-n* n1)
+              (error "grvexp_elem: second fpow expand changed graph size")))))
+      ;; Re-expanding when another kind (fsub) expands does not double-guard fpow
+      (let ((tbl (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)))
+        (setf (aref tbl (grv-kind-number "fsub")) 1)
+        (grv-reset)
+        (let* ((s (grv "state0" :imm 0)) (a (grv "param" :imm 0)) (b (grv "param" :imm 1))
+               (p (grv "fpow" a b)) (q (grv "fsub" p a)))
+          (grv-root (grv "output" s q :imm 0))
+          (unless (= (grv-expand-graph base 0 1) 1)
+            (error "grvexp_elem: fpow+fsub first expand must expand fpow"))
+          (unless (= (grv-expand-graph tbl 0 1) 1)
+            (error "grvexp_elem: fpow+fsub second expand must expand fsub"))
+          (let ((nsel 0))
+            (dotimes (i *grv-n*)
+              (when (and (grv-live-p i) (= (aref *grv-kind* i) (grv-kind "select")))
+                (incf nsel)))
+            (unless (= nsel 1)
+              (error "grvexp_elem: expected 1 select after fsub rebuild, got ~D" nsel)))
+          (unless (= (grv-expand-graph tbl 0 1) 0)
+            (error "grvexp_elem: fpow+fsub third expand must be idempotent"))))
+      ;; Safe non-zero constant exponents (sRGB 1/2.4, 2.4, and negative -2.0) stay untouched
+      (dolist (exp-bits '(#x3ED55555 #x4019999A #xC0000000))
+        (grv-reset)
+        (let* ((s (grv "state0" :imm 0)) (a (grv "param" :imm 0))
+               (p (grv "fpow" a (grv "const" :imm exp-bits))))
+          (grv-root (grv "output" s p :imm 0))
+          (let ((n0 *grv-n*))
+            (unless (= (grv-expand-graph base 0 1) 0)
+              (error "grvexp_elem: safe const exponent #x~8,'0X must not expand" exp-bits))
+            (unless (= *grv-n* n0)
+              (error "grvexp_elem: safe const exponent #x~8,'0X changed graph size" exp-bits)))))
+      ;; Constant exponent +0 and -0 fold to 1.0 (only when guard-fpow = 1)
+      (dolist (zbits '(#x00000000 #x80000000))
+        (grv-reset)
+        (let* ((s (grv "state0" :imm 0)) (a (grv "param" :imm 0))
+               (p (grv "fpow" a (grv "const" :imm zbits))))
+          (grv-root (grv "output" s p :imm 0))
+          (unless (= (grv-expand-graph base 0) 0)
+            (error "grvexp_elem: guard-fpow=0 must not fold fpow(a, 0)"))
+          (unless (= (grv-expand-graph base 0 1) 1)
+            (error "grvexp_elem: fpow(a, #x~8,'0X) must expand" zbits))
+          (let ((v (grv-arg-of (aref *grv-root* 0) 1)))
+            (unless (and (grv-const-p v) (= (grv-imm-of v) #x3F800000))
+              (error "grvexp_elem: fpow(a, #x~8,'0X) did not fold to 1.0" zbits)))))))
   (host-write-string "grvexp_elem: ok")
   (host-newline)
   nil)

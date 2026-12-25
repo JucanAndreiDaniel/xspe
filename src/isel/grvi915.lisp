@@ -845,7 +845,7 @@
 (defun grvi915-compile ()
   "the graph (its roots given) as a SIMD16 kernel in *EU-CODE* -> its instructions, or 0 (*GRVI915-WHY*)"
   (setq *be-why* 0 *be-float* 0)
-  (grv-expand-graph *grvi915-expanded* +grvi915-expand-slot+)
+  (grv-expand-graph *grvi915-expanded* +grvi915-expand-slot+ (grv-p-unsafe-float-p))
   (when (/= *grv-full* 0) (be-refuse 4) (setq *grvi915-why* *be-why*) (return-from grvi915-compile 0))
   (grv-dead)
   (dotimes (x *grv-n*) (when (= (aref *grv-kind-float* (aref *grv-kind* x)) 1) (setq *be-float* 1)))

@@ -1377,7 +1377,7 @@
 (defun grvadreno-compile ()
   "the graph (its roots given) as an ir3 compute program in *AD-CODE* -> its instructions, or 0 (*GRVADRENO-WHY*)"
   (setq *ad-why* 0)
-  (grv-expand-graph *grvadreno-expanded* +grvadreno-expand-slot+)
+  (grv-expand-graph *grvadreno-expanded* +grvadreno-expand-slot+ 1)
   (when (/= *grv-full* 0) (ad-refuse 4) (setq *grvadreno-why* *ad-why*) (return-from grvadreno-compile 0))
   (grv-dead)
   (when (= (grv-p-outs 1 1 1) 1) (ad-refuse 4))

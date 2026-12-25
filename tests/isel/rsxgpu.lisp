@@ -200,8 +200,63 @@
         (isa.rsx::fp-assemble 'isa.rsx::add :dst 0 :src0 (isa.rsx::fp-src-bits :temp 0) :src1 (isa.rsx::fp-src-bits :temp 2)
                               :end t)))
 
+(defun vp-lit-zero-case ()
+  "LIT with base 0 (+0, -0, negative clamped) and exponents 0, positive, and negative; o[1]/o[2] check +-inf"
+  (let* ((insns (list (isa.rsx::vp-assemble :sca 'isa.rsx::slit :stmp 0 :smask "xyzw"
+                                            :src2 (isa.rsx::vp-src-bits :input 0) :isrc 0)
+                      (isa.rsx::vp-assemble :vec 'isa.rsx::vmov :vres t :dst 0
+                                            :src0 (isa.rsx::vp-src-bits :temp 0))
+                      (isa.rsx::vp-assemble :vec 'isa.rsx::vsgt :vres t :dst 1
+                                            :src0 (isa.rsx::vp-src-bits :temp 0)
+                                            :src1 (isa.rsx::vp-src-bits :const 0) :csrc 0)
+                      (isa.rsx::vp-assemble :vec 'isa.rsx::vslt :vres t :dst 2
+                                            :src0 (isa.rsx::vp-src-bits :temp 0)
+                                            :src1 (isa.rsx::vp-src-bits :const 0) :csrc 1 :end t)))
+         (prog (make-array 2176 :element-type '(unsigned-byte 32) :initial-element 0))
+         (consts (list (vec4 1000.0 1000.0 1000.0 1000.0) (vec4 -1000.0 -1000.0 -1000.0 -1000.0)))
+         (vecs (vector (vec4-bits #x3F800000 #x00000000 0 #x00000000) ; +0 ^ +0 -> 1
+                       (vec4-bits #x3F800000 #x00000000 0 #x80000000) ; +0 ^ -0 -> 1
+                       (vec4-bits #x3F800000 #x80000000 0 #x00000000) ; -0 ^ +0 -> 1
+                       (vec4-bits #x3F800000 #x80000000 0 #x80000000) ; -0 ^ -0 -> 1
+                       (vec4-bits #x3F800000 #xBF800000 0 #x00000000) ; max(-1,0) ^ +0 -> 1
+                       (vec4-bits #x3F800000 #x00000000 0 #x3F000000) ; +0 ^ +0.5 -> 0
+                       (vec4-bits #x3F800000 #x00000000 0 #x3F800000) ; +0 ^ +1.0 -> 0
+                       (vec4-bits #x3F800000 #x00000000 0 #x40000000) ; +0 ^ +2.0 -> 0
+                       (vec4-bits #x3F800000 #x80000000 0 #x3F800000) ; -0 ^ +1.0 -> 0
+                       (vec4-bits #x3F800000 #x00000000 0 #xBF000000) ; +0 ^ -0.5 -> +inf
+                       (vec4-bits #x3F800000 #x00000000 0 #xBF800000) ; +0 ^ -1.0 -> +inf
+                       (vec4-bits #x3F800000 #x00000000 0 #xC0000000) ; +0 ^ -2.0 -> +inf
+                       (vec4-bits #x3F800000 #xBF800000 0 #xC0000000) ; max(-1,0) ^ -2.0 -> +inf
+                       (vec4-bits #x3F800000 #x80000000 0 #xC0000000) ; -0 ^ -2.0 -> +inf
+                       (vec4-bits #x3F800000 #x40000000 0 #x00000000) ; 2 ^ 0 -> 1
+                       (vec4-bits #x3F800000 #x40000000 0 #x40400000) ; 2 ^ 3 -> 8
+                       (vec4-bits #x3F800000 #x40000000 0 #xC0000000) ; 2 ^ -2 -> 0.25
+                       (vec4-bits #x00000000 #x00000000 0 #x00000000))) ; x=0 -> 0
+         (inputs nil) (outputs nil))
+    (loop for i in insns for s from 0
+          do (dotimes (k 4) (setf (aref prog (+ (* 4 s) k)) (ldb (byte 32 (* 32 (- 3 k))) i))))
+    (setf (rsk-output-mask *rkey*) #xFFFFFFFF)
+    (setq *gs-use-iface* 1 *gs-harness* 1 *gs-nan-preserve* 1 *gs-denorm-preserve* 0 *gs-allow-fpow* 1)
+    (let* ((ok (rsxgrv-vp-stage-graph prog 0 1000 *rkey* *gs-iface* 1))
+           (nw (if (= ok 1) (grvspv-compile-vs) 0)))
+      (setq *gs-use-iface* 0 *gs-harness* 0)
+      (when (= nw 0) (error "vp-lit-zero failed: rsxgrv=~D grvspv=~D kind=~D" *rsxgrv-why* *grvspv-why* *grvspv-why-kind*))
+      (dotimes (g +n+)
+        (let ((sh (make-shade))
+              (in (list (cons 0 (aref vecs (mod g (length vecs)))))))
+          (shade-reset sh)
+          (dolist (x in) (shade-set-in sh (car x) (cdr x)))
+          (loop for c in consts for i from 0 do (shade-set-const sh i c))
+          (isa.rsx:vp-run sh prog 0 1000)
+          (push in inputs)
+          (push (loop for k below 16 collect (cons (+ 32 k) (shade-out sh k))) outputs)))
+      (write-case "vplit0" nw (reverse inputs) (reverse outputs) #x7
+                  (append (loop for c in consts append (vec4-words c)) (make-list (* 4 (- 516 (length consts))) :initial-element 0))
+                  (make-list (* 4 256) :initial-element 0)))))
+
 (dotimes (i 24) (vp-case (format nil "vp~2,'0D" i) (random-vp)))
 (dotimes (i 24) (fp-case (format nil "fp~2,'0D" i) (random-fp)))
 (dotimes (i 4) (fp-case (format nil "flow~D" i) (fp-flow-program)))
+(vp-lit-zero-case)
 (file-out-text "cases" (with-output-to-string (f) (dolist (c (reverse *cases*)) (format f "~A~%" c))))
 (format t "~D cases written~%" (length *cases*))

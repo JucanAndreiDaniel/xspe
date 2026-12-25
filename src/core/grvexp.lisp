@@ -966,7 +966,8 @@
                 defgrv-expand defgrv-expand-bounded grvx-minmax grvx-minmax64 *grvx-q* grvx-udivrem
                 grvx-abs grvx-pow2-shift grvx-udivrem64 grvx-abs64 grvx-pow2-shift64 grvx-swap *grvx-e* *grvx-r*
                 grvx-sel grvx-norm grvx-div-step grvx-fdiv grvx-ffma grvx-isqrt-step grvx-fsqrt grvx-u2f
-                grvx-fex2 grvx-flg2 grvx-ftrig *grv-exact-expand-buf* grv-exact-expand-fill
+                grvx-fex2 grvx-flg2 grvx-ftrig
+                *grv-exact-expand-buf* grv-exact-expand-fill
                 grv-fapprox-exact-ok-p grv-fapprox-exact-form grv-flush-fapprox-form grv-expand-case grv-expand
                 grv-build-expand-table grv-make-expand-table grv-register-expand grv-define-expand-table
                 grv-populate-expand-table grv-expand-set grv-populate-backend-tables

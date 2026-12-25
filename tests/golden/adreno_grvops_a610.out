@@ -1,5 +1,5 @@
 conv/clz/fsub/unorm8 (a610): 70 instrs, 5 regs, 0 mismatches
-fpow+cbank (a610): 9 instrs, 1 consts, 0 mismatches
+fpow+cbank (a610): 15 instrs, 1 consts, 0 mismatches
 4-mrt+cbank-fold (a610): 10 instrs, 6 regs, 4 consts, clean end flags
 atomic-and/or (a610): 24 instrs, mem0=FFFFFFFF mem1=00000000
 adreno_grvops: PASS

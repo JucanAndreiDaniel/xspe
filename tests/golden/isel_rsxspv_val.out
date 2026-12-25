@@ -29,7 +29,7 @@ vp-srcc 1369 words
 vp-srsq 1284 words
 vp-sexp 1329 words
 vp-slog 1332 words
-vp-slit 1409 words
+vp-slit 1428 words
 vp-slg2 1275 words
 vp-sex2 1275 words
 vp-ssin 1275 words
@@ -68,7 +68,7 @@ fp-rcp 182 words
 fp-rsq 181 words
 fp-ex2 172 words
 fp-lg2 172 words
-fp-lit 310 words
+fp-lit 329 words
 fp-lrp 1413 words
 fp-str 136 words
 fp-sfl 132 words
@@ -96,7 +96,7 @@ fp-dp2 308 words
 fp-nrm 373 words
 fp-div 343 words
 fp-divsq 462 words
-fp-lif 310 words
+fp-lif 329 words
 fp-fenct 132 words
 fp-fencb 132 words
 fp-cal 132 words

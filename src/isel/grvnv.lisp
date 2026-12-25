@@ -455,20 +455,13 @@
 
 (defmacro nvg-expanded-table () (isa.nvsass:sass-symbol "*GRV~A-EXPANDED*" :isel))
 
-(defun nvg-needs-expand-p ()
-  (dotimes (x *grv-n*)
-    (when (and (grv-live-p x) (= (aref (nvg-expanded-table) (aref *grv-kind* x)) 1))
-      (return-from nvg-needs-expand-p 1)))
-  0)
-
 (defun nvg-compile ()
   "Compile the current GRV graph into the emitter's code buffer -> its 32-bit words, or 0 (*SASS-WHY*)."
   (sass-reset)
   (setq *nvg-bar-depth* 0)
   (when (/= *grv-full* 0) (return-from nvg-compile (sass-refuse 4)))
   (grv-p-optimize)
-  (when (/= (nvg-needs-expand-p) 0)
-    (with-grv-expand :sm89 (grv-p-optimize-once) (grv-p-optimize)))
+  (when (/= (grv-expand-graph (nvg-expanded-table) +nvg-expand-slot+ 1) 0) (grv-p-optimize))
   (when (/= *grv-full* 0) (return-from nvg-compile (sass-refuse 4)))
   (grv-uniform)
   (grv-dead)

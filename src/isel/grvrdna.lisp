@@ -1581,7 +1581,7 @@
   "lower the grv graph (roots given) to a gfx10.3 wave32 compute program in *RD-CODE* -> dword count,
    or 0 (*GRVRDNA-WHY* says why; *GRVRDNA-VGPRS* and *GRVRDNA-SGPRS* the register counts)"
   (setq *rd-ps-mode* 0 *rd-ps-uses-tmu* 0 *rd-why* 0 *grvrdna-why-kind* 0 *rd-need-hi-binds* 0)
-  (grv-expand-graph *grvrdna-expanded* +grvrdna-expand-slot+)
+  (grv-expand-graph *grvrdna-expanded* +grvrdna-expand-slot+ 1)
   (when (/= *grv-full* 0) (rd-refuse 4) (setq *grvrdna-why* *rd-why*) (return-from grvrdna-compile 0))
   (grv-dead)
   (when (= (grv-p-outs 1 0 1) 1) (rd-refuse 4))
@@ -1686,7 +1686,7 @@
       (rd-refuse 6)
       (setq *grvrdna-why* *rd-why*)
       (return-from grvrdna-compile-ps 0))
-    (grv-expand-graph *grvrdna-expanded* +grvrdna-expand-slot+)
+    (grv-expand-graph *grvrdna-expanded* +grvrdna-expand-slot+ 1)
     (when (/= *grv-full* 0)
       (rd-refuse 4)
       (setq *grvrdna-why* *rd-why*)

@@ -1,5 +1,5 @@
 conv/clz/fsub/unorm8 (a830): 70 instrs, 5 regs, 0 mismatches
-fpow+cbank (a830): 9 instrs, 1 consts, 0 mismatches
+fpow+cbank (a830): 15 instrs, 1 consts, 0 mismatches
 4-mrt+cbank-fold (a830): 10 instrs, 6 regs, 4 consts, clean end flags
 atomic-and/or (a830): 24 instrs, mem0=FFFFFFFF mem1=00000000
 adreno_grvops: PASS
