@@ -42,8 +42,10 @@ body expands for its model. No model is tested at run time.
   - A taken branch that does not cross a page does not poll in its last
     cycle.
   - An NMI can hijack a BRK or an IRQ.
-  - The machine drives the IRQ, NMI and RESET lines (`m6502-irq`,
-    `-nmi`, `-rst`). WAI, STP and JAM halt the CPU (`m6502-halt`).
+  - The machine drives the IRQ, NMI, RESET and (65C816) ABORT lines
+    (`m6502-irq`, `-nmi`, `-rst`, `-abort`, with helpers in `sys.lisp`).
+    WAI, STP and JAM halt the CPU (`m6502-halt`); 65C816 ABORT vectors
+    through `$FFE8` (native) or `$FFF8` (emulation) and wakes WAI.
 - **Decimal mode** follows [DECIMAL]:
   - On NMOS, N, V and Z come from the binary sum.
   - On CMOS, the flags are valid and the instruction takes one cycle

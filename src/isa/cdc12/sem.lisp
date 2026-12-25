@@ -125,14 +125,26 @@
 (defc12 ste (:line :c160) (:doc "Store BER at location 006X, A to BER")
   (wrw (waddr (bank +bank-d+) (logior #o60 x)) (reg ber))
   (set-reg ber (wrap 12 (reg-a))))
-;; the buffer channel and the interrupts are not described yet
-(defc12 bls (:line :c160) (:doc "Block store (the buffer channel)") (refuse +refused-buffer+))
-(defc12 cbc (:line :c160) (:doc "Clear buffer controls") (refuse +refused-buffer+))
-(defc12 ate (:line :c160) (:doc "A to buffer entrance register") (refuse +refused-buffer+))
-(defc12 atx (:line :c160) (:doc "A to buffer exit register") (refuse +refused-buffer+))
-(defc12 ibi (:line :c160) (:doc "Initiate buffer input") (refuse +refused-buffer+))
-(defc12 ibo (:line :c160) (:doc "Initiate buffer output") (refuse +refused-buffer+))
-(defc12 cil (:line :c160) (:doc "Clear interrupt lockout") (refuse +refused-interrupt+))
+;; the buffer channel and interrupts: active when sys-mode = 1 (sys.lisp),
+;; refused in standalone user-mode (sys-mode = 0) for backward compatibility
+(defc12 bls (:line :c160) (:doc "Block store (the buffer channel)")
+  (if (/= (cdc12-sys-mode cpu) 0) (cdc12-block-store cpu m) (refuse +refused-buffer+)))
+(defc12 cbc (:line :c160) (:doc "Clear buffer controls")
+  (if (/= (cdc12-sys-mode cpu) 0) (cdc12-buf-clear cpu) (refuse +refused-buffer+)))
+(defc12 ate (:line :c160) (:doc "A to buffer entrance register")
+  (if (/= (cdc12-sys-mode cpu) 0)
+      (progn (set-reg ber (wrap 12 (reg-a))) (cdc12-buf-start cpu +buf-in+ m))
+      (refuse +refused-buffer+)))
+(defc12 atx (:line :c160) (:doc "A to buffer exit register")
+  (if (/= (cdc12-sys-mode cpu) 0)
+      (progn (set-reg bxr (wrap 12 (reg-a))) (setf (cdc12-buf-func cpu) m))
+      (refuse +refused-buffer+)))
+(defc12 ibi (:line :c160) (:doc "Initiate buffer input")
+  (if (/= (cdc12-sys-mode cpu) 0) (cdc12-buf-start cpu +buf-in+ m) (refuse +refused-buffer+)))
+(defc12 ibo (:line :c160) (:doc "Initiate buffer output")
+  (if (/= (cdc12-sys-mode cpu) 0) (cdc12-buf-start cpu +buf-out+ m) (refuse +refused-buffer+)))
+(defc12 cil (:line :c160) (:doc "Clear interrupt lockout")
+  (if (/= (cdc12-sys-mode cpu) 0) (setf (cdc12-ilock cpu) 0) (refuse +refused-interrupt+)))
 
 ;;; ---- the 160 and the 160-A: jumps --------------------------------------------------------
 ;;;
@@ -348,36 +360,44 @@
 
 ;; the exchange jump: the central processor's exchange package at (A)
 ;; ([C170HR] 4-67: 260x "Exchange jump", 261x "Monitor exchange jump",
-;; 262x "Monitor exchange jump to MA"); KIND 0, 1, 2. A machine with a
-;; central processor answers (io.lisp): 0 when the exchange is not taken
-;; yet (the PP waits)
-(defc12 exn (:line :pp) (:doc "Exchange jump")
-  (when (= (cdc12-exchange cpu (reg-a) 0) 0) (hang)))
-(defc12 mxn (:line :pp) (:doc "Monitor exchange jump")
-  (when (= (cdc12-exchange cpu (reg-a) 1) 0) (hang)))
-(defc12 man (:line :pp) (:doc "Monitor exchange jump to MA")
-  (when (= (cdc12-exchange cpu (reg-a) 2) 0) (hang)))
+;; 262x "Monitor exchange jump to MA"); KIND 0, 1, 2. In sys-mode = 1,
+;; latches the PP-to-CP trigger (sys.lisp); otherwise calls io.lisp.
+(defmacro pp-do-exchange (kind)
+  `(let ((ok (if (/= (cdc12-sys-mode cpu) 0)
+                 (cdc12-sys-exchange cpu (reg-a) ,kind)
+                 (cdc12-exchange cpu (reg-a) ,kind))))
+     (when (= ok 0) (hang))))
+(defc12 exn (:line :pp) (:doc "Exchange jump") (pp-do-exchange 0))
+(defc12 mxn (:line :pp) (:doc "Monitor exchange jump") (pp-do-exchange 1))
+(defc12 man (:line :pp) (:doc "Monitor exchange jump to MA") (pp-do-exchange 2))
 (defc12 rpn (:line :pp) (:doc "Read program address: the central processor's P into A")
-  (set-a (cdc12-cp-address cpu)))
+  (set-a (if (/= (cdc12-sys-mode cpu) 0) (cdc12-cp-pc cpu) (cdc12-cp-address cpu))))
 
 ;;; ---- the PP: channels ------------------------------------------------------------------------
 ;;;
 ;;; [C170HR] 4-72 to 4-74. The channel is d's low bits (DTCYBER masks
 ;;; with 037); on the Cyber 170, bit 5 of d set keeps the instruction from
-;;; hanging (:nohang). An input word is the channel's (io.lisp), more than
-;;; 12 bits when none is there.
+;;; hanging (:nohang). In sys-mode = 1, routes through the built-in 24-channel
+;;; R/W/F/A/D state machine (sys.lisp); otherwise calls io.lisp.
 
 (defmacro chan () `(logand d #o37))
 (defmacro nohang () `(feature-case (:nohang (= (bit-at d 5) 1)) (t nil)))
+(defmacro ch-active-p () `(if (/= (cdc12-sys-mode cpu) 0) (cdc12-sys-chan-active cpu (chan)) (cdc12-chan-active cpu (chan))))
+(defmacro ch-full-p () `(if (/= (cdc12-sys-mode cpu) 0) (cdc12-sys-chan-full cpu (chan)) (cdc12-chan-full cpu (chan))))
+(defmacro ch-do-in () `(if (/= (cdc12-sys-mode cpu) 0) (cdc12-sys-chan-in cpu (chan)) (cdc12-chan-in cpu (chan))))
+(defmacro ch-do-out (v) `(if (/= (cdc12-sys-mode cpu) 0) (cdc12-sys-chan-out cpu (chan) ,v) (cdc12-chan-out cpu (chan) ,v)))
+(defmacro ch-do-act () `(if (/= (cdc12-sys-mode cpu) 0) (cdc12-sys-chan-activate cpu (chan)) (cdc12-chan-activate cpu (chan))))
+(defmacro ch-do-dcn () `(if (/= (cdc12-sys-mode cpu) 0) (cdc12-sys-chan-disconnect cpu (chan)) (cdc12-chan-disconnect cpu (chan))))
+(defmacro ch-do-fn (code) `(if (/= (cdc12-sys-mode cpu) 0) (cdc12-sys-chan-function cpu (chan) ,code) (cdc12-chan-function cpu (chan) ,code)))
 
 (defc12 ajm (:line :pp) (:doc "Jump to m if channel d active")
-  (when (= (cdc12-chan-active cpu (chan)) 1) (branch-to m)))
+  (when (= (ch-active-p) 1) (branch-to m)))
 (defc12 ijm (:line :pp) (:doc "Jump to m if channel d inactive")
-  (when (= (cdc12-chan-active cpu (chan)) 0) (branch-to m)))
+  (when (= (ch-active-p) 0) (branch-to m)))
 (defc12 fjm (:line :pp) (:doc "Jump to m if channel d full")
-  (when (= (cdc12-chan-full cpu (chan)) 1) (branch-to m)))
+  (when (= (ch-full-p) 1) (branch-to m)))
 (defc12 ejm (:line :pp) (:doc "Jump to m if channel d empty")
-  (when (= (cdc12-chan-full cpu (chan)) 0) (branch-to m)))
+  (when (= (ch-full-p) 0) (branch-to m)))
 
 ;; IAN: "If bit 5 of d is clear and the channel is inactive, this instruction
 ;; hangs the PP, waiting for the channel to go active and full ... If bit 5
@@ -385,16 +405,16 @@
 ;; is received, the instruction exits. The word is not accepted, and the A
 ;; register clears"
 (defc12 ian (:line :pp) (:doc "Input to A from channel d")
-  (if (and (nohang) (= (cdc12-chan-active cpu (chan)) 0))
+  (if (and (nohang) (= (ch-active-p) 0))
       (set-a 0)
-      (let ((w (cdc12-chan-in cpu (chan))))
+      (let ((w (ch-do-in)))
         (when (> w #o7777) (hang))
         (set-a w))))
 ;; OAN: "If bit 5 of d is set and the channel is inactive, the program
 ;; continues at P plus 1. The word is not transferred"
 (defc12 oan (:line :pp) (:doc "Output from A on channel d")
-  (unless (and (nohang) (= (cdc12-chan-active cpu (chan)) 0))
-    (when (= (cdc12-chan-out cpu (chan) (reg-a)) 0) (hang))))
+  (unless (and (nohang) (= (ch-active-p) 0))
+    (when (= (ch-do-out (reg-a)) 0) (hang))))
 ;; IAM: "The A register holds the block length ... The input operation
 ;; completes when A equals zero or the data channel becomes inactive. If
 ;; the operation terminates by the channel becoming inactive, the next
@@ -422,10 +442,10 @@
 (defc12 iam (:line :pp) (:doc "Input (A) words to m from channel d")
   (let ((at (block-start)))
     (loop
-      (when (= (cdc12-chan-active cpu (chan)) 0)
+      (when (= (ch-active-p) 0)
         (wrw (waddr 0 at) 0)
         (return))
-      (let ((w (cdc12-chan-in cpu (chan))))
+      (let ((w (ch-do-in)))
         (when (> w #o7777) (block-wait at))
         (wrw (waddr 0 at) w))
       (setq at (wrap 12 (+ at 1)))
@@ -435,8 +455,8 @@
 (defc12 oam (:line :pp) (:doc "Output (A) words from m on channel d")
   (let ((at (block-start)))
     (loop
-      (when (= (cdc12-chan-active cpu (chan)) 0) (return))
-      (when (= (cdc12-chan-out cpu (chan) (rdw (waddr 0 at))) 0) (block-wait at))
+      (when (= (ch-active-p) 0) (return))
+      (when (= (ch-do-out (rdw (waddr 0 at))) 0) (block-wait at))
       (setq at (wrap 12 (+ at 1)))
       (set-a (- (reg-a) 1))
       (when (= (reg-a) 0) (return)))
@@ -447,18 +467,18 @@
 ;; FNC: the function on an active channel waits (the 170: continues with
 ;; bit 5 set)
 (defc12 acn (:line :pp) (:doc "Activate channel d")
-  (if (= (cdc12-chan-active cpu (chan)) 1)
+  (if (= (ch-active-p) 1)
       (unless (nohang) (hang))
-      (cdc12-chan-activate cpu (chan))))
+      (ch-do-act)))
 (defc12 dcn (:line :pp) (:doc "Disconnect channel d")
-  (if (= (cdc12-chan-active cpu (chan)) 0)
+  (if (= (ch-active-p) 0)
       (unless (nohang) (hang))
-      (cdc12-chan-disconnect cpu (chan))))
+      (ch-do-dcn)))
 (defc12 fan (:line :pp) (:doc "Function (A) on channel d")
-  (if (= (cdc12-chan-active cpu (chan)) 1)
+  (if (= (ch-active-p) 1)
       (unless (nohang) (hang))
-      (when (= (cdc12-chan-function cpu (chan) (wrap 12 (reg-a))) 0) (hang))))
+      (when (= (ch-do-fn (wrap 12 (reg-a))) 0) (hang))))
 (defc12 fnc (:line :pp) (:doc "Function m on channel d")
-  (if (= (cdc12-chan-active cpu (chan)) 1)
+  (if (= (ch-active-p) 1)
       (unless (nohang) (hang))
-      (when (= (cdc12-chan-function cpu (chan) m) 0) (hang))))
+      (when (= (ch-do-fn m) 0) (hang))))

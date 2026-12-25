@@ -25,15 +25,22 @@
 ;; 4-8 (011, 012): block copies between central and extended memory: Bj + K
 ;; words, CM from A0, ECS from X0 (low 30 bits); a full copy goes on at the
 ;; next word, an aborted one at the next instruction (the lower half). The
-;; instruction must be the word's upper half ([DTCYBER] cpuEcsTransfer)
+;; instruction must be the word's upper half ([DTCYBER] cpuEcsTransfer).
+;; In sys-mode = 1, routes through built-in ECS/LCM relocation (mmu.lisp).
 (defmacro ecs-block (write)
-  `(feature-case
-     (:lcm (refuse +refused-lcm+))
-     (t (if (/= (logand (insn-pc) 3) 0)
-            (error-exit)
-            (let ((r (cdc60-ecs-block cpu ,write (ar 0) (ldb (byte 30 0) (xr 0)) (add18 (br j) q))))
-              (cond ((= r 2) (error-exit))
-                    ((= r 1) (jump (+ (p-word) 1)))))))))
+  `(if (/= (cdc60-sys-mode cpu) 0)
+       (if (/= (logand (insn-pc) 3) 0)
+           (error-exit)
+           (let ((r (cdc60-sys-ecs-block cpu ,write (ar 0) (ldb (byte 30 0) (xr 0)) (add18 (br j) q) (rawidth))))
+             (cond ((= r 0) (exit-condition +exit-address+))
+                   ((= r 1) (jump (+ (p-word) 1))))))
+       (feature-case
+         (:lcm (refuse +refused-lcm+))
+         (t (if (/= (logand (insn-pc) 3) 0)
+                (error-exit)
+                (let ((r (cdc60-ecs-block cpu ,write (ar 0) (ldb (byte 30 0) (xr 0)) (add18 (br j) q))))
+                  (cond ((= r 2) (error-exit))
+                        ((= r 1) (jump (+ (p-word) 1))))))))))
 
 (defc60 rl (ecs-block 0))
 (defc60 wl (ecs-block 1))
@@ -42,21 +49,33 @@
 ;; and into it; in monitor mode, to Bj + K and out. P + 1 is the P saved.
 ;; It must be the word's upper half ([DTCYBER] cpOp01 case 3)
 (defc60 xj
-  (feature-case
-    (:lcm (refuse +refused-lcm+))
-    (t (if (/= (logand (insn-pc) 3) 0)
-           (error-exit)
-           (progn
-             (setf (cdc60-pc cpu) (ash (wrap 18 (+ (p-word) 1)) 2))
-             (cdc60-exchange cpu (if (= (cdc60-mf cpu) 1) (add18 (br j) q) (cdc60-ma cpu)) 1))))))
+  (if (/= (cdc60-sys-mode cpu) 0)
+      (if (/= (logand (insn-pc) 3) 0)
+          (error-exit)
+          (progn
+            (setf (cdc60-pc cpu) (ash (wrap 18 (+ (p-word) 1)) 2))
+            (when (= (cdc60-cej-mej cpu (add18 (br j) q)) 0)
+              (error-exit))))
+      (feature-case
+        (:lcm (refuse +refused-lcm+))
+        (t (if (/= (logand (insn-pc) 3) 0)
+               (error-exit)
+               (progn
+                 (setf (cdc60-pc cpu) (ash (wrap 18 (+ (p-word) 1)) 2))
+                 (cdc60-exchange cpu (if (= (cdc60-mf cpu) 1) (add18 (br j) q) (cdc60-ma cpu)) 1)))))))
 
 ;; 014, 015 (the 800 series [DTCYBER] cpuEcsWord; the 7600's LCM): one word,
 ;; Xj from or to extended memory at Xk
 (defc60 rxe
-  (let ((r (cdc60-ecs-word cpu 0 (xr k) 0)))
+  (let ((r (if (/= (cdc60-sys-mode cpu) 0)
+               (cdc60-sys-ecs-word cpu 0 (xr k) 0)
+               (cdc60-ecs-word cpu 0 (xr k) 0))))
     (if (> r +m60+) (error-exit) (set-x j r))))
 (defc60 wxe
-  (when (> (cdc60-ecs-word cpu 1 (xr k) (xr j)) +m60+) (error-exit)))
+  (let ((r (if (/= (cdc60-sys-mode cpu) 0)
+               (cdc60-sys-ecs-word cpu 1 (xr k) (xr j))
+               (cdc60-ecs-word cpu 1 (xr k) (xr j)))))
+    (when (> r +m60+) (error-exit))))
 
 ;; 016 (the 800 series): the microsecond clock to Xj
 (defc60 rc (set-x j (cdc60-clock cpu)))

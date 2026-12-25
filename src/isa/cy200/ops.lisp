@@ -51,8 +51,10 @@
   nil)
 
 (defc200-rr halt #x01
-  (:asm "halt") (:doc "Halt Processor")
-  (raise :halt))
+  (:asm "halt") (:doc "Halt Processor (privileged in system mode)")
+  (if (and (/= (cy200-sys-mode cpu) 0) (= (cy200-mon cpu) 0))
+      (raise :priv)
+      (raise :halt)))
 
 (defc200-rr exj #x02
   (:asm "exj" r s d) (:doc "Exchange Jump / Monitor Call (code=r, target bit-addr=R[s], link=R[d])")

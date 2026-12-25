@@ -7,10 +7,12 @@ compatible successor" of the 1107.
 | File | What |
 |------|------|
 | `model.lisp`, `model/` | the models: `u1108` (18-bit addresses, `:u1108`), `u1107` (16-bit addresses, `:u1107`) |
-| `state.lisp` | the 128 control registers, P, the PSR's designators, main storage, the exceptions |
+| `state.lisp` | the 128 control registers, P, the PSR/Designator Register, SLR, Base Registers B0..B31, BDT L0..L7, ASA/ICS, I/O channels, main storage, the exceptions |
+| `mmu.lisp` | Basic Mode Storage Limits Register (SLR) & BI/BD/BS relocation, Extended Mode Base Registers B0..B31 & Bank Descriptor Table (BDT) addressing |
 | `ops.lisp` | the one's complement adder, the address (index, increment, indirect chain), the j field, the products, the divides, the shifts |
+| `sys.lisp` | PSR/Designator sync, guard mode privilege, privileged instructions (`LPS`, `LSL`, `PAIJ`, `AAIJ`, `SCN`, `III`, `SIL`, `LCR`, `TS`, `075` I/O), ASA & ICS interrupt/fault delivery, real-time clock |
 | `sem.lisp` | the table of codes, each with its body and the models that have it |
-| `exec.lisp` | per model: the executor, the decoder, the step (with EX), the run |
+| `exec.lisp` | per model: the executor, the decoder, the step (`M-step`, `M-step-sys`), the run (`M-run`, `M-run-sys`) |
 | `enc.lisp` | the host role: per model the run-time encoders, the times, the refused tiles |
 
 ## The table: written by hand
@@ -20,7 +22,16 @@ for a generator: it reads "3:2" for 32 and "01" for DI. There is no other source
 that a program can read. `tests/isa/u1100/sem.lisp` checks the bodies against the manuals' worked
 examples (74 checks).
 
-## Refused
+## System mode (`mmu.lisp`, `sys.lisp`)
+
+`u1100-reset-sys` activates full system mode (`sys-mode = 1`, keeping legacy `sys-mode = 0` user-mode runs unchanged):
+
+- **Basic Mode (UNIVAC 1108)**: 36-bit Storage Limits Register (`LSL`, `u1100-load-slr`) bounds-checks I-bank and D-bank accesses and relocates via `BI`/`BD`/`BS` when `D7 = 0`; violations raise `:limit` (`MSR+0240`).
+- **Extended Mode (Unisys 2200)**: 32 Base Registers `B0..B31` loaded from 8-level Bank Descriptor Tables `L0..L7` (`u1100-load-breg-bdt`), checking Void, `[lower..upper]` limits, executive bank privilege (`B16..B31`), and GAP/SAP read/write/execute permissions against Designator Register Processor Privilege `PP` (`DB14..DB15`) *(unverified)*.
+- **Privileged instructions & Guard Mode**: When `D3 = 1` (Basic Mode) or `PP > 0` (Extended Mode), `LPS`, `LSL`, `PAIJ`, `SCN`, `III`, `SIL`, `LCR`, and `075` I/O channel instructions trap with `:guard` (`MSR+0241`); in Executive mode they execute their architectural state updates. `TS` atomically tests/sets bit 30 and traps with `:ts` (`MSR+0244`).
+- **Interrupt & Fault Delivery**: `M-step-sys` delivers `ER` (`MSR+0242`), `:limit` (`MSR+0240`), `:guard`/`:illegal` (`MSR+0241`), `:ts` (`MSR+0244`), `:divide` (`MSR+0247`), `:irq` (`MSR+0250`), and `:bdt` (`MSR+0251`) through the Activity Save Area (Basic Mode) or an 8-word Interrupt Control Stack frame (Extended Mode), entering Executive mode (`D3=0`, `D4=1`, `D6=1`, `D7=1`, `PP=0`). `u1100-user-return` restores the saved context.
+
+## Refused (legacy mode & undescribed parts)
 
 Each refused part stops with its exception, P at the instruction.
 

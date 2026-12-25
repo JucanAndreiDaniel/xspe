@@ -60,7 +60,8 @@ ctest --test-dir build -R ez80_regen
 |---|---|
 | `package.lisp` | `:isa.ez80` package exports |
 | `model/ez80adl.lisp`, `model/ez80z80.lisp` | ADL-reset and Z80-reset CPU models |
-| `state.lisp` | 5 `defisa` pages, `ez80` struct, ADL/Z80/MBASE addressing, `SPL`/`SPS`/`MADL` stack helpers |
+| `state.lisp` | 5 `defisa` pages, `ez80` struct, ADL/Z80/MBASE addressing, `SPL`/`SPS`/`MADL` stack helpers, `RST.L`/`RST.S`, overridable 16-bit I/O hooks |
+| `sys.lisp` | NMI (`#x000066`), maskable `IM 0/1/2` (24-bit `IVECT` table in ADL mode, 16-bit `{MBASE, I[7:0], vec}` in Z80 mode), MADL interrupt stacking, `ez80-reti-hook`/`ez80-irq-ack-hook` |
 | `defez80.lisp` | `defez80*` table registries, operand macros, and `define-ez80-table` |
 | `gen/opcodes.lisp` | Generated 839-opcode table (`tools/isagen/ez80.lisp`) |
 | `sem.lisp` | Semantics for all 107 mnemonic families across all 839 opcodes |

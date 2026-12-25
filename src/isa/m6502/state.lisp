@@ -71,6 +71,7 @@
   (irq 0 :type (unsigned-byte 8))
   (nmi 0 :type (unsigned-byte 8))
   (rst 0 :type (unsigned-byte 8))
+  (abort 0 :type (unsigned-byte 8))      ; W65C816 ABORTB hardware line (#xFFE8 native / #xFFF8 emu)
   (rdy 1 :type (unsigned-byte 8))
   (held 0 :type (unsigned-byte 8))
   (ipoll 0 :type (unsigned-byte 8))

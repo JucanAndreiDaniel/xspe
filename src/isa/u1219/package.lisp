@@ -18,9 +18,19 @@
     #:u1219-autorec #:u1219-rtcdisc #:u1219-syncdisc #:u1219-icmask #:u1219-icbit #:u1219-mbase
     #:u1219-ttym #:u1219-inq #:u1219-inhd #:u1219-intl #:u1219-tape #:u1219-tphd #:u1219-tptl
     #:+stop-run+ #:+stop-key+ #:+exc-none+ #:+exc-refused+ #:+refused-channel+ #:+refused-function+
-    #:+int-fault+ #:+int-ictime+ #:+int-rtcmon+ #:+int-rtcovf+ #:+int-sync+
+    #:+int-fault+ #:+int-ictime+ #:+int-rtcmon+ #:+int-rtcovf+ #:+int-sync+ #:+int-prot+
+    #:+fault-none+ #:+fault-illegal+ #:+fault-priv+ #:+fault-prot+ #:+fault-ndro+
+    #:+chm-single+ #:+chm-dual36+ #:+chm-esi+ #:+chm-esa+ #:+chm-1218ef+
+    #:u1219-sys-mode #:u1219-exec-mode #:u1219-saved-mode #:u1219-ret-worker
+    #:u1219-ndro-prot #:u1219-prot-en #:u1219-prot-lo #:u1219-prot-hi #:u1219-reloc-base
+    #:u1219-fault-cause #:u1219-fault-addr #:u1219-worker-pc #:u1219-ch-mode
     #:+des-cmp+ #:+des-eq+ #:+des-lt+ #:+des-ov+ #:+des-bo+ #:+des-il+ #:+des-xl+
     #:u1219-word #:u1219-set-word
+    ;; system mode: Executive/Worker, memory protection, NDRO, ESI/ESA (sys.lisp)
+    #:u1219-sys-fault #:u1219-priv-check #:u1219-ndro-addr-p #:u1219-prot-xlate
+    #:u1219-sys-read #:u1219-sys-write #:u1219-set-prot #:u1219-enter-worker
+    #:u1219-arm-worker-return #:u1219-set-chan-mode #:u1219-chan-reset #:u1219-chan-status
+    #:u1219-esi-transfer #:u1219-esa-transfer #:u1219-reset-sys
     ;; the table (ops.lisp)
     #:u1219-encodings #:u1219-encoding #:u1219-time-of
     ;; the I/O section (io.lisp): a device's requests, the hooks of the devices, the intercomputer link, the

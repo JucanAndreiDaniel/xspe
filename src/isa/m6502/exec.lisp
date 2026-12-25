@@ -81,6 +81,7 @@
               (m6502-npc cpu) (logior lo (ash hi 8))
               (m6502-halt cpu) +halt-run+
               (m6502-rst cpu) 0
+              (m6502-abort cpu) 0
               (m6502-exc cpu) 0)))
      (t
       (bus-rd (insn-pc))
@@ -103,6 +104,7 @@
               (m6502-npc cpu) (logior lo (ash hi 8))
               (m6502-halt cpu) +halt-run+
               (m6502-rst cpu) 0
+              (m6502-abort cpu) 0
               (m6502-exc cpu) 0)))))
 
 (defmacro c816-hw-interrupt ()
@@ -135,15 +137,42 @@
                (branch-to (logior lo (ash hi 8)))))))
      (set-reg ipoll 0)))
 
+(defmacro c816-abort-interrupt ()
+  "W65C816S ABORTB hardware interrupt sequence ([W65C816S]): pushes PC of aborted insn, enters #xFFE8 (native) or #xFFF8 (emu)."
+  `(progn
+     (setf (m6502-abort cpu) 0
+           (m6502-halt cpu) +halt-run+)
+     (c816-rd (pbr-addr (insn-pc)))
+     (c816-io)
+     (if (emu-p)
+         (progn
+           (c816-push-old (ash (insn-pc) -8))
+           (c816-push-old (wrap 8 (insn-pc)))
+           (c816-push-old (logand (logior (reg p) #x20) #xEF))
+           (set-reg-fields p i 1 d 0)
+           (set-reg pbr 0)
+           (let* ((lo (c816-rd +c816-vec-abort-e+)) (hi (c816-rd (+ +c816-vec-abort-e+ 1))))
+             (branch-to (logior lo (ash hi 8)))))
+         (progn
+           (c816-push-old (reg pbr))
+           (c816-push-old (ash (insn-pc) -8))
+           (c816-push-old (wrap 8 (insn-pc)))
+           (c816-push-old (reg p))
+           (set-reg-fields p i 1 d 0)
+           (set-reg pbr 0)
+           (let* ((lo (c816-rd +c816-vec-abort-n+)) (hi (c816-rd (+ +c816-vec-abort-n+ 1))))
+             (branch-to (logior lo (ash hi 8))))))
+     (set-reg ipoll 0)))
+
 ;; a halted CPU's cycle: a jammed NMOS CPU reads $FFFF [SST65X02]; WAI and
 ;; STP stop the clock's work (an internal cycle)
 (defmacro halt-cycle ()
   `(if (= (m6502-halt cpu) +halt-jam+) (progn (bus-rd #xFFFF) nil) (io)))
 
-;; WAI ends when IRQ or NMI is asserted, whatever I holds [W65C02S] 7.x
+;; WAI ends when IRQ, NMI, or 65C816 ABORT is asserted, whatever I holds [W65C02S] 7.x / [W65C816S]
 (defmacro halt-released ()
   `(and (= (m6502-halt cpu) +halt-wai+)
-        (or (/= (m6502-irq cpu) 0) (/= (m6502-nmi cpu) 0))))
+        (or (/= (m6502-irq cpu) 0) (/= (m6502-nmi cpu) 0) (/= (m6502-abort cpu) 0))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun m6502-sym (m suffix)
@@ -176,23 +205,27 @@
                ,@(if (m6502-model-has m :c816)
                      `((when (emu-p)
                          (set-reg s (logior #x0100 (wrap 8 (reg s)))))
-                       (if (/= (reg ipoll) 0)
-                           (progn
-                             (c816-hw-interrupt)
-                             (step-end))
-                           (let* ((op (c816-rd (pbr-addr (insn-pc))))
-                                  (insn (logior op
-                                                (ash (m6502-peek (+ (insn-pc) 1)) 8)
-                                                (ash (m6502-peek (+ (insn-pc) 2)) 16)
-                                                (ash (m6502-peek (+ (insn-pc) 3)) 24)))
-                                  (len (case op
-                                         ((#x09 #x29 #x49 #x69 #x89 #xA9 #xC9 #xE9) (if (m8-p) 2 3))
-                                         ((#xA0 #xA2 #xC0 #xE0) (if (x8-p) 2 3))
-                                         (otherwise (,(m6502-sym isa "LENGTH") op)))))
-                             (step-begin len)
-                             (,(m6502-sym isa "EXECUTE") cpu insn)
-                             (when (= (m6502-exc cpu) 0)
-                               (step-end)))))
+                       (cond
+                         ((/= (m6502-abort cpu) 0)
+                          (c816-abort-interrupt)
+                          (step-end))
+                         ((/= (reg ipoll) 0)
+                          (c816-hw-interrupt)
+                          (step-end))
+                         (t
+                          (let* ((op (c816-rd (pbr-addr (insn-pc))))
+                                 (insn (logior op
+                                               (ash (m6502-peek (+ (insn-pc) 1)) 8)
+                                               (ash (m6502-peek (+ (insn-pc) 2)) 16)
+                                               (ash (m6502-peek (+ (insn-pc) 3)) 24)))
+                                 (len (case op
+                                        ((#x09 #x29 #x49 #x69 #x89 #xA9 #xC9 #xE9) (if (m8-p) 2 3))
+                                        ((#xA0 #xA2 #xC0 #xE0) (if (x8-p) 2 3))
+                                        (otherwise (,(m6502-sym isa "LENGTH") op)))))
+                            (step-begin len)
+                            (,(m6502-sym isa "EXECUTE") cpu insn)
+                            (when (= (m6502-exc cpu) 0)
+                              (step-end))))))
                      `((if (/= (reg ipoll) 0)
                            (progn
                              (bus-rd (insn-pc))
@@ -228,7 +261,7 @@
   (setf (aref (m6502-r cpu) +ra+) 0 (aref (m6502-r cpu) +rx+) 0 (aref (m6502-r cpu) +ry+) 0
         (m6502-s cpu) #xFD (m6502-p cpu) #x34
         (m6502-cyc cpu) 0 (m6502-irq cpu) 0 (m6502-nmi cpu) 0
-        (m6502-rst cpu) 0 (m6502-rdy cpu) 1 (m6502-held cpu) 0
+        (m6502-rst cpu) 0 (m6502-abort cpu) 0 (m6502-rdy cpu) 1 (m6502-held cpu) 0
         (m6502-ipoll cpu) 0 (m6502-halt cpu) +halt-run+ (m6502-exc cpu) 0)
   nil)
 

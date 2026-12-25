@@ -596,13 +596,15 @@
       `(when ,(ez-cond-form (first ops)) (ez80-ret-from cpu))
       '(ez80-ret-from cpu)))
 
-(defez80sem reti (ops) (declare (ignore ops)) '(ez80-ret-from cpu))
+(defez80sem reti (ops)
+  (declare (ignore ops))
+  '(progn (setf (ez80-iff1 cpu) (ez80-iff2 cpu)) (ez80-reti-hook cpu) (ez80-ret-from cpu)))
 (defez80sem retn (ops)
   (declare (ignore ops))
   '(progn (setf (ez80-iff1 cpu) (ez80-iff2 cpu)) (ez80-ret-from cpu)))
 
 (defez80sem rst (ops)
-  `(ez80-call-to cpu ,(first (first ops))))
+  `(ez80-rst-to cpu ,(first (first ops))))
 
 ;; eZ80 extensions: LEA, PEA, MLT, TST, TSTIO
 (defez80sem lea (ops)

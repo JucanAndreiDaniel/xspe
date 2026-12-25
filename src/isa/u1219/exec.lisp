@@ -71,6 +71,13 @@
 
 (defun u1219-illegal (cpu insn)
   (declare (type u1219 cpu) (ignore insn))
+  (when (/= (u1219-sys-mode cpu) 0)
+    (setf (u1219-fault-cause cpu) +fault-illegal+
+          (u1219-fault-addr cpu) (u1219-pc cpu))
+    (when (/= (u1219-exec-mode cpu) 0)
+      (setf (u1219-worker-pc cpu) (u1219-pc cpu)
+            (u1219-saved-mode cpu) 1
+            (u1219-exec-mode cpu) 0)))
   (setf (u1219-intp cpu) (logior (u1219-intp cpu) +int-fault+))
   nil)
 
@@ -90,7 +97,11 @@
   (let ((d (u1219-des cpu)) (s (u1219-intp cpu)) (e +io-none+))
     (declare (type (unsigned-byte 32) d s e))
     (unless (or (/= (logand d +des-il+) 0) (/= (logand d +des-cmp+) 0))
-      (cond ((/= s 0)
+      (cond ((/= (logand s +int-prot+) 0)
+             ;; Protection / privilege fault takes highest priority -> Fault entrance
+             (setf (u1219-intp cpu) (logand s (lognot +int-prot+))
+                   e (if (= (u1219-autorec cpu) 1) #o500 0)))
+            ((/= s 0)
              ;; the lowest bit waiting: the first in the order
              (let ((b 1))
                (declare (type (unsigned-byte 32) b))
@@ -109,6 +120,10 @@
              (let ((k (u1219-high-bit (u1219-imp cpu))))
                (setf (u1219-imp cpu) (logand (u1219-imp cpu) (lognot (ash 1 k))) e (u1219-im-entry k)))))
       (unless (= e +io-none+)
+        (when (and (/= (u1219-sys-mode cpu) 0) (/= (u1219-exec-mode cpu) 0))
+          (setf (u1219-saved-mode cpu) (u1219-exec-mode cpu)
+                (u1219-worker-pc cpu) (u1219-pc cpu)
+                (u1219-exec-mode cpu) 0))
         (setf (u1219-des cpu) (logior (u1219-des cpu) +des-il+) (u1219-wait cpu) 0)))
     e))
 
@@ -145,18 +160,27 @@
                 (declare (type (unsigned-byte 32) p e at np))
                 (if (and (= e +io-none+) (= (u1219-wait cpu) 1))
                     (setf (u1219-us cpu) (+ (u1219-us cpu) 2))
-                    (let* ((insn (u1219-word cpu at)) (f (bit-field insn 12 6)))
+                    (let* ((insn (if (and (/= (u1219-sys-mode cpu) 0) (= e +io-none+))
+                                     (u1219-sys-read cpu at)
+                                     (u1219-word cpu at)))
+                           (f (bit-field insn 12 6)))
                       (declare (type (unsigned-byte 32) insn f))
-                      (setf (u1219-pc cpu) at (u1219-npc cpu) np)
-                      (,(u1219-sym isa "EXECUTE") cpu insn)
-                      (if (= (u1219-exc cpu) 0)
+                      (if (and (/= (u1219-sys-mode cpu) 0) (/= (logand (u1219-intp cpu) +int-prot+) 0))
+                          ;; Instruction fetch faulted in Worker mode: leave P intact for Executive handler
+                          (setf (u1219-us cpu) (+ (u1219-us cpu) 2))
                           (progn
-                            ;; a compare (02, 03, 06, 07) and the jumps 60 to 67 keep the comparison designator
-                            (unless (or (and (< f 8) (= (bit-at f 1) 1)) (= (ash f -3) 6))
-                              (set-reg-fields des cmp 0 eq 0 lt 0))
-                            (setf (u1219-us cpu) (+ (u1219-us cpu) (,(u1219-sym isa "INSN-US") insn)))
-                            (step-end))
-                          (setf (u1219-pc cpu) p))))
+                            (setf (u1219-pc cpu) at (u1219-npc cpu) np)
+                            (,(u1219-sym isa "EXECUTE") cpu insn)
+                            (if (= (u1219-exc cpu) 0)
+                                (progn
+                                  ;; a compare (02, 03, 06, 07) and the jumps 60 to 67 keep the comparison designator
+                                  (unless (or (and (< f 8) (= (bit-at f 1) 1)) (= (ash f -3) 6))
+                                    (set-reg-fields des cmp 0 eq 0 lt 0))
+                                  (setf (u1219-us cpu) (+ (u1219-us cpu) (,(u1219-sym isa "INSN-US") insn)))
+                                  (unless (and (/= (u1219-sys-mode cpu) 0)
+                                               (/= (logand (u1219-intp cpu) +int-prot+) 0))
+                                    (step-end)))
+                                (setf (u1219-pc cpu) p))))))
                 (when (= (u1219-exc cpu) 0)
                   (u1219-io-service cpu)))))
           nil)

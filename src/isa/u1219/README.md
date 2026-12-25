@@ -16,6 +16,7 @@ One model, `u1219` (`model/u1219.lisp`), its own ISA on the state `u1219`. Guest
 | `model.lisp`, `model/u1219.lisp` | the model family and the one model (`:words 40960`, the museum's memory; `:channels 16`) |
 | `state.lisp` | the state: AL, AU, the view A, ICR, SR, the designators `des`, P, the stop and skip keys, the time `us`, the interrupts waiting, the channels, the console's switches, the teletype; `defregs`, `defcontrol`, `defmem`, `defexceptions` |
 | `ops.lisp` | the table of codes, shapes and times; `defu12`; the one's complement adder; the operand addresses |
+| `sys.lisp` | Executive/Worker privilege modes, memory boundary protection & relocation, NDRO bootstrap protection (`00500..00537`), 1218/1219B/490 ESI/ESA/Dual-channel modes |
 | `io.lisp` | the I/O section: the channels' buffers, a device's requests, the intercomputer link, the real-time clock, the teletype on channel 0 |
 | `sem.lisp` | each instruction, with its table of [PX3943] |
 | `exec.lisp` | the executor, the decoder, the time of an instruction, the interrupt scan, the step and the run |
@@ -185,6 +186,14 @@ Each refusal sets `+exc-refused+` and names the reason:
 | --- | --- |
 | any I/O instruction with k at or past the model's `:channels` (16) | `+refused-channel+` |
 | an external function word that the teletype does not know (not 9, 11, 25, 105), when the teletype takes it | `+refused-function+` (P is then after the EXF) |
+
+## System mode: Executive/Worker & memory protection (`sys.lisp`)
+
+`u1219-reset-sys` activates full system mode (`sys-mode = 1`, keeping legacy `sys-mode = 0` runs unchanged):
+
+- **Executive / Worker modes**: Executive (`exec-mode = 0`) has full access. Worker (`exec-mode = 1`, entered via `u1219-enter-worker` or armed `IJPEI`) traps on privileged I/O and control instructions (`SIL`, `RIL`, `SXL`, `EXL`, `WTFI`, `RTC`, `STOP`, `IJPEI`, and all channel I/O instructions), setting `fault-cause = +fault-priv+`, entering Executive mode, and asserting `+int-prot+` to the Fault entrance (`0` or `0500` with `AUTO RECOVERY`).
+- **Memory protection & NDRO**: `u1219-set-prot` configures Worker lower/upper memory bounds `[prot-lo..prot-hi]`, base relocation (`reloc-base`), control-memory write protection (`00011..00377`), and NDRO bootstrap ROM write protection (`00500..00537`, [PX3943] 1.1d). Out-of-bounds or NDRO write attempts raise `+int-prot+` (`+fault-prot+` / `+fault-ndro+`) and trap to Executive mode.
+- **Extended 1218/1219B/490 channel modes**: `u1219-set-chan-mode`, `u1219-chan-status`, `u1219-chan-reset`, `u1219-esi-transfer` (Externally Specified Index, [PX3943] 1.6d.3), and `u1219-esa-transfer` (Externally Specified Address, [PX3943] 1.6d.4).
 
 ## Not described
 

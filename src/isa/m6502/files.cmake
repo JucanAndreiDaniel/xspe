@@ -23,7 +23,7 @@ function(xspe_m6502_files var models bus)
         list(APPEND l ${d}/bus.lisp)
     endif()
     list(APPEND l ${d}/cycle.lisp ${d}/defop.lisp ${d}/alu.lisp ${d}/insns.lisp ${d}/undoc.lisp ${d}/cmos.lisp
-        ${d}/huc6280.lisp ${d}/c816.lisp ${d}/exec.lisp ${d}/asm.lisp ${d}/enc.lisp ${d}/cost.lisp)
+        ${d}/huc6280.lisp ${d}/c816.lisp ${d}/exec.lisp ${d}/sys.lisp ${d}/asm.lisp ${d}/enc.lisp ${d}/cost.lisp)
     set(${var} ${l} PARENT_SCOPE)
 endfunction()
 xspe_m6502_files(xspe_m6502_l "${XSPE_M6502_MODELS}" "${XSPE_M6502_BUS}")

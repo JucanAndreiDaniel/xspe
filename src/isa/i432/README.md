@@ -6,10 +6,12 @@ The operands are on the operand stack or in objects that access descriptors (ADs
 
 | File | What |
 |------|------|
-| `state.lisp` | the instruction pointer (a bit displacement), the operand stack, the resolved direct ADs, the faults |
+| `state.lisp` | the instruction pointer (a bit displacement), the operand stack, resolved direct ADs, capability/OTD/system-object state, faults |
+| `mmu.lisp` | Access Descriptors (`AD`), 2-level OTD -> OT capability resolution, Storage & Refinement descriptors, system object types, rights checking, environment entry |
 | `table.lisp` | the classes and formats as data, the prefix-code check, the decoder generator |
 | `sem.lisp` | the data operators and the branches: each a row (class, opcode, kind) and its body |
-| `exec.lisp` | the bit reader, the data and branch references, the operands, the step (decoders made from the tables) |
+| `exec.lisp` | the bit reader, the data and branch references, the operands (with system-mode rights checks), the step |
+| `sys.lisp` | Context call/return, Port & Carrier message passing, Process dispatching, Fault Information Area & fault dispatch, Interprocessor Communication (`IPC`) dispatch, `i432-reset-sys`/`i432-step-sys`/`i432-run-sys` |
 | `enc.lisp` | the host role: the assembler and the run-time bit writer, from the same tables |
 
 ## The tables: written by hand

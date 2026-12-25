@@ -175,13 +175,22 @@
 (defu11 at #o72 6 (put-a (u11-fields (ga) (opnd) 12 0)))
 (defu11 ant #o72 7 (put-a (u11-fields (ga) (opnd) 12 1)))
 (defu11 ex #o72 #o10
-  (let ((u (eff-addr))) (setf (u1100-ex cpu) 1 (u1100-exw cpu) (u1100-word cpu (bit-field u 0 (ab))))))
+  (let ((u (eff-addr)))
+    (if (= (u1100-sys-mode cpu) 0)
+        (setf (u1100-ex cpu) 1 (u1100-exw cpu) (u1100-word cpu (bit-field u 0 (ab))))
+        (let ((w (u1100-sys-fetch cpu (bit-field u 0 (ab)) (ab))))
+          (when (= (u1100-exc cpu) 0)
+            (setf (u1100-ex cpu) 1 (u1100-exw cpu) w))))))
 (defu11 er #o72 #o11 (:only :u1108) (raise :er :address insn))
 (defu11 lmlr #o72 #o11 (:only :u1107) (refuse :refused))
-(defu11 paij #o72 #o13 (:only :u1108) (refuse :guard))
-(defu11 scn #o72 #o14 (:only :u1108) (refuse :guard))
-(defu11 lps #o72 #o15 (:only :u1108) (refuse :guard))
-(defu11 lsl #o72 #o16 (:only :u1108) (refuse :guard))
+(defu11 paij #o72 #o13 (:only :u1108)
+  (if (= (u1100-sys-mode cpu) 0) (refuse :guard) (u1100-sys-paij cpu (eff-addr) insn)))
+(defu11 scn #o72 #o14 (:only :u1108)
+  (if (= (u1100-sys-mode cpu) 0) (refuse :guard) (u1100-sys-scn cpu (eff-addr) (ab) insn)))
+(defu11 lps #o72 #o15 (:only :u1108)
+  (if (= (u1100-sys-mode cpu) 0) (refuse :guard) (u1100-sys-lps cpu (eff-addr) (ab) insn)))
+(defu11 lsl #o72 #o16 (:only :u1108)
+  (if (= (u1100-sys-mode cpu) 0) (refuse :guard) (u1100-sys-lsl cpu (eff-addr) (ab) insn)))
 
 ;;; 073: the shifts, the count U's bits 6 to 0 ([U1108-R1] 6-54 to 6-60); a count above 72 is undefined
 (defmacro shift-count () `(bit-field (eff-addr) 0 7))
@@ -204,10 +213,14 @@
   (let ((n (shift-count))) (put-a (if (> n 72) (undefined 36) (wrap 36 (ash (ga) (min n 36)))))))
 (defu11 ldsl #o73 #o13 (:only :u1108)
   (let ((n (shift-count))) (put-a72 (if (> n 72) (undefined 72) (wrap 72 (ash (a72) n))))))
-(defu11 iii #o73 #o14 (:only :u1108) (refuse :guard))
-(defu11 sil #o73 #o15 (:only :u1108) (refuse :guard))
-(defu11 lcr #o73 #o16 (:only :u1108) (refuse :guard))
-(defu11 ts #o73 #o17 (:only :u1108) (refuse :guard))
+(defu11 iii #o73 #o14 (:only :u1108)
+  (if (= (u1100-sys-mode cpu) 0) (refuse :guard) (u1100-sys-iii cpu (eff-addr) insn)))
+(defu11 sil #o73 #o15 (:only :u1108)
+  (if (= (u1100-sys-mode cpu) 0) (refuse :guard) (u1100-sys-sil cpu (eff-addr) (ab) insn)))
+(defu11 lcr #o73 #o16 (:only :u1108)
+  (if (= (u1100-sys-mode cpu) 0) (refuse :guard) (u1100-sys-lcr cpu (eff-addr) (ab) insn)))
+(defu11 ts #o73 #o17 (:only :u1108)
+  (if (= (u1100-sys-mode cpu) 0) (refuse :guard) (u1100-sys-ts cpu (eff-addr) (ab))))
 
 ;;; 074: the jumps
 (defu11 jz #o74 0 (let ((v (ga))) (when (or (= v 0) (= v +m36+)) (branch-to (eff-addr)))))
@@ -219,8 +232,11 @@
 ;; HJ with a = 0 stops, P at U; HKJ with a key: no key is set, so it jumps
 (defu11 hj #o74 5 (let ((u (eff-addr))) (branch-to u) (when (= a 0) (raise :halt :address u))))
 (defu11 nop #o74 6 (eff-addr))
-;; AAIJ: no interrupt is described, so it is the jump
-(defu11 aaij #o74 7 (branch-to (eff-addr)))
+;; AAIJ: clears interrupt lockout in system mode, jumps to U
+(defu11 aaij #o74 7
+  (if (= (u1100-sys-mode cpu) 0)
+      (branch-to (eff-addr))
+      (u1100-sys-aaij cpu (eff-addr))))
 (defu11 jnb #o74 #o10 (when (= (bit-at (ga) 0) 0) (branch-to (eff-addr))))
 (defu11 jb #o74 #o11 (when (= (bit-at (ga) 0) 1) (branch-to (eff-addr))))
 (defu11 jmgi #o74 #o12
@@ -233,10 +249,17 @@
 (defu11 jc #o74 #o16 (unless (= (d-bit +d-carry+) 0) (branch-to (eff-addr))))
 (defu11 jnc #o74 #o17 (when (= (d-bit +d-carry+) 0) (branch-to (eff-addr))))
 
-;;; 075 and 076: refused
+;;; 075 (I/O channels: system-mode channel dispatch, refused in legacy mode) and 076 (float: refused)
+(defmacro defu11-io (&rest js)
+  `(progn ,@(mapcar (lambda (j)
+                      `(defu11 ,(intern (format nil "IO-75-~2,'0O" j) :isa.u1100) #o75 ,j
+                         (if (= (u1100-sys-mode cpu) 0)
+                             (refuse :io)
+                             (u1100-sys-io cpu ,j a (eff-addr) (ab) insn))))
+                    js)))
 (defmacro defu11-refused (f kind &rest js)
   `(progn ,@(mapcar (lambda (j) `(defu11 ,(intern (format nil "~A-~2,'0O-~2,'0O" kind f j) :isa.u1100) ,f ,j
                                    (refuse ,kind)))
                     js)))
-(defu11-refused #o75 :io 0 1 2 3 4 5 6 7 #o10 #o11 #o12 #o13 #o14 #o15 #o16 #o17)
+(defu11-io 0 1 2 3 4 5 6 7 #o10 #o11 #o12 #o13 #o14 #o15 #o16 #o17)
 (defu11-refused #o76 :float 0 1 2 3 4 5 6 7 #o10 #o11 #o12 #o13 #o14 #o15 #o16 #o17)

@@ -16,6 +16,7 @@
 
 (defun m6800-take-vector (cpu vec cyc)
   (declare (type m6800 cpu) (type u16 vec) (type u32 cyc))
+  (setf (m6800-slp cpu) 0)
   (if (= (m6800-wai cpu) 1)
       (setf (m6800-wai cpu) 0)
       (m6800-push-frame cpu))
@@ -25,7 +26,7 @@
   nil)
 
 (defun m6800-check-irqs (cpu)
-  "service pending NMI / IRQ / 6801-6803 internal interrupts; returns 1 if serviced or WAI"
+  "service pending NMI / IRQ / 6801-6803 internal interrupts; returns 1 if serviced or halted (WAI/SLP)"
   (declare (type m6800 cpu))
   (let* ((nmi-now (m6800-nmi cpu))
          (nmi-edge (if (and (/= nmi-now 0) (= (m6800-nmilast cpu) 0)) 1 0))
@@ -51,7 +52,7 @@
       ((and (= i-open 1) (/= (m6800-sci cpu) 0))
        (m6800-take-vector cpu +vec-sci+ 12)
        1)
-      ((= (m6800-wai cpu) 1)
+      ((or (= (m6800-wai cpu) 1) (= (m6800-slp cpu) 1))
        (m6800-add-cycles cpu 2)
        1)
       (t 0))))
@@ -168,7 +169,19 @@
 (definsn m6800 tba "0001 0111" (:asm "tba")
   (setf (m6800-a cpu) (m6800-nzv0-8 cpu (m6800-b cpu)))
   (m6800-add-cycles cpu 2) nil)
+(definsn m6800 xgdx "0001 1000" (:asm "xgdx")
+  (:doc "HD6303 XGDX: exchange 16-bit accumulators D (A:B) and index register X")
+  (let ((d (m6800-d cpu)) (x (m6800-x cpu)))
+    (declare (type u16 d x))
+    (setf (m6800-x cpu) d)
+    (m6800-set-d cpu x)
+    (m6800-add-cycles cpu 2))
+  nil)
 (definsn m6800 daa "0001 1001" (:asm "daa") (m6800-daa cpu) (m6800-add-cycles cpu 2) nil)
+(definsn m6800 slp "0001 1010" (:asm "slp")
+  (:doc "HD6303 SLP: enter sleep mode awaiting enabled interrupt or NMI (does not push frame)")
+  (setf (m6800-slp cpu) 1)
+  (m6800-add-cycles cpu 4) nil)
 (definsn m6800 aba "0001 1011" (:asm "aba")
   (setf (m6800-a cpu) (m6800-add8 cpu (m6800-a cpu) (m6800-b cpu) 0))
   (m6800-add-cycles cpu 2) nil)
@@ -420,8 +433,13 @@
   nil)
 
 (defsemantics m6800 m6800-illegal ((insn (unsigned-byte 8)))
-  (setf (m6800-exc cpu) +exc-refused+
-        (m6800-refused cpu) insn)
+  (if (/= (m6800-sys-mode cpu) 0)
+      (progn
+        ;; HD6303 TRAP: step PC back to faulting opcode, push frame, vector via #xFFEE
+        (setf (m6800-pc cpu) (wrap 16 (- (m6800-pc cpu) 1)))
+        (m6800-take-vector cpu +vec-trap+ 12))
+      (setf (m6800-exc cpu) +exc-refused+
+            (m6800-refused cpu) insn))
   nil)
 
 (define-decoder m6800-decode m6800)
@@ -445,6 +463,7 @@
         (m6800-tof cpu) 0
         (m6800-sci cpu) 0
         (m6800-wai cpu) 0
+        (m6800-slp cpu) 0
         (m6800-cycles cpu) 0
         (m6800-exc cpu) 0
         (m6800-refused cpu) 0

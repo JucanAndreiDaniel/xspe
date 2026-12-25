@@ -110,6 +110,9 @@
               (declare (type u16 dst))
               (setf (z80-pc cpu) dst (z80-wz cpu) dst
                     (z80-iff1 cpu) (z80-iff2 cpu))
+              ;; ED 4D (y = 1) is RETI: notify daisy-chained Z80 peripherals
+              (when (= y 1)
+                (z80-reti-hook cpu))
               (z80-add-cycles cpu 14)))
          (6 (setf (z80-im cpu) (case (logand y 3) (2 1) (3 2) (t 0)))
             (z80-add-cycles cpu 8))
@@ -427,17 +430,32 @@
   (setf (z80-halt cpu) 0 (z80-iff1 cpu) 0 (z80-iff2 cpu) 0 (z80-eidelay cpu) 0
         (z80-q cpu) 0)
   (z80-inc-r cpu)
-  (case (z80-im cpu)
-    (2 (z80-push16 cpu (z80-pc cpu))
-       (let ((dst (z80-rd16 (logior (ash (z80-i cpu) 8) (z80-ivec cpu)))))
-         (declare (type u16 dst))
-         (setf (z80-pc cpu) dst (z80-wz cpu) dst))
-       (z80-add-cycles cpu 19))
-    (0 (z80-add-cycles cpu 2)
-       (z80-exec-main cpu (z80-ivec cpu) 0 0))
-    (t (z80-push16 cpu (z80-pc cpu))
-       (setf (z80-pc cpu) #x0038 (z80-wz cpu) #x0038)
-       (z80-add-cycles cpu 13)))
+  (let ((vec (z80-irq-ack-hook cpu)))
+    (declare (type u8 vec))
+    (case (z80-im cpu)
+      (2 (z80-push16 cpu (z80-pc cpu))
+         (let ((dst (z80-rd16 (logior (ash (z80-i cpu) 8) vec))))
+           (declare (type u16 dst))
+           (setf (z80-pc cpu) dst (z80-wz cpu) dst))
+         (z80-add-cycles cpu 19))
+      (0 (z80-add-cycles cpu 2)
+         ;; IM 0: execute bus-supplied opcode (CALL nn / JP nn use im0-lo/im0-hi, RST/single-byte via exec-main)
+         (cond
+           ((= vec #xCD)
+            (let ((dst (logior (z80-im0-lo cpu) (ash (z80-im0-hi cpu) 8))))
+              (declare (type u16 dst))
+              (z80-push16 cpu (z80-pc cpu))
+              (setf (z80-pc cpu) dst (z80-wz cpu) dst)
+              (z80-add-cycles cpu 17)))
+           ((= vec #xC3)
+            (let ((dst (logior (z80-im0-lo cpu) (ash (z80-im0-hi cpu) 8))))
+              (declare (type u16 dst))
+              (setf (z80-pc cpu) dst (z80-wz cpu) dst)
+              (z80-add-cycles cpu 10)))
+           (t (z80-exec-main cpu vec 0 0))))
+      (t (z80-push16 cpu (z80-pc cpu))
+         (setf (z80-pc cpu) #x0038 (z80-wz cpu) #x0038)
+         (z80-add-cycles cpu 13))))
   nil)
 
 (defun z80-step (cpu)
@@ -499,6 +517,19 @@
         (z80-iff1 cpu) 0 (z80-iff2 cpu) 0 (z80-im cpu) 0 (z80-eidelay cpu) 0
         (z80-halt cpu) 0 (z80-irq cpu) 0 (z80-nmi cpu) 0 (z80-nmilast cpu) 0
         (z80-ivec cpu) #xFF (z80-cycles cpu) 0 (z80-exc cpu) 0 (z80-refused cpu) 0)
+  nil)
+
+(defun z80-reset-sys (cpu)
+  "Hardware reset Z80 in system mode (clears daisy-chain PIC, IM0 operands, and 64 KiB I/O array)."
+  (declare (type z80 cpu))
+  (z80-reset cpu)
+  (setf (z80-im0-lo cpu) 0
+        (z80-im0-hi cpu) 0
+        (z80-daisy-pending cpu) 0
+        (z80-daisy-isr cpu) 0
+        (z80-sys-mode cpu) 1)
+  (dotimes (i 8) (setf (aref (z80-daisy-vec cpu) i) #xFF))
+  (dotimes (i 65536) (setf (aref (z80-io-ram cpu) i) #xFF))
   nil)
 
 (defun z80-step-dt (cpu &optional (min-cycles 0))

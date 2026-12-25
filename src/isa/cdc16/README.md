@@ -39,6 +39,15 @@ equal to EIN in its fixed bits is EIN, as the manual's cautions say.
 - Interrupts: the machine calls `<model>-interrupt` with a line; P and
   the OVERFLOW indicator go to 0100 + 4 times the line, the run goes on
   at the word after it, the system is off until EXI.
+- System mode (`mmu.lisp`, `sys.lisp`, `cdc16-sys-mode = 1`, `cdc16-reset-sys`,
+  `<model>-step-sys`, `<model>-run-sys`): adds Cyber 18 page mapping
+  (`APM`/`PM0`/`PM1` over the 64 9-bit page registers), `LUB`/`LLB`
+  unprotected bounds checking, jump-from-unprotected-to-protected fault
+  detection, the 16-level priority interrupt controller (`cdc16-raise-irq` /
+  `cdc16-poll-irq`), 16-station A/Q I/O channel controller, Cyber 18 port
+  and micro-control ops (`SIO`, `SPS`, `DMI`, `EMS`, `ECC`), and the
+  halt/status register (`cdc16-status-word`). When `cdc16-sys-mode` is 0
+  (default), standalone user-mode and `io.lisp` hooks remain unchanged.
 
 ## Arithmetic
 

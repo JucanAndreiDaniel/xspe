@@ -13,8 +13,9 @@ machine runs the left one, then the right one.
 
 | File | What |
 |------|------|
-| `state.lisp` | the state, the stops, memory (one character for each byte), the printer hook |
+| `state.lisp` | the state, `rO`, console switches, Uniservo tape state, the stops, memory (one character for each byte), the printer hook |
 | `word.lisp` | the character code, the decimal adder, the numbers of multiply and divide |
+| `sys.lisp` | Supervisory Control console switches, keyboard/printer buffers, 10 Uniservo tape channels (`1n`..`8n`), parity/breakpoint/continue support |
 | `sem.lisp` | the instructions: one `definsn` for each first character |
 | `exec.lisp` | the decoder, the cycle of a pair, the overflow cycle, the run |
 | `enc.lisp` | the host role: the run-time encoders, the times, the refused tiles |
@@ -27,7 +28,14 @@ and each rule cites its page. There are 43 instructions in [U1-M54]'s count. One
 each first character. Where the second digit selects the operation (`00m` and `0nm`, `10m` and
 `1nm`, `30m` and `3nm`, `40m` and `4nm`, `50m` and `5nm`), the body reads it.
 
-## Refused
+## System mode: Supervisory Control & Uniservos (`sys.lisp`)
+
+`univac1-reset-sys` activates full Supervisory Control and Uniservo tape channel mode (`sys-mode = 1`, keeping legacy `sys-mode = 0` runs unchanged):
+
+- **Supervisory Control console (`u1-set-console`, `univac1-continue`)**: breakpoint switches `0..9` (`Qnm`, `Tnm`) and comma breakpoint `,m` (`:breakpoint`), conditional transfer force/inhibit overrides (`Q`, `T`), Overflow Stop switch (`sw-ovf-stop`), 7-bit odd parity check-stop (`u1-check-word-parity`, `:check`), One-Operation single-step switch (`:one-op`), 16-word typewriter keyboard queue (`10m`, `u1-kbd-feed`), and printer capture ring (`50m`).
+- **10 Uniservo tape channels (`1n`..`8n`)**: units `'1'..'9'` (indices 0..8) and `'-'` (unit 10, index 9), 60-word `rI`/`rO` buffers, 64 blocks × 720 chars per unit (`*u1-tape-store*` + `notinline` `u1-tape-get-char`/`u1-tape-put-char`), forward (`1n`, `3nm`) and reversed backward (`2n`, `4nm`) reads, high (`5nm`) and low (`7nm`) density writes, rewind (`6n`), rewind with interlock (`8n`, `u1-tape-clear-interlock`), and mount/BOT/EOT/interlock checks (`:tape-error`).
+
+## Refused (legacy `sys-mode = 0`)
 
 - The Uniservo tape instructions (`1n` to `8n` with n not 0, and `3nm`, `4nm`): the stop `:tape`. No
   tape unit is described.

@@ -8,8 +8,8 @@ xspe_isa_models(u1219 ${CMAKE_CURRENT_LIST_DIR} u1219)
 function(xspe_u1219_files var models)
     set(d ${CMAKE_CURRENT_FUNCTION_LIST_DIR})
     xspe_isa_model_files(model_files u1219 ${d} "${models}")
-    set(${var} ${XSPE_CORE_ISAFRAME} ${d}/package.lisp ${d}/model.lisp ${model_files} ${d}/state.lisp ${d}/ops.lisp ${d}/io.lisp
-        ${d}/sem.lisp ${d}/exec.lisp ${d}/asm.lisp ${d}/enc.lisp ${d}/cost.lisp PARENT_SCOPE)
+    set(${var} ${XSPE_CORE_ISAFRAME} ${d}/package.lisp ${d}/model.lisp ${model_files} ${d}/state.lisp ${d}/ops.lisp
+        ${d}/sys.lisp ${d}/io.lisp ${d}/sem.lisp ${d}/exec.lisp ${d}/asm.lisp ${d}/enc.lisp ${d}/cost.lisp PARENT_SCOPE)
 endfunction()
 xspe_u1219_files(xspe_u1219_l "${XSPE_U1219_MODELS}")
 list(APPEND XSPE_LISP ${xspe_u1219_l})

@@ -24,12 +24,27 @@
   (irq 0 :type (unsigned-byte 8))
   (nmi 0 :type (unsigned-byte 8))
   (nmilast 0 :type (unsigned-byte 8))
-  ;; MC6801/MC6803 internal interrupt lines (ICF, OCF, TOF, SCI)
+  ;; MC6801/MC6803/HD6303 internal interrupt lines (ICF, OCF, TOF, SCI)
   (icf 0 :type (unsigned-byte 8))
   (ocf 0 :type (unsigned-byte 8))
   (tof 0 :type (unsigned-byte 8))
   (sci 0 :type (unsigned-byte 8))
   (wai 0 :type (unsigned-byte 8))
+  (slp 0 :type (unsigned-byte 8))       ; HD6303 SLP low-power sleep state (no frame pushed)
+  ;; System mode (0 = MC6800/6801/6803 default, 1 = HD6303 TRAP #xFFEE & internal timer/SCI)
+  (sys-mode 0 :type (unsigned-byte 8))
+  ;; MC6801/MC6803/HD6303 internal I/O registers (#x0000..#x001F)
+  (tcsr 0 :type (unsigned-byte 8))      ; #x08 Timer Control/Status (ICF/OCF/TOF/EICI/EOCI/ETOI/IEDG/OLVL)
+  (frc 0 :type (unsigned-byte 16))      ; #x09..#x0A Free-Running Counter
+  (ocr #xFFFF :type (unsigned-byte 16)) ; #x0B..#x0C Output Compare Register
+  (icr 0 :type (unsigned-byte 16))      ; #x0D..#x0E Input Capture Register
+  (rmcr 0 :type (unsigned-byte 8))      ; #x10 SCI Rate & Mode Control Register
+  (trcsr #x20 :type (unsigned-byte 8))  ; #x11 SCI Transmit/Receive Control & Status (TDRE=1)
+  (rdr 0 :type (unsigned-byte 8))       ; #x12 SCI Receive Data Register
+  (tdr 0 :type (unsigned-byte 8))       ; #x13 SCI Transmit Data Register
+  (ramcr #xC0 :type (unsigned-byte 8))  ; #x14 RAM Control Register (STBY/RAME)
+  (io-regs (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (32)))
   (cycles 0 :type (unsigned-byte 64))
   (exc 0 :type (unsigned-byte 8))
   (refused 0 :type (unsigned-byte 8)))
@@ -42,6 +57,27 @@
 (defconstant +cc-h+     #x20)
 (defconstant +cc-fixed+ #xC0)
 
+;; MC6801/MC6803/HD6303 Timer Control & Status Register (TCSR, #x0008) bits
+(defconstant +tcsr-olvl+ #x01)
+(defconstant +tcsr-iedg+ #x02)
+(defconstant +tcsr-etoi+ #x04) ; Enable Timer Overflow Interrupt
+(defconstant +tcsr-eoci+ #x08) ; Enable Output Compare Interrupt
+(defconstant +tcsr-eici+ #x10) ; Enable Input Capture Interrupt
+(defconstant +tcsr-tof+  #x20) ; Timer Overflow Flag
+(defconstant +tcsr-ocf+  #x40) ; Output Compare Flag
+(defconstant +tcsr-icf+  #x80) ; Input Capture Flag
+
+;; MC6801/MC6803/HD6303 SCI TRCSR (#x0011) bits
+(defconstant +trcsr-wu+   #x01)
+(defconstant +trcsr-te+   #x02)
+(defconstant +trcsr-tie+  #x04)
+(defconstant +trcsr-re+   #x08)
+(defconstant +trcsr-rie+  #x10)
+(defconstant +trcsr-tdre+ #x20)
+(defconstant +trcsr-orfe+ #x40)
+(defconstant +trcsr-rdrf+ #x80)
+
+(defconstant +vec-trap+  #xFFEE) ; HD6303 illegal opcode / address error trap
 (defconstant +vec-sci+   #xFFF0)
 (defconstant +vec-tof+   #xFFF2)
 (defconstant +vec-ocf+   #xFFF4)

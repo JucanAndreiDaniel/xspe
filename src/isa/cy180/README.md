@@ -42,8 +42,10 @@ Big-endian, halfword-aligned mixed 16-bit (2-byte, opcodes `0x00`–`0x7F`, `OP:
 | `model/cy180.lisp` | `cy180` processor model declaration |
 | `state.lisp` | `defisa`, `cy180` struct, `defregs`, `defcontrol`, `defexceptions`, `defmem`, PVA helpers |
 | `bus.lisp` | `notinline` PVA virtual-memory hooks enabled when `XSPE_CY180_BUS=ON` |
+| `mmu.lisp` | Ring 1..15 protection, 16-bit Key/Lock access, Segment Descriptor & Page Table walker, 64-entry TLB |
+| `sys.lisp` | Job/Monitor 40-word Process State Exchange (`cy180-exchange`), trap/interrupt vectors, interval clock |
 | `ops.lisp` | All 16-bit and 32-bit `definsn` encodings and semantics |
-| `exec.lisp` | `define-decoder`, `define-executor`, `cy180-fetch`, `cy180-reset`, `cy180-step`, `cy180-run` |
+| `exec.lisp` | `define-decoder`, `define-executor`, `cy180-fetch`, `cy180-reset`, `cy180-step`, `cy180-step-sys`, `cy180-run`, `cy180-run-sys` |
 | `enc.lisp` | Run-time per-instruction encoders (`cy180-enc/*`) and big-endian halfword emitter |
 | `asm.lisp` | Compile-time two-pass assembler (`cy180-assemble`) |
 | `cost.lisp` | Generic CPU cost model pricing |

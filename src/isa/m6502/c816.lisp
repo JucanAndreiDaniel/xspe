@@ -937,14 +937,16 @@
 
 ;;; ---- BRK, COP and interrupts ----------------------------------------------------------
 
-(defconstant +c816-vec-cop-n+ #xFFE4)
-(defconstant +c816-vec-brk-n+ #xFFE6)
-(defconstant +c816-vec-nmi-n+ #xFFEA)
-(defconstant +c816-vec-irq-n+ #xFFEE)
-(defconstant +c816-vec-cop-e+ #xFFF4)
-(defconstant +c816-vec-nmi-e+ #xFFFA)
-(defconstant +c816-vec-rst-e+ #xFFFC)
-(defconstant +c816-vec-irq-e+ #xFFFE)
+(defconstant +c816-vec-cop-n+   #xFFE4)
+(defconstant +c816-vec-brk-n+   #xFFE6)
+(defconstant +c816-vec-abort-n+ #xFFE8)
+(defconstant +c816-vec-nmi-n+   #xFFEA)
+(defconstant +c816-vec-irq-n+   #xFFEE)
+(defconstant +c816-vec-cop-e+   #xFFF4)
+(defconstant +c816-vec-abort-e+ #xFFF8)
+(defconstant +c816-vec-nmi-e+   #xFFFA)
+(defconstant +c816-vec-rst-e+   #xFFFC)
+(defconstant +c816-vec-irq-e+   #xFFFE)
 
 (defmacro c816-soft-int (vec-n vec-e)
   `(let ((ret (wrap 16 (+ (insn-pc) 2))))

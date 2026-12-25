@@ -47,7 +47,40 @@
   (ovf 0 :type (unsigned-byte 8))                         ; 1: an overflow in this pair
   (ovfetch 0 :type (unsigned-byte 8))                     ; 1: the next fetch reads 000, CC kept
   (exc 0 :type (unsigned-byte 8))
-  (bad 0 :type (unsigned-byte 64)))                       ; the instruction of a stop or an error
+  (bad 0 :type (unsigned-byte 64))                        ; the instruction of a stop or an error
+  ;; ---- System mode: Supervisory Control Console & 10 Uniservo Tape Channels ----
+  (sys-mode 0 :type (unsigned-byte 8))                    ; 0 = legacy mode, 1 = full Supervisory Control & Uniservos
+  (ro (make-array 720 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (720)))          ; rO: 60-word Uniservo output buffer ([U1-M54] PDF p9)
+  ;; Operator console switches ([U1-M54] PDF p14-18, p63)
+  (bp-mask 0 :type (unsigned-byte 16))                    ; bits 0..9: breakpoint switches 0..9 (for Qnm, Tnm)
+  (bp-comma 0 :type (unsigned-byte 8))                    ; 1 = comma (,) breakpoint switch ON
+  (sw-q-mode 0 :type (unsigned-byte 8))                   ; Q transfer override: 0=normal, 1=force, 2=inhibit
+  (sw-t-mode 0 :type (unsigned-byte 8))                   ; T transfer override: 0=normal, 1=force, 2=inhibit
+  (sw-ovf-stop 0 :type (unsigned-byte 8))                 ; 1 = stop on any arithmetic overflow
+  (sw-check-stop 0 :type (unsigned-byte 8))               ; 1 = enable parity/check stop
+  (sw-one-op 0 :type (unsigned-byte 8))                   ; 1 = One-Operation single-step switch
+  ;; Supervisory Control Typewriter Keyboard (10m) & Printer capture (50m)
+  (kbd-buf (make-array 192 :element-type '(unsigned-byte 8) :initial-element 3)
+   :type (simple-array (unsigned-byte 8) (192)))          ; 16-word (16 x 12 char) keyboard queue
+  (kbd-hd 0 :type (unsigned-byte 32))
+  (kbd-tl 0 :type (unsigned-byte 32))
+  (prt-buf (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (256)))          ; Supervisory Control printer capture ring
+  (prt-len 0 :type (unsigned-byte 32))
+  ;; 10 Uniservo Tape Units (units 0..8 = '1'..'9', unit 9 = '-' / unit 10)
+  (tape-mounted (make-array 10 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (10)))
+  (tape-interlock (make-array 10 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (10)))
+  (tape-pos (make-array 10 :element-type '(unsigned-byte 16) :initial-element 0)
+   :type (simple-array (unsigned-byte 16) (10)))
+  (tape-len (make-array 10 :element-type '(unsigned-byte 16) :initial-element 0)
+   :type (simple-array (unsigned-byte 16) (10)))
+  (tape-density (make-array 10 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (10)))           ; 0=high (5n), 1=low (7n)
+  (tape-dir (make-array 10 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (10))))          ; 0=forward, 1=backward
 
 ;;; pending exceptions (univac-exc): each a stop of the machine
 (defconstant +exc-none+ 0)
@@ -57,14 +90,19 @@
 (defconstant +exc-alpha+ 4)            ; the adder-alphabetic error stop
 (defconstant +exc-tank+ 5)             ; the tank selector error: an address digit that is no digit
 (defconstant +exc-shift+ 6)            ; a shift whose count is not 1 to 9
-(defconstant +exc-tape+ 7)             ; refused: a Uniservo instruction (no tape is described)
-(defconstant +exc-console+ 8)          ; refused: 10m, the type-in (no keyboard is described)
+(defconstant +exc-tape+ 7)             ; refused in legacy mode: a Uniservo instruction
+(defconstant +exc-console+ 8)          ; refused/waiting: 10m type-in (no keyboard or queue empty)
+(defconstant +exc-breakpoint+ 9)       ; Supervisory Control breakpoint stop (Qnm, Tnm, ,m)
+(defconstant +exc-tape-error+ 10)      ; Uniservo error (unmounted, interlocked, BOT/EOT, bad unit)
+(defconstant +exc-check+ 11)           ; Check-bit / parity error stop
+(defconstant +exc-one-op+ 12)          ; One-Operation console switch stop
 
 (defexceptions univac :place (univac-exc cpu)
   :record ((:address (univac-bad cpu) 64))
   :kinds ((:illegal +exc-illegal+) (:stop +exc-stop+) (:overflow-stop +exc-overflow-stop+)
           (:alpha +exc-alpha+) (:tank +exc-tank+) (:shift +exc-shift+) (:tape +exc-tape+)
-          (:console +exc-console+)))
+          (:console +exc-console+) (:breakpoint +exc-breakpoint+) (:tape-error +exc-tape-error+)
+          (:check +exc-check+) (:one-op +exc-one-op+)))
 (defregs univac
   (ra :count 12 :width 6 :storage 8 :slot univac-ra :role :gpr :doc "rA, the accumulator")
   (rx :count 12 :width 6 :storage 8 :slot univac-rx :doc "rX")

@@ -20,7 +20,45 @@
   (ptb 0 :type (unsigned-byte 64))
   (faddr 0 :type (unsigned-byte 64))
   (exc 0 :type (unsigned-byte 8))
-  (exc-code 0 :type (unsigned-byte 16)))
+  (exc-code 0 :type (unsigned-byte 16))
+  ;; system-mode state (mmu.lisp, sys.lisp): 0 preserves standalone user-mode tests
+  (sys-mode 0 :type (unsigned-byte 8))
+  (mmu-en 0 :type (unsigned-byte 8))         ; 1 = associative page table translation in Job mode
+  (ptl 0 :type (unsigned-byte 32))           ; Space Table / Page Table entry count
+  (page-shift 12 :type (unsigned-byte 8))    ; Small page size shift (12 = 4 KiB default)
+  (space-lo 0 :type (unsigned-byte 64))      ; Job virtual address lower bound (bytes)
+  (space-hi 0 :type (unsigned-byte 64))      ; Job virtual address upper bound (bytes, 0=unbounded)
+  (vec-max-len 65535 :type (unsigned-byte 32)) ; Max vector length for bounds checks
+  (asid 0 :type (unsigned-byte 16))          ; Current Job Space / Key identifier
+  (mon-pkg 0 :type (unsigned-byte 64))       ; Monitor Invisible Exchange Package phys byte addr
+  (job-pkg 0 :type (unsigned-byte 64))       ; Job Invisible Exchange Package phys byte addr
+  (trap-base 0 :type (unsigned-byte 64))     ; Fallback Trap/Interrupt vector table base bit-addr
+  (int-en 0 :type (unsigned-byte 8))         ; Master interrupt enable
+  (int-mask 0 :type (unsigned-byte 64))      ; 64-bit Data Flag / channel interrupt mask
+  (int-pend 0 :type (unsigned-byte 64))      ; 64-bit pending external / channel / timer IRQs
+  (clock 0 :type (unsigned-byte 64))         ; 64-bit Real-Time / Interval Clock
+  (timer-cmp 0 :type (unsigned-byte 64))     ; Interval timer compare value
+  ;; 16-entry Hardware Associative Page Table (APT / Space Table Registers, [C205HR] ch. 2)
+  (apt-va (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (16)))
+  (apt-pa (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (16)))
+  (apt-rr 0 :type (unsigned-byte 8))         ; Round-robin APT replacement index (0..15)
+  ;; 16 I/O Station Channels ([C205HR] ch. 5)
+  (ch-active (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (16)))
+  (ch-dir (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (16)))
+  (ch-addr (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (16)))
+  (ch-rem (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (16)))
+  (ch-status (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (16)))
+  (ch-data (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (16)))
+  (ch-ready (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (16))))
 
 ;; Exception codes
 (defconstant +exc-none+       0)
@@ -31,6 +69,18 @@
 (defconstant +exc-prot-fault+ 5)
 (defconstant +exc-div-zero+   6)
 (defconstant +exc-vec-bound+  7)
+(defconstant +exc-priv+       8)
+(defconstant +exc-irq+        9)
+
+;; System constants
+(defconstant +cy200-apt-size+ 16)
+(defconstant +cy200-max-chans+ 16)
+(defconstant +cy200-acc-read+ 0)
+(defconstant +cy200-acc-write+ 1)
+(defconstant +cy200-acc-exec+ 2)
+(defconstant +cy200-ch-idle+ 0)
+(defconstant +cy200-ch-in+ 1)
+(defconstant +cy200-ch-out+ 2)
 
 ;; Vector modifier byte (g) flags
 (defconstant +vg-half+      #x01) ; 1 = 32-bit halfword elements, 0 = 64-bit fullword elements
@@ -46,7 +96,9 @@
           (:page-fault +exc-page-fault+)
           (:prot-fault +exc-prot-fault+)
           (:div-zero +exc-div-zero+)
-          (:vec-bound +exc-vec-bound+)))
+          (:vec-bound +exc-vec-bound+)
+          (:priv +exc-priv+)
+          (:irq +exc-irq+)))
 
 (defregs cy200
   (r :count 256 :width 64 :zero 0 :role :gpr :slot cy200-r))
@@ -104,61 +156,3 @@
   (if *cy200-vmem-bus*
       `(cy200-vmem-write64 cpu ,byte-addr ,val)
       `(with-isa (cy200) (set-mem 64 (wrap 32 ,byte-addr) ,val))))
-
-(defun cy200-read-byte (cpu bit-addr)
-  "Read 8-bit byte at bit address BIT-ADDR (byte index = bit-addr >> 3)."
-  (declare (type cy200 cpu) (type (unsigned-byte 64) bit-addr) (ignorable cpu))
-  (cy200-load-b8 (ash (wrap 48 bit-addr) -3)))
-
-(defun cy200-write-byte (cpu bit-addr val)
-  "Write 8-bit byte VAL at bit address BIT-ADDR."
-  (declare (type cy200 cpu) (type (unsigned-byte 64) bit-addr) (type (unsigned-byte 8) val) (ignorable cpu))
-  (cy200-store-b8 (ash (wrap 48 bit-addr) -3) val)
-  nil)
-
-(defun cy200-read-32 (cpu bit-addr)
-  "Read 32-bit big-endian halfword at 32-bit-aligned BIT-ADDR."
-  (declare (type cy200 cpu) (type (unsigned-byte 64) bit-addr) (ignorable cpu))
-  (cy200-load-b32 (logand (ash (wrap 48 bit-addr) -3) #xFFFFFFFFFFFC)))
-
-(defun cy200-write-32 (cpu bit-addr val)
-  "Write 32-bit big-endian halfword VAL at 32-bit-aligned BIT-ADDR."
-  (declare (type cy200 cpu) (type (unsigned-byte 64) bit-addr) (type (unsigned-byte 32) val) (ignorable cpu))
-  (cy200-store-b32 (logand (ash (wrap 48 bit-addr) -3) #xFFFFFFFFFFFC) val)
-  nil)
-
-(defun cy200-read-64 (cpu bit-addr)
-  "Read 64-bit big-endian full word at 64-bit-aligned BIT-ADDR."
-  (declare (type cy200 cpu) (type (unsigned-byte 64) bit-addr) (ignorable cpu))
-  (cy200-load-b64 (logand (ash (wrap 48 bit-addr) -3) #xFFFFFFFFFFF8)))
-
-(defun cy200-write-64 (cpu bit-addr val)
-  "Write 64-bit big-endian full word VAL at 64-bit-aligned BIT-ADDR."
-  (declare (type cy200 cpu) (type (unsigned-byte 64) bit-addr) (type (unsigned-byte 64) val) (ignorable cpu))
-  (cy200-store-b64 (logand (ash (wrap 48 bit-addr) -3) #xFFFFFFFFFFF8) val)
-  nil)
-
-(defun cy200-read-bit (cpu bit-addr)
-  "Read single bit (0 or 1) at big-endian bit address BIT-ADDR (bit 0 = MSB of byte 0)."
-  (declare (type cy200 cpu) (type (unsigned-byte 64) bit-addr))
-  (let* ((ba (ash (wrap 48 bit-addr) -3))
-         (bi (- 7 (logand bit-addr 7)))
-         (b (cy200-load-b8 ba)))
-    (declare (type (unsigned-byte 64) ba) (type (unsigned-byte 8) bi b))
-    (if (= (cy200-exc cpu) 0) (bit-at b bi) 0)))
-
-(defun cy200-write-bit (cpu bit-addr bitval)
-  "Write single bit (BITVAL & 1) at big-endian bit address BIT-ADDR (bit 0 = MSB of byte 0)."
-  (declare (type cy200 cpu) (type (unsigned-byte 64) bit-addr) (type (unsigned-byte 8) bitval))
-  (let* ((ba (ash (wrap 48 bit-addr) -3))
-         (bi (- 7 (logand bit-addr 7)))
-         (b (cy200-load-b8 ba)))
-    (declare (type (unsigned-byte 64) ba) (type (unsigned-byte 8) bi b))
-    (when (= (cy200-exc cpu) 0)
-      (let* ((mask (ash 1 bi))
-             (nb (if (/= (logand bitval 1) 0)
-                     (logior b mask)
-                     (logand b (logxor #xFF mask)))))
-        (declare (type (unsigned-byte 8) mask nb))
-        (cy200-store-b8 ba nb))))
-  nil)

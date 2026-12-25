@@ -127,10 +127,14 @@
          ((= ,v +io-internal+) (jump (oc-add 16 (insn-pc) (sx16 d))))
          (t nil)))
 (defc16 inp
-  (let ((v (cdc16-io-in cpu (qr))))
+  (let ((v (if (/= (cdc16-sys-mode cpu) 0)
+               (cdc16-sys-io-in cpu (qr))
+               (cdc16-io-in cpu (qr)))))
     (if (> v #xFFFF) (io-exit v) (set-ar v))))
 (defc16 out
-  (let ((v (cdc16-io-out cpu (qr) (ar))))
+  (let ((v (if (/= (cdc16-sys-mode cpu) 0)
+               (cdc16-sys-io-out cpu (qr) (ar))
+               (cdc16-io-out cpu (qr) (ar)))))
     (io-exit v)))
 
 (defc16 ina (add-to (ar) set-ar (sx16 d)))

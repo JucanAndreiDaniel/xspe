@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# src/isa/tms9900: Texas Instruments TMS9900
+# src/isa/tms9900: Texas Instruments TMS9900 / TMS9995 / TMS99000
 
-The Texas Instruments TMS9900 16-bit big-endian memory-to-memory workspace-register microprocessor (`package :isa.tms9900`).
+The Texas Instruments TMS9900 / TMS9995 / TMS99000 16-bit big-endian memory-to-memory workspace-register microprocessor family (`package :isa.tms9900`), with TIM99610 (SN74LS610) memory mapper and Macrostore support.
 
 ## Layout
 
@@ -9,9 +9,11 @@ The Texas Instruments TMS9900 16-bit big-endian memory-to-memory workspace-regis
 |---|---|
 | `files.cmake` | Area file list (`XSPE_TMS9900`) |
 | `package.lisp` | `:isa.tms9900` package and exports |
-| `state.lisp` | `tms9900` struct (`WP`, `PC`, `ST`, `IDLE`, priority IRQ state), `defisa`, `defregs`, `defcontrol`, `defmem` |
-| `bus.lisp` | 8/16-bit big-endian memory and 4096-bit CRU serial I/O callbacks (`tms9900-read8`/`write8`/`read16`/`write16`, `tms9900-cru-read`/`write`) |
-| `exec.lisp` | Complete Formats I–IX decoder/executor: all four general addressing modes (`Rn`, `*Rn`, `@sym`/`@idx(Rn)`, `*Rn+`), dual-operand byte/word ops, shifts (`SRA`/`SRL`/`SLA`/`SRC`), `MPY`/`DIV`, `BL`/`BLWP`/`RTWP`/`XOP`/`X`, conditional jumps, `SBO`/`SBZ`/`TB`/`LDCR`/`STCR` CRU I/O, priority context-switch IRQs, `tms9900-reset`, `tms9900-irq`, `tms9900-step`, `tms9900-run` |
+| `state.lisp` | `tms9900` struct (`WP`, `PC`, `ST` with TMS9995/99000 `P`/`M`/`W`/`OVIE` bits, `IDLE`, 16-level IRQ mask, Decrementer, Macrostore, TIM99610 2x16 map registers), `defisa`, `defregs`, `defcontrol`, `defmem` |
+| `bus.lisp` | 8/16-bit big-endian memory, 24-bit physical memory (`tms9900-phys-*`), 64 KiB Macrostore (`*tms9900-macrostore*`), and 4096-bit CRU serial I/O callbacks |
+| `mmu.lisp` | TIM99610 (SN74LS610) 2-file × 16-page 4 KiB memory mapper (16-bit VA -> 24-bit PA with write-protect/valid checks and `LDS`/`LDD` cross-map-file override), TMS99000 User/Supervisor privilege enforcement (`ST.P`, CRU privilege) |
+| `exec.lisp` | Complete Formats I–IX decoder/executor plus TMS9995/99000 `LST`/`LWP`/`BIND`/`DIVS`/`MPYS`/`LDS`/`LDD`, workspace-in-RAM addressing, `BLWP`/`RTWP`/`XOP`/`X`, CRU `SBO`/`SBZ`/`TB`/`LDCR`/`STCR`, legacy `tms9900-step`/`tms9900-run` |
+| `sys.lisp` | Full 16-level priority interrupt controller (Levels 0..15), TMS9995 Decrementer (Level 3), Level 2 MID/Privilege/Overflow/Mapper traps, TMS99000 Macrostore entry/exit (`#x0800`), `tms9900-reset-sys`, `tms9900-step-sys`, `tms9900-run-sys` |
 | `asm.lisp` | Compile-time `tms9900-assemble` helper |
 
 ## Tests

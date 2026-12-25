@@ -7,8 +7,8 @@ xspe_isa_models(u1100 ${CMAKE_CURRENT_LIST_DIR} u1108 u1107)
 function(xspe_u1100_files var models)
     set(d ${CMAKE_CURRENT_FUNCTION_LIST_DIR})
     xspe_isa_model_files(model_files u1100 ${d} "${models}")
-    set(${var} ${XSPE_CORE_ISAFRAME} ${d}/package.lisp ${d}/model.lisp ${model_files} ${d}/state.lisp ${d}/ops.lisp ${d}/sem.lisp
-        ${d}/exec.lisp ${d}/enc.lisp PARENT_SCOPE)
+    set(${var} ${XSPE_CORE_ISAFRAME} ${d}/package.lisp ${d}/model.lisp ${model_files} ${d}/state.lisp ${d}/mmu.lisp
+        ${d}/ops.lisp ${d}/sys.lisp ${d}/sem.lisp ${d}/exec.lisp ${d}/enc.lisp PARENT_SCOPE)
 endfunction()
 xspe_u1100_files(xspe_u1100_l "${XSPE_U1100_MODELS}")
 list(APPEND XSPE_LISP ${xspe_u1100_l})

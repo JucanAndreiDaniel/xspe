@@ -43,14 +43,30 @@
           (ez80-halt cpu) 0
           (ez80-slp cpu) 0
           (ez80-eidelay cpu) 0
+          (ez80-irq cpu) 0
+          (ez80-nmi cpu) 0
+          (ez80-nmilast cpu) 0
+          (ez80-ivec cpu) #xFF
           (ez80-exc cpu) 0))
   nil)
 
+(defun ez80-reset-sys (cpu pc)
+  "Reset eZ80 in full system mode (clears I/O space and sets sys-mode=1)."
+  (declare (type ez80 cpu) (type (unsigned-byte 32) pc))
+  (ez80-reset cpu pc)
+  (dotimes (i 65536) (setf (aref (ez80-io cpu) i) 0))
+  (setf (ez80-sys-mode cpu) 1)
+  nil)
+
 (defun ez80-step (cpu)
-  "Execute one eZ80 instruction (handling optional .SIS/.LIS/.SIL/.LIL suffix and CB/ED/DD/FD prefix)."
+  "Execute one eZ80 instruction (serving pending NMI/IRQ, optional .SIS/.LIS/.SIL/.LIL suffix and CB/ED/DD/FD prefix)."
   (declare (type ez80 cpu))
   (with-isa (ez80)
-    (when (or (/= (ez80-halt cpu) 0) (/= (ez80-exc cpu) 0))
+    (when (/= (ez80-exc cpu) 0)
+      (return-from ez80-step nil))
+    (when (/= (ez80-check-irqs cpu) 0)
+      (return-from ez80-step nil))
+    (when (or (/= (ez80-halt cpu) 0) (/= (ez80-slp cpu) 0))
       (return-from ez80-step nil))
     (let ((adl (ez80-adl cpu)))
       (setf (ez80-op-l cpu) adl
@@ -75,4 +91,6 @@
             (2 (setf (ez80-eidelay cpu) 0 (ez80-iff1 cpu) 1 (ez80-iff2 cpu) 1)))))))
   nil)
 
-(define-isa-run-loop ez80-run :state ez80 :step ez80-step :stop-pc (ez80-pc cpu) :until (or (/= (ez80-halt cpu) 0) (/= (ez80-exc cpu) 0)))
+(define-isa-run-loop ez80-run :state ez80 :step ez80-step :stop-pc (ez80-pc cpu) :until (or (/= (ez80-halt cpu) 0) (/= (ez80-slp cpu) 0) (/= (ez80-exc cpu) 0)))
+
+(define-isa-run-loop ez80-run-sys :state ez80 :step ez80-step :stop-pc (ez80-pc cpu) :until (/= (ez80-exc cpu) 0))

@@ -108,7 +108,28 @@
   (tape (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0)
    :type (simple-array (unsigned-byte 8) (4096)))
   (tphd 0 :type (unsigned-byte 32))
-  (tptl 0 :type (unsigned-byte 32)))
+  (tptl 0 :type (unsigned-byte 32))
+  ;; ---- System mode state (UNIVAC 1218 / 1219B / 490 Executive/Worker & protection) ----
+  (sys-mode 0 :type (unsigned-byte 8))     ; 0 = legacy flat 1219 mode, 1 = full system mode
+  (exec-mode 0 :type (unsigned-byte 8))    ; 0 = Executive (privileged), 1 = Worker (restricted)
+  (saved-mode 0 :type (unsigned-byte 8))   ; exec-mode saved across interrupt entry
+  (ret-worker 0 :type (unsigned-byte 8))   ; 1 = next IJPEI returns to Worker mode
+  (ndro-prot 0 :type (unsigned-byte 8))    ; 1 = NDRO bootstrap memory (00500..00537) is write-protected
+  (prot-en 0 :type (unsigned-byte 8))      ; 1 = Worker memory boundary protection active
+  (prot-lo 0 :type (unsigned-byte 32))     ; Worker lower memory limit (word addr)
+  (prot-hi #o177777 :type (unsigned-byte 32)) ; Worker upper memory limit (word addr)
+  (reloc-base 0 :type (unsigned-byte 32))  ; Worker base relocation offset (added modulo 64K)
+  (fault-cause 0 :type (unsigned-byte 8))  ; +fault-none+, +fault-illegal+, +fault-priv+, +fault-prot+, +fault-ndro+
+  (fault-addr 0 :type (unsigned-byte 32))  ; faulting address or PC recorded on protection/privilege fault
+  (worker-pc 0 :type (unsigned-byte 32))   ; saved Worker P on Executive fault/request entry
+  ;; Extended per-channel mode flags (16 channels: bit0=dual36, bit1=ESI, bit2=ESA, bit3=1218-ef-sep)
+  (ch-mode (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (16)))
+  ;; Separate 1218/1219B External Function buffer control word base (when ch-mode bit3=1)
+  (ch-ef-tac (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (16)))
+  (ch-ef-cur (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (16))))
 
 (defconstant +stop-run+ 0)
 (defconstant +stop-key+ 1)               ; a STOP whose key was set, or STOP with k bit 5
@@ -125,6 +146,21 @@
 (defconstant +int-rtcmon+ 4)
 (defconstant +int-rtcovf+ 8)
 (defconstant +int-sync+ 16)
+(defconstant +int-prot+ 32)              ; Executive/Worker memory protection or privilege fault
+
+;; fault-cause values recorded for Executive diagnosis
+(defconstant +fault-none+ 0)
+(defconstant +fault-illegal+ 1)
+(defconstant +fault-priv+ 2)
+(defconstant +fault-prot+ 3)
+(defconstant +fault-ndro+ 4)
+
+;; extended channel mode bits (u1219-ch-mode)
+(defconstant +chm-single+ 0)             ; standard 18-bit single channel
+(defconstant +chm-dual36+ 1)             ; Dual-Channel 36-bit transfer ([PX3943] 1.6d.2)
+(defconstant +chm-esi+    2)             ; Externally Specified Index ([PX3943] 1.6d.3)
+(defconstant +chm-esa+    4)             ; Externally Specified Address ([PX3943] 1.6d.4)
+(defconstant +chm-1218ef+ 8)             ; 1218/1219B separate External Function buffer ([PX5010])
 
 ;; the designators' bits (des)
 (defconstant +des-cmp+ 1)

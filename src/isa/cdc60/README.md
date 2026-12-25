@@ -36,10 +36,18 @@ semantics in src/isel/c60.lisp, and a cost model from the unit times).
   unpack, the infinite and indefinite operands, the exit conditions.
 - The exchange jump (`cdc60-exchange`): the 16-word package. The PP's EXN
   and MXN call it in a machine.
+- System mode (`mmu.lisp`, `sys.lisp`, `cdc60-sys-mode = 1`, `cdc60-reset-sys`,
+  `<model>-step-sys`, `<model>-run-sys`): adds checked CM `RA`/`FL`
+  relocation helpers, built-in ECS/LCM `RAE`/`FLE` block and word
+  transfers (`RL`, `WL`, `RXE`, `WXE`), static-subset 16×60-bit Exchange
+  Package swap (`cdc60-exchange-sys`), `CEJ`/`MEJ` switch enforcement,
+  PP-to-CP exchange request servicing (`EXN`/`MXN`/`MAN`), and automatic
+  Monitor Exchange trap delivery on Job-mode exit conditions (including
+  CDC 7600 `NEA`/`EEA`/`PSD`). When `cdc60-sys-mode` is 0 (default),
+  standalone user-mode and `io.lisp` hooks remain unchanged.
 - Not modelled: the instruction stack (code that changes itself within the
-  stack runs the new words here), the 7600's LCM block copies, exchange
-  exit and I/O multiplexer, the 800 series' expanded addressing and
-  enhanced block copy.
+  stack runs the new words here), the 7600's I/O multiplexer, and the 800
+  series' expanded addressing and enhanced block copy.
 
 ## Cross-check
 

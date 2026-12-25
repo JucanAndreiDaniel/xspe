@@ -12,7 +12,8 @@ The Motorola MC6800 / MC6801 / MC6803 8/16-bit big-endian microprocessor family 
 | `state.lisp` | `m6800` struct (`A`, `B`, `X`, `SP`, `CC`, `PC`, interrupt lines, `WAI`), `defisa`, `defregs`, `defcontrol`, `defmem` |
 | `bus.lisp` | 16-bit big-endian `m6800-bus` (`m6800-bus-read8` / `m6800-bus-write8`, redefined by machines) |
 | `alu.lisp` | Pre-write/post-decrement `SP` stack (`PUSH`/`PULL`/`TSX`/`TXS`), 8/16-bit ALU & shift flags, `DAA`, `MUL`, `ASLD`/`LSRD`, branch conditions |
-| `exec.lisp` | Full MC6800 + MC6801/MC6803 opcode execution (inherent, immediate, direct, unsigned indexed, extended, relative), `SWI`/`WAI`/`RTI`, `NMI`/`IRQ`/`OCF`/`TOF`/`ICF`/`SCI` vectors, `m6800-reset`, `m6800-step`, `m6800-run` |
+| `exec.lisp` | Full MC6800 + MC6801/MC6803/HD6303 opcode execution (`XGDX`, `SLP`, `SWI`/`WAI`/`RTI`), `NMI`/`IRQ`/`ICF`/`OCF`/`TOF`/`SCI`/`TRAP` vectors, `m6800-reset`, `m6800-step`, `m6800-run` |
+| `sys.lisp` | MC6801/MC6803/HD6303 internal I/O register page (`#x0000..#x001F`), 16-bit Free-Running Counter/OCR/ICR timer, SCI, HD6303 `#xFFEE` TRAP, `m6800-reset-sys`, `m6800-step-sys`, `m6800-run-sys` |
 | `asm.lisp` | Compile-time `m6800-assemble` helper |
 
 ## Tests

@@ -62,7 +62,47 @@
   (blkop 0 :type (unsigned-byte 32))
   (exc 0 :type (unsigned-byte 8))
   (refused 0 :type (unsigned-byte 8))
-  (id 0 :type (unsigned-byte 8)))
+  (id 0 :type (unsigned-byte 8))
+  ;; system-mode state (sys.lisp): 0 preserves standalone user-mode/io.lisp hooks
+  (sys-mode 0 :type (unsigned-byte 8))
+  ;; 160-A buffer channel & 4-line interrupt controller ([CDC160ARM] ch. II-III)
+  (buf-active 0 :type (unsigned-byte 8))   ; 0 idle, 1 input, 2 output
+  (buf-func 0 :type (unsigned-byte 16))
+  (buf-data 0 :type (unsigned-byte 16))
+  (buf-ready 0 :type (unsigned-byte 8))    ; 1 when buffer device word ready
+  (ilock 0 :type (unsigned-byte 8))        ; 1 = interrupt lockout active (cleared by CIL)
+  (ipend 0 :type (unsigned-byte 8))        ; pending interrupt lines 0..3 (vectors 0010..0040)
+  (imask #x0F :type (unsigned-byte 8))     ; interrupt enable mask for lines 0..3
+  ;; PP 24-channel R/W/F/A/D state ([C6000HR], [C170HR] 4-72..4-74)
+  (ch-active (make-array 24 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (24)))
+  (ch-full (make-array 24 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (24)))
+  (ch-dir (make-array 24 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (24)))
+  (ch-data (make-array 24 :element-type '(unsigned-byte 16) :initial-element 0)
+   :type (simple-array (unsigned-byte 16) (24)))
+  (ch-func (make-array 24 :element-type '(unsigned-byte 16) :initial-element 0)
+   :type (simple-array (unsigned-byte 16) (24)))
+  (ch-status (make-array 24 :element-type '(unsigned-byte 16) :initial-element 0)
+   :type (simple-array (unsigned-byte 16) (24)))
+  ;; PP-to-CP Exchange Jump trigger & deadstart interface ([C170HR] 4-67, 4-75)
+  (xj-pending 0 :type (unsigned-byte 8))
+  (xj-kind 0 :type (unsigned-byte 8))      ; 0=EXN, 1=MXN, 2=MAN
+  (xj-addr 0 :type (unsigned-byte 32))
+  (cp-pc 0 :type (unsigned-byte 32))
+  (ds-active 0 :type (unsigned-byte 8)))
+
+(defconstant +cdc12-max-chans+ 24)
+(defconstant +buf-idle+ 0)
+(defconstant +buf-in+ 1)
+(defconstant +buf-out+ 2)
+(defconstant +ch-idle+ 0)
+(defconstant +ch-in+ 1)
+(defconstant +ch-out+ 2)
+(defconstant +xj-exn+ 0)
+(defconstant +xj-mxn+ 1)
+(defconstant +xj-man+ 2)
 
 (defconstant +ra+ 0)
 

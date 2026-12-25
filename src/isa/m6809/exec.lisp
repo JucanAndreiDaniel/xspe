@@ -1,83 +1,7 @@
-;;;; exec.lisp - MC6809 opcode decode (core:definsn), page 2/3 prefixes, interrupts, reset, step, run.
+;;;; exec.lisp - MC6809/HD6309 opcode decode (core:definsn), page 2/3 prefixes, reset, step, run.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :isa.m6809)
-
-;;; ---- Interrupts & Stack Frame Helpers -----------------------------------------------------------
-
-(defsemantics m6809 m6809-push-entire ()
-  "set E flag and push entire register state onto hardware stack S"
-  (set-reg cc (logior (reg cc) +cc-e+))
-  (m6809-pushs16 cpu (m6809-pc cpu))
-  (m6809-pushs16 cpu (reg u))
-  (m6809-pushs16 cpu (reg y))
-  (m6809-pushs16 cpu (reg x))
-  (m6809-pushs8  cpu (reg dp))
-  (m6809-pushs8  cpu (reg b))
-  (m6809-pushs8  cpu (reg a))
-  (m6809-pushs8  cpu (reg cc))
-  nil)
-
-(defun m6809-take-nmi (cpu)
-  (declare (type m6809 cpu))
-  (if (= (m6809-cwai cpu) 1)
-      (setf (m6809-cwai cpu) 0)
-      (m6809-push-entire cpu))
-  (setf (m6809-sync cpu) 0
-        (m6809-cc cpu) (logior (m6809-cc cpu) +cc-i+ +cc-f+)
-        (m6809-pc cpu) (m6809-rd16 +vec-nmi+))
-  (m6809-add-cycles cpu 19)
-  nil)
-
-(defun m6809-take-firq (cpu)
-  (declare (type m6809 cpu))
-  (if (= (m6809-cwai cpu) 1)
-      (setf (m6809-cwai cpu) 0)
-      (progn
-        (setf (m6809-cc cpu) (logand (m6809-cc cpu) (logxor #xFF +cc-e+)))
-        (m6809-pushs16 cpu (m6809-pc cpu))
-        (m6809-pushs8  cpu (m6809-cc cpu))))
-  (setf (m6809-sync cpu) 0
-        (m6809-cc cpu) (logior (m6809-cc cpu) +cc-i+ +cc-f+)
-        (m6809-pc cpu) (m6809-rd16 +vec-firq+))
-  (m6809-add-cycles cpu 10)
-  nil)
-
-(defun m6809-take-irq (cpu)
-  (declare (type m6809 cpu))
-  (if (= (m6809-cwai cpu) 1)
-      (setf (m6809-cwai cpu) 0)
-      (m6809-push-entire cpu))
-  (setf (m6809-sync cpu) 0
-        (m6809-cc cpu) (logior (m6809-cc cpu) +cc-i+)
-        (m6809-pc cpu) (m6809-rd16 +vec-irq+))
-  (m6809-add-cycles cpu 19)
-  nil)
-
-(defun m6809-check-irqs (cpu)
-  "service pending NMI/FIRQ/IRQ; returns 1 if an interrupt was taken or CPU stays halted"
-  (declare (type m6809 cpu))
-  (let* ((nmi-now (m6809-nmi cpu))
-         (nmi-edge (if (and (/= nmi-now 0) (= (m6809-nmilast cpu) 0) (= (m6809-nmi-armed cpu) 1)) 1 0))
-         (any-int (if (or (= nmi-edge 1) (/= (m6809-firq cpu) 0) (/= (m6809-irq cpu) 0)) 1 0)))
-    (declare (type u8 nmi-now nmi-edge any-int))
-    (setf (m6809-nmilast cpu) nmi-now)
-    (when (and (= (m6809-sync cpu) 1) (= any-int 1))
-      (setf (m6809-sync cpu) 0))
-    (cond
-      ((= nmi-edge 1)
-       (m6809-take-nmi cpu)
-       1)
-      ((and (/= (m6809-firq cpu) 0) (= (logand (m6809-cc cpu) +cc-f+) 0))
-       (m6809-take-firq cpu)
-       1)
-      ((and (/= (m6809-irq cpu) 0) (= (logand (m6809-cc cpu) +cc-i+) 0))
-       (m6809-take-irq cpu)
-       1)
-      ((or (= (m6809-cwai cpu) 1) (= (m6809-sync cpu) 1))
-       (m6809-add-cycles cpu 2)
-       1)
-      (t 0))))
 
 ;;; ---- Addressing-Mode & Cycle Helpers ------------------------------------------------------------
 
@@ -128,6 +52,22 @@
                (setf (m6809-pc cpu) (wrap 16 (+ (m6809-pc cpu) rel)))
                (m6809-add-cycles cpu 6))
              (m6809-add-cycles cpu 5))))
+      ((= op #x38) ; HD6309 PSHSW
+       (m6809-pushs8 cpu (reg f))
+       (m6809-pushs8 cpu (reg e))
+       (m6809-add-cycles cpu 6))
+      ((= op #x39) ; HD6309 PULSW
+       (set-reg e (m6809-pulls8 cpu))
+       (set-reg f (m6809-pulls8 cpu))
+       (m6809-add-cycles cpu 6))
+      ((= op #x3A) ; HD6309 PSHUW
+       (m6809-pushu8 cpu (reg f))
+       (m6809-pushu8 cpu (reg e))
+       (m6809-add-cycles cpu 6))
+      ((= op #x3B) ; HD6309 PULUW
+       (set-reg e (m6809-pullu8 cpu))
+       (set-reg f (m6809-pullu8 cpu))
+       (m6809-add-cycles cpu 6))
       ((= op #x3F) ; SWI2
        (m6809-push-entire cpu)
        (setf (m6809-pc cpu) (m6809-rd16 +vec-swi2+))
@@ -194,17 +134,54 @@
          (m6809-set-nz16 cpu (reg s))
          (m6809-add-cycles cpu (if (= op #xFF) 7 6))))
       (t
-       (setf (m6809-exc cpu) +exc-refused+ (m6809-refused cpu) op))))
+       (if (/= (m6809-sys-mode cpu) 0)
+           (m6809-take-trap cpu +md-il+)
+           (setf (m6809-exc cpu) +exc-refused+ (m6809-refused cpu) op)))))
   nil)
 
 (defsemantics m6809 m6809-exec-page3 ()
   (let ((op (m6809-fetch8 cpu)))
     (declare (type u8 op))
     (cond
+      ((= op #x3C) ; HD6309 BITMD #imm8 (tests IL/DZ bits 7:6, updates Z, clears tested bits)
+       (let* ((imm (m6809-fetch8 cpu))
+              (mask (logand imm #xC0))
+              (res (logand (m6809-md cpu) mask)))
+         (declare (type u8 imm mask res))
+         (setf (m6809-md cpu) (logandc2 (m6809-md cpu) mask)
+               (m6809-cc cpu) (if (= res 0)
+                                  (logior (m6809-cc cpu) +cc-z+)
+                                  (logandc2 (m6809-cc cpu) +cc-z+)))
+         (m6809-add-cycles cpu 4)))
+      ((= op #x3D) ; HD6309 LDMD #imm8 (sets MD bits 1:0 = FM, NM)
+       (let ((imm (m6809-fetch8 cpu)))
+         (declare (type u8 imm))
+         (setf (m6809-md cpu) (logior (logand (m6809-md cpu) #xFC) (logand imm #x03)))
+         (m6809-add-cycles cpu 5)))
       ((= op #x3F) ; SWI3
        (m6809-push-entire cpu)
        (setf (m6809-pc cpu) (m6809-rd16 +vec-swi3+))
        (m6809-add-cycles cpu 20))
+      ;; HD6309 DIVD (8D/9D/AD/BD)
+      ((or (= op #x8D) (= op #x9D) (= op #xAD) (= op #xBD))
+       (let ((v (case op
+                  (#x8D (m6809-fetch8 cpu))
+                  (#x9D (m6809-rd8 (m6809-ea-direct cpu)))
+                  (#xAD (m6809-rd8 (m6809-ea-indexed cpu)))
+                  (t    (m6809-rd8 (m6809-ea-extended cpu))))))
+         (declare (type u8 v))
+         (m6809-divd cpu v)
+         (m6809-add-cycles cpu 25)))
+      ;; HD6309 DIVQ (8E/9E/AE/BE)
+      ((or (= op #x8E) (= op #x9E) (= op #xAE) (= op #xBE))
+       (let ((v (case op
+                  (#x8E (m6809-fetch16 cpu))
+                  (#x9E (m6809-rd16 (m6809-ea-direct cpu)))
+                  (#xAE (m6809-rd16 (m6809-ea-indexed cpu)))
+                  (t    (m6809-rd16 (m6809-ea-extended cpu))))))
+         (declare (type u16 v))
+         (m6809-divq cpu v)
+         (m6809-add-cycles cpu 34)))
       ;; CMPU (83/93/A3/B3)
       ((or (= op #x83) (= op #x93) (= op #xA3) (= op #xB3))
        (let ((v (case op
@@ -226,7 +203,9 @@
          (m6809-sub16 cpu (reg s) v)
          (m6809-add-cycles cpu (case op (#x8C 5) (#x9C 7) (#xAC 7) (t 8)))))
       (t
-       (setf (m6809-exc cpu) +exc-refused+ (m6809-refused cpu) op))))
+       (if (/= (m6809-sys-mode cpu) 0)
+           (m6809-take-trap cpu +md-il+)
+           (setf (m6809-exc cpu) +exc-refused+ (m6809-refused cpu) op)))))
   nil)
 
 ;;; ---- Declarative core:definsn Table (Page 1: 00h..FFh) ------------------------------------------
@@ -442,14 +421,17 @@
     (setf (m6809-cc cpu) cc)
     (if (logbitp 7 cc)
         (progn
-          (setf (m6809-a cpu)  (m6809-pulls8 cpu)
-                (m6809-b cpu)  (m6809-pulls8 cpu)
-                (m6809-dp cpu) (m6809-pulls8 cpu)
+          (setf (m6809-a cpu) (m6809-pulls8 cpu)
+                (m6809-b cpu) (m6809-pulls8 cpu))
+          (when (/= (logand (m6809-md cpu) +md-nm+) 0)
+            (setf (m6809-e cpu) (m6809-pulls8 cpu)
+                  (m6809-f cpu) (m6809-pulls8 cpu)))
+          (setf (m6809-dp cpu) (m6809-pulls8 cpu)
                 (m6809-x cpu)  (m6809-pulls16 cpu)
                 (m6809-y cpu)  (m6809-pulls16 cpu)
                 (m6809-u cpu)  (m6809-pulls16 cpu)
                 (m6809-pc cpu) (m6809-pulls16 cpu))
-          (m6809-add-cycles cpu 15))
+          (m6809-add-cycles cpu (if (/= (logand (m6809-md cpu) +md-nm+) 0) 17 15)))
         (progn
           (setf (m6809-pc cpu) (m6809-pulls16 cpu))
           (m6809-add-cycles cpu 6))))
@@ -722,8 +704,12 @@
   nil)
 
 (defsemantics m6809 m6809-illegal ((op (unsigned-byte 8)))
-  (setf (m6809-exc cpu) +exc-refused+
-        (m6809-refused cpu) op)
+  (if (/= (m6809-sys-mode cpu) 0)
+      (progn
+        (setf (m6809-pc cpu) (wrap 16 (- (m6809-pc cpu) 1)))
+        (m6809-take-trap cpu +md-il+))
+      (setf (m6809-exc cpu) +exc-refused+
+            (m6809-refused cpu) op))
   nil)
 
 (define-executor m6809-execute m6809 :illegal m6809-illegal)
@@ -732,9 +718,10 @@
 ;;; ---- Reset, Step, Run ---------------------------------------------------------------------------
 
 (defun m6809-reset (cpu)
-  "reset MC6809 state and load PC from big-endian RESET vector at FFFEh-FFFFh"
+  "reset MC6809/HD6309 state and load PC from big-endian RESET vector at FFFEh-FFFFh"
   (declare (type m6809 cpu))
   (setf (m6809-a cpu) 0 (m6809-b cpu) 0
+        (m6809-e cpu) 0 (m6809-f cpu) 0 (m6809-v cpu) 0 (m6809-md cpu) 0
         (m6809-x cpu) 0 (m6809-y cpu) 0
         (m6809-u cpu) 0 (m6809-s cpu) 0
         (m6809-dp cpu) 0
@@ -746,6 +733,13 @@
   (let ((vec (m6809-rd16 +vec-reset+)))
     (declare (type u16 vec))
     (setf (m6809-pc cpu) vec (m6809-npc cpu) vec))
+  nil)
+
+(defun m6809-reset-sys (cpu)
+  "Reset into HD6309 system mode (enables #xFFF0 illegal-op / DIV0 trap vector)."
+  (declare (type m6809 cpu))
+  (m6809-reset cpu)
+  (setf (m6809-sys-mode cpu) 1)
   nil)
 
 (defun m6809-step (cpu)

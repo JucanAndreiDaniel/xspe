@@ -66,7 +66,30 @@
   (exc 0 :type (unsigned-byte 8))
   (refused 0 :type (unsigned-byte 8))
   (cmwords #o1000000 :type (unsigned-byte 32))
-  (clock 0 :type (unsigned-byte 64)))
+  (clock 0 :type (unsigned-byte 64))
+  ;; system-mode state (mmu.lisp, sys.lisp): 0 preserves standalone user-mode/io.lisp hooks
+  (sys-mode 0 :type (unsigned-byte 8))
+  (cej-en 1 :type (unsigned-byte 8))        ; CEJ/MEJ switch enabled
+  (nea 0 :type (unsigned-byte 32))          ; CDC 7600 Normal Exit Address
+  (eea 0 :type (unsigned-byte 32))          ; Error Exit Exchange Address (0 -> use MA)
+  (psd 0 :type (unsigned-byte 64))          ; Program Status Designator (exit conditions/flags)
+  (xj-count 0 :type (unsigned-byte 32))     ; total exchange jumps executed
+  ;; Built-in Extended Core Storage (ECS / LCM) bank for system-mode RL/WL/RXE/WXE
+  (ecs-words 4096 :type (unsigned-byte 32))
+  (ecs (make-array 4096 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (4096)))
+  ;; PP-to-CP Exchange Jump request latch (EXN=0, MXN=1, MAN=2)
+  (pp-req-pending 0 :type (unsigned-byte 8))
+  (pp-req-kind 0 :type (unsigned-byte 8))
+  (pp-req-addr 0 :type (unsigned-byte 32)))
+
+(defconstant +cdc60-ecs-cap+ 4096)
+(defconstant +exit-parity+ 8)             ; parity / hardware error exit bit
+(defconstant +exit-step+ 16)              ; step / breakpoint exit bit
+(defconstant +exit-monitor+ 32)           ; monitor condition exit bit
+(defconstant +pp-xj-exn+ 0)
+(defconstant +pp-xj-mxn+ 1)
+(defconstant +pp-xj-man+ 2)
 
 (defconstant +stop-run+ 0)
 (defconstant +stop-ps+ 1)                ; the program stop (00) on a 6000

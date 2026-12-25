@@ -49,23 +49,25 @@
   (ns32k-prep2 cpu g1 2 0 g2 4 0)
   (ns32k-op-write32 cpu 1 4 (logand (ns32k-op-read32 cpu 0 2 0) #xFFFF) 0))
 
-;;; ---- Supervisor/user space moves (flat memory model, privileged check) ----
+;;; ---- Supervisor/user space moves (privileged; cross-space MMU translation in sys-mode) ----
 
 (def-ns32k-bwd movsu (sz)
   (if (ns32k-flag-p cpu +psr-u+)
       (ns32k-raise cpu +exc-priv+)
       (progn
         (ns32k-prep2 cpu g1 sz 0 g2 sz 0)
-        (let ((v (ns32k-rmem cpu (ns32k-op-ea cpu 0) sz)))
-          (ns32k-wmem cpu (ns32k-op-ea cpu 1) sz v)))))
+        (let ((v (ns32k-rmem-space cpu (ns32k-op-ea cpu 0) sz 0)))
+          (when (= (ns32k-exc cpu) 0)
+            (ns32k-wmem-space cpu (ns32k-op-ea cpu 1) sz v 1))))))
 
 (def-ns32k-bwd movus (sz)
   (if (ns32k-flag-p cpu +psr-u+)
       (ns32k-raise cpu +exc-priv+)
       (progn
         (ns32k-prep2 cpu g1 sz 0 g2 sz 0)
-        (let ((v (ns32k-rmem cpu (ns32k-op-ea cpu 0) sz)))
-          (ns32k-wmem cpu (ns32k-op-ea cpu 1) sz v)))))
+        (let ((v (ns32k-rmem-space cpu (ns32k-op-ea cpu 0) sz 1)))
+          (when (= (ns32k-exc cpu) 0)
+            (ns32k-wmem-space cpu (ns32k-op-ea cpu 1) sz v 0))))))
 
 ;;; ---- Block moves & block compares (movm{b,w,d}, cmpm{b,w,d}) ----
 

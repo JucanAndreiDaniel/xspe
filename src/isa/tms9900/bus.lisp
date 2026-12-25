@@ -11,8 +11,37 @@
 (defparameter *tms9900-cru-bits*
   (make-array 512 :element-type 'u8 :initial-element 0))
 
+;;; TMS99000 Macrostore 64 KiB private ROM/RAM space (used when ms-active=1)
+(declaim (type (simple-array u8 (65536)) *tms9900-macrostore*))
+(defparameter *tms9900-macrostore*
+  (make-array 65536 :element-type 'u8 :initial-element 0))
+
 (declaim (notinline tms9900-read8 tms9900-write8 tms9900-read16 tms9900-write16
-                    tms9900-cru-read tms9900-cru-write))
+                    tms9900-cru-read tms9900-cru-write
+                    tms9900-ms-read8 tms9900-ms-write8
+                    tms9900-phys-read8 tms9900-phys-write8))
+
+(defun tms9900-phys-read8 (pa)
+  "Read 8-bit byte from 24-bit TIM99610 physical address PA."
+  (declare (type u32 pa))
+  (mem-read 8 (logand pa #xFFFFFF)))
+
+(defun tms9900-phys-write8 (pa v)
+  "Write 8-bit byte V to 24-bit TIM99610 physical address PA."
+  (declare (type u32 pa) (type u8 v))
+  (mem-write 8 (logand pa #xFFFFFF) v)
+  nil)
+
+(defun tms9900-ms-read8 (addr)
+  "Read 8-bit byte from TMS99000 Macrostore address space (64 KiB)."
+  (declare (type u32 addr))
+  (aref *tms9900-macrostore* (logand addr #xFFFF)))
+
+(defun tms9900-ms-write8 (addr v)
+  "Write 8-bit byte V to TMS99000 Macrostore address space (64 KiB)."
+  (declare (type u32 addr) (type u8 v))
+  (setf (aref *tms9900-macrostore* (logand addr #xFFFF)) v)
+  nil)
 
 (defun tms9900-read8 (a)
   (declare (type u32 a))

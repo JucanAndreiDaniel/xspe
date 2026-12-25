@@ -79,6 +79,16 @@
         (progn (when (= (gdp-exc cpu) 0) (setf (gdp-exc cpu) +exc-displacement+ (gdp-fault cpu) ref)) 0)
         (the (unsigned-byte 32) (+ (aref (gdp-ad-base cpu) adi) disp)))))
 
+(defun i432-addr-checked (cpu ref len req-rights)
+  "System-mode rights-checked data reference address resolution."
+  (declare (type gdp cpu) (type (unsigned-byte 32) ref) (type (unsigned-byte 8) len req-rights))
+  (when (/= (gdp-sys-mode cpu) 0)
+    (let* ((adi (ash ref -16))
+           (raw-ad (aref (gdp-ad-raw cpu) adi)))
+      (when (= (i432-ad-check-rights cpu raw-ad req-rights) 0)
+        (return-from i432-addr-checked 0))))
+  (i432-addr cpu ref len))
+
 (defmacro slot2 (len) `(max ,len 2))
 
 (defun i432-pop (cpu len)
@@ -109,7 +119,7 @@
   (let ((place (aref (gdp-omap cpu) k)))
     (if (= place 0)
         (i432-pop cpu len)
-        (let ((a (i432-addr cpu (aref (gdp-refs cpu) (- place 1)) len)))
+        (let ((a (i432-addr-checked cpu (aref (gdp-refs cpu) (- place 1)) len +ad-read+)))
           (if (= (gdp-exc cpu) 0) (i432-load a len) 0)))))
 
 (defun i432-write (cpu k len v)
@@ -118,7 +128,7 @@
     (let ((place (aref (gdp-omap cpu) k)))
       (if (= place 0)
           (i432-push cpu len v)
-          (let ((a (i432-addr cpu (aref (gdp-refs cpu) (- place 1)) len)))
+          (let ((a (i432-addr-checked cpu (aref (gdp-refs cpu) (- place 1)) len +ad-write+)))
             (when (= (gdp-exc cpu) 0) (i432-store a len v))))))
   nil)
 

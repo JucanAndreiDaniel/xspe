@@ -26,7 +26,31 @@
   (tpva 0 :type (unsigned-byte 64))
   (exc 0 :type (unsigned-byte 8))
   (exc-code 0 :type (unsigned-byte 16))
-  (state170 0 :type (unsigned-byte 8)))
+  (state170 0 :type (unsigned-byte 8))
+  ;; system-mode state (mmu.lisp, sys.lisp): 0 preserves standalone user-mode tests
+  (sys-mode 0 :type (unsigned-byte 8))
+  (mmu-en 0 :type (unsigned-byte 8))         ; 1 = segmented/paged PVA translation active
+  (stba 0 :type (unsigned-byte 64))          ; Segment Table Base physical address
+  (stlen 0 :type (unsigned-byte 32))         ; Segment Table length (descriptors, max 4096)
+  (ptba 0 :type (unsigned-byte 64))          ; System Page Table Base physical address
+  (ptlen 0 :type (unsigned-byte 32))         ; Page Table length (entries)
+  (page-shift 13 :type (unsigned-byte 8))    ; Page size shift (13 = 8 KiB default)
+  (key 0 :type (unsigned-byte 16))           ; 16-bit Process Access Key (checked vs segment Lock)
+  (mon-xpva 0 :type (unsigned-byte 64))      ; Monitor Process State Exchange Package phys addr
+  (job-xpva 0 :type (unsigned-byte 64))      ; Job Process State Exchange Package phys addr
+  (trap-base 0 :type (unsigned-byte 64))     ; Trap/Interrupt vector table base phys addr
+  (int-en 0 :type (unsigned-byte 8))         ; Master interrupt enable
+  (int-mask 0 :type (unsigned-byte 32))      ; 32-bit interrupt enable mask
+  (int-pend 0 :type (unsigned-byte 32))      ; 32-bit pending interrupt latch
+  (fault-pva 0 :type (unsigned-byte 64))     ; Faulting 48-bit PVA
+  ;; 64-entry direct-mapped virtual-address TLB
+  (tlb-tag (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (64)))
+  (tlb-val (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (64)))
+  ;; Real-time / interval timer clock
+  (clock 0 :type (unsigned-byte 64))
+  (timer-cmp 0 :type (unsigned-byte 64)))
 
 ;; Exception codes
 (defconstant +exc-none+       0)
@@ -38,6 +62,17 @@
 (defconstant +exc-seg-fault+  6)
 (defconstant +exc-div-zero+   7)
 (defconstant +exc-overflow+   8)
+(defconstant +exc-page-fault+ 9)
+(defconstant +exc-priv+       10)
+(defconstant +exc-irq+        11)
+
+;; System constants
+(defconstant +cy180-tlb-sets+ 64)
+(defconstant +cy180-acc-read+ 0)
+(defconstant +cy180-acc-write+ 1)
+(defconstant +cy180-acc-exec+ 2)
+(defconstant +cy180-ring-mon+ 1)
+(defconstant +cy180-ring-max+ 15)
 
 ;; Processor Mode / Condition Flag bits
 (defconstant +pm-z+  #x01) ; Zero / Equal
@@ -54,7 +89,10 @@
           (:prot-fault +exc-prot-fault+)
           (:seg-fault +exc-seg-fault+)
           (:div-zero +exc-div-zero+)
-          (:overflow +exc-overflow+)))
+          (:overflow +exc-overflow+)
+          (:page-fault +exc-page-fault+)
+          (:priv +exc-priv+)
+          (:irq +exc-irq+)))
 
 (defregs cy180
   (x :count 16 :width 64 :role :gpr :slot cy180-x)
@@ -110,7 +148,9 @@
            (32 'cy180-vmem-read32)
            (64 'cy180-vmem-read64))
         cpu ,pva)
-      `(with-isa (cy180) (mem ,n (wrap 32 ,pva)))))
+      `(if (/= (cy180-mmu-en cpu) 0)
+           (cy180-sys-load cpu ,n ,pva)
+           (with-isa (cy180) (mem ,n (wrap 32 ,pva))))))
 
 (defmacro cy180-store (n pva val)
   (if *cy180-vmem-bus*
@@ -120,7 +160,9 @@
            (32 'cy180-vmem-write32)
            (64 'cy180-vmem-write64))
         cpu ,pva ,val)
-      `(with-isa (cy180) (set-mem ,n (wrap 32 ,pva) ,val))))
+      `(if (/= (cy180-mmu-en cpu) 0)
+           (cy180-sys-store cpu ,n ,pva ,val)
+           (with-isa (cy180) (set-mem ,n (wrap 32 ,pva) ,val)))))
 
 ;;; ---- Condition Flag & Branch Condition helpers ----------------------------
 

@@ -46,7 +46,54 @@
   (stop 0 :type (unsigned-byte 8))
   (exc 0 :type (unsigned-byte 8))
   (refused 0 :type (unsigned-byte 8))
-  (clock 0 :type (unsigned-byte 64)))
+  (clock 0 :type (unsigned-byte 64))
+  ;; system-mode state (mmu.lisp, sys.lisp): 0 preserves standalone user-mode/io.lisp hooks
+  (sys-mode 0 :type (unsigned-byte 8))
+  (mon 1 :type (unsigned-byte 8))           ; 1 = Monitor/Executive mode, 0 = Program/Slave mode
+  (reloc-base 0 :type (unsigned-byte 32))   ; 3600/3800 Program Relocation Base address
+  (reloc-limit 0 :type (unsigned-byte 32))  ; 3600/3800 Program Relocation Field Length limit
+  (int-en 0 :type (unsigned-byte 8))        ; master interrupt enable
+  (int-mask 0 :type (unsigned-byte 32))     ; 32-bit interrupt/trap mask register
+  (int-pend 0 :type (unsigned-byte 32))     ; 32-bit pending interrupt/trap latch
+  (int-vec-base #o20 :type (unsigned-byte 32)) ; vector table base word address (Monitor bank 0)
+  (saved-p 0 :type (unsigned-byte 32))      ; saved P on interrupt/trap entry
+  (saved-ob 0 :type (unsigned-byte 8))      ; saved OB on interrupt/trap entry
+  (saved-ib 0 :type (unsigned-byte 8))      ; saved IB on interrupt/trap entry
+  (saved-mon 0 :type (unsigned-byte 8))     ; saved MON on interrupt/trap entry
+  ;; 8 bidirectional I/O channels (0..7, [C3600RM] ch. 5)
+  (ch-active (make-array 8 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (8)))
+  (ch-dir (make-array 8 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (8)))
+  (ch-addr (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (8)))
+  (ch-rem (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (8)))
+  (ch-func (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (8)))
+  (ch-status (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (8)))
+  (ch-data (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (8)))
+  (ch-ready (make-array 8 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (8))))
+
+(defconstant +cdc48-max-chans+ 8)
+(defconstant +ch-idle+ 0)
+(defconstant +ch-in+ 1)
+(defconstant +ch-out+ 2)
+
+;; Interrupt / Trap bit numbers (bits 0..7 = channels 0..7, bits 8..16 = CPU faults/traps)
+(defconstant +irq-chan0+    0)
+(defconstant +irq-overflow+ 8)
+(defconstant +irq-divide+   9)
+(defconstant +irq-shift+    10)
+(defconstant +irq-exponent+ 11)
+(defconstant +irq-bounds+   12)
+(defconstant +irq-protect+  13)
+(defconstant +irq-illegal+  14)
+(defconstant +irq-monitor+  15)
+(defconstant +irq-clock+    16)
 
 (defconstant +stop-run+ 0)
 (defconstant +stop-fault+ 1)              ; the codes 00 and 77

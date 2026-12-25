@@ -8,9 +8,9 @@ function(xspe_ns32k_files var models)
     set(d ${CMAKE_CURRENT_FUNCTION_LIST_DIR})
     xspe_isa_model_files(model_files ns32k ${d} "${models}")
     set(l ${d}/package.lisp ${d}/model.lisp ${model_files})
-    list(APPEND l ${d}/state.lisp ${d}/defns32k.lisp ${d}/gen/opcodes.lisp
+    list(APPEND l ${d}/state.lisp ${d}/mmu.lisp ${d}/defns32k.lisp ${d}/gen/opcodes.lisp
         ${d}/addr.lisp ${d}/alu.lisp ${d}/move.lisp ${d}/flow.lisp ${d}/fpu.lisp
-        ${d}/exc.lisp ${d}/exec.lisp ${d}/asm.lisp ${d}/enc.lisp)
+        ${d}/exc.lisp ${d}/sys.lisp ${d}/exec.lisp ${d}/asm.lisp ${d}/enc.lisp)
     set(${var} ${l} PARENT_SCOPE)
 endfunction()
 xspe_ns32k_files(xspe_ns32k_l "${XSPE_NS32K_MODELS}")

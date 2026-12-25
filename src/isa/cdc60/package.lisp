@@ -14,7 +14,16 @@
     #:cdc60-x #:cdc60-a #:cdc60-b #:cdc60-pc #:cdc60-npc #:cdc60-word #:cdc60-ra #:cdc60-fl
     #:cdc60-rae #:cdc60-fle #:cdc60-em #:cdc60-ma #:cdc60-spare #:cdc60-mf #:cdc60-stop #:cdc60-exitc
     #:cdc60-exc #:cdc60-refused #:cdc60-cmwords #:cdc60-clock
+    #:cdc60-sys-mode #:cdc60-cej-en #:cdc60-nea #:cdc60-eea #:cdc60-psd #:cdc60-xj-count
+    #:cdc60-ecs-words #:cdc60-ecs #:cdc60-pp-req-pending #:cdc60-pp-req-kind #:cdc60-pp-req-addr
     #:+stop-run+ #:+stop-ps+ #:+stop-error+
+    #:+cdc60-ecs-cap+ #:+exit-parity+ #:+exit-step+ #:+exit-monitor+
+    #:+pp-xj-exn+ #:+pp-xj-mxn+ #:+pp-xj-man+
+    ;; MMU / ECS relocation & system mode (mmu.lisp, sys.lisp)
+    #:cdc60-cm-in-range-p #:cdc60-cm-reloc #:cdc60-cm-read-rel #:cdc60-cm-write-rel
+    #:cdc60-ecs-in-range-p #:cdc60-sys-ecs-block #:cdc60-sys-ecs-word
+    #:cdc60-exchange-sys #:cdc60-cej-mej #:cdc60-pp-request #:cdc60-service-pp
+    #:cdc60-deliver-error-exit #:cdc60-reset-sys
     ;; the encodings (ops.lisp)
     #:cdc60-encodings #:cdc60-encoding #:cdc60-parcels #:cdc60-cycles
     ;; the floating point (float.lisp), the step's helpers

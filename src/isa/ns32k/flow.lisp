@@ -189,37 +189,42 @@
       (ns32k-raise cpu +exc-priv+)
       (progn
         (ns32k-prep1 cpu g1 4 0)
-        (setf (aref (ns32k-mmu cpu) (logand mreg #xF)) (ns32k-op-read32 cpu 0 4 0)))))
+        (let ((v (ns32k-op-read32 cpu 0 4 0)))
+          (when (= (ns32k-exc cpu) 0)
+            (ns32k-lmr cpu mreg v))))))
 
 (defns32k smr ()
   (if (ns32k-flag-p cpu +psr-u+)
       (ns32k-raise cpu +exc-priv+)
       (progn
         (ns32k-prep1 cpu g1 4 0)
-        (ns32k-op-write32 cpu 0 4 (aref (ns32k-mmu cpu) (logand mreg #xF)) 0))))
+        (ns32k-op-write32 cpu 0 4 (ns32k-smr cpu mreg) 0))))
 
 (defns32k rdval ()
   (if (ns32k-flag-p cpu +psr-u+)
       (ns32k-raise cpu +exc-priv+)
       (progn
         (ns32k-prep1 cpu g1 4 0)
-        (ns32k-op-ea cpu 0)
-        (ns32k-set-flag cpu +psr-f+ 0))))
+        (let ((ea (ns32k-op-ea cpu 0)))
+          (ns32k-set-flag cpu +psr-f+ (ns32k-mmu-validate cpu ea 0))))))
 
 (defns32k wrval ()
   (if (ns32k-flag-p cpu +psr-u+)
       (ns32k-raise cpu +exc-priv+)
       (progn
         (ns32k-prep1 cpu g1 4 0)
-        (ns32k-op-ea cpu 0)
-        (ns32k-set-flag cpu +psr-f+ 0))))
+        (let ((ea (ns32k-op-ea cpu 0)))
+          (ns32k-set-flag cpu +psr-f+ (ns32k-mmu-validate cpu ea 1))))))
 
 (defns32k cinv (:models (:ns32532))
   (if (ns32k-flag-p cpu +psr-u+)
       (ns32k-raise cpu +exc-priv+)
       (progn
         (ns32k-prep1 cpu g1 4 0)
-        (ns32k-op-read32 cpu 0 4 0))))
+        (ns32k-op-read32 cpu 0 4 0)
+        (setf (ns32k-cinv-cnt cpu) (n32 (+ (ns32k-cinv-cnt cpu) 1)))
+        (when (/= (ns32k-sys-mode cpu) 0)
+          (ns32k-tlb-flush-all cpu)))))
 
 ;;; ---- Miscellaneous, traps and returns from trap/interrupt ----
 
@@ -249,7 +254,8 @@
       (let* ((retpc (ns32k-pop32 cpu))
              (old-mod (ns32k-pop16 cpu))
              (old-psr (ns32k-pop16 cpu)))
-        (setf (ns32k-mod cpu) old-mod
+        (setf (ns32k-eoi-count cpu) (n32 (+ (ns32k-eoi-count cpu) 1))
+              (ns32k-mod cpu) old-mod
               (ns32k-sb cpu) (ns32k-r32 cpu (the (unsigned-byte 32) old-mod))
               (ns32k-psr cpu) old-psr
               (ns32k-npc cpu) retpc))))

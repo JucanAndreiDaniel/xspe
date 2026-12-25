@@ -17,6 +17,10 @@
 (defstruct (m6809 (:conc-name m6809-))
   (a 0 :type (unsigned-byte 8))
   (b 0 :type (unsigned-byte 8))
+  (e 0 :type (unsigned-byte 8))         ; HD6309 accumulator E (W = E:F)
+  (f 0 :type (unsigned-byte 8))         ; HD6309 accumulator F
+  (v 0 :type (unsigned-byte 16))        ; HD6309 value register V
+  (md 0 :type (unsigned-byte 8))        ; HD6309 Mode & Error Register (DZ/IL/0/0/0/0/FM/NM)
   (x 0 :type (unsigned-byte 16))
   (y 0 :type (unsigned-byte 16))
   (u 0 :type (unsigned-byte 16))
@@ -32,6 +36,7 @@
   (nmi-armed 0 :type (unsigned-byte 8))
   (cwai 0 :type (unsigned-byte 8))
   (sync 0 :type (unsigned-byte 8))
+  (sys-mode 0 :type (unsigned-byte 8))  ; 0 = MC6809 default, 1 = HD6309 system mode (#xFFF0 trap)
   (cycles 0 :type (unsigned-byte 64))
   (exc 0 :type (unsigned-byte 8))
   (refused 0 :type (unsigned-byte 8)))
@@ -45,6 +50,13 @@
 (defconstant +cc-f+ #x40)
 (defconstant +cc-e+ #x80)
 
+;; HD6309 Mode & Error Register (MD) bits (Hitachi HD6309 Technical Reference Manual)
+(defconstant +md-nm+ #x01) ; Native Mode (1 = HD6309 native stack frame includes E, F)
+(defconstant +md-fm+ #x02) ; FIRQ Mode (0 = fast CC+PC frame, 1 = entire frame on FIRQ)
+(defconstant +md-il+ #x40) ; Illegal Instruction Trap flag
+(defconstant +md-dz+ #x80) ; Division by Zero Trap flag
+
+(defconstant +vec-trap+  #xFFF0) ; HD6309 DIV0 / illegal instruction trap vector
 (defconstant +vec-swi3+  #xFFF2)
 (defconstant +vec-swi2+  #xFFF4)
 (defconstant +vec-firq+  #xFFF6)
@@ -56,10 +68,11 @@
 (defconstant +exc-refused+ 1)
 
 (defregs m6809
-  (a :width 8) (b :width 8) (dp :width 8)
+  (a :width 8) (b :width 8) (e :width 8) (f :width 8) (dp :width 8)
+  (md :width 8 :fields ((nm 0) (fm 1) (il 6) (dz 7)))
   (cc :width 8 :role :flags :codes (cf vf zf nf hf)
       :fields ((cf 0) (vf 1) (zf 2) (nf 3) (imf 4) (hf 5) (fmf 6) (ef 7)))
-  (x :width 16) (y :width 16) (u :width 16) (s :width 16))
+  (x :width 16) (y :width 16) (u :width 16) (s :width 16) (v :width 16))
 
 (defexceptions m6809 :place (m6809-exc cpu)
   :kinds ((:not-described +exc-refused+)))

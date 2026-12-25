@@ -36,15 +36,24 @@ the manuals' times).
 - Channels, the central memory, the exchange jump and the 160s' normal
   I/O are functions of io.lisp, with no equipment. A machine sets
   `XSPE_CDC12_IO` OFF and defines them.
-- Not modelled: the 160-A's buffer channel and interrupts (refused, with
-  `cdc12-refused`), the 160-G's extra codes.
+- System mode (`sys.lisp`, `cdc12-sys-mode = 1`, `<model>-step-sys` /
+  `<model>-run-sys` / `cdc12-reset-sys`): adds the 160-A buffer channel
+  (`BLS`, `CBC`, `ATE`, `ATX`, `IBI`, `IBO`), 4-line interrupt controller
+  (bank 0 vectors `0010`–`0040`, lockout cleared by `CIL`), the PP
+  24-channel R/W/F/A/D interface (`ACN`, `DCN`, `FAN`, `FNC`, `IAN`,
+  `IAM`, `OAN`, `OAM`, `AJM`, `IJM`, `FJM`, `EJM`), PP-to-CP Exchange
+  Jump trigger (`EXN`, `MXN`, `MAN`, `RPN`), and deadstart (`cdc12-deadstart`).
+  When `cdc12-sys-mode` is 0 (default), standalone user-mode and `io.lisp`
+  hooks keep their original behaviour.
+- Not modelled: the 160-G's extra codes.
 
 ## Files
 
 package, model (+ model/*), state, ops (the code tables, each row its
-encoding, models and time), io, sem (the semantics), exec (decoder,
-executor, step, run per model), asm (a compile-time assembler), enc (the
-host role's encoders), cost.
+encoding, models and time), io, sys (system-mode channels, 160-A buffer
+and interrupts, PP exchange trigger), sem (the semantics), exec (decoder,
+executor, step, step-sys, run, run-sys per model), asm (a compile-time
+assembler), enc (the host role's encoders), cost.
 
 Tests: tests/isa/cdc12 (cdc12_sem, cdc12_enc, cdc12_prog, lower_cdc12) and
 tests/isel/c12.lisp (isel_c12).

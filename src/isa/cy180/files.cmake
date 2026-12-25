@@ -29,6 +29,8 @@ function(xspe_cy180_files var model)
         list(APPEND l ${d}/bus.lisp)
     endif()
     list(APPEND l
+        ${d}/mmu.lisp
+        ${d}/sys.lisp
         ${d}/ops.lisp
         ${d}/exec.lisp
         ${d}/enc.lisp

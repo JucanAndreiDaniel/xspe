@@ -41,10 +41,10 @@
          (progn ,@body))))
 
 (defun u1-overflow (cpu n insn)
-  "an overflow ([U1-M54] PDF p63): the special cycle after this pair, or a stop when n is \"-\""
+  "an overflow ([U1-M54] PDF p63): the special cycle after this pair, or a stop when n is \"-\" or sw-ovf-stop=1"
   (declare (type univac cpu) (type (unsigned-byte 8) n) (type (unsigned-byte 64) insn))
   (with-isa (univac1)
-    (if (= n +cminus+)
+    (if (or (= n +cminus+) (and (/= (univac-sys-mode cpu) 0) (/= (univac-sw-ovf-stop cpu) 0)))
         (raise :overflow-stop :address insn)
         (set-reg ovf 1)))
   nil)
@@ -250,36 +250,82 @@
 
 (defu1 transfer #\U "Um: CR's digits 10 to 12 to CC"
   (u1-transfer cpu insn))
-(defu1 equality-transfer #\Q "Qnm: when (rA) and (rL) are identical, as U; otherwise a skip"
-  (when (dotimes (i 12 t) (unless (= (aref (univac-ra cpu) i) (aref (univac-rl cpu) i)) (return nil)))
-    (u1-transfer cpu insn)))
-(defu1 threshold-transfer #\T "Tnm: when (rA) > (rL), as U; otherwise a skip"
-  (when (u1-greater-p (univac-ra cpu) (univac-rl cpu))
-    (u1-transfer cpu insn)))
+(defu1 equality-transfer #\Q "Qnm: when (rA) and (rL) are identical, as U; console breakpoint/override in sys-mode"
+  (if (/= (u1-bp-hit-p cpu n) 0)
+      (raise :breakpoint :address insn)
+      (let* ((eqp (dotimes (i 12 t)
+                    (unless (= (aref (univac-ra cpu) i) (aref (univac-rl cpu) i)) (return nil))))
+             (mode (if (/= (univac-sys-mode cpu) 0) (univac-sw-q-mode cpu) 0))
+             (take (cond ((= mode 1) t) ((= mode 2) nil) (t eqp))))
+        (when take (u1-transfer cpu insn)))))
+(defu1 threshold-transfer #\T "Tnm: when (rA) > (rL), as U; console breakpoint/override in sys-mode"
+  (if (/= (u1-bp-hit-p cpu n) 0)
+      (raise :breakpoint :address insn)
+      (let* ((gtp (u1-greater-p (univac-ra cpu) (univac-rl cpu)))
+             (mode (if (/= (univac-sys-mode cpu) 0) (univac-sw-t-mode cpu) 0))
+             (take (cond ((= mode 1) t) ((= mode 2) nil) (t gtp))))
+        (when take (u1-transfer cpu insn)))))
 (defu1 stop #\9 "9m: the machine stops"
   (raise :stop :address insn))
-(defu1 comma-breakpoint #\, ",m: a stop when the comma breakpoint switch is on; it is off here, a skip")
+(defu1 comma-breakpoint #\, ",m: a stop when the comma breakpoint switch is on; otherwise a skip"
+  (when (and (/= (univac-sys-mode cpu) 0) (/= (univac-bp-comma cpu) 0))
+    (raise :breakpoint :address insn)))
 
 ;;; ---- input and output ([U1-M54] PDF p70 and p73) ------------------------------------------------
 
-(defu1 type-in-or-read #\1 "10m: type in (refused); 1n: read forward (refused)"
-  (if (= n +c0+) (raise :console :address insn) (raise :tape :address insn)))
-(defu1 read-backward #\2 "2n: read backward (refused)"
-  (raise :tape :address insn))
+(defu1 type-in-or-read #\1 "10m: Supervisory Control type-in; 1n: Uniservo read forward"
+  (if (= (univac-sys-mode cpu) 0)
+      (if (= n +c0+) (raise :console :address insn) (raise :tape :address insn))
+      (if (= n +c0+)
+          (with-addr (a) (u1-sys-type-in cpu a insn))
+          (u1-tape-read-fwd cpu n insn))))
+(defu1 read-backward #\2 "2n: Uniservo read backward"
+  (if (= (univac-sys-mode cpu) 0)
+      (raise :tape :address insn)
+      (u1-tape-read-bwd cpu n insn)))
 ;; 30m and 40m: rI's 60 words to m to m+59, then rI binary zeros ([U1-M54] PDF p70)
 (defmacro u1-from-ri ()
   `(with-addr (a)
      (dotimes (w 60)
        (dotimes (i 12) (u1-put cpu (mod (+ a w) 1000) i (aref (univac-ri cpu) (+ (* 12 w) i)))))
      (dotimes (i 720) (setf (aref (univac-ri cpu) i) 0))))
-(defu1 ri-or-read #\3 "30m: rI to m; 3nm: then read forward (refused)"
-  (if (= n +c0+) (u1-from-ri) (raise :tape :address insn)))
-(defu1 ri-or-read-back #\4 "40m: rI to m; 4nm: then read backward (refused)"
-  (if (= n +c0+) (u1-from-ri) (raise :tape :address insn)))
-(defu1 print-or-write #\5 "50m: print (m) on the Supervisory Control printer; 5nm: write (refused)"
+(defu1 ri-or-read #\3 "30m: rI to m; 3nm: rI to m then Uniservo read forward"
   (if (= n +c0+)
-      (with-addr (a) (dotimes (i 12) (u1-print-char cpu (u1-get cpu a i))))
-      (raise :tape :address insn)))
-(defu1 rewind #\6 "6n: rewind (refused)" (raise :tape :address insn))
-(defu1 write-low #\7 "7n: write at the low density (refused)" (raise :tape :address insn))
-(defu1 rewind-interlock #\8 "8n: rewind and interlock (refused)" (raise :tape :address insn))
+      (u1-from-ri)
+      (if (= (univac-sys-mode cpu) 0)
+          (raise :tape :address insn)
+          (progn
+            (u1-from-ri)
+            (when (= (univac-exc cpu) +exc-none+)
+              (u1-tape-read-fwd cpu n insn))))))
+(defu1 ri-or-read-back #\4 "40m: rI to m; 4nm: rI to m then Uniservo read backward"
+  (if (= n +c0+)
+      (u1-from-ri)
+      (if (= (univac-sys-mode cpu) 0)
+          (raise :tape :address insn)
+          (progn
+            (u1-from-ri)
+            (when (= (univac-exc cpu) +exc-none+)
+              (u1-tape-read-bwd cpu n insn))))))
+(defu1 print-or-write #\5 "50m: print (m) on Supervisory Control printer; 5nm: Uniservo write high density"
+  (if (= n +c0+)
+      (with-addr (a)
+        (dotimes (i 12)
+          (if (= (univac-sys-mode cpu) 0)
+              (u1-print-char cpu (u1-get cpu a i))
+              (u1-sys-print-char cpu (u1-get cpu a i)))))
+      (if (= (univac-sys-mode cpu) 0)
+          (raise :tape :address insn)
+          (with-addr (a) (u1-tape-write cpu n a 0 insn)))))
+(defu1 rewind #\6 "6n: Uniservo rewind"
+  (if (= (univac-sys-mode cpu) 0)
+      (raise :tape :address insn)
+      (u1-tape-rewind cpu n 0 insn)))
+(defu1 write-low #\7 "7nm: Uniservo write at low density"
+  (if (= (univac-sys-mode cpu) 0)
+      (raise :tape :address insn)
+      (with-addr (a) (u1-tape-write cpu n a 1 insn))))
+(defu1 rewind-interlock #\8 "8n: Uniservo rewind with interlock"
+  (if (= (univac-sys-mode cpu) 0)
+      (raise :tape :address insn)
+      (u1-tape-rewind cpu n 1 insn)))

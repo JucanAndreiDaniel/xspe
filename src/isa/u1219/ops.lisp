@@ -151,9 +151,20 @@
 ;;; operand modification"), its low 16 bits *(unverified: the manual's one
 ;;; example, 03560 + 010000 = 13560, has B positive)*.
 
-;; word A of this computer: its memory starts at word MBASE of core's memory (state.lisp)
-(defmacro mword (a) `(wrap 18 (mem 32 (* 4 (+ (u1219-mbase cpu) (wrap 16 ,a))))))
-(defmacro set-mword (a v) `(set-mem 32 (* 4 (+ (u1219-mbase cpu) (wrap 16 ,a))) (wrap 18 ,v)))
+;; word A of this computer: its memory starts at word MBASE of core's memory (state.lisp).
+;; In system mode (sys-mode != 0), accesses route through memory protection & NDRO checks (sys.lisp).
+(defmacro mword (a)
+  (let ((addr (gensym "A")))
+    `(let ((,addr ,a))
+       (if (= (u1219-sys-mode cpu) 0)
+           (wrap 18 (mem 32 (* 4 (+ (u1219-mbase cpu) (wrap 16 ,addr)))))
+           (u1219-sys-read cpu (wrap 16 ,addr))))))
+(defmacro set-mword (a v)
+  (let ((addr (gensym "A")) (val (gensym "V")))
+    `(let ((,addr ,a) (,val ,v))
+       (if (= (u1219-sys-mode cpu) 0)
+           (set-mem 32 (* 4 (+ (u1219-mbase cpu) (wrap 16 ,addr))) (wrap 18 ,val))
+           (u1219-sys-write cpu (wrap 16 ,addr) (wrap 18 ,val))))))
 
 (defmacro y-p (y) `(logior (logand (insn-pc) #o170000) ,y))
 (defmacro y-sr (y)

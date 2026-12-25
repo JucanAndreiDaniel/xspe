@@ -166,12 +166,12 @@
 ;; breakpoint interrupt
 (defc16 lmm (privileged nil))
 (defc16 cbp (privileged nil))
-;; the ports, the M05 devices, the micro interrupts, micro sequences: no
-;; such hardware described
-(defc16 sio (privileged (refuse +refused-micro+)))
-(defc16 sps (privileged (refuse +refused-micro+)))
-(defc16 dmi (privileged (refuse +refused-micro+)))
-(defc16 ems (privileged (refuse +refused-micro+)))
+;; the ports, M05 devices, micro interrupts, micro sequences: active when
+;; sys-mode = 1 (sys.lisp), refused in standalone user-mode (sys-mode = 0)
+(defc16 sio (privileged (if (/= (cdc16-sys-mode cpu) 0) (cdc16-sys-sio cpu) (refuse +refused-micro+))))
+(defc16 sps (privileged (if (/= (cdc16-sys-mode cpu) 0) (cdc16-sys-sps cpu) (refuse +refused-micro+))))
+(defc16 dmi (privileged (if (/= (cdc16-sys-mode cpu) 0) (cdc16-sys-dmi cpu) (refuse +refused-micro+))))
+(defc16 ems (privileged (if (/= (cdc16-sys-mode cpu) 0) (cdc16-sys-ems cpu) (refuse +refused-micro+))))
 
 ;; GPE, GPO: "Set or clear bit 7 of the A register so that bits 0 to 7 have
 ;; an even [odd] parity"
@@ -204,5 +204,5 @@
   (privileged (let ((v (reg-n ra))) (setf (aref (cdc16-page cpu) (ash v -10)) (logand v #x1FF)))))
 (defc16 rpr
   (privileged (set-ar (aref (cdc16-page cpu) (ash (reg-n ra) -10)))))
-;; ECC: no error is modelled, the status 0 *(unverified: the status word's layout is not read)*
-(defc16 ecc (privileged (set-ar 0)))
+;; ECC: returns ECC status register in sys-mode, 0 otherwise
+(defc16 ecc (privileged (set-ar (if (/= (cdc16-sys-mode cpu) 0) (cdc16-ecc-stat cpu) 0))))

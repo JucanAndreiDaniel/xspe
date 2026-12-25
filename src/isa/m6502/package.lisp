@@ -8,9 +8,20 @@
     #:m6502 #:make-m6502 #:m6502-state-p #:copy-m6502
     #:m6502-r #:m6502-s #:m6502-p #:m6502-pc #:m6502-npc #:m6502-pbr #:m6502-dbr #:m6502-d
     #:m6502-e #:m6502-b #:m6502-mpr #:m6502-spd #:m6502-ddr #:m6502-por #:m6502-pin
-    #:m6502-cyc #:m6502-irq #:m6502-nmi #:m6502-rst #:m6502-rdy #:m6502-held #:m6502-ipoll #:m6502-halt #:m6502-exc
+    #:m6502-cyc #:m6502-irq #:m6502-nmi #:m6502-rst #:m6502-abort #:m6502-rdy #:m6502-held #:m6502-ipoll #:m6502-halt #:m6502-exc
     #:+ra+ #:+rx+ #:+ry+ #:+rz+
     #:+halt-run+ #:+halt-wai+ #:+halt-stp+ #:+halt-jam+
+    ;; architectural vector constants (insns.lisp, c816.lisp, sys.lisp)
+    #:+vector-nmi+ #:+vector-reset+ #:+vector-irq+
+    #:+c816-vec-cop-n+ #:+c816-vec-brk-n+ #:+c816-vec-abort-n+ #:+c816-vec-nmi-n+ #:+c816-vec-irq-n+
+    #:+c816-vec-cop-e+ #:+c816-vec-abort-e+ #:+c816-vec-nmi-e+ #:+c816-vec-rst-e+ #:+c816-vec-irq-e+
+    #:+m6502-vec-reset+ #:+m6502-vec-nmi+ #:+m6502-vec-irq+
+    #:+m6502-vec-brk+ #:+m6502-vec-cop+ #:+m6502-vec-abort+
+    ;; system & interrupt control helpers (sys.lisp)
+    #:m6502-raise-irq #:m6502-clear-irq #:m6502-raise-nmi #:m6502-clear-nmi
+    #:m6502-raise-reset #:m6502-raise-abort #:m6502-clear-abort #:m6502-set-rdy
+    #:m6502-pc24 #:m6502-data24 #:m6502-native-p #:m6502-a16-p #:m6502-xy16-p
+    #:m6502-vector-addr #:m6502-int-pending-p #:m6502-sys-init
     ;; the models (model.lisp)
     #:m6502-models #:m6502-model-isa #:m6502-model-prop #:with-m6502-model
     ;; the encodings and the facts of each opcode (defop.lisp)

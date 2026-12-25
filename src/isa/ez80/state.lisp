@@ -45,6 +45,11 @@
   (halt 0 :type (unsigned-byte 8))
   (slp 0 :type (unsigned-byte 8))
   (eidelay 0 :type (unsigned-byte 8))
+  (irq 0 :type (unsigned-byte 8))
+  (nmi 0 :type (unsigned-byte 8))
+  (nmilast 0 :type (unsigned-byte 8))
+  (ivec #xFF :type (unsigned-byte 8))
+  (sys-mode 0 :type (unsigned-byte 8))
   (op-l 1 :type (unsigned-byte 8))
   (op-il 1 :type (unsigned-byte 8))
   (has-sfx 0 :type (unsigned-byte 8))
@@ -252,6 +257,39 @@
               (logior (ash (ez80-mbase cpu) 16) (logand target #xFFFF)))))
   nil)
 
+(defun ez80-rst-to (cpu vec)
+  "RST / RST.L / RST.S to restart vector VEC: honours op-l (.L/.S) and MADL mixed-mode marker ([EZ80UM])."
+  (declare (type ez80 cpu) (type (unsigned-byte 32) vec))
+  (let ((ret-pc (ez80-npc cpu))
+        (old-adl (ez80-adl cpu))
+        (new-adl (if (/= (ez80-has-sfx cpu) 0) (ez80-op-l cpu) (ez80-adl cpu))))
+    (cond
+      ((and (/= (ez80-has-sfx cpu) 0) (/= (ez80-madl cpu) 0))
+       (if (/= old-adl 0)
+           (progn
+             (ez80-push-spl8 cpu (ldb (byte 8 16) ret-pc))
+             (ez80-push-spl8 cpu (ldb (byte 8 8) ret-pc))
+             (ez80-push-spl8 cpu (logand ret-pc #xFF)))
+           (progn
+             (ez80-push-sps8 cpu (ldb (byte 8 8) ret-pc))
+             (ez80-push-sps8 cpu (logand ret-pc #xFF))))
+       (ez80-push-spl8 cpu (+ 2 old-adl)))
+      (t
+       (if (/= new-adl 0)
+           (progn
+             (ez80-push-spl8 cpu (ldb (byte 8 16) ret-pc))
+             (ez80-push-spl8 cpu (ldb (byte 8 8) ret-pc))
+             (ez80-push-spl8 cpu (logand ret-pc #xFF)))
+           (progn
+             (ez80-push-sps8 cpu (ldb (byte 8 8) ret-pc))
+             (ez80-push-sps8 cpu (logand ret-pc #xFF))))))
+    (setf (ez80-adl cpu) new-adl
+          (ez80-npc cpu)
+          (if (/= new-adl 0)
+              (logand vec #xFFFFFF)
+              (logior (ash (ez80-mbase cpu) 16) (logand vec #xFFFF)))))
+  nil)
+
 (defun ez80-ret-from (cpu)
   "Pop return PC (handling ADL/MADL and .L/.S suffixes) and restore ADL if suffixed."
   (declare (type ez80 cpu))
@@ -295,13 +333,26 @@
 
 ;;; ---- 8-bit & 16/24-bit register accessors, I/O and flag helpers -----------
 
+(declaim (notinline ez80-io-read-hook ez80-io-write-hook))
+
+(defun ez80-io-read-hook (cpu port)
+  "Overridable 16-bit I/O port read hook (defaults to CPU's 64 KiB I/O array)."
+  (declare (type ez80 cpu) (type (unsigned-byte 16) port))
+  (aref (ez80-io cpu) port))
+
+(defun ez80-io-write-hook (cpu port val)
+  "Overridable 16-bit I/O port write hook (defaults to CPU's 64 KiB I/O array)."
+  (declare (type ez80 cpu) (type (unsigned-byte 16) port) (type (unsigned-byte 8) val))
+  (setf (aref (ez80-io cpu) port) val)
+  nil)
+
 (defun ez80-io-read (cpu port)
   (declare (type ez80 cpu) (type (unsigned-byte 32) port))
-  (aref (ez80-io cpu) (logand port #xFFFF)))
+  (ez80-io-read-hook cpu (logand port #xFFFF)))
 
 (defun ez80-io-write (cpu port val)
   (declare (type ez80 cpu) (type (unsigned-byte 32) port) (type (unsigned-byte 8) val))
-  (setf (aref (ez80-io cpu) (logand port #xFFFF)) val)
+  (ez80-io-write-hook cpu (logand port #xFFFF) val)
   nil)
 
 (defun ez80-szp (v)

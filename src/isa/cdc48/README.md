@@ -34,6 +34,15 @@ yet. The 3000 lower series shares the 1604's word and addressing; a
   exit to the upper instruction of the next step (the manual's "skip");
   a jump goes to the upper instruction of a step; a return jump stores
   P + 1 in the upper address of m and goes on at m + 1.
+- System mode (`mmu.lisp`, `sys.lisp`, `cdc48-sys-mode = 1`, `cdc48-reset-sys`,
+  `<model>-step-sys`, `<model>-run-sys`): adds CDC 3600/3800 Monitor vs
+  Program mode, Program-mode relocation (`reloc-base`, `reloc-limit`),
+  storage-protect bounds enforcement (`bounds-lo`, `bounds-hi`), 3300
+  16x2K Page Index File helpers, 32-bit interrupt mask & Bank-0 vector
+  dispatch (`cdc48-deliver-irq`, `cdc48-return-monitor`), executive `EXF`
+  system controls, and 8 bidirectional DMA I/O channels. When
+  `cdc48-sys-mode` is 0 (default), standalone user-mode and `io.lisp`
+  behaviour is unchanged.
 
 ## Arithmetic
 

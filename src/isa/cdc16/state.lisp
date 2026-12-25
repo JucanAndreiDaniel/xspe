@@ -52,7 +52,29 @@
   (refused 0 :type (unsigned-byte 8))
   (prot (make-array 8192 :element-type '(unsigned-byte 8) :initial-element 0)
    :type (simple-array (unsigned-byte 8) (8192)))
-  (clock 0 :type (unsigned-byte 64)))
+  (clock 0 :type (unsigned-byte 64))
+  ;; system-mode state (mmu.lisp, sys.lisp): 0 preserves standalone user-mode/io.lisp hooks
+  (sys-mode 0 :type (unsigned-byte 8))
+  (irq-pend 0 :type (unsigned-byte 16))     ; 16-level interrupt request latch (masked by M)
+  (prot-irq 0 :type (unsigned-byte 8))      ; 1 = program protect fault asserts IRQ line 0
+  (status 0 :type (unsigned-byte 16))       ; halt/status snapshot register
+  (ecc-stat 0 :type (unsigned-byte 16))     ; Cyber 18 ECC status register
+  (micro-ien 1 :type (unsigned-byte 8))     ; Cyber 18 micro-interrupt enable (DMI clears)
+  (micro-seq 0 :type (unsigned-byte 16))    ; Cyber 18 micro-sequence / status latch (EMS)
+  ;; 16-station A/Q I/O channel & port interface ([C1700RM] ch. 5, [CY18HR] table 4-12)
+  (io-data (make-array 16 :element-type '(unsigned-byte 16) :initial-element 0)
+   :type (simple-array (unsigned-byte 16) (16)))
+  (io-status (make-array 16 :element-type '(unsigned-byte 16) :initial-element 0)
+   :type (simple-array (unsigned-byte 16) (16)))
+  (io-ready (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (16)))
+  (io-func (make-array 16 :element-type '(unsigned-byte 16) :initial-element 0)
+   :type (simple-array (unsigned-byte 16) (16))))
+
+(defconstant +cdc16-max-stations+ 16)
+(defconstant +io-present+ 1)
+(defconstant +io-in-rdy+ 2)
+(defconstant +io-out-rdy+ 4)
 
 (defconstant +stop-run+ 0)
 (defconstant +stop-sls+ 2)                ; a selective stop

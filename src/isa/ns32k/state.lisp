@@ -25,8 +25,56 @@
 (defconstant +exc-svc+     4)  ; SVC (supervisor call)
 (defconstant +exc-bpt+     5)  ; BPT (breakpoint trap)
 (defconstant +exc-priv+    6)  ; ILL (privileged instruction in user mode)
-(defconstant +exc-fpu+     7)  ; FPU trap
+(defconstant +exc-fpu+     7)  ; SLV / FPU trap
 (defconstant +exc-refused+ 8)  ; Refused (unimplemented / reserved addressing mode)
+(defconstant +exc-abt+     9)  ; ABT (MMU address translation / protection abort)
+(defconstant +exc-trc+    10)  ; TRC (trace trap: PSR.T / PSR.P)
+(defconstant +exc-dbg+    11)  ; DBG (hardware breakpoint BPR0/BPR1 or NS32532 debug)
+(defconstant +exc-nmi+    12)  ; NMI (non-maskable interrupt)
+(defconstant +exc-int+    13)  ; INT (maskable external interrupt)
+
+;;; ---- MMU Register Indices (LMR / SMR) ----
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defconstant +mmu-bpr0+  #x0) ; Breakpoint Register 0
+  (defconstant +mmu-bpr1+  #x1) ; Breakpoint Register 1
+  (defconstant +mmu-pf0+   #x4) ; Program Flow 0 (NS32082)
+  (defconstant +mmu-pf1+   #x5) ; Program Flow 1 (NS32082)
+  (defconstant +mmu-sc+    #x8) ; Sequential Count (NS32082)
+  (defconstant +mmu-tear+  #x9) ; Translation Exception Address Register (NS32532)
+  (defconstant +mmu-msr+   #xA) ; Memory Management Status (NS32082) / MCR (NS32532)
+  (defconstant +mmu-bcnt+  #xB) ; Breakpoint Count (NS32082)
+  (defconstant +mmu-ptb0+  #xC) ; Page Table Base 0 (Supervisor / Single Space)
+  (defconstant +mmu-ptb1+  #xD) ; Page Table Base 1 (User Space when DS=1)
+  (defconstant +mmu-ivar0+ #xE) ; Invalidate Virtual Address 0 (NS32532)
+  (defconstant +mmu-ivar1+ #xF) ; Invalidate Virtual Address 1 (NS32532)
+  (defconstant +mmu-eia+   #xF) ; Error/Invalidate Address (NS32082) / IVAR1 (NS32532)
+  (defconstant +ns32k-tlb-size+ 32))
+
+;;; NS32082 MSR bit masks ([NS32082] Section 2.2)
+(defconstant +msr-te+   #x00000001) ; Translation Error
+(defconstant +msr-ed+   #x00000004) ; External Breakpoint Detect
+(defconstant +msr-bd+   #x00000008) ; Breakpoint Detect
+(defconstant +msr-tu+   #x00010000) ; Translate User Space
+(defconstant +msr-ts+   #x00020000) ; Translate Supervisor Space
+(defconstant +msr-ds+   #x00040000) ; Dual Space (PTB1 for User)
+(defconstant +msr-ao+   #x00080000) ; Access Override
+(defconstant +msr-ben+  #x00100000) ; Breakpoint Enable
+(defconstant +msr-ub+   #x00200000) ; User Breakpoint
+(defconstant +msr-ai+   #x00400000) ; Abort Interrupt
+(defconstant +msr-ft+   #x00800000) ; Flow Trace
+
+;;; NS32532 MCR bit masks ([NS32532] Section 3.4)
+(defconstant +mcr-tu+   #x00000001) ; Translate User Space
+(defconstant +mcr-ts+   #x00000002) ; Translate Supervisor Space
+(defconstant +mcr-ds+   #x00000004) ; Dual Space (PTB1 for User)
+(defconstant +mcr-ao+   #x00000008) ; Access Override
+
+;;; PTE bit masks (NS32082 & NS32532)
+(defconstant +pte-v+    #x00000001) ; Valid
+(defconstant +pte-pl+   #x00000006) ; Protection Level bits [2:1]
+(defconstant +pte-r+    #x00000008) ; Referenced
+(defconstant +pte-m+    #x00000010) ; Modified
+(defconstant +pte-ci+   #x00000040) ; Cache Inhibit (NS32532)
 
 ;;; ---- Operand descriptor kinds (stored inline on NS32K-CPU to avoid consing) ----
 (defconstant +opk-gpr+ 0)
@@ -69,7 +117,20 @@
    :type (simple-array (unsigned-byte 8) (2)))
   (stop    0 :type (unsigned-byte 8))
   (exc     0 :type (unsigned-byte 8))
-  (refused 0 :type (unsigned-byte 8)))
+  (refused 0 :type (unsigned-byte 8))
+  ;; ---- System mode state: NS32082 / NS32532 MMU 32-entry TLB & Interrupt Controller ----
+  (sys-mode  0 :type (unsigned-byte 8))  ; 0 = legacy 4 KiB flat RAM, 1 = full MMU + 32-bit physical memory + IDT
+  (is-532    0 :type (unsigned-byte 8))  ; 0 = NS32082 MMU (512B pages), 1 = NS32532 MMU (4KiB pages)
+  (tlb-tag   (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (32))) ; bit0=valid, bit1=space(0=Sup,1=User), bits31..9=VPN
+  (tlb-pte   (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (32))) ; cached L2 PTE (PFN + PL + M + CI)
+  (tlb-next  0 :type (unsigned-byte 8))  ; round-robin replacement pointer (0..31)
+  (irq-pend  0 :type (unsigned-byte 8))  ; 1 = maskable external INT pending
+  (irq-vec   0 :type (unsigned-byte 8))  ; external interrupt vector (0=non-vectored, 16..255=vectored)
+  (nmi-pend  0 :type (unsigned-byte 8))  ; 1 = non-maskable NMI pending
+  (eoi-count 0 :type (unsigned-byte 32)) ; RETI end-of-interrupt counter
+  (cinv-cnt  0 :type (unsigned-byte 32))) ; NS32532 CINV cache/TLB invalidation counter
 
 (defregs ns32k-cpu
   (r       :count 8 :width 32 :role :gpr :slot ns32k-r)
@@ -103,121 +164,33 @@
         (setf (ns32k-sp0 cpu) w))
     w))
 
-;;; ---- Little-endian data memory (wrapped to 4 KiB RAM) ----
+;;; ---- Physical memory hooks (used in system mode; flat 4 GiB guest memory) ----
 
-(defun ns32k-r8 (cpu addr)
-  (declare (type ns32k-cpu cpu) (type (unsigned-byte 32) addr))
-  (aref (ns32k-mem cpu) (logand addr #xFFF)))
+(defun ns32k-phys-r8 (pa)
+  (declare (type (unsigned-byte 32) pa))
+  (mem-read 8 pa))
 
-(defun ns32k-w8 (cpu addr v)
-  (declare (type ns32k-cpu cpu) (type (unsigned-byte 32) addr) (type (unsigned-byte 8) v))
-  (setf (aref (ns32k-mem cpu) (logand addr #xFFF)) (logand v #xFF)))
-
-(defun ns32k-r16 (cpu addr)
-  (declare (type ns32k-cpu cpu) (type (unsigned-byte 32) addr))
-  (logior (ns32k-r8 cpu addr)
-          (ash (the (unsigned-byte 16) (ns32k-r8 cpu (n32 (+ addr 1)))) 8)))
-
-(defun ns32k-w16 (cpu addr v)
-  (declare (type ns32k-cpu cpu) (type (unsigned-byte 32) addr) (type (unsigned-byte 16) v))
-  (ns32k-w8 cpu addr (logand v #xFF))
-  (ns32k-w8 cpu (n32 (+ addr 1)) (logand (ash v -8) #xFF))
+(defun ns32k-phys-w8 (pa v)
+  (declare (type (unsigned-byte 32) pa) (type (unsigned-byte 8) v))
+  (mem-write 8 pa v)
   v)
 
-(defun ns32k-r32 (cpu addr)
-  (declare (type ns32k-cpu cpu) (type (unsigned-byte 32) addr))
-  (logior (ns32k-r16 cpu addr)
-          (ash (the (unsigned-byte 32) (ns32k-r16 cpu (n32 (+ addr 2)))) 16)))
+(defun ns32k-phys-r32 (pa)
+  (declare (type (unsigned-byte 32) pa))
+  (logior (the (unsigned-byte 32) (ns32k-phys-r8 pa))
+          (ash (the (unsigned-byte 32) (ns32k-phys-r8 (n32 (+ pa 1)))) 8)
+          (ash (the (unsigned-byte 32) (ns32k-phys-r8 (n32 (+ pa 2)))) 16)
+          (ash (the (unsigned-byte 32) (ns32k-phys-r8 (n32 (+ pa 3)))) 24)))
 
-(defun ns32k-w32 (cpu addr v)
-  (declare (type ns32k-cpu cpu) (type (unsigned-byte 32) addr) (type (unsigned-byte 32) v))
-  (ns32k-w16 cpu addr (logand v #xFFFF))
-  (ns32k-w16 cpu (n32 (+ addr 2)) (logand (ash v -16) #xFFFF))
+(defun ns32k-phys-w32 (pa v)
+  (declare (type (unsigned-byte 32) pa v))
+  (ns32k-phys-w8 pa (logand v #xFF))
+  (ns32k-phys-w8 (n32 (+ pa 1)) (logand (ash v -8) #xFF))
+  (ns32k-phys-w8 (n32 (+ pa 2)) (logand (ash v -16) #xFF))
+  (ns32k-phys-w8 (n32 (+ pa 3)) (logand (ash v -24) #xFF))
   v)
 
-(defun ns32k-r64 (cpu addr)
-  (declare (type ns32k-cpu cpu) (type (unsigned-byte 32) addr))
-  (logior (the (unsigned-byte 64) (ns32k-r32 cpu addr))
-          (ash (the (unsigned-byte 64) (ns32k-r32 cpu (n32 (+ addr 4)))) 32)))
-
-(defun ns32k-w64 (cpu addr v)
-  (declare (type ns32k-cpu cpu) (type (unsigned-byte 32) addr) (type (unsigned-byte 64) v))
-  (ns32k-w32 cpu addr (logand v #xFFFFFFFF))
-  (ns32k-w32 cpu (n32 (+ addr 4)) (logand (ash v -32) #xFFFFFFFF))
-  v)
-
-(defun ns32k-rmem (cpu addr bytes)
-  (declare (type ns32k-cpu cpu) (type (unsigned-byte 32) addr) (type (unsigned-byte 8) bytes))
-  (cond ((= bytes 1) (the (unsigned-byte 64) (ns32k-r8 cpu addr)))
-        ((= bytes 2) (the (unsigned-byte 64) (ns32k-r16 cpu addr)))
-        ((= bytes 4) (the (unsigned-byte 64) (ns32k-r32 cpu addr)))
-        (t           (ns32k-r64 cpu addr))))
-
-(defun ns32k-wmem (cpu addr bytes v)
-  (declare (type ns32k-cpu cpu) (type (unsigned-byte 32) addr)
-           (type (unsigned-byte 8) bytes) (type (unsigned-byte 64) v))
-  (cond ((= bytes 1) (ns32k-w8 cpu addr (logand v #xFF)))
-        ((= bytes 2) (ns32k-w16 cpu addr (logand v #xFFFF)))
-        ((= bytes 4) (ns32k-w32 cpu addr (logand v #xFFFFFFFF)))
-        (t           (ns32k-w64 cpu addr v)))
-  0)
-
-;;; ---- Stack helpers (downward-growing stack) ----
-
-(defun ns32k-push32 (cpu v)
-  (declare (type ns32k-cpu cpu) (type (unsigned-byte 32) v))
-  (let ((sp (n32 (- (ns32k-sp cpu) 4))))
-    (ns32k-set-sp cpu sp)
-    (ns32k-w32 cpu sp v)
-    sp))
-
-(defun ns32k-pop32 (cpu)
-  (declare (type ns32k-cpu cpu))
-  (let* ((sp (ns32k-sp cpu))
-         (v (ns32k-r32 cpu sp)))
-    (ns32k-set-sp cpu (n32 (+ sp 4)))
-    v))
-
-(defun ns32k-push16 (cpu v)
-  (declare (type ns32k-cpu cpu) (type (unsigned-byte 16) v))
-  (let ((sp (n32 (- (ns32k-sp cpu) 2))))
-    (ns32k-set-sp cpu sp)
-    (ns32k-w16 cpu sp v)
-    sp))
-
-(defun ns32k-pop16 (cpu)
-  (declare (type ns32k-cpu cpu))
-  (let* ((sp (ns32k-sp cpu))
-         (v (ns32k-r16 cpu sp)))
-    (ns32k-set-sp cpu (n32 (+ sp 2)))
-    v))
-
-;;; ---- Big-endian instruction stream readers (advance NPC) ----
-
-(defun ns32k-stream-u8 (cpu)
-  (declare (type ns32k-cpu cpu))
-  (let* ((p (ns32k-npc cpu))
-         (b (ns32k-r8 cpu p)))
-    (setf (ns32k-npc cpu) (n32 (+ p 1)))
-    b))
-
-(defun ns32k-stream-be16 (cpu)
-  (declare (type ns32k-cpu cpu))
-  (let* ((b0 (ns32k-stream-u8 cpu))
-         (b1 (ns32k-stream-u8 cpu)))
-    (logior (ash (the (unsigned-byte 16) b0) 8) b1)))
-
-(defun ns32k-stream-be32 (cpu)
-  (declare (type ns32k-cpu cpu))
-  (let* ((w0 (ns32k-stream-be16 cpu))
-         (w1 (ns32k-stream-be16 cpu)))
-    (logior (ash (the (unsigned-byte 32) w0) 16) w1)))
-
-(defun ns32k-stream-be64 (cpu)
-  (declare (type ns32k-cpu cpu))
-  (let* ((d0 (ns32k-stream-be32 cpu))
-         (d1 (ns32k-stream-be32 cpu)))
-    (logior (ash (the (unsigned-byte 64) d0) 32) d1)))
+;;; ---- Memory, stack & stream accessors live in mmu.lisp ----
 
 (defun ns32k-sext32 (v bits)
   (declare (type (unsigned-byte 32) v) (type (unsigned-byte 8) bits))
@@ -227,30 +200,6 @@
     (if (not (zerop (logand x sign)))
         (n32 (logior x (logand #xFFFFFFFF (lognot mask))))
         x)))
-
-(defun ns32k-stream-disp (cpu)
-  "read a Series 32000 variable-length signed displacement as a 32-bit two's complement value"
-  (declare (type ns32k-cpu cpu))
-  (let* ((b0 (ns32k-stream-u8 cpu))
-         (top (logand b0 #xC0)))
-    (cond ((< top #x80)
-           ;; 7-bit signed displacement: 0xxxxxxx
-           (ns32k-sext32 (the (unsigned-byte 32) b0) 7))
-          ((= top #x80)
-           ;; 14-bit big-endian signed displacement: 10xxxxxx xxxxxxxx
-           (let* ((b1 (ns32k-stream-u8 cpu))
-                  (raw (logior (ash (the (unsigned-byte 32) (logand b0 #x3F)) 8) b1)))
-             (ns32k-sext32 raw 14)))
-          (t
-           ;; 30-bit big-endian signed displacement: 11xxxxxx b1 b2 b3
-           (let* ((b1 (ns32k-stream-u8 cpu))
-                  (b2 (ns32k-stream-u8 cpu))
-                  (b3 (ns32k-stream-u8 cpu))
-                  (raw (logior (ash (the (unsigned-byte 32) (logand b0 #x3F)) 24)
-                               (ash (the (unsigned-byte 32) b1) 16)
-                               (ash (the (unsigned-byte 32) b2) 8)
-                               b3)))
-             (ns32k-sext32 raw 30))))))
 
 ;;; ---- Width / signedness / PSR flag helpers ----
 

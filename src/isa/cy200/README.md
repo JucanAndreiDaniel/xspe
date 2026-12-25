@@ -42,11 +42,13 @@ vector (`0x80`–`0xFF`) encodings:
 | `files.cmake` | Model selection (`XSPE_CY200_MODEL`), optional paged MMU bus (`XSPE_CY200_BUS`), load order |
 | `package.lisp` | `:isa.cy200` package and exports |
 | `model/cy205.lisp` | `cy205` processor model declaration |
-| `state.lisp` | `defisa`, `cy200` struct, `defregs` (`R0` zero), `defcontrol`, `defexceptions`, bit-addressed memory |
+| `state.lisp` | `defisa`, `cy200` struct, `defregs` (`R0` zero), `defcontrol`, `defexceptions`, descriptor helpers |
 | `bus.lisp` | `notinline` paged virtual-memory hooks enabled when `XSPE_CY200_BUS=ON` |
+| `mmu.lisp` | 16-entry Associative Page Table (APT), Space Table walker, space/bounds & R/W/X protection, bit-addressed memory |
+| `sys.lisp` | Monitor/Job 264-word Invisible Exchange (`cy200-exchange`), Data Flag traps, 16 I/O station channels, interval timer |
 | `ops.lisp` | 32-bit scalar `definsn` encodings and semantics |
 | `vec.lisp` | 64-bit memory-to-memory vector & control-vector `definsn` encodings and semantics |
-| `exec.lisp` | `define-decoder`, `define-executor`, `cy200-fetch`, `cy200-reset`, `cy200-step`, `cy200-run` |
+| `exec.lisp` | `define-decoder`, `define-executor`, `cy200-fetch`, `cy200-reset`, `cy200-step`, `cy200-step-sys`, `cy200-run`, `cy200-run-sys` |
 | `enc.lisp` | Run-time per-instruction encoders (`cy200-enc/*`) and big-endian 32-bit parcel emitter |
 | `asm.lisp` | Compile-time two-pass assembler (`cy200-assemble`, bit-addressed origins and labels) |
 | `cost.lisp` | Generic CPU cost model pricing |

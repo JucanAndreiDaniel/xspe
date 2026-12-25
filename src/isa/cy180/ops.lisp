@@ -43,8 +43,10 @@
   nil)
 
 (defc180-16 halt #x01
-  (:asm "halt") (:doc "Halt Processor")
-  (raise :halt))
+  (:asm "halt") (:doc "Halt Processor (privileged in system mode)")
+  (if (and (/= (cy180-sys-mode cpu) 0) (= (cy180-mon cpu) 0))
+      (raise :priv)
+      (raise :halt)))
 
 (defc180-16 cpx #x02
   (:asm "cpx" j k) (:doc "Copy 64-bit Data Register (Xj <- Xk)")

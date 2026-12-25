@@ -83,8 +83,13 @@
 (defu12 irjpb (irjp-to (ypb)))
 (defu12 jp (jump (yp)))
 (defu12 jpb (jump (ypb)))
-;; to the low 16 bits of (y); IJPEI removes the interrupt lockout first
-(defu12 ijpei (set-des il 0) (jump (wrap 16 (mword (yp)))))
+;; to the low 16 bits of (y); IJPEI removes the interrupt lockout first (and returns to Worker if armed)
+(defu12 ijpei
+  (when (/= (u1219-priv-check cpu) 0) (return-from u12-sem 0))
+  (set-des il 0)
+  (when (and (/= (u1219-sys-mode cpu) 0) (/= (u1219-ret-worker cpu) 0))
+    (setf (u1219-exec-mode cpu) 1 (u1219-ret-worker cpu) 0))
+  (jump (wrap 16 (mword (yp)))))
 (defu12 ijp (jump (wrap 16 (mword (yp)))))
 ;; P + 1 to y, "the upper two bits set to zero", then to y + 1
 (defu12 rjp
@@ -249,8 +254,9 @@
 ;;; ---- Table 1.2-15: stop -----------------------------------------------------------------
 
 ;; stop when a stop key of k's bits 4-0 is set, or k's bit 5 ("Stop unconditionally"); P goes on to the
-;; next instruction, where the computer starts again
+;; next instruction, where the computer starts again (privileged in Worker mode)
 (defu12 stop
+  (when (/= (u1219-priv-check cpu) 0) (return-from u12-sem 0))
   (let ((s (logior (logand k #o40) (logand k (u1219-stopkeys cpu) 31))))
     (unless (= s 0)
       (setf (u1219-stop cpu) +stop-key+ (u1219-stopped cpu) s))))
@@ -261,17 +267,20 @@
 ;;; and EXL the external interrupt lockout (the channels' external
 ;;; interrupts only); the NOTEs: one pair does not change the other. WTFI
 ;;; stops the computer until an interrupt (exec.lisp). RTC enables the
-;;; clock's monitor (io.lisp).
+;;; clock's monitor (io.lisp). All are privileged when sys-mode != 0.
 
-(defu12 ril (set-des il 0))
-(defu12 exl (set-des xl 0))
-(defu12 sil (set-des il 1))
-(defu12 sxl (set-des xl 1))
-(defu12 wtfi (setf (u1219-wait cpu) 1))
-(defu12 rtc (setf (u1219-rtcen cpu) 1))
+(defmacro u1219-need-exec ()
+  `(when (/= (u1219-priv-check cpu) 0) (return-from u12-sem 0)))
+
+(defu12 ril (u1219-need-exec) (set-des il 0))
+(defu12 exl (u1219-need-exec) (set-des xl 0))
+(defu12 sil (u1219-need-exec) (set-des il 1))
+(defu12 sxl (u1219-need-exec) (set-des xl 1))
+(defu12 wtfi (u1219-need-exec) (setf (u1219-wait cpu) 1))
+(defu12 rtc (u1219-need-exec) (setf (u1219-rtcen cpu) 1))
 
 ;; a channel of the model: k below its :channels
-(defmacro chan () `(when (>= k ,(u1219-model-prop (first (u1219-models)) :channels)) (refuse +refused-channel+)))
+(defmacro chan () `(progn (u1219-need-exec) (when (>= k ,(u1219-model-prop (first (u1219-models)) :channels)) (refuse +refused-channel+))))
 (defmacro chan-bit () `(ash 1 k))
 
 ;; IN, OUT, EXF: (P + 1) and (P + 2) to the control words, the buffer active; output and the external functions

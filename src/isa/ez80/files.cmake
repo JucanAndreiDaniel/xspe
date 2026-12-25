@@ -17,6 +17,7 @@ function(xspe_ez80_files var model)
         ${d}/package.lisp
         ${d}/model/${model}.lisp
         ${d}/state.lisp
+        ${d}/sys.lisp
         ${d}/defez80.lisp
         ${d}/gen/opcodes.lisp
         ${d}/sem.lisp

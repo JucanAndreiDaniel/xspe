@@ -17,7 +17,8 @@ iterations), NMI and interrupt modes 0, 1 and 2, with T-state cycle counting.
 | `state.lisp` | `z80` struct (`WZ`, `Q`, main/alt regs, flags, control flow), `defmem` |
 | `bus.lisp` | notinline `z80-bus-read8`, `z80-bus-write8`, `z80-io-read8`, `z80-io-write8` |
 | `sem.lisp` | register pair/indexed helpers, flags, 8/16-bit ALU, DAA, rotates/shifts, block ops |
-| `exec.lisp` | opcode decode (`CB`, `ED`, `DD`/`FD`, main), interrupts, `z80-step`, `z80-run`, `z80-reset` |
+| `sys.lisp` | overridable `z80-reti-hook` & `z80-irq-ack-hook`, 8-channel IEI/IEO daisy-chain interrupt controller, NMI/IRQ helpers, 64 KiB I/O port helpers, `z80-reset-sys` |
+| `exec.lisp` | opcode decode (`CB`, `ED`, `DD`/`FD`, main), interrupts (`NMI` `#x0066`, `IM 0/1/2`, `RETI`/`RETN`), `z80-step`, `z80-run`, `z80-reset` |
 
 ## Gaps
 
