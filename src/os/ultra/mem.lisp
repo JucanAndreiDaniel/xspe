@@ -6,7 +6,7 @@
 ;;;; writebackdcache.s, writebackdcacheall.s, invaldcache.s, invalicache.s,
 ;;;; maptlb.s, unmaptlb.s, unmaptlball.s, settlbasid.s, getmemsize.c,
 ;;;; createregion.c, malloc.c, free.c, getregionbufcount.c,
-;;;; getregionbufsize.c; [ZELDARET-OOT]).
+;;;; getregionbufsize.c; [LIBULTRA-ABI]).
 
 (in-package :os.ultra)
 

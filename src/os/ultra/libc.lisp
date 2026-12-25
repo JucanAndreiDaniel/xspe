@@ -3,7 +3,7 @@
 ;;;;
 ;;;; Clean-room implementation of N64 libultra and SGI IDO libc/math/ll
 ;;;; routines ([OPTN64-SIGS] core/hle/oshle.s, [ULTRALIB] src/libc/*.s,
-;;;; src/libc/*.c, src/gu/sinf.c, cosf.c; [ZELDARET-OOT]).
+;;;; src/libc/*.c, src/gu/sinf.c, cosf.c; [LIBULTRA-ABI]).
 ;;;;
 ;;;; Floating-point routines use core's IEEE 754 primitives (src/core/float.lisp)
 ;;;; exclusively — no host libm calls and identical results on every host.

@@ -1,18 +1,18 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# `src/os/ultra`: the Nintendo 64's `libultra` OS and SDK HLE layer
+# `src/os/ultra`: the N64's `libultra` OS and SDK HLE layer
 
 Package `:os.ultra` (nicknamed `:sys.n64.libultra`, uses `:cl :core :isa.mips`).
 
 ## Scope and architecture
 
-Unlike consoles with a separate kernel ROM or dynamic loader, the Nintendo 64 has no resident OS image in hardware:
-every commercial cartridge statically links Nintendo's `libultra` (and SGI IDO's C and 64-bit runtime libraries) into
+Unlike consoles with a separate kernel ROM or dynamic loader, the N64 has no resident OS image in hardware:
+every commercial cartridge statically links `libultra` (and SGI IDO's C and 64-bit runtime libraries) into
 its own ROM and strips all symbols. `libultra` acts as the N64's operating system across commercial games: cooperative
 and preemptive thread scheduling (`OSThread`), message queues (`OSMesgQueue`), hardware event routing (`OS_EVENT_*`),
 timers (`OSTimer`), virtual memory and cache management, RCP device managers (PI/EPi, VI, AI, SI/Controller/EEPROM/PFS,
 SP/DP), C library routines, and the `gu*` graphics matrix and vector utilities.
 
-This layer describes `libultra` from clean-room specifications (`[ULTRALIB]`, `[ZELDARET-OOT]`, `[OPTN64-SIGS]`,
+This layer describes `libultra` from clean-room specifications (`[ULTRALIB]`, `[LIBULTRA-ABI]`, `[OPTN64-SIGS]`,
 `[SYSVMIPS]`, `[N64BREW]`, `[VR4300UM]` in [docs/refs.md](../../../docs/refs.md)) for the VR4300 guest ISA (`mips-o32`
 big-endian ABI), parametrised over board hardware hooks (`ultra-hw-*`) with no host-backend specifics
 ([src/os/README.md](../README.md)).

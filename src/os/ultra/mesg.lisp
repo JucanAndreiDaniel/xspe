@@ -6,7 +6,7 @@
 ;;;; / 64-bit OSTime tracking, and interval/one-shot OSTimer management
 ;;;; ([ULTRALIB] src/os/createmesgqueue.c, sendmesg.c, jammesg.c, recvmesg.c,
 ;;;; seteventmesg.c, gettime.c, settime.c, getcount.s, settimer.c,
-;;;; stoptimer.c; [ZELDARET-OOT]).
+;;;; stoptimer.c; [LIBULTRA-ABI]).
 
 (in-package :os.ultra)
 

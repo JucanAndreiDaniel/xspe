@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# The Nintendo 64's libultra OS and SDK HLE layer (src/os/ultra/README.md),
+# The N64's libultra OS and SDK HLE layer (src/os/ultra/README.md),
 # in load order: package, core hook/ABI machinery, ABI structs, subsystems,
 # and final matcher/dispatcher tables.
 list(APPEND XSPE_LISP

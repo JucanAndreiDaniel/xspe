@@ -1,7 +1,7 @@
 ;;;; ultra.lisp - core defultra macro, MIPS-O32 ABI helpers, memory accessors, struct macros, and board hooks.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Declares Nintendo 64 libultra functions in the shared hook grammar
+;;;; Declares N64 libultra functions in the shared hook grammar
 ;;;; (src/core/hook.lisp, :abi :mips-o32). Functions with canonical MIPS-O32
 ;;;; code words provide :pattern or :patterns (:via :match); higher-level OS
 ;;;; managers whose compiled schedules vary across SDK versions omit :pattern

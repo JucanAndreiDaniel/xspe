@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Exact MIPS-O32 big-endian structure layouts and constants derived from
-;;;; [ULTRALIB] (include/PR/os_*.h, ultra64.h) and [ZELDARET-OOT]
+;;;; [ULTRALIB] (include/PR/os_*.h, ultra64.h) and [LIBULTRA-ABI]
 ;;;; (include/ultra64/*.h). All pointers are 32-bit guest virtual addresses
 ;;;; (u32); 64-bit fields (OSTime, GPR/FPR slots in __OSThreadContext) are
 ;;;; 8-byte aligned.

@@ -4,7 +4,7 @@
 ;;;; Clean-room implementation of N64 libultra gu* matrix and vector utilities
 ;;;; ([ULTRALIB] src/gu/mtxutil.c, mtxcatf.c, mtxcatl.c, translate.c, scale.c,
 ;;;; rotate.c, rotaterpy.c, ortho.c, perspective.c, lookat.c, position.c,
-;;;; normalize.c, random.c, sqrtf.c; [ZELDARET-OOT]).
+;;;; normalize.c, random.c, sqrtf.c; [LIBULTRA-ABI]).
 ;;;;
 ;;;; All floating-point operations use core's IEEE 754 binary32 primitives
 ;;;; (src/core/float.lisp) with zero host libm dependencies.

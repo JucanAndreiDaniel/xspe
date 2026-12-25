@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Clean-room implementation of N64 libultra peripheral and RCP managers
-;;;; ([ULTRALIB] src/io/*.c, src/io/*.s; [ZELDARET-OOT]; [N64BREW]).
+;;;; ([ULTRALIB] src/io/*.c, src/io/*.s; [LIBULTRA-ABI]; [N64BREW]).
 ;;;; All hardware registers are accessed through the board-independent
 ;;;; ULTRA-HW-IO-READ32 / ULTRA-HW-IO-WRITE32 and ULTRA-HW-* hooks so this
 ;;;; layer drives real RCP device models when wired to src/sys/n64 and stays

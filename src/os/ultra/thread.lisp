@@ -6,7 +6,7 @@
 ;;;; createthread.c, destroythread.c, startthread.c, stopthread.c,
 ;;;; yieldthread.c, setthreadpri.c, getthreadpri.c, getthreadid.c,
 ;;;; interrupt.s, getsr.s, setsr.s, getcause.s, getcompare.s, setcompare.s,
-;;;; getfpccsr.s, setfpccsr.s, setintmask.s, getintmask.s; [ZELDARET-OOT]).
+;;;; getfpccsr.s, setfpccsr.s, setintmask.s, getintmask.s; [LIBULTRA-ABI]).
 
 (in-package :os.ultra)
 
