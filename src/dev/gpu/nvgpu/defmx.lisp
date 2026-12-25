@@ -176,46 +176,6 @@
     (unless v (error "the ~A field ~A has no value ~A" kind name value))
     (second v)))
 
-;; the fields of the shader program header (SPH), as tools/isagen/mx.lisp --sph writes them (gen/sph.lisp): KIND (:vtg the
-;; vertex, tessellation and geometry programs' type 1, :ps the pixel programs' type 2, of version 3; :vtg4 and :ps4
-;; of version 4) and NAME -> (hi lo (stride...) (value n)...), bits of the header's words (20 in version 3, 32 in 4)
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defvar *mx-sph-fields* (make-hash-table :test 'equal))
-  (defun mx-sph-find (kind name)
-    (or (gethash (list (symbol-name kind) (symbol-name name)) *mx-sph-fields*)
-        (error "the ~A header has no field ~A (gen/sph.lisp)" kind name)))
-  (defun mx-sph-lo (kind name) (second (mx-sph-find kind name))))
-
-(defmacro define-mx-sph (kind header prefix &rest fields)
-  "a type of the shader program header's fields, as tools/isagen/mx.lisp --sph writes them from NVIDIA's header (gen/sph.lisp)"
-  (declare (ignore header prefix))
-  `(eval-when (:compile-toplevel :load-toplevel :execute)
-     (dolist (f ',fields) (setf (gethash (list ,(symbol-name kind) (symbol-name (first f))) *mx-sph-fields*) (rest f)))))
-
-(defmacro mxs (kind words name &rest idx)
-  "field NAME (of element IDX of an array field) of a header of KIND in WORDS, a (simple-array (unsigned-byte 32) (N)),
-   N the header's words"
-  (destructuring-bind (hi lo strides &rest values) (mx-sph-find kind name)
-    (declare (ignore values))
-    (let ((w (+ 1 (- hi lo))))
-      (unless (= (length idx) (length strides)) (error "the SPH field ~A has ~D indices" name (length strides)))
-      (if (null strides)
-          `(ldb (byte ,w ,(mod lo 32)) (aref ,words ,(floor lo 32)))
-          ;; each element in one word: its width divides 32, its place and its stride
-          (progn
-            (unless (and (= (mod 32 w) 0) (= (mod lo w) 0) (= (mod (first strides) w) 0))
-              (error "the SPH field ~A's elements cross words" name))
-            `(let ((b (+ ,lo (* ,(first idx) ,(first strides)))))
-               (declare (type (unsigned-byte 32) b))
-               (logand (ash (aref ,words (ash b -5)) (- (logand b 31))) ,(- (ash 1 w) 1))))))))
-
-(defmacro mxsv (kind name value)
-  "the value VALUE of the SPH field NAME of a header of KIND"
-  (let ((v (find (symbol-name value) (cdddr (mx-sph-find kind name)) :key (lambda (x) (symbol-name (first x)))
-                 :test #'string=)))
-    (unless v (error "the SPH field ~A has no value ~A" name value))
-    (second v)))
-
 ;; a register of channel CH by its method's name: (reg-3d ch load-constant-buffer-offset), (reg-3d ch
 ;; set-color-target-format rt); places for SETF
 (defmacro reg-3d (ch name &rest idx) `(mx-r3d ,ch (mxr :3d ,name ,@idx)))

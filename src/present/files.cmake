@@ -244,6 +244,9 @@ set(XSPE_PRESENT_NVRM
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/rows.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swraster.lisp
     ${CMAKE_CURRENT_LIST_DIR}/nvsw.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/nvsass/package.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/nvsass/sidl.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/nvsass/gen/sidl-sm61.lisp
     ${CMAKE_CURRENT_LIST_DIR}/nv3d.lisp
     ${CMAKE_CURRENT_LIST_DIR}/nvgrv.lisp)
 set(XSPE_PRESENT_NVRM_GRV ${CMAKE_CURRENT_LIST_DIR}/nvgrv.lisp)

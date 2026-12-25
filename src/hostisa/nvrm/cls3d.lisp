@@ -156,6 +156,35 @@ integer; or a u32 form, of which the field takes its low bits."
     `(defun ,name (code) (declare (type u32 code))
        (case code ,@(loop for (hw . codes) in (sort by-key #'< :key #'first) collect `(,(sort (copy-list codes) #'<) ,hw)) (otherwise 0)))))
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun nvrm-3d-sph-scalar (kind field)
+    "(word width bit-in-word) of scalar SPH FIELD in KIND (:vtg, :ps, or :common checked equal in both)."
+    (let ((f (if (eq kind :common)
+                 (let ((v (dev.gpu.nvgpu::mx-sph-find :vtg field))
+                       (p (dev.gpu.nvgpu::mx-sph-find :ps field)))
+                   (unless (and (= (first v) (first p)) (= (second v) (second p)) (equal (third v) (third p)))
+                     (error "nvrm: SPH :vtg and :ps differ in ~A" field))
+                   v)
+                 (dev.gpu.nvgpu::mx-sph-find kind field))))
+      (destructuring-bind (hi lo strides &rest values) f
+        (declare (ignore values))
+        (when strides (error "nvrm: SPH ~A ~A has elements" kind field))
+        (list (floor lo 32) (+ 1 (- hi lo)) (mod lo 32))))))
+
+(defmacro nvrm-3d-sph-word (kind field)
+  "Word index (0..19) of scalar SPH FIELD in KIND (:vtg, :ps or :common)."
+  (first (nvrm-3d-sph-scalar kind field)))
+
+(defmacro nvrm-3d-sph-in (kind field word)
+  "Extract scalar SPH FIELD of KIND (:vtg, :ps or :common) from its 32-bit WORD."
+  (destructuring-bind (w width lo) (nvrm-3d-sph-scalar kind field)
+    (declare (ignore w))
+    `(ldb (byte ,width ,lo) ,word)))
+
+(defmacro nvrm-3d-sph-val (kind field value)
+  "Named integer value VALUE of SPH FIELD in KIND (:vtg or :ps)."
+  `(dev.gpu.nvgpu:mxsv ,kind ,field ,value))
+
 (defmacro nvrm-3d-emit-bind-body (set32 arg-off class-id)
   "Emit SET_OBJECT of the 3D class CLASS-ID on its subchannel -> 8."
   `(nvrm-3d-emit-body ,set32 ,arg-off (set-object (class-id ,class-id))))
