@@ -850,6 +850,15 @@ add_test(NAME cost_manifest
         -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/cost_manifest
         "-DINPUT=${xspe_cost_manifest_in}" -P ${xspe_tests}/core/costmanifest.cmake)
 set_property(GLOBAL PROPERTY xspe_input_cost_manifest "${xspe_cost_manifest_in}")
+# live host-silicon cost calibrator -> declarative Lisp export -> passplan/bufplan/cost.lisp end-to-end
+set(xspe_placecal_export_in ${XSPE_CORE}
+    ${PROJECT_SOURCE_DIR}/src/core/gfx/bufplan.lisp)
+list(REMOVE_DUPLICATES xspe_placecal_export_in)
+add_test(NAME core_placecal_export
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/core_placecal_export.rsp
+        ${XSPE_CC_ARG} -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/placecal_export
+        "-DINPUT=${xspe_placecal_export_in}" -P ${xspe_tests}/core/placecal_export.cmake)
+set_property(GLOBAL PROPERTY xspe_input_core_placecal_export "${xspe_placecal_export_in}")
 # the compilers the configure refuses, and the text it says (cmake/compilercheck.cmake)
 add_test(NAME cmake_compiler_check COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
     -P ${xspe_tests}/core/compilercheck.cmake)
@@ -2701,6 +2710,9 @@ if(Python3_Interpreter_FOUND)
         ${PROJECT_SOURCE_DIR}/tools/ci/test-check-hostisa-boundary.py)
     # one-command host cost measurement driver (tools/measure-host.py: --dry-run, flag/parser/summary unit tests)
     add_test(NAME measure_host_dryrun COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/test-measure-host.py)
+    # live host-silicon cost calibrator unit tests (tools/placecal/: --mock JSON/Lisp, SPIR-V builder, --cpu-only)
+    add_test(NAME placecal_unit COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/placecal/test_placecal.py
+        --cc ${CMAKE_C_COMPILER})
     # M x N guest/host ISA pairing validation sweep driver (tools/isa-sweep.py: discovery, filtering, parser, resume)
     add_test(NAME isa_sweep_unit COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/test-isa-sweep.py)
     # cross-console/cross-GPU profiling CLI tools (tools/prof/: analyze_stats, profile_run, debug_inspect)
