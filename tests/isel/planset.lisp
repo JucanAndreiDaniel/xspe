@@ -3,6 +3,7 @@
 ;;;;
 ;;;; The plans of five R5900 instructions as a set: all hold, and are what the search found. Then three spoiled: one that
 ;;;; computes something else, one with a tile that no host has, one that is no plan at all. Those are not used, the others are.
+;;;; And a set whose file cannot be read: every plan of it is searched.
 (in-package :isel)
 
 (defun set-check (what got want)
@@ -28,6 +29,9 @@
                      (string= (search-cache-text (equal-lists-once one)) (search-cache-text (equal-lists-once two))))
                '(nil t t)))
   (set-check "a search that the set has no file of" (plan-set-read "another") nil)
+  ;; of a commit where a symbol had another home (#5098)
+  (%cache-write (plan-set-file dir "unreadable") "(((isa.mips::addu (1 core:no-such-symbol))))")
+  (set-check "a file with a symbol that this tree has not is left out, and is no error" (plan-set-read "unreadable") nil)
   (let ((held (plan-set-held (plan-set-read what) names check 60)))
     (set-check "every plan holds" (mapcar #'first held) (mapcar #'first (car found)))
     (set-check "and is the plan found" (same-plans-p (loop for h in held append (second h)) (car found)) t))
@@ -61,6 +65,8 @@
                  (loop for n in '(isa.mips::and isa.mips::sll) collect (same-plans-p (funcall plan-of r n) (funcall plan-of found n))) '(t t))
       (set-check "and the others the set's" (loop for n in '(isa.mips::addu isa.mips::lui isa.mips::psubuw)
                                                   collect (same-plans-p (funcall plan-of r n) (funcall plan-of two n))) '(t t t)))
+    (%cache-write (plan-set-file dir what) (format nil "(((isa.mips::addu (~D core:no-such-symbol))))" now))
+    (set-check "a set that cannot be read: the plans of a search" (same-plans-p (auto-pair-plans what isa host :names names) found) t)
     (let ((r (funcall taken (cons (car (funcall without two 'isa.mips::lui)) (list none)))))
       (set-check "one that the set says has no plan has none, with the set's reason" (list (funcall plan-of r 'isa.mips::lui) (equal (cdr r) (list none)))
                  '(nil t)))))

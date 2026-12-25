@@ -808,8 +808,9 @@ it took none.
 No plan of a set is used on its word. `AUTO-PAIR-PLANS` proves and samples
 each as it does a search's own, with this build's instructions, tiles and
 prover. It searches what does not hold here and what the set does not name,
-and says how many of each. An instruction that the set says has no plan has
-none here: it runs in the interpreter, which is right whoever says so. The solver's own answers are in no set: a false "no
+and says how many of each. A file that this tree cannot read, as one with a
+symbol that has moved since, is said and left out, and its search is done
+here. An instruction that the set says has no plan has none here: it runs in the interpreter, which is right whoever says so. The solver's own answers are in no set: a false "no
 counterexample" would make each proof empty.
 
 What a change makes dearer or loses, only a search of the kits shows:

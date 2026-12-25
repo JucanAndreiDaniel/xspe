@@ -601,9 +601,18 @@
       (format nil "~A/~A.lisp" dir (string-right-trim "-" (coerce (nreverse out) 'string)))))
 
   (defun plan-set-read (what)
-    "the plan set's (plans . refusals) of the search WHAT, or nil: read as data, nothing in it is evaluated"
-    (let* ((dir (%setting "plan-set")) (text (and dir (string/= dir "") (%cache-read (plan-set-file dir what)))))
-      (and text (let ((*read-eval* nil)) (search-cache-plans text)))))
+    "the plan set's (plans . refusals) of the search WHAT, or nil: read as data, nothing in it is evaluated. A set of another
+     commit may name a symbol that this tree has elsewhere or not at all: a file that cannot be read is said and left out,
+     as a plan that does not hold is, and its plans are searched. The reading is a worker's, whose error is not the build's"
+    (let* ((dir (%setting "plan-set")) (file (and dir (string/= dir "") (plan-set-file dir what))) (text (and file (%cache-read file))))
+      (and text
+           (first (worker-map (lambda (s) (let ((*read-eval* nil)) (search-cache-plans s))) (list text)
+                              :what "the plan set's file" :name (lambda (s) (declare (ignore s)) file)
+                              :failed (lambda (s message)
+                                        (declare (ignore s) (ignorable message))
+                                        #+ctil (%say (format nil "~A: the plan set's file ~A cannot be read here, so every plan of it is searched: ~A"
+                                                             what file message))
+                                        nil))))))
 
   (defun plan-set-write (what plans)
     "PLANS of the search WHAT as its file in the folder that --set plan-set-out names; nothing without one"
