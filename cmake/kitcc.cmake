@@ -94,7 +94,7 @@ function(xspe_kit_cc_hosts_check kit_cc compiler_id gpu audio window input media
     if(audio MATCHES "^(sdl3|alsa|pulse|pipewire)$")
         list(APPEND why "XSPE_AUDIO_HOST=${audio} needs a system audio library (use -DXSPE_AUDIO_HOST=tinyalsa, oss, or none)")
     endif()
-    if(window MATCHES "^(sdl3|x11_xcb|x11_xlib)$")
+    if(window MATCHES "^(cocoa|sdl3|x11_xcb|x11_xlib)$")
         list(APPEND why "XSPE_WINDOW_HOST=${window} needs a system window library (use -DXSPE_WINDOW_HOST=x11_raw, x11_raw_iouring or none)")
     endif()
     if(input MATCHES "^(sdl3|x11_xinput|x11_core)$")

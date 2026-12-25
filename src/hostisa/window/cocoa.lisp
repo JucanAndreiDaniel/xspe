@@ -1,5 +1,5 @@
+;;;; cocoa.lisp - AppKit event drain and the software picture transaction [COCOA].
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;;; AppKit event drain and the software picture transaction [COCOA].
 ;;;; No measured costs yet. Metal command submission belongs to the GPU host.
 
 (in-package :isel)

@@ -190,6 +190,10 @@ check_refused(linux-cocoa
     "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=sw;-DXSPE_WINDOW_HOST=cocoa;${no_sdl}"
     "XSPE_WINDOW_HOST=cocoa does not build here")
 
+check_refused(mac-xcc-cocoa
+    "-DTEST_SYS=Darwin;-DTEST_CPU=a64;-DTEST_GPU=sw;-DTEST_CC_ID=XCC;-DXSPE_WINDOW_HOST=cocoa;${no_sdl}"
+    "XSPE_WINDOW_HOST=cocoa needs a system window library")
+
 # AppKit is independent of the SDL probe. iOS has no AppKit.
 check_hosts(mac-native-mtl
     "-DTEST_SYS=Darwin;-DTEST_CPU=a64;-DTEST_GPU=mtl;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${yes_sdl}"

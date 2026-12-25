@@ -1176,7 +1176,7 @@ set(XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_sdl3 ${xspe_have_sdl3})
 set(XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_x11_xcb ${xspe_have_xcb})
 set(XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_x11_xlib ${xspe_have_xlib})
 if(CMAKE_C_COMPILER_ID STREQUAL "XCC" OR XSPE_KIT_CC STREQUAL "xcc")
-    foreach(xspe_wh sdl3 x11_xcb x11_xlib)
+    foreach(xspe_wh cocoa sdl3 x11_xcb x11_xlib)
         set(XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_${xspe_wh} OFF)
         set(XSPE_HOST_WHY_XSPE_WINDOW_HOST_${xspe_wh} "a system window library (not available with xcc; use x11_raw, x11_raw_iouring or none)")
     endforeach()
@@ -1221,7 +1221,7 @@ if(CMAKE_C_COMPILER_ID STREQUAL "XCC")
     endforeach()
 endif()
 # auto (the default): raw/lightweight first on native builds, widest coverage (SDL 3) on CI/non-native Unix builds,
-# win_raw first on all Windows builds, respecting the GPU host's window compatibility (Metal requires sdl3; wayland_raw requires a raw/sw GPU; dx12 requires win_raw).
+# win_raw first on all Windows builds, respecting the GPU host's window compatibility (Metal requires cocoa or sdl3; wayland_raw requires a raw/sw GPU; dx12 requires win_raw).
 set(xspe_gpu_wayland_ok OFF)
 if(XSPE_GPU MATCHES "^(voodoo|sgx|pica|i915|amdgpu|nvrm|sw)$")
     set(xspe_gpu_wayland_ok ON)

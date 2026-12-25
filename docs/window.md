@@ -96,11 +96,14 @@ maximum runtime coverage, falling back cleanly if SDL 3 is absent. On macOS both
 **Cocoa [COCOA].** AppKit opens and closes windows on the main thread. Its non-blocking drain
 also applies the wants and records backing pixels, scale, focus and refresh. Both fullscreen
 requests use an opaque borderless frame on the current screen. WindowServer decides scanout.
-The software presenter writes packed BGRA directly into one of three IOSurfaces, with zero CPU
-copies before layer composition. Vulkan owns its surface. Metal uses one GPU blit into the drawable
+The main thread owns software pictures from begin through show and close. Packed BGRA rows
+go directly into one of three IOSurfaces when their byte count meets the reported alignment.
+Otherwise the presenter copies each packed row from reusable staging memory, leaving padding intact.
+It flushes the layer transaction after commit. Vulkan owns its surface. Metal uses one GPU blit into the drawable
 and therefore disables framebuffer-only access. On macOS 14 or later the main loop supplies the
-latest display-link drawable for synchronised Metal presents. Immediate mode and older systems
-use nextDrawable. Only completed Metal presentations supply timestamps. MSC counts those completions.
+latest display-link drawable for synchronised Metal presents. If none is pending, the presenter
+calls `nextDrawable`, as in immediate mode and on older systems. Flushes and readbacks without
+a source texture submit their commands without acquiring a drawable. Only completed Metal presentations supply timestamps. MSC counts those completions.
 
 x11_raw is preferred, then XCB, then Xlib:
 - x11_raw allocates nothing per event or reply (XCB mallocs each), keeps every request in our own ring with no
@@ -159,6 +162,8 @@ commits on a real lease are not tested: no test may lease a connector of this ma
 |---|---|---|---|
 | Vulkan, FIFO ("copied") | 0 | 2: the presenter's blit into its show image, then the show thread's copy into the swapchain image | a vblank, on the show thread |
 | Vulkan, MAILBOX or IMMEDIATE ("direct") | 0 | 1: the presenter's blit straight into the acquired swapchain image | none: the acquire's timeout is 0, and a frame with no free image is not shown |
+| cocoa, picture | 0 for aligned rows, 1 for padded rows | layer composition | surface lock, no explicit vblank wait |
+| cocoa, Metal | 0 | 1 blit into the drawable before composition | a free drawable when no update is pending |
 | sdl3, picture | 0: the stores go into the locked texture | 1: the texture's upload (SDL or the driver), plus the scaling draw | SDL_RenderPresent with vsync: a vblank |
 | x11_raw, x11_xcb, x11_xlib, picture, Present | 0: the stores go into the SHM segment | 1: Present's copy at the vblank (the server's; a flip where it can), +1 for RENDER's Composite into a window-sized pixmap when scaled (+1 with a compositor) | none at the show; at the next begin, only when both segments are still held (no IdleNotify yet: the display's pace) |
 | x11_raw, x11_xcb, picture, no Present | 0 | 1: CopyArea, or Composite when scaled | at the next begin, only when both segments are in flight (GetInputFocus's reply) |
@@ -233,6 +238,8 @@ The table lists every call that can wait and what it waits on. All other calls o
 | android_* | see [docs/android.md](android.md#blocking-points) | the transaction's OnComplete (android_sc), a free buffer (android_ndk's lock), a pending flip (android_kms), the vblank (android_fbdev's pan) | per show |
 | lv2_rsx | `win_pic_show` (`lw_wait`) | the flip before it, a second at most, said when it is late | each picture: the display's pace |
 | lv2_rsx | `win_open` (`lw_configure`) | the video output on again after its mode is set, a second at most | the first `win_open` |
+| cocoa | `IOSurfaceLock` | surface access | on the main thread at picture begin |
+| cocoa | `nextDrawable` | a free drawable or timeout | presenter with a source texture and no pending update |
 | sdl3 | `SDL_RenderPresent` with vsync | the vblank | each picture shown |
 | sdl3 | SDL's own Win32 move/size loop | the user's drag (DefWindowProc's modal loop) | on Windows only |
 | Vulkan, copied (FIFO) | `vkAcquireNextImageKHR`, `vkQueuePresentKHR` | the present mode | the show thread, not the run's |
@@ -524,7 +531,7 @@ and returns the previous buffer's release fence (or `-1` on deferred back ends w
 gives buffer i's release fence before reuse). These are for android_kms, the Android SurfaceControl, and i915. Every back end refuses them
 for now. x11_raw allocates no buffers (it has no GBM), so on X11 the GPU host exports its own and imports them
 (`win_dmabuf_import`, above). `win_dxgi_hwnd` (dx12) and `win_dmabuf_present` are declared and refused outside their back ends.
-`win_metal_layer` works on sdl3 on Apple.
+`win_metal_layer` returns the CAMetalLayer of a Cocoa or SDL 3 window on macOS.
 
 ## Adding a back end
 
@@ -599,6 +606,9 @@ for now. x11_raw allocates no buffers (it has no GBM), so on X11 the GPU host ex
   - fit, full screen and back;
   - a Vulkan surface on lavapipe;
   - a close sent by another client (WM_DELETE_WINDOW), checked in the state and the ring.
+- `window_cocoa` checks two backing scales, BGRA order, aligned and padded rows and untouched padding.
+  On macOS it also checks closed and out-of-range drawable slots without opening a window.
+- `cmake_host_auto` checks Cocoa selection on Darwin and refusals on Linux and with xcc.
 - `window_sdl3_{1,2}`: the same on SDL's offscreen driver (no readback).
 - `window_win_raw_{1,2}`: the same for win_raw, built by winegcc and run by wine on an Xvfb of its own
   (`XSPE_TEST_WIN_WINEPREFIX`; without it, compiled only). The GDI's pixels are read back (GetPixel), the close is a

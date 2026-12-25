@@ -271,7 +271,7 @@ int32_t CTIL_N(host_mtlp_open)(uint32_t width, uint32_t height, uint32_t mode)
 			}
 		} else {
 			P.window = 1;
-			P.metal_layer = (CAMetalLayer *)layer;
+			P.metal_layer = [(CAMetalLayer *)layer retain];
 			if (P.metal_layer) {
 				uint32_t pw = width;
 				uint32_t ph = height;
@@ -419,6 +419,7 @@ void CTIL_N(host_mtlp_close)(void)
 			if (@available(macOS 26.0, iOS 26.0, *))
 				[P.queue removeResidencySet:P.metal_layer.residencySet];
 		}
+		[P.metal_layer release];
 		P.metal_layer = nil;
 	}
 	for (i = 0; i < MTLP_IN_FLIGHT; i++) {
@@ -843,7 +844,7 @@ int32_t CTIL_N(host_mtlp_frame_end)(uint32_t image)
 	id<CAMetalDrawable> drawable = nil;
 
 	NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
-	if (P.window && P.metal_layer) {
+	if (src && src->tex && P.window && P.metal_layer) {
 #ifdef PRESENT_WINDOW
 		uint32_t pw = P.layer_w;
 		uint32_t ph = P.layer_h;
@@ -859,7 +860,7 @@ int32_t CTIL_N(host_mtlp_frame_end)(uint32_t image)
 #else
 		drawable = [P.metal_layer nextDrawable];
 #endif
-		if (drawable && src && src->tex) {
+		if (drawable) {
 			id<MTLTexture> dst = drawable.texture;
 			NSUInteger cw = src->w < dst.width ? src->w : dst.width;
 			NSUInteger ch = src->h < dst.height ? src->h : dst.height;

@@ -7,6 +7,9 @@
 #import <IOSurface/IOSurface.h>
 #include <pthread.h>
 #include <time.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include "cocoapic.h"
 #ifndef CTIL_WINDOW_NO_VULKAN
 #define VK_USE_PLATFORM_METAL_EXT 1
 #include <vulkan/vulkan.h>
@@ -45,7 +48,14 @@ uint64_t CTIL_N(win_now_ns)(void)
 }
 @end
 
+static void stop_link(XSPECocoaWindow *owner);
+
 @implementation XSPECocoaWindow
+- (void)dealloc
+{
+	stop_link(self);
+	[super dealloc];
+}
 - (BOOL)windowShouldClose:(NSWindow *)sender
 {
 	(void)sender;
@@ -63,11 +73,14 @@ API_AVAILABLE(macos(14.0))
 @implementation XSPECocoaWindow (Display)
 - (void)metalDisplayLink:(CAMetalDisplayLink *)sender needsUpdate:(CAMetalDisplayLinkUpdate *)update API_AVAILABLE(macos(14.0))
 {
-	(void)sender;
+	id<CAMetalDrawable> previous;
 	@synchronized(self) {
-		[pending release];
+		if (sender != link)
+			return;
+		previous = pending;
 		pending = [update.drawable retain];
 	}
+	[previous release];
 }
 @end
 #endif
@@ -75,28 +88,37 @@ API_AVAILABLE(macos(14.0))
 /* Called after the presenter sets the device. The main pump starts the link. */
 void *CTIL_N(win_cocoa_drawable)(uint32_t w)
 {
-	XSPECocoaWindow *owner = owners[CTIL_WIN_I(w)];
-	if (!owner)
+	if (w >= CTIL_WIN_N)
 		return NULL;
+	/* Snapshot both objects before close can detach this slot. nextDrawable may wait,
+	 * so never hold either lock while asking the layer for a drawable. */
+	XSPECocoaWindow *owner;
+	CAMetalLayer *layer;
+	@synchronized([XSPECocoaWindow class]) {
+		if (!owners[w] || !metal[w])
+			return NULL;
+		owner = [owners[w] retain];
+		layer = [metal[w] retain];
+	}
 	id<CAMetalDrawable> drawable;
 	@synchronized(owner) {
 		drawable = [owner->pending autorelease];
 		owner->pending = nil;
-		if (!drawable && owner->link)
-			return NULL;
 	}
 	if (!drawable)
-		drawable = [metal[CTIL_WIN_I(w)] nextDrawable];
+		drawable = [layer nextDrawable];
 	[drawable addPresentedHandler:^(id<MTLDrawable> shown) {
 		if (shown.presentedTime > 0) {
-			double age = CACurrentMediaTime() - shown.presentedTime;
+			double age = (CACurrentMediaTime() - shown.presentedTime) * 1e9;
 			uint64_t now = CTIL_N(win_now_ns)();
 			@synchronized(owner) {
-				owner->stamp = age > 0 ? now - (uint64_t)(age * 1e9) : now;
+				owner->stamp = age >= (double)now ? 0 : now - (age > 0 ? (uint64_t)age : 0);
 				owner->count++;
 			}
 		}
 	}];
+	[layer release];
+	[owner release];
 	return drawable;
 }
 
@@ -121,18 +143,32 @@ static void feedback(uint32_t i)
 
 static void stop_link(XSPECocoaWindow *owner)
 {
+	id link;
+	id<CAMetalDrawable> pending;
 	@synchronized(owner) {
-		[owner->link invalidate];
-		[owner->link release];
+		link = owner->link;
+		pending = owner->pending;
 		owner->link = nil;
-		[owner->pending release];
 		owner->pending = nil;
 	}
+	[link invalidate];
+	[link release];
+	[pending release];
 }
 
 static uint32_t packed(NSSize size)
 {
-	return (uint32_t)size.width | (uint32_t)size.height << 16;
+	if (!(size.width > 0 && size.height > 0))
+		return 0;
+	uint32_t width = (uint32_t)MIN(size.width + 0.5, 65535);
+	uint32_t height = (uint32_t)MIN(size.height + 0.5, 65535);
+	return width && height ? width | (height << 16) : 0;
+}
+
+static int failed(uint32_t w, const char *reason)
+{
+	fprintf(stderr, "window: cocoa slot %u: %s\n", w, reason);
+	return -1;
 }
 
 int CTIL_N(win_available)(void)
@@ -160,13 +196,25 @@ static void observe(uint32_t i)
 	CGFloat scale = window.backingScaleFactor;
 	if (layers[i].contentsScale != scale)
 		layers[i].contentsScale = scale;
-	CTIL_N(win_note)(i, CTIL_WIN_EV_SCALE, (uint32_t)(scale * 65536), ns);
-	if (CTIL_N(win_note)(i, CTIL_WIN_EV_RESIZE, packed(size), ns) && metal[i])
+	CTIL_N(win_note)(i, CTIL_WIN_EV_SCALE, (uint32_t)(scale * 65536.0 + 0.5), ns);
+	uint32_t pixels = packed(size);
+	if (pixels && CTIL_N(win_note)(i, CTIL_WIN_EV_RESIZE, pixels, ns) && metal[i])
 		metal[i].drawableSize = size;
 	CTIL_N(win_note)(i, CTIL_WIN_EV_FOCUS, window.isKeyWindow, ns);
 	CTIL_N(win_note)(i, CTIL_WIN_EV_MINIMISE, window.isMiniaturized, ns);
-	if (@available(macOS 12.0, *))
-		CTIL_N(win_note)(i, CTIL_WIN_EV_REFRESH, (uint32_t)window.screen.maximumFramesPerSecond * 1000, ns);
+	if (@available(macOS 12.0, *)) {
+		NSScreen *screen = window.screen ?: NSScreen.mainScreen;
+		NSInteger hz = screen.maximumFramesPerSecond;
+		if (hz > 0)
+			CTIL_N(win_note)(i, CTIL_WIN_EV_REFRESH, (uint32_t)hz * 1000, ns);
+	}
+}
+
+static void title(uint32_t i)
+{
+	struct ctil_window_state *s = &CTIL_N(win);
+	s->title_applied[i] = s->title_serial[i];
+	windows[i].title = s->title_serial[i] ? ([NSString stringWithUTF8String:s->title[i]] ?: @"") : @CTIL_NAME;
 }
 
 static void mode(uint32_t i, uint32_t wanted)
@@ -175,17 +223,25 @@ static void mode(uint32_t i, uint32_t wanted)
 	uint32_t old = CTIL_N(win).mode[i];
 	if (old == wanted || wanted > CTIL_WIN_BORDERLESS)
 		return;
+	NSScreen *screen = window.screen ?: NSScreen.mainScreen;
+	NSRect frame = wanted ? screen.frame : frames[i];
+	if (!packed(frame.size))
+		return;
 	if (!old)
 		frames[i] = window.frame;
 	window.styleMask = wanted ? NSWindowStyleMaskBorderless : windowStyle;
-	[window setFrame:wanted ? window.screen.frame : frames[i] display:YES];
+	if (!wanted)
+		title(i);
+	[window setFrame:frame display:YES];
 	CTIL_N(win_note)(i, CTIL_WIN_EV_MODE, wanted, CTIL_N(win_now_ns)());
 }
+
+static void wants(uint32_t i);
 
 int CTIL_N(win_open)(uint32_t w, uint32_t width, uint32_t height, uint32_t flags)
 {
 	if (w >= CTIL_WIN_N || !width || !height || !CTIL_N(win_available)() || windows[w])
-		return -1;
+		return failed(w, "open requires a free slot, positive size and a main-thread display");
 	@autoreleasepool {
 		static int launched;
 		if (!launched) {
@@ -197,23 +253,23 @@ int CTIL_N(win_open)(uint32_t w, uint32_t width, uint32_t height, uint32_t flags
 		NSWindow *window = [[XSPEHostWindow alloc] initWithContentRect:NSMakeRect(0, 0, width, height)
 			styleMask:windowStyle backing:NSBackingStoreBuffered defer:NO];
 		if (!window)
-			return -1;
+			return failed(w, "NSWindow allocation failed");
 		windows[w] = window;
 		pace[w] = (flags & CTIL_WIN_OPEN_METAL) != 0;
-		owners[w] = [XSPECocoaWindow new];
-		owners[w]->index = w;
-		window.delegate = owners[w];
+		XSPECocoaWindow *owner = [XSPECocoaWindow new];
+		owner->index = w;
+		window.delegate = owner;
 		window.releasedWhenClosed = NO;
 		window.opaque = YES;
 		window.backgroundColor = NSColor.blackColor;
-		window.title = @CTIL_NAME;
+		title(w);
 		if (flags & (CTIL_WIN_OPEN_METAL | CTIL_WIN_OPEN_VULKAN)) {
 			CAMetalLayer *layer = [CAMetalLayer layer];
 			layer.displaySyncEnabled = YES;
 			layer.maximumDrawableCount = 3;
 			layer.allowsNextDrawableTimeout = YES;
 			layer.framebufferOnly = YES;
-			layers[w] = metal[w] = layer;
+			layers[w] = layer;
 		} else {
 			layers[w] = [CALayer layer];
 			layers[w].contentsGravity = kCAGravityResizeAspect;
@@ -221,11 +277,18 @@ int CTIL_N(win_open)(uint32_t w, uint32_t width, uint32_t height, uint32_t flags
 		layers[w].opaque = YES;
 		window.contentView.layer = layers[w];
 		window.contentView.wantsLayer = YES;
+		@synchronized([XSPECocoaWindow class]) {
+			metal[w] = flags & (CTIL_WIN_OPEN_METAL | CTIL_WIN_OPEN_VULKAN) ? (CAMetalLayer *)layers[w] : nil;
+			owners[w] = owner;
+		}
 		[window center];
 #if CTIL_WIN_N > 1 && CTIL_SCREENS > 1
 		int32_t x, y;
 		CTIL_N(win_place)(w, width, height, &x, &y);
-		[window setFrameTopLeftPoint:NSMakePoint(x, NSMaxY(window.screen.visibleFrame) - y)];
+		NSScreen *screen = window.screen ?: NSScreen.mainScreen;
+		NSRect visible = screen.visibleFrame;
+		if (packed(visible.size))
+			[window setFrameTopLeftPoint:NSMakePoint(NSMinX(visible) + x, NSMaxY(visible) - y)];
 #endif
 		CTIL_N(win_reset)(w);
 		CTIL_N(win).flags[w] = CTIL_WIN_OPEN;
@@ -233,7 +296,13 @@ int CTIL_N(win_open)(uint32_t w, uint32_t width, uint32_t height, uint32_t flags
 			CTIL_N(win).want[CTIL_WIN_WANT_MODE][w] = CTIL_WIN_BORDERLESS;
 			mode(w, CTIL_WIN_BORDERLESS);
 		}
+		/* A pump with this slot closed may already have consumed the global serial. */
+		wants(w);
 		[window makeKeyAndOrderFront:nil];
+		if (@available(macOS 14.0, *))
+			[NSApp activate];
+		else
+			[NSApp activateIgnoringOtherApps:YES];
 		observe(w);
 		return 0;
 	}
@@ -246,13 +315,14 @@ static void wants(uint32_t i)
 	uint32_t fit = s->want[CTIL_WIN_WANT_FIT][i];
 	mode(i, s->want[CTIL_WIN_WANT_MODE][i]);
 	if (fit && !s->mode[i]) {
-		NSSize limit = [window contentRectForFrameRect:window.screen.visibleFrame].size;
+		NSScreen *screen = window.screen ?: NSScreen.mainScreen;
+		NSSize limit = [window contentRectForFrameRect:screen.visibleFrame].size;
 		CGFloat width = fit & 65535, height = fit >> 16;
-		if (width && height) {
+		if (width && height && limit.width > 0 && limit.height > 0) {
 			CGFloat factor = MIN(1, MIN(limit.width / width, limit.height / height));
 			[window setContentSize:NSMakeSize(width * factor, height * factor)];
+			s->want[CTIL_WIN_WANT_FIT][i] = 0;
 		}
-		s->want[CTIL_WIN_WANT_FIT][i] = 0;
 	}
 	if (pace[i]) {
 		BOOL sync = s->want[CTIL_WIN_WANT_PRESENT][i] != CTIL_WIN_IMMEDIATE;
@@ -296,7 +366,7 @@ uint32_t CTIL_N(win_pump)(void)
 		CTIL_N(win_note_injected)();
 		/* Service display-link sources even when no input arrives. */
 		if (NSApp)
-			CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0, true);
+			CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0, false);
 		NSEvent *event;
 		while ((event = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:nil
 			inMode:NSDefaultRunLoopMode dequeue:YES]))
@@ -306,10 +376,8 @@ uint32_t CTIL_N(win_pump)(void)
 				continue;
 			if (serial != s->applied)
 				wants(i);
-			if (s->title_serial[i] != s->title_applied[i]) {
-				s->title_applied[i] = s->title_serial[i];
-				windows[i].title = [NSString stringWithUTF8String:s->title[i]] ?: @"";
-			}
+			if (s->title_serial[i] != s->title_applied[i])
+				title(i);
 			observe(i);
 			feedback(i);
 		}
@@ -329,41 +397,63 @@ void CTIL_N(host_main_pump)(void)
 enum { slots = 3 };
 static IOSurfaceRef pool[CTIL_WIN_N][slots], writing[CTIL_WIN_N], shown[CTIL_WIN_N];
 
-static BOOL matches(IOSurfaceRef surface, uint32_t width, uint32_t height)
+static uint32_t *staging[CTIL_WIN_N];
+static size_t capacity[CTIL_WIN_N];
+
+static BOOL matches(IOSurfaceRef surface, uint32_t width, uint32_t height, size_t stride)
 {
 	return surface && IOSurfaceGetWidth(surface) == width && IOSurfaceGetHeight(surface) == height &&
-		IOSurfaceGetBytesPerRow(surface) == width * 4;
+		IOSurfaceGetBytesPerRow(surface) == stride;
 }
 
+/* The caller writes through the returned pointer between begin and show. Keep the entire
+ * lifetime on the main thread with win_close, including the stores outside these calls. */
 uint32_t *CTIL_N(win_pic_begin)(uint32_t w, uint32_t width, uint32_t height)
 {
-	if (w >= CTIL_WIN_N || !layers[w] || metal[w] || !width || !height || width > 16384 || height > 16384)
+	if (!pthread_main_np() || w >= CTIL_WIN_N || !layers[w] || metal[w] ||
+	    !width || !height || width > 16384 || height > 16384)
 		return NULL;
+	size_t row = (size_t)width * 4;
+	size_t stride = cocoa_stride(width, IOSurfaceGetPropertyAlignment(kIOSurfaceBytesPerRow));
 	if (writing[w]) {
-		if (matches(writing[w], width, height))
-			return IOSurfaceGetBaseAddress(writing[w]);
+		if (matches(writing[w], width, height, stride))
+			return stride == row ? IOSurfaceGetBaseAddress(writing[w]) : staging[w];
 		IOSurfaceUnlock(writing[w], 0, NULL);
 		writing[w] = NULL;
+	}
+	if (stride != row && capacity[w] < row * height) {
+		uint32_t *pixels = realloc(staging[w], row * height);
+		if (!pixels)
+			return NULL;
+		staging[w] = pixels;
+		capacity[w] = row * height;
 	}
 	@autoreleasepool {
 		for (unsigned j = 0; j < slots; j++) {
 			IOSurfaceRef surface = pool[w][j];
 			if (surface && (surface == shown[w] || IOSurfaceIsInUse(surface)))
 				continue;
-			if (!matches(surface, width, height)) {
+			if (!matches(surface, width, height, stride)) {
 				if (surface)
 					CFRelease(surface);
+				pool[w][j] = NULL;
 				NSDictionary *properties = @{
 					(id)kIOSurfaceWidth: @(width), (id)kIOSurfaceHeight: @(height),
-					(id)kIOSurfaceBytesPerElement: @4, (id)kIOSurfaceBytesPerRow: @(width * 4),
+					(id)kIOSurfaceBytesPerElement: @4, (id)kIOSurfaceBytesPerRow: @(stride),
 					(id)kIOSurfacePixelFormat: @((uint32_t)'BGRA')
 				};
-				pool[w][j] = surface = IOSurfaceCreate((CFDictionaryRef)properties);
+				surface = IOSurfaceCreate((CFDictionaryRef)properties);
+				if (!matches(surface, width, height, stride)) {
+					if (surface)
+						CFRelease(surface);
+					return NULL;
+				}
+				pool[w][j] = surface;
 			}
-			if (!matches(surface, width, height) || IOSurfaceLock(surface, 0, NULL))
+			if (IOSurfaceLock(surface, 0, NULL))
 				continue;
 			writing[w] = surface;
-			return IOSurfaceGetBaseAddress(surface);
+			return stride == row ? IOSurfaceGetBaseAddress(surface) : staging[w];
 		}
 		return NULL;
 	}
@@ -371,17 +461,26 @@ uint32_t *CTIL_N(win_pic_begin)(uint32_t w, uint32_t width, uint32_t height)
 
 int CTIL_N(win_pic_show)(uint32_t w, uint32_t width, uint32_t height)
 {
-	if (w >= CTIL_WIN_N || !writing[w])
-		return -1;
+	if (!pthread_main_np() || w >= CTIL_WIN_N || !writing[w])
+		return failed(w, "show requires a picture begun on the main thread");
 	IOSurfaceRef surface = writing[w];
 	writing[w] = NULL;
-	if (IOSurfaceUnlock(surface, 0, NULL) || !matches(surface, width, height))
-		return -1;
+	size_t stride = IOSurfaceGetBytesPerRow(surface);
+	size_t row = (size_t)width * 4;
+	if (width != IOSurfaceGetWidth(surface) || height != IOSurfaceGetHeight(surface)) {
+		IOSurfaceUnlock(surface, 0, NULL);
+		return failed(w, "picture dimensions changed before show");
+	}
+	if (stride != row)
+		cocoa_copy_rows(IOSurfaceGetBaseAddress(surface), stride, staging[w], row, height);
+	if (IOSurfaceUnlock(surface, 0, NULL))
+		return failed(w, "IOSurfaceUnlock failed");
 	@autoreleasepool {
 		[CATransaction begin];
 		[CATransaction setDisableActions:YES];
 		layers[w].contents = (id)surface;
 		[CATransaction commit];
+		[CATransaction flush];
 		shown[w] = surface;
 	}
 	return 0;
@@ -392,17 +491,26 @@ void CTIL_N(win_close)(uint32_t w)
 	if (!pthread_main_np() || w >= CTIL_WIN_N || !windows[w])
 		return;
 	@autoreleasepool {
-		stop_link(owners[w]);
+		XSPECocoaWindow *owner;
+		@synchronized([XSPECocoaWindow class]) {
+			owner = owners[w];
+			owners[w] = nil;
+			metal[w] = nil;
+		}
+		stop_link(owner);
 		windows[w].delegate = nil;
 		[windows[w] close];
 		[windows[w] release];
-		[owners[w] release];
-		owners[w] = nil;
+		[owner release];
 		windows[w] = nil;
-		layers[w] = metal[w] = nil;
+		layers[w] = nil;
+		CTIL_N(win).want[CTIL_WIN_WANT_MODE][w] = CTIL_WIN_WINDOWED;
 		if (writing[w])
 			IOSurfaceUnlock(writing[w], 0, NULL);
 		writing[w] = shown[w] = NULL;
+		free(staging[w]);
+		staging[w] = NULL;
+		capacity[w] = 0;
 		for (unsigned j = 0; j < slots; j++) {
 			if (pool[w][j])
 				CFRelease(pool[w][j]);
@@ -428,7 +536,7 @@ void *CTIL_N(win_native)(uint32_t w, uint32_t what)
 int CTIL_N(win_metal_layer)(uint32_t w, void **out)
 {
 	*out = CTIL_N(win_native)(w, CTIL_WIN_NATIVE_CAMETALLAYER);
-	return *out ? 0 : -1;
+	return *out ? 0 : failed(w, "no Metal layer");
 }
 
 #ifndef CTIL_WINDOW_NO_VULKAN
@@ -444,7 +552,14 @@ int CTIL_N(win_vk_surface)(uint32_t w, VkInstance instance, VkSurfaceKHR *surfac
 	PFN_vkCreateMetalSurfaceEXT create = (PFN_vkCreateMetalSurfaceEXT)vkGetInstanceProcAddr(instance, "vkCreateMetalSurfaceEXT");
 	VkMetalSurfaceCreateInfoEXT info = { .sType = VK_STRUCTURE_TYPE_METAL_SURFACE_CREATE_INFO_EXT,
 		.pLayer = CTIL_N(win_native)(w, CTIL_WIN_NATIVE_CAMETALLAYER) };
-	return create && info.pLayer && create(instance, &info, NULL, surface) == VK_SUCCESS ? 0 : -1;
+	if (!create || !info.pLayer)
+		return failed(w, "VK_EXT_metal_surface or Metal layer unavailable");
+	VkResult result = create(instance, &info, NULL, surface);
+	if (result != VK_SUCCESS) {
+		fprintf(stderr, "window: cocoa slot %u: vkCreateMetalSurfaceEXT returned %d\n", w, (int)result);
+		return -1;
+	}
+	return 0;
 }
 #endif
 #endif
