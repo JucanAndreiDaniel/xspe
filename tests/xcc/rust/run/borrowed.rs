@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // refused: the borrow checker does not pass it
 unsafe extern "C" {
     fn putchar(c: i32) -> i32;

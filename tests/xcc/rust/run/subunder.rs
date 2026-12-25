@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // u32 subtraction below zero
 unsafe extern "C" {
     fn putchar(c: i32) -> i32;

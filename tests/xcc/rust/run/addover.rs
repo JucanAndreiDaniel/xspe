@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // i32 addition past the largest value
 unsafe extern "C" {
     fn putchar(c: i32) -> i32;

@@ -2278,6 +2278,7 @@
               (let ((len (if (= start +stream-start+) (tx ssize) (text-len start))))
                 (declare (type (unsigned-byte 32) len))
                 (when (or (> nmember 0) (and (= (mn link-mode) 0) (= (mn want-code) 0)))
+                  (stream-close)
                   (say "xcc: " (:st pn) ": a .rs file goes with the link or --exe, and with no archive")
                   (return-from run 2))
                 (unless (= (rs-unit pn start len) 1)

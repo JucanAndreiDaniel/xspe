@@ -287,7 +287,8 @@ repetitions of a macro's matcher (`$( )` needs `*`, `+` or `?`).
 (the parser lowered to C). For the checker: `xcc_rust_accept` (programs with
 their inferred types), `xcc_rust_reject` (errors and refusals),
 `xcc_rust_borrow` (the borrow checker's verdicts) and
-`lower_xcc_rust_check` (the checker lowered to C).
+`lower_xcc_rust_check` (the checker lowered to C). For lowering and running
+programs: `xcc_rust_run` (`tests/xcc/rust/run/`).
 
 When they were written, the sources of `accept.lisp` and the errors of
 `reject.lisp` were compared with rustc 1.100.1 by hand: it takes each accepted

@@ -7,6 +7,7 @@
 
 (in-package :xcc)
 
+(declaim (type (unsigned-byte 32) *rs-file* *rs-no-opt*))
 (defvar *rs-file* 0 "the .rs file of this link, 0 when there is none")
 (defvar *rs-no-opt* 0)
 
@@ -20,7 +21,22 @@
   (when (>= len (- xcc.rust::+src-cap+ 8))
     (say "xcc: " (:st pn) ": too long a Rust source")
     (return-from rs-unit 0))
-  (dotimes (k len) (setf (aref xcc.rust::*src* k) (tx text (+ start k))))
+  (if (= start +stream-start+)
+      (let ((pos 0))
+        (declare (type (unsigned-byte 32) pos))
+        (loop while (< pos len)
+              do (when (or (< pos (tx spos)) (>= pos (+ (tx spos) (tx slen))))
+                   (stream-fill pos))
+                 (let ((n (tx slen)))
+                   (declare (type (unsigned-byte 32) n))
+                   (when (= n 0) (setq len pos) (return))
+                   (let ((take (min n (- len pos))))
+                     (declare (type (unsigned-byte 32) take))
+                     (dotimes (k take)
+                       (setf (aref xcc.rust::*src* (+ pos k)) (tx sbuf k)))
+                     (setq pos (+ pos take)))
+                   (when (= (tx seof) 1) (setq len pos) (return)))))
+      (dotimes (k len) (setf (aref xcc.rust::*src* k) (tx text (+ start k)))))
   (setf (aref xcc.rust::*src* len) 0)
   (setq xcc.rust::*nsrc* len)
   (let ((status (xcc.rust::rs-check)))
@@ -68,6 +84,9 @@
   "at a pass's start, after the C functions have their labels: main's label, which the C start calls -> 1,
    or 0 after saying why"
   (when (= *rs-file* 0) (return-from rs-link 1))
+  (when (/= (tg-size-ptr (lw tg)) 8)
+    (lerr-lit "not lowered: a .rs file on a target whose pointers are not 8 bytes")
+    (return-from rs-link 0))
   (let ((lab (xcc.rust::rl-pass-begin)) (s (tx nscr)) (main 0))
     (declare (type (unsigned-byte 32) lab s main))
     (scr-lit "main")

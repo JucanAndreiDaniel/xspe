@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // i64 multiplication: -1 by the least value
 unsafe extern "C" {
     fn putchar(c: i32) -> i32;

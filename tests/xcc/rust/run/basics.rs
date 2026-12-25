@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // every construct that rust/toir.lisp lowers
 unsafe extern "C" {
     fn putchar(c: i32) -> i32;
@@ -57,6 +58,14 @@ fn apply(f: fn(i32) -> i32, v: i32) -> i32 { f(v) }
 fn side(n: &mut i32, v: bool) -> bool { *n = *n * 10 + 1; v }
 fn triple(n: u64) -> (u64, u64, u64) { (n, n + 1, n + 2) }
 fn make(n: i32) -> Q { Q(n as u16, P::new(n, n as i64 * 1000), n % 2 == 0) }
+fn ret_scalar(b: bool) -> i32 { if b { return 11; } else { return 22; } }
+fn ret_early_scalar(x: i32) -> i32 { return x + 1; }
+fn ret_agg(b: bool) -> P { if b { return P::new(3, 4); } else { return P::new(5, 6); } }
+fn ret_early_agg(x: i32) -> P { return P::new(x, x as i64 * 10); }
+fn empty_range(x: u8) -> i64 { if let 0u8..0u8 = x { 1 } else { 0 } }
+fn unit_range(x: u8) -> i64 { if let 0u8..1u8 = x { 1 } else { 0 } }
+fn half_even(x: i32) -> Result<i32, u8> { if x % 2 == 0 { Ok(x / 2) } else { Err(x as u8) } }
+fn quarter_even(x: i32) -> Result<i32, u8> { let h = half_even(x)?; half_even(h) }
 
 fn sieve() -> u32 {
     let mut composite = [false; 200];
@@ -159,4 +168,11 @@ fn main() {
     let either = side(&mut n, true) || side(&mut n, false);
     line(n as i64);
     line(both as i64 * 10 + either as i64);
+    line(ret_scalar(true) as i64 * 100 + ret_scalar(false) as i64);
+    line(ret_early_scalar(40) as i64);
+    line(ret_agg(true).sum() * 100 + ret_agg(false).sum());
+    line(ret_early_agg(7).sum());
+    line(empty_range(0) * 1000 + empty_range(42) * 100 + unit_range(0) * 10 + unit_range(1));
+    line(match quarter_even(20) { Ok(v) => v as i64, Err(e) => -(e as i64) });
+    line(match quarter_even(6) { Ok(v) => v as i64, Err(e) => -(e as i64) });
 }

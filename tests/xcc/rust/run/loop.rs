@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // a while loop, recursion and signed output
 unsafe extern "C" {
     fn putchar(c: i32) -> i32;

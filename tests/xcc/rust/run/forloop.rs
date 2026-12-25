@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // refused: a for loop
 unsafe extern "C" {
     fn putchar(c: i32) -> i32;

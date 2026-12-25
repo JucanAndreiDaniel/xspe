@@ -45,6 +45,13 @@ dT
 -8
 11
 1
+1122
+41
+812
+78
+10
+5
+-3
 addover: status 134
 subunder: status 134
 mulover: status 134
@@ -54,10 +61,16 @@ negmin: status 134
 shiftamt: status 134
 index: status 134
 forloop: xcc 1
-6:5: not lowered: a for loop
-
+7:5: not lowered: a for loop
 generic: xcc 1
-7:22: not lowered: a call of a generic function or a trait's method
-
+8:22: not lowered: a call of a generic function or a trait's method
+genmain: xcc 1
+3:1: not lowered: a generic main
+tryfrom: xcc 1
+10:13: not lowered: a conversion of an aggregate's field
 borrowed: xcc 1
-8:13: error E0499: cannot borrow as mutable more than once at a time
+9:13: error E0499: cannot borrow as mutable more than once at a time
+streamed: status 0
+S
+target32: xcc 1
+not lowered: a .rs file on a target whose pointers are not 8 bytes

@@ -1060,4 +1060,5 @@ if(TARGET cbcaot AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
         COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${CMAKE_CURRENT_LIST_DIR}/rust/run
             -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/golden/xcc_rust_run.out -DACCEPT=${XSPE_ACCEPT}
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_rust_run -P ${CMAKE_CURRENT_LIST_DIR}/rust/run.cmake)
+    set_tests_properties(xcc_rust_run PROPERTIES LABELS golden)
 endif()
