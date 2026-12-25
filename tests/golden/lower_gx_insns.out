@@ -92,6 +92,7 @@ ok   its source row 7
 ok LOAD_INDX_B: three words A0
 ok   the last A2
 ok   no more 7
+gx: read past MEM1's 24 MiB at 04FEFF00 (4 B, indexed XF array 15)
 ok an element past the address space: the stream goes on 3
 ok NOP, INVL_VC and 44h: one byte each 3
 ok   no gap 0

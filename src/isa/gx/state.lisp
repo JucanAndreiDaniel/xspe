@@ -83,6 +83,16 @@
 (defconstant +gap-texgen+ 12)
 (defconstant +gap-count+ 13)
 
+(defconstant +gx-who-mem+ 0)
+(defconstant +gx-who-dl+ 1)
+(defconstant +gx-who-vtx-array+ 2)
+(defconstant +gx-who-xf-array+ 3)
+(defconstant +gx-who-tex+ 4)
+(defconstant +gx-who-tlut+ 5)
+(defconstant +gx-who-copy+ 6)
+(defconstant +gx-who-fifo+ 7)
+(defconstant +gx-mem-bad-limit+ 8)
+
 (defstruct (flipper (:conc-name fl-))
   (gfx (make-gfx) :type gfx)             ; the abstract state a GPU host draws from (derive.lisp)
   (cp (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0)
@@ -149,12 +159,18 @@
   (token 0 :type u32)
   (token-int 0 :type u32)
   ;; counts
-  (commands 0 :type u64) (draws 0 :type u64) (triangles 0 :type u64) (pixels 0 :type u64)
+  (commands 0 :type u64) (draws 0 :type u64) (dl-calls 0 :type u64)
+  (prim-draws (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (8)))
+  (triangles 0 :type u64) (pixels 0 :type u64)
   (copies 0 :type u64)
   (vertices 0 :type u64) (xform-usec 0 :type u64)  ; vertices transformed, and the host's time it took
   (gaps (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0)
    :type (simple-array (unsigned-byte 64) (16)))
-  (said 0 :type u32))
+  (said 0 :type u32)
+  ;; out-of-range memory diagnostics: first +gx-mem-bad-limit+ distinct events, deduplicating within a span
+  (mem-bad-said 0 :type u8) (mem-bad-who 255 :type u8)
+  (mem-bad-start 0 :type u32) (mem-bad-end 0 :type u32))
 
 ;;; ---- the ISAs and their registers --------------------------------------------------------------------
 
@@ -229,12 +245,14 @@
   (dotimes (i +efb-pixels+) (setf (aref (fl-color g) i) 0 (aref (fl-depth g) i) 0))
   (dotimes (i +tmem-size+) (setf (aref (fl-tmem g) i) 0))
   (dotimes (i 16) (setf (aref (fl-gaps g) i) 0))
+  (dotimes (i 8) (setf (aref (fl-prim-draws g) i) 0))
   (setf (fl-bp-mask g) #xFFFFFF (fl-state g) 0 (fl-op g) 0 (fl-need g) 0 (fl-have g) 0
         (fl-args g) 0 (fl-xf-addr g) 0 (fl-xf-left g) 0 (fl-prim g) 0 (fl-vat g) 0
         (fl-vtx-left g) 0 (fl-vtx-size g) 0 (fl-vtx-n g) 0
         (fl-in-call g) 0 (fl-finish g) 0 (fl-token g) 0 (fl-token-int g) 0 (fl-commands g) 0
-        (fl-draws g) 0 (fl-triangles g) 0 (fl-pixels g) 0 (fl-copies g) 0 (fl-said g) 0
-        (fl-vertices g) 0 (fl-xform-usec g) 0)
+        (fl-draws g) 0 (fl-dl-calls g) 0 (fl-triangles g) 0 (fl-pixels g) 0 (fl-copies g) 0 (fl-said g) 0
+        (fl-vertices g) 0 (fl-xform-usec g) 0
+        (fl-mem-bad-said g) 0 (fl-mem-bad-who g) 255 (fl-mem-bad-start g) 0 (fl-mem-bad-end g) 0)
   nil)
 
 ;;; ---- memory ------------------------------------------------------------------------------------
@@ -283,6 +301,11 @@
            (when (and (< ,i0 +host-pages+) (/= (aref ,pages ,i0) 0))
              (gx-host-write-back ,g ,a ,n))))))
 
+(defun gx-addr-mask (g)
+  "physical bus address mask: Flipper's 26-bit bus (#x03FFFFFF), or Hollywood's 29-bit bus (#x1FFFFFFF)"
+  (declare (type flipper g))
+  (if (= (fl-mem2-en g) 1) #x1FFFFFFF #x03FFFFFF))
+
 (defun gx-mem-valid-p (g a n)
   "true when [A, A+N) lies within MEM1, or Wii MEM2 when FL-MEM2-EN is 1"
   (declare (type flipper g) (type u32 a n))
@@ -293,22 +316,74 @@
              (>= a +mem2-base+)
              (<= end (+ +mem2-base+ +mem2-size+))))))
 
+(defun gx-mem-bad (g a n who attr write)
+  "count an out-of-range GX memory access of N bytes at A by caller WHO/ATTR, and report the first few"
+  (declare (type flipper g) (type u32 a n) (type u8 who attr write))
+  (setf (aref (fl-gaps g) +gap-memory+) (wrap 64 (+ (aref (fl-gaps g) +gap-memory+) 1))
+        (fl-said g) (logior (fl-said g) (ash 1 +gap-memory+)))
+  (let* ((len (if (> n 0) n 1))
+         (same-who (= who (fl-mem-bad-who g)))
+         (in-span (and same-who (>= a (fl-mem-bad-start g)) (< a (fl-mem-bad-end g))))
+         (contig (and same-who (= a (fl-mem-bad-end g)))))
+    (declare (type u32 len))
+    (cond (in-span nil)
+          (contig (setf (fl-mem-bad-end g) (wrap 32 (+ a len))))
+          ((< (fl-mem-bad-said g) +gx-mem-bad-limit+)
+           (setf (fl-mem-bad-said g) (+ (fl-mem-bad-said g) 1)
+                 (fl-mem-bad-who g) who
+                 (fl-mem-bad-start g) a
+                 (fl-mem-bad-end g) (wrap 32 (+ a len)))
+           (host-write-string (if (= write 0) "gx: read past " "gx: write past "))
+           (host-write-string (if (= (fl-mem2-en g) 1) "MEM1/MEM2 at " "MEM1's 24 MiB at "))
+           (host-write-hex a 8)
+           (host-write-string " (")
+           (host-write-udec n)
+           (host-write-string " B, ")
+           (case who
+             (1 (host-write-string "display list"))
+             (2 (host-write-string "vertex array ") (host-write-udec attr))
+             (3 (host-write-string "indexed XF array ") (host-write-udec attr))
+             (4 (host-write-string "texture"))
+             (5 (host-write-string "palette"))
+             (6 (host-write-string "copy"))
+             (7 (host-write-string "FIFO"))
+             (t (host-write-string "memory")))
+           (host-write-string ")")
+           (host-newline))))
+  nil)
+
+(defun gx-mem-read8 (g a who attr)
+  (declare (type flipper g) (type u32 a) (type u8 who attr))
+  (if (gx-mem-valid-p g a 1) (progn (gx-touch g a 1) (mem-read 8 a)) (progn (gx-mem-bad g a 1 who attr 0) 0)))
+
+(defun gx-mem-read16 (g a who attr)
+  (declare (type flipper g) (type u32 a) (type u8 who attr))
+  (if (gx-mem-valid-p g a 2) (progn (gx-touch g a 2) (mem-read 16 a)) (progn (gx-mem-bad g a 2 who attr 0) 0)))
+
+(defun gx-mem-read32 (g a who attr)
+  (declare (type flipper g) (type u32 a) (type u8 who attr))
+  (if (gx-mem-valid-p g a 4) (progn (gx-touch g a 4) (mem-read 32 a)) (progn (gx-mem-bad g a 4 who attr 0) 0)))
+
+(defun gx-mem-write8 (g a v who attr)
+  (declare (type flipper g) (type u32 a) (type u8 v who attr))
+  (if (gx-mem-valid-p g a 1) (progn (gx-touch g a 1) (mem-write 8 a v)) (gx-mem-bad g a 1 who attr 1))
+  nil)
+
 (defun gx-read8 (g a)
   (declare (type flipper g) (type u32 a))
-  (if (gx-mem-valid-p g a 1) (progn (gx-touch g a 1) (mem-read 8 a)) (progn (gx-gap g +gap-memory+) 0)))
+  (gx-mem-read8 g a +gx-who-mem+ 0))
 
 (defun gx-read16 (g a)
   (declare (type flipper g) (type u32 a))
-  (if (gx-mem-valid-p g a 2) (progn (gx-touch g a 2) (mem-read 16 a)) (progn (gx-gap g +gap-memory+) 0)))
+  (gx-mem-read16 g a +gx-who-mem+ 0))
 
 (defun gx-read32 (g a)
   (declare (type flipper g) (type u32 a))
-  (if (gx-mem-valid-p g a 4) (progn (gx-touch g a 4) (mem-read 32 a)) (progn (gx-gap g +gap-memory+) 0)))
+  (gx-mem-read32 g a +gx-who-mem+ 0))
 
 (defun gx-write8 (g a v)
   (declare (type flipper g) (type u32 a) (type u8 v))
-  (if (gx-mem-valid-p g a 1) (progn (gx-touch g a 1) (mem-write 8 a v)) (gx-gap g +gap-memory+))
-  nil)
+  (gx-mem-write8 g a v +gx-who-mem+ 0))
 
 ;;; ---- register fields ---------------------------------------------------------------------------
 

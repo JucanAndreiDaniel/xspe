@@ -1,0 +1,20 @@
+ok phys DL indexed pixel FF636363
+ok phys DL gaps 0
+ok cached virtual DL pixel FF636363
+ok cached virtual gaps 0
+ok uncached virtual DL pixel FF636363
+ok LOAD_INDX_A virtual word 12345678
+ok uncached virtual gaps 0
+ok display lists counted 3
+ok quad draws counted 3
+gx: read past MEM1's 24 MiB at 01801000 (32 B, display list)
+gx: read past MEM1's 24 MiB at 01802000 (4 B, vertex array 0)
+gx: read past MEM1's 24 MiB at 01803000 (4 B, indexed XF array 12)
+gx: read past MEM1's 24 MiB at 01804000 (32 B, palette)
+gx: read past MEM1's 24 MiB at 01805000 (64 B, texture)
+gx: write past MEM1's 24 MiB at 01806000 (104 B, copy)
+gx: read past MEM1's 24 MiB at 01807000 (32 B, FIFO)
+ok triangle draws counted 1
+ok total draws counted 4
+ok total display lists 4
+all as wanted

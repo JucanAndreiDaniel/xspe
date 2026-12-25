@@ -40,20 +40,35 @@
   (gx-xf-put g addr v)
   nil)
 
-(defun gx-xf-write-indexed (g addr from count)
-  "COUNT words of memory at FROM to the XF from ADDR"
-  (declare (type flipper g) (type (unsigned-byte 12) addr) (type u32 from) (type (unsigned-byte 5) count))
-  (dotimes (i count)
-    (gx-xf-write g (+ addr i) (gx-read32 g (wrap 32 (+ from (* 4 i))))))
+(defun gx-xf-write-indexed (g addr from count list-idx)
+  "COUNT words of memory at FROM to the XF from ADDR (CP array 12 + LIST-IDX)"
+  (declare (type flipper g) (type (unsigned-byte 12) addr) (type u32 from)
+           (type (unsigned-byte 5) count) (type (unsigned-byte 2) list-idx))
+  (let ((attr (+ 12 list-idx)) (bytes (* 4 count)))
+    (declare (type u8 attr) (type u32 bytes))
+    (when (and (> bytes 0) (not (gx-mem-valid-p g from bytes)))
+      (gx-mem-bad g from bytes +gx-who-xf-array+ attr 0))
+    (dotimes (i count)
+      (gx-xf-write g (+ addr i) (gx-mem-read32 g (wrap 32 (+ from (* 4 i))) +gx-who-xf-array+ attr))))
   nil)
 
 (defun gx-tlut-load (g at lines)
   "LINES of 32 bytes from memory at BP 64h's address to the texture memory's upper half, AT in 512-byte units"
   (declare (type flipper g) (type (unsigned-byte 10) at) (type (unsigned-byte 11) lines))
-  (let ((src (ash (gx-get g TLUT_FROM address) 5)))
-    (declare (type u32 src))
-    (dotimes (i (* 32 lines))
-      (setf (aref (fl-tmem g) (logand (+ (* 512 at) i) (- +tmem-size+ 1))) (gx-read8 g (+ src i)))))
+  (let ((src (logand (ash (gx-get g TLUT_FROM address) 5) (gx-addr-mask g)))
+        (bytes (* 32 lines)))
+    (declare (type u32 src bytes))
+    (when (and (> bytes 0) (not (gx-mem-valid-p g src bytes)))
+      (gx-mem-bad g src bytes +gx-who-tlut+ 0 0))
+    (dotimes (i bytes)
+      (setf (aref (fl-tmem g) (logand (+ (* 512 at) i) (- +tmem-size+ 1)))
+            (gx-mem-read8 g (wrap 32 (+ src i)) +gx-who-tlut+ 0))))
+  nil)
+
+(defun gx-count-prim (g p)
+  "count a draw of primitive kind P (0..7)"
+  (declare (type flipper g) (type (unsigned-byte 3) p))
+  (setf (aref (fl-prim-draws g) p) (wrap 64 (+ (aref (fl-prim-draws g) p) 1)))
   nil)
 
 ;;; ---- a draw's vertices ----------------------------------------------------------------------------------
@@ -130,8 +145,9 @@
 (defgxcmd LOAD_INDX "001 list:2 000" "i:16 n:4 a:12"
   "N + 1 words to the XF from address A: element I of array 12 + LIST"
   (gx-xf-write-indexed cpu a
-                       (wrap 32 (+ (reg cp (+ #xAC list)) (* i (gx-field ARRAY_STRIDE stride (reg cp (+ #xBC list))))))
-                       (+ n 1)))
+                       (wrap 32 (+ (logand (reg cp (+ #xAC list)) (gx-addr-mask cpu))
+                                   (* i (gx-field ARRAY_STRIDE stride (reg cp (+ #xBC list))))))
+                       (+ n 1) list))
 
 (defgxcmd CALL_DL "01000000" "a:32 size:32"
   "The SIZE bytes of commands at A"
@@ -147,6 +163,7 @@
 (defgxcmd DRAW "10 p:3 f:3" "n:16"
   "N vertices of vertex format F. P: 0 1 quads, 2 triangles, 3 a strip, 4 a fan, 5 lines, 6 a line strip, 7 points"
   (set-reg draws (wrap 64 (+ (reg draws) 1)))
+  (gx-count-prim cpu p)
   (set-reg prim p)
   (set-reg vat f)
   (set-reg vtx-n 0)
@@ -227,9 +244,13 @@
   (declare (type flipper g) (type u32 addr size))
   (if (= (fl-in-call g) 1)
       (gx-gap g +gap-call+)
-      (progn
-        (setf (fl-in-call g) 1)
-        (dotimes (i size) (gx-fifo-byte g (gx-read8 g (+ addr i))))
+      (let ((pa (logand addr (gx-addr-mask g))))
+        (declare (type u32 pa))
+        (setf (fl-dl-calls g) (wrap 64 (+ (fl-dl-calls g) 1))
+              (fl-in-call g) 1)
+        (when (and (> size 0) (not (gx-mem-valid-p g pa size)))
+          (gx-mem-bad g pa size +gx-who-dl+ 0 0))
+        (dotimes (i size) (gx-fifo-byte g (gx-mem-read8 g (wrap 32 (+ pa i)) +gx-who-dl+ 0)))
         ;; a list that ends in the middle of a command leaves nothing behind
         (setf (fl-state g) 0 (fl-in-call g) 0)))
   nil)

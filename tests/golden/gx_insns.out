@@ -92,6 +92,7 @@ ok   its source row 7
 ok LOAD_INDX_B: three words A0
 ok   the last A2
 ok   no more 7
+gx: read past MEM1's 24 MiB at 04FEFF00 (4 B, indexed XF array 15)
 ok an element past the address space: the stream goes on 3
 ok NOP, INVL_VC and 44h: one byte each 3
 ok   no gap 0
@@ -135,11 +136,23 @@ gx: a pixel format, copy format or gamma not described yet: drawn or copied as R
 gx: a display copy that scales its lines or makes fields: copied one line to one
 gx: a pixel format, copy format or gamma not described yet: drawn or copied as RGB8, gamma 1.0
 gx: a display copy that scales its lines or makes fields: copied one line to one
-gx: a read or write past MEM1's 24 MiB: reads 0, writes nothing
-gx: a read or write past MEM1's 24 MiB: reads 0, writes nothing
 gx-bp: 90 instructions, 720 words: the same states
 gx-cp: 9 instructions, 72 words: the same states
 gx-xf: 27 instructions, 216 words: the same states
+gx: read past MEM1's 24 MiB at 01D8F4C1 (28 B, indexed XF array 15)
+gx: read past MEM1's 24 MiB at 01D8F4C1 (28 B, indexed XF array 15)
+gx: read past MEM1's 24 MiB at 0183681C (2 B, display list)
+gx: read past MEM1's 24 MiB at 0183681C (2 B, display list)
+gx: read past MEM1's 24 MiB at 02C6CCF5 (8 B, display list)
+gx: read past MEM1's 24 MiB at 02C6CCF5 (8 B, display list)
+gx: read past MEM1's 24 MiB at 034BE881 (4 B, display list)
+gx: read past MEM1's 24 MiB at 034BE881 (4 B, display list)
+gx: read past MEM1's 24 MiB at 03D3CF3E (9 B, display list)
+gx: read past MEM1's 24 MiB at 03D3CF3E (9 B, display list)
+gx: read past MEM1's 24 MiB at 02FC14D5 (2 B, display list)
+gx: read past MEM1's 24 MiB at 02FC14D5 (2 B, display list)
+gx: read past MEM1's 24 MiB at 02F1A127 (9 B, display list)
+gx: read past MEM1's 24 MiB at 02F1A127 (9 B, display list)
 gx: 8 instructions, 64 words: the same states
 900000000000000003 draw p=2 n=3
 4100021D blend_mode src=2 alpha=1 color=1 dither=1 blend=1

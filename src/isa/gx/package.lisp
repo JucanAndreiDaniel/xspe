@@ -7,13 +7,16 @@
     ;; the machine (state.lisp)
     #:flipper #:make-flipper #:flipper-p #:gx-reset #:fl-gfx #:gx-derive #:gx-draw-word
     #:fl-cp #:fl-xf #:fl-xr #:fl-bp #:fl-color #:fl-depth
-    #:fl-finish #:fl-token #:fl-token-int #:fl-commands #:fl-draws #:fl-triangles #:fl-pixels #:fl-copies
+    #:fl-finish #:fl-token #:fl-token-int #:fl-commands #:fl-draws #:fl-dl-calls #:fl-prim-draws
+    #:fl-triangles #:fl-pixels #:fl-copies
     #:fl-vx #:fl-vy #:fl-vz #:fl-vw #:fl-vc0 #:fl-vc1 #:fl-vt #:fl-tmem #:gx-read8 #:gx-write8 #:tex-texel
     #:gx-triangle #:gx-line #:gx-point
     #:gx-host-triangle #:gx-host-sync #:gx-host-clear #:gx-host-flush #:gx-host-clock #:fl-vertices #:fl-xform-usec
     #:gx-host-copy #:gx-host-sync-depth #:gx-host-poked #:gx-host-write-back #:gx-copied #:gx-touch #:fl-host-pages
     #:+efb-width+ #:+efb-height+ #:+mem-size+ #:+mem2-base+ #:+mem2-size+ #:+host-pages+
-    #:fl-mem2-en #:gx-mem-valid-p
+    #:fl-mem2-en #:gx-addr-mask #:gx-mem-valid-p #:gx-mem-bad
+    #:+gx-who-mem+ #:+gx-who-dl+ #:+gx-who-vtx-array+ #:+gx-who-xf-array+
+    #:+gx-who-tex+ #:+gx-who-tlut+ #:+gx-who-copy+ #:+gx-who-fifo+
     #:gx-gap-count #:+gap-opcode+ #:+gap-lighting+ #:+gap-primitive+ #:+gap-clip+ #:+gap-indirect+
     #:+gap-fog+ #:+gap-format+ #:+gap-copy+ #:+gap-memory+ #:+gap-call+ #:+gap-texgen+
     ;; a register read by the names of the instruction that writes it (regs.lisp)

@@ -134,8 +134,11 @@
           (loop while (< i len) do
             (isa.gx:gx-fifo-byte g (mem-read 8 (+ addr i)))
             (setq i (+ i 1))))
-        (dotimes (i len)
-          (isa.gx:gx-fifo-byte g (gc-read8 (+ addr i))))))
+        (progn
+          (when (> len 0)
+            (isa.gx:gx-mem-bad g addr len isa.gx:+gx-who-fifo+ 0 0))
+          (dotimes (i len)
+            (isa.gx:gx-fifo-byte g (gc-read8 (+ addr i)))))))
   nil)
 
 (defun cp-fifo-drain ()

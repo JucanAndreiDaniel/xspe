@@ -5,6 +5,8 @@
 # against the VI's picture).
 set(gx_t ${CMAKE_CURRENT_LIST_DIR})
 xspe_eval_test(gx_cmd ${XSPE_CORE} ${XSPE_GX} ${gx_t}/cmd.lisp)
+xspe_eval_test(gx_dl ${XSPE_CORE} ${XSPE_GX} ${gx_t}/dl.lisp ${gx_t}/dl_eval.lisp)
+xspe_lower_test(gx_dl ${XSPE_CORE} ${XSPE_GX} ${gx_t}/dl.lisp)
 xspe_eval_test(gx_linept ${XSPE_CORE} ${XSPE_GX} ${gx_t}/linept.lisp)
 xspe_eval_test(gx_xfb_match ${XSPE_CORE} ${XSPE_GX} ${gx_t}/xfbmatch.lisp)
 # what each command writes, against values worked out by hand, evaluated and lowered; evaluated, each DEFINSN's own
