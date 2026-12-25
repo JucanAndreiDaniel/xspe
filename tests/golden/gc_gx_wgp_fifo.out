@@ -1,0 +1,7 @@
+wrap-end4: xfb=525A52F0 px=FF0100FF tok=1234 copies=1 draws=0 gap=0 rp=00100020
+redirect: wp=00120040 w0=90000301 w8=00223344 lo=CAFEBABE draws=0 gap=0
+dl32: wp=04130000 ram=614700BE tok=1234
+wrap-lo: xfb=525A52F0 tok=4321 rp=00140020
+linked-bp: paused=4321/00150000/00150020 bp=7777/001C/1 held=7777 post=9999/00150000
+err: unmapped=0 unknown=0
+[exit 0]

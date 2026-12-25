@@ -30,6 +30,9 @@ if(XSPE_GPU_HAS_VK)
     set(xspe_gc_gpu ${CMAKE_CURRENT_LIST_DIR}/gpupresent.lisp)
 else()
     set(xspe_gc_gpu ${CMAKE_CURRENT_LIST_DIR}/gpugen.lisp)
+    message(WARNING "GX (${XSPE_MACHINE}): XSPE_GPU=${XSPE_GPU} has no GX GPU pair; "
+        "GX is drawn by the CPU reference rasterizer (src/sys/gc/gpugen.lisp). "
+        "Use -DXSPE_GPU=vk (or leave XSPE_GPU=auto) for GPU-accelerated GX rendering.")
 endif()
 set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/show.lisp ${xspe_gc_gpu} ${CMAKE_CURRENT_LIST_DIR}/main.lisp)
 # PowerPC 32-bit EABI calling convention (src/core/abi.lisp)

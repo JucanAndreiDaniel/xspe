@@ -34,6 +34,9 @@ if(XSPE_GPU_HAS_VK)
     set(xspe_wii_gpu ${CMAKE_CURRENT_LIST_DIR}/../gc/gpupresent.lisp)
 else()
     set(xspe_wii_gpu ${CMAKE_CURRENT_LIST_DIR}/../gc/gpugen.lisp)
+    message(WARNING "GX (${XSPE_MACHINE}): XSPE_GPU=${XSPE_GPU} has no GX GPU pair; "
+        "GX is drawn by the CPU reference rasterizer (src/sys/gc/gpugen.lisp). "
+        "Use -DXSPE_GPU=vk (or leave XSPE_GPU=auto) for GPU-accelerated GX rendering.")
 endif()
 set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/../gc/show.lisp ${xspe_wii_gpu} ${CMAKE_CURRENT_LIST_DIR}/../gc/main.lisp)
 set(XSPE_MACHINE_ABI ppc32-eabi)
