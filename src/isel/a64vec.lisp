@@ -487,69 +487,37 @@
                   (setq fcsel i)))))))))
 
   (defun a64-fcmp-tiles (&optional (isa 'isa.a64::a64))
-    "Derive scalar FP comparison tiles by composing FCMP's NZCV semantics with CSINC/FCSEL's
-     derived CONDITION-HOLDS predicates and matching against IEEE FEQ/FLT/FLE/FUNORD on edge values."
+    "Derive SAT-proved scalar FP comparison tiles via host-cmp.lisp over DEFREGS NZCV."
     (multiple-value-bind (fcmp fcsel) (a64-derive-fcmp-forms isa)
       (multiple-value-bind (cset-name csel-name cond-preds) (a64-derive-cc-consumers isa)
         (declare (ignore csel-name))
         (when (and fcmp fcsel cset-name cond-preds)
-          (let ((pred-fns (mapcar (lambda (cp)
-                                    (cons (car cp)
-                                          (eval `(function (lambda (nzcv) (if ,(cdr cp) 1 0))))))
-                                  cond-preds))
-                (out nil))
+          (let ((out nil))
             (dolist (ft '(0 1) (nreverse out))
-              (let* ((fmt (if (= ft 0) :f32 :f64))
-                     (fw (if (= ft 0) 32 64))
-                     (pool (if (= ft 0)
-                               '(#x00000000 #x80000000 #x3F800000 #xBF800000 #x40000000
-                                 #x7F800000 #xFF800000 #x7FC00001 #x7F800001)
-                               '(#x0000000000000000 #x8000000000000000 #x3FF0000000000000
-                                 #xBFF0000000000000 #x4000000000000000 #x7FF0000000000000
-                                 #xFFF0000000000000 #x7FF8000000000001 #x7FF0000000000001)))
-                     (pairs (loop for a in pool append (loop for b in pool collect (cons a b))))
+              (let* ((fmt (if (= ft 0) :f32 :f64)) (fw (if (= ft 0) 32 64))
                      (assume (cons (cons 'isa.a64::ftype ft)
                                    (remove-if (lambda (a) (eq (car a) 'isa.a64::ftype)) (guest-assumptions fcmp))))
-                     (writes (a64-filter-fp-writes (latest-writes (guest-writes fcmp assume))))
-                     (nzcv-raw (a64-extract-nzcv-write writes)))
+                     (nzcv-raw (a64-extract-nzcv-write (a64-filter-fp-writes (latest-writes (guest-writes fcmp assume))))))
                 (when nzcv-raw
                   (let* ((sub (list (cons `(wrap ,fw (:rf isa.a64::vreg isa.a64::rn)) 'pa)
                                     (cons `(wrap ,fw (:rf isa.a64::vreg isa.a64::rm)) 'pb)
                                     (cons '(:rf isa.a64::vreg isa.a64::rn) 'pa)
                                     (cons '(:rf isa.a64::vreg isa.a64::rm) 'pb)))
                          (nzcv (a64-fp-inline (sublis sub nzcv-raw :test #'equal)))
-                         (nzcv-fn (eval `(function (lambda (pa pb) ,nzcv))))
-                         (nzcv-vals (mapcar (lambda (ab) (funcall nzcv-fn (car ab) (cdr ab))) pairs))
-                         (cands (list `(= (feq ,fmt pa pb) 1)
-                                      `(= (flt ,fmt pa pb) 1)
-                                      `(= (fle ,fmt pa pb) 1)
-                                      `(= (flt ,fmt pb pa) 1)
-                                      `(= (fle ,fmt pb pa) 1)
-                                      `(= (funord ,fmt pa pb) 1))))
-                    (dolist (core-pred cands)
-                      (let* ((cfn (eval `(function (lambda (pa pb) (if ,core-pred 1 0)))))
-                             (cvals (mapcar (lambda (ab) (funcall cfn (car ab) (cdr ab))) pairs))
-                             (hit (find-if (lambda (pf)
-                                             (every #'= cvals (mapcar (cdr pf) nzcv-vals)))
-                                           pred-fns)))
-                        (when hit
-                          (let* ((code (car hit))
-                                 (cname (aref *a64-cond-names* code))
-                                 (raw-pred (subst nzcv 'nzcv (cdr (assoc code cond-preds)))))
-                            (push (list :op (list :fcc fmt cname :cset) :rkind :i64
-                                        :params '(pa pb) :okinds (list fmt fmt)
-                                        :body (simp `(b2i ,core-pred))
-                                        :raw (simp `(b2i ,raw-pred))
-                                        :exact t :insn (insn-name fcmp) :consumer cset-name
-                                        :cond code :ftype ft)
-                                  out)
-                            (push (list :op (list :fcc fmt cname :fcsel) :rkind fmt
-                                        :params '(pa pb src dest) :okinds (list fmt fmt fmt fmt)
-                                        :body (simp `(if ,core-pred src dest))
-                                        :raw (simp `(if ,raw-pred src dest))
-                                        :exact t :insn (insn-name fcmp) :consumer (insn-name fcsel)
-                                        :cond code :ftype ft)
-                                  out))))))))))))))
+                         (hits (cmp-match-consumers nzcv cond-preds (cmp-ieee-candidates fmt 'pa 'pb)
+                                                    :params '(pa pb) :reg-sym 'nzcv :sample-pairs (cmp-ieee-samples fmt)
+                                                    :fields (list (cons 'pa fw) (cons 'pb fw))
+                                                    :assume (cmp-ieee-assume fmt 'pa 'pb) :isa isa :prove t)))
+                    (dolist (hit hits)
+                      (destructuring-bind (pred code raw-pred) hit
+                        (let ((cname (aref *a64-cond-names* code)))
+                          (push (list :op (list :fcc fmt cname :cset) :rkind :i64 :params '(pa pb) :okinds (list fmt fmt)
+                                      :body (simp `(b2i ,pred)) :raw (simp `(b2i ,raw-pred)) :exact t
+                                      :insn (insn-name fcmp) :consumer cset-name :cond code :ftype ft) out)
+                          (push (list :op (list :fcc fmt cname :fcsel) :rkind fmt :params '(pa pb src dest)
+                                      :okinds (list fmt fmt fmt fmt) :body (simp `(if ,pred src dest))
+                                      :raw (simp `(if ,raw-pred src dest)) :exact t
+                                      :insn (insn-name fcmp) :consumer (insn-name fcsel) :cond code :ftype ft) out)))))))))))))
 
   (defvar *a64-fp-tiles* nil)
 

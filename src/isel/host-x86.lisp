@@ -88,31 +88,31 @@
           (setq s (mod (+ (* s 31) (char-code (char n i))) 2147483648))))))
 
   (defun x86-cc-canon (producer cond)
-    "the canonical comparison of PRODUCER's operands that COND (over flag
-     symbols) is once the producer's flags are put in, or nil"
+    "the SAT-proved canonical comparison of PRODUCER's operands that COND (over flag
+     symbols) is once the producer's flags are put in, or nil (via host-cmp.lisp)"
     (let* ((ops (isa.x86:x86f-operands producer))
-           (x (first (first ops))) (y (first (second ops)))
-           (w (fourth (first ops)))
+           (o0 (first ops)) (o1 (second ops))
+           (x (first o0)) (y (first o1))
+           (w (fourth o0))
            (flags (x86-flag-values producer))
-           (composed (sublis flags cond))
-           (xs (x86-cc-samples (first ops))) (ys (x86-cc-samples (second ops)))
-           (pairs nil))
-      (when (and (not (free-flags-p composed)) (not (mentions-p composed '(:unknown))))
-        (multiple-value-bind (lo hi) (x86-operand-value-range (second ops))
-          (dolist (a xs)
-            (dolist (b (cons a ys))
-              (when (<= lo b hi) (push (cons a b) pairs)))))
-        ;; the composed condition's value on each pair, once. A flag the producer leaves undefined (BT's OF and SF)
-        ;; sets core's *UNDEFINED*, whose value kit.c starts with: the samples keep it as the build had it, whether
-        ;; they run in ctil or in a worker
-        (let* ((core:*undefined* core:*undefined*)
-               (fn (eval `(function (lambda (,x ,y) (if ,composed 1 0)))))
-               (want (mapcar (lambda (p) (funcall fn (car p) (cdr p))) pairs)))
-          (dolist (c (cc-candidates x y w) nil)
-            (let ((g (eval `(function (lambda (,x ,y) (if ,c 1 0))))))
-              (when (loop for p in pairs for v in want
-                          always (= v (funcall g (car p) (cdr p))))
-                (return c))))))))
+           (xs (x86-cc-samples o0)) (ys (x86-cc-samples o1))
+           (pairs nil)
+           (fields nil)
+           (prove-sub nil))
+      (multiple-value-bind (lo hi) (x86-operand-value-range o1)
+        (dolist (a xs)
+          (dolist (b (cons a ys))
+            (when (<= lo b hi) (push (list a b) pairs)))))
+      (dolist (o ops)
+        (let ((nm (first o)) (ow (min (fourth o) 64)))
+          (push (cons nm ow) fields)
+          (when (and (eq (third o) 'isa.x86::imm) (member :sext (nthcdr 5 o)))
+            (push (cons nm `(sext ,ow ,nm)) prove-sub))))
+      (cmp-match-candidate flags cond (list x y) pairs (cc-candidates x y w)
+                           :fields fields :reg-width 64 :isa nil
+                           :prove t :prove-sub prove-sub
+                           :free-p #'free-flags-p
+                           :bad-p (lambda (e) (mentions-p e '(:unknown))))))
 
   (defun x86-unify-hook (pattern subject vars bindings)
     "an operand under views ((sext 32 v), (wrap 5 v), (logand v 31) ...)

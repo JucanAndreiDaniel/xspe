@@ -471,49 +471,28 @@
                    (setf (gethash key best) (cons c tl)))))))
       (loop for key in (nreverse order) collect (cdr (gethash key best)))))
 
-  ;; ---- comparisons: derived from NZCV-writing DEFINSNs + CSINC/CSEL semantics --------------------------------
-  ;; Walk (ISA-INSN-LIST 'ISA.A64::A64) to discover flag-setting producers (SUBS/ANDS with Rd=31 writing only
-  ;; NZCV) and conditional consumers (CSINC/CSEL reading NZCV via CONDITION-HOLDS), then match each (producer,
-  ;; cond-code) against CC-CANDIDATES by evaluating their derived GUEST-WRITES semantics on edge/random values.
+  ;; ---- comparisons: derived via host-cmp.lisp over DEFREGS NZCV + CSINC/CSEL (SAT-proved) ----------------
 
   (defparameter *a64-cond-names*
     #(eq ne hs lo mi pl vs vc hi ls ge lt gt le)
     "architectural A64 4-bit condition code mnemonics for cond 0..13 (for readable :op names)")
 
-  (defparameter *a64-nzcv-flag-sub*
-    '(((:flag isa.a64::nzcv isa.a64::n) . (bit-at nzcv 3))
-      ((:flag isa.a64::nzcv isa.a64::z) . (bit-at nzcv 2))
-      ((:flag isa.a64::nzcv isa.a64::c) . (bit-at nzcv 1))
-      ((:flag isa.a64::nzcv isa.a64::v) . (bit-at nzcv 0))
-      ((:rf isa.a64::nzcv) . nzcv))
-    "map A64 NZCV flag/register reads to bit extracts of a 4-bit NZCV value (N=3 Z=2 C=1 V=0)")
-
   (defun a64-extract-nzcv-write (writes)
-    "If WRITES writes only NZCV (either as whole (:rf nzcv) or as all 4 (:flag nzcv {n,z,c,v})),
-     return a 4-bit expression (N<<3 | Z<<2 | C<<1 | V), else nil."
-    (cond
-      ((and (= (length writes) 1)
-            (equal (caar writes) '(:place (:rf isa.a64::nzcv)))
-            (not (eq (cdar writes) :unknown)))
-       (cdar writes))
-      ((= (length writes) 4)
-       (let ((n (cdr (assoc '(:place (:flag isa.a64::nzcv isa.a64::n)) writes :test #'equal)))
-             (z (cdr (assoc '(:place (:flag isa.a64::nzcv isa.a64::z)) writes :test #'equal)))
-             (c (cdr (assoc '(:place (:flag isa.a64::nzcv isa.a64::c)) writes :test #'equal)))
-             (v (cdr (assoc '(:place (:flag isa.a64::nzcv isa.a64::v)) writes :test #'equal))))
-         (when (and n z c v (not (member :unknown (list n z c v))))
-           `(logior (ash (wrap 1 ,n) 3) (ash (wrap 1 ,z) 2) (ash (wrap 1 ,c) 1) (wrap 1 ,v)))))))
+    "Extract 4-bit NZCV expression from symexec WRITES via DEFREGS (host-cmp.lisp)."
+    (cmp-pack-flag-write 'isa.a64::a64 'isa.a64::nzcv writes
+                         '(isa.a64::n isa.a64::z isa.a64::c isa.a64::v)))
 
   (defun a64-derive-cc-consumers (&optional (isa 'isa.a64::a64))
     "Derive (values cset-insn csel-insn cond-preds) from ISA's 64-bit conditional-select DEFINSNs,
      where COND-PREDS is ((code . pred-expr) ...) over NZCV for cond 0..13."
     (let ((cset-insn nil) (csel-insn nil) (cond-preds nil)
-          (reg-sub (append '(((:reg isa.a64::rn) . s0) ((:reg isa.a64::rm) . s1)) *a64-nzcv-flag-sub*)))
+          (reg-sub (append '(((:reg isa.a64::rn) . s0) ((:reg isa.a64::rm) . s1))
+                           (cmp-flag-extract-sub isa 'isa.a64::nzcv 'nzcv
+                                                 '(isa.a64::n isa.a64::z isa.a64::c isa.a64::v)))))
       (dolist (i (isa-insn-list isa))
         (let ((fnames (mapcar #'first (insn-fields i))))
           (when (and (insn-body i)
                      (a64-has-fields-p fnames '(isa.a64::rd isa.a64::rn isa.a64::rm cond)))
-            ;; Probe cond=0 with distinct regs to distinguish 64-bit CSEL vs CSINC
             (let* ((base (remove-if (lambda (a) (eq (car a) 'cond)) (guest-assumptions i)))
                    (writes (latest-writes (guest-writes i (cons '(cond . 0) base))))
                    (w (and (= (length writes) 1) (equal (caar writes) '(:reg isa.a64::rd)) (cdr (first writes)))))
@@ -521,12 +500,10 @@
                 (let* ((rhs (a64-fold (let-inline (sublis reg-sub w :test #'equal))))
                        (fn (eval `(function (lambda (nzcv s0 s1) ,rhs))))
                        (hi #x123456789ABCDEF0) (lo #x0FEDCBA987654321))
-                  ;; 64-bit CSEL: Z=1 (nzcv=4) selects s0, Z=0 (nzcv=0) selects s1
                   (when (and (null csel-insn)
                              (eql (funcall fn 4 hi lo) hi)
                              (eql (funcall fn 0 hi lo) lo))
                     (setq csel-insn i))
-                  ;; 64-bit CSINC (CSET): Z=1 selects s0, Z=0 selects (s1 + 1)
                   (when (and (null cset-insn)
                              (eql (funcall fn 4 hi lo) hi)
                              (eql (funcall fn 0 hi lo) (wrap 64 (1+ lo))))
@@ -535,52 +512,26 @@
         (let ((base (remove-if (lambda (a) (eq (car a) 'cond)) (guest-assumptions csel-insn))))
           (dotimes (code 14)
             (let* ((writes (latest-writes (guest-writes csel-insn (cons (cons 'cond code) base))))
-                   (rhs (a64-fold (let-inline (sublis reg-sub (cdr (first writes)) :test #'equal)))))
-              ;; CSEL body is (if pred s0 s1), possibly wrapped to 64 bits
-              (let ((body (a64-unwrap rhs 64)))
-                (when (and (consp body) (eq (car body) 'if) (= (length body) 4)
-                           (eq (a64-unwrap (third body) 64) 's0)
-                           (eq (a64-unwrap (fourth body) 64) 's1))
-                  (push (cons code (second body)) cond-preds)))))))
+                   (rhs (a64-fold (let-inline (sublis reg-sub (cdr (first writes)) :test #'equal))))
+                   (body (a64-unwrap rhs 64)))
+              (when (and (consp body) (eq (car body) 'if) (= (length body) 4)
+                         (eq (a64-unwrap (third body) 64) 's0)
+                         (eq (a64-unwrap (fourth body) 64) 's1))
+                (push (cons code (second body)) cond-preds))))))
       (values (and cset-insn (insn-name cset-insn))
               (and csel-insn (insn-name csel-insn))
               (nreverse cond-preds))))
 
-  (defun a64-cc-samples (w imm-p)
-    "Deterministic edge + pseudo-random (pa . pb) pairs at width W for matching CC-CANDIDATES"
-    (let* ((mask (1- (ash 1 w)))
-           (bmask (if imm-p #xFFF mask))
-           (edge (list 0 1 2 3 7 15 #xFF #xFFF
-                       (1- (ash 1 (1- w))) (ash 1 (1- w)) (1+ (ash 1 (1- w)))
-                       (logand (- 2) mask) mask))
-           (xs (remove-duplicates (mapcar (lambda (v) (logand v mask)) edge)))
-           (ys (remove-duplicates (mapcar (lambda (v) (logand v bmask)) edge)))
-           (pairs nil))
-      (dolist (a xs) (dolist (b ys) (push (cons a b) pairs)))
-      (let ((s 1))
-        (dotimes (k 48)
-          (setq s (logand (+ (* s 6364136223846793005) 1442695040888963407) #xFFFFFFFFFFFFFFFF))
-          (let ((a (logand s mask)))
-            (setq s (logand (+ (* s 6364136223846793005) 1442695040888963407) #xFFFFFFFFFFFFFFFF))
-            (push (cons a (logand s bmask)) pairs))))
-      pairs))
-
   (defvar *a64-cc-tiles* nil)
 
   (defun a64-cc-tiles (&optional (isa 'isa.a64::a64))
-    "Derive comparison tiles directly from ISA's NZCV-writing DEFINSNs (SUBS, ANDS) composed with
-     CSINC (CSET) and CSEL, matched against CC-CANDIDATES by evaluating their derived semantics."
+    "Derive SAT-proved comparison tiles from ISA's NZCV-writing DEFINSNs composed with CSINC/CSEL."
     (or *a64-cc-tiles*
         (setq *a64-cc-tiles*
               (multiple-value-bind (cset-name csel-name cond-preds) (a64-derive-cc-consumers isa)
                 (when (and cset-name csel-name cond-preds)
                   (let ((*uwidth-leaf* (lambda (v) (and (member v '(pa pb src dest)) 64)))
-                        (pred-fns (mapcar (lambda (cp)
-                                            (cons (car cp)
-                                                  (eval `(function (lambda (nzcv) (if ,(cdr cp) 1 0))))))
-                                          cond-preds))
-                        (out nil)
-                        (seen (make-hash-table :test #'equal)))
+                        (out nil) (seen (make-hash-table :test #'equal)))
                     (dolist (i (isa-insn-list isa) (nreverse out))
                       (let* ((fnames (mapcar #'first (insn-fields i)))
                              (imm-fields (remove-if (lambda (f) (member f '(isa.a64::rd isa.a64::rn isa.a64::rm))) fnames))
@@ -592,69 +543,43 @@
                           (let* ((fixed (if imm-p '((isa.a64::rd . 31) (isa.a64::sh . 0))
                                             '((isa.a64::rd . 31) (isa.a64::shift . 0) (isa.a64::imm6 . 0))))
                                  (base (remove-if (lambda (a) (assoc (car a) fixed)) (guest-assumptions i)))
-                                 (writes (latest-writes (guest-writes i (append fixed base)))))
-                            ;; Producer writing only NZCV when Rd = 31 (XZR)
-                            (let ((nzcv-raw (a64-extract-nzcv-write writes)))
-                              (when nzcv-raw
-                                (let* ((sub (append (if imm-p
-                                                        '(((:reg isa.a64::rn) . pa) (isa.a64::imm12 . pb))
-                                                        '(((:reg isa.a64::rn) . pa) ((:reg isa.a64::rm) . pb)))
-                                                    '(((:rf isa.a64::nzcv) . old-nzcv))))
-                                       (nzcv-with-old (a64-fold (let-inline (sublis (append sub fixed) nzcv-raw :test #'equal)))))
-                                  (when (a64-body-closed-p nzcv-with-old)
-                                    (let* ((nzcv-old-fn (eval `(function (lambda (pa pb old-nzcv) (wrap 4 ,nzcv-with-old)))))
-                                           ;; Verify all 4 NZCV bits are overwritten (independent of old-nzcv)
-                                           (overwrites-all (and (= (funcall nzcv-old-fn 0 0 0) (funcall nzcv-old-fn 0 0 15))
-                                                                (= (funcall nzcv-old-fn 7 3 0) (funcall nzcv-old-fn 7 3 15)))))
-                                      (when overwrites-all
-                                        (let* ((nzcv-expr (subst 0 'old-nzcv nzcv-with-old))
-                                               (nzcv-fn (eval `(function (lambda (pa pb) (wrap 4 ,nzcv-expr)))))
-                                               ;; Infer operand width (64 vs 32) from whether bit 32 affects NZCV
-                                               (w (if (or (/= (funcall nzcv-fn (ash 1 32) 0) (funcall nzcv-fn 0 0))
-                                                          (/= (funcall nzcv-fn (ash 1 32) (ash 1 32)) (funcall nzcv-fn 0 0)))
-                                                      64 32))
-                                               (pairs (a64-cc-samples w imm-p))
-                                               (nzcv-vals (mapcar (lambda (ab) (funcall nzcv-fn (car ab) (cdr ab))) pairs))
-                                               (cands (cc-candidates 'pa 'pb w))
-                                               (cand-fns (mapcar (lambda (c)
-                                                                   (cons c (eval `(function (lambda (pa pb) (if ,c 1 0))))))
-                                                                 cands))
-                                               ;; Identify producer class (:cmp vs :tst) from whether it matches (= pa pb)
-                                               (eq-c (nth 8 cands))
-                                               (eq-fn (cdr (assoc eq-c cand-fns :test #'equal)))
-                                               (eq-vals (mapcar (lambda (ab) (funcall eq-fn (car ab) (cdr ab))) pairs))
-                                               (ptag (if (some (lambda (pf)
-                                                                 (every #'= eq-vals (mapcar (cdr pf) nzcv-vals)))
-                                                               pred-fns)
-                                                         :cmp :tst))
-                                               (pk (if imm-p '(:imm 12 :zext) :i64)))
-                                          (dolist (cf cand-fns)
-                                            (let* ((c (car cf))
-                                                   (cvals (mapcar (lambda (ab) (funcall (cdr cf) (car ab) (cdr ab))) pairs))
-                                                   (hit (find-if (lambda (pf)
-                                                                   (every #'= cvals (mapcar (cdr pf) nzcv-vals)))
-                                                                 pred-fns)))
-                                              (when hit
-                                                (let* ((code (car hit))
-                                                       (cname (aref *a64-cond-names* code))
-                                                       (cset-body (simp `(b2i ,c)))
-                                                       (csel-body (simp `(wrap 64 (if ,c src dest))))
-                                                       (key (list w imm-p cset-body)))
-                                                  (unless (gethash key seen)
-                                                    (setf (gethash key seen) t)
-                                                    (let ((raw-pred (subst nzcv-expr 'nzcv (cdr (assoc code cond-preds)))))
-                                                      (push (list :op (list :cc ptag w cname (and imm-p :imm) :cset)
-                                                                  :rkind :i64 :params '(pa pb) :okinds (list :i64 pk)
-                                                                  :body cset-body :raw (simp `(b2i ,raw-pred))
-                                                                  :insn (insn-name i) :consumer cset-name
-                                                                  :cond code :cmp-width w)
-                                                            out)
-                                                      (push (list :op (list :cc ptag w cname (and imm-p :imm) :csel)
-                                                                  :rkind :i64 :params '(pa pb src dest) :okinds (list :i64 pk :i64 :i64)
-                                                                  :body csel-body :raw (simp `(wrap 64 (if ,raw-pred src dest)))
-                                                                  :insn (insn-name i) :consumer csel-name
-                                                                  :cond code :cmp-width w)
-                                                            out))))))))))))))))))))))))
+                                 (nzcv-raw (a64-extract-nzcv-write (latest-writes (guest-writes i (append fixed base))))))
+                            (when nzcv-raw
+                              (let* ((sub (append (if imm-p '(((:reg isa.a64::rn) . pa) (isa.a64::imm12 . pb))
+                                                      '(((:reg isa.a64::rn) . pa) ((:reg isa.a64::rm) . pb)))
+                                                  '(((:rf isa.a64::nzcv) . old-nzcv))))
+                                     (nzcv-with-old (a64-fold (let-inline (sublis (append sub fixed) nzcv-raw :test #'equal)))))
+                                (when (a64-body-closed-p nzcv-with-old)
+                                  (let* ((nzcv-old-fn (eval `(function (lambda (pa pb old-nzcv) (wrap 4 ,nzcv-with-old))))))
+                                    (when (and (= (funcall nzcv-old-fn 0 0 0) (funcall nzcv-old-fn 0 0 15))
+                                               (= (funcall nzcv-old-fn 7 3 0) (funcall nzcv-old-fn 7 3 15)))
+                                      (let* ((nzcv-expr (subst 0 'old-nzcv nzcv-with-old))
+                                             (nzcv-fn (eval `(function (lambda (pa pb) (wrap 4 ,nzcv-expr)))))
+                                             (w (if (or (/= (funcall nzcv-fn (ash 1 32) 0) (funcall nzcv-fn 0 0))
+                                                        (/= (funcall nzcv-fn (ash 1 32) (ash 1 32)) (funcall nzcv-fn 0 0))) 64 32))
+                                             (cands (cc-candidates 'pa 'pb w))
+                                             (hits (cmp-match-consumers `(wrap 4 ,nzcv-expr) cond-preds cands
+                                                                        :params '(pa pb) :reg-sym 'nzcv
+                                                                        :sample-pairs (cmp-int-samples w :bmask (when imm-p #xFFF))
+                                                                        :fields (list (cons 'pa 64) (cons 'pb (if imm-p 12 64)))
+                                                                        :reg-width 64 :isa isa :prove t))
+                                             (ptag (if (assoc (nth 8 cands) hits :test #'equal) :cmp :tst))
+                                             (pk (if imm-p '(:imm 12 :zext) :i64)))
+                                        (dolist (hit hits)
+                                          (destructuring-bind (c code raw-pred) hit
+                                            (let* ((cname (aref *a64-cond-names* code))
+                                                   (cset-body (simp `(b2i ,c))) (key (list w imm-p cset-body)))
+                                              (unless (gethash key seen)
+                                                (setf (gethash key seen) t)
+                                                (push (list :op (list :cc ptag w cname (and imm-p :imm) :cset)
+                                                            :rkind :i64 :params '(pa pb) :okinds (list :i64 pk)
+                                                            :body cset-body :raw (simp `(b2i ,raw-pred))
+                                                            :insn (insn-name i) :consumer cset-name :cond code :cmp-width w) out)
+                                                (push (list :op (list :cc ptag w cname (and imm-p :imm) :csel)
+                                                            :rkind :i64 :params '(pa pb src dest) :okinds (list :i64 pk :i64 :i64)
+                                                            :body (simp `(wrap 64 (if ,c src dest)))
+                                                            :raw (simp `(wrap 64 (if ,raw-pred src dest)))
+                                                            :insn (insn-name i) :consumer csel-name :cond code :cmp-width w) out)))))))))))))))))))))
 
   ;; ---- memory: derived from register-offset load/store DEFINSNs ----------------------------------------------
   ;; Walk (ISA-INSN-LIST 'ISA.A64::A64) for register-offset memory DEFINSNs ((rt rn rm option s) with option=2,

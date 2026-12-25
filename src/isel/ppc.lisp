@@ -240,93 +240,67 @@
                                        :body (sublis vars body :test #'equal)
                                        :traps nil :insn name :fixed fixed))))))))
 
-  ;; ---- derived comparison tiles from CMP / CMPL / CMPI / CMPLI ------------------------------------------
-  ;; Each comparison instruction writes CR0 = (LT << 3) | (GT << 2) | (EQ << 1) | SO. Extracting the LT/GT/EQ
-  ;; predicates directly from GUEST-WRITES and pairing with mfcr + rlwinm (and xori 1 for GE/LE/NE) yields
-  ;; exact 0/1 comparison tiles with zero hand-authored condition semantics.
+  ;; ---- derived comparison tiles via host-cmp.lisp over DEFREGS CR0 fields (SAT-proved) ------------------
 
-  (defun ppc-extract-cmp-predicates (cr-expr)
-    "extract (lt gt eq) boolean predicates from a PPU CR field write expression produced by GUEST-WRITES"
-    (when (and (consp cr-expr) (eq (car cr-expr) 'logior))
-      (let ((lt nil) (gt nil) (eq-p nil))
-        (dolist (term (cdr cr-expr))
-          (when (and (consp term) (eq (car term) 'ash) (consp (second term)) (eq (car (second term)) 'b2i))
-            (case (third term)
-              (3 (setq lt (second (second term))))
-              (2 (setq gt (second (second term))))
-              (1 (setq eq-p (second (second term)))))))
-        (when (and lt gt eq-p)
-          ;; cmp-field spells EQ as (not (if (< a b) (< a b) (> a b))), i.e. (= a b)
-          (let ((a (second lt)) (b (third lt)))
-            (values lt gt (if (and (eq (car lt) '<) (eq (car gt) '>)
-                                   (equal (second gt) a) (equal (third gt) b))
-                              `(= ,a ,b)
-                              eq-p)))))))
-
-  (defun ppc-negate-pred (pred)
-    "exact logical negation of comparison predicate PRED"
-    (ecase (car pred)
-      (< `(>= ,(second pred) ,(third pred)))
-      (> `(<= ,(second pred) ,(third pred)))
-      (= `(/= ,(second pred) ,(third pred)))))
+  (defun ppc-cr0-consumers (isa &optional fpu-p)
+    "CR0 flag consumers derived from DEFREGS CR fields, paired with (cr-bit cror-ba/invert)."
+    (multiple-value-bind (bw base-lsb rf) (cmp-flag-spec isa 'isa.ppc::cr :field-base '(isa.ppc::crf 0))
+      (declare (ignore bw))
+      (flet ((bit-of (f) (- (second (core::rf-field rf f)) base-lsb)))
+        (let ((lt (bit-of 'isa.ppc::lt)) (gt (bit-of 'isa.ppc::gt))
+              (eq (bit-of 'isa.ppc::eq)) (so (bit-of 'isa.ppc::so)))
+          (if fpu-p
+              (list `((2 nil) . (= (bit-at cr0 ,eq) 1)) `((0 nil) . (= (bit-at cr0 ,lt) 1))
+                    `((1 nil) . (= (bit-at cr0 ,gt) 1)) `((3 nil) . (= (bit-at cr0 ,so) 1))
+                    `((2 0)   . (= (logior (bit-at cr0 ,eq) (bit-at cr0 ,lt)) 1))
+                    `((2 1)   . (= (logior (bit-at cr0 ,eq) (bit-at cr0 ,gt)) 1)))
+              (list `((0 nil) . (= (bit-at cr0 ,lt) 1)) `((1 nil) . (= (bit-at cr0 ,gt) 1))
+                    `((2 nil) . (= (bit-at cr0 ,eq) 1)) `((0 t)   . (= (bit-at cr0 ,lt) 0))
+                    `((1 t)   . (= (bit-at cr0 ,gt) 0)) `((2 t)   . (= (bit-at cr0 ,eq) 0))))))))
 
   (defun ppc-cc-tiles (isa)
-    "comparison tiles derived from GUEST-WRITES of CMP, CMPL, CMPI, CMPLI (32-bit L=0 and 64-bit L=1,
-     plus compare-with-zero cmpwi/cmpdi ra, 0)"
-    (let ((*pure-fns* (ppu-readers)) (out nil))
-      (dolist (spec '((isa.ppc::cmp  nil)
-                      (isa.ppc::cmpl nil)
-                      (isa.ppc::cmpi nil)
-                      (isa.ppc::cmpli nil)
-                      (isa.ppc::cmpi 0)))
-        (let ((insn (find-insn isa (first spec)))
-              (zero-p (second spec)))
-          (when insn
-            (dolist (lval '(0 1))
-              (let* ((w (if (= lval 1) 64 32))
-                     (fixed (append `((isa.ppc::bf . 0) (isa.ppc::l . ,lval))
-                                    (when zero-p '((isa.ppc::si . 0)))))
-                     (base (remove-if (lambda (a) (assoc (car a) fixed)) (guest-assumptions insn)))
-                     (ws (latest-writes (guest-writes insn (append fixed base))))
-                     (cr (ppc-fold (sublis fixed (cdr (first ws)) :test #'equal))))
-                (multiple-value-bind (lt gt eq-p) (ppc-extract-cmp-predicates cr)
-                  (when lt
-                    (dolist (entry (list (list :lt lt 0 nil)
-                                         (list :gt gt 1 nil)
-                                         (list :eq eq-p 2 nil)
-                                         (list :ge (ppc-negate-pred lt) 0 t)
-                                         (list :le (ppc-negate-pred gt) 1 t)
-                                         (list :ne (ppc-negate-pred eq-p) 2 t)))
-                      (destructuring-bind (rel pred cr-bit neg-p) entry
-                        (let* ((body (width-normal `(b2i ,pred) insn))
-                               (regs (loop for f in (insn-fields insn)
-                                           when (tree-has (list :reg (first f)) body) collect (first f)))
-                               (imms (loop for f in (insn-fields insn)
-                                           when (and (not (member (first f) regs))
-                                                     (not (assoc (first f) fixed))
-                                                     (tree-has (first f) body))
-                                             collect f))
-                               (vars (mapcar (lambda (r) (cons (list :reg r) r)) regs))
-                               (op (if zero-p
-                                       (list :cc (first spec) w :zero rel)
-                                       (list :cc (first spec) w rel))))
-                          (let ((base-params (append regs (mapcar #'first imms)))
-                                (base-okinds (append (mapcar (lambda (r) (declare (ignore r)) :i64) regs)
-                                                     (mapcar (lambda (f) (list :field (third f))) imms))))
-                            (push (list :op op :rkind :i64 :params base-params :okinds base-okinds
-                                        :body (sublis vars body :test #'equal)
-                                        :raw-cr (sublis vars cr :test #'equal)
-                                        :traps nil :insn (first spec) :fixed fixed
-                                        :cr-bit cr-bit :invert neg-p :clobbers '(:cr0))
-                                  out)
-                            (push (list :op (append op '(:sel)) :rkind :i64
-                                        :params (append base-params '(sel-t sel-f))
-                                        :okinds (append base-okinds '(:i64 :i64))
-                                        :body (sublis vars (width-normal `(if ,pred sel-t sel-f) insn) :test #'equal)
-                                        :raw-cr (sublis vars cr :test #'equal)
-                                        :traps nil :insn (first spec) :fixed fixed
-                                        :cr-bit cr-bit :invert neg-p :sel t :clobbers '(:cr0))
-                                  out))))))))))))
+    "SAT-proved comparison tiles from DEFREGS CR0 composition of CMP, CMPL, CMPI, CMPLI (and cmpi 0)."
+    (let ((*pure-fns* (ppu-readers)) (consumers (ppc-cr0-consumers isa nil)) (out nil))
+      (dolist (spec '((isa.ppc::cmp nil nil) (isa.ppc::cmpl nil t) (isa.ppc::cmpi nil nil)
+                      (isa.ppc::cmpli nil t) (isa.ppc::cmpi 0 nil)))
+        (destructuring-bind (name zero-p unsigned-p) spec
+          (let ((insn (find-insn isa name)))
+            (when insn
+              (dolist (lval '(0 1))
+                (let* ((w (if (= lval 1) 64 32))
+                       (fixed (append `((isa.ppc::bf . 0) (isa.ppc::l . ,lval)) (when zero-p '((isa.ppc::si . 0)))))
+                       (base (remove-if (lambda (a) (assoc (car a) fixed)) (guest-assumptions insn)))
+                       (cr (ppc-fold (sublis fixed (cdr (first (latest-writes (guest-writes insn (append fixed base))))) :test #'equal)))
+                       (regs (loop for f in (insn-fields insn) when (tree-has (list :reg (first f)) cr) collect (first f)))
+                       (imms (loop for f in (insn-fields insn) when (and (not (member (first f) regs)) (not (assoc (first f) fixed)) (tree-has (first f) cr)) collect f))
+                       (vars (mapcar (lambda (r) (cons (list :reg r) r)) regs))
+                       (raw-cr (sublis vars cr :test #'equal))
+                       (cr-no-so (subst 0 '(:flag isa.ppc::xer isa.ppc::so) raw-cr :test #'equal))
+                       (bp (append regs (mapcar #'first imms)))
+                       (bk (append (mapcar (lambda (r) (declare (ignore r)) :i64) regs) (mapcar (lambda (f) (list :field (third f))) imms)))
+                       (rhs (cond (zero-p 0) ((and imms (not unsigned-p)) `(sext ,(third (first imms)) ,(first (first imms)))) (t (second bp))))
+                       (a (if unsigned-p `(wrap ,w ,(first bp)) `(sext ,w (wrap ,w ,(first bp)))))
+                       (b (if unsigned-p `(wrap ,w ,rhs) `(sext ,w (wrap ,w ,rhs))))
+                       (cands (list `(< ,a ,b) `(<= ,a ,b) `(> ,a ,b) `(>= ,a ,b) `(= ,a ,b) `(/= ,a ,b)))
+                       (pf (append (mapcar (lambda (r) (cons r 64)) regs) (mapcar (lambda (f) (cons (first f) (third f))) imms)))
+                       (sp (if (= (length bp) 1) (mapcar (lambda (p) (list (first p))) (cmp-int-samples w :nrand 24))
+                               (cmp-int-samples w :bmask (when imms (1- (ash 1 (third (first imms)))))))))
+                  (dolist (hit (cmp-match-consumers cr-no-so consumers cands :params bp :reg-sym 'cr0
+                                                    :sample-pairs sp :fields pf :reg-width 64 :isa isa :prove t))
+                    (destructuring-bind (pred cid raw-pred) hit
+                      (declare (ignore raw-pred))
+                      (let* ((rel (ecase (car pred) (< :lt) (<= :le) (> :gt) (>= :ge) (= :eq) (/= :ne)))
+                             (op (if zero-p (list :cc name w :zero rel) (list :cc name w rel)))
+                             (rev-vars (mapcar (lambda (r) (cons r (list :reg r))) regs))
+                             (body (sublis vars (width-normal (sublis rev-vars `(b2i ,pred)) insn) :test #'equal))
+                             (sbody (sublis vars (width-normal (sublis rev-vars `(if ,pred sel-t sel-f)) insn) :test #'equal)))
+                        (push (list :op op :rkind :i64 :params bp :okinds bk :body body
+                                    :raw-cr raw-cr :traps nil :insn name :fixed fixed :cr-bit (first cid)
+                                    :invert (second cid) :clobbers '(:cr0)) out)
+                        (push (list :op (append op '(:sel)) :rkind :i64 :params (append bp '(sel-t sel-f))
+                                    :okinds (append bk '(:i64 :i64)) :body sbody
+                                    :raw-cr raw-cr :traps nil :insn name :fixed fixed :cr-bit (first cid)
+                                    :invert (second cid) :sel t :clobbers '(:cr0)) out))))))))))
       (nreverse out)))
 
   ;; ---- derived 5-bit variable shifts: clrlwi tmp, rb, 27 + slw / srw / srd / sraw -----------------------
@@ -455,31 +429,34 @@
       (nreverse out)))
 
   (defun ppc-fcc-tiles (isa)
-    "scalar FP comparison tiles (:fcc FMT REL) derived from FCMPU's CR0 write (+ CROR for :le/:ge)"
-    (let* ((insn (find-insn isa 'isa.ppc::fcmpu))
-           (*pure-fns* (ppu-readers))
-           (fixed '((isa.ppc::bf . 0)))
+    "SAT-proved scalar FP comparison tiles (:fcc FMT REL) derived via host-cmp.lisp from FCMPU's CR0 write."
+    (let* ((insn (find-insn isa 'isa.ppc::fcmpu)) (*pure-fns* (ppu-readers)) (fixed '((isa.ppc::bf . 0)))
            (base (and insn (remove-if (lambda (a) (assoc (car a) fixed)) (guest-assumptions insn))))
            (ws (and insn (latest-writes (guest-writes insn (append fixed base)))))
-           (cr (and ws (ppc-fold (sublis fixed (cdr (first ws)) :test #'equal))))
-           (out nil))
+           (cr-w (find-if (lambda (w) (ppc-flag-write-p w "CR")) ws))
+           (cr (and cr-w (ppc-fold (sublis fixed (cdr cr-w) :test #'equal)))) (out nil))
       (when cr
-        (let ((raw-cr (sublis '(((:rf isa.ppc::fpr isa.ppc::fra) . isa.ppc::fra)
-                                ((:rf isa.ppc::fpr isa.ppc::frb) . isa.ppc::frb))
-                              cr :test #'equal)))
+        (let* ((raw-cr (sublis '(((:rf isa.ppc::fpr isa.ppc::fra) . isa.ppc::fra)
+                                 ((:rf isa.ppc::fpr isa.ppc::frb) . isa.ppc::frb)) cr :test #'equal))
+               (hits (cmp-match-consumers raw-cr (ppc-cr0-consumers isa t)
+                                          (cmp-ieee-candidates :f64 'isa.ppc::fra 'isa.ppc::frb)
+                                          :params '(isa.ppc::fra isa.ppc::frb) :reg-sym 'cr0
+                                          :sample-pairs (cmp-ieee-samples :f64)
+                                          :fields '((isa.ppc::fra . 64) (isa.ppc::frb . 64))
+                                          :assume (cmp-ieee-assume :f64 'isa.ppc::fra 'isa.ppc::frb)
+                                          :isa isa :prove t)))
           (dolist (fmt '(:f64 :f32))
-            (dolist (spec `((:eq 2 nil (feq ,fmt isa.ppc::fra isa.ppc::frb))
-                            (:lt 0 nil (flt ,fmt isa.ppc::fra isa.ppc::frb))
-                            (:gt 1 nil (flt ,fmt isa.ppc::frb isa.ppc::fra))
-                            (:un 3 nil (funord ,fmt isa.ppc::fra isa.ppc::frb))
-                            (:le 2 0   (fle ,fmt isa.ppc::fra isa.ppc::frb))
-                            (:ge 2 1   (fle ,fmt isa.ppc::frb isa.ppc::fra))))
-              (destructuring-bind (rel cr-bit cror-ba body) spec
-                (push (list :op (list :fcc fmt rel) :rkind :i64 :params '(isa.ppc::fra isa.ppc::frb)
-                            :okinds (list fmt fmt) :body (simp body) :raw-cr raw-cr
-                            :cr-bit cr-bit :cror-ba cror-ba :exact t :traps nil
-                            :insn 'isa.ppc::fcmpu :fixed fixed :clobbers '(:cr0 :fpscr))
-                      out))))))
+            (dolist (hit hits)
+              (destructuring-bind (cand cid raw-pred) hit
+                (declare (ignore raw-pred))
+                (let* ((p (second cand))
+                       (rel (ecase (car p) (feq :eq) (funord :un)
+                                   (flt (if (eq (third p) 'isa.ppc::fra) :lt :gt))
+                                   (fle (if (eq (third p) 'isa.ppc::fra) :le :ge)))))
+                  (push (list :op (list :fcc fmt rel) :rkind :i64 :params '(isa.ppc::fra isa.ppc::frb)
+                              :okinds (list fmt fmt) :body (simp (subst fmt :f64 p)) :raw-cr raw-cr
+                              :cr-bit (first cid) :cror-ba (second cid) :exact t :traps nil
+                              :insn 'isa.ppc::fcmpu :fixed fixed :clobbers '(:cr0 :fpscr)) out)))))))
       (nreverse out)))
 
   (defun ppc-scalar-gpr-fp-tiles (fp-tiles)

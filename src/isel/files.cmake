@@ -124,6 +124,7 @@ set(XSPE_ISEL_CORE
     ${CMAKE_CURRENT_LIST_DIR}/seeds.lisp
     ${CMAKE_CURRENT_LIST_DIR}/writeplan.lisp
     ${CMAKE_CURRENT_LIST_DIR}/carrysh.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/host-cmp.lisp
     ${CMAKE_CURRENT_LIST_DIR}/split.lisp
     ${CMAKE_CURRENT_LIST_DIR}/frontwide.lisp
     ${CMAKE_CURRENT_LIST_DIR}/glue.lisp
