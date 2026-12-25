@@ -328,6 +328,11 @@
     #:wait-way-sleep #:wait-way-spin-pause #:wait-way-spin-mwaitx #:wait-way-sleep-pause #:wait-way-sleep-mwaitx
     #:find-model #:isa-model #:model-prop #:model-features #:model-has-all #:family-models #:*models*
     #:define-model-family #:with-family-models #:model-isa-of
+    #:+model-select-max+ #:*model-select* #:model-select-id #:set-model-select-id
+    #:with-machine-model #:machine-model-case #:machine-feature-case
+    #:machine-model-value #:machine-model-has #:model-multiplexed-p
+    #:model-active-index #:active-model-id #:model-id
+    #:set-active-model #:set-active-model-index
     ;; the IEEE 754 primitives on bit patterns (float.lisp, docs/float.md)
     #:fadd #:fsub #:fmul #:fdiv #:fsqrt #:ffma #:ffma-scale #:frem #:fround-int #:fmin #:fmax #:fminnum #:fmaxnum
     #:fcvt #:fcvt-to-int #:fcvt-x32-form #:int-to-f #:feq #:flt #:fle #:funord #:fcmp-signals #:fneg #:fabs #:fcopysign
