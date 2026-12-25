@@ -596,7 +596,7 @@ static int exec_job_action(const mux_job *j)
 			return 1;
 		}
 		t0 = ctil_time_on ? ctil_now_us() : 0;
-		ctil_opt.emit_out_path = j->outp;
+		ctil_opt.emit_out_path = worker_is_child() ? NULL : j->outp;
 		lower_program(out, j->res, j->engine);
 		ctil_opt.emit_out_path = NULL;
 		if (ctil_time_on)
@@ -644,8 +644,33 @@ static char **job_files_with_cal(const mux_job *j, int *out_n)
 	return v;
 }
 
+#ifdef CTIL_HAVE_WIN32
+static void write_raw_std(int fd, FILE *f, const char *data, size_t n)
+{
+	HANDLE h;
+	size_t off = 0;
+	if (!data || !n)
+		return;
+	fflush(f);
+	h = (HANDLE)(intptr_t)_get_osfhandle(fd);
+	if (h == INVALID_HANDLE_VALUE)
+		return;
+	while (off < n) {
+		DWORD chunk = (n - off > (size_t)0x40000000u) ? (DWORD)0x40000000u : (DWORD)(n - off);
+		DWORD wrote = 0;
+		if (!WriteFile(h, data + off, chunk, &wrote, NULL) || wrote == 0)
+			break;
+		off += wrote;
+	}
+}
+#endif
+
 static void flush_job_streams(const mux_job *j)
 {
+#ifdef CTIL_HAVE_WIN32
+	write_raw_std(1, stdout, j->cap_out, j->cap_out_n);
+	write_raw_std(2, stderr, j->cap_err, j->cap_err_n);
+#else
 	if (j->cap_out && j->cap_out_n > 0) {
 		fwrite(j->cap_out, 1, j->cap_out_n, stdout);
 		fflush(stdout);
@@ -654,6 +679,7 @@ static void flush_job_streams(const mux_job *j)
 		fwrite(j->cap_err, 1, j->cap_err_n, stderr);
 		fflush(stderr);
 	}
+#endif
 }
 
 static int has_profile_collision(const mux_job *jobs, int njobs)
@@ -765,14 +791,6 @@ static int run_jobs_fork(mux_job *jobs, int njobs, long global_workers, int nsha
 				first_err = 1;
 				break;
 			}
-			if (!j->needs_cold) {
-				if (shared_out_n > 0)
-					cap_append(&j->cap_out, &j->cap_out_n, &j->cap_out_cap, shared_out,
-						   shared_out_n);
-				if (shared_err_n > 0)
-					cap_append(&j->cap_err, &j->cap_err_n, &j->cap_err_cap, shared_err,
-						   shared_err_n);
-			}
 			fflush(stdout);
 			fflush(stderr);
 			pid = fork();
@@ -878,6 +896,14 @@ static int run_jobs_fork(mux_job *jobs, int njobs, long global_workers, int nsha
 			}
 			close(pout[1]);
 			close(perr[1]);
+			if (!j->needs_cold) {
+				if (shared_out_n > 0)
+					cap_append(&j->cap_out, &j->cap_out_n, &j->cap_out_cap, shared_out,
+						   shared_out_n);
+				if (shared_err_n > 0)
+					cap_append(&j->cap_err, &j->cap_err_n, &j->cap_err_cap, shared_err,
+						   shared_err_n);
+			}
 			slots[s].job_idx = jidx;
 			slots[s].pid = pid;
 			slots[s].out_fd = pout[0];
@@ -1048,7 +1074,7 @@ static int run_jobs_nofork(mux_job *jobs, int njobs, long global_workers)
 	int max_slots = (int)(global_workers > 1 ? global_workers : 1);
 	int n_uncached = 0, next_q = 0, active = 0;
 	int *queue = malloc((size_t)(njobs ? njobs : 1) * sizeof *queue);
-	HANDLE *procs, *out_h, *err_h;
+	HANDLE *procs;
 	int *slot_job;
 	char (*rsp_paths)[MAX_PATH];
 	char (*out_paths)[MAX_PATH];
@@ -1071,13 +1097,11 @@ static int run_jobs_nofork(mux_job *jobs, int njobs, long global_workers)
 	if (max_slots < 1)
 		max_slots = 1;
 	procs = calloc((size_t)max_slots, sizeof *procs);
-	out_h = calloc((size_t)max_slots, sizeof *out_h);
-	err_h = calloc((size_t)max_slots, sizeof *err_h);
 	slot_job = calloc((size_t)max_slots, sizeof *slot_job);
 	rsp_paths = calloc((size_t)max_slots, sizeof *rsp_paths);
 	out_paths = calloc((size_t)max_slots, sizeof *out_paths);
 	err_paths = calloc((size_t)max_slots, sizeof *err_paths);
-	if (!procs || !out_h || !err_h || !slot_job || !rsp_paths || !out_paths || !err_paths) {
+	if (!procs || !slot_job || !rsp_paths || !out_paths || !err_paths) {
 		fputs("ctil: --mux: out of memory\n", stderr);
 		exit(1);
 	}
@@ -1102,10 +1126,12 @@ static int run_jobs_nofork(mux_job *jobs, int njobs, long global_workers)
 			memset(&sa, 0, sizeof sa);
 			sa.nLength = sizeof sa;
 			sa.bInheritHandle = TRUE;
-			ho = CreateFileA(out_paths[active], GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa,
-					 CREATE_ALWAYS, FILE_ATTRIBUTE_TEMPORARY, NULL);
-			he = CreateFileA(err_paths[active], GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa,
-					 CREATE_ALWAYS, FILE_ATTRIBUTE_TEMPORARY, NULL);
+			ho = CreateFileA(out_paths[active], GENERIC_WRITE,
+					 FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, &sa, CREATE_ALWAYS,
+					 FILE_ATTRIBUTE_TEMPORARY, NULL);
+			he = CreateFileA(err_paths[active], GENERIC_WRITE,
+					 FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, &sa, CREATE_ALWAYS,
+					 FILE_ATTRIBUTE_TEMPORARY, NULL);
 			if (ho == INVALID_HANDLE_VALUE || he == INVALID_HANDLE_VALUE) {
 				if (ho != INVALID_HANDLE_VALUE)
 					CloseHandle(ho);
@@ -1135,10 +1161,10 @@ static int run_jobs_nofork(mux_job *jobs, int njobs, long global_workers)
 				first_err = 1;
 				break;
 			}
+			CloseHandle(ho);
+			CloseHandle(he);
 			CloseHandle(pi.hThread);
 			procs[active] = pi.hProcess;
-			out_h[active] = ho;
-			err_h[active] = he;
 			slot_job[active] = jidx;
 			active++;
 		}
@@ -1158,8 +1184,6 @@ static int run_jobs_nofork(mux_job *jobs, int njobs, long global_workers)
 				for (i = 0; i < active; i++) {
 					WaitForSingleObject(procs[i], INFINITE);
 					CloseHandle(procs[i]);
-					CloseHandle(out_h[i]);
-					CloseHandle(err_h[i]);
 					_unlink(rsp_paths[i]);
 					_unlink(out_paths[i]);
 					_unlink(err_paths[i]);
@@ -1171,8 +1195,6 @@ static int run_jobs_nofork(mux_job *jobs, int njobs, long global_workers)
 			jidx = slot_job[done_s];
 			GetExitCodeProcess(procs[done_s], &ec);
 			CloseHandle(procs[done_s]);
-			CloseHandle(out_h[done_s]);
-			CloseHandle(err_h[done_s]);
 			ob = ctil_read_whole(out_paths[done_s], &on);
 			if (ob) {
 				cap_append(&jobs[jidx].cap_out, &jobs[jidx].cap_out_n, &jobs[jidx].cap_out_cap,
@@ -1195,8 +1217,6 @@ static int run_jobs_nofork(mux_job *jobs, int njobs, long global_workers)
 			active--;
 			if (done_s < active) {
 				procs[done_s] = procs[active];
-				out_h[done_s] = out_h[active];
-				err_h[done_s] = err_h[active];
 				slot_job[done_s] = slot_job[active];
 				memcpy(rsp_paths[done_s], rsp_paths[active], MAX_PATH);
 				memcpy(out_paths[done_s], out_paths[active], MAX_PATH);
@@ -1206,8 +1226,6 @@ static int run_jobs_nofork(mux_job *jobs, int njobs, long global_workers)
 	}
 	free(queue);
 	free(procs);
-	free(out_h);
-	free(err_h);
 	free(slot_job);
 	free(rsp_paths);
 	free(out_paths);
@@ -1601,6 +1619,7 @@ int ctil_mux_run(int argc, char **argv)
 			}
 			ctil_err_jmp = &top;
 			if (CTIL_SETJMP(top)) {
+				worker_fail(ctil_err_msg);
 				fflush(stdout);
 				fflush(stderr);
 				if (saved_out >= 0) {
@@ -1623,7 +1642,6 @@ int ctil_mux_run(int argc, char **argv)
 					fwrite(shared_err, 1, shared_err_n, stderr);
 				fflush(stdout);
 				fflush(stderr);
-				worker_fail(ctil_err_msg);
 				fprintf(stderr, "ctil: %s\n", ctil_err_msg);
 				ret = 1;
 				goto cleanup;
