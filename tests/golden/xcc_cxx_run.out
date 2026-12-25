@@ -91,6 +91,22 @@ manyargs: status 0
 286
 15
 150
+cxx26: status 0
+2
+1
+1
+0
+-1
+1
+0
+0
+1
+2
+1
+6
+42
+1
+2
 undef: xcc 1
 undef.cpp:3:21: not lowered: a function that this file does not define
 

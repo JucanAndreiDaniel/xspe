@@ -184,3 +184,36 @@ ok
 == static_cast_explicit_bool
 ok
 [exit 0]
+== partial_order_array_ref
+ok
+[exit 0]
+== ftmpl_overload_ast_eq
+ok
+[exit 0]
+== ftmpl_proto_default_merge
+ok
+[exit 0]
+== noexcept_trailing_dtor_conv
+ok
+[exit 0]
+== spaceship_reversed_sign
+ok
+[exit 0]
+== delegating_ctor_tmpl
+ok
+[exit 0]
+== pack_spec_vs_exact_r1
+ok
+[exit 0]
+== trailing_requires_param_r2
+ok
+[exit 0]
+== requires_class_body_kept_r3
+ok
+[exit 0]
+== requires_const_param
+ok
+[exit 0]
+== enable_if_nttp_sfinae
+ok
+[exit 0]

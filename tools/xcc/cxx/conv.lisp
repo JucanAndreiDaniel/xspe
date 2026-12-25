@@ -3,8 +3,8 @@
 ;;;;
 ;;;; ICS says whether an expression converts to a type and how good the sequence is ([over.best.ics],
 ;;;; [over.ics.rank]). CONVERT builds its nodes. Both read the same rules, so overload resolution and
-;;;; initialization cannot disagree. No class has a conversion function: a declaration of one is
-;;;; refused, so a class converts only to itself and its bases.
+;;;; initialization cannot disagree. Standard conversions and user-defined conversions (constructors
+;;;; and conversion functions) are ranked and materialized through the same path.
 
 (in-package :xcc.cxx)
 

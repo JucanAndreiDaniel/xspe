@@ -108,7 +108,8 @@
         *no-user* 0 *found-naming* 0 *found-class* 0 *access* 0 *ret* 0 *ret-pattern* 0 *loops* 0
         *switches* 0 *inits* 0 *sub-scope* 0 *head-scope* 0 *list-auto* 0 *ndd* 0 *c-linkage* 0 *nstr* 0 *ngl* 0
         *dep-qual* 0 *unevaluated* 0 *nfr* 0 *in-var-spec* 0 *fn-constrained* 0 *elide-i* 0
-        *in-op-rewrite* 0 *nnxq* 0 *last-nxq* 0)
+        *in-op-rewrite* 0 *nnxq* 0 *last-nxq* 0 *cfail* 0
+        *ce-sp* 0 *ce-asp* 0 *ce-base* 0 *ce-flow* 0 *ce-steps* 0 *ce-ret* 0)
   (types-reset)
   (scopes-reset)
   (templates-reset)

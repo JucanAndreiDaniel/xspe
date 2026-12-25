@@ -264,7 +264,7 @@
           (declare (type (unsigned-byte 32) fsc s))
           (dotimes (i count)
             (let* ((p (kid tn i)) (sym (tparam-name-sym p))
-                   (ty (if (= mode 0) (mk0 +tk-enum+ (+ #x200000 i)) (mk0 +tk-tparam+ i))))
+                   (ty (if (= mode 0) (ftmpl-synth-ty i) (mk0 +tk-tparam+ i))))
               (declare (type (unsigned-byte 32) p sym ty))
               (when (/= sym 0) (scope-add s (new-entity +e-alias+ sym ty p) 0))))
           (setq *scope* s *vis* #xFFFFFFFF *this* 0 *cur-fn* 0
@@ -298,7 +298,7 @@
              (a (if ra (elem ta-i) ta-i))
              (p (if rb (elem tb-i) tb-i)))
         (declare (type (unsigned-byte 32) ta-i tb-i a p))
-        (when (and (not ra) (not rb))
+        (unless (and ra rb)
           (setq a (unqual a) p (unqual p)))
         ;; [temp.deduct.partial]/9.2: lvalue reference is more specialized than rvalue reference
         (when (and (= (tkind ta-i) +tk-rref+) (= (tkind tb-i) +tk-lref+))

@@ -118,6 +118,24 @@ template_sfinae.cpp:1:71: error: a pointer or a reference to a reference
 == template_special
 ok
 [exit 0]
+== partial_order_val_vs_cref
+partial_order_val_vs_cref.cpp:1:114: not checked: partial ordering of templates: f
+[exit 1]
+== ftmpl_retmod_distinct
+ftmpl_retmod_distinct.cpp:1:74: not checked: partial ordering of templates: rmod
+[exit 1]
+== partial_spec_float_refusal
+partial_spec_float_refusal.cpp:1:82: not checked: this expression in a constant expression
+[exit 1]
+== concept_float_refusal
+concept_float_refusal.cpp:1:62: not checked: this expression in a constant expression
+[exit 1]
+== type_constraint_float_refusal
+type_constraint_float_refusal.cpp:1:92: not checked: a floating constant expression
+[exit 1]
+== partial_order_sizeof_synth_r4
+partial_order_sizeof_synth_r4.cpp:1:167: not checked: partial ordering of templates: szf
+[exit 1]
 == template_unused_refuse
 ok
 [exit 0]

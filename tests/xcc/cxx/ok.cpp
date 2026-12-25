@@ -144,7 +144,7 @@ namespace N { template <class T> struct Box { T v; }; int pick(Box<int> b) { ret
 //-- nested_pack_expand
 template<class... Ts> struct List { static constexpr int n = sizeof...(Ts); }; template<class T> struct Wrap { static constexpr int n = T::n; }; template<class... Ts> struct Outer { static constexpr int n = Wrap<List<Ts...>>::n; }; static_assert(Outer<int, double, char>::n == 3);
 //-- var_tmpl_nested_spec
-template<class T> struct Tag { static constexpr int v = 1; }; template<class T> constexpr int val = 0; template<class T> constexpr int val<T*> = Tag<T>::v + 2; static_assert(val<int> == 0 && val<int*> == 3);
+template<class T> struct Tag { static constexpr int v = 1; }; template<class T> constexpr int val = 0; template<class T> requires (Tag<T>::v == 1) constexpr int val<T*> = 3; static_assert(val<int> == 0 && val<int*> == 3);
 //-- requires_binary_concept
 template<typename T, typename U> concept same_as = __is_same(T, U); template<typename T> concept HasInt = requires(T x) { { x } -> same_as<int&>; }; static_assert(HasInt<int> && !HasInt<double>);
 //-- trailing_requires_sfinae
@@ -187,3 +187,25 @@ template<bool B, class T> struct ei {}; template<class T> struct ei<true, T> { t
 struct SN { int f() noexcept(noexcept(static_cast<SN*>(nullptr)->g())) { return 1; } int g() noexcept { return 2; } int h() { return 1; } int k() noexcept(noexcept(static_cast<SN*>(nullptr)->h())) { return 2; } }; static_assert(noexcept(static_cast<SN*>(nullptr)->f()) && !noexcept(static_cast<SN*>(nullptr)->k()));
 //-- static_cast_explicit_bool
 struct BO { explicit operator bool() const { return true; } }; BO bo; static_assert(requires { static_cast<bool>(bo); });
+//-- partial_order_array_ref
+template<class T> char arrpick(T&); template<class T> int arrpick(T (&)[4]); int arr4[4]; int arr1; static_assert(sizeof(arrpick(arr4)) == sizeof(int) && sizeof(arrpick(arr1)) == 1);
+//-- ftmpl_overload_ast_eq
+template<bool B, class T> struct ei2 {}; template<class T> struct ei2<true, T> { typedef T type; }; template<class T> typename ei2<sizeof(T) == 1, int>::type opf(T); template<class T> typename ei2<sizeof(T) != 1, int>::type opf(T); template<class T> int arrf(T (&)[4]); template<class T> int arrf(T (&)[8]); template<class T> int trf(T) requires (__is_integral(T)); template<class T> int trf(T) requires (__is_floating_point(T)); int a4[4]; int a8[8]; int use_ast_eq() { return opf('a') + opf(1) + arrf(a4) + arrf(a8) + trf(1) + trf(1.5); }
+//-- ftmpl_proto_default_merge
+template<class T = int> constexpr int fd(T); template<class T> constexpr int fd(T x) { return x; } static_assert(fd(5) == 5);
+//-- noexcept_trailing_dtor_conv
+struct NX { auto f() noexcept(noexcept(static_cast<NX*>(nullptr)->ok())) -> int { return 1; } ~NX() noexcept(noexcept(static_cast<NX*>(nullptr)->ok())) {} operator bool() const noexcept(noexcept(static_cast<const NX*>(nullptr)->ok())) { return true; } int ok() const noexcept { return 0; } }; static_assert(noexcept(static_cast<NX*>(nullptr)->f()) && noexcept(static_cast<NX*>(nullptr)->~NX()) && noexcept(static_cast<bool>(*static_cast<const NX*>(nullptr))));
+//-- spaceship_reversed_sign
+struct SC { int v; int operator<=>(int x) const { return v - x; } }; struct Ord { int v; }; Ord operator<=>(int, Ord o) { return Ord{-o.v}; } struct SC2 { int v; Ord operator<=>(int x) const { return Ord{v - x}; } }; int use_sc() { return (1 <=> SC{2}) + (3 <=> SC{2}) + (1 <=> SC2{2}).v; }
+//-- delegating_ctor_tmpl
+template<class T> struct DT { T x; DT(T v) : x(v) {} DT() : DT<T>(42) {} }; int use_dt() { DT<int> d; return d.x; }
+//-- pack_spec_vs_exact_r1
+template<class... T> struct K { static constexpr int n = 0; }; template<class A> struct K<A> { static constexpr int n = 1; }; template<class A, class... R> struct K<A, R...> { static constexpr int n = 2; }; static_assert(K<>::n == 0 && K<int>::n == 1 && K<int, double>::n == 2);
+//-- trailing_requires_param_r2
+template<class T> constexpr int fp2(T a) requires requires { a + 1; } { return 1; } constexpr int fp2(long a) { return 2; } static_assert(fp2(4) == 1);
+//-- requires_class_body_kept_r3
+template<class T> struct H { static constexpr int k(T a) { return a * 3; } }; static_assert(requires { H<int>::k(1); }); static_assert(H<int>::k(2) == 6);
+//-- requires_const_param
+template<class T> concept CanAssignConst = requires(const T t) { t = 1; }; static_assert(!CanAssignConst<int>);
+//-- enable_if_nttp_sfinae
+template<bool B, class T = int> struct eif {}; template<class T> struct eif<true, T> { typedef T type; }; template<class T, typename eif<sizeof(T) == 1, int>::type = 0> constexpr int ef(T) { return 1; } template<class T, typename eif<sizeof(T) != 1, int>::type = 0> constexpr int ef(T) { return 2; } static_assert(ef('a') == 1 && ef(1) == 2);
