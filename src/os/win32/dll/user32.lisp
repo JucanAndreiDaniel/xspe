@@ -1224,9 +1224,9 @@
                                                       (declare (type u32 sc))
                                                       (if (= sc 0)
                                                           (setq sdone 1)
-                                                          (setq out (u32-fmt-putc dst out sc wide) k (+ k 1))))))))))))))
+                                                          (setq out (u32-fmt-putc dst out sc wide) k (+ k 1)))))))))))))))
         (if (/= wide 0) (mem-write 16 (+ dst (* 2 out)) 0 :le) (mem-write 8 (+ dst out) 0))
-        out))))
+        out)))
 
 ;;; ---- User32 exported functions ----
 

@@ -33,7 +33,7 @@
          (type (simple-array u8 (4096)) *bcr-hash-buf* *bcr-hash-opad*)
          (type (simple-array u8 (2048)) *bcr-key-bytes*)
          (type (simple-array u32 (8)) *bcr-sha256-h*)
-         (type (simple-array u8 (32)) *bcr-pbkdf-u* *bcr-pbkdf-t*))
+         (type (simple-array u8 (32)) *bcr-hmac-key* *bcr-pbkdf-u* *bcr-pbkdf-t*))
 
 (defparameter *bcr-alg-used* (make-array 64 :element-type 'u8 :initial-element 0))
 (defparameter *bcr-alg-id* (make-array 64 :element-type 'u8 :initial-element 0))    ; 1=RNG 2=MD5 3=SHA1 4=SHA256 5=AES
@@ -53,6 +53,7 @@
 (defparameter *bcr-key-mode* (make-array 64 :element-type 'u8 :initial-element 1))
 (defparameter *bcr-key-bytes* (make-array 2048 :element-type 'u8 :initial-element 0))
 (defparameter *bcr-sha256-h* (make-array 8 :element-type 'u32 :initial-element 0))
+(defparameter *bcr-hmac-key* (make-array 32 :element-type 'u8 :initial-element 0))
 (defparameter *bcr-pbkdf-u* (make-array 32 :element-type 'u8 :initial-element 0))
 (defparameter *bcr-pbkdf-t* (make-array 32 :element-type 'u8 :initial-element 0))
 
@@ -229,8 +230,8 @@
         (progn
           (bcr-hash-reset-state slot aid)
           (dotimes (i key-len) (bcr-hash-byte slot (mem-read 8 (+ key-ptr i))))
-          (bcr-hash-extract-raw slot *bcr-pbkdf-u*)
-          (dotimes (i dlen) (setf (aref *bcr-hash-opad* (+ ooff i)) (aref *bcr-pbkdf-u* i))))
+          (bcr-hash-extract-raw slot *bcr-hmac-key*)
+          (dotimes (i dlen) (setf (aref *bcr-hash-opad* (+ ooff i)) (aref *bcr-hmac-key* i))))
         (when (/= key-ptr 0)
           (dotimes (i key-len) (setf (aref *bcr-hash-opad* (+ ooff i)) (mem-read 8 (+ key-ptr i))))))
     (bcr-hash-reset-state slot aid)

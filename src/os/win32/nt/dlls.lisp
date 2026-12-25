@@ -98,7 +98,11 @@
 
   (defun w32-body-defun (sym entry)
     "the DEFUN of the function ENTRY's body: its arguments bound, its result in RAX or XMM0"
-    (let* ((proto (getf entry :proto)) (args (getf proto :args)) (ret (getf proto :ret)) (body (getf entry :body))
+    (let* ((proto (getf entry :proto)) (args (getf proto :args)) (ret (getf proto :ret))
+           (raw-body (getf entry :body))
+           (body (loop for tail on raw-body
+                       unless (and (consp (car tail)) (eq (caar tail) 'declare))
+                         return tail))
            (bound (loop for a in args for place in (hook-layout :win64 args)
                         unless (and (eq (first place) :stack) (not (w32-names-p (first a) body)))
                           collect (list (first a) (w32-arg-at (second a) place))))

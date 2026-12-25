@@ -2412,7 +2412,7 @@
           (t (let ((slot (+ +buf-base+ #x90000)))
                (declare (type u64 slot))
                (mem-write 64 slot 0 :le)
-               (let ((ok (guest-call func once param slot)))
+               (let ((ok (guest-call func once param slot 0)))
                  (declare (type u64 ok))
                  (if (/= ok 0)
                      (let ((ctx (mem-read 64 slot :le)))
