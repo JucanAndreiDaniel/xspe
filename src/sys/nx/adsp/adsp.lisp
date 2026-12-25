@@ -39,11 +39,14 @@
 (in-package :sys.nx.adsp)
 
 (declaim (type arm *adsp*)
-         (type u64 *adsp-insns*)
+         (type u64 *adsp-insns* *adsp-quiet-gen*)
+         (type u8 *adsp-quiet-valid*)
          (type u32 *adsp-run* *adsp-stop* *adsp-in* *adsp-said* *adsp-mmu-said* *adsp-rom-said* *adsp-ptmr-div*
                *adsp-gtmr-div* *adsp-wdog-div* *adsp-wdog-dis* *adsp-out* *adsp-armed*))
 (defparameter *adsp* (make-arm))
 (defparameter *adsp-insns* 0)
+(defparameter *adsp-quiet-valid* 0)
+(defparameter *adsp-quiet-gen* 0)
 (defparameter *adsp-run* 0)        ; 1 out of reset with its clock on
 (defparameter *adsp-stop* 0)       ; 1 stopped by an UNPREDICTABLE step
 (defparameter *adsp-in* 0)         ; the AGIC's CPU interface 1's IRQ (1) and FIQ (2) as last told
@@ -69,7 +72,7 @@
     (arm-reset c)
     (setf (arm-pc c) 0 (arm-exc c) 0))
   (setq *adsp-stop* 0 *adsp-in* 0 *adsp-out* 0 *adsp-ptmr-div* 0 *adsp-gtmr-div* 0
-        *adsp-wdog-div* 0 *adsp-wdog-dis* 0)
+        *adsp-wdog-div* 0 *adsp-wdog-dis* 0 *adsp-quiet-valid* 0)
   (gic-reset *adsp-gic*)
   (dev-reset *adsp-scu*)
   (ape-adsp-wfi 0)
@@ -400,8 +403,14 @@
           (setf (arm-irq-line c) (gic-irq *adsp-gic* 0) (arm-fiq-line c) (gic-fiq *adsp-gic* 0)))))
   nil)
 
+(declaim (inline adsp-quiet-p))
+(defun adsp-quiet-p ()
+  "1 when ADSP-STEP is a proven no-op until *SOC-HALT-GEN* changes (CAR write or reset)"
+  (if (and (= *adsp-quiet-valid* 1) (= *adsp-quiet-gen* *soc-halt-gen*)) 1 0))
+
 (defun adsp-step ()
   "one step of the ADSP when it runs; its reset followed"
+  (when (= (adsp-quiet-p) 1) (return-from adsp-step nil))
   (when (logbitp 7 (dev-reg *car* #x2A4)) (setq *adsp-armed* 1))
   (let ((run (if (and (= *adsp-armed* 1) (logbitp 7 (dev-reg *car* #x298)) (not (logbitp 7 (dev-reg *car* #x2A4))))
                  1 0)))
@@ -431,7 +440,10 @@
             (when (= (arm-take-exception c) 0)
               (setq *adsp-stop* 1)
               (say 0 "nx adsp: stopped at " (hex pc 8) " (an UNPREDICTABLE step)")
-              (adsp-say-regs)))))))
+              (adsp-say-regs))))))
+    (if (or (= *adsp-run* 0) (/= *adsp-stop* 0))
+        (setq *adsp-quiet-valid* 1 *adsp-quiet-gen* *soc-halt-gen*)
+        (setq *adsp-quiet-valid* 0)))
   nil)
 
 (defun adsp-say-summary ()

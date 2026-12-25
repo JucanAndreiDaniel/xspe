@@ -10,7 +10,7 @@
     #:tegra-spi #:make-tegra-spi #:tspi-bus #:tspi-reset #:tspi-read #:tspi-write
     ;; UART (uart.lisp)
     #:tegra-uart #:make-tegra-uart #:tuart-link #:tuart-reset #:tuart-read #:tuart-write #:tuart-pump #:tuart-tick
-    #:tuart-reg-msr #:tuart-tx-dreq #:tuart-rx-dreq
+    #:tuart-idle-p #:tuart-reg-msr #:tuart-tx-dreq #:tuart-rx-dreq
     ;; APB DMA (apbdma.lisp)
     #:tegra-apbdma #:make-tegra-apbdma #:tapb-reset #:tapb-read #:tapb-write #:tapb-active #:tapb-to-device-p
     #:tapb-flow-p #:tapb-req #:tapb-apb #:tapb-unit #:tapb-ahb #:tapb-left #:tapb-moved #:tapb-swap32

@@ -1,0 +1,130 @@
+ok halted all-off: insns and us advance to 50 us
+ok halted all-off: sync/ccplex/adsp calls skipped
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok halted active-ccplex: ccplex ran 320 steps, sync/adsp skipped
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok halted wfi-ccplex: ccplex/sync/adsp skipped per us
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok wake on mid-us LIC COP IRQ (per-1us)
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok wake on mid-us LIC COP IRQ (one-call)
+ok LIC COP IRQ handler ran R3=0x33
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok wake on mid-us LIC COP FIQ (per-1us)
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok wake on mid-us LIC COP FIQ (one-call)
+ok LIC COP FIQ handler ran R4=0x44
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok wake on mid-us FLOW clear (per-1us)
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok wake on mid-us FLOW clear (one-call)
+ok FLOW clear resumed BPMP R0>0
+ok wake on TMR0 IRQ across multi-us skip (per-1us)
+ok wake on TMR0 IRQ across multi-us skip (one-call)
+ok TMR0 IRQ woke BPMP and ran handler R3=0x33
+ok wake on RTC ms alarm across multi-us skip (per-500us)
+ok wake on RTC ms alarm across multi-us skip (one-call)
+ok RTC alarm woke BPMP and ran handler R3=0x33
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx adsp: a read of AROM at 00000040 (reads 0; said once)
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx adsp: a read of AROM at 00000040 (reads 0; said once)
+ok wake ADSP mid-us via CAR SET/CLR (per-1us)
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx adsp: a read of AROM at 00000040 (reads 0; said once)
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 00000000
+nx adsp: a read of AROM at 00000040 (reads 0; said once)
+ok wake ADSP mid-us via CAR SET/CLR (one-call)
+ok ADSP executed instructions after CAR wake
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: the machine resets, source 3 (1 a watchdog, 3 PMC_CNTRL's MAIN_RST), at 0 us; PMC 840h 00000000; the BPMP at 40010000
+nx ccplex: core 0 pc 007C01002C EL3 wait 0 (1 WFI, 2 WFE), 11 instructions, x30 0000000000
+nx ccplex: core 0 ELR_EL3 0000000000 ESR_EL3 00000000, ELR_EL1 0000000000 ESR_EL1 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: the machine resets, source 3 (1 a watchdog, 3 PMC_CNTRL's MAIN_RST), at 0 us; PMC 840h 00000000; the BPMP at 40010000
+nx ccplex: core 0 pc 007C01002C EL3 wait 0 (1 WFI, 2 WFE), 11 instructions, x30 0000000000
+nx ccplex: core 0 ELR_EL3 0000000000 ESR_EL3 00000000, ELR_EL1 0000000000 ESR_EL1 00000000
+ok PMC MAIN_RST mid-us reboot (per-1us)
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: the machine resets, source 3 (1 a watchdog, 3 PMC_CNTRL's MAIN_RST), at 0 us; PMC 840h 00000000; the BPMP at 40010000
+nx ccplex: core 0 pc 007C01002C EL3 wait 0 (1 WFI, 2 WFE), 11 instructions, x30 0000000000
+nx ccplex: core 0 ELR_EL3 0000000000 ESR_EL3 00000000, ELR_EL1 0000000000 ESR_EL1 00000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: the machine resets, source 3 (1 a watchdog, 3 PMC_CNTRL's MAIN_RST), at 0 us; PMC 840h 00000000; the BPMP at 40010000
+nx ccplex: core 0 pc 007C01002C EL3 wait 0 (1 WFI, 2 WFE), 11 instructions, x30 0000000000
+nx ccplex: core 0 ELR_EL3 0000000000 ESR_EL3 00000000, ELR_EL1 0000000000 ESR_EL1 00000000
+ok PMC MAIN_RST mid-us reboot (one-call)
+ok PMC MAIN_RST recorded RST_STATUS=3
+ok WDT4 expiry reboot across multi-us skip (per-2us)
+nx soc: the machine resets, source 1 (1 a watchdog, 3 PMC_CNTRL's MAIN_RST), at 20 us; PMC 840h 00000000; the BPMP at 40010000
+nx soc: the machine resets, source 1 (1 a watchdog, 3 PMC_CNTRL's MAIN_RST), at 20 us; PMC 840h 00000000; the BPMP at 40010000
+ok WDT4 expiry reboot (one-call)
+ok WDT4 reboot recorded RST_STATUS=1
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok halted BPMP + CCPLEX WFI woken by CNTP timer (per-1us)
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok halted BPMP + CCPLEX WFI woken by CNTP timer (one-call)
+ok CCPLEX core 0 woke from WFI and looped ADD x0,x0,#1
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok limit mid-us (active CCPLEX, 17) (per-1us)
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok limit mid-us (active CCPLEX, 17) (one-call)
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok limit mid-us (WFI CCPLEX, 53) (per-1us)
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok limit mid-us (WFI CCPLEX, 53) (one-call)
+ok limit mid-us (all-off multi-us, 1000) (per-10us)
+ok limit mid-us (all-off multi-us, 1000) (one-call)
+ok frame boundary: returns 1, us=16667, insns=533344, calls skipped
+nx_bpmp_halt: all passed
+[exit 0]

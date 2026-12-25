@@ -144,7 +144,7 @@
          (type u32 *rtc-sec-off* *rtc-shadow-sec* *rtc-sec-alarm0* *rtc-alarm1* *rtc-ms-alarm0*
                *rtc-armed* *rtc-intr-mask* *rtc-intr-status* *soc-rtc-line*)
          (type u64 *ctr-base* *ctr-us* *ctr-soc-us* *ctr-ticks-soc* *ctr-ticks-us* *soc-ctr-gen*
-               *soc-touch-gen*)
+               *soc-touch-gen* *soc-halt-gen*)
          (type u64 *soc-us* *soc-next-frame* *dram-size*) (type u32 *soc-unmapped*))
 (defparameter *mc* (make-tegra-mc))
 (defparameter *apbdma* (make-tegra-apbdma))
@@ -242,6 +242,13 @@
 (defparameter *ctr-ticks-us* 0)         ; CTR-TICKS of *CTR-US*
 (defparameter *soc-ctr-gen* 0)          ; changes whenever soc-counter may change
 (defparameter *soc-touch-gen* 0)         ; changes when a device register or SoC control changes
+(defparameter *soc-halt-gen* 0)          ; changes when BPMP halt/LIC COP lines/ADSP CAR/PMC reset change
+
+(declaim (inline soc-halt-bump))
+(defun soc-halt-bump ()
+  "bump *SOC-HALT-GEN* whenever a source that can end a BPMP halt, wake ADSP, or reset the SoC changes"
+  (setq *soc-halt-gen* (wrap 64 (+ *soc-halt-gen* 1)))
+  nil)
 ;; the keys a TSEC keygen firmware leaves in the SE (an HLE answer, an open issue: dev/soc/tegra/tsec.lisp):
 ;; words 0-3 the TSEC key (slot 12), 4-7 the TSEC root key (slot 13), from --keys (soc/boot.lisp); words
 ;; 8-11 the secure boot key (the fuses' SBK, which the boot ROM leaves in slot 14: SOC-SBK)
@@ -456,6 +463,7 @@
           (aref *media-mailbox1* i) 0 (aref *media-scratch* i) 0))
   (dotimes (i 6144) (setf (aref *soc-pages-said* i) 0))
   (setq *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1)))
+  (soc-halt-bump)
   nil)
 
 (defun soc-reset ()
@@ -539,7 +547,9 @@
         (declare (type u32 pending ier cls))
         (when (/= (logand pending ier (wrap 32 (lognot cls))) 0) (setq irq 1))
         (when (/= (logand pending ier cls) 0) (setq fiq 1))))
-    (setq *lic-cop-irq-line* irq *lic-cop-fiq-line* fiq))
+    (when (or (/= irq *lic-cop-irq-line*) (/= fiq *lic-cop-fiq-line*))
+      (setq *lic-cop-irq-line* irq *lic-cop-fiq-line* fiq)
+      (soc-halt-bump)))
   nil)
 
 (defun lic-sync-idx (idx)
@@ -728,6 +738,66 @@
     (when (and (logbitp 8 v) (/= (ldb (byte 2 5) (dev-reg dc (* 4 #x32))) 0))
       (th1x-incr *host1x* (ldb (byte 8 0) v))))
   nil)
+
+(defun soc-uart-active-p (u)
+  (declare (type tegra-uart u))
+  (not (tuart-idle-p u)))
+
+(defun soc-next-event-us (max-us)
+  "how many microseconds up to MAX-US can pass in one SOC-ADVANCE without firing any TMR/WDT expiry,
+   RTC alarm, BT inquiry completion, UART/APBDMA serial work, or crossing more than one display frame"
+  (declare (type u64 max-us))
+  (let ((k max-us))
+    (declare (type u64 k))
+    (when (or (= k 0) (<= *soc-next-frame* *soc-us*)) (return-from soc-next-event-us 0))
+    (let ((to-frame (- *soc-next-frame* *soc-us*)))
+      (declare (type u64 to-frame))
+      (when (< to-frame k) (setq k to-frame)))
+    ;; Serial/APBDMA: any active UART or APBDMA channel needs per-us ticks
+    (when (or (/= (tapb-active *apbdma*) 0)
+              (soc-uart-active-p *uarta*) (soc-uart-active-p *uartb*)
+              (soc-uart-active-p *uartc*) (soc-uart-active-p *uartd*)
+              (soc-uart-active-p *uarte*))
+      (return-from soc-next-event-us 0))
+    (when (and (= (bt-held *bt*) 0) (> (bt-inq-left *bt*) 0))
+      (let ((rem (- (bt-inq-left *bt*) 1)))
+        (declare (type u64 rem))
+        (when (= rem 0) (return-from soc-next-event-us 0))
+        (when (< rem k) (setq k rem))))
+    ;; Enabled TMR0..9: expires when step > cnt, so advancing at most cnt us fires nothing
+    (dotimes (i 10)
+      (when (logbitp 31 (aref *tmr-ptv* i))
+        (let ((cnt (aref *tmr-cnt* i)))
+          (declare (type u32 cnt))
+          (when (= cnt 0) (return-from soc-next-event-us 0))
+          (when (< cnt k) (setq k cnt)))))
+    ;; Armed RTC alarms: stop 1 us before the matching ms or sec boundary
+    (when (/= *rtc-armed* 0)
+      (when (and (/= (logand *rtc-armed* 4) 0) (/= *rtc-ms-alarm0* 0))
+        (let ((ms (wrap 32 (floor *soc-us* 1000))))
+          (declare (type u32 ms))
+          (when (>= ms *rtc-ms-alarm0*) (return-from soc-next-event-us 0))
+          (let ((rem (- (* (the u64 (- *rtc-ms-alarm0* ms)) 1000) (mod *soc-us* 1000) 1)))
+            (declare (type u64 rem))
+            (when (= rem 0) (return-from soc-next-event-us 0))
+            (when (< rem k) (setq k rem)))))
+      (when (and (/= (logand *rtc-armed* 1) 0) (/= *rtc-sec-alarm0* 0))
+        (let ((sec (rtc-seconds)))
+          (declare (type u32 sec))
+          (when (>= sec *rtc-sec-alarm0*) (return-from soc-next-event-us 0))
+          (let ((rem (- (* (the u64 (- *rtc-sec-alarm0* sec)) 1000000) (mod *soc-us* 1000000) 1)))
+            (declare (type u64 rem))
+            (when (= rem 0) (return-from soc-next-event-us 0))
+            (when (< rem k) (setq k rem)))))
+      (when (and (/= (logand *rtc-armed* 2) 0) (/= *rtc-alarm1* 0))
+        (let ((sec (rtc-seconds)))
+          (declare (type u32 sec))
+          (when (>= sec *rtc-alarm1*) (return-from soc-next-event-us 0))
+          (let ((rem (- (* (the u64 (- *rtc-alarm1* sec)) 1000000) (mod *soc-us* 1000000) 1)))
+            (declare (type u64 rem))
+            (when (= rem 0) (return-from soc-next-event-us 0))
+            (when (< rem k) (setq k rem))))))
+    k))
 
 (defun soc-advance (us)
   "US microseconds pass: the display's frames that end in them; the devices' lines to the GIC"
@@ -937,7 +1007,8 @@
 (defdevreg t210-pmc cntrl #x00 :place (dev-reg *pmc* #x00)
   :write ((when (logbitp 4 (dev-reg *pmc* #x00))
             (setq *soc-pmc-reset-req* 1
-                  *soc-pmc-reset-src* 3))))
+                  *soc-pmc-reset-src* 3)
+            (soc-halt-bump))))
 ;; SEC_DISABLE, SEC_DISABLE2 to 8: a bit set stays set until the reset
 (defdevreg t210-pmc sec-disable #x004 :place (dev-reg *pmc* #x004) :fields ((locks 0 32 :w1s)))
 (defdevreg t210-pmc sec-disable2 #x2C4 :place (dev-reg *pmc* #x2C4) :fields ((locks 0 32 :w1s)))
@@ -997,7 +1068,8 @@
                            (setq exp 3)
                            (when (or (logbitp 14 cfg) (logbitp 15 cfg))
                              (setq *soc-pmc-reset-req* 1
-                                   *soc-pmc-reset-src* 1))))
+                                   *soc-pmc-reset-src* 1)
+                             (soc-halt-bump))))
                     (setf (aref *wdt-status* i)
                           (logior flags (ash exp 12) (ash per 4)))))))))))
   nil)
@@ -1096,6 +1168,7 @@
 (defun flow-cop-wake ()
   "clear FLOW_CTLR COP halt latch when an event or IRQ wakes the BPMP"
   (setq *flow-cop-halted* 0)
+  (soc-halt-bump)
   nil)
 
 (defun flow-cpu-halt-off (n)
@@ -1138,7 +1211,8 @@
 (defdevreg t210-flow halt-cop-events #x04 :place (dev-reg *flow* #x04)
   :write ((let ((nv (dev-reg *flow* #x04)))
             (setq *flow-cop-halt-reg* nv
-                  *flow-cop-halted* (if (/= (ash nv -29) 0) 1 0)))))
+                  *flow-cop-halted* (if (/= (ash nv -29) 0) 1 0))
+            (soc-halt-bump))))
 ;; RAM_REPAIR: REQ (0) is done at once, STS (1) set
 (defdevreg t210-flow ram-repair #x40 :place (dev-reg *flow* #x40)
   :write ((when (logbitp 0 (dev-reg *flow* #x40)) (dev-set-bits *flow* #x40 2))))
@@ -2049,7 +2123,8 @@
      :write tmr-write)
   (car #x60006000 #x1000
      :read car-read
-     :write car-write)
+     :write car-write
+     :after-write (soc-halt-bump))
   (flow #x60007000 #x1000
      :read flow-read
      :write flow-write)

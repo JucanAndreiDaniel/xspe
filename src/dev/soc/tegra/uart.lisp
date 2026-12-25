@@ -235,6 +235,11 @@
   (setf (dev-irq u) (if (= (tuart-iir-id u) 1) 0 1))
   nil)
 
+(defun tuart-idle-p (u)
+  "true when TUART-TICK is a no-op (no TX, no RX, no upstream serial bytes, not streaming)"
+  (declare (type tegra-uart u))
+  (and (= (tuart-txn u) 0) (= (sl-up-n (tuart-link u)) 0) (= (tuart-rxn u) 0) (= (tuart-stream u) 0)))
+
 (defun tuart-tick (u us)
   "US microseconds pass: quiet on the receiver brings the RX timeout and the end of the data"
   (declare (type tegra-uart u) (type u64 us))
