@@ -521,12 +521,13 @@
       image)))
 
 (defun present-pass-with (p g clear)
-  "Ensure a Metal 4 render pass is open for G's targets (CLEAR=1 uses MTLLoadActionClear) -> 1 or 0"
-  (declare (type present p) (type gfx g) (type u1 clear))
+  "Ensure a Metal 4 render pass is open for G's targets -> 1 or 0; CLEAR is MTL-EMIT-BEGIN-RENDERING's: 1 clears every
+   attachment as the pass opens, 2 the depth attachment alone"
+  (declare (type present p) (type gfx g) (type (unsigned-byte 2) clear))
   (let* ((pg *present-gfx*) (want (pr-want-color p))
          (n (min 4 (gfx-ref g color-target count)))
          (w (gfx-ref g pass width)) (h (gfx-ref g pass height))
-         (depth 0) (any 0) (same (if (= clear 1) 0 1)))
+         (depth 0) (any 0) (same (if (= clear 0) 1 0)))
     (declare (type u32 depth) (type u1 any same))
     (when (or (= w 0) (= h 0))
       (return-from present-pass-with 0))
@@ -910,7 +911,8 @@
   nil)
 
 (defun present-clear (p g)
-  "Clear event of abstract state G using MTLLoadActionClear when opening a full pass, else a clear quad"
+  "Clear event of abstract state G using MTLLoadActionClear when opening a full pass, else a clear quad. A load action's
+   colour is one float colour for all targets: integer ones are drawn, in a pass whose depth the load action clears"
   (declare (type present p) (type gfx g))
   (present-frame p)
   (let ((aspects (gfx-ref g clear aspects))
@@ -923,16 +925,16 @@
                (= (gfx-ref g clear x) 0) (= (gfx-ref g clear y) 0)
                (>= (gfx-ref g clear width) pw) (>= (gfx-ref g clear height) ph)
                (logbitp 0 aspects)
-               ;; a load action's colour is one float colour for all targets: integer ones are drawn
-               (= (present-integer-pass-p g) 0)
                (= (gfx-ref g clear write-mask) #xF)
                (= (gfx-ref g clear stencil-mask) #xFF)
                (or (= (gfx-ref g depth-attachment address) 0) (logbitp 1 aspects)))
-      (when (= (present-pass-with p g 1) 0)
-        (setf (pr-skipped p) (+ (pr-skipped p) 1))
-        (return-from present-clear nil))
-      (setf (pr-clears p) (+ (pr-clears p) 1))
-      (return-from present-clear nil))
+      (let ((integers (present-integer-pass-p g)))
+        (when (= (present-pass-with p g (if (= integers 0) 1 2)) 0)
+          (setf (pr-skipped p) (+ (pr-skipped p) 1))
+          (return-from present-clear nil))
+        (when (= integers 0)
+          (setf (pr-clears p) (+ (pr-clears p) 1))
+          (return-from present-clear nil))))
     (when (= (present-pass p g) 0)
       (setf (pr-skipped p) (+ (pr-skipped p) 1))
       (return-from present-clear nil))

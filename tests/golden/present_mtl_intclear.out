@@ -6,6 +6,8 @@ RGB10A2Uint: 00000003=3/3/3/3 FFFFFFFF=1023/1023/1023/3
 R32Uint: 00000007=7/0/0/0 01000000=16777216/0/0/0 01000001=skipped FFFFFFFF=skipped
 R32Sint: FFFFFFFD=-3/0/0/0 FF000000=-16777216/0/0/0 FEFFFFFF=skipped 80000000=skipped
 RGBA32Uint without R: 1 clear
+RGBA8Unorm with depth: aspects 2, depth 0.5, 0 draws; 1 clear, 0 skipped
+R8Uint with depth: aspects 2, depth 0.5, 1 draw; 1 clear, 0 skipped
 functions and libraries: 34 made, 34 released by the close, 0 kept
 after a reset: 0 kept
 [exit 0]

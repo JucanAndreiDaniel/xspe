@@ -4,7 +4,8 @@
 ;;;; The register's bits are an integer; the clear quad's vertices carry it to the shader as a float, and the shader casts
 ;;;; it back. So here is read what the first vertex holds: a register past the channel's range gives the range's end, and
 ;;;; a 32-bit one past 2^24 no quad at all, because a float may not hold it (2^24 + 1 is the first that it does not).
-;;;; Every clear function made is released by the close, once, and a reset keeps none.
+;;;; A pass that clears an integer target and its depth keeps the depth's clear as its load action, for the quad draws the
+;;;; colour alone. Every clear function made is released by the close, once, and a reset keeps none.
 
 (in-package :present)
 
@@ -26,6 +27,16 @@
              (format t " ~8,'0X=skipped" red))
             (t (format t " ~8,'0X=~D clears, ~D skipped" red (- (pr-clears p) clears) (- (pr-skipped p) skipped))))))
   (terpri))
+
+(defun depth-line (p g name code)
+  "a clear of the whole pass, colour and depth, by the first use of a target of format NAME (CODE): what the pass got"
+  (present-end-pass p)
+  (setf (gfx-ref g color-target 0 format) code (gfx-ref g clear r) (bits-f32 7))
+  (let* ((m (mtlm-gfx *mtl-reference-model*)) (draws (gfx-draw-serial m)) (clears (pr-clears p)) (skipped (pr-skipped p)))
+    (setf (gfx-clear-aspects m) 0 (gfx-clear-depth m) 0.0)
+    (present-clear p g)
+    (format t "~A with depth: aspects ~D, depth ~F, ~D draw~:P; ~D clear~:P, ~D skipped~%" name (gfx-clear-aspects m)
+            (gfx-clear-depth m) (- (gfx-draw-serial m) draws) (- (pr-clears p) clears) (- (pr-skipped p) skipped))))
 
 (defun run-mtl-integer-clear-test ()
   (present-mtl-trace-reset t)
@@ -58,6 +69,12 @@
     (let ((clears (pr-clears p)))
       (present-clear p g)
       (format t "RGBA32Uint without R: ~D clear~%" (- (pr-clears p) clears)))
+    ;; depth cleared with the colour: a float target by the pass alone, an integer one by the pass (depth) and a quad
+    (setf (gfx-ref g clear write-mask) #xF (gfx-ref g clear aspects) 3 (gfx-ref g clear depth) 0.5
+          (gfx-ref g depth-attachment address) #x20000000
+          (gfx-ref g depth-target format) (mtl-value MTLPixelFormatDepth32Float))
+    (depth-line p g "RGBA8Unorm" (mtl-value MTLPixelFormatRGBA8Unorm))
+    (depth-line p g "R8Uint" (mtl-value MTLPixelFormatR8Uint))
     ;; a clear function for each attachment and kind and one for each count, then the close
     (dotimes (att 4) (dotimes (kind 3) (present-clear-typed-fs p att kind)))
     (loop for n from 1 to 4 do (present-clear-fs p n))

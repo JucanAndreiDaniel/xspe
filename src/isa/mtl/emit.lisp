@@ -80,9 +80,10 @@
   (host-mtl-4-argument-table-set-address-at-index table addr index))
 
 (defun mtl-emit-begin-rendering (a cb gfx clear)
-  "Begin a Metal 4 render pass from GFX, with TBDR load/store actions and storage modes"
+  "Begin a Metal 4 render pass from GFX, with TBDR load/store actions and storage modes.
+   CLEAR: 0 loads every attachment, 1 clears every one, 2 clears depth and stencil and loads the colours"
   (declare (type mtl-arena a) (type (unsigned-byte 64) cb) (type gfx gfx)
-           (type (unsigned-byte 1) clear))
+           (type (unsigned-byte 2) clear))
   (let* ((n (gs color-target count))
          (colors (mtl-alloc a MtlRenderPassColorDesc n))
          (has-d (/= (gs depth-attachment view) 0))
@@ -90,7 +91,8 @@
          (depth (if has-d (mtl-alloc a MtlRenderPassDepthDesc) 0))
          (stencil (if has-s (mtl-alloc a MtlRenderPassStencilDesc) 0))
          (desc (mtl-alloc a MtlRenderPassDesc))
-         (load (if (= clear 1) (mtl-value MTLLoadActionClear) (mtl-value MTLLoadActionLoad))))
+         (load (if (= clear 1) (mtl-value MTLLoadActionClear) (mtl-value MTLLoadActionLoad)))
+         (depth-load (if (= clear 0) (mtl-value MTLLoadActionLoad) (mtl-value MTLLoadActionClear))))
     (when (= (mtla-overflow a) 1)
       (return-from mtl-emit-begin-rendering 0))
     (dotimes (i n)
@@ -107,14 +109,14 @@
     (unless (= depth 0)
       (mtl-set a MtlRenderPassDepthDesc depth
                :texture (gs depth-attachment view)
-               :load-action load
+               :load-action depth-load
                :store-action (mtl-value MTLStoreActionStore)
                :storage-mode (mtl-storage-mode-for-usage :gpu-only)
                :clear-depth (float (gs clear depth) 1.0d0)))
     (unless (= stencil 0)
       (mtl-set a MtlRenderPassStencilDesc stencil
                :texture (gs depth-attachment stencil-view)
-               :load-action load
+               :load-action depth-load
                :store-action (mtl-value MTLStoreActionStore)
                :storage-mode (mtl-storage-mode-for-usage :gpu-only)
                :clear-stencil (gs clear stencil)))
