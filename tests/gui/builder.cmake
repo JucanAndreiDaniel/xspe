@@ -104,7 +104,6 @@ if(COMMANDS)
         "cmake/cpmutil/CPM.cmake: fetchcontent_getproperties"
         "cmake/cpmutil/CPM.cmake: fetchcontent_makeavailable"
         "cmake/cpmutil/CPM.cmake: fetchcontent_populate"
-        "cmake/cpmutil/CPMUtil.cmake: cmake_language"
         # kits for another system than the menu's own, by a cross compiler
         "cmake/android.cmake: get_target_property"
         "cmake/horizonplat.cmake: get_target_property"

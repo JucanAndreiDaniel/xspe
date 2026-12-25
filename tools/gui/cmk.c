@@ -4771,6 +4771,32 @@ static int call_def(Cmk *m, Def *d, Strs *a)
 	return rc;
 }
 
+static int call_named(Cmk *m, const char *n, Strs *a);
+
+static int cm_cmake_language(Cmk *m, Strs *a)
+{
+	if (m->depth > 200)
+		return fail(m, "calls nested more than 200 deep");
+	if (a->n < 1)
+		return fail(m, "cmake_language() needs a subcommand");
+	if (strcmp(a->v[0], "CALL"))
+		return fail(m, "cmake_language(%s): only CALL is implemented", a->v[0]);
+	if (a->n < 2 || !a->v[1][0])
+		return fail(m, "cmake_language(CALL) needs a command name");
+	char *low = xstrdup(a->v[1]);
+	for (char *p = low; *p; p++)
+		*p = (char)tolower((unsigned char)*p);
+	Strs sub = {0};
+	for (size_t i = 2; i < a->n; i++)
+		strs_push(&sub, a->v[i]);
+	m->depth++;
+	int rc = call_named(m, low, &sub);
+	m->depth--;
+	strs_free(&sub);
+	free(low);
+	return rc;
+}
+
 static const struct {
 	const char *name;
 	CmdFn fn;
@@ -4785,6 +4811,7 @@ static const struct {
 	{"file", cm_file},
 	{"get_filename_component", cm_get_filename_component},
 	{"cmake_path", cm_cmake_path},
+	{"cmake_language", cm_cmake_language},
 	{"include", cm_include},
 	{"include_guard", cm_include_guard},
 	{"add_subdirectory", cm_add_subdirectory},
@@ -4842,29 +4869,28 @@ static const struct {
 	{"include_directories", cm_dir_list, 2},
 };
 
-static int call(Cmk *m, Cmd *c)
+static int call_named(Cmk *m, const char *n, Strs *a)
 {
-	const char *n = c->name;
-	Strs a = {0};
-	args_eval(m, c, &a, NULL);
-	int rc = ST_OK;
 	for (Def *d = m->defs; d; d = d->next)
-		if (ieq(d->name, n)) {
-			rc = call_def(m, d, &a);
-			strs_free(&a);
-			return rc;
-		}
+		if (ieq(d->name, n))
+			return call_def(m, d, a);
 	size_t b = 0, k = 0;
 	while (b < sizeof builtins / sizeof *builtins && strcmp(builtins[b].name, n))
 		b++;
 	while (k < sizeof kinds / sizeof *kinds && strcmp(kinds[k].name, n))
 		k++;
 	if (b < sizeof builtins / sizeof *builtins)
-		rc = builtins[b].fn(m, &a);
-	else if (k < sizeof kinds / sizeof *kinds)
-		rc = kinds[k].fn(m, &a, kinds[k].kind);
-	else
-		rc = fail(m, "the GUI's reader of CMake has no command %s", n);
+		return builtins[b].fn(m, a);
+	if (k < sizeof kinds / sizeof *kinds)
+		return kinds[k].fn(m, a, kinds[k].kind);
+	return fail(m, "the GUI's reader of CMake has no command %s", n);
+}
+
+static int call(Cmk *m, Cmd *c)
+{
+	Strs a = {0};
+	args_eval(m, c, &a, NULL);
+	int rc = call_named(m, c->name, &a);
 	strs_free(&a);
 	return rc;
 }
