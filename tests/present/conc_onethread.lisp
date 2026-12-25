@@ -9,6 +9,12 @@
                (incf failures)
                (format t "FAIL ~A~@[ (~S)~]~%" label detail))))
     (check "lv2-no-host-threads" (null (pconc:pconc-host-threads-p)))
+    ;; pconc-mode-flags & pconc-sync-mode constant-fold without calling pconc-init on CTIL_ONE_THREAD hosts
+    (let ((m (pconc:pconc-mode-flags 2)))
+      (check "lv2-no-rt-init"     (= pconc:*pconc-initialized* 0))
+      (check "lv2-mode-no-submit" (logtest m pconc:+present-mode-no-async-submit+) m)
+      (check "lv2-mode-no-pso"    (logtest m pconc:+present-mode-no-async-pso+) m))
+    (check "lv2-sync-mode-futex" (= (pconc:pconc-sync-mode pconc:+pconc-sync-vk-wait+) +cc-sync-futex+))
     (pconc:pconc-init 0)
     (setf (ccrt-nclusters pconc:*pconc-table*) 1
           (ccrt-total-cores pconc:*pconc-table*) 4
@@ -17,9 +23,6 @@
     (check "lv2-submit-0" (= (pconc:pconc-want-submit-thread-p) 0))
     (check "lv2-pso-0"    (= (pconc:pconc-want-pso-thread-p) 0))
     (check "lv2-sw-1"     (= (pconc:pconc-sw-workers) 1))
-    (let ((m (pconc:pconc-mode-flags 2)))
-      (check "lv2-mode-no-submit" (logtest m pconc:+present-mode-no-async-submit+) m)
-      (check "lv2-mode-no-pso"    (logtest m pconc:+present-mode-no-async-pso+) m))
     (check "lv2-obs-futex" (= (pconc:pconc-observe-wait pconc:+pconc-sync-vk-wait+ 800) +cc-sync-futex+))
     (check "lv2-spin-0"    (= (pconc:pconc-spin-budget pconc:+pconc-sync-vk-wait+) 0))
     (let ((tr (gputrack:make-gputrack)))

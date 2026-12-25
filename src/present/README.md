@@ -33,6 +33,7 @@ areas, before `src/isel` (whose pairs use it).
 | `state.lisp` | the `define-present-state` macro defining the shared `present` slots across GPU hosts, and the `texrefusal` accounting record |
 | `vkstate.lisp` | the Vulkan `present` state struct and scratch objects |
 | `common.lisp` | backend-neutral presenter core shared across GPU hosts (`present-mix`, `present-texture-hash`, `present-sampler-key`, `define-present-key-fn`, `define-present-sampler-key`, `present-copy-gfx`, `define-present-format-names`, `present-surface-name`, upload chunk tracking, target/pipeline cache lookup and eviction, `present-fit-rect`, `present-align`, `present-skip`, `present-note-no-format`, `present-texture-name`, `present-texture-no-format`, `present-texture-decoded`, `present-format-why`) |
+| `conc.lisp` | presenter concurrency & syncpoint bridge to `core:concplan` (package `PCONC`, separate from the 11 backend `*pkg.lisp` `PRESENT` packages so it also loads standalone): resolves off-thread submit, off-thread cold PSO compile, and SW raster worker policy, propagates `present-open` mode bits `64`/`128`, tracks adaptive fence-wait EWMA/spin budgets, and hooks `gputrack:gputrack-observe-wait`; constant-folds to inline zero-cost paths on `CTIL_ONE_THREAD` platforms (`:dos`, `:lv2`, `:horizon` without `:threads-host`) |
 | `frame.lisp` | the Vulkan presenter: frames, renderings to the state's targets, clears, pipelines (`present-pass`, `present-clear`, `present-pipeline`, `present-frame-end`); `present-gpu-open`/`-close`, which a GPU's pair defines again |
 | `mtlpkg.lisp`, `mtlhosts.lisp`, `mtlshade.lisp`, `mtlstate.lisp`, `mtlplan.lisp`, `mtlframe.lisp` | the Metal 4 presenter (`XSPE_GPU=mtl`) over `ISA.MTL`, binary AIR 2.9 (`ISA.AIR`), and `tools/ctil/resolute/metal`, sharing `state.lisp`, `common.lisp`, and `texcache.lisp`; `mtlplan.lisp` declares the `:mtl` buffer plan for guest-memory import in place (`guest-up`, class `:guest-import`, with the host's flat/pinned fact) and routes the guest-address helpers through its chosen branch and declared limit and alignment |
 | `picture.lisp` | pictures a machine makes itself (a display area read on the CPU), uploaded and shown (`present-picture`, `present-show`) |
@@ -563,10 +564,34 @@ shader/PSO compilation worker (`tools/ctil/resolute/common/async_pso.h`):
   teardown. If worker thread creation fails, `async_pso_compile` / `async_pso_enqueue` fall back
   transparently to synchronous execution on the caller thread.
 
+## Presenter concurrency planning (`conc.lisp`)
+
+`src/present/conc.lisp` (package `PCONC`, independent of `:SCHED` and loaded ahead of the backend
+presenters) bridges GPU presenters to `core:concplan`:
+
+- `pconc-mode-flags` evaluates `cc-rt-pick-exec` from the build's `'kit` host cost table (refreshed
+  from `lib:host-cputopo-probe` sorted fastest-first by `floor(capacity * clock-mhz / 1024)`) and
+  sets `present-open` mode bit `64` (`+present-mode-no-async-submit+`) or `128`
+  (`+present-mode-no-async-pso+`) whenever `core:concplan` selects inline `+cc-exec-fiber+`
+  execution (1-core, high-handoff, `--deterministic`, or `CTIL_ONE_THREAD` hosts). Vulkan and DX12
+  read those bits through `async_submit_mode_allows` and `async_pso_mode_deterministic`.
+- On single-thread (`CTIL_ONE_THREAD`) host platforms (`:dos`, `:lv2`, or `:horizon` without
+  `:threads-host`), `pconc-host-threads-p` is `nil` at compile time so `pconc-mode-flags`,
+  `pconc-observe-wait`, `pconc-spin-budget`, and `pconc-sync-mode` constant-fold with zero runtime
+  overhead, and `async_submit.h` / `async_pso.h` compile to zero-thread inline stubs. Multi-thread
+  hosts (`:unix`, `:win32`, `:android`, etc.) keep async submit and PSO enabled even for guests
+  without `:threads-host`.
+- `pconc-observe-wait` and `pconc-spin-budget` maintain disjoint EWMA syncpoint wait statistics
+  (`+pconc-sync-*+`, including automatic `gputrack:gputrack-observe-wait` wiring) and bounded spin
+  budgets (including `+cc-sync-timed-wait+` for `mwaitx` hosts).
+
 ## Tests (`tests/present`)
 
 | Test | What |
 |---|---|
+| `present_conc` | `conc.lisp` (`concfacts.lisp`, `:platform :unix` without `:threads-host`): `pconc-solve`/`pconc-verify` across 6 host profiles + `--deterministic`, `'kit` build table population, mode bits `64`/`128`, heterogeneous E/P-core sorting & >8 cluster overflow, EWMA + `mwaitx` spin budget, and `gputrack` wait hook |
+| `present_conc_onethread` | `conc_onethread.lisp` (`:platform :lv2`): verifies compile-time `CTIL_ONE_THREAD` constant folding (`pconc-mode-flags` sets bits `64`/`128` without calling `pconc-init`, `pconc-sync-mode` = `+cc-sync-futex+`, `pconc-spin-budget` = `0`, `pconc-sw-workers` = `1`) |
+| `lower_present_conc` | `tests/lower/present_conc.lisp`: lowered C99 verification of `pconc` + `gputrack` on `:platform :unix` without `:threads-host` |
 | `present_async_submit` | `async_submit.c` (labeled `perf`): bounded SPSC off-thread FIFO ordering, sequence/drain barriers, error propagation, and synchronous fallback for `tools/ctil/resolute/common/async_submit.h` |
 | `present_async_pso` | `async_pso.c` (labeled `perf`): off-thread cold PSO compilation, per-job error isolation, background enqueue/cleanup/shutdown drain, deterministic-mode ordering, and synchronous fallback for `tools/ctil/resolute/common/async_pso.h` |
 | `present_trace` | `frame.lisp` (a clear of colour and depth/stencil, a red triangle, a green quad, a flip) against the reference device and the reference Vulkan (the `defvk` model): every device call and Vulkan command with its structs (golden output) |

@@ -95,28 +95,17 @@
         (check "mob-pso-perf"   (eql cl-pso 1) pl)))
     (format t "concplan-solve-verify: ok~%")
 
-    ;; 2. Runtime pconc-mode-flags & task decisions on :platform :unix WITHOUT :threads-host (4 cores & 8 cores)
+    ;; 2. Runtime pconc-mode-flags & task decisions on :platform :unix WITHOUT :threads-host (explicit 4-core 'kit)
     (check "no-guest-threads-host" (not (build-has :threads-host)))
     (check "unix-host-threads"     (eq (pconc:pconc-host-threads-p) t))
     (pconc:pconc-init 0)
-    (setf (ccrt-nclusters pconc:*pconc-table*) 1
-          (ccrt-total-cores pconc:*pconc-table*) 4
-          (ccrt-handoff-ns pconc:*pconc-table*) 2700
-          (ccrt-handoff-p99-ns pconc:*pconc-table*) 6500
-          (ccrt-kernel-wait-ns pconc:*pconc-table*) 1400
-          (ccrt-spin-turn-ns pconc:*pconc-table*) 12
-          (ccrt-oversub-penalty-ns pconc:*pconc-table*) 15000)
-    (pconc:pconc-recompute)
-    (check "desk4-submit-on" (= (pconc:pconc-want-submit-thread-p) 1))
-    (check "desk4-pso-on"    (= (pconc:pconc-want-pso-thread-p) 1))
-    (check "desk4-sw-gt1"    (> (pconc:pconc-sw-workers) 1) (pconc:pconc-sw-workers))
-    (setf (ccrt-total-cores pconc:*pconc-table*) 8)
-    (pconc:pconc-recompute)
-    (check "desk-submit-on"  (= (pconc:pconc-want-submit-thread-p) 1))
-    (check "desk-pso-on"     (= (pconc:pconc-want-pso-thread-p) 1))
-    (check "desk-sw-workers" (> (pconc:pconc-sw-workers) 1) (pconc:pconc-sw-workers))
+    (check "kit-populated-cores"   (= (ccrt-total-cores pconc:*pconc-table*) 4) (ccrt-total-cores pconc:*pconc-table*))
+    (check "kit-populated-handoff" (= (ccrt-handoff-ns pconc:*pconc-table*) 2700) (ccrt-handoff-ns pconc:*pconc-table*))
+    (check "desk4-submit-on"       (= (pconc:pconc-want-submit-thread-p) 1))
+    (check "desk4-pso-on"          (= (pconc:pconc-want-pso-thread-p) 1))
+    (check "desk4-sw-gt1"          (> (pconc:pconc-sw-workers) 1) (pconc:pconc-sw-workers))
 
-    ;; Mode flags: default desktop clears 64 & 128; deterministic sets 32 | 64 | 128
+    ;; Mode flags against registered 4-core 'kit host: normal clears 64 & 128; deterministic sets 32 | 64 | 128
     (let ((m-norm (pconc:pconc-mode-flags 2))
           (m-det  (pconc:pconc-mode-flags (logior 2 pconc:+present-mode-deterministic+))))
       (check "mode-norm-submit" (not (logtest m-norm pconc:+present-mode-no-async-submit+)) m-norm)
@@ -136,7 +125,7 @@
     (check "1core-pso-off"    (= (pconc:pconc-want-pso-thread-p) 0))
     (check "1core-sw-1"       (= (pconc:pconc-sw-workers) 1))
 
-    ;; Runtime topology sorting: E-core probed before P-core must sort P-core fastest-first by capacity*clock
+    ;; Runtime topology sorting: E-core probed before P-core + >8 cluster overflow preserves total-cores
     (pconc:pconc-init 0)
     (setf (ccrt-nclusters pconc:*pconc-table*) 0
           (ccrt-total-cores pconc:*pconc-table*) 0)
@@ -149,6 +138,14 @@
     (check "topo-submit-ecore" (= pconc:*pconc-submit-cluster* 0))
     (check "topo-pso-pcore"    (= pconc:*pconc-pso-cluster* 1))
     (check "topo-sw-pcore"     (= pconc:*pconc-sw-cluster* 1))
+    ;; Overflow past +cc-max-clusters+ (8): 10 clusters x 2 cores = 20 total cores, folded into slot 7
+    (setf (ccrt-nclusters pconc:*pconc-table*) 0
+          (ccrt-total-cores pconc:*pconc-table*) 0)
+    (dotimes (ci 10)
+      (pconc:pconc-add-cluster pconc:*pconc-table* ci 2 (+ 1000 (* ci 200)) 1024))
+    (check "topo-ovf-ncl"   (= (ccrt-nclusters pconc:*pconc-table*) +cc-max-clusters+))
+    (check "topo-ovf-total" (= (ccrt-total-cores pconc:*pconc-table*) 20))
+    (check "topo-ovf-last"  (= (aref (ccrt-cl-cores pconc:*pconc-table*) (- +cc-max-clusters+ 1)) 6))
     (format t "runtime-mode-policy: ok~%")
 
     ;; 3. Adaptive EWMA wait observation & bounded spin budget
@@ -165,6 +162,16 @@
     (dotimes (i 12) (pconc:pconc-observe-wait pconc:+pconc-sync-dx12-wait+ 5000000))
     (check "long-wait-futex" (= (pconc:pconc-sync-mode pconc:+pconc-sync-dx12-wait+) +cc-sync-futex+))
     (check "long-wait-spin0" (= (pconc:pconc-spin-budget pconc:+pconc-sync-dx12-wait+) 0))
+    ;; Hardware timed-wait (mwaitx / Zen): +cc-sync-timed-wait+ must still return positive bounded spin budget
+    (setf (ccrt-mwait-turn-ns pconc:*pconc-table*) 40
+          (ccrt-mwait-busy-permille pconc:*pconc-table*) 120)
+    (dotimes (i 8) (pconc:pconc-observe-wait pconc:+pconc-sync-mtl-wait+ 1200))
+    (let ((m-tw (pconc:pconc-sync-mode pconc:+pconc-sync-mtl-wait+))
+          (b-tw (pconc:pconc-spin-budget pconc:+pconc-sync-mtl-wait+)))
+      (check "mwait-picked"   (= m-tw +cc-sync-timed-wait+) m-tw)
+      (check "mwait-spin-pos" (and (> b-tw 0) (<= b-tw pconc:+pconc-max-spin-ns+)) b-tw))
+    (setf (ccrt-mwait-turn-ns pconc:*pconc-table*) 0
+          (ccrt-mwait-busy-permille pconc:*pconc-table*) 1000)
     (setq pconc:*pconc-deterministic* 1)
     (check "det-spin-0"      (= (pconc:pconc-spin-budget pconc:+pconc-sync-vk-wait+) 0))
     (setq pconc:*pconc-deterministic* 0)
