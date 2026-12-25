@@ -164,15 +164,15 @@ check_hosts(win-native-dx12-with-sdl
     "-DTEST_SYS=Windows;-DTEST_CPU=x86;-DTEST_GPU=dx12;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${yes_sdl}"
     "HOSTS: win=win_raw in=rawinput_hid_xinput aud=(wasapi|asio|sdl3) med=lisp net=wsapoll file=iocp wait=native")
 
-# Windows native (dx12) with SDL 3 present but disabled (XSPE_WITH_SDL3=OFF): says disabled, not "was not found"
+# Windows native (dx12) with SDL 3 present but disabled (XSPE_WITH_SDL3=OFF): every host is Windows's own, the sound WASAPI
 check_hosts(win-native-dx12-sdl-off
     "-DTEST_SYS=Windows;-DTEST_CPU=x86;-DTEST_GPU=dx12;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${yes_sdl};-DXSPE_WITH_SDL3=OFF"
-    "XSPE_AUDIO_HOST=auto resolved to asio because SDL 3 is disabled .XSPE_WITH_SDL3=OFF..*HOSTS: win=win_raw in=rawinput_hid_xinput aud=asio med=lisp net=wsapoll file=iocp wait=native")
+    "XSPE_AUDIO_HOST=auto resolves to wasapi.*HOSTS: win=win_raw in=rawinput_hid_xinput aud=wasapi med=lisp net=wsapoll file=iocp wait=native")
 
-# Windows native (dx12) with SDL 3 present but xcc as kit compiler: says not available with xcc, not "was not found"
+# Windows native (dx12) with SDL 3 present but xcc as kit compiler, which cannot use it: the same
 check_hosts(win-native-dx12-xcc
     "-DTEST_SYS=Windows;-DTEST_CPU=x86;-DTEST_GPU=dx12;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${yes_sdl};-DXSPE_KIT_CC=xcc"
-    "XSPE_AUDIO_HOST=auto resolved to asio because SDL 3 is not available with xcc.*HOSTS: win=win_raw in=rawinput_hid_xinput aud=asio med=lisp net=wsapoll file=iocp wait=native")
+    "XSPE_AUDIO_HOST=auto resolves to wasapi.*HOSTS: win=win_raw in=rawinput_hid_xinput aud=wasapi med=lisp net=wsapoll file=iocp wait=native")
 
 # Windows native (sw) with archive SDL 3 bundle: resolves all three SDL 3 hosts from archive
 check_hosts(win-native-sw-bundle
