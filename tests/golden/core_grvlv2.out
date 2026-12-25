@@ -1,0 +1,18 @@
+OK nodes-const
+OK args-const
+OK table-const
+OK pk-groups-const
+OK kind-len
+OK args-len
+OK table-len
+OK ra-reg-len
+OK pk-op-len
+OK pk-arg-len
+OK pk-node-len
+OK pass-alias-len
+OK pass-snap-args-len
+OK pass-rev-map-len
+OK graph-not-full
+OK graph-live-nodes
+grvlv2: 0 fail
+[exit 0]

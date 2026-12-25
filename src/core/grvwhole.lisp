@@ -67,12 +67,13 @@
 (defconstant +grv-whole-r-sign+ 3 "a number that is read without a sign and can lie below zero")
 (defconstant +grv-whole-r-count+ 4 "a shift by a number of too many values")
 
-(declaim (type (simple-array u32 (65536)) *gw-number* *gw-float*) (type (simple-array s32 (65536)) *gw-lo* *gw-hi*)
-         (type u32 *grv-whole-why* *grv-whole-why-kind*) (type s64 *gw-limit* *gw-l* *gw-h*))
-(defvar *gw-number* (make-array 65536 :element-type 'u32 :initial-element 0) "the float that holds a node's number, its node + 1; 0 not made")
-(defvar *gw-float* (make-array 65536 :element-type 'u32 :initial-element 0) "a node of a float's bits or a test, rewritten, + 1")
-(defvar *gw-lo* (make-array 65536 :element-type 's32 :initial-element 0) "the least that its number is")
-(defvar *gw-hi* (make-array 65536 :element-type 's32 :initial-element 0))
+(define-grv-tables u32 0
+  (*gw-number* :nodes "the float that holds a node's number, its node + 1; 0 not made")
+  (*gw-float* :nodes "a node of a float's bits or a test, rewritten, + 1"))
+(define-grv-tables s32 0
+  (*gw-lo* :nodes "the least that its number is")
+  (*gw-hi* :nodes))
+(declaim (type u32 *grv-whole-why* *grv-whole-why-kind*) (type s64 *gw-limit* *gw-l* *gw-h*))
 (defparameter *gw-limit* 16777216)
 (defparameter *gw-l* 0 "the least and the greatest of what was made last")
 (defparameter *gw-h* 0)
@@ -81,7 +82,7 @@
 
 (defun grv-whole-begin (limit)
   (declare (type u32 limit))
-  (dotimes (i 65536) (setf (aref *gw-number* i) 0 (aref *gw-float* i) 0))
+  (dotimes (i +grv-nodes+) (setf (aref *gw-number* i) 0 (aref *gw-float* i) 0))
   (setq *gw-limit* limit *grv-whole-why* 0 *grv-whole-why-kind* 0)
   nil)
 

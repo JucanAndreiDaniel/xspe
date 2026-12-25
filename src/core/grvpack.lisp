@@ -41,24 +41,35 @@
             grv-pk-reset grv-pk-pack)
           :core))
 
-(defconstant +grv-pk-max-groups+ 65536)
+(defmacro define-grv-pk-pool-constants ()
+  `(defconstant +grv-pk-max-groups+ ,(grv-nodes-cap)))
+(define-grv-pk-pool-constants)
 (defconstant +grv-pk-unpinned+ #xFF)
 (defconstant +grv-pk-max-vregs+ 256)
 (defconstant +grv-pk-win+ 64 "ready-pool search window per op-key")
 
-(declaim (type (simple-array u32 (65536)) *grv-pk-op* *grv-pk-seed* *grv-pk-group*)
-         (type (simple-array u8  (65536)) *grv-pk-arity* *grv-pk-pin* *grv-pk-out-reg* *grv-pk-lane*)
-         (type (simple-array u32 (196608)) *grv-pk-arg* *grv-pk-sreg*)
-         (type (simple-array u8  (196608)) *grv-pk-mod* *grv-pk-skind* *grv-pk-scomp*)
-         (type (simple-array u8  (65536)) *grv-pk-mask* *grv-pk-pack-mask*)
-         (type (simple-array u32 (262144)) *grv-pk-node*)
-         (type (simple-array u16 (65536)) *grv-pk-pack-reg*)
-         ;; internal scratch arrays
-         (type (simple-array u32 (65536)) *grv-pk-indeg* *grv-pk-ready* *grv-pk-gstart* *grv-pk-gend*)
-         (type (simple-array u8  (65536)) *grv-pk-done* *grv-pk-want* *grv-pk-sched-seen*)
-         (type (simple-array u32 (65536)) *grv-pk-use-head* *grv-pk-use-next* *grv-pk-use-to*)
-         (type (simple-array u32 (65536)) *grv-pk-cands*)
-         (type (simple-array u8  (256)) *grv-pk-vreg-busy*)
+;;; ---- Public input/output tables -------------------------------------------------------------------
+
+(define-grv-tables u32 0
+  (*grv-pk-op* :nodes) (*grv-pk-seed* :nodes) (*grv-pk-sreg* :args)
+  (*grv-pk-indeg* :nodes) (*grv-pk-ready* :nodes) (*grv-pk-gstart* :nodes) (*grv-pk-gend* :nodes)
+  (*grv-pk-use-to* :nodes) (*grv-pk-cands* :nodes))
+(define-grv-tables u32 +grv-none+
+  (*grv-pk-arg* :args)
+  (*grv-pk-node* :lanes "node in lane C of group G (at 4G+C)")
+  (*grv-pk-group* :nodes "group index containing node X")
+  (*grv-pk-use-head* :nodes) (*grv-pk-use-next* :nodes))
+(define-grv-tables u8 0
+  (*grv-pk-arity* :nodes) (*grv-pk-out-reg* :nodes)
+  (*grv-pk-lane* :nodes "lane (0..3) of node X inside its group")
+  (*grv-pk-mod* :args) (*grv-pk-skind* :args) (*grv-pk-scomp* :args)
+  (*grv-pk-mask* :nodes "4-bit active lane mask of group G")
+  (*grv-pk-pack-mask* :nodes "4-bit lane mask occupied by group G in R")
+  (*grv-pk-done* :nodes) (*grv-pk-want* :nodes) (*grv-pk-sched-seen* :nodes))
+(define-grv-tables u8 +grv-pk-unpinned+ (*grv-pk-pin* :nodes))
+(define-grv-tables u16 #xFFFF (*grv-pk-pack-reg* :nodes "4-component register R assigned to group G"))
+
+(declaim (type (simple-array u8  (256)) *grv-pk-vreg-busy*)
          (type (simple-array u32 (256)) *grv-pk-act-g*)
          (type (simple-array u32 (4)) *grv-pk-cur-nodes* *grv-pk-best-nodes*)
          (type (simple-array u32 (8)) *grv-pk-tmp-in* *grv-pk-tmp-co*)
@@ -67,43 +78,13 @@
                *grv-pk-cost-op* *grv-pk-cost-move* *grv-pk-cost-lit*
                *grv-pk-max-in* *grv-pk-max-const* *grv-pk-inline-lit4*))
 
-;;; ---- Public input/output tables -------------------------------------------------------------------
-
-(defvar *grv-pk-op*      (make-array 65536  :element-type 'u32 :initial-element 0))
-(defvar *grv-pk-arity*   (make-array 65536  :element-type 'u8  :initial-element 0))
-(defvar *grv-pk-arg*     (make-array 196608 :element-type 'u32 :initial-element +grv-none+))
-(defvar *grv-pk-mod*     (make-array 196608 :element-type 'u8  :initial-element 0))
-(defvar *grv-pk-skind*   (make-array 196608 :element-type 'u8  :initial-element 0))
-(defvar *grv-pk-sreg*    (make-array 196608 :element-type 'u32 :initial-element 0))
-(defvar *grv-pk-scomp*   (make-array 196608 :element-type 'u8  :initial-element 0))
-(defvar *grv-pk-pin*     (make-array 65536  :element-type 'u8  :initial-element +grv-pk-unpinned+))
-(defvar *grv-pk-out-reg* (make-array 65536  :element-type 'u8  :initial-element 0))
-(defvar *grv-pk-seed*    (make-array 65536  :element-type 'u32 :initial-element 0))
-
 (defvar *grv-pk-n*          0 "number of packed groups emitted")
 (defvar *grv-pk-edge-overflow* 0 "1 when the dependency edge table overflowed")
-(defvar *grv-pk-mask*       (make-array 65536  :element-type 'u8  :initial-element 0) "4-bit active lane mask of group G")
-(defvar *grv-pk-node*       (make-array 262144 :element-type 'u32 :initial-element +grv-none+) "node in lane C of group G (at 4G+C)")
-(defvar *grv-pk-group*      (make-array 65536  :element-type 'u32 :initial-element +grv-none+) "group index containing node X")
-(defvar *grv-pk-lane*       (make-array 65536  :element-type 'u8  :initial-element 0) "lane (0..3) of node X inside its group")
-(defvar *grv-pk-pack-reg*   (make-array 65536  :element-type 'u16 :initial-element #xFFFF) "4-component register R assigned to group G")
-(defvar *grv-pk-pack-mask*  (make-array 65536  :element-type 'u8  :initial-element 0) "4-bit lane mask occupied by group G in R")
 (defvar *grv-pk-saved-ops*  0 "scalar instructions eliminated by vector packing")
 (defvar *grv-pk-saved-lits* 0 "inline literal blocks eliminated by vector packing")
 
 ;;; ---- Internal scratch tables ----------------------------------------------------------------------
 
-(defvar *grv-pk-indeg*      (make-array 65536 :element-type 'u32 :initial-element 0))
-(defvar *grv-pk-ready*      (make-array 65536 :element-type 'u32 :initial-element 0))
-(defvar *grv-pk-done*       (make-array 65536 :element-type 'u8  :initial-element 0))
-(defvar *grv-pk-want*       (make-array 65536 :element-type 'u8  :initial-element 0))
-(defvar *grv-pk-sched-seen* (make-array 65536 :element-type 'u8  :initial-element 0))
-(defvar *grv-pk-use-head*   (make-array 65536 :element-type 'u32 :initial-element +grv-none+))
-(defvar *grv-pk-use-next*   (make-array 65536 :element-type 'u32 :initial-element +grv-none+))
-(defvar *grv-pk-use-to*     (make-array 65536 :element-type 'u32 :initial-element 0))
-(defvar *grv-pk-cands*      (make-array 65536 :element-type 'u32 :initial-element 0))
-(defvar *grv-pk-gstart*     (make-array 65536 :element-type 'u32 :initial-element 0))
-(defvar *grv-pk-gend*       (make-array 65536 :element-type 'u32 :initial-element 0))
 (defvar *grv-pk-vreg-busy*  (make-array 256   :element-type 'u8  :initial-element 0))
 (defvar *grv-pk-act-g*      (make-array 256   :element-type 'u32 :initial-element 0))
 (defvar *grv-pk-cur-nodes*  (make-array 4     :element-type 'u32 :initial-element +grv-none+))
@@ -149,7 +130,7 @@
       (loop while (/= e +grv-none+) do
         (when (= (aref *grv-pk-use-to* e) v) (return-from grv-pk-add-edge nil))
         (setq e (aref *grv-pk-use-next* e))))
-    (when (>= *grv-pk-nuse* 65536)
+    (when (>= *grv-pk-nuse* +grv-pk-max-groups+)
       (setq *grv-pk-edge-overflow* 1)
       (return-from grv-pk-add-edge nil))
     (let ((idx *grv-pk-nuse*))

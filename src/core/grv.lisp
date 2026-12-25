@@ -370,10 +370,37 @@
   (defun grv-rule-list () (reverse *grv-rules*))
   (defun grv-active-rule-list () (remove-if-not #'grv-rule-active-p (grv-rule-list))))
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  ;; On LV2 (213 MiB program memory budget, #4709) size the GRV shader IR and pass pools for
+  ;; RSX/NV47 shaders (<=512 instructions; 8192 nodes gives >16x headroom while cutting ~14.5 MiB
+  ;; of static .bss from every LV2 kit). Other hosts keep the full 65536-node pools.
+  (defun grv-lv2-p ()
+    (let ((m (find-model 'build nil)))
+      (and m (eq (getf m :platform :unix) :lv2))))
+  (defun grv-nodes-cap () (if (grv-lv2-p) 8192 65536))
+  (defun grv-args-cap () (* 3 (grv-nodes-cap)))
+  (defun grv-table-cap () (* 2 (grv-nodes-cap)))
+  (defun grv-lanes-cap () (* 4 (grv-nodes-cap)))
+  (defun grv-cap-size (cap)
+    (case cap
+      (:nodes (grv-nodes-cap))
+      (:args  (grv-args-cap))
+      (:table (grv-table-cap))
+      (:lanes (grv-lanes-cap))
+      (t cap))))
+
 (defmacro define-grv-tables (type initial &rest tables)
-  "a variable (NAME COUNT) for each of TABLES, an array of COUNT elements of TYPE that are INITIAL"
-  `(progn (declaim ,@(loop for (name count) in tables collect `(type (simple-array ,type (,count)) ,name)))
-          ,@(loop for (name count) in tables collect `(defvar ,name (make-array ,count :element-type ',type :initial-element ,initial)))))
+  "a variable (NAME COUNT &optional DOC) for each of TABLES, an array of COUNT elements of TYPE that are INITIAL;
+   COUNT may be a literal integer or one of :NODES, :ARGS, :TABLE, :LANES (sized by GRV-CAP-SIZE)."
+  `(progn (declaim ,@(loop for spec in tables
+                           collect `(type (simple-array ,type (,(grv-cap-size (second spec)))) ,(first spec))))
+          ,@(loop for spec in tables
+                  for name = (first spec)
+                  for cnt = (grv-cap-size (second spec))
+                  for doc = (third spec)
+                  collect (if doc
+                              `(defvar ,name (make-array ,cnt :element-type ',type :initial-element ,initial) ,doc)
+                              `(defvar ,name (make-array ,cnt :element-type ',type :initial-element ,initial))))))
 
 (defmacro defgrv-rule (kind pattern result &key model)
   "a node of KIND whose operands match PATTERN is RESULT. A pattern's operand: _ any value, an integer (a
@@ -567,21 +594,24 @@
 
 ;;; ---- the store
 
-(defconstant +grv-nodes+ 65536)
-(defconstant +grv-args+ 196608)
-(defconstant +grv-table+ 131072 "the hash table's slots: a power of two, twice +GRV-NODES+")
+(defmacro define-grv-pool-constants ()
+  `(progn
+     (defconstant +grv-nodes+ ,(grv-nodes-cap))
+     (defconstant +grv-args+ ,(grv-args-cap))
+     (defconstant +grv-table+ ,(grv-table-cap) "the hash table's slots: a power of two, twice +GRV-NODES+")))
+(define-grv-pool-constants)
 (defconstant +grv-roots+ 4096)
 
 (defconstant +grv-uniform+ 1 "a flag: the value is the same in every lane")
 (defconstant +grv-live+ 2 "a flag: a root reaches it")
 
-(declaim (type (simple-array (unsigned-byte 16) (65536)) *grv-kind* *grv-region*)
-         (type (simple-array (unsigned-byte 8) (65536)) *grv-type* *grv-flags* *grv-nargs*)
-         (type (simple-array (unsigned-byte 32) (65536)) *grv-arg0*)
-         (type (simple-array (unsigned-byte 64) (65536)) *grv-imm*)
-         (type (simple-array (unsigned-byte 32) (196608)) *grv-args*)
-         (type (simple-array (unsigned-byte 32) (131072)) *grv-table*)
-         (type (simple-array (unsigned-byte 32) (4096)) *grv-root*)
+(define-grv-tables (unsigned-byte 16) 0 (*grv-kind* :nodes) (*grv-region* :nodes))
+(define-grv-tables (unsigned-byte 8) 0 (*grv-type* :nodes) (*grv-flags* :nodes) (*grv-nargs* :nodes))
+(define-grv-tables (unsigned-byte 32) 0 (*grv-arg0* :nodes) (*grv-args* :args)
+  (*grv-table* :table "node + 1 in each used slot, 0 free"))
+(define-grv-tables (unsigned-byte 64) 0 (*grv-imm* :nodes))
+
+(declaim (type (simple-array (unsigned-byte 32) (4096)) *grv-root*)
          (type (simple-array (unsigned-byte 8) (256)) *grv-uniform-rule* *grv-kind-effect* *grv-kind-folds*
                *grv-kind-hoist* *grv-kind-cse* *grv-kind-weak* *grv-kind-float* *grv-kind-wide*)
          (type (simple-array (unsigned-byte 16) (4096)) *grv-rg-parent* *grv-rg-nres*)
@@ -592,16 +622,6 @@
          (type (simple-array (unsigned-byte 32) (64)) *grv-bank-base* *grv-bank-size* *grv-bank-tbl*)
          (type u32 *grv-n* *grv-nargs-used* *grv-nroots* *grv-full* *grv-cse* *grv-folded* *grv-nregions* *grv-cur*
                *grv-bank-n* *grv-bank-last-base* *grv-bank-last-size* *grv-bank-last-tbl*))
-(defvar *grv-kind* (make-array 65536 :element-type '(unsigned-byte 16) :initial-element 0))
-(defvar *grv-region* (make-array 65536 :element-type '(unsigned-byte 16) :initial-element 0))
-(defvar *grv-type* (make-array 65536 :element-type '(unsigned-byte 8) :initial-element 0))
-(defvar *grv-flags* (make-array 65536 :element-type '(unsigned-byte 8) :initial-element 0))
-(defvar *grv-nargs* (make-array 65536 :element-type '(unsigned-byte 8) :initial-element 0))
-(defvar *grv-arg0* (make-array 65536 :element-type '(unsigned-byte 32) :initial-element 0))
-(defvar *grv-imm* (make-array 65536 :element-type '(unsigned-byte 64) :initial-element 0))
-(defvar *grv-args* (make-array 196608 :element-type '(unsigned-byte 32) :initial-element 0))
-(defvar *grv-table* (make-array 131072 :element-type '(unsigned-byte 32) :initial-element 0)
-  "node + 1 in each used slot, 0 free")
 (defvar *grv-root* (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *grv-n* 0 "the nodes made")
 (defparameter *grv-nargs-used* 0)

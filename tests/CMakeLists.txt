@@ -635,6 +635,8 @@ xspe_eval_test(core_grvpack ${XSPE_CORE} ${XSPE_CORE_GRV} ${xspe_tests}/core/grv
 # host-neutral DEFINE-GRV-RA-FEW refusal and boundary guards (src/core/grvalloc.lisp)
 xspe_eval_test(core_grvfew ${XSPE_CORE} ${XSPE_CORE_GRV} ${xspe_tests}/core/grvfew.lisp)
 xspe_eval_test(core_grvbank ${XSPE_CORE} ${XSPE_CORE_GRV} ${xspe_tests}/core/grvbank.lisp)
+# LV2 build-time GRV pool sizing (8192 nodes on :platform :lv2; src/core/grv*.lisp)
+xspe_eval_test(core_grvlv2 ${XSPE_CORE} ${xspe_tests}/core/grvlv2b.lisp ${XSPE_CORE_GRV} ${xspe_tests}/core/grvlv2.lisp)
 # geometry stage shade-iface fields and grv GS kinds (src/core/shade.lisp, src/core/grv.lisp)
 xspe_eval_test(core_grv_gs ${XSPE_CORE} ${XSPE_CORE_GRV} ${xspe_tests}/core/grv_gs.lisp)
 # the audio state's rules (src/core/audio/audio.lisp): resampling, the tables, envelopes, effects, events
