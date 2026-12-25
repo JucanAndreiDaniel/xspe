@@ -18,13 +18,7 @@
   "1 where xcc runs on Apple (macOS/iOS): the build's --set xcc-host-apple=1")
 (defconstant +host-win32+ (cap "host-win32" 0)
   "1 where xcc runs on Windows: the build's --set xcc-host-win32=1")
-(defconstant +host-target+
-  (let ((nm (build-setting "xcc-host-target-name")))
-    (if (and nm (> (length nm) 0))
-        (or (position nm *targets* :key #'first :test #'string=)
-            (error "xcc-host-target-name: unknown target ~S" nm))
-        (cap "host-target" 0)))
-  "the host's default target index in *TARGETS*, derived by tools/xcc/targets.cmake from src/isa/*/cpuhost.cmake")
+;; +host-target+ is defined in target.lisp so every front end (xcc, cxxparse, cxxcheck) shares it.
 
 (defconstant +shared-cap+ 128)
 (defstore ag *ag*
@@ -40,7 +34,7 @@
   (tg) (to) (want-tree) (want-code) (dry-run) (want-q) (want-help-target) (base nil (unsigned-byte 64))
   (frame-only) (keep-going) (image-file) (exe-file) (native-memory) (exceptions) (link-mode) (link-out)
   (cbcaot) (cbcaot-a64) (libc-given) (nuser) (self-dir) (host-os) (os-given)
-  (want-c) (want-e) (want-m) (want-mp) (want-deps) (dep-file) (to-given) (std-value) (no-libc) (no-start) (ginl) (permissive)
+  (want-c) (want-e) (want-m) (want-mp) (want-deps) (dep-file) (to-given) (std-value) (lang-cxx) (no-libc) (no-start) (ginl) (permissive)
   (march-given) (mtune-given) (mcpu-given) (has-cpu) (debug-info) (no-opt) (tune-model) (standalone) (static-link))
 (defaccess mn *mn*)
 
@@ -389,17 +383,34 @@
       ("c17" "201710L") ("gnu17" "201710L") ("c18" "201710L") ("gnu18" "201710L")
       ("c23" "202311L") ("gnu23" "202311L") ("c2x" "202311L") ("gnu2x" "202311L")
       ;; GNU C90, which has no __STDC_VERSION__
-      ("gnu89" "") ("gnu90" "")))
+      ("gnu89" "") ("gnu90" "")
+      ;; C++ standards ([N4950], C++26)
+      ("c++11" "201103L") ("gnu++11" "201103L")
+      ("c++14" "201402L") ("gnu++14" "201402L")
+      ("c++17" "201703L") ("gnu++17" "201703L")
+      ("c++20" "202002L") ("gnu++20" "202002L")
+      ("c++23" "202302L") ("gnu++23" "202302L")
+      ("c++26" "202400L") ("gnu++26" "202400L") ("c++2c" "202400L") ("gnu++2c" "202400L")))
   (defconstant +std-gnu89+ (+ 1 (position "gnu89" *stds* :key #'first :test #'string=)))
+  (defconstant +std-cxx-first+ (+ 1 (position "c++11" *stds* :key #'first :test #'string=)))
   ;; main.c's cc_warn_names
   (defparameter *warn-names*
     '(("all" 109) ("extra" 2) ("unused" 15) ("unused-variable" 1) ("unused-parameter" 2) ("unused-function" 4)
-      ("unused-but-set-variable" 8) ("conversion" 16) ("overflow" 32) ("return-type" 64)))
+      ("unused-but-set-variable" 8) ("conversion" 16) ("overflow" 32) ("return-type" 64)
+      ("missing-declarations" 128) ("shadow" 128) ("attributes" 128) ("invalid-offsetof" 128)
+      ("missing-field-initializers" 128) ("shadow-uncaptured-local" 128) ("implicit-fallthrough" 128)
+      ("type-limits" 128) ("braced-scalar-init" 128) ("unused-private-field" 128)
+      ("nullability-completeness" 128) ("array-bounds" 128) ("stringop-overread" 128)
+      ("stringop-overflow" 128) ("sign-conversion" 128) ("deprecated-declarations" 128)
+      ("unused-value" 128) ("extra-semi-stmt" 128) ("reserved-identifier" 128)
+      ("cast-function-type-mismatch" 128) ("c99-extensions" 128) ("error-all" 128)))
   ;; main.c's cc_taken
   (defparameter *taken*
     '("-O" "-O0" "-O1" "-O2" "-O3" "-Os" "-ffp-contract=off" "-fPIC" "-fpic" "-fPIE" "-fpie" "-fno-PIC"
       "-fno-pic" "-fno-PIE" "-fno-pie" "-fno-strict-aliasing" "-fno-common" "-no-pie" "-pipe"
       "-fwrapv" "-fno-strict-overflow"
+      "-fno-rtti" "-frtti" "-fno-exceptions" "-fvisibility=hidden" "-fvisibility=default"
+      "-fvisibility-inlines-hidden" "-fno-unswitch-loops" "-mcx16" "-mtls-dialect=gnu2" "-mtls-dialect=gnu"
       ;; GCC's own optimiser passes, on or off: no correct program computes another result for them
       "-fno-inline" "-fno-inline-functions" "-fno-early-inlining" "-fno-tree-dse" "-fno-tree-loop-distribute-patterns"
       "-fno-tracer" "-fno-ipa-ra" "-funroll-loops" "-funroll-all-loops" "-fno-trapping-math"))
@@ -1493,9 +1504,9 @@
     (mem-write 8 (+ +io+ pos n) 0)
     (+ pos n 1)))
 
-(defun cc-link-exec (image out a64)
-  "IMAGE to the executable OUT via cbcaot --exec (main.c's cc_link_exec) -> 1, or 0 after saying why"
-  (declare (type (unsigned-byte 32) image out a64))
+(defun cc-link-exec (image out a64 &optional (obj-only 0))
+  "IMAGE to executable OUT (cbcaot --exec) or relocatable object OUT (cbcaot --obj when OBJ-ONLY=1) -> 1 or 0"
+  (declare (type (unsigned-byte 32) image out a64 obj-only))
   (let* ((cb (if (= a64 1) (mn cbcaot-a64) (mn cbcaot)))
          (darwin (if (tg-darwin-p (mn tg)) 1 0))
          (pe-out (if (or (= (mn tg) +tg-x86-64-win64+) (and (= a64 1) (= (mn host-os) 3) (= darwin 0))) 1 0))
@@ -1566,12 +1577,12 @@
           (say "xcc: shared library arguments too long") (return-from cc-link-exec 0))
         (setq pos (exec-arg-push pos (st-lit "--import-lib")))
         (setq pos (exec-arg-push pos (ag needed i))))
-      (when (= (mn standalone) 1)
+      (when (and (= obj-only 0) (= (mn standalone) 1))
         (setq pos (exec-arg-push pos (st-lit "--standalone"))))
-      (when (and (/= rt 0) (= (mn standalone) 0) (or (= pe-out 1) (= (ag nso) 0)))
+      (when (and (= obj-only 0) (/= rt 0) (= (mn standalone) 0) (or (= pe-out 1) (= (ag nso) 0)))
         (setq pos (exec-arg-push pos (st-lit "--runtime")))
         (setq pos (exec-arg-push pos rt)))
-      (setq pos (exec-arg-push pos (st-lit "--exec")))
+      (setq pos (exec-arg-push pos (if (= obj-only 1) (st-lit "--obj") (st-lit "--exec"))))
       (setq pos (exec-arg-push pos out))
       (setq pos (exec-arg-push pos image))
       ;; a new file, as a linker writes it (no ETXTBSY)
@@ -1902,11 +1913,16 @@
                      ((st-is h "--help=target") (setf (mn want-help-target) 1))
                      ((and (st-is h "-x") more (or (st-is (ag h (+ a 1)) "c") (st-is (ag h (+ a 1)) "none")))
                       ;; the files after it are C (or by their names)
+                      (setf (mn lang-cxx) 0)
                       (setq a (+ a 1)))
-                     ((or (st-is h "-xc") (st-is h "-xnone")))
+                     ((and (st-is h "-x") more (or (st-is (ag h (+ a 1)) "c++") (st-is (ag h (+ a 1)) "c++-header")))
+                      (setf (mn lang-cxx) 1)
+                      (setq a (+ a 1)))
+                     ((or (st-is h "-xc") (st-is h "-xnone")) (setf (mn lang-cxx) 0))
+                     ((st-is h "-xc++") (setf (mn lang-cxx) 1))
                      ((and (st-is h "-x") more)
                       (say "xcc: -x " (:st (ag h (+ a 1)))
-                           " is not taken: a language by name: xcc compiles C only (-x c, -x none) " :doc)
+                           " is not taken: xcc compiles C and C++ (-x c, -x c++, -x none) " :doc)
                       (return-from opts 2))
                      ((st-starts h "-g")
                       ;; debug information, which the link says once that it does not write (C4); -g0 asks for none
@@ -2238,7 +2254,7 @@
     ;; the compiler's own macros first (-std=, the CPU's): a -D or -U after them changes them;
     ;; -imacros and -include are handed to cf-preprocess separately so -imacros discards its tokens
     (setf (bf nall) 0)
-    (when (/= (mn std-value) 0)
+    (when (and (/= (mn std-value) 0) (< (mn std-value) +std-cxx-first+))
       (bytes-lit all-byte "#undef __STDC_VERSION__
 ")
       (when (< (mn std-value) +std-gnu89+)
@@ -2292,17 +2308,62 @@
                  (stream-close)
                  (return-from run 1))
                (stream-close)))
-            ((or (ext-is pn ".cpp") (ext-is pn ".cc") (ext-is pn ".cxx"))
+            ((or (= (mn lang-cxx) 1) (ext-is pn ".cpp") (ext-is pn ".cc") (ext-is pn ".cxx") (ext-is pn ".C"))
              (let ((len (if (= start +stream-start+) (tx ssize) (text-len start))))
                (declare (type (unsigned-byte 32) len))
-               (when (or (= start +stream-start+) (> nmember 0) (and (= (mn link-mode) 0) (= (mn want-code) 0)))
-                 (stream-close)
-                 (say "xcc: " (:st pn) ": a C++ file goes with the link or --exe, with no archive, and is not streamed")
-                 (return-from run 2))
-               (unless (= (cx-unit pn start len) 1)
-                 (stream-close)
-                 (return-from run 1))
-               (stream-close)))
+               (cond
+                 ((or (= (mn want-e) 1) (= (mn want-m) 1))
+                  (let ((ntok (cx-preprocess-unit pn start len)))
+                    (declare (type (unsigned-byte 32) ntok))
+                    (stream-close)
+                    (when (/= (tx full) 0) (return-from run (say-full)))
+                    (when (= ntok 0)
+                      (dotimes (k (pp nperr)) (msg-byte (pp perr k)))
+                      (say "")
+                      (return-from run 1))
+                    (if (= (mn want-m) 1)
+                        (when (= (write-deps pn (mn to)) 0) (return-from run 1))
+                        (when (= (cc-unit ntok pn (mn to)) 0) (return-from run 1)))))
+                 ((= (mn want-c) 1)
+                  ;; compile C++26 translation unit to a native relocatable object via CBC IR + cbcaot --obj
+                  (when (= start +stream-start+)
+                    (stream-close)
+                    (say "xcc: " (:st pn) ": streamed C++ unit not supported yet")
+                    (return-from run 2))
+                  (setq *cx-obj* 1)
+                  (unless (= (cx-unit pn start len) 1)
+                    (stream-close)
+                    (return-from run 1))
+                  (stream-close)
+                  (let* ((out (if (/= (mn to) 0) (mn to) (cc-with-ext (cc-base pn) ".o")))
+                         (tmp (let ((b (st-begin)))
+                                (declare (type (unsigned-byte 32) b))
+                                (dotimes (k (st-length out)) (st-byte (st-at out k)))
+                                (bytes-lit st-byte ".cbc")
+                                (st-end b))))
+                    (declare (type (unsigned-byte 32) out tmp))
+                    (when (/= (mn want-deps) 0)
+                      (when (= (write-deps pn out) 0) (return-from run 1)))
+                    (setf (mn native-memory) 1 (mn exe-file) tmp (mn want-code) 1
+                          (lw tg) (mn tg) (lw base) (mn base) (lw eh-native) (mn exceptions))
+                    (let ((rc (code)))
+                      (declare (type (unsigned-byte 32) rc))
+                      (when (/= rc 0) (st-file-remove tmp) (return-from run rc)))
+                    (let ((ok (cc-link-exec tmp out (if (= (tg-x86 (mn tg)) 0) 1 0) 1)))
+                      (declare (type (unsigned-byte 32) ok))
+                      (st-file-remove tmp)
+                      (setq *cx-file* 0 *cx-obj* 0)
+                      (when (= ok 0) (return-from run 1)))))
+                 (t
+                  (when (or (= start +stream-start+) (> nmember 0) (and (= (mn link-mode) 0) (= (mn want-code) 0)))
+                    (stream-close)
+                    (say "xcc: " (:st pn) ": a C++ file goes with -c, -E, -M, the link or --exe, with no archive")
+                    (return-from run 2))
+                  (setq *cx-obj* 0)
+                  (unless (= (cx-unit pn start len) 1)
+                    (stream-close)
+                    (return-from run 1))
+                  (stream-close)))))
             (t
              (let ((obj (cc-object start)) (tlen (if (= start +stream-start+) (tx ssize) (text-len start))))
             (declare (type (unsigned-byte 32) obj tlen))
@@ -2381,7 +2442,7 @@
                    (let ((own (if (and (= (mn link-mode) 1) (>= i (mn nuser))) 0 1))
                          (beg (cf-preprocess-begin ns nl start tlen (mn tg))))
                      (declare (type (unsigned-byte 32) own beg))
-                     (setq *gnu89* (if (= obj 0) (if (and (= own 1) (>= (mn std-value) +std-gnu89+)) 1 0) (oh gnu89))
+                     (setq *gnu89* (if (= obj 0) (if (and (= own 1) (>= (mn std-value) +std-gnu89+) (< (mn std-value) +std-cxx-first+)) 1 0) (oh gnu89))
                            *gnu89-inline* (if (= (if (= obj 0) (if (= own 1) (mn ginl) 0) (oh ginl)) 1) 1 *gnu89*)
                            *implicit* (if (= (if (= obj 0) (if (= own 1) (mn permissive) 0) (oh perm)) 1) 1 *gnu89*)
                            *reclaim-ast* (if (= (mn want-tree) 0) 1 0)
@@ -2433,7 +2494,7 @@
                      ;; the dialect is of the user's files: the library the link adds is C99's
                      (let ((own (if (and (= (mn link-mode) 1) (>= i (mn nuser))) 0 1)))
                        (declare (type (unsigned-byte 32) own))
-                       (setq *gnu89* (if (= obj 0) (if (and (= own 1) (>= (mn std-value) +std-gnu89+)) 1 0) (oh gnu89))
+                       (setq *gnu89* (if (= obj 0) (if (and (= own 1) (>= (mn std-value) +std-gnu89+) (< (mn std-value) +std-cxx-first+)) 1 0) (oh gnu89))
                              *gnu89-inline* (if (= (if (= obj 0) (if (= own 1) (mn ginl) 0) (oh ginl)) 1) 1 *gnu89*)
                              *implicit* (if (= (if (= obj 0) (if (= own 1) (mn permissive) 0) (oh perm)) 1) 1 *gnu89*)))
                      (let ((ok (cf-parse ntok (mn tg))) (k (un cur)))
@@ -2496,7 +2557,7 @@
   (setf (mn tg) +host-target+ (mn base) #x10000 (cw on) +cw-default+ (cw err) 0 (cw noerr) 0 (cw werror) 0
         (cw inhibit) 0 (mn self-dir) (self-dir-read)
         (mn host-os) (cond ((= +host-linux+ 1) 1) ((= +host-apple+ 1) 2) ((= +host-win32+ 1) 3) (t 0))
-        (mn os-given) 0
+        (mn os-given) 0 (mn lang-cxx) 0
         (mn want-m) 0 (mn want-mp) 0 (mn no-opt) 0)
   (setf (mn exceptions) 0)
   (setf (ag nso) 0 (ag nneeded) 0 (mn static-link) 0

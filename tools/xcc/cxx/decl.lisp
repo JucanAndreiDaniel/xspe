@@ -69,7 +69,7 @@
 (defconstant +acc-private+ 2)
 
 (defconstant +ent2-cap+ 131072)
-(defarray *en-kind* +ent2-cap+)
+(defarray8 *en-kind* +ent2-cap+)
 (defarray *en-sym* +ent2-cap+)
 (defarray *en-type* +ent2-cap+)
 (defarray *en-scope* +ent2-cap+)
@@ -79,14 +79,14 @@
 (defarray *en-members* +ent2-cap+)   ; a namespace's, class's or enumeration's scope
 (defarray *en-link* +ent2-cap+)      ; a using-declarator's target; a class's base class; an enum's underlying type
 (defarray *en-init* +ent2-cap+)      ; the sema node of its initializer or body
-(defarray *en-access* +ent2-cap+)
-(defarray *en-baseacc* +ent2-cap+)   ; a class's base's access
+(defarray8 *en-access* +ent2-cap+)
+(defarray8 *en-baseacc* +ent2-cap+)   ; a class's base's access
 (defarray *en-cflags* +ent2-cap+)    ; a class's properties: +CF-...+
 (defarray *en-defargs* +ent2-cap+)   ; a function's default arguments: a list in *LP* by parameter, 0 for none
 (defarray *en-params* +ent2-cap+)    ; a function's parameter entities: count, then each
 (defarray *en-size* +ent2-cap+)      ; a class's size; a field's offset
 (defarray *en-align* +ent2-cap+)
-(defarray *en-state* +ent2-cap+)     ; a class: 0 declared, 1 being defined, 2 complete
+(defarray8 *en-state* +ent2-cap+)     ; a class: 0 declared, 1 being defined, 2 complete
 (defvar *en-val* (make-array +ent2-cap+ :element-type '(unsigned-byte 64) :initial-element 0))
 (declaim (type (simple-array (unsigned-byte 64) (131072)) *en-val*))
 (defvar *nents* 0)
@@ -126,10 +126,11 @@
 (defconstant +s-template+ 6)
 
 (defconstant +sc2-cap+ 65536)
-(defarray *s2-kind* +sc2-cap+)
+(defarray8 *s2-kind* +sc2-cap+)
 (defarray *s2-parent* +sc2-cap+)
 (defarray *s2-entity* +sc2-cap+)
 (defvar *nsc2* 0)
+(defvar *scopes-dirty* 0)
 (defconstant +global2+ 1)
 
 (defconstant +n2-cap+ 262144)
@@ -142,7 +143,7 @@
 (defarray *ud-user* +ud-cap+)
 (defarray *ud-target* +ud-cap+)
 (defvar *nud* 0)
-(declaim (type (unsigned-byte 32) *nsc2* *n2-used* *nud*))
+(declaim (type (unsigned-byte 32) *nsc2* *scopes-dirty* *n2-used* *nud*))
 
 (defvar *scope* 0 "the current scope")
 (defvar *vis* #xFFFFFFFF "the last entity of a namespace scope that lookup may see")
@@ -201,8 +202,9 @@
                (setf (aref *en-next* p) e))))))
 
 (defun scopes-reset ()
-  (dotimes (i +n2-cap+) (setf (aref *n2-scope* i) 0))
-  (setq *nsc2* 0 *n2-used* 0 *nud* 0 *nents* 0 *vis* #xFFFFFFFF)
+  (when (/= *scopes-dirty* 0)
+    (dotimes (i +n2-cap+) (setf (aref *n2-scope* i) 0)))
+  (setq *scopes-dirty* 1 *nsc2* 0 *n2-used* 0 *nud* 0 *nents* 0 *vis* #xFFFFFFFF)
   (setq *scope* (new-scope +s-namespace+ 0 0)))
 
 ;;; ---- lookup -------------------------------------------------------------------------------------

@@ -7,8 +7,10 @@
 
 (in-package :xcc.cxx)
 
-;;; a CASE on the token kinds: the keys are the constants' values
+;;; ---- idiomatic parser DSL macros ----------------------------------------------------------------
+
 (defmacro kcase (key &rest clauses)
+  "a CASE on token kinds: the keys are the constants' values"
   `(case ,key
      ,@(loop for (keys . body) in clauses
              collect (cons (cond ((eq keys 't) 't)
@@ -16,51 +18,114 @@
                                  (t (list (symbol-value keys))))
                            body))))
 
+(defmacro defslots (wide-const prefix &rest specs)
+  "declare numbered slot constants +PREFIX-NAME+ (0..N-1) and WIDE-CONST = N"
+  `(progn
+     (defconstant ,wide-const ,(length specs))
+     ,@(loop for spec in specs for i from 0
+             for name = (if (consp spec) (first spec) spec)
+             for doc = (if (consp spec) (second spec) nil)
+             for sym = (intern (format nil "+~A-~A+" (string-upcase (string prefix)) (string-upcase (string name)))
+                               :xcc.cxx)
+             collect (if doc `(defconstant ,sym ,i ,doc) `(defconstant ,sym ,i)))))
+
+(defmacro defflags (prefix &rest specs)
+  "declare power-of-two bitmask constants +PREFIX-NAME+"
+  `(progn
+     ,@(loop for spec in specs for i from 0
+             for name = (if (consp spec) (first spec) spec)
+             for doc = (if (consp spec) (second spec) nil)
+             for sym = (intern (format nil "+~A-~A+" (string-upcase (string prefix)) (string-upcase (string name)))
+                               :xcc.cxx)
+             collect (if doc `(defconstant ,sym ,(ash 1 i) ,doc) `(defconstant ,sym ,(ash 1 i))))))
+
+(defmacro def-tok-class (name &rest kinds)
+  "declare a token-kind membership predicate NAME(k)"
+  `(defun ,name (k)
+     (declare (type (unsigned-byte 32) k))
+     ,(if (<= (length kinds) 4)
+          `(or ,@(loop for kd in kinds collect `(= k ,kd)))
+          `(kcase k (,kinds t) (t nil)))))
+
+(defmacro def-contextual-words (fn-name &rest specs)
+  "declare symbolic contextual-word IDs +CW-NAME+ and matcher FN-NAME(tok id)"
+  `(progn
+     ,@(loop for (name nil) in specs for i from 0
+             collect `(defconstant ,(intern (format nil "+CW-~A+" (string-upcase (string name))) :xcc.cxx) ,i))
+     (defun ,fn-name (i text-id)
+       (declare (type (unsigned-byte 32) i text-id))
+       (and (= (tk i) +k-ident+)
+            (let ((s (sym-at i)))
+              (declare (type (unsigned-byte 32) s))
+              (case text-id
+                ,@(loop for (nil text) in specs for i from 0
+                        collect `((,i) (name-is s ,text)))
+                (t nil)))))))
+
+(defmacro def-flag-actions (&rest specs)
+  "declare zero-arg grammar actions that set or clear a context flag"
+  `(progn
+     ,@(loop for (name op flag) in specs
+             collect `(defun ,name () (,op ,flag)))))
+
+(defmacro def-cur-preds (&rest specs)
+  "declare lookahead predicates on (cur) / (nxt)"
+  `(progn
+     ,@(loop for spec in specs
+             collect (destructuring-bind (name op tok &optional next-tok) spec
+                       (cond (next-tok
+                              `(defpred ,name (and (,op (cur) ,tok) (= (nxt) ,next-tok))))
+                             ((eq op 'next=)
+                              `(defpred ,name (= (nxt) ,tok)))
+                             (t `(defpred ,name (,op (cur) ,tok))))))))
+
 ;;; ---- the context stack ---------------------------------------------------------------------------
 
 (defconstant +cx-cap+ 4096 "the nested contexts: the guard of the source's nesting")
-(defconstant +cx-wide+ 17)
+(defslots +cx-wide+ x
+  flags
+  (q "the qualifier of the qualified name being read")
+  (lname "its last name")
+  (lkind "1 an identifier, 2 a destructor, 3 an operator")
+  lbits
+  lmember
+  (dname "the declarator's name")
+  dkind
+  dqual
+  (tscope "the members' scope of the named type")
+  (pscope "the parameters' scope of the function declarator")
+  (dpushed "the scopes that a qualified declarator name opened")
+  (cname "a class head's name")
+  cq
+  (aux "an alias's name, an operator's first token")
+  (prev "the name before the last ::")
+  (depth "in a namespace's context, the scope depth outside it"))
+
 (defarray *cx* (* +cx-cap+ +cx-wide+))
 (defvar *ncx* 0 "the current context")
 (declaim (type (unsigned-byte 32) *ncx*))
 
 (defmacro cxf (slot) `(aref *cx* (+ (* *ncx* +cx-wide+) ,slot)))
-(defconstant +x-flags+ 0)
-(defconstant +x-q+ 1 "the qualifier of the qualified name being read")
-(defconstant +x-lname+ 2 "its last name")
-(defconstant +x-lkind+ 3 "1 an identifier, 2 a destructor, 3 an operator")
-(defconstant +x-lbits+ 4)
-(defconstant +x-lmember+ 5)
-(defconstant +x-dname+ 6 "the declarator's name")
-(defconstant +x-dkind+ 7)
-(defconstant +x-dqual+ 8)
-(defconstant +x-tscope+ 9 "the members' scope of the named type")
-(defconstant +x-pscope+ 10 "the parameters' scope of the function declarator")
-(defconstant +x-dpushed+ 11 "the scopes that a qualified declarator name opened")
-(defconstant +x-cname+ 12 "a class head's name")
-(defconstant +x-cq+ 13)
-(defconstant +x-aux+ 14 "an alias's name, an operator's first token")
-(defconstant +x-prev+ 15 "the name before the last ::")
-(defconstant +x-depth+ 16 "in a namespace's context, the scope depth outside it")
 
-(defconstant +f-nogt+ 1 "> closes a template argument list")
-(defconstant +f-abstract+ 2 "a declarator with no name")
-(defconstant +f-tmpl+ 4 "a template head waits for its declaration's name")
-(defconstant +f-typedef+ 8)
-(defconstant +f-friend+ 16)
-(defconstant +f-seen+ 32 "a type specifier has come")
-(defconstant +f-func+ 64 "the declarator declares a function")
-(defconstant +f-named+ 128 "nothing came between the name and here")
-(defconstant +f-ptr+ 256)
-(defconstant +f-member+ 512 "the next name follows . or ->")
-(defconstant +f-typeonly+ 1024)
-(defconstant +f-dep+ 2048 "the named type is dependent")
-(defconstant +f-args+ 8192 "the last name had template arguments")
-(defconstant +f-tmplkw+ 16384 "the last name followed the word template")
-(defconstant +f-param+ 32768)
-(defconstant +f-inline+ 65536)
-(defconstant +f-classhead+ 4096 "in a class head, where a name's < is its argument list's")
-(defconstant +f-scoped+ 131072)
+(defflags f
+  (nogt "> closes a template argument list")
+  (abstract "a declarator with no name")
+  (tmpl "a template head waits for its declaration's name")
+  typedef
+  friend
+  (seen "a type specifier has come")
+  (func "the declarator declares a function")
+  (named "nothing came between the name and here")
+  ptr
+  (member "the next name follows . or ->")
+  typeonly
+  (dep "the named type is dependent")
+  (classhead "in a class head, where a name's < is its argument list's")
+  (args "the last name had template arguments")
+  (tmplkw "the last name followed the word template")
+  param
+  inline
+  scoped)
 
 (defun has (f) (declare (type (unsigned-byte 32) f)) (/= (logand (cxf +x-flags+) f) 0))
 (defun set-f (f) (declare (type (unsigned-byte 32) f)) (setf (cxf +x-flags+) (logior (cxf +x-flags+) f)))
@@ -104,17 +169,11 @@
 (defun joint (i) (declare (type (unsigned-byte 32) i)) (and (< i *ntk*) (/= (aref *tk-flags* i) 0)))
 (defun sym-at (i) (declare (type (unsigned-byte 32) i)) (xcc::tk xcc::sym (aref *tk-pp* i)))
 
-(defun is-word (i text-id)
-  "is token I an identifier that is the contextual word TEXT-ID (0 final, 1 override, 2 import, 3 module)"
-  (declare (type (unsigned-byte 32) i text-id))
-  (and (= (tk i) +k-ident+)
-       (let ((s (sym-at i)))
-         (declare (type (unsigned-byte 32) s))
-         (case text-id
-           (0 (name-is s "final"))
-           (1 (name-is s "override"))
-           (2 (name-is s "import"))
-           (t (name-is s "module"))))))
+(def-contextual-words is-word
+  (final "final")
+  (override "override")
+  (import "import")
+  (module "module"))
 
 (defun cx-peek (i)
   (declare (type (unsigned-byte 32) i))
@@ -129,63 +188,52 @@
 
 ;;; ---- trials --------------------------------------------------------------------------------------
 
-(defconstant +ck-cap+ 262144)
-(defconstant +ck-wide+ 40)
-(defarray *ck* (* +ck-cap+ +ck-wide+))
+;; With (:commit cx-commit) in defgrammar, *ck* is a true LIFO stack of active trial parses
+;; rather than a monotonic log, shrinking its footprint from 42 MiB to 544 KiB.
+(defconstant +ck-cap+ 4096)
 
-(defun cx-mark ()
-  "a checkpoint of every effect -> its place"
-  ;; one that was made past this token is of a trial that is over
-  (loop while (and (> *nck* 0) (> (aref *ck* (* (- *nck* 1) +ck-wide+)) *pos*))
-        do (setq *nck* (- *nck* 1)))
-  (cond ((>= *nck* +ck-cap+) (refuse +why-trials+) (setq *fatal* +why-trials+) (- +ck-cap+ 1))
-        (t (let ((b (* *nck* +ck-wide+)) (m *nck*))
-             (declare (type (unsigned-byte 32) b m))
-             (setf (aref *ck* b) *pos*
-                   (aref *ck* (+ b 1)) *sp*
-                   (aref *ck* (+ b 2)) *nmk*
-                   (aref *ck* (+ b 3)) *nnodes*
-                   (aref *ck* (+ b 4)) *nlst*
-                   (aref *ck* (+ b 5)) *nundo*
-                   (aref *ck* (+ b 6)) *nss*
-                   (aref *ck* (+ b 7)) *ncx*
-                   (aref *ck* (+ b 8)) *nscopes*
-                   (aref *ck* (+ b 9)) *nlinks*
-                   (aref *ck* (+ b 10)) *nop*
-                   (aref *ck* (+ b 11)) *ndef*
-                   (aref *ck* (+ b 12)) *ncls*
-                   (aref *ck* (+ b 13)) *why*
-                   (aref *ck* (+ b 14)) (if (> *nmk* 0) (aref *mk-op* (- *nmk* 1)) 0)
-                   (aref *ck* (+ b 15)) *npool*)
-             (dotimes (k +cx-wide+) (setf (aref *ck* (+ b 16 k)) (cxf k)))
-             (setq *nck* (+ m 1))
-             m))))
+(defmacro defcheckpoint (mark-fn reset-fn commit-fn vars)
+  "generate checkpoint array and symmetric save/restore/commit functions from one state list"
+  (let* ((nvars (length vars))
+         (mkop-slot nvars)
+         (cx-off (+ nvars 1))
+         (wide (+ cx-off (symbol-value '+cx-wide+))))
+    `(progn
+       (defconstant +ck-wide+ ,wide)
+       (defarray *ck* (* +ck-cap+ +ck-wide+))
+       (defun ,mark-fn ()
+         "a checkpoint of every effect -> its place on the trial stack"
+         (cond ((>= *nck* +ck-cap+) (refuse +why-trials+) (setq *fatal* +why-trials+) (- +ck-cap+ 1))
+               (t (let ((b (* *nck* +ck-wide+)) (m *nck*))
+                    (declare (type (unsigned-byte 32) b m))
+                    (setf ,@(loop for v in vars for i from 0
+                                  append `((aref *ck* ,(if (= i 0) 'b `(+ b ,i))) ,v))
+                          (aref *ck* (+ b ,mkop-slot)) (if (> *nmk* 0) (aref *mk-op* (- *nmk* 1)) 0))
+                    (dotimes (k +cx-wide+) (setf (aref *ck* (+ b ,cx-off k)) (cxf k)))
+                    (setq *nck* (+ m 1))
+                    m))))
+       (defun ,reset-fn (m)
+         (declare (type (unsigned-byte 32) m))
+         (let ((b (* m +ck-wide+)))
+           (declare (type (unsigned-byte 32) b))
+           (setq ,@(loop for v in vars for i from 0
+                         unless (eq v '*nundo*)
+                         append `(,v (aref *ck* ,(if (= i 0) 'b `(+ b ,i))))))
+           (undo-to (aref *ck* (+ b ,(position '*nundo* vars))))
+           (when (> *nmk* 0) (setf (aref *mk-op* (- *nmk* 1)) (aref *ck* (+ b ,mkop-slot))))
+           (dotimes (k +cx-wide+) (setf (cxf k) (aref *ck* (+ b ,cx-off k))))
+           (setq *nck* (+ m 1) *resets* (+ *resets* 1))
+           (when (> *resets* (+ (* 16 *ntk*) 4096))
+             (refuse +why-trials+)
+             (setq *fatal* +why-trials+))))
+       (defun ,commit-fn (m)
+         "release checkpoint M and any nested checkpoints when an ordered choice settles"
+         (declare (type (unsigned-byte 32) m))
+         (when (< m *nck*) (setq *nck* m))))))
 
-(defun cx-reset (m)
-  (declare (type (unsigned-byte 32) m))
-  (let ((b (* m +ck-wide+)))
-    (declare (type (unsigned-byte 32) b))
-    (setq *pos* (aref *ck* b)
-          *sp* (aref *ck* (+ b 1))
-          *nmk* (aref *ck* (+ b 2))
-          *nnodes* (aref *ck* (+ b 3))
-          *nlst* (aref *ck* (+ b 4)))
-    (undo-to (aref *ck* (+ b 5)))
-    (setq *nss* (aref *ck* (+ b 6))
-          *ncx* (aref *ck* (+ b 7))
-          *nscopes* (aref *ck* (+ b 8))
-          *nlinks* (aref *ck* (+ b 9))
-          *nop* (aref *ck* (+ b 10))
-          *ndef* (aref *ck* (+ b 11))
-          *ncls* (aref *ck* (+ b 12))
-          *why* (aref *ck* (+ b 13))
-          *npool* (aref *ck* (+ b 15)))
-    (when (> *nmk* 0) (setf (aref *mk-op* (- *nmk* 1)) (aref *ck* (+ b 14))))
-    (dotimes (k +cx-wide+) (setf (cxf k) (aref *ck* (+ b 16 k))))
-    (setq *nck* (+ m 1) *resets* (+ *resets* 1))
-    (when (> *resets* (+ (* 16 *ntk*) 4096))
-      (refuse +why-trials+)
-      (setq *fatal* +why-trials+))))
+(defcheckpoint cx-mark cx-reset cx-commit
+  (*pos* *sp* *nmk* *nnodes* *nlst* *nundo* *nss* *ncx*
+   *nscopes* *nlinks* *nop* *ndef* *ncls* *why* *npool*))
 
 ;;; ---- contexts ------------------------------------------------------------------------------------
 
@@ -202,6 +250,7 @@
 (defun cx-free () "inside brackets > is an operator again" (cx-push 0))
 (defun cx-keep () (cx-push (logand (cxf +x-flags+) +f-nogt+)))
 (defun cx-targs () (set-f +f-args+) (cx-push +f-nogt+))
+(defun cx-targs-typeonly () (set-f +f-args+) (cx-push (logior +f-nogt+ +f-typeonly+)))
 (defun cx-typeonly () (cx-push (logior (logand (cxf +x-flags+) +f-nogt+) +f-typeonly+)))
 
 (defun ds-open ()
@@ -263,8 +312,11 @@
                           (setq depth (+ depth 1))))
                       (setq j (+ j 1)))
                      ((= k +k-gt+)
-                      (setq depth (- depth 1) j (+ j 1))
-                      (when (= depth 0) (setq r j done 1)))
+                      (if (and (joint j) (= (tk (+ j 1)) +k-eq+))
+                          (setq j (+ j 2))
+                          (progn
+                            (setq depth (- depth 1) j (+ j 1))
+                            (when (= depth 0) (setq r j done 1)))))
                      ((or (= k +k-lparen+) (= k +k-lbracket+) (= k +k-lbrace+))
                       (setq j (+ (match-of j) 1)))
                      ((or (= k +k-rparen+) (= k +k-rbracket+) (= k +k-rbrace+) (= k +k-semi+) (= k +k-eof+))
@@ -282,6 +334,13 @@
 (defvar *qn-dep* 0)
 (declaim (type (unsigned-byte 32) *qn-end* *qn-kind* *qn-sym* *qn-bits* *qn-prev* *qn-dep*))
 
+(defun skip-pack-index (j)
+  "if token J starts a C++26 pack index ...[expr], return the token past ], else J"
+  (declare (type (unsigned-byte 32) j))
+  (if (and (= (tk j) +k-ellipsis+) (= (tk (+ j 1)) +k-lbracket+))
+      (+ (match-of (+ j 1)) 1)
+      j))
+
 (defun qn-scan (i)
   "the qualified name at token I, looked up: the *QN-...* variables"
   (declare (type (unsigned-byte 32) i))
@@ -294,9 +353,12 @@
                (declare (type (unsigned-byte 32) k))
                (cond
                  ((= k +k-template+) (setq forced 1 j (+ j 1)))
-                 ((and (= k +k-decltype+) (= (tk (+ j 1)) +k-lparen+)
-                       (= (tk (+ (match-of (+ j 1)) 1)) +k-coloncolon+))
-                  (setq q +dependent+ j (+ (match-of (+ j 1)) 2)))
+                 ((and (= k +k-decltype+) (= (tk (+ j 1)) +k-lparen+))
+                  (let ((m (skip-pack-index (+ (match-of (+ j 1)) 1))))
+                    (declare (type (unsigned-byte 32) m))
+                    (if (= (tk m) +k-coloncolon+)
+                        (setq q +dependent+ j (+ m 1))
+                        (setq done 1))))
                  ((= k +k-ident+)
                   (let* ((s (sym-at j)) (bits (lookup q s)) (mem *found-member*) (m (+ j 1)))
                     (declare (type (unsigned-byte 32) s bits mem m))
@@ -309,6 +371,10 @@
                                    (or (/= bits 0) (= forced 1) (= (tk e) +k-lparen+)
                                        (= (tk e) +k-coloncolon+)))
                           (setq m e))))
+                    (let ((p (skip-pack-index m)))
+                      (declare (type (unsigned-byte 32) p))
+                      (when (/= p m)
+                        (setq m p mem 0 bits (logior bits +nm-dep+))))
                     (cond ((and (= (tk m) +k-coloncolon+) (= (tk (+ m 1)) +k-star+))
                            (setq *qn-kind* 4 done 1 j m))
                           ((= (tk m) +k-coloncolon+)
@@ -320,29 +386,17 @@
                  (t (setq done 1)))))
     (setq *qn-end* j *qn-dep* (if (= q +dependent+) 1 0))))
 
-(defun simple-type-p (k)
-  (declare (type (unsigned-byte 32) k))
-  (kcase k
-    ((+k-void+ +k-bool+ +k-char+ +k-char8+ +k-char16+ +k-char32+ +k-wchar+ +k-short+ +k-int+ +k-long+
-      +k-signed+ +k-unsigned+ +k-float+ +k-double+ +k-auto+ +k-int128+ +k-complex+ +k-bfloat+)
-     t)
-    (t nil)))
+(def-tok-class simple-type-p
+  +k-void+ +k-bool+ +k-char+ +k-char8+ +k-char16+ +k-char32+ +k-wchar+ +k-short+ +k-int+ +k-long+
+  +k-signed+ +k-unsigned+ +k-float+ +k-double+ +k-auto+ +k-int128+ +k-complex+ +k-bfloat+)
 
-(defun cv-p (k)
-  (declare (type (unsigned-byte 32) k))
-  (or (= k +k-const+) (= k +k-volatile+) (= k +k-restrict+)))
+(def-tok-class cv-p +k-const+ +k-volatile+ +k-restrict+)
 
-(defun storage-p (k)
-  (declare (type (unsigned-byte 32) k))
-  (kcase k
-    ((+k-typedef+ +k-friend+ +k-static+ +k-thread-local+ +k-extern+ +k-mutable+ +k-register+ +k-inline+
-      +k-virtual+ +k-constexpr+ +k-consteval+ +k-constinit+ +k-explicit+)
-     t)
-    (t nil)))
+(def-tok-class storage-p
+  +k-typedef+ +k-friend+ +k-static+ +k-thread-local+ +k-extern+ +k-mutable+ +k-register+ +k-inline+
+  +k-virtual+ +k-constexpr+ +k-consteval+ +k-constinit+ +k-explicit+)
 
-(defun class-key-p (k)
-  (declare (type (unsigned-byte 32) k))
-  (or (= k +k-class+) (= k +k-struct+) (= k +k-union+) (= k +k-enum+)))
+(def-tok-class class-key-p +k-class+ +k-struct+ +k-union+ +k-enum+)
 
 (defun attr-at (i)
   (declare (type (unsigned-byte 32) i))
@@ -452,9 +506,7 @@
                         (setq j (+ j 1))))))
     n))
 
-(defun compound-op-p (k)
-  (declare (type (unsigned-byte 32) k))
-  (or (= k +k-assignop+) (= k +k-andeq+) (= k +k-oreq+) (= k +k-xoreq+)))
+(def-tok-class compound-op-p +k-assignop+ +k-andeq+ +k-oreq+ +k-xoreq+)
 
 (defun op-len (i)
   "the tokens of the binary or assignment operator at token I, 0 for none"
@@ -478,23 +530,50 @@
 (defmacro defpred (name &body body)
   `(defun ,name () (if (progn ,@body) 1 0)))
 
-(defpred more (/= (cur) +k-eof+))
+(def-cur-preds
+  (more /= +k-eof+)
+  (at-inline-namespace next= +k-namespace+)
+  (at-linkage next= +k-string+)
+  (at-ns-alias next= +k-eq+)
+  (at-ident = +k-ident+)
+  (at-specialization next= +k-gt+)
+  (at-asm-label = +k-asm+)
+  (at-catch = +k-catch+)
+  (at-lparen = +k-lparen+)
+  (at-rparen = +k-rparen+)
+  (at-lbrace = +k-lbrace+)
+  (at-enum-base = +k-colon+)
+  (at-pack = +k-ellipsis+)
+  (at-pack-index = +k-ellipsis+ +k-lbracket+)
+  (not-rparen /= +k-rparen+)
+  (not-semi /= +k-semi+)
+  (at-question = +k-question+)
+  (not-colon /= +k-colon+)
+  (at-array = +k-lbracket+)
+  (at-delete-array = +k-lbracket+ +k-rbracket+)
+  (at-not-operand /= +k-lbrace+)
+  (at-comma-op = +k-comma+)
+  (not-rbracket /= +k-rbracket+)
+  (at-literal-suffix = +k-ident+)
+  (not-gt /= +k-gt+)
+  (at-decltype-auto = +k-auto+ +k-rparen+)
+  (at-label = +k-ident+ +k-colon+)
+  (at-semi = +k-semi+)
+  (at-template = +k-template+)
+  (at-try = +k-try+)
+  (at-label-address = +k-ampamp+ +k-ident+))
+
 (defpred more-member (and (/= (cur) +k-rbrace+) (/= (cur) +k-eof+)))
-(defpred at-inline-namespace (= (nxt) +k-namespace+))
 (defpred at-explicit-instantiation
   (or (and (= (cur) +k-template+) (/= (nxt) +k-lt+))
       (and (= (cur) +k-extern+) (= (nxt) +k-template+))))
-(defpred at-linkage (= (nxt) +k-string+))
 (defpred at-module
-  (and (or (is-word *pos* 2) (is-word *pos* 3))
+  (and (or (is-word *pos* +cw-import+) (is-word *pos* +cw-module+))
        (= (lookup 0 (sym-at *pos*)) 0)
        (let ((k (nxt)))
          (declare (type (unsigned-byte 32) k))
          (or (= k +k-ident+) (= k +k-semi+) (= k +k-string+) (= k +k-lt+) (= k +k-colon+)))))
-(defpred at-ns-alias (= (nxt) +k-eq+))
-(defpred at-ident (= (cur) +k-ident+))
 (defpred at-alias (or (= (nxt) +k-eq+) (= (nxt) +k-lbracket+) (= (nxt) +k-attribute+)))
-(defpred at-specialization (= (nxt) +k-gt+))
 (defpred at-type-param
   (and (or (= (cur) +k-class+) (= (cur) +k-typename+))
        (let ((k (nxt)))
@@ -513,14 +592,27 @@
   (or (and (= (cur) +k-lbracket+) (/= (nxt) +k-lbracket+))
       (and (or (= (cur) +k-amp+) (= (cur) +k-ampamp+)) (= (nxt) +k-lbracket+) (/= (tk (+ *pos* 2)) +k-lbracket+))))
 (defpred spec-ok (or (has +f-seen+) (ctor-at *pos*)))
-(defpred at-asm-label (= (cur) +k-asm+))
+(defun defaulted-end (i)
+  "if token I is default or delete [(\"reason\"...)], return token index past it, else 0"
+  (declare (type (unsigned-byte 32) i))
+  (let ((k (tk i)))
+    (declare (type (unsigned-byte 32) k))
+    (cond ((= k +k-default+) (+ i 1))
+          ((= k +k-delete+)
+           (if (= (tk (+ i 1)) +k-lparen+)
+               (+ (match-of (+ i 1)) 1)
+               (+ i 1)))
+          (t 0))))
+
 (defpred at-fn-body
   (and (has +f-func+) (not (has +f-typedef+))
        (let ((k (cur)))
          (declare (type (unsigned-byte 32) k))
          (or (= k +k-lbrace+) (= k +k-colon+) (= k +k-try+)
-             (and (= k +k-eq+) (or (= (nxt) +k-default+) (= (nxt) +k-delete+))
-                  (= (tk (+ *pos* 2)) +k-semi+))))))
+             (and (= k +k-eq+)
+                  (let ((e (defaulted-end (+ *pos* 1))))
+                    (declare (type (unsigned-byte 32) e))
+                    (and (/= e 0) (= (tk e) +k-semi+))))))))
 (defpred at-initializer
   (let ((k (cur)))
     (declare (type (unsigned-byte 32) k))
@@ -528,8 +620,9 @@
         ;; a parenthesized initializer follows a name: I(3); is an expression ([stmt.ambig])
         (and (= k +k-lparen+) (/= (cxf +x-dname+) 0)))))
 (defpred at-defaulted
-  (and (or (= (cur) +k-default+) (= (cur) +k-delete+))
-       (or (= (nxt) +k-semi+) (= (nxt) +k-comma+))))
+  (let ((e (defaulted-end *pos*)))
+    (declare (type (unsigned-byte 32) e))
+    (and (/= e 0) (or (= (tk e) +k-semi+) (= (tk e) +k-comma+)))))
 (defpred comma-more (and (= (cur) +k-comma+) (/= (nxt) +k-rbrace+)))
 (defpred at-designator
   (let ((k (cur)))
@@ -542,34 +635,15 @@
        (let ((k (cur)))
          (declare (type (unsigned-byte 32) k))
          (or (= k +k-lbrace+) (= k +k-colon+) (= k +k-try+)))))
-(defpred at-catch (= (cur) +k-catch+))
-
-(defpred at-spec
-  (let ((k (cur)))
-    (declare (type (unsigned-byte 32) k))
-    (cond ((or (storage-p k) (cv-p k) (simple-type-p k) (attr-at *pos*) (class-key-p k) (= k +k-extension+)
-               (= k +k-typeof+) (= k +k-xform+) (= k +k-typename+))
-           t)
-          ((has +f-seen+) (and (= k +k-decltype+) (> *pos* 0) (= (tk (- *pos* 1)) +k-complex+)))
-          ((= k +k-decltype+) t)
-          ((or (= k +k-ident+) (= k +k-coloncolon+))
-           (and (not (ctor-at *pos*))
-                (or (starts-type *pos*) (dependent-member-decl *pos*))))
-          (t nil))))
-
-(defpred at-lparen (= (cur) +k-lparen+))
-(defpred at-rparen (= (cur) +k-rparen+))
-(defpred at-lbrace (= (cur) +k-lbrace+))
 (defpred starts-type-here (starts-type *pos*))
 (defpred at-attr (attr-at *pos*))
 (defpred at-class-name
   (and (or (= (cur) +k-ident+) (= (cur) +k-coloncolon+))
-       (not (and (is-word *pos* 0) (or (= (nxt) +k-lbrace+) (= (nxt) +k-colon+))))))
-(defpred at-final (is-word *pos* 0))
+       (not (and (is-word *pos* +cw-final+) (or (= (nxt) +k-lbrace+) (= (nxt) +k-colon+))))))
+(defpred at-final (is-word *pos* +cw-final+))
 (defpred at-class-body (or (= (cur) +k-lbrace+) (= (cur) +k-colon+)))
 (defpred at-access
   (and (or (= (cur) +k-public+) (= (cur) +k-private+) (= (cur) +k-protected+)) (= (nxt) +k-colon+)))
-(defpred at-enum-base (= (cur) +k-colon+))
 
 (defun memptr-at (i)
   (declare (type (unsigned-byte 32) i))
@@ -609,7 +683,6 @@
        (let ((e (skip-angles *pos*)))
          (declare (type (unsigned-byte 32) e))
          (and (> e 0) (= (tk e) +k-lparen+)))))
-(defpred at-pack (= (cur) +k-ellipsis+))
 
 (defpred at-nested
   (and (= (cur) +k-lparen+)
@@ -635,6 +708,7 @@
     (let ((ok (g-params)))
       (declare (type (unsigned-byte 32) ok))
       (cx-reset m)
+      (cx-commit m)
       (= ok 1))))
 
 (defpred at-suffix
@@ -643,14 +717,12 @@
     (or (and (= k +k-lbracket+) (/= (nxt) +k-lbracket+))
         (and (= k +k-lparen+) (maybe-params *pos*) (params-parse)))))
 
-(defpred not-rparen (/= (cur) +k-rparen+))
 (defpred at-fn-qual
   (let ((k (cur)))
     (declare (type (unsigned-byte 32) k))
     (or (cv-p k) (= k +k-amp+) (= k +k-ampamp+) (= k +k-noexcept+) (= k +k-throw+) (attr-at *pos*))))
-(defpred at-virt (or (is-word *pos* 0) (is-word *pos* 1) (attr-at *pos*)))
+(defpred at-virt (or (is-word *pos* +cw-final+) (is-word *pos* +cw-override+) (attr-at *pos*)))
 (defpred at-conjunction (or (= (cur) +k-ampamp+) (= (cur) +k-pipepipe+)))
-(defpred at-label (and (= (cur) +k-ident+) (= (nxt) +k-colon+)))
 (defpred at-consteval (or (= (cur) +k-consteval+) (= (cur) +k-bang+)))
 
 (defpred at-ambiguous
@@ -667,7 +739,6 @@
         (and (= k +k-extension+) (starts-spec (+ *pos* 1)))
         (dependent-member-decl *pos*))))
 
-(defpred not-semi (/= (cur) +k-semi+))
 (defpred at-init-statement (> (semis-ahead) 0))
 (defpred at-cond-declaration (starts-spec *pos*))
 (defpred at-range-for (= (semis-ahead) 0))
@@ -683,13 +754,12 @@
     (declare (type (unsigned-byte 32) k n))
     (and (or (= k +k-eq+) (compound-op-p k) (and (= k +k-gt+) (= n 3) (not (has +f-nogt+))))
          (/= (tk (+ *pos* n)) +k-ellipsis+))))
-(defpred at-question (= (cur) +k-question+))
-(defpred not-colon (/= (cur) +k-colon+))
 (defpred at-binop
   (let ((k (cur)) (n (op-len *pos*)))
     (declare (type (unsigned-byte 32) k n))
     (and (> n 0) (< n 3) (/= k +k-eq+) (not (compound-op-p k)) (/= k +k-comma+)
-         (not (and (= k +k-gt+) (has +f-nogt+)))
+         ;; > and >> close template argument lists when +f-nogt+ is set, but >= never does
+         (not (and (= k +k-gt+) (has +f-nogt+) (not (and (joint *pos*) (= (nxt) +k-eq+)))))
          (/= (tk (+ *pos* n)) +k-ellipsis+))))
 (defpred at-joint-gt (and (joint (- *pos* 1)) (= (cur) +k-gt+)))
 (defpred at-joint-eq (and (joint (- *pos* 1)) (= (cur) +k-eq+)))
@@ -697,7 +767,6 @@
 (defpred at-delete (or (= (cur) +k-delete+) (and (= (cur) +k-coloncolon+) (= (nxt) +k-delete+))))
 (defpred at-cast (and (= (cur) +k-lparen+) (starts-type (+ *pos* 1))))
 (defpred at-paren-type (and (= (cur) +k-lparen+) (starts-type (+ *pos* 1))))
-(defpred at-not-operand (/= (cur) +k-lbrace+))
 (defpred at-cast-operand
   (let ((k (cur)))
     (declare (type (unsigned-byte 32) k))
@@ -714,10 +783,9 @@
 (defpred at-postfix
   (let ((k (cur)))
     (declare (type (unsigned-byte 32) k))
-    (or (and (= k +k-lbracket+) (/= (nxt) +k-lbracket+)) (= k +k-lparen+) (= k +k-dot+) (= k +k-arrow+)
-        (= k +k-inc+) (= k +k-dec+))))
-(defpred at-array (= (cur) +k-lbracket+))
-(defpred at-delete-array (and (= (cur) +k-lbracket+) (= (nxt) +k-rbracket+)))
+    (or (and (= k +k-lbracket+) (/= (nxt) +k-lbracket+))
+        (and (= k +k-ellipsis+) (= (nxt) +k-lbracket+))
+        (= k +k-lparen+) (= k +k-dot+) (= k +k-arrow+) (= k +k-inc+) (= k +k-dec+))))
 
 (defpred id-ok
   "a type's name is no expression but before ( or {"
@@ -728,8 +796,6 @@
   (let ((n (op-len *pos*)))
     (declare (type (unsigned-byte 32) n))
     (and (> n 0) (= (tk (+ *pos* n)) +k-ellipsis+))))
-(defpred at-comma-op (= (cur) +k-comma+))
-(defpred not-rbracket (/= (cur) +k-rbracket+))
 (defpred at-lambda-spec
   (let ((k (cur)))
     (declare (type (unsigned-byte 32) k))
@@ -744,14 +810,17 @@
     (declare (type (unsigned-byte 32) k i))
     (when (= k +k-template+) (setq i (+ i 1) k (tk i)))
     (cond ((and (= k +k-decltype+) (= (tk (+ i 1)) +k-lparen+))
-           (= (tk (+ (match-of (+ i 1)) 1)) +k-coloncolon+))
+           (= (tk (skip-pack-index (+ (match-of (+ i 1)) 1))) +k-coloncolon+))
           ((= k +k-ident+)
            (let ((j (+ i 1)))
              (declare (type (unsigned-byte 32) j))
              (when (= (tk j) +k-lt+)
                (let ((e (skip-angles j)))
                  (declare (type (unsigned-byte 32) e))
-                 (when (and (> e 0) (= (tk e) +k-coloncolon+)) (setq j e))))
+                 (when (and (> e 0) (or (= (tk e) +k-coloncolon+)
+                                        (and (= (tk e) +k-ellipsis+) (= (tk (+ e 1)) +k-lbracket+))))
+                   (setq j e))))
+             (setq j (skip-pack-index j))
              (and (= (tk j) +k-coloncolon+) (/= (tk (+ j 1)) +k-star+))))
           (t nil))))
 
@@ -760,17 +829,14 @@
     (declare (type (unsigned-byte 32) k))
     (or (= k +k-new+) (= k +k-delete+) (= k +k-co-await+) (= k +k-string+)
         (and (not (starts-type *pos*)) (/= k +k-ident+) (/= k +k-coloncolon+)))))
-(defpred at-literal-suffix (= (cur) +k-ident+))
 (defpred at-conversion-ptr
   (let ((k (cur)))
     (declare (type (unsigned-byte 32) k))
     (or (= k +k-star+) (= k +k-amp+) (= k +k-ampamp+) (memptr-at *pos*))))
-(defpred not-gt (/= (cur) +k-gt+))
 (defpred at-targ-end
   (let ((k (cur)))
     (declare (type (unsigned-byte 32) k))
     (or (= k +k-comma+) (= k +k-gt+) (= k +k-ellipsis+))))
-(defpred at-decltype-auto (and (= (cur) +k-auto+) (= (nxt) +k-rparen+)))
 (defpred at-placeholder
   (and (/= (logand (cxf +x-lbits+) +nm-concept+) 0)
        (or (= (cur) +k-auto+) (= (cur) +k-decltype+))))
@@ -905,16 +971,20 @@
 
 ;;; ---- specifiers ----------------------------------------------------------------------------------
 
-(defun f-typedef () (set-f +f-typedef+))
-(defun f-friend () (set-f +f-friend+))
-(defun f-seen () (set-f +f-seen+))
-(defun f-param () (set-f +f-param+))
-(defun f-inline () (set-f +f-inline+))
-(defun f-scoped () (set-f +f-scoped+))
-(defun f-unscoped () (clear-f +f-scoped+))
-(defun f-typename () (set-f +f-typeonly+))
+(def-flag-actions
+  (f-typedef set-f +f-typedef+)
+  (f-friend set-f +f-friend+)
+  (f-seen set-f +f-seen+)
+  (f-param set-f +f-param+)
+  (f-inline set-f +f-inline+)
+  (f-scoped set-f +f-scoped+)
+  (f-unscoped clear-f +f-scoped+)
+  (f-typename set-f +f-typeonly+)
+  (alias-typeonly set-f +f-typeonly+)
+  (ns-inline set-f +f-inline+)
+  (tmpl-head set-f +f-tmpl+)
+  (tmpl-none clear-f +f-tmpl+))
 (defun f-typeonly () nil)
-(defun alias-typeonly () "the right side of an alias names a type ([temp.res.general])" (set-f +f-typeonly+))
 (defun l-spec () (leaf))
 
 ;;; ---- classes, enums, namespaces, using -------------------------------------------------------------
@@ -952,10 +1022,9 @@
         (declare (type (unsigned-byte 32) inj))
         (declare-here s name inj s)))
     (clear-f +f-tmpl+)
-    ;; (+ 0 or 1): TARGET opened around the class, for the names of the class it is defined outside of
-    (let ((outer (if (= target (decl-scope)) 0 1)))
+    ;; push the full enclosing scope chain of TARGET so out-of-line nested classes see grandparent types
+    (let ((outer (if (= target (decl-scope)) 0 (push-scope-chain target 0))))
       (declare (type (unsigned-byte 32) outer))
-      (when (= outer 1) (scope-push target))
       (scope-push s)
       (setq *ncls* (+ *ncls* 1))
       (cx-push 0)
@@ -966,7 +1035,7 @@
     (declare (type (unsigned-byte 32) outer))
     (cx-pop)
     (scope-pop)
-    (when (= outer 1) (scope-pop)))
+    (dotimes (k outer) (scope-pop)))
   (when (> *ncls* 0) (setq *ncls* (- *ncls* 1))))
 
 (defun add-base ()
@@ -1013,7 +1082,6 @@
     (clear-f +f-inline+)
     (cx-push in)
     (setf (cxf +x-depth+) *nss*)))
-(defun ns-inline () (set-f +f-inline+))
 (defun ns-step ()
   "open the namespace of the name just read, a new one or again"
   (let* ((name (prev-sym)) (top (scope-top)) (bits (lookup-in top name 0)) (s *found-member*))
@@ -1056,8 +1124,6 @@
 ;;; ---- templates -----------------------------------------------------------------------------------
 
 (defun tparams-enter () (scope-enter +sc-tparam+ 0) (cx-push +f-nogt+))
-(defun tmpl-head () (set-f +f-tmpl+))
-(defun tmpl-none () (clear-f +f-tmpl+))
 (defun tparams-leave () (scope-pop))
 
 ;;; ---- operators -----------------------------------------------------------------------------------
@@ -1129,17 +1195,27 @@
         (push-node (new-node +n-tt+ *pos* e 0 *nlst* 0))
         (setq *pos* e)))))
 
-(defpred at-semi (= (cur) +k-semi+))
-(defpred at-template (= (cur) +k-template+))
+(defpred at-spec
+  (let ((k (cur)))
+    (declare (type (unsigned-byte 32) k))
+    (cond ((or (storage-p k) (cv-p k) (simple-type-p k) (attr-at *pos*) (class-key-p k) (= k +k-extension+)
+               (= k +k-typeof+) (= k +k-xform+) (= k +k-typename+))
+           t)
+          ((has +f-seen+) (and (= k +k-decltype+) (> *pos* 0) (= (tk (- *pos* 1)) +k-complex+)))
+          ((= k +k-decltype+) t)
+          ((or (= k +k-ident+) (= k +k-coloncolon+))
+           (and (not (ctor-at *pos*))
+                (or (starts-type *pos*) (dependent-member-decl *pos*))))
+          (t nil))))
+
 (defpred at-decltype-spec
   (not (and (= (cur) +k-decltype+) (= (nxt) +k-lparen+)
-            (= (tk (+ (match-of (+ *pos* 1)) 1)) +k-coloncolon+))))
+            (= (tk (skip-pack-index (+ (match-of (+ *pos* 1)) 1))) +k-coloncolon+))))
 (defpred at-extension-declaration
   (and (= (cur) +k-extension+)
        (let ((k (nxt)))
          (declare (type (unsigned-byte 32) k))
          (or (= k +k-template+) (= k +k-using+) (= k +k-namespace+) (= k +k-extension+) (= k +k-asm+)))))
-(defpred at-try (= (cur) +k-try+))
 (defpred at-noptr-name (or (= (at-nested) 1) (= (at-declid) 1)))
 (defpred at-unary-op
   (let ((k (cur)))
@@ -1149,7 +1225,6 @@
         +k-co-await+)
        t)
       (t nil))))
-(defpred at-label-address (and (= (cur) +k-ampamp+) (= (nxt) +k-ident+)))
 (defpred at-nested-requirement
   (and (= (cur) +k-requires+) (/= (nxt) +k-lbrace+)
        ;; requires (params) { } is a requires-expression, requires (e) a nested requirement

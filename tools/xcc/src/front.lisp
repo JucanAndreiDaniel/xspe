@@ -34,10 +34,9 @@
   1)
 
 (defun fe-function-begin ()
-  "begin lowering a function of a non-C front end through the shared IR"
-  ;; the optimizer is the C front end's: these words are as they are written
+  "begin lowering a function of a non-C front end through the shared IR (using the shared O(N) CBC optimizer)"
   (setq *fe-no-opt* (lw no-opt))
-  (setf (lw no-opt) 1 (lw floc) 0 (lw fhigh) 0 (lw fsave) 0 (lw fname) 0)
+  (setf (lw floc) 0 (lw fhigh) 0 (lw fsave) 0 (lw fname) 0)
   (ir-function-begin))
 
 (defun fe-frame-bytes ()

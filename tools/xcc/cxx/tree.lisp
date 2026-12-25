@@ -28,7 +28,7 @@
       "string-list" "paren-expr" "stmt-expr" "fold" "lambda" "captures" "capture" "requires-expr" "req"
       "cast-named" "typeid" "conv" "trait" "builtin" "label-addr" "unary" "postfix" "cast" "compound-literal"
       "sizeof" "alignof" "noexcept-expr" "new" "delete" "call" "index" "member" "binary" "cond" "assign"
-      "comma" "throw" "co-yield" "braced" "designated" "expand" "fold-right"))
+      "comma" "throw" "co-yield" "braced" "designated" "expand" "fold-right" "pack-index" "delete-msg"))
   (defun node-const (name) (intern (format nil "+N-~A+" (string-upcase name)) :xcc.cxx)))
 
 (macrolet ((kinds ()
@@ -50,7 +50,7 @@
 (defconstant +node-cap+ (let ((s (build-setting "xcc-cxx-nodes"))) (if s (parse-integer s) 262144)))
 (defconstant +stk-cap+ 131072 "the nodes and the marks that are open")
 
-(defarray *nd-kind* +node-cap+)
+(defarray8 *nd-kind* +node-cap+)
 (defarray *nd-t0* +node-cap+)
 (defarray *nd-t1* +node-cap+)
 (defarray *nd-op* +node-cap+)

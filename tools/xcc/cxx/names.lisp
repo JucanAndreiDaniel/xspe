@@ -48,7 +48,7 @@
 (defarray *undo-bits* +undo-cap+)
 (defarray *undo-member* +undo-cap+)
 (defarray *ss* +ss-cap+)
-(defarray *memt* xcc::+names-cap+)    ; 1: some class has a member template of this name
+(defarray8 *memt* xcc::+names-cap+)   ; 1: some class has a member template of this name
 (defconstant +undo-link+ #xFFFFFFFF)
 
 (defvar *nent* 0)
@@ -56,7 +56,8 @@
 (defvar *nlinks* 0)
 (defvar *nundo* 0)
 (defvar *nss* 0)
-(declaim (type (unsigned-byte 32) *nent* *nscopes* *nlinks* *nundo* *nss*))
+(defvar *names-dirty* 0)
+(declaim (type (unsigned-byte 32) *nent* *nscopes* *nlinks* *nundo* *nss* *names-dirty*))
 
 (defconstant +global+ 1)
 
@@ -83,9 +84,12 @@
 (defun scope-kind () (aref *sc-kind* (scope-top)))
 
 (defun names-reset ()
-  (dotimes (i +ht-cap+) (setf (aref *ht-scope* i) 0))
-  (dotimes (i xcc::+names-cap+) (setf (aref *memt* i) 0))
-  (setq *nent* 0 *nscopes* 0 *nlinks* 0 *nundo* 0 *nss* 0)
+  (when (/= *names-dirty* 0)
+    (dotimes (i +ht-cap+) (setf (aref *ht-scope* i) 0))
+    (let ((lim (min (xcc::tx xcc::nnames) xcc::+names-cap+)))
+      (declare (type (unsigned-byte 32) lim))
+      (dotimes (i lim) (setf (aref *memt* i) 0))))
+  (setq *names-dirty* 1 *nent* 0 *nscopes* 0 *nlinks* 0 *nundo* 0 *nss* 0)
   (scope-push (scope-new +sc-namespace+ 0)))
 
 (defun ht-slot (scope sym)

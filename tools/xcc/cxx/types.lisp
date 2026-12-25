@@ -1,12 +1,13 @@
-;;;; types.lisp - the C++ checker's types, hash-consed, for x86-64 Itanium [N4950] 6.8
+;;;; types.lisp - the C++ checker's types, hash-consed, target-derived from xcc::*targets* [N4950] 6.8
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; A type is a number: an entry of the table times 4, plus the cv-qualifiers (1 const, 2 volatile), so
 ;;;; that two types are the same when their numbers are. An entry has a kind, a word A and a list of
 ;;;; types. The qualifiers of an array are its element's ([basic.type.qualifier]): an array entry has
-;;;; none of its own. Sizes are those of x86-64 System V (src/core/abi.lisp, sysv-x86-64).
+;;;; none of its own. All sizes, alignments and signedness are derived from *CXX-TG* (xcc::tg-*).
 
 (in-package :xcc.cxx)
+;; *cxx-tg* is defined in parse.lisp and set by cxx-preprocess.
 
 (defconstant +tk-error+ 1 "after a reason")
 (defconstant +tk-void+ 2)
@@ -39,8 +40,11 @@
 (defconstant +a-ulong+ 13)
 (defconstant +a-llong+ 14)
 (defconstant +a-ullong+ 15)
-(defconstant +a-float+ 16)
-(defconstant +a-double+ 17)
+(defconstant +a-int128+ 16)
+(defconstant +a-uint128+ 17)
+(defconstant +a-float+ 18)
+(defconstant +a-double+ 19)
+(defconstant +a-ldouble+ 20)
 
 (defconstant +fn-variadic+ 1)
 (defconstant +fn-noexcept+ 2)
@@ -52,16 +56,18 @@
 (defconstant +dep-bound+ #xFFFFFFFE "a value-dependent array bound in a template body")
 
 (defconstant +const+ 1)
+(defconstant +volatile+ 2)
 
 (defconstant +ty-cap+ 262144)
 (defconstant +ty-hash+ 524288)
-(defarray *ty-kind* +ty-cap+)
+(defarray8 *ty-kind* +ty-cap+)
 (defarray *ty-a* +ty-cap+)
 (defarray *ty-first* +ty-cap+)
 (defarray *ty-n* +ty-cap+)
 (defarray *ty-hash* +ty-hash+)
 (defvar *nty* 0)
-(declaim (type (unsigned-byte 32) *nty*))
+(defvar *types-dirty* 0)
+(declaim (type (unsigned-byte 32) *nty* *types-dirty*))
 
 (defun tkind (ty) (declare (type (unsigned-byte 32) ty)) (aref *ty-kind* (ash ty -2)))
 (defun ta (ty) (declare (type (unsigned-byte 32) ty)) (aref *ty-a* (ash ty -2)))
@@ -123,8 +129,9 @@
 (defconstant +t-dep+ 16)
 
 (defun types-reset ()
-  (dotimes (i +ty-hash+) (setf (aref *ty-hash* i) 0))
-  (setq *nty* 0)
+  (when (/= *types-dirty* 0)
+    (dotimes (i +ty-hash+) (setf (aref *ty-hash* i) 0)))
+  (setq *types-dirty* 1 *nty* 0)
   (mk0 +tk-error+ 0)
   (mk0 +tk-void+ 0)
   (mk0 +tk-nullptr+ 0)
@@ -197,16 +204,29 @@
 (defun void-p (ty) (declare (type (unsigned-byte 32) ty)) (= (tkind ty) +tk-void+))
 
 (defun a-size (a)
+  "size in bytes of arithmetic type A, derived from *CXX-TG*"
   (declare (type (unsigned-byte 32) a))
   (cond ((<= a +a-char8+) 1)
-        ((or (= a +a-char16+) (= a +a-short+) (= a +a-ushort+)) 2)
-        ((or (= a +a-char32+) (= a +a-wchar+) (= a +a-int+) (= a +a-uint+) (= a +a-float+)) 4)
+        ((= a +a-char16+) 2)
+        ((or (= a +a-short+) (= a +a-ushort+)) (xcc::tg-size-short *cxx-tg*))
+        ((= a +a-char32+) 4)
+        ((= a +a-wchar+) (xcc::tg-size-wchar *cxx-tg*))
+        ((or (= a +a-int+) (= a +a-uint+)) (xcc::tg-size-int *cxx-tg*))
+        ((or (= a +a-long+) (= a +a-ulong+)) (xcc::tg-size-long *cxx-tg*))
+        ((or (= a +a-llong+) (= a +a-ullong+)) (xcc::tg-size-llong *cxx-tg*))
+        ((or (= a +a-int128+) (= a +a-uint128+)) 16)
+        ((= a +a-float+) 4)
+        ((= a +a-double+) 8)
+        ((= a +a-ldouble+) (xcc::tg-size-ldouble *cxx-tg*))
         (t 8)))
 
 (defun a-signed (a)
+  "whether arithmetic type A is signed, derived from *CXX-TG*"
   (declare (type (unsigned-byte 32) a))
-  (or (= a +a-char+) (= a +a-schar+) (= a +a-wchar+) (= a +a-short+) (= a +a-int+) (= a +a-long+)
-      (= a +a-llong+)))
+  (cond ((= a +a-char+) (/= (xcc::tg-char-signed *cxx-tg*) 0))
+        ((= a +a-wchar+) (not (xcc::tg-wchar-unsigned-p *cxx-tg*)))
+        (t (or (= a +a-schar+) (= a +a-short+) (= a +a-int+) (= a +a-long+)
+               (= a +a-llong+) (= a +a-int128+)))))
 
 (defun a-rank (a)
   (declare (type (unsigned-byte 32) a))
@@ -215,15 +235,17 @@
         ((or (= a +a-char16+) (= a +a-short+) (= a +a-ushort+)) 2)
         ((or (= a +a-char32+) (= a +a-wchar+) (= a +a-int+) (= a +a-uint+)) 3)
         ((or (= a +a-long+) (= a +a-ulong+)) 4)
-        (t 5)))
+        ((or (= a +a-llong+) (= a +a-ullong+)) 5)
+        (t 6)))
 
-(defun a-bits (a) (declare (type (unsigned-byte 32) a)) (if (= a +a-bool+) 1 (* 8 (a-size a))))
+(defun a-bits (a) (declare (type (unsigned-byte 32) a)) (if (= a +a-bool+) 1 (* (xcc::tg-char-bits *cxx-tg*) (a-size a))))
 
 (defun a-promoted (a)
   "the integral promotion of the integral type A ([conv.prom])"
   (declare (type (unsigned-byte 32) a))
   (cond ((>= a +a-int+) a)
         ((= a +a-char32+) +a-uint+)
+        ((and (= a +a-wchar+) (xcc::tg-wchar-unsigned-p *cxx-tg*) (>= (a-size a) (a-size +a-int+))) +a-uint+)
         (t +a-int+)))
 
 (defun a-unsigned-of (a)
@@ -231,12 +253,14 @@
   (cond ((= a +a-int+) +a-uint+)
         ((= a +a-long+) +a-ulong+)
         ((= a +a-llong+) +a-ullong+)
+        ((= a +a-int128+) +a-uint128+)
         (t a)))
 
 (defun a-common (x y)
   "the usual arithmetic conversions of the arithmetic types X and Y ([expr.arith.conv])"
   (declare (type (unsigned-byte 32) x y))
-  (cond ((or (= x +a-double+) (= y +a-double+)) +a-double+)
+  (cond ((or (= x +a-ldouble+) (= y +a-ldouble+)) +a-ldouble+)
+        ((or (= x +a-double+) (= y +a-double+)) +a-double+)
         ((or (= x +a-float+) (= y +a-float+)) +a-float+)
         (t (let ((a (a-promoted x)) (b (a-promoted y)))
              (declare (type (unsigned-byte 32) a b))
@@ -260,5 +284,6 @@
     (9 (host-write-string "unsigned short")) (10 (host-write-string "int"))
     (11 (host-write-string "unsigned")) (12 (host-write-string "long"))
     (13 (host-write-string "unsigned long")) (14 (host-write-string "long long"))
-    (15 (host-write-string "unsigned long long")) (16 (host-write-string "float"))
-    (t (host-write-string "double"))))
+    (15 (host-write-string "unsigned long long")) (16 (host-write-string "__int128"))
+    (17 (host-write-string "unsigned __int128")) (18 (host-write-string "float"))
+    (19 (host-write-string "double")) (t (host-write-string "long double"))))

@@ -25,9 +25,7 @@
 (defconstant +cc-vectorcall+ 4)
 (defconstant +cc-default+ 255)
 
-;; types.lisp reserves bit 1 of cv for volatile and bit 5 of fn-flags for volatile member functions
-(defconstant +volatile+ 2)
-(defconstant +fn-volatile+ 32)
+;; +volatile+ and +fn-volatile+ are defined in types.lisp.
 
 ;;; ---- declarative ABI tables ---------------------------------------------------------------------
 
@@ -51,7 +49,10 @@
       (+a-llong+ "x" "_J" "j")
       (+a-ullong+ "y" "_K" "uj")
       (+a-float+ "f" "M" "f")
-      (+a-double+ "d" "N" "d")))
+      (+a-int128+ "n" "_L" "j")
+      (+a-uint128+ "o" "_M" "uj")
+      (+a-double+ "d" "N" "d")
+      (+a-ldouble+ "e" "O" "g")))
 
   ;; (op-const itanium-unary itanium-binary msvc borland)
   (defparameter *mangle-ops*
@@ -980,3 +981,355 @@
     (mg-selftest-emit "msvc64  vol-var" v-vol +mangle-msvc+ 1 +cc-default+)
     (mg-selftest-emit "borland vol-var" v-vol +mangle-borland+ 0 +cc-default+))
   0)
+
+;;; ---- Itanium xcc-symbol-interning mangler (used by toir.lisp) ---------------------------------
+
+;;; ---- mangler scratch & substitution table -------------------------------------------------------
+
+(defconstant +mng-sub-cap+ 256)
+(defarray *mng-sub-kind* +mng-sub-cap+)  ; 1 type, 2 entity/scope prefix
+(defarray *mng-sub-key* +mng-sub-cap+)
+(defvar *mng-nsub* 0)
+(declaim (type (unsigned-byte 32) *mng-nsub*))
+
+(defun mng-byte (b) (declare (type (unsigned-byte 32) b)) (xcc::scr-byte b))
+
+(defmacro mng-lit (text)
+  `(progn ,@(loop for c across text collect `(xcc::scr-byte ,(char-code c)))))
+
+(defun mng-udec (v)
+  "emit unsigned decimal V into xcc scratch"
+  (declare (type (unsigned-byte 64) v))
+  (if (= v 0)
+      (mng-byte 48)
+      (let ((at (xcc::tx xcc::nscr)) (x v))
+        (declare (type (unsigned-byte 32) at) (type (unsigned-byte 64) x))
+        (loop while (> x 0)
+              do (mng-byte (+ 48 (wrap 32 (mod x 10))))
+                 (setq x (floor x 10)))
+        ;; reverse emitted digits in place
+        (let ((hi (- (xcc::tx xcc::nscr) 1)) (lo at))
+          (declare (type (unsigned-byte 32) hi lo))
+          (loop while (< lo hi)
+                do (let ((a (xcc::tx xcc::scr lo)) (b (xcc::tx xcc::scr hi)))
+                     (declare (type (unsigned-byte 32) a b))
+                     (setf (xcc::tx xcc::scr lo) b (xcc::tx xcc::scr hi) a)
+                     (setq lo (+ lo 1) hi (- hi 1))))))))
+
+(defun mng-base36 (idx)
+  "emit Itanium substitution sequence ID (0 -> \"\", 1 -> \"0\", 11 -> \"A\", ...) followed by '_'"
+  (declare (type (unsigned-byte 32) idx))
+  (when (> idx 0)
+    (let ((n (- idx 1)) (at (xcc::tx xcc::nscr)))
+      (declare (type (unsigned-byte 32) n at))
+      (if (= n 0)
+          (mng-byte 48)
+          (progn
+            (loop while (> n 0)
+                  do (let ((d (mod n 36)))
+                       (declare (type (unsigned-byte 32) d))
+                       (mng-byte (if (< d 10) (+ 48 d) (+ 55 d)))
+                       (setq n (floor n 36))))
+            (let ((hi (- (xcc::tx xcc::nscr) 1)) (lo at))
+              (declare (type (unsigned-byte 32) hi lo))
+              (loop while (< lo hi)
+                    do (let ((a (xcc::tx xcc::scr lo)) (b (xcc::tx xcc::scr hi)))
+                         (declare (type (unsigned-byte 32) a b))
+                         (setf (xcc::tx xcc::scr lo) b (xcc::tx xcc::scr hi) a)
+                         (setq lo (+ lo 1) hi (- hi 1)))))))))
+  (mng-byte 95))
+
+(defun mng-sub-find (kind key)
+  "return 1 + index if (KIND, KEY) is already in the substitution table, else 0"
+  (declare (type (unsigned-byte 32) kind key))
+  (dotimes (i *mng-nsub*)
+    (when (and (= (aref *mng-sub-kind* i) kind) (= (aref *mng-sub-key* i) key))
+      (return-from mng-sub-find (+ i 1))))
+  0)
+
+(defun mng-sub-add (kind key)
+  (declare (type (unsigned-byte 32) kind key))
+  (when (< *mng-nsub* +mng-sub-cap+)
+    (setf (aref *mng-sub-kind* *mng-nsub*) kind (aref *mng-sub-key* *mng-nsub*) key)
+    (setq *mng-nsub* (+ *mng-nsub* 1))))
+
+(defun mng-sub-emit (found)
+  "emit S<seq-id>_ for 1-based FOUND index"
+  (declare (type (unsigned-byte 32) found))
+  (mng-byte 83) ; 'S'
+  (mng-base36 (- found 1)))
+
+(defun mng-source-name (sym)
+  "emit <len><bytes> for xcc interned symbol SYM"
+  (declare (type (unsigned-byte 32) sym))
+  (let ((len (xcc::tx xcc::nm-len sym)))
+    (declare (type (unsigned-byte 32) len))
+    (mng-udec len)
+    (dotimes (i len) (mng-byte (xcc::name-byte sym i)))))
+
+(defun mng-sym-is-std (sym)
+  (declare (type (unsigned-byte 32) sym))
+  (and (= (xcc::tx xcc::nm-len sym) 3)
+       (= (xcc::name-byte sym 0) 115) ; s
+       (= (xcc::name-byte sym 1) 116) ; t
+       (= (xcc::name-byte sym 2) 100))) ; d
+
+;;; ---- operator & builtin tables ------------------------------------------------------------------
+
+(defmacro def-mangle-builtins (fn-name &rest pairs)
+  `(defun ,fn-name (a)
+     (declare (type (unsigned-byte 32) a))
+     (case a
+       ,@(loop for (const code) in pairs
+               collect `((,(symbol-value const)) (mng-lit ,code)))
+       (t (mng-lit "i")))))
+
+(def-mangle-builtins mng-arith
+  (+a-bool+ "b") (+a-char+ "c") (+a-schar+ "a") (+a-uchar+ "h")
+  (+a-char8+ "Du") (+a-char16+ "Ds") (+a-char32+ "Di") (+a-wchar+ "w")
+  (+a-short+ "s") (+a-ushort+ "t") (+a-int+ "i") (+a-uint+ "j")
+  (+a-long+ "l") (+a-ulong+ "m") (+a-llong+ "x") (+a-ullong+ "y")
+  (+a-int128+ "n") (+a-uint128+ "o")
+  (+a-float+ "f") (+a-double+ "d") (+a-ldouble+ "e"))
+
+(defmacro def-mangle-ops (fn-name &rest pairs)
+  `(defun ,fn-name (op unary)
+     (declare (type (unsigned-byte 32) op unary))
+     (cond
+       ,@(loop for (tok ucode bcode) in pairs
+               collect `((= op ,(symbol-value tok))
+                         ,(if (string= ucode bcode)
+                              `(mng-lit ,bcode)
+                              `(if (/= unary 0) (mng-lit ,ucode) (mng-lit ,bcode)))))
+       (t (mng-lit "cl")))))
+
+(def-mangle-ops mng-op-code
+  (+k-plus+ "ps" "pl") (+k-minus+ "ng" "mi") (+k-star+ "de" "ml") (+k-amp+ "ad" "an")
+  (+k-slash+ "dv" "dv") (+k-percent+ "rm" "rm") (+k-pipe+ "or" "or") (+k-caret+ "eo" "eo")
+  (+k-tilde+ "co" "co") (+k-bang+ "nt" "nt") (+k-eq+ "aS" "aS")
+  (+k-andeq+ "aN" "aN") (+k-oreq+ "oR" "oR") (+k-xoreq+ "eO" "eO")
+  (+k-shl+ "ls" "ls") (+k-shr+ "rs" "rs") (+k-eqeq+ "eq" "eq") (+k-ne+ "ne" "ne")
+  (+k-lt+ "lt" "lt") (+k-gt+ "gt" "gt") (+k-le+ "le" "le") (+k-ge+ "ge" "ge")
+  (+k-spaceship+ "ss" "ss") (+k-ampamp+ "aa" "aa") (+k-pipepipe+ "oo" "oo")
+  (+k-inc+ "pp" "pp") (+k-dec+ "mm" "mm") (+k-comma+ "cm" "cm")
+  (+k-arrowstar+ "pm" "pm") (+k-arrow+ "pt" "pt")
+  (+k-new+ "nw" "nw") (+k-delete+ "dl" "dl"))
+
+;;; ---- scope / nested-name mangling ---------------------------------------------------------------
+
+(defarray *mng-chain* 64)
+
+(defun mng-collect-scopes (scope)
+  "collect enclosing namespace/class scopes of SCOPE (outermost first) into *MNG-CHAIN* -> count"
+  (declare (type (unsigned-byte 32) scope))
+  (let ((n 0) (s scope))
+    (declare (type (unsigned-byte 32) n s))
+    (loop while (and (/= s 0) (/= s +global2+) (< n 64))
+          do (when (or (= (sk s) +s-namespace+) (= (sk s) +s-class+))
+               (setf (aref *mng-chain* n) s)
+               (setq n (+ n 1)))
+             (setq s (sparent s)))
+    ;; reverse to outermost-first
+    (let ((lo 0) (hi (if (> n 0) (- n 1) 0)))
+      (declare (type (unsigned-byte 32) lo hi))
+      (loop while (< lo hi)
+            do (let ((a (aref *mng-chain* lo)) (b (aref *mng-chain* hi)))
+                 (declare (type (unsigned-byte 32) a b))
+                 (setf (aref *mng-chain* lo) b (aref *mng-chain* hi) a)
+                 (setq lo (+ lo 1) hi (- hi 1)))))
+    n))
+
+(defun mng-unqual-entity (e ctor-kind)
+  "emit <unqualified-name> for entity E (CTOR-KIND: 0 normal, 1 C1, 2 C2, 3 D1, 4 D2, 5 D0)"
+  (declare (type (unsigned-byte 32) e ctor-kind))
+  (let ((sym (esym e)))
+    (declare (type (unsigned-byte 32) sym))
+    (cond
+      ((= ctor-kind 1) (mng-lit "C1"))
+      ((= ctor-kind 2) (mng-lit "C2"))
+      ((= ctor-kind 3) (mng-lit "D1"))
+      ((= ctor-kind 4) (mng-lit "D2"))
+      ((= ctor-kind 5) (mng-lit "D0"))
+      ((= sym +sym-ctor+) (mng-lit "C1"))
+      ((>= sym +sym-op+)
+       (let ((op (- sym +sym-op+)))
+         (declare (type (unsigned-byte 32) op))
+         (cond ((= op +op-call+) (mng-lit "cl"))
+               ((= op +op-index+) (mng-lit "ix"))
+               (t (let ((unary (if (and (= (ek e) +e-func+) (<= (fn-nparams (etype e)) (if (eflag e +ef-member+) 0 1))) 1 0)))
+                    (declare (type (unsigned-byte 32) unary))
+                    (mng-op-code op unary))))))
+      ((= sym 0) (mng-lit "Ut_"))
+      (t (mng-source-name sym)))))
+
+(defun mng-entity-name (e ctor-kind cv-qual ref-qual)
+  "emit <name> for entity E with optional member CV-QUAL (1 const, 2 volatile) and REF-QUAL (1 &, 2 &&)"
+  (declare (type (unsigned-byte 32) e ctor-kind cv-qual ref-qual))
+  (let* ((sc (aref *en-scope* e)) (n (mng-collect-scopes sc)))
+    (declare (type (unsigned-byte 32) sc n))
+    (cond
+      ((and (= n 0) (= cv-qual 0) (= ref-qual 0))
+       (mng-unqual-entity e ctor-kind))
+      ((and (= n 1) (= cv-qual 0) (= ref-qual 0)
+            (= (sk (aref *mng-chain* 0)) +s-namespace+)
+            (/= (aref *s2-entity* (aref *mng-chain* 0)) 0)
+            (mng-sym-is-std (esym (aref *s2-entity* (aref *mng-chain* 0)))))
+       (mng-lit "St")
+       (mng-unqual-entity e ctor-kind))
+      (t
+       (mng-byte 78) ; 'N'
+       (when (/= (logand cv-qual 2) 0) (mng-byte 86)) ; 'V'
+       (when (/= (logand cv-qual 1) 0) (mng-byte 75)) ; 'K'
+       (cond ((= ref-qual 1) (mng-byte 82))           ; 'R'
+             ((= ref-qual 2) (mng-byte 79)))          ; 'O'
+       (let ((start 0))
+         (declare (type (unsigned-byte 32) start))
+         ;; check std:: prefix abbreviation
+         (when (and (> n 0) (= (sk (aref *mng-chain* 0)) +s-namespace+)
+                    (/= (aref *s2-entity* (aref *mng-chain* 0)) 0)
+                    (mng-sym-is-std (esym (aref *s2-entity* (aref *mng-chain* 0)))))
+           (mng-lit "St")
+           (setq start 1))
+         (loop for i from start below n
+               do (let* ((s (aref *mng-chain* i)) (se (aref *s2-entity* s)) (f (mng-sub-find 2 s)))
+                    (declare (type (unsigned-byte 32) s se f))
+                    (if (/= f 0)
+                        (mng-sub-emit f)
+                        (progn
+                          (if (/= se 0) (mng-unqual-entity se 0) (mng-lit "12_GLOBAL__N_1"))
+                          (mng-sub-add 2 s))))))
+       (mng-unqual-entity e ctor-kind)
+       (mng-byte 69))))) ; 'E'
+
+;;; ---- type mangling ------------------------------------------------------------------------------
+
+(defun mng-type (ty depth)
+  "emit Itanium <type> encoding for TY"
+  (declare (type (unsigned-byte 32) ty depth))
+  (when (> depth 64) (mng-byte 118) (return-from mng-type 0))
+  (let ((q (cv ty)) (u (unqual ty)) (k (tkind ty)))
+    (declare (type (unsigned-byte 32) q u k))
+    (cond
+      ((/= q 0)
+       (let ((f (mng-sub-find 1 ty)))
+         (declare (type (unsigned-byte 32) f))
+         (if (/= f 0)
+             (mng-sub-emit f)
+             (progn
+               (when (/= (logand q 2) 0) (mng-byte 86)) ; 'V'
+               (when (/= (logand q 1) 0) (mng-byte 75)) ; 'K'
+               (mng-type u (+ depth 1))
+               (mng-sub-add 1 ty)))))
+      ((= k +tk-void+) (mng-byte 118))       ; 'v'
+      ((= k +tk-nullptr+) (mng-lit "Dn"))
+      ((= k +tk-arith+) (mng-arith (ta ty)))
+      ((or (= k +tk-ptr+) (= k +tk-lref+) (= k +tk-rref+))
+       (let ((f (mng-sub-find 1 ty)))
+         (declare (type (unsigned-byte 32) f))
+         (if (/= f 0)
+             (mng-sub-emit f)
+             (progn
+               (cond ((= k +tk-ptr+) (mng-byte 80))   ; 'P'
+                     ((= k +tk-lref+) (mng-byte 82))  ; 'R'
+                     (t (mng-byte 79)))               ; 'O'
+               (mng-type (elem ty) (+ depth 1))
+               (mng-sub-add 1 ty)))))
+      ((= k +tk-array+)
+       (let ((f (mng-sub-find 1 ty)))
+         (declare (type (unsigned-byte 32) f))
+         (if (/= f 0)
+             (mng-sub-emit f)
+             (progn
+               (mng-byte 65) ; 'A'
+               (when (and (/= (ta ty) +no-bound+) (/= (ta ty) +dep-bound+))
+                 (mng-udec (ta ty)))
+               (mng-byte 95) ; '_'
+               (mng-type (elem ty) (+ depth 1))
+               (mng-sub-add 1 ty)))))
+      ((= k +tk-func+)
+       (let ((f (mng-sub-find 1 ty)))
+         (declare (type (unsigned-byte 32) f))
+         (if (/= f 0)
+             (mng-sub-emit f)
+             (progn
+               (mng-byte 70) ; 'F'
+               (mng-type (fn-ret ty) (+ depth 1))
+               (mng-bare-params ty (+ depth 1))
+               (mng-byte 69) ; 'E'
+               (mng-sub-add 1 ty)))))
+      ((or (= k +tk-class+) (= k +tk-enum+))
+       (let ((f (mng-sub-find 1 ty)))
+         (declare (type (unsigned-byte 32) f))
+         (if (/= f 0)
+             (mng-sub-emit f)
+             (progn
+               (mng-entity-name (ta ty) 0 0 0)
+               (mng-sub-add 1 ty)))))
+      (t (mng-byte 118))))
+  0)
+
+(defun mng-bare-params (fty depth)
+  "emit <bare-function-type> parameter encodings for function type FTY"
+  (declare (type (unsigned-byte 32) fty depth))
+  (let ((np (fn-nparams fty)))
+    (declare (type (unsigned-byte 32) np))
+    (if (and (= np 0) (not (fn-flag fty +fn-variadic+)))
+        (mng-byte 118) ; 'v'
+        (progn
+          (dotimes (i np) (mng-type (fn-param fty i) depth))
+          (when (fn-flag fty +fn-variadic+) (mng-byte 122))))) ; 'z'
+  0)
+
+;;; ---- top-level mangling entry points ------------------------------------------------------------
+
+(defun mng-function-sym (f &optional (ctor-kind 0))
+  "return the interned xcc symbol for C++ function entity F (unmangled for main or extern \"C\")"
+  (declare (type (unsigned-byte 32) f ctor-kind))
+  (when (or (eflag f +ef-cname+)
+            (and (= (aref *en-scope* f) +global2+) (= (esym f) (main-sym))))
+    (return-from mng-function-sym (esym f)))
+  (let ((s (xcc::tx xcc::nscr)) (ty (etype f)))
+    (declare (type (unsigned-byte 32) s ty))
+    (setq *mng-nsub* 0)
+    (mng-lit "_Z")
+    (let ((cvq (if (fn-flag ty +fn-const+) 1 0))
+          (rq (cond ((fn-flag ty +fn-lref+) 1) ((fn-flag ty +fn-rref+) 2) (t 0))))
+      (declare (type (unsigned-byte 32) cvq rq))
+      (mng-entity-name f ctor-kind cvq rq))
+    (mng-bare-params ty 0)
+    (let ((sym (xcc::sym-intern-scr s (- (xcc::tx xcc::nscr) s))))
+      (declare (type (unsigned-byte 32) sym))
+      (setf (xcc::tx xcc::nscr) s)
+      sym)))
+
+(defun mng-var-sym (v)
+  "return the interned xcc symbol for C++ variable entity V (unmangled at global scope or extern \"C\")"
+  (declare (type (unsigned-byte 32) v))
+  (when (or (eflag v +ef-cname+) (= (aref *en-scope* v) +global2+))
+    (return-from mng-var-sym (esym v)))
+  (let ((s (xcc::tx xcc::nscr)))
+    (declare (type (unsigned-byte 32) s))
+    (setq *mng-nsub* 0)
+    (mng-lit "_Z")
+    (mng-entity-name v 0 0 0)
+    (let ((sym (xcc::sym-intern-scr s (- (xcc::tx xcc::nscr) s))))
+      (declare (type (unsigned-byte 32) sym))
+      (setf (xcc::tx xcc::nscr) s)
+      sym)))
+
+(defun mng-special-sym (e tag)
+  "return interned symbol for Itanium special object: TAG 1=vtable(_ZTV), 2=typeinfo(_ZTI), 3=tname(_ZTS), 4=guard(_ZGV)"
+  (declare (type (unsigned-byte 32) e tag))
+  (let ((s (xcc::tx xcc::nscr)))
+    (declare (type (unsigned-byte 32) s))
+    (setq *mng-nsub* 0)
+    (case tag
+      (1 (mng-lit "_ZTV"))
+      (2 (mng-lit "_ZTI"))
+      (3 (mng-lit "_ZTS"))
+      (t (mng-lit "_ZGV")))
+    (mng-entity-name e 0 0 0)
+    (let ((sym (xcc::sym-intern-scr s (- (xcc::tx xcc::nscr) s))))
+      (declare (type (unsigned-byte 32) sym))
+      (setf (xcc::tx xcc::nscr) s)
+      sym)))

@@ -35,7 +35,7 @@
       (volatile "volatile" "__volatile" "__volatile__") (wchar "wchar_t") (while "while")
       ;; GNU
       (attribute "__attribute__" "__attribute") (extension "__extension__") (typeof "__typeof__" "__typeof" "typeof")
-      (restrict "__restrict" "__restrict__") (int128 "__int128") (complex "__complex__" "_Complex" "__complex")
+      (restrict "__restrict" "__restrict__" "_Nonnull" "_Nullable" "_Null_unspecified") (int128 "__int128") (complex "__complex__" "_Complex" "__complex")
       (real "__real__" "__real") (imag "__imag__" "__imag") (label "__label__")
       (va-arg "__builtin_va_arg") (offsetof "__builtin_offsetof") (bit-cast "__builtin_bit_cast")
       (convertvector "__builtin_convertvector")
@@ -73,7 +73,13 @@
       "__reference_converts_from_temporary" "__array_rank" "__array_extent"
       "__is_destructible" "__is_nothrow_destructible" "__is_trivially_destructible"
       "__builtin_is_implicit_lifetime" "__builtin_is_structural" "__builtin_is_virtual_base_of"
-      "__builtin_structured_binding_size" "__is_deducible" "__is_invocable" "__is_nothrow_invocable" "__builtin_type_order"))
+      "__builtin_structured_binding_size" "__is_deducible" "__is_invocable" "__is_nothrow_invocable"
+      "__builtin_type_order" "__is_within_lifetime" "__is_nothrow_destructible"
+      "__is_trivially_destructible" "__is_trivially_relocatable" "__is_replaceable"
+      "__builtin_is_replaceable" "__builtin_is_trivially_relocatable"
+      "__is_convertible_to" "__is_nothrow_convertible_to" "__is_trivially_convertible_to"
+      "__has_trivial_move_constructor" "__has_trivial_move_assign" "__has_nothrow_move_assign"
+      "__is_trivially_equality_comparable"))
   (defparameter *xforms*
     '("__underlying_type" "__remove_cv" "__remove_reference" "__remove_cvref" "__decay"
       "__add_lvalue_reference" "__add_rvalue_reference" "__add_pointer" "__remove_pointer" "__remove_extent"
@@ -130,18 +136,22 @@
   `(progn (declaim (type (simple-array (unsigned-byte 32) (,(eval size))) ,name))
           (defvar ,name (make-array ,size :element-type '(unsigned-byte 32) :initial-element 0))))
 
-(defarray *tk-kind* +tok-cap+)
+(defmacro defarray8 (name size)
+  `(progn (declaim (type (simple-array (unsigned-byte 8) (,(eval size))) ,name))
+          (defvar ,name (make-array ,size :element-type '(unsigned-byte 8) :initial-element 0))))
+
+(defarray8 *tk-kind* +tok-cap+)
 (defarray *tk-pp* +tok-cap+)          ; the preprocessor's token
-(defarray *tk-flags* +tok-cap+)
+(defarray8 *tk-flags* +tok-cap+)
 (defarray *tk-match* +tok-cap+)       ; of ( [ { ) ] }: the other one
 (defarray *open* 4096)
 (defvar *ntk* 0)
 (defvar *nopen* 0)
 (declaim (type (unsigned-byte 32) *ntk* *nopen*))
 
-;; by name: 0 not looked up yet, else the kind + 1
+;; by name: 0 not looked up yet, else the kind + 1 (permanent per interned symbol)
 (defconstant +word-cap+ xcc::+names-cap+)
-(defarray *word* +word-cap+)
+(defarray8 *word* +word-cap+)
 
 (defmacro name-is (s text)
   (let ((v (gensym "S")))
@@ -175,10 +185,10 @@
             (loop for s in *xforms* collect (list s (kname 'xform)))
             '((">>" +k-shr+) (">=" +k-ge+) (">>=" +k-shreq+)))))
 
-;; split away below, never a token's kind
-(defconstant +k-shr+ 1000)
-(defconstant +k-ge+ 1001)
-(defconstant +k-shreq+ 1002)
+;; split away below, never a token's kind (kept < 254 to fit in u8 *word* cache)
+(defconstant +k-shr+ 250)
+(defconstant +k-ge+ 251)
+(defconstant +k-shreq+ 252)
 
 (defwords word-lookup *word-table*)
 
@@ -238,7 +248,7 @@
   "the grammar's tokens of the unit that CF-PREPROCESS has just made, of NTOK tokens"
   (declare (type (unsigned-byte 32) ntok))
   (setq *ntk* 0 *nopen* 0)
-  (dotimes (i +word-cap+) (setf (aref *word* i) 0))
+  ;; *word* caches permanent interned xcc symbols -> token kind and never needs clearing
   ;; the built-ins' own declarations come first and are C's: they are left out. Later tokens of that
   ;; file are a built-in macro's expansion, and are the program's
   (let ((base (xcc::pp xcc::tbase)) (leading 1))

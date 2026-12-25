@@ -12,7 +12,7 @@
 (defmacro cxx-grammar (&rest texts)
   `(defgrammar cxx
      (:prefix g) (:k 1) (:start unit) (:peek cx-peek) (:next cx-next) (:fail cx-fail)
-     (:mark cx-mark) (:reset cx-reset)
+     (:mark cx-mark) (:reset cx-reset) (:commit cx-commit)
      (:tokens ,@(loop for c in *classes* collect `(,c ,(kname c))))
      (:literals ,@(loop for w in *words* collect `(,(second w) ,(kname (first w)))))
      (:text ,(apply #'concatenate 'string texts))))
@@ -83,7 +83,8 @@ simple-rest = ? at-semi ? ';' <n-simple>
 more-declarator = <d-open> attrs declarator [ ? at-asm-label ? asm-label ] attrs declarator-tail <d-close> ;
 declarator-tail = <declare> [ requires-clause ]! [ ? at-initializer ? initializer ] ;
 asm-label   = 'asm' <o-prev> '(' <skip-group> ')' <n-asm> ;
-binding     = <o> { ref-qual } '[' name { ',' name } ']' initializer <n-binding> ;
+binding     = <o> { ref-qual } '[' [ binding-item { ',' binding-item } ] ']' attrs initializer <n-binding> ;
+binding-item = [ '...' <o-prev> <n-pack> ] name ;
 ref-qual    = '&' | '&&' ;
 name        = IDENT <leaf> <declare-name> attrs ;
 
@@ -91,7 +92,8 @@ initializer = '=' <o-prev> init-value <n-init>
             | braced
             | ':' <o-prev> cond-expr [ '=' init-clause | braced ] <n-bitfield>
             | '(' <o-prev> <cx-free> expr-list <cx-pop> ')' <n-init> ;
-init-value  = ? at-defaulted ? ('default' <leaf> | 'delete' <leaf>) | init-clause ;
+init-value  = ? at-defaulted ? ('default' <leaf> | 'delete' <leaf> [ ? at-lparen ? delete-msg ]) | init-clause ;
+delete-msg  = '(' <o-prev> STRING <leaf> { STRING <leaf> } ')' <n-delete-msg> ;
 init-clause = braced | assign-expr ;
 braced      = '{' <o-prev> <cx-free> [ binit { ? comma-more ? ',' binit } [ ',' ] ] <cx-pop> '}' <n-braced> ;
 binit       = ? at-designator ? <o> designator [ '=' ] init-clause <n-designated>
@@ -103,7 +105,7 @@ expr-item   = init-clause [ '...' <o1> <n-expand> ] ;
 function-body = ? defer-here ? <o> ('{' | ':' | 'try') <defer-body> <defer-close>
               | fn-body-now ;
 fn-body-now = <o> <body-enter> fn-body-form <body-leave> <n-body> ;
-fn-body-form = '=' ('default' <leaf> | 'delete' <leaf>) ';'
+fn-body-form = '=' ('default' <leaf> | 'delete' <leaf> [ ? at-lparen ? delete-msg ]) ';'
              | [ ctor-init ] compound
              | 'try' <o-prev> [ ctor-init ] compound handler { ? at-catch ? handler } <n-try> ;
 ctor-init   = ':' <o-prev> mem-init { ',' mem-init } <n-ctor-init> ;
@@ -122,6 +124,7 @@ spec        = attr
             | cv <l-spec>
             | simple-type <l-spec> <f-seen>
             | ? at-decltype-spec ? 'decltype' <o-prev> '(' <cx-free> decltype-body <cx-pop> ')' <f-seen> <n-decltype>
+              [ ? at-pack-index ? <o1> '...' '[' <cx-free> expr <cx-pop> ']' <n-pack-index> ]
             | '__typeof__' <o-prev> '(' <cx-free> type-or-expr <cx-pop> ')' <f-seen> <n-typeof>
             | XFORM <o-prev> <f-seen> xform-args <n-xform>
             | 'typename' <o-prev> <f-typeonly> qual-id <named-type> <n-typename>
@@ -135,6 +138,7 @@ simple-type = 'void' | 'bool' | 'char' | 'char8_t' | 'char16_t' | 'char32_t' | '
             | 'long' | 'signed' | 'unsigned' | 'float' | 'double' | 'auto' | '__int128' | '__complex__'
             | BFLOAT ;
 named-spec  = <o> qual-id <named-type>
+              [ ? at-pack-index ? <o1> '...' '[' <cx-free> expr <cx-pop> ']' <n-pack-index> ]
               [ ? at-placeholder ? ('auto' <l-spec> | 'decltype' <l-spec> '(' 'auto' <l-spec> ')') ] <n-named> ;
 decltype-body = ? at-decltype-auto ? 'auto' <leaf> | expr ;
 type-or-expr = ? starts-type-here ? type-id ? at-rparen ? / expr ;
@@ -163,7 +167,9 @@ base-clause = ':' base { ',' base } ;
 base        = <o> attrs { base-mod } base-type [ '...' ] <n-base> ;
 base-mod    = 'virtual' <l-spec> | 'public' <l-spec> | 'private' <l-spec> | 'protected' <l-spec> ;
 base-type   = ? at-decltype-spec ? 'decltype' '(' <cx-free> expr <cx-pop> ')'
-            | ['typename'] <f-typeonly> qual-id <add-base> ;
+              [ ? at-pack-index ? <o1> '...' '[' <cx-free> expr <cx-pop> ']' <n-pack-index> ]
+            | ['typename'] <f-typeonly> qual-id
+              [ ? at-pack-index ? <o1> '...' '[' <cx-free> expr <cx-pop> ']' <n-pack-index> ] <add-base> ;
 member      = ? at-access ? <o> access ':' <n-access>
             | declaration ;
 access      = 'public' <leaf> | 'private' <leaf> | 'protected' <leaf> ;
@@ -180,8 +186,8 @@ enumerator  = <o> IDENT <leaf> <declare-enumerator> attrs [ '=' <cx-free> cond-e
 (* ---- declarators ([dcl.decl]) ------------------------------------------------------------------- *)
 declarator  = <o> { ? at-ptr-op ? ptr-op } noptr <n-declarator> ;
 ptr-op      = '*' <o-prev> <f-ptr> ptr-quals <n-ptr>
-            | '&' <o-prev> <f-ptr> attrs <n-lref>
-            | '&&' <o-prev> <f-ptr> attrs <n-rref>
+            | '&' <o-prev> <f-ptr> ptr-quals <n-lref>
+            | '&&' <o-prev> <f-ptr> ptr-quals <n-rref>
             | <o> <f-ptr> memptr-qual ptr-quals <n-memptr> ;
 ptr-quals   = { ? at-ptr-qual ? ptr-qual } ;
 ptr-qual    = attr | cv <l-spec> ;
@@ -195,7 +201,7 @@ noptr-name  = ? at-nested ? '(' <o-prev> <nest-enter> attrs declarator ')' <nest
 declarator-id = qual-id <d-name> attrs ;
 suffix      = '[' <o-prev> <cx-free> [ expr ] <cx-pop> ']' <array-suffix> attrs <n-array>
             | params ;
-params      = '(' <o-prev> <params-enter> param-clause ')' <params-leave> fn-quals <n-params> ;
+params      = '(' <o-prev> <params-enter> param-clause ')' <cx-pop> fn-quals <scope-pop> <n-params> ;
 param-clause = [ ? not-rparen ? param-items ] ;
 param-items = '...' <o-prev> <n-variadic> | param { ',' param-or-ellipsis } [ '...' <o-prev> <n-variadic> ] ;
 param-or-ellipsis = '...' <o-prev> <n-variadic> | param ;
@@ -249,7 +255,9 @@ init-statement = ? at-semi ? ';' <o-prev> <n-empty>
             | ? at-block-declaration ? <o> declaration <n-decl-stmt>
             | expr-statement ;
 condition   = ? at-cond-declaration ? (cond-decl / expr) | expr ;
-cond-decl   = <o> <ds-open> type-spec spec-seq <d-open> declarator <declare> cond-init <d-close> <ds-close>
+cond-decl   = <o> <ds-open> type-spec spec-seq
+              ( ? at-binding ? binding
+              | <d-open> declarator <declare> cond-init <d-close> ) <ds-close>
               <n-cond-decl> ;
 cond-init   = '=' <o-prev> init-clause <n-init> | braced ;
 for-head    = ? at-range-for ? range-decl ':' return-value ')' statement <cx-pop> <block-leave> <n-range-for>
@@ -258,7 +266,7 @@ for-head    = ? at-range-for ? range-decl ':' return-value ')' statement <cx-pop
             | init-statement [ ? not-semi ? condition ] ';' [ ? not-rparen ? expr ] ')' statement
               <cx-pop> <block-leave> <n-for> ;
 range-decl  = <o> <ds-open> type-spec spec-seq range-declarator <ds-close> <n-decl-stmt> ;
-range-declarator = ? at-binding ? <o> { ref-qual } '[' name { ',' name } ']' <n-binding>
+range-declarator = ? at-binding ? <o> { ref-qual } '[' [ binding-item { ',' binding-item } ] ']' attrs <n-binding>
             | <d-open> declarator <declare> <d-close> ;
 
 (* ---- expressions ([expr]) ----------------------------------------------------------------------- *)
@@ -306,6 +314,7 @@ delete-expr = <o> [ '::' ] 'delete' [ ? at-delete-array ? '[' <l-spec> ']' ] una
 
 postfix     = primary { ? at-postfix ? postfix-op } ;
 postfix-op  = <o1> '[' <cx-free> [ expr-list ] <cx-pop> ']' <n-index>
+            | <o1> '...' '[' <cx-free> expr <cx-pop> ']' <n-pack-index>
             | <o1> '(' <cx-free> [ expr-list ] <cx-pop> ')' <n-call>
             | <o1> member-op member-name <n-member>
             | <o1> ('++' | '--') <op> <n-postfix> ;
@@ -331,7 +340,7 @@ conv-args   = '(' <cx-free> [ expr-list ] <cx-pop> ')' | braced ;
 simple-conv = <o> conv-type conv-args <n-conv> ;
 conv-type   = simple-type <l-spec>
             | 'decltype' <o-prev> '(' <cx-free> decltype-body <cx-pop> ')' <n-decltype> ;
-named-cast  = <o> cast-word '<' <cx-targs> type-id <cx-pop> '>' '(' <cx-free> expr <cx-pop> ')' <n-cast-named> ;
+named-cast  = <o> cast-word '<' <cx-targs-typeonly> type-id <cx-pop> '>' '(' <cx-free> expr <cx-pop> ')' <n-cast-named> ;
 cast-word   = 'static_cast' <leaf> | 'dynamic_cast' <leaf> | 'reinterpret_cast' <leaf> | 'const_cast' <leaf> ;
 builtin     = <o> builtin-args <n-builtin> ;
 builtin-args = '__builtin_va_arg' <leaf> '(' <cx-free> assign-expr ',' type-id <cx-pop> ')'
@@ -387,7 +396,9 @@ requirement-body = ? at-type-requirement ? 'typename' <f-typeonly> qual-id ';'
 qual-id     = <o> <q-start> [ '::' <q-global> ] { ? at-nns ? nns-part '::' <q-enter> } unqual-id <n-qid> ;
 nns-part    = [ 'template' <q-template> ] nns-name ;
 nns-name    = IDENT <q-name> <leaf> [ ? at-targs ? targs ]
-            | 'decltype' <q-decltype> '(' <cx-free> expr <cx-pop> ')' ;
+              [ ? at-pack-index ? <o1> '...' '[' <cx-free> expr <cx-pop> ']' <q-decltype> <n-pack-index> ]
+            | 'decltype' <q-decltype> '(' <cx-free> expr <cx-pop> ')'
+              [ ? at-pack-index ? <o1> '...' '[' <cx-free> expr <cx-pop> ']' <n-pack-index> ] ;
 unqual-id   = [ 'template' <q-template> ] unqual-name ;
 unqual-name = IDENT <q-name> <leaf> [ ? at-targs ? targs ]
             | operator-id [ ? at-operator-targs ? targs ]
@@ -396,7 +407,7 @@ dtor-type   = IDENT <q-name> <leaf> [ ? at-targs ? targs ]
             | 'decltype' '(' <cx-free> expr <cx-pop> ')' ;
 operator-id = <o> 'operator' <q-operator> operator-name <n-operator-name> ;
 operator-name = ? at-overloadable ? overloadable
-            | <cx-free> <f-typeonly> conversion-type <cx-pop> <n-conversion> ;
+            | <o> <cx-free> <f-typeonly> conversion-type <cx-pop> <n-conversion> ;
 overloadable = 'new' [ ? at-delete-array ? '[' ']' ] | 'delete' [ ? at-delete-array ? '[' ']' ]
             | 'co_await' | '(' ')' | '[' ']' | '->' | '->*' | '~' | '!' | '+' | '-' | '*' | '/' | '%' | '^'
             | '&' | '|' | '=' | compound-op | '==' | '!=' | '<' | '<=' | '<=>' | '&&' | '||' | '<<' | '++'

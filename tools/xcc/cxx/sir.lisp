@@ -70,9 +70,9 @@
 (defconstant +xvalue+ 2)
 
 (defconstant +x-cap+ (let ((s (build-setting "xcc-cxx-x"))) (if s (parse-integer s) 131072)))
-(defarray *x-op* +x-cap+)
+(defarray8 *x-op* +x-cap+)
 (defarray *x-ty* +x-cap+)
-(defarray *x-cat* +x-cap+)
+(defarray8 *x-cat* +x-cap+)
 (defarray *x-a* +x-cap+)
 (defarray *x-b* +x-cap+)
 (defarray *x-first* +x-cap+)

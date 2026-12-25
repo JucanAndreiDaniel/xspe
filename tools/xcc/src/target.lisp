@@ -12,6 +12,13 @@
     (or (position name *targets* :key #'first :test #'string=) 0)))
 
 (defconstant +ntargets+ #.(length *targets*))
+(defconstant +host-target+
+  (let ((nm (build-setting "xcc-host-target-name")))
+    (if (and nm (> (length nm) 0))
+        (or (position nm *targets* :key #'first :test #'string=)
+            (error "xcc-host-target-name: unknown target ~S" nm))
+        (cap "host-target" 0)))
+  "the host's default target index in *TARGETS*, derived by tools/xcc/targets.cmake from src/isa/*/cpuhost.cmake")
 (defconstant +tg-x86-64+ #.(target-index-by-name "x86_64-sysv"))
 (defconstant +tg-x86-64-win64+ #.(target-index-by-name "x86_64-win64"))
 (defconstant +tg-x86-64-darwin+ #.(target-index-by-name "x86_64-darwin"))

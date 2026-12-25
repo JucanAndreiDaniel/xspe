@@ -7,22 +7,19 @@
 
 (in-package :xcc)
 
-(defun cx-unit (pn start len)
-  "check the C++ file PN, whose LEN bytes are at START of the texts -> 1, or 0 after saying why"
+(defvar *cx-obj* 0 "1 when compiling a standalone C++ translation unit (-c) to a native object")
+(declaim (type (unsigned-byte 32) *cx-obj*))
+
+(defun cx-preprocess-unit (pn start len)
+  "preprocess C++ unit PN (LEN bytes at START) with -D/-U/-I/-isystem/-include -> ntok, or 0 on error"
   (declare (type (unsigned-byte 32) pn start len))
-  (when (/= *cx-file* 0)
-    (say "xcc: " (:st pn) ": only one C++ file is taken in a link")
-    (return-from cx-unit 0))
-  (when (/= *rs-file* 0)
-    (say "xcc: " (:st pn) ": a link takes a Rust file or a C++ file, not both")
-    (return-from cx-unit 0))
-  (setq *cx-file* pn)
   (let ((s (tx nscr)) (ntok 0) (obj (pp object))
         (dstart (pp defs-start)) (dlen (pp defs-len))
         (istart (pp imac-start)) (ilen (pp imac-len))
-        (nstart (pp incl-start)) (nlen (pp incl-len)) (ok 0))
-    (declare (type (unsigned-byte 32) s ntok obj dstart dlen istart ilen nstart nlen ok))
+        (nstart (pp incl-start)) (nlen (pp incl-len)))
+    (declare (type (unsigned-byte 32) s ntok obj dstart dlen istart ilen nstart nlen))
     (setf (pp object) 0 (pp defs-len) 0 (pp imac-len) 0 (pp incl-len) 0)
+    ;; copy user -D/-U and -imacros/-include into pp before calling cxx-preprocess
     (when (> (bf nall) 0)
       (let ((at (tx ntext)))
         (declare (type (unsigned-byte 32) at))
@@ -51,6 +48,20 @@
           (pp defs-start) dstart (pp defs-len) dlen
           (pp imac-start) istart (pp imac-len) ilen
           (pp incl-start) nstart (pp incl-len) nlen)
+    ntok))
+
+(defun cx-unit (pn start len)
+  "check the C++ file PN, whose LEN bytes are at START of the texts -> 1, or 0 after saying why"
+  (declare (type (unsigned-byte 32) pn start len))
+  (when (/= *cx-file* 0)
+    (say "xcc: " (:st pn) ": only one C++ file is taken in a link")
+    (return-from cx-unit 0))
+  (when (/= *rs-file* 0)
+    (say "xcc: " (:st pn) ": a link takes a Rust file or a C++ file, not both")
+    (return-from cx-unit 0))
+  (setq *cx-file* pn)
+  (let ((ntok (cx-preprocess-unit pn start len)) (ok 0))
+    (declare (type (unsigned-byte 32) ntok ok))
     (cond ((/= (tx full) 0) (say-full))
           ((= ntok 0)
            (dotimes (k (pp nperr)) (msg-byte (pp perr k)))
@@ -93,12 +104,11 @@
                 (when (/= dk 0) (reach-mark-sym (lw def-sym dk)))))))))))
 
 (defun cx-link ()
-  "at a pass's start, after the C functions have their labels: main's label, which the C start calls -> 1,
+  "at a pass's start, after the C functions have their labels: main's label (or all TU functions in -c mode) -> 1,
    or 0 after saying why"
   (when (= *cx-file* 0) (return-from cx-link 1))
-  (when (/= (tg-size-ptr (lw tg)) 8)
-    (lerr-lit "not lowered: a C++ file on a target whose pointers are not 8 bytes")
-    (return-from cx-link 0))
+  (when (= *cx-obj* 1)
+    (return-from cx-link (xcc.cxx::cx-pass-begin-obj)))
   (let ((lab (xcc.cxx::cx-pass-begin)))
     (declare (type (unsigned-byte 32) lab))
     (when (= lab 0)
@@ -108,6 +118,12 @@
       (lerr-lit "main is defined by the C++ file and by a C file")
       (return-from cx-link 0)))
   1)
+
+(defun cx-export-syms ()
+  "export defined C++ functions and objects into the image symbol table (object mode)"
+  (when (and (/= *cx-file* 0) (= *cx-obj* 1))
+    (xcc.cxx::cx-export-syms))
+  0)
 
 (defun cx-lower ()
   "the C++ functions' words -> 1, or 0"

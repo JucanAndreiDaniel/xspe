@@ -83,13 +83,16 @@
     (setf (cxf +x-pscope+) (aref *def-pscope* d))
     (let ((ok (g-fn-body-now)))
       (declare (type (unsigned-byte 32) ok))
-      (if (and (= ok 1) (> *sp* sp) (< *nlst* +node-cap+))
-          (let ((body (top-node)) (f *nlst*))
-            (declare (type (unsigned-byte 32) body f))
-            (setf (aref *lst* f) body (aref *nd-first* node) f (aref *nd-n* node) 1
-                  (aref *nd-t1* node) (aref *nd-t1* body))
-            (setq *nlst* (+ f 1)))
-          (setq *dfail* 1)))
+      (cond ((and (= ok 1) (> *sp* sp) (< *nlst* +node-cap+))
+             (let ((body (top-node)) (f *nlst*))
+               (declare (type (unsigned-byte 32) body f))
+               (setf (aref *lst* f) body (aref *nd-first* node) f (aref *nd-n* node) 1
+                     (aref *nd-t1* node) (aref *nd-t1* body))
+               (setq *nlst* (+ f 1))))
+            ((>= *nlst* +node-cap+)
+             (refuse +why-tree-full+)
+             (setq *dfail* 1))
+            (t (setq *dfail* 1))))
     ;; a body that fails leaves what it opened: the parse outside goes on in its own context
     (setq *ncx* ncx *nop* nop)
     (setq *sp* sp *nmk* nmk *pos* pos *nss* nss *ncls* ncls *defbase* base *npool* save)
@@ -125,7 +128,8 @@
 (defconstant +cxx-syntax+ 2 "no rule takes token *FAIL-POS*: the expected set *FAIL-ID*")
 
 (defvar *root* 0 "the unit's node after CXX-PARSE gave +CXX-OK+")
-(declaim (type (unsigned-byte 32) *root*))
+(defvar *cxx-tg* xcc::+host-target+ "active target index in xcc::*targets*, set by cxx-preprocess")
+(declaim (type (unsigned-byte 32) *root* *cxx-tg*))
 
 (defun parse-reset ()
   (setq *pos* 0 *nnodes* 1 *nlst* 0 *sp* 0 *nmk* 0 *ncx* 0 *nop* 0 *ndef* 0 *npool* 0 *ncls* 0 *nck* 0
@@ -160,8 +164,9 @@
    xcc's text pool, for target TG: xcc's preprocessor in C++ -> the count of its tokens, 0 with a message
    in (XCC::PP XCC::PERR)"
   (declare (type (unsigned-byte 32) nstart nlen tstart tlen tg))
+  (setq *cxx-tg* tg)
   (setf (xcc::pp xcc::cxx) 1)
-  ;; -D before the unit: C++23's __cplusplus, and no C version
+  ;; -D before the unit: C++26's __cplusplus and feature-test macros, and no C version
   (let ((at (xcc::tx xcc::ntext)))
     (declare (type (unsigned-byte 32) at))
     (when (> (+ at 54 (xcc::pp xcc::defs-len)) xcc::+text-cap+)
@@ -174,7 +179,13 @@
                                    collect `(progn (setf (xcc::tx xcc::text (+ at n)) ,(char-code c))
                                                    (setq n (+ n 1)))))))
         (put "#undef __STDC_VERSION__
-#define __cplusplus 202302L
+#define __cplusplus 202400L
+#define __cpp_pack_indexing 202311L
+#define __cpp_deleted_function 202403L
+#define __cpp_placeholder_variables 202306L
+#define __cpp_static_assert 202306L
+#define __cpp_structured_bindings 202411L
+#define __cpp_variadic_friend 202403L
 "))
       ;; then the definitions of the command line, which the C units keep
       (dotimes (i (xcc::pp xcc::defs-len))
@@ -198,10 +209,8 @@
           (- (xcc::tx xcc::nscr) at)))))
 
 (defun host-target ()
-  (let ((s (xcc::tx xcc::nscr)))
-    (declare (type (unsigned-byte 32) s))
-    (xcc::scr-lit "x86_64-sysv")
-    (prog1 (xcc::target-find-scr s (- (xcc::tx xcc::nscr) s)) (setf (xcc::tx xcc::nscr) s))))
+  "the host's default target index, derived from tools/xcc/targets.cmake (no ISA hardcoded)"
+  xcc::+host-target+)
 
 ;;; ---- the report ----------------------------------------------------------------------------------
 

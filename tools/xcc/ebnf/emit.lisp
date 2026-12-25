@@ -9,6 +9,7 @@
 ;;;;                                  one), (F) past this token, (F ID) a mismatch, ID a set of expected
 ;;;;                                  kinds (P-EXPECTED-COUNT, P-EXPECTED-AT)
 ;;;;   (:mark F) (:reset F)           with / or @memo: (F) the parser's state as a u32, (F STATE) back to it
+;;;;   (:commit F)                    optional with /: (F STATE) release STATE when an ordered choice settles
 ;;;;   (:result F) (:replay F)        with @memo: (F) what the rule made, as a u32, (F VALUE) make it again
 ;;;;   (:memo-size N)                 with @memo: the slots of the memo, a power of two (default 4096)
 ;;;;   (:tokens (NAME CONSTANT)...)   the token classes: the name in the text, its kind's constant
@@ -196,12 +197,17 @@
 
 (defun emit-try (e rule alts context)
   "an ordered choice: each alternative from the same state, until one matches"
-  (let ((m (gensym "M")))
+  (let ((m (gensym "M"))
+        (commit (option (e-options e) :commit)))
     `(let ((,m (,(hook e :mark))))
        (declare (type (unsigned-byte 32) ,m))
        (cond ,@(loop for a in alts
-                     collect `((cond (,(emit-node e rule a context) t) (t (,(hook e :reset) ,m) nil)) t))
-             (t nil)))))
+                     collect `((cond (,(emit-node e rule a context)
+                                      ,@(when commit `((,commit ,m)))
+                                      t)
+                                     (t (,(hook e :reset) ,m) nil))
+                               t))
+             (t ,@(when commit `((,commit ,m))) nil)))))
 
 (defun emit-left (e name node sizes locals)
   "a rule with { @left }: one function climbs the levels. P-NAME-AT takes the operators of the levels MIN
