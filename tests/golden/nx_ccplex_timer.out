@@ -30,5 +30,14 @@ nx ccplex: core 0 starts at EL3 at 007C010000
 ok core 0 armed CNTP and entered WFI before sysctr write
 ok sysctr write invalidates timer cache and delivers PPI 30
 ok a64-reset invalidates timer-line cache
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok core 0 armed CNTP and entered WFI before direct time set
+ok soc-counter follows *soc-us* set directly
+ok soc-counter-gen changes when *soc-us* is set directly
+ok direct *soc-us* set delivers CNTP PPI 30 to core 0
+ok counter is zero after reset
+ok reset leaves *soc-us* synced
+ok disabled counter returns *ctr-base* after direct time set
 nx_ccplex_timer: all passed
 [exit 0]

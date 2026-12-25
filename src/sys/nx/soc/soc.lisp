@@ -143,7 +143,7 @@
                *soc-pmc-reset-req* *soc-pmc-reset-src*)
          (type u32 *rtc-sec-off* *rtc-shadow-sec* *rtc-sec-alarm0* *rtc-alarm1* *rtc-ms-alarm0*
                *rtc-armed* *rtc-intr-mask* *rtc-intr-status* *soc-rtc-line*)
-         (type u64 *ctr-base* *ctr-us* *ctr-ticks-soc* *ctr-ticks-us* *soc-ctr-gen*)
+         (type u64 *ctr-base* *ctr-us* *ctr-soc-us* *ctr-ticks-soc* *ctr-ticks-us* *soc-ctr-gen*)
          (type u64 *soc-us* *soc-next-frame* *dram-size*) (type u32 *soc-unmapped*))
 (defparameter *mc* (make-tegra-mc))
 (defparameter *apbdma* (make-tegra-apbdma))
@@ -236,6 +236,7 @@
 (defparameter *soc-rtc-line* 0)
 (defparameter *ctr-base* 0)             ; SysCtr0's count at *CTR-US*
 (defparameter *ctr-us* 0)
+(defparameter *ctr-soc-us* 0)           ; the *SOC-US* that *CTR-TICKS-SOC* was taken at
 (defparameter *ctr-ticks-soc* 0)        ; CTR-TICKS of *SOC-US*, kept as time advances
 (defparameter *ctr-ticks-us* 0)         ; CTR-TICKS of *CTR-US*
 (defparameter *soc-ctr-gen* 0)          ; changes whenever soc-counter may change
@@ -357,7 +358,7 @@
         *soc-pmc-reset-req* 0 *soc-pmc-reset-src* 0
         *rtc-sec-off* 0 *rtc-shadow-sec* 0 *rtc-sec-alarm0* 0 *rtc-alarm1* 0 *rtc-ms-alarm0* 0
         *rtc-armed* 0 *rtc-intr-mask* 0 *rtc-intr-status* 0 *soc-rtc-line* 0
-        *ctr-base* 0 *ctr-us* 0 *ctr-ticks-soc* 0 *ctr-ticks-us* 0 *soc-lines* 0)
+        *ctr-base* 0 *ctr-us* 0 *ctr-soc-us* 0 *ctr-ticks-soc* 0 *ctr-ticks-us* 0 *soc-lines* 0)
   (tsdmmc-reset *sdmmc1*) (tsdmmc-reset *sdmmc2*) (tsdmmc-reset *sdmmc3*) (tsdmmc-reset *sdmmc4*)
   (sdhci-attach *sdmmc1*) (sdhci-attach *sdmmc2*) (sdhci-attach *sdmmc3*) (sdhci-attach *sdmmc4*)
   ;; their ASID registers in the MC ([AMS] tegra_mc.hpp MC_SMMU_SDMMC1A_ASID ..)
@@ -731,9 +732,8 @@
   (soc-serial-tick us)
   (tmr-tick us)
   (soc-irqs)
-  (setq *soc-us* (+ *soc-us* us)
-        *ctr-ticks-soc* (ctr-ticks *soc-us*)
-        *soc-ctr-gen* (wrap 64 (+ *soc-ctr-gen* 1)))
+  (setq *soc-us* (+ *soc-us* us))
+  (soc-ctr-sync)
   (rtc-check-alarm)
   (loop while (>= *soc-us* *soc-next-frame*) do
     (soc-dc-frame *dc*)
@@ -1321,14 +1321,24 @@
   (declare (type u64 us))
   (floor (* us 96) 5))
 
-(declaim (inline soc-counter soc-counter-gen))
+(defun soc-ctr-sync ()
+  "recompute the counter's ticks of *soc-us* and bump its generation when *soc-us* was set directly"
+  (unless (= *soc-us* *ctr-soc-us*)
+    (setq *ctr-soc-us* *soc-us*
+          *ctr-ticks-soc* (ctr-ticks *soc-us*)
+          *soc-ctr-gen* (wrap 64 (+ *soc-ctr-gen* 1))))
+  nil)
+
+(declaim (inline soc-ctr-sync soc-counter soc-counter-gen))
 (defun soc-counter ()
   "SysCtr0's count now: the CPUs' generic counter"
+  (soc-ctr-sync)
   (if (logbitp 0 (dev-reg *sysctr* 0))
       (wrap 64 (+ *ctr-base* (- *ctr-ticks-soc* *ctr-ticks-us*)))
       *ctr-base*))
 (defun soc-counter-gen ()
   "a value that changes whenever soc-counter may change"
+  (soc-ctr-sync)
   *soc-ctr-gen*)
 
 
@@ -1347,7 +1357,6 @@
         (setq *ctr-base* (logior (logand now (ash #xFFFFFFFF 32)) (dev-merge (ldb (byte 32 0) now) v mask)))
         (setq *ctr-base* (logior (ash (dev-merge (ldb (byte 32 32) now) v mask) 32) (ldb (byte 32 0) now))))
     (setq *ctr-us* *soc-us*
-          *ctr-ticks-soc* (ctr-ticks *soc-us*)
           *ctr-ticks-us* *ctr-ticks-soc*
           *soc-ctr-gen* (wrap 64 (+ *soc-ctr-gen* 1))))
   nil)
@@ -1358,7 +1367,6 @@
   (setq *ctr-base* (soc-counter))
   (dev-store *sysctr* off v mask)
   (setq *ctr-us* *soc-us*
-        *ctr-ticks-soc* (ctr-ticks *soc-us*)
         *ctr-ticks-us* *ctr-ticks-soc*
         *soc-ctr-gen* (wrap 64 (+ *soc-ctr-gen* 1)))
   nil)

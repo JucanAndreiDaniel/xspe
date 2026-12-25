@@ -179,7 +179,57 @@
            (list (a64-timer-lines c) (aref *ccplex-lines* 0) (a64-pc c))
            '(0 0 #x7C010004))))
 
+(defun test-soc-counter-direct-time-set ()
+  (soc-reset)
+  (ccplex-reset)
+  (setq *soc-cpu* 0 *soc-ns* 0)
+  (w32 +sysctr+ 1)
+  (w32 (+ +gicd+ #x000) 1)
+  (w32 (+ +gicc+ #x00) 1)
+  (w32 (+ +gicc+ #x04) #xF0)
+  (w32 (+ +gicd+ #x100) (ash 1 30))
+  (let ((prog '(#xD2800020                    ; mov x0, #1
+                #xD2800C81                    ; mov x1, #100 (CNTP_TVAL)
+                #xD51BE201                    ; msr cntp_tval_el0, x1
+                #xD51BE220                    ; msr cntp_ctl_el0, x0
+                #xD503207F                    ; wfi
+                #xD503201F)))                 ; nop
+    (loop for insn in prog
+          for i from 0
+          do (w32 (+ +tzram+ (* i 4)) insn)))
+  (power-on-cores '(0 15 14))
+  (w32 #x60007040 1)
+  (w32 #x6000C230 +tzram+)
+  (w32 #x6000C234 0)
+  (w32 #x60006454 (logior 1 (ash 1 16) (ash 1 29)))
+  (let ((c (aref *ccplex* 0)))
+    (dotimes (i 5) (ccplex-step))
+    (check "core 0 armed CNTP and entered WFI before direct time set"
+           (list (a64-pc c) (a64-wait c) (a64-timer-lines c))
+           '(#x7C010014 1 0))
+    (let ((gen (soc-counter-gen)))
+      ;; Jump *soc-us* past the 100-tick deadline without soc-advance
+      (setq *soc-us* 10)
+      (check "soc-counter follows *soc-us* set directly" (soc-counter) 192)
+      (check "soc-counter-gen changes when *soc-us* is set directly"
+             (/= (soc-counter-gen) gen) t))
+    (ccplex-step)
+    (check "direct *soc-us* set delivers CNTP PPI 30 to core 0"
+           (list (gic-irq *gic* 0) (r32 (+ +gicc+ #x0C)) (a64-wait c) (a64-pc c))
+           '(1 30 0 #x7C010018)))
+  ;; Reset clears the sync memory; a disabled counter still returns *ctr-base*
+  (setq *soc-us* 50)
+  (soc-reset)
+  (let ((gen (soc-counter-gen)))
+    (check "counter is zero after reset" (soc-counter) 0)
+    (check "reset leaves *soc-us* synced" (soc-counter-gen) gen))
+  (w32 (+ +sysctr+ #x08) #x1234)
+  (setq *soc-us* 100)
+  (check "disabled counter returns *ctr-base* after direct time set"
+         (list (soc-counter) (r32 (+ +sysctr+ #x08))) '(#x1234 #x1234)))
+
 (test-multicore-reset-vector)
 (test-generic-timer-ppi-delivery)
 (test-timer-cache-sysctr-write)
+(test-soc-counter-direct-time-set)
 (format t "nx_ccplex_timer: all passed~%")
