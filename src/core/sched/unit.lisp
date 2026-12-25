@@ -1,16 +1,22 @@
-;;;; unit.lisp - a machine's unit (DEFUNIT, core/unit.lisp) in windows of time: on a host thread of its own, or in turns.
+;;;; unit.lisp - a machine's units (DEFUNIT, core/unit.lisp): windowed processors and queued item streams, planned by CORE:CONCPLAN.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; A small processor beside the main one may run on a host thread of its own, a unit of the machinery's (hooks.lisp), as the
-;;;; PS3's SPUs and Horizon's GPU thread do, while the main processor and the devices run on the binary's thread. Time is cut
-;;;; into windows at edges :WINDOW of the machine's :CLOCK apart. When the main processor's time reaches an edge, it takes what
-;;;; the unit left it in the windows that ended, and gives the unit the time that it ran itself since the last edge: the unit runs
-;;;; that by :SPAN while the main processor runs the next window. It waits only for a unit that is +UNIT-LAG+ windows behind.
-;;;; Before the main processor touches what the unit shares, it waits for the unit's windows to end (NAME-SYNC): it sees the unit
-;;;; as at that edge, and the unit sees the change from the next window on.
+;;;; A machine declares its units once with DEFUNIT (src/core/unit.lisp):
+;;;;   1. Windowed ISA units (:isa, :span, :clock, :window): small processors beside the main one running in windows
+;;;;      of guest time (DEFINE-UNIT-WINDOWS).
+;;;;   2. Stream units (:body, :items, :batch, :arity): non-ISA work queues (GPU draw/raster, audio mix, DMA) running
+;;;;      queued host-function items in bounded batches (DEFINE-UNIT-STREAM).
+;;;;
+;;;; Both kinds consult CORE:CONCPLAN (SCHED-CONC-UNIT-WANT-THREAD-P, OS-UNIT-ROLE, SCHED-CONC-SYNC-SPIN-BUDGET,
+;;;; SCHED-CONC-OBSERVE-WAIT) at start and syncpoints:
+;;;;   * On builds without :threads-host, stream push expands directly to BODY and sync to NIL (zero overhead).
+;;;;   * Under --deterministic, 1-core, threadless, or micro-work hosts, concplan resolves to +CC-EXEC-FIBER+
+;;;;     (inline/turns, zero worker threads spawned).
+;;;;   * On multi-core / 2-SMT hosts when parallelism pays, each unit spawns its worker thread pinned by its
+;;;;     declared :ROLE (:compute / :latency / :io-wait) and drains at NAME-SYNC / NAME-THREAD-REST.
 ;;;;
 ;;;; What the unit changes of the main processor's state stands in its declaration (:LEAVES), each with the FORM that does it on
-;;;; the main processor's thread. On the unit's thread it waits for the edge after the window, by its KIND:
+;;;; the main processor's thread. On the unit's thread it waits for the edge or syncpoint, by its KIND:
 ;;;;
 ;;;;   (NAME :last ((KEY N) VALUE) FORM)   the last VALUE (1 to 255) for each KEY below N
 ;;;;   (NAME :each (AT BYTES END) FORM)    each line of BYTES that an AT lies in, once; every line below END when they were
@@ -19,35 +25,9 @@
 ;;;;
 ;;;; in the order of the declaration. Everywhere else (NAME ...) is FORM at once.
 ;;;;
-;;;; A run is the same each time unless the guest has the two race on shared memory inside a window.
-;;;;
-;;;; A build without host threads, or a host that starts none for it, has the unit take turns with the main processor on that
-;;;; one's thread: the same windows, each run at once at the edge that ends it, or where the main processor touches what they
-;;;; share, so that what the unit leaves is there at once and nothing is handed over. The run is the same every time.
-;;;;
-;;;; The third way, both in step, is the machine's own. DEFINE-UNIT-WINDOWS, after the DEFUNIT and before all that touches what
-;;;; the unit shares, makes of a unit NAME, in its package:
-;;;;
-;;;;   *NAME-THREAD*          0: in step on the main processor's thread; 1: on its own; 2: in turns
-;;;;   *NAME-TURNS*           set before the start, 1: without a host thread it takes turns, and is not in step
-;;;;   *NAME-EDGE*            the time of the next edge, and *NAME-IN-FLIGHT*, 1 while a window may be under way
-;;;;   *NAME-WINDOWS*         how many windows it ran
-;;;;   (NAME-THREADED-P) (NAME-WINDOWED-P) (NAME-SIDE-P)   on its own thread in this run; in windows; is this its thread
-;;;;   (NAME-NOW)             the time: on its thread its window's start
-;;;;   (NAME-SYNC)            before the main processor touches what the unit shares
-;;;;   (NAME-THREAD-REST)     before the host changes what the unit's thread runs (UNITS-REST). Nothing for a unit in turns: when
-;;;;                          the host does that is no time of the guest's, so it is no turn of the unit's either
-;;;;   (NAME-FROM-NOW)        its next window begins now, whatever time it was owed
-;;;;   (NAME-AT-EDGE)         the main processor's time reached the edge
-;;;;   (NAME-CAUGHT-UP)       a run's end: the unit is where the main processor is, and what it left is taken
-;;;;   (NAME-WINDOWS-RESET)   the machine's reset, after NAME-SYNC
-;;;;   (NAME ...)             for each of :LEAVES
-;;;;
-;;;; and DEFINE-UNIT-WINDOW-RUNS, once and after all that the FORMs name, what runs them, with
-;;;;
-;;;;   (NAME-THREAD-START)    at the boot: which of the three this run has
-;;;;
-;;;; and the machinery's hooks for the units (hooks.lisp), which are then all the machine's DEFUNITs with a :SPAN.
+;;;; DEFINE-UNIT-WINDOWS (for windowed ISA units) and DEFINE-UNIT-STREAM (for stream units) declare each unit's
+;;;; state and macros before callers; DEFINE-UNIT-RUNS (alias DEFINE-UNIT-WINDOW-RUNS) generates all worker hooks
+;;;; (OS-UNIT-READY-P, OS-UNIT-BEGIN, OS-UNIT-RUN, OS-UNIT-END, OS-UNIT-ROLE) and NAME-THREAD-START / sync helpers.
 
 (in-package :sched)
 
@@ -56,13 +36,50 @@
 (defconstant +unit-joined+ 4 "windows that one still waiting may grow to: fewer wakes, and no first window later")
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun unit-number (name) (position name (units-windowed)))
+  (defun unit-number (name) (position name (units-scheduled)))
   (defun unit-threaded-form (name)
     "T in a run that has the unit on its own thread; nil in a build without them"
     (and (member :threads-host (core::build-features)) `(= ,(unit-symbol name "*~A-THREAD*") 1)))
   (defun unit-side-form (name)
     "T on that thread"
     (let ((threaded (unit-threaded-form name))) (and threaded `(and ,threaded (= (host-sched-self) (unit-who ,(unit-number name)))))))
+
+  (defun unit-wait-form (uid waiters test)
+    "Under sched_lock: wait while TEST holds on the calling host thread's own slot (working for both
+     thread-max and guest host threads), using CORE:CONCPLAN's bounded spin-before-sleep budget when
+     priced and feeding the observed wait duration into unit UID's disjoint EWMA wait-kind slot (16..31)."
+    `(when ,test
+       (let* ((wkind (sched-conc-unit-wait-kind ,uid))
+              (me (host-sched-self))
+              (t0 (host-sched-usec))
+              (budget (sched-conc-sync-spin-budget wkind))
+              (mhz (wait-price (guest-timeout) :mhz)))
+         (declare (type (unsigned-byte 8) wkind)
+                  (type (unsigned-byte 32) me mhz)
+                  (type (unsigned-byte 64) t0 budget))
+         (when (and (> budget 0) (> mhz 0))
+           (let ((left budget)
+                 (way (if (> (ccrt-mwait-turn-ns *sched-conc-table*) 0)
+                          wait-way-spin-mwaitx
+                          wait-way-spin-pause)))
+             (declare (type (unsigned-byte 64) left) (type (unsigned-byte 8) way))
+             (loop while (and (> left 0) ,test) do
+               (let ((slice (min left 1000)))
+                 (declare (type (unsigned-byte 64) slice))
+                 (sched-lock-leave)
+                 (host-wait-run slice way mhz)
+                 (sched-lock-enter +sched-lc-unit-sync+)
+                 (setq left (- left slice))))
+             (unless ,test
+               (setq *sched-conc-spin-hits* (+ *sched-conc-spin-hits* 1)))))
+         (when ,test
+           (setq ,waiters (+ ,waiters 1))
+           (loop while ,test do (sched-lock-wait me 0 +sched-lc-unit-sync+))
+           (setq ,waiters (- ,waiters 1)))
+         (let* ((t1 (host-sched-usec))
+                (dt-us (min (if (> t1 t0) (- t1 t0) 1) #xFFFFFFFF)))
+           (declare (type (unsigned-byte 64) t1 dt-us))
+           (sched-conc-observe-wait wkind (* dt-us 1000) 1)))))
 
   (defun unit-left-var (unit left stage &optional (what ""))
     "a variable of LEFT: at STAGE own the unit's in its window, done of the windows that ended, taken the main processor's copy"
@@ -168,15 +185,17 @@
 
 (defmacro define-unit-windows (name)
   "see the header"
+  (unless (and (eq (unit-kind name) :isa) (unit-get name :span))
+    (error "define-unit-windows: unit ~A is not a windowed :isa unit" name))
   (flet ((s (fmt) (unit-symbol name fmt)))
-    (let* ((u8 '(unsigned-byte 8)) (u64 '(unsigned-byte 64))
+    (let* ((u8 '(unsigned-byte 8)) (u32 '(unsigned-byte 32)) (u64 '(unsigned-byte 64))
            (times `(make-array ,+unit-lag+ :element-type '(unsigned-byte 64) :initial-element 0))
            (window (s "+~A-WINDOW+")) (thread (s "*~A-THREAD*")) (given (s "*~A-GIVEN*")) (edge (s "*~A-EDGE*"))
            (vars `((,thread ,u8 0) (,(s "*~A-TURNS*") ,u8 0) (,(s "*~A-IN-FLIGHT*") ,u8 0) (,(s "*~A-WINDOWS*") ,u64 0)
                    ;; the time up to which the unit was given its windows, and the one it runs: from when, and how much
                    (,edge ,u64 ,window) (,given ,u64 0) (,(s "*~A-FROM*") ,u64 0) (,(s "*~A-QUOTA*") ,u64 0)
-                   ;; the machinery's lock guards these: the main processor waits, windows ended with something left, those queued
-                   (,(s "*~A-MAIN-WAITS*") ,u8 0) (,(s "*~A-PENDING*") ,u8 0)
+                   ;; the machinery's lock guards these: waiting callers, serialized :leaves take, pending leaves, queued windows
+                   (,(s "*~A-WAITERS*") ,u32 0) (,(s "*~A-TAKING*") ,u8 0) (,(s "*~A-PENDING*") ,u8 0)
                    (,(s "*~A-Q-HEAD*") ,u8 0) (,(s "*~A-Q-TAIL*") ,u8 0) (,(s "*~A-Q-COUNT*") ,u8 0)
                    (,(s "*~A-Q-FROM*") (simple-array ,u64 (,+unit-lag+)) ,times) (,(s "*~A-Q-QUOTA*") (simple-array ,u64 (,+unit-lag+)) ,times)
                    ,@(unit-left-vars name)))
@@ -210,6 +229,80 @@
                  collect `(defmacro ,(first left) ,given
                             (unit-left-call ',name ',(first left) (list ,@given))))))))
 
+(defmacro define-unit-stream (name)
+  "declare state and macros for a :STREAM unit NAME (DEFUNIT :body ...), in its package"
+  (unless (eq (unit-kind name) :stream)
+    (error "define-unit-stream: unit ~A is not a :stream unit" name))
+  (flet ((s (fmt) (unit-symbol name fmt)))
+    (let* ((u8 '(unsigned-byte 8)) (u32 '(unsigned-byte 32)) (u64 '(unsigned-byte 64))
+           (cap (unit-get name :items))
+           (batch (unit-get name :batch))
+           (arity (unit-get name :arity))
+           (body (unit-get name :body))
+           (threaded (unit-threaded-form name))
+           (side (unit-side-form name))
+           (thread (s "*~A-THREAD*")) (flying (s "*~A-IN-FLIGHT*"))
+           (submitted (s "*~A-SUBMITTED*")) (completed (s "*~A-COMPLETED*")) (syncs (s "*~A-SYNCS*"))
+           (params (loop for k below arity collect (intern (format nil "A~D" k) (unit-get name :package))))
+           (q-arrs (when threaded
+                     (loop for k below arity
+                           collect `(,(s (format nil "*~~A-Q-A~D*" k)) (simple-array ,u64 (,cap))
+                                     (make-array ,cap :element-type '(unsigned-byte 64) :initial-element 0)))))
+           (b-arrs (when threaded
+                     (loop for k below arity
+                           collect `(,(s (format nil "*~~A-B-A~D*" k)) (simple-array ,u64 (,batch))
+                                     (make-array ,batch :element-type '(unsigned-byte 64) :initial-element 0)))))
+           (vars `((,thread ,u8 0) (,flying ,u8 0) (,submitted ,u64 0) (,completed ,u64 0) (,syncs ,u64 0)
+                   ,@(when threaded
+                       `((,(s "*~A-BUSY*") ,u8 0) (,(s "*~A-WAITERS*") ,u32 0) (,(s "*~A-TAKING*") ,u8 0)
+                         (,(s "*~A-PENDING*") ,u8 0)
+                         (,(s "*~A-Q-HEAD*") ,u32 0) (,(s "*~A-Q-TAIL*") ,u32 0) (,(s "*~A-Q-COUNT*") ,u32 0)
+                         (,(s "*~A-B-N*") ,u32 0)
+                         ,@q-arrs ,@b-arrs
+                         ,@(unit-left-vars name))))))
+      `(progn
+         (defconstant ,(s "+~A-ITEMS+") ,cap)
+         (defconstant ,(s "+~A-BATCH+") ,batch)
+         (declaim ,@(loop for (var type) in vars collect `(type ,type ,var)))
+         ,@(loop for (var nil value) in vars collect `(defparameter ,var ,value))
+         (define-run-variables ,@(mapcar #'first vars))
+         (defun ,(s "~A-STREAM-RESET") ()
+           "the machine's reset, after NAME-SYNC"
+           ,@(loop for (var type value) in vars
+                   unless (eq var thread)
+                     collect (if (eq (first type) 'simple-array)
+                                 `(dotimes (k ,(first (third type))) (setf (aref ,var k) 0))
+                                 `(setq ,var ,value)))
+           nil)
+         (defmacro ,(s "~A-THREADED-P") () ',threaded)
+         (defmacro ,(s "~A-SIDE-P") () ',side)
+         (defmacro ,(s "~A-THREAD-REST") () ',(and threaded `(when (and ,threaded (not ,side)) (,(s "~A-WAIT")))))
+         (defmacro ,(s "~A-SYNC") () ',(and threaded `(when (and (/= ,flying 0) (not ,side)) (,(s "~A-WAIT")))))
+         (defmacro ,(s "~A-PUSH") ,params
+           ,(if threaded
+                `(list 'if ',threaded
+                       (list ',(s "~A-ENQUEUE") ,@params)
+                       (list 'progn
+                             (list 'setq ',submitted (list '+ ',submitted 1) ',completed (list '+ ',completed 1))
+                             (list ',body ,@params)
+                             nil))
+                `(list 'progn
+                       (list 'setq ',submitted (list '+ ',submitted 1) ',completed (list '+ ',completed 1))
+                       (list ',body ,@params)
+                       nil)))
+         ,@(loop for left in (unit-get name :leaves)
+                 for args = (unit-left-args left)
+                 for given = (subseq '(one two) 0 (length args))
+                 append (if threaded
+                            `((defun ,(unit-left-function name left) ,(mapcar #'first args)
+                                (declare ,@(loop for (arg type) in args collect `(type ,type ,arg)))
+                                ,@(unit-left-stage name left)
+                                nil)
+                              (defmacro ,(first left) ,given
+                                (unit-left-call ',name ',(first left) (list ,@given))))
+                            `((defmacro ,(first left) ,given
+                                (unit-left-call ',name ',(first left) (list ,@given))))))))))
+
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun unit-left-call (unit name values)
     "(NAME VALUES) as it is written: at once, or on UNIT's thread at the edge"
@@ -219,114 +312,303 @@
           (unit-left-do left values))))
 
   (defun unit-window-functions (name)
-    "the main processor's side"
+    "the main processor's side for a windowed ISA unit"
     (flet ((s (fmt) (unit-symbol name fmt)))
       (let ((clock (unit-get name :clock)) (idle (unit-get name :idle)) (leaves (unit-get name :leaves)) (window (s "+~A-WINDOW+"))
             (thread (s "*~A-THREAD*")) (turns (s "*~A-TURNS*")) (flying (s "*~A-IN-FLIGHT*")) (windows (s "*~A-WINDOWS*")) (edge (s "*~A-EDGE*")) (given (s "*~A-GIVEN*"))
-            (waits (s "*~A-MAIN-WAITS*")) (pending (s "*~A-PENDING*")) (tail (s "*~A-Q-TAIL*")) (count (s "*~A-Q-COUNT*")) (q-from (s "*~A-Q-FROM*")) (q-quota (s "*~A-Q-QUOTA*")))
-        (flet ((wait-while (test)
-                 `(when ,test
-                    (setq ,waits 1)
-                    (loop while ,test do (sched-lock-wait thread-max 0 +sched-lc-unit-sync+))
-                    (setq ,waits 0))))
-          `((defun ,(s "~A-DRAIN-LOCKED") ()
-              "the lock held: what the windows that ended left, to the main processor's copy -> 1 if any"
-              (if (= ,pending 0)
-                  0
-                  (progn ,@(loop for l in leaves collect (unit-left-taken name l)) (setq ,pending 0) 1)))
-            (defun ,(s "~A-TAKE") () ,@(loop for l in leaves collect (unit-left-done name l)) nil)
-            (defun ,(s "~A-WAIT") ()
-              "the main processor's thread: all windows end, and what they left is done"
-              (when (/= ,flying 0)
-                (let ((has 0))
-                  (declare (type (unsigned-byte 8) has))
-                  (sched-lock-enter +sched-lc-unit-sync+)
-                  ,(wait-while `(> ,count 0))
-                  (setq has (,(s "~A-DRAIN-LOCKED")) ,flying 0)
-                  (sched-lock-leave)
-                  (when (= has 1) (,(s "~A-TAKE")))))
-              nil)
-            (defun ,(s "~A-EDGE") ()
-              "the main processor's time reached an edge: what the windows that ended left, and the next one"
-              (let* ((from ,given) (now ,clock) (has 0) (active (if (or (= now from) ,idle) 0 1)))
-                (declare (type (unsigned-byte 64) from now) (type (unsigned-byte 8) has active))
-                (setq ,given now ,edge (+ now ,window))
-                (when (or (= active 1) (/= ,flying 0))
-                  (sched-lock-enter +sched-lc-unit-sync+)
-                  (when (= active 1) ,(wait-while `(>= ,count +unit-lag+)))
-                  (setq has (,(s "~A-DRAIN-LOCKED")))
-                  (if (= active 1)
-                      (let ((quota (- now from)) (last (logand (+ ,tail (- +unit-lag+ 1)) (- +unit-lag+ 1))))
-                        (declare (type (unsigned-byte 64) quota) (type (unsigned-byte 8) last))
-                        ;; the last one, when it waits behind another, grows
-                        (if (and (>= ,count 2) (<= (+ (aref ,q-quota last) quota) (* +unit-joined+ ,window)))
-                            (setf (aref ,q-quota last) (+ (aref ,q-quota last) quota))
-                            (progn
-                              (setf (aref ,q-from ,tail) from (aref ,q-quota ,tail) quota)
-                              (setq ,tail (logand (+ ,tail 1) (- +unit-lag+ 1)) ,count (+ ,count 1))
-                              (when (= ,count 1) (sched-unit-wake ,(unit-number name)))))
-                        (setq ,flying 1))
-                      (when (= ,count 0) (setq ,flying 0)))
-                  (sched-lock-leave)
-                  (when (= has 1) (,(s "~A-TAKE")))))
-              nil)
-            (defun ,(s "~A-TURN") ()
-              "the unit's turn on the main processor's thread: the time since its last one. None when it has had that: an event runs
-               with :CLOCK at its deadline, which both may have passed"
-              (let ((from ,given) (now ,clock))
-                (declare (type (unsigned-byte 64) from now))
-                (when (> now from)
-                  (setq ,given now ,edge (+ now ,window))
-                  (unless ,idle
-                    (setq ,windows (+ ,windows 1))
-                    (,(unit-get name :span) (wrap 32 (- now from))))))
-              nil)
-            (defun ,(s "~A-THREAD-START") ()
-              "the header"
-              (setq ,thread (if (= ,turns 1) 2 0) ,given ,clock ,edge (+ ,clock ,window))
-              ,@(when (unit-threaded-form name)
-                  `((when (and (sched-host-mode-p) ,(unit-get name :apart))
-                      (setq *sched-stop* sched-stop-running)
-                      (sched-lock-enter +sched-lc-unit-sync+)
-                      (setq ,thread (cond ((= (aref *unit-host* ,(unit-number name)) 1) 1)
-                                          ((>= (host-sched-start (unit-who ,(unit-number name))) 0) (setf (aref *unit-host* ,(unit-number name)) 1) 1)
-                                          (t 2)))
+            (waiters (s "*~A-WAITERS*")) (taking (s "*~A-TAKING*")) (pending (s "*~A-PENDING*")) (tail (s "*~A-Q-TAIL*")) (count (s "*~A-Q-COUNT*")) (q-from (s "*~A-Q-FROM*")) (q-quota (s "*~A-Q-QUOTA*"))
+            (ntasks (+ 1 (length (units-scheduled))))
+            (work-ns (or (unit-get name :work-ns) 50000))
+            (switches (or (unit-get name :switches) 1))
+            (uid (unit-number name)))
+        `((defun ,(s "~A-DRAIN-LOCKED") ()
+            "the lock held: what the windows that ended left, to the main processor's copy -> 1 if any"
+            (if (= ,pending 0)
+                0
+                (progn ,@(loop for l in leaves collect (unit-left-taken name l)) (setq ,pending 0) 1)))
+          (defun ,(s "~A-TAKE") () ,@(loop for l in leaves collect (unit-left-done name l)) nil)
+          (defun ,(s "~A-WAIT") ()
+            "the main processor's thread: all windows end, and what they left is done (no-op from the unit's own thread)"
+            (when ,(let ((side (unit-side-form name))) (if side `(and (/= ,flying 0) (not ,side)) `(/= ,flying 0)))
+              (let ((has 0))
+                (declare (type (unsigned-byte 8) has))
+                (sched-lock-enter +sched-lc-unit-sync+)
+                ,(unit-wait-form uid waiters `(and (= *sched-stop* sched-stop-running) (> ,count 0)))
+                ,(unit-wait-form uid waiters `(/= ,taking 0))
+                (setq has (,(s "~A-DRAIN-LOCKED")) ,flying 0)
+                (if (= has 1)
+                    (progn
+                      (setq ,taking 1)
                       (sched-lock-leave)
-                      (when (= ,thread 2)
-                        (lib:say 0 ,(format nil "~(~A~): the host started no thread for it: it takes turns with the main processor" name))))))
-              nil))))))
+                      (,(s "~A-TAKE"))
+                      (sched-lock-enter +sched-lc-unit-sync+)
+                      (setq ,taking 0)
+                      (when (> ,waiters 0) (sched-lock-broadcast))
+                      (sched-lock-leave))
+                    (sched-lock-leave))))
+            nil)
+          (defun ,(s "~A-EDGE") ()
+            "the main processor's time reached an edge: what the windows that ended left, and the next one"
+            (let* ((from ,given) (now ,clock) (has 0) (active (if (or (= now from) ,idle) 0 1)))
+              (declare (type (unsigned-byte 64) from now) (type (unsigned-byte 8) has active))
+              (setq ,given now ,edge (+ now ,window))
+              (when (or (= active 1) (/= ,flying 0))
+                (sched-lock-enter +sched-lc-unit-sync+)
+                (when (= active 1) ,(unit-wait-form uid waiters `(and (= *sched-stop* sched-stop-running) (>= ,count +unit-lag+))))
+                (when (/= ,pending 0) ,(unit-wait-form uid waiters `(/= ,taking 0)))
+                (setq has (,(s "~A-DRAIN-LOCKED")))
+                (when (= has 1) (setq ,taking 1))
+                (if (= active 1)
+                    (let ((quota (- now from)) (last (logand (+ ,tail (- +unit-lag+ 1)) (- +unit-lag+ 1))))
+                      (declare (type (unsigned-byte 64) quota) (type (unsigned-byte 8) last))
+                      ;; the last one, when it waits behind another, grows
+                      (if (and (>= ,count 2) (<= (+ (aref ,q-quota last) quota) (* +unit-joined+ ,window)))
+                          (setf (aref ,q-quota last) (+ (aref ,q-quota last) quota))
+                          (progn
+                            (setf (aref ,q-from ,tail) from (aref ,q-quota ,tail) quota)
+                            (setq ,tail (logand (+ ,tail 1) (- +unit-lag+ 1)) ,count (+ ,count 1))
+                            (when (= ,count 1) (sched-unit-wake ,uid))))
+                      (setq ,flying 1))
+                    (when (= ,count 0) (setq ,flying 0)))
+                (sched-lock-leave)
+                (when (= has 1)
+                  (,(s "~A-TAKE"))
+                  (sched-lock-enter +sched-lc-unit-sync+)
+                  (setq ,taking 0)
+                  (when (> ,waiters 0) (sched-lock-broadcast))
+                  (sched-lock-leave))))
+            nil)
+          (defun ,(s "~A-TURN") ()
+            "the unit's turn on the main processor's thread: the time since its last one. None when it has had that: an event runs
+             with :CLOCK at its deadline, which both may have passed"
+            (let ((from ,given) (now ,clock))
+              (declare (type (unsigned-byte 64) from now))
+              (when (> now from)
+                (setq ,given now ,edge (+ now ,window))
+                (unless ,idle
+                  (setq ,windows (+ ,windows 1))
+                  (,(unit-get name :span) (wrap 32 (- now from))))))
+            nil)
+          (defun ,(s "~A-THREAD-START") ()
+            "select execution mode via CORE:CONCPLAN and start the unit's host thread when threaded execution wins"
+            (setq ,thread (if (= ,turns 1) 2 0) ,given ,clock ,edge (+ ,clock ,window))
+            ,@(when (unit-threaded-form name)
+                `((when (and (= (sched-conc-unit-want-thread-p ,ntasks ,work-ns ,switches 0) 1)
+                             ,(unit-get name :apart))
+                    (sched-lock-enter +sched-lc-unit-sync+)
+                    (setq *sched-stop* sched-stop-running)
+                    (setq ,thread (cond ((= (aref *unit-host* ,uid) 1)
+                                         (sched-lock-broadcast)
+                                         1)
+                                        ((>= (host-sched-start (unit-who ,uid)) 0)
+                                         (setf (aref *unit-host* ,uid) 1)
+                                         1)
+                                        (t 2)))
+                    (sched-lock-leave)
+                    (when (= ,thread 2)
+                      (lib:say 0 ,(format nil "~(~A~): the host started no thread for it: it takes turns with the main processor" name))))))
+            nil)))))
+
+  (defun unit-stream-functions (name)
+    "the main processor's side for a :STREAM unit"
+    (flet ((s (fmt) (unit-symbol name fmt)))
+      (let* ((threaded (unit-threaded-form name))
+             (cap (unit-get name :items))
+             (arity (unit-get name :arity))
+             (body (unit-get name :body))
+             (leaves (unit-get name :leaves))
+             (thread (s "*~A-THREAD*")) (flying (s "*~A-IN-FLIGHT*"))
+             (submitted (s "*~A-SUBMITTED*")) (completed (s "*~A-COMPLETED*")) (syncs (s "*~A-SYNCS*"))
+             (busy (s "*~A-BUSY*")) (waiters (s "*~A-WAITERS*")) (taking (s "*~A-TAKING*"))
+             (pending (s "*~A-PENDING*"))
+             (head (s "*~A-Q-HEAD*")) (tail (s "*~A-Q-TAIL*")) (count (s "*~A-Q-COUNT*"))
+             (params (loop for k below arity collect (intern (format nil "A~D" k) (unit-get name :package))))
+             (ntasks (+ 1 (length (units-scheduled))))
+             (work-ns (or (unit-get name :work-ns) 50000))
+             (switches (or (unit-get name :switches) 1))
+             (uid (unit-number name)))
+        (if (not threaded)
+            `((defun ,(s "~A-THREAD-START") ()
+                (setq ,thread 0)
+                nil))
+            `((defun ,(s "~A-DRAIN-LOCKED") ()
+                "the lock held: move pending :LEAVES from worker to main processor copy -> 1 if any"
+                (if (= ,pending 0)
+                    0
+                    (progn ,@(loop for l in leaves collect (unit-left-taken name l)) (setq ,pending 0) 1)))
+              (defun ,(s "~A-TAKE") () ,@(loop for l in leaves collect (unit-left-done name l)) nil)
+              (defun ,(s "~A-DRAIN-INLINE-LOCKED") ()
+                "the lock held, *SCHED-STOP* /= SCHED-STOP-RUNNING: wait for any active worker turn to end,
+                 then drain queued items inline so sync/rest/enqueue never deadlock on a parked worker"
+                ,(unit-wait-form uid waiters `(/= ,busy 0))
+                (loop while (> ,count 0) do
+                  (let ,(loop for p in params for k from 0
+                              collect `(,p (aref ,(s (format nil "*~~A-Q-A~D*" k)) ,head)))
+                    (declare ,@(loop for p in params collect `(type (unsigned-byte 64) ,p)))
+                    (setq ,head (logand (+ ,head 1) ,(- cap 1))
+                          ,count (- ,count 1))
+                    (sched-lock-leave)
+                    (,body ,@params)
+                    (sched-lock-enter +sched-lc-unit-sync+)
+                    (setq ,completed (+ ,completed 1))))
+                nil)
+              (defun ,(s "~A-WAIT") ()
+                "drain all queued and in-flight stream items and apply any deferred :LEAVES on the main thread
+                 (no-op if called re-entrantly from the unit's own worker thread)"
+                (when (and (/= ,flying 0) (not ,(unit-side-form name)))
+                  (let ((has 0))
+                    (declare (type (unsigned-byte 8) has))
+                    (sched-lock-enter +sched-lc-unit-sync+)
+                    ,(unit-wait-form uid waiters `(and (= *sched-stop* sched-stop-running) (or (> ,count 0) (/= ,busy 0))))
+                    (when (/= *sched-stop* sched-stop-running)
+                      (,(s "~A-DRAIN-INLINE-LOCKED")))
+                    ,(unit-wait-form uid waiters `(/= ,taking 0))
+                    (setq has (,(s "~A-DRAIN-LOCKED")) ,flying 0 ,syncs (+ ,syncs 1))
+                    (if (= has 1)
+                        (progn
+                          (setq ,taking 1)
+                          (sched-lock-leave)
+                          (,(s "~A-TAKE"))
+                          (sched-lock-enter +sched-lc-unit-sync+)
+                          (setq ,taking 0)
+                          (when (> ,waiters 0) (sched-lock-broadcast))
+                          (sched-lock-leave))
+                        (sched-lock-leave))))
+                nil)
+              (defun ,(s "~A-ENQUEUE") ,params
+                "enqueue one item into the bounded DOD ring; waits under concplan sync policy only when full.
+                 Never drains :LEAVES (only NAME-SYNC / UNITS-REST deliver them, keeping guest effect order
+                 independent of worker speed). Rejects pushes from the unit's own worker thread."
+                (declare ,@(loop for p in params collect `(type (unsigned-byte 64) ,p)))
+                (when ,(unit-side-form name)
+                  (lib:say 0 ,(format nil "~(~A~): push from its own unit thread" name))
+                  (sched-lock-enter +sched-lc-unit-sync+)
+                  (sched-host-stop sched-stop-exception)
+                  (sched-lock-leave)
+                  (return-from ,(s "~A-ENQUEUE") nil))
+                (sched-lock-enter +sched-lc-unit-sync+)
+                ,(unit-wait-form uid waiters `(and (= *sched-stop* sched-stop-running) (>= ,count ,cap)))
+                (if (/= *sched-stop* sched-stop-running)
+                    (progn
+                      (,(s "~A-DRAIN-INLINE-LOCKED"))
+                      (setq ,submitted (+ ,submitted 1))
+                      (sched-lock-leave)
+                      (,body ,@params)
+                      (sched-lock-enter +sched-lc-unit-sync+)
+                      (setq ,completed (+ ,completed 1))
+                      (sched-lock-leave))
+                    (progn
+                      ,@(loop for p in params for k from 0
+                              collect `(setf (aref ,(s (format nil "*~~A-Q-A~D*" k)) ,tail) ,p))
+                      (setq ,tail (logand (+ ,tail 1) ,(- cap 1))
+                            ,count (+ ,count 1)
+                            ,submitted (+ ,submitted 1)
+                            ,flying 1)
+                      (when (= ,count 1) (sched-unit-wake ,uid))
+                      (sched-lock-leave)))
+                nil)
+              (defun ,(s "~A-THREAD-START") ()
+                "drain any in-flight work, select execution mode via CORE:CONCPLAN, and start worker if threaded wins"
+                (when (/= ,flying 0) (,(s "~A-WAIT")))
+                (setq ,thread 0)
+                (when (and (= (sched-conc-unit-want-thread-p ,ntasks ,work-ns ,switches 0) 1)
+                           ,(unit-get name :apart))
+                  (sched-lock-enter +sched-lc-unit-sync+)
+                  (setq *sched-stop* sched-stop-running)
+                  (setq ,thread (cond ((= (aref *unit-host* ,uid) 1)
+                                       (sched-lock-broadcast)
+                                       1)
+                                      ((>= (host-sched-start (unit-who ,uid)) 0)
+                                       (setf (aref *unit-host* ,uid) 1)
+                                       1)
+                                      (t 0)))
+                  (sched-lock-leave))
+                nil))))))
 
   (defun unit-window-hooks (names)
-    "the machinery's hooks (hooks.lisp): a window that waits is a turn"
+    "the machinery's hooks (hooks.lisp) across all scheduled units (windowed ISA and :STREAM)"
     (flet ((each (none f) `(case u ,@(loop for name in names for k from 0 collect `(,k ,@(funcall f (lambda (fmt) (unit-symbol name fmt)) name))) (t ,none))))
       `((defun os-unit-ready-p (u)
           (declare (type (unsigned-byte 32) u))
           (or ,@(loop for name in names for k from 0 collect `(and (= u ,k) (> ,(unit-symbol name "*~A-Q-COUNT*") 0)))))
         (defun os-unit-begin (u)
           (declare (type (unsigned-byte 32) u))
-          ,(each nil (lambda (s name) (declare (ignore name))
-                       `((setq ,(funcall s "*~A-FROM*") (aref ,(funcall s "*~A-Q-FROM*") ,(funcall s "*~A-Q-HEAD*"))
-                               ,(funcall s "*~A-QUOTA*") (aref ,(funcall s "*~A-Q-QUOTA*") ,(funcall s "*~A-Q-HEAD*"))))))
+          ,(each nil (lambda (s name)
+                       (if (eq (unit-kind name) :stream)
+                           (let* ((cap (unit-get name :items))
+                                  (batch (unit-get name :batch))
+                                  (arity (unit-get name :arity))
+                                  (head (funcall s "*~A-Q-HEAD*"))
+                                  (count (funcall s "*~A-Q-COUNT*"))
+                                  (bn (funcall s "*~A-B-N*"))
+                                  (busy (funcall s "*~A-BUSY*"))
+                                  (waiters (funcall s "*~A-WAITERS*")))
+                             `((let ((n (if (< ,count ,batch) ,count ,batch)))
+                                 (declare (type (unsigned-byte 32) n))
+                                 (dotimes (i n)
+                                   (let ((idx (logand (+ ,head i) ,(- cap 1))))
+                                     (declare (type (unsigned-byte 32) idx))
+                                     ,@(loop for k below arity
+                                             collect `(setf (aref ,(funcall s (format nil "*~~A-B-A~D*" k)) i)
+                                                            (aref ,(funcall s (format nil "*~~A-Q-A~D*" k)) idx)))))
+                                 (setq ,head (logand (+ ,head n) ,(- cap 1))
+                                       ,count (- ,count n)
+                                       ,bn n
+                                       ,busy 1)
+                                 (when (> ,waiters 0) (sched-lock-broadcast)))))
+                           `((setq ,(funcall s "*~A-FROM*") (aref ,(funcall s "*~A-Q-FROM*") ,(funcall s "*~A-Q-HEAD*"))
+                                   ,(funcall s "*~A-QUOTA*") (aref ,(funcall s "*~A-Q-QUOTA*") ,(funcall s "*~A-Q-HEAD*")))))))
           nil)
         (defun os-unit-run (u max)
           (declare (type (unsigned-byte 32) u) (type (unsigned-byte 64) max) (ignore max))
           ,(each 0 (lambda (s name)
-                     `((let ((before ,(unit-get name :ran)))
-                         (declare (type (unsigned-byte 64) before))
-                         (,(unit-get name :span) (wrap 32 ,(funcall s "*~A-QUOTA*")))
-                         (- ,(unit-get name :ran) before))))))
+                     (if (eq (unit-kind name) :stream)
+                         (let* ((arity (unit-get name :arity))
+                                (body (unit-get name :body))
+                                (bn (funcall s "*~A-B-N*")))
+                           `((let ((n ,bn) (done 0))
+                               (declare (type (unsigned-byte 32) n) (type (unsigned-byte 64) done))
+                               (dotimes (i n)
+                                 (,body ,@(loop for k below arity
+                                                collect `(aref ,(funcall s (format nil "*~~A-B-A~D*" k)) i))))
+                               (setq done n)
+                               done)))
+                         `((let ((before ,(unit-get name :ran)))
+                             (declare (type (unsigned-byte 64) before))
+                             (,(unit-get name :span) (wrap 32 ,(funcall s "*~A-QUOTA*")))
+                             (- ,(unit-get name :ran) before)))))))
         (defun os-unit-end (u n)
           (declare (type (unsigned-byte 32) u) (type (unsigned-byte 64) n) (ignore n))
           ,(each nil (lambda (s name)
-                       `(,@(loop for l in (unit-get name :leaves) collect (unit-left-ended name l (funcall s "*~A-PENDING*")))
-                         (setq ,(funcall s "*~A-Q-HEAD*") (logand (+ ,(funcall s "*~A-Q-HEAD*") 1) (- +unit-lag+ 1))
-                               ,(funcall s "*~A-Q-COUNT*") (- ,(funcall s "*~A-Q-COUNT*") 1)
-                               ,(funcall s "*~A-WINDOWS*") (+ ,(funcall s "*~A-WINDOWS*") 1))
-                         (when (= ,(funcall s "*~A-MAIN-WAITS*") 1) (sched-lock-signal thread-max)))))
-          nil)))))
+                       (if (eq (unit-kind name) :stream)
+                           `(,@(loop for l in (unit-get name :leaves) collect (unit-left-ended name l (funcall s "*~A-PENDING*")))
+                             (setq ,(funcall s "*~A-COMPLETED*") (+ ,(funcall s "*~A-COMPLETED*") ,(funcall s "*~A-B-N*"))
+                                   ,(funcall s "*~A-B-N*") 0
+                                   ,(funcall s "*~A-BUSY*") 0)
+                             (when (> ,(funcall s "*~A-WAITERS*") 0) (sched-lock-broadcast)))
+                           `(,@(loop for l in (unit-get name :leaves) collect (unit-left-ended name l (funcall s "*~A-PENDING*")))
+                             (setq ,(funcall s "*~A-Q-HEAD*") (logand (+ ,(funcall s "*~A-Q-HEAD*") 1) (- +unit-lag+ 1))
+                                   ,(funcall s "*~A-Q-COUNT*") (- ,(funcall s "*~A-Q-COUNT*") 1)
+                                   ,(funcall s "*~A-WINDOWS*") (+ ,(funcall s "*~A-WINDOWS*") 1))
+                             (when (> ,(funcall s "*~A-WAITERS*") 0) (sched-lock-broadcast))))))
+          nil)
+        (defun os-unit-role (u)
+          (declare (type (unsigned-byte 32) u))
+          (case u
+            ,@(loop for name in names for k from 0 collect `(,k ,(unit-role-code name)))
+            (t +cc-role-compute+)))))))
 
 (defmacro define-unit-window-runs ()
-  "see the header"
-  (let ((names (units-windowed)))
-    `(progn ,@(when (member :threads-host (core::build-features)) (unit-window-hooks names))
-            ,@(loop for name in names append (unit-window-functions name)))))
+  "generate scheduler hooks and per-unit runtime functions for all declared windowed and stream units"
+  (let ((all (units-scheduled))
+        (win (units-windowed))
+        (stm (units-stream)))
+    (when (> (length all) unit-max)
+      (error "define-unit-runs: ~D scheduled units exceed UNIT-MAX (~D)" (length all) unit-max))
+    `(progn ,@(when (member :threads-host (core::build-features)) (unit-window-hooks all))
+            ,@(loop for name in win append (unit-window-functions name))
+            ,@(loop for name in stm append (unit-stream-functions name)))))
+
+(defmacro define-unit-runs ()
+  "unified alias for DEFINE-UNIT-WINDOW-RUNS covering both windowed ISA and :STREAM units"
+  '(define-unit-window-runs))

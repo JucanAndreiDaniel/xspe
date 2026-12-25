@@ -68,6 +68,8 @@
 ;;;;                              writes only U's own state and guest memory
 ;;;;   (os-unit-end u n)          the lock held, after a turn of N instructions
 ;;;;                              (where U's calls to the system run)
+;;;;   (os-unit-role u)           the CORE:CONCPLAN role (+CC-ROLE-*+) used to pin
+;;;;                              unit U's host thread (default +CC-ROLE-COMPUTE+)
 ;;;;
 ;;;; Who makes a unit ready (a start, a resume, a write to a channel it waits
 ;;;; on) calls sched-unit-wake with the lock held.
@@ -80,7 +82,7 @@
 
 (declaim (notinline os-setup os-call-p os-call os-call-weak os-weak-allow-p os-step os-fault-p os-set-result os-timeout os-pick os-tick
                     os-expire os-next-deadline os-slice-begin os-slice-done os-exit-p os-busy-p os-idle-run
-                    os-units-dispatch os-unit-ready-p os-unit-recheck os-unit-begin os-unit-run os-unit-end
+                    os-units-dispatch os-unit-ready-p os-unit-recheck os-unit-begin os-unit-run os-unit-end os-unit-role
                     os-stall-dump os-host-core-limit os-host-quantum os-host-post-turn))
 
 (defun os-setup (slot) (declare (type (unsigned-byte 32) slot) (ignorable slot)) nil)
@@ -119,6 +121,9 @@
 (defun os-unit-end (u n)
   (declare (type (unsigned-byte 32) u) (type (unsigned-byte 64) n) (ignorable u n))
   nil)
+(defun os-unit-role (u)
+  (declare (type (unsigned-byte 32) u) (ignorable u))
+  +cc-role-compute+)
 (defun os-host-core-limit () 0)
 (defun os-host-quantum (slot default)
   (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) default) (ignorable slot))

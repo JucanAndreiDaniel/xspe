@@ -45,14 +45,32 @@
 ;;;; That is within a run of the unit. When a run is, by the machine's time, and on which host thread, is the windows' affair: a
 ;;;; unit on a thread of its own may have its instructions run by another processor from there.
 ;;;;
-;;;;   (units-rest)             before the host drops or changes code that units run: each that is on a thread of its own rests
+;;;; A unit whose work is a host function over queued items (a GPU command stream, an audio mixer, a DMA/display queue) is
+;;;; declared without :ISA:
 ;;;;
-;;;; Not built: a unit whose work is a function's and whole items (:body, :items, :each), a PLACE that is a Lisp array.
+;;;;   (defunit NAME
+;;;;     :body FUNCTION                          ; (FUNCTION a0 ...) runs one item (1..4 u64 arguments, :arity defaults to 2)
+;;;;     :items N                                ; ring capacity, power of two 4..4096 (default 64)
+;;;;     :batch N                                ; max items popped per worker turn under one lock (default min(16, items))
+;;;;     :arity K                                ; 1..4 u64 arguments per item (default 2)
+;;;;     :apart FORM                             ; T when this run may offload onto a host thread (default T)
+;;;;     :leaves ((NAME KIND ARGS FORM) ...))    ; deferred main-thread effects drained at NAME-SYNC
+;;;;
+;;;; Both :ISA and :STREAM units accept optional CORE:CONCPLAN / CORE:PASSPLAN solver metadata:
+;;;;   :role (:compute | :latency | :io-wait)    ; thread placement class (default :compute)
+;;;;   :work-ns N :work-max-ns N :switches N     ; typical/max turn work (ns) and sync switches per turn
+;;;;   :reads (...) :writes (...)                ; declarative state read/write tags
+;;;;   :syncs ((NAME :wait-ns N :wait-p99-ns N :waiters N :late-weight N :fd-mux-p BOOL) ...)
+;;;;   :pass-op KEYWORD                          ; optional passplan execution-domain op
+;;;;
+;;;;   (units-rest)             before the host drops or changes code that units run: each that is on a thread of its own rests
 
 (in-package :core)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(defunit unit-get unit-symbol unit-words unit-steps unit-again unit-home units-windowed units-rest *units*))
+  (export '(defunit unit-get unit-kind unit-symbol unit-words unit-steps unit-again unit-home
+            units-windowed units-stream units-scheduled units-rest
+            unit-role-code unit-conc-tasks unit-conc-syncs *units*))
 
   (defvar *units* nil "((NAME . plist) ...), each unit declared, in order")
 
@@ -87,33 +105,88 @@
                      (:once (null args))))
         (error "~A: what :leaves has as ~S is none of (NAME :last ((KEY N) VALUE) FORM), (NAME :each (AT BYTES END) FORM), (NAME :once () FORM)" where left))))
 
+  (defun unit-meta-check (where role work-ns work-max-ns switches syncs)
+    "validate shared concplan/passplan solver metadata for a unit"
+    (unless (member role '(:compute :latency :io-wait))
+      (error "~A: :role ~S is not one of :compute, :latency, :io-wait" where role))
+    (unless (and (integerp work-ns) (> work-ns 0))
+      (error "~A: :work-ns ~S is not a positive integer" where work-ns))
+    (unless (and (integerp work-max-ns) (>= work-max-ns work-ns))
+      (error "~A: :work-max-ns ~S is not an integer >= :work-ns (~D)" where work-max-ns work-ns))
+    (unless (and (integerp switches) (>= switches 0))
+      (error "~A: :switches ~S is not a non-negative integer" where switches))
+    (dolist (s syncs)
+      (unless (and (consp s) (symbolp (first s)) (evenp (length (rest s))))
+        (error "~A: :syncs entry ~S is not (NAME &key wait-ns wait-p99-ns waiters late-weight fd-mux-p)" where s))
+      (destructuring-bind (sname &key (wait-ns 10000) (wait-p99-ns nil p99-p) (waiters 1) (late-weight 2) fd-mux-p) s
+        (declare (ignore fd-mux-p))
+        (unless (and (integerp wait-ns) (> wait-ns 0))
+          (error "~A: :syncs ~S :wait-ns ~S is not a positive integer" where sname wait-ns))
+        (when p99-p
+          (unless (and (integerp wait-p99-ns) (>= wait-p99-ns wait-ns))
+            (error "~A: :syncs ~S :wait-p99-ns ~S is not an integer >= :wait-ns (~D)" where sname wait-p99-ns wait-ns)))
+        (unless (and (integerp waiters) (> waiters 0))
+          (error "~A: :syncs ~S :waiters ~S is not a positive integer" where sname waiters))
+        (unless (and (integerp late-weight) (> late-weight 0))
+          (error "~A: :syncs ~S :late-weight ~S is not a positive integer" where sname late-weight)))))
+
   (defun unit-declare (name options)
-    (destructuring-bind (&key isa cpu step code memory registers ran pages lost clock window span (idle nil idle-given) (apart t) leaves) options
-      (let ((where (format nil "defunit ~A" name)))
-        (loop for (key value) in `((:isa ,isa) (:cpu ,cpu) (:step ,step) (:code ,code) (:memory ,memory) (:ran ,ran) (:pages ,pages) (:lost ,lost))
-              do (unless value (error "~A: ~S is needed" where key)))
-        (find-isa isa)
-        (unless (and (= (length pages) 2) (every #'integerp pages) (< (first pages) (second pages)) (= 0 (mod (first pages) 65536)))
-          (error "~A: :pages ~S is not (FROM TO), FROM a multiple of 64 KiB" where pages))
-        (when registers
-          (unless (and (= (length (first registers)) 2) (rest registers)) (error "~A: :registers ~S is not ((READ WRITE) (N DEVICE) ...)" where registers))
-          (loop for ((from) (next)) on (rest registers)
-                do (when (and next (<= next from)) (error "~A: the registers from ~D on come after those from ~D on" where next from))))
-        (when (or clock window span idle-given leaves)
-          (loop for (key value) in `((:clock ,clock) (:window ,window) (:span ,span) (:idle ,idle-given))
-                do (unless value (error "~A: ~S is needed too for a unit in windows of time" where key)))
-          (unless (and (integerp window) (<= 1 window #xFFFF)) (error "~A: :window ~S is not from 1 to ~D" where window #xFFFF))
-          (dolist (l leaves) (unit-left-check where l)))
-        (let ((code (unit-place where (first code) (second code) (cddr code) '(:read :new)))
-              (memory (loop for (place bytes . kinds) in memory collect (unit-place where place bytes kinds '(:read :write)))))
-          (unit-apart-check where (list* (list :code (first code) (+ (first code) (second code))) (cons :pages pages)
-                                         (loop for (at bytes) in memory collect (list :memory at (+ at bytes)))))
-          (setq *units*
-                (append (remove name *units* :key #'car :test #'same-name-p)
-                        (list (list name :package (package-name *package*) :isa isa :cpu cpu :step step :code code :memory memory
-                                         :registers registers :ran ran :pages pages :lost lost
-                                         :clock clock :window window :span span :idle idle :apart apart :leaves leaves)))))
-        name)))
+    (let ((where (format nil "defunit ~A" name)))
+      (if (and (getf options :body) (not (getf options :isa)))
+          (destructuring-bind (&key body (items 64) batch (arity 2) (apart t) leaves
+                                    (role :compute) (work-ns 50000) (work-max-ns nil work-max-p) (switches 1)
+                                    reads writes syncs pass-op) options
+            (unless (and (symbolp body) (not (keywordp body)))
+              (error "~A: :body ~S is not a function name" where body))
+            (unless (and (integerp items) (<= 4 items 4096) (= (logcount items) 1))
+              (error "~A: :items ~S is not a power of two from 4 to 4096" where items))
+            (let ((b (or batch (min 16 items)))
+                  (wmax (if work-max-p work-max-ns (* 4 work-ns))))
+              (unless (and (integerp b) (<= 1 b items))
+                (error "~A: :batch ~S is not from 1 to :items (~D)" where b items))
+              (unless (and (integerp arity) (<= 1 arity 4))
+                (error "~A: :arity ~S is not from 1 to 4" where arity))
+              (dolist (l leaves) (unit-left-check where l))
+              (unit-meta-check where role work-ns wmax switches syncs)
+              (setq *units*
+                    (append (remove name *units* :key #'car :test #'same-name-p)
+                            (list (list name :package (package-name *package*) :kind :stream
+                                             :body body :items items :batch b :arity arity :apart apart :leaves leaves
+                                             :role role :work-ns work-ns :work-max-ns wmax :switches switches
+                                             :reads reads :writes writes :syncs syncs :pass-op pass-op))))
+              name))
+          (destructuring-bind (&key isa cpu step code memory registers ran pages lost clock window span (idle nil idle-given) (apart t) leaves
+                                    (role :compute) (work-ns 50000) (work-max-ns nil work-max-p) (switches 1)
+                                    reads writes syncs pass-op) options
+            (loop for (key value) in `((:isa ,isa) (:cpu ,cpu) (:step ,step) (:code ,code) (:memory ,memory) (:ran ,ran) (:pages ,pages) (:lost ,lost))
+                  do (unless value (error "~A: ~S is needed" where key)))
+            (find-isa isa)
+            (unless (and (= (length pages) 2) (every #'integerp pages) (< (first pages) (second pages)) (= 0 (mod (first pages) 65536)))
+              (error "~A: :pages ~S is not (FROM TO), FROM a multiple of 64 KiB" where pages))
+            (when registers
+              (unless (and (= (length (first registers)) 2) (rest registers)) (error "~A: :registers ~S is not ((READ WRITE) (N DEVICE) ...)" where registers))
+              (loop for ((from) (next)) on (rest registers)
+                    do (when (and next (<= next from)) (error "~A: the registers from ~D on come after those from ~D on" where next from))))
+            (when (or clock window span idle-given leaves)
+              (loop for (key value) in `((:clock ,clock) (:window ,window) (:span ,span) (:idle ,idle-given))
+                    do (unless value (error "~A: ~S is needed too for a unit in windows of time" where key)))
+              (unless (and (integerp window) (<= 1 window #xFFFF)) (error "~A: :window ~S is not from 1 to ~D" where window #xFFFF))
+              (dolist (l leaves) (unit-left-check where l)))
+            (let ((wmax (if work-max-p work-max-ns (* 4 work-ns))))
+              (unit-meta-check where role work-ns wmax switches syncs)
+              (let ((code (unit-place where (first code) (second code) (cddr code) '(:read :new)))
+                    (memory (loop for (place bytes . kinds) in memory collect (unit-place where place bytes kinds '(:read :write)))))
+                (unit-apart-check where (list* (list :code (first code) (+ (first code) (second code))) (cons :pages pages)
+                                               (loop for (at bytes) in memory collect (list :memory at (+ at bytes)))))
+                (setq *units*
+                      (append (remove name *units* :key #'car :test #'same-name-p)
+                              (list (list name :package (package-name *package*) :kind :isa
+                                               :isa isa :cpu cpu :step step :code code :memory memory
+                                               :registers registers :ran ran :pages pages :lost lost
+                                               :clock clock :window window :span span :idle idle :apart apart :leaves leaves
+                                               :role role :work-ns work-ns :work-max-ns wmax :switches switches
+                                               :reads reads :writes writes :syncs syncs :pass-op pass-op)))))
+              name)))))
 
   (defun unit-entry (name)
     (or (assoc name *units* :test #'same-name-p)
@@ -121,8 +194,55 @@
 
   (defun unit-get (name key) (getf (cdr (unit-entry name)) key))
 
-  (defun units-windowed () "the names of the units that a machine runs in windows of time, in order: a place in it is the unit's number there"
+  (defun unit-kind (name)
+    "the unit's kind: :ISA (guest-ISA processor) or :STREAM (host-function item queue)"
+    (or (unit-get name :kind) :isa))
+
+  (defun units-windowed () "the names of the units that a machine runs in windows of time, in order"
     (loop for (name . has) in *units* when (getf has :span) collect name))
+
+  (defun units-stream () "the names of the stream units (:BODY item queues), in order"
+    (loop for (name . has) in *units* when (eq (getf has :kind) :stream) collect name))
+
+  (defun units-scheduled () "the names of all scheduled units (windowed ISA and stream units), in order: a place in it is the unit's number there"
+    (loop for (name . has) in *units* when (or (getf has :span) (eq (getf has :kind) :stream)) collect name))
+
+  (defun unit-role-code (name)
+    "the +CC-ROLE-*+ runtime code for unit NAME's declared :ROLE"
+    (case (unit-get name :role)
+      (:latency +cc-role-latency+)
+      (:io-wait +cc-role-io-wait+)
+      (t +cc-role-compute+)))
+
+  (defun unit-conc-tasks (&optional (main-work-ns 500000))
+    "derive CORE:CONCPLAN tasks (main processor + all scheduled units) from DEFUNIT declarations"
+    (cons (make-conc-task :id 0 :role :latency :work-ns main-work-ns :work-max-ns (* 2 main-work-ns)
+                          :switches 1 :label "main")
+          (loop for name in (units-scheduled)
+                for id from 1
+                collect (make-conc-task :id id
+                                        :role (or (unit-get name :role) :compute)
+                                        :work-ns (or (unit-get name :work-ns) 50000)
+                                        :work-max-ns (or (unit-get name :work-max-ns) 200000)
+                                        :switches (or (unit-get name :switches) 1)
+                                        :label (string-downcase (symbol-name name))))))
+
+  (defun unit-conc-syncs ()
+    "derive CORE:CONCPLAN syncpoints from declared :SYNCS on all scheduled units"
+    (let ((out nil) (id 1))
+      (dolist (name (units-scheduled))
+        (dolist (s (unit-get name :syncs))
+          (destructuring-bind (sname &key (wait-ns 10000) (wait-p99-ns nil p99-p) (waiters 1) (late-weight 2) fd-mux-p) s
+            (push (make-conc-sync :id id
+                                  :wait-ns wait-ns
+                                  :wait-p99-ns (if p99-p wait-p99-ns (* 4 wait-ns))
+                                  :waiters waiters
+                                  :late-weight late-weight
+                                  :fd-mux-p fd-mux-p
+                                  :label (format nil "~(~A~).~(~A~)" name sname))
+                  out)
+            (incf id))))
+      (nreverse out)))
 
   (defun unit-symbol (name fmt)
     "the symbol FMT, with the unit's name for its ~A, of the package that declares the unit NAME"
@@ -166,19 +286,21 @@
         (and functions (list (cons (first functions) (nreverse reads)) (cons (second functions) (nreverse writes))))))))
 
 (defmacro defunit (name &rest options)
-  (flet ((own (fmt) (intern (format nil fmt (symbol-name name)))))
-    (let ((runner (own "*~A-RUNNER*")) (until (own "*~A-HOST-UNTIL*"))
-          (open (own "~A-UNIT-OPEN")) (steps (own "~A-UNIT-STEPS")) (home (own "~A-UNIT-HOME")) (close (own "~A-UNIT-CLOSE")))
-      `(progn
-         (eval-when (:compile-toplevel :load-toplevel :execute) (unit-declare ',name ',options))
-         (declaim (type u8 ,runner) (type u64 ,until) (notinline ,open ,steps ,home ,close))
-         (defparameter ,runner 0)
-         (defparameter ,until 0)
-         (define-run-variables ,runner ,until)
-         (defun ,open (check) (declare (type u32 check) (ignore check)) 2)
-         (defun ,steps (max) (declare (type u32 max) (ignore max)) 0)
-         (defun ,home () nil)
-         (defun ,close () nil)))))
+  (if (and (getf options :body) (not (getf options :isa)))
+      `(eval-when (:compile-toplevel :load-toplevel :execute) (unit-declare ',name ',options))
+      (flet ((own (fmt) (intern (format nil fmt (symbol-name name)))))
+        (let ((runner (own "*~A-RUNNER*")) (until (own "*~A-HOST-UNTIL*"))
+              (open (own "~A-UNIT-OPEN")) (steps (own "~A-UNIT-STEPS")) (home (own "~A-UNIT-HOME")) (close (own "~A-UNIT-CLOSE")))
+          `(progn
+             (eval-when (:compile-toplevel :load-toplevel :execute) (unit-declare ',name ',options))
+             (declaim (type u8 ,runner) (type u64 ,until) (notinline ,open ,steps ,home ,close))
+             (defparameter ,runner 0)
+             (defparameter ,until 0)
+             (define-run-variables ,runner ,until)
+             (defun ,open (check) (declare (type u32 check) (ignore check)) 2)
+             (defun ,steps (max) (declare (type u32 max) (ignore max)) 0)
+             (defun ,home () nil)
+             (defun ,close () nil))))))
 
 (defmacro unit-steps (name max own)
   "at most MAX instructions of the unit NAME by who runs it -> how many ran; 0: the next one is its :STEP's. OWN is that on the
@@ -196,4 +318,4 @@
 
 (defmacro units-rest ()
   "see the header"
-  `(progn ,@(mapcar (lambda (name) (list (unit-symbol name "~A-THREAD-REST"))) (units-windowed)) nil))
+  `(progn ,@(mapcar (lambda (name) (list (unit-symbol name "~A-THREAD-REST"))) (units-scheduled)) nil))

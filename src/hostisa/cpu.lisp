@@ -19,3 +19,5 @@
   :call-bytes 4 :line-miss 10 :syscall-units 500000)  ; r4-r11 lr one PUSH/POP; d8-d15 one VPUSH/VPOP
 (defhostcpu ppc32 :model generic-cpu :mhz 1000 :gpr 18 :vec 18 :save-regs 32 :vsave-regs 1 :insn-bytes 4
   :call-bytes 4 :line-miss 10 :syscall-units 500000)  ; r14-r31 one stmw/lmw; f14-f31 a stfd each
+(defhostcpu ppc64 :model generic-cpu :mhz 3200 :gpr 18 :vec 12 :save-regs 1 :vsave-regs 1 :insn-bytes 4
+  :call-bytes 4 :line-miss 24 :syscall-units 700000)  ; PPC64 ELF ABI v1/v2 [PPC64ABI]: r14-r31 (std/ld), v20-v31; Cell PPE 3.2 GHz [CBEHB]

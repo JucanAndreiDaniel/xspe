@@ -28,7 +28,7 @@
     #:os-setup #:os-call-p #:os-call #:os-call-weak #:os-weak-allow-p #:os-call-not-weak #:os-step #:os-fault-p #:os-set-result #:os-timeout #:os-pick
     #:os-tick #:os-expire #:os-next-deadline #:os-slice-begin #:os-slice-done #:os-exit-p #:os-busy-p
     #:os-idle-run #:os-stall-dump #:*sched-dump* #:os-units-dispatch #:os-unit-ready-p #:os-unit-recheck #:os-unit-begin #:os-unit-run
-    #:os-unit-end #:os-host-core-limit #:os-host-quantum #:os-host-post-turn
+    #:os-unit-end #:os-unit-role #:os-host-core-limit #:os-host-quantum #:os-host-post-turn
     ;; blocking and waking (wait.lisp)
     #:sched-block #:sched-wait-bit-set #:sched-wait-bit-clear #:sched-waiting-bits-any-p
     #:sched-wait-bucket #:sched-wait-bucket-set #:sched-wait-bucket-clear
@@ -55,16 +55,18 @@
     ;; calls without the machine lock (host.lisp)
     #:sched-weak-held-p #:sched-self #:*thr-weak*
     ;; solver-driven concurrency, syncpoint & lock diversification (conc.lisp)
-    #:+sched-conc-kinds-max+ #:+sched-conc-lock-slot+
-    #:*sched-conc-table* #:*sched-conc-state* #:*sched-conc-calibrated*
+    #:+sched-conc-kinds-max+ #:+sched-conc-unit-wait-base+ #:+sched-conc-lock-slot+
+    #:*sched-conc-table* #:*sched-conc-state* #:*sched-conc-calibrated* #:*sched-conc-deterministic*
     #:*sched-conc-exec-packed* #:*sched-conc-lock-mode*
     #:*sched-conc-slot-lock-mode* #:*sched-conc-slot-weak-probe*
     #:*sched-conc-spin-hits* #:*sched-conc-futex-sleeps* #:*sched-conc-ntsync-sleeps*
     #:*sched-conc-ntsync-nosleep-ns* #:*sched-conc-ntsync-wait-ns* #:*sched-conc-ntsync-p99-ns*
     #:*sched-conc-weak-hits* #:*sched-conc-weak-upgrades* #:*sched-conc-weak-bypasses* #:*sched-conc-pinned*
-    #:sched-conc-reset #:sched-conc-calibrate #:sched-conc-set-kind-hint #:sched-conc-set-cluster
+    #:sched-conc-reset #:sched-conc-ensure-init #:sched-conc-set-deterministic
+    #:sched-conc-calibrate #:sched-conc-set-kind-hint #:sched-conc-set-cluster
     #:sched-conc-tier-add #:sched-conc-topology
-    #:sched-conc-select-exec #:sched-conc-host-threads #:sched-conc-role-first #:sched-conc-role-end
+    #:sched-conc-select-exec #:sched-conc-unit-want-thread-p #:sched-conc-unit-wait-kind
+    #:sched-conc-host-threads #:sched-conc-role-first #:sched-conc-role-end
     #:sched-conc-pin-masks #:sched-conc-pin-thread
     #:sched-conc-observe-wait #:sched-conc-pick-sync-way #:sched-conc-sync-spin-budget
     #:sched-conc-use-ntsync-multi-p #:sched-conc-probe-wakes #:sched-conc-probe-worker
@@ -81,5 +83,5 @@
     #:sched-lock-prof-reset #:sched-lock-prof-set #:sched-lock-prof-dump
     #:sched-lock-enter #:sched-lock-leave #:sched-lock-wait #:*sched-world-stop* #:unit-who
     #:sched-lock-signal #:sched-lock-broadcast
-    ;; a machine's unit in windows of time (unit.lisp)
-    #:define-unit-windows #:define-unit-window-runs))
+    ;; a machine's units in windows of time or item streams (unit.lisp)
+    #:define-unit-windows #:define-unit-stream #:define-unit-window-runs #:define-unit-runs))

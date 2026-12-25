@@ -21,19 +21,33 @@
            (cycles (+ ops (or (and cpu (getf cpu :line-miss)) 12))))
       (max 1 (ceiling (* 1000 cycles) mhz))))
 
+  (defun hostisa-prop-pair (isa key)
+    "Return (T . VALUE) when KEY is declared on ISA or an :EXTENDS parent, else NIL."
+    (let* ((props (cdr (assoc isa *hostisas*)))
+           (tail (loop for tl on props by #'cddr when (eq (car tl) key) return tl))
+           (parent (getf props :extends)))
+      (cond (tail (cons t (second tail)))
+            ((and parent (not (member key '(:row :choices :extends))))
+             (hostisa-prop-pair parent key))
+            (t nil))))
+
   (defun hostisa-register-conc-host (name platform-isa &key wait-isa ntsync-isa (host-cpu 'x86-64)
                                            clusters (affinity nil aff-p)
                                            spin-turn-ns mwait-turn-ns mwait-busy-permille weak-cas-ns)
     "Register a core:concplan host profile NAME directly from hostisa PLATFORM-ISA, optional WAIT-ISA,
      optional NTSYNC-ISA, HOST-CPU (src/hostisa/cpu.lisp), and CLUSTERS (defaulting to core:*cpu-clusters*)."
-    (let ((plat-api (hostisa-api platform-isa))
-          (wait-api (and wait-isa (hostisa-api wait-isa)))
-          (ntsync-api (and ntsync-isa (hostisa-api ntsync-isa)))
-          (fsw (hostisa-fiber-switch-ns host-cpu)))
-      (if aff-p
+    (let* ((plat-api (hostisa-api platform-isa))
+           (wait-api (and wait-isa (hostisa-api wait-isa)))
+           (ntsync-api (and ntsync-isa (hostisa-api ntsync-isa)))
+           (fsw (hostisa-fiber-switch-ns host-cpu))
+           (eff-clusters (or clusters (hostisa-prop platform-isa :clusters)))
+           (plat-aff (hostisa-prop-pair platform-isa :affinity))
+           (use-aff-p (or aff-p (not (null plat-aff))))
+           (eff-aff (if aff-p affinity (and plat-aff (cdr plat-aff)))))
+      (if use-aff-p
           (concplan-host-from-env name
                                   :platform-api plat-api :wait-api wait-api :ntsync-api ntsync-api
-                                  :clusters clusters :affinity affinity
+                                  :clusters eff-clusters :affinity eff-aff
                                   :fiber-switch-ns fsw
                                   :spin-turn-ns spin-turn-ns
                                   :mwait-turn-ns mwait-turn-ns
@@ -41,7 +55,7 @@
                                   :weak-cas-ns weak-cas-ns)
           (concplan-host-from-env name
                                   :platform-api plat-api :wait-api wait-api :ntsync-api ntsync-api
-                                  :clusters clusters
+                                  :clusters eff-clusters
                                   :fiber-switch-ns fsw
                                   :spin-turn-ns spin-turn-ns
                                   :mwait-turn-ns mwait-turn-ns

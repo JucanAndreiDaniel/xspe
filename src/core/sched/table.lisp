@@ -218,7 +218,7 @@
                           *sched-world-stop* *sched-world-who* *sched-unlocked* *sched-spawn-pending* *clock-host0*
                           *sched-core-busy* *sched-core-turn* *thr-core-wait* *thr-held-core*
                           *sched-quantum* *sched-stop* *sched-ran* *sched-idle* *sched-dump* *sched-until*
-                          *sched-conc-table* *sched-conc-state* *sched-conc-calibrated*
+                          *sched-conc-table* *sched-conc-state* *sched-conc-calibrated* *sched-conc-deterministic*
                           *sched-conc-exec-packed* *sched-conc-lock-mode* *sched-conc-weak-probe*
                           *sched-conc-slot-lock-mode* *sched-conc-slot-weak-probe*
                           *sched-conc-spin-hits* *sched-conc-futex-sleeps* *sched-conc-ntsync-sleeps*

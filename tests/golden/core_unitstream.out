@@ -1,0 +1,11 @@
+concplan: desktop=:THREAD 2core=:HYBRID(2w) lv2=:FIBER det=:FIBER 1core=:FIBER dos=:FIBER
+threaded: hash=5C9F527140089B40 count=20 irqs>=1=T aud=210
+leaves-order: fast==slow=T len=22
+gfx-stream: push from its own unit thread
+reentrant: self-sync=1 self-push-stopped=T
+stopped-drain: hash=5C9F527140089B40 count=20
+deterministic: thread=0 hash=5C9F527140089B40 syncs=0
+one-core: thread=0 hash=5C9F527140089B40
+non-host: thread=0 hash=5C9F527140089B40
+core_unitstream: PASS
+[exit 0]

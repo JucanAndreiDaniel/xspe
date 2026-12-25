@@ -739,6 +739,16 @@ foreach(f package hosts table hooks conc wait run host)
 endforeach()
 xspe_eval_test(core_unitwin ${XSPE_CORE} ${xspe_tests}/core/unitwinbuild.lisp ${XSPE_LIB} ${core_unitwin_sched} ${XSPE_CORE_DEVREG} ${XSPE_CORE_UNIT}
     ${XSPE_CORE_UNIT_WINDOWS} ${xspe_tests}/core/devregbox.lisp ${xspe_tests}/core/unittoy.lisp ${xspe_tests}/core/unitwin.lisp)
+# :STREAM units (DEFUNIT :body ...), CORE:CONCPLAN integration, and LV2 Cell PPE 2-SMT topology
+xspe_eval_test(core_unitstream ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/cputopo.lisp
+    ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_CORE_GRV} ${PROJECT_SOURCE_DIR}/src/isel/hostisa.lisp
+    ${PROJECT_SOURCE_DIR}/src/hostisa/cpu.lisp
+    ${PROJECT_SOURCE_DIR}/src/hostisa/platform/unix.lisp
+    ${PROJECT_SOURCE_DIR}/src/hostisa/platform/dos.lisp
+    ${PROJECT_SOURCE_DIR}/src/hostisa/platform/lv2.lisp
+    ${PROJECT_SOURCE_DIR}/src/hostisa/conc.lisp
+    ${xspe_tests}/core/unitwinbuild.lisp ${XSPE_LIB} ${core_unitwin_sched} ${XSPE_CORE_DEVREG} ${XSPE_CORE_UNIT}
+    ${XSPE_CORE_UNIT_WINDOWS} ${xspe_tests}/core/unitstream.lisp)
 # the wide guest memory (the switch mem-wide, src/core/mem.lisp): an address past 4 GiB its own, modulo 2^39
 xspe_eval_test(core_memwide ${XSPE_CORE} ${xspe_tests}/core/memwmode.lisp ${xspe_tests}/core/memwide.lisp)
 # the build's models of its host (cmake/buildmodel.cmake, docs/build-models.md)
@@ -1731,6 +1741,19 @@ xspe_lower_test(sched_conc ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostnt
     ${PROJECT_SOURCE_DIR}/src/core/sched/run.lisp
     ${PROJECT_SOURCE_DIR}/src/core/sched/host.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/lower/sched_conc.lisp)
+# :STREAM unit (src/core/unit.lisp + src/core/sched/unit.lisp) over real OS threads with CORE:CONCPLAN
+xspe_lower_test(unit_stream ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostmode.lisp
+    ${XSPE_LIB}
+    ${PROJECT_SOURCE_DIR}/src/core/sched/package.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/hosts.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/table.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/hooks.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/conc.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/wait.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/run.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/host.lisp
+    ${XSPE_CORE_DEVREG} ${XSPE_CORE_UNIT} ${XSPE_CORE_UNIT_WINDOWS}
+    ${CMAKE_CURRENT_SOURCE_DIR}/lower/unit_stream.lisp)
 # Track D (#3414) sched_lock hold-reduction & contention benchmark (waiter-tracked signal/broadcast + unlocked spawn)
 xspe_lower_test(sched_lock_perf ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostntsync.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/sched/spinpriced.lisp ${XSPE_LIB}

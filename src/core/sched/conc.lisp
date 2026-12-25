@@ -17,7 +17,8 @@
 
 (in-package :sched)
 
-(defconstant +sched-conc-kinds-max+ 16)
+(defconstant +sched-conc-kinds-max+ 32)
+(defconstant +sched-conc-unit-wait-base+ 16)
 (defconstant +sched-conc-lock-slot+ 63)
 (defconstant +sched-conc-reprobe-turns+ 64)
 (defconstant +sched-conc-max-spin-ns+ 4000)
@@ -42,14 +43,15 @@
 
 (declaim (type conc-rt-table *sched-conc-table*)
          (type conc-rt-state *sched-conc-state*)
-         (type (unsigned-byte 8) *sched-conc-calibrated* *sched-lock-prof* *sched-lock-held-active* *sched-lock-held-caller*)
+         (type (unsigned-byte 8) *sched-conc-calibrated* *sched-conc-deterministic*
+               *sched-lock-prof* *sched-lock-held-active* *sched-lock-held-caller*)
          (type (unsigned-byte 32) *sched-conc-exec-packed* *sched-conc-lock-mode* *sched-conc-weak-probe*)
          (type (unsigned-byte 64) *sched-conc-spin-hits* *sched-conc-futex-sleeps* *sched-conc-ntsync-sleeps*
                *sched-conc-ntsync-nosleep-ns* *sched-conc-ntsync-wait-ns* *sched-conc-ntsync-p99-ns*
                *sched-conc-weak-hits* *sched-conc-weak-upgrades* *sched-conc-weak-bypasses* *sched-conc-pinned*
                *sched-lock-held-since*)
-         (type (simple-array (unsigned-byte 32) (16)) *sched-conc-kind-lw*)
-         (type (simple-array (unsigned-byte 8) (16)) *sched-conc-kind-mux*)
+         (type (simple-array (unsigned-byte 32) (32)) *sched-conc-kind-lw*)
+         (type (simple-array (unsigned-byte 8) (32)) *sched-conc-kind-mux*)
          (type (simple-array (unsigned-byte 32) (64)) *sched-conc-slot-lock-mode* *sched-conc-slot-weak-probe*)
          (type (simple-array (unsigned-byte 64) (8)) *sched-conc-cl-mask-lo* *sched-conc-cl-mask-hi*)
          (type (simple-array (unsigned-byte 64) (16))
@@ -63,6 +65,7 @@
 (defparameter *sched-conc-table* (make-conc-rt-table))
 (defparameter *sched-conc-state* (make-conc-rt-state))
 (defparameter *sched-conc-calibrated* 0)
+(defparameter *sched-conc-deterministic* 0)
 (defparameter *sched-conc-exec-packed* 0)
 (defparameter *sched-conc-lock-mode* +cc-lock-none+)
 (defparameter *sched-conc-weak-probe* 0)
@@ -76,8 +79,8 @@
 (defparameter *sched-conc-weak-upgrades* 0)
 (defparameter *sched-conc-weak-bypasses* 0)
 (defparameter *sched-conc-pinned* 0)
-(defparameter *sched-conc-kind-lw* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 1))
-(defparameter *sched-conc-kind-mux* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *sched-conc-kind-lw* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 1))
+(defparameter *sched-conc-kind-mux* (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *sched-conc-slot-lock-mode* (make-array 64 :element-type '(unsigned-byte 32) :initial-element +cc-lock-none+))
 (defparameter *sched-conc-slot-weak-probe* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *sched-conc-cl-mask-lo* (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0))
@@ -308,7 +311,7 @@
   (sched-conc-populate-build *sched-conc-table* *sched-conc-cl-mask-lo* *sched-conc-cl-mask-hi*)
   (cc-rt-state-reset *sched-conc-state*)
   (dotimes (i +sched-conc-kinds-max+)
-    (setf (aref *sched-conc-kind-lw* i) 1
+    (setf (aref *sched-conc-kind-lw* i) (if (>= i +sched-conc-unit-wait-base+) 2 1)
           (aref *sched-conc-kind-mux* i) 0))
   (let ((init-lock (cond ((not (sched-host-mode-p)) +cc-lock-none+)
                          ((build-has :weak-locks) +cc-lock-weak-cas+)
@@ -614,12 +617,37 @@
 
 ;;; ---- Execution-mode selection & heterogeneous cluster affinity ------------------------------------------
 
+(defun sched-conc-ensure-init ()
+  "Populate *SCHED-CONC-TABLE* and unit wait-kind hints if not yet initialized (zero threads spawned)."
+  (when (= (ccrt-nclusters *sched-conc-table*) 0)
+    (sched-conc-populate-build *sched-conc-table* *sched-conc-cl-mask-lo* *sched-conc-cl-mask-hi*)
+    (let ((i +sched-conc-unit-wait-base+))
+      (declare (type (unsigned-byte 32) i))
+      (loop
+        (when (>= i +sched-conc-kinds-max+) (return))
+        (setf (aref *sched-conc-kind-lw* i) 2
+              (aref *sched-conc-kind-mux* i) 0)
+        (setq i (+ i 1)))))
+  nil)
+
+(defun sched-conc-unit-wait-kind (uid)
+  "Disjoint EWMA wait-kind slot (16..31) for unit index UID, separate from guest OS wait kinds 1..15."
+  (declare (type (unsigned-byte 32) uid))
+  (ldb (byte 8 0) (+ +sched-conc-unit-wait-base+ (logand uid 15))))
+
+(defun sched-conc-set-deterministic (flag)
+  "Force deterministic cooperative execution (+CC-EXEC-FIBER+) when FLAG /= 0."
+  (declare (type (unsigned-byte 8) flag))
+  (setq *sched-conc-deterministic* (if (/= flag 0) 1 0))
+  nil)
+
 (defun sched-conc-select-exec (ntasks work-ns switches deterministic-p)
   "Resolve execution mode (+CC-EXEC-FIBER+/THREAD/HYBRID) for NTASKS guest threads/units.
    Deterministic runs always select cooperative fiber execution."
   (declare (type (unsigned-byte 32) ntasks switches deterministic-p)
            (type (unsigned-byte 64) work-ns))
-  (let ((det (if (or (/= deterministic-p 0) (not (sched-host-mode-p))) 1 0))
+  (sched-conc-ensure-init)
+  (let ((det (if (or (/= deterministic-p 0) (/= *sched-conc-deterministic* 0) (not (sched-host-mode-p))) 1 0))
         (contend 0))
     (declare (type (unsigned-byte 32) det contend))
     (let ((i +sched-conc-kinds-max+))
@@ -632,6 +660,19 @@
       (declare (type (unsigned-byte 32) packed))
       (setq *sched-conc-exec-packed* packed)
       packed)))
+
+(defun sched-conc-unit-want-thread-p (ntasks work-ns switches deterministic-p)
+  "1 when CORE:CONCPLAN selects a host worker thread (+CC-EXEC-THREAD+ or +CC-EXEC-HYBRID+) for a
+   declared machine unit; 0 when cooperative inline/fiber execution wins (1-core, threadless,
+   deterministic, non-host mode, or micro-work where handoff exceeds parallelism gain)."
+  (declare (type (unsigned-byte 32) ntasks switches deterministic-p)
+           (type (unsigned-byte 64) work-ns))
+  (when (or (/= deterministic-p 0) (/= *sched-conc-deterministic* 0) (not (sched-host-mode-p)))
+    (return-from sched-conc-unit-want-thread-p 0))
+  (let* ((packed (sched-conc-select-exec (max 2 ntasks) work-ns switches 0))
+         (mode (cc-rt-exec-mode packed)))
+    (declare (type (unsigned-byte 32) packed mode))
+    (if (= mode +cc-exec-fiber+) 0 1)))
 
 (defun sched-conc-host-threads ()
   "the host threads of the run: one for each guest thread and unit that has one, and the run loop's"

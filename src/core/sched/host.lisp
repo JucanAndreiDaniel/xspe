@@ -273,7 +273,7 @@
    ready and the run goes on, the lock let go during the code"
   (declare (type (unsigned-byte 32) u))
   (sched-lock-enter +sched-lc-unit+)
-  (sched-host-pin-unlocked +cc-role-compute+ +sched-lc-unit+)
+  (sched-host-pin-unlocked (os-unit-role u) +sched-lc-unit+)
   (loop
     (cond
       ((/= *sched-stop* sched-stop-running)
