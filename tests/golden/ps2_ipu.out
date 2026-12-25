@@ -75,6 +75,23 @@ ok the macroblock's own step and field DCT: the first block's row of 131 to 125 
 ok SGN: each of R, G and B less 128, alpha as it was: 2 and 6
 ok 16-bit pixels: 32 quadwords a macroblock, grey 16 16 16 (130 and 134 alike)
 ok no macroblock type (00): ECD, the unit free, nothing out
+ok IDEC stuffing + MBAI=2 resets DC predictor (134 then back to 130)
+ok compiled 2-level VLC sub-tables: MBAI, MV, CBP, DC, B.14 and B.15 tail + miss
+ok derived zigzag (bijection) and nonlinear qscale (4 octaves)
+ok VDEC PCT=0 behaves as I-picture
+ok VDEC PCT=4 (D-picture): 1 -> #x10001, 0 -> 0 with ECD, 1 -> #x10001
+ipu: IPU_CTRL's IDP 3 is no intra DC precision: it is 1 (9 bits), and 3 was given
+ok RST + IDP=3: FIFO cleared, IDP clamped to 1
+ok BDEC with AS=1, IVF=1, QST=1: vertical cosine in col 0 (row 0 > row 7, row 0 constant across cols)
+ok BDEC DCR=0 carries previous DC predictor (128 + 3 = 131)
+ok BDEC non-intra CBP=0 (9-bit VLC): pattern 0, all samples 0
+ok BDEC MPEG-2 escape (run 0, level 16): horizontal contrast (y(0,0) > 150, y(0,7) < 100)
+ok BDEC MPEG-1 16-bit extended escape: horizontal contrast
+ok FIFO full drops 9th quadword: IFC stays 8, first quadword intact
+ok BCLR mid-command clears busy and sets BP=12
+ok DMA ch4 chain call/ref/ret/next/refs/refe: 3 quadwords moved, channel ended, stream intact
+ok DMA ch4 IRQ+TIE stops chain after cnt tag
+ok all IPU DEFINSN helpers expand recursively via :in-place (zero opaque IPU calls)
 ipu: IPU_CMD A0000000 has code 10, which is no command (they are 0 to 9): the unit stays busy (said once for this code)
 ok code 10, no command: the unit busy
 [exit 0]

@@ -530,7 +530,192 @@
     (feed "00 1")
     (out 64)
     (io-write32 #x10002000 #x10000000)
-    (check "no macroblock type (00): ECD, the unit free, nothing out" (list (ash (ctrl) -31) (ldb (byte 1 14) (ctrl)) (d3 #x20)) '(0 1 64)))
+    (check "no macroblock type (00): ECD, the unit free, nothing out" (list (ash (ctrl) -31) (ldb (byte 1 14) (ctrl)) (d3 #x20)) '(0 1 64))
+    ;; IDEC with MBAI > 1 (011 = 2) resets DC predictors; MPEG-1 stuffing (00000001111) skipped before increment
+    (feed "1 01 11 10 100 10 100 10 100 10 00 10 00 10  00000001111 011
+           1 100 10 100 10 100 10 100 10 00 10 00 10  0000000
+           00000000 00000000 00000001 10110011")
+    (out 128)
+    (io-write32 #x10002000 #x10000000)
+    (check "IDEC stuffing + MBAI=2 resets DC predictor (134 then back to 130)"
+           (list (ash (ctrl) -31) (px 0 0 0) (px 1 0 0) (io-read32 #x10002030))
+           '(0 (134 134 134 #x80) (130 130 130 #x80) #x000001B3)))
+  ;; Declarative VLC 2-level sub-tables, derived scan/quant tables, B.15/QST/AS/MP1/IDP/D-pic, FIFO drop, DMA tags
+  (labels ((feed-bits (bits)
+             (let* ((b (remove-if (lambda (c) (or (char= c #\Space) (char= c #\Newline))) bits))
+                    (bytes (make-list 64 :initial-element #xFF)))
+               (dotimes (i (length b))
+                 (when (char= (char b i) #\0)
+                   (setf (nth (floor i 8) bytes) (logand (nth (floor i 8) bytes) (lognot (ash 1 (- 7 (mod i 8))))))))
+               (io-write32 #x10002000 0)
+               (dotimes (q 4)
+                 (let ((lo 0) (hi 0))
+                   (dotimes (k 8) (setq lo (logior lo (ash (nth (+ (* 16 q) k) bytes) (* 8 k)))
+                                        hi (logior hi (ash (nth (+ (* 16 q) 8 k) bytes) (* 8 k)))))
+                   (io-write128 #x10007010 (logior lo (ash hi 64)))))))
+           (out-bdec ()
+             (dotimes (i 768) (mem-write 8 (+ #xB0000 i) #xEE))
+             (io-write32 #x1000E010 8)
+             (io-write32 #x1000B010 #xB0000) (io-write32 #x1000B020 48) (io-write32 #x1000B000 #x100))
+           (vdec (table) (io-write32 #x10002000 (logior #x30000000 (ash table 26))) (io-read32 #x10002000))
+           (y (row col) (ram-read16 (+ #xB0000 (* 2 (+ (* 16 row) col))))))
+    ;; 2-level VLC direct checks: MBAI 10/11-bit, MV 9/10-bit, CBP 9-bit, DC luma/chroma 9/10-bit, B.14/B.15 12..16-bit tail
+    (check "compiled 2-level VLC sub-tables: MBAI, MV, CBP, DC, B.14 and B.15 tail + miss"
+           (list (ipu-vlc-mbai (ash 23 22))         ; MBAI 10-bit code 23 -> val 16
+                 (ipu-vlc-mbai (ash 24 21))         ; MBAI 11-bit code 24 -> val 33
+                 (ipu-vlc-mv (ash 11 23))           ; MV 9-bit code 11 -> val 8
+                 (ipu-vlc-mv (ash 12 22))           ; MV 10-bit code 12 -> val 16
+                 (ipu-vlc-cbp (ash 1 23))           ; CBP 9-bit code 1 -> val 0
+                 (ipu-vlc-cbp (ash 7 23))           ; CBP 9-bit code 7 -> val 31
+                 (ipu-vlc-dc-luma (ash 511 23))     ; DC luma 9-bit 511 -> size 11
+                 (ipu-vlc-dc-chroma (ash 1023 22))  ; DC chroma 10-bit 1023 -> size 11
+                 (ipu-vlc-b14 (ash 16 20))          ; B.14 12-bit tail: run 0, level 11
+                 (ipu-vlc-b15 (ash 16 20))          ; B.15 12-bit tail: identical
+                 (ipu-vlc-b14 (ash 31 16))          ; B.14 16-bit tail: run 31, level 1
+                 (ipu-vlc-b15 (ash 31 16))          ; B.15 16-bit tail: identical
+                 (ipu-vlc-b14 0))                   ; miss -> 0
+           (list (logior 10 (ash 16 8)) (logior 11 (ash 33 8))
+                 (logior 9 (ash 8 8)) (logior 10 (ash 16 8))
+                 (logior 9 (ash 0 8)) (logior 9 (ash 31 8))
+                 (logior 9 (ash 11 8)) (logior 10 (ash 11 8))
+                 (logior 12 (ash 11 8) (ash 0 16)) (logior 12 (ash 11 8) (ash 0 16))
+                 (logior 16 (ash 1 8) (ash 31 16)) (logior 16 (ash 1 8) (ash 31 16))
+                 0))
+    ;; derived tables: zigzag bijection + nonlinear qscale 4 octaves
+    (check "derived zigzag (bijection) and nonlinear qscale (4 octaves)"
+           (list (aref *ipu-zigzag* 0) (aref *ipu-zigzag* 1) (aref *ipu-zigzag* 2) (aref *ipu-zigzag* 63)
+                 (loop for k below 64 sum (aref *ipu-zigzag* k))
+                 (aref *ipu-nonlinear* 1) (aref *ipu-nonlinear* 8) (aref *ipu-nonlinear* 9)
+                 (aref *ipu-nonlinear* 16) (aref *ipu-nonlinear* 17) (aref *ipu-nonlinear* 24)
+                 (aref *ipu-nonlinear* 25) (aref *ipu-nonlinear* 31))
+           '(0 1 8 63 2016 1 8 10 24 28 56 64 112))
+    ;; VDEC PCT=0 (as I-pic) and PCT=4 (D-picture: bit 1 -> #x10001, bit 0 -> 0 + ECD, advancing 1 bit each)
+    (io-write32 #x10002010 0)
+    (feed-bits "1 01")
+    (check "VDEC PCT=0 behaves as I-picture" (list (vdec 1) (vdec 1)) '(1 17))
+    (io-write32 #x10002010 #x04000000)
+    (feed-bits "1 0 1")
+    (check "VDEC PCT=4 (D-picture): 1 -> #x10001, 0 -> 0 with ECD, 1 -> #x10001"
+           (list (vdec 1) (ldb (byte 1 14) (io-read32 #x10002010))
+                 (vdec 1) (ldb (byte 1 14) (io-read32 #x10002010))
+                 (vdec 1))
+           '(#x10001 0 0 1 #x10001))
+    ;; RST + IDP=3 combined: resets FIFO and clamps IDP to 1
+    (io-write32 #x10002010 #x40030000)
+    (check "RST + IDP=3: FIFO cleared, IDP clamped to 1"
+           (list (ldb (byte 2 16) (io-read32 #x10002010)) (io-read32 #x10002020)) '(1 0))
+    ;; BDEC with QST=1 (step 16 -> scale 24), AS=1 (alternate scan: index 1 -> row 1 col 0), IVF=1 (B.15: 10 0 = run 0 lvl +1, 0110 = EOB)
+    (io-write32 #x10002010 (logior (ash 1 20) (ash 1 21) (ash 1 22))) ; AS=1, IVF=1, QST=1
+    ;; intra matrix still 16s from earlier; qscale(16) with QST=1 is 24 -> (1 * 24 * 16) >> 4 = 24 at (row 1, col 0)
+    (feed-bits "100 100 0110  100 0110  100 0110  100 0110  00 0110  00 0110")
+    (out-bdec)
+    (io-write32 #x10002000 #x2C100000)                  ; BDEC intra, DCR=1, QSC=16
+    (check "BDEC with AS=1, IVF=1, QST=1: vertical cosine in col 0 (row 0 > row 7, row 0 constant across cols)"
+           (list (> (y 0 0) (y 7 0)) (= (y 0 0) (y 0 7)) (= (y 7 0) (y 7 7))) '(t t t))
+    ;; BDEC DCR=0 preserves DC predictor (+3 from previous 128 -> 131), and CBP=0 (9-bit code 000000001) skips all blocks
+    (io-write32 #x10002010 0)
+    (feed-bits "01 11 10  100 10  100 10  100 10  00 10  00 10")
+    (out-bdec)
+    (io-write32 #x10002000 #x28080000)                  ; MBI=1, DCR=0
+    (check "BDEC DCR=0 carries previous DC predictor (128 + 3 = 131)" (list (y 0 0) (y 0 8)) '(131 131))
+    (feed-bits "000000001")
+    (out-bdec)
+    (io-write32 #x10002000 #x20080000)                  ; non-intra, CBP=0
+    (check "BDEC non-intra CBP=0 (9-bit VLC): pattern 0, all samples 0"
+           (list (ldb (byte 6 8) (io-read32 #x10002010)) (y 0 0) (y 15 15)) '(0 0 0))
+    ;; BDEC ESCAPE: MPEG-2 12-bit level (000001 run=0 level=16 -> q=256 -> (16*256)>>4=256) and MPEG-1 8-bit/16-bit escape
+    (io-write32 #x10002010 0)
+    (feed-bits "100 000001 000000 000000010000 10  100 10  100 10  100 10  00 10  00 10")
+    (out-bdec)
+    (io-write32 #x10002000 #x2C080000)
+    (check "BDEC MPEG-2 escape (run 0, level 16): horizontal contrast (y(0,0) > 150, y(0,7) < 100)"
+           (list (> (y 0 0) 150) (< (y 0 7) 100)) '(t t))
+    (io-write32 #x10002010 #x00800000)                  ; MP1=1
+    ;; MPEG-1 extended 16-bit escape (first 8 bits 0x00 -> next 8 bits = 16; oddified -> 255)
+    (feed-bits "100 000001 000000 00000000 00010000 10  100 10  100 10  100 10  00 10  00 10")
+    (out-bdec)
+    (io-write32 #x10002000 #x2C080000)
+    (check "BDEC MPEG-1 16-bit extended escape: horizontal contrast" (list (> (y 0 0) 150) (< (y 0 7) 100)) '(t t))
+    (io-write32 #x10002010 0)
+    ;; EE input FIFO full drop (9th quadword ignored) and BCLR cancelling a waiting command
+    (io-write32 #x10002000 0)
+    (dotimes (q 9) (io-write128 #x10007010 (logior (+ q 1) (ash (+ q 1) 64))))
+    (check "FIFO full drops 9th quadword: IFC stays 8, first quadword intact"
+           (list (ldb (byte 4 0) (io-read32 #x10002010)) (first (fdec 0))) '(8 #x01000000))
+    (io-write32 #x10002000 0)
+    (io-write32 #x10002000 #x40000000)                  ; waiting FDEC
+    (io-write32 #x10002000 12)                          ; BCLR 12 mid-wait
+    (check "BCLR mid-command clears busy and sets BP=12"
+           (list (ash (io-read32 #x10002010) -31) (io-read32 #x10002020)) '(0 12))
+    ;; DMA channel 4 chain tags: call -> ref -> ret -> next -> refe (and IRQ+TIE stop)
+    (flet ((tag (at id qwc addr &optional irq)
+             (mem-write 64 at (bswap 64 (logior qwc (ash id 28) (if irq #x80000000 0) (ash addr 32))))
+             (mem-write 64 (+ at 8) 0)))
+      ;; #xE1000: call(qwc=0, addr=#xE1100); #xE1010: next(qwc=0, addr=#xE1200)
+      ;; #xE1100: ref(qwc=1, addr=#xE1300);  #xE1110: ret(qwc=0)
+      ;; #xE1200: refs(qwc=1, addr=#xE1310); #xE1210: refe(qwc=1, addr=#xE1320)
+      (tag #xE1000 5 0 #xE1100)
+      (tag #xE1010 2 0 #xE1200)
+      (tag #xE1100 3 1 #xE1300)
+      (tag #xE1110 6 0 0)
+      (tag #xE1200 4 1 #xE1310)
+      (tag #xE1210 0 1 #xE1320)
+      (dotimes (i 48) (mem-write 8 (+ #xE1300 i) (stream-byte i)))
+      (io-write32 #x10002000 0)
+      (io-write32 #x1000E010 #x10)
+      (io-write32 #x1000B430 #xE1000) (io-write32 #x1000B420 0) (io-write32 #x1000B400 #x105)
+      (check "DMA ch4 chain call/ref/ret/next/refs/refe: 3 quadwords moved, channel ended, stream intact"
+             (list (ldb (byte 4 0) (io-read32 #x10002010)) (ldb (byte 1 8) (d4 0)) (cis4)
+                   (first (fdec 0))
+                   (progn (fdec 63) (fdec 63) (first (fdec 2)))
+                   (progn (fdec 63) (fdec 63) (first (fdec 2))))
+             (list 3 0 1 (stream-bits 0) (stream-bits 128) (stream-bits 256)))
+      ;; IRQ + TIE stops a cnt tag even without end/refe
+      (tag #xE1400 1 1 0 t)
+      (dotimes (i 16) (mem-write 8 (+ #xE1410 i) (stream-byte (+ 40 i))))
+      (io-write32 #x10002000 0)
+      (io-write32 #x1000E010 #x10)
+      (io-write32 #x1000B430 #xE1400) (io-write32 #x1000B420 0) (io-write32 #x1000B400 #x185) ; TIE=1, chain, STR=1
+      (check "DMA ch4 IRQ+TIE stops chain after cnt tag"
+             (list (ldb (byte 4 0) (io-read32 #x10002010)) (ldb (byte 1 8) (d4 0)) (cis4) (first (fdec 0)))
+             (list 1 0 1 (stream-bits (* 40 8))))))
+  ;; Declarative :in-place check: recursively expanding every IPU DEFINSN leaves no opaque IPU DEFUN calls
+  (labels ((expand-all (form)
+             (cond ((atom form) form)
+                   ((member (car form) '(quote declare)) form)
+                   ((member (car form) '(let let*))
+                    (list* (car form)
+                           (mapcar (lambda (b) (if (consp b) (list (first b) (expand-all (second b))) b)) (second form))
+                           (mapcar #'expand-all (cddr form))))
+                   ((member (car form) '(block return-from))
+                    (list* (car form) (second form) (mapcar #'expand-all (cddr form))))
+                   ((and (symbolp (car form)) (get (car form) :in-place))
+                    (expand-all (macroexpand-1 (cons (get (car form) :in-place) (cdr form)))))
+                   ((and (symbolp (car form)) (macro-function (car form)))
+                    (expand-all (macroexpand-1 form)))
+                   (t (cons (car form) (mapcar #'expand-all (cdr form))))))
+           (opaque-ipu-calls (form)
+             (cond ((atom form) nil)
+                   ((member (car form) '(quote declare)) nil)
+                   ((member (car form) '(let let*))
+                    (nconc (mapcan (lambda (b) (if (consp b) (opaque-ipu-calls (second b)) nil)) (second form))
+                           (mapcan #'opaque-ipu-calls (cddr form))))
+                   ((member (car form) '(block return-from))
+                    (mapcan #'opaque-ipu-calls (cddr form)))
+                   (t (let ((head (car form))
+                            (rest (mapcan #'opaque-ipu-calls (cdr form))))
+                        (if (and (symbolp head) (eq (symbol-package head) (find-package :sys.ps2))
+                                 (>= (length (symbol-name head)) 4)
+                                 (string= (subseq (symbol-name head) 0 4) "IPU-")
+                                 (not (member head '(ipu-go-command ipu-tag-command))))
+                            (cons head rest)
+                            rest))))))
+    (let ((left nil))
+      (dolist (set '(ipu-tag ipu-go ipu-start))
+        (dolist (insn (core::isa-insn-list set))
+          (dolist (sym (opaque-ipu-calls (expand-all (cons 'progn (core::insn-body insn)))))
+            (pushnew sym left))))
+      (check "all IPU DEFINSN helpers expand recursively via :in-place (zero opaque IPU calls)" left nil)))
   ;; a code that is no command: said once, the unit stays busy
   (io-write32 #x10002000 #xA0000000)
   (io-write32 #x10002000 #xA0000001)
