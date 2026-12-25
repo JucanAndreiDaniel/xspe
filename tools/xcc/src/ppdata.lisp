@@ -826,7 +826,8 @@ typedef struct { unsigned long fds_bits[16]; } fd_set; int select(int nfds, fd_s
 #define FD_ISSET(d, s) (((s)->fds_bits[(unsigned)(d) / (8 * sizeof(unsigned long))] >> ((unsigned)(d) % (8 * sizeof(unsigned long)))) & 1UL)
 ")
         ("sys/syscall.h"
-         "#define __NR_shmget 29
+         "#define __NR_madvise 28
+#define __NR_shmget 29
 #define __NR_shmat 30
 #define __NR_shmctl 31
 #define __NR_uname 63
@@ -839,6 +840,7 @@ typedef struct { unsigned long fds_bits[16]; } fd_set; int select(int nfds, fd_s
 #define __NR_futex 202
 #define __NR_sched_setaffinity 203
 #define __NR_memfd_create 319
+#define SYS_madvise __NR_madvise
 #define SYS_shmget __NR_shmget
 #define SYS_shmat __NR_shmat
 #define SYS_shmctl __NR_shmctl

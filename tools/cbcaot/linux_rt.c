@@ -2531,6 +2531,7 @@ int64_t CTIL_N(host_cbc_sys)(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, 
 	case 55: { /* portable Linux x86-64 __NR_* syscall passthrough */
 		long hnr;
 		switch (a0) {
+		case 28: hnr = LNR_madvise; break;
 		case 29: hnr = LNR_shmget; break;
 		case 30: hnr = LNR_shmat; break;
 		case 31: hnr = LNR_shmctl; break;

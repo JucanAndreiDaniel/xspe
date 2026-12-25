@@ -1437,6 +1437,9 @@ static int64_t cbc_sys_ext(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, ui
 			long hnr = -1, sr;
 
 			switch (a0) {
+#ifdef SYS_madvise
+			case 28: hnr = SYS_madvise; break;
+#endif
 #ifdef SYS_gettid
 			case 186: hnr = SYS_gettid; break;
 #endif

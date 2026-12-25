@@ -631,6 +631,12 @@ memfd_create(const char *name, unsigned int flags)
 	return (int)proc_ret(__xcc_sys(XCC_SYS_MEMFD_CREATE, (long long)(uintptr_t)name, flags, 0, 0, 0, 0));
 }
 
+int
+madvise(void *a, size_t n, int adv)
+{
+	return (int)proc_ret(__xcc_sys(XCC_SYS_SYSCALL, SYS_madvise, (long long)(uintptr_t)a, (long long)n, adv, 0, 0));
+}
+
 /* ---- B4: time and signal masks (sys 51..53) ---- */
 
 int
@@ -702,7 +708,7 @@ syscall(long nr, ...)
 		a0 = (long long)va_arg(ap, long);
 		a1 = (long long)va_arg(ap, long);
 		va_end(ap);
-	} else if (nr == SYS_sched_setaffinity) {
+	} else if (nr == SYS_sched_setaffinity || nr == SYS_madvise) {
 		va_list ap;
 
 		va_start(ap, nr);
