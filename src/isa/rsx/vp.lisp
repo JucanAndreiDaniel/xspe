@@ -101,6 +101,20 @@
                 (if (= abs 1) (fabs :f32 x) x))
         (vec4-swizzle raw sel)))
 
+(deflane vp-arl-lane (x)
+  "VARL's lane: floor(X) truncated to s32 mod 2^32 (exact for |X| < 2^31 via ffloor+f2i, bit-extracted for |X| >= 2^31)"
+  (if (= (flt :f32 (logand x #x7FFFFFFF) (fconst :f32 2147483648.0)) 1)
+      (wrap 32 (fcvt-to-int :f32 :rtz (fround-int :f32 :rdn x) -2147483648 2147483647))
+      (if (< x #x80000000)
+          (if (< (wrap 32 (- (logand (ash x -23) 255) 150)) 32)
+              (wrap 32 (ash (logior (logand x #x7FFFFF) #x800000)
+                            (logand (wrap 32 (- (logand (ash x -23) 255) 150)) 31)))
+              0)
+          (wrap 32 (- 0 (if (< (wrap 32 (- (logand (ash x -23) 255) 150)) 32)
+                            (wrap 32 (ash (logior (logand x #x7FFFFF) #x800000)
+                                          (logand (wrap 32 (- (logand (ash x -23) 255) 150)) 31)))
+                            0))))))
+
 (defun vp-operand (sh insn operand abs)
   "the value of a source OPERAND (17 bits) of INSN, swizzled, made absolute (ABS) and negated"
   (declare (type shade sh) (type (unsigned-byte 128) insn) (type (unsigned-byte 17) operand) (type u1 abs))
