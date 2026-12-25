@@ -177,6 +177,55 @@
               (host-write-hex (aref *was* i) 8) (host-write-string "/") (host-write-hex (aref *got* i) 8)))))
     (host-newline)))
 
+(defun check-slot-ovf-prog (name pc words n r6 r9 r15)
+  "run a short program catching dirty-register flush and EPC/Cause.BD on a trapping delay slot
+   both interpreted and recompiled, stopping at the exception vector (#x80000080) and comparing
+   all 60 state parts (all 32 GPRs, EPC, Cause, SR, clock, tags, data); silent on match, 1 on diff"
+  (declare (type string name) (type u32 pc n r6 r9 r15) (type (simple-array u32 (8)) words))
+  (let ((cpu sys.ps1::*cpu*) (ok 0))
+    (declare (type u32 ok))
+    (dotimes (arm-i 2)
+      (machine-start pc -1)
+      ;; Loop at #x80000080 so EPC, Cause.BD/ExcCode, SR, and all GPRs stay intact at trap entry
+      (isa.mips::mips-bus-write32 #x80000080 #x08000020)
+      (isa.mips::mips-bus-write32 #x80000084 0)
+      (dotimes (i n) (isa.mips::mips-bus-write32 (+ pc (* 4 i)) (aref words i)))
+      (setf (aref (isa.mips::mips-gpr cpu) 6) r6
+            (aref (isa.mips::mips-gpr cpu) 9) r9
+            (aref (isa.mips::mips-gpr cpu) 15) r15)
+      (setq *rec-enabled* arm-i)
+      (machine-run 10)
+      (setq *rec-enabled* 1)
+      (state-parts)
+      (when (= arm-i 0)
+        (dotimes (i +parts+) (setf (aref *was* i) (aref *got* i)))))
+    (unless (= (logand (aref *got* 47) #x8000007C) #x80000030)
+      (setq ok 1)
+      (host-write-string "slot-ovf ") (host-write-string name)
+      (host-write-string " cause ") (host-write-hex (aref *got* 47) 8) (host-newline))
+    (dotimes (i +parts+)
+      (unless (= (aref *was* i) (aref *got* i))
+        (setq ok 1)
+        (host-write-string "slot-ovf ") (host-write-string name) (host-write-string " DIFFER ")
+        (say-part i) (host-write-string " ") (host-write-hex (aref *was* i) 8)
+        (host-write-string "/") (host-write-hex (aref *got* i) 8) (host-newline)))
+    ok))
+
+(defun check-slot-overflow-flush ()
+  "regression checks for delay-slot overflow register flush + EPC/Cause.BD on x86-64 and i386"
+  (let ((w (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+        (rc 0))
+    (declare (type (simple-array u32 (8)) w) (type u32 rc))
+    ;; 1. LB r14, 0x1DE(r29); BLTZAL r14, +3; ADD r14, r31, r6 (slot reads new r31, writes branch reg, overflows)
+    (setf (aref w 0) #x83AE01DE (aref w 1) #x05D00003 (aref w 2) #x03E67020
+          (aref w 3) 0 (aref w 4) #x08004000 (aref w 5) 0 (aref w 6) 0 (aref w 7) 0)
+    (setq rc (logior rc (check-slot-ovf-prog "bltzal" #x80010000 w 6 #x80000001 0 0)))
+    ;; 2. JAL +4; NOP; J .; NOP; ORI r11, r11, 0xFFFD; JR r31; ADD r9, r9, r15 (dirty r11 flush + JR slot overflow)
+    (setf (aref w 0) #x0C004004 (aref w 1) 0 (aref w 2) #x08004002 (aref w 3) 0
+          (aref w 4) #x356BFFFD (aref w 5) #x03E00008 (aref w 6) #x012F4820 (aref w 7) 0)
+    (setq rc (logior rc (check-slot-ovf-prog "jal-jr" #x80010000 w 8 0 #x80000003 #x80000001)))
+    rc))
+
 (define-entry main "main" ()
   ;; The decoded NOP must have an entry of its own, even on a model with slot state.
   (when (= (rec-step-address 0) (entry-address rec-step))
@@ -220,6 +269,8 @@
   (host-write-string ", stores ") (host-write-udec *rec-sp-stores*)
   (host-write-string " direct, ") (host-write-udec *rec-sp-generic*)
   (host-write-string " generic; sp ranges changed ") (host-write-udec *rec-sp-switches*)
-  (host-newline))
+  (host-newline)
+  (unless (= (check-slot-overflow-flush) 0)
+    (return-from main 1)))
 
 #-ctil (main)

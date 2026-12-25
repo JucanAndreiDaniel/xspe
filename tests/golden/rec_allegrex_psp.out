@@ -24,4 +24,4 @@ prog 22: state 10C1979BC6A70179, pc 08900044, ran 6000, exc 0: same, entered 141
 prog 23: state 282284B7B5445623, pc 88900068, ran 23, exc 5: same, entered 5 times, 0 through links
 self-modifying loop: state A6DDB85D839DFAC8, pc 08902020, ran 6000, exc 0: same, entered 1709 times, 0 through links
 a loop rewritten from another line: state 97AB8C9608A20E93, pc 08904108, ran 6000, exc 0: same, entered 1205 times, 593 through links
-blocks 2765; instructions native 12878, interpreted 1403; branches 2765 (native slots 2719), lines dropped 1479, cells emptied for a dropped block 2318
+blocks 2765; instructions native 12883, interpreted 1398; branches 2765 (native slots 2724), lines dropped 1479, cells emptied for a dropped block 2318

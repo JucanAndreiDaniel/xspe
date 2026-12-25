@@ -1282,6 +1282,8 @@
              (declare (type u32 insn))
              ,@(when cpu
                  `(;; the call's record (REC-CALL-DECIDE): the block's branch, then whether its slot is native
+                   ;; (call-plan inlining skips two-way trapping delay slots so an inlined callee plan never
+                   ;; runs after a slot that may trap and exit to the interpreter)
                    (cond ((= *rec-cnt-state* 1)
                           (setq *rec-cnt-slot-native* (if (and (not (,two-ways insn)) (,native insn nil)) 1 0)
                                 *rec-cnt-state* 2))
@@ -1416,31 +1418,34 @@
                (setq native
                      (cond
                        ((= *rec-br* 1)
-                        ;; the delay slot: trapping two-way ALU instructions (ADD/ADDI/SUB/DADD/DADDI/DSUB) run
-                        ;; natively on the hot path and emit delay-slot state only on their slow trap path
-                        ;; (REC-SEED-JOIN with *REC-SLOT-EXIT* = 1)
+                        ;; the delay slot: under :cpu t, trapping two-way and seeded ALU instructions
+                        ;; (ADD/ADDI/SUB/DADD/DADDI/DSUB, ...) run natively on the hot path and emit
+                        ;; delay-slot state only on their slow trap/seed path (REC-SEED-JOIN with
+                        ;; *REC-SLOT-EXIT* = 1, *REC-TCOLD-ON* = 0; zero cost when no join is emitted)
                         (setq *rec-br* 2)
-                        (let ((tw ,(if cpu `(,two-ways insn) nil))
-                              (saved-tcold *rec-tcold-on*))
-                          (declare (type u8 saved-tcold))
-                          (when tw (setq *rec-tcold-on* 0 *rec-slot-exit* 1))
-                          (let ((ok ,(if cpu `(,native insn t) `(and (not (,two-ways insn)) (,native insn t)))))
-                            (when tw (setq *rec-tcold-on* saved-tcold *rec-slot-exit* 0 *rec-no-sync* 0))
-                            (if ok
-                                (progn ,@(funcall land 'prev)
-                                       (setq *rec-br-slot* 1 ,slots (+ ,slots 1)) t)
-                                ,(if cpu
-                                     `(if (,access-p insn)
+                        ,(if cpu
+                             `(let ((saved-tcold *rec-tcold-on*))
+                                (declare (type u8 saved-tcold))
+                                (setq *rec-tcold-on* 0 *rec-slot-exit* 1)
+                                (let ((ok (,native insn t)))
+                                  (setq *rec-tcold-on* saved-tcold *rec-slot-exit* 0 *rec-no-sync* 0)
+                                  (if ok
+                                      (progn ,@(funcall land 'prev)
+                                             (setq *rec-br-slot* 1 ,slots (+ ,slots 1)) t)
+                                      (if (,access-p insn)
                                           ;; a load or store with a native way: its slow way is the interpreter's
                                           ;; slot (REC-ACCESS-FALLBACK)
                                           (progn (,emit-access at i insn prev)
                                                  (setq *rec-br-slot* 1 ,slots (+ ,slots 1)) t)
                                           (progn (,slot-state)
                                                  (rec-emit-fallback at i insn (,step-address insn))
-                                                 nil))
-                                     `(progn (,slot-state)
-                                             (rec-emit-fallback at i insn (,step-address insn))
-                                             nil))))))
+                                                 nil)))))
+                             `(if (and (not (,two-ways insn)) (,native insn t))
+                                  (progn ,@(funcall land 'prev)
+                                         (setq *rec-br-slot* 1 ,slots (+ ,slots 1)) t)
+                                  (progn (,slot-state)
+                                         (rec-emit-fallback at i insn (,step-address insn))
+                                         nil))))
                        ((/= (,kind insn) 0) (,emit-branch at i insn prev))
                        ((,access-p insn) (,emit-access at i insn prev))
                        ((,native insn t) ,@(funcall land 'prev) t)
@@ -1830,6 +1835,9 @@
            (non-win-steps (remove window-p steps :test #'eq)))
       (when (> (count-if (lambda (st) (and (consp st) (eq (car st) :window))) steps) 1)
         (error "~(~A~): one (:window B S) step at most" who))
+      (when (and ram-first-win
+                 (> (count-if (lambda (st) (and (consp st) (eq (car st) :clear))) steps) 1))
+        (error "~(~A~): one (:clear M) step at most with RAM-first (:window ...): ~S" who steps))
       (when (and store-p win-zero)
         (error "~(~A~): :zero-wait is a load window's option: ~S" who window-p))
       ;; a store's steps past its windows reach a memory that may hold code: they end with the code lines' test

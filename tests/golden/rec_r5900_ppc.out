@@ -5,6 +5,7 @@ ok r5900 loads
 ok r5900 spr
 ok r5900 ram-store-decode
 ok r5900 vjoin
+ok r5900 delay-dsub-ovf
 r5900 emitters: each instruction's words tried, over their count 0, taken back in a full block 0
 rec: r5900 daddu at 0000000000000118 holds more registers at once than the map's 15 general scratch registers: interpreted
 refused, the block as it was
@@ -14,4 +15,4 @@ r5900 load address: each instruction's words tried, over their count 0, taken ba
 r5900 load value: each instruction's words tried, over their count 0, taken back in a full block 0
 r5900 store address: each instruction's words tried, over their count 0, taken back in a full block 0
 r5900 store value: each instruction's words tried, over their count 0, taken back in a full block 0
-rec_r5900_ppc: 7 passed, 0 failed
+rec_r5900_ppc: 8 passed, 0 failed

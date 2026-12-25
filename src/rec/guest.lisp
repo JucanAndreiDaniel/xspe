@@ -3319,6 +3319,7 @@
   "the translator's hooks of a machine with a second CPU, each the CPU's whose block is being written (mips.lisp,
    DEFINE-REC-BY-CPU), by the names of FIRST and SECOND, and the reference of a run, for whichever of them runs"
   `(progn
+     (declaim (notinline rec-step-address))
      ,@(loop for (hook args . types) in '((fetch (addr) (declare (type u64 addr)))
                                           (step-address (insn) (declare (type u32 insn)))
                                           (mem-read (n high) (declare (type u32 n high)))
@@ -3480,10 +3481,12 @@
            (declare (type ,state cpu) (type u32 ,@(cdr args)) ,@(unless (or costs movers) '((ignore insn))))
            (,body-name (,step cpu)))
          ,@(cond ((eq entries :guest) nil)
-                 (own `((,own ,(intern (symbol-name isa) :keyword) ,step-name ,body-name :pos ,pos :address ,address
+                 (own `((declaim (notinline ,address))
+                        (,own ,(intern (symbol-name isa) :keyword) ,step-name ,body-name :pos ,pos :address ,address
                               ,@(when costs '(:fetch t))
                               ,@(when second `(:prefix ,(symbol-name step-name))))))
-                 (t `((defun ,address (insn) (declare (type u32 insn) (ignore insn)) (entry-address ,step-name)))))
+                 (t `((declaim (notinline ,address))
+                      (defun ,address (insn) (declare (type u32 insn) (ignore insn)) (entry-address ,step-name)))))
          ;; the translator's, one for both CPUs
          ,@(unless (or second (eq entries :guest))
              `((defun rec-links-p () t)
