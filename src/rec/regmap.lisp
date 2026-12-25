@@ -82,7 +82,12 @@
 
   (defun rec-low-part-off (slot-bytes bytes)
     "byte offset of the low BYTES of a SLOT-BYTES state slot: 0 on little-endian, (- slot bytes) on big-endian"
-    (if (host-layer (rec-host-key) :big-endian) (- slot-bytes bytes) 0)))
+    (if (host-layer (rec-host-key) :big-endian) (- slot-bytes bytes) 0))
+
+  (defun rec-pc-width (ctrl host)
+    "bit width of PC/NPC accesses on HOST: slot storage width on big-endian, address width on little-endian"
+    (let ((aw (getf ctrl :addr-width 64)))
+      (if (and host (host-layer host :big-endian)) (or (getf ctrl :storage) aw) aw))))
 
 (defmacro rec-low-part-bits (slot-bits read-bits)
   "byte offset of the low READ-BITS inside a SLOT-BITS state slot"
@@ -415,8 +420,7 @@
            (width (if gpr (rf-width gpr) 8))
            (fpr (regs-file state 'fpr nil))
            (c (find-control state))
-           (aw (getf c :addr-width))
-           (pcw (or (getf c :storage) aw))
+           (pcw (rec-pc-width c (rec-host-key)))
            (map (cdr (assoc guest *rec-regmaps*)))
            (mgprs (second (assoc :gprs map)))
            (mheld (second (assoc :held map)))
@@ -588,7 +592,7 @@
            (eff-gprs (cond ((null gpr) 0) (split (* (rf-count gpr) (floor bits hbits))) (t (rf-count gpr))))
            (ctrl (find-control state))
            (aw (getf ctrl :addr-width 64))
-           (pcw (or (getf ctrl :storage) aw))
+           (pcw (rec-pc-width ctrl host))
            (pc-bits (cond ((<= pcw 8) 8) ((<= pcw 16) 16) ((<= pcw 32) 32) (t 64)))
            (align (or (getf ctrl :insn-align) (let ((ib (getf ctrl :insn-bytes 4))) (if (integerp ib) ib 1))))
            (shift (if (plusp align) (1- (integer-length align)) 0))
