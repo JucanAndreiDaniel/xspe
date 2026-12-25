@@ -489,7 +489,7 @@ static int win32_open_crt(const char *p, int flags, int mode)
 static FILE *win32_fopen(const char *p, const char *mode)
 {
 #ifdef __xspe_cc__
-	/* xcc links its own libc/stdio.c whose FILE layout differs from UCRT's _wfopen. */
+	/* xcc links its own library (src/lib/libc/stdio.lisp), whose FILE is not the one of UCRT's _wfopen. */
 	return fopen(p, mode);
 #else
 	wchar_t sb[512], wm[16], *hb = NULL;

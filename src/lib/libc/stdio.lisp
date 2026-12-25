@@ -436,3 +436,14 @@
 
 (defcfun "ftello" ((f (* "FILE"))) "off_t" (:clause "POSIX")
   (return (cast "off_t" (ftell f))))
+
+;;; ---- Windows's: MinGW-w64's <stdio.h> says stdin, stdout and stderr as __acrt_iob_func (0, 1, 2) ----------------
+
+(defcfun "__acrt_iob_func" ((i :uint)) (* "FILE") (:clause "UCRT")
+  (when (= i 0) (return (addr "__lc_stdin")))
+  (when (= i 1) (return (addr "__lc_stdout")))
+  (when (= i 2) (return (addr "__lc_stderr")))
+  (return 0))
+
+(defcfun "_fileno" ((f (* "FILE"))) :int (:clause "UCRT")
+  (return (-> f fd)))
