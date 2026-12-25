@@ -1,0 +1,21 @@
+elf: load 00010200 size 00000080 flags 00000005
+elf: load 00020000 size 00001000 flags 00000006
+elf: entry OPD 00020080 -> 00010200 toc 00028000
+elf: 0 imports from 0 libraries, 0 not in the HLE
+ok load match elf
+ok imports none
+ok matched sites installed
+ok main finished
+ok memset ptr
+ok strlen len
+ok buffer filled
+ok matched calls executed
+prx: module matchPrx, toc 00000000, module_start 00000000
+ok load match prx
+ok prx matched sites
+ok prx entry trapped iff hle
+ok prx memset finished
+ok prx memset bytes
+ok prx matched calls
+ok prx entry restored after unmap
+[exit 0]

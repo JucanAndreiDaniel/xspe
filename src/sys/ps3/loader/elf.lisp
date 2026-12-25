@@ -221,7 +221,7 @@
       (when (and (= (guest-ref elf64-phdr type ph) pt-load)
                  (/= filesz 0)
                  (logbitp 0 flags))
-        (sys.ps3.lv2::hle-match-scan vaddr filesz)))))
+        (hle-match-scan vaddr filesz)))))
 
 (defun ldr-load-elf (elf size)
   "load the executable of SIZE bytes at ELF and bind its imports -> 0 or an error"
@@ -257,8 +257,9 @@
        " toc " (hex (mem-read 32 (+ *elf-entry* 4)) 8))
   (say 1 "elf: " (dec *elf-imports*) " imports from " (dec *elf-libs*) " libraries, "
        (dec *elf-unknown*) " not in the HLE")
-  ;; scan executable segments for statically-linked PPU routines (:via :match)
-  (elf-scan-matches elf)
+  ;; scan executable segments for statically-linked PPU routines (:via :match), except in mle builds
+  (unless (prx-mle-p)
+    (elf-scan-matches elf))
   ;; the RTTI reader's ranges and vtable symbols (rtti.lisp)
   (ldr-rtti-elf elf size)
   ldr-ok)

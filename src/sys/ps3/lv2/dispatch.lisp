@@ -236,6 +236,7 @@
 (defmacro define-lv2-state (&key variables)
   `(define-machine-state :packages (:sys.ps3.lv2) :variables ,variables
                          :except (*hle-calls* *lv2-calls* *hle-weak-calls* *hle-weak-locked* *hle-table-kept*
+                                  *hle-match-table-kept* *hle-match-full-said*
                                   *hle-match-calls* *hle-match-rejected* *hle-match-check-addr* *hle-match-check-orig*
                                   +ps3-match-pat-fn+
                                   *ps3-sigmatch-hits* *ps3-sigmatch-hit-pat* *ps3-sigmatch-hit-addr*
@@ -254,7 +255,10 @@
 (defun hle-state-before-load ()
   "a state is about to load: what the running machine's list is, kept, and none until the file gives one"
   (setf (aref *hle-table-kept* 0) (aref *hle-table* 0) (aref *hle-table-kept* 1) (aref *hle-table* 1)
-        (aref *hle-table* 0) 0 (aref *hle-table* 1) 0)
+        (aref *hle-table* 0) 0 (aref *hle-table* 1) 0
+        (aref *hle-match-table-kept* 0) (aref *hle-match-table* 0)
+        (aref *hle-match-table-kept* 1) (aref *hle-match-table* 1)
+        (aref *hle-match-table* 0) 0 (aref *hle-match-table* 1) 0)
   nil)
 
 (defun hle-state-list-check ()
@@ -264,25 +268,47 @@
           ((and (= n 0) (= h 0)) 2)
           (t 1))))
 
+(defun hle-state-match-check ()
+  "after a state's globals were loaded: 0 when its DEFHLE-MATCH table matches this build's (or no matched
+   sites were saved), 1 another table, 2 matched sites present with no table hash recorded"
+  (let ((n (aref *hle-match-table* 0)) (h (aref *hle-match-table* 1)))
+    (cond ((and (= n hle-match-pattern-count) (= h hle-match-table-hash)) 0)
+          ((and (= n 0) (= h 0)) (if (= *hle-match-count* 0) 0 2))
+          (t 1))))
+
 (defun hle-state-after-load (r)
-  "the state load's result R (host-state-load) -> R, or -4 when the state's HLE function list is not this build's,
-   after saying both"
+  "the state load's result R (host-state-load) -> R, or -4 when the state's HLE function or match list is not
+   this build's, after saying both"
   (declare (type (signed-byte 32) r))
-  (let ((n (aref *hle-table* 0)) (h (aref *hle-table* 1)) (k (hle-state-list-check)))
+  (let ((n (aref *hle-table* 0)) (h (aref *hle-table* 1)) (k (hle-state-list-check))
+        (mn (aref *hle-match-table* 0)) (mh (aref *hle-match-table* 1)) (mk (hle-state-match-check)))
     (cond ((/= r 0)
            ;; nothing loaded: the running machine's list again
-           (setf (aref *hle-table* 0) (aref *hle-table-kept* 0) (aref *hle-table* 1) (aref *hle-table-kept* 1))
+           (setf (aref *hle-table* 0) (aref *hle-table-kept* 0) (aref *hle-table* 1) (aref *hle-table-kept* 1)
+                 (aref *hle-match-table* 0) (aref *hle-match-table-kept* 0)
+                 (aref *hle-match-table* 1) (aref *hle-match-table-kept* 1))
            r)
-          ((= k 0) 0)
+          ((and (= k 0) (= mk 0))
+           (setf (aref *hle-match-table* 0) hle-match-pattern-count
+                 (aref *hle-match-table* 1) hle-match-table-hash)
+           0)
           ((= k 2)
            (lib:say 0 "state: no HLE function list in it (saved before the list was recorded), this build has "
                     (udec hle-function-count) " (hash " (hex hle-table-hash 8) "): its imports may call the wrong"
                     " functions, so it is not run")
            -4)
-          (t
+          ((/= k 0)
            (lib:say 0 "state: from a build with " (udec n) " HLE functions (hash " (hex h 8) "), this one "
                     (udec hle-function-count) " (hash " (hex hle-table-hash 8) "): its imports would call the"
                     " wrong functions, so it is not run")
+           -4)
+          ((= mk 2)
+           (lib:say 0 "state: has matched PPU sites without a match table hash, this build has "
+                    (udec hle-match-pattern-count) " (hash " (hex hle-match-table-hash 8) "): not run")
+           -4)
+          (t
+           (lib:say 0 "state: from a build with " (udec mn) " matched PPU patterns (hash " (hex mh 8) "), this one "
+                    (udec hle-match-pattern-count) " (hash " (hex hle-match-table-hash 8) "): not run")
            -4))))
 
 (defun hle-write-thunk (index)
@@ -315,7 +341,8 @@
 (defun hle-reset ()
   "Forget all HLE state (a new process)."
   (hle-calls-reset)
-  (setf (aref *hle-table* 0) hle-function-count (aref *hle-table* 1) hle-table-hash)
+  (setf (aref *hle-table* 0) hle-function-count (aref *hle-table* 1) hle-table-hash
+        (aref *hle-match-table* 0) hle-match-pattern-count (aref *hle-match-table* 1) hle-match-table-hash)
   (setq *hle-stop* hle-stop-none
         *hle-unbound-count* 0
         *prx-scratch* 0

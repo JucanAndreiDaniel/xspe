@@ -18,7 +18,7 @@
     #:defhle #:defhle-todo #:deflv2 #:deflv2-todo #:call-hle #:call-lv2 #:hle-call #:hle-call-index
     #:nid #:hle-module #:hle-index #:hle-trap-word #:hle-trap-index #:hle-write-insn
     ;; what the loader binds and boots with
-    #:hle-resolve #:hle-find-module #:hle-install-thunks #:hle-bind-unknown
+    #:hle-resolve #:hle-find-module #:hle-install-thunks #:hle-bind-unknown #:hle-match-scan
     #:hle-opd-address #:hle-thunk-address #:hle-reset #:hle-init-main-thread
     #:hle-state-before-load #:hle-state-after-load #:define-lv2-state
     #:arena-alloc #:arena-size #:*user-arena* #:*stack-arena* #:*hle-stop*

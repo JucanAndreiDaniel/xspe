@@ -50,6 +50,53 @@
                            '((addi 8 3 -1)
                              loop4 (lbzu 9 1 8) (cmpwi 9 0) (bne loop4)
                              (addi 3 8 0) (blr)) a)))
+       ;; Aliasing decoys: valid opcode/capture-equality patterns whose registers alias
+       ;; r0, each other, or live argument/return registers — must all be rejected!
+       (decoy-bz-r0 a)
+       (a (write-words a (ppu-assemble
+                           '((cmplwi 4 0) (beqlr) (mtctr 4)
+                             (addi 0 3 -1) (li 10 0)
+                             lbz0 (stbu 10 1 0) (bdnz lbz0) (blr)) a)))
+       (decoy-bz-same a)
+       (a (write-words a (ppu-assemble
+                           '((cmplwi 4 0) (beqlr) (mtctr 4)
+                             (addi 9 3 -1) (li 9 0)
+                             lbz1 (stbu 9 1 9) (bdnz lbz1) (blr)) a)))
+       (decoy-ms-r3 a)
+       (a (write-words a (ppu-assemble
+                           '((cmplwi 5 0) (beqlr) (mtctr 5)
+                             (addi 3 3 -1)
+                             lms3 (stbu 4 1 3) (bdnz lms3) (blr)) a)))
+       (decoy-ms-r4 a)
+       (a (write-words a (ppu-assemble
+                           '((cmplwi 5 0) (beqlr) (mtctr 5)
+                             (addi 4 3 -1)
+                             lms4 (stbu 4 1 4) (bdnz lms4) (blr)) a)))
+       (decoy-mc-same a)
+       (a (write-words a (ppu-assemble
+                           '((cmplwi 5 0) (beqlr) (mtctr 5)
+                             (addi 6 3 -1) (addi 6 4 -1)
+                             lmc0 (lbzu 8 1 6) (stbu 8 1 6) (bdnz lmc0) (blr)) a)))
+       (decoy-mc-r3 a)
+       (a (write-words a (ppu-assemble
+                           '((cmplwi 5 0) (beqlr) (mtctr 5)
+                             (addi 3 3 -1) (addi 7 4 -1)
+                             lmc1 (lbzu 8 1 7) (stbu 8 1 3) (bdnz lmc1) (blr)) a)))
+       (decoy-mc-tmp a)
+       (a (write-words a (ppu-assemble
+                           '((cmplwi 5 0) (beqlr) (mtctr 5)
+                             (addi 6 3 -1) (addi 7 4 -1)
+                             lmc2 (lbzu 7 1 7) (stbu 7 1 6) (bdnz lmc2) (blr)) a)))
+       (decoy-sl-ch3 a)
+       (a (write-words a (ppu-assemble
+                           '((addi 10 3 -1)
+                             lsl3 (lbzu 3 1 10) (cmpwi 3 0) (bne lsl3)
+                             (subf 3 3 10) (blr)) a)))
+       (decoy-sl-same a)
+       (a (write-words a (ppu-assemble
+                           '((addi 10 3 -1)
+                             lsl4 (lbzu 10 1 10) (cmpwi 10 0) (bne lsl4)
+                             (subf 3 3 10) (blr)) a)))
        ;; Planted ppu_memcpy (scratch r6/r7/r8)
        (addr-memcpy a)
        (a (write-words a (ppu-assemble
@@ -65,21 +112,32 @@
        ;; Trailing unrelated code
        (a (write-words a (ppu-assemble '((li 3 0) (blr)) a)))
        (mod-bytes (- a *mod-base*))
-       (want-addrs (list addr-bzero addr-memset addr-memcpy addr-strlen)))
+       (want-addrs (list addr-bzero addr-memset addr-memcpy addr-strlen))
+       (alias-decoys (list decoy-bz-r0 decoy-bz-same decoy-ms-r3 decoy-ms-r4
+                           decoy-mc-same decoy-mc-r3 decoy-mc-tmp decoy-sl-ch3 decoy-sl-same)))
 
-  ;; 3. All three matcher modes (tree+shifts, naive, tree) agree on the exact 4 hits
+  ;; 3. All three matcher modes (tree+shifts, naive, tree) agree on the same raw hits;
+  ;;    filtering through PS3-MATCH-REGS-OK leaves only the 4 valid sites.
   (dolist (mode '(0 1 2))
     (let* ((n (ps3-sigmatch-scan *mod-base* mod-bytes mode))
-           (got (loop for i below n collect (aref *ps3-sigmatch-hit-addr* i))))
+           (got (loop for i below n
+                      when (= (ps3-match-regs-ok (aref *ps3-sigmatch-hit-pat* i)
+                                                 (aref *ps3-sigmatch-hit-addr* i)) 1)
+                        collect (aref *ps3-sigmatch-hit-addr* i))))
       (check (format nil "sigmatch mode ~D hits" mode) got want-addrs)))
 
-  ;; 4. Scan and install traps; decoys remain untouched; re-scan is idempotent
+  ;; 4. Scan and install traps; decoys (including all aliasing decoys) remain untouched; re-scan is idempotent
   (let ((decoy1-w0 (mem-read 32 decoy1))
-        (decoy2-w0 (mem-read 32 decoy2)))
+        (decoy2-w0 (mem-read 32 decoy2))
+        (alias-w0 (mapcar (lambda (ea) (mem-read 32 ea)) alias-decoys)))
     (check "hle-match-scan installs 4" (hle-match-scan *mod-base* mod-bytes) 4)
     (check "hle-match-scan idempotent" (hle-match-scan *mod-base* mod-bytes) 0)
+    (check "high-end scan no u32 wrap" (hle-match-scan #xFFFFFFFE 8) 0)
     (check "decoy 1 untouched" (mem-read 32 decoy1) decoy1-w0)
     (check "decoy 2 untouched" (mem-read 32 decoy2) decoy2-w0)
+    (check "aliasing decoys untouched"
+           (mapcar (lambda (ea) (mem-read 32 ea)) alias-decoys)
+           alias-w0)
     (dolist (ea want-addrs)
       (check (format nil "trapped ~X" ea) (>= (hle-trap-index (mem-read 32 ea)) +hle-match-trap-base+) t)))
 
@@ -107,6 +165,14 @@
         (check "memcpy ret/steps" (list res steps) (list buf2 1))
         (check "memcpy bytes" (loop for i below 12 collect (mem-read 8 (+ buf2 i)))
                (make-list 12 :initial-element #x5A)))
+      ;; ppu_memcpy overlapping forward copy (dst = src + 1): must match forward lbzu/stbu run-fill, not memmove
+      (let ((ov #x50300))
+        (mem-write 8 ov #xAB)
+        (loop for i from 1 below 8 do (mem-write 8 (+ ov i) i))
+        (multiple-value-bind (res steps) (call-guest addr-memcpy (+ ov 1) ov 7)
+          (check "memcpy overlap ret/steps" (list res steps) (list (+ ov 1) 1))
+          (check "memcpy overlap forward bytes" (loop for i below 8 collect (mem-read 8 (+ ov i)))
+                 (make-list 8 :initial-element #xAB))))
       ;; ppu_bzero(buf2 + 4, 4) -> zeroes middle 4 bytes in 1 step
       (multiple-value-bind (res steps) (call-guest addr-bzero (+ buf2 4) 4)
         (declare (ignore res))
@@ -117,8 +183,23 @@
       (poke-string str "abcdefg")
       (multiple-value-bind (res steps) (call-guest addr-strlen str)
         (check "strlen ret/steps" (list res steps) '(7 1)))
-      (check "matched call count" *hle-match-calls* 4)
+      (check "matched call count" *hle-match-calls* 5)
       (check "rejected count before overwrite" *hle-match-rejected* 0)
+
+      ;; 5b. Matched trap disassembly via HLE-WRITE-INSN and save-state match-table hash check
+      (format t "trap insn: ")
+      (hle-write-insn (mem-read 32 addr-memset))
+      (format t "~%")
+      (check "match state hash matches" (hle-state-match-check) 0)
+      (hle-state-before-load)
+      (setf (aref *hle-table* 0) hle-function-count
+            (aref *hle-table* 1) hle-table-hash
+            (aref *hle-match-table* 0) hle-match-pattern-count
+            (aref *hle-match-table* 1) (logxor hle-match-table-hash 1))
+      (check "match state hash mismatch refused" (hle-state-after-load 0) -4)
+      (setf (aref *hle-match-table* 0) hle-match-pattern-count
+            (aref *hle-match-table* 1) hle-match-table-hash)
+      (check "match state hash restored ok" (hle-state-after-load 0) 0)
 
       ;; 6. Pre-use verification: overwrite word 1..2 of planted ppu_strlen after scan;
       ;;    next call rejects the site, restores word 0, and executes the modified guest code
@@ -129,7 +210,7 @@
         (check "overwritten site falls back to guest" res 77)
         (check "overwritten site ran restored+patched words" (> steps 1) t)
         (check "rejected count incremented" *hle-match-rejected* 1)
-        (check "matched call count unchanged" *hle-match-calls* 4)
+        (check "matched call count unchanged" *hle-match-calls* 5)
         (check "entry word restored (not a trap)" (< (hle-trap-index (mem-read 32 addr-strlen)) 0) t))
 
       ;; 7. Unmap restores remaining sites so guest code runs directly
@@ -139,4 +220,4 @@
         (check "unmapped memset runs guest loop" (list res (> steps 5)) (list buf1 t))
         (check "unmapped memset bytes" (loop for i below 8 collect (mem-read 8 (+ buf1 i)))
                (make-list 8 :initial-element #x3C))
-        (check "matched call count still 4" *hle-match-calls* 4)))))
+        (check "matched call count still 5" *hle-match-calls* 5)))))

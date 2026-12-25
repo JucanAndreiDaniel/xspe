@@ -9,21 +9,30 @@ ok sigmatch mode 1 hits
 ok sigmatch mode 2 hits
 ok hle-match-scan installs 4
 ok hle-match-scan idempotent
+ok high-end scan no u32 wrap
 ok decoy 1 untouched
 ok decoy 2 untouched
+ok aliasing decoys untouched
 ok trapped 40030
 ok trapped 4005C
-ok trapped 40090
-ok trapped 400B4
+ok trapped 401A4
+ok trapped 401C8
 ok memset ret/steps
 ok memset bytes
 ok memcpy ret/steps
 ok memcpy bytes
+ok memcpy overlap ret/steps
+ok memcpy overlap forward bytes
 ok bzero steps
 ok bzero bytes
 ok strlen ret/steps
 ok matched call count
 ok rejected count before overwrite
+trap insn: call match::ppu_memset
+ok match state hash matches
+state: from a build with 4 matched PPU patterns (hash 025F260F), this one 4 (hash 025F260E): not run
+ok match state hash mismatch refused
+ok match state hash restored ok
 ok overwritten site falls back to guest
 ok overwritten site ran restored+patched words
 ok rejected count incremented
@@ -32,5 +41,5 @@ ok entry word restored (not a trap)
 ok unmapped memset entry restored
 ok unmapped memset runs guest loop
 ok unmapped memset bytes
-ok matched call count still 4
+ok matched call count still 5
 [exit 0]
