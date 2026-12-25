@@ -26,17 +26,20 @@ include_guard(GLOBAL)
 include(${CMAKE_CURRENT_LIST_DIR}/vkbans.cmake)
 
 # xspe_vk_summary(P VULKANINFO ICD): `vulkaninfo --summary`, with the loader shown only
-# the manifest ICD when it is not empty. Sets P_ok (it ran), P_count and for each GPU i
-# P_<i>_name, P_<i>_vendor, P_<i>_device (decimal), P_<i>_driver (VkDriverId, 0 when
-# unknown), P_<i>_uuid (32 hex digits, "" when not said) and P_<i>_id (the four joined).
+# the manifest ICD when it is not empty (and DISPLAY/WAYLAND_DISPLAY unset so a stale
+# display session cannot crash vulkaninfo inside libX11, #5220). Sets P_ok (it ran),
+# P_rc (exit code or signal), P_count and for each GPU i P_<i>_name, P_<i>_vendor,
+# P_<i>_device (decimal), P_<i>_driver (VkDriverId, 0 when unknown), P_<i>_uuid (32 hex
+# digits, "" when not said) and P_<i>_id (the four joined).
 function(xspe_vk_summary p vulkaninfo icd)
+    set(cmd ${CMAKE_COMMAND} -E env --unset=DISPLAY --unset=WAYLAND_DISPLAY)
     if(icd)
-        set(cmd ${CMAKE_COMMAND} -E env VK_DRIVER_FILES=${icd} VK_ICD_FILENAMES=${icd} ${vulkaninfo} --summary)
-    else()
-        set(cmd ${vulkaninfo} --summary)
+        list(APPEND cmd VK_DRIVER_FILES=${icd} VK_ICD_FILENAMES=${icd})
     endif()
+    list(APPEND cmd ${vulkaninfo} --summary)
     execute_process(COMMAND ${cmd} RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_QUIET)
     set(${p}_count 0 PARENT_SCOPE)
+    set(${p}_rc "${rc}" PARENT_SCOPE)
     if(NOT rc EQUAL 0)
         set(${p}_ok FALSE PARENT_SCOPE)
         return()

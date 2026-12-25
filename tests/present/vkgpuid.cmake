@@ -15,6 +15,10 @@ set(log ${OUT}/calls.log)
 set(vi ${OUT}/vulkaninfo)
 # the loader's enumeration: the manifests VK_DRIVER_FILES names, else both (the iGPU's first)
 file(WRITE ${vi} "#!/bin/sh
+if [ -n \"\$DISPLAY\" ] || [ -n \"\$WAYLAND_DISPLAY\" ]; then
+    echo \"DISPLAY=\$DISPLAY WAYLAND_DISPLAY=\$WAYLAND_DISPLAY\" >&2
+    exit 99
+fi
 echo \"VK_DRIVER_FILES=\$VK_DRIVER_FILES VK_ICD_FILENAMES=\$VK_ICD_FILENAMES\" >> ${log}
 igpu() {
 cat <<EOT
@@ -53,12 +57,24 @@ file(CHMOD ${vi} PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
 set(failed "")
 unset(ENV{VK_DRIVER_FILES})
 unset(ENV{VK_ICD_FILENAMES})
+# stale display variables must be unset before invoking vulkaninfo (#5220)
+set(ENV{DISPLAY} ":99")
+set(ENV{WAYLAND_DISPLAY} "wayland-99")
 
 # the summary read: both GPUs, their identities
 xspe_vk_summary(s ${vi} "")
-if(NOT s_ok OR NOT s_count EQUAL 2 OR NOT s_0_id STREQUAL "32902:16024:6:8680983e020000000002000000000000"
+if(NOT s_ok OR NOT s_rc EQUAL 0 OR NOT s_count EQUAL 2 OR NOT s_0_id STREQUAL "32902:16024:6:8680983e020000000002000000000000"
         OR NOT s_1_id STREQUAL "65541:0:13:6d65736132362e322e32000000000000")
-    string(APPEND failed "\n  the summary: ${s_ok} ${s_count} [${s_0_id}] [${s_1_id}] [${s_1_name}]")
+    string(APPEND failed "\n  the summary: ${s_ok} (${s_rc}) ${s_count} [${s_0_id}] [${s_1_id}] [${s_1_name}]")
+endif()
+
+# failing vulkaninfo reports its exit code / signal in P_rc (#5220)
+set(vi_fail ${OUT}/vulkaninfo_fail)
+file(WRITE ${vi_fail} "#!/bin/sh\nexit 42\n")
+file(CHMOD ${vi_fail} PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+xspe_vk_summary(f ${vi_fail} "")
+if(f_ok OR NOT f_rc STREQUAL "42")
+    string(APPEND failed "\n  failing vulkaninfo: ok=${f_ok} rc=[${f_rc}], wanted FALSE and 42")
 endif()
 
 # GPU 1 of all drivers: lavapipe's manifest, its GPU 0
