@@ -26,6 +26,29 @@ the machine's options out of `xspe.conf` (`opt.<machine>.<mode>.<option>`, the C
 menu's keys) and either launches it via `host-exec-run` or writes a cross-platform `machine`/`kit`/`game`
 handoff file when `--launch-out PATH` (or `launch.out` in `xspe.conf`) is set.
 
+## On Linux
+
+Linux releases lower the Lisp menu to C once per backend (`linux_x11` and
+`linux_wayland`, or the `*_evdev` variants) with zero SDL 3 and zero FreeType
+dependencies (`release.cmake`, `tools/dist/dist.sh`):
+
+```sh
+cmake -S . -B build -G Ninja -DXSPE_MACHINE=cbc -DXSPE_XMB_RELEASE="linux_x11;linux_wayland"
+cmake --build build --target xspe_xmb_release
+cc -O2 @build/xmb-linux_x11/menu.rsp -o xspe-x11
+cc -O2 @build/xmb-linux_wayland/menu.rsp -o xspe-wayland
+cc -O2 @build/xmb-linux_x11/builder.rsp -o xmbtools
+```
+
+- `xspe-x11` speaks raw X11 wire protocol (`x11_raw` + `x11_raw_hidraw`, zero
+  libX11/libxcb/SDL 3/FreeType) and `xspe-wayland` speaks raw Wayland wire
+  protocol (`wayland_raw` + `wayland_raw_hidraw`, zero libwayland-client/SDL 3/
+  FreeType). The `xspe` launcher picks `xspe-wayland` when `WAYLAND_DISPLAY` is
+  set, else `xspe-x11`.
+- Fonts are loaded directly from system TrueType files via `src/lib/truetype.lisp`
+  (or `ui.font`/`ui.font.bold`, falling back to the 5 by 8 bitmap font).
+- "Make it" and "Update xspe sources" use `xmbtools` in the same folder.
+
 ## On Windows
 
 A build by a Windows toolchain takes the same option. A release is made on another

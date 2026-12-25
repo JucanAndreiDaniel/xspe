@@ -112,3 +112,13 @@ xspe_lower_test(gui_xmb ${gui_xmb_in})
 set(gui_pace_in ${XSPE_CORE} ${XSPE_LIB} ${gui_test_tree} ${CMAKE_CURRENT_LIST_DIR}/pace.lisp)
 xspe_eval_test(gui_pace ${gui_pace_in} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
 xspe_lower_test(gui_pace ${gui_pace_in})
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING AND NOT CMAKE_C_COMPILER_ID STREQUAL "XCC")
+    include(${PROJECT_SOURCE_DIR}/tools/gui/src/release.cmake)
+    xspe_xmb_release_add(linux_x11)
+    xspe_xmb_release_add(linux_wayland)
+    add_test(NAME gui_linux_release
+        COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR} -DBIN=${CMAKE_BINARY_DIR}
+            -DCC=${CMAKE_C_COMPILER} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gui-linux-release
+            -P ${CMAKE_CURRENT_LIST_DIR}/linux_release.cmake)
+    set_tests_properties(gui_linux_release PROPERTIES RUN_SERIAL TRUE)
+endif()

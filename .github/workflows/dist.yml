@@ -8,8 +8,9 @@
 #   prerelease (keeping the latest 14) and the rolling `nightly` prerelease.
 # - workflow_dispatch: manual run with selectable channel (`auto`, `edge`, `nightly`, `none`).
 #
-# Each archive holds: xcc (xcc.exe / XCC.EXE), xspe (xmb GUI with libgit2 auto-clone/update, xspe.exe + xmbtools.exe on Windows,
-# xspe.apk on Android, xspe.app on iOS, XSPE.EXE + XSPE.COM + src/ on MS-DOS), LICENSE and README.
+# Each archive holds: xcc (xcc.exe / XCC.EXE), xspe (the native Lisp menu + xmbtools with zero SDL on Linux and Windows,
+# xmb GUI with libgit2 auto-clone/update on macOS, xspe.apk on Android, xspe.app on iOS, XSPE.EXE + XSPE.COM + src/ on MS-DOS),
+# LICENSE and README.
 #
 # All actions are pinned by commit SHA; external toolchains and dependencies (SDL 3, FreeType, libgit2, mbedTLS,
 # Android NDK/SDK, llvm-mingw, DJGPP, and the IA-64 toolchain/sysroot) are pinned by SHA-512 in cpmfile.json.
@@ -100,10 +101,7 @@ jobs:
         if: startsWith(matrix.target, 'linux-')
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            ninja-build binutils bzip2 \
-            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxfixes-dev libxtst-dev \
-            libwayland-dev libwayland-bin libxkbcommon-dev wayland-protocols libegl-dev libdrm-dev libgbm-dev libdecor-0-dev
+          sudo apt-get install -y --no-install-recommends ninja-build binutils bzip2
           # Cross-GCC packages list libc6-dev-*-cross in Recommends, so install them with recommends enabled
           if [ -n "${{ matrix.cross_pkg || '' }}" ]; then
             sudo apt-get install -y ${{ matrix.cross_pkg }}
@@ -185,9 +183,7 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends \
-            ca-certificates cmake git make ninja-build pkg-config tar gzip bzip2 xz-utils gcc libc6-dev \
-            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxfixes-dev libxtst-dev \
-            libwayland-dev libwayland-bin libxkbcommon-dev wayland-protocols libegl-dev libdrm-dev libgbm-dev libdecor-0-dev
+            ca-certificates cmake git make ninja-build pkg-config tar gzip bzip2 xz-utils gcc libc6-dev
           apt-get install -y gcc-loongarch64-linux-gnu
 
       # actions/checkout v7.0.1
@@ -200,8 +196,6 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: |
-            .cache/cpm/sdl3
-            .cache/cpm/freetype
             .cache/cpm/libgit2
             .cache/cpm/mbedtls
           key: dist-pins-Linux-linux-${{ hashFiles('cpmfile.json') }}
@@ -262,7 +256,7 @@ jobs:
           Get-ChildItem package | Format-Table Length, Name
           # PowerShell waits for a program of Windows's GUI subsystem, as xspe.exe is, only when its output goes on
           $env:PATH = $IsWindows ? "$env:SystemRoot\System32;$env:SystemRoot" : ''
-          $builder = $IsWindows ? './package/xmbtools.exe' : "./package/xspe${{ matrix.exe }}"
+          $builder = $IsWindows ? './package/xmbtools.exe' : './package/xmbtools'
           if ($IsWindows) {
             if (-not (Test-Path package/xspe.exe)) { throw 'package/xspe.exe is missing' }
             if (-not (Test-Path package/xmbtools.exe)) { throw 'package/xmbtools.exe is missing' }
@@ -273,6 +267,18 @@ jobs:
             $said
             if ($LASTEXITCODE -eq 0 -or $said -notmatch 'issue #4410') { throw 'the refusal of a kit by xcc is not there' }
             $env:PATH = "C:\mingw64\bin;$env:PATH"
+          } else {
+            foreach ($bin in @('package/xspe', 'package/xspe-x11', 'package/xspe-wayland', 'package/xmbtools')) {
+              if (-not (Test-Path $bin)) { throw "$bin is missing" }
+            }
+            $lddOut = & /usr/bin/ldd package/xspe-x11 package/xspe-wayland package/xmbtools 2>&1 | Out-String
+            if ($lddOut -match 'libSDL3|libfreetype|libwayland-client|libX11') {
+              throw "Linux release binaries must not link SDL 3, FreeType, libwayland-client, or libX11:`n$lddOut"
+            }
+            & ./package/xspe-x11 --headless | Out-Host
+            if ($LASTEXITCODE) { throw "xspe-x11 --headless failed with $LASTEXITCODE" }
+            & ./package/xspe-wayland --headless | Out-Host
+            if ($LASTEXITCODE) { throw "xspe-wayland --headless failed with $LASTEXITCODE" }
           }
           $buildOut = & $builder --build a2600 --src src --out kit | Out-String
           $buildOut
