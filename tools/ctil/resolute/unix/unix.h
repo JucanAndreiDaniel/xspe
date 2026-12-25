@@ -153,7 +153,8 @@ uint32_t CTIL_N(host_synth_pending)(void);
  * buffer the host began, inline), the win32 resolute's ASIO host (win32.h, which defines CTIL_AUDIO_STORE and its
  * own). A build whose ring is in guest memory calls neither: the stubs below are never called */
 #if defined(CTIL_AUDIO_AUDIO4) || defined(CTIL_AUDIO_SNDIO) || \
-    defined(CTIL_AUDIO_ALSA) || defined(CTIL_AUDIO_PULSE) || defined(CTIL_AUDIO_PIPEWIRE)
+    defined(CTIL_AUDIO_ALSA) || defined(CTIL_AUDIO_PULSE) || defined(CTIL_AUDIO_PIPEWIRE) || \
+    defined(CTIL_AUDIO_COREAUDIO)
 #define CTIL_AUDIO_STORE 1
 #include "pcmput.h"
 extern struct pcm_put CTIL_N(pcm_put);

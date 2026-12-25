@@ -72,6 +72,7 @@
 #include "cputoport.h" /* host_cputopo_* runtime sysfs cluster probe */
 #include "unix.h"
 #include "ntsync.h"    /* host_ntsync_* /dev/ntsync multi-object syncpoint wait */
+#include "darwinw.h"   /* Darwin Mach waits & XNU __ulock_wait/__ulock_wake syncpoints */
 #include "setting.h" /* the settings the run was given: CTIL_N(setting)("FS_ROOT") */
 #include "blobcache.h" /* host_blobcache_* shared persistent blob cache */
 #include "chainrec.h"  /* the offsets of the record that recompiled blocks are given */
@@ -1480,8 +1481,8 @@ struct cbc_sockaddr_un {
 #define CBC_SOCKADDR_UN struct sockaddr_un
 #endif
 
-#if !defined(__linux__) && CTIL_WMEM_NATIVE
-/* Portable futex fallback on non-Linux POSIX hosts (macOS, FreeBSD) via hashed condvar buckets */
+#if !defined(__linux__) && !defined(__APPLE__) && CTIL_WMEM_NATIVE
+/* Portable futex fallback on non-Linux/non-Darwin POSIX hosts (FreeBSD, etc.) via hashed condvar buckets */
 #define CBC_FUTEX_BUCKETS 64u
 static struct {
 	pthread_mutex_t mu;
@@ -1831,6 +1832,37 @@ static int64_t cbc_sys_mt_sock(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2
 				return cbc_err(EINVAL);
 			return sr < 0 ? cbc_err(errno) : 0;
 		}
+#elif defined(__APPLE__)
+		{
+			uint32_t *uaddr = (uint32_t *)(uintptr_t)a0;
+			uint32_t timeout_us = 0u;
+			int r;
+			if (__atomic_load_n(uaddr, __ATOMIC_SEQ_CST) != (uint32_t)a1)
+				return cbc_err(EAGAIN);
+			if (tsp) {
+				int64_t rem_ns;
+				if (a3 == 0) {
+					rem_ns = (int64_t)ts.tv_sec * 1000000000LL + (int64_t)ts.tv_nsec;
+				} else if (a3 == 1 || a3 == 2) {
+					struct timespec now;
+					clock_gettime(a3 == 2 ? CLOCK_MONOTONIC : CLOCK_REALTIME, &now);
+					rem_ns = ((int64_t)ts.tv_sec - (int64_t)now.tv_sec) * 1000000000LL +
+						 ((int64_t)ts.tv_nsec - (int64_t)now.tv_nsec);
+				} else {
+					return cbc_err(EINVAL);
+				}
+				if (rem_ns <= 0)
+					return cbc_err(ETIMEDOUT);
+				{
+					uint64_t rem_us = ((uint64_t)rem_ns + 999ull) / 1000ull;
+					timeout_us = rem_us > UINT32_MAX ? UINT32_MAX : (uint32_t)rem_us;
+					if (timeout_us == 0u)
+						timeout_us = 1u;
+				}
+			}
+			r = ctil_ulock_wait32(uaddr, (uint32_t)a1, timeout_us);
+			return r < 0 ? cbc_err(-r) : 0;
+		}
 #else
 		{
 			uint32_t b = cbc_futex_hash(a0);
@@ -1886,6 +1918,9 @@ static int64_t cbc_sys_mt_sock(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2
 		long sr = syscall(SYS_futex, (void *)(uintptr_t)a0, 1 | 128, (int)a1, NULL, NULL, 0);
 
 		return sr < 0 ? cbc_err(errno) : (int64_t)sr;
+#elif defined(__APPLE__)
+		int r = ctil_ulock_wake32((uint32_t *)(uintptr_t)a0, a1 > 1);
+		return r < 0 ? cbc_err(-r) : (int64_t)a1;
 #else
 		uint32_t b = cbc_futex_hash(a0);
 
@@ -8007,6 +8042,9 @@ void CTIL_N(sched_thread)(uint32_t slot);
 
 static pthread_mutex_t sched_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t sched_cond[SCHED_WHO];
+#if defined(__APPLE__) && defined(CTIL_SYNC_ULOCK)
+static uint32_t sched_ulock_seq[SCHED_WHO];
+#endif
 #define SCHED_WAIT_WORDS ((SCHED_WHO + 63) / 64)
 static uint32_t sched_waiters[SCHED_WHO];
 static uint64_t sched_wait_mask[SCHED_WAIT_WORDS];
@@ -8171,7 +8209,9 @@ __attribute__((weak)) void CTIL_N(host_main_pump)(void)
 
 void CTIL_N(host_sched_wait)(uint32_t who, uint64_t usec)
 {
+#if !(defined(__APPLE__) && defined(CTIL_SYNC_ULOCK))
 	struct timespec ts;
+#endif
 	if (who >= SCHED_WHO)
 		return;
 #ifdef CTIL_MAIN_PUMP
@@ -8180,6 +8220,28 @@ void CTIL_N(host_sched_wait)(uint32_t who, uint64_t usec)
 	if (pump && (!usec || usec > 16000u))
 		usec = 16000u;
 #endif
+#if defined(__APPLE__) && defined(CTIL_SYNC_ULOCK)
+	{
+		uint32_t seq = __atomic_load_n(&sched_ulock_seq[who], __ATOMIC_ACQUIRE);
+		uint32_t wait_us = 0u;
+		if (usec)
+			wait_us = usec > UINT32_MAX ? UINT32_MAX : (uint32_t)usec;
+		sched_waiter_enter(who);
+		sched_held = 0;
+		pthread_mutex_unlock(&sched_lock);
+		(void)ctil_ulock_wait32(&sched_ulock_seq[who], seq, wait_us);
+		pthread_mutex_lock(&sched_lock);
+		sched_held = 1;
+		sched_waiter_leave(who);
+	}
+#ifdef CTIL_MAIN_PUMP
+	if (pump) {
+		CTIL_N(host_sched_unlock)();
+		CTIL_N(host_main_pump)();
+		CTIL_N(host_sched_lock)();
+	}
+#endif
+#else
 	if (!usec) {
 		sched_waiter_enter(who);
 		pthread_cond_wait(&sched_cond[who], &sched_lock);
@@ -8213,12 +8275,21 @@ void CTIL_N(host_sched_wait)(uint32_t who, uint64_t usec)
 		CTIL_N(host_sched_lock)();
 	}
 #endif
+#endif
 }
 
 void CTIL_N(host_sched_signal)(uint32_t who)
 {
-	if (who < SCHED_WHO && sched_waiters[who] > 0)
-		pthread_cond_signal(&sched_cond[who]);
+	if (who < SCHED_WHO) {
+#if defined(__APPLE__) && defined(CTIL_SYNC_ULOCK)
+		__atomic_add_fetch(&sched_ulock_seq[who], 1u, __ATOMIC_RELEASE);
+		if (sched_waiters[who] > 0)
+			(void)ctil_ulock_wake32(&sched_ulock_seq[who], 0);
+#else
+		if (sched_waiters[who] > 0)
+			pthread_cond_signal(&sched_cond[who]);
+#endif
+	}
 }
 
 void CTIL_N(host_sched_broadcast)(void)
@@ -8230,8 +8301,14 @@ void CTIL_N(host_sched_broadcast)(void)
 			unsigned bit = sched_ctz64(m);
 			uint32_t who = (uint32_t)(w * 64u + bit);
 			m &= m - 1u;
-			if (who < SCHED_WHO)
+			if (who < SCHED_WHO) {
+#if defined(__APPLE__) && defined(CTIL_SYNC_ULOCK)
+				__atomic_add_fetch(&sched_ulock_seq[who], 1u, __ATOMIC_RELEASE);
+				(void)ctil_ulock_wake32(&sched_ulock_seq[who], 1);
+#else
 				pthread_cond_broadcast(&sched_cond[who]);
+#endif
+			}
 		}
 	}
 }
@@ -8245,6 +8322,7 @@ uint64_t CTIL_N(host_sched_usec)(void)
 
 /* ---- /dev/ntsync multi-object syncpoints (src/core/sched/hosts.lisp) ---------------- */
 
+#if !(defined(__APPLE__) && defined(CTIL_SYNC_ULOCK))
 enum { NTSYNC_SLOTS = 256 };
 static int ntsync_dev = -1;
 static int ntsync_fds[NTSYNC_SLOTS];
@@ -8323,15 +8401,23 @@ static void ntsync_release_fd(int32_t handle)
 	if (close_fd >= 0)
 		close(close_fd);
 }
+#endif /* !(defined(__APPLE__) && defined(CTIL_SYNC_ULOCK)) */
 
 uint8_t CTIL_N(host_ntsync_avail)(void)
 {
+#if defined(__APPLE__) && defined(CTIL_SYNC_ULOCK)
+	return 1u;
+#else
 	pthread_once(&ntsync_once, ntsync_init);
 	return ntsync_dev >= 0 ? 1u : 0u;
+#endif
 }
 
 int32_t CTIL_N(host_ntsync_event_create)(uint8_t manual, uint8_t signaled)
 {
+#if defined(__APPLE__) && defined(CTIL_SYNC_ULOCK)
+	return ctil_usync_create_event(manual, signaled);
+#else
 	int fd;
 	pthread_once(&ntsync_once, ntsync_init);
 	if (ntsync_dev < 0)
@@ -8340,10 +8426,14 @@ int32_t CTIL_N(host_ntsync_event_create)(uint8_t manual, uint8_t signaled)
 	if (fd < 0)
 		return -1;
 	return ntsync_alloc_slot(fd);
+#endif
 }
 
 int32_t CTIL_N(host_ntsync_sem_create)(uint32_t count, uint32_t max_count)
 {
+#if defined(__APPLE__) && defined(CTIL_SYNC_ULOCK)
+	return ctil_usync_create_sem(count, max_count);
+#else
 	int fd;
 	pthread_once(&ntsync_once, ntsync_init);
 	if (ntsync_dev < 0)
@@ -8352,10 +8442,14 @@ int32_t CTIL_N(host_ntsync_sem_create)(uint32_t count, uint32_t max_count)
 	if (fd < 0)
 		return -1;
 	return ntsync_alloc_slot(fd);
+#endif
 }
 
 int32_t CTIL_N(host_ntsync_close)(int32_t handle)
 {
+#if defined(__APPLE__) && defined(CTIL_SYNC_ULOCK)
+	return ctil_usync_close(handle);
+#else
 	int close_fd = -1;
 	int found = 0;
 	pthread_once(&ntsync_once, ntsync_init);
@@ -8376,10 +8470,14 @@ int32_t CTIL_N(host_ntsync_close)(int32_t handle)
 	if (close_fd >= 0)
 		close(close_fd);
 	return 0;
+#endif
 }
 
 int32_t CTIL_N(host_ntsync_event_set)(int32_t handle)
 {
+#if defined(__APPLE__) && defined(CTIL_SYNC_ULOCK)
+	return ctil_usync_event_set(handle);
+#else
 	int fd, r;
 	pthread_once(&ntsync_once, ntsync_init);
 	fd = ntsync_acquire_fd(handle);
@@ -8388,10 +8486,14 @@ int32_t CTIL_N(host_ntsync_event_set)(int32_t handle)
 	r = ctil_ntsync_event_set(fd);
 	ntsync_release_fd(handle);
 	return r;
+#endif
 }
 
 int32_t CTIL_N(host_ntsync_event_reset)(int32_t handle)
 {
+#if defined(__APPLE__) && defined(CTIL_SYNC_ULOCK)
+	return ctil_usync_event_reset(handle);
+#else
 	int fd, r;
 	pthread_once(&ntsync_once, ntsync_init);
 	fd = ntsync_acquire_fd(handle);
@@ -8400,10 +8502,14 @@ int32_t CTIL_N(host_ntsync_event_reset)(int32_t handle)
 	r = ctil_ntsync_event_reset(fd);
 	ntsync_release_fd(handle);
 	return r;
+#endif
 }
 
 int32_t CTIL_N(host_ntsync_sem_release)(int32_t handle, uint32_t count)
 {
+#if defined(__APPLE__) && defined(CTIL_SYNC_ULOCK)
+	return ctil_usync_sem_release(handle, count);
+#else
 	int fd, r;
 	pthread_once(&ntsync_once, ntsync_init);
 	fd = ntsync_acquire_fd(handle);
@@ -8412,12 +8518,21 @@ int32_t CTIL_N(host_ntsync_sem_release)(int32_t handle, uint32_t count)
 	r = ctil_ntsync_sem_release(fd, count);
 	ntsync_release_fd(handle);
 	return r;
+#endif
 }
 
 int32_t CTIL_N(host_ntsync_wait)(uint8_t wait_all, int32_t h0, int32_t h1,
 				 int32_t h2, int32_t h3, uint32_t count,
 				 uint64_t timeout_us)
 {
+#if defined(__APPLE__) && defined(CTIL_SYNC_ULOCK)
+	int32_t hs[4];
+	hs[0] = h0;
+	hs[1] = h1;
+	hs[2] = h2;
+	hs[3] = h3;
+	return ctil_usync_wait(wait_all, hs, count, timeout_us);
+#else
 	int32_t hs[4];
 	int fds[4];
 	uint32_t i, acquired = 0, idx = 0;
@@ -8461,6 +8576,7 @@ int32_t CTIL_N(host_ntsync_wait)(uint8_t wait_all, int32_t h0, int32_t h1,
 	if (r == 0 || r == CTIL_NTSYNC_OWNERDEAD)
 		return (int32_t)idx;
 	return (int32_t)r;
+#endif
 }
 
 /* ---- the waits (src/core/wait.lisp) ------------------------------------------------- */
@@ -8478,11 +8594,15 @@ static uint64_t mono_ns(void)
 
 static void sleep_ns(uint64_t ns)
 {
+#if defined(__APPLE__)
+	ctil_mach_sleep_ns(ns);
+#else
 	struct timespec ts;
 	ts.tv_sec = (time_t)(ns / 1000000000u);
 	ts.tv_nsec = (long)(ns % 1000000000u);
 	while (nanosleep(&ts, &ts) != 0 && errno == EINTR)
 		;
+#endif
 }
 
 static int cmp_u64(const void *a, const void *b)

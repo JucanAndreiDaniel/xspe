@@ -88,6 +88,14 @@ typedef struct pulse_out pcm_out;
 #define PCM_STORE 1
 #define PCM_DELAY_HOLDS_RING 0   /* the graph's delay, after the queued buffers */
 typedef struct pwo_out pcm_out;
+#elif defined(CTIL_AUDIO_COREAUDIO)
+#include "coreaud.h"
+#define PCM(f) ca_##f
+#define PCM_HOST "coreaudio"
+#define PCM_WRITTEN_INTO "CoreAudio's ring"
+#define PCM_STORE 1
+#define PCM_DELAY_HOLDS_RING 1   /* ca_delay counts the ring and CoreAudio HAL hardware latency */
+typedef struct ca_out pcm_out;
 #elif defined(CTIL_AUDIO_TINYALSA)
 #include "tinyalsa.h"
 #define PCM(f) tna_##f

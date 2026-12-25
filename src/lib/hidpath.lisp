@@ -110,6 +110,17 @@
                  (:keyboard :sample :abstract host-hid-key)
                  (:pad :sample :abstract host-hid-sample
                   :doc "Linux /dev/hidraw* raw HID gamepad reports, io_uring/epoll watched"))
+      (:cocoa (:keyboard :events :usage host-key-event :doc "macOS AppKit NSEvent virtual keycodes")
+                 (:keyboard :sample :abstract host-hid-key)
+                 (:pad :sample :abstract host-hid-sample))
+      (:cocoa_iokit (:keyboard :events :usage host-key-event :doc "macOS AppKit NSEvent virtual keycodes")
+                 (:keyboard :sample :abstract host-hid-key)
+                 (:pad :sample :abstract host-hid-sample
+                  :doc "macOS AppKit focused keyboard pad 0 composed with raw IOKit HID USB/Bluetooth gamepads"))
+      (:iokit (:keyboard :events :usage host-key-event :doc "macOS IOKit HID keyboard events")
+                 (:keyboard :sample :abstract host-hid-key)
+                 (:pad :sample :abstract host-hid-sample
+                  :doc "macOS IOKit HID (IOHIDManager) raw USB/Bluetooth gamepads"))
       (:ainput (:keyboard :events :usage host-key-event) (:keyboard :sample :abstract host-hid-key)
                  (:pad :sample :abstract host-hid-sample))
       (:none (:keyboard :events :usage host-key-event :doc "the pad script's key events alone")

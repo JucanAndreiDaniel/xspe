@@ -449,8 +449,8 @@ set(xspe_win_native ${xspe_host_native})
 if(DEFINED XSPE_WINDOW_MODEL AND NOT XSPE_WINDOW_MODEL STREQUAL "native")
     set(xspe_win_native OFF)
 endif()
-# SDL 3 probe shared by audio, window and input hosts (OFF by default on Windows and Linux: native hosts first)
-if(WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
+# SDL 3 probe shared by audio, window and input hosts (OFF by default on Windows, Linux and macOS: native hosts first)
+if(WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_SYSTEM_NAME STREQUAL "Darwin")
     set(_xspe_with_sdl3_default OFF)
 else()
     set(_xspe_with_sdl3_default ON)
@@ -702,7 +702,7 @@ if(NOT xspe_have_sdl3)
     set(XSPE_HOST_WHY_XSPE_AUDIO_HOST_sdl3 "SDL 3 (XSPE_WITH_SDL3, SDL3/SDL.h)")
 endif()
 if(CMAKE_C_COMPILER_ID STREQUAL "XCC" OR XSPE_KIT_CC STREQUAL "xcc")
-    foreach(xspe_ah sdl3 sndio audio4 alsa pulse pipewire)
+    foreach(xspe_ah sdl3 sndio audio4 alsa pulse pipewire coreaudio)
         set(XSPE_HOST_AVAIL_XSPE_AUDIO_HOST_${xspe_ah} OFF)
         set(XSPE_HOST_WHY_XSPE_AUDIO_HOST_${xspe_ah} "a system audio library (not available with xcc; use tinyalsa, oss, or none)")
     endforeach()
@@ -738,6 +738,10 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set(xspe_pcm_plats =pipewire,alsa,tinyalsa,pulse,oss,sdl3,none)
     # Native-first on all Linux builds (native and non-native/CI): zero SDL 3 required
     set(xspe_audio_auto =pipewire,alsa,tinyalsa,pulse,oss,sdl3,none)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+    set(xspe_pcm_plats =coreaudio,sdl3,none)
+    # Native-first on macOS: raw CoreAudio AudioUnit HAL with zero SDL 3 required
+    set(xspe_audio_auto =coreaudio,sdl3,none)
 elseif(XSPE_PLATFORM STREQUAL "win32")
     set(xspe_pcm_plats =none)
     set(xspe_audio_auto =none)
@@ -764,6 +768,7 @@ xspe_host_option(XSPE_AUDIO_HOST auto "the audio host (the default: auto)" COLUM
     "alsa|unix:Linux,unix:FreeBSD,unix:DragonFly|store|an ALSA PCM (alsa-lib, on FreeBSD through alsa-plugins' OSS bridge): mmap'd, each period stored into snd_pcm_mmap_begin's area (alsa.c)"
     "pulse|unix:Linux,unix:FreeBSD,unix:DragonFly,unix:NetBSD,unix:OpenBSD|store|a PulseAudio stream (libpulse's asynchronous API): each period stored into pa_stream_begin_write's memory (pulse.c)"
     "pipewire|unix:Linux,unix:FreeBSD,unix:DragonFly|store|a PipeWire stream (pw_stream): each period stored into a dequeued pw_buffer (pipewire.c)"
+    "coreaudio|unix:Darwin|store|macOS CoreAudio AudioUnit HAL output (kAudioUnitSubType_HALOutput): lock-free period ring stored into inline (tools/ctil/resolute/unix/coreaud.c)"
     "wasapi|unix:Windows|ring|Windows WASAPI shared-mode audio (IMMDevice/IAudioClient/IAudioRenderClient): plays both the audio state's ring and f32 blocks (tools/ctil/resolute/win32/wasapi.c)"
     "wasapi_low|unix:Windows|store|Windows WASAPI low-latency shared mode (IAudioClient3::InitializeSharedAudioStream + EVENTCALLBACK + MMCSS Pro Audio): direct GetBuffer store (tools/ctil/resolute/win32/wasapi_low.c)"
     "wasapi_excl|unix:Windows|store|Windows WASAPI exclusive event-driven mode (AUDCLNT_SHAREMODE_EXCLUSIVE + EVENTCALLBACK + MMCSS Pro Audio): bypasses the Windows Audio Engine mixer (tools/ctil/resolute/win32/wasapi_excl.c)"
@@ -776,7 +781,7 @@ xspe_host_option(XSPE_AUDIO_HOST auto "the audio host (the default: auto)" COLUM
     "lv2_audio|lv2|store|a stereo port of the PS3's cellAudio, 48 kHz: each period a block of the port, stored into as floats (tools/ctil/resolute/lv2/audlv2.c)"
     "horizon_audout|horizon|store|an audio output of the Switch's audout, stereo s16 at 48 kHz: each period a buffer of the program's, stored into (tools/ctil/resolute/horizon/audhz.c)"
     "none|unix,dos,android,win32,lv2,horizon|ring|no audio device: KIT_AUDIO_OUT's file alone")
-foreach(xspe_ah opl2 opl3 speaker sdl3 audio4 sndio oss alsa pulse pipewire wasapi wasapi_low wasapi_excl ks_raw waveout asio aaudio opensles tinyalsa none)
+foreach(xspe_ah opl2 opl3 speaker sdl3 audio4 sndio oss alsa pulse pipewire coreaudio wasapi wasapi_low wasapi_excl ks_raw waveout asio aaudio opensles tinyalsa none)
     string(TOUPPER ${xspe_ah} xspe_ah_u)
     if(DEFINED CACHE{XSPE_AUDIO_${xspe_ah_u}})
         message(FATAL_ERROR "XSPE_AUDIO_${xspe_ah_u} follows XSPE_AUDIO_HOST: give -DXSPE_AUDIO_HOST=${xspe_ah}")
@@ -804,6 +809,7 @@ xspe_switch(audio-oss VAR XSPE_AUDIO_OSS DOC "the audio host is an OSS device, i
 xspe_switch(audio-alsa VAR XSPE_AUDIO_ALSA DOC "the audio host is an ALSA PCM (XSPE_AUDIO_HOST=alsa)")
 xspe_switch(audio-pulse VAR XSPE_AUDIO_PULSE DOC "the audio host is a PulseAudio stream (XSPE_AUDIO_HOST=pulse)")
 xspe_switch(audio-pipewire VAR XSPE_AUDIO_PIPEWIRE DOC "the audio host is a PipeWire stream (XSPE_AUDIO_HOST=pipewire)")
+xspe_switch(audio-coreaudio VAR XSPE_AUDIO_COREAUDIO DOC "the audio host is macOS CoreAudio AudioUnit HAL (XSPE_AUDIO_HOST=coreaudio)")
 xspe_switch(audio-wasapi VAR XSPE_AUDIO_WASAPI DOC "the audio host is Windows WASAPI shared mode (XSPE_AUDIO_HOST=wasapi, Windows)")
 xspe_switch(audio-wasapi-low VAR XSPE_AUDIO_WASAPI_LOW DOC "the audio host is Windows WASAPI low-latency shared mode via IAudioClient3 (XSPE_AUDIO_HOST=wasapi_low, Windows)")
 xspe_switch(audio-wasapi-excl VAR XSPE_AUDIO_WASAPI_EXCL DOC "the audio host is Windows WASAPI exclusive mode (XSPE_AUDIO_HOST=wasapi_excl, Windows)")
@@ -1245,8 +1251,8 @@ if(XSPE_PLATFORM STREQUAL "dos")
 elseif(XSPE_PLATFORM STREQUAL "android")
     set(xspe_window_auto =android_sc,android_ndk,android_kms,android_fbdev,none)
 elseif(APPLE AND CMAKE_SYSTEM_NAME STREQUAL "Darwin")
-    # Preserve the SDL window/input pair when installed. AppKit needs no SDL libraries.
-    set(xspe_window_auto =sdl3,cocoa,none)
+    # Native-first on macOS: AppKit/CAMetalLayer window paired with cocoa/iokit input, zero SDL 3 required.
+    set(xspe_window_auto =cocoa,sdl3,none)
 elseif(XSPE_GPU STREQUAL "mtl" OR APPLE)
     set(xspe_window_auto =sdl3,none)
 elseif(XSPE_PLATFORM STREQUAL "win32")
@@ -1485,6 +1491,21 @@ endif()
 if(NOT WIN32 OR NOT XSPE_XINPUT_LIB)
     set(XSPE_HOST_AVAIL_XSPE_INPUT_HOST_rawinput_xinput OFF)
 endif()
+set(xspe_cocoa_win OFF)
+if(XSPE_WINDOW_HOST_IS STREQUAL "cocoa")
+    set(xspe_cocoa_win ON)
+endif()
+set(xspe_iokit_ok OFF)
+if(CMAKE_SYSTEM_NAME STREQUAL "Darwin" AND NOT CMAKE_C_COMPILER_ID STREQUAL "XCC" AND NOT XSPE_KIT_CC STREQUAL "xcc")
+    set(xspe_iokit_ok ON)
+endif()
+set(XSPE_HOST_AVAIL_XSPE_INPUT_HOST_iokit ${xspe_iokit_ok})
+set(XSPE_HOST_AVAIL_XSPE_INPUT_HOST_cocoa ${xspe_cocoa_win})
+if(xspe_cocoa_win AND xspe_iokit_ok)
+    set(XSPE_HOST_AVAIL_XSPE_INPUT_HOST_cocoa_iokit ON)
+else()
+    set(XSPE_HOST_AVAIL_XSPE_INPUT_HOST_cocoa_iokit OFF)
+endif()
 # auto (the default): pairs with the resolved window host; native hosts first on Linux (ahead of sdl3),
 # raw/lightweight first on native builds, broadest coverage on CI/non-native builds.
 if(xspe_x11raw_win)
@@ -1501,6 +1522,8 @@ if(xspe_x11raw_win)
     endif()
 elseif(xspe_x11xcb_win)
     set(xspe_input_auto =x11_xinput,x11_core,none)
+elseif(XSPE_WINDOW_HOST_IS STREQUAL "cocoa")
+    set(xspe_input_auto =cocoa_iokit,cocoa,iokit,none)
 elseif(XSPE_WINDOW_HOST_IS STREQUAL "win_raw")
     if(xspe_host_native)
         set(xspe_input_auto =rawinput_hid_xinput,rawinput_hid,rawinput_xinput,rawinput_xinput_dll,rawinput,sdl3,none)
@@ -1552,6 +1575,9 @@ xspe_host_option(XSPE_INPUT_HOST auto
     "ainput|android+app|the app's AInputQueue, read without a wait on the pump, unbatched (View.requestUnbufferedDispatch) from API 30 (tools/ctil/resolute/android/ainput.c)"
     "evdev|android+root,unix:Linux,unix:FreeBSD|the kernel's input devices, /dev/input/event*, read raw without a wait (tools/ctil/resolute/unix/evdev.c)"
     "hidraw|unix:Linux|raw Linux USB/Bluetooth HID devices, /dev/hidraw*, parsed from HIDIOCGRDESC report descriptors and watched by io_uring or epoll (tools/ctil/resolute/unix/hidraw.c)"
+    "cocoa|unix:Darwin|AppKit NSEvent keyboard and mouse on the cocoa window host, zero SDL (tools/ctil/resolute/hid/hidcoc.c)"
+    "cocoa_iokit|unix:Darwin|AppKit NSEvent keyboard and mouse on the cocoa window host composed at build time with raw IOKit HID USB/Bluetooth gamepads, zero SDL (hid/hidcoc.c, unix/iokit.c)"
+    "iokit|unix:Darwin|raw macOS IOKit HID (IOHIDManager) USB/Bluetooth gamepads and keyboards, zero SDL (tools/ctil/resolute/unix/iokit.c)"
     "android|=ainput,evdev|Android's input: the app's queue, or evdev when rooted"
     "x11|=x11_raw,x11_xinput,x11_core|the X11 window's own connection: x11_raw with the raw window, else XI2 through XCB, else XCB's core events"
     "lv2_pad|lv2|the PS3's pads through the firmware's cellPad (tools/ctil/resolute/lv2/padlv2.c)"
@@ -1590,6 +1616,10 @@ if(XSPE_WINDOW_HOST_IS STREQUAL "linux_kms" AND NOT XSPE_INPUT_HOST_IS MATCHES "
     message(FATAL_ERROR "XSPE_INPUT_HOST=${XSPE_INPUT_HOST} with XSPE_WINDOW_HOST=linux_kms: atomic KMS has no window "
         "input events, and ${XSPE_INPUT_HOST_IS} reads another window's events: -DXSPE_INPUT_HOST=evdev, hidraw or none")
 endif()
+if(XSPE_INPUT_HOST_IS MATCHES "^cocoa" AND NOT XSPE_WINDOW_HOST_IS STREQUAL "cocoa")
+    message(FATAL_ERROR "XSPE_INPUT_HOST=${XSPE_INPUT_HOST} reads AppKit NSEvent input from the cocoa window host, not "
+        "${XSPE_WINDOW_HOST_IS}: -DXSPE_WINDOW_HOST=cocoa, or -DXSPE_INPUT_HOST=iokit")
+endif()
 xspe_switch(input-sdl3 VAR XSPE_INPUT_SDL3 DOC "the input host is SDL 3 (XSPE_INPUT_HOST=sdl3)")
 xspe_switch(input-dos VAR XSPE_INPUT_DOS DOC "the input host is the PC's keyboard and gameport (XSPE_INPUT_HOST=dos)")
 xspe_switch(input-rawinput VAR XSPE_INPUT_RAWINPUT DOC "the input host is Win32's raw input (XSPE_INPUT_HOST=rawinput)")
@@ -1601,6 +1631,9 @@ xspe_switch(input-winmm VAR XSPE_INPUT_WINMM DOC "the input host is the Win32 wi
 xspe_switch(input-ainput VAR XSPE_INPUT_AINPUT DOC "the input host is the Android app's AInputQueue (XSPE_INPUT_HOST=ainput, or android in an app)")
 xspe_switch(input-evdev VAR XSPE_INPUT_EVDEV DOC "the input host is evdev, /dev/input/event* (XSPE_INPUT_HOST=evdev, or android rooted)")
 xspe_switch(input-hidraw VAR XSPE_INPUT_HIDRAW DOC "the input host is raw Linux hidraw, /dev/hidraw* (XSPE_INPUT_HOST=hidraw)")
+xspe_switch(input-cocoa VAR XSPE_INPUT_COCOA DOC "the input host is AppKit NSEvent on the cocoa window host (XSPE_INPUT_HOST=cocoa)")
+xspe_switch(input-cocoa-iokit VAR XSPE_INPUT_COCOA_IOKIT DOC "the input host is AppKit NSEvent composed with raw IOKit HID gamepads (XSPE_INPUT_HOST=cocoa_iokit)")
+xspe_switch(input-iokit VAR XSPE_INPUT_IOKIT DOC "the input host is raw macOS IOKit HID (XSPE_INPUT_HOST=iokit)")
 # one connection, one pump: the raw input reads the raw window's socket, XCB's input the XCB connection
 if(XSPE_INPUT_HOST_IS MATCHES "^x11_raw" AND NOT XSPE_WINDOW_HOST_IS MATCHES "^x11_raw(_iouring)?$")
     message(FATAL_ERROR "XSPE_INPUT_HOST=${XSPE_INPUT_HOST} reads the x11_raw window's connection, and the window host is "
@@ -1764,10 +1797,23 @@ if(NOT xspe_sync_nt_raw_why STREQUAL "")
     set(XSPE_HOST_AVAIL_XSPE_SYNC_HOST_nt_raw OFF)
     set(XSPE_HOST_WHY_XSPE_SYNC_HOST_nt_raw "${xspe_sync_nt_raw_why}")
 endif()
+set(xspe_sync_ulock_why "")
+if(NOT XSPE_THREADS_HOST)
+    set(xspe_sync_ulock_why "host threads (XSPE_THREADS_HOST=ON)")
+elseif(NOT CMAKE_SYSTEM_NAME MATCHES "^(Darwin|iOS)$" OR NOT XSPE_PLATFORM STREQUAL "unix")
+    set(xspe_sync_ulock_why "Darwin or iOS host threads")
+endif()
+if(NOT xspe_sync_ulock_why STREQUAL "")
+    set(XSPE_HOST_AVAIL_XSPE_SYNC_HOST_ulock OFF)
+    set(XSPE_HOST_WHY_XSPE_SYNC_HOST_ulock "${xspe_sync_ulock_why}")
+endif()
 if(XSPE_THREADS_HOST AND xspe_host_native AND XSPE_PLATFORM STREQUAL "unix"
         AND CMAKE_SYSTEM_NAME MATCHES "^(Linux|FreeBSD)$" AND EXISTS "/dev/ntsync"
         AND xspe_sync_ntsync_why STREQUAL "")
     set(xspe_sync_auto =ntsync,futex)
+elseif(XSPE_THREADS_HOST AND XSPE_PLATFORM STREQUAL "unix" AND CMAKE_SYSTEM_NAME MATCHES "^(Darwin|iOS)$"
+        AND xspe_sync_ulock_why STREQUAL "")
+    set(xspe_sync_auto =ulock,futex)
 else()
     set(xspe_sync_auto =futex)
 endif()
@@ -1776,15 +1822,16 @@ xspe_host_option(XSPE_SYNC_HOST auto
     ROWS
     "ntsync|unix:Linux,unix:FreeBSD|/dev/ntsync atomic multi-object wait-any and wait-all alongside futex"
     "nt_raw|unix:Windows,win32>=500|raw ntdll.dll sync (NtAlertThreadByThreadId, NtWaitForAlertByThreadId, NtWaitForMultipleObjects)"
+    "ulock|unix:Darwin,unix:iOS|Darwin XNU __ulock_wait/__ulock_wake futex-equivalent and Mach wait-on-address syncpoints"
     "futex|unix,android,win32,dos,lv2,horizon|futex and condvar alone (no kernel multi-object syncpoint)"
     "auto|${xspe_sync_auto}|the platform's best that builds")
-if(XSPE_SYNC_HOST_IS MATCHES "^(ntsync|nt_raw)$" AND XSPE_THREADS_HOST)
+if(XSPE_SYNC_HOST_IS MATCHES "^(ntsync|nt_raw|ulock)$" AND XSPE_THREADS_HOST)
     set(XSPE_SYNC_NTSYNC ON)
 else()
     set(XSPE_SYNC_NTSYNC OFF)
 endif()
 xspe_switch(sync-ntsync VAR XSPE_SYNC_NTSYNC
-    DOC "kernel multi-object syncpoint wait (/dev/ntsync or Windows nt_raw) alongside futex (XSPE_SYNC_HOST=ntsync|nt_raw)")
+    DOC "kernel multi-object syncpoint wait (/dev/ntsync, Windows nt_raw, or Darwin ulock) alongside futex (XSPE_SYNC_HOST=ntsync|nt_raw|ulock)")
 if(XSPE_SYNC_HOST_IS STREQUAL "nt_raw" AND XSPE_THREADS_HOST)
     set(XSPE_SYNC_NT_RAW ON)
 else()
@@ -1792,6 +1839,13 @@ else()
 endif()
 xspe_switch(sync-nt-raw VAR XSPE_SYNC_NT_RAW
     DOC "raw Windows ntdll.dll sync (NtAlertThreadByThreadId, NtWaitForAlertByThreadId, NtWaitForMultipleObjects; XSPE_SYNC_HOST=nt_raw)")
+if(XSPE_SYNC_HOST_IS STREQUAL "ulock" AND XSPE_THREADS_HOST)
+    set(XSPE_SYNC_ULOCK ON)
+else()
+    set(XSPE_SYNC_ULOCK OFF)
+endif()
+xspe_switch(sync-ulock VAR XSPE_SYNC_ULOCK
+    DOC "Darwin XNU __ulock_wait/__ulock_wake syncpoints alongside futex (XSPE_SYNC_HOST=ulock)")
 
 # ---- <build>/gen/build.lisp ----
 

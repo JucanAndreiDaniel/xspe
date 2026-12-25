@@ -69,17 +69,28 @@ set(XSPE_TEST_ALSA_DEV "" CACHE STRING "an ALSA PCM the audio tests may play SIL
 foreach(h "alsa;ALSA;nosuchpcm;snd_pcm_open" "pulse;PULSE;xspe-no-such-sink;(the stream|pa_context_connect)"
           "audio4;AUDIO4;/dev/null;audio"
           "sndio;SNDIO;invalid/0;sio_open"
-          "pipewire;PIPEWIRE;;")
+          "pipewire;PIPEWIRE;;"
+          "coreaudio;COREAUDIO;xspe-no-such-device;CoreAudio")
     list(GET h 0 name)
     list(GET h 1 v)
     list(GET h 2 bad)
     list(GET h 3 why)
     # the host is available: pkg-config finds its library and it compiles and links for the target
     # (cmake/switch.cmake, xspe_lib_usable); in a cross build the build machine's library does not count
-    if(NOT XSPE_HOST_AVAIL_XSPE_AUDIO_HOST_${name})
+    if(name STREQUAL "coreaudio" AND NOT CMAKE_SYSTEM_NAME STREQUAL "Darwin")
         continue()
     endif()
-    add_executable(audio_${name} ${audio_t}/pcm.c ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix/${name}.c)
+    if(DEFINED XSPE_HOST_AVAIL_XSPE_AUDIO_HOST_${name} AND NOT XSPE_HOST_AVAIL_XSPE_AUDIO_HOST_${name})
+        continue()
+    endif()
+    if(NOT name STREQUAL "coreaudio" AND NOT XSPE_HOST_AVAIL_XSPE_AUDIO_HOST_${name})
+        continue()
+    endif()
+    set(audio_src "${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix/${name}.c")
+    if(name STREQUAL "coreaudio")
+        set(audio_src "${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix/coreaud.c")
+    endif()
+    add_executable(audio_${name} ${audio_t}/pcm.c ${audio_src})
     target_include_directories(audio_${name} PRIVATE ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix)
     target_compile_definitions(audio_${name} PRIVATE CTIL_AUDIO_${v})
     if(name STREQUAL "sndio")
@@ -87,6 +98,9 @@ foreach(h "alsa;ALSA;nosuchpcm;snd_pcm_open" "pulse;PULSE;xspe-no-such-sink;(the
         if(XSPE_HAVE_SIO_ONXRUN)
             target_compile_definitions(audio_${name} PRIVATE CTIL_HAVE_SIO_ONXRUN)
         endif()
+    elseif(name STREQUAL "coreaudio")
+        target_link_libraries(audio_${name} PRIVATE "-framework AudioToolbox" "-framework CoreAudio"
+            "-framework CoreFoundation")
     elseif(NOT name STREQUAL "audio4")
         target_link_libraries(audio_${name} PRIVATE PkgConfig::XSPE_PC_${v})
     endif()

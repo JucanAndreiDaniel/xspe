@@ -16,6 +16,14 @@
 #endif
 #include "window.h"
 
+#ifdef CTIL_COCOA_INPUT
+void CTIL_N(cocoa_input_key)(uint16_t keycode, int down, uint64_t ns);
+void CTIL_N(cocoa_input_flags)(uint64_t flags, uint16_t keycode, uint64_t ns);
+void CTIL_N(cocoa_input_focus_lost)(uint64_t ns);
+void CTIL_N(cocoa_input_ptr_motion)(uint32_t w, int32_t x, int32_t y, uint64_t ns);
+void CTIL_N(cocoa_input_ptr_button)(uint32_t button, int down, uint64_t ns);
+#endif
+
 /* Borderless fullscreen windows must still take keyboard focus. */
 @interface XSPEHostWindow : NSWindow
 @end
@@ -49,6 +57,7 @@ uint64_t CTIL_N(win_now_ns)(void)
 @end
 
 static void stop_link(XSPECocoaWindow *owner);
+static void observe(uint32_t i);
 
 @implementation XSPECocoaWindow
 - (void)dealloc
@@ -61,6 +70,25 @@ static void stop_link(XSPECocoaWindow *owner);
 	(void)sender;
 	CTIL_N(win_note)(index, CTIL_WIN_EV_CLOSE, 0, CTIL_N(win_now_ns)());
 	return NO;
+}
+- (void)windowDidResize:(NSNotification *)notification
+{
+	(void)notification;
+	if (index < CTIL_WIN_N && windows[index])
+		observe(index);
+}
+- (void)windowDidChangeBackingProperties:(NSNotification *)notification
+{
+	(void)notification;
+	if (index < CTIL_WIN_N && windows[index])
+		observe(index);
+}
+- (void)windowDidResignKey:(NSNotification *)notification
+{
+	(void)notification;
+#ifdef CTIL_COCOA_INPUT
+	CTIL_N(cocoa_input_focus_lost)(CTIL_N(win_now_ns)());
+#endif
 }
 @end
 static XSPECocoaWindow *owners[CTIL_WIN_N];
@@ -260,6 +288,7 @@ int CTIL_N(win_open)(uint32_t w, uint32_t width, uint32_t height, uint32_t flags
 		owner->index = w;
 		window.delegate = owner;
 		window.releasedWhenClosed = NO;
+		window.acceptsMouseMovedEvents = YES;
 		window.opaque = YES;
 		window.backgroundColor = NSColor.blackColor;
 		title(w);
@@ -356,6 +385,73 @@ static void cursor(void)
 	current = next;
 }
 
+#ifdef CTIL_COCOA_INPUT
+static int cocoa_event_slot(NSWindow *win)
+{
+	for (uint32_t i = 0; i < CTIL_WIN_N; i++)
+		if (windows[i] == win)
+			return (int)i;
+	return -1;
+}
+
+static void cocoa_event_pointer(NSWindow *win, uint32_t slot, NSEvent *event, uint64_t ns)
+{
+	NSView *view = win.contentView;
+	NSPoint pt = [view convertPoint:event.locationInWindow fromView:nil];
+	NSPoint bp = [view convertPointToBacking:pt];
+	NSSize bs = [view convertRectToBacking:view.bounds].size;
+	int32_t px = (int32_t)(bp.x + 0.5);
+	int32_t py = (int32_t)(bs.height - bp.y + 0.5);
+	CTIL_N(cocoa_input_ptr_motion)(slot, px, py, ns);
+}
+
+static BOOL cocoa_dispatch_input(NSEvent *event)
+{
+	NSEventType type = event.type;
+	uint64_t ns = CTIL_N(win_now_ns)();
+	switch (type) {
+	case NSEventTypeKeyDown:
+		if (!event.isARepeat)
+			CTIL_N(cocoa_input_key)(event.keyCode, 1, ns);
+		return (event.modifierFlags & NSEventModifierFlagCommand) != 0 ? NO : YES;
+	case NSEventTypeKeyUp:
+		CTIL_N(cocoa_input_key)(event.keyCode, 0, ns);
+		return YES;
+	case NSEventTypeFlagsChanged:
+		CTIL_N(cocoa_input_flags)((uint64_t)event.modifierFlags, event.keyCode, ns);
+		return NO;
+	case NSEventTypeMouseMoved:
+	case NSEventTypeLeftMouseDragged:
+	case NSEventTypeRightMouseDragged:
+	case NSEventTypeOtherMouseDragged: {
+		int slot = cocoa_event_slot(event.window);
+		if (slot >= 0)
+			cocoa_event_pointer(event.window, (uint32_t)slot, event, ns);
+		return NO;
+	}
+	case NSEventTypeLeftMouseDown:
+	case NSEventTypeLeftMouseUp:
+	case NSEventTypeRightMouseDown:
+	case NSEventTypeRightMouseUp:
+	case NSEventTypeOtherMouseDown:
+	case NSEventTypeOtherMouseUp: {
+		int slot = cocoa_event_slot(event.window);
+		uint32_t btn = (type == NSEventTypeLeftMouseDown || type == NSEventTypeLeftMouseUp) ? 0u
+			     : (type == NSEventTypeRightMouseDown || type == NSEventTypeRightMouseUp) ? 1u : 2u;
+		int down = (type == NSEventTypeLeftMouseDown || type == NSEventTypeRightMouseDown ||
+			    type == NSEventTypeOtherMouseDown);
+		if (slot >= 0) {
+			cocoa_event_pointer(event.window, (uint32_t)slot, event, ns);
+			CTIL_N(cocoa_input_ptr_button)(btn, down, ns);
+		}
+		return NO;
+	}
+	default:
+		return NO;
+	}
+}
+#endif
+
 uint32_t CTIL_N(win_pump)(void)
 {
 	if (!pthread_main_np())
@@ -369,8 +465,13 @@ uint32_t CTIL_N(win_pump)(void)
 			CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0, false);
 		NSEvent *event;
 		while ((event = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:nil
-			inMode:NSDefaultRunLoopMode dequeue:YES]))
+			inMode:NSDefaultRunLoopMode dequeue:YES])) {
+#ifdef CTIL_COCOA_INPUT
+			if (cocoa_dispatch_input(event))
+				continue;
+#endif
 			[NSApp sendEvent:event];
+		}
 		for (uint32_t i = 0; i < CTIL_WIN_N; i++) {
 			if (!windows[i])
 				continue;

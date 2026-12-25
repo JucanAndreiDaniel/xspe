@@ -62,6 +62,8 @@ function(xspe_hostisa_table target)
             set(f ${PROJECT_SOURCE_DIR}/src/hostisa/wait/ntsync.lisp)
         elseif(opt STREQUAL "sync" AND host STREQUAL "nt_raw")
             set(f ${PROJECT_SOURCE_DIR}/src/hostisa/wait/nt_raw.lisp)
+        elseif(opt STREQUAL "sync" AND host STREQUAL "ulock")
+            set(f ${PROJECT_SOURCE_DIR}/src/hostisa/wait/ulock.lisp)
         endif()
         if(host AND EXISTS ${f})
             # a table that extends another (:extends name, its ways the parent's and its own) loads it first

@@ -150,6 +150,7 @@
 * [Shared hardware peripherals (src/dev)](#shared-hardware-peripherals-srcdev)
 * [Win32 DLL Wine-parity references (`src/os/win32/dll/`)](#win32-dll-wine-parity-references-srcoswin32dll)
 * [N64 libultra OS layer (`src/os/ultra/`)](#n64-libultra-os-layer-srcosultra)
+* [macOS / Darwin host resolutes](#macos--darwin-host-resolutes)
 
 xspe cites its sources. **Rule:** every fact, algorithm or table taken
 from somewhere else is cited here, and the code or document that uses it
@@ -10617,3 +10618,26 @@ code is never translated or copied. Cite the file and the commit.
 ## N64 libultra OS layer (`src/os/ultra/`)
 
 - **[LIBULTRA-ABI]** Clean-room N64 `libultra` OS/SDK ABI reference (CC0 / clean-room facts only, no assets or code ported): `OSThread`, `OSMesgQueue`, `OSTimer`, `OSPiHandle`, `OSIoMesg`, `OSViMode`, `OSContStatus`, `OSContPad`, `OSPfs`, `OSTask`, `OSYield`, event numbers (`OS_EVENT_SW1..OS_EVENT_PRENMI`), and MIPS O32 `libultra` function signatures/contracts used in `src/os/ultra/` and `src/sys/n64/ultrahw.lisp` *(unverified: cross-checked with `[N64BREW]` and `[VR4300]`)*.
+
+## macOS / Darwin host resolutes
+
+- **[COREAUDIO]** Apple Inc. *Core Audio / Audio Toolbox Framework Reference* (`AudioUnit`, `AUHAL` /
+  `kAudioUnitSubType_HALOutput`, `AudioObjectGetPropertyData`, `kAudioHardwarePropertyDefaultOutputDevice`,
+  `kAudioDevicePropertyBufferFrameSize`, `kAudioUnitProperty_StreamFormat`,
+  `kAudioUnitProperty_SetRenderCallback`), https://developer.apple.com/documentation/audiotoolbox and
+  https://developer.apple.com/documentation/coreaudio *(unverified: from memory / SDK API contracts)*.
+  Used for `tools/ctil/resolute/unix/coreaud.c`.
+- **[IOKITHID]** Apple Inc. *IOKit HID Manager Reference* (`IOHIDManagerCreate`,
+  `IOHIDManagerSetDeviceMatchingMultiple`, `IOHIDManagerRegisterInputValueCallback`,
+  `IOHIDValueGetIntegerValue`, `IOHIDElementGetUsagePage`, `IOHIDElementGetUsage`,
+  `IOHIDElementGetLogicalMin`, `IOHIDElementGetLogicalMax`),
+  https://developer.apple.com/documentation/iokit/iohidmanager *(unverified: from memory / SDK API contracts)*.
+  Used for `tools/ctil/resolute/unix/iokit.c`.
+- **[MACH-TIME]** Apple Inc. *Mach Kernel Timing APIs* (`mach_absolute_time`, `mach_timebase_info`,
+  `mach_wait_until`, `<mach/mach_time.h>`), https://developer.apple.com/documentation/kernel/mach_time
+  *(unverified: from memory / SDK API contracts)*. Used for `tools/ctil/resolute/unix/darwinw.h` and
+  `framewait.h`.
+- **[XNU-ULOCK]** Apple Inc. *XNU Kernel Source* (`bsd/sys/ulock.h`: `__ulock_wait`, `__ulock_wake`,
+  `UL_COMPARE_AND_WAIT = 1`, `ULF_WAKE_ALL = 0x100`, `ULF_NO_ERRNO = 0x01000000`),
+  https://github.com/apple-oss-distributions/xnu *(unverified: from memory)*. Facts only; used for
+  `tools/ctil/resolute/unix/darwinw.h` and `unix.c`.

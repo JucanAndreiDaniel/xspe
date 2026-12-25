@@ -40,6 +40,11 @@
 #if defined(CTIL_WAIT_KEVENT)
 #include <sys/event.h>
 #define HF_KQUEUE 1
+#if defined(__APPLE__)
+#include "darwinw.h"
+#define HF_DARWIN_USER_IDENT 0x58535045ull
+#define HF_DARWIN_TIMER_IDENT 0x58535054ull
+#endif
 #elif defined(CTIL_WAIT_EPOLL)
 #include <sys/epoll.h>
 #define HF_EPOLL 1
@@ -344,6 +349,18 @@ void CTIL_N(frame_on_wake)(void (*fn)(void))
 		HF.wake[HF.nwake++] = fn;
 }
 
+#if HF_KQUEUE && defined(__APPLE__)
+/* Lock-free cross-thread wakeup of Darwin's kqueue deadline wait via EVFILT_USER (e.g. display link). */
+void CTIL_N(frame_wake_user)(void)
+{
+	if (HF.q >= 0) {
+		struct kevent uev;
+		EV_SET(&uev, HF_DARWIN_USER_IDENT, EVFILT_USER, 0, NOTE_TRIGGER, 0, 0);
+		(void)kevent(HF.q, &uev, 1, NULL, 0, NULL);
+	}
+}
+#endif
+
 /* NS of the calling thread's time blocked in a host API (an acquire's wait, a reply's): the statistics' */
 void CTIL_N(frame_blocked)(uint64_t ns) { HF.blocked_ns += ns; }
 
@@ -427,6 +444,13 @@ static void hf_open(void)
 		CTIL_N(frame_crtc)(0);
 #if HF_KQUEUE
 	HF.q = kqueue();
+#if defined(__APPLE__)
+	if (HF.q >= 0) {
+		struct kevent uev;
+		EV_SET(&uev, HF_DARWIN_USER_IDENT, EVFILT_USER, EV_ADD | EV_CLEAR, 0, 0, 0);
+		(void)kevent(HF.q, &uev, 1, NULL, 0, NULL);
+	}
+#endif
 #elif HF_EPOLL
 	HF.q = epoll_create1(EPOLL_CLOEXEC);
 #elif HF_IO_URING
@@ -495,6 +519,50 @@ static void hf_wait_until(uint64_t deadline)
 			d -= d / 16;
 #if HF_KQUEUE
 		{
+#if defined(__APPLE__)
+			int has_fd = 0;
+			(void)d;
+			for (int k = 0; k < HF.nfd; k++)
+				if (HF.fd[k] >= 0) {
+					has_fd = 1;
+					break;
+				}
+			if (!has_fd) {
+				/* No watched fds: sleep directly with Mach absolute-time precision (mach_wait_until). */
+				ctil_mach_wait_until_mono_ns(deadline);
+				n = 0;
+			} else if (HF.q >= 0) {
+				struct kevent chg, ev[HF_FDS + 2];
+				uint64_t rem = deadline > now ? deadline - now : 1ull;
+				int fd_woke = 0, timer_fired = 0;
+#ifdef NOTE_CRITICAL
+				unsigned int tflags = NOTE_NSECONDS | NOTE_CRITICAL;
+#else
+				unsigned int tflags = NOTE_NSECONDS;
+#endif
+				/* Use one-shot nanosecond EVFILT_TIMER (critical/uncoalesced) together with EVFILT_READ/USER. */
+				EV_SET(&chg, HF_DARWIN_TIMER_IDENT, EVFILT_TIMER, EV_ADD | EV_ONESHOT, tflags, (intptr_t)rem, 0);
+				n = kevent(HF.q, &chg, 1, ev, HF_FDS + 2, NULL);
+				for (int k = 0; k < n; k++) {
+					if (ev[k].filter == EVFILT_READ) {
+						hf_woke((int)ev[k].ident);
+						fd_woke++;
+					} else if (ev[k].filter == EVFILT_USER) {
+						fd_woke++;
+					} else if (ev[k].filter == EVFILT_TIMER) {
+						timer_fired = 1;
+					}
+				}
+				if (!timer_fired) {
+					EV_SET(&chg, HF_DARWIN_TIMER_IDENT, EVFILT_TIMER, EV_DELETE, 0, 0, 0);
+					(void)kevent(HF.q, &chg, 1, NULL, 0, NULL);
+				}
+				n = fd_woke;
+			} else {
+				ctil_mach_wait_until_mono_ns(deadline);
+				n = 0;
+			}
+#else
 			struct kevent ev[HF_FDS];
 			struct timespec ts;
 			ts.tv_sec = (time_t)(d / 1000000000ull);
@@ -502,6 +570,7 @@ static void hf_wait_until(uint64_t deadline)
 			n = HF.q >= 0 ? kevent(HF.q, NULL, 0, ev, HF_FDS, &ts) : (nanosleep(&ts, NULL), 0);
 			for (int k = 0; k < n; k++)
 				hf_woke((int)ev[k].ident);
+#endif
 		}
 #elif HF_IO_URING
 		/* the deadline itself, not 1/16 short: the TIMEOUT is an hrtimer with no slack (Linux's 50 us is poll's,
