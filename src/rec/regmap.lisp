@@ -21,7 +21,7 @@
   (defvar *rec-regmaps* nil "((guest . map) ...), in the order the guests declared them")
   (defvar *rec-guest-states* nil "((guest . state type) ...): each guest's state, whose DEFREGS and DEFCONTROL it is")
   (defvar *host-fixed-scratch-cache* (make-hash-table :test 'equal)
-    "cache of (host . isa) -> derived fixed-operand scratch GPR names from DEFINSN :fixed operands")
+    "cache of (host isa insn-count) -> derived fixed-operand scratch GPR names from DEFINSN :fixed operands")
 
   (defparameter *rec-shared-roles* '(:membase :context :scratch :vec-scratch)
     "the roles every guest's blocks share: the trampolines and the emitter use them")
@@ -116,32 +116,36 @@
                  (remove-duplicates regs :test #'string= :from-end t))))
 
   (defun host-loaded-isa (host)
-    "loaded DEFISA key matching HOST (e.g. ISA.X86::X86 for :X86-64), or nil if not loaded"
+    "loaded DEFISA key matching HOST (e.g. ISA.X86::X86, ISA.PPC::PPU), or nil if not loaded"
     (let ((tag (host-layer host :isel-host))
+          (vstate (getf (host-layer host :vector-file) :state))
           (abi-isa (abi (abi-of-host host) :isa))
           (found nil))
       (maphash (lambda (k v)
                  (when (or (core::same-name-p k tag)
                            (core::same-name-p (isa-state v) tag)
+                           (and vstate (string-equal (symbol-name (isa-state v)) vstate))
                            (core::same-name-p k abi-isa))
                    (setq found k)))
                core::*isas*)
       found))
 
   (defun host-fixed-scratch-regs (host &optional forms)
-    "GPR names on HOST that DEFINSN :fixed operand specs require in :scratch (e.g. RAX, RCX/CL,
-     RDX on x86-64; EAX, ECX, EDX on IA-32; nil on A64/RV64/PPC/SPU). Derived from loaded
-     DEFINSN specs + DEFABI, never hardcoded."
+    "GPR names on HOST that DEFINSN :fixed operand specs require in :scratch (e.g. RAX, RCX/CL
+     on x86-64; EAX, ECX on IA-32; plus implicit body GPRs such as RDX/EDX when FORMS is given
+     or :fixed DX forms are loaded; nil on A64/RV64/PPC/SPU). Derived from loaded DEFINSN
+     specs + DEFABI, never hardcoded."
     (let ((isa (host-loaded-isa host)))
       (when isa
-        (let* ((cache-key (and (null forms) (cons host isa)))
+        (let* ((isa-info (find-isa isa))
+               (cache-key (and (null forms) (list host isa (core::isa-insn-count isa-info))))
                (cached (and cache-key (gethash cache-key *host-fixed-scratch-cache* :miss))))
           (if (and cache-key (not (eq cached :miss)))
               cached
               (let* ((a (abi-of-host host))
                      (gprs (abi-isa-names (abi a :isa) :gprs))
                      (alloc (regmap-allocatable host))
-                     (rf (find :gpr (find-regs (isa-state (find-isa isa)) nil) :key #'rf-role))
+                     (rf (find :gpr (find-regs (isa-state isa-info) nil) :key #'rf-role))
                      (infos (if forms
                                 (mapcar (lambda (f) (if (symbolp f) (find-insn isa f) f)) forms)
                                 (isa-insn-list isa)))
@@ -262,11 +266,18 @@
            (low-base (if byte-regs
                          (remove-if-not (lambda (r) (member r byte-regs :test #'string=)) p)
                          (subseq p 0 ns)))
-           ;; keep any DEFINSN fixed-operand GPRs (e.g. RCX/CL, RAX, RDX) inside the scratch pool
+           ;; keep any DEFINSN fixed-operand GPRs (e.g. RCX/CL, RAX) inside the scratch pool
            (extra-fixed (remove-if (lambda (r) (member r low-base :test #'string=)) fixed-req))
            (low (append low-base extra-fixed))
            (rest-p (remove-if (lambda (r) (member r low :test #'string=)) p))
-           (base-regs (subseq rest-p 0 (length bases)))
+           (base-regs (progn
+                        (when (and stack-host (member stack-host fixed-req :test #'string-equal))
+                          (error "regmap-derive: :stack-host ~A conflicts with fixed-operand scratch on ~S"
+                                 stack-host host))
+                        (when (< (length rest-p) (length bases))
+                          (error "regmap-derive: ~S has only ~D register(s) left after scratch for ~S"
+                                 host (length rest-p) bases))
+                        (subseq rest-p 0 (length bases))))
            (top (subseq rest-p (length bases)))
            (call (append (abi-args a :int) (abi-results a :int)))
            (saved (abi a :callee-saved))
@@ -302,42 +313,78 @@
               (and (not (eq host :x86-64)) (list (list :host host)))
               keys)))
 
-  (defun regmap-host-file-model (host &key (spill-cost 10) (move-cost 2))
-    "Derive a CORE:MAKE-HOST-FILE-MODEL for HOST directly from DEFABI, *REC-HOST-LAYERS*,
-     and HOST-VECTOR-SPLIT (GPR + vector files, zero hand-written register tables)."
-    (let* ((w (host-layer host :word-bits))
-           (gprs (mapcar (lambda (r) (intern (string-upcase r) :keyword)) (regmap-allocatable host)))
-           (files (list (make-regfile-spec
-                         :name :gpr :width w :regs gprs
-                         :roles '((:load-dst . 2) (:store-src . 1) (:addr-base . 0) (:index . 0)
-                                  (:alu . 1) (:alu-write . 1) (:inc . 1) (:logic . 1) (:logic-write . 1)
-                                  (:shift . 1) (:shift-write . 1) (:cmp . 1)))))
-           (moves nil))
-      (multiple-value-bind (every wide alias) (host-vector-split host)
-        (let ((vregs (append every alias)))
-          (when vregs
+  (defun host-fpr-regs (host)
+    "-> (values regs width): volatile scalar FPR keywords and bit width from HOST's loaded
+     DEFREGS FPR file (less ABI callee-saved slots), nil when HOST has no separate FPR file."
+    (let* ((isa (host-loaded-isa host))
+           (st (and isa (isa-state (find-isa isa))))
+           (rfs (and st (find-regs st nil)))
+           (fpr (find-if (lambda (rf) (or (eq (rf-role rf) :fpr)
+                                          (string= (symbol-name (rf-name rf)) "FPR")))
+                         rfs)))
+      (when (and fpr (rf-count fpr))
+        (let* ((kept (mapcar #'first (abi-callee-saved-slots (abi-of-host host) st)))
+               (fname (rf-name fpr))
+               (w (let ((rw (rf-width fpr))) (if (integerp rw) rw 64)))
+               (regs (loop for i from 0 below (rf-count fpr)
+                           unless (member (regs-unit st fname i) kept)
+                             collect (intern (format nil "F~D" i) :keyword))))
+          (when regs (values regs w))))))
+
+  (defun regmap-host-file-model (host &key stack-host (spill-cost 10) (move-cost 2))
+    "Derive a CORE:MAKE-HOST-FILE-MODEL for HOST directly from REGMAP-DERIVE (guest-alias
+     GPRs only, excluding trampoline/scratch roles), DEFREGS FPRs, and HOST-VECTOR-SPLIT."
+    (let* ((one-file (host-layer host :one-file))
+           (tbl (regmap-derive host :gpr-alias t :stack-host stack-host))
+           (alias-syms (cdr (assoc :gpr-alias tbl)))
+           (gprs (mapcar (lambda (r) (intern (symbol-name r) :keyword)) alias-syms))
+           (gpr-w (if one-file 128 (host-layer host :word-bits)))
+           (scalar-roles '((:load-dst . 2) (:store-src . 1) (:addr-base . 0) (:index . 0)
+                           (:alu . 1) (:alu-write . 1) (:inc . 1) (:logic . 1) (:logic-write . 1)
+                           (:shift . 1) (:shift-write . 1) (:cmp . 1)))
+           (gpr-roles (if one-file
+                          (append scalar-roles '((:fp . 1) (:fp-write . 1) (:vec . 1) (:vec-write . 1)))
+                          scalar-roles))
+           (files (list (make-regfile-spec :name :gpr :width gpr-w :regs gprs :roles gpr-roles)))
+           (moves nil)
+           (has-fpr nil))
+      (unless one-file
+        (multiple-value-bind (fregs fw) (host-fpr-regs host)
+          (when fregs
+            (setq has-fpr t
+                  files (append files (list (make-regfile-spec
+                                             :name :fpr :width fw :regs fregs
+                                             :roles '((:fp . 1) (:fp-write . 1)))))
+                  moves (append moves (list (list :gpr :fpr move-cost) (list :fpr :gpr move-cost))))))
+        (multiple-value-bind (every wide alias) (host-vector-split host)
+          (let ((vregs (append every alias)))
+            (when vregs
+              (let ((vroles (append (unless has-fpr '((:fp . 1) (:fp-write . 1)))
+                                    '((:vec . 1) (:vec-write . 1))
+                                    (when wide '((:vec-evex . 1) (:vec-evex-write . 1))))))
+                (setq files (append files
+                                    (list (make-regfile-spec
+                                           :name :vec :width 128
+                                           :regs (mapcar (lambda (s) (intern (string-upcase s) :keyword))
+                                                         (host-vector-names host vregs))
+                                           :roles vroles)))
+                      moves (append moves (list (list :gpr :vec move-cost) (list :vec :gpr move-cost)))))))
+          (when wide
             (setq files (append files
                                 (list (make-regfile-spec
-                                       :name :vec :width 128
+                                       :name :wide :width 128
                                        :regs (mapcar (lambda (s) (intern (string-upcase s) :keyword))
-                                                     (host-vector-names host vregs))
-                                       :roles '((:fp . 1) (:fp-write . 1) (:vec . 1) (:vec-write . 1)))))
-                  moves (append moves (list (list :gpr :vec move-cost) (list :vec :gpr move-cost))))))
-        (when wide
-          (setq files (append files
-                              (list (make-regfile-spec
-                                     :name :wide :width 128
-                                     :regs (mapcar (lambda (s) (intern (string-upcase s) :keyword))
-                                                   (host-vector-names host wide))
-                                     :roles '((:vec-evex . 1) (:vec-evex-write . 1)))))
-                moves (append moves (list (list :wide :vec 1) (list :vec :wide 1))))))
+                                                     (host-vector-names host wide))
+                                       :roles '((:vec-evex . 1) (:vec-evex-write . 1)))))
+                  moves (append moves (list (list :wide :vec 1) (list :vec :wide 1)))))))
       (make-host-file-model :name host :files files :moves moves :spill-cost spill-cost)))
 
-  (defun regmap-place-files (host profiles &key pair-ops reserve-temps (spill-cost 10) (move-cost 2))
+  (defun regmap-place-files (host profiles &key stack-host pair-ops reserve-temps (spill-cost 10) (move-cost 2))
     "Assign guest register PROFILES to HOST's derived register files at least cost via
      CORE:SOLVE-REGISTER-PLACEMENT-SEARCH."
-    (solve-register-placement-search (regmap-host-file-model host :spill-cost spill-cost :move-cost move-cost)
-                                     profiles :pair-ops pair-ops :reserve-temps reserve-temps))
+    (solve-register-placement-search
+     (regmap-host-file-model host :stack-host stack-host :spill-cost spill-cost :move-cost move-cost)
+     profiles :pair-ops pair-ops :reserve-temps reserve-temps))
 
   (defun regmap-guest-gpr-bits (state &optional isa)
     "width of STATE's :GPR file (0 if none, nil if STATE is nil)"

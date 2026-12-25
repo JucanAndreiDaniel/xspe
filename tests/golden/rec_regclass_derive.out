@@ -1,16 +1,20 @@
 x86-64 DEFINSN explicit :fixed GPRs: rax rcx (reg0=NIL)
 x86-64 MUL/DIV/ROR(CL) fixed GPRs: rax rcx rdx (reg0=NIL)
+x86-64 killed-write & 0-operand: andn/lzcnt tied=NIL cqo/cdqe/rdtsc=OK
 x86-64 derived MUL+ROR(CL)+SHL(CL)+ADD: fixed-copies=3 ren-copies=0 verified=OK
-x86-64 derived MUL+DIV: copies=0 verified=OK
+x86-64 derived MOV+CQO+DIV: copies=0 verified=OK
+x86-64 SHL(CL) with :v in :rcx: ren=OK fixed=OK
+allocate-regclasses eviction soundness (8b/8c): OK
 regmap fixed-scratch: x86-64=rax rcx (mul+ror=rax rcx rdx) a64=NIL ppc=NIL rv64=NIL
 PPC64 derived ADD+LWZ+STW: gpr=29 base=28 copies=0 verified=OK
-A64 derived SMULH+REV: gpr=27 copies=0 verified=OK
-RV64 derived ADD+SUB: gpr=27 copies=0 verified=OK
-x86-64 DEFREGS+ABI file placement: base=140 opt=18 spills=0
-regmap-place-files x86-64: base=89 opt=15 spills=0 vec=T
-regmap-place-files a64: base=89 opt=15 spills=0 vec=T
-regmap-place-files ppc: base=89 opt=15 spills=0 vec=T
-regmap-place-files rv64: base=130 opt=125 spills=2 vec=NIL
+A64 derived SMULH+REV+BL: gpr=27 bl-write=(:x30) copies=0 verified=OK
+RV64 derived ADD+SUB: gpr=27 sub-reads=RS1,RS2 copies=0 verified=OK
+x86-64 DEFREGS+ABI file placement: rflags-cap=1 rv-pfx-cap=27 base=140 opt=18 spills=0
+regmap-place-files x86-64: gpr-cap=5 base=89 opt=15 spills=0 f0->vec v0->vec
+regmap-place-files a64: gpr-cap=8 base=89 opt=15 spills=0 f0->vec v0->vec
+regmap-place-files ppc: gpr-cap=8 base=89 opt=15 spills=0 f0->fpr v0->vec
+regmap-place-files rv64: gpr-cap=8 base=89 opt=75 spills=1 f0->fpr v0->spill
+regmap-place-files spu: gpr-cap=32 base=15 opt=15 spills=0 f0->gpr v0->gpr
 ALL REGCLASS/REGMAP DERIVATION CHECKS PASSED
 ctil: <src>/src/rec/regmap.lisp:<line>: *rec-regmap*: RCX must be scratch: (ERROR "*rec-regmap*: ~A must be scratch" R)
 [exit 1]

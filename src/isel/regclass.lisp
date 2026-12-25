@@ -71,7 +71,7 @@
     (let* ((rfs (find-regs isa))
            (gpr-rf (find :gpr rfs :key #'rf-role))
            (gpr-key (if gpr-rf (intern (symbol-name (rf-name gpr-rf)) :keyword) :gpr))
-           (abi-res (and abi (abi-reserved-keywords abi own)))
+           (abi-res-idxs (and abi (abi-reserved-indices abi own)))
            (inferred (and tiles (infer-tile-file-roles tiles gpr-key)))
            (specs nil))
       (dolist (rf rfs)
@@ -85,9 +85,12 @@
                      (regs (regfile-reg-keywords rf pfx abi))
                      (zero-idx (rf-zero rf))
                      (zero-sym (and (integerp zero-idx) (< zero-idx (length regs)) (nth zero-idx regs)))
+                     (abi-res (when (and (eq key gpr-key) abi-res-idxs)
+                                (loop for i in abi-res-idxs
+                                      when (< i (length regs))
+                                        collect (nth i regs))))
                      (res (remove-duplicates
-                           (append (cdr (assoc key reserved))
-                                   (when (eq key gpr-key) abi-res))
+                           (append (cdr (assoc key reserved)) abi-res)
                            :test #'eq))
                      (explicit-roles (cdr (assoc key roles)))
                      (inf-roles (cdr (assoc key inferred)))

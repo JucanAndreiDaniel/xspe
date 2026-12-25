@@ -323,7 +323,11 @@ Cross-ABI transfers and thunk layouts live beside
 them in `src/core/pmove.lisp` (`plan-parallel-move`, `plan-abi-bridge`, `plan-thunk-frame`), deriving argument-save
 slots, pair groupings, aligned frames, and cycle-breaking parallel moves directly from `defabi`. `regmap.lisp` reads them: the callee-saved
 registers a block's trampolines save (`host-callee-saved`), the stack pointer no role may take, A64's reserved
-registers (X16 and X17, X18, the frame record's X29 and X30). Where a machine declares a well-behaved stack
+registers (`SP`, X16 and X17, X18, the frame record's X29 and X30), and the host ISA's `definsn` `:fixed`
+operand registers (`host-fixed-scratch-regs`, keeping `RCX`/`CL` and `RAX` in `:scratch` on x86-64; enforced
+by `check-regmap`). `regmap-host-file-model` and `regmap-place-files` bridge the derived map's guest-alias
+GPR, FPR, and vector files to `core:solve-register-placement-search` (`src/core/regplace.lisp`) for least-cost
+guest-register placement. Where a machine declares a well-behaved stack
 (`XSPE_MACHINE_STACK_RAM`, docs/relaxations.md "The guest stack is always ours"; on by default in an `hle` build
 only, `-DXSPE_DIRECT_STACK` overriding), the map's role `:stack-host` holds
 the host address of the guest's stack pointer, and `regmap-stack-host` picks its register from the two ABIs: the
