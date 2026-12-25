@@ -767,15 +767,11 @@ static int64_t fs_list(const char *dir)
 	return 0;
 }
 
-int32_t CTIL_N(host_fs_dirent)(uint32_t path, uint32_t len, uint32_t index, uint32_t name, uint32_t max)
+static int32_t dir_entry_at(const char *p, uint32_t index, uint32_t name, uint32_t max)
 {
-	char p[CON_PATH_BYTES];
 	const char *e;
 	uint32_t k;
-	int64_t r;
-	if (fs_path(path, len, p))
-		return CON_FS_EINVAL;
-	r = fs_list(p);
+	int64_t r = fs_list(p);
 	if (r)
 		return (int32_t)r;
 	if (index >= list.n)
@@ -786,6 +782,14 @@ int32_t CTIL_N(host_fs_dirent)(uint32_t path, uint32_t len, uint32_t index, uint
 		k = max;
 	CTIL_N(host_mem_put)((const uint8_t *)e, name, k);
 	return (int32_t)k + (e[-1] ? 0x10000 : 0);
+}
+
+int32_t CTIL_N(host_fs_dirent)(uint32_t path, uint32_t len, uint32_t index, uint32_t name, uint32_t max)
+{
+	char p[CON_PATH_BYTES];
+	if (fs_path(path, len, p))
+		return CON_FS_EINVAL;
+	return dir_entry_at(p, index, name, max);
 }
 
 /* ---- host files (src/lib/hosts.lisp): the cartridge, a disc's image. A name that does not start with / is one of
@@ -854,6 +858,20 @@ int32_t CTIL_N(host_file_close)(uint32_t h)
 	gfs_close(fd);
 	host_fd[h] = 0;
 	return 0;
+}
+
+int32_t CTIL_N(host_file_dirent)(uint32_t path, uint32_t len, uint32_t index, uint32_t name, uint32_t max)
+{
+	char raw[CON_PATH_BYTES], full[CON_PATH_BYTES];
+	const char *p = raw;
+	if (guest_string(path, len, raw))
+		return CON_FS_EINVAL;
+	if (raw[0] != '/') {
+		if (path_join(full, con_dir(), raw))
+			return CON_FS_EINVAL;
+		p = full;
+	}
+	return dir_entry_at(p, index, name, max);
 }
 #endif
 

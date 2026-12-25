@@ -219,6 +219,18 @@ void CTIL_N(main)(void)
 	}
 	r = CTIL_N(host_fs_dirent)(NAME, guest_put(NAME, "/t"), 4, BUF, 15);
 	CHECK(r == -1, r);
+	/* the same folder listed as a host path (relative to the program's folder) */
+	for (i = 0; i < 4; i++) {
+		char got[16] = { 0 };
+		r = CTIL_N(host_file_dirent)(NAME, guest_put(NAME, "fs/t"), i, BUF, 15);
+		CHECK((r & 0xFFFF) == (int32_t)strlen(names[i]), r);
+		CHECK((r >> 16) == (i == 3), r);
+		CTIL_N(host_mem_get)((uint8_t *)got, BUF, 15);
+		got[r & 15] = 0;
+		CHECK(!strcmp(got, names[i]), i);
+	}
+	r = CTIL_N(host_file_dirent)(NAME, guest_put(NAME, "fs/t"), 4, BUF, 15);
+	CHECK(r == -1, r);
 
 	/* a host file, by a name of the program's folder */
 	h = CTIL_N(host_file_open)(NAME, guest_put(NAME, "fs/t/gamma"));
