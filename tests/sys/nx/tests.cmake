@@ -290,16 +290,12 @@ set(XSPE_LISP)
 include(${PROJECT_SOURCE_DIR}/src/os/horizon/kernel/files.cmake)
 set(nx_nvn_kern ${XSPE_LISP})
 # 32-bit Horizon (AArch32, NPDM is64 = 0) execution, SVC ABI, Thumb interworking, and ELF32 MOD0/relocation
-# Always splice src/isa/arm/a32/wide.lisp before defa.lisp so nx_a32proc runs on every build (not only XSPE_A32_WIDE).
-set(nx_a32_wide ${XSPE_A32_FLAT})
-if(NOT "${PROJECT_SOURCE_DIR}/src/isa/arm/a32/wide.lisp" IN_LIST nx_a32_wide)
-    list(FIND nx_a32_wide "${PROJECT_SOURCE_DIR}/src/isa/arm/a32/defa.lisp" _nx_a32_defa_idx)
-    if(_nx_a32_defa_idx GREATER_EQUAL 0)
-        list(INSERT nx_a32_wide ${_nx_a32_defa_idx} "${PROJECT_SOURCE_DIR}/src/isa/arm/a32/wide.lisp")
-    endif()
-endif()
+# The model of a 32-bit program and the wide space, whatever this build's machine has: an lle Switch's own models are its
+# boot and audio processors' (XSPE_A32_MODELS)
+xspe_a32_files(nx_a32_wide a57)
+list(APPEND nx_a32_wide ${PROJECT_SOURCE_DIR}/src/isa/arm/a32/wide.lisp ${xspe_a32_body})
 if(XSPE_A32 AND XSPE_DEV_GPU_NVGPU_GM20B)
-    xspe_eval_test(nx_a32proc ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A64_EL0} ${nx_a32_wide}
+    xspe_eval_test(nx_a32proc ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/a32build.lisp ${XSPE_LIB} ${XSPE_A64_EL0} ${nx_a32_wide}
         ${XSPE_NVMME_MME} ${XSPE_DEV_GPU_NVGPU_GM20B} ${nx_nvn_hz} ${nx_nvn_kern}
         ${CMAKE_CURRENT_LIST_DIR}/a32proc.lisp)
 endif()
