@@ -125,4 +125,64 @@ if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
         message(FATAL_ERROR "CBCDISP1 dispatch target returned '${dout}' (rc=${drc}), expected '110'")
     endif()
 endif()
-message(STATUS "xcc_ir_inline_xunit PASS: ${out2} (clone at ${clone_addr}, dispatch=110)")
+
+# Verify function-scope and nested-block static CBCDISP1 dispatch targets are never inlined (#5027)
+set(disp_fn_c "${OUT}/disp_fn_target.c")
+file(WRITE "${disp_fn_c}"
+"#include <stdio.h>
+#include \"dispatch.h\"
+static int fast(int x) { return x + 100; }
+int target(int x) { return x - 500; }
+static int use(int x) {
+    static const struct cbc_dispatch_tier tiers[1] = { { 0, (cbc_dispatch_fn_t)fast } };
+    static CBC_DISPATCH_TIERS(desc, target, tiers, 1, 0);
+    (void)desc;
+    return target(x);
+}
+static int fast2(int x) { return x + 200; }
+int target2(int x) { return x - 600; }
+static int use_nested(int x) {
+    if (x > 0) {
+        static const struct cbc_dispatch_tier tiers2[1] = { { 0, (cbc_dispatch_fn_t)fast2 } };
+        static CBC_DISPATCH_TIERS(desc2, target2, tiers2, 1, 0);
+        (void)desc2;
+    }
+    return target2(x);
+}
+int main(void) { printf(\"%d %d %d\\n\", use(10), target(20), use_nested(30)); return 0; }
+")
+execute_process(COMMAND "${XCC}" -O2 -I "${INC}" --bitcode "${disp_fn_c}"
+    OUTPUT_VARIABLE dfbc ERROR_VARIABLE dferr RESULT_VARIABLE dfrc TIMEOUT 120)
+if(NOT dfrc EQUAL 0)
+    message(FATAL_ERROR "xcc -O2 --bitcode disp_fn_target.c failed (rc=${dfrc}):\n${dferr}")
+endif()
+string(REGEX MATCH "\ntarget:\n([0-9a-f]+) " dfm "\n${dfbc}")
+set(at_fn_target "${CMAKE_MATCH_1}")
+string(REGEX MATCH "\ntarget2:\n([0-9a-f]+) " dfm2 "\n${dfbc}")
+set(at_fn_target2 "${CMAKE_MATCH_1}")
+string(REGEX MATCH "\nmain:\n[^:]*" fn_main_body "\n${dfbc}")
+if(NOT at_fn_target OR NOT fn_main_body MATCHES "(call|tail) ${at_fn_target}")
+    message(FATAL_ERROR "Function-scope CBCDISP1 target (${at_fn_target}) was inlined into main:\n${fn_main_body}")
+endif()
+if(NOT at_fn_target2 OR NOT fn_main_body MATCHES "(call|tail) ${at_fn_target2}")
+    message(FATAL_ERROR "Nested-block CBCDISP1 target2 (${at_fn_target2}) was inlined into main:\n${fn_main_body}")
+endif()
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
+    set(disp_fn_o0 "${OUT}/disp_fn_o0")
+    set(disp_fn_o2 "${OUT}/disp_fn_o2")
+    execute_process(COMMAND "${XCC}" -O0 -I "${INC}" -o "${disp_fn_o0}" "${disp_fn_c}"
+        OUTPUT_VARIABLE dfo0 ERROR_VARIABLE dfe0 RESULT_VARIABLE dfr0 TIMEOUT 120)
+    execute_process(COMMAND "${XCC}" -O2 -I "${INC}" -o "${disp_fn_o2}" "${disp_fn_c}"
+        OUTPUT_VARIABLE dfo2 ERROR_VARIABLE dfe2 RESULT_VARIABLE dfr2 TIMEOUT 120)
+    if(NOT dfr0 EQUAL 0 OR NOT dfr2 EQUAL 0)
+        message(FATAL_ERROR "xcc disp_fn_target build failed (r0=${dfr0} r2=${dfr2}):\n${dfo0}${dfe0}${dfo2}${dfe2}")
+    endif()
+    execute_process(COMMAND "${disp_fn_o0}" OUTPUT_VARIABLE dfout0 ERROR_VARIABLE dferr0 RESULT_VARIABLE dfr0 TIMEOUT 30)
+    execute_process(COMMAND "${disp_fn_o2}" OUTPUT_VARIABLE dfout2 ERROR_VARIABLE dferr2 RESULT_VARIABLE dfr2 TIMEOUT 30)
+    string(STRIP "${dfout0}" dfout0)
+    string(STRIP "${dfout2}" dfout2)
+    if(NOT dfr0 EQUAL 0 OR NOT dfr2 EQUAL 0 OR NOT dfout0 STREQUAL "110 120 230" OR NOT dfout2 STREQUAL "110 120 230")
+        message(FATAL_ERROR "Function-scope CBCDISP1 returned O0='${dfout0}' (rc=${dfr0}) O2='${dfout2}' (rc=${dfr2}), expected '110 120 230'")
+    endif()
+endif()
+message(STATUS "xcc_ir_inline_xunit PASS: ${out2} (clone at ${clone_addr}, dispatch=110, fn-dispatch=110 120 230)")
