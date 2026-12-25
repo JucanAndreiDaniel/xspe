@@ -107,7 +107,7 @@ file(WRITE ${OUT}/kernels.lisp
   (aref *gd-ro-out* 0))
 ")
 
-execute_process(COMMAND ${CTIL} --gpu-plan --emit ${OUT}/kernels.c ${ctil_cache_args}
+execute_process(COMMAND ${CTIL} --gpu-plan --independent gpu --emit ${OUT}/kernels.c ${ctil_cache_args}
         ${CORE} ${MODEL} ${POOL} ${ISEL_PKG} ${PLANCORE} ${OUT}/kernels.lisp
     OUTPUT_VARIABLE ctil_out ERROR_VARIABLE ctil_err RESULT_VARIABLE rc)
 message("${ctil_out}${ctil_err}")

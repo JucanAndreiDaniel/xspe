@@ -3335,8 +3335,14 @@ __declspec(dllimport) void *__stdcall LoadLibraryA(const char *);
 __declspec(dllimport) ctil_dyn_fn __stdcall GetProcAddress(void *, const char *);
 __declspec(dllimport) int __stdcall FreeLibrary(void *);
 
-static void *vk_dlopen(void) { return LoadLibraryA("vulkan-1.dll"); }
-static void vk_dlclose(void *h) { if (h) FreeLibrary(h); }
+static void *g_vk_lib = NULL;
+static void *vk_dlopen(void)
+{
+	if (!g_vk_lib)
+		g_vk_lib = LoadLibraryA("vulkan-1.dll");
+	return g_vk_lib;
+}
+static void vk_dlclose(void *h) { (void)h; }
 static PFN_vkVoidFunction vk_dlsym_gipa(void *h)
 {
 	union {
@@ -3350,17 +3356,30 @@ static const char *ctil_sys_name(void) { return "windows"; }
 #elif defined(__unix__) || defined(__APPLE__)
 #include <dlfcn.h>
 
+static void *g_vk_lib = NULL;
 static void *vk_dlopen(void)
 {
-#ifdef __APPLE__
-	void *h = dlopen("libvulkan.1.dylib", RTLD_LAZY | RTLD_LOCAL);
-	return h ? h : dlopen("libMoltenVK.dylib", RTLD_LAZY | RTLD_LOCAL);
-#else
-	void *h = dlopen("libvulkan.so.1", RTLD_LAZY | RTLD_LOCAL);
-	return h ? h : dlopen("libvulkan.so", RTLD_LAZY | RTLD_LOCAL);
+	int flags = RTLD_LAZY | RTLD_LOCAL;
+	void *h;
+	if (g_vk_lib)
+		return g_vk_lib;
+#ifdef RTLD_NODELETE
+	flags |= RTLD_NODELETE;
 #endif
+#ifdef __APPLE__
+	h = dlopen("libvulkan.1.dylib", flags);
+	if (!h)
+		h = dlopen("libMoltenVK.dylib", flags);
+#else
+	h = dlopen("libvulkan.so.1", flags);
+	if (!h)
+		h = dlopen("libvulkan.so", flags);
+#endif
+	if (h)
+		g_vk_lib = h;
+	return h;
 }
-static void vk_dlclose(void *h) { if (h) dlclose(h); }
+static void vk_dlclose(void *h) { (void)h; }
 static PFN_vkVoidFunction vk_dlsym_gipa(void *h)
 {
 	union {
@@ -4780,7 +4799,7 @@ static struct {
 	struct vk_session vs;
 	int vs_open;
 	int probed;
-	int atexit_reg;
+	int atexit_stage;
 	uint32_t nslots;
 	struct ctil_gpu_slot slots[CTIL_GPU_SLOTS_MAX];
 	uint32_t nprobes;
@@ -4805,7 +4824,11 @@ static void vk_slot_dev_destroy(struct vk_slot_dev *sd)
 	uint32_t i;
 	if (!sd || g_vk_stuck)
 		return;
-	if (sd->d_idle && sd->dev != VK_NULL_HANDLE)
+	if (sd->dev == VK_NULL_HANDLE) {
+		memset(sd, 0, sizeof *sd);
+		return;
+	}
+	if (sd->d_idle)
 		sd->d_idle(sd->dev);
 	for (i = 0; i < VK_PIPE_CACHE_CAP; i++) {
 		if (sd->d_dp && sd->pipes[i].pipe != VK_NULL_HANDLE)
@@ -4860,14 +4883,19 @@ static void vk_slot_dev_destroy(struct vk_slot_dev *sd)
 static void vk_devs_close_locked(void)
 {
 	uint32_t i;
+	if (!g_vk.vs_open) {
+		for (i = 0; i < CTIL_GPU_SLOTS_MAX; i++) {
+			memset(&g_vk.devs[i], 0, sizeof g_vk.devs[i]);
+			ro_arena_reset_locked(i, 0);
+		}
+		return;
+	}
 	for (i = 0; i < CTIL_GPU_SLOTS_MAX; i++) {
 		vk_slot_dev_destroy(&g_vk.devs[i]);
 		ro_arena_reset_locked(i, 0);
 	}
-	if (g_vk.vs_open) {
-		vk_session_close(&g_vk.vs);
-		g_vk.vs_open = 0;
-	}
+	vk_session_close(&g_vk.vs);
+	g_vk.vs_open = 0;
 }
 
 #ifdef GPU_FORKS
@@ -4881,23 +4909,43 @@ static void gpu_devs_close_locked(void)
 static void vk_global_atexit(void)
 {
 	gpu_lock();
+#ifdef __FreeBSD__
+	/* FreeBSD drm-kmod (i915kms) requires explicit context close and lock release before exit. */
 	vk_devs_close_locked();
+#else
+	/* Do not call into third-party Vulkan ICDs/layers during process exit: on Linux NVIDIA 580
+	 * (#5181) an ICD/layer teardown or dlclose can leave VkDevice dispatch targets unmapped before
+	 * atexit runs, and on Windows WDDM DllMain teardown can deadlock. The OS kernel reclaims all
+	 * Vulkan handles cleanly on exit; non-exit paths (gpu_before_fork, dev_lost) still call
+	 * vk_devs_close_locked() / vk_slot_dev_destroy() directly. */
+	g_vk.vs_open = 0;
+#endif
 	amd_global_shutdown_locked();
 	nv_global_shutdown_locked();
 	g_vk.probed = 0;
 	gpu_unlock();
 }
 
+/* Register vk_global_atexit strictly AFTER Vulkan loader/instance (stage 1), device (stage 2), and
+ * first pipeline compile (stage 3). atexit() executes LIFO, so registering after ICD initialization
+ * ensures vk_global_atexit tears down VkDevice/VkInstance BEFORE any ICD's __cxa_atexit destructor
+ * unloads driver code (e.g. NVIDIA 580 libGLX_nvidia / libnvidia-glcore on Linux, #5050).
+ * vk_global_atexit is idempotent, so earlier-stage entries become no-ops. */
+static void vk_register_atexit_locked(int stage)
+{
+	if (g_vk.atexit_stage < stage) {
+		atexit(vk_global_atexit);
+		g_vk.atexit_stage = stage;
+	}
+}
+
 static int vk_ensure_session_locked(void)
 {
-	if (!g_vk.atexit_reg) {
-		atexit(vk_global_atexit);
-		g_vk.atexit_reg = 1;
-	}
 	if (!g_vk.vs_open) {
 		if (!gpu_fork_guard_locked() || !vk_session_open(&g_vk.vs, "xspe-ctil-rt", CTIL_GPU_SLOTS_MAX))
 			return 0;
 		g_vk.vs_open = 1;
+		vk_register_atexit_locked(1);
 	}
 	return 1;
 }
@@ -5116,6 +5164,7 @@ static struct vk_slot_dev *vk_get_slot_dev_locked(uint32_t slot_index)
 			goto fail;
 	}
 	sd->ready = 1;
+	vk_register_atexit_locked(2);
 	return sd;
 
 fail:
@@ -5445,6 +5494,7 @@ static int gpudisp_exec_cached(uint32_t slot_index, const uint32_t *code_words, 
 	pipe = vk_get_pipeline_locked(sd, code_words, code_word_count, wg_size, &dev_lost);
 	if (pipe == VK_NULL_HANDLE)
 		goto out;
+	vk_register_atexit_locked(3);
 
 	if (!sd->desc_valid) {
 		memset(dbi, 0, sizeof dbi);
@@ -5621,10 +5671,6 @@ static int gpudisp_ensure_probed_locked(int allow_probe, struct ctil_gpu_slot **
                                         struct ctil_cpu_probe *cpu_out)
 {
 	if (!g_vk.probed && allow_probe) {
-		if (!g_vk.atexit_reg) {
-			atexit(vk_global_atexit);
-			g_vk.atexit_reg = 1;
-		}
 		g_vk.nslots = ctil_gpu_discover(g_vk.slots, CTIL_GPU_SLOTS_MAX);
 		if (g_vk.nslots > 0)
 			g_vk.nprobes = ctil_gpu_probe(UINT32_MAX, g_vk.probes, CTIL_GPU_SLOTS_MAX);

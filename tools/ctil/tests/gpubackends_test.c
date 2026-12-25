@@ -285,6 +285,47 @@ static void names(void)
 	g_vk.nslots = g_vk.nprobes = 0;
 	gpu_unlock();
 }
+
+static int vk_trap_called;
+static VkResult VKAPI_CALL vk_trap_idle(VkDevice d)
+{
+	(void)d;
+	vk_trap_called++;
+	return VK_SUCCESS;
+}
+
+/* vk_global_atexit must not be registered before a live Vulkan session/device opens, and closing
+ * without an open session must never invoke stale device function pointers (#5050). */
+static void vk_atexit_guard(void)
+{
+	gpu_lock();
+	check("vk-atexit", "not registered before live session", (unsigned)g_vk.atexit_stage, 0);
+	vk_trap_called = 0;
+	g_vk.vs_open = 0;
+	g_vk.devs[0].dev = (VkDevice)(uintptr_t)1;
+	g_vk.devs[0].d_idle = vk_trap_idle;
+	vk_devs_close_locked();
+	check("vk-atexit", "closed session skips stale d_idle", (unsigned)vk_trap_called, 0);
+	check("vk-atexit", "dev handle cleared", g_vk.devs[0].dev == VK_NULL_HANDLE, 1);
+	vk_register_atexit_locked(1);
+	vk_register_atexit_locked(2);
+	vk_register_atexit_locked(3);
+	check("vk-atexit", "atexit stage reaches 3", (unsigned)g_vk.atexit_stage, 3);
+	gpu_unlock();
+#ifndef __FreeBSD__
+	gpu_lock();
+	vk_trap_called = 0;
+	g_vk.vs_open = 1;
+	g_vk.devs[0].dev = (VkDevice)(uintptr_t)1;
+	g_vk.devs[0].d_idle = vk_trap_idle;
+	gpu_unlock();
+	vk_global_atexit();
+	check("vk-atexit", "atexit skips Vulkan ICD calls on non-FreeBSD", (unsigned)vk_trap_called, 0);
+	gpu_lock();
+	memset(&g_vk.devs[0], 0, sizeof g_vk.devs[0]);
+	gpu_unlock();
+#endif
+}
 #endif
 
 static void unknown(const char *list, const char *name)
@@ -412,6 +453,7 @@ int main(void)
 #endif
 #ifdef CTIL_HAVE_VULKAN_H
 	names();
+	vk_atexit_guard();
 #endif
 	unknown("glide", "glide");
 	unknown("vk,glide", "glide");

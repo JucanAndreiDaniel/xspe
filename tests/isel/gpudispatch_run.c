@@ -266,15 +266,20 @@ int main(void)
 		return 1;
 	}
 
-	/* (b) Large n = 100000: runs on GPU with exec_counter == groups_x and word-for-word parity */
+	/* (b) Large n = 100000: runs on GPU with exec_counter == groups_x and word-for-word parity
+	 *     (force_gpu=1 so slow iGPUs like Vega 8 do not price-skip a parity check; pricing is
+	 *     tested explicitly in cases (a), (g), (i), and (j4), #5050). */
 	kit_fill_u32(100000u, 0u);
 	ctil_gpu_reset_stats();
+	ctil_gpu_force_gpu(1);
 	kit_run_u32(100000u);
+	ctil_gpu_force_gpu(0);
 	ctil_gpu_get_stats(&st);
 	if (st.gpu_dispatches == 0 || st.cpu_fallbacks != 0 || st.last_groups_x == 0 ||
 	    st.last_exec_counter != st.last_groups_x || !is_real_gpu_backend(st.last_backend)) {
-		fprintf(stderr, "FAIL(b): gpu=%llu fb=%llu skips=%llu small=%llu nodev=%llu groups=%u exec=%u slot=%u backend=%s\n",
+		fprintf(stderr, "FAIL(b): gpu=%llu fb=%llu trap=%llu long=%llu skips=%llu small=%llu nodev=%llu groups=%u exec=%u slot=%u backend=%s\n",
 		        (unsigned long long)st.gpu_dispatches, (unsigned long long)st.cpu_fallbacks,
+		        (unsigned long long)st.trap_fallbacks, (unsigned long long)st.long_fallbacks,
 		        (unsigned long long)st.cpu_priced_skips, (unsigned long long)st.small_skips,
 		        (unsigned long long)st.no_device_skips, st.last_groups_x, st.last_exec_counter, st.last_slot,
 		        st.last_backend ? st.last_backend : "(null)");
@@ -293,12 +298,15 @@ int main(void)
 		kit_set_u8_in(i, (uint8_t)((i * 7u + 3u) & 0xFFu));
 	kit_fill_wide(100000u, 0u, 0u);
 	ctil_gpu_reset_stats();
+	ctil_gpu_force_gpu(1);
 	kit_run_wide(100000u);
+	ctil_gpu_force_gpu(0);
 	ctil_gpu_get_stats(&st);
 	if (st.gpu_dispatches == 0 || st.cpu_fallbacks != 0 || st.last_exec_counter != st.last_groups_x ||
 	    !is_real_gpu_backend(st.last_backend)) {
-		fprintf(stderr, "FAIL(c): gpu=%llu fb=%llu skips=%llu small=%llu nodev=%llu groups=%u exec=%u slot=%u backend=%s\n",
+		fprintf(stderr, "FAIL(c): gpu=%llu fb=%llu trap=%llu long=%llu skips=%llu small=%llu nodev=%llu groups=%u exec=%u slot=%u backend=%s\n",
 		        (unsigned long long)st.gpu_dispatches, (unsigned long long)st.cpu_fallbacks,
+		        (unsigned long long)st.trap_fallbacks, (unsigned long long)st.long_fallbacks,
 		        (unsigned long long)st.cpu_priced_skips, (unsigned long long)st.small_skips,
 		        (unsigned long long)st.no_device_skips, st.last_groups_x, st.last_exec_counter, st.last_slot,
 		        st.last_backend ? st.last_backend : "(null)");
@@ -400,11 +408,17 @@ int main(void)
 		kit_set_u8_in(i, (uint8_t)((i * 13u + 5u) & 0xFFu));
 	kit_fill_wide(100000u, 0x5Au, 0xBEEFu);
 	ctil_gpu_reset_stats();
+	ctil_gpu_force_gpu(1);
 	kit_run_u32(100000u);
+	ctil_gpu_force_gpu(0);
 	ctil_gpu_get_stats(&st);
 	if (st.gpu_dispatches != 1u || st.cpu_fallbacks != 0 || !is_real_gpu_backend(st.last_backend)) {
-		fprintf(stderr, "FAIL(f1): step 1 expected gpu=1 fb=0, got gpu=%llu fb=%llu\n",
-		        (unsigned long long)st.gpu_dispatches, (unsigned long long)st.cpu_fallbacks);
+		fprintf(stderr, "FAIL(f1): step 1 expected gpu=1 fb=0, got gpu=%llu fb=%llu trap=%llu long=%llu skips=%llu small=%llu nodev=%llu slot=%u backend=%s\n",
+		        (unsigned long long)st.gpu_dispatches, (unsigned long long)st.cpu_fallbacks,
+		        (unsigned long long)st.trap_fallbacks, (unsigned long long)st.long_fallbacks,
+		        (unsigned long long)st.cpu_priced_skips, (unsigned long long)st.small_skips,
+		        (unsigned long long)st.no_device_skips, st.last_slot,
+		        st.last_backend ? st.last_backend : "(null)");
 		return 1;
 	}
 
@@ -525,8 +539,9 @@ int main(void)
 		ctil_gpu_get_stats(&hst);
 		if (hst.gpu_dispatches != 1u || hst.cpu_fallbacks != 0 || hst.last_xfer_bytes > UINT64_C(900000)) {
 			fprintf(stderr,
-			        "FAIL(h): expected gpu=1 fb=0 xfer<=900000, got gpu=%llu fb=%llu skips=%llu small=%llu nodev=%llu xfer=%llu slot=%u backend=%s\n",
+			        "FAIL(h): expected gpu=1 fb=0 xfer<=900000, got gpu=%llu fb=%llu trap=%llu long=%llu skips=%llu small=%llu nodev=%llu xfer=%llu slot=%u backend=%s\n",
 			        (unsigned long long)hst.gpu_dispatches, (unsigned long long)hst.cpu_fallbacks,
+			        (unsigned long long)hst.trap_fallbacks, (unsigned long long)hst.long_fallbacks,
 			        (unsigned long long)hst.cpu_priced_skips, (unsigned long long)hst.small_skips,
 			        (unsigned long long)hst.no_device_skips, (unsigned long long)hst.last_xfer_bytes,
 			        hst.last_slot, hst.last_backend ? hst.last_backend : "(null)");
@@ -646,8 +661,9 @@ int main(void)
 		if (jst.gpu_dispatches != 1u || jst.ro_resident_uploads != 1u || jst.ro_resident_hits != 0u ||
 		    jst.last_xfer_bytes < (UINT64_C(1) << 20)) {
 			fprintf(stderr,
-			        "FAIL(j1): cold ro run got disp=%llu fb=%llu skips=%llu small=%llu nodev=%llu up=%llu hits=%llu xfer=%llu slot=%u backend=%s\n",
+			        "FAIL(j1): cold ro run got disp=%llu fb=%llu trap=%llu long=%llu skips=%llu small=%llu nodev=%llu up=%llu hits=%llu xfer=%llu slot=%u backend=%s\n",
 			        (unsigned long long)jst.gpu_dispatches, (unsigned long long)jst.cpu_fallbacks,
+			        (unsigned long long)jst.trap_fallbacks, (unsigned long long)jst.long_fallbacks,
 			        (unsigned long long)jst.cpu_priced_skips, (unsigned long long)jst.small_skips,
 			        (unsigned long long)jst.no_device_skips, (unsigned long long)jst.ro_resident_uploads,
 			        (unsigned long long)jst.ro_resident_hits, (unsigned long long)jst.last_xfer_bytes,
