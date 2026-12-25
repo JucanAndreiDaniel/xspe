@@ -544,18 +544,34 @@
                  (format t "PPC64 probe mismatch key=~X left=~D got=~X want=~X~%" key left got want)))))
     (dotimes (s n) (ppcemit-poke (+ tags (* 8 s)) 64 0))
     (ppcemit-poke (+ rec 36) 32 0)
-    (let ((len (rec-probe-stub-write-at tags entries lens hooks base shift bits))
-          (has-lwsync nil))
-      (loop for p from 0 below len by 4
-            when (= (ppcemit-word p) #x7C2004AC) do (setq has-lwsync t))
-      (unless has-lwsync (error "PPC64 probe stub missing lwsync acquire fence")))
-    (ppcemit-load-code stub-at)
     (let* ((k1 (key-at 5 #x1000)) (k2 (key-at 5 (+ k1 4))) (k3 (key-at 5 (+ k2 4)))
            (k4 (key-at 5 (+ k3 4))) (kw (key-at 15 #x1000)) (kw2 (key-at 15 (+ kw 4)))
            (kh (key-at 9 #x1000)) (kz (key-at 10 #x1000)) (kl (key-at 11 #x1000)))
       (fill-slot 5 k1 4 0 #x40) (fill-slot 6 k2 4 0 #x80) (fill-slot 7 0 0 0 0) (fill-slot 8 k3 4 0 #xC0)
       (fill-slot 9 kh 4 1 #x100) (fill-slot 10 kz 0 0 #x140) (fill-slot 11 kl 6 0 #x180)
       (fill-slot 15 kw 2 0 #x1C0) (fill-slot 0 kw2 2 0 #x200)
+      ;; Single-threaded mode (host-rec-one-thread -> 1): probe stub omits lwsync and runs bit-exact
+      (let ((len (rec-probe-stub-write-at tags entries lens hooks base shift bits))
+            (has-lwsync nil))
+        (loop for p from 0 below len by 4
+              when (= (ppcemit-word p) #x7C2004AC) do (setq has-lwsync t))
+        (when has-lwsync (error "PPC64 single-thread probe stub emitted unexpected lwsync")))
+      (ppcemit-load-code stub-at)
+      (unless (and (= (run-stub k1 10) (+ base #x40)) (= (run-stub k4 10) 0))
+        (error "PPC64 single-thread probe stub failed hit/miss execution"))
+      (ppcemit-poke (+ rec 36) 32 0)
+      ;; Multi-threaded mode (host-rec-one-thread -> 0): probe stub emits lwsync acquire fence
+      (let ((orig-one-thread (symbol-function 'host-rec-one-thread)))
+        (unwind-protect
+             (progn
+               (setf (symbol-function 'host-rec-one-thread) (lambda () 0))
+               (let ((len (rec-probe-stub-write-at tags entries lens hooks base shift bits))
+                     (has-lwsync nil))
+                 (loop for p from 0 below len by 4
+                       when (= (ppcemit-word p) #x7C2004AC) do (setq has-lwsync t))
+                 (unless has-lwsync (error "PPC64 multi-thread probe stub missing lwsync acquire fence"))))
+          (setf (symbol-function 'host-rec-one-thread) orig-one-thread)))
+      (ppcemit-load-code stub-at)
       (check k1 10 (+ base #x40))
       (check k2 10 (+ base #x80))
       (check k3 10 (+ base #xC0))
