@@ -210,7 +210,7 @@
 ;; the recompiler's counts (src/rec/n64.lisp, REC-SUMMARY; the RSP's, n64x86.lisp's RSP-REC-SUMMARY; how full its code
 ;; region was and how often it was emptied, block.lisp's REC-SAY-CACHE), in a build that has them
 (defmacro n64-rec-summary ()
-  `(progn ,@(loop for name in '("REC-SUMMARY" "RSP-REC-SUMMARY" "REC-SAY-CACHE")
+  `(progn ,@(loop for name in '("REC-SUMMARY" "REC-SAY-INTERP-TOP10" "RSP-REC-SUMMARY" "REC-SAY-CACHE")
                   for f = (and (find-package :rec) (find-symbol name :rec))
                   when (and f (fboundp f)) collect `(,f))))
 

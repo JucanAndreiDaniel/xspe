@@ -595,6 +595,7 @@ if(XSPE_HOST STREQUAL "x86")
             string(REPLACE "/src/rec/guest.lisp" "/src/rec/block.lisp;${PROJECT_SOURCE_DIR}/src/rec/guest.lisp"
                 rec_machform_lisp "${rec_onlymem_lisp}")
             xspe_eval_test(rec_machform ${rec_machform_lisp} ${CMAKE_CURRENT_LIST_DIR}/machform.lisp)
+            xspe_eval_test(rec_interp_top10 ${rec_machform_lisp} ${CMAKE_CURRENT_LIST_DIR}/interptop10.lisp)
         elseif(m STREQUAL "cellhv")
             xspe_eval_test(rec_onlymem_cellhv ${rec_onlymem_lisp} ${CMAKE_CURRENT_LIST_DIR}/onlymem.lisp)
         endif()

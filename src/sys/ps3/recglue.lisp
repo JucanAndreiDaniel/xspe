@@ -41,6 +41,15 @@
           " ppu blocks " (udec rec::*rec-held*) " spu blocks " (udec (with-spu-rec rec::*lcode-blocks* 0))
           " resets " (udec rec:*rec-resets*) " spu epochs " (udec (rec::lcode-bumps))))
 
+(defmacro ps3-rec-say-interp-top10 ()
+  (let ((p (find-package :rec)))
+    (when p
+      `(progn
+         ,@(loop for name in '("REC-SAY-INTERP-TOP10" "SPU-REC-SAY-INTERP-TOP10")
+                 for fn = (find-symbol name p)
+                 when (and fn (fboundp fn))
+                 collect `(when (>= *fmt-verbose* 1) (,fn)))))))
+
 (defun ps3-rec-summary ()
   "the run summary's lines of the recompiler"
   (say-on 1 "run: blocks " (udec rec:*rec-blocks*) ", entered " (udec (rec:rec-entered))
@@ -51,6 +60,7 @@
     (say-on 1 ", devirt " (udec rec::*rec-devirt-exits*)))
   (when (>= *fmt-verbose* 1) (host-newline))
   (say 1 "run: instructions in blocks " (udec (rec:rec-ran)) ", native " (udec (rec:rec-ran-native)))
+  (ps3-rec-say-interp-top10)
   (when (>= *fmt-verbose* 1) (rec::rec-say-cache))
   (unless (= rec::*rec-overruns* 0)
     (say 0 "run: instructions interpreted for want of scratch registers " (udec rec::*rec-overruns*)))

@@ -1325,10 +1325,13 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
   (let ((p (find-package :rec)))
     (when (and p (find-symbol "REC-RAN" p))
       (flet ((s (n) (find-symbol n p)))
-        `(progn
-           (say 1 "run: blocks " (udec ,(s "*REC-BLOCKS*")) ", entered " (udec (,(s "REC-ENTERED")))
-                ", native " (udec ,(s "*REC-NATIVE*")) ", interpreted " (udec ,(s "*REC-FALLBACK*")))
-           (say 1 "run: instructions in blocks " (udec (,(s "REC-RAN"))) ", native " (udec (,(s "REC-RAN-NATIVE")))))))))
+        (let ((top (find-symbol "REC-SAY-INTERP-TOP10" p)))
+          `(progn
+             (say 1 "run: blocks " (udec ,(s "*REC-BLOCKS*")) ", entered " (udec (,(s "REC-ENTERED")))
+                  ", native " (udec ,(s "*REC-NATIVE*")) ", interpreted " (udec ,(s "*REC-FALLBACK*")))
+             (say 1 "run: instructions in blocks " (udec (,(s "REC-RAN"))) ", native " (udec (,(s "REC-RAN-NATIVE"))))
+             ,@(when (and top (fboundp top))
+                 `((when (>= *fmt-verbose* 1) (,top))))))))))
 
 (defmacro rec-reset-if-any ()
   (let ((p (find-package :rec)))

@@ -1,0 +1,10 @@
+zero-begin
+zero-end
+pass1
+run: most interpreted: psq_l 5000000001, psq_st 4000000002, ps_madd 900000, rlwinm 800000, ps_mul 700000, ps_add 600000, srawi 500000, cntlzw 400000, mulhwu 300000, divwu 200000
+pass2
+run: most interpreted: psq_l 5000000001, psq_st 4000000002, ps_madd 900000, rlwinm 800000, ps_mul 700000, ps_add 600000, srawi 500000, cntlzw 400000, mulhwu 300000, divwu 200000
+reset-begin
+reset-end
+run: spu-rec most interpreted: stqa 42, lqa 7
+[exit 0]

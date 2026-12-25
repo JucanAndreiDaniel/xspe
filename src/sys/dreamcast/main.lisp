@@ -63,8 +63,13 @@
   nil)
 
 (defmacro dreamcast-rec-summary ()
-  (when (and (find-package :rec) (find-symbol "REC-SUMMARY" :rec))
-    `(when (= *opt-interp* 0) (,(find-symbol "REC-SUMMARY" :rec)))))
+  (let ((p (find-package :rec)))
+    (when (and p (find-symbol "REC-SUMMARY" p))
+      (let ((top (find-symbol "REC-SAY-INTERP-TOP10" p)))
+        `(when (= *opt-interp* 0)
+           (,(find-symbol "REC-SUMMARY" p))
+           ,@(when (and top (fboundp top))
+               `((when (>= *fmt-verbose* 1) (,top)))))))))
 
 (defun machine-summary (real-us)
   (declare (type u64 real-us))
