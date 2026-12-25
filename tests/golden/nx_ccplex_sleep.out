@@ -491,5 +491,95 @@ nx ccplex: core 0 starts at EL3 at 007C010000
 ok normal and forced traces both run 3000 steps
 ok 3000-step side-by-side state matches forced full steps
 ok normal trace skips work that forced full steps do
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010000
+nx soc: CCPLEX core 2 out of reset at 007C010000
+nx soc: CCPLEX core 3 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 1 starts at EL3 at 007C010000
+nx ccplex: core 2 starts at EL3 at 007C010000
+nx ccplex: core 3 starts at EL3 at 007C010000
+ok awake core loop calls a64-step once per step while three sleepers skip
+ok awake core loop counts all four cores every step
+ok three sleeping cores stay in WFI while core 0 runs
+ok plain awake loop leaves the touch number unchanged
+ok SPI to core 1 wakes only core 1 from the skipped sleepers
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010000
+nx soc: CCPLEX core 2 out of reset at 007C010000
+nx soc: CCPLEX core 3 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 1 starts at EL3 at 007C010000
+nx ccplex: core 2 starts at EL3 at 007C010000
+nx ccplex: core 3 starts at EL3 at 007C010000
+ok SGI delay stretch skips the three sleeping cores
+ok awake core wakes core 1 by SGI from the skipped stretch
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010000
+nx soc: CCPLEX core 2 out of reset at 007C010000
+nx soc: CCPLEX core 3 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 1 starts at EL3 at 007C010000
+nx ccplex: core 2 starts at EL3 at 007C010000
+nx ccplex: core 3 starts at EL3 at 007C010000
+ok SEV delay stretch skips the three sleeping cores
+ok awake core wakes three WFE cores by SEV
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010000
+nx soc: CCPLEX core 2 out of reset at 007C010000
+nx soc: CCPLEX core 3 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 1 starts at EL3 at 007C010000
+nx ccplex: core 2 starts at EL3 at 007C010000
+nx ccplex: core 3 starts at EL3 at 007C010000
+ok memory-watch stretch skips sleeping cores with core 1 armed
+ok awake core store wakes the watching WFE core and clears its exclusive
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok flow-halted core 1 skips during the awake core delay
+nx ccplex: core 1 starts at EL3 at 007C010000
+ok awake core flow-controller write releases core 1
+nx soc: CCPLEX core 0 out of reset at 007C010000
+ok PMC CE1 is off before the awake core writes
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok power-gated core 1 skips during the awake core delay
+nx ccplex: core 1 starts at EL3 at 007C010000
+ok awake core PMC write powers on and starts core 1
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 1 starts at EL3 at 007C010000
+ok armed sleeping core skips while core 0 runs plain code
+ok sleeping core timer expiry wakes core 1 while core 0 works
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok quiet core cache is valid after a full quiet turn
+ok core that is no longer quiet is not skipped
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok awake core entering WFI is not cached
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok quiet core woken in a full turn is not cached
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010000
+nx soc: CCPLEX core 2 out of reset at 007C010000
+nx soc: CCPLEX core 3 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 1 starts at EL3 at 007C010000
+nx ccplex: core 2 starts at EL3 at 007C010000
+nx ccplex: core 3 starts at EL3 at 007C010000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010000
+nx soc: CCPLEX core 2 out of reset at 007C010000
+nx soc: CCPLEX core 3 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 1 starts at EL3 at 007C010000
+nx ccplex: core 2 starts at EL3 at 007C010000
+nx ccplex: core 3 starts at EL3 at 007C010000
+ok step 3 normal and forced traces both run 2000 steps
+ok step 3 2000-step all-core side-by-side state matches forced full steps
+ok step 3 normal trace with an awake core skips sleeping turns
 nx_ccplex_sleep: all passed
 [exit 0]

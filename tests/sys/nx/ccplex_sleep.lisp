@@ -498,6 +498,321 @@
            (list (if (< nc fc) 1 0) (if (> nc 0) 1 0) (if (> fc 0) 1 0))
            '(1 1 1))))
 
+(defconstant +sleep-shared+ #x80200000)
+
+(defun sleep-load-program (prog)
+  "write PROG, a list of 32-bit A64 words, at TZRAM"
+  (loop for insn in prog
+        for i from 0
+        do (w32 (+ +tzram+ (* i 4)) insn))
+  nil)
+
+(defun sleep-setup-multi (prog parts car)
+  "reset, stage PROG at TZRAM, power PARTS and release CAR reset bits"
+  (soc-reset)
+  (ccplex-reset)
+  (sleep-clear-events)
+  (setq *soc-cpu* 0 *soc-ns* 0)
+  (sleep-load-program prog)
+  (power-on-cores parts)
+  (w32 (+ +flow+ #x040) 1)
+  (w32 (+ +sb+ #x230) +tzram+)
+  (w32 (+ +sb+ #x234) 0)
+  (w32 (+ +car+ #x454) (logior car (ash car 16) (ash 1 29))))
+
+(defparameter *sleep-prog-loop*
+  '(#xD53800A0 #x12000401 #x35000061 #x91000442 #x17FFFFFF #xD503207F #x14000000))
+
+(defparameter *sleep-prog-sgi*
+  '(#xD53800A0 #x12000401 #x35000161 #xD2800062 #xF1000442 #x54FFFFE1
+    #xD2820001 #xF2AA0081 #xD28000A2 #xF2A00042 #xB90F0022 #x91000463
+    #x17FFFFFF #xD503207F #x14000000))
+
+(defparameter *sleep-prog-sev*
+  '(#xD53800A0 #x12000401 #x350000E1 #xD2800062 #xF1000442 #x54FFFFE1
+    #xD503209F #x91000463 #x17FFFFFF #xD503205F #x14000000))
+
+(defparameter *sleep-prog-mem*
+  '(#xD53800A0 #x12000401 #x35000121 #xD2800062 #xF1000442 #x54FFFFE1
+    #xD2B00400 #x52800022 #xB9000002 #x91000463 #x17FFFFFF #x7100043F
+    #x54000060 #xD503207F #x14000000 #xD2B00400 #x885F7C02 #xD503205F
+    #x14000000))
+
+(defparameter *sleep-prog-flow*
+  '(#xD53800A0 #x12000401 #x35000121 #xD2800062 #xF1000442 #x54FFFFE1
+    #xD28E0001 #xF2AC0001 #xB900143F #x91000463 #x17FFFFFF #xD503207F
+    #x14000000))
+
+(defparameter *sleep-prog-pmc*
+  '(#xD53800A0 #x12000401 #x35000141 #xD2800062 #xF1000442 #x54FFFFE1
+    #xD29C8001 #xF2AE0001 #xD2802122 #xB9003022 #x91000463 #x17FFFFFF
+    #xD503207F #x14000000))
+
+(defparameter *sleep-prog-timer*
+  '(#xD53800A0 #x12000401 #x35000061 #x91000463 #x17FFFFFF #xD2800020
+    #xD2800C81 #xD51BE201 #xD51BE220 #xD503207F #x14000000))
+
+(defparameter *sleep-prog-split*
+  '(#xD53800A0 #x12000401 #x35000061 #x91000442 #x17FFFFFF #xD503207F
+    #x91000442 #xD503205F #x91000442 #x17FFFFFC))
+
+(defun test-awake-skips-sleepers ()
+  (sleep-setup-multi *sleep-prog-loop* '(0 15 14 9 10 11) #xF)
+  ;; SPI 34 targets core 1 only
+  (w32 (+ +gicd+ #x000) 1)
+  (w32 (+ +gicd+ #x104) 4)
+  (w32 (+ +gicd+ #x820) (ash 2 16))
+  (setq *soc-cpu* 1)
+  (w32 (+ +gicc+ #x04) #xF0)
+  (w32 (+ +gicc+ #x00) 1)
+  (setq *soc-cpu* 0)
+  (dotimes (i 10) (ccplex-step))
+  (let ((touch *soc-touch-gen*))
+    (setq *sleep-a64-calls* 0)
+    (dotimes (i 10) (ccplex-step))
+    (check "awake core loop calls a64-step once per step while three sleepers skip"
+           *sleep-a64-calls* 10)
+    (check "awake core loop counts all four cores every step"
+           (loop for n below 4 collect (aref *ccplex-insns* n))
+           '(20 20 20 20))
+    (check "three sleeping cores stay in WFI while core 0 runs"
+           (loop for n below 4
+                 collect (list (a64-wait (aref *ccplex* n))
+                               (a64-pc (aref *ccplex* n))))
+           (list (list 0 (+ +tzram+ #x10)) (list 1 (+ +tzram+ #x18))
+                 (list 1 (+ +tzram+ #x18)) (list 1 (+ +tzram+ #x18))))
+    (check "plain awake loop leaves the touch number unchanged"
+           (if (= *soc-touch-gen* touch) 1 0) 1)
+    (let ((t0 *soc-touch-gen*))
+      (gic-spi *gic* 34 1)
+      (setq *sleep-a64-calls* 0)
+      (ccplex-step)
+      (check "SPI to core 1 wakes only core 1 from the skipped sleepers"
+             (list *sleep-a64-calls*
+                   (a64-wait (aref *ccplex* 1)) (a64-pc (aref *ccplex* 1))
+                   (a64-wait (aref *ccplex* 2)) (a64-pc (aref *ccplex* 2))
+                   (a64-wait (aref *ccplex* 3)) (a64-pc (aref *ccplex* 3))
+                   (if (= *soc-touch-gen* t0) 1 0))
+             (list 2 0 (+ +tzram+ #x18) 1 (+ +tzram+ #x18)
+                   1 (+ +tzram+ #x18) 1)))))
+
+(defun test-sgi-wake-from-awake-core ()
+  (sleep-setup-multi *sleep-prog-sgi* '(0 15 14 9 10 11) #xF)
+  (w32 (+ +gicd+ #x000) 1)
+  (setq *soc-cpu* 1)
+  (w32 (+ +gicd+ #x100) (ash 1 5))
+  (w32 (+ +gicc+ #x04) #xF0)
+  (w32 (+ +gicc+ #x00) 1)
+  (setq *soc-cpu* 0)
+  (dotimes (i 8) (ccplex-step))
+  (setq *sleep-a64-calls* 0)
+  (dotimes (i 6) (ccplex-step))
+  (check "SGI delay stretch skips the three sleeping cores"
+         (list *sleep-a64-calls*
+               (loop for n from 1 to 3 collect (aref *ccplex-insns* n)))
+         (list 6 '(14 14 14)))
+  (setq *sleep-a64-calls* 0)
+  (ccplex-step)
+  (check "awake core wakes core 1 by SGI from the skipped stretch"
+         (list *sleep-a64-calls* (a64-wait (aref *ccplex* 1))
+               (a64-pc (aref *ccplex* 1)) (a64-wait (aref *ccplex* 2))
+               (a64-pc (aref *ccplex* 2)) (gic-irq *gic* 1))
+         (list 4 0 (+ +tzram+ #x38) 1 (+ +tzram+ #x38) 1)))
+
+(defun test-sev-wake-from-awake-core ()
+  (sleep-setup-multi *sleep-prog-sev* '(0 15 14 9 10 11) #xF)
+  (dotimes (i 8) (ccplex-step))
+  (setq *sleep-a64-calls* 0)
+  (dotimes (i 2) (ccplex-step))
+  (check "SEV delay stretch skips the three sleeping cores"
+         (list *sleep-a64-calls* (loop for n from 1 to 3 collect (a64-wait (aref *ccplex* n))))
+         (list 2 '(2 2 2)))
+  (setq *sleep-a64-calls* 0)
+  (ccplex-step)
+  (check "awake core wakes three WFE cores by SEV"
+         (list *sleep-a64-calls*
+               (loop for n from 1 to 3
+                     collect (list (a64-wait (aref *ccplex* n))
+                                   (a64-pc (aref *ccplex* n))
+                                   (a64-event (aref *ccplex* n)))))
+         (list 4 '((0 #x7C010028 0) (0 #x7C010028 0) (0 #x7C010028 0)))))
+
+(defun test-memory-watch-wake-from-awake-core ()
+  (sleep-setup-multi *sleep-prog-mem* '(0 15 14 9 10 11) #xF)
+  (dotimes (i 10) (ccplex-step))
+  (setq *sleep-a64-calls* 0)
+  (dotimes (i 2) (ccplex-step))
+  (check "memory-watch stretch skips sleeping cores with core 1 armed"
+         (list *sleep-a64-calls* (a64-wait (aref *ccplex* 1))
+               (a64-excl-on (aref *ccplex* 1))
+               (a64-wait (aref *ccplex* 2)))
+         (list 2 2 1 1))
+  (setq *sleep-a64-calls* 0)
+  (ccplex-step)
+  (check "awake core store wakes the watching WFE core and clears its exclusive"
+         (list *sleep-a64-calls* (r32 +sleep-shared+)
+               (a64-wait (aref *ccplex* 1)) (a64-pc (aref *ccplex* 1))
+               (a64-excl-on (aref *ccplex* 1)) (a64-event (aref *ccplex* 1))
+               (a64-wait (aref *ccplex* 2)))
+         (list 4 1 0 (+ +tzram+ #x48) 0 0 1)))
+
+(defun test-flow-write-wake-from-awake-core ()
+  (sleep-setup-multi *sleep-prog-flow* '(0 15 14 9) #x3)
+  (w32 (+ +flow+ #x014) #x80000000)
+  (dotimes (i 8) (ccplex-step))
+  (setq *sleep-a64-calls* 0)
+  (dotimes (i 4) (ccplex-step))
+  (check "flow-halted core 1 skips during the awake core delay"
+         (list *sleep-a64-calls* (flow-cpu-halted-p 1) (aref *ccplex-insns* 1))
+         (list 4 1 0))
+  (setq *sleep-a64-calls* 0)
+  (ccplex-step)
+  (check "awake core flow-controller write releases core 1"
+         (list *sleep-a64-calls* (flow-cpu-halted-p 1)
+               (a64-wait (aref *ccplex* 1)) (a64-pc (aref *ccplex* 1))
+               (aref *ccplex-insns* 1))
+         (list 2 0 0 (+ +tzram+ 4) 1)))
+
+(defun test-pmc-write-wake-from-awake-core ()
+  (sleep-setup-multi *sleep-prog-pmc* '(0 15 14) #x3)
+  (check "PMC CE1 is off before the awake core writes" (ldb (byte 1 9) (r32 (+ +pmc+ #x38))) 0)
+  (dotimes (i 8) (ccplex-step))
+  (setq *sleep-a64-calls* 0)
+  (dotimes (i 5) (ccplex-step))
+  (check "power-gated core 1 skips during the awake core delay"
+         (list *sleep-a64-calls* (aref *ccplex-insns* 1))
+         (list 5 0))
+  (setq *sleep-a64-calls* 0)
+  (ccplex-step)
+  (check "awake core PMC write powers on and starts core 1"
+         (list *sleep-a64-calls* (ldb (byte 1 9) (r32 (+ +pmc+ #x38)))
+               (a64-wait (aref *ccplex* 1)) (a64-pc (aref *ccplex* 1))
+               (aref *ccplex-insns* 1))
+         (list 2 1 0 (+ +tzram+ 4) 1)))
+
+(defun test-sleeping-core-timer-while-awake-core-works ()
+  (sleep-setup-multi *sleep-prog-timer* '(0 15 14 9) #x3)
+  (w32 +sysctr+ 1)
+  (w32 (+ +gicd+ #x000) 1)
+  (setq *soc-cpu* 1)
+  (w32 (+ +gicd+ #x100) (ash 1 30))
+  (w32 (+ +gicc+ #x04) #xF0)
+  (w32 (+ +gicc+ #x00) 1)
+  (setq *soc-cpu* 0)
+  (dotimes (i 14) (ccplex-step))
+  (setq *sleep-a64-calls* 0)
+  (dotimes (i 3) (ccplex-step))
+  (check "armed sleeping core skips while core 0 runs plain code"
+         (list *sleep-a64-calls* (a64-wait (aref *ccplex* 1))
+               (aref *ccplex-insns* 1) (gic-irq *gic* 1))
+         (list 3 1 17 0))
+  (soc-advance 6)
+  (setq *sleep-a64-calls* 0)
+  (ccplex-step)
+  (check "sleeping core timer expiry wakes core 1 while core 0 works"
+         (list *sleep-a64-calls* (a64-wait (aref *ccplex* 1))
+               (a64-pc (aref *ccplex* 1)) (aref *ccplex-insns* 1)
+               (gic-irq *gic* 1))
+         (list 2 0 (+ +tzram+ #x28) 18 1)))
+
+(defun test-cache-only-while-quiet ()
+  (setup-one-wait #xD503207F)
+  (check "quiet core cache is valid after a full quiet turn"
+         (logand *ccplex-core-valid* 1) 1)
+  (setf (a64-wait (aref *ccplex* 0)) 0)
+  (setq *ccplex-cache-valid* 0 *sleep-a64-calls* 0)
+  (ccplex-step)
+  (check "core that is no longer quiet is not skipped"
+         (list *sleep-a64-calls* (a64-pc (aref *ccplex* 0)))
+         (list 1 (+ +tzram+ 8)))
+  (soc-reset)
+  (ccplex-reset)
+  (sleep-clear-events)
+  (setq *soc-cpu* 0 *soc-ns* 0)
+  (w32 +tzram+ #xD503207F)
+  (w32 (+ +tzram+ 4) #xD503201F)
+  (power-on-cores '(0 15 14))
+  (w32 (+ +flow+ #x040) 1)
+  (w32 (+ +sb+ #x230) +tzram+)
+  (w32 (+ +sb+ #x234) 0)
+  (w32 (+ +car+ #x454) (logior 1 (ash 1 16) (ash 1 29)))
+  (ccplex-step)
+  (check "awake core entering WFI is not cached"
+         (list (logand *ccplex-core-valid* 1) (a64-wait (aref *ccplex* 0)))
+         (list 0 1))
+  (setup-spi-wait 0)
+  (gic-spi *gic* 34 1)
+  (ccplex-step)
+  (check "quiet core woken in a full turn is not cached"
+         (list (logand *ccplex-core-valid* 1) (a64-wait (aref *ccplex* 0)))
+         (list 0 0)))
+
+(defconstant +sleep-step3-steps+ 2000)
+
+(defun sleep-step3-snapshot ()
+  (list
+    (loop for n below 4
+          collect (let ((c (aref *ccplex* n)))
+                    (list (a64-pc c) (a64-wait c) (aref *ccplex-insns* n)
+                          (aref (a64-x c) 0) (aref (a64-x c) 1) (aref (a64-x c) 2)
+                          (a64-event c) (a64-irq c) (a64-fiq c) (a64-excl-on c))))
+    (gic-irq-out *gic*)
+    (gic-fiq-out *gic*)
+    *flow-cpu-halted*
+    *flow-cpu-pwrgated*
+    (sleep-reg-hash *flow*)
+    (sleep-reg-hash *pmc*)
+    *soc-us*))
+
+(defun sleep-step3-setup ()
+  (sleep-setup-multi *sleep-prog-split* '(0 15 14 9 10 11) #xF)
+  (dotimes (n 4)
+    (dotimes (i 32) (setf (aref (a64-x (aref *ccplex* n)) i) 0)))
+  (w32 (+ +gicd+ #x000) 1)
+  (w32 (+ +gicd+ #x104) 4)
+  (w32 (+ +gicd+ #x820) (ash #xFF 16))
+  (dotimes (n 4)
+    (setq *soc-cpu* n)
+    (w32 (+ +gicc+ #x04) #xF0)
+    (w32 (+ +gicc+ #x00) 1))
+  (setq *soc-cpu* 0))
+
+(defun sleep-step3-stimulus (i)
+  (let ((m (logand i 63)))
+    (cond ((= m 0) (soc-advance 1))
+          ((= m 8) (gic-spi *gic* 34 1))
+          ((= m 12) (gic-spi *gic* 34 0))
+          ((= m 20) (a64-send-event (aref *ccplex* 0)))
+          ((= m 28) (w32 (+ +lic+ #x018) 1))
+          ((= m 36) (setq *soc-us* (+ *soc-us* 1)))
+          ((= m 44) (w32 (+ +flow+ #x040) 1))))
+  nil)
+
+(defun sleep-step3-run (force)
+  (sleep-step3-setup)
+  (setq *sleep-a64-calls* 0)
+  (let ((trace (loop for i below +sleep-step3-steps+
+                     do (sleep-step3-stimulus i)
+                        (sleep-step force)
+                     collect (sleep-step3-snapshot))))
+    (list trace *sleep-a64-calls*)))
+
+(defun test-step3-side-by-side ()
+  (let* ((nr (sleep-step3-run 0))
+         (fr (sleep-step3-run 1))
+         (nt (nth 0 nr))
+         (ft (nth 0 fr))
+         (nc (nth 1 nr))
+         (fc (nth 1 fr)))
+    (check "step 3 normal and forced traces both run 2000 steps"
+           (list (length nt) (length ft))
+           (list +sleep-step3-steps+ +sleep-step3-steps+))
+    (check "step 3 2000-step all-core side-by-side state matches forced full steps"
+           (sleep-trace-mismatch nt ft) 1000000)
+    (check "step 3 normal trace with an awake core skips sleeping turns"
+           (list (if (< nc fc) 1 0) (if (> nc 0) 1 0) (if (> fc 0) 1 0))
+           '(1 1 1))))
+
 (test-skip-wfi)
 (test-timer-wake-after-skip)
 (test-insns-match-full-steps)
@@ -511,5 +826,14 @@
 (test-timer-gen-cache)
 (test-ccplex-reset-forgets-cache)
 (test-side-by-side)
+(test-awake-skips-sleepers)
+(test-sgi-wake-from-awake-core)
+(test-sev-wake-from-awake-core)
+(test-memory-watch-wake-from-awake-core)
+(test-flow-write-wake-from-awake-core)
+(test-pmc-write-wake-from-awake-core)
+(test-sleeping-core-timer-while-awake-core-works)
+(test-cache-only-while-quiet)
+(test-step3-side-by-side)
 (setf (fdefinition 'a64-step) (fdefinition 'sleep-orig-a64-step))
 (format t "nx_ccplex_sleep: all passed~%")
