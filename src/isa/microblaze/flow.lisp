@@ -166,28 +166,38 @@
 
 ;;; ---- Software Break and Delay-Slot Returns --------------------------------
 
-(defmb brk (:asm "brk" rd rb) (:doc "Software Break (sets MSR.BIP, links PC)")
-  (set-reg gpr rd (insn-pc))
-  (set-reg-field msr bip 1)
-  (branch-now (reg gpr rb)))
+(defmb brk (:asm "brk" rd rb) (:doc "Software Break (privileged; sets MSR.BIP, enters kernel/real, links PC)")
+  (mb-priv-check
+    (let ((target (reg gpr rb)))
+      (set-reg gpr rd (insn-pc))
+      (mb-msr-enter-mode :set #x0008 :clear 0)
+      (branch-now target))))
 
-(defmb brki (:asm "brki" rd (abs16 imm)) (:doc "Software Break Immediate (sets MSR.BIP, links PC)")
-  (set-reg gpr rd (insn-pc))
-  (set-reg-field msr bip 1)
-  (branch-now (mb-typeb-imm cpu imm)))
+(defmb brki (:asm "brki" rd (abs16 imm)) (:doc "Software Break Immediate (user vector #x08 or break vector)")
+  (let ((target (mb-typeb-imm cpu imm)))
+    (if (and (/= (reg-field msr um) 0) (/= target #x08) (/= target #x18))
+        (raise :privileged)
+        (progn
+          (set-reg gpr rd (insn-pc))
+          (if (= target #x08)
+              (mb-msr-enter-mode :set 0 :clear 0)
+              (mb-msr-enter-mode :set #x0008 :clear 0))
+          (branch-now target)))))
 
-(defmb rtbd (:asm "rtbd" ra (imm16 imm)) (:doc "Return from Break with Delay Slot")
-  (set-reg-field msr bip 0)
-  (branch-to (wrap 32 (+ (reg gpr ra) (mb-typeb-imm cpu imm)))))
+(defmb rtbd (:asm "rtbd" ra (imm16 imm)) (:doc "Return from Break with Delay Slot (privileged)")
+  (mb-priv-check
+    (mb-msr-return-mode :set 0 :clear #x0008)
+    (branch-to (wrap 32 (+ (reg gpr ra) (mb-typeb-imm cpu imm))))))
 
-(defmb rtid (:asm "rtid" ra (imm16 imm)) (:doc "Return from Interrupt with Delay Slot")
-  (set-reg-field msr ie 1)
-  (branch-to (wrap 32 (+ (reg gpr ra) (mb-typeb-imm cpu imm)))))
+(defmb rtid (:asm "rtid" ra (imm16 imm)) (:doc "Return from Interrupt with Delay Slot (privileged)")
+  (mb-priv-check
+    (mb-msr-return-mode :set #x0002 :clear 0)
+    (branch-to (wrap 32 (+ (reg gpr ra) (mb-typeb-imm cpu imm))))))
 
-(defmb rted (:asm "rted" ra (imm16 imm)) (:doc "Return from Exception with Delay Slot")
-  (set-reg-field msr eip 0)
-  (set-reg-field msr ee 1)
-  (branch-to (wrap 32 (+ (reg gpr ra) (mb-typeb-imm cpu imm)))))
+(defmb rted (:asm "rted" ra (imm16 imm)) (:doc "Return from Exception with Delay Slot (privileged)")
+  (mb-priv-check
+    (mb-msr-return-mode :set #x0100 :clear #x0200)
+    (branch-to (wrap 32 (+ (reg gpr ra) (mb-typeb-imm cpu imm))))))
 
 (defmb rtsd (:asm "rtsd" ra (imm16 imm)) (:doc "Return from Subroutine with Delay Slot")
   (branch-to (wrap 32 (+ (reg gpr ra) (mb-typeb-imm cpu imm)))))

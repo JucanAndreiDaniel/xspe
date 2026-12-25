@@ -29,34 +29,44 @@
 (defnios2 jmp     (:doc "JMP rA")                     (branch-to (gr a)))
 (defnios2 ret     (:doc "RET")                        (branch-to (gr 31)))
 
-(defnios2 eret    (:doc "ERET")
-  (set-reg ctl +ctl-status+ (reg ctl +ctl-estatus+))
-  (branch-to (gr 29)))
+(defnios2 eret    (:doc "ERET (privileged)")
+  (n2-priv-check
+    (set-reg ctl +ctl-status+ (reg ctl +ctl-estatus+))
+    (branch-to (gr 29))))
 
-(defnios2 bret    (:doc "BRET")
-  (set-reg ctl +ctl-status+ (reg ctl +ctl-bstatus+))
-  (branch-to (gr 30)))
+(defnios2 bret    (:doc "BRET (privileged)")
+  (n2-priv-check
+    (set-reg ctl +ctl-status+ (reg ctl +ctl-bstatus+))
+    (branch-to (gr 30))))
 
 (defnios2 nextpc  (:doc "NEXTPC rC")                  (set-r c (nios2-npc cpu)))
 
 ;;; ---- Control registers, traps & R2 interrupt controls ----------------------
 
-(defnios2 rdctl   (:doc "RDCTL rC, ctlN")             (set-r c (reg ctl imm5)))
-(defnios2 wrctl   (:doc "WRCTL ctlN, rA")             (set-reg ctl imm5 (gr a)))
+(defnios2 rdctl   (:doc "RDCTL rC, ctlN (privileged)")
+  (n2-priv-check (set-r c (n2-ctl-read cpu imm5))))
 
-(defnios2 rdprs   (:only :r1) (:doc "RDPRS rB, rA, imm16s") (set-r b (+ (gr a) (sext 16 imm16))))
-(defnios2 rdprs   (:only :r2) (:doc "RDPRS rB, rA, imm12s") (set-r b (+ (gr a) (sext 12 imm12))))
-(defnios2 wrprs   (:doc "WRPRS rC, rA")                     (set-r c (gr a)))
+(defnios2 wrctl   (:doc "WRCTL ctlN, rA (privileged)")
+  (n2-priv-check (n2-ctl-write cpu imm5 (gr a))))
 
-(defnios2 eni     (:only :r2) (:doc "ENI imm5")
-  (let ((st (reg ctl +ctl-status+)))
-    (set-reg ctl +ctl-status+ (logior (logandc2 st 1) (logand imm5 1)))))
+(defnios2 rdprs   (:only :r1) (:doc "RDPRS rB, rA, imm16s (privileged)")
+  (n2-priv-check (set-r b (+ (gr a) (sext 16 imm16)))))
+(defnios2 rdprs   (:only :r2) (:doc "RDPRS rB, rA, imm12s (privileged)")
+  (n2-priv-check (set-r b (+ (gr a) (sext 12 imm12)))))
+(defnios2 wrprs   (:doc "WRPRS rC, rA (privileged)")
+  (n2-priv-check (set-r c (gr a))))
 
-(defnios2 wrpie   (:only :r2) (:doc "WRPIE rC, rA")
-  (let ((st (reg ctl +ctl-status+))
-        (v (gr a)))
-    (set-r c st)
-    (set-reg ctl +ctl-status+ (logior (logandc2 st 1) (logand v 1)))))
+(defnios2 eni     (:only :r2) (:doc "ENI imm5 (privileged)")
+  (n2-priv-check
+    (let ((st (reg ctl +ctl-status+)))
+      (set-reg ctl +ctl-status+ (logior (logandc2 st 1) (logand imm5 1))))))
+
+(defnios2 wrpie   (:only :r2) (:doc "WRPIE rC, rA (privileged)")
+  (n2-priv-check
+    (let ((st (reg ctl +ctl-status+))
+          (v (gr a)))
+      (set-r c st)
+      (set-reg ctl +ctl-status+ (logior (logandc2 st 1) (logand v 1))))))
 
 (defnios2 trap    (:doc "TRAP imm5")
   (setf (nios2-imm cpu) imm5)

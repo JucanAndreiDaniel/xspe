@@ -37,7 +37,9 @@ it belong to the machine (see "The boundary").
 | `byte.lisp` | EXT/INS/MSK, ZAP/ZAPNOT, BWX's SEXTx, CIX's counts, MVI |
 | `ieee.lisp` | IEEE S and T with every qualifier, FPCR, the sign copies, FCMOV, FBxx, the S register layout, FIX's square roots and moves |
 | `vax.lisp` | VAX F, G and D: register and memory layouts, the arithmetic exactly on the core's extended format, the conversions |
-| `pal.lisp` | CALL_PAL into the machine's PAL hook; PAL mode (`PC<0>`) and EV4/EV5/EV6 `HW_MFPR`, `HW_LD`, `HW_MTPR`, `HW_REI`/`HW_RET`, `HW_ST` opcodes (`0x19/1B/1D/1E/1F`), `alpha-ipr-read`/`alpha-ipr-write` hooks |
+| `pal.lisp` | CALL_PAL into the machine's PAL hook; PAL mode (`PC<0>`) and EV4/EV5/EV6 `HW_MFPR`, `HW_LD`, `HW_MTPR`, `HW_REI`/`HW_RET`, `HW_ST` opcodes (`0x19/1B/1D/1E/1F`) |
+| `mmu.lisp` | Alpha 3-level/4-level page-table walk, KSEG, 64-entry ITB/DTB, and MMU-translated system loads/stores/fetches |
+| `sys.lisp` | EV4/EV5/EV6 and canonical IPRs (`PS`, `IPL`, `VPTB`, `ASN`, `PALBR`, `EXC_ADDR`, `EXC_SUM`, `MM_STAT`, `VA`, `PTBR`, `KSP`/`ESP`/`SSP`/`USP`), SP banking, PALcode vector dispatch |
 | `exec.lisp` | the guest role: executor, decoder, step, run (`define-alpha-cpu`) |
 | `asm.lisp` | `alpha-assemble`: words from the same encodings, for tests |
 | `lat.lisp` | the 21064/21164/21264 latencies and repeat rates: the cycle counter's count and the prices |

@@ -42,10 +42,13 @@ Select the active model with `-DXSPE_ARC_MODEL=<name>` (default `archs`):
 | `package.lisp` | `:isa.arc` package exports |
 | `model/{archs,arcem,arc700}.lisp` | Model definitions (`:cpu` bitmask, `:identity`, `:arcv2`) |
 | `state.lisp` | `defisa` (`arc32`, `arc16`), `arc` state struct, exceptions, `STATUS32` fields |
-| `sem.lisp` | Declarative ALU, saturating, shift, bit, MAC, divide, memory, AUX and branch helpers |
+| `mmu.lisp` | MMUv3/v4 256-entry 4-way JTLB translation (`PID`, `TLBPD0`/`1`, `TLBINDEX`, `TLBCOMMAND`) |
+| `sys.lisp` | AUX register file (`IDENTITY`, `STATUS32`, `STATUS32_P0`, `INT_VECTOR_BASE`, `BTA`, `ERET`/`ERBTA`/`ERSTATUS`/`ECR`/`EFA`, `AUX_IRQ_ACT`/`AUX_IRQ_CTRL`, Timer 0 `COUNT0`/`CONTROL0`/`LIMIT0`), privileged helpers (`RTIE`, `FLAG`/`KFLAG`, `CLRI`/`SETI`, `SLEEP`, `TRAP_S`, `SWI`) |
+| `sem.lisp` | Declarative ALU, saturating, shift, bit, MAC, divide, MMU-checked memory and branch helpers |
 | `defarc.lisp` | `defarcenc` registry and expander to `definsn` for all 177 ARC mnemonics |
 | `gen/opcodes.lisp` | Generated encoding table (1,678 forms from binutils 2.44) |
-| `exec.lisp` | Decoders, executors, middle-endian fetch, LIMM, delay-slot and `LP` loop step |
+| `exc.lisp` | ARCv2 & ARC 700 exception/IRQ vector dispatch, priority arbitration, `arc-reset`/`arc-sys-start` |
+| `exec.lisp` | Decoders, executors, MMU-checked middle-endian fetch, LIMM, Timer 0, IRQ/exception dispatch, delay-slot and `LP` loop step |
 | `enc.lisp` | Middle-endian halfword/word emitters and program loader |
 | `asm.lisp` | Metadata-driven instruction encoder producing middle-endian halfwords |
 | `cost.lisp` | `generic-cpu` cost pricing |

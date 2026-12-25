@@ -91,43 +91,6 @@
       (15 (and (= n 0) (= z 0)))        ; PNZ
       (t  nil))))
 
-;;; ---- AUX register space (LR / SR) -----------------------------------------
-
-(defun arc-model-identity ()
-  "Return the active model's IDENTITY AUX value."
-  (with-isa (arc32)
-    (model-value :identity)))
-
-(defun arc-aux-read (cpu addr)
-  "Read AUX register ADDR. Addresses >= 4096 raise :aux."
-  (declare (type arc cpu) (type (unsigned-byte 32) addr))
-  (cond ((= addr #x000) (arc-status cpu))
-        ((= addr #x002) (arc-lp-start cpu))
-        ((= addr #x003) (arc-lp-end cpu))
-        ((= addr #x004) (arc-model-identity))
-        ((= addr #x006) (arc-pc cpu))
-        ((= addr #x00A) (arc-status cpu))
-        ((= addr #x400) (arc-eret cpu))
-        ((= addr #x402) (arc-erstatus cpu))
-        ((= addr #x403) (arc-ecr cpu))
-        ((= addr #x404) (arc-efa cpu))
-        ((< addr 4096) (aref (arc-aux cpu) addr))
-        (t (with-isa (arc32) (raise :aux)) 0)))
-
-(defun arc-aux-write (cpu addr val)
-  "Write AUX register ADDR. PC and IDENTITY are read-only; >= 4096 raises :aux."
-  (declare (type arc cpu) (type (unsigned-byte 32) addr val))
-  (cond ((or (= addr #x004) (= addr #x006)) nil)
-        ((or (= addr #x000) (= addr #x00A)) (setf (arc-status cpu) val) nil)
-        ((= addr #x002) (setf (arc-lp-start cpu) val) nil)
-        ((= addr #x003) (setf (arc-lp-end cpu) val) nil)
-        ((= addr #x400) (setf (arc-eret cpu) val) nil)
-        ((= addr #x402) (setf (arc-erstatus cpu) val) nil)
-        ((= addr #x403) (setf (arc-ecr cpu) val) nil)
-        ((= addr #x404) (setf (arc-efa cpu) val) nil)
-        ((< addr 4096) (setf (aref (arc-aux cpu) addr) val) nil)
-        (t (with-isa (arc32) (raise :aux)) nil)))
-
 ;;; ---- Control-flow helpers (with optional delay slot) ----------------------
 
 (defun arc-pcl (cpu)
@@ -137,27 +100,67 @@
 (defun arc-branch (cpu target dd)
   "Branch to TARGET; if DD=1, defer until after the delay-slot instruction."
   (declare (type arc cpu) (type (unsigned-byte 32) target) (type (unsigned-byte 8) dd))
-  (if (/= dd 0)
-      (setf (arc-dly cpu) 1
-            (arc-dtarget cpu) (wrap 32 target)
-            (arc-dtaken cpu) 1
-            (arc-dcall cpu) 0)
-      (setf (arc-npc cpu) (wrap 32 target)))
+  (let ((t32 (wrap 32 target)))
+    (if (/= dd 0)
+        (setf (arc-dly cpu) 1
+              (arc-dtarget cpu) t32
+              (arc-bta cpu) t32
+              (arc-dtaken cpu) 1
+              (arc-dcall cpu) 0)
+        (setf (arc-npc cpu) t32)))
   nil)
 
 (defun arc-call (cpu target dd)
   "Call TARGET, linking return address into blink (r31). If DD=1, link after delay slot."
   (declare (type arc cpu) (type (unsigned-byte 32) target) (type (unsigned-byte 8) dd))
-  (if (/= dd 0)
-      (setf (arc-dly cpu) 1
-            (arc-dtarget cpu) (wrap 32 target)
-            (arc-dtaken cpu) 1
-            (arc-dcall cpu) 1)
-      (progn (arc-w cpu 31 (arc-npc cpu))
-             (setf (arc-npc cpu) (wrap 32 target))))
+  (let ((t32 (wrap 32 target)))
+    (if (/= dd 0)
+        (setf (arc-dly cpu) 1
+              (arc-dtarget cpu) t32
+              (arc-bta cpu) t32
+              (arc-dtaken cpu) 1
+              (arc-dcall cpu) 1)
+        (progn (arc-w cpu 31 (arc-npc cpu))
+               (setf (arc-npc cpu) t32))))
   nil)
 
-;;; ---- Memory load/store helpers (zz, xx, aa) -------------------------------
+;;; ---- Memory load/store helpers (with MMU translation, zz, xx, aa) ---------
+
+(defun arc-mem-r8 (cpu va)
+  (declare (type arc cpu) (type (unsigned-byte 32) va))
+  (let ((pa (arc-mmu-translate cpu va 0)))
+    (if (/= (arc-exc cpu) +exc-none+) 0 (with-isa (arc32) (mem 8 pa)))))
+
+(defun arc-mem-r16 (cpu va)
+  (declare (type arc cpu) (type (unsigned-byte 32) va))
+  (let ((pa (arc-mmu-translate cpu va 0)))
+    (if (/= (arc-exc cpu) +exc-none+) 0 (with-isa (arc32) (mem 16 pa)))))
+
+(defun arc-mem-r32 (cpu va)
+  (declare (type arc cpu) (type (unsigned-byte 32) va))
+  (let ((pa (arc-mmu-translate cpu va 0)))
+    (if (/= (arc-exc cpu) +exc-none+) 0 (with-isa (arc32) (mem 32 pa)))))
+
+(defun arc-mem-w8 (cpu va val)
+  (declare (type arc cpu) (type (unsigned-byte 32) va) (type (unsigned-byte 8) val))
+  (let ((pa (arc-mmu-translate cpu va 1)))
+    (when (= (arc-exc cpu) +exc-none+)
+      (with-isa (arc32) (set-mem 8 pa val))))
+  0)
+
+(defun arc-mem-w16 (cpu va val)
+  (declare (type arc cpu) (type (unsigned-byte 32) va) (type (unsigned-byte 16) val))
+  (let ((pa (arc-mmu-translate cpu va 1)))
+    (when (= (arc-exc cpu) +exc-none+)
+      (with-isa (arc32) (set-mem 16 pa val))))
+  0)
+
+(defun arc-mem-w32 (cpu va val)
+  (declare (type arc cpu) (type (unsigned-byte 32) va val))
+  (let ((pa (arc-mmu-translate cpu va 1)))
+    (when (= (arc-exc cpu) +exc-none+)
+      (with-isa (arc32) (set-mem 32 pa val))))
+  0)
 
 (defun arc-eff-addr (cpu base-idx base-val off zz aa)
   "Compute effective address and perform pre/post-increment writeback when AA=1/2."
@@ -178,14 +181,14 @@
   "Load byte/halfword/word (ZZ=1/2/0), sign-extending if XX=1, with AA mode."
   (declare (type arc cpu) (type (unsigned-byte 8) dst base-idx zz xx aa)
            (type (unsigned-byte 32) base-val off))
-  (with-isa (arc32)
-    (let* ((addr (arc-eff-addr cpu base-idx base-val off zz aa))
-           (val (case zz
-                  (1 (let ((b (mem 8 addr)))
-                       (if (/= xx 0) (wrap 32 (sext 8 b)) b)))
-                  (2 (let ((h (mem 16 addr)))
-                       (if (/= xx 0) (wrap 32 (sext 16 h)) h)))
-                  (t (mem 32 addr)))))
+  (let* ((addr (arc-eff-addr cpu base-idx base-val off zz aa))
+         (val (case zz
+                (1 (let ((b (arc-mem-r8 cpu addr)))
+                     (if (/= xx 0) (wrap 32 (sext 8 b)) b)))
+                (2 (let ((h (arc-mem-r16 cpu addr)))
+                     (if (/= xx 0) (wrap 32 (sext 16 h)) h)))
+                (t (arc-mem-r32 cpu addr)))))
+    (when (= (arc-exc cpu) +exc-none+)
       (arc-w cpu dst val)))
   nil)
 
@@ -193,12 +196,11 @@
   "Store byte/halfword/word (ZZ=1/2/0) with AA writeback/scaling mode."
   (declare (type arc cpu) (type (unsigned-byte 8) base-idx zz aa)
            (type (unsigned-byte 32) val base-val off))
-  (with-isa (arc32)
-    (let ((addr (arc-eff-addr cpu base-idx base-val off zz aa)))
-      (case zz
-        (1 (set-mem 8 addr (wrap 8 val)))
-        (2 (set-mem 16 addr (wrap 16 val)))
-        (t (set-mem 32 addr (wrap 32 val))))))
+  (let ((addr (arc-eff-addr cpu base-idx base-val off zz aa)))
+    (case zz
+      (1 (arc-mem-w8 cpu addr (wrap 8 val)))
+      (2 (arc-mem-w16 cpu addr (wrap 16 val)))
+      (t (arc-mem-w32 cpu addr (wrap 32 val)))))
   nil)
 
 ;;; ---- Arithmetic, saturation, bit, multiply and divide helpers -------------

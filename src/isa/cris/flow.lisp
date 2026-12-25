@@ -111,38 +111,51 @@
 ;;; ---- explicit flag manipulation & CCS stack (v32) -------------------------
 
 (defcris setf (:asm "setf" fhi flo) (:doc "Set condition code flags explicitly; aliases ax, ei, v32 nop")
-  (let ((mask (logior (ash fhi 4) flo)))
-    (setf (cris-ccs cpu) (logior (cris-ccs cpu) mask))
+  (let* ((raw (logior (ash fhi 4) flo))
+         ;; User mode (U=1) may only modify user flags C,V,Z,N,X,P (#x9F)
+         (mask (if (/= (cris-flag cpu 6) 0) (logand raw #x9F) raw))
+         (next (logior (cris-ccs cpu) mask)))
+    (feature-case
+      (:crisv32 (cris-preg-write cpu +p-ccs+ next))
+      (t (setf (cris-ccs cpu) next)))
     (setf (cris-prefix-active cpu) 0)
     ;; X stays 1 only if explicitly set by this SETF (e.g. AX)
     (when (= (logand mask +cc-x+) 0)
       (cris-set-flag cpu 4 0))))
 
 (defcris clearf (:asm "clearf" fhi flo) (:doc "Clear condition code flags explicitly; alias di")
-  (let ((mask (logior (ash fhi 4) flo)))
-    (setf (cris-ccs cpu) (logand (cris-ccs cpu) (wrap 32 (lognot mask))))
+  (let* ((raw (logior (ash fhi 4) flo))
+         (mask (if (/= (cris-flag cpu 6) 0) (logand raw #x9F) raw))
+         (next (logand (cris-ccs cpu) (wrap 32 (lognot mask)))))
+    (feature-case
+      (:crisv32 (cris-preg-write cpu +p-ccs+ next))
+      (t (setf (cris-ccs cpu) next)))
     (cris-reset-xp cpu)))
 
-(defcris rfe (:asm "rfe") (:doc "Return from exception: pop CCS stack (v32)")
-  (cris-rfe-pop-ccs cpu)
-  (cris-reset-xp cpu))
+(defcris rfe (:asm "rfe") (:doc "Return from exception: pop CCS stack (v32, privileged)")
+  (cris-priv-check
+    (cris-rfe-pop-ccs cpu)
+    (cris-reset-xp cpu)))
 
-(defcris sfe (:asm "sfe") (:doc "Save flags on exception: push CCS stack left 10 bits (v32)")
-  (let* ((old (cris-ccs cpu))
-         (keep (logand old #xC0000000))
-         (pushed (logand (wrap 32 (ash old 10)) #x3FFFFFFF)))
-    (cris-preg-write cpu 13 (logior keep pushed)))
-  (cris-reset-xp cpu))
+(defcris sfe (:asm "sfe") (:doc "Save flags on exception: push CCS stack left 10 bits (v32, privileged)")
+  (cris-priv-check
+    (let* ((old (cris-ccs cpu))
+           (keep (logand old #xC0000000))
+           (pushed (logand (wrap 32 (ash old 10)) #x3FFFFFFF)))
+      (cris-preg-write cpu 13 (logior keep pushed)))
+    (cris-reset-xp cpu)))
 
-(defcris rfg (:asm "rfg") (:doc "Return from guru mode: clear G/Q and pop CCS stack (v32)")
-  (cris-rfe-pop-ccs cpu)
-  (cris-set-flag cpu 31 0)
-  (cris-reset-xp cpu))
+(defcris rfg (:asm "rfg") (:doc "Return from guru mode: clear G/Q and pop CCS stack (v32, privileged)")
+  (cris-priv-check
+    (cris-rfe-pop-ccs cpu)
+    (cris-set-flag cpu 31 0)
+    (cris-reset-xp cpu)))
 
-(defcris rfn (:asm "rfn") (:doc "Return from NMI: pop CCS stack and re-enable NMI M=1 (v32)")
-  (cris-rfe-pop-ccs cpu)
-  (cris-set-flag cpu 30 1)
-  (cris-reset-xp cpu))
+(defcris rfn (:asm "rfn") (:doc "Return from NMI: pop CCS stack and re-enable NMI M=1 (v32, privileged)")
+  (cris-priv-check
+    (cris-rfe-pop-ccs cpu)
+    (cris-set-flag cpu 30 1)
+    (cris-reset-xp cpu)))
 
 ;;; ---- software breakpoint and halt -----------------------------------------
 
@@ -151,6 +164,7 @@
   (setf (cris-break-vec cpu) imm4)
   (raise :break))
 
-(defcris halt (:asm "halt") (:doc "Halt processor until interrupt (v32)")
-  (cris-reset-xp cpu)
-  (raise :halt))
+(defcris halt (:asm "halt") (:doc "Halt processor until interrupt (v32, privileged)")
+  (cris-priv-check
+    (cris-reset-xp cpu)
+    (raise :halt)))

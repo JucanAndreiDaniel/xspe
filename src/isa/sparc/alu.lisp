@@ -329,31 +329,14 @@ BODY sees A = (rget rs1), B = op2, and RD."
   (rset rd (popcnt 64 (wrap 64 (sext 13 simm13)))))
 
 ;;; ---- Ancillary State Registers (ASR), Barriers & Window Ops ----------------
-
-(defsemantics sparc sparc-read-asr ((asr (unsigned-byte 5)))
-  "Read Ancillary State Register ASR: 0=Y, 2=CCR, 3=ASI, 4=TICK, 5=PC, 6=FPRS, 15=STBAR/NOP."
-  (case asr
-    (0 (sparc-y cpu))
-    (2 (if (sparc-v9-p) (sparc-ccr cpu) 0))
-    (3 (if (sparc-v9-p) (sparc-asi cpu) 0))
-    (4 (if (sparc-v9-p) (sparc-tick cpu) 0))
-    (5 (if (sparc-v9-p) (sparc-pc cpu) 0))
-    (6 (if (sparc-v9-p) (sparc-fprs cpu) 0))
-    (t 0)))
-
-(defsemantics sparc sparc-write-asr ((asr (unsigned-byte 5)) (val (unsigned-byte 64)))
-  "Write Ancillary State Register ASR: 0=Y, 2=CCR, 3=ASI, 6=FPRS."
-  (case asr
-    (0 (setf (sparc-y cpu) (wrap 32 val)))
-    (2 (when (sparc-v9-p) (setf (sparc-ccr cpu) (wrap 8 val))))
-    (3 (when (sparc-v9-p) (setf (sparc-asi cpu) (wrap 8 val))))
-    (6 (when (sparc-v9-p) (setf (sparc-fprs cpu) (logand val 7))))
-    (t nil))
-  nil)
+;;; (sparc-read-asr, sparc-write-asr, sparc-write-psr, sparc-read-pr,
+;;;  sparc-write-pr live in sys.lisp)
 
 (defsparc rdasr (:asm "rdasr" asr rd) (:doc "Read Ancillary State Register (asr=0 is RDY; asr=15,rd=0 is STBAR)")
   (unless (and (= asr 15) (= rd 0))
-    (rset rd (sparc-read-asr cpu asr))))
+    (let ((v (sparc-read-asr cpu asr)))
+      (when (= (sparc-exc cpu) 0)
+        (rset rd v)))))
 
 (defsparc membar (:asm "membar" cmask mmask) (:doc "Memory Barrier (v9)")
   (declare (ignore cmask mmask))
@@ -367,97 +350,52 @@ BODY sees A = (rget rs1), B = op2, and RD."
 
 ;;; ---- SPARC v8 Privileged Registers (PSR, WIM, TBR) -------------------------
 
-(defsparc rdpsr (:asm "rdpsr" rd) (:doc "Read Processor State Register (v8)")
-  (rset rd (sparc-psr cpu)))
-
-(defsparc rdwim (:asm "rdwim" rd) (:doc "Read Window Invalid Mask (v8)")
-  (rset rd (sparc-wim cpu)))
-
-(defsparc rdtbr (:asm "rdtbr" rd) (:doc "Read Trap Base Register (v8)")
-  (rset rd (sparc-tbr cpu)))
-
-(defsemantics sparc sparc-write-psr ((val (unsigned-byte 32)))
-  (let ((cwp (logand val 7)))
-    (setf (sparc-psr cpu) (logior (logand val #xFFFFFFE0) cwp)
-          (sparc-cwp cpu) cwp
-          (sparc-ccr cpu) (bit-field val 20 4)))
-  nil)
-
-(defsparc wrpsr-r (:asm "wrpsr" rs1 rs2) (:doc "Write Processor State Register (register, v8)")
+(defsparc rdpsr (:asm "rdpsr" rd) (:doc "Read Processor State Register (v8, privileged)")
   (declare (ignore ign))
-  (sparc-write-psr cpu (wrap 32 (logxor (rget rs1) (rget rs2)))))
+  (sparc-require-priv (rset rd (sparc-psr cpu))))
 
-(defsparc wrpsr-i (:asm "wrpsri" rs1 (simm simm13)) (:doc "Write Processor State Register (immediate, v8)")
+(defsparc rdwim (:asm "rdwim" rd) (:doc "Read Window Invalid Mask (v8, privileged)")
   (declare (ignore ign))
-  (sparc-write-psr cpu (wrap 32 (logxor (rget rs1) (sparc-op2-i)))))
+  (sparc-require-priv (rset rd (sparc-wim cpu))))
 
-(defsparc wrwim-r (:asm "wrwim" rs1 rs2) (:doc "Write Window Invalid Mask (register, v8)")
+(defsparc rdtbr (:asm "rdtbr" rd) (:doc "Read Trap Base Register (v8, privileged)")
   (declare (ignore ign))
-  (setf (sparc-wim cpu) (logand (logxor (rget rs1) (rget rs2)) #xFF)))
+  (sparc-require-priv (rset rd (sparc-tbr cpu))))
 
-(defsparc wrwim-i (:asm "wrwimi" rs1 (simm simm13)) (:doc "Write Window Invalid Mask (immediate, v8)")
+(defsparc wrpsr-r (:asm "wrpsr" rs1 rs2) (:doc "Write Processor State Register (register, v8, privileged)")
   (declare (ignore ign))
-  (setf (sparc-wim cpu) (logand (logxor (rget rs1) (sparc-op2-i)) #xFF)))
+  (sparc-require-priv (sparc-write-psr cpu (wrap 32 (logxor (rget rs1) (rget rs2))))))
 
-(defsparc wrtbr-r (:asm "wrtbr" rs1 rs2) (:doc "Write Trap Base Register (register, v8)")
+(defsparc wrpsr-i (:asm "wrpsri" rs1 (simm simm13)) (:doc "Write Processor State Register (immediate, v8, privileged)")
   (declare (ignore ign))
-  (setf (sparc-tbr cpu) (logand (logxor (rget rs1) (rget rs2)) #xFFFFF000)))
+  (sparc-require-priv (sparc-write-psr cpu (wrap 32 (logxor (rget rs1) (sparc-op2-i))))))
 
-(defsparc wrtbr-i (:asm "wrtbri" rs1 (simm simm13)) (:doc "Write Trap Base Register (immediate, v8)")
+(defsparc wrwim-r (:asm "wrwim" rs1 rs2) (:doc "Write Window Invalid Mask (register, v8, privileged)")
   (declare (ignore ign))
-  (setf (sparc-tbr cpu) (logand (logxor (rget rs1) (sparc-op2-i)) #xFFFFF000)))
+  (sparc-require-priv (setf (sparc-wim cpu) (logand (logxor (rget rs1) (rget rs2)) #xFF))))
+
+(defsparc wrwim-i (:asm "wrwimi" rs1 (simm simm13)) (:doc "Write Window Invalid Mask (immediate, v8, privileged)")
+  (declare (ignore ign))
+  (sparc-require-priv (setf (sparc-wim cpu) (logand (logxor (rget rs1) (sparc-op2-i)) #xFF))))
+
+(defsparc wrtbr-r (:asm "wrtbr" rs1 rs2) (:doc "Write Trap Base Register (register, v8, privileged)")
+  (declare (ignore ign))
+  (sparc-require-priv (setf (sparc-tbr cpu) (logand (logxor (rget rs1) (rget rs2)) #xFFFFF000))))
+
+(defsparc wrtbr-i (:asm "wrtbri" rs1 (simm simm13)) (:doc "Write Trap Base Register (immediate, v8, privileged)")
+  (declare (ignore ign))
+  (sparc-require-priv (setf (sparc-tbr cpu) (logand (logxor (rget rs1) (sparc-op2-i)) #xFFFFF000))))
 
 ;;; ---- SPARC v9 Privileged Registers (RDPR / WRPR) ---------------------------
 
-(defsemantics sparc sparc-write-pr ((pr (unsigned-byte 5)) (val (unsigned-byte 64)))
-  "Write SPARC v9 Privileged Register PR (0..14)."
-  (let ((ti (if (> (sparc-tl cpu) 0) (- (sparc-tl cpu) 1) 0)))
-    (case pr
-      (0  (when (> (sparc-tl cpu) 0) (setf (aref (sparc-tpc cpu) ti) (wrap 64 val))))
-      (1  (when (> (sparc-tl cpu) 0) (setf (aref (sparc-tnpc cpu) ti) (wrap 64 val))))
-      (2  (when (> (sparc-tl cpu) 0) (setf (aref (sparc-tstate cpu) ti) (wrap 64 val))))
-      (3  (when (> (sparc-tl cpu) 0) (setf (aref (sparc-tt cpu) ti) (logand val #x1FF))))
-      (4  (setf (sparc-tick cpu) (wrap 64 val)))
-      (5  (setf (sparc-tba cpu) (logand val #xFFFFFFFFFFFF8000)))
-      (6  (setf (sparc-pstate cpu) (logand val #xFFF)))
-      (7  (setf (sparc-tl cpu) (min (logand val 7) +sparc-maxtl+)))
-      (8  (setf (sparc-pil cpu) (logand val 15)))
-      (9  (setf (sparc-cwp cpu) (logand val 7)))
-      (10 (setf (sparc-cansave cpu) (logand val 7)))
-      (11 (setf (sparc-canrestore cpu) (logand val 7)))
-      (12 (setf (sparc-cleanwin cpu) (logand val 7)))
-      (13 (setf (sparc-otherwin cpu) (logand val 7)))
-      (14 (setf (sparc-wstate cpu) (logand val #x3F)))
-      (t  nil)))
-  nil)
+(defsparc rdpr (:asm "rdpr" pr rd) (:doc "Read Privileged Register (v9, privileged)")
+  (sparc-require-priv (rset rd (sparc-read-pr cpu pr))))
 
-(defsparc rdpr (:asm "rdpr" pr rd) (:doc "Read Privileged Register (v9)")
-  ;; PR 0..31; TPC, TNPC, TSTATE and TT are the trap level's own, 0 at TL = 0
-  (rset rd (let ((ti (if (> (sparc-tl cpu) 0) (- (sparc-tl cpu) 1) 0)))
-             (case pr
-               (0  (if (> (sparc-tl cpu) 0) (aref (sparc-tpc cpu) ti) 0))
-               (1  (if (> (sparc-tl cpu) 0) (aref (sparc-tnpc cpu) ti) 0))
-               (2  (if (> (sparc-tl cpu) 0) (aref (sparc-tstate cpu) ti) 0))
-               (3  (if (> (sparc-tl cpu) 0) (aref (sparc-tt cpu) ti) 0))
-               (4  (sparc-tick cpu))
-               (5  (sparc-tba cpu))
-               (6  (sparc-pstate cpu))
-               (7  (sparc-tl cpu))
-               (8  (sparc-pil cpu))
-               (9  (sparc-cwp cpu))
-               (10 (sparc-cansave cpu))
-               (11 (sparc-canrestore cpu))
-               (12 (sparc-cleanwin cpu))
-               (13 (sparc-otherwin cpu))
-               (14 (sparc-wstate cpu))
-               (31 (sparc-ver cpu))
-               (t  0)))))
+(defsparc wrpr-r (:asm "wrpr" rs1 rs2 pr) (:doc "Write Privileged Register (register, v9, privileged)")
+  (sparc-require-priv (sparc-write-pr cpu pr (logxor (rget rs1) (rget rs2)))))
 
-(defsparc wrpr-r (:asm "wrpr" rs1 rs2 pr) (:doc "Write Privileged Register (register, v9)")
-  (sparc-write-pr cpu pr (logxor (rget rs1) (rget rs2))))
-
-(defsparc wrpr-i (:asm "wrpri" rs1 (simm simm13) pr) (:doc "Write Privileged Register (immediate, v9)")
-  (sparc-write-pr cpu pr (logxor (rget rs1) (sparc-op2-i))))
+(defsparc wrpr-i (:asm "wrpri" rs1 (simm simm13) pr) (:doc "Write Privileged Register (immediate, v9, privileged)")
+  (sparc-require-priv (sparc-write-pr cpu pr (logxor (rget rs1) (sparc-op2-i)))))
 
 ;;; ---- Register Windows (SAVE, RESTORE, FLUSHW, SAVED, RESTORED) & FLUSH -----
 
@@ -487,23 +425,25 @@ BODY sees A = (rget rs1), B = op2, and RD."
           (sparc-canrestore cpu) 0)))
 
 (defsparc saved (:asm "saved") (:doc "Window Saved (v9 privileged)")
-  (setf (sparc-cansave cpu) (logand (+ (sparc-cansave cpu) 1) 7))
-  (if (= (sparc-otherwin cpu) 0)
-      (setf (sparc-canrestore cpu) (logand (- (sparc-canrestore cpu) 1) 7))
-      (setf (sparc-otherwin cpu) (logand (- (sparc-otherwin cpu) 1) 7))))
+  (sparc-require-priv
+    (setf (sparc-cansave cpu) (logand (+ (sparc-cansave cpu) 1) 7))
+    (if (= (sparc-otherwin cpu) 0)
+        (setf (sparc-canrestore cpu) (logand (- (sparc-canrestore cpu) 1) 7))
+        (setf (sparc-otherwin cpu) (logand (- (sparc-otherwin cpu) 1) 7)))))
 
 (defsparc restored (:asm "restored") (:doc "Window Restored (v9 privileged)")
-  (setf (sparc-canrestore cpu) (logand (+ (sparc-canrestore cpu) 1) 7))
-  (if (= (sparc-otherwin cpu) 0)
-      (setf (sparc-cansave cpu) (logand (- (sparc-cansave cpu) 1) 7))
-      (setf (sparc-otherwin cpu) (logand (- (sparc-otherwin cpu) 1) 7)))
-  (when (< (sparc-cleanwin cpu) (- +sparc-nwin+ 1))
-    (setf (sparc-cleanwin cpu) (+ (sparc-cleanwin cpu) 1))))
+  (sparc-require-priv
+    (setf (sparc-canrestore cpu) (logand (+ (sparc-canrestore cpu) 1) 7))
+    (if (= (sparc-otherwin cpu) 0)
+        (setf (sparc-cansave cpu) (logand (- (sparc-cansave cpu) 1) 7))
+        (setf (sparc-otherwin cpu) (logand (- (sparc-otherwin cpu) 1) 7)))
+    (when (< (sparc-cleanwin cpu) (- +sparc-nwin+ 1))
+      (setf (sparc-cleanwin cpu) (+ (sparc-cleanwin cpu) 1)))))
 
 (defsparc flush-r (:asm "flush" rs1 rs2) (:doc "Flush Instruction Memory (register)")
   (declare (ignore ign rs1 rs2))
-  nil)
+  (setf (sparc-flush-count cpu) (wrap 32 (+ (sparc-flush-count cpu) 1))))
 
 (defsparc flush-i (:asm "flushi" rs1 (simm simm13)) (:doc "Flush Instruction Memory (immediate)")
   (declare (ignore ign rs1 simm13))
-  nil)
+  (setf (sparc-flush-count cpu) (wrap 32 (+ (sparc-flush-count cpu) 1))))

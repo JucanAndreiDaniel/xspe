@@ -16,9 +16,12 @@ function(xspe_arc_files var model)
         ${d}/package.lisp
         ${d}/model/${model}.lisp
         ${d}/state.lisp
+        ${d}/mmu.lisp
+        ${d}/sys.lisp
         ${d}/sem.lisp
         ${d}/defarc.lisp
         ${d}/gen/opcodes.lisp
+        ${d}/exc.lisp
         ${d}/exec.lisp
         ${d}/asm.lisp
         ${d}/enc.lisp

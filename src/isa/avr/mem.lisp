@@ -221,11 +221,11 @@
       (avr-rampz-z-write cpu (wrap 24 (+ addr 1))))))
 
 (defavr spm (:asm "spm") (:doc "Store Program Memory")
-  (raise :spm))
+  (avr-do-spm cpu))
 
 (defavr spm-z+ (:asm "spm-z+") (:doc "Store Program Memory and Post-Increment Z by 2")
-  (avr-rampz-z-write cpu (wrap 24 (+ (avr-rampz-z-read cpu) 2)))
-  (raise :spm))
+  (avr-do-spm cpu)
+  (avr-rampz-z-write cpu (wrap 24 (+ (avr-rampz-z-read cpu) 2))))
 
 ;;; ---- XMEGA atomic read-modify-write (XCH, LAS, LAC, LAT) ------------------
 

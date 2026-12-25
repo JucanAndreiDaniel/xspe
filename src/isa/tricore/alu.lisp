@@ -140,8 +140,6 @@
 (deftricore rlc.addi    (:doc "ADDI D[c], D[a], #const16s") (do-tc-add d (gd s1) (sext 16 const16)))
 (deftricore rlc.addih   (:doc "ADDIH D[c], D[a], #const16") (do-tc-add d (gd s1) (ash const16 16)))
 (deftricore rlc.addih-a (:doc "ADDIH.A A[c], A[a], #const16") (set-a d (+ (ga s1) (ash const16 16))))
-(deftricore rlc.mfcr    (:doc "MFCR D[c], #csfr16")       (set-d d (tc-csfr-read cpu const16)))
-(deftricore rlc.mtcr    (:doc "MTCR #csfr16, D[a]")       (tc-csfr-write cpu const16 (gd s1)))
 
 ;;; ---- 32-bit RC & RR arithmetic, logical, shifts, compares ------------------
 

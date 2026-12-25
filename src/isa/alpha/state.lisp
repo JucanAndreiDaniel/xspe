@@ -106,7 +106,51 @@
   (shadow 0 :type (unsigned-byte 8))
   (palfn 0 :type (unsigned-byte 32))
   (stop 0 :type (unsigned-byte 8))
-  (refused 0 :type (unsigned-byte 8)))
+  (refused 0 :type (unsigned-byte 8))
+  ;; System-mode architectural IPRs & PALcode state ([AAH] II-A, [QEMU] target/alpha/cpu.h)
+  (ps 0 :type (unsigned-byte 64))          ; CM[4:3] (0=K,1=E,2=S,3=U), VMM[5], SW[1:0]
+  (ipl 0 :type (unsigned-byte 8))          ; Interrupt Priority Level (0..31)
+  (vptb 0 :type (unsigned-byte 64))        ; Virtual Page Table Base
+  (asn 0 :type (unsigned-byte 8))          ; Address Space Number (0..255)
+  (palbr 0 :type (unsigned-byte 64))       ; PALcode Base Register
+  (exc-addr 0 :type (unsigned-byte 64))    ; Exception Address (bit 0 = saved PAL mode)
+  (mm-stat 0 :type (unsigned-byte 64))     ; Memory Management Status (WR/ACV/FOR/FOW/OPCODE/RA)
+  (va 0 :type (unsigned-byte 64))          ; Faulting Virtual Address
+  (ptbr 0 :type (unsigned-byte 64))        ; Page Table Base Register (PFN of L1/L0 table)
+  (ksp 0 :type (unsigned-byte 64))         ; Kernel Stack Pointer
+  (esp 0 :type (unsigned-byte 64))         ; Executive Stack Pointer
+  (ssp 0 :type (unsigned-byte 64))         ; Supervisor Stack Pointer
+  (usp 0 :type (unsigned-byte 64))         ; User Stack Pointer
+  (unique 0 :type (unsigned-byte 64))      ; Process Unique Value (TLS)
+  (whami 0 :type (unsigned-byte 64))       ; CPU ID (Who Am I)
+  (sysvalue 0 :type (unsigned-byte 64))    ; OS per-CPU system value
+  (mces 0 :type (unsigned-byte 64))        ; Machine Check Error Summary
+  (sirr 0 :type (unsigned-byte 32))        ; Software Interrupt Request Register
+  (astrr 0 :type (unsigned-byte 8))        ; AST Request Register
+  (aster 0 :type (unsigned-byte 8))        ; AST Enable Register
+  (fen 1 :type (unsigned-byte 8))          ; Floating-Point Enable (1 at reset)
+  (irq-pending 0 :type (unsigned-byte 32)) ; Pending hardware interrupt bitmask
+  (irq-level 0 :type (unsigned-byte 8))    ; Highest pending interrupt level
+  (mmu-en 0 :type (unsigned-byte 8))       ; 0 = flat physical, 1 = Alpha MMU active
+  (va-48 0 :type (unsigned-byte 8))        ; 0 = 3-level 43-bit VA, 1 = 4-level 48-bit VA (EV6)
+  (itb-tag-reg 0 :type (unsigned-byte 64)) ; Staged ITB_TAG for ITB_PTE insert
+  (dtb-tag-reg 0 :type (unsigned-byte 64)) ; Staged DTB_TAG for DTB_PTE insert
+  (dtb-alt-cm 0 :type (unsigned-byte 8))   ; Alternate mode for HW_LD/a, HW_ST/a
+  ;; 64-entry Instruction TLB (ITB) & 64-entry Data TLB (DTB)
+  (itb-tag (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (64)))
+  (itb-pte (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (64)))
+  (itb-asn (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (64)))
+  (itb-ptr 0 :type (unsigned-byte 8))
+  (dtb-tag (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (64)))
+  (dtb-pte (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (64)))
+  (dtb-asn (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (64)))
+  (dtb-ptr 0 :type (unsigned-byte 8)))
 
 ;;; pending exceptions (alpha-exc): the description's own numbers
 (defconstant +exc-opcdec+ 1)              ; an illegal or reserved instruction
@@ -114,6 +158,16 @@
 (defconstant +exc-unalign-store+ 3)       ; an unaligned store
 (defconstant +exc-arith+ 4)               ; an arithmetic trap (exc-sum, exc-mask)
 (defconstant +exc-call-pal+ 5)            ; CALL_PAL (palfn)
+(defconstant +exc-itb-miss+ 6)            ; Instruction TLB miss
+(defconstant +exc-dtb-miss-single+ 7)     ; Data TLB single miss
+(defconstant +exc-dtb-miss-double+ 8)     ; Data TLB double miss (VPTE miss)
+(defconstant +exc-acv+ 9)                 ; Access Control Violation / TNV
+(defconstant +exc-for+ 10)                ; Fault On Read
+(defconstant +exc-fow+ 11)                ; Fault On Write
+(defconstant +exc-foe+ 12)                ; Fault On Execute
+(defconstant +exc-fen+ 13)                ; Floating-Point Disabled
+(defconstant +exc-interrupt+ 14)          ; Hardware/software interrupt
+(defconstant +exc-mchk+ 15)               ; Machine check
 (defconstant +exc-refused+ #x100)         ; not described yet: the step stops (alpha-refused says what)
 
 ;;; what a refusal names (alpha-refused): each a thing the description does
@@ -132,8 +186,9 @@
 (defconstant +sum-ine+ 32)
 (defconstant +sum-iov+ 64)
 
-;;; internal processor register (IPR) table bounds and model EXC_ADDR indices (pal.lisp)
+;;; internal processor register (IPR) table bounds and model EXC_ADDR indices (pal.lisp, sys.lisp)
 (defconstant +alpha-ipr-count+ 1024)
+(defconstant +alpha-tlb-entries+ 64)
 (defconstant +ev4-ipr-exc-addr+ #x24)     ; 21064 Ibox IPR 4 (0x20 | 4)
 (defconstant +ev5-ipr-exc-addr+ #x10B)    ; 21164 Ibox IPR 0x10B
 (defconstant +ev6-ipr-exc-addr+ #x0F)     ; 21264 Ibox EXC_ADDR (index 0x0F)

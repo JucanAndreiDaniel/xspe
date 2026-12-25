@@ -17,6 +17,9 @@ function(xspe_or1k_files var model)
         ${d}/package.lisp
         ${d}/model/${model}.lisp
         ${d}/state.lisp
+        ${d}/mmu.lisp
+        ${d}/sys.lisp
+        ${d}/exc.lisp
         ${d}/defor1k.lisp
         ${d}/gen/opcodes.lisp
         ${d}/alu.lisp

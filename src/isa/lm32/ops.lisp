@@ -102,18 +102,6 @@
 (deflm32 muli  (:asm "muli"  r1 r0 (simm imm16)) (:doc "Multiply Immediate")
   (set-reg gpr r1 (wrap 32 (* (sext 32 (reg gpr r0)) (sext 16 imm16)))))
 
-(defun lm32-enter-exception (cpu is-debug)
-  "Save PC into EA (r30) or BA (r31) and copy IE.IE into EIE/BIE while clearing IE.IE."
-  (declare (type lm32 cpu) (type (unsigned-byte 8) is-debug))
-  (let* ((ie (aref (lm32-csr cpu) +csr-ie+))
-         (ie0 (logand ie 1)))
-    (if (/= is-debug 0)
-        (progn (setf (aref (lm32-r cpu) 31) (lm32-pc cpu)
-                     (aref (lm32-csr cpu) +csr-ie+) (logior (logand ie 2) (ash ie0 2))))
-        (progn (setf (aref (lm32-r cpu) 30) (lm32-pc cpu)
-                     (aref (lm32-csr cpu) +csr-ie+) (logior (logand ie 4) (ash ie0 1))))))
-  nil)
-
 (deflm32 divu  (:asm "divu"  r2 r0 r1) (:doc "Unsigned Divide (traps on zero)")
   (let ((d (reg gpr r1)))
     (if (= d 0)
@@ -155,46 +143,35 @@
   (setf (lm32-user-op cpu) user)
   (raise :user))
 
-;;; ---- Loads & Stores (big-endian) -------------------------------------------
+;;; ---- Loads & Stores (big-endian, alignment & watchpoint checked) -----------
 
-(deflm32 lb  (:asm "lb"  r1 r0 (simm imm16)) (:doc "Load Byte (sign-extended)")
-  (set-reg gpr r1 (wrap 32 (sext 8 (lm32-load 8 (wrap 32 (+ (reg gpr r0) (sext 16 imm16))))))))
+(defmacro define-lm32-load (name asm doc bits &key sign)
+  (let ((align-mask (1- (/ bits 8))))
+    `(deflm32 ,name ,asm ,doc
+       (let ((ea (wrap 32 (+ (reg gpr r0) (sext 16 imm16)))))
+         (cond
+           ,@(when (> align-mask 0) `(((/= (logand ea ,align-mask) 0) (raise :bus-error))))
+           ((/= (lm32-wp-match-p cpu ea 0) 0) (raise :watchpoint))
+           (t (set-reg gpr r1 ,(if sign `(wrap 32 (sext ,bits (lm32-load ,bits ea))) `(lm32-load ,bits ea)))))))))
 
-(deflm32 lbu (:asm "lbu" r1 r0 (simm imm16)) (:doc "Load Byte Unsigned")
-  (set-reg gpr r1 (lm32-load 8 (wrap 32 (+ (reg gpr r0) (sext 16 imm16))))))
+(defmacro define-lm32-store (name asm doc bits)
+  (let ((align-mask (1- (/ bits 8))))
+    `(deflm32 ,name ,asm ,doc
+       (let ((ea (wrap 32 (+ (reg gpr r0) (sext 16 imm16)))))
+         (cond
+           ,@(when (> align-mask 0) `(((/= (logand ea ,align-mask) 0) (raise :bus-error))))
+           ((/= (lm32-wp-match-p cpu ea 1) 0) (raise :watchpoint))
+           (t (lm32-store ,bits ea ,(if (< bits 32) `(wrap ,bits (reg gpr r1)) `(reg gpr r1)))))))))
 
-(deflm32 lh  (:asm "lh"  r1 r0 (simm imm16)) (:doc "Load Halfword (sign-extended)")
-  (let ((ea (wrap 32 (+ (reg gpr r0) (sext 16 imm16)))))
-    (if (/= (logand ea 1) 0)
-        (raise :bus-error)
-        (set-reg gpr r1 (wrap 32 (sext 16 (lm32-load 16 ea)))))))
+(define-lm32-load  lb  (:asm "lb"  r1 r0 (simm imm16)) (:doc "Load Byte (sign-extended)")     8  :sign t)
+(define-lm32-load  lbu (:asm "lbu" r1 r0 (simm imm16)) (:doc "Load Byte Unsigned")            8)
+(define-lm32-load  lh  (:asm "lh"  r1 r0 (simm imm16)) (:doc "Load Halfword (sign-extended)") 16 :sign t)
+(define-lm32-load  lhu (:asm "lhu" r1 r0 (simm imm16)) (:doc "Load Halfword Unsigned")        16)
+(define-lm32-load  lw  (:asm "lw"  r1 r0 (simm imm16)) (:doc "Load Word")                     32)
 
-(deflm32 lhu (:asm "lhu" r1 r0 (simm imm16)) (:doc "Load Halfword Unsigned")
-  (let ((ea (wrap 32 (+ (reg gpr r0) (sext 16 imm16)))))
-    (if (/= (logand ea 1) 0)
-        (raise :bus-error)
-        (set-reg gpr r1 (lm32-load 16 ea)))))
-
-(deflm32 lw  (:asm "lw"  r1 r0 (simm imm16)) (:doc "Load Word")
-  (let ((ea (wrap 32 (+ (reg gpr r0) (sext 16 imm16)))))
-    (if (/= (logand ea 3) 0)
-        (raise :bus-error)
-        (set-reg gpr r1 (lm32-load 32 ea)))))
-
-(deflm32 sb  (:asm "sb"  r0 (simm imm16) r1) (:doc "Store Byte")
-  (lm32-store 8 (wrap 32 (+ (reg gpr r0) (sext 16 imm16))) (wrap 8 (reg gpr r1))))
-
-(deflm32 sh  (:asm "sh"  r0 (simm imm16) r1) (:doc "Store Halfword")
-  (let ((ea (wrap 32 (+ (reg gpr r0) (sext 16 imm16)))))
-    (if (/= (logand ea 1) 0)
-        (raise :bus-error)
-        (lm32-store 16 ea (wrap 16 (reg gpr r1))))))
-
-(deflm32 sw  (:asm "sw"  r0 (simm imm16) r1) (:doc "Store Word")
-  (let ((ea (wrap 32 (+ (reg gpr r0) (sext 16 imm16)))))
-    (if (/= (logand ea 3) 0)
-        (raise :bus-error)
-        (lm32-store 32 ea (reg gpr r1)))))
+(define-lm32-store sb  (:asm "sb"  r0 (simm imm16) r1) (:doc "Store Byte")                    8)
+(define-lm32-store sh  (:asm "sh"  r0 (simm imm16) r1) (:doc "Store Halfword")                16)
+(define-lm32-store sw  (:asm "sw"  r0 (simm imm16) r1) (:doc "Store Word")                    32)
 
 ;;; ---- Control Flow (no delay slots) -----------------------------------------
 
@@ -250,16 +227,7 @@
   (set-reg gpr r2 (lm32-csr-read cpu csr)))
 
 (deflm32 wcsr (:asm "wcsr" csr r1) (:doc "Write Control and Status Register")
-  (let ((v (reg gpr r1)))
-    (case (logand csr 31)
-      (0 (set-reg csr 0 (logand v 7)))                          ; IE[2:0]
-      (2 (set-reg csr 2 (logand (reg csr 2) (logxor v #xFFFFFFFF)))) ; IP write-1-to-clear
-      (5 nil)                                                   ; CC read-only
-      (6 nil)                                                   ; CFG read-only
-      (7 (set-reg csr 7 (logand v #xFFFFFF00)))                 ; EBA 256B-aligned
-      (9 (set-reg csr 9 (logand v #xFFFFFF00)))                 ; DEBA 256B-aligned
-      (10 nil)                                                  ; CFG2 read-only
-      (t (set-reg csr (logand csr 31) v)))))
+  (lm32-csr-write cpu csr (reg gpr r1)))
 
 (deflm32 break (:asm "break") (:doc "Breakpoint Exception")
   (lm32-enter-exception cpu 1)

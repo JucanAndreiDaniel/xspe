@@ -32,7 +32,8 @@
          (missing (let ((have (mapcar #'insn-name (isa-insn-list isa))))
                     (remove-if (lambda (e) (member (first e) have)) (alpha-encodings m))))
          (execute (alpha-sym m 'execute)) (decode (alpha-sym m 'decode))
-         (illegal (alpha-sym m 'illegal)) (run (alpha-sym m 'run)) (step (alpha-sym m 'step)))
+         (illegal (alpha-sym m 'illegal)) (run (alpha-sym m 'run)) (step (alpha-sym m 'step))
+         (step-sys (alpha-sym m 'step-sys)) (run-sys (alpha-sym m 'run-sys)))
     `(progn
        ;; the table's encodings without semantics: refused (header)
        ,@(mapcar (lambda (e)
@@ -72,6 +73,32 @@
            (declare (type (unsigned-byte 32) k))
            (loop while (and (< k n) (< (alpha-stop cpu) 2) (= (alpha-exc cpu) 0))
                  do (,step cpu) (setq k (+ k 1)))
+           k))
+       (defun ,step-sys (cpu)
+         "one system-mode step: poll interrupts, MMU fetch, execute, deliver traps into PALcode"
+         (declare (type alpha cpu))
+         (with-isa (,isa)
+           (when (< (alpha-stop cpu) 2)
+             (when (= (alpha-check-interrupts cpu) 0)
+               (step-begin)
+               (let ((word (alpha-sys-fetch cpu (insn-pc))))
+                 (if (/= (alpha-exc cpu) 0)
+                     (alpha-deliver-exception cpu)
+                     (progn
+                       (,execute cpu word)
+                       (let ((code (alpha-exc cpu)))
+                         (cond
+                           ((= code 0) (step-end))
+                           ((= code +exc-refused+) (setf (alpha-stop cpu) 3))
+                           (t (alpha-deliver-exception cpu)))))))))
+           0))
+       (defun ,run-sys (cpu n)
+         "up to N system-mode steps, delivering traps into PALcode until CPU stops; -> steps made"
+         (declare (type alpha cpu) (type (unsigned-byte 32) n))
+         (let ((k 0))
+           (declare (type (unsigned-byte 32) k))
+           (loop while (and (< k n) (< (alpha-stop cpu) 2))
+                 do (,step-sys cpu) (setq k (+ k 1)))
            k))
        (defun ,(alpha-sym m 'start) (cpu pc)
          "start CPU at PC with nothing pending"

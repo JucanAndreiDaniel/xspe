@@ -295,7 +295,9 @@
 (defavr bclr (:asm "bclr" s) (:doc "Bit Clear in SREG")
   (set-reg sreg (wrap 8 (logandc2 (reg sreg) (ash 1 s)))))
 
-(defavr bset (:asm "bset" s) (:doc "Bit Set in SREG")
+(defavr bset (:asm "bset" s) (:doc "Bit Set in SREG (SEI = BSET 7 has 1-instruction IRQ delay)")
+  (when (= s 7)
+    (setf (avr-sei-delay cpu) 1))
   (set-reg sreg (wrap 8 (logior (reg sreg) (ash 1 s)))))
 
 (defavr bst (:asm "bst" rd s) (:doc "Bit Store from Bit in Register to T Flag in SREG")

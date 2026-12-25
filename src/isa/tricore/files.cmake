@@ -9,7 +9,8 @@ function(xspe_tricore_files var models)
     xspe_isa_model_files(model_files tricore ${d} "${models}")
     set(l ${d}/package.lisp ${d}/model.lisp ${model_files})
     list(APPEND l ${d}/state.lisp ${d}/deftc.lisp ${d}/gen/opcodes.lisp ${d}/gen/csfr.lisp
-        ${d}/alu.lisp ${d}/mem.lisp ${d}/branch.lisp ${d}/exec.lisp ${d}/asm.lisp ${d}/enc.lisp)
+        ${d}/mmu.lisp ${d}/sys.lisp ${d}/alu.lisp ${d}/mem.lisp ${d}/branch.lisp
+        ${d}/exc.lisp ${d}/exec.lisp ${d}/asm.lisp ${d}/enc.lisp)
     set(${var} ${l} PARENT_SCOPE)
 endfunction()
 

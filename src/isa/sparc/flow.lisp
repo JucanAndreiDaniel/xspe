@@ -93,25 +93,25 @@
         (progn (rset rd (insn-pc))
                (branch-to target)))))
 
-(defsparc rett-r (:asm "rett" rs1 rs2) (:doc "Return from Trap (register, v8)")
-  (let ((target (sparc-mask-addr (+ (rget rs1) (rget rs2)))))
-    (if (/= (logand target 3) 0)
-        (raise :mem-not-aligned)
-        (when (/= (sparc-restore-window cpu) 0)
-          (let* ((psr (sparc-psr cpu))
-                 (ps (bit-at psr 6)))
-            (setf (sparc-psr cpu) (logior (logand psr #xFFFFFF7F) (ash ps 7) #x20)))
-          (branch-to target)))))
+(defmacro sparc-do-rett (target-form)
+  `(sparc-require-priv
+     (let ((psr (sparc-psr cpu))
+           (target (sparc-mask-addr ,target-form)))
+       (cond
+         ;; SPARC v8 RETT with ET=1 raises illegal_instruction ([SPARC8] B.27)
+         ((/= (bit-at psr 5) 0) (raise :illegal))
+         ((/= (logand target 3) 0) (raise :mem-not-aligned))
+         ((/= (sparc-restore-window cpu) 0)
+          (let* ((npsr (sparc-psr cpu))
+                 (ps (bit-at npsr 6)))
+            (setf (sparc-psr cpu) (logior (logand npsr #xFFFFFF7F) (ash ps 7) #x20)))
+          (branch-to target))))))
 
-(defsparc rett-i (:asm "retti" rs1 (simm simm13)) (:doc "Return from Trap (immediate, v8)")
-  (let ((target (sparc-mask-addr (+ (rget rs1) (sparc-op2-i)))))
-    (if (/= (logand target 3) 0)
-        (raise :mem-not-aligned)
-        (when (/= (sparc-restore-window cpu) 0)
-          (let* ((psr (sparc-psr cpu))
-                 (ps (bit-at psr 6)))
-            (setf (sparc-psr cpu) (logior (logand psr #xFFFFFF7F) (ash ps 7) #x20)))
-          (branch-to target)))))
+(defsparc rett-r (:asm "rett" rs1 rs2) (:doc "Return from Trap (register, v8, privileged)")
+  (sparc-do-rett (+ (rget rs1) (rget rs2))))
+
+(defsparc rett-i (:asm "retti" rs1 (simm simm13)) (:doc "Return from Trap (immediate, v8, privileged)")
+  (sparc-do-rett (+ (rget rs1) (sparc-op2-i))))
 
 (defsparc return-r (:asm "return" rs1 rs2) (:doc "Return from Subroutine with Window Restore (register, v9)")
   (declare (ignore ign))
@@ -153,7 +153,7 @@
 ;;; ---- DONE & RETRY (v9 trap return, no delay slot) --------------------------
 
 (defun sparc-restore-tstate (cpu use-tnpc)
-  "Restore CWP, PSTATE, ASI, CCR from TSTATE[TL-1], decrement TL, and return TPC (use-tnpc=0) or TNPC (1)."
+  "Restore CWP, PSTATE, ASI, CCR, GL from TSTATE[TL-1], decrement TL, and return TPC (0) or TNPC (1)."
   (declare (type sparc cpu) (type (unsigned-byte 8) use-tnpc))
   (let* ((ti (- (sparc-tl cpu) 1))
          (ts (aref (sparc-tstate cpu) ti))
@@ -162,15 +162,18 @@
           (sparc-pstate cpu) (bit-field ts 8 12)
           (sparc-asi cpu) (bit-field ts 24 8)
           (sparc-ccr cpu) (bit-field ts 32 8)
+          (sparc-gl cpu) (bit-field ts 40 2)
           (sparc-tl cpu) ti)
     (sparc-mask-addr tgt)))
 
-(defsparc done (:asm "done") (:doc "Return from Trap to TNPC (v9)")
-  (if (= (sparc-tl cpu) 0)
-      (raise :illegal)
-      (branch-now (sparc-restore-tstate cpu 1))))
+(defsparc done (:asm "done") (:doc "Return from Trap to TNPC (v9, privileged)")
+  (sparc-require-priv
+    (if (= (sparc-tl cpu) 0)
+        (raise :illegal)
+        (branch-now (sparc-restore-tstate cpu 1)))))
 
-(defsparc retry (:asm "retry") (:doc "Return from Trap and Re-execute TPC (v9)")
-  (if (= (sparc-tl cpu) 0)
-      (raise :illegal)
-      (branch-now (sparc-restore-tstate cpu 0))))
+(defsparc retry (:asm "retry") (:doc "Return from Trap and Re-execute TPC (v9, privileged)")
+  (sparc-require-priv
+    (if (= (sparc-tl cpu) 0)
+        (raise :illegal)
+        (branch-now (sparc-restore-tstate cpu 0)))))

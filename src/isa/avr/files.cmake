@@ -18,12 +18,14 @@ function(xspe_avr_files var model)
         ${d}/package.lisp
         ${d}/model/${model}.lisp
         ${d}/state.lisp
+        ${d}/sys.lisp
         ${d}/defavr.lisp
         ${d}/gen/opcodes.lisp
         ${d}/alu.lisp
         ${d}/mem.lisp
         ${d}/flow.lisp
         ${d}/des.lisp
+        ${d}/exc.lisp
         ${d}/exec.lisp
         ${d}/enc.lisp
         ${d}/asm.lisp

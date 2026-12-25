@@ -17,6 +17,7 @@
 
 (defconstant +sparc-nwin+ 8)
 (defconstant +sparc-maxtl+ 4)
+(defconstant +sparc-tlb-entries+ 64)
 
 (defisa sparc :width 32 :endian :big :state sparc
   :doc "SPARC v7 / v8 (32-bit) and SPARC v9 (64-bit)")
@@ -59,6 +60,60 @@
   (tt (make-array 4 :element-type '(unsigned-byte 16) :initial-element 0)
    :type (simple-array (unsigned-byte 16) (4)))
   (ver #x0000000000000407 :type (unsigned-byte 64)) ; MAXTL=4, MAXWIN=7
+  ;; SPARC v9 alternate / interrupt / MMU global banks & ancillary system state
+  (gl 0 :type (unsigned-byte 8))
+  (ag (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (8)))
+  (ig (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (8)))
+  (mg (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (8)))
+  (gsr 0 :type (unsigned-byte 64))
+  (softint 0 :type (unsigned-byte 32))
+  (tick-cmpr #x8000000000000000 :type (unsigned-byte 64)) ; INT_DIS(63)=1 at reset
+  (stick 0 :type (unsigned-byte 64))
+  (stick-cmpr #x8000000000000000 :type (unsigned-byte 64)) ; INT_DIS(63)=1 at reset
+  ;; System mode, interrupt & fault tracking
+  (sys-mode 0 :type (unsigned-byte 8))
+  (error-mode 0 :type (unsigned-byte 8))
+  (irq-level 0 :type (unsigned-byte 8))
+  (faddr 0 :type (unsigned-byte 64))
+  (fasi 0 :type (unsigned-byte 8))
+  (flush-count 0 :type (unsigned-byte 32))
+  ;; SPARC v8 SRMMU (Reference MMU, [SPARC8] App. H)
+  (srmmu-ctrl 0 :type (unsigned-byte 32))       ; bit 0 E (enable), bit 1 NF (no-fault)
+  (srmmu-ctpr 0 :type (unsigned-byte 32))       ; Context Table Pointer Register [31:2] = PA[35:6]
+  (srmmu-ctx 0 :type (unsigned-byte 32))        ; Context Register
+  (srmmu-fsr 0 :type (unsigned-byte 32))        ; Fault Status Register
+  (srmmu-far 0 :type (unsigned-byte 32))        ; Fault Address Register
+  (srmmu-tlb-tag (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (64)))
+  (srmmu-tlb-pte (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (64)))
+  (srmmu-tlb-ptr 0 :type (unsigned-byte 8))
+  ;; SPARC v9 sun4u (UltraSPARC) I-MMU & D-MMU registers and 64-entry TLBs
+  (lsucr 0 :type (unsigned-byte 64))            ; bit 2 IM (IMMU enable), bit 3 DM (DMMU enable)
+  (pctx 0 :type (unsigned-byte 64))             ; Primary Context [12:0]
+  (sctx 0 :type (unsigned-byte 64))             ; Secondary Context [12:0]
+  (immu-tag-target 0 :type (unsigned-byte 64))
+  (immu-sfsr 0 :type (unsigned-byte 64))
+  (immu-tag-access 0 :type (unsigned-byte 64))
+  (immu-tsb 0 :type (unsigned-byte 64))
+  (dmmu-tag-target 0 :type (unsigned-byte 64))
+  (dmmu-sfsr 0 :type (unsigned-byte 64))
+  (dmmu-sfar 0 :type (unsigned-byte 64))
+  (dmmu-tag-access 0 :type (unsigned-byte 64))
+  (dmmu-tsb 0 :type (unsigned-byte 64))
+  (itlb-tag (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (64)))
+  (itlb-tte (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (64)))
+  (itlb-ptr 0 :type (unsigned-byte 8))
+  (dtlb-tag (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (64)))
+  (dtlb-tte (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (64)))
+  (dtlb-ptr 0 :type (unsigned-byte 8))
   ;; Control flow & exceptions
   (pc 0 :type (unsigned-byte 64))
   (npc 0 :type (unsigned-byte 64))
@@ -77,6 +132,16 @@
 (defconstant +exc-window-overflow+ 7)
 (defconstant +exc-window-underflow+ 8)
 (defconstant +exc-fp-exception+ 9)
+(defconstant +exc-data-access+ 10)
+(defconstant +exc-insn-access+ 11)
+(defconstant +exc-data-mmu-miss+ 12)
+(defconstant +exc-insn-mmu-miss+ 13)
+(defconstant +exc-data-prot+ 14)
+(defconstant +exc-clean-window+ 15)
+(defconstant +exc-fp-disabled+ 16)
+(defconstant +exc-priv-action+ 17)
+(defconstant +exc-interrupt+ 18)
+(defconstant +exc-red-state+ 19)
 
 (defexceptions sparc :place (sparc-exc cpu)
   :kinds ((:illegal +exc-illegal+)
@@ -87,7 +152,17 @@
           (:trap +exc-trap+)
           (:window-overflow +exc-window-overflow+)
           (:window-underflow +exc-window-underflow+)
-          (:fp-exception +exc-fp-exception+)))
+          (:fp-exception +exc-fp-exception+)
+          (:data-access +exc-data-access+)
+          (:insn-access +exc-insn-access+)
+          (:data-mmu-miss +exc-data-mmu-miss+)
+          (:insn-mmu-miss +exc-insn-mmu-miss+)
+          (:data-prot +exc-data-prot+)
+          (:clean-window +exc-clean-window+)
+          (:fp-disabled +exc-fp-disabled+)
+          (:priv-action +exc-priv-action+)
+          (:interrupt +exc-interrupt+)
+          (:red-state +exc-red-state+)))
 
 (defregs sparc
   (g :count 8 :width 64 :zero 0 :role :gpr :slot sparc-g)
@@ -137,10 +212,19 @@
         (logand (+ (ash prev 4) (- r 24)) 127))))
 
 (defun sparc-rget (cpu r)
-  "Read architectural integer register R (0..31); %g0 is always 0."
+  "Read architectural integer register R (0..31); %g0 is always 0.
+On SPARC v9, PSTATE.IG (bit 11), PSTATE.MG (bit 10), and PSTATE.AG (bit 0)
+select the active global register bank for %g1..%g7."
   (declare (type sparc cpu) (type (unsigned-byte 8) r))
   (let ((v (cond ((= r 0) 0)
-                 ((< r 8) (aref (sparc-g cpu) r))
+                 ((< r 8)
+                  (if (sparc-v9-p)
+                      (let ((ps (sparc-pstate cpu)))
+                        (cond ((/= (logand ps #x800) 0) (aref (sparc-ig cpu) r))
+                              ((/= (logand ps #x400) 0) (aref (sparc-mg cpu) r))
+                              ((/= (logand ps #x001) 0) (aref (sparc-ag cpu) r))
+                              (t (aref (sparc-g cpu) r))))
+                      (aref (sparc-g cpu) r)))
                  (t (aref (sparc-w cpu) (sparc-win-idx (sparc-cwp cpu) r))))))
     (sparc-mask-val v)))
 
@@ -150,7 +234,13 @@
   (when (/= r 0)
     (let ((v (sparc-mask-val val)))
       (if (< r 8)
-          (setf (aref (sparc-g cpu) r) v)
+          (if (sparc-v9-p)
+              (let ((ps (sparc-pstate cpu)))
+                (cond ((/= (logand ps #x800) 0) (setf (aref (sparc-ig cpu) r) v))
+                      ((/= (logand ps #x400) 0) (setf (aref (sparc-mg cpu) r) v))
+                      ((/= (logand ps #x001) 0) (setf (aref (sparc-ag cpu) r) v))
+                      (t (setf (aref (sparc-g cpu) r) v))))
+              (setf (aref (sparc-g cpu) r) v))
           (setf (aref (sparc-w cpu) (sparc-win-idx (sparc-cwp cpu) r)) v))))
   nil)
 
@@ -158,15 +248,15 @@
 (defmacro rset (r v) `(sparc-rset cpu ,r (sparc-mask-val ,v)))
 
 (defsemantics sparc sparc-save-window ()
-  "Advance to callee register window (SAVE); -> 1 on success, 0 if overflow trap raised."
+  "Advance to callee register window (SAVE); -> 1 on success, 0 if overflow/cleanwin trap raised."
   (if (sparc-v9-p)
-      (if (= (sparc-cansave cpu) 0)
-          (progn (raise :window-overflow) 0)
-          (progn
-            (setf (sparc-cwp cpu) (logand (+ (sparc-cwp cpu) 1) 7)
-                  (sparc-cansave cpu) (- (sparc-cansave cpu) 1)
-                  (sparc-canrestore cpu) (+ (sparc-canrestore cpu) 1))
-            1))
+      (cond
+        ((= (sparc-cansave cpu) 0) (raise :window-overflow) 0)
+        ((<= (sparc-cleanwin cpu) (sparc-canrestore cpu)) (raise :clean-window) 0)
+        (t (setf (sparc-cwp cpu) (logand (+ (sparc-cwp cpu) 1) 7)
+                 (sparc-cansave cpu) (- (sparc-cansave cpu) 1)
+                 (sparc-canrestore cpu) (+ (sparc-canrestore cpu) 1))
+           1))
       (let ((ncwp (logand (- (sparc-cwp cpu) 1) 7)))
         (if (logbitp ncwp (sparc-wim cpu))
             (progn (raise :window-overflow) 0)

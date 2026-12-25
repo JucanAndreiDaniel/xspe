@@ -19,6 +19,8 @@ function(xspe_sparc_files var model)
         ${d}/package.lisp
         ${d}/model/${model}.lisp
         ${d}/state.lisp
+        ${d}/mmu.lisp
+        ${d}/sys.lisp
         ${d}/defsparc.lisp
         ${d}/gen/opcodes.lisp
         ${d}/alu.lisp

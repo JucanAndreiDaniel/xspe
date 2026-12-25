@@ -21,6 +21,25 @@
   (pcxi 0 :type (unsigned-byte 32))
   (fcx 0 :type (unsigned-byte 32))
   (lcx 0 :type (unsigned-byte 32))
+  (syscon 0 :type (unsigned-byte 32))
+  (btv 0 :type (unsigned-byte 32))
+  (biv 0 :type (unsigned-byte 32))
+  (icr 0 :type (unsigned-byte 32))
+  (isp 0 :type (unsigned-byte 32))
+  (cpu-id 0 :type (unsigned-byte 32))
+  (core-id 0 :type (unsigned-byte 32))
+  ;; TC1.6 MPU: 16 data protection range pairs (DPR0_L..DPR15_U), 8 code pairs (CPR0_L..CPR7_U)
+  (dprs (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (32)))
+  (cprs (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (16)))
+  ;; Protection set enable masks per PRS (0..3): DPRE_0..3, DPWE_0..3, CPXE_0..3
+  (dpre (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (4)))
+  (dpwe (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (4)))
+  (cpxe (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (4)))
   (csfr (make-array 16384 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (16384)))
   (pc 0 :type (unsigned-byte 32))
@@ -28,20 +47,46 @@
   (exc 0 :type (unsigned-byte 8))
   (tin 0 :type (unsigned-byte 8))
   (stop 0 :type (unsigned-byte 8))
-  (refused 0 :type (unsigned-byte 8)))
+  (refused 0 :type (unsigned-byte 8))
+  (sys-mode 0 :type (unsigned-byte 8)))
 
-;;; TriCore trap classes (1..7) plus internal control codes
+;;; TriCore trap classes (architectural class = exc - 1 for 1..8) plus control codes
 (defconstant +exc-none+ 0)
-(defconstant +exc-mmu+ 1)
-(defconstant +exc-prot+ 2)
-(defconstant +exc-inst+ 3)
-(defconstant +exc-ctx+ 4)
-(defconstant +exc-bus+ 5)
-(defconstant +exc-assert+ 6)
-(defconstant +exc-syscall+ 7)
-(defconstant +exc-nmi+ 8)
+(defconstant +exc-mmu+ 1)       ; Trap Class 0: MMU
+(defconstant +exc-prot+ 2)      ; Trap Class 1: Internal Protection
+(defconstant +exc-inst+ 3)      ; Trap Class 2: Instruction Errors
+(defconstant +exc-ctx+ 4)       ; Trap Class 3: Context Management
+(defconstant +exc-bus+ 5)       ; Trap Class 4: System Bus & Peripheral Errors
+(defconstant +exc-assert+ 6)    ; Trap Class 5: Assertion Traps
+(defconstant +exc-syscall+ 7)   ; Trap Class 6: System Call
+(defconstant +exc-nmi+ 8)       ; Trap Class 7: Non-Maskable Interrupt
+(defconstant +exc-debug+ 9)     ; OCDS Debug event
 (defconstant +exc-refused+ 16)
 (defconstant +refused-undescribed+ 1)
+
+;;; Trap Identification Numbers (TIN) [TC16ARCH] Vol. 1 Ch. 6
+(defconstant +tin-priv+ 1)      ; Class 1: Privileged Instruction
+(defconstant +tin-mpr+ 2)       ; Class 1: Memory Protection Read
+(defconstant +tin-mpw+ 3)       ; Class 1: Memory Protection Write
+(defconstant +tin-mpx+ 4)       ; Class 1: Memory Protection Execution
+(defconstant +tin-fcd+ 1)       ; Class 3: Free Context List Depletion
+(defconstant +tin-fcu+ 3)       ; Class 3: Free Context List Underflow
+(defconstant +tin-csu+ 4)       ; Class 3: Context List Underflow
+(defconstant +tin-ctyp+ 5)      ; Class 3: Context Type Error
+(defconstant +tin-ovf+ 1)       ; Class 5: Arithmetic Overflow (TRAPV)
+(defconstant +tin-sovf+ 2)      ; Class 5: Sticky Arithmetic Overflow (TRAPSV)
+
+;;; Architectural CSFR bit masks [TC16ARCH] Vol. 1
+(defconstant +syscon-fcdsf+ #x00000001)
+(defconstant +syscon-proten+ #x00000002)
+(defconstant +syscon-tproten+ #x00000004)
+(defconstant +icr-ccpn-mask+ #x000000FF)
+(defconstant +icr-ie-bit+ #x00008000)       ; TC1.6 ICR.IE (bit 15)
+(defconstant +icr-pipn-shift+ 16)           ; ICR.PIPN[23:16]
+(defconstant +pcxi-pcx-mask+ #x000FFFFF)    ; PCXS[19:16] | PCXO[15:0]
+(defconstant +pcxi-ul-bit+ #x00100000)      ; TC1.6 PCXI.UL (bit 20)
+(defconstant +pcxi-pie-bit+ #x00200000)     ; TC1.6 PCXI.PIE (bit 21)
+(defconstant +pcxi-pcpn-shift+ 22)          ; TC1.6 PCXI.PCPN[29:22]
 
 (defregs tricore
   (d :count 16 :width 32 :role :gpr :slot tricore-d)
@@ -63,6 +108,7 @@
           (:overflow +exc-assert+)
           (:syscall +exc-syscall+)
           (:nmi +exc-nmi+)
+          (:debug +exc-debug+)
           (:not-described +exc-refused+)))
 
 (defmacro refuse (what)
@@ -158,90 +204,6 @@
         ((< val 0) 0)
         (t (wrap 32 val))))
 
-;;; ---- CSFR read/write -------------------------------------------------------
-
-(defun tc-csfr-read (cpu off)
-  (declare (type tricore cpu) (type (unsigned-byte 16) off))
-  (case off
-    (#xFE00 (tricore-pcxi cpu))
-    (#xFE04 (tricore-psw cpu))
-    (#xFE08 (tricore-pc cpu))
-    (#xFE38 (tricore-fcx cpu))
-    (#xFE3C (tricore-lcx cpu))
-    (t (aref (tricore-csfr cpu) (ash off -2)))))
-
-(defun tc-csfr-write (cpu off val)
-  (declare (type tricore cpu) (type (unsigned-byte 16) off) (type (unsigned-byte 32) val))
-  (case off
-    (#xFE00 (setf (tricore-pcxi cpu) val))
-    (#xFE04 (setf (tricore-psw cpu) val))
-    (#xFE38 (setf (tricore-fcx cpu) val))
-    (#xFE3C (setf (tricore-lcx cpu) val))
-    (t (setf (aref (tricore-csfr cpu) (ash off -2)) val)))
-  0)
-
-;;; ---- Context Save Area (CSA) upper-context save/restore --------------------
-
-(defun tc-csa-ea (link)
-  "Effective memory address of a CSA entry from a PCXI/FCX link word: seg[19:16]<<28 | off[15:0]<<6."
-  (declare (type (unsigned-byte 32) link))
-  (logior (ash (bit-field link 16 4) 28) (ash (bit-field link 0 16) 6)))
-
-;; the two context functions' DEFSEMANTICS, in the 32-bit ISA of one of the models (all share the state)
+;; Shared DEFSEMANTICS wrapper in the 32-bit ISA of one of the loaded models
 (defmacro def-tc-semantics (name params &body body)
   `(defsemantics ,(tc-model-isa (first *tc-models*) 32) ,name ,params ,@body))
-
-(def-tc-semantics tc-save-upper-ctx ()
-  "Save TriCore upper context (PCXI, PSW, A10, A11, D8..D11, A12..A15, D12..D15) to FCX CSA when FCX != 0."
-  (let ((fcx (tricore-fcx cpu)))
-    (when (/= fcx 0)
-      (let* ((ea (tc-csa-ea fcx))
-             (next-fcx (with-isa (tricore) (mem 32 ea))))
-        (with-isa (tricore)
-          (set-mem 32 ea (tricore-pcxi cpu))
-          (set-mem 32 (wrap 32 (+ ea 4)) (reg psw))
-          (set-mem 32 (wrap 32 (+ ea 8)) (reg a 10))
-          (set-mem 32 (wrap 32 (+ ea 12)) (reg a 11))
-          (set-mem 32 (wrap 32 (+ ea 16)) (reg d 8))
-          (set-mem 32 (wrap 32 (+ ea 20)) (reg d 9))
-          (set-mem 32 (wrap 32 (+ ea 24)) (reg d 10))
-          (set-mem 32 (wrap 32 (+ ea 28)) (reg d 11))
-          (set-mem 32 (wrap 32 (+ ea 32)) (reg a 12))
-          (set-mem 32 (wrap 32 (+ ea 36)) (reg a 13))
-          (set-mem 32 (wrap 32 (+ ea 40)) (reg a 14))
-          (set-mem 32 (wrap 32 (+ ea 44)) (reg a 15))
-          (set-mem 32 (wrap 32 (+ ea 48)) (reg d 12))
-          (set-mem 32 (wrap 32 (+ ea 52)) (reg d 13))
-          (set-mem 32 (wrap 32 (+ ea 56)) (reg d 14))
-          (set-mem 32 (wrap 32 (+ ea 60)) (reg d 15)))
-        ;; PCXI.UL = 1 (bit 20: upper context), link = old FCX
-        (setf (tricore-pcxi cpu) (logior (logand fcx #x000FFFFF) #x00100000)
-              (tricore-fcx cpu) next-fcx))))
-  0)
-
-(def-tc-semantics tc-restore-upper-ctx ()
-  "Restore TriCore upper context from PCXI CSA when PCXI != 0."
-  (let ((pcxi (tricore-pcxi cpu)))
-    (when (/= pcxi 0)
-      (let* ((ea (tc-csa-ea pcxi))
-             (prev-pcxi (with-isa (tricore) (mem 32 ea))))
-        (with-isa (tricore)
-          (set-reg psw (mem 32 (wrap 32 (+ ea 4))))
-          (set-reg a 10 (mem 32 (wrap 32 (+ ea 8))))
-          (set-reg a 11 (mem 32 (wrap 32 (+ ea 12))))
-          (set-reg d 8  (mem 32 (wrap 32 (+ ea 16))))
-          (set-reg d 9  (mem 32 (wrap 32 (+ ea 20))))
-          (set-reg d 10 (mem 32 (wrap 32 (+ ea 24))))
-          (set-reg d 11 (mem 32 (wrap 32 (+ ea 28))))
-          (set-reg a 12 (mem 32 (wrap 32 (+ ea 32))))
-          (set-reg a 13 (mem 32 (wrap 32 (+ ea 36))))
-          (set-reg a 14 (mem 32 (wrap 32 (+ ea 40))))
-          (set-reg a 15 (mem 32 (wrap 32 (+ ea 44))))
-          (set-reg d 12 (mem 32 (wrap 32 (+ ea 48))))
-          (set-reg d 13 (mem 32 (wrap 32 (+ ea 52))))
-          (set-reg d 14 (mem 32 (wrap 32 (+ ea 56))))
-          (set-reg d 15 (mem 32 (wrap 32 (+ ea 60))))
-          (set-mem 32 ea (tricore-fcx cpu)))
-        (setf (tricore-fcx cpu) (logand pcxi #x000FFFFF)
-              (tricore-pcxi cpu) prev-pcxi))))
-  0)

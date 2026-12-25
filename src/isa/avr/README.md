@@ -25,6 +25,7 @@ ctest --test-dir build -R avr_regen
 ## Files
 
 * `package.lisp`, `state.lisp`, `defavr.lisp`: package, state struct, `defregs`/`defcontrol`/`defmem`/`defexceptions`, `defavrenc`/`defavr`.
+* `sys.lisp`, `exc.lisp`: overridable Flash/SRAM/EEPROM/I/O/extended-I/O hooks, full I/O register space (`SREG`, `SPL`/`SPH`, `RAMP*`, `EIND`, `MCUCR` with `IVCE`/`IVSEL`, `SMCR`, `SPMCSR`, `EECR`/`EEDR`/`EEAR`), self-programming `SPM`, `SLEEP`, priority-ordered interrupt vector table with 1-instruction `SEI`/`RETI` delay, and `avr-reset`/`avr-sys-start`.
 * `model/{avrxmegau,avr5,avrtiny}.lisp`: AVR core model definitions.
 * `gen/opcodes.lisp`: generated encoding table (`tools/isagen/avr.lisp`).
 * `alu.lisp`, `mem.lisp`, `flow.lisp`, `des.lisp`: instruction semantics.

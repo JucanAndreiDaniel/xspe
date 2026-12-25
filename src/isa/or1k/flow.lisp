@@ -40,25 +40,34 @@
 
 ;;; ---- system, exception return, barriers, nop and custom -------------------
 
-(defor1k l-rfe (:asm "l.rfe") (:doc "Return From Exception")
-  (set-reg sr (logior (reg esr) #x8000))
-  (branch-now (reg epcr)))
+(defor1k l-rfe (:asm "l.rfe") (:doc "Return From Exception (privileged)")
+  (if (= (or1k-supervisor-p cpu) 0)
+      (raise :illegal)
+      (progn
+        (set-reg sr (logior (reg esr) +sr-fo+))
+        (setf (or1k-jmp cpu) 0)
+        (branch-now (reg epcr)))))
 
 (defor1k l-sys (:asm "l.sys" uimm16) (:doc "System Call")
-  (setf (or1k-trap-imm cpu) uimm16
-        (or1k-epcr cpu) (wrap 32 (+ (insn-pc) 4))
-        (or1k-esr cpu) (reg sr))
+  (let ((in-slot (/= (or1k-jmp cpu) 0)))
+    (setf (or1k-trap-imm cpu) uimm16
+          (or1k-epcr cpu) (if in-slot (wrap 32 (- (insn-pc) 4)) (wrap 32 (+ (insn-pc) 4)))
+          (or1k-esr cpu) (logior (reg sr) +sr-fo+)))
   (raise :sys))
 
 (defor1k l-trap (:asm "l.trap" uimm16) (:doc "Trap")
-  (setf (or1k-trap-imm cpu) uimm16
-        (or1k-epcr cpu) (insn-pc)
-        (or1k-esr cpu) (reg sr))
+  (let ((in-slot (/= (or1k-jmp cpu) 0)))
+    (setf (or1k-trap-imm cpu) uimm16
+          (or1k-epcr cpu) (if in-slot (wrap 32 (- (insn-pc) 4)) (insn-pc))
+          (or1k-esr cpu) (logior (reg sr) +sr-fo+)))
   (raise :trap))
 
-(defor1k l-msync (:asm "l.msync") (:doc "Memory Synchronization") nil)
-(defor1k l-psync (:asm "l.psync") (:doc "Pipeline Synchronization") nil)
-(defor1k l-csync (:asm "l.csync") (:doc "Context Synchronization") nil)
+(defor1k l-msync (:asm "l.msync") (:doc "Memory Synchronization")
+  (setf (or1k-sync-count cpu) (wrap 32 (+ (or1k-sync-count cpu) 1))))
+(defor1k l-psync (:asm "l.psync") (:doc "Pipeline Synchronization")
+  (setf (or1k-sync-count cpu) (wrap 32 (+ (or1k-sync-count cpu) 1))))
+(defor1k l-csync (:asm "l.csync") (:doc "Context Synchronization")
+  (setf (or1k-sync-count cpu) (wrap 32 (+ (or1k-sync-count cpu) 1))))
 (defor1k l-nop-imm (:asm "l.nop" uimm16) (:doc "No Operation") (declare (ignore uimm16)) nil)
 
 (defor1k l-cust1 (:asm "l.cust1") (:doc "Custom Instruction 1") (raise :cust))

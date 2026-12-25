@@ -16,14 +16,16 @@
 (defcris move-m (:asm "move-m" m i r1 r2) (:doc "Move memory/immediate to register; alias pop")
   (if (= m 3) (raise :illegal)
       (let ((v (cris-read-src-op cpu r1 i (cris-size-bytes m))))
-        (cris-gpr-write-sized cpu r2 m v)
-        (cris-set-move-flags cpu m v))))
+        (when (= (cris-exc cpu) 0)
+          (cris-gpr-write-sized cpu r2 m v)
+          (cris-set-move-flags cpu m v)))))
 
 (defcris move-rm (:asm "move-rm" m i r2 r1) (:doc "Store register to memory; alias push")
   (if (= m 3) (raise :illegal)
       (progn
         (cris-write-dst-op cpu r1 i (cris-size-bytes m) (cris-gpr-read cpu r2))
-        (cris-reset-xp cpu))))
+        (when (= (cris-exc cpu) 0)
+          (cris-reset-xp cpu)))))
 
 (defcris moveq (:asm "moveq" (simm6 imm6) r2) (:doc "Move 6-bit sign-extended quick immediate")
   (let ((v (wrap 32 (sext 6 imm6))))
@@ -39,8 +41,9 @@
 
 (defcris movs-m (:asm "movs-m" z i r1 r2) (:doc "Move sign-extended byte/word memory/immediate to dword register")
   (let ((v (cris-ext-z z (cris-read-src-op cpu r1 i (if (= z 0) 1 2)) t)))
-    (cris-gpr-write cpu r2 v)
-    (cris-set-move-flags cpu 2 v)))
+    (when (= (cris-exc cpu) 0)
+      (cris-gpr-write cpu r2 v)
+      (cris-set-move-flags cpu 2 v))))
 
 (defcris movu-r (:asm "movu-r" z r1 r2) (:doc "Move zero-extended byte/word register to dword register")
   (let ((v (cris-ext-z z (cris-gpr-read cpu r1) nil)))
@@ -49,14 +52,18 @@
 
 (defcris movu-m (:asm "movu-m" z i r1 r2) (:doc "Move zero-extended byte/word memory/immediate to dword register")
   (let ((v (cris-ext-z z (cris-read-src-op cpu r1 i (if (= z 0) 1 2)) nil)))
-    (cris-gpr-write cpu r2 v)
-    (cris-set-move-flags cpu 2 v)))
+    (when (= (cris-exc cpu) 0)
+      (cris-gpr-write cpu r2 v)
+      (cris-set-move-flags cpu 2 v))))
 
 ;;; ---- special register and support register moves --------------------------
 
 (defcris move-rp (:asm "move-rp" r1 p) (:doc "Move general register to special register")
-  (cris-preg-write cpu p (cris-gpr-read cpu r1))
-  (cris-reset-xp cpu))
+  (if (and (/= (cris-flag cpu 6) 0) (/= (cris-preg-privileged-p p) 0))
+      (raise :privileged)
+      (progn
+        (cris-preg-write cpu p (cris-gpr-read cpu r1))
+        (cris-reset-xp cpu))))
 
 (defcris move-pr (:asm "move-pr" p r1) (:doc "Move special register to general register; aliases clear, v10 ret/reti/retb")
   (let ((v (cris-preg-read cpu p))
@@ -65,31 +72,40 @@
       (:crisv10
        (if (= r1 15)
            ;; v10 ret/reti/retb: delayed branch to special register (SRP/IRP/BRP)
-           (cris-delay-branch cpu v)
+           (progn
+             (when (or (= p +p-irp+) (= p +p-brp+))
+               (cris-set-flag cpu 5 1)) ; re-enable I on reti/retb
+             (cris-delay-branch cpu v))
            (cris-gpr-write-sized cpu r1 (case nb (1 0) (2 1) (t 2)) v)))
       (t
        (cris-gpr-write-sized cpu r1 (case nb (1 0) (2 1) (t 2)) v)))
     (cris-reset-xp cpu)))
 
 (defcris move-mp (:asm "move-mp" i r1 p) (:doc "Move memory/immediate to special register; alias pop P")
-  (let* ((nb (cris-preg-bytes p))
-         (v (cris-read-src-op cpu r1 i nb)))
-    (cris-preg-write cpu p v)
-    (cris-reset-xp cpu)))
+  (if (and (/= (cris-flag cpu 6) 0) (/= (cris-preg-privileged-p p) 0))
+      (raise :privileged)
+      (let* ((nb (cris-preg-bytes p))
+             (v (cris-read-src-op cpu r1 i nb)))
+        (when (= (cris-exc cpu) 0)
+          (cris-preg-write cpu p v)
+          (cris-reset-xp cpu)))))
 
 (defcris move-pm (:asm "move-pm" p i r1) (:doc "Store special register to memory; aliases clear, push P")
   (let ((nb (cris-preg-bytes p))
         (v (cris-preg-read cpu p)))
     (cris-write-dst-op cpu r1 i nb v)
+    (when (= (cris-exc cpu) 0)
+      (cris-reset-xp cpu))))
+
+(defcris move-rt (:asm "move-rt" r1 sreg) (:doc "Move general register to support register S0..S15 (v32, privileged)")
+  (cris-priv-check
+    (cris-supr-write cpu sreg (cris-gpr-read cpu r1))
     (cris-reset-xp cpu)))
 
-(defcris move-rt (:asm "move-rt" r1 sreg) (:doc "Move general register to support register S0..S15 (v32)")
-  (setf (aref (cris-supr cpu) sreg) (cris-gpr-read cpu r1))
-  (cris-reset-xp cpu))
-
-(defcris move-tr (:asm "move-tr" sreg r1) (:doc "Move support register S0..S15 to general register (v32)")
-  (cris-gpr-write cpu r1 (aref (cris-supr cpu) sreg))
-  (cris-reset-xp cpu))
+(defcris move-tr (:asm "move-tr" sreg r1) (:doc "Move support register S0..S15 to general register (v32, privileged)")
+  (cris-priv-check
+    (cris-gpr-write cpu r1 (cris-supr-read cpu sreg))
+    (cris-reset-xp cpu)))
 
 ;;; ---- multiple-register load/store (MOVEM) ---------------------------------
 
@@ -99,15 +115,18 @@
     (feature-case
       (:crisv32
        (loop for k from 0 to r2
-             do (cris-mem-write 4 addr (cris-gpr-read cpu k))
-                (setq addr (wrap 32 (+ addr 4)))))
+             do (when (= (cris-exc cpu) 0)
+                  (cris-vwrite cpu 4 addr (cris-gpr-read cpu k))
+                  (setq addr (wrap 32 (+ addr 4))))))
       (t
        (loop for k from r2 downto 0
-             do (cris-mem-write 4 addr (cris-gpr-read cpu k))
-                (setq addr (wrap 32 (+ addr 4))))))
-    (when (/= i 0)
-      (cris-gpr-write cpu r1 (if (/= was-pfx 0) (cris-prefix-ea cpu) addr)))
-    (cris-reset-xp cpu)))
+             do (when (= (cris-exc cpu) 0)
+                  (cris-vwrite cpu 4 addr (cris-gpr-read cpu k))
+                  (setq addr (wrap 32 (+ addr 4)))))))
+    (when (= (cris-exc cpu) 0)
+      (when (/= i 0)
+        (cris-gpr-write cpu r1 (if (/= was-pfx 0) (cris-prefix-ea cpu) addr)))
+      (cris-reset-xp cpu))))
 
 (defcris movem-mr (:asm "movem-mr" i r1 r2) (:doc "Load multiple registers r0..r[r2] (v32 asc / v10 desc)")
   (let* ((was-pfx (cris-prefix-active cpu))
@@ -115,15 +134,22 @@
     (feature-case
       (:crisv32
        (loop for k from 0 to r2
-             do (cris-gpr-write cpu k (cris-mem-read 4 addr))
-                (setq addr (wrap 32 (+ addr 4)))))
+             do (when (= (cris-exc cpu) 0)
+                  (let ((v (cris-vread cpu 4 addr)))
+                    (when (= (cris-exc cpu) 0)
+                      (cris-gpr-write cpu k v)
+                      (setq addr (wrap 32 (+ addr 4))))))))
       (t
        (loop for k from r2 downto 0
-             do (cris-gpr-write cpu k (cris-mem-read 4 addr))
-                (setq addr (wrap 32 (+ addr 4))))))
-    (when (/= i 0)
-      (cris-gpr-write cpu r1 (if (/= was-pfx 0) (cris-prefix-ea cpu) addr)))
-    (cris-reset-xp cpu)))
+             do (when (= (cris-exc cpu) 0)
+                  (let ((v (cris-vread cpu 4 addr)))
+                    (when (= (cris-exc cpu) 0)
+                      (cris-gpr-write cpu k v)
+                      (setq addr (wrap 32 (+ addr 4)))))))))
+    (when (= (cris-exc cpu) 0)
+      (when (/= i 0)
+        (cris-gpr-write cpu r1 (if (/= was-pfx 0) (cris-prefix-ea cpu) addr)))
+      (cris-reset-xp cpu))))
 
 ;;; ---- memory test ----------------------------------------------------------
 
@@ -168,25 +194,29 @@
 
 ;;; ---- cache flush / prefetch instructions ----------------------------------
 
-(defcris fidxd (:asm "fidxd" r1) (:doc "Flush data cache line by index (v32)")
+(defcris fidxd (:asm "fidxd" r1) (:doc "Flush data cache line by index (v32, privileged)")
   (declare (ignore r1))
-  (setf (cris-flush-count cpu) (wrap 32 (+ (cris-flush-count cpu) 1)))
-  (cris-reset-xp cpu))
+  (cris-priv-check
+    (setf (cris-flush-count cpu) (wrap 32 (+ (cris-flush-count cpu) 1)))
+    (cris-reset-xp cpu)))
 
-(defcris fidxi (:asm "fidxi" r1) (:doc "Flush instruction cache line by index (v32)")
+(defcris fidxi (:asm "fidxi" r1) (:doc "Flush instruction cache line by index (v32, privileged)")
   (declare (ignore r1))
-  (setf (cris-flush-count cpu) (wrap 32 (+ (cris-flush-count cpu) 1)))
-  (cris-reset-xp cpu))
+  (cris-priv-check
+    (setf (cris-flush-count cpu) (wrap 32 (+ (cris-flush-count cpu) 1)))
+    (cris-reset-xp cpu)))
 
-(defcris ftagd (:asm "ftagd" r1) (:doc "Flush data cache line by tag (v32)")
+(defcris ftagd (:asm "ftagd" r1) (:doc "Flush data cache line by tag (v32, privileged)")
   (declare (ignore r1))
-  (setf (cris-flush-count cpu) (wrap 32 (+ (cris-flush-count cpu) 1)))
-  (cris-reset-xp cpu))
+  (cris-priv-check
+    (setf (cris-flush-count cpu) (wrap 32 (+ (cris-flush-count cpu) 1)))
+    (cris-reset-xp cpu)))
 
-(defcris ftagi (:asm "ftagi" r1) (:doc "Flush instruction cache line by tag (v32)")
+(defcris ftagi (:asm "ftagi" r1) (:doc "Flush instruction cache line by tag (v32, privileged)")
   (declare (ignore r1))
-  (setf (cris-flush-count cpu) (wrap 32 (+ (cris-flush-count cpu) 1)))
-  (cris-reset-xp cpu))
+  (cris-priv-check
+    (setf (cris-flush-count cpu) (wrap 32 (+ (cris-flush-count cpu) 1)))
+    (cris-reset-xp cpu)))
 
 (defcris rbf (:asm "rbf" i r1) (:doc "Read block prefetch (v10)")
   (when (/= (cris-prefix-active cpu) 0)

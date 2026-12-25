@@ -17,6 +17,8 @@ function(xspe_lm32_files var model)
         ${d}/package.lisp
         ${d}/model/${model}.lisp
         ${d}/state.lisp
+        ${d}/sys.lisp
+        ${d}/exc.lisp
         ${d}/deflm32.lisp
         ${d}/gen/opcodes.lisp
         ${d}/ops.lisp

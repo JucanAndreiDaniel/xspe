@@ -22,7 +22,9 @@ ctest --test-dir build -R cris_regen
 
 ## Files
 
-* `package.lisp`, `state.lisp`, `defcris.lisp`: package, state struct, `defregs`/`defcontrol`/`defmem`/`defexceptions`, `defcrisenc`/`defcris`.
+* `package.lisp`, `state.lisp`, `defcris.lisp`: package, state struct (GPRs, SRs, banked SUPRs, I/D TLBs, CCS/KSP), `defregs`/`defcontrol`/`defmem`/`defexceptions`, `defcrisenc`/`defcris`.
+* `mmu.lisp`: CRISv32 I-MMU & D-MMU (`SRS=1/2`: `R_MMU_CONFIG`, `R_MMU_KBASE_LO/HI`, `R_MMU_CAUSE`, `R_TLB_SELECT`, `R_TLB_HI`, `R_TLB_LO`, 64-entry 8 KiB TLBs) and virtual memory operands.
+* `exc.lisp`: EBP/IBR vector table dispatch (NMI, MMU refill/protection, privileged/illegal, BREAK 0..15, external IRQs), CCS stack entry, `cris-rfb` and `cris-reset`.
 * `model/{crisv32,crisv10}.lisp`: CRISv32 and CRISv10 model definitions.
 * `gen/opcodes.lisp`: generated encoding table (`tools/isagen/cris.lisp`).
 * `alu.lisp`, `mem.lisp`, `flow.lisp`: instruction semantics.

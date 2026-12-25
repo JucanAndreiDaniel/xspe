@@ -32,6 +32,30 @@
   (rampy 0 :type (unsigned-byte 8))     ; extended Y pointer [23:16]
   (rampz 0 :type (unsigned-byte 8))     ; extended Z pointer / ELPM [23:16]
   (eind 0 :type (unsigned-byte 8))      ; extended indirect jump/call [21:16]
+  ;; System / MCU control & peripheral registers
+  (mcucr 0 :type (unsigned-byte 8))     ; MCU Control Register (I/O #x35: IVCE[0], IVSEL[1])
+  (ivce-cnt 0 :type (unsigned-byte 8))  ; 4-cycle window after writing MCUCR.IVCE=1
+  (smcr 0 :type (unsigned-byte 8))      ; Sleep Mode Control Register (I/O #x33: SE[0], SM[3:1])
+  (spmcsr 0 :type (unsigned-byte 8))    ; Store Program Memory Control/Status (I/O #x37)
+  (eear 0 :type (unsigned-byte 16))     ; EEPROM Address Register (EEARL #x21 / EEARH #x22)
+  (eedr 0 :type (unsigned-byte 8))      ; EEPROM Data Register (I/O #x20)
+  (eecr 0 :type (unsigned-byte 8))      ; EEPROM Control Register (I/O #x1F)
+  (eempe-cnt 0 :type (unsigned-byte 8)) ; 4-cycle master write enable window for EEPROM
+  (io (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (64)))
+  (io-ext (make-array 416 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (416))) ; extended I/O #x60..#x1FF
+  (eeprom (make-array 4096 :element-type '(unsigned-byte 8) :initial-element #xFF)
+   :type (simple-array (unsigned-byte 8) (4096)))
+  (spm-buf (make-array 256 :element-type '(unsigned-byte 8) :initial-element #xFF)
+   :type (simple-array (unsigned-byte 8) (256))) ; 128-word SPM page temporary buffer
+  ;; Interrupt controller & system execution state
+  (irq-pending 0 :type (unsigned-byte 64)) ; bitmask of pending vectors (bit 1..63; low bit = high prio)
+  (boot-base 0 :type (unsigned-byte 32))   ; bootloader IVT word address (when MCUCR.IVSEL=1)
+  (vec-stride 2 :type (unsigned-byte 8))   ; words per vector entry (2 for JMP devices, 1 for RJMP)
+  (sei-delay 0 :type (unsigned-byte 8))    ; 1-insn interrupt-enable delay after SEI/RETI
+  (sleeping 0 :type (unsigned-byte 8))     ; 1 when halted in SLEEP awaiting enabled IRQ
+  (sys-mode 0 :type (unsigned-byte 8))     ; 1 enables MCU system-mode SLEEP/SPM execution
   (pc 0 :type (unsigned-byte 32))       ; current instruction word address (up to 22 bits)
   (npc 0 :type (unsigned-byte 32))      ; next instruction word address
   (exc 0 :type (unsigned-byte 8))       ; pending exception/trap, polled by run loop
@@ -45,6 +69,18 @@
 (defconstant +exc-break+ 2)
 (defconstant +exc-sleep+ 3)
 (defconstant +exc-spm+ 4)
+
+;;; System I/O bit masks [AVRISAM] / ATmega datasheet
+(defconstant +mcucr-ivce+ #x01)
+(defconstant +mcucr-ivsel+ #x02)
+(defconstant +smcr-se+ #x01)
+(defconstant +spmcsr-spmen+ #x01)
+(defconstant +spmcsr-pgers+ #x02)
+(defconstant +spmcsr-pgwrt+ #x04)
+(defconstant +eecr-eere+ #x01)
+(defconstant +eecr-eepe+ #x02)
+(defconstant +eecr-eempe+ #x04)
+(defconstant +eecr-eerie+ #x08)
 
 (defexceptions avr :place (avr-exc cpu)
   :kinds ((:illegal +exc-illegal+) (:break +exc-break+)
@@ -66,169 +102,6 @@
   :addr-width 22 :storage 32 :insn-bytes 1 :rel-base :next)
 
 (defmem avr :order :le :addr-width 32)
-
-;;; ---- program flash accessors (byte-addressed; word at 2*word-addr) --------
-
-(defun avr-flash-read8 (byte-addr)
-  (declare (type (unsigned-byte 32) byte-addr))
-  (with-isa (avr) (mem 8 (logand byte-addr #x7FFFFF))))
-
-(defun avr-flash-write8 (byte-addr val)
-  (declare (type (unsigned-byte 32) byte-addr) (type (unsigned-byte 8) val))
-  (with-isa (avr) (set-mem 8 (logand byte-addr #x7FFFFF) val)))
-
-(defun avr-flash-read16 (word-addr)
-  (declare (type (unsigned-byte 32) word-addr))
-  (with-isa (avr) (mem 16 (logand (ash word-addr 1) #x7FFFFE))))
-
-(defun avr-flash-write16 (word-addr val)
-  (declare (type (unsigned-byte 32) word-addr) (type (unsigned-byte 16) val))
-  (with-isa (avr) (set-mem 16 (logand (ash word-addr 1) #x7FFFFE) val)))
-
-;;; ---- I/O and data memory accessors ----------------------------------------
-
-(defsemantics avr avr-io-read ((io-addr (unsigned-byte 8)))
-  "Read 8-bit I/O register IO-ADDR (0..63)."
-  (let ((a (logand io-addr #x3F)))
-    (case a
-      (#x38 (reg rampd))
-      (#x39 (reg rampx))
-      (#x3A (reg rampy))
-      (#x3B (reg rampz))
-      (#x3C (reg eind))
-      (#x3D (bit-field (reg sp) 0 8))
-      (#x3E (bit-field (reg sp) 8 8))
-      (#x3F (reg sreg))
-      (t (with-isa (avr)
-           (mem 8 (+ +avr-data-base+
-                     (feature-case (:tiny a) (t (+ #x20 a))))))))))
-
-(defsemantics avr avr-io-write ((io-addr (unsigned-byte 8)) (val (unsigned-byte 8)))
-  "Write 8-bit I/O register IO-ADDR (0..63)."
-  (let ((a (logand io-addr #x3F)) (v (wrap 8 val)))
-    (case a
-      (#x38 (set-reg rampd v))
-      (#x39 (set-reg rampx v))
-      (#x3A (set-reg rampy v))
-      (#x3B (set-reg rampz v))
-      (#x3C (set-reg eind v))
-      (#x3D (set-reg sp (logior (logand (reg sp) #xFF00) v)))
-      (#x3E (set-reg sp (logior (ash v 8) (logand (reg sp) #x00FF))))
-      (#x3F (set-reg sreg v))
-      (t (with-isa (avr)
-           (set-mem 8 (+ +avr-data-base+
-                         (feature-case (:tiny a) (t (+ #x20 a)))) v)))))
-  nil)
-
-(defsemantics avr avr-data-read ((addr (unsigned-byte 32)))
-  "Read 8-bit value from AVR data address space."
-  (with-isa (avr)
-    (let ((a (logand addr #xFFFFFF)))
-      (feature-case
-        (:tiny
-         (if (< a #x40)
-             (avr-io-read cpu (wrap 8 a))
-             (mem 8 (+ +avr-data-base+ a))))
-        (t
-         (cond ((< a #x20) (reg gpr a))
-               ((< a #x60) (avr-io-read cpu (wrap 8 (- a #x20))))
-               (t (mem 8 (+ +avr-data-base+ a)))))))))
-
-(defsemantics avr avr-data-write ((addr (unsigned-byte 32)) (val (unsigned-byte 8)))
-  "Write 8-bit value to AVR data address space."
-  (with-isa (avr)
-    (let ((a (logand addr #xFFFFFF)) (v (wrap 8 val)))
-      (feature-case
-        (:tiny
-         (if (< a #x40)
-             (avr-io-write cpu (wrap 8 a) v)
-             (set-mem 8 (+ +avr-data-base+ a) v)))
-        (t
-         (cond ((< a #x20) (set-reg gpr a v))
-               ((< a #x60) (avr-io-write cpu (wrap 8 (- a #x20)) v))
-               (t (set-mem 8 (+ +avr-data-base+ a) v)))))))
-  nil)
-
-;;; ---- pointer pair, stack, 2-word fetch and skip helpers -------------------
-
-(defun avr-pair-read (cpu lo-reg)
-  "Read 16-bit little-endian register pair r[LO-REG+1]:r[LO-REG]."
-  (declare (type avr cpu) (type (unsigned-byte 8) lo-reg))
-  (logior (aref (avr-r cpu) lo-reg)
-          (ash (aref (avr-r cpu) (+ lo-reg 1)) 8)))
-
-(defun avr-pair-write (cpu lo-reg val)
-  "Write 16-bit little-endian register pair r[LO-REG+1]:r[LO-REG]."
-  (declare (type avr cpu) (type (unsigned-byte 8) lo-reg) (type (unsigned-byte 16) val))
-  (setf (aref (avr-r cpu) lo-reg) (bit-field val 0 8))
-  (setf (aref (avr-r cpu) (+ lo-reg 1)) (bit-field val 8 8))
-  nil)
-
-(defun avr-push8 (cpu val)
-  "Push one byte onto the stack (post-decrement SP, [AVRISAM] PUSH)."
-  (declare (type avr cpu) (type (unsigned-byte 8) val))
-  (let ((sp (avr-sp cpu)))
-    (avr-data-write cpu sp val)
-    (setf (avr-sp cpu) (wrap 16 (- sp 1))))
-  nil)
-
-(defun avr-pop8 (cpu)
-  "Pop one byte from the stack (pre-increment SP, [AVRISAM] POP)."
-  (declare (type avr cpu))
-  (let ((sp (wrap 16 (+ (avr-sp cpu) 1))))
-    (setf (avr-sp cpu) sp)
-    (avr-data-read cpu sp)))
-
-(defun avr-push-pc (cpu ret-pc)
-  "Push return word address onto stack (low byte first, [AVRISAM] CALL/RCALL)."
-  (declare (type avr cpu) (type (unsigned-byte 32) ret-pc))
-  (avr-push8 cpu (bit-field ret-pc 0 8))
-  (avr-push8 cpu (bit-field ret-pc 8 8))
-  (with-isa (avr)
-    (feature-case
-      (:eind (avr-push8 cpu (bit-field ret-pc 16 6)))
-      (t nil)))
-  nil)
-
-(defsemantics avr avr-pop-pc ()
-  "Pop return word address from stack (high byte first, [AVRISAM] RET/RETI)."
-  (with-isa (avr)
-    (feature-case
-      (:eind
-       (let* ((b2 (avr-pop8 cpu))
-              (b1 (avr-pop8 cpu))
-              (b0 (avr-pop8 cpu)))
-         (logior (ash (logand b2 #x3F) 16) (ash b1 8) b0)))
-      (t
-       (let* ((b1 (avr-pop8 cpu))
-              (b0 (avr-pop8 cpu)))
-         (logior (ash b1 8) b0))))))
-
-(defun avr-next-word (cpu)
-  "Fetch the extension word of a 32-bit instruction at npc and advance npc by 1 word."
-  (declare (type avr cpu))
-  (let* ((at (avr-npc cpu))
-         (w (avr-flash-read16 at)))
-    (setf (avr-npc cpu) (wrap 22 (+ at 1)))
-    w))
-
-(defun avr-two-word-p (word)
-  "True if 16-bit opcode WORD is the first word of a 2-word instruction (JMP, CALL, LDS, STS)."
-  (declare (type (unsigned-byte 16) word))
-  (with-isa (avr)
-    (feature-case
-      (:tiny nil)
-      (t (or (= (logand word #xFE0C) #x940C)
-             (= (logand word #xFC0F) #x9000))))))
-
-(defun avr-skip-next (cpu)
-  "Skip the instruction at npc (1 word, or 2 words for JMP/CALL/LDS/STS)."
-  (declare (type avr cpu))
-  (let* ((at (avr-npc cpu))
-         (w (avr-flash-read16 at))
-         (len (if (avr-two-word-p w) 2 1)))
-    (setf (avr-npc cpu) (wrap 22 (+ at len))))
-  nil)
 
 ;;; ---- field assembly helpers (matching gen/opcodes.lisp field names) -------
 

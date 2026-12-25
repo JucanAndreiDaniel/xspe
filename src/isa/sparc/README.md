@@ -39,6 +39,8 @@ cmake --build build --target sparc-regen
 | `package.lisp` | `:isa.sparc` package and exports |
 | `model/sparcv8.lisp`, `model/sparcv9.lisp` | 32-bit v8 and 64-bit v9 models |
 | `state.lisp` | Architected state, register windows, CCR/FCC/ASI/FPU helpers |
+| `mmu.lisp` | SPARC v8 SRMMU (3-level walk + TLB), SPARC v9 sun4u I-TLB/D-TLB, ASI spaces |
+| `sys.lisp` | Privileged checks, ASR/PR/PSR tables, v8 TBR & v9 TBA trap delivery, interrupts |
 | `defsparc.lisp` | `defsparcenc` registry and `defsparc` macro |
 | `gen/opcodes.lisp` | Generated SPARC v7/v8/v9 encodings |
 | `alu.lisp` | `SETHI`, ALU, `*cc`, multiply/divide, tagged ops, shifts, `MOVcc`/`MOVr`, `POPC`, windows, ASR/PR |

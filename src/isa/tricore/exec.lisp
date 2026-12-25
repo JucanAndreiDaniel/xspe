@@ -10,6 +10,7 @@
          (exe16 (tc-sym m 'execute16)) (exe32 (tc-sym m 'execute32))
          (ill16 (tc-sym m 'illegal16)) (ill32 (tc-sym m 'illegal32))
          (step (tc-sym m 'step)) (run (tc-sym m 'run)) (start (tc-sym m 'start))
+         (sys-start (tc-sym m 'sys-start))
          (cpuid (tc-model-prop m :cpu-id))
          (missing
            (loop for (bits isa) in (list (list 16 i16) (list 32 i32))
@@ -36,19 +37,31 @@
          (declare (type tricore cpu))
          (with-isa (,i32)
            (when (and (= (tricore-stop cpu) 0) (= (tricore-exc cpu) 0))
-             (let* ((pc (tricore-pc cpu))
-                    (hw0 (mem 16 pc)))
-               (if (= (logand hw0 1) 0)
-                   (progn
-                     (step-begin 2)
-                     (,exe16 cpu hw0))
-                   (let ((hw1 (mem 16 (wrap 32 (+ pc 2)))))
-                     (step-begin 4)
-                     (,exe32 cpu (logior hw0 (ash hw1 16))))))
-             (let ((code (tricore-exc cpu)))
-               (cond ((= code 0) (step-end))
-                     ((= code +exc-refused+) (setf (tricore-stop cpu) 3))
-                     (t nil)))))
+             ;; System mode: service highest-priority deliverable interrupt before fetch
+             (let ((irq-prio (if (/= (tricore-sys-mode cpu) 0) (tc-irq-pending-p cpu) 0)))
+               (declare (type (unsigned-byte 8) irq-prio))
+               (if (/= irq-prio 0)
+                   (tc-take-interrupt cpu irq-prio)
+                   (let ((pc (tricore-pc cpu)))
+                     (declare (type (unsigned-byte 32) pc))
+                     (if (= (tc-mpu-check cpu pc 2 2) 1)
+                         (let ((hw0 (mem 16 pc)))
+                           (if (= (logand hw0 1) 0)
+                               (progn
+                                 (step-begin 2)
+                                 (,exe16 cpu hw0))
+                               (when (= (tc-mpu-check cpu (wrap 32 (+ pc 2)) 2 2) 1)
+                                 (let ((hw1 (mem 16 (wrap 32 (+ pc 2)))))
+                                   (step-begin 4)
+                                   (,exe32 cpu (logior hw0 (ash hw1 16)))))))
+                         nil)
+                     (let ((code (tricore-exc cpu)))
+                       (cond ((= code 0) (step-end))
+                             ((= code +exc-refused+) (setf (tricore-stop cpu) 3))
+                             ((and (/= (tricore-sys-mode cpu) 0)
+                                   (>= code +exc-mmu+) (<= code +exc-nmi+))
+                              (tc-take-trap cpu code (tricore-tin cpu)))
+                             (t nil))))))))
          0)
        (defun ,run (cpu n)
          "Run up to N steps until a trap is pending or CPU stops -> steps executed."
@@ -62,8 +75,21 @@
          "Reset pending trap/stop state, set model CPU_ID and start CPU at PC."
          (declare (type tricore cpu) (type (unsigned-byte 32) pc))
          (setf (tricore-exc cpu) 0 (tricore-tin cpu) 0 (tricore-stop cpu) 0 (tricore-refused cpu) 0
+               (tricore-sys-mode cpu) 0
                (tricore-pc cpu) pc (tricore-npc cpu) pc)
-         (tc-csfr-write cpu #xFE18 ,cpuid)
+         (tc-set-cpu-id cpu ,cpuid)
+         0)
+       (defun ,sys-start (cpu pc btv biv isp fcx lcx)
+         "Reset CPU into full TriCore system mode with BTV/BIV/ISP and CSA pool FCX/LCX."
+         (declare (type tricore cpu)
+                  (type (unsigned-byte 32) pc btv biv isp fcx lcx))
+         (tc-reset cpu pc ,cpuid)
+         (setf (tricore-btv cpu) btv
+               (tricore-biv cpu) biv
+               (tricore-isp cpu) isp
+               (tricore-fcx cpu) (logand fcx +pcxi-pcx-mask+)
+               (tricore-lcx cpu) (logand lcx +pcxi-pcx-mask+)
+               (tricore-sys-mode cpu) 1)
          0))))
 
 (defmacro define-tc-cpus ()

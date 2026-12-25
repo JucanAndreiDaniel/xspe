@@ -17,6 +17,8 @@ function(xspe_microblaze_files var model)
         ${d}/package.lisp
         ${d}/model/${model}.lisp
         ${d}/state.lisp
+        ${d}/mmu.lisp
+        ${d}/exc.lisp
         ${d}/defmb.lisp
         ${d}/gen/opcodes.lisp
         ${d}/alu.lisp

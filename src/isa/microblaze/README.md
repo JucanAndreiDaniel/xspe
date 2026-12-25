@@ -55,7 +55,9 @@ ctest --test-dir build -R microblaze_regen
 |---|---|
 | `package.lisp` | `:isa.microblaze` package exports |
 | `model/mbeb.lisp`, `model/mbel.lisp` | Big-endian and little-endian CPU models |
-| `state.lisp` | `defisa`, `microblaze` state struct, MSR/SPR/FSR helpers, IMM latch, endian-aware loads/stores |
+| `state.lisp` | `defisa`, `microblaze` state struct, MSR/SPR/MMU/stack/vector state, IMM latch, endian-aware loads/stores |
+| `mmu.lisp` | 64-entry UTLB MMU, ZPR zone protection, stack protection (`SLR`/`SHR`), virtual memory accessors, `MFS`/`MTS` SPR table |
+| `exc.lisp` | Hardware exception/interrupt/break vector dispatch (`C_BASE_VECTORS + #x00/#x08/#x10/#x18/#x20`), ESR/EAR/BTR updates, PVR init and `mb-reset` |
 | `defmb.lisp` | `defmbenc` registry and `defmb` macro |
 | `gen/opcodes.lisp` | Generated 146 canonical 32-bit encodings (`tools/isagen/microblaze.lisp`) |
 | `alu.lisp` | 52 integer ALU, compare, logic, pattern, barrel-shift, bitfield, swap, multiply and divide instructions |

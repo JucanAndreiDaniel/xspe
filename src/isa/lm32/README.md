@@ -9,8 +9,10 @@ Select the model with `-DXSPE_LM32_MODEL=<model>` (default `lm32`):
 
 - **`lm32`** (`model/lm32.lisp`): full hardware configuration (`:base :mul :div :barrel :signext :user`) —
   all 62 hardware instructions, 32 GPRs (`r0=0`, `r26=gp`, `r27=fp`, `r28=sp`, `r29=ra`, `r30=ea`, `r31=ba`),
-  CSRs (`IE`, `IM`, `IP`, `CC`, `CFG`, `EBA`, `DEBA`, ...), zero branch delay slots, `ERET`/`BRET` interrupt
-  enable restoration, and `DIVU`/`MODU` divide-by-zero traps.
+  complete CSRs (`IE`, `IM`, `IP`, `ICC`, `DCC`, `CC`, `CFG`, `EBA`, `DC`, `DEBA`, `CFG2`, `JTX`, `JRX`,
+  `BP0..3`, `WP0..3`), hardware breakpoints/watchpoints, single-step, zero branch delay slots, `ERET`/`BRET`
+  interrupt enable restoration, `DIVU`/`MODU` divide-by-zero traps, and `EBA`/`DEBA` exception/debug vector
+  dispatch (`sys.lisp`, `exc.lisp`, `lm32-step-sys`/`lm32-run-sys`).
 - **`lm32min`** (`model/lm32min.lisp`): minimal FPGA soft-core (`:base`, 49 instructions, `CFG` reflects
   absent optional units).
 

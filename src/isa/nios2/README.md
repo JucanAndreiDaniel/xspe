@@ -18,7 +18,9 @@ Regenerate with `-DXSPE_REGEN=ON` and `ninja nios2-regen`; verify with `ctest -R
 ## Files
 
 - `model.lisp`, `model/{r1,r2}.lisp` — CPU model family definitions
-- `state.lisp` — `nios2` state struct (`r[0..31]`, `ctl[0..31]`, `pc`/`npc`, LL/SC reservation) and CDX lookup tables
+- `state.lisp` — `nios2` state struct (`r[0..31]`, `ctl[0..31]`, TLB/MPU arrays, vectors, `pc`/`npc`, LL/SC reservation) and CDX lookup tables
+- `mmu.lisp` — declarative control register dispatch (`ctl0..ctl15`), 256-entry software-managed TLB MMU, 32-region I/D MPU and virtual memory wrappers
+- `exc.lisp` — exception, break, fast TLB miss and hardware interrupt delivery (`n2-take-exception`, `n2-check-interrupt`, `n2-reset`)
 - `defnios2.lisp` — `defnios2enc` registry and `defnios2` per-model semantic definer
 - `alu.lisp`, `mem.lisp`, `branch.lisp` — declarative instruction semantics (R1, R2 and CDX)
 - `exec.lisp` — per-model decoders, executors, `step`, `run` and `start`

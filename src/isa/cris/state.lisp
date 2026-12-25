@@ -1,4 +1,4 @@
-;;;; state.lisp - Axis CRIS v10 / v32 architected state, flags, special registers and helpers.
+;;;; state.lisp - Axis CRIS v10 / v32 architected state, flags, special/support/MMU registers and helpers.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Axis CRIS architecture [CRISV32PRM] [BINUTILS]:
@@ -6,11 +6,13 @@
 ;;;; - 16 special registers p0..p15 (p0=bz, p1=vr, p4=wz, p7=mof, p8=dz, p11=srp;
 ;;;;   v10: p5=ccr, p9=ibr, p10=irp, p12=bar, p13=dccr, p14=brp, p15=usp;
 ;;;;   v32: p2=pid, p3=srs, p5=exs, p6=eda, p9=ebp, p10=erp, p12=nrp, p13=ccs, p14=usp, p15=spc).
-;;;; - 16 32-bit support registers s0..s15 (v32).
+;;;; - 4 banks x 16 32-bit support registers s0..s15 selected by SRS[1:0] (v32):
+;;;;   bank 0 general, bank 1 I-MMU, bank 2 D-MMU, bank 3 extra.
+;;;; - Dual 64-entry (16 sets x 4 ways, 8 KiB pages) I-TLB and D-TLB.
 ;;;; - Condition-code / status flags in CCS (v32) / CCR (v10):
 ;;;;     [0] C  [1] V  [2] Z  [3] N  [4] X  [5] I  [6] U  [7] P(SB/WF)
 ;;;;     [8] R  [9] S  [30] M  [31] Q  (v32 3-level 10-bit stack in bits [29:0]).
-;;;; - Little-endian flat 32-bit memory; 16-bit base opcodes with inline 16/32-bit
+;;;; - Little-endian 32-bit memory; 16-bit base opcodes with inline 16/32-bit
 ;;;;   immediates, 1-instruction delay slots, and v10 BDAP/BIAP/DIP prefixes.
 
 (in-package :isa.cris)
@@ -23,33 +25,94 @@
    :type (simple-array (unsigned-byte 32) (16)))
   (sr (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (16)))
-  (supr (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (16)))
+  (supr (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (64)))
+  (itlb-hi (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (64)))
+  (itlb-lo (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (64)))
+  (dtlb-hi (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (64)))
+  (dtlb-lo (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (64)))
   (ccs 0 :type (unsigned-byte 32))      ; CCS (v32) / CCR (v10) flags
   (ksp 0 :type (unsigned-byte 32))      ; saved kernel SP during user mode (v32)
   (pc 0 :type (unsigned-byte 32))       ; current instruction byte address
   (npc 0 :type (unsigned-byte 32))      ; next instruction byte address (after inline immediates)
   (delay-active 0 :type (unsigned-byte 8)) ; 1 when next instruction is a delay slot
   (delay-pc 0 :type (unsigned-byte 32)) ; target PC after delay slot completes
+  (in-delay 0 :type (unsigned-byte 8))  ; 1 while current instruction is a delay slot
   (prefix-active 0 :type (unsigned-byte 8)) ; 1 when v10 BDAP/BIAP/DIP prefix is active
   (prefix-ea 0 :type (unsigned-byte 32)) ; v10 effective address computed by prefix
+  (irq-pending 0 :type (unsigned-byte 8)) ; external interrupt pending
+  (irq-vec 32 :type (unsigned-byte 8))  ; external interrupt vector (32..255)
+  (nmi-pending 0 :type (unsigned-byte 8)) ; NMI pending
+  (halted 0 :type (unsigned-byte 8))    ; 1 when halted waiting for interrupt
   (exc 0 :type (unsigned-byte 8))       ; pending exception/trap
   (break-vec 0 :type (unsigned-byte 8)) ; last BREAK #uimm4 vector
   (flush-count 0 :type (unsigned-byte 32))) ; cache flush counter (fidxd/fidxi/ftagd/ftagi/rbf/sbfs)
 
-;;; pending exceptions (cris-exc)
-(defconstant +exc-none+ 0)
-(defconstant +exc-illegal+ 1)
-(defconstant +exc-break+ 2)
-(defconstant +exc-halt+ 3)
+;;; ---- Special register indices (P0..P15, [CRISV32PRM] Table 3.2) -----------
+
+(defconstant +p-bz+      0)
+(defconstant +p-vr+      1)
+(defconstant +p-pid+     2)
+(defconstant +p-srs+     3)
+(defconstant +p-wz+      4)
+(defconstant +p-exs+     5)   ; v32 EXS / EXCP; v10 CCR
+(defconstant +p-ccr+     5)
+(defconstant +p-eda+     6)
+(defconstant +p-mof+     7)
+(defconstant +p-dz+      8)
+(defconstant +p-ebp+     9)   ; v32 EBP; v10 IBR
+(defconstant +p-ibr+     9)
+(defconstant +p-erp+     10)  ; v32 ERP; v10 IRP
+(defconstant +p-irp+     10)
+(defconstant +p-srp+     11)
+(defconstant +p-nrp+     12)  ; v32 NRP; v10 BAR
+(defconstant +p-bar+     12)
+(defconstant +p-ccs+     13)  ; v32 CCS; v10 DCCR
+(defconstant +p-dccr+    13)
+(defconstant +p-usp+     14)  ; v32 USP; v10 BRP
+(defconstant +p-brp+     14)
+(defconstant +p-spc+     15)  ; v32 SPC; v10 USP
+(defconstant +p-v10-usp+ 15)
+
+;;; ---- MMU support register banks & indices (SRS=1 I-MMU, SRS=2 D-MMU) ------
+
+(defconstant +srs-general+    0)
+(defconstant +srs-immu+       1)
+(defconstant +srs-dmmu+       2)
+(defconstant +s-mmu-config+   0)  ; R_MMU_CONFIG / RW_MM_CFG
+(defconstant +s-mmu-kbase-lo+ 1)  ; R_MMU_KBASE_LO
+(defconstant +s-mmu-kbase-hi+ 2)  ; R_MMU_KBASE_HI
+(defconstant +s-mmu-cause+    3)  ; R_MMU_CAUSE
+(defconstant +s-tlb-select+   4)  ; R_TLB_SELECT
+(defconstant +s-tlb-hi+       5)  ; R_TLB_HI
+(defconstant +s-tlb-lo+       6)  ; R_TLB_LO
+
+;;; ---- Pending exceptions (cris-exc) ----------------------------------------
+
+(defconstant +exc-none+       0)
+(defconstant +exc-illegal+    1)
+(defconstant +exc-break+      2)
+(defconstant +exc-halt+       3)
+(defconstant +exc-privileged+ 4)
+(defconstant +exc-tlb-imiss+  5)
+(defconstant +exc-tlb-iprot+  6)
+(defconstant +exc-tlb-dmiss+  7)
+(defconstant +exc-tlb-dprot+  8)
 
 (defexceptions cris :place (cris-exc cpu)
-  :kinds ((:illegal +exc-illegal+) (:break +exc-break+) (:halt +exc-halt+)))
+  :kinds ((:illegal +exc-illegal+) (:break +exc-break+) (:halt +exc-halt+)
+          (:privileged +exc-privileged+)
+          (:tlb-imiss +exc-tlb-imiss+) (:tlb-iprot +exc-tlb-iprot+)
+          (:tlb-dmiss +exc-tlb-dmiss+) (:tlb-dprot +exc-tlb-dprot+)))
 
 (defregs cris
   (gpr :count 16 :width 32 :role :gpr :slot cris-r)
   (preg :count 16 :width 32 :slot cris-sr)
-  (sreg :count 16 :width 32 :slot cris-supr)
+  (sreg :count 64 :width 32 :slot cris-supr)
   (ccs :width 32 :role :flags :codes (c v z n) :slot cris-ccs
        :fields ((c 0) (v 1) (z 2) (n 3) (x 4) (i 5) (u 6) (p 7) (r 8) (s 9) (m 30) (q 31)))
   (ksp :width 32 :slot cris-ksp))
@@ -59,7 +122,7 @@
 
 (defmem cris :order :le :addr-width 32)
 
-;;; ---- flag bit helpers -----------------------------------------------------
+;;; ---- flag bit helpers & privilege check macro -----------------------------
 
 (defconstant +cc-c+ #x0001)
 (defconstant +cc-v+ #x0002)
@@ -83,6 +146,12 @@
                      (logior (reg ccs) mask)
                      (logand (reg ccs) (wrap 32 (lognot mask))))))
   nil)
+
+(defmacro cris-priv-check (&body body)
+  "Execute BODY only in kernel mode (CCS.U = 0); raise :privileged in user mode."
+  `(if (/= (cris-flag cpu 6) 0)
+       (raise :privileged)
+       (progn ,@body)))
 
 (defsemantics cris cris-reset-xp ()
   "Clear X flag (and v10 prefix state) at the end of a non-prefix instruction."
@@ -157,6 +226,13 @@
       (5 (feature-case (:crisv10 2) (t 4)))
       (t 4))))
 
+(defun cris-preg-privileged-p (p)
+  "Return 1 if special register P requires kernel mode to write, else 0."
+  (declare (type (unsigned-byte 8) p))
+  (case (logand p #xF)
+    ((0 1 4 7 8 11) 0)  ; bz, vr, wz, mof, dz, srp are user-accessible
+    (t 1)))
+
 (defsemantics cris cris-preg-read ((p (unsigned-byte 8)))
   "Read special register P[0..15] respecting zero regs, VR, CCS/CCR and USP."
   (let ((idx (logand p #xF)))
@@ -175,20 +251,26 @@
         (t (reg preg idx))))))
 
 (defsemantics cris cris-preg-write ((p (unsigned-byte 8)) (val (unsigned-byte 32)))
-  "Write VAL to special register P[0..15] (read-only bz/wz/dz/vr ignored)."
+  "Write VAL to special register P[0..15] (read-only bz/wz/dz/vr ignored; swaps USP/KSP on U flip)."
   (let ((idx (logand p #xF)))
     (with-isa (cris)
       (case idx
         ((0 1 4 8) nil)
+        (2 (set-reg preg 2 (logand val #xFF)))     ; PID[7:0]
+        (3 (set-reg preg 3 (logand val #x03)))     ; SRS[1:0]
         (5 (feature-case (:crisv10 (set-reg ccs (logand val #xFFFF)))
                          (t (set-reg preg 5 val))))
         (13 (feature-case
               (:crisv32
                (let ((old-u (cris-flag cpu 6))
                      (new-u (logand (ash val -6) 1)))
-                 (when (and (= old-u 0) (/= new-u 0))
-                   (set-reg ksp (reg gpr 14))
-                   (set-reg gpr 14 (reg preg 14)))
+                 (cond
+                   ((and (= old-u 0) (/= new-u 0))
+                    (set-reg ksp (reg gpr 14))
+                    (set-reg gpr 14 (reg preg 14)))
+                   ((and (/= old-u 0) (= new-u 0))
+                    (set-reg preg 14 (reg gpr 14))
+                    (set-reg gpr 14 (reg ksp))))
                  (set-reg ccs val)
                  (set-reg preg 13 val)))
               (t (set-reg preg 13 val))))
@@ -201,22 +283,10 @@
         (t (set-reg preg idx val)))))
   nil)
 
-;;; ---- instruction stream immediates and memory operand resolution ----------
-
-(defsemantics cris cris-next16 ()
-  "Consume next 16-bit little-endian word from instruction stream at NPC."
-  (let ((addr (cris-npc cpu)))
-    (setf (cris-npc cpu) (wrap 32 (+ addr 2)))
-    (with-isa (cris) (mem 16 addr))))
-
-(defsemantics cris cris-next32 ()
-  "Consume next 32-bit little-endian dword from instruction stream at NPC."
-  (let ((addr (cris-npc cpu)))
-    (setf (cris-npc cpu) (wrap 32 (+ addr 4)))
-    (with-isa (cris) (mem 32 addr))))
+;;; ---- physical memory helpers & arithmetic/move flags ----------------------
 
 (defun-in-place cris-mem-read (nbytes addr)
-  "NBYTES (1, 2 or 4) of guest memory at ADDR."
+  "NBYTES (1, 2 or 4) of physical guest memory at ADDR."
   (declare (type (unsigned-byte 8) nbytes) (type (unsigned-byte 32) addr))
   (with-isa (cris)
     (case nbytes
@@ -225,7 +295,7 @@
       (t (mem 32 addr)))))
 
 (defun-in-place cris-mem-write (nbytes addr val)
-  "Store the low NBYTES (1, 2 or 4) of VAL at ADDR."
+  "Store the low NBYTES (1, 2 or 4) of VAL to physical guest memory at ADDR."
   (declare (type (unsigned-byte 8) nbytes) (type (unsigned-byte 32) addr val))
   (with-isa (cris)
     (case nbytes
@@ -237,45 +307,6 @@
 (defun cris-size-bytes (m)
   (declare (type (unsigned-byte 8) m))
   (case m (0 1) (1 2) (t 4)))
-
-(defsemantics cris cris-read-src-op ((r1 (unsigned-byte 8)) (inc (unsigned-byte 8)) (nbytes (unsigned-byte 8)))
-  "Read NBYTES (1/2/4) from source operand [r1], [r1+], [PC+] immediate, or v10 prefix EA."
-  (cond
-    ;; v10 prefixed memory operand (BDAP/BIAP/DIP)
-    ((/= (cris-prefix-active cpu) 0)
-     (let ((ea (cris-prefix-ea cpu)))
-       (when (/= inc 0) (cris-gpr-write cpu r1 ea))
-       (cris-mem-read nbytes ea)))
-    ;; inline immediate [PC+] (inc=1, r1=15): byte/word take 2 bytes, dword takes 4 bytes
-    ((and (/= inc 0) (= r1 15))
-     (case nbytes
-       (1 (logand (cris-next16 cpu) #xFF))
-       (2 (cris-next16 cpu))
-       (t (cris-next32 cpu))))
-    ;; register indirect [r1] or post-increment [r1+]
-    (t
-     (let* ((ea (cris-gpr-read cpu r1))
-            (val (cris-mem-read nbytes ea)))
-       (when (/= inc 0)
-         (cris-gpr-write cpu r1 (wrap 32 (+ ea nbytes))))
-       val))))
-
-(defsemantics cris cris-write-dst-op ((r1 (unsigned-byte 8)) (inc (unsigned-byte 8)) (nbytes (unsigned-byte 8))
-                                      (val (unsigned-byte 32)))
-  "Write NBYTES (1/2/4) of VAL to destination operand [r1], [r1+], or v10 prefix EA."
-  (cond
-    ((/= (cris-prefix-active cpu) 0)
-     (let ((ea (cris-prefix-ea cpu)))
-       (cris-mem-write nbytes ea val)
-       (when (/= inc 0) (cris-gpr-write cpu r1 ea))))
-    (t
-     (let ((ea (cris-gpr-read cpu r1)))
-       (cris-mem-write nbytes ea val)
-       (when (/= inc 0)
-         (cris-gpr-write cpu r1 (wrap 32 (+ ea nbytes)))))))
-  nil)
-
-;;; ---- arithmetic & move flag helpers ---------------------------------------
 
 (defsemantics cris cris-set-nzvc ((n (unsigned-byte 8)) (z (unsigned-byte 8)) (v (unsigned-byte 8))
                                   (c (unsigned-byte 8)))

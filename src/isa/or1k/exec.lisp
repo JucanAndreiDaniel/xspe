@@ -35,4 +35,24 @@
         (setf (or1k-ppc cpu) (or1k-pc cpu))
         (step-end)))))
 
+(defun or1k-step-sys (cpu)
+  "Execute one OpenRISC 1000 instruction in system mode (Tick Timer, PIC, IMMU fetch, exception vectors)."
+  (declare (type or1k cpu))
+  (or1k-tick-timer cpu 1)
+  (when (/= (or1k-check-interrupts cpu) 0)
+    (return-from or1k-step-sys nil))
+  (with-isa (or1k)
+    (let ((insn (or1k-sys-fetch cpu (insn-pc))))
+      (step-begin)
+      (when (= (or1k-exc cpu) 0)
+        (or1k-execute cpu insn))
+      (if (= (or1k-exc cpu) 0)
+          (progn
+            (setf (or1k-ppc cpu) (or1k-pc cpu))
+            (step-end))
+          (or1k-deliver-exception cpu))))
+  nil)
+
 (define-isa-run-loop or1k-run :state or1k :step or1k-step :stop-pc (or1k-pc cpu) :until (/= (or1k-exc cpu) 0))
+
+(define-isa-run-loop or1k-run-sys :state or1k :step or1k-step-sys :stop-pc (or1k-pc cpu) :until nil)

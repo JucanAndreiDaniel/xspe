@@ -43,8 +43,9 @@
 (defavr ret (:asm "ret") (:doc "Return from Subroutine")
   (branch-to (avr-pop-pc cpu)))
 
-(defavr reti (:asm "reti") (:doc "Return from Interrupt")
+(defavr reti (:asm "reti") (:doc "Return from Interrupt (sets SREG.I with 1-instruction delay)")
   (set-reg-field sreg i 1)
+  (setf (avr-sei-delay cpu) 1)
   (branch-to (avr-pop-pc cpu)))
 
 ;;; ---- conditional branches on SREG bits ------------------------------------
@@ -88,7 +89,7 @@
   (setf (avr-wdr-count cpu) (wrap 32 (+ (avr-wdr-count cpu) 1))))
 
 (defavr sleep (:asm "sleep") (:doc "Sleep")
-  (raise :sleep))
+  (avr-do-sleep cpu))
 
 (defavr break (:asm "break") (:doc "Break")
   (raise :break))

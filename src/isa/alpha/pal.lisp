@@ -43,22 +43,7 @@
 
 (in-package :isa.alpha)
 
-;; the machine's IPR hooks: default to the flat bounded alpha-ipr array;
-;; an LLE machine may redefine them for hardware side effects (TLB, IRQ, etc.)
-(declaim (notinline alpha-ipr-read alpha-ipr-write))
-(defun alpha-ipr-read (cpu idx)
-  "read internal processor register IDX on CPU"
-  (declare (type alpha cpu) (type (unsigned-byte 32) idx))
-  (if (< idx +alpha-ipr-count+)
-      (aref (alpha-ipr cpu) idx)
-      0))
-
-(defun alpha-ipr-write (cpu idx v)
-  "write V to internal processor register IDX on CPU"
-  (declare (type alpha cpu) (type (unsigned-byte 32) idx) (type (unsigned-byte 64) v))
-  (when (< idx +alpha-ipr-count+)
-    (setf (aref (alpha-ipr cpu) idx) v))
-  0)
+;; (alpha-ipr-read, alpha-ipr-write, alpha-ipr-read-gen, alpha-ipr-write-gen live in sys.lisp)
 
 (defmacro pal-mode-guard (&body body)
   "run BODY only when PC<0> = 1 (PAL mode); otherwise raise :illegal (OPCDEC)"
@@ -66,39 +51,54 @@
        (raise :illegal)
        (progn ,@body)))
 
-(defmacro hw-ld-body (ra va quad locked)
-  "load 32-bit sign-extended or 64-bit value from VA into RA, setting lock when LOCKED"
+(defmacro hw-ld-body (ra va quad locked phys alt)
+  "load 32-bit sign-extended or 64-bit value from VA into RA (physical when PHYS, else MMU-translated), setting lock when LOCKED"
   `(let ((a ,va))
-     (if ,quad
-         (let ((v (ld 64 a)))
-           (when ,locked
-             (set-reg lock 1)
-             (set-reg lock-addr (logandc2 a (- (model-value :lock-range) 1))))
-           (set-reg r ,ra v))
-         (let ((v (ld 32 a)))
-           (when ,locked
-             (set-reg lock 1)
-             (set-reg lock-addr (logandc2 a (- (model-value :lock-range) 1))))
-           (set-reg-ext r ,ra 32 v :sign)))))
+     (if ,quad (aligned-check 64 a :load) (aligned-check 32 a :load))
+     (let ((pa (if (or ,phys (= (alpha-mmu-en cpu) 0))
+                   a
+                   (let ((cm (if ,alt (alpha-dtb-alt-cm cpu) (bit-field (alpha-ps cpu) 3 2))))
+                     (alpha-mmu-translate cpu a 0 cm 1)))))
+       (when (/= (alpha-exc cpu) 0) (return-from alpha-sem 0))
+       (if ,quad
+           (let ((v (mem 64 pa)))
+             (when ,locked
+               (set-reg lock 1)
+               (set-reg lock-addr (logandc2 pa (- (model-value :lock-range) 1))))
+             (set-reg r ,ra v))
+           (let ((v (mem 32 pa)))
+             (when ,locked
+               (set-reg lock 1)
+               (set-reg lock-addr (logandc2 pa (- (model-value :lock-range) 1))))
+             (set-reg-ext r ,ra 32 v :sign))))))
 
-(defmacro hw-st-body (ra va quad cond)
-  "store 32-bit or 64-bit RA to VA, or conditional store when COND"
+(defmacro hw-st-body (ra va quad cond phys alt)
+  "store 32-bit or 64-bit RA to VA (physical when PHYS, else MMU-translated), or conditional store when COND"
   `(let ((a ,va))
-     (if ,cond
-         (progn
-           (if ,quad (aligned-check 64 a :store) (aligned-check 32 a :store))
-           (if (and (= (reg lock) 1)
-                    (= (logandc2 a (- (model-value :lock-range) 1)) (reg lock-addr)))
-               (progn
-                 (if ,quad
-                     (set-mem 64 a (reg r ,ra))
-                     (set-mem 32 a (wrap 32 (reg r ,ra))))
-                 (set-reg r ,ra 1))
-               (set-reg r ,ra 0))
-           (set-reg lock 0))
-         (if ,quad
-             (st 64 a (reg r ,ra))
-             (st 32 a (reg r ,ra))))))
+     (if ,quad (aligned-check 64 a :store) (aligned-check 32 a :store))
+     (let ((pa (if (or ,phys (= (alpha-mmu-en cpu) 0))
+                   a
+                   (let ((cm (if ,alt (alpha-dtb-alt-cm cpu) (bit-field (alpha-ps cpu) 3 2))))
+                     (alpha-mmu-translate cpu a 1 cm 1)))))
+       (when (/= (alpha-exc cpu) 0) (return-from alpha-sem 0))
+       (if ,cond
+           (progn
+             (if (and (= (reg lock) 1)
+                      (= (logandc2 pa (- (model-value :lock-range) 1)) (reg lock-addr)))
+                 (progn
+                   (if ,quad
+                       (set-mem 64 pa (reg r ,ra))
+                       (set-mem 32 pa (wrap 32 (reg r ,ra))))
+                   (set-reg r ,ra 1))
+                 (set-reg r ,ra 0))
+             (set-reg lock 0))
+           (progn
+             (when (and (= (reg lock) 1)
+                        (= (logandc2 pa (- (model-value :lock-range) 1)) (reg lock-addr)))
+               (set-reg lock 0))
+             (if ,quad
+                 (set-mem 64 pa (reg r ,ra))
+                 (set-mem 32 pa (wrap 32 (reg r ,ra)))))))))
 
 (defalpha call_pal (:doc "Call Privileged Architecture Library") (:shadow-end t)
   (if (or (< palfn #x40) (and (>= palfn #x80) (< palfn #xC0)))
@@ -113,7 +113,7 @@
                  ((:ev4 :ev45) (ldb (byte 8 0) palfn))
                  ((:ev5 :ev56 :pca56) (ldb (byte 16 0) palfn))
                  (t (ldb (byte 8 8) palfn)))))
-      (set-reg r ra (alpha-ipr-read cpu idx)))))
+      (set-reg r ra (alpha-ipr-read-gen cpu (model-value :implver) idx)))))
 
 (defalpha pal1b (:doc "Hardware Load (HW_LD, PAL mode only)")
   (pal-mode-guard
@@ -122,13 +122,16 @@
           (quad (/= (logand palfn #x1000) 0)))
       (model-case
         ((:ev4 :ev45)
-         (hw-ld-body ra (wrap 64 (+ (reg r rb) (sext 12 (ldb (byte 12 0) palfn)))) quad nil))
+         (hw-ld-body ra (wrap 64 (+ (reg r rb) (sext 12 (ldb (byte 12 0) palfn)))) quad nil
+                     (/= (logand palfn #x8000) 0) (/= (logand palfn #x4000) 0)))
         ((:ev5 :ev56 :pca56)
          (hw-ld-body ra (wrap 64 (+ (reg r rb) (sext 10 (ldb (byte 10 0) palfn)))) quad
-                     (/= (logand palfn #x0400) 0)))
+                     (/= (logand palfn #x0400) 0)
+                     (/= (logand palfn #x8000) 0) (/= (logand palfn #x4000) 0)))
         (t
-         (hw-ld-body ra (wrap 64 (+ (reg r rb) (sext 12 (ldb (byte 12 0) palfn)))) quad
-                     (= (ldb (byte 3 13) palfn) 1)))))))
+         (let ((mode (ldb (byte 3 13) palfn)))
+           (hw-ld-body ra (wrap 64 (+ (reg r rb) (sext 12 (ldb (byte 12 0) palfn)))) quad
+                       (= mode 1) (< mode 2) (>= mode 6))))))))
 
 (defalpha pal1d (:doc "Move To Processor Register (HW_MTPR, PAL mode only)")
   (pal-mode-guard
@@ -137,14 +140,14 @@
                  ((:ev4 :ev45) (ldb (byte 8 0) palfn))
                  ((:ev5 :ev56 :pca56) (ldb (byte 16 0) palfn))
                  (t (ldb (byte 8 8) palfn)))))
-      (alpha-ipr-write cpu idx (reg r rb)))))
+      (alpha-ipr-write-gen cpu (model-value :implver) idx (reg r rb)))))
 
 (defalpha pal1e (:doc "Return from Exception or Interrupt / PALcode (HW_REI / HW_RET, PAL mode only)")
   (:shadow-end t)
   (pal-mode-guard
     (let ((target (model-case
-                    ((:ev4 :ev45) (alpha-ipr-read cpu +ev4-ipr-exc-addr+))
-                    ((:ev5 :ev56 :pca56) (alpha-ipr-read cpu +ev5-ipr-exc-addr+))
+                    ((:ev4 :ev45) (alpha-ipr-read-gen cpu 0 +ev4-ipr-exc-addr+))
+                    ((:ev5 :ev56 :pca56) (alpha-ipr-read-gen cpu 1 +ev5-ipr-exc-addr+))
                     (t (reg r (ldb (byte 5 16) palfn))))))
       (set-reg lock 0)
       (branch-to (logandc2 target 2)))))
@@ -156,13 +159,16 @@
           (quad (/= (logand palfn #x1000) 0)))
       (model-case
         ((:ev4 :ev45)
-         (hw-st-body ra (wrap 64 (+ (reg r rb) (sext 12 (ldb (byte 12 0) palfn)))) quad nil))
+         (hw-st-body ra (wrap 64 (+ (reg r rb) (sext 12 (ldb (byte 12 0) palfn)))) quad nil
+                     (/= (logand palfn #x8000) 0) (/= (logand palfn #x4000) 0)))
         ((:ev5 :ev56 :pca56)
          (hw-st-body ra (wrap 64 (+ (reg r rb) (sext 10 (ldb (byte 10 0) palfn)))) quad
-                     (/= (logand palfn #x0400) 0)))
+                     (/= (logand palfn #x0400) 0)
+                     (/= (logand palfn #x8000) 0) (/= (logand palfn #x4000) 0)))
         (t
-         (hw-st-body ra (wrap 64 (+ (reg r rb) (sext 12 (ldb (byte 12 0) palfn)))) quad
-                     (= (ldb (byte 3 13) palfn) 1)))))))
+         (let ((mode (ldb (byte 3 13) palfn)))
+           (hw-st-body ra (wrap 64 (+ (reg r rb) (sext 12 (ldb (byte 12 0) palfn)))) quad
+                       (= mode 1) (< mode 2) (>= mode 6))))))))
 
 ;; the machine's PAL hook (header): defined again by a machine's HLE layer
 (declaim (notinline alpha-pal-hook))

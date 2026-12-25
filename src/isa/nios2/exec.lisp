@@ -1,4 +1,4 @@
-;;;; exec.lisp - Altera/Intel Nios II guest role: per-model decoders, executors, step and run.
+;;;; exec.lisp - Altera/Intel Nios II guest role: per-model decoders, executors, user & system step/run.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :isa.nios2)
@@ -14,6 +14,7 @@
          (exe16 (and cdx (nios2-sym m 'execute16)))
          (ill16 (and cdx (nios2-sym m 'illegal16)))
          (step (nios2-sym m 'step)) (run (nios2-sym m 'run)) (start (nios2-sym m 'start))
+         (step-sys (nios2-sym m 'step-sys)) (run-sys (nios2-sym m 'run-sys))
          (pairs (if cdx (list (list 16 i16) (list 32 i32)) (list (list 32 i32))))
          (missing
            (loop for (bits isa) in pairs
@@ -44,22 +45,35 @@
              ,(if cdx
                   ;; Nios II R2: 16-bit CDX opcodes have (op & 7) in {1, 3, 5}.
                   `(let* ((pc (nios2-pc cpu))
-                          (hw0 (mem 16 pc)))
-                     (if (and (= (logand hw0 1) 1) (/= (logand hw0 7) 7))
-                         (progn
-                           (step-begin 2)
-                           (,exe16 cpu hw0))
-                         (let ((hw1 (mem 16 (wrap 32 (+ pc 2)))))
-                           (step-begin 4)
-                           (,exe32 cpu (logior hw0 (ash hw1 16))))))
+                          (hw0 (n2-vfetch16 cpu pc)))
+                     (when (= (nios2-exc cpu) 0)
+                       (if (and (= (logand hw0 1) 1) (/= (logand hw0 7) 7))
+                           (progn
+                             (step-begin 2)
+                             (,exe16 cpu hw0))
+                           (let ((hw1 (n2-vfetch16 cpu (wrap 32 (+ pc 2)))))
+                             (when (= (nios2-exc cpu) 0)
+                               (step-begin 4)
+                               (,exe32 cpu (logior hw0 (ash hw1 16))))))))
                   `(let* ((pc (nios2-pc cpu))
-                          (word (mem 32 pc)))
-                     (step-begin 4)
-                     (,exe32 cpu word)))
+                          (word (n2-vfetch32 cpu pc)))
+                     (when (= (nios2-exc cpu) 0)
+                       (step-begin 4)
+                       (,exe32 cpu word))))
              (let ((code (nios2-exc cpu)))
                (cond ((= code 0) (step-end))
                      ((= code +exc-refused+) (setf (nios2-stop cpu) 3))
                      (t nil)))))
+         0)
+       (defun ,step-sys (cpu)
+         "System-mode step: poll external IRQs and dispatch exceptions through hardware vectors."
+         (declare (type nios2 cpu))
+         (when (= (nios2-stop cpu) 0)
+           (when (= (n2-check-interrupt cpu) 0)
+             (,step cpu)
+             (let ((code (nios2-exc cpu)))
+               (when (and (/= code 0) (/= code +exc-refused+))
+                 (n2-take-exception cpu code)))))
          0)
        (defun ,run (cpu n)
          "Run up to N steps until an exception is pending or CPU stops -> steps executed."
@@ -68,6 +82,14 @@
            (declare (type (unsigned-byte 32) k))
            (loop while (and (< k n) (= (nios2-stop cpu) 0) (= (nios2-exc cpu) 0))
                  do (,step cpu) (setq k (+ k 1)))
+           k))
+       (defun ,run-sys (cpu n)
+         "Run up to N steps in system mode (interrupts and exceptions dispatched via vectors)."
+         (declare (type nios2 cpu) (type (unsigned-byte 32) n))
+         (let ((k 0))
+           (declare (type (unsigned-byte 32) k))
+           (loop while (and (< k n) (= (nios2-stop cpu) 0))
+                 do (,step-sys cpu) (setq k (+ k 1)))
            k))
        (defun ,start (cpu pc)
          "Reset exception/stop/reservation state, set model CPUID and start CPU at PC."
