@@ -1,0 +1,14 @@
+unmatched 1
+matched 1
+sqrtf-ru 3FB504F4 fcr31 00001006
+sqrtf-nan 7FBFFFFF fcr31 00010040
+sqrtf-trap exc 15
+fabsf-nan 7FBFFFFF fcr31 00010040
+settlbasid 0000000012344067
+restoreint 2000FF01
+fpccsr-cu1-off get 11/1 set 11/1
+setfpccsr-trap exc 15
+ll-div0 FFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFF
+unmaptlb-index 80000025
+ptov FFFFFFFF80123456 calls 1
+[exit 0]

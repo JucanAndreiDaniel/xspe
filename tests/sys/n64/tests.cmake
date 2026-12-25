@@ -54,6 +54,8 @@ if(XSPE_MACHINE STREQUAL "n64")
     if(NOT XSPE_MODE STREQUAL "lle")
         # an HLE build's refusal: an LLE build's pc is 64 bits
         xspe_eval_test(n64_refuse ${n64_lisp} ${n64_t}/refuse.lisp)
+        # os/ultra default pattern-matching parity against VR4300 guest execution
+        xspe_eval_test(n64_ultra_parity ${n64_lisp} ${n64_t}/ultra_parity.lisp)
         # host-neutral RDP -> core:grv 3D presenter: grv graphs, TMEM tile decode, swraster parity. The pairing is
         # hle's (the switch rdp-grv, cmake/switch.cmake): in an lle build its parity scene draws no batch
         xspe_eval_test(n64_rdpgrv ${XSPE_CORE} ${XSPE_CORE_GRV} ${XSPE_BUILD_LISP} ${n64_t}/rdpgrvsw.lisp

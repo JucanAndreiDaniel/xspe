@@ -433,53 +433,36 @@
   (ultra-charge 48)
   (ultra-cosf x))
 
-;; [ULTRALIB] / IDO sqrtf.s: single-instruction VR4300 FPU leaf
-(defultra "sqrtf" :ret :f32 :args ((x :f32)) :install :inline :effects :none
-  :patterns (((sqrt.s 0 12) (jr 31) (sll 0 0 0))
-             ((jr 31) (sqrt.s 0 12)))
+;; [ULTRALIB] / IDO sqrtf.s: symbol-bound only (:via :none); default code-pattern replacement
+;; is omitted because guest sqrt.s obeys FCR31 rounding/flags/traps, NaN payloads, and CU1.
+(defultra "sqrtf" :ret :f32 :args ((x :f32)) :effects :none
   (ultra-charge 4)
   (ultra-sqrtf x))
 
-;; [ULTRALIB] / IDO fabsf.s: single-instruction VR4300 FPU leaf
-(defultra "fabsf" :ret :f32 :args ((x :f32)) :install :inline :effects :none
-  :patterns (((abs.s 0 12) (jr 31) (sll 0 0 0))
-             ((jr 31) (abs.s 0 12)))
+;; [ULTRALIB] / IDO fabsf.s: symbol-bound only (:via :none); guest abs.s checks NaNs, flags, and CU1.
+(defultra "fabsf" :ret :f32 :args ((x :f32)) :effects :none
   (ultra-charge 3)
   (ultra-fabsf x))
 
-;;; ---- SGI IDO 64-bit integer helpers ([ULTRALIB] src/libc/ll.c, verified MIPS III leaves) ---------
+;;; ---- SGI IDO 64-bit integer helpers ([ULTRALIB] src/libc/ll.c, symbol-bound :via :none) ----------
 
-(defultra "__ll_lshift" :ret :u64 :args ((a :u64) (s :u32)) :install :inline :effects :none
-  :pattern ((dsll32 %r1 4 0) (dsll32 %r2 5 0) (dsrl32 %r2 %r2 0) (or %r1 %r1 %r2)
-            (dsllv %r3 %r1 6) (dsra32 2 %r3 0) (dsll32 3 %r3 0) (dsra32 3 3 0) (jr 31) (sll 0 0 0))
+(defultra "__ll_lshift" :ret :u64 :args ((a :u64) (s :u32)) :effects :none
   (ultra-charge 10)
   (wrap 64 (ash a (logand s 63))))
 
-(defultra "__ll_rshift" :ret :i64 :args ((a :i64) (s :u32)) :install :inline :effects :none
-  :pattern ((dsll32 %r1 4 0) (dsll32 %r2 5 0) (dsrl32 %r2 %r2 0) (or %r1 %r1 %r2)
-            (dsrav %r3 %r1 6) (dsra32 2 %r3 0) (dsll32 3 %r3 0) (dsra32 3 3 0) (jr 31) (sll 0 0 0))
+(defultra "__ll_rshift" :ret :i64 :args ((a :i64) (s :u32)) :effects :none
   (ultra-charge 10)
   (wrap 64 (ash (sext 64 a) (- (logand s 63)))))
 
-(defultra "__ull_rshift" :ret :u64 :args ((a :u64) (s :u32)) :install :inline :effects :none
-  :pattern ((dsll32 %r1 4 0) (dsll32 %r2 5 0) (dsrl32 %r2 %r2 0) (or %r1 %r1 %r2)
-            (dsrlv %r3 %r1 6) (dsra32 2 %r3 0) (dsll32 3 %r3 0) (dsra32 3 3 0) (jr 31) (sll 0 0 0))
+(defultra "__ull_rshift" :ret :u64 :args ((a :u64) (s :u32)) :effects :none
   (ultra-charge 10)
   (wrap 64 (ash a (- (logand s 63)))))
 
-(defultra "__ll_mul" :ret :u64 :args ((a :u64) (b :u64)) :install :inline :effects :none
-  :pattern ((dsll32 %r1 4 0) (dsll32 %r2 5 0) (dsrl32 %r2 %r2 0) (or %r1 %r1 %r2)
-            (dsll32 %r3 6 0) (dsll32 %r4 7 0) (dsrl32 %r4 %r4 0) (or %r3 %r3 %r4)
-            (dmultu %r1 %r3) (mflo %r5) (dsra32 2 %r5 0) (dsll32 3 %r5 0) (dsra32 3 3 0)
-            (jr 31) (sll 0 0 0))
+(defultra "__ll_mul" :ret :u64 :args ((a :u64) (b :u64)) :effects :none
   (ultra-charge 15)
   (wrap 64 (* a b)))
 
-(defultra "__ll_div" :ret :i64 :args ((a :i64) (b :i64)) :install :inline :effects :none
-  :pattern ((dsll32 %r1 4 0) (dsll32 %r2 5 0) (dsrl32 %r2 %r2 0) (or %r1 %r1 %r2)
-            (dsll32 %r3 6 0) (dsll32 %r4 7 0) (dsrl32 %r4 %r4 0) (or %r3 %r3 %r4)
-            (ddiv %r1 %r3) (mflo %r5) (dsra32 2 %r5 0) (dsll32 3 %r5 0) (dsra32 3 3 0)
-            (jr 31) (sll 0 0 0))
+(defultra "__ll_div" :ret :i64 :args ((a :i64) (b :i64)) :effects :none
   (ultra-charge 40)
   (let ((sa (sext 64 a)) (sb (sext 64 b)))
     (declare (type s64 sa sb))
@@ -487,19 +470,11 @@
           ((and (= sa (- (ash 1 63))) (= sb -1)) (wrap 64 sa))
           (t (wrap 64 (truncate sa sb))))))
 
-(defultra "__ull_div" :ret :u64 :args ((a :u64) (b :u64)) :install :inline :effects :none
-  :pattern ((dsll32 %r1 4 0) (dsll32 %r2 5 0) (dsrl32 %r2 %r2 0) (or %r1 %r1 %r2)
-            (dsll32 %r3 6 0) (dsll32 %r4 7 0) (dsrl32 %r4 %r4 0) (or %r3 %r3 %r4)
-            (ddivu %r1 %r3) (mflo %r5) (dsra32 2 %r5 0) (dsll32 3 %r5 0) (dsra32 3 3 0)
-            (jr 31) (sll 0 0 0))
+(defultra "__ull_div" :ret :u64 :args ((a :u64) (b :u64)) :effects :none
   (ultra-charge 40)
   (if (= b 0) 0 (wrap 64 (floor a b))))
 
-(defultra "__ll_rem" :ret :i64 :args ((a :i64) (b :i64)) :install :inline :effects :none
-  :pattern ((dsll32 %r1 4 0) (dsll32 %r2 5 0) (dsrl32 %r2 %r2 0) (or %r1 %r1 %r2)
-            (dsll32 %r3 6 0) (dsll32 %r4 7 0) (dsrl32 %r4 %r4 0) (or %r3 %r3 %r4)
-            (ddiv %r1 %r3) (mfhi %r5) (dsra32 2 %r5 0) (dsll32 3 %r5 0) (dsra32 3 3 0)
-            (jr 31) (sll 0 0 0))
+(defultra "__ll_rem" :ret :i64 :args ((a :i64) (b :i64)) :effects :none
   (ultra-charge 40)
   (let ((sa (sext 64 a)) (sb (sext 64 b)))
     (declare (type s64 sa sb))
@@ -507,10 +482,6 @@
           ((and (= sa (- (ash 1 63))) (= sb -1)) 0)
           (t (wrap 64 (rem sa sb))))))
 
-(defultra "__ull_rem" :ret :u64 :args ((a :u64) (b :u64)) :install :inline :effects :none
-  :pattern ((dsll32 %r1 4 0) (dsll32 %r2 5 0) (dsrl32 %r2 %r2 0) (or %r1 %r1 %r2)
-            (dsll32 %r3 6 0) (dsll32 %r4 7 0) (dsrl32 %r4 %r4 0) (or %r3 %r3 %r4)
-            (ddivu %r1 %r3) (mfhi %r5) (dsra32 2 %r5 0) (dsll32 3 %r5 0) (dsra32 3 3 0)
-            (jr 31) (sll 0 0 0))
+(defultra "__ull_rem" :ret :u64 :args ((a :u64) (b :u64)) :effects :none
   (ultra-charge 40)
   (if (= b 0) 0 (wrap 64 (mod a b))))

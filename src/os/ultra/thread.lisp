@@ -482,15 +482,14 @@
   (ultra-charge 3)
   nil)
 
-;; [ULTRALIB] src/os/getfpccsr.s: cfc1 v0, $31; jr ra; nop
-(defultra "__osGetFpcCsr" :ret :u32 :args () :install :inline
-  :pattern ((cfc1 2 31) (jr 31) (sll 0 0 0))
+;; [ULTRALIB] src/os/getfpccsr.s: symbol-bound only (:via :none); guest cfc1 checks Status.CU1.
+(defultra "__osGetFpcCsr" :ret :u32 :args ()
   (ultra-charge 3)
   (wrap 32 (mips-fcr31 cpu)))
 
-;; [ULTRALIB] src/os/setfpccsr.s: cfc1 v0, $31; ctc1 a0, $31; jr ra; nop
-(defultra "__osSetFpcCsr" :ret :u32 :args ((v :u32)) :install :inline
-  :pattern ((cfc1 2 31) (ctc1 4 31) (jr 31) (sll 0 0 0))
+;; [ULTRALIB] src/os/setfpccsr.s: symbol-bound only (:via :none); guest cfc1/ctc1 checks Status.CU1
+;; and raises FPE when FCR31 cause and enable bits overlap.
+(defultra "__osSetFpcCsr" :ret :u32 :args ((v :u32))
   (let ((old (wrap 32 (mips-fcr31 cpu))))
     (declare (type u32 old))
     (setf (mips-fcr31 cpu) (logand v #x0183FFFF))
@@ -506,10 +505,9 @@
     (ultra-charge 7)
     (logand sr +sr-ie+)))
 
-;; [ULTRALIB] src/os/interrupt.s: restore SR.IE bit from a0
-(defultra "__osRestoreInt" :ret :void :args ((mask :u32)) :install :inline
-  :patterns (((mfc0 8 12) (or 8 8 4) (mtc0 8 12) (sll 0 0 0) (sll 0 0 0) (jr 31) (sll 0 0 0))
-             ((mfc0 8 12) (or 8 8 4) (mtc0 8 12) (jr 31) (sll 0 0 0)))
+;; [ULTRALIB] src/os/interrupt.s: symbol-bound only (:via :none); guest `or t0, t0, a0; mtc0 t0, Status`
+;; ORs all writable bits of a0 into Status, not only SR.IE.
+(defultra "__osRestoreInt" :ret :void :args ((mask :u32))
   (let ((sr (wrap 32 (vr4300-cop0-read cpu 12))))
     (declare (type u32 sr))
     (vr4300-cop0-write cpu 12 (logior sr (logand mask +sr-ie+)))

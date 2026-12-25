@@ -22,13 +22,12 @@ big-endian ABI), parametrised over board hardware hooks (`ultra-hw-*`) with no h
 Functions are declared once with `defultra` (backed by `core:hook-declare` on `:mips-o32`):
 
 - **Pattern-matched hooks (`:via :match`):** Functions whose hand-written MIPS assembly or IDO compiler output is
-  compact and canonical across SDK versions (`bzero`, `bcopy`, `osGetCount`, `__osGetSR`, `__osSetSR`, `__osGetCause`,
-  `__osGetCompare`, `__osSetCompare`, `__osGetFpcCsr`, `__osSetFpcCsr`, `__osDisableInt`, `__osRestoreInt`,
-  `osVirtualToPhysical`, `osPhysicalToVirtual`, `osWritebackDCacheAll`, `osUnmapTLB`, `osSetTLBASID`, `osAiGetStatus`,
-  `osAiGetLength`, `osDpGetStatus`, `osPiGetStatus`, `sqrtf`, `fabsf`, `__ll_*` / `__ull_*`) carry verified MIPS-O32
-  word patterns compiled into one decision-tree scanner (`src/core/sigmatch.lisp`). When the CPU reaches the cartridge
-  entry point, `ultra-step` scans the initial loaded code region, marks matched sites, and re-verifies each site before
-  use so runtime overlays invalidate stale hooks automatically.
+  compact, canonical across SDK versions, and bit-exact with guest execution (`bzero`, `bcopy`, `osGetCount`,
+  `__osGetSR`, `__osSetSR`, `__osGetCause`, `__osGetCompare`, `__osSetCompare`, `__osDisableInt`,
+  `osPhysicalToVirtual`, `osWritebackDCacheAll`, `osAiGetStatus`, `osAiGetLength`, `osDpGetStatus`, `osPiGetStatus`)
+  carry verified MIPS-O32 word patterns compiled into one decision-tree scanner (`src/core/sigmatch.lisp`). When the
+  CPU reaches the cartridge entry point, `ultra-step` scans the initial loaded code region, marks matched sites, and
+  re-verifies each site before use so runtime overlays invalidate stale hooks automatically.
 - **Symbol / OS service entrypoints (`:via :none`):** Higher-level OS managers and utility routines whose compiled IDO
   or GCC instruction schedules vary across SDK revisions (`2.0D`..`2.0L`) share the exact same `defultra` definitions
   and dispatcher (`ultra-body`, `ultra-call-id`, `ultra-call-hash`, `ultra-bind-symbol`) so symbol-resolved runs

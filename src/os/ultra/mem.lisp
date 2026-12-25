@@ -12,11 +12,9 @@
 
 ;;; ---- virtual / physical translation (verified canonical patterns) --------------------------------
 
-;; [ULTRALIB] src/os/virtualtophysical.s: KSEG0/KSEG1 mask 0x1FFFFFFF, else TLB probe
-(defultra "osVirtualToPhysical" :ret :u32 :args ((vaddr :addr)) :install :inline
-  :pattern ((lui 1 #x8000) (sltu 1 4 1) (bne 1 0 28) (sll 0 0 0)
-            (lui 1 #xC000) (sltu 1 4 1) (beq 1 0 16) (sll 0 0 0)
-            (lui 1 #x1FFF) (ori 1 1 #xFFFF) (and 2 4 1) (jr 31) (sll 0 0 0))
+;; [ULTRALIB] src/os/virtualtophysical.s: symbol-bound only (:via :none); guest code compares
+;; full 64-bit a0 and updates TLB probe registers (Index/EntryLo/PageMask) on mapped addresses.
+(defultra "osVirtualToPhysical" :ret :u32 :args ((vaddr :addr))
   (ultra-charge 10)
   (ultra-vtop cpu vaddr))
 
@@ -85,11 +83,9 @@
   (ultra-charge 24)
   nil)
 
-;; [ULTRALIB] src/os/unmaptlb.s: save EntryHi, write Index=a0, EntryHi=0x80000000, EntryLo0=0, EntryLo1=0, tlbwi, restore EntryHi
+;; [ULTRALIB] src/os/unmaptlb.s: symbol-bound only (:via :none); guest code preserves Index.P/bit 5
+;; and sign-extends saved/restored 32-bit EntryHi via mfc0/mtc0.
 (defultra "osUnmapTLB" :ret :void :args ((index :i32))
-  :pattern ((mfc0 8 10) (mtc0 4 0) (lui 9 #x8000) (mtc0 9 10) (mtc0 0 2) (mtc0 0 3)
-            (sll 0 0 0) (tlbwi) (sll 0 0 0) (sll 0 0 0) (sll 0 0 0) (sll 0 0 0)
-            (mtc0 8 10) (jr 31) (sll 0 0 0))
   (let ((saved-hi (vr4300-cop0-read cpu 10)))
     (declare (type u64 saved-hi))
     (vr4300-cop0-write cpu 0 (logand index 31))
@@ -115,9 +111,9 @@
   (ultra-charge 160)
   nil)
 
-;; [ULTRALIB] src/os/settlbasid.s: mtc0 a0, EntryHi (10); jr ra; nop
-(defultra "osSetTLBASID" :ret :void :args ((asid :i32)) :install :inline
-  :pattern ((mtc0 4 10) (jr 31) (sll 0 0 0))
+;; [ULTRALIB] src/os/settlbasid.s: symbol-bound only (:via :none); guest mtc0 a0, EntryHi writes
+;; all EntryHi writable bits (VPN2/R/ASID), not only the low 8-bit ASID field.
+(defultra "osSetTLBASID" :ret :void :args ((asid :i32))
   (vr4300-cop0-write cpu 10 (logand asid #xFF))
   (ultra-charge 3)
   nil)
