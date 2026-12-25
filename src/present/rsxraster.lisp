@@ -1225,13 +1225,16 @@
          (h (aref *sw-sf-height* slot))
          (base (aref *sw-sf-base* slot))
          (voff (aref *rsxr-df-off* slot))
-         (npix (* w h)))
-    (declare (type u32 w h base voff npix))
+         (npix (* w h))
+         (d (sw-depth-chan (aref *sw-sf-format* slot)))
+         (dbits (ldb (byte 8 0) d))
+         (dfloat (if (= (ldb (byte 4 8) d) 3) 1 0)))
+    (declare (type u32 w h base voff npix d dbits dfloat))
     (dotimes (i npix)
       (let* ((raw (aref *sw-depth* (+ base i)))
-             (z24 (if (= *sw-dfloat* 1)
+             (z24 (if (= dfloat 1)
                       (min #xFFFFFF (the u32 (truncate (+ (* (rsxr-clamp01 (bits-f32 raw)) 16777215.0) 0.5))))
-                      (if (= *sw-dbits* 16)
+                      (if (= dbits 16)
                           (logior (ash (ldb (byte 16 0) raw) 8) (ldb (byte 8 8) raw))
                           (ldb (byte 24 0) raw)))))
         (declare (type u32 raw z24))
@@ -1247,15 +1250,18 @@
          (h (aref *sw-sf-height* slot))
          (base (aref *sw-sf-base* slot))
          (voff (aref *rsxr-df-off* slot))
-         (npix (* w h)))
-    (declare (type u32 w h base voff npix))
+         (npix (* w h))
+         (d (sw-depth-chan (aref *sw-sf-format* slot)))
+         (dbits (ldb (byte 8 0) d))
+         (dfloat (if (= (ldb (byte 4 8) d) 3) 1 0)))
+    (declare (type u32 w h base voff npix d dbits dfloat))
     (dotimes (i npix)
       (let ((z24 (ldb (byte 24 8) (rsxr-vram-read32 (+ voff (* 4 i))))))
         (declare (type u32 z24))
         (setf (aref *sw-depth* (+ base i))
-              (if (= *sw-dfloat* 1)
+              (if (= dfloat 1)
                   (f32-bits (/ (float z24 1.0) 16777215.0))
-                  (if (= *sw-dbits* 16) (ash z24 -8) z24)))))
+                  (if (= dbits 16) (ash z24 -8) z24)))))
     (setq *rsxr-readbacks* (wrap 32 (+ *rsxr-readbacks* 1))
           *rsxr-readback-bytes* (wrap 64 (+ *rsxr-readback-bytes* (ash (the u64 npix) 2)))))
   (setf (aref *rsxr-df-gpu* slot) 0)
@@ -1418,8 +1424,9 @@
       (when (>= (aref scap slot) bytes)
         (setf (aref stamp slot) *rsxr-lru-tick*)
         (return-from rsxr-ensure-surface 1))
-      ;; Slot grew: preserve any GPU-resident data and reclaim the undersized span first
-      (rsxr-release-slot slot depth 1))
+      ;; Slot grew: caller already overwrote *sw-sf-{width,height}* (and *sw-color*/*sw-depth*),
+      ;; so drop the undersized span without reading w*h*4 past the old scap.
+      (rsxr-release-slot slot depth 0))
     (when (or (> base limit) (> bytes (- limit base)))
       (return-from rsxr-ensure-surface 0))
     (let ((off (rsxr-try-alloc-span depth bytes)))
@@ -1766,7 +1773,20 @@
                     (setq fpos 0))
                   (setq isa.rsx:*rsx-hd-first* vpos
                         isa.rsx:*rsx-hd-count* cnt)
-                  (setq fpos (isa.rsx:rsx-hd-emit-draw *rsxr-fifo* fpos))
+                  (let ((nf (isa.rsx:rsx-hd-emit-draw *rsxr-fifo* fpos)))
+                    (declare (type u32 nf))
+                    (when (and (= nf fpos) (> fpos 0))
+                      (when (/= (rsxr-submit fpos) 0)
+                        (rsxr-why +rsxr-r-submit+)
+                        (present-sw-gpu-sync)
+                        (return-from present-sw-gpu-draw 0))
+                      (setq fpos 0
+                            nf (isa.rsx:rsx-hd-emit-draw *rsxr-fifo* 0)))
+                    (when (= nf fpos)
+                      (rsxr-why +rsxr-r-room+)
+                      (present-sw-gpu-sync)
+                      (return-from present-sw-gpu-draw 0))
+                    (setq fpos nf))
                   (setq vpos (+ vpos cnt)))))
             (when (> fpos 0)
               (when (/= (rsxr-submit fpos) 0)
@@ -1782,10 +1802,10 @@
 ;;; ---- Declarative 1024x512 VRAM hardware rasterizer (PRESENT-RASTER-*, e.g. PS1 on RSX) ------------
 ;;;
 ;;; Keeps the 1024x512 16-bit A1B5G5R5 VRAM in RSX GDDR3 VRAM as two linear surfaces:
-;;;   - Color VRAM (+RSXR-PR-COL-OFF+, 1024x512 A8R8G8B8, pitch 4096, 2 MiB): R/G/B store 5-bit
+;;;   - Color VRAM (*RSXR-PR-COL-OFF*, 1024x512 A8R8G8B8, pitch 4096, 2 MiB): R/G/B store 5-bit
 ;;;     channels in bits 3..7 (c5 << 3) and A bit 7 stores the 1-bit mask/STP flag. Bound as
 ;;;     texture unit 0 (REPEAT, NEAREST) for 15-bit texels and CLUT lookups.
-;;;   - Raw byte VRAM (+RSXR-PR-RAW-OFF+, 2048x512 B8, pitch 2048, 1 MiB): exact little-endian
+;;;   - Raw byte VRAM (*RSXR-PR-RAW-OFF*, 2048x512 B8, pitch 2048, 1 MiB): exact little-endian
 ;;;     VRAM bytes packed big-endian per u32 word. Bound as texture unit 1 (REPEAT, NEAREST) for
 ;;;     4-bit and 8-bit indexed texel lookups.
 ;;;
@@ -1795,8 +1815,6 @@
 ;;; RSX-PLAN-ORDER). Consecutive compatible primitives batch into <=255-vertex DRAW_ARRAYS calls
 ;;; and buffer across draws in *RSXR-FIFO* before submitting once per flush/upload/read/show.
 
-(defconstant +rsxr-pr-col-off+    +rsxr-sf-base+                 "1024x512 A8R8G8B8 color VRAM (2 MiB)")
-(defconstant +rsxr-pr-raw-off+    (+ +rsxr-sf-base+ 2097152)     "2048x512 B8 raw byte VRAM (1 MiB)")
 (defconstant +rsxr-rb-io+         1048576                        "IO 1..2 MiB: M2MF readback staging (1 MiB)")
 (defconstant +rsxr-pr-vtx-limit+  1048576                        "IO 64 KiB..1 MiB: batched vertex arena")
 (defconstant +rsxr-pr-fp-max+     128                            "cached compiled PR fragment programs")

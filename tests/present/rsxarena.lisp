@@ -5,6 +5,7 @@
 (in-package :present)
 
 (defconstant +argb+ (texfmt-code isa.rsx::rsx-surf-a8r8g8b8))
+(defconstant +z16+ (texfmt-code isa.rsx::rsx-surf-z16))
 (defconstant +z24s8+ (texfmt-code isa.rsx::rsx-surf-z24s8))
 
 (defvar *g* (make-gfx))
@@ -36,22 +37,30 @@
                 (sw-vs-out w 1 1) g
                 (sw-vs-out w 1 2) b
                 (sw-vs-out w 1 3) 1.0)))
-      ;; 100 triangles (300 vertices > 256): tri 0..98 cover top-left 4x4 in red;
-      ;; tri 99 (vertices 297..299, past 256!) covers bottom-right 4x4 in green.
+      ;; 100 triangles (300 vertices > 256):
+      ;;   tri 0..83: top-left 4x4 in red;
+      ;;   tri 84 (v252..254, last in first 255-vert packet): top-right 4x4 in blue;
+      ;;   tri 85 (v255..257, first in second packet across seam): bottom-left 4x4 in yellow;
+      ;;   tri 86..98: degenerate;
+      ;;   tri 99 (v297..299, second IO chunk when io-len holds 90 tris): bottom-right 4x4 in green.
       (let* ((ti (floor v 3))
              (c (mod v 3))
-             (late (= ti 99))
-             (x0 (if late 4.0 0.0)) (x1 (if late 8.0 4.0))
-             (y0 (if late 4.0 0.0)) (y1 (if late 8.0 4.0))
+             (x0 (cond ((= ti 84) 4.0) ((= ti 99) 4.0) (t 0.0)))
+             (x1 (cond ((= ti 84) 8.0) ((= ti 99) 8.0) ((and (> ti 85) (< ti 99)) 0.0) (t 4.0)))
+             (y0 (cond ((or (= ti 85) (= ti 99)) 4.0) (t 0.0)))
+             (y1 (cond ((or (= ti 85) (= ti 99)) 8.0) ((and (> ti 85) (< ti 99)) 0.0) (t 4.0)))
              (px (case c (0 x0) (1 x1) (t x0)))
-             (py (case c (0 y0) (1 y0) (t y1))))
+             (py (case c (0 y0) (1 y0) (t y1)))
+             (r  (cond ((or (= ti 84) (= ti 99)) 0.0) (t 1.0)))
+             (g  (cond ((or (= ti 85) (= ti 99)) 1.0) (t 0.0)))
+             (b  (if (= ti 84) 1.0 0.0)))
         (setf (sw-vs-out w 0 0) (- (/ px 4.0) 1.0)
               (sw-vs-out w 0 1) (- (/ py 4.0) 1.0)
               (sw-vs-out w 0 2) 0.5
               (sw-vs-out w 0 3) 1.0
-              (sw-vs-out w 1 0) (if late 0.0 1.0)
-              (sw-vs-out w 1 1) (if late 1.0 0.0)
-              (sw-vs-out w 1 2) 0.0
+              (sw-vs-out w 1 0) r
+              (sw-vs-out w 1 1) g
+              (sw-vs-out w 1 2) b
               (sw-vs-out w 1 3) 1.0)))
   nil)
 
@@ -178,24 +187,71 @@
     (check "evict-12-surfaces-exact-pixels" (= wrong 0)))
   (format t "ok   12-surface end-to-end RSX LRU eviction pixel/depth parity~%")
 
-  ;; 4. >255-vertex draw chunking (100 triangles = 300 vertices > 256)
+  ;; 3b. Post-eviction mixed-format (Z16 evicted under Z24S8 pass) depth-tested draw round-trip
+  (let ((gfx *g*) (c0 #x70000) (d0 #x80000))
+    (setup-pass c0 d0)
+    (setf (gs depth-target format) +z16+)
+    (gfx-clear *g* 3 0 0.0 0.0 0.0 1.0 1.0 0 0 0 8 8)
+    (present-sw-clear *g*)
+    ;; Left half: z = 0.25 red; right half remains cleared at z = 1.0
+    (let ((*quad* (list 0 4 0.25 1.0 0.0 0.0)))
+      (check "z16-evict-near" (= (present-sw-draw *g*) 1)))
+    ;; Evict c0/d0 while Z24S8 depth surfaces are active
+    (dotimes (k 5)
+      (setup-pass (+ #x71000 (* k #x1000)) (+ #x81000 (* k #x1000)))
+      (gfx-clear *g* 3 0 0.0 0.0 0.0 1.0 1.0 0 0 0 8 8)
+      (present-sw-clear *g*)
+      (let ((*quad* (list 0 8 0.5 0.0 0.0 1.0)))
+        (check "z24-evictor-draw" (= (present-sw-draw *g*) 1))))
+    ;; Re-bind evicted Z16 surface without clearing, draw full-screen z = 0.50 cyan:
+    ;; preserved Z16 depth must reject left (0.50 < 0.25 false -> stays red) and accept right (cyan)
+    (setup-pass c0 d0)
+    (setf (gs depth-target format) +z16+)
+    (let ((*quad* (list 0 8 0.50 0.0 1.0 1.0)))
+      (check "z16-reupload-draw" (= (present-sw-draw *g*) 1)))
+    (check "z16-evict-roundtrip-left-kept" (= (present-sw-surface-pixel c0 1 1) #xFF0000FF))
+    (check "z16-evict-roundtrip-right-lit" (= (present-sw-surface-pixel c0 6 6) #xFFFFFF00)))
+  (format t "ok   post-eviction Z16 depth-tested draw round-trip under Z24S8 eviction~%")
+
+  ;; 4. Multi-IO-chunk + >255-vertex draw chunking (100 tris = 300 verts across tri 84/85 seam + 2 IO chunks)
   (setq *rsxr-sf-limit* +rsxr-sf-limit+
         *rsxr-df-limit* +rsxr-df-limit+)
-  (let ((gfx *g*) (col-addr #x50000) (dep-addr #x60000))
+  (let ((gfx *g*) (col-addr #x50000) (dep-addr #x60000) (saved-io *rsxr-io-len*))
+    ;; 90 triangles * 3 verts * 32 B = 8640 B -> chunk 1 has 90 tris (split 255 + 15 at tri 84/85),
+    ;; chunk 2 has the remaining 10 tris (tri 90..99).
+    (setq *rsxr-io-len* (+ +rsxr-vtx-io+ (* 90 3 32)))
     (setup-pass col-addr dep-addr)
     (setf (gs depth test) 0 (gs depth write) 0 (gs draw count) 300)
     (gfx-clear *g* 1 0 0.0 0.0 0.0 1.0 1.0 0 0 0 8 8)
     (present-sw-clear *g*)
     (setq *tri-mode* 1)
     (check "chunk-300v-draw" (= (present-sw-draw *g*) 1))
-    ;; Pixel (0, 0) covered by tri 0..98 (red = FF0000FF), pixel (4, 4) covered by tri 99 past v256 (green = FF00FF00)
+    (setq *rsxr-io-len* saved-io)
     (check "chunk-300v-early-tri" (= (present-sw-surface-pixel col-addr 0 0) #xFF0000FF))
-    (check "chunk-300v-late-tri-past-256" (= (present-sw-surface-pixel col-addr 4 4) #xFF00FF00)))
-  (format t "ok   300-vertex (>256) chunked RSX draw exact parity~%")
+    (check "chunk-300v-tri84-pre-seam" (= (present-sw-surface-pixel col-addr 4 0) #xFFFF0000))
+    (check "chunk-300v-tri85-post-seam" (= (present-sw-surface-pixel col-addr 0 4) #xFF00FFFF))
+    (check "chunk-300v-tri99-chunk2" (= (present-sw-surface-pixel col-addr 4 4) #xFF00FF00)))
+  (format t "ok   300-vertex multi-IO-chunk + tri 84/85 seam RSX draw exact parity~%")
 
-  ;; 5. Verify 0 arena-full refusals and exact readback byte accounting
+  ;; 5. Verify 0 arena-full refusals so far and exact readback byte accounting
   (check "zero-refused-room" (= (aref *rsxr-refuse-n* +rsxr-r-room+) 0))
   (check "readback-bytes-exact" (= *rsxr-readback-bytes* (* 256 *rsxr-readbacks*)))
+
+  ;; 6. Oversized-surface refusal: surface larger than arena returns 0 and falls back cleanly
+  (setq *rsxr-sf-limit* (+ *rsxr-sf-base* 128)
+        *tri-mode* 0)
+  (let ((gfx *g*) (col-addr #x90000) (dep-addr #x91000))
+    (setup-pass col-addr dep-addr)
+    (setf (gs depth test) 0 (gs depth write) 0)
+    (gfx-clear *g* 1 0 0.0 0.0 0.0 1.0 1.0 0 0 0 8 8)
+    (present-sw-clear *g*)
+    (let ((*quad* (list 0 8 0.5 0.0 1.0 0.0)))
+      (check "oversize-fallback-draw" (= (present-sw-draw *g*) 1)))
+    (check "oversize-refused-room" (= (aref *rsxr-refuse-n* +rsxr-r-room+) 1))
+    (check "oversize-fallback-pixel" (= (present-sw-surface-pixel col-addr 2 2) #xFF00FF00)))
+  (setq *rsxr-sf-limit* +rsxr-sf-limit+)
+  (format t "ok   oversized-surface refusal and CPU fallback~%")
+
   (present-sw-gpu-summary)
   (when (/= *bad* 0)
     (error "present_rsxarena failed: ~D check(s)" *bad*))
