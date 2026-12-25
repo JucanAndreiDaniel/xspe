@@ -267,6 +267,101 @@ S40: return s * 100 + g_hops;
 	HOP(3, 4) HOP(2, 3) HOP(1, 2)
 }
 
+/* Single-predecessor value-numbered load forwarding (opt-pass-dom-load-fwd):
+   compare-then-copy diamond must reuse both loaded values without reloading,
+   while intervening stores, volatile accesses, calls, atomics, width mismatches,
+   and multi-predecessor merges must preserve reloads. */
+__attribute__((noinline))
+static int test_dom_load_fwd_diamond(const int *src, int *dst, size_t l, size_t mid, size_t r, size_t high)
+{
+	size_t o = 0;
+	while (l < mid && r < high) {
+		int x = src[l], y = src[r];
+		if ((x > y) - (x < y) <= 0) {
+			dst[o] = src[l];
+			l++;
+		} else {
+			dst[o] = src[r];
+			r++;
+		}
+		o++;
+	}
+	return (int)o;
+}
+
+__attribute__((noinline))
+static int test_dom_load_fwd_alias(int *src, int *alias, size_t l, size_t r)
+{
+	int x = src[l], y = src[r];
+	if ((x > y) - (x < y) <= 0) {
+		*alias = 777;
+		return src[l];
+	} else {
+		*alias = 888;
+		return src[r];
+	}
+}
+
+__attribute__((noinline))
+static int test_dom_load_fwd_volatile(const volatile int *src, size_t l, size_t r)
+{
+	int x = src[l], y = src[r];
+	if ((x > y) - (x < y) <= 0)
+		return src[l] + 1;
+	return src[r] + 2;
+}
+
+static void dom_bump(int *p) { *p += 100; }
+
+__attribute__((noinline))
+static int test_dom_load_fwd_call(int *src, int l, int r)
+{
+	if (src[l] <= src[r]) {
+		dom_bump(&src[l]);
+		return src[l];
+	} else {
+		dom_bump(&src[r]);
+		return src[r];
+	}
+}
+
+__attribute__((noinline))
+static int test_dom_load_fwd_merge(int *src, int flag, int l, int r)
+{
+	int v = src[l];
+	if (flag)
+		src[l] = src[r] + 5;
+	return v + src[l];
+}
+
+__attribute__((noinline))
+static unsigned int test_dom_load_fwd_width(const unsigned int *src, int l, int r)
+{
+	const unsigned char *b = (const unsigned char *)src;
+	if (src[l] <= src[r])
+		return b[l * 4] + src[l];
+	return b[r * 4] + src[r];
+}
+
+static int test_dom_load_fwd(void)
+{
+	int a[4] = { 10, 30, 20, 40 };
+	int dst[4] = { 0, 0, 0, 0 };
+	int s = 0;
+	s += test_dom_load_fwd_diamond(a, dst, 0, 2, 2, 4) * 1000 + dst[0] * 3 + dst[1] * 5 + dst[2] * 7;
+	s += test_dom_load_fwd_alias(a, &a[1], 1, 2);
+	a[1] = 10;
+	s += test_dom_load_fwd_alias(a, &a[1], 0, 1);
+	a[1] = 10;
+	s += test_dom_load_fwd_volatile(a, 0, 1) + test_dom_load_fwd_volatile(a, 1, 2);
+	s += test_dom_load_fwd_call(a, 0, 1) + test_dom_load_fwd_call(a, 1, 2);
+	a[0] = 30; a[1] = 10;
+	s += test_dom_load_fwd_merge(a, 1, 0, 1) + test_dom_load_fwd_merge(a, 0, 0, 1);
+	unsigned int u[2] = { 0x12345678u, 0x9ABCDEF0u };
+	s += (int)(test_dom_load_fwd_width(u, 0, 1) ^ test_dom_load_fwd_width(u, 1, 0));
+	return s;
+}
+
 int main(void)
 {
 	uint64_t r1 = leaf_arith(0x123456789ABCDEF0ULL, 0xFEDCBA9876543210ULL, -13);
@@ -281,8 +376,9 @@ int main(void)
 	int r10 = test_big_frame(11) + test_near_32k_frame(17) + after_big_frame(23, 29);
 	int r11 = test_backward_chain(1);
 	int r12 = test_backward_chain(0);
-	printf("opt %llu %llu %d %d %d %ld %llu %d %d %d %d %d\n",
+	int r13 = test_dom_load_fwd();
+	printf("opt %llu %llu %d %d %d %ld %llu %d %d %d %d %d %d\n",
 	       (unsigned long long)r1, (unsigned long long)r2,
-	       r3, r4, r5, r6, (unsigned long long)r7, r8, r9, r10, r11, r12);
+	       r3, r4, r5, r6, (unsigned long long)r7, r8, r9, r10, r11, r12, r13);
 	return 0;
 }
