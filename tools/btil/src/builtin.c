@@ -994,6 +994,9 @@ L btil_reverse(L x, L form)
 	if (KIND(x) == K_PVEC) {
 		L v = mk_pvec(PVEC_N(x), PVEC_TYPE(x));
 		size_t i, n = PVEC_N(x), w = pv_size(PVEC_TYPE(x));
+		if (!PVEC_DIRTY(x))
+			return v;
+		PVEC_DIRTY(v) = 1;
 		for (i = 0; i < n; i++)
 			memcpy((char *)PVEC_P(v) + i * w, (char *)PVEC_P(x) + (n - 1 - i) * w, w);
 		return v;
@@ -2289,7 +2292,10 @@ DEF(p_subseq)
 		if (start < 0 || end > (int)PVEC_N(x) || start > end)
 			ctil_error(form, "SUBSEQ bounds");
 		v = mk_pvec((size_t)(end - start), PVEC_TYPE(x));
-		memcpy(PVEC_P(v), (char *)PVEC_P(x) + (size_t)start * w, (size_t)(end - start) * w);
+		if (PVEC_DIRTY(x)) {
+			PVEC_DIRTY(v) = 1;
+			memcpy(PVEC_P(v), (char *)PVEC_P(x) + (size_t)start * w, (size_t)(end - start) * w);
+		}
 		return v;
 	}
 	{
@@ -2453,6 +2459,7 @@ DEF(p_make_packed)
 	pv_put(v, 0, init);
 	if (pv_zero_at(v, 0))
 		return v;
+	PVEC_DIRTY(v) = 1;
 	for (w = pv_size(type), i = 1; i < (size_t)n; i++)
 		memcpy((char *)PVEC_P(v) + i * w, PVEC_P(v), w);
 	return v;
@@ -3322,8 +3329,12 @@ DEF(p_read_sequence)
 		type_err(seq, "a vector", form);
 	if (end > len)
 		ctil_error(form, "READ-SEQUENCE: end %zu past the length %zu", end, len);
-	if (KIND(seq) == K_PVEC && PVEC_TYPE(seq) == 8 && start <= end) /* bytes: read in one call */
-		return mk_int64((int64_t)(start + fread((char *)PVEC_P(seq) + start, 1, end - start, f)));
+	if (KIND(seq) == K_PVEC && PVEC_TYPE(seq) == 8 && start <= end) { /* bytes: read in one call */
+		size_t got = fread((char *)PVEC_P(seq) + start, 1, end - start, f);
+		if (got > 0)
+			PVEC_DIRTY(seq) = 1;
+		return mk_int64((int64_t)(start + got));
+	}
 	for (i = start; i < end; i++) {
 		int ch = fgetc(f);
 		if (ch == EOF)
@@ -4150,6 +4161,7 @@ DEF(p_gpu_dispatch)
 	desc.groups_x = (uint32_t)groups_x;
 	desc.groups_y = 1u;
 	desc.groups_z = 1u;
+	PVEC_DIRTY(av[5]) = 1;
 	return ctil_gpu_dispatch(&desc) ? T : NIL;
 }
 

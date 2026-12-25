@@ -30,6 +30,7 @@ endif()
 # ctil is (eval_digest, eval_runcache: a cache serves both)
 add_library(ctil_objs OBJECT
     ${btil_src}/main.c
+    ${btil_src}/mux.c
     ${btil_src}/obj.c
     ${btil_src}/names.c
     ${btil_src}/ival.c

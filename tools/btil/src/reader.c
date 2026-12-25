@@ -170,12 +170,12 @@ static int digit_val(int c)
 	return 99;
 }
 
-/* parse integer in radix; 1 on success */
-static int parse_int(const char *s, size_t n, int radix, iv *out)
+/* parse integer in radix into a Lisp object; 1 on success, 0 not an integer, -1 overflow */
+static int parse_int_obj(const char *s, size_t n, int radix, L *out)
 {
 	size_t i = 0;
 	int neg = 0, ovf = 0;
-	iv v = iv_from_i64(0), R = iv_from_i64(radix);
+	uint64_t u = 0, lim = (UINT64_MAX - (uint64_t)radix) / (uint64_t)radix;
 	if (n && (s[0] == '+' || s[0] == '-')) {
 		neg = s[0] == '-';
 		i = 1;
@@ -188,15 +188,46 @@ static int parse_int(const char *s, size_t n, int radix, iv *out)
 		int d = digit_val((unsigned char)s[i]);
 		if (d >= radix)
 			return 0;
-		v = iv_mul(v, R, &ovf);
-		v = iv_add(v, iv_from_i64(d), &ovf);
+		if (u <= lim) {
+			u = u * (uint64_t)radix + (uint64_t)d;
+		} else {
+			iv v = iv_from_u64(u), R = iv_from_i64(radix);
+			for (; i < n; i++) {
+				d = digit_val((unsigned char)s[i]);
+				if (d >= radix)
+					return 0;
+				v = iv_mul(v, R, &ovf);
+				v = iv_add(v, iv_from_i64(d), &ovf);
+			}
+			if (ovf)
+				return -1;
+			if (neg)
+				v = iv_neg(v, &ovf);
+			if (ovf)
+				return -1;
+			*out = mk_int(v);
+			return 1;
+		}
 	}
-	if (ovf)
-		return -1;
-	if (neg)
-		v = iv_neg(v, &ovf);
-	*out = v;
-	return 1;
+	if (!neg) {
+		*out = mk_int_u64(u);
+		return 1;
+	}
+	if (u <= (uint64_t)INT64_MAX) {
+		*out = mk_int64(-(int64_t)u);
+		return 1;
+	}
+	if (u == (uint64_t)INT64_MAX + 1u) {
+		*out = mk_int64(INT64_MIN);
+		return 1;
+	}
+	{
+		iv v = iv_neg(iv_from_u64(u), &ovf);
+		if (ovf)
+			return -1;
+		*out = mk_int(v);
+		return 1;
+	}
 }
 
 /* float: [sign] digits [. digits] [exp-marker [sign] digits], with a digit
@@ -247,15 +278,14 @@ static int parse_float(const char *s, size_t n, L *out)
 
 static L token_to_obj(reader *r, char *buf, size_t n, int escaped)
 {
-	iv v;
 	L f;
 	char *colon;
 	if (r->suppress)
 		return NIL; /* a skipped form's tokens mean nothing */
 	if (!escaped) {
-		int k = parse_int(buf, n, 10, &v);
+		int k = parse_int_obj(buf, n, 10, &f);
 		if (k == 1)
-			return mk_int(v);
+			return f;
 		if (k == -1)
 			rerr(r, "integer literal exceeds 1023 bits");
 		if (parse_float(buf, n, &f))
@@ -437,15 +467,15 @@ static int read_dispatch(reader *r, L *out, unsigned line)
 		char buf[256];
 		int esc, radix = toupper(c) == 'X' ? 16 : toupper(c) == 'B' ? 2 : toupper(c) == 'O' ? 8 : arg;
 		size_t n;
-		iv v;
+		L val = NIL;
 		int k;
 		if (radix < 2 || radix > 36)
 			rerr(r, "bad radix");
 		n = read_token(r, buf, sizeof buf, &esc);
-		k = parse_int(buf, n, radix, &v);
+		k = parse_int_obj(buf, n, radix, &val);
 		if (k != 1 || esc)
 			rerr(r, k == -1 ? "integer literal exceeds 1023 bits" : "bad digits for radix");
-		*out = mk_int(v);
+		*out = val;
 		return 1;
 	}
 	case '(': {

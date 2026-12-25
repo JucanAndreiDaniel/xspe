@@ -85,8 +85,8 @@ typedef struct {
 } rgatom;
 
 typedef struct rgblk {
-	void *p;
 	struct rgblk *next;
+	size_t used, cap;
 } rgblk;
 
 typedef struct {
@@ -95,7 +95,7 @@ typedef struct {
 	L why_form;
 	L lvar;
 	rgacc *acc;
-	int nacc;
+	int nacc, acc_cap;
 	L calls[RG_MAXCALL];
 	int ncall;
 	long budget;
@@ -123,15 +123,23 @@ static rgctx *rg_cur; /* the analysis running: its atoms' ranges fold terms (low
 
 static void *rg_alloc(rgctx *x, size_t n)
 {
-	rgblk *b = malloc(sizeof *b);
-	if (!b)
-		ctil_error(ABSENT, "out of memory recognising a loop");
-	b->p = calloc(1, n);
-	if (!b->p)
-		ctil_error(ABSENT, "out of memory recognising a loop");
-	b->next = x->mem;
-	x->mem = b;
-	return b->p;
+	rgblk *b = x->mem;
+	size_t need = (n + 7u) & ~(size_t)7u;
+	char *p;
+	if (!b || b->used + need > b->cap) {
+		size_t cap = need > 65536u ? need : 65536u;
+		b = malloc(sizeof *b + cap);
+		if (!b)
+			ctil_error(ABSENT, "out of memory recognising a loop");
+		b->next = x->mem;
+		b->used = 0;
+		b->cap = cap;
+		x->mem = b;
+	}
+	p = (char *)(b + 1) + b->used;
+	b->used += need;
+	memset(p, 0, n);
+	return p;
 }
 
 static void rg_free(rgctx *x)
@@ -139,11 +147,11 @@ static void rg_free(rgctx *x)
 	while (x->mem) {
 		rgblk *b = x->mem;
 		x->mem = b->next;
-		free(b->p);
 		free(b);
 	}
 	free(x->acc);
 	x->acc = NULL;
+	x->acc_cap = 0;
 }
 
 static void rg_fail(rgctx *x, L form, const char *why)
@@ -560,10 +568,17 @@ static void rg_log(rgctx *x, L base, int slot, int w, rgv ix, L form)
 		rg_fail(x, form, "more accesses than the analysis keeps");
 		return;
 	}
-	if (!x->acc)
-		x->acc = malloc(sizeof(rgacc) * RG_MAXACC);
-	if (!x->acc)
-		ctil_error(ABSENT, "out of memory recognising a loop");
+	if (x->nacc >= x->acc_cap) {
+		int ncap = x->acc_cap ? x->acc_cap * 2 : 64;
+		rgacc *na;
+		if (ncap > RG_MAXACC)
+			ncap = RG_MAXACC;
+		na = realloc(x->acc, sizeof(rgacc) * (size_t)ncap);
+		if (!na)
+			ctil_error(ABSENT, "out of memory recognising a loop");
+		x->acc = na;
+		x->acc_cap = ncap;
+	}
 	x->acc[x->nacc].base = base;
 	x->acc[x->nacc].slot = slot;
 	x->acc[x->nacc].w = (uint8_t)w;

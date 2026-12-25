@@ -99,9 +99,9 @@ int runcache_take(const char *dir, long max_mib, const char *mode, const char *o
 void runcache_keep(void) {}
 void runcache_static_load(void) {}
 int runcache_notes(void) { return 0; }
-void runcache_note_load(const char *path, const void *bytes, size_t n, const char *hex)
+void runcache_note_load(const char *path, const void *bytes, size_t n)
 {
-	(void)path, (void)bytes, (void)n, (void)hex;
+	(void)path, (void)bytes, (void)n;
 }
 void runcache_note(const char *kind, const char *name, const char *state) { (void)kind, (void)name, (void)state; }
 void runcache_wrote(const char *path) { (void)path; }
@@ -109,6 +109,28 @@ void runcache_command(int argc, char **argv) { (void)argc, (void)argv; }
 void runcache_search_hit(const char *path) { (void)path; }
 const char *runcache_notes_path(void) { return NULL; }
 void runcache_attach_notes(const char *path) { (void)path; }
+void runcache_mux_record_start(void) {}
+void runcache_mux_record_stop(void) {}
+int runcache_mux_try_take(const char *dir, long max_mib, const char *mode, const char *out, const char *resolutes,
+			  const char *prefix, int nshared, char **shared_files, unsigned char **shared_bytes,
+			  size_t *shared_lens, int njob, char **job_files, char **cap_out, size_t *cap_out_n,
+			  char **cap_err, size_t *cap_err_n)
+{
+	(void)max_mib, (void)mode, (void)out, (void)resolutes, (void)prefix, (void)nshared, (void)shared_files,
+	    (void)shared_bytes, (void)shared_lens, (void)njob, (void)job_files, (void)cap_out, (void)cap_out_n,
+	    (void)cap_err, (void)cap_err_n;
+	fprintf(stderr, "ctil: --cache %s: this ctil keeps no runs (it has no fork: MS-DOS); run it without --cache\n",
+		dir);
+	exit(2);
+}
+void runcache_mux_begin_child(const char *dir, long max_mib, const char *mode, const char *out, const char *resolutes,
+			      const char *prefix, int nshared, char **shared_files, unsigned char **shared_bytes,
+			      size_t *shared_lens, int njob, char **job_files, int cmd_argc, char **cmd_argv)
+{
+	(void)dir, (void)max_mib, (void)mode, (void)out, (void)resolutes, (void)prefix, (void)nshared,
+	    (void)shared_files, (void)shared_bytes, (void)shared_lens, (void)njob, (void)job_files, (void)cmd_argc,
+	    (void)cmd_argv;
+}
 
 #else
 
@@ -427,35 +449,75 @@ static int note_cmp(const void *a, const void *b)
 	return c;
 }
 
-int runcache_notes(void) { return rc.on; }
+static int mux_rec;
+static char *mux_notes_buf;
+static size_t mux_notes_len, mux_notes_cap;
+
+void runcache_mux_record_start(void)
+{
+	mux_notes_len = 0;
+	mux_rec = 1;
+}
+
+void runcache_mux_record_stop(void) { mux_rec = 0; }
+
+static void mux_notes_append(const char *line, size_t n)
+{
+	if (mux_notes_len + n + 1 > mux_notes_cap) {
+		size_t ncap = mux_notes_cap ? mux_notes_cap * 2 : 1024;
+		char *nb;
+		while (ncap < mux_notes_len + n + 1)
+			ncap *= 2;
+		nb = realloc(mux_notes_buf, ncap);
+		if (!nb)
+			die("--mux: out of memory recording shared notes%s%s", "", "");
+		mux_notes_buf = nb;
+		mux_notes_cap = ncap;
+	}
+	memcpy(mux_notes_buf + mux_notes_len, line, n);
+	mux_notes_len += n;
+	mux_notes_buf[mux_notes_len] = 0;
+}
+
+int runcache_notes(void) { return rc.on || mux_rec; }
 
 void runcache_note(const char *kind, const char *name, const char *state)
 {
 	size_t n;
 	char *line;
-	if (!rc.on)
+	if (!rc.on && !mux_rec)
 		return;
 	if (strchr(name, '\n')) { /* a name that is no line: the run reads something the cache cannot ask again */
 		kind = "unkept", state = "-", name = "it read a name with a newline in it";
 	}
 	n = strlen(kind) + strlen(state) + strlen(name) + 3;
 	line = malloc(n + 1);
-	if (!line || (snprintf(line, n + 1, "%s\t%s\t%s\n", kind, state, name), write_all_fd(rc.notes_fd, line, n)) < 0)
+	if (!line)
+		die("--cache %s: out of memory recording note %s", rc.dir ? rc.dir : "(mux)", name);
+	snprintf(line, n + 1, "%s\t%s\t%s\n", kind, state, name);
+	if (mux_rec && !rc.on) {
+		mux_notes_append(line, n);
+		free(line);
+		return;
+	}
+	if (write_all_fd(rc.notes_fd, line, n) < 0)
 		die("--cache %s: cannot write %s", rc.dir, rc.notes_path);
 	free(line);
 }
 
 void runcache_static_load(void) { rc.static_next = 1; }
 
-void runcache_note_load(const char *path, const void *bytes, size_t n, const char *hex)
+void runcache_note_load(const char *path, const void *bytes, size_t n)
 {
-	if (!rc.on)
+	if (!rc.on && !mux_rec)
 		return;
 	if (rc.static_next) {
 		rc.static_next = 0;
-		add_file(&rc.loaded, path, bytes, n);
+		if (rc.on)
+			add_file(&rc.loaded, path, bytes, n);
 	} else {
-		char cbuf[CTIL_LISP_PATH_MAX];
+		char cbuf[CTIL_LISP_PATH_MAX], hex[65];
+		hex_of(bytes, n, hex);
 		runcache_note("file", ctil_canon_file_path(path, cbuf, sizeof cbuf), hex); /* a LOAD of the Lisp's own */
 	}
 }
@@ -1596,6 +1658,358 @@ void runcache_keep(void)
 	rc.on = 0;
 	free(result);
 	free(inputs);
+}
+
+/* ---- multiplexer cache helpers (mux.c) ---- */
+
+static void check_cache_dir(const char *dir)
+{
+#ifdef CTIL_HAVE_FORK
+	DIR *d = opendir(dir);
+	if (!d)
+		die("--cache %s: cannot list the folder (%s)", dir, strerror(errno));
+	closedir(d);
+#else
+	DWORD attr = GetFileAttributesA(dir);
+	if (attr == INVALID_FILE_ATTRIBUTES || !(attr & FILE_ATTRIBUTE_DIRECTORY))
+		die("--cache %s: cannot list the folder (%s)", dir,
+		    attr == INVALID_FILE_ATTRIBUTES ? "no such folder" : "not a folder");
+#endif
+}
+
+static void mux_init_key_header(ctil_sha256 *s, const char *dir, const char *mode, const char *out,
+				const char *resolutes, const char *prefix)
+{
+	unsigned char self[32];
+	if (!ctil_self_digest(self))
+		die("--cache %s: ctil cannot read its own binary (/proc/self/exe, nor %s): no key for this run", dir,
+		    ctil_argv0 ? ctil_argv0 : "a path it was started by");
+	ctil_sha_init(s);
+	add_bytes(s, RUN_MAGIC, sizeof RUN_MAGIC);
+	add_bytes(s, self, sizeof self);
+	add_bytes(s, mode, strlen(mode));
+	add_bytes(s, resolutes, strlen(resolutes));
+	add_bytes(s, prefix, strlen(prefix));
+	add_bytes(s, ctil_opt.keyed ? ctil_opt.keyed : "", ctil_opt.keyed ? strlen(ctil_opt.keyed) : 0);
+	if (out && ctil_opt.emit_parts > 1) {
+		char sh[4096];
+		const char *base = sh;
+		size_t j;
+		ctil_part_path(out, -1, sh, sizeof sh);
+		for (j = 0; sh[j]; j++)
+			if (sh[j] == '/' || sh[j] == '\\')
+				base = sh + j + 1;
+		add_bytes(s, base, strlen(base));
+	}
+}
+
+/* Non-mutating run cache probe for a mux job, using preloaded shared_bytes to avoid re-reading shared files.
+ * Returns 1 on hit (unpacks emitted file(s) and returns captured stdout/stderr), 0 on miss. */
+int runcache_mux_try_take(const char *dir, long max_mib, const char *mode, const char *out, const char *resolutes,
+			  const char *prefix, int nshared, char **shared_files, unsigned char **shared_bytes,
+			  size_t *shared_lens, int njob, char **job_files, char **cap_out, size_t *cap_out_n,
+			  char **cap_err, size_t *cap_err_n)
+{
+	ctil_sha256 s, paths;
+	unsigned char key[32], phex_d[32];
+	char key_hex[65], saved_paths_hex[65];
+	char *inputs, *text, *p, *end;
+	size_t n;
+	int i, hit = 0;
+	(void)max_mib;
+	*cap_out = NULL, *cap_out_n = 0;
+	*cap_err = NULL, *cap_err_n = 0;
+	check_cache_dir(dir);
+	mux_init_key_header(&s, dir, mode, out, resolutes, prefix);
+	ctil_sha_init(&paths);
+	for (i = 0; i < nshared; i++) {
+		if (!shared_bytes[i])
+			return 0;
+		add_file(&s, shared_files[i], shared_bytes[i], shared_lens[i]);
+		add_bytes(&paths, shared_files[i], strlen(shared_files[i]));
+	}
+	for (i = 0; i < njob; i++) {
+		unsigned char *bytes = ctil_read_whole(job_files[i], &n);
+		if (!bytes)
+			return 0;
+		add_file(&s, job_files[i], bytes, n);
+		add_bytes(&paths, job_files[i], strlen(job_files[i]));
+		free(bytes);
+	}
+	ctil_sha_end(&s, key);
+	ctil_sha_hex(key, key_hex);
+	ctil_sha_end(&paths, phex_d);
+	memcpy(saved_paths_hex, rc.paths_hex, sizeof saved_paths_hex);
+	ctil_sha_hex(phex_d, rc.paths_hex);
+
+	inputs = path_of(dir, key_hex, ".inputs");
+	text = (char *)ctil_read_whole(inputs, &n);
+	if (text) {
+		const size_t magic = strlen(INPUTS_MAGIC);
+		if (n < magic || memcmp(text, INPUTS_MAGIC, magic))
+			die("the run cache's %s does not start as a list of this ctil's cache (\"ctil runs 1\"): remove it%s",
+			    inputs, "");
+		for (p = text + magic, end = text + n; p < end && !hit;) {
+			char *stop, name[65], state[65];
+			note *v = NULL;
+			long k, count = 0;
+			int same = 1;
+			if (end - p < 4 + 64 + 1 || memcmp(p, "run ", 4) || p[4 + 64] != '\n')
+				die("the run cache's %s holds a line that is none of a list's (\"run\" and a result's name): "
+				    "remove it%s", inputs, "");
+			memcpy(name, p + 4, 64);
+			name[64] = 0;
+			p += 4 + 64 + 1;
+			for (stop = p; stop < end && (stop + 4 > end || memcmp(stop, "end\n", 4));) {
+				char *nl = memchr(stop, '\n', (size_t)(end - stop));
+				stop = nl ? nl + 1 : end;
+			}
+			if (stop >= end || (count = notes_of(p, stop, &v)) < 0)
+				die("the run cache's %s holds a run's inputs that do not end, or a line that is none of "
+				    "\"kind TAB state TAB name\": remove it%s", inputs, "");
+			for (k = 0; k < count && same; k++) {
+				if (!strcmp(v[k].kind, "cmd"))
+					continue;
+				state_now(v[k].kind, v[k].name, state);
+				same = !strcmp(state, v[k].state);
+			}
+			free(v);
+			if (same) {
+				char *rpath = path_of(dir, name, ".run");
+				size_t rn, at, ns, ne;
+				long long no;
+				unsigned char *rp = ctil_read_whole(rpath, &rn);
+				if (rp) {
+					char msg[4096];
+					int mn;
+					run_parts(rpath, rp, rn, &no, &at, &ns, &ne);
+					if ((no >= 0) != (out != NULL))
+						die("the run cache's %s is not the result of a run of --%s: remove it",
+						    rpath, mode);
+					if (out) {
+						unpack_emitted(out, rp + at, (size_t)no, rpath);
+						at += (size_t)no;
+					}
+					if (ns) {
+						*cap_out = malloc(ns);
+						if (*cap_out) {
+							memcpy(*cap_out, rp + at, ns);
+							*cap_out_n = ns;
+						}
+					}
+					mn = snprintf(msg, sizeof msg, "ctil: the run cache had this run: %s\n", rpath);
+					if (mn < 0)
+						mn = 0;
+					if ((size_t)mn >= sizeof msg)
+						mn = (int)sizeof msg - 1;
+					*cap_err = malloc(ne + (size_t)mn + 1);
+					if (*cap_err) {
+						if (ne)
+							memcpy(*cap_err, rp + at + ns, ne);
+						memcpy(*cap_err + ne, msg, (size_t)mn);
+						(*cap_err)[ne + (size_t)mn] = 0;
+						*cap_err_n = ne + (size_t)mn;
+					}
+					touch(rpath);
+					touch(inputs);
+					free(rp);
+					hit = 1;
+				}
+				free(rpath);
+			}
+			p = stop + 4;
+		}
+		free(text);
+	}
+	free(inputs);
+	memcpy(rc.paths_hex, saved_paths_hex, sizeof rc.paths_hex);
+	return hit;
+}
+
+/* Activate run cache recording in a forked mux child after shared files have already been loaded. */
+void runcache_mux_begin_child(const char *dir, long max_mib, const char *mode, const char *out, const char *resolutes,
+			      const char *prefix, int nshared, char **shared_files, unsigned char **shared_bytes,
+			      size_t *shared_lens, int njob, char **job_files, int cmd_argc, char **cmd_argv)
+{
+	ctil_sha256 s, paths;
+	unsigned char phex_d[32];
+	size_t n;
+	int i, fout, ferr;
+#ifdef CTIL_HAVE_FORK
+	int pout[2], perr[2];
+#else
+	HANDLE h_out_r = NULL, h_out_w = NULL, h_err_r = NULL, h_err_w = NULL;
+	int wout, werr;
+#endif
+	check_cache_dir(dir);
+	runcache_command(cmd_argc, cmd_argv);
+	rc.t0 = ctil_now_us();
+	mux_init_key_header(&s, dir, mode, out, resolutes, prefix);
+	rc.loaded = s;
+	ctil_sha_init(&paths);
+	rc.nfiles = nshared + njob;
+	rc.files = malloc((size_t)(rc.nfiles ? rc.nfiles : 1) * sizeof *rc.files);
+	if (!rc.files)
+		die("--cache %s: no memory for the list of the files ctil was started with%s", dir, "");
+	for (i = 0; i < nshared; i++) {
+		if (!shared_bytes[i]) {
+			if (ctil_cache_verify) {
+				say("ctil: --cache-verify: cannot read %s: nothing to verify\n", shared_files[i], "");
+				exit(3);
+			}
+			return;
+		}
+		add_file(&s, shared_files[i], shared_bytes[i], shared_lens[i]);
+		add_file(&rc.loaded, shared_files[i], shared_bytes[i], shared_lens[i]);
+		add_bytes(&paths, shared_files[i], strlen(shared_files[i]));
+		rc.files[i] = shared_files[i];
+	}
+	for (i = 0; i < njob; i++) {
+		unsigned char *bytes = ctil_read_whole(job_files[i], &n);
+		if (!bytes) {
+			if (ctil_cache_verify) {
+				say("ctil: --cache-verify: cannot read %s: nothing to verify\n", job_files[i], "");
+				exit(3);
+			}
+			return;
+		}
+		add_file(&s, job_files[i], bytes, n);
+		add_bytes(&paths, job_files[i], strlen(job_files[i]));
+		rc.files[nshared + i] = job_files[i];
+		free(bytes);
+	}
+	ctil_sha_end(&s, rc.key);
+	ctil_sha_hex(rc.key, rc.key_hex);
+	ctil_sha_end(&paths, phex_d);
+	ctil_sha_hex(phex_d, rc.paths_hex);
+	rc.dir = dir, rc.out = out, rc.max_mib = max_mib;
+	rc.verify_name[0] = 0;
+	free(rc.verify_notes);
+	rc.verify_notes = NULL;
+
+	if (ctil_cache_verify) {
+		char *inputs = path_of(dir, rc.key_hex, ".inputs");
+		char *text = (char *)ctil_read_whole(inputs, &n), *p, *end;
+		if (text) {
+			const size_t magic = strlen(INPUTS_MAGIC);
+			if (n < magic || memcmp(text, INPUTS_MAGIC, magic))
+				die("the run cache's %s does not start as a list of this ctil's cache (\"ctil runs 1\"): remove it%s",
+				    inputs, "");
+			for (p = text + magic, end = text + n; p < end;) {
+				char *stop, name[65], state[65];
+				note *v = NULL;
+				long k, count = 0;
+				int same = 1;
+				if (end - p < 4 + 64 + 1 || memcmp(p, "run ", 4) || p[4 + 64] != '\n')
+					die("the run cache's %s holds a line that is none of a list's (\"run\" and a result's name): "
+					    "remove it%s", inputs, "");
+				memcpy(name, p + 4, 64);
+				name[64] = 0;
+				p += 4 + 64 + 1;
+				for (stop = p; stop < end && (stop + 4 > end || memcmp(stop, "end\n", 4));) {
+					char *nl = memchr(stop, '\n', (size_t)(end - stop));
+					stop = nl ? nl + 1 : end;
+				}
+				if (!rc.verify_name[0]) {
+					free(rc.verify_notes);
+					rc.verify_notes = malloc((size_t)(stop - p) + 1);
+					if (!rc.verify_notes)
+						die("--cache %s: no memory for the list of %s", dir, name);
+					memcpy(rc.verify_notes, p, (size_t)(stop - p));
+					rc.verify_notes[stop - p] = 0;
+				}
+				if (stop >= end || (count = notes_of(p, stop, &v)) < 0)
+					die("the run cache's %s holds a run's inputs that do not end, or a line that is none of "
+					    "\"kind TAB state TAB name\": remove it%s", inputs, "");
+				for (k = 0; k < count && same; k++) {
+					if (!strcmp(v[k].kind, "cmd"))
+						continue;
+					state_now(v[k].kind, v[k].name, state);
+					same = !strcmp(state, v[k].state);
+				}
+				free(v);
+				if (same && !rc.verify_name[0] && result_there(dir, name))
+					memcpy(rc.verify_name, name, 65);
+				p = stop + 4;
+			}
+			free(text);
+		}
+		free(inputs);
+		if (!rc.verify_name[0]) {
+			say("ctil: --cache-verify: %s keeps no run of these inputs that reads as it read then: "
+			    "nothing to verify%s\n", dir, "");
+			exit(3);
+		}
+	}
+
+	rc.notes_path = tmp_of(dir, rc.key_hex, ".notes");
+	rc.stdout_path = tmp_of(dir, rc.key_hex, ".stdout");
+	rc.stderr_path = tmp_of(dir, rc.key_hex, ".stderr");
+	rc.notes_fd = open_tmp(rc.notes_path, 1);
+	if (mux_notes_len > 0 && write_all_fd(rc.notes_fd, mux_notes_buf, mux_notes_len) < 0)
+		die("--cache %s: cannot write %s", rc.dir, rc.notes_path);
+	fout = open_tmp(rc.stdout_path, 0);
+	ferr = open_tmp(rc.stderr_path, 0);
+	fflush(stdout);
+	fflush(stderr);
+#ifdef CTIL_HAVE_FORK
+	rc.out_fd = dup(1);
+	rc.err_fd = dup(2);
+	if (rc.out_fd < 0 || rc.err_fd < 0 || pipe(pout) != 0 || pipe(perr) != 0)
+		die("--cache %s: no pipes for the copy of the streams (%s)", dir, strerror(errno));
+	rc.tee = fork();
+	if (rc.tee < 0)
+		die("--cache %s: no process for the copy of the streams (%s)", dir, strerror(errno));
+	if (rc.tee == 0) {
+		close(pout[1]);
+		close(perr[1]);
+		close(rc.notes_fd);
+		close(rc.out_fd);
+		close(rc.err_fd);
+		tee_run(pout[0], perr[0], fout, ferr);
+	}
+	close(pout[0]);
+	close(perr[0]);
+	close(fout);
+	close(ferr);
+	dup2(pout[1], 1);
+	dup2(perr[1], 2);
+	close(pout[1]);
+	close(perr[1]);
+#else
+	rc.out_fd = _dup(1);
+	rc.err_fd = _dup(2);
+	if (rc.out_fd < 0 || rc.err_fd < 0 || !CreatePipe(&h_out_r, &h_out_w, NULL, 65536) ||
+	    !CreatePipe(&h_err_r, &h_err_w, NULL, 65536))
+		die("--cache %s: no pipes for the copy of the streams%s", dir, "");
+	wout = _open_osfhandle((intptr_t)h_out_w, _O_WRONLY | _O_TEXT);
+	werr = _open_osfhandle((intptr_t)h_err_w, _O_WRONLY | _O_TEXT);
+	if (wout < 0 || werr < 0)
+		die("--cache %s: no pipes for the copy of the streams%s", dir, "");
+	_dup2(wout, 1);
+	_dup2(werr, 2);
+	_close(wout);
+	_close(werr);
+	rc.tee_out.in_h = h_out_r;
+	rc.tee_out.orig_h = (HANDLE)(intptr_t)_get_osfhandle(rc.out_fd);
+	rc.tee_out.file_fd = fout;
+	rc.tee_out.bad = 0;
+	rc.tee_err.in_h = h_err_r;
+	rc.tee_err.orig_h = (HANDLE)(intptr_t)_get_osfhandle(rc.err_fd);
+	rc.tee_err.file_fd = ferr;
+	rc.tee_err.bad = 0;
+	rc.tee_th[0] = CreateThread(NULL, 0, tee_thread, &rc.tee_out, 0, NULL);
+	rc.tee_th[1] = CreateThread(NULL, 0, tee_thread, &rc.tee_err, 0, NULL);
+	if (!rc.tee_th[0] || !rc.tee_th[1]) {
+		_dup2(rc.out_fd, 1);
+		_dup2(rc.err_fd, 2);
+		die("--cache %s: no thread for the copy of the streams%s", dir, "");
+	}
+	rc.tee_on = 1;
+#endif
+	rc.owner = ctil_pid();
+	rc.on = 1;
+	atexit(at_exit);
 }
 
 #endif

@@ -203,6 +203,7 @@ struct ctil_objs {
 		void *p[CTIL_MAX_PVECS]; /* the elements, each of pv_size(type) bytes */
 		size_t n[CTIL_MAX_PVECS];
 		signed char type[CTIL_MAX_PVECS]; /* PV_TYPE: see mk_pvec */
+		unsigned char dirty[CTIL_MAX_PVECS]; /* 1 once any non-zero byte may have been written */
 		unsigned short file[CTIL_MAX_PVECS];
 		unsigned line[CTIL_MAX_PVECS];
 	} pv;
@@ -279,6 +280,7 @@ static inline unsigned *obj_line_p(L o)
 #define PVEC_P(o) (g_objs.pv.p[H_IDX(o)])
 #define PVEC_N(o) (g_objs.pv.n[H_IDX(o)])
 #define PVEC_TYPE(o) (g_objs.pv.type[H_IDX(o)])
+#define PVEC_DIRTY(o) (g_objs.pv.dirty[H_IDX(o)])
 #define STRUCT_TYPE(o) (g_objs.st.type[H_IDX(o)])
 #define STRUCT_SLOTS(o) (g_objs.st.slots[H_IDX(o)])
 #define STRUCT_N(o) (g_objs.st.n[H_IDX(o)])
@@ -593,9 +595,15 @@ void ctil_note_setting(const char *name, const char *value);
 /* ... and of %FORM-DIGEST: the file ctil_note_load noted last (-1: none), a top-level form of it that LOAD
  * evaluates now (its bytes; -> the one before, for ctil_form_end), and a symbol the form defines */
 long ctil_form_seg(void);
+void ctil_form_file_start(long seg, const void *buf);
+void ctil_form_file_end(long seg);
 long ctil_form_begin(long seg, const void *bytes, size_t n);
 void ctil_form_end(long prev);
 void ctil_form_def(L sym);
+struct ctil_opts;
+void digest_mux_record_start(void);
+void digest_mux_record_stop(void);
+int digest_mux_setting_conflict(const struct ctil_opts *job_opt);
 const char *ctil_canon_path(const char *path, char *buf, size_t cap);
 const char *ctil_canon_file_path(const char *path, char *buf, size_t cap);
 const char *ctil_uncanon_path(const char *path, char *buf, size_t cap);
@@ -626,11 +634,21 @@ void runcache_command(int argc, char **argv); /* main.c: the command line, @FILE
 void runcache_search_hit(const char *path); /* digest.c: %CACHE-READ found PATH (counted in the "cmd" lines) */
 void runcache_static_load(void); /* main.c: the next load is of a file ctil was started with */
 int runcache_notes(void); /* whether this run's inputs are noted for the cache */
-void runcache_note_load(const char *path, const void *bytes, size_t n, const char *hex);
+void runcache_note_load(const char *path, const void *bytes, size_t n);
 void runcache_note(const char *kind, const char *name, const char *state);
 void runcache_wrote(const char *path); /* the Lisp opened PATH for writing: the run is not kept */
 const char *runcache_notes_path(void);
 void runcache_attach_notes(const char *path);
+void runcache_mux_record_start(void);
+void runcache_mux_record_stop(void);
+int runcache_mux_try_take(const char *dir, long max_mib, const char *mode, const char *out, const char *resolutes,
+			  const char *prefix, int nshared, char **shared_files, unsigned char **shared_bytes,
+			  size_t *shared_lens, int njob, char **job_files, char **cap_out, size_t *cap_out_n,
+			  char **cap_err, size_t *cap_err_n);
+void runcache_mux_begin_child(const char *dir, long max_mib, const char *mode, const char *out, const char *resolutes,
+			      const char *prefix, int nshared, char **shared_files, unsigned char **shared_bytes,
+			      size_t *shared_lens, int njob, char **job_files, int cmd_argc, char **cmd_argv);
+void ctil_mux_set_share(int share);
 extern const char *ctil_argv0; /* the path ctil was started by (main.c) */
 void worker_boot(int *argc, char **argv);
 

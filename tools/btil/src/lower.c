@@ -44,7 +44,11 @@ const char *ctil_prefix = "kit";
 void sb_addn(sbuf *b, const char *s, size_t n)
 {
 	if (b->n + n + 1 > b->cap) {
-		b->cap = (b->n + n + 1) * 2 + 64;
+		size_t need = b->n + n + 1;
+		size_t ncap = b->cap ? b->cap * 2 : 256;
+		while (ncap < need)
+			ncap = ncap * 2;
+		b->cap = ncap;
 		b->p = realloc(b->p, b->cap);
 	}
 	memcpy(b->p + b->n, s, n);
@@ -54,12 +58,22 @@ void sb_addn(sbuf *b, const char *s, size_t n)
 
 void sb_add(sbuf *b, const char *s) { sb_addn(b, s, strlen(s)); }
 
+static int ctil_vfmt(char *buf, size_t cap, const char *f, va_list ap);
+
 void sb_printf(sbuf *b, const char *f, ...)
 {
 	char tmp[4096];
-	va_list ap;
+	va_list ap, ap2;
 	int n;
 	va_start(ap, f);
+	va_copy(ap2, ap);
+	n = ctil_vfmt(tmp, sizeof tmp, f, ap2);
+	va_end(ap2);
+	if (n >= 0) {
+		va_end(ap);
+		sb_addn(b, tmp, (size_t)n);
+		return;
+	}
 	n = vsnprintf(tmp, sizeof tmp, f, ap);
 	va_end(ap);
 	if (n < (int)sizeof tmp) {
@@ -91,13 +105,18 @@ static int ctil_vfmt(char *buf, size_t cap, const char *f, va_list ap)
 	const char *p = f;
 	if (cap == 0)
 		return -1;
-	buf[0] = 0;
 	while (*p) {
 		if (*p != '%') {
-			if (len + 1 >= cap)
+			const char *q = p + 1;
+			size_t run;
+			while (*q && *q != '%')
+				q++;
+			run = (size_t)(q - p);
+			if (len + run >= cap)
 				return -1;
-			buf[len++] = *p++;
-			buf[len] = 0;
+			memcpy(buf + len, p, run);
+			len += run;
+			p = q;
 			continue;
 		}
 		p++;
@@ -105,7 +124,6 @@ static int ctil_vfmt(char *buf, size_t cap, const char *f, va_list ap)
 			if (len + 1 >= cap)
 				return -1;
 			buf[len++] = '%';
-			buf[len] = 0;
 			p++;
 			continue;
 		}
@@ -132,7 +150,6 @@ static int ctil_vfmt(char *buf, size_t cap, const char *f, va_list ap)
 				if (len + 1 >= cap)
 					return -1;
 				buf[len++] = (char)v;
-				buf[len] = 0;
 			} else if (conv == 's') {
 				const char *s = va_arg(ap, char *);
 				size_t sl;
@@ -143,12 +160,10 @@ static int ctil_vfmt(char *buf, size_t cap, const char *f, va_list ap)
 					return -1;
 				memcpy(buf + len, s, sl);
 				len += sl;
-				buf[len] = 0;
 			} else {
 				uint64_t u;
-				char tmp[32];
-				int tl = 0;
-				const char *digits = (conv == 'x' || conv == 'd' || conv == 'u') ? "0123456789abcdef" : "0123456789ABCDEF";
+				char rev[32];
+				int rl = 0;
 				int negative = 0;
 				if (conv == 'd') {
 					if (is_ll) {
@@ -164,14 +179,14 @@ static int ctil_vfmt(char *buf, size_t cap, const char *f, va_list ap)
 							negative = 1;
 							u = (uint64_t)(-(v + 1)) + 1u;
 						} else
-						u = (uint64_t)v;
+							u = (uint64_t)v;
 					} else {
 						int v = va_arg(ap, int);
 						if (v < 0) {
 							negative = 1;
 							u = (uint64_t)(-(v + 1)) + 1u;
 						} else
-						u = (uint64_t)v;
+							u = (uint64_t)v;
 					}
 				} else {
 					if (is_ll)
@@ -185,29 +200,29 @@ static int ctil_vfmt(char *buf, size_t cap, const char *f, va_list ap)
 					if (len + 1 >= cap)
 						return -1;
 					buf[len++] = '-';
-					buf[len] = 0;
 				}
-				if (u == 0)
-					tmp[tl++] = '0';
-				else {
-					char rev[32];
-					int rl = 0;
-					unsigned base = (conv == 'x' || conv == 'X') ? 16u : 10u;
+				if (u == 0) {
+					rev[rl++] = '0';
+				} else if (conv == 'x' || conv == 'X') {
+					const char *digits = conv == 'x' ? "0123456789abcdef" : "0123456789ABCDEF";
 					while (u) {
-						rev[rl++] = digits[u % base];
-						u /= base;
+						rev[rl++] = digits[u & 15u];
+						u >>= 4;
 					}
-					while (rl > 0)
-						tmp[tl++] = rev[--rl];
+				} else {
+					while (u) {
+						rev[rl++] = (char)('0' + (u % 10u));
+						u /= 10u;
+					}
 				}
-				if (len + (size_t)tl >= cap)
+				if (len + (size_t)rl >= cap)
 					return -1;
-				memcpy(buf + len, tmp, (size_t)tl);
-				len += (size_t)tl;
-				buf[len] = 0;
+				while (rl > 0)
+					buf[len++] = rev[--rl];
 			}
 		}
 	}
+	buf[len] = 0;
 	return (int)len;
 }
 
@@ -245,7 +260,8 @@ static L S_P_TYPE = ABSENT, S_P_STRUCT_SLOTS = ABSENT, S_P_STRUCT_INCLUDE = ABSE
 static L S_P_STRUCT_OWN_SLOTS = ABSENT, S_P_DEFTYPE = ABSENT, S_P_POSITIONAL_TWIN = ABSENT;
 static L S_LW_IF = ABSENT, S_LW_ADD = ABSENT, S_LW_SUB = ABSENT;
 static L S_LW_NUMEQ = ABSENT, S_LW_GT = ABSENT, S_LW_LT = ABSENT;
-static L S_LW_LOGBITP = ABSENT, S_LW_NOT = ABSENT;
+static L S_LW_LOGBITP = ABSENT, S_LW_NOT = ABSENT, S_HOST_VARS = ABSENT;
+static int S_HOST_VARS_CHECKED = 0;
 
 static void lower_syms_init(void)
 {
@@ -265,6 +281,8 @@ static void lower_syms_init(void)
 	S_LW_LT = intern("<");
 	S_LW_LOGBITP = intern("LOGBITP");
 	S_LW_NOT = intern("NOT");
+	S_HOST_VARS = sym_in("CORE", "*CTIL-HOST-VARS*");
+	S_HOST_VARS_CHECKED = 1;
 }
 
 static inline L getprop_sym(L sym, L k)
@@ -294,7 +312,33 @@ static lt *lt_new(int k)
 	return t;
 }
 
-lt *lt_k(int k) { return lt_new(k); }
+static lt lt_k_cache[16];
+static lt lt_int_cache[2][513];
+static int lt_cache_ready;
+
+static void lt_cache_init(void)
+{
+	int s, b, k;
+	for (k = 0; k <= LT_NONE; k++)
+		lt_k_cache[k].k = k;
+	for (s = 0; s < 2; s++)
+		for (b = 1; b <= 512; b++) {
+			lt_int_cache[s][b].k = LT_INT;
+			lt_int_cache[s][b].sgn = s;
+			lt_int_cache[s][b].bits = b;
+		}
+	lt_cache_ready = 1;
+}
+
+lt *lt_k(int k)
+{
+	if (!lt_cache_ready)
+		lt_cache_init();
+	if (k == LT_BOT || k == LT_BOOL || k == LT_NIL || k == LT_F32 || k == LT_F64 || k == LT_STR ||
+	    k == LT_KW || k == LT_NONE)
+		return &lt_k_cache[k];
+	return lt_new(k);
+}
 
 const iv *iv_keep(iv v)
 {
@@ -305,9 +349,27 @@ const iv *iv_keep(iv v)
 
 lt *lt_int(int sgn, int bits)
 {
+	if (!lt_cache_ready)
+		lt_cache_init();
+	if (bits < 1)
+		bits = 1;
+	if (bits <= 512)
+		return &lt_int_cache[sgn ? 1 : 0][bits];
+	{
+		lt *t = lt_new(LT_INT);
+		t->sgn = sgn ? 1 : 0;
+		t->bits = bits;
+		return t;
+	}
+}
+
+static lt *lt_int_const(int sgn, int bits, iv k)
+{
 	lt *t = lt_new(LT_INT);
-	t->sgn = sgn;
+	t->sgn = sgn ? 1 : 0;
 	t->bits = bits < 1 ? 1 : bits;
+	t->isconst = 1;
+	t->cval = iv_keep(k);
 	return t;
 }
 
@@ -486,6 +548,8 @@ L expand_deftype(L spec, L form)
 
 static int int_of(L x, L form)
 {
+	if (IMMP(x))
+		return (int)(x & CTIL_HANDLE_MASK);
 	if (!INTP(x) || !iv_fits_i64(INT_IV(x)))
 		ctil_error(form, "integer expected in type specifier");
 	return (int)iv_to_i64(INT_IV(x));
@@ -654,36 +718,89 @@ char *lt_str(const lt *t)
 
 static char *mangle(const char *prefix, L sym)
 {
-	sbuf b = {0, 0, 0};
+	static const char hex[] = "0123456789abcdef";
+	char buf[512];
+	size_t n = 0, plen = strlen(prefix);
 	const char *p = SYM_NAME(sym);
-	sb_add(&b, prefix);
-	/* symbols of the description's packages carry the last component of the
-	 * package name: ISA.PPC::GPR -> ppc__gpr */
-	if (strcmp(prefix, PFX "host_") && SYM_HOME(sym) && SYM_HOME(sym) != pkg_cl &&
-	    SYM_HOME(sym) != pkg_user && SYM_HOME(sym) != pkg_kw) {
-		const char *pn = SYM_HOME(sym)->name, *dot = strrchr(pn, '.');
-		for (pn = dot ? dot + 1 : pn; *pn; pn++)
-			sb_printf(&b, "%c", isalnum((unsigned char)*pn) ? tolower((unsigned char)*pn) : '_');
-		sb_add(&b, "__");
+	int with_pkg = strcmp(prefix, PFX "host_") && SYM_HOME(sym) && SYM_HOME(sym) != pkg_cl &&
+		       SYM_HOME(sym) != pkg_user && SYM_HOME(sym) != pkg_kw;
+	/* fast path into stack buffer for all normal identifiers */
+	if (plen + 32 < sizeof buf) {
+		memcpy(buf, prefix, plen);
+		n = plen;
+		if (with_pkg) {
+			const char *pn = SYM_HOME(sym)->name, *dot = strrchr(pn, '.');
+			for (pn = dot ? dot + 1 : pn; *pn; pn++) {
+				if (n + 4 >= sizeof buf)
+					goto slow;
+				buf[n++] = (char)(isalnum((unsigned char)*pn) ? tolower((unsigned char)*pn) : '_');
+			}
+			if (n + 4 >= sizeof buf)
+				goto slow;
+			buf[n++] = '_';
+			buf[n++] = '_';
+		}
+		for (; *p; p++) {
+			unsigned char c = (unsigned char)*p;
+			if (n + 4 >= sizeof buf)
+				goto slow;
+			if (isalnum(c))
+				buf[n++] = (char)tolower(c);
+			else if (c == '-')
+				buf[n++] = '_';
+			else if (c == '*')
+				buf[n++] = 'S';
+			else if (c == '+')
+				buf[n++] = 'P';
+			else if (c == '%')
+				buf[n++] = 'Q';
+			else if (c == '/') {
+				buf[n++] = '_';
+				buf[n++] = '_';
+			} else {
+				buf[n++] = 'X';
+				buf[n++] = hex[c >> 4];
+				buf[n++] = hex[c & 15u];
+			}
+		}
+		return ctil_strdup(buf, n);
 	}
-	for (; *p; p++) {
-		unsigned char c = (unsigned char)*p;
-		if (isalnum(c))
-			sb_printf(&b, "%c", tolower(c));
-		else if (c == '-')
-			sb_add(&b, "_");
-		else if (c == '*')
-			sb_add(&b, "S");
-		else if (c == '+')
-			sb_add(&b, "P");
-		else if (c == '%')
-			sb_add(&b, "Q");
-		else if (c == '/')
-			sb_add(&b, "__");
-		else
-			sb_printf(&b, "X%02x", c);
+slow:
+	{
+		sbuf b = {0, 0, 0};
+		p = SYM_NAME(sym);
+		sb_addn(&b, prefix, plen);
+		if (with_pkg) {
+			const char *pn = SYM_HOME(sym)->name, *dot = strrchr(pn, '.');
+			for (pn = dot ? dot + 1 : pn; *pn; pn++) {
+				char ch = (char)(isalnum((unsigned char)*pn) ? tolower((unsigned char)*pn) : '_');
+				sb_addn(&b, &ch, 1);
+			}
+			sb_addn(&b, "__", 2);
+		}
+		for (; *p; p++) {
+			unsigned char c = (unsigned char)*p;
+			if (isalnum(c)) {
+				char ch = (char)tolower(c);
+				sb_addn(&b, &ch, 1);
+			} else if (c == '-')
+				sb_addn(&b, "_", 1);
+			else if (c == '*')
+				sb_addn(&b, "S", 1);
+			else if (c == '+')
+				sb_addn(&b, "P", 1);
+			else if (c == '%')
+				sb_addn(&b, "Q", 1);
+			else if (c == '/')
+				sb_addn(&b, "__", 2);
+			else {
+				char e[3];
+				e[0] = 'X', e[1] = hex[c >> 4], e[2] = hex[c & 15u];
+				sb_addn(&b, e, 3);
+			}
+		}
+		return sb_take(&b);
 	}
-	return sb_take(&b);
 }
 
 /* MANGLE for a variable: an uninterned symbol's name without its last digits. GENSYM ends a name with its counter,
@@ -730,12 +847,18 @@ static char *c_ident_case(const char *s, int upper)
 	return sb_take(&b);
 }
 
+static L host_vars_list(void)
+{
+	L vs = S_HOST_VARS_CHECKED ? S_HOST_VARS : sym_in("CORE", "*CTIL-HOST-VARS*");
+	if (vs == ABSENT || !(SYM_FLAGS(vs) & SF_BOUND))
+		return NIL;
+	return SYM_VALUE(vs);
+}
+
 static int host_var_spec(L sym, const char **cname_out, int *tls_out, int *vol_out)
 {
-	L vs = sym_in("CORE", "*CTIL-HOST-VARS*"), l;
-	if (vs == ABSENT || !(SYM_FLAGS(vs) & SF_BOUND))
-		return 0;
-	for (l = SYM_VALUE(vs); CONSP(l); l = CDR(l)) {
+	L l = host_vars_list();
+	for (; CONSP(l); l = CDR(l)) {
 		L e = CAR(l);
 		if (CONSP(e) && CAR(e) == sym) {
 			L r = CDR(e);
@@ -753,10 +876,8 @@ static int host_var_spec(L sym, const char **cname_out, int *tls_out, int *vol_o
 
 static const char *host_struct_raw_cname(L sname)
 {
-	L vs = sym_in("CORE", "*CTIL-HOST-VARS*"), l;
-	if (vs == ABSENT || !(SYM_FLAGS(vs) & SF_BOUND))
-		return NULL;
-	for (l = SYM_VALUE(vs); CONSP(l); l = CDR(l)) {
+	L l = host_vars_list();
+	for (; CONSP(l); l = CDR(l)) {
 		L e = CAR(l);
 		L sym, ty;
 		if (!CONSP(e) || !SYMBOLP(CAR(e)) || !CONSP(CDR(e)) || !STRP(CAR(CDR(e))))
@@ -842,7 +963,8 @@ static unsigned char ts_nchg[CTIL_MAX_TYPE_ENTRIES]; /* passes in which the type
 						     * widen after a few (loop counters) */
 static unsigned char ts_frozen[CTIL_MAX_TYPE_ENTRIES];   /* widened: later growth is checked at the assignment */
 static unsigned char ts_assigned[CTIL_MAX_TYPE_ENTRIES]; /* the variable is assigned (no constant propagation) */
-static uint32_t ts_slot[TS_SLOTS];                 /* entry indices, 0 empty */
+static uint32_t *ts_slot;                           /* dynamic open-addressing index, 0 empty */
+static uint32_t ts_cap;                             /* power of two, grows on demand up to TS_SLOTS */
 
 typedef struct spec {
 	L sym;     /* function name symbol */
@@ -1230,22 +1352,46 @@ static char *where(L form)
 
 /* the index's first slot for (spec, key, var): SplitMix64's mixing function [SPLITMIX] on the two
  * handles, the spec's id added as its increment */
-static uint32_t ts_hash(uint32_t sp, L key, L v)
+static inline uint32_t ts_hash_raw(uint32_t sp, L key, L v)
 {
 	uint64_t z = ((uint64_t)key << 32 | v) + (uint64_t)sp * 0x9E3779B97F4A7C15ull;
 	z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
 	z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
-	return (uint32_t)(z ^ (z >> 31)) & (TS_SLOTS - 1);
+	return (uint32_t)(z ^ (z >> 31));
+}
+
+static void ts_grow(void)
+{
+	uint32_t ncap = ts_cap ? ts_cap * 2u : 4096u;
+	uint32_t *nt, mask, e;
+	if (ncap > TS_SLOTS)
+		ncap = TS_SLOTS;
+	nt = calloc(ncap, sizeof *nt);
+	if (!nt) {
+		fputs("ctil: out of memory\n", stderr);
+		exit(2);
+	}
+	mask = ncap - 1u;
+	for (e = 1; e <= ts_n; e++) {
+		uint32_t i = ts_hash_raw(ts_spec[e], ts_key[e], ts_var[e]) & mask;
+		while (nt[i] != 0)
+			i = (i + 1u) & mask;
+		nt[i] = e;
+	}
+	free(ts_slot);
+	ts_slot = nt;
+	ts_cap = ncap;
 }
 
 /* the slot that holds (spec, key, var)'s entry, or the empty slot where it goes */
 static uint32_t ts_find(uint32_t sp, L key, L v)
 {
-	uint32_t i = ts_hash(sp, key, v), e;
+	uint32_t mask = ts_cap - 1u;
+	uint32_t i = ts_hash_raw(sp, key, v) & mask, e;
 	while ((e = ts_slot[i]) != 0) {
 		if (ts_key[e] == key && ts_var[e] == v && ts_spec[e] == sp)
 			break;
-		i = (i + 1) & (TS_SLOTS - 1);
+		i = (i + 1u) & mask;
 	}
 	return i;
 }
@@ -1253,6 +1399,8 @@ static uint32_t ts_find(uint32_t sp, L key, L v)
 /* the entry of (key, var) in this spec's store, 0 if none */
 static uint32_t store_entry(fctx *c, L key, L v)
 {
+	if (!ts_cap)
+		return 0;
 	return ts_slot[ts_find(c->sp->id, key, v)];
 }
 
@@ -1264,7 +1412,11 @@ static lt *store_get(fctx *c, L key, L v)
 
 static void store_join(fctx *c, L key, L v, lt *t)
 {
-	uint32_t i = ts_find(c->sp->id, key, v), e = ts_slot[i];
+	uint32_t i, e;
+	if (!ts_cap || (ts_n + 1u) * 2u >= ts_cap)
+		ts_grow();
+	i = ts_find(c->sp->id, key, v);
+	e = ts_slot[i];
 	if (e) {
 		lt *j = lt_join(ts_t[e], t);
 		if (ts_frozen[e] && j->k == LT_INT && ts_t[e]->k == LT_INT && j->sgn == ts_t[e]->sgn)
@@ -1302,7 +1454,11 @@ static void store_join(fctx *c, L key, L v, lt *t)
 
 static void store_seed(fctx *c, L key, L v, lt *t)
 {
-	uint32_t i = ts_find(c->sp->id, key, v), e = ts_slot[i];
+	uint32_t i, e;
+	if (!ts_cap || (ts_n + 1u) * 2u >= ts_cap)
+		ts_grow();
+	i = ts_find(c->sp->id, key, v);
+	e = ts_slot[i];
 	if (e) {
 		store_join(c, key, v, t);
 		return;
@@ -1446,34 +1602,87 @@ static char *flt_lit(double v, int dbl)
 
 static char *c_string(L s)
 {
-	sbuf b = {0, 0, 0};
-	size_t i;
-	sb_add(&b, "\"");
-	for (i = 0; i < STR_N(s); i++) {
-		unsigned char ch = (unsigned char)STR_P(s)[i];
-		if (ch == '"' || ch == '\\')
-			sb_printf(&b, "\\%c", ch);
-		else if (ch == '\n')
-			sb_add(&b, "\\n");
-		else if (ch == '\t')
-			sb_add(&b, "\\t");
-		else if (ch == '\r')
-			sb_add(&b, "\\r");
-		else if (ch == '\b')
-			sb_add(&b, "\\b");
-		else if (ch == '\f')
-			sb_add(&b, "\\f");
-		else if (ch == '\v')
-			sb_add(&b, "\\v");
-		else if (ch == '\a')
-			sb_add(&b, "\\a");
-		else if (ch < 32 || ch > 126)
-			sb_printf(&b, "\\%03o", ch);
-		else
-			sb_printf(&b, "%c", ch);
+	char buf[512];
+	size_t i, n = 0, sn = STR_N(s);
+	const char *sp = STR_P(s);
+	if (sn * 4u + 3u <= sizeof buf) {
+		buf[n++] = '"';
+		for (i = 0; i < sn; i++) {
+			unsigned char ch = (unsigned char)sp[i];
+			if (ch == '"' || ch == '\\') {
+				buf[n++] = '\\';
+				buf[n++] = (char)ch;
+			} else if (ch == '\n') {
+				buf[n++] = '\\';
+				buf[n++] = 'n';
+			} else if (ch == '\t') {
+				buf[n++] = '\\';
+				buf[n++] = 't';
+			} else if (ch == '\r') {
+				buf[n++] = '\\';
+				buf[n++] = 'r';
+			} else if (ch == '\b') {
+				buf[n++] = '\\';
+				buf[n++] = 'b';
+			} else if (ch == '\f') {
+				buf[n++] = '\\';
+				buf[n++] = 'f';
+			} else if (ch == '\v') {
+				buf[n++] = '\\';
+				buf[n++] = 'v';
+			} else if (ch == '\a') {
+				buf[n++] = '\\';
+				buf[n++] = 'a';
+			} else if (ch < 32 || ch > 126) {
+				buf[n++] = '\\';
+				buf[n++] = (char)('0' + ((ch >> 6) & 7));
+				buf[n++] = (char)('0' + ((ch >> 3) & 7));
+				buf[n++] = (char)('0' + (ch & 7));
+			} else {
+				buf[n++] = (char)ch;
+			}
+		}
+		buf[n++] = '"';
+		return ctil_strdup(buf, n);
 	}
-	sb_add(&b, "\"");
-	return sb_take(&b);
+	{
+		sbuf b = {0, 0, 0};
+		sb_addn(&b, "\"", 1);
+		for (i = 0; i < sn; i++) {
+			unsigned char ch = (unsigned char)sp[i];
+			if (ch == '"' || ch == '\\') {
+				char e[2];
+				e[0] = '\\', e[1] = (char)ch;
+				sb_addn(&b, e, 2);
+			} else if (ch == '\n')
+				sb_addn(&b, "\\n", 2);
+			else if (ch == '\t')
+				sb_addn(&b, "\\t", 2);
+			else if (ch == '\r')
+				sb_addn(&b, "\\r", 2);
+			else if (ch == '\b')
+				sb_addn(&b, "\\b", 2);
+			else if (ch == '\f')
+				sb_addn(&b, "\\f", 2);
+			else if (ch == '\v')
+				sb_addn(&b, "\\v", 2);
+			else if (ch == '\a')
+				sb_addn(&b, "\\a", 2);
+			else if (ch < 32 || ch > 126) {
+				char e[4];
+				e[0] = '\\';
+				e[1] = (char)('0' + ((ch >> 6) & 7));
+				e[2] = (char)('0' + ((ch >> 3) & 7));
+				e[3] = (char)('0' + (ch & 7));
+				sb_addn(&b, e, 4);
+			} else {
+				char c1 = (char)ch;
+				sb_addn(&b, &c1, 1);
+			}
+		}
+		sb_addn(&b, "\"", 1);
+		return sb_take(&b);
+	}
 }
 
 /* ---- memoised expansions: the fixpoint keys types by form identity, so a
@@ -5146,10 +5355,7 @@ static cv lw_call(fctx *c, L fsym, L argforms, L form)
 			}
 			if (plt[i] && plt[i]->k == LT_INT && nconst < 8 && const_int(c, CAR(a2), &k) && iv_fits_i64(k) &&
 			    !body_assigns(FN_BODY(fn), CAR(p), FN_FENV(fn))) {
-				lt *ct = lt_int(plt[i]->sgn, plt[i]->bits);
-				ct->isconst = 1;
-				ct->cval = iv_keep(k);
-				plt[i] = ct;
+				plt[i] = lt_int_const(plt[i]->sgn, plt[i]->bits, k);
 			} else if (plt[i] && plt[i]->k == LT_KW && nconst < 8 && const_kw(c, CAR(a2), &k) &&
 				   !body_assigns(FN_BODY(fn), CAR(p), FN_FENV(fn))) {
 				/* a constant keyword specialises as an integer does: its tests fold */
@@ -11161,80 +11367,95 @@ static int lower_body(spec *s)
 		s->facts = ctil_alloc(sizeof *s->facts);
 	code_pkg = FN_PKG(s->fn);
 	lowering_fn = SYM_NAME(s->sym);
-	for (iter = 0; iter < 32; iter++) {
-		fctx c;
-		sbuf out = {0, 0, 0}, proto = {0, 0, 0}, par = {0, 0, 0};
-		par_out = &par;
-		par_count = 0;
-		indep_depth = 0;
-		/* the facts of this iteration's body: the last iteration's stay */
-		memset(s->facts, 0, sizeof *s->facts);
-		s->has_text_host = 0;
-		pf_cur = s->facts;
-		pf_depth = 0;
-		pf_mult = 1;
-		pf_const_next = 0;
-		L p;
-		int i;
-		cv r;
-		lt *ret;
-		memset(&c, 0, sizeof c);
-		c.out = &out;
-		c.ind = 1;
-		c.sp = s;
-		c.fenv = FN_FENV(s->fn);
-		s->ret_used_while_lowering = 0;
-		s->unknown = 0;
-		for (i = 0, p = params; i < s->nargs; i++, p = CDR(p)) {
-			lt *pt = s->plt[i];
-			int assigned = 0;
-			if ((pt->k == LT_INT || pt->k == LT_KW) && pt->isconst) {
-				uint32_t e = store_entry(&c, s->fn, CAR(p));
-				if (!e) {
-					store_seed(&c, s->fn, CAR(p), pt);
-					e = store_entry(&c, s->fn, CAR(p));
+	{
+		sbuf out = {0, 0, 0}, par = {0, 0, 0};
+		for (iter = 0; iter < 32; iter++) {
+			fctx c;
+			sbuf proto = {0, 0, 0};
+			out.n = 0;
+			if (out.p)
+				out.p[0] = 0;
+			par.n = 0;
+			if (par.p)
+				par.p[0] = 0;
+			par_out = &par;
+			par_count = 0;
+			indep_depth = 0;
+			/* the facts of this iteration's body: the last iteration's stay */
+			memset(s->facts, 0, sizeof *s->facts);
+			s->has_text_host = 0;
+			pf_cur = s->facts;
+			pf_depth = 0;
+			pf_mult = 1;
+			pf_const_next = 0;
+			L p;
+			int i;
+			cv r;
+			lt *ret;
+			memset(&c, 0, sizeof c);
+			c.out = &out;
+			c.ind = 1;
+			c.sp = s;
+			c.fenv = FN_FENV(s->fn);
+			s->ret_used_while_lowering = 0;
+			s->unknown = 0;
+			for (i = 0, p = params; i < s->nargs; i++, p = CDR(p)) {
+				lt *pt = s->plt[i];
+				int assigned = 0;
+				if ((pt->k == LT_INT || pt->k == LT_KW) && pt->isconst) {
+					uint32_t e = store_entry(&c, s->fn, CAR(p));
+					if (!e) {
+						store_seed(&c, s->fn, CAR(p), pt);
+						e = store_entry(&c, s->fn, CAR(p));
+					}
+					if (e && ts_assigned[e]) {
+						assigned = 1;
+						pt = pt->k == LT_INT ? lt_int(pt->sgn, pt->bits) : lt_k(LT_KW);
+					}
 				}
-				if (e && ts_assigned[e]) {
-					assigned = 1;
-					pt = pt->k == LT_INT ? lt_int(pt->sgn, pt->bits) : lt_k(LT_KW);
+				var *v = bind_local(&c, CAR(p), pt, 1, s->fn);
+				v->c = param_name(CAR(p), i);
+				if (!assigned && (pt->k == LT_INT || pt->k == LT_KW) && pt->isconst) {
+					v->has_const = 1;
+					v->cval = pt->cval;
 				}
 			}
-			var *v = bind_local(&c, CAR(p), pt, 1, s->fn);
-			v->c = param_name(CAR(p), i);
-			if (!assigned && (pt->k == LT_INT || pt->k == LT_KW) && pt->isconst) {
-				v->has_const = 1;
-				v->cval = pt->cval;
+			body = parse_body(FN_BODY(s->fn), NULL, NULL);
+			c.mv_here = 1; /* a function may return multiple values */
+			r = lw_progn(&c, body, 1);
+			ret = (r.e && r.t->k != LT_NONE) ? lt_clamp(r.t) : (r.t && r.t->k == LT_BOT ? lt_k(LT_BOT) : lt_k(LT_NONE));
+			if (r.t && r.t->k == LT_ARRAY && r.t->local)
+				ctil_error(s->fn, "%s returns a local array (MAKE-ARRAY), whose storage ends with the function",
+					   SYM_NAME(s->sym));
+			if (r.e && r.t->k != LT_NONE && r.t->k != LT_BOT && ret->k != LT_NONE && ret->k != LT_NIL)
+				emit(&c, "return %s;", conv(&c, r, ret, s->fn));
+			{
+				int changed = c.changed || (s->ret_used_while_lowering && !lt_same(ret, s->ret));
+				s->iters++;
+				s->ret = ret;
+				if (changed)
+					continue;
+				sb_printf(&proto, "static %s %s(", ret->k == LT_NONE || ret->k == LT_BOT || ret->k == LT_NIL ? "void" : lt_ctype(ret),
+					  s->cname);
+				for (i = 0, p = params; i < s->nargs; i++, p = CDR(p))
+					sb_printf(&proto, "%s%s %s", i ? ", " : "", lt_ctype(s->plt[i]), param_name(CAR(p), i));
+				if (!s->nargs)
+					sb_add(&proto, "void");
+				sb_add(&proto, ")");
+				s->proto = sb_take(&proto);
+				s->code = sb_take(&out);
+				if (par.p && par.n)
+					s->par = sb_take(&par);
+				else {
+					free(par.p);
+					s->par = NULL;
+				}
+				break;
 			}
 		}
-		body = parse_body(FN_BODY(s->fn), NULL, NULL);
-		c.mv_here = 1; /* a function may return multiple values */
-		r = lw_progn(&c, body, 1);
-		ret = (r.e && r.t->k != LT_NONE) ? lt_clamp(r.t) : (r.t && r.t->k == LT_BOT ? lt_k(LT_BOT) : lt_k(LT_NONE));
-		if (r.t && r.t->k == LT_ARRAY && r.t->local)
-			ctil_error(s->fn, "%s returns a local array (MAKE-ARRAY), whose storage ends with the function",
-				   SYM_NAME(s->sym));
-		if (r.e && r.t->k != LT_NONE && r.t->k != LT_BOT && ret->k != LT_NONE && ret->k != LT_NIL)
-			emit(&c, "return %s;", conv(&c, r, ret, s->fn));
-		{
-			int changed = c.changed || (s->ret_used_while_lowering && !lt_same(ret, s->ret));
-			s->iters++;
-			s->ret = ret;
-			if (changed) {
-				free(out.p);
-				free(par.p);
-				continue;
-			}
-			sb_printf(&proto, "static %s %s(", ret->k == LT_NONE || ret->k == LT_BOT || ret->k == LT_NIL ? "void" : lt_ctype(ret),
-				  s->cname);
-			for (i = 0, p = params; i < s->nargs; i++, p = CDR(p))
-				sb_printf(&proto, "%s%s %s", i ? ", " : "", lt_ctype(s->plt[i]), param_name(CAR(p), i));
-			if (!s->nargs)
-				sb_add(&proto, "void");
-			sb_add(&proto, ")");
-			s->proto = sb_take(&proto);
-			s->code = sb_take(&out);
-			s->par = par.p ? sb_take(&par) : NULL;
-			break;
+		if (iter == 32) {
+			free(out.p);
+			free(par.p);
 		}
 	}
 	if (iter == 32)
@@ -11662,9 +11883,13 @@ static void emit_init(sbuf *b, L v, lt *t, L form)
 			while (n > 0 && (VEC_P(v)[n - 1] == NIL ||
 					 (INTP(VEC_P(v)[n - 1]) && iv_sign(INT_IV(VEC_P(v)[n - 1])) == 0)))
 				n--;
-		if (KIND(v) == K_PVEC && t->elem->k == LT_INT && PVEC_TYPE(v) != PV_SINGLE && PVEC_TYPE(v) != PV_DOUBLE)
-			while (n > 0 && pv_zero_at(v, n - 1))
-				n--;
+		if (KIND(v) == K_PVEC && t->elem->k == LT_INT && PVEC_TYPE(v) != PV_SINGLE && PVEC_TYPE(v) != PV_DOUBLE) {
+			if (!PVEC_DIRTY(v))
+				n = 0;
+			else
+				while (n > 0 && pv_zero_at(v, n - 1))
+					n--;
+		}
 		sb_add(b, "{");
 		for (i = 0; i < n; i++) {
 			if (i)
@@ -11835,6 +12060,25 @@ static int value_zero(L v, lt *t)
 			   length is emit_init's to refuse, so this does not decide it */
 			if ((long)arr_n(v) != t->n)
 				return 0;
+			if (KIND(v) == K_PVEC && pv_raw(v, t->elem)) {
+				if (!PVEC_DIRTY(v))
+					return 1;
+				{
+					size_t bytes = arr_n(v) * pv_size(PVEC_TYPE(v)), off = 0;
+					const unsigned char *base = (const unsigned char *)PVEC_P(v);
+					while (off + 8 <= bytes) {
+						uint64_t u;
+						memcpy(&u, base + off, 8);
+						if (u != 0)
+							return 0;
+						off += 8;
+					}
+					for (; off < bytes; off++)
+						if (base[off] != 0)
+							return 0;
+					return 1;
+				}
+			}
 			for (i = 0; i < arr_n(v); i++)
 				if (!elt_zero(v, i, t->elem))
 					return 0;
@@ -12018,6 +12262,8 @@ static long gzero_stores(sbuf *b, const char *lhs, L v, lt *t, L sname, long cou
 		    !is_wide_t(t->elem)) {
 			size_t w = pv_size(PVEC_TYPE(v));
 			const unsigned char *base = (const unsigned char *)PVEC_P(v);
+			if (!PVEC_DIRTY(v))
+				return count;
 			for (i = 0; i < n; i = j) {
 				const unsigned char *pi = base + (size_t)i * w;
 				/* fast-skip contiguous all-zero bytes (common for large zeroed packed arrays) */

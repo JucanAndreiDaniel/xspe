@@ -5,6 +5,7 @@
 #include "value.h"
 
 #include <ctype.h>
+#include <math.h>
 #include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,14 +13,18 @@
 /* ---- arena ---------------------------------------------------------------- */
 
 static char *arena_p, *arena_end;
+static size_t arena_chunk_sz = 1u << 18; /* starts at 256 KiB, doubles up to 4 MiB */
 static char *str_arena_p, *str_arena_end;
+static size_t str_chunk_sz = 1u << 18;
 
 void *ctil_alloc(size_t n)
 {
 	void *r;
 	n = (n + 15) & ~(size_t)15;
 	if ((size_t)(arena_end - arena_p) < n) {
-		size_t sz = n > (1u << 22) ? n : (1u << 22);
+		size_t sz = n > arena_chunk_sz ? n : arena_chunk_sz;
+		if (arena_chunk_sz < (1u << 22))
+			arena_chunk_sz <<= 1;
 		/* zeroed: callers rely on fields they don't set being 0 (lower.c's bind_local leaves a
 		   variable's has_const to note_const); malloc's memory may hold what free'd strings held */
 		arena_p = calloc(1, sz);
@@ -39,7 +44,9 @@ char *ctil_strdup(const char *s, size_t n)
 	size_t need = n + 1;
 	char *r;
 	if ((size_t)(str_arena_end - str_arena_p) < need) {
-		size_t sz = need > (1u << 22) ? need : (1u << 22);
+		size_t sz = need > str_chunk_sz ? need : str_chunk_sz;
+		if (str_chunk_sz < (1u << 22))
+			str_chunk_sz <<= 1;
 		str_arena_p = malloc(sz);
 		if (!str_arena_p) {
 			fputs("ctil: out of memory\n", stderr);
@@ -683,7 +690,7 @@ static void box_full(const box *b)
 }
 
 /* the first slot from the cursor whose residency bit is clear (symbol 1's, ABSENT's, never is) */
-static uint32_t slot_new(int k)
+static uint32_t slot_new_slow(int k)
 {
 	box *b = &g_box[k];
 	uint32_t i, w = b->cur >> 6, nw = (b->max + 63) / 64;
@@ -702,9 +709,21 @@ static uint32_t slot_new(int k)
 	if (++b->used >= b->due)
 		ctil_cut_due = 1;
 	BIT_SET(b->res, i);
-	g_obj_file[k][i] = 0;
-	g_obj_line[k][i] = 0;
 	return i;
+}
+
+static inline uint32_t slot_new_fast(int k)
+{
+	box *b = &g_box[k];
+	uint32_t i = b->cur;
+	if (i >= b->top && i < b->max && !BIT_GET(b->res, i)) {
+		b->cur = b->top = i + 1;
+		if (++b->used >= b->due)
+			ctil_cut_due = 1;
+		BIT_SET(b->res, i);
+		return i;
+	}
+	return slot_new_slow(k);
 }
 
 static inline uint32_t slot_alloc(int kind)
@@ -713,7 +732,7 @@ static inline uint32_t slot_alloc(int kind)
 	/* --gc-stress N collects at the allocation itself, a stricter place than a call's return */
 	if (ctil_opt.gc_stress > 0 && gc_enabled && ctil_made >= (size_t)ctil_opt.gc_stress)
 		gc_collect();
-	i = slot_new(kind);
+	i = slot_new_fast(kind);
 	if (++ctil_made >= CTIL_PHASE_OBJECTS)
 		ctil_cut_due = 1;
 	return i;
@@ -723,6 +742,8 @@ L obj_new(int kind)
 {
 	uint32_t i = slot_alloc(kind);
 	L o = H_MAKE(kind, i);
+	g_obj_file[kind][i] = 0;
+	g_obj_line[kind][i] = 0;
 	switch (kind) {
 	case K_SYM:
 		SYM_NV(o) = NV_NONE;
@@ -783,6 +804,7 @@ L obj_new(int kind)
 		PVEC_P(o) = NULL;
 		PVEC_N(o) = 0;
 		PVEC_TYPE(o) = 0;
+		PVEC_DIRTY(o) = 0;
 		break;
 	default:
 		break;
@@ -846,6 +868,9 @@ L cons(L a, L d)
 	if (ctil_cur_form != ABSENT) {
 		g_objs.cons.file[i] = OBJ_FILE(ctil_cur_form);
 		g_objs.cons.line[i] = OBJ_LINE(ctil_cur_form);
+	} else {
+		g_objs.cons.file[i] = 0;
+		g_objs.cons.line[i] = 0;
 	}
 	return o;
 }
@@ -1027,6 +1052,8 @@ static L int_intern_word(uint64_t w0, uint64_t ext)
 		}
 	}
 	idx = slot_alloc(K_INT);
+	g_objs.i.file[idx] = 0;
+	g_objs.i.line[idx] = 0;
 	{
 		int i;
 		g_objs.i.v[idx].w[0] = w0;
@@ -1084,6 +1111,8 @@ L mk_int(iv v)
 			}
 		}
 		idx = slot_alloc(K_INT);
+		g_objs.i.file[idx] = 0;
+		g_objs.i.line[idx] = 0;
 		g_objs.i.v[idx] = v;
 		int_tab_insert(idx, h);
 		return H_MAKE(K_INT, idx);
@@ -1204,6 +1233,7 @@ L mk_pvec(size_t n, int type)
 	PVEC_P(o) = p;
 	PVEC_N(o) = n;
 	PVEC_TYPE(o) = (signed char)type;
+	PVEC_DIRTY(o) = 0;
 	return o;
 }
 
@@ -1307,14 +1337,28 @@ void pv_put(L v, size_t i, L x)
 	int type = PVEC_TYPE(v);
 	uint64_t w;
 	if (type == PV_SINGLE) {
-		((float *)p)[i] = (float)FLT_V(x);
+		float f = (float)FLT_V(x);
+		if (f != 0.0f || signbit(f))
+			PVEC_DIRTY(v) = 1;
+		else if (!PVEC_DIRTY(v))
+			return;
+		((float *)p)[i] = f;
 		return;
 	}
 	if (type == PV_DOUBLE) {
-		((double *)p)[i] = FLT_V(x);
+		double d = FLT_V(x);
+		if (d != 0.0 || signbit(d))
+			PVEC_DIRTY(v) = 1;
+		else if (!PVEC_DIRTY(v))
+			return;
+		((double *)p)[i] = d;
 		return;
 	}
 	w = IMMP(x) ? (uint64_t)ctil_imm_decode(x) : iv_lo(INT_IV(x)); /* the low bytes of the two's complement */
+	if (w != 0)
+		PVEC_DIRTY(v) = 1;
+	else if (!PVEC_DIRTY(v))
+		return;
 	switch (pv_size(type)) {
 	case 1:
 		((uint8_t *)p)[i] = (uint8_t)w;

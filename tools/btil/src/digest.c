@@ -58,7 +58,7 @@ static const uint32_t K[64] = {
 	0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
 	0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2};
 
-static uint32_t ror(uint32_t x, int n) { return (x >> n) | (x << (32 - n)); }
+static inline uint32_t ror(uint32_t x, int n) { return (x >> n) | (x << (32 - n)); }
 
 void ctil_sha_init(ctil_sha256 *s)
 {
@@ -69,29 +69,48 @@ void ctil_sha_init(ctil_sha256 *s)
 	s->used = 0;
 }
 
+#define SHA_R(a, b, c, d, e, f, g, h, idx)                                                                \
+	do {                                                                                              \
+		uint32_t s1_ = ror((e), 6) ^ ror((e), 11) ^ ror((e), 25);                                 \
+		uint32_t ch_ = ((e) & (f)) ^ (~(e) & (g));                                                \
+		uint32_t t1_ = (h) + s1_ + ch_ + K[(idx)] + w[(idx)];                                     \
+		uint32_t s0_ = ror((a), 2) ^ ror((a), 13) ^ ror((a), 22);                                 \
+		uint32_t maj_ = ((a) & (b)) ^ ((a) & (c)) ^ ((b) & (c));                                  \
+		(d) += t1_;                                                                               \
+		(h) = t1_ + s0_ + maj_;                                                                   \
+	} while (0)
+
 static void sha_block(sha256 *s, const unsigned char *p)
 {
-	uint32_t w[64], a, b, c, d, e, f, g, h, t1, t2;
+	uint32_t w[64], a, b, c, d, e, f, g, h;
 	int i;
 	for (i = 0; i < 16; i++)
 		w[i] = (uint32_t)p[4 * i] << 24 | (uint32_t)p[4 * i + 1] << 16 | (uint32_t)p[4 * i + 2] << 8 | p[4 * i + 3];
-	for (; i < 64; i++)
-		w[i] = (ror(w[i - 2], 17) ^ ror(w[i - 2], 19) ^ (w[i - 2] >> 10)) + w[i - 7] +
-		       (ror(w[i - 15], 7) ^ ror(w[i - 15], 18) ^ (w[i - 15] >> 3)) + w[i - 16];
+	for (; i < 64; i++) {
+		uint32_t w2 = w[i - 2], w15 = w[i - 15];
+		w[i] = (ror(w2, 17) ^ ror(w2, 19) ^ (w2 >> 10)) + w[i - 7] +
+		       (ror(w15, 7) ^ ror(w15, 18) ^ (w15 >> 3)) + w[i - 16];
+	}
 	a = s->h[0], b = s->h[1], c = s->h[2], d = s->h[3], e = s->h[4], f = s->h[5], g = s->h[6], h = s->h[7];
-	for (i = 0; i < 64; i++) {
-		t1 = h + (ror(e, 6) ^ ror(e, 11) ^ ror(e, 25)) + ((e & f) ^ (~e & g)) + K[i] + w[i];
-		t2 = (ror(a, 2) ^ ror(a, 13) ^ ror(a, 22)) + ((a & b) ^ (a & c) ^ (b & c));
-		h = g, g = f, f = e, e = d + t1, d = c, c = b, b = a, a = t1 + t2;
+	for (i = 0; i < 64; i += 8) {
+		SHA_R(a, b, c, d, e, f, g, h, i + 0);
+		SHA_R(h, a, b, c, d, e, f, g, i + 1);
+		SHA_R(g, h, a, b, c, d, e, f, i + 2);
+		SHA_R(f, g, h, a, b, c, d, e, i + 3);
+		SHA_R(e, f, g, h, a, b, c, d, i + 4);
+		SHA_R(d, e, f, g, h, a, b, c, i + 5);
+		SHA_R(c, d, e, f, g, h, a, b, i + 6);
+		SHA_R(b, c, d, e, f, g, h, a, i + 7);
 	}
 	s->h[0] += a, s->h[1] += b, s->h[2] += c, s->h[3] += d, s->h[4] += e, s->h[5] += f, s->h[6] += g, s->h[7] += h;
 }
+#undef SHA_R
 
 void ctil_sha_add(ctil_sha256 *s, const void *data, size_t n)
 {
 	const unsigned char *p = data;
 	s->n += n;
-	while (n) {
+	if (s->used) {
 		size_t k = 64 - s->used < n ? 64 - s->used : n;
 		memcpy(s->buf + s->used, p, k);
 		s->used += (unsigned)k, p += k, n -= k;
@@ -100,20 +119,33 @@ void ctil_sha_add(ctil_sha256 *s, const void *data, size_t n)
 			s->used = 0;
 		}
 	}
+	while (n >= 64) {
+		sha_block(s, p);
+		p += 64;
+		n -= 64;
+	}
+	if (n) {
+		memcpy(s->buf, p, n);
+		s->used = (unsigned)n;
+	}
 }
 
 void ctil_sha_end(ctil_sha256 *s, unsigned char out[32])
 {
 	uint64_t bits = s->n * 8;
-	unsigned char pad = 0x80, len[8];
+	unsigned u = s->used;
 	int i;
-	ctil_sha_add(s, &pad, 1);
-	pad = 0;
-	while (s->used != 56)
-		ctil_sha_add(s, &pad, 1);
+	s->buf[u++] = 0x80;
+	if (u > 56) {
+		memset(s->buf + u, 0, 64 - u);
+		sha_block(s, s->buf);
+		u = 0;
+	}
+	memset(s->buf + u, 0, 56 - u);
 	for (i = 0; i < 8; i++)
-		len[i] = (unsigned char)(bits >> (56 - 8 * i));
-	ctil_sha_add(s, len, 8);
+		s->buf[56 + i] = (unsigned char)(bits >> (56 - 8 * i));
+	sha_block(s, s->buf);
+	s->used = 0;
 	for (i = 0; i < 8; i++) {
 		out[4 * i] = (unsigned char)(s->h[i] >> 24), out[4 * i + 1] = (unsigned char)(s->h[i] >> 16);
 		out[4 * i + 2] = (unsigned char)(s->h[i] >> 8), out[4 * i + 3] = (unsigned char)s->h[i];
@@ -132,6 +164,8 @@ static int inputs_begun;
 #define FORM_DEFS 16 /* past these, a form defines too much to own: no tag drops it */
 typedef struct {
 	unsigned char d[32];
+	size_t off, len;
+	int hashed;
 	char **tags;
 	int ntags;
 	unsigned *owned, ndefs, defs[FORM_DEFS];
@@ -139,6 +173,8 @@ typedef struct {
 } form_note;
 typedef struct {
 	int load; /* 0: notes between loads (d), 1: a file loaded (d: its bytes; forms) */
+	int has_tags; /* 1 once any form in this segment called %FORM-TAG */
+	const unsigned char *buf; /* live file bytes while LOAD runs, NULL afterwards */
 	unsigned char d[32];
 	form_note *forms;
 	size_t nforms, cap;
@@ -197,12 +233,46 @@ void ctil_note_input(const char *kind, const void *a, size_t na, const void *b, 
 	note_into(&plain, kind, a, na, b, nb);
 }
 
+static void hash_form_note(const seg_note *g, form_note *f)
+{
+	sha256 s;
+	if (f->hashed || !g->buf)
+		return;
+	ctil_sha_init(&s);
+	ctil_sha_add(&s, g->buf + f->off, f->len);
+	ctil_sha_end(&s, f->d);
+	f->hashed = 1;
+}
+
+void ctil_form_file_start(long seg, const void *buf)
+{
+	if (seg >= 0 && (size_t)seg < nsegs)
+		segs[seg].buf = (const unsigned char *)buf;
+}
+
+void ctil_form_file_end(long seg)
+{
+	seg_note *g;
+	size_t j;
+	if (seg < 0 || (size_t)seg >= nsegs)
+		return;
+	g = &segs[seg];
+	if (g->has_tags) {
+		for (j = 0; j < g->nforms; j++)
+			hash_form_note(g, &g->forms[j]);
+	} else {
+		free(g->forms);
+		g->forms = NULL;
+		g->nforms = g->cap = 0;
+	}
+	g->buf = NULL;
+}
+
 long ctil_form_begin(long seg, const void *bytes, size_t n)
 {
 	long prev = cur_seg < 0 ? -1 : cur_seg * 0x100000L + cur_form;
 	seg_note *g;
 	form_note *f;
-	sha256 s;
 	if (seg < 0 || (size_t)seg >= nsegs)
 		return prev;
 	g = &segs[seg];
@@ -215,9 +285,17 @@ long ctil_form_begin(long seg, const void *bytes, size_t n)
 	}
 	f = &g->forms[g->nforms];
 	memset(f, 0, sizeof *f);
-	ctil_sha_init(&s);
-	ctil_sha_add(&s, bytes, n);
-	ctil_sha_end(&s, f->d);
+	if (g->buf) {
+		f->off = (size_t)((const unsigned char *)bytes - g->buf);
+		f->len = n;
+		f->hashed = 0;
+	} else {
+		sha256 s;
+		ctil_sha_init(&s);
+		ctil_sha_add(&s, bytes, n);
+		ctil_sha_end(&s, f->d);
+		f->hashed = 1;
+	}
 	cur_seg = seg, cur_form = (long)g->nforms++;
 	return prev;
 }
@@ -443,11 +521,8 @@ void ctil_note_load(const char *path, const void *bytes, size_t n)
 	ctil_sha_init(&s);
 	note_into(&s, "load", "", 0, bytes, n);
 	ctil_sha_end(&s, push_seg(1)->d);
-	if (runcache_notes()) {
-		char hex[65];
-		bytes_hex(bytes, n, hex);
-		runcache_note_load(path, bytes, n, hex);
-	}
+	if (runcache_notes())
+		runcache_note_load(path, bytes, n);
 }
 
 void ctil_note_file(const char *path)
@@ -493,12 +568,87 @@ static int setting_noted(const char *name)
 	return 0;
 }
 
+/* multiplexer shared-prefix setting tracking: records every (%setting NAME) read while loading a
+ * shared prefix so jobs that override a setting read during shared load fall back to a cold run */
+struct mux_set_rec {
+	char *name;
+	char *value; /* NULL when unset during shared load */
+};
+static struct mux_set_rec *mux_sets;
+static size_t mux_sets_n, mux_sets_cap;
+static int mux_sets_rec;
+
+void digest_mux_record_start(void)
+{
+	size_t i;
+	for (i = 0; i < mux_sets_n; i++) {
+		free(mux_sets[i].name);
+		free(mux_sets[i].value);
+	}
+	mux_sets_n = 0;
+	mux_sets_rec = 1;
+}
+
+void digest_mux_record_stop(void) { mux_sets_rec = 0; }
+
+static void mux_record_setting(const char *name, const char *value)
+{
+	size_t i;
+	if (!mux_sets_rec)
+		return;
+	for (i = 0; i < mux_sets_n; i++)
+		if (!strcmp(mux_sets[i].name, name))
+			return;
+	if (mux_sets_n == mux_sets_cap) {
+		size_t ncap = mux_sets_cap ? mux_sets_cap * 2 : 16;
+		struct mux_set_rec *nv = realloc(mux_sets, ncap * sizeof *nv);
+		if (!nv)
+			return;
+		mux_sets = nv;
+		mux_sets_cap = ncap;
+	}
+	mux_sets[mux_sets_n].name = malloc(strlen(name) + 1);
+	if (!mux_sets[mux_sets_n].name)
+		return;
+	strcpy(mux_sets[mux_sets_n].name, name);
+	if (value) {
+		mux_sets[mux_sets_n].value = malloc(strlen(value) + 1);
+		if (mux_sets[mux_sets_n].value)
+			strcpy(mux_sets[mux_sets_n].value, value);
+	} else
+		mux_sets[mux_sets_n].value = NULL;
+	mux_sets_n++;
+}
+
+int digest_mux_setting_conflict(const struct ctil_opts *job_opt)
+{
+	size_t i;
+	for (i = 0; i < mux_sets_n; i++) {
+		const char *nm = mux_sets[i].name;
+		const char *sv = mux_sets[i].value;
+		const char *jv = NULL;
+		size_t nlen = strlen(nm);
+		int k;
+		for (k = 0; k < job_opt->nsets; k++)
+			if (job_opt->set_name_len[k] == nlen && !strncmp(job_opt->set_name[k], nm, nlen)) {
+				jv = job_opt->set_value[k];
+				break;
+			}
+		if ((sv == NULL) != (jv == NULL))
+			return 1;
+		if (sv && jv && strcmp(sv, jv) != 0)
+			return 1;
+	}
+	return 0;
+}
+
 /* plan-set and plan-set-out (src/core/bits.lisp) are inputs of the run and of no search: what a set gives has the
  * set's own words in its name */
 void ctil_note_setting(const char *name, const char *value)
 {
 	char hex[65];
 	int input = strcmp(name, "plan-set") && strcmp(name, "plan-set-out") && !setting_noted(name);
+	mux_record_setting(name, value);
 	if (!strcmp(name, "search-cache")) {
 		const char *mode = (value && *value) ? "on" : "off";
 		if (input)
@@ -813,6 +963,7 @@ DEF(p_form_tag)
 	char *t;
 	if (!f)
 		return NIL;
+	segs[cur_seg].has_tags = 1;
 	t = malloc(n + 1);
 	if (!t || !(f->tags = realloc(f->tags, (size_t)(f->ntags + 1) * sizeof *f->tags)))
 		ctil_error(form, "%%form-tag: no memory for the tag %.*s", (int)n, tag);
@@ -853,11 +1004,8 @@ DEF(p_form_digest)
 	ctil_sha_init(&s);
 	ctil_sha_add(&s, "form digest", 12);
 	for (i = 0; i < nsegs; i++) {
-		const seg_note *g = &segs[i];
-		int tagged = 0;
-		for (j = 0; j < g->nforms && !tagged; j++)
-			tagged = g->forms[j].ntags > 0;
-		if (!tagged) {
+		seg_note *g = &segs[i];
+		if (!g->has_tags) {
 			ctil_sha_add(&s, g->load ? "L" : "N", 1);
 			ctil_sha_add(&s, g->d, 32);
 			continue;
@@ -866,6 +1014,7 @@ DEF(p_form_digest)
 		ctil_sha_add(&s, "F", 1);
 		for (j = 0, kept = 0; j < g->nforms; j++)
 			if (!form_other(&g->forms[j], tag, nt)) {
+				hash_form_note(g, &g->forms[j]);
 				ctil_sha_add(&s, &kept, sizeof kept);
 				ctil_sha_add(&s, g->forms[j].d, 32);
 				kept++;

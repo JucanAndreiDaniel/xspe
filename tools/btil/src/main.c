@@ -57,14 +57,11 @@
 #include "lower.h"
 #include "gpudisp.h"
 #include "gpuback.h"
+#include "mux.h"
 
 #include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
-
-void lisp_init_symbols(void);
-extern const char *ctil_prefix;
-void eval_prims_init(void);
 
 static void usage(void)
 {
@@ -76,6 +73,8 @@ static void usage(void)
 	      "                         [--prefix NAME] [--engine ENGINE] FILE...\n"
 	      "       ctil --cbc|--cbc-native -o OUT.cbc [--cache DIR [--cache-max MIB] [--cache-verify]] [-P PRELUDE]\n"
 	      "                              [-R RESOLUTES] [--prefix NAME] FILE...\n"
+	      "       ctil --mux [--cache DIR [--cache-max MIB] [--cache-verify]] [-P PRELUDE]\n"
+	      "                  ([--shared FILE...] --job [JOB-ARGS...] ... | MANIFEST)\n"
 	      "       @FILE reads whitespace-separated arguments from FILE (quotes kept)\n"
 	      "  interleaved with FILE...: --package-alias FROM=TO, --package-alias FROM=, --package-alias-clear\n"
 	      "  options of every mode: --workers N, --set NAME=VALUE, --time, --gc-stats, --gc-stress N,\n"
@@ -254,7 +253,7 @@ static void expand_rsp(int *argcp, char ***argvp)
 }
 
 /* --cache-max's MiB: a whole number from 0 */
-static long cache_max_arg(const char *a)
+long ctil_cache_max_arg(const char *a)
 {
 	char *end;
 	long n = strtol(a, &end, 10);
@@ -263,6 +262,27 @@ static long cache_max_arg(const char *a)
 		exit(2);
 	}
 	return n;
+}
+
+int ctil_valid_prefix(const char *p)
+{
+	if (!p || !*p || isdigit((unsigned char)*p))
+		return 0;
+	for (; *p; p++)
+		if (!isalnum((unsigned char)*p) && *p != '_')
+			return 0;
+	return 1;
+}
+
+void ctil_init_runtime(void)
+{
+	eval_init();
+	builtins_init();
+	digest_init();
+	engine_init();
+	worker_init();
+	eval_prims_init();
+	lower_init();
 }
 
 /* the files a run loads, in order: the prelude, the symbols' file, then FILES; and whether a kept run with
@@ -308,33 +328,11 @@ static void verify_needs(const char *cache)
 }
 
 /* a file ctil was started with: its bytes are in the run's key, not among what the Lisp read besides */
-static void load_started_with(const char *path)
+void ctil_load_started_with(const char *path)
 {
 	runcache_static_load();
 	load_file(path);
 }
-
-enum load_step_kind {
-	STEP_FILE,
-	STEP_ALIAS_SET,
-	STEP_ALIAS_CLEAR_ONE,
-	STEP_ALIAS_CLEAR_ALL
-};
-
-struct load_step {
-	enum load_step_kind kind;
-	const char *path;
-	char *from;
-	char *to;
-};
-
-struct load_plan {
-	struct load_step *steps;
-	int nsteps;
-	char **files;
-	int nfiles;
-	char *alias_key;
-};
 
 static char *dup_upper_n(const char *s, size_t n)
 {
@@ -370,7 +368,7 @@ static void key_buf_append(char **buf, size_t *len, size_t *cap, const char *s)
 	*len += sl;
 }
 
-static struct load_plan parse_load_plan(int nargv, char **args)
+struct load_plan ctil_parse_load_plan(int nargv, char **args, int file_offset)
 {
 	struct load_plan plan = { NULL, 0, NULL, 0, NULL };
 	size_t klen = 0, kcap = 0;
@@ -387,7 +385,7 @@ static struct load_plan parse_load_plan(int nargv, char **args)
 		if (!strcmp(args[k], "--package-alias-clear")) {
 			char line[64];
 			plan.steps[plan.nsteps++].kind = STEP_ALIAS_CLEAR_ALL;
-			snprintf(line, sizeof line, "--package-alias-clear\t%d\n", plan.nfiles);
+			snprintf(line, sizeof line, "--package-alias-clear\t%d\n", file_offset + plan.nfiles);
 			key_buf_append(&plan.alias_key, &klen, &kcap, line);
 		} else if (!strcmp(args[k], "--package-alias")) {
 			const char *v, *eq;
@@ -414,13 +412,13 @@ static struct load_plan parse_load_plan(int nargv, char **args)
 				plan.steps[plan.nsteps].kind = STEP_ALIAS_CLEAR_ONE;
 				plan.steps[plan.nsteps].from = from;
 				plan.nsteps++;
-				sprintf(line, "--package-alias\t%d\t%s=\n", plan.nfiles, from);
+				sprintf(line, "--package-alias\t%d\t%s=\n", file_offset + plan.nfiles, from);
 			} else {
 				plan.steps[plan.nsteps].kind = STEP_ALIAS_SET;
 				plan.steps[plan.nsteps].from = from;
 				plan.steps[plan.nsteps].to = to;
 				plan.nsteps++;
-				sprintf(line, "--package-alias\t%d\t%s=%s\n", plan.nfiles, from, to);
+				sprintf(line, "--package-alias\t%d\t%s=%s\n", file_offset + plan.nfiles, from, to);
 			}
 			key_buf_append(&plan.alias_key, &klen, &kcap, line);
 			free(line);
@@ -434,14 +432,14 @@ static struct load_plan parse_load_plan(int nargv, char **args)
 	return plan;
 }
 
-static void exec_load_plan(const struct load_plan *plan)
+void ctil_exec_load_plan(const struct load_plan *plan)
 {
 	int k;
 	for (k = 0; k < plan->nsteps; k++) {
 		const struct load_step *st = &plan->steps[k];
 		switch (st->kind) {
 		case STEP_FILE:
-			load_started_with(st->path);
+			ctil_load_started_with(st->path);
 			break;
 		case STEP_ALIAS_SET:
 			pkg_alias_set(st->from, st->to);
@@ -459,7 +457,7 @@ static void exec_load_plan(const struct load_plan *plan)
 	}
 }
 
-static void free_load_plan(struct load_plan *plan)
+void ctil_free_load_plan(struct load_plan *plan)
 {
 	int k;
 	for (k = 0; k < plan->nsteps; k++) {
@@ -475,21 +473,21 @@ static void free_load_plan(struct load_plan *plan)
 	plan->nsteps = plan->nfiles = 0;
 }
 
-static void append_keyed(const char *extra)
+void ctil_append_keyed(struct ctil_opts *opt, const char *extra)
 {
 	size_t cur, add;
 	char *nb;
 	if (!extra || !*extra)
 		return;
-	cur = ctil_opt.keyed ? strlen(ctil_opt.keyed) : 0;
+	cur = opt->keyed ? strlen(opt->keyed) : 0;
 	add = strlen(extra);
-	nb = realloc(ctil_opt.keyed, cur + add + 1);
+	nb = realloc(opt->keyed, cur + add + 1);
 	if (!nb) {
 		fputs("ctil: no memory for the options\n", stderr);
 		exit(1);
 	}
 	memcpy(nb + cur, extra, add + 1);
-	ctil_opt.keyed = nb;
+	opt->keyed = nb;
 }
 
 struct ctil_opts ctil_opt = {.workers = 1};
@@ -502,12 +500,8 @@ int ctil_cache_verify;
  * an option added to take_options is part of the key until it is put here */
 static const char *const unkeyed_options[] = {"--workers", "--time", "--profile", "--profile-us", "--set", NULL};
 
-/* the options of the key, "OPTION TAB VALUE" each: an option given again replaces its line, as its value does */
-static char **keyed_lines;
-static int nkeyed;
-
 /* option A (with its value V, or NULL) among the key's options unless it is one of unkeyed_options */
-static void key_option(const char *a, const char *v)
+static void key_option_into(char ***lines, int *nlines, const char *a, const char *v)
 {
 	char *line;
 	int k;
@@ -515,39 +509,46 @@ static void key_option(const char *a, const char *v)
 		if (!strcmp(a, unkeyed_options[k]))
 			return;
 	line = malloc(strlen(a) + (v ? strlen(v) : 0) + 3);
-	if (!line || !(keyed_lines = realloc(keyed_lines, (size_t)(nkeyed + 1) * sizeof *keyed_lines))) {
+	if (!line || !(*lines = realloc(*lines, (size_t)(*nlines + 1) * sizeof **lines))) {
 		fprintf(stderr, "ctil: no memory for the option %s\n", a);
 		exit(1);
 	}
 	sprintf(line, "%s\t%s\n", a, v ? v : "");
-	for (k = 0; k < nkeyed; k++)
-		if (!strncmp(keyed_lines[k], line, strlen(a) + 1)) {
-			free(keyed_lines[k]);
-			keyed_lines[k] = line;
+	for (k = 0; k < *nlines; k++)
+		if (!strncmp((*lines)[k], line, strlen(a) + 1)) {
+			free((*lines)[k]);
+			(*lines)[k] = line;
 			return;
 		}
-	keyed_lines[nkeyed++] = line;
+	(*lines)[(*nlines)++] = line;
 }
 
 static int line_cmp(const void *x, const void *y) { return strcmp(*(char *const *)x, *(char *const *)y); }
 
-/* ctil_opt.keyed: the key's options in one order, whatever the order they were given in */
-static void key_options_end(void)
+/* opt->keyed: the key's options in one order, whatever the order they were given in */
+static void key_options_finish(struct ctil_opts *opt, char **lines, int nlines)
 {
 	size_t n = 1;
 	int k;
-	if (!nkeyed)
+	free(opt->keyed);
+	opt->keyed = NULL;
+	if (!nlines) {
+		free(lines);
 		return;
-	qsort(keyed_lines, (size_t)nkeyed, sizeof *keyed_lines, line_cmp);
-	for (k = 0; k < nkeyed; k++)
-		n += strlen(keyed_lines[k]);
-	if (!(ctil_opt.keyed = malloc(n))) {
+	}
+	qsort(lines, (size_t)nlines, sizeof *lines, line_cmp);
+	for (k = 0; k < nlines; k++)
+		n += strlen(lines[k]);
+	if (!(opt->keyed = malloc(n))) {
 		fputs("ctil: no memory for the options\n", stderr);
 		exit(1);
 	}
-	ctil_opt.keyed[0] = 0;
-	for (k = 0; k < nkeyed; k++)
-		strcat(ctil_opt.keyed, keyed_lines[k]);
+	opt->keyed[0] = 0;
+	for (k = 0; k < nlines; k++) {
+		strcat(opt->keyed, lines[k]);
+		free(lines[k]);
+	}
+	free(lines);
 }
 
 const char *ctil_setting(const char *name)
@@ -573,28 +574,31 @@ static long opt_count(const char *opt, const char *a, long lo, long hi)
 /* the options of every mode (ctil_opt), taken out of ARGV wherever they are, before the mode or after it
  * (a response file of the build's options comes first: ctil @ctil.rsp --eval ...); the rest stay in their
  * order. A later --set of a name replaces the earlier */
-static void take_options(int *argc, char **argv)
+void ctil_take_options_into(int *argc, char **argv, struct ctil_opts *opt, int *time_on, int *workers_explicit)
 {
+	char **klines = NULL;
+	int nklines = 0;
 	int i, o = 1;
 	for (i = 1; i < *argc; i++) {
 		const char *a = argv[i], *v = i + 1 < *argc ? argv[i + 1] : NULL;
 		int at = i;
-		if (!strcmp(a, "--time"))
-			ctil_time_on = 1;
-		else if (!strcmp(a, "--gc-stats"))
-			ctil_opt.gc_stats = 1;
+		if (!strcmp(a, "--time")) {
+			if (time_on)
+				*time_on = 1;
+		} else if (!strcmp(a, "--gc-stats"))
+			opt->gc_stats = 1;
 		else if (!strcmp(a, "--indep-debug"))
-			ctil_opt.indep_debug = 1;
+			opt->indep_debug = 1;
 		else if (!strcmp(a, "--recognise"))
-			ctil_opt.recognise = 1;
+			opt->recognise = 1;
 		else if (!strcmp(a, "--multi-target"))
-			ctil_opt.multi_target = 1;
+			opt->multi_target = 1;
 		else if (!strcmp(a, "--plan-debug"))
-			ctil_opt.plan_debug = 1;
+			opt->plan_debug = 1;
 		else if (!strcmp(a, "--gpu-plan"))
-			ctil_opt.gpu_plan = 1;
+			opt->gpu_plan = 1;
 		else if (v && !strcmp(a, "--gpu-cal"))
-			ctil_opt.gpu_plan = 1, ctil_opt.gpu_cal = v, i++;
+			opt->gpu_plan = 1, opt->gpu_cal = v, i++;
 		else if (v && !strcmp(a, "--gpu-backends")) {
 			char bad[64];
 			if (!ctil_gpu_backends(v, bad, sizeof bad)) {
@@ -605,24 +609,27 @@ static void take_options(int *argc, char **argv)
 		} else if (!strcmp(a, "--gpu-stats"))
 			ctil_gpu_stats_on();
 		else if (v && !strcmp(a, "--profile"))
-			ctil_opt.profile = v, i++;
+			opt->profile = v, i++;
 		else if (v && !strcmp(a, "--profile-us"))
-			ctil_opt.profile_us = opt_count(a, v, 100, 1000000), i++;
-		else if (v && !strcmp(a, "--workers"))
-			ctil_opt.workers = opt_count(a, v, 1, 256), i++;
-		else if (v && !strcmp(a, "--emit-parts"))
-			ctil_opt.emit_parts = opt_count(a, v, 1, 64), i++;
+			opt->profile_us = opt_count(a, v, 100, 1000000), i++;
+		else if (v && !strcmp(a, "--workers")) {
+			opt->workers = opt_count(a, v, 1, 256);
+			if (workers_explicit)
+				*workers_explicit = 1;
+			i++;
+		} else if (v && !strcmp(a, "--emit-parts"))
+			opt->emit_parts = opt_count(a, v, 1, 64), i++;
 		else if (v && !strcmp(a, "--word-bits"))
-			ctil_opt.host_word_bits = (int)opt_count(a, v, 8, 64), i++;
+			opt->host_word_bits = (int)opt_count(a, v, 8, 64), i++;
 		else if (v && !strcmp(a, "--gc-stress"))
-			ctil_opt.gc_stress = opt_count(a, v, 0, 0x7FFFFFFFL), i++;
+			opt->gc_stress = opt_count(a, v, 0, 0x7FFFFFFFL), i++;
 		else if (v && !strcmp(a, "--independent")) {
 			if (strcmp(v, "serial") && strcmp(v, "workers") && strcmp(v, "lanes") &&
 			    strcmp(v, "gpu") && strcmp(v, "all")) {
 				fprintf(stderr, "ctil: --independent %s is not one of serial, workers, lanes, gpu, all\n", v);
 				exit(2);
 			}
-			ctil_opt.independent = v, i++;
+			opt->independent = v, i++;
 		} else if (v && !strcmp(a, "--set")) {
 			const char *eq = strchr(v, '=');
 			int k;
@@ -630,26 +637,31 @@ static void take_options(int *argc, char **argv)
 				fprintf(stderr, "ctil: --set %s is not NAME=VALUE\n", v);
 				exit(2);
 			}
-			for (k = 0; k < ctil_opt.nsets; k++)
-				if (ctil_opt.set_name_len[k] == (size_t)(eq - v) && !strncmp(ctil_opt.set_name[k], v, (size_t)(eq - v)))
+			for (k = 0; k < opt->nsets; k++)
+				if (opt->set_name_len[k] == (size_t)(eq - v) && !strncmp(opt->set_name[k], v, (size_t)(eq - v)))
 					break;
 			if (k == CTIL_SETS_MAX) {
 				fprintf(stderr, "ctil: more than %d --set\n", CTIL_SETS_MAX);
 				exit(2);
 			}
-			ctil_opt.set_name[k] = v, ctil_opt.set_name_len[k] = (size_t)(eq - v), ctil_opt.set_value[k] = eq + 1;
-			if (k == ctil_opt.nsets)
-				ctil_opt.nsets++;
+			opt->set_name[k] = v, opt->set_name_len[k] = (size_t)(eq - v), opt->set_value[k] = eq + 1;
+			if (k == opt->nsets)
+				opt->nsets++;
 			i++;
 		} else {
 			argv[o++] = argv[i];
 			continue;
 		}
-		key_option(a, i > at ? argv[i] : NULL);
+		key_option_into(&klines, &nklines, a, i > at ? argv[i] : NULL);
 	}
-	key_options_end();
+	key_options_finish(opt, klines, nklines);
 	argv[o] = NULL;
 	*argc = o;
+}
+
+static void take_options(int *argc, char **argv)
+{
+	ctil_take_options_into(argc, argv, &ctil_opt, &ctil_time_on, NULL);
 }
 
 /* the run, after main has made the command line: argc and argv do not change after the setjmp of an error */
@@ -674,7 +686,7 @@ static int run(int argc, char **argv)
 		return ctil_gpu_calibrate(argv[2]);
 	}
 	if (!strcmp(argv[1], "--read")) {
-		struct load_plan plan = parse_load_plan(argc - 2, argv + 2);
+		struct load_plan plan = ctil_parse_load_plan(argc - 2, argv + 2, 0);
 		int k;
 		SYM_VALUE(intern("*PACKAGE*")) = pkg_user->obj;
 		for (k = 0; k < plan.nsteps; k++) {
@@ -693,7 +705,7 @@ static int run(int argc, char **argv)
 				}
 			}
 		}
-		free_load_plan(&plan);
+		ctil_free_load_plan(&plan);
 		return 0;
 	}
 	if (!strcmp(argv[1], "--eval") || !strcmp(argv[1], "--check")) {
@@ -710,7 +722,7 @@ static int run(int argc, char **argv)
 				ctil_cache_verify = 1;
 				i++;
 			} else if (i + 1 < argc && !strcmp(argv[i], "--cache-max")) {
-				cache_max = cache_max_arg(argv[i + 1]);
+				cache_max = ctil_cache_max_arg(argv[i + 1]);
 				i += 2;
 			} else if (i + 1 < argc && !strcmp(argv[i], "-P")) {
 				prelude = argv[i + 1];
@@ -718,29 +730,23 @@ static int run(int argc, char **argv)
 			} else
 				break;
 		}
-		plan = parse_load_plan(argc - i, argv + i);
-		append_keyed(plan.alias_key);
+		plan = ctil_parse_load_plan(argc - i, argv + i, 0);
+		ctil_append_keyed(&ctil_opt, plan.alias_key);
 		verify_needs(cache);
 		if (!worker_is_child() && !ctil_opt.profile &&
 		    run_taken(cache, cache_max, do_check ? "check" : "eval", NULL, "", "", prelude, plan.nfiles,
 			      plan.files)) {
-			free_load_plan(&plan);
+			ctil_free_load_plan(&plan);
 			return 0;
 		}
-		eval_init();
-		builtins_init();
-		digest_init();
-		engine_init();
-		worker_init();
-		eval_prims_init();
-		lower_init();
+		ctil_init_runtime();
 		if (ctil_opt.gpu_cal && !ctil_gpu_load_cal(ctil_opt.gpu_cal))
 			ctil_error(ABSENT, "--gpu-cal %s: cannot read calibration", ctil_opt.gpu_cal);
-		load_started_with(prelude);
-		load_started_with(ctil_lisp_paths[1]);
+		ctil_load_started_with(prelude);
+		ctil_load_started_with(ctil_lisp_paths[1]);
 		SYM_VALUE(intern("*PACKAGE*")) = pkg_user->obj;
-		exec_load_plan(&plan);
-		free_load_plan(&plan);
+		ctil_exec_load_plan(&plan);
+		ctil_free_load_plan(&plan);
 		fflush(stdout);
 		if (do_check) {
 			uint64_t t0 = ctil_time_on ? ctil_now_us() : 0;
@@ -770,7 +776,7 @@ static int run(int argc, char **argv)
 				ctil_cache_verify = 1;
 				i++;
 			} else if (i + 1 < argc && !strcmp(argv[i], "--cache-max")) {
-				cache_max = cache_max_arg(argv[i + 1]);
+				cache_max = ctil_cache_max_arg(argv[i + 1]);
 				i += 2;
 			} else if (i + 1 < argc && !strcmp(argv[i], "-P")) {
 				prelude = argv[i + 1];
@@ -779,12 +785,8 @@ static int run(int argc, char **argv)
 				res = argv[i + 1];
 				i += 2;
 			} else if (i + 1 < argc && !strcmp(argv[i], "--prefix")) {
-				const char *p = argv[i + 1];
-				if (!*p || isdigit((unsigned char)*p))
+				if (!ctil_valid_prefix(argv[i + 1]))
 					usage();
-				for (; *p; p++)
-					if (!isalnum((unsigned char)*p) && *p != '_')
-						usage();
 				ctil_prefix = argv[i + 1];
 				i += 2;
 			} else if (i + 1 < argc && !strcmp(argv[i], "--engine")) {
@@ -802,8 +804,8 @@ static int run(int argc, char **argv)
 			fprintf(stderr, "ctil: --emit-parts %ld cannot be used with --engine %s\n", ctil_opt.emit_parts, engine);
 			return 2;
 		}
-		plan = parse_load_plan(argc - i, argv + i);
-		append_keyed(plan.alias_key);
+		plan = ctil_parse_load_plan(argc - i, argv + i, 0);
+		ctil_append_keyed(&ctil_opt, plan.alias_key);
 		{
 			/* the engine lowered and --emit-host-h are part of the run's key */
 			char mode[128];
@@ -815,24 +817,18 @@ static int run(int argc, char **argv)
 			 * of the key's files (run_taken) */
 			if (!worker_is_child() && !ctil_opt.profile && (!ctil_opt.gpu_plan || ctil_opt.gpu_cal) &&
 			    run_taken(cache, cache_max, mode, outp, res, ctil_prefix, prelude, plan.nfiles, plan.files)) {
-				free_load_plan(&plan);
+				ctil_free_load_plan(&plan);
 				return 0;
 			}
 		}
-		eval_init();
-		builtins_init();
-		digest_init();
-		engine_init();
-		worker_init();
-		eval_prims_init();
-		lower_init();
+		ctil_init_runtime();
 		if (ctil_opt.gpu_cal && !ctil_gpu_load_cal(ctil_opt.gpu_cal))
 			ctil_error(ABSENT, "--gpu-cal %s: cannot read calibration", ctil_opt.gpu_cal);
-		load_started_with(prelude);
-		load_started_with(ctil_lisp_paths[1]);
+		ctil_load_started_with(prelude);
+		ctil_load_started_with(ctil_lisp_paths[1]);
 		SYM_VALUE(intern("*PACKAGE*")) = pkg_user->obj;
-		exec_load_plan(&plan);
-		free_load_plan(&plan);
+		ctil_exec_load_plan(&plan);
+		ctil_free_load_plan(&plan);
 		fflush(stdout);
 		out = fopen(worker_is_child() ? "nul" : outp, "w");
 		if (!out) {
@@ -877,7 +873,7 @@ static int run(int argc, char **argv)
 				ctil_cache_verify = 1;
 				i++;
 			} else if (i + 1 < argc && !strcmp(argv[i], "--cache-max")) {
-				cache_max = cache_max_arg(argv[i + 1]);
+				cache_max = ctil_cache_max_arg(argv[i + 1]);
 				i += 2;
 			} else if (i + 1 < argc && !strcmp(argv[i], "-P")) {
 				prelude = argv[i + 1];
@@ -886,12 +882,8 @@ static int run(int argc, char **argv)
 				res = argv[i + 1];
 				i += 2;
 			} else if (i + 1 < argc && !strcmp(argv[i], "--prefix")) {
-				const char *p = argv[i + 1];
-				if (!*p || isdigit((unsigned char)*p))
+				if (!ctil_valid_prefix(argv[i + 1]))
 					usage();
-				for (; *p; p++)
-					if (!isalnum((unsigned char)*p) && *p != '_')
-						usage();
 				ctil_prefix = argv[i + 1];
 				i += 2;
 			} else
@@ -901,27 +893,21 @@ static int run(int argc, char **argv)
 			outp = argv[i++];
 		if (!outp || i >= argc)
 			usage();
-		plan = parse_load_plan(argc - i, argv + i);
-		append_keyed(plan.alias_key);
+		plan = ctil_parse_load_plan(argc - i, argv + i, 0);
+		ctil_append_keyed(&ctil_opt, plan.alias_key);
 		verify_needs(cache);
 		if (!worker_is_child() && !ctil_opt.profile &&
 		    run_taken(cache, cache_max, native_mode ? "cbc-native" : "cbc", outp, res, ctil_prefix, prelude,
 			      plan.nfiles, plan.files)) {
-			free_load_plan(&plan);
+			ctil_free_load_plan(&plan);
 			return 0;
 		}
-		eval_init();
-		builtins_init();
-		digest_init();
-		engine_init();
-		worker_init();
-		eval_prims_init();
-		lower_init();
-		load_started_with(prelude);
-		load_started_with(ctil_lisp_paths[1]);
+		ctil_init_runtime();
+		ctil_load_started_with(prelude);
+		ctil_load_started_with(ctil_lisp_paths[1]);
 		SYM_VALUE(intern("*PACKAGE*")) = pkg_user->obj;
-		exec_load_plan(&plan);
-		free_load_plan(&plan);
+		ctil_exec_load_plan(&plan);
+		ctil_free_load_plan(&plan);
 		fflush(stdout);
 		out = fopen(worker_is_child() ? "nul" : outp, "wb");
 		if (!out) {
@@ -950,6 +936,25 @@ static int run(int argc, char **argv)
 	return 2;
 }
 
+static int is_mux_invocation(int argc, char **argv)
+{
+	int i;
+	for (i = 1; i < argc; i++) {
+		const char *a = argv[i];
+		if (!strcmp(a, "--mux"))
+			return 1;
+		if (!strcmp(a, "--read") || !strcmp(a, "--eval") || !strcmp(a, "--check") || !strcmp(a, "--emit") ||
+		    !strcmp(a, "--cbc") || !strcmp(a, "--cbc-native") || !strcmp(a, "--gpu-calibrate"))
+			return 0;
+		if ((!strcmp(a, "--workers") || !strcmp(a, "--set") || !strcmp(a, "--gc-stress") ||
+		     !strcmp(a, "--independent") || !strcmp(a, "--gpu-cal") || !strcmp(a, "--gpu-backends") ||
+		     !strcmp(a, "--profile") || !strcmp(a, "--profile-us") || !strcmp(a, "--emit-parts")) &&
+		    i + 1 < argc)
+			i++;
+	}
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
 	if (argc < 2)
@@ -959,6 +964,8 @@ int main(int argc, char **argv)
 	expand_rsp(&argc, &argv);
 	if (argc < 2)
 		usage();
+	if (is_mux_invocation(argc, argv))
+		return ctil_mux_run(argc, argv);
 	runcache_command(argc, argv); /* the command again, for a check of a kept run (runcache.c, "cmd" lines) */
 	take_options(&argc, argv);
 	if (argc < 2)

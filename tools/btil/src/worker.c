@@ -310,18 +310,27 @@ void worker_record_cache_read(const unsigned char *p, size_t n)
 #endif
 }
 
+static int mux_share = 1;
+
+void ctil_mux_set_share(int share) { mux_share = share > 1 ? share : 1; }
+
 /* the processes that share the CPUs with this one, for the size of ctil's pool (pool.c): the workers
  * started together, in a worker; 1 in ctil, which waits while they run */
 int ctil_worker_share(void)
 {
+	int base = 1;
 #ifdef CTIL_HAVE_FORK
 	if (worker_fd >= 0)
-		return worker_share;
+		base = worker_share;
 #elif defined(CTIL_HAVE_WIN32)
 	if (win_target_seq > 0)
-		return win_share;
+		base = win_share;
 #endif
-	return 1;
+	if (mux_share > 1) {
+		long total = (long)base * (long)mux_share;
+		return total > CTIL_MAX_WORKERS ? CTIL_MAX_WORKERS : (int)total;
+	}
+	return base;
 }
 
 DEF(p_worker_count)
