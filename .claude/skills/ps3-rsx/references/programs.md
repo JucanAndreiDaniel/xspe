@@ -2,8 +2,9 @@
 
 The RSX has a vertex engine and a fragment engine of the NV40 generation, with different instruction formats. The
 project decodes both. `src/isa/rsx/vp.lisp` (`RSX-VPV`, `RSX-VPS`) and `src/isa/rsx/fp.lisp` (`RSX-FP`) describe them as
-ISAs, with semantics on the machine of `src/core/shade.lisp` and an interpreter. The pair in `src/isel/rsxspv*.lisp`
-translates them to SPIR-V, and `src/isel/rsxvkpg.lisp` makes shader modules from them. `docs/shade.md` tells how
+ISAs, with semantics on the machine of `src/core/shade.lisp` and an interpreter. `src/isel/rsxgrv.lisp` lowers them
+to `core:grv` graphs, `src/isel/grvspv.lisp` compiles them to SPIR-V, and `src/core/gfx/progs.lisp` with
+`src/present/vkcache.lisp` caches shader modules from them. `docs/shade.md` tells how
 the parts fit together.
 
 The abstract state records the identity of each program. `program vertex` is the upload count and the start slot.
@@ -137,7 +138,7 @@ format of values. `KIL` discards the fragment. `IFE`, `LOOP`, `REP` and `CAL` gi
 * The texture registers, not the program, give shadow compares, unnormalized coordinates (`UN`), the sign, gamma
   and remap bits, and the cube and 3D dimensions. These are also inputs to the shader key or the sampler state.
 
-The key of `rsxvkpg.lisp` is an `RSX-SHADE-KEY` of `src/isel/rsxspvt.lisp`. It holds the output mask, the clip
+The cache key in `src/core/gfx/progs.lisp` is an `RSX-SHADE-KEY` (`src/isel/rsxgrv.lisp`). It holds the output mask, the clip
 planes, the shader control and the texture kinds. It also holds two-sided colour, flat shade, the colour targets,
 the alpha test and the window origin.
 
@@ -150,13 +151,11 @@ The project translates the microcode into SPIR-V by a match, as it does for the 
   encoding strings, `src/core/isa.lisp`). Their semantics use the words of the core (`fmap`, `vmap`, the IEEE
   primitives of `src/core/float.lisp`). Thus the matcher can cover them with the SPIR-V operations of
   `src/isa/spirv`.
-* At build time, `src/isel/rsxspv.lisp` covers the lane map of each operation with SPIR-V tiles. The cheapest cover
-  becomes a branch of a generated emitter (`define-rsxspv-emitters`).
-* At run time, `src/isel/rsxspvt.lisp` translates each instruction. It reads the sources, writes the operation
-  through the matched emitter, and writes the result back (masks, saturation, precision, condition codes). Where no
-  plan exists, it uses an emitter that a person wrote.
-* `src/isel/rsxspvshape.lisp` runs a straight fragment program symbolically, so that the cover can match a shape of
-  many instructions with one host form.
+* At build time, `src/isel/rsxgrv.lisp` covers the lane map of each operation with `core:grv` tiles.
+* At run time, `src/isel/rsxgrv.lisp` translates each instruction into a `core:grv` RVSDG graph (operands, masks,
+  saturation, precision, condition codes, and structured control flow).
+* `src/isel/grvspv.lisp` lowers the `core:grv` graph into SPIR-V shader modules for the Vulkan presenter
+  (`src/core/gfx/progs.lisp`, `src/present/vkcache.lisp`).
 * The halfword swap and the skip of the inline constants are in the fetch of the fragment decoder, not in the
   semantics of the instructions.
 * The tests are `rsx_vp` and `rsx_fp` (decoders, listings, interpreters), and `isel_rsxspv` and `isel_rsxspvlane`

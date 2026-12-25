@@ -1004,7 +1004,7 @@ device first, then takes the least of 15 timings of a noop dispatch); `ctil --gp
 of probing, and FILE is one of the run cache key's files. The lane probe is a lower bound of a real kernel's
 iteration (its memory accesses, its 64-bit arithmetic, the divergence of a wave's lanes are not in it), so a
 calibration also measures kernels: `tests/isel/gpucal.cmake` (the target `ctil_gpucal`, which writes the build's
-`tools/ctil/gpucal.txt`) runs the searches of `tests/isel/gpukern.lisp` with each kernel on each slot and appends a
+`<build>/tools/ctil/gpucal.txt`) runs the searches of `tests/isel/gpukern.lisp` with each kernel on each slot and appends a
 `kernel` line for each, its key (`ctil_gpu_kernel_key`: the SPIR-V less its specialisation constants' defaults)
 with an iteration alone (the longest dispatch's kernel time) and an iteration at the largest count. A loop whose
 kernel has such a line is priced by it on that slot (`PLNG-GPU-KERNEL`), any other by the lane probe;

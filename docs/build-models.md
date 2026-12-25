@@ -174,8 +174,8 @@ dynamic one:
 Use them in run-time bodies only (in a macro's own code they are forms, not values); a path a dynamic build may
 take must hold at the floor too. The sampler (`src/isa/vk/sampler.lisp`: anisotropy, its maximum, mirror clamp,
 the custom border) uses them. `vk-limit`, `vk-feature` and `vk-extension` stay constants: the plans
-(`src/isel/rsxvkpg.lisp`'s uniform alignment, `src/isel/pm4vkwg.lisp`'s shared memory) are made at build time for
-the floor.
+(`src/core/gfx/input.lisp` / `src/present/frame.lisp`'s uniform alignment, `src/isa/vk/gen/limits.lisp`'s compute
+shared-memory floor) are made at build time for the floor.
 
 **Formats: the device's native format first, in every build.** A device build plans each guest texture format on the
 formats its own device has, a native BC, ASTC, or ETC2/EAC format before the decode on the GPU, and checks nothing

@@ -157,7 +157,8 @@ terms):
   commands a second, a server's requests).
 
 Where the numbers come from: measured on the build's host as
-[cost.md](cost.md)'s are (`tests/hostisa/calibrate`), each with its
+[cost.md](cost.md)'s are (`tests/hostisa/platprobe.c`, `tests/hostisa/w32cal.c`,
+`tests/hostisa/d3d8cal.c`, `tests/hostisa/gdical.c`), each with its
 standard error, the date and the machine. A wait's price is its wake-up
 (the kernel's scheduling of the thread back) plus its lateness, as
 `src/core/wait.lisp` prices a wait's ways (sleep, spin, sleep + spin): the
@@ -1026,7 +1027,7 @@ poll runs today, which is what the solver chose; the header is not read.
 
 | Resolute | Lines | Describable | Would become | Stays hand-written |
 |---|---|---|---|---|
-| unix/oss.c | 458 | most: open, ioctls, mmap, GETOPTR polls | `src/hostisa/audio/oss.lisp` | the mmap'd ring's pointer arithmetic |
+| unix/oss.c | 458 | most: open, ioctls, mmap, GETOPTR polls | `audio/oss.lisp` | the mmap'd ring's pointer arithmetic |
 | unix/alsa.c, pulse.c, pipewire.c | ~1500 | the call sequences, waits | `audio/<host>.lisp` | callbacks' bodies (pulse, pipewire) |
 | unix/unix.c | ~4300 | the waits, files, sockets' calls | `platform/unix.lisp`, `wait/*` | signals, the wide space's mmap, main |
 | unix/net.c, media.c | ~1200 | net's calls; media is FFmpeg | `net/unix.lisp`; `media/ffmpeg.lisp` | FFmpeg's frame conversions |

@@ -120,10 +120,9 @@ does not emulate Vulkan. The description of Vulkan is there for the matcher and 
 | `src/core/gfx/gfx.lisp` | `defgfxstate`, `defgfxenum`, `gs`, `gfx-code`, `gfx-draw`, `gfx-clear`, `gfx-clear-masked` |
 | `src/isa/vk/` | Vulkan as an ISA. `gen/` comes from `vk.xml`. Do not edit it. Configure with `-DXSPE_REGEN=ON` and build `vk_gen` instead. The `defvk` semantics are in `sem.lisp`, the pipelines in `pipe.lisp` and `vk-state-change-plan` in `cost.lisp`. The formats are in `format.lisp`, and the emitter for run time is in `emit.lisp`. Read its README. |
 | `src/isa/spirv/` | SPIR-V as an ISA (encodings and semantics), and the module builder for run time |
-| `src/isel/rsxspv.lisp` | The pair of the RSX programs and SPIR-V. At build time, the matcher covers each RSX operation with SPIR-V operations and makes emitters from the covers (`define-rsxspv-emitters`). |
-| `src/isel/rsxspvt.lisp` | The translator for run time: operands, writeback, control flow and the stage interfaces. It also has the emitters that a person wrote for the operations that no tile covers. |
-| `src/isel/rsxspvshape.lisp` | Many fragment program instructions as one expression for the cover (`fp-shape`) |
-| `src/isel/rsxvk*.lisp` | The pair of the RSX and Vulkan (package `RSXVK`). Its parts: draws and flips (`rsxvk.lisp`), programs as shader modules (`rsxvkpg.lisp`), the texture cache (`rsxvktx.lisp`), vertex input (`rsxvkvx.lisp`), surfaces and write-back (`rsxvksf.lisp`) |
+| `src/isel/rsxgrv.lisp`, `src/isel/rsxfp.lisp` | The RSX vertex and fragment front end into `core:grv` RVSDG graphs. At build time, the matcher covers each operation. At run time, it builds the graph, keys, and interfaces. |
+| `src/isel/grvspv.lisp` | Shared `core:grv` to SPIR-V back end (`grvspv-compile-stage`) |
+| `src/core/gfx/` | Generic graphics presenter core shared across guest GPUs: draws (`replay.lisp`), program cache (`progs.lisp`), texture cache (`texcache.lisp`), vertex input (`input.lisp`), and render targets (`rtcache.lisp`) |
 | `src/sys/ps3/lv2/gcmsys.lisp` | cellGcmSys. It drives the one machine of the HLE, `*gcm-rsx*`. It has the init, the IO map (pages of 1 MiB), labels and reports, display buffers, flips and the flip status. It also has the handlers, tiles, zcull, the callback of the command buffer, `gcm-service`, `gcm-vblank` and `gcm-next-handler`. |
 | `src/present/` | `PRESENT`: it draws the abstract graphics state with Vulkan and shows it in an SDL3 window or offscreen (`present-open`, `--dump-frames`). The PS3 defines `rsx-event` again in `src/sys/ps3/present.lisp`, so each clear, draw and flip of the RSX goes to the presenter. Read its README. |
 

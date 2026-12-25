@@ -28,7 +28,7 @@ floats, `X16`, `Y16_X16`, depth16) and 32-bit floats *for each component*, not f
 The formats in `format.lisp` are core texel formats (`deftexfmt`). They give the words of a format as they are in
 guest memory (big-endian), its fields, and what a texture fetch gives. The host derives its formats and conversions
 from them (`src/isa/vk/format.lisp`, `docs/texfmt.md`). The plan of the host does the byte swap. For example,
-`src/isel/rsxvkvx.lisp` swaps the bytes of each component when it uploads a vertex array.
+`src/core/gfx/input.lisp` swaps the bytes of each component when it uploads a vertex array.
 
 ## 2. Colour surface formats (`SET_SURFACE_FORMAT` bits 0..4)
 
@@ -221,7 +221,7 @@ and `rsx-vtx-cmp`.
 | 6 | `CMP` | one u32 with three signed normalized fields, 11:11:10, x in the low bits *(unverified)* | one format, `rsx-vtx-cmp` (x 11, y 11, z 10 bits) |
 | 7 | `UB256` | unsigned 8-bit, not normalized | uscaled 8 |
 
-No Vulkan format holds `CMP` directly. `src/isel/rsxvkvx.lisp` unpacks it to three floats on upload. It swaps the
+No Vulkan format holds `CMP` directly. `src/core/gfx/input.lisp` unpacks it to three floats on upload. It swaps the
 bytes of each component for `S1`, `F`, `SF` and `S32K`, and copies `UB` and `UB256` as they are.
 
 The stride is in bits 8..15. A stride of 0 gives the same element to each vertex (a constant attribute). The

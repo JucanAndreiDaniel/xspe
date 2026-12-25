@@ -31,7 +31,7 @@ time and writes the translator that runs.
 | `src/isel/grvspv.lisp` | `core:grv` RVSDG graphs lowered to SPIR-V (Compute, Vertex, and Fragment stages) |
 | `src/isa/nv2a/vp.lisp`, `combine.lisp` | the Xbox NV2A's vertex program (MAC and ILU slots) and register combiners |
 | `src/isel/guest-nv2a.lisp` | the NV2A's vertex program lane maps and lowering to `grv` RVSDG nodes (`grvspv` compiles to SPIR-V; no run-time translator yet) |
-| `src/isel/rsxvkpg.lisp` | modules per program and key, cached; constants uploaded per draw |
+| `src/core/gfx/progs.lisp`, `src/present/vkcache.lisp` | modules per program and key, cached; constants uploaded per draw (`src/core/gfx/input.lisp`) |
 
 ## The abstract programmable pipeline (`CORE`)
 
@@ -198,12 +198,12 @@ themselves (a temporary, an input, a constant) stay the translator's.
 
 | | |
 |---|---|
-| vertex inputs | location i = RSX attribute i, a vec4 (the presenter's vertex input, `src/present/vertex.lisp`) |
+| vertex inputs | location i = RSX attribute i, a vec4 (the presenter's generic vertex input, `src/core/gfx/input.lisp`) |
 | vertex outputs | o[0] Position; o[k] location k (k = 1..15), (0, 0, 0, 1) where the output mask leaves it out; point size o[6].x; clip distances o[5].yzw, o[6].yzw by `SET_USER_CLIP_PLANE_CONTROL` (LT keeps the negative side) |
 | fragment inputs | WPOS FragCoord (y from the window height for a bottom-left origin); COL0 1, COL1 2 (the back colours 3 and 4 with two-sided lighting, by FrontFacing), clamped to [0, 1]; FOGC 5; TEX0..7 7..14; TEX8 15; TEX9 6; SSA ±1 from FrontFacing |
 | fragment outputs | colour targets from R0 R2 R3 R4 (H0 H4 H6 H8 for 16-bit exports); FragDepth from R1.z with depth export; the alpha test as a discard |
 | uniforms | set 1 binding 0: vertex constants c[0..511], parameters c[512] (point size, transform branch bits); set 1 binding 1: fragment parameters u[0] (alpha reference, window height), the program's constants from u[4]; dynamic offsets into the upload buffer, aligned to `minUniformBufferOffsetAlignment` |
-| textures | set 0 binding u = fragment unit u, 16 + u = vertex unit u (pushed, or a set of the frame's pool without push descriptors: `src/isel/rsxvktx.lisp`); the kind and the shader's share of the format (BX2, signed, sRGB, unnormalised coordinates, alpha kill) come from the texture layer |
+| textures | set 0 binding u = fragment unit u, 16 + u = vertex unit u (pushed, or a set of the frame's pool without push descriptors: `src/core/gfx/texcache.lisp`, `src/present/texup.lisp`); the kind and the shader's share of the format (BX2, signed, sRGB, unnormalised coordinates, alpha kill) come from the texture layer |
 
 ### Keys and caches
 
@@ -211,7 +211,7 @@ A module depends on the program and on an `RSX-SHADE-KEY`: the output mask,
 clip planes, vertex texture kinds (vertex); shader control, texture
 coordinate control, texture kinds and format work, two-sided lighting, flat
 shading, the number of colour targets, the alpha test's function, the window
-origin (fragment). `src/isel/rsxvkpg.lisp` keeps 64 modules per stage by
+origin (fragment). `src/core/gfx/progs.lisp` and `src/present/vkcache.lisp` cache compiled modules per stage by
 the hash of the program's code (fragment constants left out) and the key's.
 Per draw it uploads the vertex constants and parameters and the fragment
 program's constants (read from guest memory at their slots), and binds them.
@@ -370,9 +370,9 @@ banks of 32-bit registers, read in a type per operand. Facts from
 | `src/isa/usse` | the state, the operand model, 54 encodings and their semantics, `usse-run`, the GXP format (`gxp-parse`, `gxp-run`) |
 | `src/isel/ussegrv.lisp` | build-time USSE -> `grv` covering (`ussegrv-plans`: 32 of 57 operations covered by `grv` tiles) and run-time GXP/code -> `grv` RVSDG translator (`ussegrv-translate-graph`, `ussegrv-code-graph`) |
 | `src/isel/grvspv.lisp` | shared `core:grv` -> SPIR-V back end (`grvspv-compile-stage`) |
-| `src/isel/gxmvk.lisp` | GXM Vulkan presenter; translates GXP programs via `ussegrv-translate-graph` + `grvspv-compile-stage` and caches Vulkan shader modules by key |
+| `src/sys/vita/gpu.lisp`, `src/present/vkgfx.lisp` | GXM presenter hook; translates GXP programs via `ussegrv-translate-graph` + `grvspv-compile-stage` and caches Vulkan shader modules by key |
 
-Interface (the contract with the presenter's draws, `src/isel/gxmvk.lisp`):
+Interface (the contract with the presenter's draws, `src/sys/vita/gpu.lisp`):
 attribute parameter i (its rank among the attributes) at location i (vec4
 floats) into PA; the varyings at ScarletNX's locations (colour 0 1, colour
 1 2, fog 3, texture coordinates 4-13); Position from O0-3 through the
@@ -404,7 +404,7 @@ module's failure code says which (`ussegrv-say-why` names it).
 ## The Switch's programs (`ISA.SM53`, `grvxl.lisp`)
 
 The translator is generated from SM53's description (`define-spv-translator`,
-`src/isel/spvxl.lisp`); the build's instance is `MXSPV` in
+`src/isel/grvxl.lisp`); the build's instance is `MXSPV` in
 `src/sys/nx/gpuvk-sm53.lisp` (step 9f), its modules made by `src/sys/nx/gpuvk-prog.lisp`. What a draw gives it:
 
 | Part | Where |

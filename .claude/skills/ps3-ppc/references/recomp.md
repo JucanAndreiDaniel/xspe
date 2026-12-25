@@ -16,7 +16,7 @@ Read these documents before you change this area. This file follows them, and th
 
 1. Parts and files
 2. Symbolic execution (`symexec.lisp`)
-3. Tiles for PPU expressions (`src/isel/ppcx86.lisp`)
+3. Tiles for PPU expressions (`src/isel/guest-ppc.lisp`, `src/isel/pair.lisp`)
 4. Proofs and verification
 5. From plan to emitter
 6. The register map of the recompiler
@@ -35,12 +35,12 @@ The selection (`src/isel`, package `ISEL`):
 | `src/isel/guest.lisp` | the guest side that all pairs share: register and flag fields, the assumed field values and the variants, the writes, the guards (`guest-guards`) |
 | `src/isel/match.lisp`, `tile.lisp` | the generic matcher: canonical forms (`canon`, `simp`), unification, `cover`, `defrewrite`. It names no ISA. Each pair binds its tiles, costs and leaves. |
 | `src/isel/x86.lisp` | the x86-64 host layer: the tiles (one for each form, and its memory variant), the flag pairs, the costs |
-| `src/isel/ppcx86.lisp` | the PowerPC to x86-64 front end: `ppu-effects`, `ppu-x86-tilings`, `ppu-x86-search`, `verify-ppu`, `print-ppu-x86` |
-| `src/isel/ppcx86p.lisp` | the SAT proofs of the PPU plans (`prove-ppu-x86`), on `prove.lisp` |
-| `src/isel/ppcx86e.lisp`, `ppcx86s.lisp` | the search of the PPU plans with the e-graph (`egraph.lisp`) and with CEGIS (`synth.lisp`) |
+| `src/isel/guest-ppc.lisp`, `src/isel/pair.lisp` | the PowerPC guest front end and generic pair matcher (`cmake/pairplans.cmake` derives the PPU to x86-64 pair) |
+| `src/isel/prove.lisp` | the SAT proofs of the plans |
+| `src/isel/egraph.lisp`, `src/isel/synth.lisp` | the search of the plans with the e-graph and with CEGIS |
 | `src/isel/search.lisp` | one search driver for all pairs (`search-variants`), with a strategy: tree cover, e-graph or CEGIS |
 | `src/isel/verify.lisp` | what all pairs check their plans with: `prove-writes` and `verify-plans` |
-| `src/isel/spuspv.lisp` | the SPU to SPIR-V pair. It uses the same method. |
+| `src/isel/spugrv.lisp`, `src/isel/grvspv.lisp` | the SPU to `core:grv` to SPIR-V lowering. It uses the same method. |
 
 The host and the recompiler:
 
@@ -49,18 +49,17 @@ The host and the recompiler:
 | `src/isa/x86/defx86.lisp`, `gen/*.lisp` | the `defx86` forms from the Intel SDM. `tools/sdmgen` generates `gen/`, and git keeps the result. Never edit `gen/`. |
 | `src/isa/x86/enc.lisp`, `tables.lisp` | `x86-emit`, `x86-emit-mem` and `x86-decode`, over one encoding word for each form |
 | `src/isa/x86/cost.lisp`, `cost/*.lisp` | `x86-form-cost` from the tables of ucas. `XSPE_COST_CPU` selects the model at build time. |
-| `src/rec/regmap.lisp` | `define-regmap`: it installs the table of a guest, checks it at build time and makes the run-time tables |
-| `src/rec/ppcx86m.lisp` | the host register map of the PowerPC guest. It loads before `emit.lisp`. |
+| `src/rec/regmap.lisp` | `define-regmap` and `define-auto-regmap`: installs a guest register map, checks it at build time and makes the run-time tables (`cmake/recpairs.cmake` makes the PPU map) |
 | `src/rec/hosts.lisp` | the code cache as host interfaces (`host-code-reset`, `host-code-commit`) |
 | `src/rec/emit.lisp` | guest registers in host registers, the trampolines, the interpreter calls |
 | `src/rec/gen.lisp` | `gen-emitter`: a run-time emitter from an isel plan |
 | `src/rec/block.lisp` | the translation of blocks, the block table |
-| `src/rec/ppcx86.lisp` | the glue of the PowerPC guest: `define-ppu-emitters`, the decode dispatch, the state offsets, `rec_step`, `host-code-run`, `rec-run`, `rec-run-one`, the step of the scheduler |
+| `src/rec/ppc.lisp` | the shared PowerPC guest glue (`define-rec-guest`, decode dispatch, state offsets, `rec_step`, `host-code-run`, `rec-run`, `rec-run-one`, scheduler step) |
 
 When x86 is the CPU host of the build, `XSPE_COST_CPU` is `auto` by default. Then the build uses the model of the
 CPU that builds, or `generic` when no model agrees. When x86 is not the CPU host of the build, its tests use `znver4`.
 
-Only `ppcx86m.lisp` and `ppcx86.lisp` in `src/rec` know the guest. The other files are neutral. Another CPU host
+Only `src/rec/ppc.lisp` in `src/rec` knows the PowerPC guest. `cmake/recpairs.cmake` derives the register map from `define-auto-regmap` (`src/rec/regmap.lisp`). The other files are neutral. Another CPU host
 needs its own versions of `regmap.lisp`, `emit.lisp` and `gen.lisp`. `docs/isa.md` ("As a host") lists their
 interface.
 
@@ -167,7 +166,7 @@ ctest --test-dir build -R 'isel_|rec_|x86_' --output-on-failure
 
 ## 6. The register map
 
-`src/rec/ppcx86m.lisp` holds the map (`define-regmap`). A change of a role is a change of one line. The checks at
+`src/rec/regmap.lisp` and `cmake/recpairs.cmake` derive the register map (`define-auto-regmap`). A change of a role is a change of one line. The checks at
 build time keep the roles apart and keep `rsp` out.
 
 | Host | Role |

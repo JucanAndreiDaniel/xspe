@@ -152,12 +152,12 @@ CTR_EL0, CNTFRQ_EL0) are state slots, not primitives.
 
 Branch `a64-from-sail`:
 
-* `src/isa/sm53`: 252 encodings, 60 forms written by hand: the integer
-  group (IADD, IADD32I, IADD3, LOP, LOP32I, LOP3, ISETP, ISET, IMNMX, SHL,
-  SHR, BFE, BFI, ISCADD, ISCADD32I, POPC, FLO), the moves (MOV, MOV32I,
-  SEL) and the loads and stores (LDG, STG, LDS, STS, LDL, STL, LDC).
-  `sm53_sem` checks them on values from the manual's operations, and the
-  warp step's mask and guard.
+* `src/isa/nvsass` (SM53): 252 encodings, 60 forms written by hand (`sm53-int.lisp`,
+  `sm53-fpu.lisp`, `sm53-ldst.lisp`): the integer group (IADD, IADD32I, IADD3,
+  LOP, LOP32I, LOP3, ISETP, ISET, IMNMX, SHL, SHR, BFE, BFI, ISCADD, ISCADD32I,
+  POPC, FLO), the moves (MOV, MOV32I, SEL) and the loads and stores (LDG, STG,
+  LDS, STS, LDL, STL, LDC). `sm53_sem` checks them on values from the manual's
+  operations, and the warp step's mask and guard.
 * `src/isa/nvsass` (SM86): 355 encodings (each ALU instruction once for each of its
   operand forms), the warp's state and step; no semantics. `sm86_enc`
   checks that the scaffold loads and each encoding fixes its opcode.
@@ -172,7 +172,7 @@ What the prototype showed:
   so FADD's scaffold names FMUL's scale too. Folding enum constants would
   remove it.
 * The core's `sext` takes a constant width; BFE's run-time width is
-  written out (`bits-s`, src/isa/sm53/int.lisp).
+  written out (`bits-s`, `src/isa/nvsass/sm53-int.lisp`).
 * The register forms leave the constant forms' bits as `.`, so a field the
   manual gives but the Sail ignores is invisible to the decoder. The
   manual is the check.
@@ -188,7 +188,7 @@ lists its helpers that have no core form (the candidates).
 
 ## Floating point
 
-SM53's FP group (src/isa/sm53/fpu.lisp) is written on docs/float.md's
+SM53's FP group (`src/isa/nvsass/sm53-fpu.lisp`) is written on docs/float.md's
 primitives with Maxwell's rules around them. The Sail leaves the rounding
 fields and some FTZ bits to the translator's C or ignores them; the names
 file adds them where Mesa's GM107 emitter (MIT) places them. MUFU is not
@@ -250,12 +250,11 @@ instructions. What stands between the descriptions and native A64:
    conditional compares and the post- and pre-indexed accesses write two
    things; the generic front covers one write. The PPU's CR0 and XER use
    ppcx86's own carry and flag pairs.
-5. **The recompiler's glue is per pair.** `src/rec/ppcx86m.lisp` (the
-   register map) and `ppcx86.lisp` (emitters from `ppu-x86-tilings`, state
-   offsets from the `ppu` struct, `rec_step`, `host-code-run`, `rec-run`,
-   which instructions end a block) can be made from `defisa`, `defregs`,
-   `defcontrol` and the executor. The block table and the code addresses
-   are 32-bit (`*rec-entry*`, `u32` pcs); A64's pcs are 39-bit.
+5. **The recompiler's glue is per pair.** The retired `ppcx86` register map
+   and guest glue (now generalized via `src/rec/regmap.lisp`, `src/rec/ppc.lisp`,
+   and auto-derived regmaps in `cmake/recpairs.cmake`) can be made from `defisa`,
+   `defregs`, `defcontrol` and the executor. The block table and the code
+   addresses were 32-bit (`*rec-entry*`, `u32` pcs); A64's pcs are 39-bit.
 6. **Atomics.** The exclusives compare with plain accesses (ldst.lisp); a
    host-thread run needs a compare-and-swap host primitive, which isel can
    then map to `LOCK CMPXCHG`.
