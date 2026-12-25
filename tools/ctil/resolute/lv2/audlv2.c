@@ -50,7 +50,7 @@ enum {
 };
 
 static struct {
-	int up, stalled;
+	int init, up, stalled;
 	uint32_t port;
 	const volatile uint64_t *index; /* the block the system is at, 0 to BLOCKS - 1 */
 	float *data;
@@ -132,9 +132,11 @@ static int wanted(void)
 	return 0;
 }
 
-/* before another program starts (lv2.c) */
+/* before another program starts or on process exit (lv2.c); idempotent */
 static void close_sound(void)
 {
+	if (!A.init)
+		return;
 	if (A.up) {
 		lv2_step("stops the sound's port");
 		LV2_PRX_CALL("the port's stop", cellAudioPortStop, A.port);
@@ -142,6 +144,7 @@ static void close_sound(void)
 		LV2_PRX_CALL("the port's end", cellAudioPortClose, A.port);
 	}
 	A.up = 0;
+	A.init = 0;
 	lv2_step("ends the sound");
 	LV2_PRX_CALL("the sound's end", cellAudioQuit);
 }
@@ -158,6 +161,7 @@ uint32_t CTIL_N(host_audio_open)(uint32_t ea, uint32_t rate)
 		return 0;
 	if (LV2_PRX_CALL("the sound", cellAudioInit) != 0)
 		return 0;
+	A.init = 1;
 	lv2_closer(close_sound);
 	if (LV2_PRX_CALL("a stereo port", cellAudioPortOpen, lv2_ptr(&p), lv2_ptr(&port)) != 0 ||
 	    LV2_PRX_CALL("the port's memory", cellAudioGetPortConfig, port, lv2_ptr(&c)) != 0)

@@ -114,10 +114,12 @@ static void look_back(uint32_t k)
 	}
 }
 
-/* before another program starts (lv2.c); a program that goes on after all asks for them again */
+/* before another program starts or on process exit (lv2.c); idempotent */
 static void close_pads(void)
 {
 	uint32_t k;
+	if (!P.up)
+		return;
 	lv2_step("ends the pads");
 	LV2_PRX_CALL("the pads' end", cellPadEnd);
 	P.tried = P.up = P.there = 0;
