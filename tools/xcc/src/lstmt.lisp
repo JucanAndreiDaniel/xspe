@@ -1361,7 +1361,7 @@
           (lw gc-whole) 0
           (lw no-opt) (if (/= (logand flags +lower-no-opt+) 0) 1 0)
           (opt active) 0
-          (lw ndbgf) 0 (lw dbgf-last-id) 0 (lw ndbg) 0
+          (lw ndbgf) 0 (lw dbgf-last-id) 0 (lw ndbg) 0 (lw nvol) 0
           (lw nrefused) 0 (lw nrefused-fn) 0 (lw nundef) 0
           (lw nw) 0 (lw nlab) 0
           (lw host-const) 0 (lw tls-const) 0

@@ -378,6 +378,7 @@
     (loop
       (when (>= i w1) (return 1))
       (when (= (logand (mem-read 8 (+ +aot-mark+ i)) 8) 0)
+        (when (/= (aot-vol-word-p i) 0) (return 0))
         (let ((w (aot-word (+ +aot-load+ (* 8 i)))))
           (declare (type u64 w))
           (when (= (idiom-step-word w) 0) (return 0))))

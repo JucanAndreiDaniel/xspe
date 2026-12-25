@@ -66,6 +66,7 @@
 (defconstant +ls-cap+ (cap "inits" 1048576) "init_list's frames: 3 * 64 entries for each list in a list")
 (defconstant +sigs-cap+ (* 16 +hosts-cap+) "bytes of the host table's signatures")
 (defconstant +dbg-cap+ (cap "dbg" 1048576) "source line entries for -g DWARF emission (C4)")
+(defconstant +vol-cap+ (cap "vol" 262144) "volatile load/store code-word indices for native AOT (CBCVOL01)")
 (defconstant +dbgf-ht-cap+ (pow2-above (* 2 +files-cap+)) "open-addressing hash table for -g DWARF file interning")
 (defconstant +ctab-cap+ 64 "maximum elements of a static const array lowered to a bit-hack")
 
@@ -138,7 +139,9 @@
   ;; -g source line table (pass 2 only when DEBUG = 1)
   (ndbgf) (dbgf-last-s) (dbgf-last-l) (dbgf-last-id)
   (dbgf-nstart +files-cap+) (dbgf-nlen +files-cap+) (dbgf-ht +dbgf-ht-cap+)
-  (ndbg) (dbg-word +dbg-cap+) (dbg-file +dbg-cap+ (unsigned-byte 16)) (dbg-line +dbg-cap+))
+  (ndbg) (dbg-word +dbg-cap+) (dbg-file +dbg-cap+ (unsigned-byte 16)) (dbg-line +dbg-cap+)
+  ;; volatile load/store code-word indices (pass 2, sorted ascending, for CBCVOL01)
+  (nvol) (vol-word +vol-cap+))
 (defaccess lw *lw*)
 
 (defmacro lw-ok () `(= (lw bad) 0))
@@ -416,4 +419,16 @@
             ((< nd +dbg-cap+)
              (setf (lw dbg-word nd) w (lw dbg-file nd) fid (lw dbg-line nd) lu
                    (lw ndbg) (+ nd 1))))))))
+  0)
+
+(defun lw-vol-add (idx)
+  "Record volatile access code-word index IDX during pass 2 (sorted ascending, deduplicated)."
+  (declare (type (unsigned-byte 32) idx))
+  (when (and (= (lw pass) 2) (lw-ok))
+    (let ((nv (lw nvol)))
+      (declare (type (unsigned-byte 32) nv))
+      (when (or (= nv 0) (> idx (lw vol-word (- nv 1))))
+        (if (< nv +vol-cap+)
+            (setf (lw vol-word nv) idx (lw nvol) (+ nv 1))
+            (lw-full)))))
   0)

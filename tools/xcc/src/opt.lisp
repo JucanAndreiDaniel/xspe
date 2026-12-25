@@ -278,13 +278,24 @@
     (setf (opt fn-lab) lab (opt fn-sym) sym (opt fn-skip) (logand skip 255)))
   0)
 
+(defun opt-flush-vol ()
+  "Flush +of-vol+ flags from the current uncompacted function window into (LW VOL-WORD) during pass 2."
+  (when (and (= (lw pass) 2) (lw-ok))
+    (let* ((fs (opt fn-start))
+           (lim (min (- (lw nw) fs) +opt-fn-cap+)))
+      (declare (type (unsigned-byte 32) fs lim))
+      (dotimes (k lim)
+        (when (/= (logand (opt wflag k) +of-vol+) 0)
+          (lw-vol-add (+ fs k))))))
+  0)
+
 (defun opt-note-word ()
   "Called from (word ...) right before nw is incremented; clears metadata for new word."
   (when (and (= (opt active) 1) (= (opt ovf) 0))
     (let ((k (- (lw nw) (opt fn-start))))
       (declare (type (unsigned-byte 32) k))
       (if (>= k +opt-fn-cap+)
-          (setf (opt ovf) 1)
+          (progn (opt-flush-vol) (setf (opt ovf) 1))
           (setf (opt wflag k) 0 (opt br-lab k) 0 (opt addr-id k) 0 (opt is-tgt k) 0))))
   0)
 
@@ -320,7 +331,7 @@
   (declare (type (unsigned-byte 32) l))
   (when (and (= (opt active) 1) (= (opt ovf) 0))
     (if (>= (opt nflab) +opt-lab-cap+)
-        (setf (opt ovf) 1)
+        (progn (opt-flush-vol) (setf (opt ovf) 1))
         (progn (setf (opt flab (opt nflab)) l (opt flab-pin (opt nflab)) 0)
                (setf (opt nflab) (+ (opt nflab) 1)))))
   0)
@@ -5644,16 +5655,17 @@
                                                                             (setf (opt wflag j) (logior (opt wflag j) +of-dead+))))))))))
                                                      ;; Match 3-word [st8 0(rp), rval; add64 rp, rp, rstep; ltu64 c, rp, rpend; bnz c]
                                                      ;; or 4-word [li t, 0; st8 0(rp), t; add64 rp, rp, rstep; ltu64 c, rp, rpend; bnz c]
-                                                     (let ((nw-live 0) (w0 0) (w1 0) (w2 0) (w3 0))
-                                                       (declare (type (unsigned-byte 32) nw-live) (type (unsigned-byte 64) w0 w1 w2 w3))
+                                                     (let ((nw-live 0) (has-vol 0) (w0 0) (w1 0) (w2 0) (w3 0))
+                                                       (declare (type (unsigned-byte 32) nw-live has-vol) (type (unsigned-byte 64) w0 w1 w2 w3))
                                                        (loop for j from lkb below lkback
                                                              do (when (= (logand (opt wflag j) +of-dead+) 0)
+                                                                  (when (/= (logand (opt wflag j) +of-vol+) 0) (setq has-vol 1))
                                                                   (cond ((= nw-live 0) (setq w0 (lw w (+ fs j))))
                                                                         ((= nw-live 1) (setq w1 (lw w (+ fs j))))
                                                                         ((= nw-live 2) (setq w2 (lw w (+ fs j))))
                                                                         ((= nw-live 3) (setq w3 (lw w (+ fs j)))))
                                                                   (setq nw-live (+ nw-live 1))))
-                                                       (let* ((is3 (and (= nw-live 3)
+                                                       (let* ((is3 (and (= has-vol 0) (= nw-live 3)
                                                                         (= (ldb (byte 8 56) w0) +o-st+) (= (ldb (byte 4 52) w0) 0) (= (ldb (byte 16 32) w0) 0)
                                                                         (= (ldb (byte 8 56) w1) +o-add+) (= (ldb (byte 4 52) w1) 3)
                                                                         (= (ldb (byte 16 32) w1) (ldb (byte 16 16) w0))
@@ -5662,7 +5674,7 @@
                                                                         (= (ldb (byte 16 16) w2) (ldb (byte 16 16) w0))
                                                                         (= (ldb (byte 8 56) (lw w (+ fs lkback))) +o-bnz+)
                                                                         (= (ldb (byte 16 32) (lw w (+ fs lkback))) (ldb (byte 16 32) w2))))
-                                                              (is4 (and (= nw-live 4)
+                                                              (is4 (and (= has-vol 0) (= nw-live 4)
                                                                         (= (ldb (byte 8 56) w0) +o-li+) (= (opt-s32 (ldb (byte 32 0) w0)) 0)
                                                                         (= (ldb (byte 8 56) w1) +o-st+) (= (ldb (byte 4 52) w1) 0) (= (ldb (byte 16 32) w1) 0)
                                                                         (= (ldb (byte 16 0) w1) (ldb (byte 16 32) w0))
@@ -6432,9 +6444,11 @@
             (setf (lw lab l) (+ fs (opt remap (- old-at fs)))))))
       ;; Capture eligible bodies (Phase 0) and record call sites for shared-IR inlining/specialisation
       (opt-inl-post-fn fs new-n)
-      ;; In pass 2, re-patch every branch/call relative offset and remap -g debug entries
+      ;; In pass 2, re-patch every branch/call relative offset, record volatile word indices, and remap -g debug entries
       (when (= (lw pass) 2)
         (dotimes (k new-n)
+          (when (/= (logand (opt wflag k) +of-vol+) 0)
+            (lw-vol-add (+ fs k)))
           (let ((bl (opt br-lab k)))
             (declare (type (unsigned-byte 32) bl))
             (when (/= bl 0)

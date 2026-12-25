@@ -241,7 +241,11 @@
 
 ;;; ---- what an operation says to the optimizer (opt.lisp) ------------------------------------------------
 
-(defir ir-volatile () () "the last access is volatile: never forwarded or removed" (opt-mark-last +of-vol+))
+(defir ir-volatile () () "the last access is volatile: never forwarded or removed"
+  (if (and (= (opt active) 1) (= (opt ovf) 0))
+      (opt-mark-last +of-vol+)
+      (when (> (lw nw) 0)
+        (lw-vol-add (- (lw nw) 1)))))
 (defir ir-result-extension (w) () "the last call's result is extended from width W"
   (opt-mark-last (* +of-result+ (+ w 1))))
 (defir ir-saved-slot () () "the last access keeps a value across a call" (opt-mark-last +of-save+))

@@ -317,7 +317,7 @@
 
 (defun ir-pass-begin ()
   "a pass over the program starts: no word, label or function yet"
-  (setf (lw nw) 0 (lw nlab) 0 (lw fi) 0 (lw nfstart) 0 (lw ndbgf) 0 (lw dbgf-last-id) 0 (lw ndbg) 0)
+  (setf (lw nw) 0 (lw nlab) 0 (lw fi) 0 (lw nfstart) 0 (lw ndbgf) 0 (lw dbgf-last-id) 0 (lw ndbg) 0 (lw nvol) 0)
   (ir-unwind-pass-begin))
 
 (defun ir-next-pass ()
