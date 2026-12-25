@@ -126,35 +126,18 @@
 (defmacro define-wait-quiet (name (addr) &body entries)
   "define (NAME ADDR) for a bus/device read during a wait-turn proof: while *WAIT-PROVING* is 1,
    an address matching a declared entry records its :until cycle via WAIT-NOTE-QUIET (0 breaks the turn);
-   any other address sets *WAIT-BROKEN* to 1. Outside a proof (*WAIT-PROVING* = 0), does nothing."
-  (let ((i-sym (intern "I" (symbol-package name))))
+   any other address sets *WAIT-BROKEN* to 1. Optional :kind (:dev or :timer, default :dev) classifies
+   the read for guestprof when XSPE_GUEST_PROFILE=ON (with OFF, nothing extra is emitted)."
+  (let ((i-sym (intern "I" (symbol-package name)))
+        (prof (and (build-has :guest-profile) (boundp '*gp-active*))))
     `(defun ,name (,addr)
        (declare (type u32 ,addr))
+       ,@(when prof
+           `((when (and (/= *gp-active* 0) (= *gp-in-fetch* 0))
+               (cond ,@(wait-quiet-clauses name addr entries i-sym :prof)
+                     (t (guest-prof-note-dev-read ,addr 0))))))
        (when (= *wait-proving* 1)
-         (cond ,@(loop for entry in entries
-                       collect
-                       (destructuring-bind (base size &key (count 1) stride until) entry
-                         (unless (and (integerp base) (integerp size) (> size 0))
-                           (error "define-wait-quiet ~A: bad range (~S ~S)" name base size))
-                         (unless until
-                           (error "define-wait-quiet ~A: entry at ~X has no :until" name base))
-                         (if (= count 1)
-                             `((< (wrap 32 (- ,addr ,base)) ,size)
-                               (wait-note-quiet ,until))
-                             (progn
-                               (unless (and (integerp count) (> count 1) (integerp stride) (>= stride size))
-                                 (error "define-wait-quiet ~A: bad :count ~S :stride ~S at ~X" name count stride base))
-                               (let ((pow2 (and (> stride 0) (= (logcount stride) 1))))
-                                 `((and (< (wrap 32 (- ,addr ,base)) ,(* count stride))
-                                        (< ,(if pow2
-                                                `(logand (wrap 32 (- ,addr ,base)) ,(1- stride))
-                                                `(mod (wrap 32 (- ,addr ,base)) ,stride))
-                                           ,size))
-                                   (let ((,i-sym ,(if pow2
-                                                      `(ash (wrap 32 (- ,addr ,base)) ,(- (integer-length (1- stride))))
-                                                      `(floor (wrap 32 (- ,addr ,base)) ,stride))))
-                                     (declare (type u32 ,i-sym) (ignorable ,i-sym))
-                                     (wait-note-quiet ,until))))))))
+         (cond ,@(wait-quiet-clauses name addr entries i-sym :wait)
                (t (setq *wait-broken* 1))))
        nil)))
 
@@ -219,8 +202,9 @@
        (,(sort (mapcar #'insn-index (wait-insn-list isa files calls expand)) #'<) 1)
        (t 0))))
 
-(defmacro define-wait-turn (name (cpu type) isa &key files slots pc fetch insns step stop (most 128) clock (cpi 1))
-  (let* ((saved (intern (format nil "*~A-SAVED*" name))) (at 0) (save nil) (same nil))
+(defmacro define-wait-turn (name (cpu type) isa &key files slots pc fetch insns step stop (most 128) clock (cpi 1) prof)
+  (let* ((saved (intern (format nil "*~A-SAVED*" name))) (at 0) (save nil) (same nil)
+         (gp-on (and prof (build-has :guest-profile) (boundp '*gp-active*))))
     (flet ((one (form) (push `(setf (aref ,saved ,at) (wrap 64 ,form)) save) (push `(= (aref ,saved ,at) (wrap 64 ,form)) same) (incf at)))
       (dolist (f files)
         (let ((n (rf-count (regs-file isa f))))
@@ -240,8 +224,10 @@
          (declare (type ,type ,cpu) (type u32 budget))
          (with-isa (,isa)
            ;; AT the instructions run when the registers were last kept, TIMES at the pc since, up to KEEP
-           (let ((pc0 ,pc) (n 0) (at 0) (times 0) (keep 1))
-             (declare (type u32 n at times keep))
+           (let ((pc0 ,pc) (n 0) (at 0) (times 0) (keep 1)
+                 ,@(when gp-on '((gp-tfl 0) (gp-tpc #xFFFFFFFFFFFFFFFF))))
+             (declare (type u32 n at times keep)
+                      ,@(when gp-on '((type u8 gp-tfl) (type u64 gp-tpc))))
              (setq *wait-counted* 0 *wait-broken* 0 *wait-quiet-until* #xFFFFFFFFFFFFFFFF *wait-proving* 1)
              ,@(reverse save)
              (let ((ran
@@ -249,7 +235,13 @@
                        ;; the budget may end in the middle of a turn: that is no miss
                        (when (>= n budget) (return n))
                        (when (or (>= n ,most) (= (,insns ,fetch) 0)) (wait-turn-ended) (return n))
-                       ,step
+                       ,(if gp-on
+                            `(let ((gp-p (wrap 64 ,pc)))
+                               (declare (type u64 gp-p))
+                               (when (< gp-p gp-tpc) (setq gp-tpc gp-p))
+                               (guest-prof-step ,prof gp-p ,step)
+                               (setq gp-tfl (logior gp-tfl *gp-last-step-flags*)))
+                            step)
                        (setq n (+ n 1))
                        (when (or ,stop (/= *wait-broken* 0)) (wait-turn-ended) (return n))
                        (when (= ,pc pc0)
@@ -270,11 +262,56 @@
                                             `(if (< *wait-quiet-until* left) (wrap 32 *wait-quiet-until*) left))))
                              (declare (type u32 turn left cap))
                              (setq *wait-counted* (* turn (floor cap turn)))
-                             (when (/= *wait-counted* 0) (wait-turn-ended))
+                             (when (/= *wait-counted* 0)
+                               ,@(when gp-on
+                                   `((let ((gp-cls (cond ((and (logbitp 0 gp-tfl) (logbitp 1 gp-tfl)) +gp-timer-dev+)
+                                                         ((logbitp 0 gp-tfl) +gp-timer-poll+)
+                                                         ((logbitp 1 gp-tfl) +gp-dev-poll+)
+                                                         ((logbitp 3 gp-tfl) +gp-ram-loop+)
+                                                         (t +gp-work+))))
+                                       (declare (type u8 gp-cls))
+                                       (guest-prof-skip ,prof gp-tpc gp-cls *wait-counted* (floor cap turn)))))
+                               (wait-turn-ended))
                              (return (+ n *wait-counted*))))
                          (when (= times keep)
                            ,@(reverse save)
-                           (setq at n times 0 keep (* 2 keep)))))))
+                           (setq at n times 0 keep (* 2 keep)
+                                 ,@(when gp-on '(gp-tfl 0 gp-tpc #xFFFFFFFFFFFFFFFF))))))))
                (declare (type u32 ran))
                (setq *wait-proving* 0)
                ran)))))))
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun wait-quiet-clauses (name addr entries i-sym mode)
+    "Build COND clauses for DEFINE-WAIT-QUIET.
+     MODE :wait emits WAIT-NOTE-QUIET clauses (skipping literal :until 0 entries before destructuring
+     so OFF allocates no extra gensyms); MODE :prof emits guestprof timer/dev read notes over all entries."
+    (loop for entry in entries
+          unless (and (eq mode :wait) (eql (getf (cddr entry) :until) 0))
+          collect
+          (destructuring-bind (base size &key (count 1) stride until (kind :dev)) entry
+            (unless (and (integerp base) (integerp size) (> size 0))
+              (error "define-wait-quiet ~A: bad range (~S ~S)" name base size))
+            (unless until
+              (error "define-wait-quiet ~A: entry at ~X has no :until" name base))
+            (unless (member kind '(:dev :timer))
+              (error "define-wait-quiet ~A: bad :kind ~S (want :dev or :timer)" name kind))
+            (let ((action (cond ((eq mode :wait) `(wait-note-quiet ,until))
+                                ((eq kind :timer) `(guest-prof-note-timer-read ,addr))
+                                (t `(guest-prof-note-dev-read ,addr (if (/= ,until 0) 1 0))))))
+              (if (= count 1)
+                  `((< (wrap 32 (- ,addr ,base)) ,size) ,action)
+                  (progn
+                    (unless (and (integerp count) (> count 1) (integerp stride) (>= stride size))
+                      (error "define-wait-quiet ~A: bad :count ~S :stride ~S at ~X" name count stride base))
+                    (let ((pow2 (and (> stride 0) (= (logcount stride) 1))))
+                      `((and (< (wrap 32 (- ,addr ,base)) ,(* count stride))
+                             (< ,(if pow2
+                                     `(logand (wrap 32 (- ,addr ,base)) ,(1- stride))
+                                     `(mod (wrap 32 (- ,addr ,base)) ,stride))
+                                ,size))
+                        (let ((,i-sym ,(if pow2
+                                           `(ash (wrap 32 (- ,addr ,base)) ,(- (integer-length (1- stride))))
+                                           `(floor (wrap 32 (- ,addr ,base)) ,stride))))
+                          (declare (type u32 ,i-sym) (ignorable ,i-sym))
+                          ,action))))))))))

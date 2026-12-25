@@ -272,6 +272,12 @@
     (rec-say-summary)
     (ps2-rec-summary)
     (ps2-iop-rec-summary)
-    (ps2-vu1-rec-summary)))
+    (if-guest-profile
+      (progn
+        (ps2-vu1-rec-summary)
+        (guest-prof-report sys.ps2::ee)
+        (when (or (= sys.ps2::*iop-lle-on* 1) (> sys.ps2::*iop-insns* 0))
+          (guest-prof-report sys.ps2::iop)))
+      (ps2-vu1-rec-summary))))
 
 (define-machine-entry)

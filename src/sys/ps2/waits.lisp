@@ -40,15 +40,17 @@
 (define-wait-turn ee-wait-turn (cpu mips) isa.mips::r5900 :files (gpr gprhi hi lo hi1 lo1 sa)
   :slots ((mips-npc cpu) (mips-bd cpu) (mips-jmp cpu) (if (= (logior (mips-bd cpu) (mips-jmp cpu)) 0) 0 (mips-nnpc cpu)))
   :pc (mips-pc cpu) :fetch (ee-wait-word cpu) :insns ee-waits-p :step (isa.mips::r5900-step cpu) :stop (/= (mips-exc cpu) 0)
-  :clock (ee-now) :cpi +ee-cpi+)
+  :clock (ee-now) :cpi +ee-cpi+ :prof ee)
 
-;; Register-level quiescence for EE MMIO reads during wait-turn proofs (core/waitturn.lisp):
-;;   - Timer Tn_MODE (10000010h + i*800h): flags change only at compare/overflow (tm-next-event).
-;;     Tn_COUNT (10000000h + i*800h) changes continuously and is omitted so it always breaks the proof.
+;; Register-level quiescence for EE MMIO reads during wait-turn proofs (core/waitturn.lisp)
+;; and guest profiling (core/guestprof.lisp; nothing declared twice):
+;;   - Timer Tn_COUNT (10000000h + i*800h): changes continuously (:until 0 breaks wait-turn, :kind :timer for profiler).
+;;   - Timer Tn_MODE (10000010h + i*800h): flags change only at compare/overflow (tm-next-event; :kind :timer).
 ;;   - DMAC D_STAT (1000E010h): changes only on an event or write.
 ;;   - INTC I_STAT (1000F000h): changes only on an event or write; while INT0 is pending, a read brings it forward.
 (define-wait-quiet ee-io-wait-quiet (a)
-  (#x10000010 #x10 :count 4 :stride #x800 :until (tm-next-event (wrap 8 i)))
+  (#x10000000 #x10 :count 4 :stride #x800 :until 0 :kind :timer)
+  (#x10000010 #x10 :count 4 :stride #x800 :until (tm-next-event (wrap 8 i)) :kind :timer)
   (#x1000E010 4 :until (next-event))
   (#x1000F000 4 :until (if (intc-waiting-p) 0 (next-event))))
 
@@ -56,6 +58,26 @@
 ;;   - CSR (offset 1000h, 64-bit): VSINT and FIELD change only at VBLANK (or write).
 (define-wait-quiet ee-gs-wait-quiet (off)
   (#x1000 8 :until (next-event)))
+
+;; IOP I/O read classification for guest profiling (6 root counters as timers; I_STAT, I_MASK, DMA regs quiet):
+(define-guest-prof-reads iop-io-prof-read (p)
+  (#x1F801100 #x10 :count 3 :stride #x10 :kind :timer)
+  (#x1F801480 #x10 :count 3 :stride #x10 :kind :timer)
+  (#x1F801070 4 :kind :dev :until 1)
+  (#x1F801074 4 :kind :dev :until 1)
+  (#x1F801080 #x80 :kind :dev :until 1)
+  (#x1F801500 #x80 :kind :dev :until 1)
+  (#x1F8015F0 4 :kind :dev :until 1))
+
+(define-guest-prof-cpu ee
+  :label "ee"
+  :quiet-others (if (/= (iop-quiet-until) 0) 1 0)
+  :pc-bits 32)
+
+(define-guest-prof-cpu iop
+  :label "iop"
+  :quiet-others (if (and (= *cur* 0) (= *in-irq* 0)) 1 0)
+  :pc-bits 32)
 
 (declaim (type (unsigned-byte 8) *idle-skip* *ee-waits* *ee-whole*) (type (unsigned-byte 64) *idle-skips* *idle-insns*))
 (defparameter *idle-skip* 1 "1: a waiting loop's turns up to the slice's end are counted at once (--no-idle-skip: 0)")

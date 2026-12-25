@@ -1219,6 +1219,18 @@ pad already), the rest as usual.
   and wake-to-reacquire times (`sched_lock <caller>: calls=...`), and `run: spu
   sleeps for a lost reservation that a store ended N` counts the SPUs woken at
   the store that took their reservation.
+* a build with `-DXSPE_GUEST_PROFILE=ON` (off by default, and then no code of it
+  is in the kit) says at the run's end what the emulated processors did, not
+  how long the host took: for each, `guestprof cpu=NAME total=N` with its
+  instructions by class: `timer-poll`, `timer-dev`, `dev-poll` and `ram-loop`
+  are loops that only read a clock, a device or a flag, `halted` is idle time,
+  `work` is the rest. `others_quiet` and `q=` are the part in which no other
+  processor did anything, `stretch` how long such waits last (`b14=1/19993`: one
+  of 2^14 instructions or more, 19993 in all), and `loop #1` to `#10` the
+  waiting loops that took the most. It tells what skipping waits can win before
+  anybody writes it. The PlayStation 2's EE and IOP have it; blocks run
+  recompiled are not seen, so run with `--interp`. A processor is declared with
+  `DEFINE-GUEST-PROF-CPU` (src/core/guestprof.lisp).
 * `--peek ADDR`: guest words, for `llvm-mc --disassemble -triple=powerpc64`.
 * `--log 4` on Horizon (the Switch and the Switch 2, a build with the
   kernel: the `hle` and `mle` modes): the IPC trace. One line for each

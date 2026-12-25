@@ -1,0 +1,26 @@
+ee-ram-step:  tot=20008 ee_insns=20008 skip=0 tmr=0 td=0 dev=0 ram=19993 wrk=15 smax=19993
+ee-ram-skip:  tot=20008 ee_insns=20008 skip=11997 tmr=0 td=0 dev=0 ram=19993 wrk=15 smax=19993
+guestprof cpu=ee total=20008 others_quiet=20008 (100.0%)
+  class timer-poll=0(0.0%,q=0) timer-dev=0(0.0%,q=0) dev-poll=0(0.0%,q=0) ram-loop=19993(99.9%,q=19993) halted=0(0.0%,q=0) work=15(0.0%,q=15)
+  stretch max=19993 b14=1/19993
+  loop #1 pc=00110008 class=ram-loop insns=19993 turns=6665
+ee-t0-count:  tot=6408 ee_insns=6408 skip=0 tmr=6392 td=0 dev=0 ram=0 wrk=16 smax=6392
+ee-t0-mode:  tot=16010 ee_insns=16010 skip=11996 tmr=15992 td=0 dev=0 ram=0 wrk=18 smax=15992
+ee-istat:  tot=20009 ee_insns=20009 skip=15996 tmr=0 td=0 dev=19990 ram=0 wrk=19 smax=19990
+ee-gs-csr:  tot=20007 ee_insns=20007 skip=15996 tmr=0 td=0 dev=19988 ram=0 wrk=19 smax=19988
+ee-timer-dev:  tot=20009 ee_insns=20009 skip=0 tmr=0 td=19985 dev=0 ram=0 wrk=24 smax=19985
+ee-work:  tot=2148 ee_insns=2148 skip=0 tmr=0 td=0 dev=0 ram=0 wrk=2148 smax=0
+ee-halted: h=3500 q=3500 smax=2500
+iop-ram:  tot=400 iop_insns=400 tmr=0 td=0 dev=0 ram=391 wrk=9 smax=391
+iop-timer:  tot=309 iop_insns=309 tmr=295 td=0 dev=0 ram=0 wrk=14 smax=295
+guestprof cpu=iop total=309 others_quiet=309 (100.0%)
+  class timer-poll=295(95.4%,q=295) timer-dev=0(0.0%,q=0) dev-poll=0(0.0%,q=0) ram-loop=0(0.0%,q=0) halted=0(0.0%,q=0) work=14(4.5%,q=14)
+  stretch max=295 b8=1/295
+  loop #1 pc=00021004 class=timer-poll insns=295 turns=59
+iop-dev-quiet:  tot=400 iop_insns=400 tmr=0 td=0 dev=389 ram=0 wrk=11 smax=389
+iop-dev-nonquiet:  tot=400 iop_insns=400 tmr=0 td=0 dev=391 ram=0 wrk=9 smax=0
+iop-timer-dev:  tot=400 iop_insns=400 tmr=0 td=387 dev=0 ram=0 wrk=13 smax=387
+iop-work:  tot=632 iop_insns=632 tmr=0 td=0 dev=0 ram=0 wrk=632 smax=0
+iop-halted: h=350 q=250 smax=350
+guestprof cpu=ee incomplete: recompiled=4321 instructions ran in recompiled blocks (not profiled; rerun with --interp); observed=100
+fails 0

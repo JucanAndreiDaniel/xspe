@@ -67,10 +67,15 @@
     (isa.mips::r5900-step cpu))
   nil)
 
-(define-rec-machine :sys.ps2 isa.mips::r5900 :hooks ee
-  :step ps2-ee-rec-step :run isa.mips::r5900-run
-  :steps sys.ps2::cpu-steps :insns sys.ps2::*ee-insns*
-  :retired (isa.mips::mips-retired cpu) :pending ((rec-vu0-waits-p cpu)))
+(if-guest-profile
+  (define-rec-machine :sys.ps2 isa.mips::r5900 :hooks ee
+    :step ps2-ee-rec-step :run sys.ps2::ee-interp-run
+    :steps sys.ps2::cpu-steps :insns sys.ps2::*ee-insns*
+    :retired (isa.mips::mips-retired cpu) :pending ((rec-vu0-waits-p cpu)))
+  (define-rec-machine :sys.ps2 isa.mips::r5900 :hooks ee
+    :step ps2-ee-rec-step :run isa.mips::r5900-run
+    :steps sys.ps2::cpu-steps :insns sys.ps2::*ee-insns*
+    :retired (isa.mips::mips-retired cpu) :pending ((rec-vu0-waits-p cpu))))
 
 (defun sys.ps2::ps2-ee-run-bucket ()
   "the time bucket that PS2-RUN bills EE execution to: :cpu when JIT is active, :step under --interp"

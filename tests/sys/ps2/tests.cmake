@@ -43,6 +43,10 @@ xspe_eval_test(ps2_kputchar ${ps2_files} ${ps2_t}/kputchar.lisp)
 xspe_lower_test(ps2_intc ${ps2_files} ${ps2_t}/intc.lisp)
 # a loop that only waits: its turns counted at once up to the slice's end, against each one run (src/sys/ps2/waits.lisp)
 xspe_lower_test(ps2_waits ${ps2_files} ${ps2_t}/waits.lisp)
+# guest CPU profiler (XSPE_GUEST_PROFILE=ON) on EE and IOP: all classes, wait-turn skips, totals and recompiled notice
+set(ps2_gp_files ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/core/gpbuild.lisp ${XSPE_LIB} ${XSPE_MIPS} ${XSPE_GS} ${XSPE_VU}
+    ${XSPE_RCNT} ${XSPE_DEV_AUDIO_SPU} ${XSPE_SPU2} ${XSPE_DEV} ${XSPE_OHCI} ${XSPE_PS2})
+xspe_lower_test(ps2_guestprof ${ps2_gp_files} ${ps2_t}/guestprof.lisp)
 xspe_lower_test(ps2_deci2 ${ps2_files} ${ps2_t}/deci2.lisp)
 # every name of the machine's files defined once: the EE's and the IOP's kernels share the package. A build loads
 # show.lisp or showgen.lisp (machine.cmake), so each is checked with the other files and not with each other

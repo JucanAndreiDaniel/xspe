@@ -67,6 +67,7 @@
        (if (intc-waiting-p) *intc-due* #xFFFFFFFFFFFFFFFF)))
 
 (defun vblank-start ()
+  (guest-prof-ext-change ee)
   (intc-raise 2)
   (when (= *iop-lle-on* 1) (iop-intc-raise 0))       ; the IOP's VBLANK start
   (icnt-vblank)
@@ -94,6 +95,7 @@
   "the events due by now"
   (when (>= *ee-cycles* *next-vblank*) (vblank-start))
   (when (>= *ee-cycles* *next-vblank-end*)
+    (guest-prof-ext-change ee)
     (intc-raise 3)
     (when (= *iop-lle-on* 1) (iop-intc-raise 11))     ; the IOP's VBLANK end
     (setq *next-vblank-end* #xFFFFFFFFFFFFFFFF))
@@ -107,7 +109,13 @@
    before it without the event's line already raised"
   (iop-catch-up)
   (run-events)
-  (kern-interrupts)
+  (if-guest-profile
+    (let ((pc0 (mips-pc *ee*)) (irq0 *in-irq*))
+      (declare (type (unsigned-byte 32) pc0) (type (unsigned-byte 8) irq0))
+      (kern-interrupts)
+      (when (or (/= (mips-pc *ee*) pc0) (/= *in-irq* irq0))
+        (guest-prof-ext-change ee)))
+    (kern-interrupts))
   nil)
 
 (defun say-exception ()
@@ -128,10 +136,22 @@
 ;; The EE's instructions at the pc, at most MAX, until one raises an exception -> how many ran (the one that raised
 ;; among them). The interpreter steps them; the recompiler (src/rec/ps2.lisp, loaded after this) redefines it to run
 ;; blocks.
+(when-guest-profile
+  (defun ee-interp-run (cpu stop max)
+    (declare (type mips cpu) (type (unsigned-byte 32) stop max))
+    (let ((n 0))
+      (declare (type (unsigned-byte 32) n))
+      (loop
+        (when (or (= (mips-pc cpu) stop) (/= (mips-exc cpu) 0) (>= n max)) (return n))
+        (guest-prof-step ee (mips-pc cpu) (isa.mips::r5900-step cpu))
+        (setq n (+ n 1))))))
+
 (declaim (notinline cpu-steps ps2-ee-run-bucket))
 (defun cpu-steps (cpu max)
   (declare (type mips cpu) (type (unsigned-byte 32) max))
-  (isa.mips::r5900-run cpu #xFFFFFFFF max))
+  (if-guest-profile
+    (ee-interp-run cpu #xFFFFFFFF max)
+    (isa.mips::r5900-run cpu #xFFFFFFFF max)))
 
 (defun ps2-ee-run-bucket ()
   "the time bucket that PS2-RUN bills EE execution to: :step without a recompiler"
@@ -159,7 +179,15 @@
   (declare (type mips cpu) (type (unsigned-byte 32) n wait-n))
   (let ((ran (ee-wait cpu wait-n)))
     (declare (type (unsigned-byte 32) ran))
-    (if (or (>= ran n) (/= (mips-exc cpu) 0)) ran (+ ran (cpu-steps cpu (- n ran))))))
+    (if-guest-profile
+      (if (or (>= ran n) (/= (mips-exc cpu) 0))
+          ran
+          (let ((more (cpu-steps cpu (- n ran))))
+            (declare (type (unsigned-byte 32) more))
+            (when (and (> more 0) (= (ps2-ee-run-bucket) +tb-cpu+))
+              (guest-prof-recompiled ee more))
+            (+ ran more)))
+      (if (or (>= ran n) (/= (mips-exc cpu) 0)) ran (+ ran (cpu-steps cpu (- n ran)))))))
 
 (defun ee-slice (cpu n)
   "a slice of the EE, at most N instructions: of a loop that only waits a turn, the others counted (waits.lisp), then what is left"
@@ -192,12 +220,16 @@
                ;; a loop that only waits calls nothing: after a slice that a call ended, nobody looks for one
                (ran (with-time-bucket-id ((ps2-ee-run-bucket))
                       (if (= *ee-whole* 1) (ee-slice-wait *ee* n wait-n) (cpu-steps *ee* n)))))
+          (when-guest-profile
+            (when (and (= *ee-whole* 0) (> ran 0) (= (ps2-ee-run-bucket) +tb-cpu+))
+              (guest-prof-recompiled ee ran)))
           (setq *ee-insns* (+ *ee-insns* ran) *ee-cycles* (+ *ee-cycles* (* ran +ee-cpi+))
                 *ee-retired-mark* (mips-retired *ee*))
           (let ((exc (mips-exc *ee*)))
             (setq *ee-whole* (if (= exc 0) 1 0))
             (cond ((= exc 0))
                   ((= exc +exc-syscall+)
+                   (guest-prof-ext-change ee)
                    (setq *ee-cycles* (+ *ee-cycles* +ee-cpi+) *ee-insns* (+ *ee-insns* 1))
                    (kern-syscall))
                   (t (say-exception) (setq *run-stop* 2)))))
@@ -206,9 +238,17 @@
               (progn (say 0 "run: deadlock: no thread is ready and no event will come")
                      (setq *run-stop* 3))
               ;; the EE idles: its clock goes on to its next event, or by a slice while the IOP has work
-              (setq *ee-cycles* (max *ee-cycles* (min ev until (if (and (= *iop-lle-on* 1) (= *iop-idle* 0))
-                                                                     (+ *ee-cycles* (* 8 +slice+))
-                                                                     #xFFFFFFFFFFFFFFFF)))))))))
+              (if-guest-profile
+                (let ((c0 *ee-cycles*))
+                  (declare (type (unsigned-byte 64) c0))
+                  (setq *ee-cycles* (max *ee-cycles* (min ev until (if (and (= *iop-lle-on* 1) (= *iop-idle* 0))
+                                                                         (+ *ee-cycles* (* 8 +slice+))
+                                                                         #xFFFFFFFFFFFFFFFF))))
+                  (when (> *ee-cycles* c0)
+                    (guest-prof-halt ee (floor (- *ee-cycles* c0) +ee-cpi+))))
+                (setq *ee-cycles* (max *ee-cycles* (min ev until (if (and (= *iop-lle-on* 1) (= *iop-idle* 0))
+                                                                       (+ *ee-cycles* (* 8 +slice+))
+                                                                       #xFFFFFFFFFFFFFFFF))))))))))
 
 ;; The IOP runs beside the EE at an eighth of its clock (36.864 MHz, [PS2TEK] "IOP"): before each slice of the
 ;; EE, it catches up to the EE's clock. Until modules run on it (*IOP-LLE-ON*), only its clock moves.

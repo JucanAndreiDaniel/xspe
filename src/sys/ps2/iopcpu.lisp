@@ -131,14 +131,15 @@
 
 ;; by physical address (the top three bits are not decoded); a CPU access is aligned. What no line has is said and
 ;; counted as a register not modelled
-(defbusmap iop-map (:bits 29 :order :le :sizes (8 16 32) :aligned t
-                    :default (:read (progn (iop-io-unmodelled a 0) 0) :write (iop-io-unmodelled a 1)))
-  (ram  #x00000000 #x800000 :ram +iop-flat+ :mirror #x200000)
-  (spr  #x1F800000 #x400    :ram +iop-spr-flat+)
-  (usb  #x1F801600 #x5C     :write iop-usb-write-lanes :share 100)
-  (io   #x1F801000 #xF000   :read (ash (iop-io-read32 (logand a #x1FFFFFFC)) (- (* 8 (logand a 3))))
-                            :write iop-io-write-lanes :share 1000)
-  (spu2 #x1F900000 #x800    :read iop-spu2-read-lanes :write iop-spu2-write-lanes :share 100))
+(with-guest-prof-busmap (:io-reads ((io . (iop-io-prof-read (logand a #x1FFFFFFC)))))
+  (defbusmap iop-map (:bits 29 :order :le :sizes (8 16 32) :aligned t
+                      :default (:read (progn (iop-io-unmodelled a 0) 0) :write (iop-io-unmodelled a 1)))
+    (ram  #x00000000 #x800000 :ram +iop-flat+ :mirror #x200000)
+    (spr  #x1F800000 #x400    :ram +iop-spr-flat+)
+    (usb  #x1F801600 #x5C     :write iop-usb-write-lanes :share 100)
+    (io   #x1F801000 #xF000   :read (ash (iop-io-read32 (logand a #x1FFFFFFC)) (- (* 8 (logand a 3))))
+                              :write iop-io-write-lanes :share 1000)
+    (spu2 #x1F900000 #x800    :read iop-spu2-read-lanes :write iop-spu2-write-lanes :share 100)))
 
 (defun iop-bus-read (bits va)
   "a read of BITS (8, 16, 32) at the IOP's VA, little-endian"
@@ -161,6 +162,12 @@
             :before-read (when (logbitp 0 (aref (mips-cop2c *ee*) 29)) (vu0-callms-pending)))
   (ee       0 #x100000000 :map ee))
 
+;; With XSPE_GUEST_PROFILE=ON, mark instruction fetches so data-read notes ignore fetches on both CPUs.
+(when-guest-profile
+  (defun isa.mips:mips-bus-fetch32 (a)
+    (declare (type (unsigned-byte 32) a))
+    (guest-prof-in-fetch (isa.mips:mips-bus-read32 a))))
+
 ;;; ---- the interrupt controller and the other registers ------------------------------------------
 
 (defun iop-intc-update ()
@@ -176,11 +183,14 @@
   "the IOP's interrupt line LINE is asserted: its I_STAT bit"
   (declare (type (unsigned-byte 8) line))
   (setq *iop-istat* (logior *iop-istat* (ash 1 line)))
+  (guest-prof-ext-change iop)
   (iop-intc-update)
   nil)
 
 (defun iop-io-unmodelled (p write)
   (declare (type (unsigned-byte 32) p) (type (unsigned-byte 1) write))
+  (when-guest-profile
+    (if (= write 1) (guest-prof-note-dev-write) (guest-prof-note-dev-read p 0)))
   (setq *iop-io-unknown* (+ *iop-io-unknown* 1))
   (when (< *iop-io-said* 16)
     (setq *iop-io-said* (+ *iop-io-said* 1))

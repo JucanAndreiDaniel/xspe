@@ -112,7 +112,7 @@
 ;;; ---- the EE's map ------------------------------------------------------------------------------
 
 ;; a device's answer may move with time, or the read change it: it proves no turn of a loop that waits (waits.lisp)
-(defun ee-nothing-read () (setq *wait-broken* 1) 0)
+(defun ee-nothing-read () (guest-prof-note-dev-read #xFFFFFFFF 0) (setq *wait-broken* 1) 0)
 
 ;; the EE's registers, by physical address. They are words; the FIFOs take a quadword at once, and VIF1's gives doublewords
 (defbusmap io (:bits 29 :order :le :sizes (8 16 32 64 128) :aligned t :open 0)
@@ -159,22 +159,23 @@
 
 ;; by virtual address, the kernel's mappings in place (above). Physical 10000000h-1FFFFFFFh is there in kuseg, kseg0 and
 ;; kseg1; the mask leaves 30000000h in, which is RAM and stands before. The CPU's accesses are aligned
-(defbusmap ee (:order :le :sizes (8 16 32 64 128) :aligned t :flat (ee-flat #xFFFFFFFF)
-               :default (:read (ee-nothing-read) :write nil))
-  (ram      #x00000000 #x10000000 :mirror #x2000000 :ram 0 :share 900000)
-  (ram-uc   #x20000000 #x20000000 :mirror #x2000000 :ram 0)
-  (ram-kseg (:decode #xD0000000 #x80000000) :mirror #x2000000 :ram 0)
-  (spr      #x70000000 #x00004000 :ram +spr-flat+)
-  (io        (:decode #x5F000000 #x10000000) :map io :before-read (ee-io-wait-quiet (logand a #x1FFFFFFF)))
-  (vu1-micro (:decode #x5FFFC000 #x11008000) :mirror #x4000 :ram +vu1-micro+
-             :after-write (setq isa.vu::*vu-micro-written* 1))
-  (vu        (:decode #x5FFF0000 #x11000000) :mirror #x10000 :ram +vu0-micro+)
-  (gs       (:decode #x5FFFE000 #x12000000)
-            :mirror #x2000 :read ee-gs-read
-            :write (with-time-bucket-void (:dev-exit)
-                     (gs-priv-write *gsm* off (ldb (byte 64 0) v) (* 8 (max 4 (min 8 bytes))))))
-  (iop-ram  (:decode #x5FE00000 #x1C000000)
-            :mirror #x200000 :ram +iop-flat+))
+(with-guest-prof-busmap (:io-reads ((gs . nil)))
+  (defbusmap ee (:order :le :sizes (8 16 32 64 128) :aligned t :flat (ee-flat #xFFFFFFFF)
+                 :default (:read (ee-nothing-read) :write nil))
+    (ram      #x00000000 #x10000000 :mirror #x2000000 :ram 0 :share 900000)
+    (ram-uc   #x20000000 #x20000000 :mirror #x2000000 :ram 0)
+    (ram-kseg (:decode #xD0000000 #x80000000) :mirror #x2000000 :ram 0)
+    (spr      #x70000000 #x00004000 :ram +spr-flat+)
+    (io        (:decode #x5F000000 #x10000000) :map io :before-read (ee-io-wait-quiet (logand a #x1FFFFFFF)))
+    (vu1-micro (:decode #x5FFFC000 #x11008000) :mirror #x4000 :ram +vu1-micro+
+               :after-write (setq isa.vu::*vu-micro-written* 1))
+    (vu        (:decode #x5FFF0000 #x11000000) :mirror #x10000 :ram +vu0-micro+)
+    (gs       (:decode #x5FFFE000 #x12000000)
+              :mirror #x2000 :read ee-gs-read
+              :write (with-time-bucket-void (:dev-exit)
+                       (gs-priv-write *gsm* off (ldb (byte 64 0) v) (* 8 (max 4 (min 8 bytes))))))
+    (iop-ram  (:decode #x5FE00000 #x1C000000)
+              :mirror #x200000 :ram +iop-flat+)))
 
 (defun ee-addr (va)
   "the flat address of the EE's virtual address VA when it is memory, else 0 (HLE arguments)"
