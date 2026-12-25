@@ -229,8 +229,8 @@
          (sfbr (logand (lsi53c895a-sfbr-word h) #xFF))
          (imm (ldb (byte 8 8) insn))
          (rhs (if (logbitp 23 insn) sfbr imm))
-         ;; sub=5: SFBR op data -> reg; sub=6: reg op data -> SFBR; sub=7: reg op data -> reg
-         (src (if (= sub 5) sfbr (lsi53c895a-read-part h reg-off 1)))
+         ;; sub=5: SFBR op data -> reg; sub=6: reg op data -> SFBR; sub=7: reg op data -> reg (op=0 MOVE skips reg read)
+         (src (if (or (= sub 5) (and (= sub 7) (= op 0))) sfbr (lsi53c895a-read-part h reg-off 1)))
          (res 0))
     (declare (type u32 op reg-off sfbr imm rhs src res))
     (case op
@@ -568,8 +568,8 @@
     v))
 
 (defun esp-exec-select (e with-atn dma mode)
-  "Select target on ESP; when DMA is true, defer CDB fetch until ESP53C9X-DMA-STEP."
-  (declare (type esp53c9x e) (type u32 with-atn mode))
+  "Select target on ESP; when DMA is non-zero, defer CDB fetch until ESP53C9X-DMA-STEP."
+  (declare (type esp53c9x e) (type u32 with-atn dma mode))
   (let ((id (logand (esp53c9x-wbusid e) 7)))
     (declare (type u32 id))
     (if (= (scsi-target-present (esp-target e id)) 0)
@@ -577,7 +577,7 @@
           (esp-fifo-clear e)
           (setf (esp53c9x-dma-sel e) 0)
           (esp-raise-irq e +esp-intr-dc+ 0 0))
-        (if dma
+        (if (/= dma 0)
             (setf (esp53c9x-cur-id e) id
                   (esp53c9x-dma-sel e) (logand mode #xFF))
             (let ((tgt (esp-target e id)) (n 0))
@@ -712,9 +712,9 @@
        (setf (esp53c9x-cur-id e) #xFF (esp53c9x-dma-sel e) 0)
        (esp-raise-irq e +esp-intr-dc+ 0 0))
       (#x1A nil)                                            ; SET ATN
-      (#x41 (esp-exec-select e 0 dma 1))                    ; Select without ATN
-      (#x42 (esp-exec-select e 1 dma 2))                    ; Select with ATN
-      (#x43 (esp-exec-select e 1 dma 3))                    ; Select with ATN & Stop
+      (#x41 (esp-exec-select e 0 (if dma 1 0) 1))           ; Select without ATN
+      (#x42 (esp-exec-select e 1 (if dma 1 0) 2))           ; Select with ATN
+      (#x43 (esp-exec-select e 1 (if dma 1 0) 3))           ; Select with ATN & Stop
       (#x44 nil)                                            ; Enable Selection/Reselection
       (t (dev-refuse e +rf-esp-cmd+ "esp53c9x: unsupported command " (hex v 2))
          (esp-raise-irq e +esp-intr-ic+ (logand (esp53c9x-rstat e) 7) 0))))

@@ -4,4 +4,5 @@ ok MSI mode: level line high delivers MSI eiid=5
 ok MSI mode: setipnum while level line high re-emits MSI eiid=5
 ok MSI mode: setipnum after line drops emits no MSI
 ok 100 simultaneous edges deliver all 100 MSIs with exact EIID sum
+ok full-queue aplic-deliver-imsic delivers all hart-0 (524 + 3 spilled) and preserves all 500 hart-1 MSIs
 [exit 0]

@@ -439,8 +439,8 @@
   (declare (type aplic a))
   (aplic-idc-out a))
 
-(defun aplic-take-msi (a)
-  "Pop next outgoing MSI: (1<<48) | (hart<<24) | (guest<<16) | eiid, or 0 if empty."
+(defun aplic-pop-msi-raw (a)
+  "Pop next outgoing MSI without flushing pending sources: (1<<48) | (hart<<24) | (guest<<16) | eiid, or 0 if empty."
   (declare (type aplic a))
   (if (= (aplic-msi-count a) 0)
       0
@@ -448,8 +448,15 @@
         (declare (type u64 msg))
         (setf (aplic-msi-head a) (logand (+ (aplic-msi-head a) 1) (- +aplic-msi-q+ 1))
               (aplic-msi-count a) (- (aplic-msi-count a) 1))
-        (aplic-flush-msi a)
         msg)))
+
+(defun aplic-take-msi (a)
+  "Pop next outgoing MSI: (1<<48) | (hart<<24) | (guest<<16) | eiid, or 0 if empty."
+  (declare (type aplic a))
+  (let ((msg (aplic-pop-msi-raw a)))
+    (declare (type u64 msg))
+    (when (/= msg 0) (aplic-flush-msi a))
+    msg))
 
 (defun aplic-deliver-imsic (a im target-hart)
   "Drain queued MSIs targeting TARGET-HART into IMSIC interrupt file IM; returns count delivered."
@@ -458,7 +465,7 @@
         (delivered 0))
     (declare (type u32 n delivered))
     (dotimes (k n)
-      (let ((msg (aplic-take-msi a)))
+      (let ((msg (aplic-pop-msi-raw a)))
         (declare (type u64 msg))
         (when (/= msg 0)
           (let ((hart (ldb (byte 14 24) msg))
@@ -470,4 +477,5 @@
                   (imsic-deliver im eiid)
                   (setq delivered (+ delivered 1)))
                 (aplic-push-msi a hart guest eiid))))))
+    (when (> delivered 0) (aplic-flush-msi a))
     delivered))

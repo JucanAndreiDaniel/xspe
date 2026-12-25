@@ -18,7 +18,7 @@ Single-Chip Full-Duplex Ethernet Controller for PCI Local Bus Technical Manual*
   `RXON`/`IENA`/`INTR`/`IDON`/`TINT`/`RINT`/`MISS`), `CSR1..2` (`IADR`), `CSR3`
   interrupt masks, `CSR4` features (`APAD_XMT`), `CSR8..11` `LADRF`, `CSR12..14`
   `PADR`, `CSR15` `MODE`, `CSR24..25` `BADR`, `CSR30..31` `BADX`, `CSR76`/`CSR78`
-  ring lengths, `CSR88..89` chip ID (`26210003h`), `BCR18` (`DWIO`), `BCR20`
+  ring lengths, `CSR88..89` chip ID (`02621003h`), `BCR18` (`DWIO`), `BCR20`
   (`SSTYLE`/`SSIZE32`).
 - **Init Block & Rings**: both 16-bit LANCE (`SSIZE32=0`) and 32-bit PCnet-PCI
   (`SSIZE32=1`, SWSTYLE 2/3) initialization blocks and TX/RX descriptor rings.

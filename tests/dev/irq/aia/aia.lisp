@@ -54,6 +54,35 @@
             while (/= msg 0)
             do (incf got) (incf sum (logand msg #x7FF)))
       (check "100 simultaneous edges deliver all 100 MSIs with exact EIID sum"
-             (list got sum) '(100 5050)))))
+             (list got sum) '(100 5050)))
+
+    ;; ---- 3. Full 1024-entry MSI queue with extra pending sources: aplic-deliver-imsic preserves other harts ----
+    (aplic-reset a)
+    (let ((im0 (make-imsic)) (im1 (make-imsic)))
+      (imsic-reset im0) (imsic-reset im1)
+      ;; MSI mode, IE=0 first
+      (aplic-write a #x0000 #x004 #xFFFFFFFF)
+      ;; Queue 500 MSIs for hart 1 + 524 MSIs for hart 0 via genmsi -> queue is completely full (1024/1024)
+      (dotimes (k 500)
+        (aplic-write a #x3000 (logior (ash 1 18) (+ k 1)) #xFFFFFFFF))
+      (dotimes (k 524)
+        (aplic-write a #x3000 (logior (ash 0 18) (+ k 1)) #xFFFFFFFF))
+      ;; Latch 3 extra pending enabled edge sources targeting hart 0 while queue is full
+      (dotimes (k 3)
+        (let ((id (+ k 1)))
+          (aplic-write a (* 4 id) 4 #xFFFFFFFF)
+          (aplic-write a (+ #x3000 (* 4 id)) (+ 600 id) #xFFFFFFFF)
+          (aplic-write a #x1EDC id #xFFFFFFFF)
+          (aplic-set-irq a id 1)))
+      ;; Turn on IE=1: queue is full, so the 3 pending sources must remain pending until drained
+      (aplic-write a #x0000 #x104 #xFFFFFFFF)
+      ;; Drain hart 0 via aplic-deliver-imsic: delivers 524 hart-0 MSIs, preserves ALL 500 hart-1 MSIs,
+      ;; and flushes the 3 pending hart-0 sources after the loop!
+      (let ((d0-a (aplic-deliver-imsic a im0 0))
+            (d0-b (aplic-deliver-imsic a im0 0))
+            (d1   (aplic-deliver-imsic a im1 1)))
+        (check "full-queue aplic-deliver-imsic delivers all hart-0 (524 + 3 spilled) and preserves all 500 hart-1 MSIs"
+               (list d0-a d0-b d1 (aplic-take-msi a))
+               '(524 3 500 0))))))
 
 (run-aia-tests)
