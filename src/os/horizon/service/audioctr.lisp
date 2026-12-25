@@ -134,12 +134,7 @@
 ;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::audioctrl::detail::IAudioController" 6 "IsTargetConnected"
   :out-handles ((out-handle0 copy))
-  (when (= *audctl-conn-ev* event-max) (setq *audctl-conn-ev* (event-new 0)))
-  (if (= *audctl-conn-ev* event-max)
-      rc-out-of-handles
-      (let ((h (event-new-handle *audctl-conn-ev*)))
-        (declare (type (unsigned-byte 32) h))
-        (if (= h 0) rc-out-of-handles (progn (setq out-handle0 h) rc-ok)))))
+  (svc-give-event *audctl-conn-ev* out-handle0))
 
 (defipc-command "nn::audioctrl::detail::IAudioController" 22 "NotifyHeadphoneVolumeWarningDisplayedEvent"
   rc-ok)
@@ -176,12 +171,7 @@
 ;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::audioctrl::detail::IAudioController" 34 "AcquireTargetNotification"
   :out-handles ((out-handle0 copy))
-  (when (= *audctl-target-ev* event-max) (setq *audctl-target-ev* (event-new 0)))
-  (if (= *audctl-target-ev* event-max)
-      rc-out-of-handles
-      (let ((h (event-new-handle *audctl-target-ev*)))
-        (declare (type (unsigned-byte 32) h))
-        (if (= h 0) rc-out-of-handles (progn (setq out-handle0 h) rc-ok)))))
+  (svc-give-event *audctl-target-ev* out-handle0))
 
 (defipc-command "nn::audioctrl::detail::IAudioController" 40 "GetSystemInformationForDebug"
   :args ((in-raw (bytes #x4 4)))
@@ -208,12 +198,7 @@
 ;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::audioctrl::detail::IAudioController" 10101 "BindAudioVolumeUpdateEventForPlayReport"
   :out-handles ((out-handle0 copy))
-  (when (= *audctl-vol-pr-ev* event-max) (setq *audctl-vol-pr-ev* (event-new 0)))
-  (if (= *audctl-vol-pr-ev* event-max)
-      rc-out-of-handles
-      (let ((h (event-new-handle *audctl-vol-pr-ev*)))
-        (declare (type (unsigned-byte 32) h))
-        (if (= h 0) rc-out-of-handles (progn (setq out-handle0 h) rc-ok)))))
+  (svc-give-event *audctl-vol-pr-ev* out-handle0))
 
 (defipc-command "nn::audioctrl::detail::IAudioController" 10200 "Cmd10200"
   :buffers ((buf0 #x16))
@@ -251,12 +236,7 @@
 ;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::audioctrl::detail::IAudioController" 29 "BindAudioOutputChannelCountUpdateEventForPlayReport"
   :out-handles ((out-handle0 copy))
-  (when (= *audctl-ch-pr-ev* event-max) (setq *audctl-ch-pr-ev* (event-new 0)))
-  (if (= *audctl-ch-pr-ev* event-max)
-      rc-out-of-handles
-      (let ((h (event-new-handle *audctl-ch-pr-ev*)))
-        (declare (type (unsigned-byte 32) h))
-        (if (= h 0) rc-out-of-handles (progn (setq out-handle0 h) rc-ok)))))
+  (svc-give-event *audctl-ch-pr-ev* out-handle0))
 
 (defipc-command "nn::audioctrl::detail::IAudioController" 35 "SetHearingProtectionSafeguardTimerRemainingTimeForDebug"
   :args ((remaining u64))
@@ -294,12 +274,7 @@
 ;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::audioctrl::detail::IAudioController" 10102 "BindAudioOutputTargetUpdateEventForPlayReport"
   :out-handles ((out-handle0 copy))
-  (when (= *audctl-tgt-pr-ev* event-max) (setq *audctl-tgt-pr-ev* (event-new 0)))
-  (if (= *audctl-tgt-pr-ev* event-max)
-      rc-out-of-handles
-      (let ((h (event-new-handle *audctl-tgt-pr-ev*)))
-        (declare (type (unsigned-byte 32) h))
-        (if (= h 0) rc-out-of-handles (progn (setq out-handle0 h) rc-ok)))))
+  (svc-give-event *audctl-tgt-pr-ev* out-handle0))
 
 (defipc-command "nn::audioctrl::detail::IAudioController" 10103 "GetAudioOutputTargetForPlayReport_10103"
   :outs ((target u32))
@@ -312,12 +287,7 @@
 ;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::audioctrl::detail::IAudioController" 10105 "BindAudioOutputChannelCountUpdateEventForPlayReport_10105"
   :out-handles ((out-handle0 copy))
-  (when (= *audctl-ch-pr2-ev* event-max) (setq *audctl-ch-pr2-ev* (event-new 0)))
-  (if (= *audctl-ch-pr2-ev* event-max)
-      rc-out-of-handles
-      (let ((h (event-new-handle *audctl-ch-pr2-ev*)))
-        (declare (type (unsigned-byte 32) h))
-        (if (= h 0) rc-out-of-handles (progn (setq out-handle0 h) rc-ok)))))
+  (svc-give-event *audctl-ch-pr2-ev* out-handle0))
 
 (defipc-command "nn::audioctrl::detail::IAudioController" 10106 "GetDefaultAudioOutputTargetForPlayReport"
   :outs ((target u32))

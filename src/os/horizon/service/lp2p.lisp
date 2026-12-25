@@ -121,12 +121,7 @@
 
 (defipc-command "nn::lp2p::detail::ISfServiceMonitor" 256 "AttachNetworkInterfaceStateChangeEvent"
   :out-handles ((out-handle0 copy))
-  (when (= *lp2p-state-ev* event-max) (setq *lp2p-state-ev* (event-new 0)))
-  (if (= *lp2p-state-ev* event-max)
-      rc-out-of-handles
-      (let ((h (event-new-handle *lp2p-state-ev*)))
-        (declare (type (unsigned-byte 32) h))
-        (if (= h 0) rc-out-of-handles (progn (setq out-handle0 h) rc-ok)))))
+  (svc-give-event *lp2p-state-ev* out-handle0))
 
 (defipc-command "nn::lp2p::detail::ISfServiceMonitor" 264 "GetNetworkInterfaceLastError"
   rc-ok)
@@ -167,12 +162,7 @@
 
 (defipc-command "nn::lp2p::detail::ISfServiceMonitor" 328 "AttachJoinEvent"
   :out-handles ((out-handle0 copy))
-  (when (= *lp2p-join-ev* event-max) (setq *lp2p-join-ev* (event-new 0)))
-  (if (= *lp2p-join-ev* event-max)
-      rc-out-of-handles
-      (let ((h (event-new-handle *lp2p-join-ev*)))
-        (declare (type (unsigned-byte 32) h))
-        (if (= h 0) rc-out-of-handles (progn (setq out-handle0 h) rc-ok)))))
+  (svc-give-event *lp2p-join-ev* out-handle0))
 
 (defipc-command "nn::lp2p::detail::ISfServiceMonitor" 336 "GetMembers"
   :buffers ((buf0 #x22))

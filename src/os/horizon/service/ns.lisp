@@ -190,12 +190,7 @@
 ;; UNVERIFIED: persistent notification event shared across repeated calls
 (defipc-command "nn::ns::detail::ISystemUpdateInterface" 9 "GetSystemUpdateNotificationEventForContentDelivery"
   :out-handles ((out-handle0 copy))
-  (when (= *ns-upd-notif-ev* event-max) (setq *ns-upd-notif-ev* (event-new 0)))
-  (if (= *ns-upd-notif-ev* event-max)
-      rc-out-of-handles
-      (let ((h (event-new-handle *ns-upd-notif-ev*)))
-        (declare (type (unsigned-byte 32) h))
-        (if (= h 0) rc-out-of-handles (progn (setq out-handle0 h) rc-ok)))))
+  (svc-give-event *ns-upd-notif-ev* out-handle0))
 
 (defipc-command "nn::ns::detail::ISystemUpdateInterface" 10 "NotifySystemUpdateForContentDelivery"
   rc-ok)

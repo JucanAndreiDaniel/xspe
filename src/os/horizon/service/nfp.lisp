@@ -470,12 +470,7 @@
 
 (defipc-command "nn::nfp::detail::IUser" 23 "AttachAvailabilityChangeEvent"
   :out-handles ((event copy))
-  (when (= *nfp-avail-ev* event-max) (setq *nfp-avail-ev* (event-new 0)))
-  (if (= *nfp-avail-ev* event-max)
-      rc-out-of-handles
-      (let ((h (event-new-handle *nfp-avail-ev*)))
-        (declare (type (unsigned-byte 32) h))
-        (if (= h 0) rc-out-of-handles (progn (setq event h) rc-ok)))))
+  (svc-give-event *nfp-avail-ev* event))
 
 (defipc-command "nn::nfp::detail::IUser" 24 "RecreateApplicationArea"
   :args ((device-handle "nn::nfc::DeviceHandle") (access-id u32))

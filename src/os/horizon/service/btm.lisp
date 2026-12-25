@@ -9,16 +9,6 @@
 (defmacro btm-give-event (success event)
   `(progn (setq ,success 1) (misc-event ,event)))
 
-(defmacro btm-give-ev (out-handle slot-var)
-  (let ((h (gensym "H")))
-    `(progn
-       (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
-       (if (= ,slot-var event-max)
-           rc-out-of-handles
-           (let ((,h (event-new-handle ,slot-var)))
-             (declare (type (unsigned-byte 32) ,h))
-             (if (= ,h 0) rc-out-of-handles (progn (setq ,out-handle ,h) rc-ok)))))))
-
 (declaim
   (type (unsigned-byte 32) *si-kv-4*
         *btm-dev-cond-ev* *btm-dev-info-ev* *btm-awake-req-ev* *btm-conn-trig-ev*
@@ -81,7 +71,7 @@
 (defipc-command "nn::btm::IBtm" 2 "AcquireDeviceConditionEvent"
   :outs ((out-raw (bytes #x1 1)))
   :out-handles ((out-handle0 copy))
-  (sysh-zero-out out-raw 1) (btm-give-ev out-handle0 *btm-dev-cond-ev*))
+  (sysh-zero-out out-raw 1) (svc-give-event *btm-dev-cond-ev* out-handle0))
 
 (defipc-command "nn::btm::IBtm" 3 "GetDeviceCondition"
   :args ((in-raw (bytes #x4 4)))
@@ -105,7 +95,7 @@
 (defipc-command "nn::btm::IBtm" 8 "AcquireDeviceInfoEvent"
   :outs ((out-raw (bytes #x1 1)))
   :out-handles ((out-handle0 copy))
-  (sysh-zero-out out-raw 1) (btm-give-ev out-handle0 *btm-dev-info-ev*))
+  (sysh-zero-out out-raw 1) (svc-give-event *btm-dev-info-ev* out-handle0))
 
 (defipc-command "nn::btm::IBtm" 9 "GetDeviceInfo"
   :args ((in-raw (bytes #x4 4)))
@@ -148,13 +138,13 @@
 (defipc-command "nn::btm::IBtm" 18 "AcquireAwakeReqEvent"
   :outs ((out-raw (bytes #x1 1)))
   :out-handles ((out-handle0 copy))
-  (sysh-zero-out out-raw 1) (btm-give-ev out-handle0 *btm-awake-req-ev*))
+  (sysh-zero-out out-raw 1) (svc-give-event *btm-awake-req-ev* out-handle0))
 
 ;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::btm::IBtm" 19 "AcquireConnectionTriggerEvent"
   :outs ((out-raw (bytes #x1 1)))
   :out-handles ((out-handle0 copy))
-  (sysh-zero-out out-raw 1) (btm-give-ev out-handle0 *btm-conn-trig-ev*))
+  (sysh-zero-out out-raw 1) (svc-give-event *btm-conn-trig-ev* out-handle0))
 
 (defipc-command "nn::btm::IBtm" 20 "IsConnectionTriggered"
   :outs ((out-raw (bytes #x1 1)))
@@ -172,7 +162,7 @@
 (defipc-command "nn::btm::IBtm" 23 "AcquireBleScanEvent"
   :outs ((out-raw (bytes #x1 1)))
   :out-handles ((out-handle0 copy))
-  (sysh-zero-out out-raw 1) (btm-give-ev out-handle0 *btm-ble-scan-ev*))
+  (sysh-zero-out out-raw 1) (svc-give-event *btm-ble-scan-ev* out-handle0))
 
 (defipc-command "nn::btm::IBtm" 24 "GetBleScanParameterGeneral"
   :args ((in-raw (bytes #x2 2)))
@@ -219,7 +209,7 @@
 (defipc-command "nn::btm::IBtm" 34 "AcquireBleConnectionEvent"
   :outs ((out-raw (bytes #x1 1)))
   :out-handles ((out-handle0 copy))
-  (sysh-zero-out out-raw 1) (btm-give-ev out-handle0 *btm-ble-conn-ev*))
+  (sysh-zero-out out-raw 1) (svc-give-event *btm-ble-conn-ev* out-handle0))
 
 (defipc-command "nn::btm::IBtm" 35 "BleConnect"
   :args ((in-raw (bytes #x6 2)))
@@ -246,7 +236,7 @@
 (defipc-command "nn::btm::IBtm" 40 "AcquireBlePairingEvent"
   :outs ((out-raw (bytes #x1 1)))
   :out-handles ((out-handle0 copy))
-  (sysh-zero-out out-raw 1) (btm-give-ev out-handle0 *btm-ble-pair-ev*))
+  (sysh-zero-out out-raw 1) (svc-give-event *btm-ble-pair-ev* out-handle0))
 
 (defipc-command "nn::btm::IBtm" 41 "BlePairDevice"
   :args ((in-raw (bytes #xc 4)))
@@ -270,7 +260,7 @@
 (defipc-command "nn::btm::IBtm" 45 "AcquireBleServiceDiscoveryEvent"
   :outs ((out-raw (bytes #x1 1)))
   :out-handles ((out-handle0 copy))
-  (sysh-zero-out out-raw 1) (btm-give-ev out-handle0 *btm-ble-svc-disc-ev*))
+  (sysh-zero-out out-raw 1) (svc-give-event *btm-ble-svc-disc-ev* out-handle0))
 
 (defipc-command "nn::btm::IBtm" 46 "GetGattServices"
   :args ((in-raw (bytes #x4 4)))
@@ -312,7 +302,7 @@
 (defipc-command "nn::btm::IBtm" 52 "AcquireBleMtuConfigEvent"
   :outs ((out-raw (bytes #x1 1)))
   :out-handles ((out-handle0 copy))
-  (sysh-zero-out out-raw 1) (btm-give-ev out-handle0 *btm-ble-mtu-ev*))
+  (sysh-zero-out out-raw 1) (svc-give-event *btm-ble-mtu-ev* out-handle0))
 
 (defipc-command "nn::btm::IBtm" 53 "ConfigureBleMtu"
   :args ((in-raw (bytes #x8 8)))
@@ -346,7 +336,7 @@
 ;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::btm::IBtm" 60 "AcquireBleConnectionParameterUpdateEvent"
   :out-handles ((out-handle0 copy))
-  (btm-give-ev out-handle0 *btm-ble-conn-param-ev*))
+  (svc-give-event *btm-ble-conn-param-ev* out-handle0))
 
 (defipc-command "nn::btm::IBtm" 61 "SetCeLength"
   :args ((in-raw (bytes #x44 4)))
@@ -382,7 +372,7 @@
 ;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::btm::IBtm" 69 "AcquireAudioDeviceConnectionEvent"
   :out-handles ((out-handle0 copy))
-  (btm-give-ev out-handle0 *btm-audio-conn-ev*))
+  (svc-give-event *btm-audio-conn-ev* out-handle0))
 
 (defipc-command "nn::btm::IBtm" 70 "GetConnectedAudioDevices"
   :buffers ((buf0 #xa))
@@ -416,7 +406,7 @@
 ;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::btm::IBtm" 100 "AcquireConnectionDisallowedEvent"
   :out-handles ((out-handle0 copy))
-  (btm-give-ev out-handle0 *btm-conn-disallow-ev*))
+  (svc-give-event *btm-conn-disallow-ev* out-handle0))
 
 (defipc-command "nn::btm::IBtm" 101 "GetUsecaseViolationFactor"
   :outs ((out-raw (bytes #x4 4)))
@@ -431,7 +421,7 @@
 ;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::btm::IBtm" 111 "AcquirePairingCountUpdateEvent"
   :out-handles ((out-handle0 copy))
-  (btm-give-ev out-handle0 *btm-pair-count-ev*))
+  (svc-give-event *btm-pair-count-ev* out-handle0))
 
 (defipc-command "nn::btm::IBtm" 114 "IsFirstAudioControlConnection"
   :args ((in-raw (bytes #x6 2)))
@@ -457,7 +447,7 @@
 (defipc-command "nn::btm::IBtmDebug" 0 "AcquireDiscoveryEvent"
   :outs ((out-raw (bytes #x1 1)))
   :out-handles ((out-handle0 copy))
-  (sysh-zero-out out-raw 1) (btm-give-ev out-handle0 *btm-dbg-disc-ev*))
+  (sysh-zero-out out-raw 1) (svc-give-event *btm-dbg-disc-ev* out-handle0))
 
 (defipc-command "nn::btm::IBtmDebug" 1 "StartDiscovery"
   :args ((in-raw (bytes #x10 8)))
@@ -559,13 +549,13 @@
 (defipc-command "nn::btm::IBtmSystemCore" 7 "AcquireRadioEvent"
   :outs ((out-raw (bytes #x1 1)))
   :out-handles ((out-handle0 copy))
-  (sysh-zero-out out-raw 1) (btm-give-ev out-handle0 *btm-syscore-radio-ev*))
+  (sysh-zero-out out-raw 1) (svc-give-event *btm-syscore-radio-ev* out-handle0))
 
 ;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::btm::IBtmSystemCore" 8 "AcquireGamepadPairingEvent"
   :outs ((out-raw (bytes #x1 1)))
   :out-handles ((out-handle0 copy))
-  (sysh-zero-out out-raw 1) (btm-give-ev out-handle0 *btm-syscore-pad-pair-ev*))
+  (sysh-zero-out out-raw 1) (svc-give-event *btm-syscore-pad-pair-ev* out-handle0))
 
 (defipc-command "nn::btm::IBtmSystemCore" 9 "IsGamepadPairingStarted"
   :outs ((out-raw (bytes #x1 1)))
@@ -589,7 +579,7 @@
 ;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::btm::IBtmSystemCore" 14 "AcquireAudioDeviceConnectionEvent"
   :out-handles ((out-handle0 copy))
-  (btm-give-ev out-handle0 *btm-syscore-audio-conn-ev*))
+  (svc-give-event *btm-syscore-audio-conn-ev* out-handle0))
 
 (defipc-command "nn::btm::IBtmSystemCore" 15 "ConnectAudioDevice"
   :args ((in-raw (bytes #x6 2)))
@@ -611,7 +601,7 @@
 ;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::btm::IBtmSystemCore" 19 "AcquirePairedAudioDeviceInfoChangedEvent"
   :out-handles ((out-handle0 copy))
-  (btm-give-ev out-handle0 *btm-syscore-audio-info-ev*))
+  (svc-give-event *btm-syscore-audio-info-ev* out-handle0))
 
 (defipc-command "nn::btm::IBtmSystemCore" 20 "GetPairedAudioDevices"
   :buffers ((buf0 #xa))

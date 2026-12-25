@@ -28,16 +28,6 @@
           (aref *pcie-cfg-val* i) 0))
   nil)
 
-(defmacro pcie-give-event (slot-var out-handle)
-  (let ((h (gensym "H")))
-    `(progn
-       (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
-       (if (= ,slot-var event-max)
-           rc-out-of-handles
-           (let ((,h (event-new-handle ,slot-var)))
-             (declare (type (unsigned-byte 32) ,h))
-             (if (= ,h 0) rc-out-of-handles (progn (setq ,out-handle ,h) rc-ok)))))))
-
 (defun pcie-cfg-key (func off)
   (declare (type (unsigned-byte 32) func off))
   (let ((f func))
@@ -78,12 +68,7 @@
 (defipc-command "nn::pcie::detail::ILoggedStateManager" 1 "GetLoggedStateEvent"
   :args ((in-raw (bytes #x1 1)))
   :out-handles ((out-handle0 copy))
-  (when (= *pcie-log-ev* event-max) (setq *pcie-log-ev* (event-new 0)))
-  (if (= *pcie-log-ev* event-max)
-      rc-out-of-handles
-      (let ((h (event-new-handle *pcie-log-ev*)))
-        (declare (type (unsigned-byte 32) h))
-        (if (= h 0) rc-out-of-handles (progn (setq out-handle0 h) rc-ok)))))
+  (svc-give-event *pcie-log-ev* out-handle0))
 
 (defipc-command "nn::pcie::detail::IManager" 0 "RegisterClassDriver"
   :args ((in-raw (bytes #x18 8)))
@@ -105,12 +90,7 @@
 (defipc-command "nn::pcie::detail::ISession" 1 "AcquireFunction"
   :args ((in-raw (bytes #x4 4)))
   :out-handles ((out-handle0 copy))
-  (when (= *pcie-fn-ev* event-max) (setq *pcie-fn-ev* (event-new 0)))
-  (if (= *pcie-fn-ev* event-max)
-      rc-out-of-handles
-      (let ((h (event-new-handle *pcie-fn-ev*)))
-        (declare (type (unsigned-byte 32) h))
-        (if (= h 0) rc-out-of-handles (progn (setq out-handle0 h) rc-ok)))))
+  (svc-give-event *pcie-fn-ev* out-handle0))
 
 (defipc-command "nn::pcie::detail::ISession" 2 "ReleaseFunction"
   :args ((in-raw (bytes #x4 4)))
@@ -203,7 +183,7 @@
   :args ((in-raw (bytes #x8 8)))
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (pcie-give-event *pcie-irq-ev* out-handle0))
+  (svc-give-event *pcie-irq-ev* out-handle0))
 
 (defipc-command "nn::pcie::detail::ISession" 21 "SetAspmEnable"
   :args ((in-raw (bytes #x8 8)))

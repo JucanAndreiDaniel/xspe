@@ -446,16 +446,6 @@
   (setq *ldr-arg-size* 0 *ldrpm-verify* 1 *ldr-create-proc-ev* event-max)
   nil)
 
-(defmacro ldr-give-event (slot-var out-handle)
-  (let ((h (gensym "H")))
-    `(progn
-       (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
-       (if (= ,slot-var event-max)
-           rc-out-of-handles
-           (let ((,h (event-new-handle ,slot-var)))
-             (declare (type (unsigned-byte 32) ,h))
-             (if (= ,h 0) rc-out-of-handles (progn (setq ,out-handle ,h) rc-ok)))))))
-
 (defipc-command "nn::ldr::detail::IDebugMonitorInterface" 0 "SetProgramArgument2"
   :args ((in-raw (bytes #x8 8)))
   :buffers ((buf0 #x5))
@@ -496,7 +486,7 @@
   :handles ((handle0 copy))
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (ldr-give-event *ldr-create-proc-ev* out-handle0))
+  (svc-give-event *ldr-create-proc-ev* out-handle0))
 
 (defipc-command "nn::ldr::detail::IProcessManagerInterface" 1 "GetProgramInfo"
   :args ((in-raw (bytes #x18 8)))

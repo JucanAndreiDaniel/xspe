@@ -2096,22 +2096,6 @@
   (dotimes (i 18) (setf (aref *hid-ev-slots* i) event-max))
   nil)
 
-(defmacro hid-give-ev (out-handle idx)
-  (let ((ev (gensym "EV"))
-        (h (gensym "H")))
-    `(let ((,ev (aref *hid-ev-slots* ,idx)))
-       (declare (type (unsigned-byte 32) ,ev))
-       (when (= ,ev event-max)
-         (setq ,ev (event-new 0))
-         (setf (aref *hid-ev-slots* ,idx) ,ev))
-       (if (= ,ev event-max)
-           rc-out-of-handles
-           (let ((,h (event-new-handle ,ev)))
-             (declare (type (unsigned-byte 32) ,h))
-             (if (= ,h 0)
-                 rc-out-of-handles
-                 (progn (setq ,out-handle ,h) rc-ok)))))))
-
 (defipc-interface "nn::hid::IHidDebugServer" :prefix "si-hid-ihiddebugs" :services ("hid:dbg") :fallback "stub_ok")
 
 (defipc-command "nn::hid::IHidDebugServer" 0 "DeactivateDebugPad"
@@ -2448,7 +2432,7 @@
 (defipc-command "nn::hid::IHidDebugServer" 228 "AcquireOperationEventHandle"
   :args ((in-raw (bytes #x8 8)))
   :out-handles ((out-handle0 copy))
-  (hid-give-ev out-handle0 0))
+  (svc-give-event-slot *hid-ev-slots* 0 out-handle0))
 
 (defipc-command "nn::hid::IHidDebugServer" 229 "ReadSerialFlash"
   :args ((in-raw (bytes #x18 8)))
@@ -3038,7 +3022,7 @@
 (defipc-command "nn::hid::IHidSystemServer" 101 "AcquireHomeButtonEventHandle"
   :args ((pid pid))
   :out-handles ((out-handle0 copy))
-  (hid-give-ev out-handle0 1))
+  (svc-give-event-slot *hid-ev-slots* 1 out-handle0))
 
 (defipc-command "nn::hid::IHidSystemServer" 111 "ActivateHomeButton"
   :args ((pid pid))
@@ -3047,7 +3031,7 @@
 (defipc-command "nn::hid::IHidSystemServer" 121 "AcquireSleepButtonEventHandle"
   :args ((pid pid))
   :out-handles ((out-handle0 copy))
-  (hid-give-ev out-handle0 2))
+  (svc-give-event-slot *hid-ev-slots* 2 out-handle0))
 
 (defipc-command "nn::hid::IHidSystemServer" 131 "ActivateSleepButton"
   :args ((pid pid))
@@ -3056,7 +3040,7 @@
 (defipc-command "nn::hid::IHidSystemServer" 141 "AcquireCaptureButtonEventHandle"
   :args ((pid pid))
   :out-handles ((out-handle0 copy))
-  (hid-give-ev out-handle0 3))
+  (svc-give-event-slot *hid-ev-slots* 3 out-handle0))
 
 (defipc-command "nn::hid::IHidSystemServer" 151 "ActivateCaptureButton"
   :args ((pid pid))
@@ -3068,7 +3052,7 @@
 
 (defipc-command "nn::hid::IHidSystemServer" 210 "AcquireNfcDeviceUpdateEventHandle"
   :out-handles ((out-handle0 copy))
-  (hid-give-ev out-handle0 4))
+  (svc-give-event-slot *hid-ev-slots* 4 out-handle0))
 
 (defipc-command "nn::hid::IHidSystemServer" 211 "GetNpadsWithNfc"
   :buffers ((buf0 #xA))
@@ -3078,7 +3062,7 @@
 (defipc-command "nn::hid::IHidSystemServer" 212 "AcquireNfcActivateEventHandle"
   :args ((in-raw (bytes #x4 4)))
   :out-handles ((out-handle0 copy))
-  (hid-give-ev out-handle0 5))
+  (svc-give-event-slot *hid-ev-slots* 5 out-handle0))
 
 (defipc-command "nn::hid::IHidSystemServer" 213 "ActivateNfc"
   :args ((pid pid) (in-raw (bytes #x8 8)))
@@ -3148,7 +3132,7 @@
 (defipc-command "nn::hid::IHidSystemServer" 230 "AcquireIrSensorEventHandle"
   :args ((in-raw (bytes #x4 4)))
   :out-handles ((out-handle0 copy))
-  (hid-give-ev out-handle0 6))
+  (svc-give-event-slot *hid-ev-slots* 6 out-handle0))
 
 (defipc-command "nn::hid::IHidSystemServer" 231 "ActivateIrSensor"
   :args ((pid pid) (in-raw (bytes #x8 8)))
@@ -3342,7 +3326,7 @@
 (defipc-command "nn::hid::IHidSystemServer" 334 "AcquireUniquePadButtonStateChangedEventHandle"
   :args ((pid pid))
   :out-handles ((out-handle0 copy))
-  (hid-give-ev out-handle0 7))
+  (svc-give-event-slot *hid-ev-slots* 7 out-handle0))
 
 (defipc-command "nn::hid::IHidSystemServer" 500 "SetAppletResourceUserId"
   :args ((in-raw (bytes #x8 8)))
@@ -3423,7 +3407,7 @@
 
 (defipc-command "nn::hid::IHidSystemServer" 540 "AcquirePlayReportControllerUsageUpdateEvent"
   :out-handles ((out-handle0 copy))
-  (hid-give-ev out-handle0 8))
+  (svc-give-event-slot *hid-ev-slots* 8 out-handle0))
 
 (defipc-command "nn::hid::IHidSystemServer" 541 "GetPlayReportControllerUsages"
   :buffers ((buf0 #xA))
@@ -3432,11 +3416,11 @@
 
 (defipc-command "nn::hid::IHidSystemServer" 542 "AcquirePlayReportRegisteredDeviceUpdateEvent"
   :out-handles ((out-handle0 copy))
-  (hid-give-ev out-handle0 9))
+  (svc-give-event-slot *hid-ev-slots* 9 out-handle0))
 
 (defipc-command "nn::hid::IHidSystemServer" 544 "AcquireConnectionTriggerTimeoutEvent"
   :out-handles ((out-handle0 copy))
-  (hid-give-ev out-handle0 10))
+  (svc-give-event-slot *hid-ev-slots* 10 out-handle0))
 
 (defipc-command "nn::hid::IHidSystemServer" 545 "SendConnectionTrigger"
   :args ((in-raw (bytes #x6 2)))
@@ -3444,7 +3428,7 @@
 
 (defipc-command "nn::hid::IHidSystemServer" 546 "AcquireDeviceRegisteredEventForControllerSupport"
   :out-handles ((out-handle0 copy))
-  (hid-give-ev out-handle0 11))
+  (svc-give-event-slot *hid-ev-slots* 11 out-handle0))
 
 (defipc-command "nn::hid::IHidSystemServer" 547 "GetAllowedBluetoothLinksCount"
   :outs ((out-raw (bytes #x8 8)))
@@ -3471,7 +3455,7 @@
 
 (defipc-command "nn::hid::IHidSystemServer" 702 "AcquireUniquePadConnectionEventHandle"
   :out-handles ((out-handle0 copy))
-  (hid-give-ev out-handle0 12))
+  (svc-give-event-slot *hid-ev-slots* 12 out-handle0))
 
 (defipc-command "nn::hid::IHidSystemServer" 703 "GetUniquePadIds"
   :buffers ((buf0 #xA))
@@ -3480,7 +3464,7 @@
 
 (defipc-command "nn::hid::IHidSystemServer" 711 "AcquireUniquePadConnectionOnHandheldForNsEventHandle"
   :out-handles ((out-handle0 copy))
-  (hid-give-ev out-handle0 13))
+  (svc-give-event-slot *hid-ev-slots* 13 out-handle0))
 
 (defipc-command "nn::hid::IHidSystemServer" 712 "GetUniquePadColor12"
   :args ((in-raw (bytes #x8 8)))
@@ -3490,7 +3474,7 @@
 (defipc-command "nn::hid::IHidSystemServer" 751 "AcquireJoyDetachOnBluetoothOffEventHandle"
   :args ((pid pid))
   :out-handles ((out-handle0 copy))
-  (hid-give-ev out-handle0 14))
+  (svc-give-event-slot *hid-ev-slots* 14 out-handle0))
 
 (defipc-command "nn::hid::IHidSystemServer" 800 "ListSixAxisSensorHandles"
   :args ((in-raw (bytes #x8 8)))
@@ -3669,7 +3653,7 @@
 
 (defipc-command "nn::hid::IHidSystemServer" 1009 "AcquireAudioControlEventHandle"
   :out-handles ((out-handle0 copy))
-  (hid-give-ev out-handle0 15))
+  (svc-give-event-slot *hid-ev-slots* 15 out-handle0))
 
 (defipc-command "nn::hid::IHidSystemServer" 1010 "GetAudioControlStates"
   :buffers ((buf0 #xA))
@@ -3951,14 +3935,14 @@
 (defipc-command "nn::hid::IHidSystemServer" 1322 "AcquireTouchScreenAsyncWakeCompletedEvent"
   :args ((pid pid))
   :out-handles ((out-handle0 copy))
-  (hid-give-ev out-handle0 16))
+  (svc-give-event-slot *hid-ev-slots* 16 out-handle0))
 
 (defipc-command "nn::hid::IHidSystemServer" 1323 "StartTouchScreenAutoTuneForSystemSettings"
   rc-ok)
 
 (defipc-command "nn::hid::IHidSystemServer" 1324 "AcquireTouchScreenAutoTuneCompletedEvent"
   :out-handles ((out-handle0 copy))
-  (hid-give-ev out-handle0 17))
+  (svc-give-event-slot *hid-ev-slots* 17 out-handle0))
 
 (defipc-command "nn::hid::IHidSystemServer" 1325 "IsTouchScreenAutoTuneRequiredForRepairProviderReplacement"
   :outs ((out-raw (bytes #x1 1)))

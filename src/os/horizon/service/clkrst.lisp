@@ -29,16 +29,6 @@
   (setq *clkrst-mgr-tbl-ev* event-max *clkrst-imm-tbl-ev* event-max)
   nil)
 
-(defmacro clkrst-give-event (out-handle slot-var)
-  (let ((h (gensym "H")))
-    `(progn
-       (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
-       (if (= ,slot-var event-max)
-           rc-out-of-handles
-           (let ((,h (event-new-handle ,slot-var)))
-             (declare (type (unsigned-byte 32) ,h))
-             (if (= ,h 0) rc-out-of-handles (progn (setq ,out-handle ,h) rc-ok)))))))
-
 (defipc-command "nn::clkrst::IArbitrationManager" 0 "ReleaseControl_2"
   :args ((in-raw (bytes #x4 4)))
   rc-ok)
@@ -62,7 +52,7 @@
 ;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::clkrst::IClkrstManager" 4 "GetClkrstStateTableUpdateEvent"
   :out-handles ((out-handle0 copy))
-  (clkrst-give-event out-handle0 *clkrst-mgr-tbl-ev*))
+  (svc-give-event *clkrst-mgr-tbl-ev* out-handle0))
 
 (defipc-command "nn::clkrst::IClkrstManager" 5 "GetClkrstStateTableCount"
   :outs ((out-raw (bytes #x4 4)))
@@ -221,7 +211,7 @@
 ;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::clkrst::IImmediateManager" 4 "GetClkrstStateTableUpdateEvent"
   :out-handles ((out-handle0 copy))
-  (clkrst-give-event out-handle0 *clkrst-imm-tbl-ev*))
+  (svc-give-event *clkrst-imm-tbl-ev* out-handle0))
 
 (defipc-command "nn::clkrst::IImmediateManager" 5 "GetClkrstStateTableCount"
   :outs ((out-raw (bytes #x4 4)))

@@ -739,12 +739,7 @@
 
 (defipc-command "nn::ldn::detail::ISystemLocalCommunicationService" 100 "GetStateChangeEvent"
   :out-handles ((out-handle0 copy))
-  (when (= *ldn-sys-state-ev* event-max) (setq *ldn-sys-state-ev* (event-new 0)))
-  (if (= *ldn-sys-state-ev* event-max)
-      rc-out-of-handles
-      (let ((h (event-new-handle *ldn-sys-state-ev*)))
-        (declare (type (unsigned-byte 32) h))
-        (if (= h 0) rc-out-of-handles (progn (setq out-handle0 h) rc-ok)))))
+  (svc-give-event *ldn-sys-state-ev* out-handle0))
 
 (defipc-command "nn::ldn::detail::ISystemLocalCommunicationService" 101 "GetNetworkInfoAndHistory"
   :buffers ((buf0 #x1A) (buf1 #xA))

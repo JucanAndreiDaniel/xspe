@@ -22,16 +22,6 @@
         *srepo-push-ev* event-max *srepo-syslog-ev* event-max)
   nil)
 
-(defmacro srepo-give-event (slot-var out-handle)
-  (let ((h (gensym "H")))
-    `(progn
-       (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
-       (if (= ,slot-var event-max)
-           rc-out-of-handles
-           (let ((,h (event-new-handle ,slot-var)))
-             (declare (type (unsigned-byte 32) ,h))
-             (if (= ,h 0) rc-out-of-handles (progn (setq ,out-handle ,h) rc-ok)))))))
-
 (defun srepo-record-report (bytes)
   (declare (type (unsigned-byte 64) bytes))
   (setq *srepo-report-count* (wrap 32 (+ *srepo-report-count* 1))
@@ -82,7 +72,7 @@
 (defipc-command "nn::srepo::detail::ipc::ISrepoService" 20200 "GetPushEventReadableHandle"
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (srepo-give-event *srepo-push-ev* out-handle0))
+  (svc-give-event *srepo-push-ev* out-handle0))
 
 (defipc-command "nn::srepo::detail::ipc::ISrepoService" 10200 "SaveReportForAntiPiracy"
   :args ((in-raw (bytes #x8 8)))
@@ -174,7 +164,7 @@
   :out-objects ((out-obj0 "nn::srepo::detail::ipc::ISyslogLogger"))
   ;; UNVERIFIED: persistent event handle
   (sysh-zero-out out-raw 12)
-  (si-seq (srepo-give-event *srepo-syslog-ev* out-handle0)
+  (si-seq (svc-give-event *srepo-syslog-ev* out-handle0)
           (sysmisc-give out-obj0 "nn::srepo::detail::ipc::ISyslogLogger")))
 
 (defipc-command "nn::srepo::detail::ipc::ISrepoService" 20100 "PopReport"

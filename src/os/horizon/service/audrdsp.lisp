@@ -831,7 +831,6 @@
         (t (setq ok nil))))
     ok))
 
-
 ;;; ---- decode (ScarletNX's decode_pcm and decode_adpcm) -------------------------------------------------
 
 (defmacro ard-w16 (a v) `(wmem-write 16 (ldb (byte +aspace-bits+ 0) ,a) ,v))

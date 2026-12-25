@@ -27,16 +27,6 @@
         *pm-hook-proc-ev* event-max *pm-hook-app-ev* event-max *pm-proc-ev* event-max)
   nil)
 
-(defmacro pm-give-event (slot-var out-handle)
-  (let ((h (gensym "H")))
-    `(progn
-       (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
-       (if (= ,slot-var event-max)
-           rc-out-of-handles
-           (let ((,h (event-new-handle ,slot-var)))
-             (declare (type (unsigned-byte 32) ,h))
-             (if (= ,h 0) rc-out-of-handles (progn (setq ,out-handle ,h) rc-ok)))))))
-
 (defipc-command "nn::pm::detail::IBootModeInterface" 1 "SetMaintenanceBoot"
   (setq *sh-pm-maint* 1) rc-ok)
 
@@ -66,7 +56,7 @@
   :args ((in-raw (bytes #x8 8)))
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (pm-give-event *pm-hook-proc-ev* out-handle0))
+  (svc-give-event *pm-hook-proc-ev* out-handle0))
 
 (defipc-command "nn::pm::detail::IDebugMonitorInterface" 4 "GetApplicationProcessId"
   :outs ((out-raw (bytes #x8 8)))
@@ -75,7 +65,7 @@
 (defipc-command "nn::pm::detail::IDebugMonitorInterface" 5 "HookToCreateApplicationProcess"
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (pm-give-event *pm-hook-app-ev* out-handle0))
+  (svc-give-event *pm-hook-app-ev* out-handle0))
 
 (defipc-command "nn::pm::detail::IInformationInterface" 1 "GetAppletCurrentResourceLimitValues"
   :outs ((out-raw (bytes #x18 8)))
@@ -115,7 +105,7 @@
 (defipc-command "nn::pm::detail::IShellInterface" 3 "GetProcessEventHandle"
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (pm-give-event *pm-proc-ev* out-handle0))
+  (svc-give-event *pm-proc-ev* out-handle0))
 
 (defipc-command "nn::pm::detail::IShellInterface" 4 "GetProcessEventInfo"
   :outs ((out-raw (bytes #x10 8)))

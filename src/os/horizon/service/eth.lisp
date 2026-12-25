@@ -35,12 +35,7 @@
 
 (defipc-command "nn::eth::sf::IEthInterfaceGroup" 0 "GetReadableHandle"
   :out-handles ((out-handle0 copy))
-  (when (= *eth-ev* event-max) (setq *eth-ev* (event-new 0)))
-  (if (= *eth-ev* event-max)
-      rc-out-of-handles
-      (let ((h (event-new-handle *eth-ev*)))
-        (declare (type (unsigned-byte 32) h))
-        (if (= h 0) rc-out-of-handles (progn (setq out-handle0 h) rc-ok)))))
+  (svc-give-event *eth-ev* out-handle0))
 
 (defipc-command "nn::eth::sf::IEthInterfaceGroup" 1 "Cancel"
   rc-ok)

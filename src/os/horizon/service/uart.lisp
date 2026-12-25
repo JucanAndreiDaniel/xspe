@@ -17,16 +17,6 @@
   (setq *sg-uart-open* 0 *uart-port-ev* event-max)
   nil)
 
-(defmacro uart-give-event (slot-var out-handle)
-  (let ((h (gensym "H")))
-    `(progn
-       (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
-       (if (= ,slot-var event-max)
-           rc-out-of-handles
-           (let ((,h (event-new-handle ,slot-var)))
-             (declare (type (unsigned-byte 32) ,h))
-             (if (= ,h 0) rc-out-of-handles (progn (setq ,out-handle ,h) rc-ok)))))))
-
 (defipc-command "nn::uart::IManager" 0 "HasPort"
   rc-ok)
 
@@ -97,7 +87,7 @@
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
   (out-put out-raw 1 1)
-  (uart-give-event *uart-port-ev* out-handle0))
+  (svc-give-event *uart-port-ev* out-handle0))
 
 (defipc-command "nn::uart::IPortSession" 7 "UnbindPortEvent"
   :args ((in-raw (bytes #x4 4)))

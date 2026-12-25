@@ -1223,16 +1223,6 @@
 (declaim (type (unsigned-byte 32) *vi-appletdraw-ev*))
 (defparameter *vi-appletdraw-ev* event-max)
 
-(defmacro vi-give-event (slot-var)
-  (let ((h (gensym "H")))
-    `(progn
-       (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
-       (if (= ,slot-var event-max)
-           rc-out-of-handles
-           (let ((,h (event-new-handle ,slot-var)))
-             (declare (type (unsigned-byte 32) ,h))
-             (if (= ,h 0) rc-out-of-handles ,h))))))
-
 ;; vi's part of SERVICES-RESET: no layer open, no frame, the events clear
 (defun vi-reset ()
   (dotimes (l vi-layers)
@@ -1346,9 +1336,7 @@
   :handles ((handle0 copy))
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (let ((h (vi-give-event *vi-appletdraw-ev*)))
-    (declare (type (unsigned-byte 32) h))
-    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
+  (svc-give-event *vi-appletdraw-ev* out-handle0))
 
 (defipc-command "nn::appletdraw::sfif::IResourceSession" 11 "Cmd11"
   rc-ok)

@@ -109,16 +109,6 @@
   (setq *apmsys-mode* 0 *apm-perf-ev* event-max)
   nil)
 
-(defmacro apm-give-event (out-handle slot-var)
-  (let ((h (gensym "H")))
-    `(progn
-       (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
-       (if (= ,slot-var event-max)
-           rc-out-of-handles
-           (let ((,h (event-new-handle ,slot-var)))
-             (declare (type (unsigned-byte 32) ,h))
-             (if (= ,h 0) rc-out-of-handles (progn (setq ,out-handle ,h) rc-ok)))))))
-
 (defipc-command "nn::apm::ISystemManager" 0 "RequestPerformanceMode"
   :args ((in-raw (bytes #x4 4)))
   (setq *apmsys-mode* (wr32 in-raw)) rc-ok)
@@ -127,7 +117,7 @@
 (defipc-command "nn::apm::ISystemManager" 1 "GetPerformanceEvent"
   :args ((in-raw (bytes #x4 4)))
   :out-handles ((out-handle0 copy))
-  (apm-give-event out-handle0 *apm-perf-ev*))
+  (svc-give-event *apm-perf-ev* out-handle0))
 
 (defipc-command "nn::apm::ISystemManager" 2 "GetThrottlingState"
   :outs ((out-raw (bytes #x28 8)))

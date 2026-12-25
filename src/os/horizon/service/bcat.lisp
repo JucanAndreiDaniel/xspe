@@ -296,21 +296,11 @@
 
 (defipc-command "nn::bcat::ipc::IDeliveryTaskSuspensionService" 0 "GetEvent"
   :out-handles ((out-handle0 copy))
-  (when (= *bcat-susp-ev* event-max) (setq *bcat-susp-ev* (event-new 0)))
-  (if (= *bcat-susp-ev* event-max)
-      rc-out-of-handles
-      (let ((h (event-new-handle *bcat-susp-ev*)))
-        (declare (type (unsigned-byte 32) h))
-        (if (= h 0) rc-out-of-handles (progn (setq out-handle0 h) rc-ok)))))
+  (svc-give-event *bcat-susp-ev* out-handle0))
 
 (defipc-command "nn::bcat::ipc::INotifierService" 0 "GetEvent"
   :out-handles ((out-handle0 copy))
-  (when (= *bcat-notif-ev* event-max) (setq *bcat-notif-ev* (event-new 0)))
-  (if (= *bcat-notif-ev* event-max)
-      rc-out-of-handles
-      (let ((h (event-new-handle *bcat-notif-ev*)))
-        (declare (type (unsigned-byte 32) h))
-        (if (= h 0) rc-out-of-handles (progn (setq out-handle0 h) rc-ok)))))
+  (svc-give-event *bcat-notif-ev* out-handle0))
 
 ;;; ---- offline misc/Batch-D service handlers -----------------------------------------------------
 

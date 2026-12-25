@@ -27,16 +27,6 @@
         *powctl-alert-ev* event-max)
   nil)
 
-(defmacro powctl-give-event (slot-var out-handle)
-  (let ((h (gensym "H")))
-    `(progn
-       (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
-       (if (= ,slot-var event-max)
-           rc-out-of-handles
-           (let ((,h (event-new-handle ,slot-var)))
-             (declare (type (unsigned-byte 32) ,h))
-             (if (= ,h 0) rc-out-of-handles (progn (setq ,out-handle ,h) rc-ok)))))))
-
 (defipc-interface "nn::powctl::IPowctlManager" :prefix "powctl-mgr" :fallback "stub_ok")
 (defipc-interface "nn::powctl::IPowctlSession" :prefix "powctl-ses" :fallback "stub_ok")
 
@@ -48,7 +38,7 @@
 (defipc-command "nn::powctl::IPowctlSession" 0 "GetAlertEvent"
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (powctl-give-event *powctl-alert-ev* out-handle0))
+  (svc-give-event *powctl-alert-ev* out-handle0))
 
 (defipc-command "nn::powctl::IPowctlSession" 1 "SetAlertEnabled"
   :args ((in-raw (bytes #x1 1)))

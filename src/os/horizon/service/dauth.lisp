@@ -16,16 +16,6 @@
   (setq *dauth-elic-unused* 0 *dauth-elic-ev* event-max)
   nil)
 
-(defmacro dauth-give-event (out-handle slot-var)
-  (let ((h (gensym "H")))
-    `(progn
-       (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
-       (if (= ,slot-var event-max)
-           rc-out-of-handles
-           (let ((,h (event-new-handle ,slot-var)))
-             (declare (type (unsigned-byte 32) ,h))
-             (if (= ,h 0) rc-out-of-handles (progn (setq ,out-handle ,h) rc-ok)))))))
-
 (defipc-command "nn::dauth::detail::IAsyncResult" 0 "GetResult"
   rc-ok)
 
@@ -103,7 +93,7 @@
 ;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::dauth::detail::IService" 1000 "GetInactiveElicenseUsedEvent"
   :out-handles ((out-handle0 copy))
-  (dauth-give-event out-handle0 *dauth-elic-ev*))
+  (svc-give-event *dauth-elic-ev* out-handle0))
 
 (defipc-command "nn::dauth::detail::IService" 22 "LoadApplicationNetworkServiceClientConfigCache"
   :args ((in-raw (bytes #x18 8)))

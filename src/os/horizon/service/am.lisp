@@ -2173,16 +2173,6 @@
     (setf (aref *am-dbg-bound-chan* i) 0 (aref *am-dbg-bound-slot* i) 0))
   nil)
 
-(defmacro am-give-event (out-handle slot-var)
-  (let ((h (gensym "H")))
-    `(progn
-       (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
-       (if (= ,slot-var event-max)
-           rc-out-of-handles
-           (let ((,h (event-new-handle ,slot-var)))
-             (declare (type (unsigned-byte 32) ,h))
-             (if (= ,h 0) rc-out-of-handles (progn (setq ,out-handle ,h) rc-ok)))))))
-
 (defun am-dbg-map-find (aid mode use-mode)
   "find debug program-id mapping by applet id (and mode when USE-MODE /= 0) -> slot or +AM-DBG-MAP-CAP+"
   (declare (type (unsigned-byte 32) aid mode) (type (unsigned-byte 8) use-mode))
@@ -2555,7 +2545,7 @@
 ;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::am::service::IAppletAccessor" 0 "GetAppletStateChangedEvent"
   :out-handles ((out-handle0 copy))
-  (am-give-event out-handle0 *am-applet-state-ev*))
+  (svc-give-event *am-applet-state-ev* out-handle0))
 
 (defipc-command "nn::am::service::IAppletAccessor" 1 "IsCompleted"
   :outs ((out-raw (bytes #x1 1)))
@@ -2727,7 +2717,7 @@
 ;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::am::service::IApplicationAccessor" 0 "GetAppletStateChangedEvent"
   :out-handles ((out-handle0 copy))
-  (am-give-event out-handle0 *am-app-state-ev*))
+  (svc-give-event *am-app-state-ev* out-handle0))
 
 (defipc-command "nn::am::service::IApplicationAccessor" 1 "IsCompleted"
   :outs ((out-raw (bytes #x1 1)))
@@ -2933,7 +2923,7 @@
 (defipc-command "nn::am::service::IApplicationFunctions" 500 "StartContinuousRecordingFlushForDebug"
   :args ((in-raw (bytes #x8 8)))
   :out-handles ((out-handle0 copy))
-  (am-give-event out-handle0 *am-app-rec-flush-ev*))
+  (svc-give-event *am-app-rec-flush-ev* out-handle0))
 
 (defipc-command "nn::am::service::IApplicationFunctions" 1001 "PrepareForJit"
   rc-ok)
@@ -2941,7 +2931,7 @@
 ;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::am::service::IApplicationObserver" 1 "Cmd1"
   :out-handles ((out-handle0 copy))
-  (am-give-event out-handle0 *am-app-obs-cmd1-ev*))
+  (svc-give-event *am-app-obs-cmd1-ev* out-handle0))
 
 (defipc-command "nn::am::service::IApplicationObserver" 2 "Cmd2"
   :outs ((out-raw (bytes #x4 4)))
@@ -2966,7 +2956,7 @@
 ;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::am::service::ICommonStateGetter" 15 "Cmd15"
   :out-handles ((out-handle0 copy))
-  (am-give-event out-handle0 *am-csg-cmd15-ev*))
+  (svc-give-event *am-csg-cmd15-ev* out-handle0))
 
 (defipc-command "nn::am::service::ICommonStateGetter" 40 "GetCradleFwVersion"
   :outs ((out-raw (bytes #x10 8)))
@@ -3044,7 +3034,7 @@
 ;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::am::service::ICradleFirmwareUpdater" 3 "GetUpdateProgress"
   :out-handles ((out-handle0 copy))
-  (am-give-event out-handle0 *am-cradle-prog-ev*))
+  (svc-give-event *am-cradle-prog-ev* out-handle0))
 
 (defipc-command "nn::am::service::ICradleFirmwareUpdater" 4 "GetUpdateProgressInfo"
   :outs ((out-raw (bytes #x10 8)))
@@ -3093,7 +3083,7 @@
 ;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::am::service::IGlobalStateController" 15 "GetHdcpAuthenticationFailedEvent"
   :out-handles ((out-handle0 copy))
-  (am-give-event out-handle0 *am-gsc-hdcp-fail-ev*))
+  (svc-give-event *am-gsc-hdcp-fail-ev* out-handle0))
 
 (defipc-command "nn::am::service::IGlobalStateController" 30 "OpenCradleFirmwareUpdater"
   :out-objects ((out-obj0 "nn::am::service::ICradleFirmwareUpdater"))
@@ -3115,7 +3105,7 @@
 ;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::am::service::IHomeMenuFunctions" 21 "GetPopFromGeneralChannelEvent"
   :out-handles ((out-handle0 copy))
-  (am-give-event out-handle0 *am-hmf-pop-ev*))
+  (svc-give-event *am-hmf-pop-ev* out-handle0))
 
 (defipc-command "nn::am::service::IHomeMenuFunctions" 30 "GetHomeButtonWriterLockAccessor"
   :out-objects ((out-obj0 "nn::am::service::ILockAccessor"))
@@ -3240,12 +3230,12 @@
 ;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::am::service::ILibraryAppletSelfAccessor" 5 "GetPopInDataEvent"
   :out-handles ((out-handle0 copy))
-  (am-give-event out-handle0 *am-lasa-pop-in-ev*))
+  (svc-give-event *am-lasa-pop-in-ev* out-handle0))
 
 ;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::am::service::ILibraryAppletSelfAccessor" 6 "GetPopInteractiveInDataEvent"
   :out-handles ((out-handle0 copy))
-  (am-give-event out-handle0 *am-lasa-pop-inter-ev*))
+  (svc-give-event *am-lasa-pop-inter-ev* out-handle0))
 
 (defipc-command "nn::am::service::ILibraryAppletSelfAccessor" 10 "ExitProcessAndReturn"
   rc-ok)
@@ -3294,7 +3284,7 @@
 ;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::am::service::ILibraryAppletSelfAccessor" 25 "GetPopExtraStorageEvent"
   :out-handles ((out-handle0 copy))
-  (am-give-event out-handle0 *am-lasa-pop-extra-ev*))
+  (svc-give-event *am-lasa-pop-extra-ev* out-handle0))
 
 (defipc-command "nn::am::service::ILibraryAppletSelfAccessor" 30 "UnpopInData"
   :objects ((obj0 "xspe::stub::IObject"))
@@ -3357,7 +3347,7 @@
 ;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::am::service::ILibraryAppletSelfAccessor" 130 "GetGpuErrorDetectedSystemEvent"
   :out-handles ((out-handle0 copy))
-  (am-give-event out-handle0 *am-lasa-gpu-err-ev*))
+  (svc-give-event *am-lasa-gpu-err-ev* out-handle0))
 
 (defipc-command "nn::am::service::ILibraryAppletSelfAccessor" 140 "SetApplicationMemoryReservation"
   :args ((in-raw (bytes #x8 8)))
@@ -3386,7 +3376,7 @@
 ;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::am::service::INotificationReceiver" 2 "GetEvent"
   :out-handles ((out-handle0 copy))
-  (am-give-event out-handle0 *am-notif-rx-ev*))
+  (svc-give-event *am-notif-rx-ev* out-handle0))
 
 (defipc-command "nn::am::service::INotificationReceiver" 3 "Receive"
   :outs ((out-raw (bytes #x80 8)))
@@ -3407,7 +3397,7 @@
 ;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::am::service::INxCompatApplicationFunctions" 2000 "GetGraphicsInterfaceForNxCompat"
   :out-handles ((out-handle0 copy))
-  (am-give-event out-handle0 *am-nxcompat-gfx-ev*))
+  (svc-give-event *am-nxcompat-gfx-ev* out-handle0))
 
 (defipc-command "nn::am::service::INxCompatApplicationFunctions" 2001 "Cmd2001"
   :args ((in-raw (bytes #x1 1)))
@@ -3435,7 +3425,7 @@
 ;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::am::service::INxCompatApplicationFunctions" 2030 "GetVsyncEvent"
   :out-handles ((out-handle0 copy))
-  (am-give-event out-handle0 *am-nxcompat-vsync-ev*))
+  (svc-give-event *am-nxcompat-vsync-ev* out-handle0))
 
 (defipc-command "nn::am::service::INxCompatApplicationFunctions" 2040 "GetVsyncTimestamp"
   :outs ((out-raw (bytes #x8 8)))
@@ -3718,7 +3708,7 @@
 ;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::am::service::IStorageChannel" 3 "GetPopEventHandle"
   :out-handles ((out-handle0 copy))
-  (am-give-event out-handle0 *am-stchan-pop-ev*))
+  (svc-give-event *am-stchan-pop-ev* out-handle0))
 
 (defipc-command "nn::am::service::IStorageChannel" 4 "Clear"
   rc-ok)

@@ -7,9 +7,7 @@
 
 ;;;; OpenEnsureNetworkClockAvailabilityService returns a completed task with POSIX wall seconds.
 
-
 (in-package :os.horizon.service)
-
 
 (defipc-command "nn::ntc::detail::service::IStaticService" 0 "OpenEnsureNetworkClockAvailabilityService"
   :args ((event-clear-mode u32) (mode u32))

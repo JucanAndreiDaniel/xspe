@@ -20,16 +20,6 @@
         *capmtp-err-ev* event-max *capmtp-isen-ev* event-max)
   nil)
 
-(defmacro capmtp-give-event (slot-var out-handle)
-  (let ((h (gensym "H")))
-    `(progn
-       (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
-       (if (= ,slot-var event-max)
-           rc-out-of-handles
-           (let ((,h (event-new-handle ,slot-var)))
-             (declare (type (unsigned-byte 32) ,h))
-             (if (= ,h 0) rc-out-of-handles (progn (setq ,out-handle ,h) rc-ok)))))))
-
 (defipc-command "nn::capmtp::ICapmtpRootSession" 0 "CreateInterface"
   :out-objects ((out-obj0 "nn::capmtp::ICapmtpInterface"))
   (sysmisc-give out-obj0 "nn::capmtp::ICapmtpInterface"))
@@ -56,7 +46,7 @@
 (defipc-command "nn::capmtp::ICapmtpInterface" 7 "GetUpdatedErrorEvent"
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (capmtp-give-event *capmtp-err-ev* out-handle0))
+  (svc-give-event *capmtp-err-ev* out-handle0))
 
 (defipc-command "nn::capmtp::ICapmtpInterface" 8 "GetLastError"
   rc-ok)
@@ -69,4 +59,4 @@
 (defipc-command "nn::capmtp::ICapmtpInterface" 5 "IsEnabled"
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (capmtp-give-event *capmtp-isen-ev* out-handle0))
+  (svc-give-event *capmtp-isen-ev* out-handle0))

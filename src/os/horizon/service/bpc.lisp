@@ -23,16 +23,6 @@
         *bpc-power-ev* event-max *bpc-pwrbtn-ev* event-max *bpc-pb-btn-ev* event-max)
   nil)
 
-(defmacro bpc-give-event (slot-var out-handle)
-  (let ((h (gensym "H")))
-    `(progn
-       (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
-       (if (= ,slot-var event-max)
-           rc-out-of-handles
-           (let ((,h (event-new-handle ,slot-var)))
-             (declare (type (unsigned-byte 32) ,h))
-             (if (= ,h 0) rc-out-of-handles (progn (setq ,out-handle ,h) rc-ok)))))))
-
 (defipc-command "nn::bpc::IBoardPowerControlManager" 0 "ShutdownSystem"
   rc-ok)
 
@@ -51,13 +41,13 @@
   :args ((in-raw (bytes #x4 4)))
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (bpc-give-event *bpc-power-ev* out-handle0))
+  (svc-give-event *bpc-power-ev* out-handle0))
 
 (defipc-command "nn::bpc::IBoardPowerControlManager" 7 "GetPowerButtonEvent"
   :args ((in-raw (bytes #x4 4)))
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (bpc-give-event *bpc-pwrbtn-ev* out-handle0))
+  (svc-give-event *bpc-pwrbtn-ev* out-handle0))
 
 (defipc-command "nn::bpc::IBoardPowerControlManager" 14 "GetPowerButton"
   :outs ((out-raw (bytes #x1 1)))
@@ -85,7 +75,7 @@
 (defipc-command "nn::bpc::IPowerButtonManager" 1 "GetPowerButtonEvent"
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (bpc-give-event *bpc-pb-btn-ev* out-handle0))
+  (svc-give-event *bpc-pb-btn-ev* out-handle0))
 
 (defipc-command "nn::bpc::IRtcManager" 0 "GetRtcTime"
   :outs ((time u64))

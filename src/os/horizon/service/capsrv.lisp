@@ -228,12 +228,7 @@
 
 (defipc-command "nn::capsrv::sf::IAlbumAccessorService" 140 "GetAlbumFileCreatedEvent"
   :out-handles ((out-handle0 copy))
-  (when (= *capsrv-album-ev* event-max) (setq *capsrv-album-ev* (event-new 0)))
-  (if (= *capsrv-album-ev* event-max)
-      rc-out-of-handles
-      (let ((h (event-new-handle *capsrv-album-ev*)))
-        (declare (type (unsigned-byte 32) h))
-        (if (= h 0) rc-out-of-handles (progn (setq out-handle0 h) rc-ok)))))
+  (svc-give-event *capsrv-album-ev* out-handle0))
 
 (defipc-command "nn::capsrv::sf::IAlbumAccessorService" 141 "Cmd141"
   :buffers ((buf0 #x6))
@@ -259,12 +254,7 @@
 
 (defipc-command "nn::capsrv::sf::IAlbumAccessorService" 170 "Cmd170"
   :out-handles ((out-handle0 copy))
-  (when (= *capsrv-cmd170-ev* event-max) (setq *capsrv-cmd170-ev* (event-new 0)))
-  (if (= *capsrv-cmd170-ev* event-max)
-      rc-out-of-handles
-      (let ((h (event-new-handle *capsrv-cmd170-ev*)))
-        (declare (type (unsigned-byte 32) h))
-        (if (= h 0) rc-out-of-handles (progn (setq out-handle0 h) rc-ok)))))
+  (svc-give-event *capsrv-cmd170-ev* out-handle0))
 
 (defipc-command "nn::capsrv::sf::IAlbumAccessorService" 171 "Cmd171"
   rc-ok)

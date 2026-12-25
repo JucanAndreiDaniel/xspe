@@ -7,9 +7,7 @@
 
 ;;;; Up to 64 clock requests across sessions (Initialize/Old, Finalize/Old, SetAndWait/Old, Get/Old).
 
-
 (in-package :os.horizon.service)
-
 
 (defconstant mm-requests 64)
 

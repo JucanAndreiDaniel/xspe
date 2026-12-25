@@ -40,16 +40,6 @@
           (aref *psm-ses-volt-en* i) 0 (aref *psm-ses-cmd5-en* i) 0))
   nil)
 
-(defmacro psm-give-event (slot-var out-handle)
-  (let ((h (gensym "H")))
-    `(progn
-       (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
-       (if (= ,slot-var event-max)
-           rc-out-of-handles
-           (let ((,h (event-new-handle ,slot-var)))
-             (declare (type (unsigned-byte 32) ,h))
-             (if (= ,h 0) rc-out-of-handles (progn (setq ,out-handle ,h) rc-ok)))))))
-
 (defun psm-notify-supply-change ()
   "signal info event and any IPsmSession subscribed to power-supply changes"
   (when (< *psm-info-ev* event-max)
@@ -123,7 +113,7 @@
 (defipc-command "nn::psm::IPsmServer" 18 "GetBatteryChargeCalibratedEvent"
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (psm-give-event *psm-cal-ev* out-handle0))
+  (svc-give-event *psm-cal-ev* out-handle0))
 
 (defipc-command "nn::psm::IPsmServer" 19 "Cmd19"
   rc-ok)
@@ -239,25 +229,11 @@
 
 (defipc-command "nn::psm::IPsmServer" 16 "GetBatteryChargeInfoEvent"
   :out-handles ((out-handle0 copy))
-  (when (= *psm-info-ev* event-max)
-    (setq *psm-info-ev* (event-new 0)))
-  (if (= *psm-info-ev* event-max)
-      rc-out-of-handles
-      (progn
-        (setq out-handle0 (event-new-handle *psm-info-ev*))
-        (if (= out-handle0 0) rc-out-of-handles rc-ok))))
+  (svc-give-event *psm-info-ev* out-handle0))
 
 (defipc-command "nn::psm::IPsmSession" 0 "BindStateChangeEvent"
   :out-handles ((event copy))
-  (when (= (aref *psm-ses-ev* self) event-max)
-    (setf (aref *psm-ses-ev* self) (event-new 0)))
-  (let ((ev (aref *psm-ses-ev* self)))
-    (declare (type (unsigned-byte 32) ev))
-    (if (= ev event-max)
-        rc-out-of-handles
-        (progn
-          (setq event (event-new-handle ev))
-          (if (= event 0) rc-out-of-handles rc-ok)))))
+  (svc-give-event-slot *psm-ses-ev* self event))
 
 ;; UNVERIFIED: psm:manu commands promoted from stubs/psm.lisp
 (defipc-interface "nn::psm::IPsmManufactureServer" :prefix "psmmanu" :services ("psm:manu") :fallback "stub_ok")

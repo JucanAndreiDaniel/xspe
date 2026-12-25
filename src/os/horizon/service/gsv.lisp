@@ -1331,12 +1331,7 @@
 (defipc-command "nn::vi2::IVi2Session" 11 "GetNotificationEvent"
   :args ((request (bytes 4 1)))
   :out-handles ((event copy))
-  (when (= *vi2-event* event-max) (setq *vi2-event* (event-new 0)))
-  (if (= *vi2-event* event-max)
-      rc-out-of-handles
-      (let ((h (event-new-handle *vi2-event*)))
-        (declare (type (unsigned-byte 32) h))
-        (if (= h 0) rc-out-of-handles (progn (setq event h) rc-ok)))))
+  (svc-give-event *vi2-event* event))
 
 (defipc-command "nn::vi2::IVi2Session" 13 "ReleaseNotificationEvent"
   :args ((request (bytes 4 1)))

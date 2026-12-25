@@ -54,22 +54,12 @@
 ;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::anif::detail::ISfDriverService" 130 "GetStateChangedEvent"
   :out-handles ((out-handle0 copy))
-  (when (= *anif-drv-state-ev* event-max) (setq *anif-drv-state-ev* (event-new 0)))
-  (if (= *anif-drv-state-ev* event-max)
-      rc-out-of-handles
-      (let ((h (event-new-handle *anif-drv-state-ev*)))
-        (declare (type (unsigned-byte 32) h))
-        (if (= h 0) rc-out-of-handles (progn (setq out-handle0 h) rc-ok)))))
+  (svc-give-event *anif-drv-state-ev* out-handle0))
 
 ;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::anif::detail::ISfDriverService" 131 "GetNetworkInterfaceListUpdatedEvent"
   :out-handles ((out-handle0 copy))
-  (when (= *anif-drv-list-ev* event-max) (setq *anif-drv-list-ev* (event-new 0)))
-  (if (= *anif-drv-list-ev* event-max)
-      rc-out-of-handles
-      (let ((h (event-new-handle *anif-drv-list-ev*)))
-        (declare (type (unsigned-byte 32) h))
-        (if (= h 0) rc-out-of-handles (progn (setq out-handle0 h) rc-ok)))))
+  (svc-give-event *anif-drv-list-ev* out-handle0))
 
 (defipc-command "nn::anif::detail::ISfDriverService" 384 "Ioctl"
   :args ((in-raw (bytes #x4 4)))
@@ -99,12 +89,7 @@
 (defipc-command "nn::anif::detail::ISfDriverService" 389 "IoctlGetHandle"
   :args ((in-raw (bytes #x4 4)))
   :out-handles ((out-handle0 copy))
-  (when (= *anif-drv-ioctl-ev* event-max) (setq *anif-drv-ioctl-ev* (event-new 0)))
-  (if (= *anif-drv-ioctl-ev* event-max)
-      rc-out-of-handles
-      (let ((h (event-new-handle *anif-drv-ioctl-ev*)))
-        (declare (type (unsigned-byte 32) h))
-        (if (= h 0) rc-out-of-handles (progn (setq out-handle0 h) rc-ok)))))
+  (svc-give-event *anif-drv-ioctl-ev* out-handle0))
 
 (defipc-command "nn::anif::detail::ISfDriverServiceCreator" 0 "CreateDriverService"
   :out-objects ((out-obj0 "nn::anif::detail::ISfDriverService"))
@@ -140,12 +125,7 @@
 ;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::anif::detail::ISfNetworkInterfaceService" 129 "GetStateChangedEvent"
   :out-handles ((out-handle0 copy))
-  (when (= *anif-netif-state-ev* event-max) (setq *anif-netif-state-ev* (event-new 0)))
-  (if (= *anif-netif-state-ev* event-max)
-      rc-out-of-handles
-      (let ((h (event-new-handle *anif-netif-state-ev*)))
-        (declare (type (unsigned-byte 32) h))
-        (if (= h 0) rc-out-of-handles (progn (setq out-handle0 h) rc-ok)))))
+  (svc-give-event *anif-netif-state-ev* out-handle0))
 
 (defipc-command "nn::anif::detail::ISfNetworkInterfaceService" 130 "GetRxQueue"
   :outs ((out-raw (bytes #x4 4)))
@@ -213,12 +193,7 @@
 (defipc-command "nn::anif::detail::ISfNetworkInterfaceService" 389 "IoctlGetHandle"
   :args ((in-raw (bytes #x4 4)))
   :out-handles ((out-handle0 copy))
-  (when (= *anif-netif-ioctl-ev* event-max) (setq *anif-netif-ioctl-ev* (event-new 0)))
-  (if (= *anif-netif-ioctl-ev* event-max)
-      rc-out-of-handles
-      (let ((h (event-new-handle *anif-netif-ioctl-ev*)))
-        (declare (type (unsigned-byte 32) h))
-        (if (= h 0) rc-out-of-handles (progn (setq out-handle0 h) rc-ok)))))
+  (svc-give-event *anif-netif-ioctl-ev* out-handle0))
 
 (defipc-command "nn::anif::detail::ISfUserService" 0 "Assign"
   :handles ((handle0 copy))
@@ -232,12 +207,7 @@
 ;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::anif::detail::ISfUserService" 129 "GetStateChangedEvent"
   :out-handles ((out-handle0 copy))
-  (when (= *anif-usr-state-ev* event-max) (setq *anif-usr-state-ev* (event-new 0)))
-  (if (= *anif-usr-state-ev* event-max)
-      rc-out-of-handles
-      (let ((h (event-new-handle *anif-usr-state-ev*)))
-        (declare (type (unsigned-byte 32) h))
-        (if (= h 0) rc-out-of-handles (progn (setq out-handle0 h) rc-ok)))))
+  (svc-give-event *anif-usr-state-ev* out-handle0))
 
 (defipc-command "nn::anif::detail::ISfUserServiceCreator" 0 "CreateUserService"
   :out-objects ((out-obj0 "nn::anif::detail::ISfUserService"))

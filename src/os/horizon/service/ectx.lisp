@@ -7,9 +7,7 @@
 
 ;;;; CreateContextRegistrar gives an IContextRegistrar.
 
-
 (in-package :os.horizon.service)
-
 
 (defipc-command "nn::err::context::IWriterForApplication" 0 "CreateContextRegistrar"
   :out-objects ((registrar "nn::err::context::IContextRegistrar"))

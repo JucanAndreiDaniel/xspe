@@ -22,12 +22,7 @@
 
 (defipc-command "nn::chat::IWebUserShimScopedObject" 2 "Cmd2"
   :out-handles ((out-handle0 copy))
-  (when (= *chat-web-ev* event-max) (setq *chat-web-ev* (event-new 0)))
-  (if (= *chat-web-ev* event-max)
-      rc-out-of-handles
-      (let ((h (event-new-handle *chat-web-ev*)))
-        (declare (type (unsigned-byte 32) h))
-        (if (= h 0) rc-out-of-handles (progn (setq out-handle0 h) rc-ok)))))
+  (svc-give-event *chat-web-ev* out-handle0))
 
 (defipc-command "nn::chat::IWebUserShimScopedObject" 3 "Cmd3"
   :outs ((out-raw (bytes #x8 8)))
@@ -44,12 +39,7 @@
 
 (defipc-command "nn::chat::IUserShimScopedObject" 1 "GetChattingEvent"
   :out-handles ((event copy))
-  (when (= *chat-ev* event-max) (setq *chat-ev* (event-new 0)))
-  (if (= *chat-ev* event-max)
-      rc-out-of-handles
-      (let ((h (event-new-handle *chat-ev*)))
-        (declare (type (unsigned-byte 32) h))
-        (if (= h 0) rc-out-of-handles (progn (setq event h) rc-ok)))))
+  (svc-give-event *chat-ev* event))
 
 ;; UNVERIFIED: Switch 2 MLE stub
 (defipc-command "nn::chat::IUserService" 3 "OpenVirtualCameraShimScopedObject"

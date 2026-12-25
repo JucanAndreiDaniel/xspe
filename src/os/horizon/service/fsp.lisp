@@ -831,16 +831,6 @@
   (setq *si-fs-access-log* 0 *si-kv-8* 0 *fsp-access-fail-ev* event-max)
   nil)
 
-(defmacro fsp-give-event (slot-var out-handle)
-  (let ((h (gensym "H")))
-    `(progn
-       (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
-       (if (= ,slot-var event-max)
-           rc-out-of-handles
-           (let ((,h (event-new-handle ,slot-var)))
-             (declare (type (unsigned-byte 32) ,h))
-             (if (= ,h 0) rc-out-of-handles (progn (setq ,out-handle ,h) rc-ok)))))))
-
 (defipc-interface "nn::fssrv::sf::ISaveDataChunkExporter" :prefix "si-fssrv-isavedatac" :fallback "stub_ok")
 (defipc-interface "nn::fssrv::sf::ISaveDataChunkImporter" :prefix "si-fssrv-isavedatac-2" :fallback "stub_ok")
 (defipc-interface "nn::fssrv::sf::ISaveDataChunkIterator" :prefix "si-fssrv-isavedatac-3" :fallback "stub_ok")
@@ -1361,7 +1351,7 @@
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 701 "GetAccessFailureDetectionEvent"
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (fsp-give-event *fsp-access-fail-ev* out-handle0))
+  (svc-give-event *fsp-access-fail-ev* out-handle0))
 
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 702 "IsAccessFailureDetected"
   :args ((in-raw (bytes #x8 8)))

@@ -17,16 +17,6 @@
   (setq *fatalsrv-ev* event-max)
   nil)
 
-(defmacro fatalsrv-give-event (out-handle slot-var)
-  (let ((h (gensym "H")))
-    `(progn
-       (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
-       (if (= ,slot-var event-max)
-           rc-out-of-handles
-           (let ((,h (event-new-handle ,slot-var)))
-             (declare (type (unsigned-byte 32) ,h))
-             (if (= ,h 0) rc-out-of-handles (progn (setq ,out-handle ,h) rc-ok)))))))
-
 (defun fatal-log (result policy)
   "format and log a Horizon fatal result as 2000+module-desc"
   (declare (type (unsigned-byte 32) result policy))
@@ -38,7 +28,7 @@
 ;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::fatalsrv::IPrivateService" 0 "GetFatalEvent"
   :out-handles ((out-handle0 copy))
-  (fatalsrv-give-event out-handle0 *fatalsrv-ev*))
+  (svc-give-event *fatalsrv-ev* out-handle0))
 
 (defipc-command "nn::fatalsrv::IPrivateService" 10 "GetFatalContext"
   :buffers ((buf0 #x16))

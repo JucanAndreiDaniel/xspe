@@ -23,16 +23,6 @@
         *arp-unreg-ev* event-max)
   nil)
 
-(defmacro arp-give-event (out-handle slot-var)
-  (let ((h (gensym "H")))
-    `(progn
-       (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
-       (if (= ,slot-var event-max)
-           rc-out-of-handles
-           (let ((,h (event-new-handle ,slot-var)))
-             (declare (type (unsigned-byte 32) ,h))
-             (if (= ,h 0) rc-out-of-handles (progn (setq ,out-handle ,h) rc-ok)))))))
-
 (defipc-command "nn::arp::detail::IWriter" 0 "AcquireRegistrar"
   :out-objects ((out-obj0 "nn::arp::detail::IRegistrar"))
   (sysmisc-give out-obj0 "nn::arp::detail::IRegistrar"))
@@ -72,7 +62,7 @@
 ;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::arp::detail::IUnregistrationNotifier" 0 "GetReadableHandle"
   :out-handles ((out-handle0 copy))
-  (arp-give-event out-handle0 *arp-unreg-ev*))
+  (svc-give-event *arp-unreg-ev* out-handle0))
 
 (defipc-command "nn::arp::detail::IReader" 0 "GetApplicationLaunchProperty"
   :args ((in-raw (bytes #x8 8)))

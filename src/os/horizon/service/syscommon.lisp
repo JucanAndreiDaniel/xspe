@@ -15,6 +15,32 @@
 (defmacro sysmisc-event (var signaled)
   `(progn (setq ,var (event-give ,signaled)) (if (= ,var 0) rc-out-of-handles rc-ok)))
 
+(defmacro svc-give-event (slot-var out-handle)
+  "lazily allocate an unsignaled persistent event into SLOT-VAR and bind a new handle into OUT-HANDLE -> rc"
+  (let ((h (gensym "H")))
+    `(progn
+       (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
+       (if (= ,slot-var event-max)
+           rc-out-of-handles
+           (let ((,h (event-new-handle ,slot-var)))
+             (declare (type (unsigned-byte 32) ,h))
+             (if (= ,h 0) rc-out-of-handles (progn (setq ,out-handle ,h) rc-ok)))))))
+
+(defmacro svc-give-event-slot (table idx out-handle)
+  "lazily allocate an unsignaled persistent event at (AREF TABLE IDX) and bind a new handle into OUT-HANDLE -> rc"
+  (let ((i (gensym "I")) (ev (gensym "EV")) (h (gensym "H")))
+    `(let* ((,i ,idx)
+            (,ev (aref ,table ,i)))
+       (declare (type (unsigned-byte 32) ,i ,ev))
+       (when (= ,ev event-max)
+         (setq ,ev (event-new 0))
+         (setf (aref ,table ,i) ,ev))
+       (if (= ,ev event-max)
+           rc-out-of-handles
+           (let ((,h (event-new-handle ,ev)))
+             (declare (type (unsigned-byte 32) ,h))
+             (if (= ,h 0) rc-out-of-handles (progn (setq ,out-handle ,h) rc-ok)))))))
+
 (defun sysmisc-zero-buf (a size)
   (declare (type (unsigned-byte 64) a size))
   (when (/= a 0) (dotimes (i size) (ww8 (+ a i) 0)))
@@ -83,8 +109,6 @@
   (setq *sg-tc-virt-en* 0 *sg-tc-virt-temp* 35000)
   nil)
 ;;; ---- shared misc constants & helpers ----------------------------------------------------------
-
-
 
 (defconstant rc-nifm-no-internet #x2586E)
 

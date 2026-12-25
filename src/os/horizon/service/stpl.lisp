@@ -7,9 +7,7 @@
 
 ;;;; GetRequiredMemorySize (3 * 0x1000 per guest) and 0x40000 read-only HID shared memory handle.
 
-
 (in-package :os.horizon.service)
-
 
 (defconstant +stpl-work-buffer-size+ #x1000)
 

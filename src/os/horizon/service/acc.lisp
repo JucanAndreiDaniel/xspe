@@ -2306,20 +2306,10 @@
   :outs ((out-raw (bytes #x8 8)))
   (sysh-zero-out out-raw 8) rc-ok)
 
-(defmacro acc-give-event (out-handle slot-var)
-  (let ((h (gensym "H")))
-    `(progn
-       (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
-       (if (= ,slot-var event-max)
-           rc-out-of-handles
-           (let ((,h (event-new-handle ,slot-var)))
-             (declare (type (unsigned-byte 32) ,h))
-             (if (= ,h 0) rc-out-of-handles (progn (setq ,out-handle ,h) rc-ok)))))))
-
 ;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::account::baas::IAsyncContextForLoginForOnlinePlay" 0 "GetSystemEvent"
   :out-handles ((out-handle0 copy))
-  (acc-give-event out-handle0 *acc-baas-online-ev*))
+  (svc-give-event *acc-baas-online-ev* out-handle0))
 
 (defipc-command "nn::account::baas::IAsyncContextForLoginForOnlinePlay" 1 "Cancel"
   rc-ok)
@@ -2432,7 +2422,7 @@
 ;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::account::detail::INotifier" 0 "GetSystemEvent"
   :out-handles ((out-handle0 copy))
-  (acc-give-event out-handle0 *acc-notifier-ev*))
+  (svc-give-event *acc-notifier-ev* out-handle0))
 
 (defipc-command "nn::account::detail::ISessionObject" 999 "Dummy"
   rc-ok)

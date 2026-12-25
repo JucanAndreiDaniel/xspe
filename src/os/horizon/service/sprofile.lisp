@@ -79,12 +79,7 @@
 
 (defipc-command "nn::sprofile::srv::IProfileUpdateObserver" 2 "GetEvent"
   :out-handles ((out-handle0 copy))
-  (when (= *sprof-ev* event-max) (setq *sprof-ev* (event-new 0)))
-  (if (= *sprof-ev* event-max)
-      rc-out-of-handles
-      (let ((h (event-new-handle *sprof-ev*)))
-        (declare (type (unsigned-byte 32) h))
-        (if (= h 0) rc-out-of-handles (progn (setq out-handle0 h) rc-ok)))))
+  (svc-give-event *sprof-ev* out-handle0))
 
 (defipc-command "nn::sprofile::srv::ISProfileBgAgentForSystemProcess" 100 "OpenBgAgentController"
   :out-objects ((out-obj0 "nn::sprofile::srv::IBgAgentContoller"))
