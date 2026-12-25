@@ -1315,6 +1315,32 @@
                  (setf (inl frozen) 1))))))))
   0)
 
+(defun opt-inl-clone-name (ci)
+  "Intern a deterministic local function symbol name <orig>__spec<ci> for specialised clone CI."
+  (declare (type (unsigned-byte 32) ci))
+  (let ((off (tx nscr))
+        (sym (inl b-sym (inl s-bi ci))))
+    (declare (type (unsigned-byte 32) off sym))
+    (if (/= sym 0)
+        (scr-name (sy name sym))
+        (progn (scr-byte 95) (scr-byte 95) (scr-byte 120) (scr-byte 99) (scr-byte 99)))
+    (scr-byte 95) (scr-byte 95) (scr-byte 115) (scr-byte 112) (scr-byte 101) (scr-byte 99)
+    (scr-udec ci)
+    (let ((nm (sym-intern-scr off (- (tx nscr) off))))
+      (declare (type (unsigned-byte 32) nm))
+      (setf (tx nscr) off)
+      nm)))
+
+(defun opt-inl-emit-clone-syms ()
+  "Register local function symbols for all emitted specialised clones so cbcaot compiles each as its own frame."
+  (when (and (>= (inl phase) 1) (> (inl nspec) 0))
+    (dotimes (ci (inl nspec))
+      (let ((slab (inl s-lab ci)))
+        (declare (type (unsigned-byte 32) slab))
+        (when (/= slab 0)
+          (isy-add (opt-inl-clone-name ci) +nooff+ 1 1 (ir-code-address slab))))))
+  0)
+
 ;;; ---- redundant +of-save+ save/restore elimination (after inlining + dead-hcall pruning) -----------------
 
 (defun opt-pass-redundant-saves (n)

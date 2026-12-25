@@ -303,6 +303,8 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     xcc_program(aotopt aotopt.c)
     # per-function extra GPR alias expansion and partial scratch suspension (src/rec/aot.lisp, fpreg.lisp, #964)
     xcc_program(aotecap aotecap.c)
+    # 3-way compare fold (opt.lisp) and specialised clone function symbols (optinl.lisp, lstmt.lisp)
+    xcc_program(cmp3way cmp3way.c)
     # calls lowered in place (lower.c, "inlining"), each answer a call's; the listing without the call
     xcc_program(inline inline.c)
     add_test(NAME xcc_inline_listing
@@ -633,6 +635,8 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                 -DINC=${PROJECT_SOURCE_DIR}/tools/cbcaot
                 -DSRC_A=${cc_t}/ir_inline_xunit_a.c -DSRC_B=${cc_t}/ir_inline_xunit_b.c
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_ir_inline_xunit -P ${cc_t}/ir_inline_xunit.cmake)
+        add_test(NAME xcc_cmp3way_ir
+            COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}/cmp3way.c -P ${cc_t}/cmp3way.cmake)
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             find_package(Python3 COMPONENTS Interpreter QUIET)
             if(Python3_Interpreter_FOUND)

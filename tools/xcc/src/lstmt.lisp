@@ -1453,6 +1453,7 @@
                                        (ir-zeroed-address (lw symoff i))
                                        (ir-data-address (lw symoff i))))))))))
     (cx-export-syms)
+    (opt-inl-emit-clone-syms)
     (when (/= (ir-ctors-address) 0)
       ;; the name +nooff+ is __xcc_ctors
       (isy-add +nooff+ +nooff+ 0 0 (ir-ctors-address)))
