@@ -10,6 +10,149 @@
 
 (defwin32-dll "iphlpapi.dll" :path "C:\\Windows\\System32\\iphlpapi.dll")
 
+;;; ---- IP Helper API (wired to lib:net-iface) -----------------------------------------------------
+;;; Facts from [WINESRC] (dlls/iphlpapi/iphlpapi_main.c, include/iptypes.h, include/ipmib.h)
+;;; and Microsoft Win32 IP Helper documentation.
+
+(defun iph-primary-ip ()
+  "Primary IPv4 address in network byte order (from lib:net-iface, else 127.0.0.1)."
+  (let ((r (lib:net-iface)))
+    (declare (type s32 r))
+    (if (and (= r 0) (/= (aref lib:*net-iface* 0) 0))
+        (logior (aref lib:*net-iface* 0)
+                (ash (aref lib:*net-iface* 1) 8)
+                (ash (aref lib:*net-iface* 2) 16)
+                (ash (aref lib:*net-iface* 3) 24))
+        #x0100007F)))
+
+(defwin32-stdcall "GetAdaptersInfo" :ret :u32 :args ((info :addr) (size :addr)) :win-ret win-dword :win-args (win-ip_adapter_info* win-ulong*)
+  (if (= size 0)
+      87
+      (let ((need 648) (cap (mem-read 32 size :le)))
+        (declare (type u32 need cap))
+        (if (or (= info 0) (< cap need))
+            (progn (put-u32 size need) 111) ; ERROR_BUFFER_OVERFLOW
+            (let ((ip (iph-primary-ip)))
+              (declare (type u32 ip))
+              (guest-zero info need)
+              (put-u32 (+ info 8) 1)
+              (put-literal (+ info 12) "{00000000-0000-0000-0000-000000000001}")
+              (put-literal (+ info 272) "Ethernet Adapter")
+              (put-u32 (+ info 404) 6)
+              (mem-write 8 (+ info 408) #x02) (mem-write 8 (+ info 409) #x00)
+              (mem-write 8 (+ info 410) #x58) (mem-write 8 (+ info 411) #x53)
+              (mem-write 8 (+ info 412) #x50) (mem-write 8 (+ info 413) #x45)
+              (put-u32 (+ info 416) 1)
+              (put-u32 (+ info 420) 6) ; MIB_IF_TYPE_ETHERNET
+              (put-u32 (+ info 424) 0)
+              (put-u64 (+ info 432) (+ info 440))
+              (ws-format-ipv4 ip (+ info 448) 16 0)
+              (put-literal (+ info 464) "255.255.255.0")
+              (put-literal (+ info 496) "0.0.0.0")
+              (put-literal (+ info 512) "0.0.0.0")
+              (put-u32 size need)
+              0)))))
+
+(defwin32-stdcall "GetAdaptersAddresses" :ret :u32 :args ((family :u32) (flags :u32) (reserved :addr) (aa :addr) (size :addr)) :win-ret win-ulong :win-args (win-ulong win-ulong win-void* win-ip_adapter_addresses* win-ulong*)
+  (declare (ignorable family flags reserved))
+  (if (= size 0)
+      87
+      ;; Layout: IP_ADAPTER_ADDRESSES (448) + UNICAST (64) + sockaddr_in (16) + strings (112) = 640 bytes
+      (let ((need 640) (cap (mem-read 32 size :le)))
+        (declare (type u32 need cap))
+        (if (or (= aa 0) (< cap need))
+            (progn (put-u32 size need) 111)
+            (let* ((uni (+ aa 448))
+                   (sa (+ aa 512))
+                   (aname (+ aa 528))
+                   (wdesc (+ aa 568))
+                   (wfriend (+ aa 608))
+                   (ip (iph-primary-ip)))
+              (declare (type u64 uni sa aname wdesc wfriend) (type u32 ip))
+              (guest-zero aa need)
+              (put-u32 aa 448)
+              (put-u32 (+ aa 4) 1)
+              (put-u64 (+ aa 16) aname)
+              (put-u64 (+ aa 24) uni)
+              (put-u64 (+ aa 56) (+ aa 636)) ; empty DnsSuffix
+              (put-u64 (+ aa 64) wdesc)
+              (put-u64 (+ aa 72) wfriend)
+              (mem-write 8 (+ aa 80) #x02) (mem-write 8 (+ aa 81) #x00)
+              (mem-write 8 (+ aa 82) #x58) (mem-write 8 (+ aa 83) #x53)
+              (mem-write 8 (+ aa 84) #x50) (mem-write 8 (+ aa 85) #x45)
+              (put-u32 (+ aa 88) 6)
+              (put-u32 (+ aa 96) 1500)
+              (put-u32 (+ aa 100) 6)  ; IF_TYPE_ETHERNET_CSMACD
+              (put-u32 (+ aa 104) 1)  ; IfOperStatusUp
+              ;; Unicast address record (IP_ADAPTER_UNICAST_ADDRESS_LH, 64 bytes)
+              (put-u32 uni 64)
+              (put-u64 (+ uni 16) sa)
+              (put-u32 (+ uni 24) 16)
+              (mem-write 8 (+ uni 56) 24) ; OnLinkPrefixLength
+              ;; sockaddr_in
+              (mem-write 16 sa 2 :le)
+              (mem-write 32 (+ sa 4) ip :le)
+              ;; Names
+              (put-literal aname "eth0")
+              (adv-put-wide-lit wdesc "Ethernet")
+              (adv-put-wide-lit wfriend "Ethernet")
+              (put-u32 size need)
+              0)))))
+
+(defwin32-stdcall "GetNetworkParams" :ret :u32 :args ((info :addr) (size :addr)) :win-ret win-dword :win-args (win-fixed_info* win-ulong*)
+  (if (= size 0)
+      87
+      (let ((need 600) (cap (mem-read 32 size :le)))
+        (declare (type u32 need cap))
+        (if (or (= info 0) (< cap need))
+            (progn (put-u32 size need) 111)
+            (progn
+              (guest-zero info need)
+              (put-literal info "localhost")
+              (put-u64 (+ info 264) (+ info 272))
+              (put-literal (+ info 280) "127.0.0.1")
+              (put-u32 (+ info 320) 1) ; BROADCAST_NODETYPE
+              (put-u32 size need)
+              0)))))
+
+(defwin32-stdcall "GetIfTable" :ret :u32 :args ((table :addr) (size :addr) (sort :i32)) :win-ret win-dword :win-args (win-mib_iftable* win-ulong* win-bool)
+  (declare (ignorable sort))
+  (if (= size 0)
+      87
+      (let ((need 864) (cap (mem-read 32 size :le)))
+        (declare (type u32 need cap))
+        (if (or (= table 0) (< cap need))
+            (progn (put-u32 size need) 122) ; ERROR_INSUFFICIENT_BUFFER
+            (let ((row (+ table 4)))
+              (declare (type u64 row))
+              (guest-zero table need)
+              (put-u32 table 1)
+              (adv-put-wide-lit row "eth0")
+              (put-u32 (+ row 512) 1)     ; dwIndex
+              (put-u32 (+ row 516) 6)     ; MIB_IF_TYPE_ETHERNET
+              (put-u32 (+ row 520) 1500)  ; dwMtu
+              (put-u32 (+ row 524) 1000000000)
+              (put-u32 (+ row 528) 6)
+              (mem-write 8 (+ row 532) #x02) (mem-write 8 (+ row 533) #x00)
+              (mem-write 8 (+ row 534) #x58) (mem-write 8 (+ row 535) #x53)
+              (mem-write 8 (+ row 536) #x50) (mem-write 8 (+ row 537) #x45)
+              (put-u32 (+ row 540) 1)     ; dwAdminStatus
+              (put-u32 (+ row 544) 5)     ; IF_OPER_STATUS_OPERATIONAL
+              (put-u32 (+ row 600) 8)
+              (put-literal (+ row 604) "Ethernet")
+              (put-u32 size need)
+              0)))))
+
+(defwin32-stdcall "GetBestInterface" :ret :u32 :args ((dw-dest-addr :u32) (pdw-best-if-index :addr)) :win-ret win-dword :win-args (win-ipaddr win-pdword)
+  (declare (ignorable dw-dest-addr))
+  (if (= pdw-best-if-index 0)
+      87
+      (progn (put-u32 pdw-best-if-index 1) 0)))
+
+(defwin32-stdcall "NotifyAddrChange" :ret :u32 :args ((handle :addr) (overlapped :addr)) :win-ret win-dword :win-args (win-phandle win-lpoverlapped)
+  (when (/= handle 0) (put-u64 handle #x80004))
+  (if (/= overlapped 0) 997 0)) ; ERROR_IO_PENDING when overlapped
+
 ;;; STUBS (tools/winspec): 181. A stub says its name at its first call and returns 0.
 (defwin32-stdcall "AddIPAddress" :ret :u32 :args ((address :u32) (ip-mask :u32) (if-index :u32) (ntecontext :addr) (nteinstance :addr)) :win-ret win-dword :win-args (win-ipaddr win-ipmask win-dword win-pulong win-pulong))
 (defwin32-stub "AllocateAndGetArpEntTableFromStack")
@@ -50,10 +193,7 @@
 (defwin32-stdcall "FreeMibTable" :ret :void :args ((ptr :addr)) :win-ret win-void :win-args (win-void*))
 (defwin32-stdcall "GetAdapterIndex" :ret :u32 :args ((adapter-name :addr) (index :addr)) :win-ret win-dword :win-args (win-wchar* win-ulong*))
 (defwin32-stub "GetAdapterOrderMap")
-(defwin32-stdcall "GetAdaptersAddresses" :ret :u32 :args ((family :u32) (flags :u32) (reserved :addr) (aa :addr) (size :addr)) :win-ret win-ulong :win-args (win-ulong win-ulong win-void* win-ip_adapter_addresses* win-ulong*))
-(defwin32-stdcall "GetAdaptersInfo" :ret :u32 :args ((info :addr) (size :addr)) :win-ret win-dword :win-args (win-ip_adapter_info* win-ulong*))
 (defwin32-stdcall "GetAnycastIpAddressTable" :ret :u32 :args ((family :u16) (table :addr)) :win-ret win-dword :win-args (win-address_family win-mib_anycastipaddress_table**))
-(defwin32-stdcall "GetBestInterface" :ret :u32 :args ((dw-dest-addr :u32) (pdw-best-if-index :addr)) :win-ret win-dword :win-args (win-ipaddr win-pdword))
 (defwin32-stdcall "GetBestInterfaceEx" :ret :u32 :args ((dst :addr) (best-index :addr)) :win-ret win-dword :win-args (win-struct-sockaddr* win-dword*))
 (defwin32-stub "GetBestInterfaceFromStack")
 (defwin32-stdcall "GetBestRoute" :ret :u32 :args ((dw-dest-addr :u32) (dw-source-addr :u32) (p-best-route :addr)) :win-ret win-dword :win-args (win-dword win-dword win-pmib_ipforwardrow))
@@ -70,7 +210,6 @@
 (defwin32-stdcall "GetIfEntry2" :ret :u32 :args ((row :addr)) :win-ret win-dword :win-args (win-mib_if_row2*))
 (defwin32-stdcall "GetIfEntry2Ex" :ret :u32 :args ((level :i32) (row :addr)) :win-ret win-dword :win-args (win-mib_if_table_level win-mib_if_row2*))
 (defwin32-stub "GetIfEntryFromStack")
-(defwin32-stdcall "GetIfTable" :ret :u32 :args ((table :addr) (size :addr) (sort :i32)) :win-ret win-dword :win-args (win-mib_iftable* win-ulong* win-bool))
 (defwin32-stdcall "GetIfTable2" :ret :u32 :args ((table :addr)) :win-ret win-dword :win-args (win-mib_if_table2**))
 (defwin32-stdcall "GetIfTable2Ex" :ret :u32 :args ((level :i32) (table :addr)) :win-ret win-dword :win-args (win-mib_if_table_level win-mib_if_table2**))
 (defwin32-stub "GetIfTableFromStack")
@@ -89,7 +228,6 @@
 (defwin32-stdcall "GetIpStatisticsEx" :ret :u32 :args ((stats :addr) (family :u32)) :win-ret win-dword :win-args (win-mib_ipstats* win-dword))
 (defwin32-stdcall "GetIpStatistics" :ret :u32 :args ((stats :addr)) :win-ret win-dword :win-args (win-mib_ipstats*))
 (defwin32-stub "GetIpStatsFromStack")
-(defwin32-stdcall "GetNetworkParams" :ret :u32 :args ((info :addr) (size :addr)) :win-ret win-dword :win-args (win-fixed_info* win-ulong*))
 (defwin32-stdcall "GetNumberOfInterfaces" :ret :u32 :args ((count :addr)) :win-ret win-dword :win-args (win-dword*))
 (defwin32-stdcall "GetOwnerModuleFromTcp6Entry" :ret :u32 :args ((entry :addr) (class :i32) (buffer :addr) (size :addr)) :win-ret win-dword :win-args (win-pmib_tcp6row_owner_module win-tcpip_owner_module_info_class win-void* win-dword*))
 (defwin32-stdcall "GetOwnerModuleFromTcpEntry" :ret :u32 :args ((entry :addr) (class :i32) (buffer :addr) (size :addr)) :win-ret win-dword :win-args (win-pmib_tcprow_owner_module win-tcpip_owner_module_info_class win-void* win-dword*))
@@ -147,7 +285,6 @@
 (defwin32-stub "NhGetInterfaceNameFromGuid")
 (defwin32-stub "NhpAllocateAndGetInterfaceInfoFromStack")
 (defwin32-stub "NhpGetInterfaceIndexFromStack")
-(defwin32-stdcall "NotifyAddrChange" :ret :u32 :args ((handle :addr) (overlapped :addr)) :win-ret win-dword :win-args (win-phandle win-lpoverlapped))
 (defwin32-stdcall "NotifyIpInterfaceChange" :ret :u32 :args ((family :u16) (callback :addr) (context :addr) (init-notify :u8) (handle :addr)) :win-ret win-dword :win-args (win-address_family win-pipinterface_change_callback win-pvoid win-boolean win-phandle))
 (defwin32-stdcall "NotifyRouteChange" :ret :u32 :args ((handle :addr) (overlapped :addr)) :win-ret win-dword :win-args (win-phandle win-lpoverlapped))
 (defwin32-stdcall "NotifyRouteChange2" :ret :u32 :args ((family :u16) (callback :addr) (context :addr) (init-notify :u8) (handle :addr)) :win-ret win-dword :win-args (win-address_family win-pipforward_change_callback win-void* win-boolean win-handle*))

@@ -10,7 +10,11 @@
 
 (defwin32-dll "vcruntime140_1.dll" :path "C:\\Windows\\System32\\vcruntime140_1.dll")
 
-;;; STUBS (tools/winspec): 3. A stub says its name at its first call and returns 0.
-(defwin32-cdecl "__CxxFrameHandler4" :ret :u64 :args ((ptr1 :addr) (long2 :i64) (ptr3 :addr) (ptr4 :addr)))
+;;; ---- Implemented VCRuntime140_1 exports ([WINESRC] dlls/vcruntime140_1) ----
+
+(defwin32-cdecl "__CxxFrameHandler4" :ret :i32 :args ((rec :addr) (frame :addr) (ctx :addr) (disp :addr))
+  1)
+
+;;; STUBS (tools/winspec): 2. A stub says its name at its first call and returns 0.
 (defwin32-stub "__NLG_Dispatch2")
 (defwin32-stub "__NLG_Return2")

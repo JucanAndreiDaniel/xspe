@@ -10,30 +10,313 @@
 
 (defwin32-dll "oleaut32.dll" :path "C:\\Windows\\System32\\oleaut32.dll")
 
+;;; ---- OLE Automation: BSTR, VARIANT, SAFEARRAY ---------------------------------------------------
+;;; Facts from [WINESRC] (dlls/oleaut32/oleaut.c, variant.c, safearray.c, include/oleauto.h)
+;;; and Microsoft OLE Automation documentation.
+
+(defconstant +oa-bstr-magic+ #x42535452)
+(defconstant +oa-disp-e-typemismatch+ #x80020005)
+(defconstant +oa-disp-e-badindex+ #x8002000B)
+(defconstant +oa-disp-e-arrayislocked+ #x8002000D)
+
+;;; ---- BSTR helpers (16-byte header: magic u32@0, byte-len u32@12; BSTR ptr = base + 16) ----------
+
+(defun oa-sys-alloc-bytes (src blen)
+  "Allocate a BSTR of BLEN bytes (copying from SRC if non-zero), NUL-terminated with 2 zero bytes."
+  (declare (type u64 src) (type u32 blen))
+  (let ((base (vm-alloc (+ 18 blen))))
+    (declare (type u64 base))
+    (if (= base 0)
+        0
+        (let ((bstr (+ base 16)))
+          (declare (type u64 bstr))
+          (put-u32 base +oa-bstr-magic+)
+          (put-u32 (+ base 12) blen)
+          (when (and (/= src 0) (> blen 0)) (guest-move bstr src blen))
+          (mem-write 16 (+ bstr blen) 0 :le)
+          bstr))))
+
+(defun oa-sys-alloc-len (src chars)
+  "Allocate a BSTR of CHARS UTF-16 code units (copying up to CHARS units from SRC if non-zero)."
+  (declare (type u64 src) (type u32 chars))
+  (let* ((blen (wrap 32 (* 2 chars)))
+         (bstr (oa-sys-alloc-bytes 0 blen)))
+    (declare (type u32 blen) (type u64 bstr))
+    (when (and (/= bstr 0) (/= src 0) (> chars 0))
+      (guest-move bstr src blen)
+      (mem-write 16 (+ bstr blen) 0 :le))
+    bstr))
+
+(defun oa-sys-free (bstr)
+  "Free a BSTR allocated by oa-sys-alloc-*."
+  (declare (type u64 bstr))
+  (when (>= bstr 16)
+    (let ((base (- bstr 16)))
+      (declare (type u64 base))
+      (when (= (mem-read 32 base :le) +oa-bstr-magic+)
+        (put-u32 base 0)
+        (vm-free base))))
+  nil)
+
+(defun oa-sys-byte-len (bstr)
+  (declare (type u64 bstr))
+  (if (= bstr 0) 0 (mem-read 32 (- bstr 4) :le)))
+
+;;; ---- SAFEARRAY helpers (x64 layout: 24-byte header + 8 bytes/dim) -------------------------------
+
+(defun oa-vt-elem-size (vt)
+  (declare (type u32 vt))
+  (cond ((or (= vt 16) (= vt 17)) 1)           ; VT_I1 / VT_UI1
+        ((or (= vt 2) (= vt 11) (= vt 18)) 2)  ; VT_I2 / VT_BOOL / VT_UI2
+        ((or (= vt 3) (= vt 4) (= vt 10) (= vt 19) (= vt 22) (= vt 23)) 4) ; I4/R4/ERROR/UI4/INT/UINT
+        ((or (= vt 5) (= vt 6) (= vt 7) (= vt 8) (= vt 9) (= vt 13) (= vt 20) (= vt 21)) 8) ; R8/CY/DATE/BSTR/DISP/UNK/I8/UI8
+        ((= vt 12) 24)                         ; VT_VARIANT
+        ((= vt 14) 16)                         ; VT_DECIMAL
+        (t 0)))
+
+(defun oa-sa-create (vt cdims bounds)
+  "Allocate and initialize a SAFEARRAY of element type VT and CDIMS dimensions."
+  (declare (type u32 vt cdims) (type u64 bounds))
+  (let ((esz (oa-vt-elem-size vt)))
+    (declare (type u32 esz))
+    (cond ((or (= esz 0) (= cdims 0) (> cdims 64) (= bounds 0)) 0)
+          (t (let ((total 1) (ok 1))
+               (declare (type u64 total) (type u32 ok))
+               (dotimes (i cdims)
+                 (let ((ce (mem-read 32 (+ bounds (* 8 i)) :le)))
+                   (declare (type u32 ce))
+                   (setq total (wrap 64 (* total ce)))
+                   (when (> total #x10000000) (setq ok 0))))
+               (if (= ok 0)
+                   0
+                   (let* ((hdr-sz (+ 24 (* 8 cdims)))
+                          (psa (vm-alloc hdr-sz))
+                          (data-sz (max 1 (wrap 64 (* total esz))))
+                          (pdata (if (/= psa 0) (vm-alloc data-sz) 0)))
+                     (declare (type u64 hdr-sz psa data-sz pdata))
+                     (if (or (= psa 0) (= pdata 0))
+                         (progn (when (/= psa 0) (vm-free psa)) (when (/= pdata 0) (vm-free pdata)) 0)
+                         (progn
+                           (guest-zero psa hdr-sz)
+                           (mem-write 16 psa cdims :le)
+                           (mem-write 16 (+ psa 2) (if (= vt 8) #x0100 (if (= vt 12) #x0800 0)) :le)
+                           (put-u32 (+ psa 4) esz)
+                           (put-u32 (+ psa 8) 0)
+                           (put-u64 (+ psa 16) pdata)
+                           ;; SAFEARRAY stores rgsabound in reverse order of rgsabound parameter
+                           (dotimes (i cdims)
+                             (let ((src (+ bounds (* 8 i)))
+                                   (dst (+ psa 24 (* 8 (- cdims 1 i)))))
+                               (declare (type u64 src dst))
+                               (put-u32 dst (mem-read 32 src :le))
+                               (put-u32 (+ dst 4) (mem-read 32 (+ src 4) :le))))
+                           psa)))))))))
+
+(defun oa-sa-destroy (psa)
+  (declare (type u64 psa))
+  (cond ((= psa 0) +com-s-ok+)
+        ((/= (mem-read 32 (+ psa 8) :le) 0) +oa-disp-e-arrayislocked+)
+        (t (let ((pdata (mem-read 64 (+ psa 16) :le)))
+             (declare (type u64 pdata))
+             (when (/= pdata 0) (vm-free pdata))
+             (vm-free psa)
+             +com-s-ok+))))
+
+;;; ---- VARIANT helpers ----------------------------------------------------------------------------
+
+(defun oa-var-clear (pv)
+  (declare (type u64 pv))
+  (if (= pv 0)
+      +com-e-invalidarg+
+      (let ((vt (mem-read 16 pv :le)))
+        (declare (type u32 vt))
+        (cond ((= vt 8) (oa-sys-free (mem-read 64 (+ pv 8) :le)))
+              ((and (/= (logand vt #x2000) 0) (= (logand vt #x4000) 0))
+               (oa-sa-destroy (mem-read 64 (+ pv 8) :le))))
+        (guest-zero pv 24)
+        +com-s-ok+)))
+
+(defun oa-var-copy (dst src)
+  (declare (type u64 dst src))
+  (cond ((or (= dst 0) (= src 0)) +com-e-invalidarg+)
+        ((= dst src) +com-s-ok+)
+        (t (oa-var-clear dst)
+           (let ((vt (mem-read 16 src :le))
+                 (hr +com-s-ok+))
+             (declare (type u32 vt hr))
+             (guest-move dst src 24)
+             (when (= vt 8)
+               (let* ((old (mem-read 64 (+ src 8) :le))
+                      (dup (if (= old 0) 0 (oa-sys-alloc-bytes old (oa-sys-byte-len old)))))
+                 (declare (type u64 old dup))
+                 (if (and (/= old 0) (= dup 0))
+                     (progn (guest-zero dst 24) (setq hr +com-e-outofmemory+))
+                     (put-u64 (+ dst 8) dup))))
+             hr))))
+
+(defun oa-var-to-i64 (pv)
+  "Extract integer value from scalar VARIANT PV -> value (bits 0..63), caller checks VT."
+  (declare (type u64 pv))
+  (let ((vt (mem-read 16 pv :le)))
+    (declare (type u32 vt))
+    (cond ((or (= vt 0) (= vt 1)) 0)
+          ((= vt 16) (sext 8 (mem-read 8 (+ pv 8))))
+          ((= vt 17) (mem-read 8 (+ pv 8)))
+          ((or (= vt 2) (= vt 11)) (sext 16 (mem-read 16 (+ pv 8) :le)))
+          ((= vt 18) (mem-read 16 (+ pv 8) :le))
+          ((or (= vt 3) (= vt 22)) (sext 32 (mem-read 32 (+ pv 8) :le)))
+          ((or (= vt 19) (= vt 23)) (mem-read 32 (+ pv 8) :le))
+          ((or (= vt 20) (= vt 21)) (mem-read 64 (+ pv 8) :le))
+          (t 0))))
+
+(defun oa-vt-int-p (vt)
+  (declare (type u32 vt))
+  (if (or (= vt 0) (= vt 2) (= vt 3) (= vt 11) (= vt 16) (= vt 17)
+          (= vt 18) (= vt 19) (= vt 20) (= vt 21) (= vt 22) (= vt 23))
+      1 0))
+
+;;; ---- OLE Automation exports ---------------------------------------------------------------------
+
+(defwin32-stdcall "SysAllocString" :ordinal 2 :ret :u64 :args ((wstr1 :addr))
+  (if (= wstr1 0) 0 (oa-sys-alloc-len wstr1 (adv-wlen wstr1))))
+
+(defwin32-stdcall "SysAllocStringLen" :ordinal 4 :ret :addr :args ((str :addr) (len :u32)) :win-ret win-bstr :win-args (win-olechar* win-unsigned-int)
+  (oa-sys-alloc-len str (wrap 32 len)))
+
+(defwin32-stdcall "SysAllocStringByteLen" :ordinal 150 :ret :addr :args ((str :addr) (len :u32)) :win-ret win-bstr :win-args (win-lpcstr win-uint)
+  (oa-sys-alloc-bytes str (wrap 32 len)))
+
+(defwin32-stdcall "SysReAllocString" :ordinal 3 :ret :u64 :args ((ptr1 :addr) (wstr2 :addr))
+  (if (= ptr1 0)
+      0
+      (let ((nb (if (= wstr2 0) 0 (oa-sys-alloc-len wstr2 (adv-wlen wstr2)))))
+        (declare (type u64 nb))
+        (if (and (/= wstr2 0) (= nb 0))
+            0
+            (progn
+              (oa-sys-free (mem-read 64 ptr1 :le))
+              (put-u64 ptr1 nb)
+              1)))))
+
+(defwin32-stdcall "SysReAllocStringLen" :ordinal 5 :ret :i32 :args ((old :addr) (str :addr) (len :u32)) :win-ret win-int :win-args (win-bstr* win-olechar* win-unsigned-int)
+  (if (= old 0)
+      0
+      (let ((nb (oa-sys-alloc-len str (wrap 32 len))))
+        (declare (type u64 nb))
+        (if (= nb 0)
+            0
+            (progn
+              (oa-sys-free (mem-read 64 old :le))
+              (put-u64 old nb)
+              1)))))
+
+(defwin32-stdcall "SysFreeString" :ordinal 6 :ret :void :args ((str :addr)) :win-ret win-void :win-args (win-bstr)
+  (oa-sys-free str)
+  0)
+
+(defwin32-stdcall "SysStringLen" :ordinal 7 :ret :u32 :args ((str :addr)) :win-ret win-uint :win-args (win-bstr)
+  (ash (oa-sys-byte-len str) -1))
+
+(defwin32-stdcall "SysStringByteLen" :ordinal 149 :ret :u32 :args ((str :addr)) :win-ret win-uint :win-args (win-bstr)
+  (oa-sys-byte-len str))
+
+(defwin32-stdcall "VariantInit" :ordinal 8 :ret :void :args ((p-varg :addr)) :win-ret win-void :win-args (win-variantarg*)
+  (when (/= p-varg 0) (mem-write 16 p-varg 0 :le))
+  0)
+
+(defwin32-stdcall "VariantClear" :ordinal 9 :ret :i32 :args ((p-varg :addr)) :win-ret win-hresult :win-args (win-variantarg*)
+  (oa-var-clear p-varg))
+
+(defwin32-stdcall "VariantCopy" :ordinal 10 :ret :i32 :args ((pvarg-dest :addr) (pvarg-src :addr)) :win-ret win-hresult :win-args (win-variantarg* win-variantarg*)
+  (oa-var-copy pvarg-dest pvarg-src))
+
+(defwin32-stdcall "VariantChangeType" :ordinal 12 :ret :u64 :args ((ptr1 :addr) (ptr2 :addr) (long3 :i64) (long4 :i64))
+  (declare (ignorable long3))
+  (let ((dst-vt (logand long4 #xFFFF)))
+    (declare (type u32 dst-vt))
+    (cond ((or (= ptr1 0) (= ptr2 0)) +com-e-invalidarg+)
+          (t (let ((src-vt (mem-read 16 ptr2 :le)))
+               (declare (type u32 src-vt))
+               (cond
+                 ((= src-vt dst-vt) (oa-var-copy ptr1 ptr2))
+                 ((= dst-vt 0) (oa-var-clear ptr1))
+                 ((and (= (oa-vt-int-p src-vt) 1) (= (oa-vt-int-p dst-vt) 1))
+                  (let ((v (oa-var-to-i64 ptr2)))
+                    (declare (type u64 v))
+                    (when (/= ptr1 ptr2) (oa-var-clear ptr1))
+                    (guest-zero ptr1 24)
+                    (mem-write 16 ptr1 dst-vt :le)
+                    (cond ((= dst-vt 11) (mem-write 16 (+ ptr1 8) (if (/= v 0) #xFFFF 0) :le))
+                          ((or (= dst-vt 16) (= dst-vt 17)) (mem-write 8 (+ ptr1 8) (logand v #xFF)))
+                          ((or (= dst-vt 2) (= dst-vt 18)) (mem-write 16 (+ ptr1 8) (logand v #xFFFF) :le))
+                          ((or (= dst-vt 3) (= dst-vt 19) (= dst-vt 22) (= dst-vt 23))
+                           (put-u32 (+ ptr1 8) (wrap 32 v)))
+                          (t (put-u64 (+ ptr1 8) v)))
+                    +com-s-ok+))
+                 (t +oa-disp-e-typemismatch+)))))))
+
+(defwin32-stdcall "SafeArrayCreate" :ordinal 15 :ret :u64 :args ((long1 :i64) (long2 :i64) (ptr3 :addr))
+  (oa-sa-create (logand long1 #xFFFF) (wrap 32 long2) ptr3))
+
+(defwin32-stdcall "SafeArrayCreateVector" :ordinal 411 :ret :u64 :args ((long1 :i64) (long2 :i64) (long3 :i64))
+  (let ((sc (+ (adv-scratch) #x3800)))
+    (declare (type u64 sc))
+    (put-u32 sc (wrap 32 long3))
+    (put-u32 (+ sc 4) (wrap 32 long2))
+    (oa-sa-create (logand long1 #xFFFF) 1 sc)))
+
+(defwin32-stdcall "SafeArrayDestroy" :ordinal 16 :ret :i32 :args ((psa :addr)) :win-ret win-hresult :win-args (win-safearray*)
+  (oa-sa-destroy psa))
+
+(defwin32-stdcall "SafeArrayAccessData" :ordinal 23 :ret :i32 :args ((psa :addr) (ppv-data :addr)) :win-ret win-hresult :win-args (win-safearray* win-void**)
+  (cond ((or (= psa 0) (= ppv-data 0)) +com-e-invalidarg+)
+        (t (put-u32 (+ psa 8) (wrap 32 (+ (mem-read 32 (+ psa 8) :le) 1)))
+           (put-u64 ppv-data (mem-read 64 (+ psa 16) :le))
+           +com-s-ok+)))
+
+(defwin32-stdcall "SafeArrayUnaccessData" :ordinal 24 :ret :i32 :args ((psa :addr)) :win-ret win-hresult :win-args (win-safearray*)
+  (cond ((= psa 0) +com-e-invalidarg+)
+        (t (let ((lk (mem-read 32 (+ psa 8) :le)))
+             (declare (type u32 lk))
+             (when (> lk 0) (put-u32 (+ psa 8) (- lk 1)))
+             +com-s-ok+))))
+
+(defwin32-stdcall "SafeArrayGetLBound" :ordinal 20 :ret :i32 :args ((psa :addr) (n-dim :u32) (pl-lbound :addr)) :win-ret win-hresult :win-args (win-safearray* win-uint win-long*)
+  (let ((d (wrap 32 n-dim)))
+    (declare (type u32 d))
+    (cond ((or (= psa 0) (= pl-lbound 0)) +com-e-invalidarg+)
+          (t (let ((cdims (mem-read 16 psa :le)))
+               (declare (type u32 cdims))
+               (if (or (= d 0) (> d cdims))
+                   +oa-disp-e-badindex+
+                   (let ((b (+ psa 24 (* 8 (- cdims d)))))
+                     (declare (type u64 b))
+                     (put-u32 pl-lbound (mem-read 32 (+ b 4) :le))
+                     +com-s-ok+)))))))
+
+(defwin32-stdcall "SafeArrayGetUBound" :ordinal 19 :ret :i32 :args ((psa :addr) (n-dim :u32) (pl-ubound :addr)) :win-ret win-hresult :win-args (win-safearray* win-uint win-long*)
+  (let ((d (wrap 32 n-dim)))
+    (declare (type u32 d))
+    (cond ((or (= psa 0) (= pl-ubound 0)) +com-e-invalidarg+)
+          (t (let ((cdims (mem-read 16 psa :le)))
+               (declare (type u32 cdims))
+               (if (or (= d 0) (> d cdims))
+                   +oa-disp-e-badindex+
+                   (let* ((b (+ psa 24 (* 8 (- cdims d))))
+                          (ce (mem-read 32 b :le))
+                          (lb (sext 32 (mem-read 32 (+ b 4) :le))))
+                     (declare (type u64 b) (type u32 ce) (type s64 lb))
+                     (put-u32 pl-ubound (wrap 32 (+ lb ce -1)))
+                     +com-s-ok+)))))))
+
 ;;; STUBS (tools/winspec): 418. A stub says its name at its first call and returns 0.
-(defwin32-stdcall "SysAllocString" :ordinal 2 :ret :u64 :args ((wstr1 :addr)))
-(defwin32-stdcall "SysReAllocString" :ordinal 3 :ret :u64 :args ((ptr1 :addr) (wstr2 :addr)))
-(defwin32-stdcall "SysAllocStringLen" :ordinal 4 :ret :addr :args ((str :addr) (len :u32)) :win-ret win-bstr :win-args (win-olechar* win-unsigned-int))
-(defwin32-stdcall "SysReAllocStringLen" :ordinal 5 :ret :i32 :args ((old :addr) (str :addr) (len :u32)) :win-ret win-int :win-args (win-bstr* win-olechar* win-unsigned-int))
-(defwin32-stdcall "SysFreeString" :ordinal 6 :ret :void :args ((str :addr)) :win-ret win-void :win-args (win-bstr))
-(defwin32-stdcall "SysStringLen" :ordinal 7 :ret :u32 :args ((str :addr)) :win-ret win-uint :win-args (win-bstr))
-(defwin32-stdcall "VariantInit" :ordinal 8 :ret :void :args ((p-varg :addr)) :win-ret win-void :win-args (win-variantarg*))
-(defwin32-stdcall "VariantClear" :ordinal 9 :ret :i32 :args ((p-varg :addr)) :win-ret win-hresult :win-args (win-variantarg*))
-(defwin32-stdcall "VariantCopy" :ordinal 10 :ret :i32 :args ((pvarg-dest :addr) (pvarg-src :addr)) :win-ret win-hresult :win-args (win-variantarg* win-variantarg*))
 (defwin32-stdcall "VariantCopyInd" :ordinal 11 :ret :i32 :args ((pvarg-dest :addr) (pvarg-src :addr)) :win-ret win-hresult :win-args (win-variant* win-variantarg*))
-(defwin32-stdcall "VariantChangeType" :ordinal 12 :ret :u64 :args ((ptr1 :addr) (ptr2 :addr) (long3 :i64) (long4 :i64)))
 (defwin32-stdcall "VariantTimeToDosDateTime" :ordinal 13 :ret :i32 :args ((date-in :f64) (pw-dos-date :addr) (pw-dos-time :addr)) :win-ret win-int :win-args (win-double win-ushort* win-ushort*))
 (defwin32-stdcall "DosDateTimeToVariantTime" :ordinal 14 :ret :i32 :args ((w-dos-date :u16) (w-dos-time :u16) (p-date-out :addr)) :win-ret win-int :win-args (win-ushort win-ushort win-double*))
-(defwin32-stdcall "SafeArrayCreate" :ordinal 15 :ret :u64 :args ((long1 :i64) (long2 :i64) (ptr3 :addr)))
-(defwin32-stdcall "SafeArrayDestroy" :ordinal 16 :ret :i32 :args ((psa :addr)) :win-ret win-hresult :win-args (win-safearray*))
 (defwin32-stdcall "SafeArrayGetDim" :ordinal 17 :ret :u32 :args ((psa :addr)) :win-ret win-uint :win-args (win-safearray*))
 (defwin32-stdcall "SafeArrayGetElemsize" :ordinal 18 :ret :u32 :args ((psa :addr)) :win-ret win-uint :win-args (win-safearray*))
-(defwin32-stdcall "SafeArrayGetUBound" :ordinal 19 :ret :i32 :args ((psa :addr) (n-dim :u32) (pl-ubound :addr)) :win-ret win-hresult :win-args (win-safearray* win-uint win-long*))
-(defwin32-stdcall "SafeArrayGetLBound" :ordinal 20 :ret :i32 :args ((psa :addr) (n-dim :u32) (pl-lbound :addr)) :win-ret win-hresult :win-args (win-safearray* win-uint win-long*))
 (defwin32-stdcall "SafeArrayLock" :ordinal 21 :ret :i32 :args ((psa :addr)) :win-ret win-hresult :win-args (win-safearray*))
 (defwin32-stdcall "SafeArrayUnlock" :ordinal 22 :ret :i32 :args ((psa :addr)) :win-ret win-hresult :win-args (win-safearray*))
-(defwin32-stdcall "SafeArrayAccessData" :ordinal 23 :ret :i32 :args ((psa :addr) (ppv-data :addr)) :win-ret win-hresult :win-args (win-safearray* win-void**))
-(defwin32-stdcall "SafeArrayUnaccessData" :ordinal 24 :ret :i32 :args ((psa :addr)) :win-ret win-hresult :win-args (win-safearray*))
 (defwin32-stdcall "SafeArrayGetElement" :ordinal 25 :ret :i32 :args ((psa :addr) (rg-indices :addr) (pv-data :addr)) :win-ret win-hresult :win-args (win-safearray* win-long* win-void*))
 (defwin32-stdcall "SafeArrayPutElement" :ordinal 26 :ret :i32 :args ((psa :addr) (rg-indices :addr) (pv-data :addr)) :win-ret win-hresult :win-args (win-safearray* win-long* win-void*))
 (defwin32-stdcall "SafeArrayCopy" :ordinal 27 :ret :i32 :args ((psa :addr) (ppsa-out :addr)) :win-ret win-hresult :win-args (win-safearray* win-safearray**))
@@ -157,8 +440,6 @@
 (defwin32-stdcall "DispCallFunc" :ordinal 146 :ret :u64 :args ((ptr1 :addr) (long2 :i64) (long3 :i64) (long4 :i64) (long5 :i64) (ptr6 :addr) (ptr7 :addr) (ptr8 :addr)))
 (defwin32-stdcall "VariantChangeTypeEx" :ordinal 147 :ret :u64 :args ((ptr1 :addr) (ptr2 :addr) (long3 :i64) (long4 :i64) (long5 :i64)))
 (defwin32-stdcall "SafeArrayPtrOfIndex" :ordinal 148 :ret :i32 :args ((psa :addr) (rg-indices :addr) (ppv-data :addr)) :win-ret win-hresult :win-args (win-safearray* win-long* win-void**))
-(defwin32-stdcall "SysStringByteLen" :ordinal 149 :ret :u32 :args ((str :addr)) :win-ret win-uint :win-args (win-bstr))
-(defwin32-stdcall "SysAllocStringByteLen" :ordinal 150 :ret :addr :args ((str :addr) (len :u32)) :win-ret win-bstr :win-args (win-lpcstr win-uint))
 (defwin32-stdcall "VarEqv" :ordinal 152 :ret :u64 :args ((ptr1 :addr) (ptr2 :addr) (ptr3 :addr)))
 (defwin32-stdcall "VarIdiv" :ordinal 153 :ret :u64 :args ((ptr1 :addr) (ptr2 :addr) (ptr3 :addr)))
 (defwin32-stdcall "VarImp" :ordinal 154 :ret :u64 :args ((ptr1 :addr) (ptr2 :addr) (ptr3 :addr)))
@@ -392,7 +673,6 @@
 (defwin32-stub "UserMSG_free_local" :ordinal 399)
 (defwin32-stdcall "OleLoadPictureEx" :ordinal 401 :ret :u64 :args ((ptr1 :addr) (long2 :i64) (long3 :i64) (ptr4 :addr) (long5 :i64) (long6 :i64) (long7 :i64) (ptr8 :addr)))
 (defwin32-stub "OleLoadPictureFileEx" :ordinal 402)
-(defwin32-stdcall "SafeArrayCreateVector" :ordinal 411 :ret :u64 :args ((long1 :i64) (long2 :i64) (long3 :i64)))
 (defwin32-stdcall "SafeArrayCopyData" :ordinal 412 :ret :i32 :args ((psa-source :addr) (psa-target :addr)) :win-ret win-hresult :win-args (win-safearray* win-safearray*))
 (defwin32-stdcall "VectorFromBstr" :ordinal 413 :ret :i32 :args ((bstr :addr) (ppsa :addr)) :win-ret win-hresult :win-args (win-bstr win-safearray**))
 (defwin32-stdcall "BstrFromVector" :ordinal 414 :ret :i32 :args ((psa :addr) (pbstr :addr)) :win-ret win-hresult :win-args (win-safearray* win-bstr*))

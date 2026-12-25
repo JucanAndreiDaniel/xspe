@@ -25,7 +25,299 @@
 ;; [WINESRC] dlls/opengl32/unix_wgl.c, process_detach: STATUS_SUCCESS
 (defwin32-unix 2 0)
 
-;;; STUBS (tools/winspec): 361. A stub says its name at its first call and returns 0.
+;;; ---- WGL context & core OpenGL state ([WINESRC] dlls/opengl32/, [MSDOCS-WGL]) ----
+
+(defconstant +wgl-ctx-max+ 16)
+(defconstant +wgl-ctx-base+ #x474C0000)
+(defconstant +wgl-dc-max+ 32)
+(defconstant +gl-no-error+ 0)
+(defconstant +gl-invalid-enum+ #x0500)
+(defconstant +gl-invalid-value+ #x0501)
+
+(declaim (type u64 *wgl-cur-ctx* *wgl-cur-dc* *wgl-str-vendor* *wgl-str-renderer* *wgl-str-version*
+               *wgl-str-ext* *wgl-str-wglext*)
+         (type u32 *wgl-err* *wgl-clear-r* *wgl-clear-g* *wgl-clear-b* *wgl-clear-a* *wgl-clears*)
+         (type s32 *wgl-vp-x* *wgl-vp-y* *wgl-vp-w* *wgl-vp-h* *wgl-swap-iv*)
+         (type (simple-array u8 (#.+wgl-ctx-max+)) *wgl-ctx-used*)
+         (type (simple-array u64 (#.+wgl-ctx-max+)) *wgl-ctx-dc*)
+         (type (simple-array u64 (#.+wgl-dc-max+)) *wgl-dc-handle*)
+         (type (simple-array s32 (#.+wgl-dc-max+)) *wgl-dc-pfd*))
+
+(defparameter *wgl-cur-ctx* 0)
+(defparameter *wgl-cur-dc* 0)
+(defparameter *wgl-str-vendor* 0)
+(defparameter *wgl-str-renderer* 0)
+(defparameter *wgl-str-version* 0)
+(defparameter *wgl-str-ext* 0)
+(defparameter *wgl-str-wglext* 0)
+(defparameter *wgl-err* 0)
+(defparameter *wgl-clear-r* 0)
+(defparameter *wgl-clear-g* 0)
+(defparameter *wgl-clear-b* 0)
+(defparameter *wgl-clear-a* 0)
+(defparameter *wgl-clears* 0)
+(defparameter *wgl-vp-x* 0)
+(defparameter *wgl-vp-y* 0)
+(defparameter *wgl-vp-w* 1280)
+(defparameter *wgl-vp-h* 720)
+(defparameter *wgl-swap-iv* 1)
+(defparameter *wgl-ctx-used* (make-array +wgl-ctx-max+ :element-type 'u8 :initial-element 0))
+(defparameter *wgl-ctx-dc* (make-array +wgl-ctx-max+ :element-type 'u64 :initial-element 0))
+(defparameter *wgl-dc-handle* (make-array +wgl-dc-max+ :element-type 'u64 :initial-element 0))
+(defparameter *wgl-dc-pfd* (make-array +wgl-dc-max+ :element-type 's32 :initial-element 0))
+
+(defmacro wgl-put-cstr (dst lit)
+  (let ((a (gensym "A")))
+    `(let ((,a ,dst))
+       (declare (type u64 ,a))
+       ,@(loop for c across lit for i from 0 collect `(mem-write 8 (+ ,a ,i) ,(char-code c)))
+       (mem-write 8 (+ ,a ,(length lit)) 0)
+       ,a)))
+
+(defun wgl-cstr-eq-p (ea lit-hash len)
+  (declare (type u64 ea lit-hash) (type u32 len))
+  (let ((h +fnv-basis+) (n 0) (go 1))
+    (declare (type u64 h) (type u32 n go))
+    (loop while (and (= go 1) (< n 128))
+          do (let ((c (mem-read 8 (+ ea n))))
+               (declare (type u32 c))
+               (if (= c 0)
+                   (setq go 0)
+                   (setq h (fnv-step h c) n (+ n 1)))))
+    (and (= n len) (= h lit-hash))))
+
+(defun wgl-ctx-slot (h)
+  (declare (type u64 h))
+  (let ((s (wrap 64 (- h +wgl-ctx-base+))))
+    (if (and (>= h +wgl-ctx-base+) (< s +wgl-ctx-max+) (= (aref *wgl-ctx-used* s) 1)) (wrap 32 s) +wgl-ctx-max+)))
+
+(defun wgl-ensure-strings ()
+  (when (= *wgl-str-vendor* 0)
+    (let ((p (d3-alloc 256)))
+      (declare (type u64 p))
+      (when (/= p 0)
+        (setq *wgl-str-vendor* (wgl-put-cstr p "xspe")
+              *wgl-str-renderer* (wgl-put-cstr (+ p 16) "xspe OpenGL")
+              *wgl-str-version* (wgl-put-cstr (+ p 48) "1.1.0 xspe")
+              *wgl-str-ext* (wgl-put-cstr (+ p 80) "")
+              *wgl-str-wglext* (wgl-put-cstr (+ p 96) "WGL_EXT_swap_control WGL_ARB_create_context")))))
+  nil)
+
+(defun wgl-create-ctx-impl (hdc)
+  (declare (type u64 hdc))
+  (if (= hdc 0)
+      0
+      (let ((slot +wgl-ctx-max+))
+        (declare (type u32 slot))
+        (dotimes (i +wgl-ctx-max+)
+          (when (and (= slot +wgl-ctx-max+) (= (aref *wgl-ctx-used* i) 0)) (setq slot i)))
+        (if (= slot +wgl-ctx-max+)
+            0
+            (progn
+              (setf (aref *wgl-ctx-used* slot) 1 (aref *wgl-ctx-dc* slot) hdc)
+              (let ((w (disp-w)) (h (disp-h)))
+                (declare (type u32 w h))
+                (when (> w 0) (setq *wgl-vp-w* (sext 32 w)))
+                (when (> h 0) (setq *wgl-vp-h* (sext 32 h))))
+              (+ +wgl-ctx-base+ slot))))))
+
+;; [WINESRC] dlls/opengl32/wgl.c: WGL context management & pixel formats
+(defwin32-stdcall "wglCreateContext" :ret :addr :args ((h-dc :addr)) :win-ret win-hglrc :win-args (win-hdc)
+  (wgl-create-ctx-impl h-dc))
+
+(defwin32-stdcall "wglDeleteContext" :ret :i32 :args ((old-context :addr)) :win-ret win-bool :win-args (win-hglrc)
+  (let ((s (wgl-ctx-slot old-context)))
+    (if (= s +wgl-ctx-max+)
+        0
+        (progn
+          (when (= *wgl-cur-ctx* old-context) (setq *wgl-cur-ctx* 0 *wgl-cur-dc* 0))
+          (setf (aref *wgl-ctx-used* s) 0 (aref *wgl-ctx-dc* s) 0)
+          1))))
+
+(defwin32-stdcall "wglMakeCurrent" :ret :i32 :args ((h-dc :addr) (new-context :addr)) :win-ret win-bool :win-args (win-hdc win-hglrc)
+  (cond ((= new-context 0) (setq *wgl-cur-ctx* 0 *wgl-cur-dc* 0) 1)
+        ((= (wgl-ctx-slot new-context) +wgl-ctx-max+) 0)
+        (t (setq *wgl-cur-ctx* new-context *wgl-cur-dc* h-dc) 1)))
+
+(defwin32-stdcall "wglGetCurrentContext" :ret :addr :args () :win-ret win-hglrc :win-args ()
+  *wgl-cur-ctx*)
+
+(defwin32-stdcall "wglGetCurrentDC" :ret :addr :args () :win-ret win-hdc :win-args ()
+  *wgl-cur-dc*)
+
+(defwin32-stdcall "wglShareLists" :ret :i32 :args ((hrc-srv-share :addr) (hrc-srv-source :addr)) :win-ret win-bool :win-args (win-hglrc win-hglrc)
+  (if (and (/= (wgl-ctx-slot hrc-srv-share) +wgl-ctx-max+) (/= (wgl-ctx-slot hrc-srv-source) +wgl-ctx-max+)) 1 0))
+
+(defwin32-stdcall "wglChoosePixelFormat" :ret :i32 :args ((hdc :addr) (ppfd :addr)) :win-ret win-int :win-args (win-hdc win-pixelformatdescriptor*)
+  (if (or (= hdc 0) (= ppfd 0)) 0 1))
+
+(defwin32-stdcall "wglDescribePixelFormat" :ret :i32 :args ((hdc :addr) (ipfd :i32) (cjpfd :u32) (ppfd :addr)) :win-ret win-int :win-args (win-hdc win-int win-uint win-pixelformatdescriptor*)
+  (cond ((= hdc 0) 0)
+        ((and (/= ppfd 0) (>= cjpfd 40))
+         (guest-zero ppfd 40)
+         (mem-write 16 ppfd 40 :le)            ; nSize
+         (mem-write 16 (+ ppfd 2) 1 :le)       ; nVersion
+         (mem-write 32 (+ ppfd 4) #x00000025 :le) ; PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER
+         (mem-write 8 (+ ppfd 8) 0)            ; PFD_TYPE_RGBA
+         (mem-write 8 (+ ppfd 9) 32)           ; cColorBits
+         (mem-write 8 (+ ppfd 10) 8)           ; cRedBits
+         (mem-write 8 (+ ppfd 11) 0)           ; cRedShift
+         (mem-write 8 (+ ppfd 12) 8)           ; cGreenBits
+         (mem-write 8 (+ ppfd 13) 8)           ; cGreenShift
+         (mem-write 8 (+ ppfd 14) 8)           ; cBlueBits
+         (mem-write 8 (+ ppfd 15) 16)          ; cBlueShift
+         (mem-write 8 (+ ppfd 16) 8)           ; cAlphaBits
+         (mem-write 8 (+ ppfd 17) 24)          ; cAlphaShift
+         (mem-write 8 (+ ppfd 23) 24)          ; cDepthBits
+         (mem-write 8 (+ ppfd 24) 8)           ; cStencilBits
+         1)
+        (t 1)))
+
+(defwin32-stdcall "wglGetPixelFormat" :ret :i32 :args ((hdc :addr)) :win-ret win-int :win-args (win-hdc)
+  (let ((r 0))
+    (declare (type s32 r))
+    (dotimes (i +wgl-dc-max+)
+      (when (and (= r 0) (= (aref *wgl-dc-handle* i) hdc) (/= hdc 0))
+        (setq r (aref *wgl-dc-pfd* i))))
+    (wrap 32 r)))
+
+(defwin32-stdcall "wglSetPixelFormat" :ret :i32 :args ((hdc :addr) (ipfd :i32) (ppfd :addr)) :win-ret win-bool :win-args (win-hdc win-int win-pixelformatdescriptor*)
+  (let ((pf (sext 32 (wrap 32 ipfd))))
+    (declare (type s32 pf))
+    (cond ((or (= hdc 0) (/= pf 1)) 0)
+          (t (let ((slot +wgl-dc-max+))
+               (declare (type u32 slot))
+               (dotimes (i +wgl-dc-max+)
+                 (when (= (aref *wgl-dc-handle* i) hdc) (setq slot i)))
+               (when (= slot +wgl-dc-max+)
+                 (dotimes (i +wgl-dc-max+)
+                   (when (and (= slot +wgl-dc-max+) (= (aref *wgl-dc-handle* i) 0)) (setq slot i))))
+               (when (< slot +wgl-dc-max+)
+                 (setf (aref *wgl-dc-handle* slot) hdc (aref *wgl-dc-pfd* slot) pf)))
+             1))))
+
+(defwin32-stdcall "wglSwapBuffers" :ret :i32 :args ((hdc :addr)) :win-ret win-bool :win-args (win-hdc)
+  (if (= hdc 0) 0 1))
+
+(defwin32-stdcall "wglSwapLayerBuffers" :ret :i32 :args ((hdc :addr) (fu-planes :u32)) :win-ret win-bool :win-args (win-hdc win-uint)
+  (if (= hdc 0) 0 1))
+
+;; WGL extension thunks returned by wglGetProcAddress
+(defwin32-stdcall "$wgl$SwapIntervalEXT" :ret :i32 :args ((interval :i32))
+  (setq *wgl-swap-iv* (sext 32 (wrap 32 interval))) 1)
+
+(defwin32-stdcall "$wgl$GetSwapIntervalEXT" :ret :i32 :args ()
+  (wrap 32 *wgl-swap-iv*))
+
+(defwin32-stdcall "$wgl$CreateContextAttribsARB" :ret :addr :args ((hdc :addr) (share :addr) (attribs :addr))
+  (wgl-create-ctx-impl hdc))
+
+(defwin32-stdcall "$wgl$GetExtensionsStringARB" :ret :addr :args ((hdc :addr))
+  (wgl-ensure-strings)
+  *wgl-str-wglext*)
+
+(defun wgl-lookup-proc (name)
+  (declare (type u64 name))
+  (if (= name 0)
+      0
+      (macrolet ((wgl-ext-p (lit)
+                   `(wgl-cstr-eq-p name ,(fnv-of +fnv-basis+ (map 'list #'char-code lit)) ,(length lit)))
+                 (wgl-th (thunk-name)
+                   `(+ +thunk-base+ (* 16 (hle-resolve ,(import-key-of "opengl32.dll" thunk-name)))))
+                 (wgl-dll-prefix ()
+                   (import-key-of "opengl32.dll" "")))
+        (cond
+          ((wgl-ext-p "wglSwapIntervalEXT") (wgl-th "$wgl$SwapIntervalEXT"))
+          ((wgl-ext-p "wglGetSwapIntervalEXT") (wgl-th "$wgl$GetSwapIntervalEXT"))
+          ((wgl-ext-p "wglCreateContextAttribsARB") (wgl-th "$wgl$CreateContextAttribsARB"))
+          ((wgl-ext-p "wglGetExtensionsStringARB") (wgl-th "$wgl$GetExtensionsStringARB"))
+          ((wgl-ext-p "wglGetExtensionsStringEXT") (wgl-th "$wgl$GetExtensionsStringARB"))
+          (t (let ((h (wgl-dll-prefix))
+                   (i 0) (go 1))
+               (declare (type u64 h) (type u32 i go))
+               (loop while (and (= go 1) (< i 128))
+                     do (let ((c (mem-read 8 (+ name i))))
+                          (declare (type u32 c))
+                          (if (= c 0)
+                              (setq go 0)
+                              (setq h (fnv-step h c) i (+ i 1)))))
+               (let ((idx (hle-resolve h)))
+                 (declare (type s32 idx))
+                 (if (< idx 0) 0 (+ +thunk-base+ (* 16 (wrap 32 idx)))))))))))
+
+(defwin32-stdcall "wglGetProcAddress" :ret :addr :args ((name :addr)) :win-ret win-proc :win-args (win-lpcstr)
+  (wgl-lookup-proc name))
+
+(defwin32-stdcall "wglGetDefaultProcAddress" :ret :addr :args ((name :addr)) :win-ret win-proc :win-args (win-lpcstr)
+  (wgl-lookup-proc name))
+
+;;; ---- Core OpenGL state query & basic commands ----
+
+(defwin32-stdcall "glGetString" :ret :addr :args ((name :u32)) :win-ret win-glubyte* :win-args (win-glenum)
+  (wgl-ensure-strings)
+  (let ((n (wrap 32 name)))
+    (declare (type u32 n))
+    (cond ((= n #x1F00) *wgl-str-vendor*)
+          ((= n #x1F01) *wgl-str-renderer*)
+          ((= n #x1F02) *wgl-str-version*)
+          ((= n #x1F03) *wgl-str-ext*)
+          (t (setq *wgl-err* +gl-invalid-enum+) 0))))
+
+(defwin32-stdcall "glGetError" :ret :u32 :args () :win-ret win-glenum :win-args ()
+  (let ((e *wgl-err*))
+    (declare (type u32 e))
+    (setq *wgl-err* +gl-no-error+)
+    e))
+
+(defwin32-stdcall "glGetIntegerv" :ret :void :args ((pname :u32) (data :addr)) :win-ret win-void :win-args (win-glenum win-glint*)
+  (when (/= data 0)
+    (let ((p (wrap 32 pname)))
+      (declare (type u32 p))
+      (cond ((= p #x0BA2) ; GL_VIEWPORT
+             (mem-write 32 data (wrap 32 *wgl-vp-x*) :le)
+             (mem-write 32 (+ data 4) (wrap 32 *wgl-vp-y*) :le)
+             (mem-write 32 (+ data 8) (wrap 32 *wgl-vp-w*) :le)
+             (mem-write 32 (+ data 12) (wrap 32 *wgl-vp-h*) :le))
+            ((= p #x0D33) (mem-write 32 data 4096 :le))    ; GL_MAX_TEXTURE_SIZE
+            ((= p #x0D3A)                                  ; GL_MAX_VIEWPORT_DIMS
+             (mem-write 32 data 4096 :le) (mem-write 32 (+ data 4) 4096 :le))
+            ((= p #x821B) (mem-write 32 data 1 :le))       ; GL_MAJOR_VERSION
+            ((= p #x821C) (mem-write 32 data 1 :le))       ; GL_MINOR_VERSION
+            ((or (= p #x0D52) (= p #x0D53) (= p #x0D54) (= p #x0D55))
+             (mem-write 32 data 8 :le))                    ; GL_RED/GREEN/BLUE/ALPHA_BITS
+            ((= p #x0D56) (mem-write 32 data 24 :le))      ; GL_DEPTH_BITS
+            ((= p #x0D57) (mem-write 32 data 8 :le))       ; GL_STENCIL_BITS
+            ((= p #x0C32) (mem-write 32 data 1 :le))       ; GL_DOUBLEBUFFER
+            ((= p #x0D31) (mem-write 32 data 8 :le))       ; GL_MAX_LIGHTS
+            ((= p #x0D36) (mem-write 32 data 32 :le))      ; GL_MAX_MODELVIEW_STACK_DEPTH
+            ((= p #x0D38) (mem-write 32 data 4 :le))       ; GL_MAX_PROJECTION_STACK_DEPTH
+            (t (mem-write 32 data 0 :le)))))
+  nil)
+
+(defwin32-stdcall "glViewport" :ret :void :args ((x :i32) (y :i32) (width :i32) (height :i32)) :win-ret win-void :win-args (win-glint win-glint win-glsizei win-glsizei)
+  (let ((sx (sext 32 (wrap 32 x))) (sy (sext 32 (wrap 32 y)))
+        (sw (sext 32 (wrap 32 width))) (sh (sext 32 (wrap 32 height))))
+    (declare (type s32 sx sy sw sh))
+    (if (or (< sw 0) (< sh 0))
+        (setq *wgl-err* +gl-invalid-value+)
+        (setq *wgl-vp-x* sx *wgl-vp-y* sy *wgl-vp-w* sw *wgl-vp-h* sh)))
+  nil)
+
+(defwin32-stdcall "glClearColor" :ret :void :args ((red :f32) (green :f32) (blue :f32) (alpha :f32)) :win-ret win-void :win-args (win-glfloat win-glfloat win-glfloat win-glfloat)
+  (setq *wgl-clear-r* (wrap 32 red) *wgl-clear-g* (wrap 32 green)
+        *wgl-clear-b* (wrap 32 blue) *wgl-clear-a* (wrap 32 alpha))
+  nil)
+
+(defwin32-stdcall "glClear" :ret :void :args ((mask :u32)) :win-ret win-void :win-args (win-glbitfield)
+  (if (/= (logand (wrap 32 mask) (lognot #x4500)) 0)
+      (setq *wgl-err* +gl-invalid-value+)
+      (setq *wgl-clears* (wrap 32 (+ *wgl-clears* 1))))
+  nil)
+
+(defwin32-stdcall "glFlush" :ret :void :args () :win-ret win-void :win-args () nil)
+(defwin32-stdcall "glFinish" :ret :void :args () :win-ret win-void :win-args () nil)
+
+;;; STUBS (tools/winspec): 339. A stub says its name at its first call and returns 0.
 (defwin32-stdcall "glAccum" :ret :void :args ((op :u32) (value :f32)) :win-ret win-void :win-args (win-glenum win-glfloat))
 (defwin32-stdcall "glAlphaFunc" :ret :void :args ((func :u32) (ref :f32)) :win-ret win-void :win-args (win-glenum win-glfloat))
 (defwin32-stdcall "glAreTexturesResident" :ret :u8 :args ((n :i32) (textures :addr) (residences :addr)) :win-ret win-glboolean :win-args (win-glsizei win-gluint* win-glboolean*))
@@ -36,9 +328,7 @@
 (defwin32-stdcall "glBlendFunc" :ret :void :args ((sfactor :u32) (dfactor :u32)) :win-ret win-void :win-args (win-glenum win-glenum))
 (defwin32-stdcall "glCallList" :ret :void :args ((list :u32)) :win-ret win-void :win-args (win-gluint))
 (defwin32-stdcall "glCallLists" :ret :void :args ((n :i32) (type :u32) (lists :addr)) :win-ret win-void :win-args (win-glsizei win-glenum win-void*))
-(defwin32-stdcall "glClear" :ret :void :args ((mask :u32)) :win-ret win-void :win-args (win-glbitfield))
 (defwin32-stdcall "glClearAccum" :ret :void :args ((red :f32) (green :f32) (blue :f32) (alpha :f32)) :win-ret win-void :win-args (win-glfloat win-glfloat win-glfloat win-glfloat))
-(defwin32-stdcall "glClearColor" :ret :void :args ((red :f32) (green :f32) (blue :f32) (alpha :f32)) :win-ret win-void :win-args (win-glfloat win-glfloat win-glfloat win-glfloat))
 (defwin32-stdcall "glClearDepth" :ret :u64 :args ((double1 :f64)))
 (defwin32-stdcall "glClearIndex" :ret :void :args ((c :f32)) :win-ret win-void :win-args (win-glfloat))
 (defwin32-stdcall "glClearStencil" :ret :void :args ((s :i32)) :win-ret win-void :win-args (win-glint))
@@ -116,8 +406,6 @@
 (defwin32-stdcall "glEvalPoint1" :ret :void :args ((i :i32)) :win-ret win-void :win-args (win-glint))
 (defwin32-stdcall "glEvalPoint2" :ret :void :args ((i :i32) (j :i32)) :win-ret win-void :win-args (win-glint win-glint))
 (defwin32-stdcall "glFeedbackBuffer" :ret :void :args ((size :i32) (type :u32) (buffer :addr)) :win-ret win-void :win-args (win-glsizei win-glenum win-glfloat*))
-(defwin32-stdcall "glFinish" :ret :void :args () :win-ret win-void :win-args ())
-(defwin32-stdcall "glFlush" :ret :void :args () :win-ret win-void :win-args ())
 (defwin32-stdcall "glFogf" :ret :void :args ((pname :u32) (param :f32)) :win-ret win-void :win-args (win-glenum win-glfloat))
 (defwin32-stdcall "glFogfv" :ret :void :args ((pname :u32) (params :addr)) :win-ret win-void :win-args (win-glenum win-glfloat*))
 (defwin32-stdcall "glFogi" :ret :void :args ((pname :u32) (param :i32)) :win-ret win-void :win-args (win-glenum win-glint))
@@ -129,9 +417,7 @@
 (defwin32-stdcall "glGetBooleanv" :ret :void :args ((pname :u32) (data :addr)) :win-ret win-void :win-args (win-glenum win-glboolean*))
 (defwin32-stdcall "glGetClipPlane" :ret :void :args ((plane :u32) (equation :addr)) :win-ret win-void :win-args (win-glenum win-gldouble*))
 (defwin32-stdcall "glGetDoublev" :ret :void :args ((pname :u32) (data :addr)) :win-ret win-void :win-args (win-glenum win-gldouble*))
-(defwin32-stdcall "glGetError" :ret :u32 :args () :win-ret win-glenum :win-args ())
 (defwin32-stdcall "glGetFloatv" :ret :void :args ((pname :u32) (data :addr)) :win-ret win-void :win-args (win-glenum win-glfloat*))
-(defwin32-stdcall "glGetIntegerv" :ret :void :args ((pname :u32) (data :addr)) :win-ret win-void :win-args (win-glenum win-glint*))
 (defwin32-stdcall "glGetLightfv" :ret :void :args ((light :u32) (pname :u32) (params :addr)) :win-ret win-void :win-args (win-glenum win-glenum win-glfloat*))
 (defwin32-stdcall "glGetLightiv" :ret :void :args ((light :u32) (pname :u32) (params :addr)) :win-ret win-void :win-args (win-glenum win-glenum win-glint*))
 (defwin32-stdcall "glGetMapdv" :ret :void :args ((target :u32) (query :u32) (v :addr)) :win-ret win-void :win-args (win-glenum win-glenum win-gldouble*))
@@ -144,7 +430,6 @@
 (defwin32-stdcall "glGetPixelMapusv" :ret :void :args ((map :u32) (values :addr)) :win-ret win-void :win-args (win-glenum win-glushort*))
 (defwin32-stdcall "glGetPointerv" :ret :void :args ((pname :u32) (params :addr)) :win-ret win-void :win-args (win-glenum win-void**))
 (defwin32-stdcall "glGetPolygonStipple" :ret :void :args ((mask :addr)) :win-ret win-void :win-args (win-glubyte*))
-(defwin32-stdcall "glGetString" :ret :addr :args ((name :u32)) :win-ret win-glubyte* :win-args (win-glenum))
 (defwin32-stdcall "glGetTexEnvfv" :ret :void :args ((target :u32) (pname :u32) (params :addr)) :win-ret win-void :win-args (win-glenum win-glenum win-glfloat*))
 (defwin32-stdcall "glGetTexEnviv" :ret :void :args ((target :u32) (pname :u32) (params :addr)) :win-ret win-void :win-args (win-glenum win-glenum win-glint*))
 (defwin32-stdcall "glGetTexGendv" :ret :void :args ((coord :u32) (pname :u32) (params :addr)) :win-ret win-void :win-args (win-glenum win-glenum win-gldouble*))
@@ -362,27 +647,12 @@
 (defwin32-stdcall "glVertex4s" :ret :void :args ((x :i16) (y :i16) (z :i16) (w :i16)) :win-ret win-void :win-args (win-glshort win-glshort win-glshort win-glshort))
 (defwin32-stdcall "glVertex4sv" :ret :void :args ((v :addr)) :win-ret win-void :win-args (win-glshort*))
 (defwin32-stdcall "glVertexPointer" :ret :void :args ((size :i32) (type :u32) (stride :i32) (pointer :addr)) :win-ret win-void :win-args (win-glint win-glenum win-glsizei win-void*))
-(defwin32-stdcall "glViewport" :ret :void :args ((x :i32) (y :i32) (width :i32) (height :i32)) :win-ret win-void :win-args (win-glint win-glint win-glsizei win-glsizei))
-(defwin32-stdcall "wglChoosePixelFormat" :ret :i32 :args ((hdc :addr) (ppfd :addr)) :win-ret win-int :win-args (win-hdc win-pixelformatdescriptor*))
 (defwin32-stdcall "wglCopyContext" :ret :i32 :args ((hglrc-src :addr) (hglrc-dst :addr) (mask :u32)) :win-ret win-bool :win-args (win-hglrc win-hglrc win-uint))
-(defwin32-stdcall "wglCreateContext" :ret :addr :args ((h-dc :addr)) :win-ret win-hglrc :win-args (win-hdc))
 (defwin32-stdcall "wglCreateLayerContext" :ret :addr :args ((hdc :addr) (i-layer-plane :i32)) :win-ret win-hglrc :win-args (win-hdc win-int))
-(defwin32-stdcall "wglDeleteContext" :ret :i32 :args ((old-context :addr)) :win-ret win-bool :win-args (win-hglrc))
 (defwin32-stdcall "wglDescribeLayerPlane" :ret :i32 :args ((hdc :addr) (i-pixel-format :i32) (i-layer-plane :i32) (n-bytes :u32) (plpd :addr)) :win-ret win-bool :win-args (win-hdc win-int win-int win-uint win-lplayerplanedescriptor))
-(defwin32-stdcall "wglDescribePixelFormat" :ret :i32 :args ((hdc :addr) (ipfd :i32) (cjpfd :u32) (ppfd :addr)) :win-ret win-int :win-args (win-hdc win-int win-uint win-pixelformatdescriptor*))
-(defwin32-stdcall "wglGetCurrentContext" :ret :addr :args () :win-ret win-hglrc :win-args ())
-(defwin32-stdcall "wglGetCurrentDC" :ret :addr :args () :win-ret win-hdc :win-args ())
-(defwin32-stdcall "wglGetDefaultProcAddress" :ret :addr :args ((name :addr)) :win-ret win-proc :win-args (win-lpcstr))
 (defwin32-stdcall "wglGetLayerPaletteEntries" :ret :i32 :args ((hdc :addr) (plane :i32) (start :i32) (count :i32) (colors :addr)) :win-ret win-int :win-args (win-hdc win-int win-int win-int win-colorref*))
-(defwin32-stdcall "wglGetPixelFormat" :ret :i32 :args ((hdc :addr)) :win-ret win-int :win-args (win-hdc))
-(defwin32-stdcall "wglGetProcAddress" :ret :addr :args ((name :addr)) :win-ret win-proc :win-args (win-lpcstr))
-(defwin32-stdcall "wglMakeCurrent" :ret :i32 :args ((h-dc :addr) (new-context :addr)) :win-ret win-bool :win-args (win-hdc win-hglrc))
 (defwin32-stdcall "wglRealizeLayerPalette" :ret :i32 :args ((hdc :addr) (i-layer-plane :i32) (b-realize :i32)) :win-ret win-bool :win-args (win-hdc win-int win-bool))
 (defwin32-stdcall "wglSetLayerPaletteEntries" :ret :i32 :args ((hdc :addr) (i-layer-plane :i32) (i-start :i32) (c-entries :i32) (pcr :addr)) :win-ret win-int :win-args (win-hdc win-int win-int win-int win-colorref*))
-(defwin32-stdcall "wglSetPixelFormat" :ret :i32 :args ((hdc :addr) (ipfd :i32) (ppfd :addr)) :win-ret win-bool :win-args (win-hdc win-int win-pixelformatdescriptor*))
-(defwin32-stdcall "wglShareLists" :ret :i32 :args ((hrc-srv-share :addr) (hrc-srv-source :addr)) :win-ret win-bool :win-args (win-hglrc win-hglrc))
-(defwin32-stdcall "wglSwapBuffers" :ret :i32 :args ((hdc :addr)) :win-ret win-bool :win-args (win-hdc))
-(defwin32-stdcall "wglSwapLayerBuffers" :ret :i32 :args ((hdc :addr) (fu-planes :u32)) :win-ret win-bool :win-args (win-hdc win-uint))
 (defwin32-stdcall "wglUseFontBitmapsA" :ret :i32 :args ((hdc :addr) (first :u32) (count :u32) (list-base :u32)) :win-ret win-bool :win-args (win-hdc win-dword win-dword win-dword))
 (defwin32-stdcall "wglUseFontBitmapsW" :ret :i32 :args ((hdc :addr) (first :u32) (count :u32) (list-base :u32)) :win-ret win-bool :win-args (win-hdc win-dword win-dword win-dword))
 (defwin32-stdcall "wglUseFontOutlinesA" :ret :i32 :args ((hdc :addr) (first :u32) (count :u32) (list-base :u32) (deviation :f32) (extrusion :f32) (format :i32) (lpgmf :addr)) :win-ret win-bool :win-args (win-hdc win-dword win-dword win-dword win-float win-float win-int win-lpglyphmetricsfloat))

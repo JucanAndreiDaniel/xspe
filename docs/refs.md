@@ -148,6 +148,7 @@
 * [GNU Hurd (src/os/hurd, src/os/mach)](#gnu-hurd-srcoshurd-srcosmach)
 * [MS-DOS (src/os/dos)](#ms-dos-srcosdos)
 * [Shared hardware peripherals (src/dev)](#shared-hardware-peripherals-srcdev)
+* [Win32 DLL Wine-parity references (`src/os/win32/dll/`)](#win32-dll-wine-parity-references-srcoswin32dll)
 
 xspe cites its sources. **Rule:** every fact, algorithm or table taken
 from somewhere else is cited here, and the code or document that uses it
@@ -10588,3 +10589,26 @@ code is never translated or copied. Cite the file and the commit.
 - **[QEMU-EDU]** QEMU. `docs/specs/edu.txt` *(unverified: facts only)*. Used for `src/dev/misc/edu/`.
 - **[SIFIVE-TEST]** SiFive / QEMU. *SiFive FE310 / `sifive,test0` Test Finisher MMIO specification*
   *(unverified: facts only)*. Used for `src/dev/misc/sftest/`.
+
+## Win32 DLL Wine-parity references (`src/os/win32/dll/`)
+
+- **[PROTON-WINE]** Valve Software / Wine Project. *Proton Wine* (`https://github.com/ValveSoftware/wine`, LGPL-2.1-or-later): Win32 DLL behaviour, exports, and ABI semantics across `ntdll`, `kernelbase`, `kernel32`, `user32`, `gdi32`, `win32u`, `ucrtbase`, `msvcrt`, `msvcr120`, `vcruntime140*`, `concrt140`, `advapi32`, `ws2_32`, `bcrypt`, `crypt32`, `combase`, `ole32`, `oleaut32`, `shell32`, `shlwapi`, `winmm`, `xinput*`, `dinput8`, `xaudio2*`, `mmdevapi`, `audioses`, `dsound`, `opengl32`, `mfplat`, and companions *(unverified: cross-checked with `[WINESRC]`)*.
+- **[MSDOCS]** Microsoft Learn. *Win32 API Reference* (`https://learn.microsoft.com/en-us/windows/win32/api/`): Win32 function contracts, struct layouts, and error codes across kernel/CRT/UI/GDI/COM/multimedia/shell/crypto DLLs *(unverified: online API reference, facts only)*.
+- **[MSDOCS-CRT]** Microsoft Learn. *Universal C Runtime (UCRT) and C Run-Time Library Reference* (`https://learn.microsoft.com/en-us/cpp/c-runtime-library/c-run-time-library-reference`) *(unverified: facts only; cross-checked against `[WINESRC]` and `[C11]`)*.
+- **[MSDOCS-WIN32]** Microsoft Learn. *Win32 Registry, Security, Winsock2, IP Helper, WinHTTP, WinINet, CNG, COM/WinRT, Shell, and SetupAPI Reference* *(unverified: online API reference, facts only)*.
+- **[MSDOCS-WIN32UI]** Microsoft Learn. *Windows and Messages, GDI, DWM, UxTheme, IMM, and High DPI (SHCore) Reference* *(unverified: online API reference, facts only)*.
+- **[MSDOCS-MM]** Microsoft Learn. *Windows Multimedia Reference (`winmm.dll`)* *(unverified: online API reference, facts only)*.
+- **[MSDOCS-XINPUT]** Microsoft Learn. *XInput Game Controller APIs (1.3 / 1.4 / 9.1.0)* *(unverified: online API reference, facts only)*.
+- **[MSDOCS-DINPUT]** Microsoft Learn. *DirectInput 8 Programming Reference (`dinput8.dll`)* *(unverified: online API reference, facts only)*.
+- **[MSDOCS-HID]** Microsoft Learn. *Human Interface Devices (HID) Reference (`hid.dll`)* *(unverified: online API reference, facts only)*.
+- **[MSDOCS-XAUDIO2]** Microsoft Learn. *XAudio2 Programming Reference (2.7 / 2.9)* *(unverified: online API reference, facts only)*.
+- **[MSDOCS-X3DAUDIO]** Microsoft Learn. *X3DAudio Programming Reference* *(unverified: online API reference, facts only)*.
+- **[MSDOCS-WASAPI]** Microsoft Learn. *Core Audio APIs: MMDevice API & WASAPI (`mmdevapi.dll`, `audioses.dll`)* *(unverified: online API reference, facts only)*.
+- **[MSDOCS-DSOUND]** Microsoft Learn. *DirectSound Reference (`dsound.dll`)* *(unverified: online API reference, facts only)*.
+- **[MSDOCS-WGL]** Microsoft Learn. *OpenGL on Windows (WGL, `opengl32.dll`)* *(unverified: online API reference, facts only)*.
+- **[MSDOCS-AVRT]** Microsoft Learn. *Multimedia Class Scheduler Service (`avrt.dll`)* *(unverified: online API reference, facts only)*.
+- **[MSDOCS-MF]** Microsoft Learn. *Media Foundation Platform APIs (`mfplat.dll`)* *(unverified: online API reference, facts only)*.
+- **[RFC1321]** R. Rivest. *The MD5 Message-Digest Algorithm*, RFC 1321, April 1992. Used for `src/os/win32/dll/{advapi32,bcrypt}.lisp`.
+- **[RFC2104]** H. Krawczyk, M. Bellare, R. Canetti. *HMAC: Keyed-Hashing for Message Authentication*, RFC 2104, February 1997. Used for `src/os/win32/dll/bcrypt.lisp`.
+- **[RFC2898]** B. Kaliski. *PKCS #5: Password-Based Cryptography Specification Version 2.0*, RFC 2898, September 2000. Used for `src/os/win32/dll/bcrypt.lisp`.
+- **[RFC4122]** P. Leach, M. Mealling, R. Salz. *A Universally Unique IDentifier (UUID) URN Namespace*, RFC 4122, July 2005. Used for `src/os/win32/dll/{combase,rpcrt4}.lisp`.

@@ -10,6 +10,133 @@
 
 (defwin32-dll "rpcrt4.dll" :path "C:\\Windows\\System32\\rpcrt4.dll")
 
+;;; ---- RPC UUID helpers (wired to combase.lisp GUID/allocator helpers) ----------------------------
+;;; Facts from [WINESRC] (dlls/rpcrt4/rpcrt4_main.c, include/rpcdce.h) and Microsoft RPC UUID docs.
+
+(defconstant +rpc-s-ok+ 0)
+(defconstant +rpc-s-out-of-memory+ 14)
+(defconstant +rpc-s-invalid-string-uuid+ 1705)
+(defconstant +rpc-s-uuid-local-only+ 1824)
+
+(declaim (type u32 *rpc-uuid-seq*))
+(defparameter *rpc-uuid-seq* 1)
+
+(defun rpc-uuid-field (u off)
+  (declare (type u64 u) (type u32 off))
+  (if (= u 0) 0 (mem-read 8 (+ u off))))
+
+(defun rpc-uuid-cmp-u32 (a b)
+  (declare (type u32 a b))
+  (cond ((< a b) -1) ((> a b) 1) (t 0)))
+
+(defun rpc-uuid-compare-raw (u1 u2)
+  "Compare two UUIDs per Microsoft UuidCompare (Data1, Data2, Data3, Data4[0..7]) -> -1, 0, or 1."
+  (declare (type u64 u1 u2))
+  (let* ((a1 (if (= u1 0) 0 (mem-read 32 u1 :le)))
+         (b1 (if (= u2 0) 0 (mem-read 32 u2 :le)))
+         (r (rpc-uuid-cmp-u32 a1 b1)))
+    (declare (type u32 a1 b1) (type s32 r))
+    (when (= r 0)
+      (setq r (rpc-uuid-cmp-u32 (if (= u1 0) 0 (mem-read 16 (+ u1 4) :le))
+                                (if (= u2 0) 0 (mem-read 16 (+ u2 4) :le)))))
+    (when (= r 0)
+      (setq r (rpc-uuid-cmp-u32 (if (= u1 0) 0 (mem-read 16 (+ u1 6) :le))
+                                (if (= u2 0) 0 (mem-read 16 (+ u2 6) :le)))))
+    (when (= r 0)
+      (let ((i 8))
+        (declare (type u32 i))
+        (loop while (and (< i 16) (= r 0)) do
+          (setq r (rpc-uuid-cmp-u32 (rpc-uuid-field u1 i) (rpc-uuid-field u2 i))
+                i (+ i 1)))))
+    r))
+
+(defwin32-stdcall "UuidCreate" :ret :i32 :args ((uuid :addr)) :win-ret win-rpc_status :win-args (win-uuid*)
+  (if (= uuid 0) 87 (progn (com-guid-create uuid) +rpc-s-ok+)))
+
+(defwin32-stdcall "UuidCreateSequential" :ret :i32 :args ((uuid :addr)) :win-ret win-rpc_status :win-args (win-uuid*)
+  (if (= uuid 0)
+      87
+      (let ((t64 (wrap 64 (+ (nt-system-time) #x01B21DD213814000 *rpc-uuid-seq*))))
+        (declare (type u64 t64))
+        (setq *rpc-uuid-seq* (wrap 32 (+ *rpc-uuid-seq* 1)))
+        (put-u32 uuid (logand t64 #xFFFFFFFF))
+        (mem-write 16 (+ uuid 4) (logand (ash t64 -32) #xFFFF) :le)
+        (mem-write 16 (+ uuid 6) (logior (logand (ash t64 -48) #x0FFF) #x1000) :le) ; version 1
+        (mem-write 8 (+ uuid 8) #x80)
+        (mem-write 8 (+ uuid 9) (logand *rpc-uuid-seq* #xFF))
+        (mem-write 8 (+ uuid 10) #x02) (mem-write 8 (+ uuid 11) #x00)
+        (mem-write 8 (+ uuid 12) #x58) (mem-write 8 (+ uuid 13) #x53)
+        (mem-write 8 (+ uuid 14) #x50) (mem-write 8 (+ uuid 15) #x45)
+        +rpc-s-ok+)))
+
+(defwin32-stdcall "UuidToStringA" :ret :i32 :args ((uuid :addr) (string-uuid :addr)) :win-ret win-rpc_status :win-args (win-uuid* win-rpc_cstr*)
+  (if (= string-uuid 0)
+      87
+      (let ((buf (com-alloc 38)) (src uuid))
+        (declare (type u64 buf src))
+        (if (= buf 0)
+            +rpc-s-out-of-memory+
+            (progn
+              (when (= src 0)
+                (setq src (+ (adv-scratch) #x3900))
+                (guest-zero src 16))
+              (com-guid-format src buf 0 0 0)
+              (put-u64 string-uuid buf)
+              +rpc-s-ok+)))))
+
+(defwin32-stdcall "UuidToStringW" :ret :i32 :args ((uuid :addr) (string-uuid :addr)) :win-ret win-rpc_status :win-args (win-uuid* win-rpc_wstr*)
+  (if (= string-uuid 0)
+      87
+      (let ((buf (com-alloc 76)) (src uuid))
+        (declare (type u64 buf src))
+        (if (= buf 0)
+            +rpc-s-out-of-memory+
+            (progn
+              (when (= src 0)
+                (setq src (+ (adv-scratch) #x3900))
+                (guest-zero src 16))
+              (com-guid-format src buf 0 0 1)
+              (put-u64 string-uuid buf)
+              +rpc-s-ok+)))))
+
+(defwin32-stdcall "UuidFromStringA" :ret :i32 :args ((s :addr) (uuid :addr)) :win-ret win-rpc_status :win-args (win-rpc_cstr win-uuid*)
+  (cond ((= uuid 0) 87)
+        ((= s 0) (guest-zero uuid 16) +rpc-s-ok+)
+        ((= (com-guid-parse s uuid 0 0) 1) +rpc-s-ok+)
+        (t +rpc-s-invalid-string-uuid+)))
+
+(defwin32-stdcall "UuidFromStringW" :ret :i32 :args ((s :addr) (uuid :addr)) :win-ret win-rpc_status :win-args (win-rpc_wstr win-uuid*)
+  (cond ((= uuid 0) 87)
+        ((= s 0) (guest-zero uuid 16) +rpc-s-ok+)
+        ((= (com-guid-parse s uuid 0 1) 1) +rpc-s-ok+)
+        (t +rpc-s-invalid-string-uuid+)))
+
+(defwin32-stdcall "RpcStringFreeA" :ret :i32 :args ((string :addr)) :win-ret win-rpc_status :win-args (win-rpc_cstr*)
+  (when (/= string 0)
+    (com-free (mem-read 64 string :le))
+    (put-u64 string 0))
+  +rpc-s-ok+)
+
+(defwin32-stdcall "RpcStringFreeW" :ret :i32 :args ((string :addr)) :win-ret win-rpc_status :win-args (win-rpc_wstr*)
+  (when (/= string 0)
+    (com-free (mem-read 64 string :le))
+    (put-u64 string 0))
+  +rpc-s-ok+)
+
+(defwin32-stdcall "UuidCompare" :ret :i32 :args ((uuid1 :addr) (uuid2 :addr) (status :addr)) :win-ret win-int :win-args (win-uuid* win-uuid* win-rpc_status*)
+  (when (/= status 0) (put-u32 status +rpc-s-ok+))
+  (wrap 32 (rpc-uuid-compare-raw uuid1 uuid2)))
+
+(defwin32-stdcall "UuidEqual" :ret :i32 :args ((uuid1 :addr) (uuid2 :addr) (status :addr)) :win-ret win-int :win-args (win-uuid* win-uuid* win-rpc_status*)
+  (when (/= status 0) (put-u32 status +rpc-s-ok+))
+  (if (= (rpc-uuid-compare-raw uuid1 uuid2) 0) 1 0))
+
+(defwin32-stdcall "UuidIsNil" :ret :i32 :args ((uuid :addr) (status :addr)) :win-ret win-int :win-args (win-uuid* win-rpc_status*)
+  (when (/= status 0) (put-u32 status +rpc-s-ok+))
+  (if (or (= uuid 0)
+          (and (= (mem-read 64 uuid :le) 0) (= (mem-read 64 (+ uuid 8) :le) 0)))
+      1 0))
+
 ;;; STUBS (tools/winspec): 531. A stub says its name at its first call and returns 0.
 (defwin32-stdcall "CreateProxyFromTypeInfo" :ret :u64 :args ((ptr1 :addr) (ptr2 :addr) (ptr3 :addr) (ptr4 :addr) (ptr5 :addr)))
 (defwin32-stdcall "CreateStubFromTypeInfo" :ret :u64 :args ((ptr1 :addr) (ptr2 :addr) (ptr3 :addr) (ptr4 :addr)))
@@ -499,8 +626,6 @@
 (defwin32-stdcall "RpcStringBindingComposeW" :ret :i32 :args ((obj-uuid :addr) (protseq :addr) (network-addr :addr) (endpoint :addr) (options :addr) (string-binding :addr)) :win-ret win-rpc_status :win-args (win-rpc_wstr win-rpc_wstr win-rpc_wstr win-rpc_wstr win-rpc_wstr win-rpc_wstr*))
 (defwin32-stdcall "RpcStringBindingParseA" :ret :i32 :args ((string-binding :addr) (obj-uuid :addr) (protseq :addr) (network-addr :addr) (endpoint :addr) (options :addr)) :win-ret win-rpc_status :win-args (win-rpc_cstr win-rpc_cstr* win-rpc_cstr* win-rpc_cstr* win-rpc_cstr* win-rpc_cstr*))
 (defwin32-stdcall "RpcStringBindingParseW" :ret :i32 :args ((string-binding :addr) (obj-uuid :addr) (protseq :addr) (network-addr :addr) (endpoint :addr) (options :addr)) :win-ret win-rpc_status :win-args (win-rpc_wstr win-rpc_wstr* win-rpc_wstr* win-rpc_wstr* win-rpc_wstr* win-rpc_wstr*))
-(defwin32-stdcall "RpcStringFreeA" :ret :i32 :args ((string :addr)) :win-ret win-rpc_status :win-args (win-rpc_cstr*))
-(defwin32-stdcall "RpcStringFreeW" :ret :i32 :args ((string :addr)) :win-ret win-rpc_status :win-args (win-rpc_wstr*))
 (defwin32-stub "RpcTestCancel")
 (defwin32-stub "RpcUserFree")
 (defwin32-stub "SimpleTypeAlignment")
@@ -508,17 +633,8 @@
 (defwin32-stub "SimpleTypeMemorySize")
 (defwin32-stdcall "TowerConstruct" :ret :i32 :args ((object :addr) (syntax :addr) (protseq :addr) (endpoint :addr) (address :addr) (tower :addr)) :win-ret win-rpc_status :win-args (win-rpc_syntax_identifier* win-rpc_syntax_identifier* win-char* win-char* win-char* win-twr_t**))
 (defwin32-stdcall "TowerExplode" :ret :i32 :args ((tower :addr) (object :addr) (syntax :addr) (protseq :addr) (endpoint :addr) (address :addr)) :win-ret win-rpc_status :win-args (win-twr_t* win-prpc_syntax_identifier win-prpc_syntax_identifier win-char** win-char** win-char**))
-(defwin32-stdcall "UuidCompare" :ret :i32 :args ((uuid1 :addr) (uuid2 :addr) (status :addr)) :win-ret win-int :win-args (win-uuid* win-uuid* win-rpc_status*))
-(defwin32-stdcall "UuidCreate" :ret :i32 :args ((uuid :addr)) :win-ret win-rpc_status :win-args (win-uuid*))
 (defwin32-stdcall "UuidCreateNil" :ret :i32 :args ((uuid :addr)) :win-ret win-rpc_status :win-args (win-uuid*))
-(defwin32-stdcall "UuidCreateSequential" :ret :i32 :args ((uuid :addr)) :win-ret win-rpc_status :win-args (win-uuid*))
-(defwin32-stdcall "UuidEqual" :ret :i32 :args ((uuid1 :addr) (uuid2 :addr) (status :addr)) :win-ret win-int :win-args (win-uuid* win-uuid* win-rpc_status*))
-(defwin32-stdcall "UuidFromStringA" :ret :i32 :args ((s :addr) (uuid :addr)) :win-ret win-rpc_status :win-args (win-rpc_cstr win-uuid*))
-(defwin32-stdcall "UuidFromStringW" :ret :i32 :args ((s :addr) (uuid :addr)) :win-ret win-rpc_status :win-args (win-rpc_wstr win-uuid*))
 (defwin32-stdcall "UuidHash" :ret :u16 :args ((uuid :addr) (status :addr)) :win-ret win-unsigned-short :win-args (win-uuid* win-rpc_status*))
-(defwin32-stdcall "UuidIsNil" :ret :i32 :args ((uuid :addr) (status :addr)) :win-ret win-int :win-args (win-uuid* win-rpc_status*))
-(defwin32-stdcall "UuidToStringA" :ret :i32 :args ((uuid :addr) (string-uuid :addr)) :win-ret win-rpc_status :win-args (win-uuid* win-rpc_cstr*))
-(defwin32-stdcall "UuidToStringW" :ret :i32 :args ((uuid :addr) (string-uuid :addr)) :win-ret win-rpc_status :win-args (win-uuid* win-rpc_wstr*))
 (defwin32-stub "char_array_from_ndr")
 (defwin32-stub "char_from_ndr")
 (defwin32-stub "data_from_ndr")

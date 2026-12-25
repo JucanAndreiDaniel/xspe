@@ -10,6 +10,31 @@
 
 (defwin32-dll "sechost.dll" :path "C:\\Windows\\System32\\sechost.dll")
 
+;;; ---- Service Control Manager (wired to advapi32.lisp SCM helpers) -------------------------------
+;;; Facts from [WINESRC] dlls/sechost/service.c and Microsoft Win32 SCM documentation.
+
+(defwin32-stdcall "OpenSCManagerA" :ret :addr :args ((machine :addr) (database :addr) (access :u32)) :win-ret win-sc_handle :win-args (win-char* win-char* win-dword)
+  (declare (ignorable machine database access))
+  (adv-open-sc-manager))
+
+(defwin32-stdcall "OpenSCManagerW" :ret :addr :args ((machine :addr) (database :addr) (access :u32)) :win-ret win-sc_handle :win-args (win-wchar* win-wchar* win-dword)
+  (declare (ignorable machine database access))
+  (adv-open-sc-manager))
+
+(defwin32-stdcall "OpenServiceA" :ret :addr :args ((manager :addr) (name :addr) (access :u32)) :win-ret win-sc_handle :win-args (win-sc_handle win-char* win-dword)
+  (declare (ignorable access))
+  (adv-open-service manager name))
+
+(defwin32-stdcall "OpenServiceW" :ret :addr :args ((manager :addr) (name :addr) (access :u32)) :win-ret win-sc_handle :win-args (win-sc_handle win-wchar* win-dword)
+  (declare (ignorable access))
+  (adv-open-service manager name))
+
+(defwin32-stdcall "CloseServiceHandle" :ret :i32 :args ((handle :addr)) :win-ret win-bool :win-args (win-sc_handle)
+  (adv-close-service-handle handle))
+
+(defwin32-stdcall "QueryServiceStatus" :ret :i32 :args ((service :addr) (status :addr)) :win-ret win-bool :win-args (win-sc_handle win-service_status*)
+  (adv-query-service-status service status))
+
 ;;; STUBS (tools/winspec): 208. A stub says its name at its first call and returns 0.
 (defwin32-stub "I_ScSetServiceBitsA")
 (defwin32-stub "I_ScSetServiceBitsW")
@@ -36,7 +61,6 @@
 (defwin32-stdcall "ChangeServiceConfig2W" :ret :i32 :args ((service :addr) (level :u32) (info :addr)) :win-ret win-bool :win-args (win-sc_handle win-dword win-void*))
 (defwin32-stdcall "ChangeServiceConfigA" :ret :i32 :args ((service :addr) (service-type :u32) (start-type :u32) (error-control :u32) (path :addr) (group :addr) (tag :addr) (dependencies :addr) (username :addr) (password :addr) (display-name :addr)) :win-ret win-bool :win-args (win-sc_handle win-dword win-dword win-dword win-char* win-char* win-dword* win-char* win-char* win-char* win-char*))
 (defwin32-stdcall "ChangeServiceConfigW" :ret :i32 :args ((service :addr) (service-type :u32) (start-type :u32) (error-control :u32) (path :addr) (group :addr) (tag :addr) (dependencies :addr) (username :addr) (password :addr) (display-name :addr)) :win-ret win-bool :win-args (win-sc_handle win-dword win-dword win-dword win-wchar* win-wchar* win-dword* win-wchar* win-wchar* win-wchar* win-wchar*))
-(defwin32-stdcall "CloseServiceHandle" :ret :i32 :args ((handle :addr)) :win-ret win-bool :win-args (win-sc_handle))
 (defwin32-stdcall "CloseTrace" :ret :u32 :args ((handle :u64)) :win-ret win-ulong :win-args (win-tracehandle))
 (defwin32-stdcall "ControlService" :ret :i32 :args ((service :addr) (control :u32) (status :addr)) :win-ret win-bool :win-args (win-sc_handle win-dword win-service_status*))
 (defwin32-stub "ControlServiceExA")
@@ -173,10 +197,6 @@
 (defwin32-stub "NotifyServiceStatusChange")
 (defwin32-stub "NotifyServiceStatusChangeA")
 (defwin32-stdcall "NotifyServiceStatusChangeW" :ret :u32 :args ((service :addr) (mask :u32) (notify-buffer :addr)) :win-ret win-dword :win-args (win-sc_handle win-dword win-service_notifyw*))
-(defwin32-stdcall "OpenSCManagerA" :ret :addr :args ((machine :addr) (database :addr) (access :u32)) :win-ret win-sc_handle :win-args (win-char* win-char* win-dword))
-(defwin32-stdcall "OpenSCManagerW" :ret :addr :args ((machine :addr) (database :addr) (access :u32)) :win-ret win-sc_handle :win-args (win-wchar* win-wchar* win-dword))
-(defwin32-stdcall "OpenServiceA" :ret :addr :args ((manager :addr) (name :addr) (access :u32)) :win-ret win-sc_handle :win-args (win-sc_handle win-char* win-dword))
-(defwin32-stdcall "OpenServiceW" :ret :addr :args ((manager :addr) (name :addr) (access :u32)) :win-ret win-sc_handle :win-args (win-sc_handle win-wchar* win-dword))
 (defwin32-stdcall "OpenTraceW" :ret :u64 :args ((logfile :addr)) :win-ret win-tracehandle :win-args (win-event_trace_logfilew*))
 (defwin32-stdcall "ProcessTrace" :ret :u32 :args ((handles :addr) (count :u32) (start-time :addr) (end-time :addr)) :win-ret win-ulong :win-args (win-tracehandle* win-ulong win-filetime* win-filetime*))
 (defwin32-stdcall "QueryAllTracesA" :ret :u32 :args ((properties :addr) (count :u32) (ret-count :addr)) :win-ret win-ulong :win-args (win-event_trace_properties** win-ulong win-ulong*))
@@ -188,7 +208,6 @@
 (defwin32-stdcall "QueryServiceConfigW" :ret :i32 :args ((service :addr) (ret-config :addr) (size :u32) (ret-size :addr)) :win-ret win-bool :win-args (win-sc_handle win-query_service_configw* win-dword win-dword*))
 (defwin32-stub "QueryServiceDynamicInformation")
 (defwin32-stdcall "QueryServiceObjectSecurity" :ret :i32 :args ((service :addr) (type :u32) (ret-descriptor :addr) (size :u32) (ret-size :addr)) :win-ret win-bool :win-args (win-sc_handle win-security_information win-psecurity_descriptor win-dword win-dword*))
-(defwin32-stdcall "QueryServiceStatus" :ret :i32 :args ((service :addr) (status :addr)) :win-ret win-bool :win-args (win-sc_handle win-service_status*))
 (defwin32-stdcall "QueryServiceStatusEx" :ret :i32 :args ((service :addr) (level :i32) (buffer :addr) (size :u32) (ret-size :addr)) :win-ret win-bool :win-args (win-sc_handle win-sc_status_type win-byte* win-dword win-dword*))
 (defwin32-stub "QueryTraceProcessingHandle")
 (defwin32-stub "QueryTransientObjectSecurityDescriptor")

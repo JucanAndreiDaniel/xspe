@@ -10,11 +10,26 @@
 
 (defwin32-dll "xaudio2_9.dll" :path "C:\\Windows\\System32\\xaudio2_9.dll")
 
-;;; STUBS (tools/winspec): 7. A stub says its name at its first call and returns 0.
-(defwin32-stdcall "XAudio2Create" :ordinal 1 :ret :u64 :args ((ptr1 :addr) (long2 :i64) (long3 :i64)))
-(defwin32-stdcall "CreateAudioReverb" :ordinal 2 :ret :u64 :args ((ptr1 :addr)))
-(defwin32-stdcall "CreateAudioVolumeMeter" :ordinal 3 :ret :u64 :args ((ptr1 :addr)))
-(defwin32-cdecl "CreateFX" :ordinal 4 :ret :u64 :args ((ptr1 :addr) (ptr2 :addr) (ptr3 :addr) (long4 :i64)))
-(defwin32-cdecl "X3DAudioCalculate" :ordinal 5 :ret :u64 :args ((ptr1 :addr) (ptr2 :addr) (ptr3 :addr) (long4 :i64) (ptr5 :addr)))
-(defwin32-cdecl "X3DAudioInitialize" :ordinal 6 :ret :u64 :args ((long1 :i64) (float2 :f32) (ptr3 :addr)))
-(defwin32-stdcall "XAudio2CreateWithVersionInfo" :ordinal 7 :ret :u64 :args ((ptr1 :addr) (long2 :i64) (long3 :i64) (long4 :i64)))
+;;; ---- XAudio2 2.9 exports (shared COM bridge in dll/xaudio2_7.lisp, X3DAudio in dll/x3daudio1_7.lisp) ----
+;;; [WINESRC] dlls/xaudio2_9/, [MSDOCS-XAUDIO2]
+
+(macrolet ((def-xaudio2-v9 ()
+             '(progn
+                (defwin32-stdcall "XAudio2Create" :ordinal 1 :ret :i32 :args ((out :addr) (flags :u32) (proc :u32)) :win-ret win-hresult :win-args (win-ixaudio2** win-uint32 win-xaudio2_processor)
+                  (xa-create-engine 1 out))
+                (defwin32-stdcall "CreateAudioReverb" :ordinal 2 :ret :i32 :args ((out :addr)) :win-ret win-hresult :win-args (win-iunknown**)
+                  (xa-create-xapo out))
+                (defwin32-stdcall "CreateAudioVolumeMeter" :ordinal 3 :ret :i32 :args ((out :addr)) :win-ret win-hresult :win-args (win-iunknown**)
+                  (xa-create-xapo out))
+                (defwin32-cdecl "CreateFX" :ordinal 4 :ret :i32 :args ((clsid :addr) (out :addr) (init-data :addr) (init-size :u32)) :win-ret win-hresult :win-args (win-refclsid win-iunknown** win-void* win-uint32)
+                  (xa-create-xapo out))
+                (defwin32-cdecl "X3DAudioCalculate" :ordinal 5 :ret :void :args ((instance :addr) (listener :addr) (emitter :addr) (flags :u32) (dsp :addr))
+                  (x3d-calculate instance listener emitter flags dsp)
+                  nil)
+                (defwin32-cdecl "X3DAudioInitialize" :ordinal 6 :ret :u32 :args ((speaker-mask :u32) (speed :f32) (instance :addr))
+                  (x3d-initialize speaker-mask speed instance))
+                (defwin32-stdcall "XAudio2CreateWithVersionInfo" :ordinal 7 :ret :i32 :args ((out :addr) (flags :u32) (proc :u32) (ntver :u32)) :win-ret win-hresult :win-args (win-ixaudio2** win-uint32 win-xaudio2_processor win-dword)
+                  (xa-create-engine 1 out)))))
+  (def-xaudio2-v9))
+
+;;; STUBS (tools/winspec): 0. A stub says its name at its first call and returns 0.

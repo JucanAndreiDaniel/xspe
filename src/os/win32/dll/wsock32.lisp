@@ -10,6 +10,33 @@
 
 (defwin32-dll "wsock32.dll" :path "C:\\Windows\\System32\\wsock32.dll")
 
+;;; ---- Winsock 1.1 option translation wrappers (wired to ws2_32.lisp) -----------------------------
+;;; Facts from [WINESRC] dlls/wsock32/socket.c (WS1 -> WS2 IPPROTO_IP option remapping).
+
+(defun ws1-map-ip-opt (level optname)
+  (declare (type u32 level optname))
+  (if (/= level 0)
+      optname
+      (cond ((= optname 2) 9)    ; IP_MULTICAST_IF
+            ((= optname 3) 10)   ; IP_MULTICAST_TTL
+            ((= optname 4) 11)   ; IP_MULTICAST_LOOP
+            ((= optname 5) 12)   ; IP_ADD_MEMBERSHIP
+            ((= optname 6) 13)   ; IP_DROP_MEMBERSHIP
+            ((= optname 7) 4)    ; IP_TTL
+            ((= optname 8) 3)    ; IP_TOS
+            ((= optname 9) 14)   ; IP_DONTFRAGMENT
+            (t optname))))
+
+(defwin32-stdcall "getsockopt" :ordinal 7 :ret :i32 :args ((s :u64) (level :i32) (optname :i32) (optval :addr) (optlen :addr)) :win-ret win-int :win-args (win-socket win-int win-int win-char* win-int*)
+  (let ((lvl (wrap 32 level)))
+    (declare (type u32 lvl))
+    (ws-getsockopt s lvl (ws1-map-ip-opt lvl (wrap 32 optname)) optval optlen)))
+
+(defwin32-stdcall "setsockopt" :ordinal 21 :ret :i32 :args ((s :u64) (level :i32) (optname :i32) (optval :addr) (optlen :i32)) :win-ret win-int :win-args (win-socket win-int win-int win-char* win-int)
+  (let ((lvl (wrap 32 level)))
+    (declare (type u32 lvl))
+    (ws-setsockopt s lvl (ws1-map-ip-opt lvl (wrap 32 optname)) optval (wrap 32 optlen))))
+
 ;;; STUBS (tools/winspec): 66. A stub says its name at its first call and returns 0.
 (defwin32-stdcall "accept" :ordinal 1 :ret :u64 :args ((s :u64) (addr :addr) (len :addr)) :win-ret win-socket :win-args (win-socket win-struct-sockaddr* win-int*) :forward "ws2_32.accept")
 (defwin32-stdcall "bind" :ordinal 2 :ret :i32 :args ((s :u64) (addr :addr) (len :i32)) :win-ret win-int :win-args (win-socket win-struct-sockaddr* win-int) :forward "ws2_32.bind")
@@ -17,7 +44,6 @@
 (defwin32-stdcall "connect" :ordinal 4 :ret :i32 :args ((s :u64) (addr :addr) (len :i32)) :win-ret win-int :win-args (win-socket win-struct-sockaddr* win-int) :forward "ws2_32.connect")
 (defwin32-stdcall "getpeername" :ordinal 5 :ret :i32 :args ((s :u64) (addr :addr) (len :addr)) :win-ret win-int :win-args (win-socket win-struct-sockaddr* win-int*) :forward "ws2_32.getpeername")
 (defwin32-stdcall "getsockname" :ordinal 6 :ret :i32 :args ((s :u64) (addr :addr) (len :addr)) :win-ret win-int :win-args (win-socket win-struct-sockaddr* win-int*) :forward "ws2_32.getsockname")
-(defwin32-stdcall "getsockopt" :ordinal 7 :ret :i32 :args ((s :u64) (level :i32) (optname :i32) (optval :addr) (optlen :addr)) :win-ret win-int :win-args (win-socket win-int win-int win-char* win-int*))
 (defwin32-stdcall "htonl" :ordinal 8 :ret :u32 :args ((hostlong :u32)) :win-ret win-u_long :win-args (win-u_long) :forward "ws2_32.htonl")
 (defwin32-stdcall "htons" :ordinal 9 :ret :u16 :args ((hostshort :u16)) :win-ret win-u_short :win-args (win-u_short) :forward "ws2_32.htons")
 (defwin32-stdcall "inet_addr" :ordinal 10 :ret :u32 :args ((str :addr)) :win-ret win-u_long :win-args (win-char*) :forward "ws2_32.inet_addr")
@@ -31,7 +57,6 @@
 (defwin32-stdcall "select" :ordinal 18 :ret :i32 :args ((count :i32) (read-ptr :addr) (write-ptr :addr) (except-ptr :addr) (timeout :addr)) :win-ret win-int :win-args (win-int win-fd_set* win-fd_set* win-fd_set* win-struct-timeval*) :forward "ws2_32.select")
 (defwin32-stdcall "send" :ordinal 19 :ret :i32 :args ((s :u64) (buf :addr) (len :i32) (flags :i32)) :win-ret win-int :win-args (win-socket win-char* win-int win-int) :forward "ws2_32.send")
 (defwin32-stdcall "sendto" :ordinal 20 :ret :i32 :args ((s :u64) (buf :addr) (len :i32) (flags :i32) (to :addr) (tolen :i32)) :win-ret win-int :win-args (win-socket win-char* win-int win-int win-struct-sockaddr* win-int) :forward "ws2_32.sendto")
-(defwin32-stdcall "setsockopt" :ordinal 21 :ret :i32 :args ((s :u64) (level :i32) (optname :i32) (optval :addr) (optlen :i32)) :win-ret win-int :win-args (win-socket win-int win-int win-char* win-int))
 (defwin32-stdcall "shutdown" :ordinal 22 :ret :i32 :args ((s :u64) (how :i32)) :win-ret win-int :win-args (win-socket win-int) :forward "ws2_32.shutdown")
 (defwin32-stdcall "socket" :ordinal 23 :ret :u64 :args ((af :i32) (type :i32) (protocol :i32)) :win-ret win-socket :win-args (win-int win-int win-int) :forward "ws2_32.socket")
 (defwin32-stdcall "gethostbyaddr" :ordinal 51 :ret :addr :args ((addr :addr) (len :i32) (family :i32)) :win-ret win-struct-hostent* :win-args (win-char* win-int win-int) :forward "ws2_32.gethostbyaddr")

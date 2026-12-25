@@ -10,5 +10,15 @@
 
 (defwin32-dll "bcryptprimitives.dll" :path "C:\\Windows\\System32\\bcryptprimitives.dll")
 
+;;; ---- ProcessPrng (wired to advapi32.lisp adv-gen-random) ----------------------------------------
+;;; Facts from [WINESRC] dlls/bcryptprimitives/main.c and Microsoft CNG ProcessPrng documentation.
+
+(defwin32-stdcall "ProcessPrng" :ret :i32 :args ((data :addr) (size :usize)) :win-ret win-bool :win-args (win-byte* win-size_t)
+  (let ((n (wrap 32 size)))
+    (declare (type u32 n))
+    (if (and (= data 0) (> n 0))
+        0
+        (progn (adv-gen-random data n) 1))))
+
 ;;; STUBS (tools/winspec): 1. A stub says its name at its first call and returns 0.
-(defwin32-stdcall "ProcessPrng" :ret :i32 :args ((data :addr) (size :usize)) :win-ret win-bool :win-args (win-byte* win-size_t))
+

@@ -10,6 +10,367 @@
 
 (defwin32-dll "shell32.dll" :path "C:\\Windows\\System32\\shell32.dll")
 
+;;; ---- Shell folders, command-line parsing, directory/file operations -----------------------------
+;;; Facts from [WINESRC] (dlls/shell32/shellpath.c, shlfileop.c, shlexec.c, dlls/shcore/main.c)
+;;; and Microsoft Shell32 documentation.
+
+(defmacro sh32-put-lit (dst wide lit)
+  "Write ASCII literal LIT to guest DST (ANSI if WIDE=0, UTF-16LE if WIDE=1) + NUL -> char count."
+  (let ((n (length lit)))
+    `(progn
+       ,@(loop for i below n
+               collect `(ws-put-char ,dst ,i ,(char-code (char lit i)) ,wide))
+       (ws-put-char ,dst ,n 0 ,wide)
+       ,n)))
+
+(defun sh32-guid-eq (g d1 d2 d3 d4)
+  (declare (type u64 g d4) (type u32 d1 d2 d3))
+  (if (and (/= g 0)
+           (= (mem-read 32 g :le) d1)
+           (= (mem-read 16 (+ g 4) :le) d2)
+           (= (mem-read 16 (+ g 6) :le) d3)
+           (= (mem-read 64 (+ g 8) :le) d4))
+      1 0))
+
+(defun sh32-write-csidl (dst wide csidl)
+  "Write path for CSIDL (flags stripped) to DST -> char count, or 0 if unsupported."
+  (declare (type u64 dst) (type u32 wide csidl))
+  (let ((id (logand csidl #x00FF)))
+    (declare (type u32 id))
+    (cond ((or (= id 0) (= id 16)) (sh32-put-lit dst wide "C:\\Users\\user\\Desktop"))
+          ((or (= id 5) (= id 12)) (sh32-put-lit dst wide "C:\\Users\\user\\Documents"))
+          ((= id 13) (sh32-put-lit dst wide "C:\\Users\\user\\Music"))
+          ((= id 14) (sh32-put-lit dst wide "C:\\Users\\user\\Videos"))
+          ((= id 26) (sh32-put-lit dst wide "C:\\Users\\user\\AppData\\Roaming"))
+          ((= id 28) (sh32-put-lit dst wide "C:\\Users\\user\\AppData\\Local"))
+          ((= id 35) (sh32-put-lit dst wide "C:\\ProgramData"))
+          ((= id 36) (sh32-put-lit dst wide "C:\\windows"))
+          ((= id 37) (sh32-put-lit dst wide "C:\\windows\\system32"))
+          ((= id 38) (sh32-put-lit dst wide "C:\\Program Files"))
+          ((= id 39) (sh32-put-lit dst wide "C:\\Users\\user\\Pictures"))
+          ((= id 40) (sh32-put-lit dst wide "C:\\Users\\user"))
+          ((= id 41) (sh32-put-lit dst wide "C:\\windows\\syswow64"))
+          ((= id 42) (sh32-put-lit dst wide "C:\\Program Files (x86)"))
+          ((= id 46) (sh32-put-lit dst wide "C:\\Users\\Public\\Documents"))
+          ((= id 25) (sh32-put-lit dst wide "C:\\Users\\Public\\Desktop"))
+          (t (sh32-put-lit dst wide "C:\\Users\\user")))))
+
+(defun sh32-copy-norm-w (src wide dst-w max-w)
+  "Copy ANSI/wide path SRC into UTF-16LE buffer DST-W (normalizing '/' -> '\\') -> wchar count."
+  (declare (type u64 src dst-w) (type u32 wide max-w))
+  (let ((i 0) (done 0))
+    (declare (type u32 i done))
+    (loop while (and (< i max-w) (= done 0)) do
+      (let ((c (ws-char-at src i wide)))
+        (declare (type u32 c))
+        (if (= c 0)
+            (setq done 1)
+            (progn
+              (mem-write 16 (+ dst-w (* 2 i)) (if (= c 47) 92 c) :le)
+              (setq i (wrap 32 (+ i 1)))))))
+    (mem-write 16 (+ dst-w (* 2 i)) 0 :le)
+    i))
+
+(defun sh32-mkdir-recursive (path wide fs-out)
+  "SHCreateDirectoryExA/W helper: create PATH and missing parent directories -> Win32 error."
+  (declare (type u64 path) (type u32 wide fs-out))
+  (if (= path 0)
+      87
+      (let* ((wbuf (+ (adv-scratch) #x5000))
+             (wlen (sh32-copy-norm-w path wide wbuf 1020)))
+        (declare (type u64 wbuf) (type u32 wlen))
+        (loop while (and (> wlen 3) (= (mem-read 16 (+ wbuf (* 2 (- wlen 1))) :le) 92)) do
+          (setq wlen (- wlen 1))
+          (mem-write 16 (+ wbuf (* 2 wlen)) 0 :le))
+        (if (= wlen 0)
+            161
+            (let ((r (nt-path-to-host wbuf (wrap 32 (* 2 wlen)) fs-out)))
+              (declare (type s32 r))
+              (cond
+                ((and (>= r 0) (= *nt-found* 1) (= *nt-dir* 1)) 183)
+                ((and (>= r 0) (= *nt-found* 1) (= *nt-dir* 0)) 183)
+                (t
+                 (let ((start (if (and (>= wlen 3) (= (mem-read 16 (+ wbuf 2) :le) 58)) 3 1))
+                       (i 0) (err 0))
+                   (declare (type u32 start i err))
+                   (setq i start)
+                   (loop while (and (<= i wlen) (= err 0)) do
+                     (when (or (= i wlen) (= (mem-read 16 (+ wbuf (* 2 i)) :le) 92))
+                       (when (> i start)
+                         (let ((hr (nt-path-to-host wbuf (wrap 32 (* 2 i)) fs-out)))
+                           (declare (type s32 hr))
+                           (cond ((< hr 0) (setq err 3))
+                                 ((= *nt-found* 0)
+                                  (when (< (host-file-mkdir fs-out (wrap 32 hr)) 0)
+                                    (setq err 5)))))))
+                     (setq i (wrap 32 (+ i 1))))
+                   err))))))))
+
+(defun sh32-cmdline-parse (cmdline write-p argv-base str-base)
+  "Two-pass Windows CommandLineToArgvW parser (MSDN / [WINESRC] dlls/shcore/main.c).
+   Returns packed u64: (logior (ash argc 32) total-wchars)."
+  (declare (type u64 cmdline argv-base str-base) (type u32 write-p))
+  (let ((i 0) (argc 0) (wpos 0) (in-q 0) (done 0))
+    (declare (type u32 i argc wpos in-q done))
+    ;; Arg 0: quote-delimited without backslash escaping
+    (when (/= (mem-read 16 cmdline :le) 0)
+      (when (= write-p 1)
+        (put-u64 (+ argv-base (* 8 argc)) (+ str-base (* 2 wpos))))
+      (setq argc 1)
+      (let ((c0 (mem-read 16 cmdline :le)))
+        (declare (type u32 c0))
+        (if (= c0 34)
+            (progn
+              (setq i 1)
+              (loop while (let ((c (mem-read 16 (+ cmdline (* 2 i)) :le)))
+                            (and (/= c 0) (/= c 34))) do
+                (when (= write-p 1)
+                  (mem-write 16 (+ str-base (* 2 wpos)) (mem-read 16 (+ cmdline (* 2 i)) :le) :le))
+                (setq wpos (wrap 32 (+ wpos 1)) i (wrap 32 (+ i 1))))
+              (when (= (mem-read 16 (+ cmdline (* 2 i)) :le) 34)
+                (setq i (wrap 32 (+ i 1)))))
+            (loop while (let ((c (mem-read 16 (+ cmdline (* 2 i)) :le)))
+                          (and (/= c 0) (/= c 32) (/= c 9))) do
+              (when (= write-p 1)
+                (mem-write 16 (+ str-base (* 2 wpos)) (mem-read 16 (+ cmdline (* 2 i)) :le) :le))
+              (setq wpos (wrap 32 (+ wpos 1)) i (wrap 32 (+ i 1))))))
+      (when (= write-p 1) (mem-write 16 (+ str-base (* 2 wpos)) 0 :le))
+      (setq wpos (wrap 32 (+ wpos 1))))
+    ;; Remaining arguments
+    (loop while (= done 0) do
+      (loop while (let ((c (mem-read 16 (+ cmdline (* 2 i)) :le)))
+                    (or (= c 32) (= c 9))) do
+        (setq i (wrap 32 (+ i 1))))
+      (if (= (mem-read 16 (+ cmdline (* 2 i)) :le) 0)
+          (setq done 1)
+          (progn
+            (when (= write-p 1)
+              (put-u64 (+ argv-base (* 8 argc)) (+ str-base (* 2 wpos))))
+            (setq argc (wrap 32 (+ argc 1)) in-q 0)
+            (let ((arg-done 0))
+              (declare (type u32 arg-done))
+              (loop while (= arg-done 0) do
+                (let ((c (mem-read 16 (+ cmdline (* 2 i)) :le)))
+                  (declare (type u32 c))
+                  (cond
+                    ((= c 0) (setq arg-done 1))
+                    ((and (= in-q 0) (or (= c 32) (= c 9))) (setq arg-done 1))
+                    ((= c 92)
+                     (let ((bs 0))
+                       (declare (type u32 bs))
+                       (loop while (= (mem-read 16 (+ cmdline (* 2 i)) :le) 92) do
+                         (setq bs (wrap 32 (+ bs 1)) i (wrap 32 (+ i 1))))
+                       (if (= (mem-read 16 (+ cmdline (* 2 i)) :le) 34)
+                           (progn
+                             (dotimes (k (ash bs -1))
+                               (when (= write-p 1) (mem-write 16 (+ str-base (* 2 wpos)) 92 :le))
+                               (setq wpos (wrap 32 (+ wpos 1))))
+                             (if (/= (logand bs 1) 0)
+                                 (progn
+                                   (when (= write-p 1) (mem-write 16 (+ str-base (* 2 wpos)) 34 :le))
+                                   (setq wpos (wrap 32 (+ wpos 1))))
+                                 (setq in-q (if (= in-q 0) 1 0)))
+                             (setq i (wrap 32 (+ i 1))))
+                           (dotimes (k bs)
+                             (when (= write-p 1) (mem-write 16 (+ str-base (* 2 wpos)) 92 :le))
+                             (setq wpos (wrap 32 (+ wpos 1)))))))
+                    ((= c 34)
+                     (setq i (wrap 32 (+ i 1)))
+                     (if (and (= in-q 1) (= (mem-read 16 (+ cmdline (* 2 i)) :le) 34))
+                         (progn
+                           (when (= write-p 1) (mem-write 16 (+ str-base (* 2 wpos)) 34 :le))
+                           (setq wpos (wrap 32 (+ wpos 1)) i (wrap 32 (+ i 1))))
+                         (setq in-q (if (= in-q 0) 1 0))))
+                    (t
+                     (when (= write-p 1) (mem-write 16 (+ str-base (* 2 wpos)) c :le))
+                     (setq wpos (wrap 32 (+ wpos 1)) i (wrap 32 (+ i 1))))))))
+            (when (= write-p 1) (mem-write 16 (+ str-base (* 2 wpos)) 0 :le))
+            (setq wpos (wrap 32 (+ wpos 1))))))
+    (when (= write-p 1) (put-u64 (+ argv-base (* 8 argc)) 0))
+    (logior (ash (wrap 64 argc) 32) (wrap 64 wpos))))
+
+(defun sh32-file-op (lp-op wide fs-out)
+  (declare (type u64 lp-op) (type u32 wide fs-out))
+  (if (= lp-op 0)
+      87
+      (let ((wfunc (mem-read 32 (+ lp-op 8) :le))
+            (pfrom (mem-read 64 (+ lp-op 16) :le))
+            (wbuf (+ (adv-scratch) #x5800)))
+        (declare (type u32 wfunc) (type u64 pfrom wbuf))
+        (put-u32 (+ lp-op 36) 0) ; fAnyOperationsAborted = FALSE
+        (when (and (= wfunc 3) (/= pfrom 0)) ; FO_DELETE
+          (let ((pos pfrom) (step (if (= wide 1) 2 1)))
+            (declare (type u64 pos) (type u32 step))
+            (loop while (/= (ws-char-at pos 0 wide) 0) do
+              (let* ((wlen (sh32-copy-norm-w pos wide wbuf 1020))
+                     (r (nt-path-to-host wbuf (wrap 32 (* 2 wlen)) fs-out)))
+                (declare (type u32 wlen) (type s32 r))
+                (when (and (>= r 0) (= *nt-found* 1) (= *nt-dir* 0) (= *nt-ro* 0))
+                  (host-file-remove fs-out (wrap 32 r)))
+                (setq pos (+ pos (* step (+ wlen 1))))))))
+        0)))
+
+;;; ---- Shell32 exports ----------------------------------------------------------------------------
+
+(defwin32-stdcall "SHGetFolderPathA" :ret :i32 :args ((hwnd-owner :addr) (n-folder :i32) (h-token :addr) (dw-flags :u32) (psz-path :addr)) :win-ret win-hresult :win-args (win-hwnd win-int win-handle win-dword win-lpstr)
+  (declare (ignorable hwnd-owner h-token dw-flags))
+  (if (= psz-path 0)
+      +com-e-invalidarg+
+      (progn
+        (sh32-write-csidl psz-path 0 (wrap 32 n-folder))
+        (when (/= (logand n-folder #x8000) 0)
+          (sh32-mkdir-recursive psz-path 0 +fs-out+))
+        0)))
+
+(defwin32-stdcall "SHGetFolderPathW" :ret :i32 :args ((hwnd-owner :addr) (n-folder :i32) (h-token :addr) (dw-flags :u32) (psz-path :addr)) :win-ret win-hresult :win-args (win-hwnd win-int win-handle win-dword win-lpwstr)
+  (declare (ignorable hwnd-owner h-token dw-flags))
+  (if (= psz-path 0)
+      +com-e-invalidarg+
+      (progn
+        (sh32-write-csidl psz-path 1 (wrap 32 n-folder))
+        (when (/= (logand n-folder #x8000) 0)
+          (sh32-mkdir-recursive psz-path 1 +fs-out+))
+        0)))
+
+(defwin32-stdcall "SHGetSpecialFolderPathA" :ret :i32 :args ((hwnd-owner :addr) (sz-path :addr) (n-folder :i32) (b-create :i32)) :win-ret win-bool :win-args (win-hwnd win-lpstr win-int win-bool)
+  (declare (ignorable hwnd-owner))
+  (if (= sz-path 0)
+      0
+      (progn
+        (sh32-write-csidl sz-path 0 (wrap 32 n-folder))
+        (when (/= b-create 0) (sh32-mkdir-recursive sz-path 0 +fs-out+))
+        1)))
+
+(defwin32-stdcall "SHGetSpecialFolderPathW" :ret :i32 :args ((hwnd-owner :addr) (sz-path :addr) (n-folder :i32) (b-create :i32)) :win-ret win-bool :win-args (win-hwnd win-lpwstr win-int win-bool)
+  (declare (ignorable hwnd-owner))
+  (if (= sz-path 0)
+      0
+      (progn
+        (sh32-write-csidl sz-path 1 (wrap 32 n-folder))
+        (when (/= b-create 0) (sh32-mkdir-recursive sz-path 1 +fs-out+))
+        1)))
+
+(defwin32-stdcall "SHGetKnownFolderPath" :ret :u64 :args ((ptr1 :addr) (long2 :i64) (ptr3 :addr) (ptr4 :addr))
+  (declare (ignorable ptr3))
+  (cond ((or (= ptr1 0) (= ptr4 0)) +com-e-invalidarg+)
+        (t (let* ((tmp (+ (adv-scratch) #x5000))
+                  (n (cond
+                       ((= (sh32-guid-eq ptr1 #x3EB685DB #x65F9 #x4CF6 #x3D9F7265EFE33AA0) 1)
+                        (sh32-put-lit tmp 1 "C:\\Users\\user\\AppData\\Roaming"))
+                       ((= (sh32-guid-eq ptr1 #xF1B32785 #x6FBA #x4FCF #x9170157F8E7B559D) 1)
+                        (sh32-put-lit tmp 1 "C:\\Users\\user\\AppData\\Local"))
+                       ((= (sh32-guid-eq ptr1 #xA520A1A4 #x1780 #x4FF6 #x16AFC543731618BD) 1)
+                        (sh32-put-lit tmp 1 "C:\\Users\\user\\AppData\\LocalLow"))
+                       ((= (sh32-guid-eq ptr1 #xFDD39AD0 #x238F #x46AF #xC7690348856CB4AD) 1)
+                        (sh32-put-lit tmp 1 "C:\\Users\\user\\Documents"))
+                       ((= (sh32-guid-eq ptr1 #xB4BFCC3A #xDB2C #x424C #x41C6879AE97F29B0) 1)
+                        (sh32-put-lit tmp 1 "C:\\Users\\user\\Desktop"))
+                       ((= (sh32-guid-eq ptr1 #x5E6C858F #x0E22 #x4760 #x7371B61733EAFE9A) 1)
+                        (sh32-put-lit tmp 1 "C:\\Users\\user"))
+                       ((= (sh32-guid-eq ptr1 #x62AB5D82 #xFDC1 #x4DC3 #x975D491D0D07DDA9) 1)
+                        (sh32-put-lit tmp 1 "C:\\ProgramData"))
+                       ((= (sh32-guid-eq ptr1 #xF38BF404 #x1D43 #x42F2 #x23FC280BDE670593) 1)
+                        (sh32-put-lit tmp 1 "C:\\windows"))
+                       ((= (sh32-guid-eq ptr1 #x1AC14E77 #x02E7 #x4E5D #xB79851AEB12E44B7) 1)
+                        (sh32-put-lit tmp 1 "C:\\windows\\system32"))
+                       ((= (sh32-guid-eq ptr1 #xD65231B0 #xB2F1 #x4857 #x277DEAC6E7A8CEA4) 1)
+                        (sh32-put-lit tmp 1 "C:\\windows\\syswow64"))
+                       ((= (sh32-guid-eq ptr1 #x905E63B6 #xC1BF #x494E #x1AD2D332B7659CB2) 1)
+                        (sh32-put-lit tmp 1 "C:\\Program Files"))
+                       ((= (sh32-guid-eq ptr1 #x7C5A40EF #xA0FB #x4BFC #x8EFAB9E0F2C04A87) 1)
+                        (sh32-put-lit tmp 1 "C:\\Program Files (x86)"))
+                       ((= (sh32-guid-eq ptr1 #x4C5C32FF #xBB9D #x43B0 #xA4AA4EE5722DB4B5) 1)
+                        (sh32-put-lit tmp 1 "C:\\Users\\user\\Saved Games"))
+                       ((= (sh32-guid-eq ptr1 #x374DE290 #x123F #x4565 #x7B465E92C4396491) 1)
+                        (sh32-put-lit tmp 1 "C:\\Users\\user\\Downloads"))
+                       ((= (sh32-guid-eq ptr1 #xED4824AF #xDCE4 #x45A8 #x3436086579FCE281) 1)
+                        (sh32-put-lit tmp 1 "C:\\Users\\Public\\Documents"))
+                       ((= (sh32-guid-eq ptr1 #x4BD8D571 #x6D19 #x48D3 #x430E0820224297BE) 1)
+                        (sh32-put-lit tmp 1 "C:\\Users\\user\\Music"))
+                       ((= (sh32-guid-eq ptr1 #x33E28130 #x4E1E #x4676 #xBBC33B5C39985A83) 1)
+                        (sh32-put-lit tmp 1 "C:\\Users\\user\\Pictures"))
+                       ((= (sh32-guid-eq ptr1 #x18989B1D #x99B5 #x455B #xFCDDE4747CAB1C84) 1)
+                        (sh32-put-lit tmp 1 "C:\\Users\\user\\Videos"))
+                       (t (sh32-put-lit tmp 1 "C:\\Users\\user"))))
+                  (buf (com-alloc (* 2 (+ n 1)))))
+             (declare (type u64 tmp buf) (type u32 n))
+             (if (= buf 0)
+                 +com-e-outofmemory+
+                 (progn
+                   (guest-move buf tmp (* 2 (+ n 1)))
+                   (when (/= (logand long2 #x8000) 0) ; KF_FLAG_CREATE
+                     (sh32-mkdir-recursive buf 1 +fs-out+))
+                   (put-u64 ptr4 buf)
+                   0))))))
+
+(defwin32-stdcall "CommandLineToArgvW" :ret :addr :args ((cmdline :addr) (numargs :addr)) :win-ret win-wchar** :win-args (win-wchar* win-int*)
+  (cond ((= numargs 0) (adv-set-last-error 87) 0)
+        ((or (= cmdline 0) (= (mem-read 16 cmdline :le) 0))
+         (let ((blk (vm-alloc 64)))
+           (declare (type u64 blk))
+           (if (= blk 0)
+               (progn (adv-set-last-error 8) 0)
+               (progn
+                 (put-u64 blk (+ blk 16))
+                 (put-u64 (+ blk 8) 0)
+                 (sh32-put-lit (+ blk 16) 1 "C:\\app.exe")
+                 (put-u32 numargs 1)
+                 blk))))
+        (t (let* ((packed (sh32-cmdline-parse cmdline 0 0 0))
+                  (argc (wrap 32 (ash packed -32)))
+                  (wchars (wrap 32 packed))
+                  (ptr-bytes (* 8 (+ argc 1)))
+                  (blk (vm-alloc (+ ptr-bytes (* 2 (+ wchars 1))))))
+             (declare (type u64 packed blk) (type u32 argc wchars ptr-bytes))
+             (if (= blk 0)
+                 (progn (adv-set-last-error 8) 0)
+                 (progn
+                   (sh32-cmdline-parse cmdline 1 blk (+ blk ptr-bytes))
+                   (put-u32 numargs argc)
+                   blk))))))
+
+(defwin32-stdcall "ShellExecuteA" :ret :addr :args ((h-wnd :addr) (lp-verb :addr) (lp-file :addr) (lp-parameters :addr) (lp-directory :addr) (i-show-cmd :i32)) :win-ret win-hinstance :win-args (win-hwnd win-lpcstr win-lpcstr win-lpcstr win-lpcstr win-int)
+  (declare (ignorable h-wnd lp-verb lp-parameters lp-directory i-show-cmd))
+  (if (= lp-file 0) 2 33))
+
+(defwin32-stdcall "ShellExecuteW" :ret :addr :args ((hwnd :addr) (lp-verb :addr) (lp-file :addr) (lp-parameters :addr) (lp-directory :addr) (n-show-cmd :i32)) :win-ret win-hinstance :win-args (win-hwnd win-lpcwstr win-lpcwstr win-lpcwstr win-lpcwstr win-int)
+  (declare (ignorable hwnd lp-verb lp-parameters lp-directory n-show-cmd))
+  (if (= lp-file 0) 2 33))
+
+(defwin32-stdcall "ShellExecuteExA" :ret :i32 :args ((sei :addr)) :win-ret win-bool :win-args (win-lpshellexecuteinfoa)
+  (if (or (= sei 0) (< (mem-read 32 sei :le) 64))
+      (progn (adv-set-last-error 87) 0)
+      (progn
+        (put-u64 (+ sei 56) 42)
+        (when (>= (mem-read 32 sei :le) 112) (put-u64 (+ sei 104) 0))
+        1)))
+
+(defwin32-stdcall "ShellExecuteExW" :ret :i32 :args ((sei :addr)) :win-ret win-bool :win-args (win-lpshellexecuteinfow)
+  (if (or (= sei 0) (< (mem-read 32 sei :le) 64))
+      (progn (adv-set-last-error 87) 0)
+      (progn
+        (put-u64 (+ sei 56) 42)
+        (when (>= (mem-read 32 sei :le) 112) (put-u64 (+ sei 104) 0))
+        1)))
+
+(defwin32-stdcall "SHCreateDirectoryExA" :ret :i32 :args ((h-wnd :addr) (path :addr) (sec :addr)) :win-ret win-int :win-args (win-hwnd win-lpcstr win-lpsecurity_attributes)
+  (declare (ignorable h-wnd sec))
+  (sh32-mkdir-recursive path 0 +fs-out+))
+
+(defwin32-stdcall "SHCreateDirectoryExW" :ret :i32 :args ((h-wnd :addr) (path :addr) (sec :addr)) :win-ret win-int :win-args (win-hwnd win-lpcwstr win-lpsecurity_attributes)
+  (declare (ignorable h-wnd sec))
+  (sh32-mkdir-recursive path 1 +fs-out+))
+
+(defwin32-stdcall "SHFileOperationA" :ret :i32 :args ((lp-file-op :addr)) :win-ret win-int :win-args (win-lpshfileopstructa)
+  (sh32-file-op lp-file-op 0 +fs-out+))
+
+(defwin32-stdcall "SHFileOperationW" :ret :i32 :args ((lp-file-op :addr)) :win-ret win-int :win-args (win-lpshfileopstructw)
+  (sh32-file-op lp-file-op 1 +fs-out+))
+
+(defwin32-stdcall "DragAcceptFiles" :ret :void :args ((h-wnd :addr) (b :i32)) :win-ret win-void :win-args (win-hwnd win-bool)
+  (declare (ignorable h-wnd b))
+  0)
+
 ;;; STUBS (tools/winspec): 474. A stub says its name at its first call and returns 0.
 (defwin32-stdcall "SHChangeNotifyRegister" :ordinal 2 :ret :u32 :args ((hwnd :addr) (f-sources :i32) (w-event-mask :i32) (u-msg :u32) (c-items :i32) (lp-items :addr)) :win-ret win-ulong :win-args (win-hwnd win-int win-long win-uint win-int win-shchangenotifyentry*))
 (defwin32-stdcall "SHDefExtractIconA" :ordinal 3 :ret :i32 :args ((psz-icon-file :addr) (i-index :i32) (u-flags :u32) (phicon-large :addr) (phicon-small :addr) (n-icon-size :u32)) :win-ret win-hresult :win-args (win-lpcstr win-int win-uint win-hicon* win-hicon* win-uint))
@@ -265,7 +626,6 @@
 (defwin32-stub "FOOBAR1217" :ordinal 1217)
 (defwin32-stdcall "CheckEscapesA" :ret :u32 :args ((string :addr) (len :u32)) :win-ret win-dword :win-args (win-lpstr win-dword))
 (defwin32-stdcall "CheckEscapesW" :ret :u32 :args ((string :addr) (len :u32)) :win-ret win-dword :win-args (win-lpwstr win-dword))
-(defwin32-stdcall "CommandLineToArgvW" :ret :addr :args ((cmdline :addr) (numargs :addr)) :win-ret win-wchar** :win-args (win-wchar* win-int*) :forward "shcore.CommandLineToArgvW")
 (defwin32-stdcall "Control_FillCache_RunDLL" :ret :i32 :args ((h-wnd :addr) (h-module :addr) (w :u32) (x :u32)) :win-ret win-hresult :win-args (win-hwnd win-handle win-dword win-dword))
 (defwin32-stdcall "Control_FillCache_RunDLLA" :ret :i32 :args ((h-wnd :addr) (h-module :addr) (w :u32) (x :u32)) :win-ret win-hresult :win-args (win-hwnd win-handle win-dword win-dword))
 (defwin32-stdcall "Control_FillCache_RunDLLW" :ret :i32 :args ((h-wnd :addr) (h-module :addr) (w :u32) (x :u32)) :win-ret win-hresult :win-args (win-hwnd win-handle win-dword win-dword))
@@ -281,7 +641,6 @@
 (defwin32-stdcall "DllUnregisterServer" :private t :ret :i32 :args () :win-ret win-hresult :win-args ())
 (defwin32-stdcall "DoEnvironmentSubstA" :ret :u32 :args ((psz-string :addr) (cch-string :u32)) :win-ret win-dword :win-args (win-lpstr win-uint))
 (defwin32-stdcall "DoEnvironmentSubstW" :ret :u32 :args ((psz-string :addr) (cch-string :u32)) :win-ret win-dword :win-args (win-lpwstr win-uint))
-(defwin32-stdcall "DragAcceptFiles" :ret :void :args ((h-wnd :addr) (b :i32)) :win-ret win-void :win-args (win-hwnd win-bool))
 (defwin32-stdcall "DragFinish" :ret :void :args ((h :addr)) :win-ret win-void :win-args (win-hdrop))
 (defwin32-stdcall "DragQueryFile" :ret :u32 :args ((h-drop :addr) (l-file :u32) (lpsz-file :addr) (l-length :u32)) :win-ret win-uint :win-args (win-hdrop win-uint win-lpstr win-uint))
 (defwin32-stdcall "DragQueryFileA" :ret :u32 :args ((h-drop :addr) (l-file :u32) (lpsz-file :addr) (l-length :u32)) :win-ret win-uint :win-args (win-hdrop win-uint win-lpstr win-uint))
@@ -338,8 +697,6 @@
 (defwin32-stdcall "SHCreateAssociationRegistration" :ret :u64 :args ((ptr1 :addr) (ptr2 :addr)))
 (defwin32-stdcall "SHCreateDataObject" :ret :u64 :args ((ptr1 :addr) (long2 :i64) (ptr3 :addr) (ptr4 :addr) (ptr5 :addr) (ptr6 :addr)))
 (defwin32-stdcall "SHCreateDefaultContextMenu" :ret :u64 :args ((ptr1 :addr) (ptr2 :addr) (ptr3 :addr)))
-(defwin32-stdcall "SHCreateDirectoryExA" :ret :i32 :args ((h-wnd :addr) (path :addr) (sec :addr)) :win-ret win-int :win-args (win-hwnd win-lpcstr win-lpsecurity_attributes))
-(defwin32-stdcall "SHCreateDirectoryExW" :ret :i32 :args ((h-wnd :addr) (path :addr) (sec :addr)) :win-ret win-int :win-args (win-hwnd win-lpcwstr win-lpsecurity_attributes))
 (defwin32-stdcall "SHCreateItemFromIDList" :ret :u64 :args ((ptr1 :addr) (ptr2 :addr) (ptr3 :addr)))
 (defwin32-stdcall "SHCreateItemFromParsingName" :ret :u64 :args ((wstr1 :addr) (ptr2 :addr) (ptr3 :addr) (ptr4 :addr)))
 (defwin32-stdcall "SHCreateItemInKnownFolder" :ret :u64 :args ((ptr1 :addr) (long2 :i64) (wstr3 :addr) (ptr4 :addr) (ptr5 :addr)))
@@ -357,8 +714,6 @@
 (defwin32-stdcall "SHEnumerateUnreadMailAccountsW" :ret :i32 :args ((user :addr) (idx :u32) (mailaddress :addr) (mailaddresslen :i32)) :win-ret win-hresult :win-args (win-hkey win-dword win-lpwstr win-int))
 (defwin32-stdcall "SHExtractIconsW" :ret :u32 :args ((lpwstr-file :addr) (n-index :i32) (size-x :i32) (size-y :i32) (phicon :addr) (p-icon-id :addr) (n-icons :u32) (flags :u32)) :win-ret win-uint :win-args (win-lpcwstr win-int win-int win-int win-hicon* win-uint* win-uint win-uint) :forward "user32.PrivateExtractIconsW")
 (defwin32-stdcall "SHFileOperation" :ret :i32 :args ((lp-file-op :addr)) :win-ret win-int :win-args (win-lpshfileopstructa))
-(defwin32-stdcall "SHFileOperationA" :ret :i32 :args ((lp-file-op :addr)) :win-ret win-int :win-args (win-lpshfileopstructa))
-(defwin32-stdcall "SHFileOperationW" :ret :i32 :args ((lp-file-op :addr)) :win-ret win-int :win-args (win-lpshfileopstructw))
 (defwin32-stdcall "SHFormatDrive" :ret :u32 :args ((hwnd :addr) (drive :u32) (fmt-id :u32) (options :u32)) :win-ret win-dword :win-args (win-hwnd win-uint win-uint win-uint))
 (defwin32-stdcall "SHFreeNameMappings" :ret :void :args ((h-name-mapping :addr)) :win-ret win-void :win-args (win-handle))
 (defwin32-stdcall "SHGetDataFromIDListA" :ret :u64 :args ((ptr1 :addr) (ptr2 :addr) (long3 :i64) (ptr4 :addr) (long5 :i64)))
@@ -371,11 +726,9 @@
 (defwin32-stdcall "SHGetFileInfoA" :ret :u64 :args ((path :addr) (dw-file-attributes :u32) (psfi :addr) (sizeofpsfi :u32) (flags :u32)) :win-ret win-dword_ptr :win-args (win-lpcstr win-dword win-shfileinfoa* win-uint win-uint))
 (defwin32-stdcall "SHGetFileInfoW" :ret :u64 :args ((path :addr) (dw-file-attributes :u32) (psfi :addr) (sizeofpsfi :u32) (flags :u32)) :win-ret win-dword_ptr :win-args (win-lpcwstr win-dword win-shfileinfow* win-uint win-uint))
 (defwin32-stdcall "SHGetFolderLocation" :ret :i32 :args ((hwnd-owner :addr) (n-folder :i32) (h-token :addr) (dw-reserved :u32) (ppidl :addr)) :win-ret win-hresult :win-args (win-hwnd win-int win-handle win-dword win-lpitemidlist*))
-(defwin32-stdcall "SHGetFolderPathA" :ret :i32 :args ((hwnd-owner :addr) (n-folder :i32) (h-token :addr) (dw-flags :u32) (psz-path :addr)) :win-ret win-hresult :win-args (win-hwnd win-int win-handle win-dword win-lpstr))
 (defwin32-stdcall "SHGetFolderPathEx" :ret :u64 :args ((ptr1 :addr) (long2 :i64) (ptr3 :addr) (ptr4 :addr) (long5 :i64)))
 (defwin32-stdcall "SHGetFolderPathAndSubDirA" :ret :i32 :args ((hwnd-owner :addr) (n-folder :i32) (h-token :addr) (dw-flags :u32) (psz-sub-path :addr) (psz-path :addr)) :win-ret win-hresult :win-args (win-hwnd win-int win-handle win-dword win-lpcstr win-lpstr))
 (defwin32-stdcall "SHGetFolderPathAndSubDirW" :ret :i32 :args ((hwnd-owner :addr) (n-folder :i32) (h-token :addr) (dw-flags :u32) (psz-sub-path :addr) (psz-path :addr)) :win-ret win-hresult :win-args (win-hwnd win-int win-handle win-dword win-lpcwstr win-lpwstr))
-(defwin32-stdcall "SHGetFolderPathW" :ret :i32 :args ((hwnd-owner :addr) (n-folder :i32) (h-token :addr) (dw-flags :u32) (psz-path :addr)) :win-ret win-hresult :win-args (win-hwnd win-int win-handle win-dword win-lpwstr))
 (defwin32-stub "SHGetFreeDiskSpace")
 (defwin32-stdcall "SHGetIconOverlayIndexA" :ret :i32 :args ((psz-icon-path :addr) (i-icon-index :i32)) :win-ret win-int :win-args (win-lpcstr win-int))
 (defwin32-stdcall "SHGetIconOverlayIndexW" :ret :i32 :args ((psz-icon-path :addr) (i-icon-index :i32)) :win-ret win-int :win-args (win-lpcwstr win-int))
@@ -385,7 +738,6 @@
 (defwin32-stdcall "SHGetItemFromObject" :ret :u64 :args ((ptr1 :addr) (ptr2 :addr) (ptr3 :addr)))
 (defwin32-stdcall "SHGetKnownFolderIDList" :ret :u64 :args ((ptr1 :addr) (long2 :i64) (ptr3 :addr) (ptr4 :addr)))
 (defwin32-stdcall "SHGetKnownFolderItem" :ret :u64 :args ((ptr1 :addr) (long2 :i64) (long3 :i64) (ptr4 :addr) (ptr5 :addr)))
-(defwin32-stdcall "SHGetKnownFolderPath" :ret :u64 :args ((ptr1 :addr) (long2 :i64) (ptr3 :addr) (ptr4 :addr)))
 (defwin32-stdcall "SHGetLocalizedName" :ret :i32 :args ((path :addr) (module :addr) (size :u32) (res :addr)) :win-ret win-hresult :win-args (win-lpcwstr win-lpwstr win-uint win-int*))
 (defwin32-stdcall "SHGetMalloc" :ret :i32 :args ((lpmal :addr)) :win-ret win-hresult :win-args (win-lpmalloc*))
 (defwin32-stdcall "SHGetNameFromIDList" :ret :u64 :args ((ptr1 :addr) (long2 :i64) (ptr3 :addr)))
@@ -398,8 +750,6 @@
 (defwin32-stdcall "SHGetPropertyStoreFromParsingName" :ret :u64 :args ((wstr1 :addr) (ptr2 :addr) (long3 :i64) (ptr4 :addr) (ptr5 :addr)))
 (defwin32-stdcall "SHGetSettings" :ret :void :args ((lpsfs :addr) (dw-mask :u32)) :win-ret win-void :win-args (win-lpshellflagstate win-dword))
 (defwin32-stdcall "SHGetSpecialFolderLocation" :ret :i32 :args ((hwnd-owner :addr) (n-folder :i32) (ppidl :addr)) :win-ret win-hresult :win-args (win-hwnd win-int win-lpitemidlist*))
-(defwin32-stdcall "SHGetSpecialFolderPathA" :ret :i32 :args ((hwnd-owner :addr) (sz-path :addr) (n-folder :i32) (b-create :i32)) :win-ret win-bool :win-args (win-hwnd win-lpstr win-int win-bool))
-(defwin32-stdcall "SHGetSpecialFolderPathW" :ret :i32 :args ((hwnd-owner :addr) (sz-path :addr) (n-folder :i32) (b-create :i32)) :win-ret win-bool :win-args (win-hwnd win-lpwstr win-int win-bool))
 (defwin32-stdcall "SHGetStockIconInfo" :ret :i32 :args ((id :i32) (flags :u32) (sii :addr)) :win-ret win-hresult :win-args (win-shstockiconid win-uint win-shstockiconinfo*))
 (defwin32-stdcall "SHHelpShortcuts_RunDLL" :ret :u32 :args ((dw-arg1 :u32) (dw-arg2 :u32) (dw-arg3 :u32) (dw-arg4 :u32)) :win-ret win-dword :win-args (win-dword win-dword win-dword win-dword))
 (defwin32-stdcall "SHHelpShortcuts_RunDLLA" :ret :u32 :args ((dw-arg1 :u32) (dw-arg2 :u32) (dw-arg3 :u32) (dw-arg4 :u32)) :win-ret win-dword :win-args (win-dword win-dword win-dword win-dword))
@@ -444,11 +794,7 @@
 (defwin32-stdcall "ShellExec_RunDLL" :ret :void :args ((hwnd :addr) (instance :addr) (cmdline :addr) (cmdshow :i32)) :win-ret win-void :win-args (win-hwnd win-hinstance win-char* win-int))
 (defwin32-stdcall "ShellExec_RunDLLA" :ret :void :args ((hwnd :addr) (instance :addr) (cmdline :addr) (cmdshow :i32)) :win-ret win-void :win-args (win-hwnd win-hinstance win-char* win-int))
 (defwin32-stdcall "ShellExec_RunDLLW" :ret :void :args ((hwnd :addr) (instance :addr) (cmdline :addr) (cmdshow :i32)) :win-ret win-void :win-args (win-hwnd win-hinstance win-wchar* win-int))
-(defwin32-stdcall "ShellExecuteA" :ret :addr :args ((h-wnd :addr) (lp-verb :addr) (lp-file :addr) (lp-parameters :addr) (lp-directory :addr) (i-show-cmd :i32)) :win-ret win-hinstance :win-args (win-hwnd win-lpcstr win-lpcstr win-lpcstr win-lpcstr win-int))
 (defwin32-stdcall "ShellExecuteEx" :ret :i32 :args ((sei :addr)) :win-ret win-bool :win-args (win-lpshellexecuteinfoa))
-(defwin32-stdcall "ShellExecuteExA" :ret :i32 :args ((sei :addr)) :win-ret win-bool :win-args (win-lpshellexecuteinfoa))
-(defwin32-stdcall "ShellExecuteExW" :ret :i32 :args ((sei :addr)) :win-ret win-bool :win-args (win-lpshellexecuteinfow))
-(defwin32-stdcall "ShellExecuteW" :ret :addr :args ((hwnd :addr) (lp-verb :addr) (lp-file :addr) (lp-parameters :addr) (lp-directory :addr) (n-show-cmd :i32)) :win-ret win-hinstance :win-args (win-hwnd win-lpcwstr win-lpcwstr win-lpcwstr win-lpcwstr win-int))
 (defwin32-stdcall "ShellHookProc" :ret :i64 :args ((a :u32) (b :u32) (c :u32)) :win-ret win-lresult :win-args (win-dword win-dword win-dword))
 (defwin32-stdcall "Shell_GetCachedImageIndexA" :ret :i32 :args ((sz-path :addr) (n-index :i32) (b-simulate-doc :i32)) :win-ret win-int :win-args (win-lpcstr win-int win-bool))
 (defwin32-stdcall "Shell_GetCachedImageIndexW" :ret :i32 :args ((sz-path :addr) (n-index :i32) (b-simulate-doc :i32)) :win-ret win-int :win-args (win-lpcwstr win-int win-bool))

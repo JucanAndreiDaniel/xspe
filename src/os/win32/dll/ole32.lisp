@@ -10,6 +10,22 @@
 
 (defwin32-dll "ole32.dll" :path "C:\\Windows\\System32\\ole32.dll")
 
+;;; ---- OLE32 core (CoInitialize, IsEqualGUID, OleInitialize/Uninitialize; others forward to combase)
+;;; Facts from [WINESRC] dlls/ole32/ole2.c, compobj.c and Microsoft COM/OLE documentation.
+
+(defwin32-stdcall "CoInitialize" :ret :i32 :args ((lp-reserved :addr)) :win-ret win-hresult :win-args (win-lpvoid)
+  (if (/= lp-reserved 0) +com-e-invalidarg+ (com-init-ex 2))) ; COINIT_APARTMENTTHREADED
+
+(defwin32-stdcall "IsEqualGUID" :ret :u64 :args ((ptr1 :addr) (ptr2 :addr))
+  (com-guid-equal-p ptr1 ptr2))
+
+(defwin32-stdcall "OleInitialize" :ret :i32 :args ((reserved :addr)) :win-ret win-hresult :win-args (win-lpvoid)
+  (if (/= reserved 0) +com-e-invalidarg+ (com-init-ex 2)))
+
+(defwin32-stdcall "OleUninitialize" :ret :void :args () :win-ret win-void :win-args ()
+  (com-uninit)
+  0)
+
 ;;; STUBS (tools/winspec): 302. A stub says its name at its first call and returns 0.
 (defwin32-stdcall "BindMoniker" :ret :u64 :args ((ptr1 :addr) (long2 :i64) (ptr3 :addr) (ptr4 :addr)))
 (defwin32-stdcall "CLIPFORMAT_UserFree" :ret :u64 :args ((ptr1 :addr) (ptr2 :addr)) :forward "combase.CLIPFORMAT_UserFree")
@@ -63,7 +79,6 @@
 (defwin32-stdcall "CoGetTreatAsClass" :ret :u64 :args ((ptr1 :addr) (ptr2 :addr)) :forward "combase.CoGetTreatAsClass")
 (defwin32-stdcall "CoImpersonateClient" :ret :i32 :args () :win-ret win-hresult :win-args () :forward "combase.CoImpersonateClient")
 (defwin32-stdcall "CoIncrementMTAUsage" :ret :i32 :args ((cookie :addr)) :win-ret win-hresult :win-args (win-co_mta_usage_cookie*) :forward "combase.CoIncrementMTAUsage")
-(defwin32-stdcall "CoInitialize" :ret :i32 :args ((lp-reserved :addr)) :win-ret win-hresult :win-args (win-lpvoid))
 (defwin32-stdcall "CoInitializeEx" :ret :i32 :args ((reserved :addr) (model :u32)) :win-ret win-hresult :win-args (win-void* win-dword) :forward "combase.CoInitializeEx")
 (defwin32-stdcall "CoInitializeSecurity" :ret :i32 :args ((sd :addr) (c-auth-svc :i32) (as-auth-svc :addr) (reserved1 :addr) (authn-level :u32) (imp-level :u32) (reserved2 :addr) (capabilities :u32) (reserved3 :addr)) :win-ret win-hresult :win-args (win-psecurity_descriptor win-long win-sole_authentication_service* win-void* win-dword win-dword win-void* win-dword win-void*) :forward "combase.CoInitializeSecurity")
 (defwin32-stdcall "CoInitializeWOW" :ret :i32 :args ((arg1 :u32) (arg2 :u32)) :win-ret win-hresult :win-args (win-dword win-dword) :forward "combase.CoInitializeWOW")
@@ -189,7 +204,6 @@
 (defwin32-stdcall "IIDFromString" :ret :u64 :args ((wstr1 :addr) (ptr2 :addr)) :forward "combase.IIDFromString")
 (defwin32-stub "I_RemoteMain")
 (defwin32-stdcall "IsAccelerator" :ret :i32 :args ((h-accel :addr) (c-accel-entries :i32) (lp-msg :addr) (lpw-cmd :addr)) :win-ret win-bool :win-args (win-haccel win-int win-lpmsg win-word*))
-(defwin32-stdcall "IsEqualGUID" :ret :u64 :args ((ptr1 :addr) (ptr2 :addr)))
 (defwin32-stub "IsValidIid")
 (defwin32-stdcall "IsValidInterface" :ret :u64 :args ((ptr1 :addr)))
 (defwin32-stub "IsValidPtrIn")
@@ -228,7 +242,6 @@
 (defwin32-stdcall "OleGetClipboard" :ret :i32 :args ((obj :addr)) :win-ret win-hresult :win-args (win-idataobject**))
 (defwin32-stdcall "OleGetIconOfClass" :ret :u64 :args ((ptr1 :addr) (ptr2 :addr) (long3 :i64)))
 (defwin32-stdcall "OleGetIconOfFile" :ret :u64 :args ((wstr1 :addr) (long2 :i64)))
-(defwin32-stdcall "OleInitialize" :ret :i32 :args ((reserved :addr)) :win-ret win-hresult :win-args (win-lpvoid))
 (defwin32-stdcall "OleInitializeWOW" :ret :i32 :args ((x :u32) (y :u32)) :win-ret win-hresult :win-args (win-dword win-dword))
 (defwin32-stdcall "OleIsCurrentClipboard" :ret :i32 :args ((data :addr)) :win-ret win-hresult :win-args (win-idataobject*))
 (defwin32-stdcall "OleIsRunning" :ret :u64 :args ((ptr1 :addr)))
@@ -251,7 +264,6 @@
 (defwin32-stdcall "OleSetContainedObject" :ret :u64 :args ((ptr1 :addr) (long2 :i64)))
 (defwin32-stdcall "OleSetMenuDescriptor" :ret :u64 :args ((long1 :i64) (long2 :i64) (long3 :i64) (ptr4 :addr) (ptr5 :addr)))
 (defwin32-stdcall "OleTranslateAccelerator" :ret :u64 :args ((ptr1 :addr) (ptr2 :addr) (ptr3 :addr)))
-(defwin32-stdcall "OleUninitialize" :ret :void :args () :win-ret win-void :win-args ())
 (defwin32-stub "OpenOrCreateStream")
 (defwin32-stdcall "ProgIDFromCLSID" :ret :u64 :args ((ptr1 :addr) (ptr2 :addr)) :forward "combase.ProgIDFromCLSID")
 (defwin32-stdcall "PropStgNameToFmtId" :ret :u64 :args ((wstr1 :addr) (ptr2 :addr)))

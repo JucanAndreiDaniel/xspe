@@ -10,6 +10,27 @@
 
 (defwin32-dll "cfgmgr32.dll" :path "C:\\Windows\\System32\\cfgmgr32.dll")
 
+;;; ---- Configuration Manager error mapping --------------------------------------------------------
+;;; Note: CM_Get_Device_ID_List_SizeA/W, CM_Get_Device_ID_ListA/W, and CM_Locate_DevNodeA/W are
+;;; forwarded to setupapi.dll (implemented in setupapi.lisp).
+;;; Facts from [WINESRC] (dlls/cfgmgr32/main.c, include/cfgmgr32.h) and Microsoft CfgMgr32 docs.
+
+(defwin32-stdcall "CM_MapCrToWin32Err" :ret :u32 :args ((code :u32) (default-error :u32)) :win-ret win-dword :win-args (win-configret win-dword)
+  (cond ((= code 0) 0)        ; CR_SUCCESS -> ERROR_SUCCESS
+        ((= code 2) 8)        ; CR_OUT_OF_MEMORY -> ERROR_NOT_ENOUGH_MEMORY
+        ((= code 3) 87)       ; CR_INVALID_POINTER -> ERROR_INVALID_PARAMETER
+        ((= code 4) 1004)     ; CR_INVALID_FLAG -> ERROR_INVALID_FLAGS
+        ((= code 5) 2)        ; CR_INVALID_DEVNODE -> ERROR_FILE_NOT_FOUND
+        ((= code 13) 2)       ; CR_NO_SUCH_DEVNODE -> ERROR_FILE_NOT_FOUND
+        ((= code 19) 1010)    ; CR_REGISTRY_ERROR -> ERROR_BADKEY
+        ((= code 26) 122)     ; CR_BUFFER_SMALL -> ERROR_INSUFFICIENT_BUFFER
+        ((= code 31) 87)      ; CR_INVALID_DATA -> ERROR_INVALID_PARAMETER
+        ((= code 37) 259)     ; CR_NO_SUCH_VALUE -> ERROR_NO_MORE_ITEMS
+        ((= code 46) 2)       ; CR_NO_SUCH_REGISTRY_KEY -> ERROR_FILE_NOT_FOUND
+        ((= code 51) 5)       ; CR_ACCESS_DENIED -> ERROR_ACCESS_DENIED
+        ((= code 52) 50)      ; CR_CALL_NOT_IMPLEMENTED -> ERROR_NOT_SUPPORTED
+        (t (wrap 32 default-error))))
+
 ;;; STUBS (tools/winspec): 200. A stub says its name at its first call and returns 0.
 (defwin32-stdcall "CMP_WaitNoPendingInstallEvents" :ret :u32 :args ((dw-timeout :u32)) :win-ret win-dword :win-args (win-dword) :forward "setupapi.CMP_WaitNoPendingInstallEvents")
 (defwin32-stub "CM_Add_Empty_Log_Conf")
@@ -140,7 +161,6 @@
 (defwin32-stdcall "CM_Locate_DevNodeW" :ret :u32 :args ((devinst :addr) (device-id :addr) (flags :u32)) :win-ret win-configret :win-args (win-devinst* win-devinstid_w win-ulong) :forward "setupapi.CM_Locate_DevNodeW")
 (defwin32-stdcall "CM_Locate_DevNode_ExA" :ret :u32 :args ((devinst :addr) (device-id :addr) (flags :u32) (machine :addr)) :win-ret win-configret :win-args (win-devinst* win-devinstid_a win-ulong win-hmachine) :forward "setupapi.CM_Locate_DevNode_ExA")
 (defwin32-stdcall "CM_Locate_DevNode_ExW" :ret :u32 :args ((devinst :addr) (device-id :addr) (flags :u32) (machine :addr)) :win-ret win-configret :win-args (win-devinst* win-devinstid_w win-ulong win-hmachine) :forward "setupapi.CM_Locate_DevNode_ExW")
-(defwin32-stdcall "CM_MapCrToWin32Err" :ret :u32 :args ((code :u32) (default-error :u32)) :win-ret win-dword :win-args (win-configret win-dword))
 (defwin32-stub "CM_Merge_Range_List")
 (defwin32-stub "CM_Modify_Res_Des")
 (defwin32-stub "CM_Modify_Res_Des_Ex")

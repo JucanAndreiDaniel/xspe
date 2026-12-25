@@ -10,6 +10,126 @@
 
 (defwin32-dll "setupapi.dll" :path "C:\\Windows\\System32\\setupapi.dll")
 
+;;; ---- Device-information set and Configuration Manager lifecycle ---------------------------------
+;;; Facts from [WINESRC] (dlls/setupapi/devinst.c) and Microsoft SetupAPI / CfgMgr32 documentation.
+
+(defconstant +sup-max+ 64)
+(defconstant +sup-base+ #x180000)
+(defconstant +sup-invalid+ #xFFFFFFFFFFFFFFFF)
+
+(declaim (type (simple-array u8 (#.+sup-max+)) *sup-used*))
+(defparameter *sup-used* (make-array +sup-max+ :element-type 'u8 :initial-element 0))
+
+(defun sup-alloc-set ()
+  (let ((h +sup-invalid+))
+    (declare (type u64 h))
+    (dotimes (i +sup-max+)
+      (when (and (= h +sup-invalid+) (= (aref *sup-used* i) 0))
+        (setf (aref *sup-used* i) 1)
+        (setq h (+ +sup-base+ (* 4 i)))))
+    (when (= h +sup-invalid+) (adv-set-last-error 8))
+    h))
+
+(defun sup-slot (h)
+  (declare (type u64 h))
+  (if (and (>= h +sup-base+) (= (logand (- h +sup-base+) 3) 0))
+      (let ((idx (ash (- h +sup-base+) -2)))
+        (declare (type u64 idx))
+        (if (and (< idx +sup-max+) (= (aref *sup-used* idx) 1))
+            (wrap 32 idx) -1))
+      -1))
+
+;;; ---- SetupDi* exports ---------------------------------------------------------------------------
+
+(defwin32-stdcall "SetupDiGetClassDevsA" :ret :addr :args ((class :addr) (enumstr :addr) (parent :addr) (flags :u32)) :win-ret win-hdevinfo :win-args (win-guid* win-lpcstr win-hwnd win-dword)
+  (declare (ignorable class enumstr parent flags))
+  (sup-alloc-set))
+
+(defwin32-stdcall "SetupDiGetClassDevsW" :ret :addr :args ((class :addr) (enumstr :addr) (parent :addr) (flags :u32)) :win-ret win-hdevinfo :win-args (win-guid* win-lpcwstr win-hwnd win-dword)
+  (declare (ignorable class enumstr parent flags))
+  (sup-alloc-set))
+
+(defwin32-stdcall "SetupDiDestroyDeviceInfoList" :ret :i32 :args ((devinfo :addr)) :win-ret win-bool :win-args (win-hdevinfo)
+  (let ((s (sup-slot devinfo)))
+    (declare (type s32 s))
+    (if (< s 0)
+        (progn (adv-set-last-error 6) 0)
+        (progn (setf (aref *sup-used* s) 0) 1))))
+
+(defwin32-stdcall "SetupDiEnumDeviceInterfaces" :ret :i32 :args ((devinfo :addr) (device-data :addr) (class :addr) (index :u32) (iface-data :addr)) :win-ret win-bool :win-args (win-hdevinfo win-sp_devinfo_data* win-guid* win-dword win-sp_device_interface_data*)
+  (declare (ignorable device-data class index))
+  (cond ((< (sup-slot devinfo) 0) (adv-set-last-error 6) 0)
+        ((= iface-data 0) (adv-set-last-error 87) 0)
+        (t (adv-set-last-error 259) 0))) ; ERROR_NO_MORE_ITEMS
+
+(defwin32-stdcall "SetupDiEnumDeviceInfo" :ret :i32 :args ((devinfo :addr) (index :u32) (device-data :addr)) :win-ret win-bool :win-args (win-hdevinfo win-dword win-sp_devinfo_data*)
+  (declare (ignorable index))
+  (cond ((< (sup-slot devinfo) 0) (adv-set-last-error 6) 0)
+        ((= device-data 0) (adv-set-last-error 87) 0)
+        (t (adv-set-last-error 259) 0))) ; ERROR_NO_MORE_ITEMS
+
+(defwin32-stdcall "SetupDiGetDeviceInterfaceDetailA" :ret :i32 :args ((devinfo :addr) (iface-data :addr) (device-interface-detail-data :addr) (device-interface-detail-data-size :u32) (ret-size :addr) (device-data :addr)) :win-ret win-bool :win-args (win-hdevinfo win-sp_device_interface_data* win-sp_device_interface_detail_data_a* win-dword win-dword* win-sp_devinfo_data*)
+  (declare (ignorable device-interface-detail-data device-interface-detail-data-size ret-size device-data))
+  (cond ((< (sup-slot devinfo) 0) (adv-set-last-error 6) 0)
+        ((= iface-data 0) (adv-set-last-error 87) 0)
+        (t (adv-set-last-error 87) 0)))
+
+(defwin32-stdcall "SetupDiGetDeviceInterfaceDetailW" :ret :i32 :args ((devinfo :addr) (iface-data :addr) (device-interface-detail-data :addr) (device-interface-detail-data-size :u32) (ret-size :addr) (device-data :addr)) :win-ret win-bool :win-args (win-hdevinfo win-sp_device_interface_data* win-sp_device_interface_detail_data_w* win-dword win-dword* win-sp_devinfo_data*)
+  (declare (ignorable device-interface-detail-data device-interface-detail-data-size ret-size device-data))
+  (cond ((< (sup-slot devinfo) 0) (adv-set-last-error 6) 0)
+        ((= iface-data 0) (adv-set-last-error 87) 0)
+        (t (adv-set-last-error 87) 0)))
+
+(defwin32-stdcall "SetupDiGetDeviceRegistryPropertyA" :ret :i32 :args ((devinfo :addr) (device-data :addr) (property :u32) (property-reg-data-type :addr) (property-buffer :addr) (property-buffer-size :u32) (required-size :addr)) :win-ret win-bool :win-args (win-hdevinfo win-sp_devinfo_data* win-dword win-dword* win-byte* win-dword win-dword*)
+  (declare (ignorable property property-reg-data-type property-buffer property-buffer-size required-size))
+  (cond ((< (sup-slot devinfo) 0) (adv-set-last-error 6) 0)
+        ((= device-data 0) (adv-set-last-error 87) 0)
+        (t (adv-set-last-error 13) 0))) ; ERROR_INVALID_DATA
+
+(defwin32-stdcall "SetupDiGetDeviceRegistryPropertyW" :ret :i32 :args ((devinfo :addr) (device-data :addr) (property :u32) (property-reg-data-type :addr) (property-buffer :addr) (property-buffer-size :u32) (required-size :addr)) :win-ret win-bool :win-args (win-hdevinfo win-sp_devinfo_data* win-dword win-dword* win-byte* win-dword win-dword*)
+  (declare (ignorable property property-reg-data-type property-buffer property-buffer-size required-size))
+  (cond ((< (sup-slot devinfo) 0) (adv-set-last-error 6) 0)
+        ((= device-data 0) (adv-set-last-error 87) 0)
+        (t (adv-set-last-error 13) 0))) ; ERROR_INVALID_DATA
+
+;;; ---- Configuration Manager exports (also forwarded from cfgmgr32.dll) ---------------------------
+
+(defwin32-stdcall "CM_Get_Device_ID_List_SizeA" :ret :u32 :args ((len :addr) (filter :addr) (flags :u32)) :win-ret win-configret :win-args (win-ulong* win-char* win-ulong)
+  (declare (ignorable filter flags))
+  (if (= len 0) 3 (progn (put-u32 len 1) 0))) ; CR_INVALID_POINTER=3, CR_SUCCESS=0
+
+(defwin32-stdcall "CM_Get_Device_ID_List_SizeW" :ret :u32 :args ((len :addr) (filter :addr) (flags :u32)) :win-ret win-configret :win-args (win-ulong* win-wchar* win-ulong)
+  (declare (ignorable filter flags))
+  (if (= len 0) 3 (progn (put-u32 len 1) 0)))
+
+(defwin32-stdcall "CM_Get_Device_ID_ListA" :ret :u32 :args ((filter :addr) (buffer :addr) (len :u32) (flags :u32)) :win-ret win-configret :win-args (win-char* win-char* win-ulong win-ulong)
+  (declare (ignorable filter flags))
+  (cond ((= buffer 0) 3)
+        ((< len 1) 26) ; CR_BUFFER_SMALL
+        (t (mem-write 8 buffer 0)
+           (when (>= len 2) (mem-write 8 (+ buffer 1) 0))
+           0)))
+
+(defwin32-stdcall "CM_Get_Device_ID_ListW" :ret :u32 :args ((filter :addr) (buffer :addr) (len :u32) (flags :u32)) :win-ret win-configret :win-args (win-wchar* win-wchar* win-ulong win-ulong)
+  (declare (ignorable filter flags))
+  (cond ((= buffer 0) 3)
+        ((< len 1) 26)
+        (t (mem-write 16 buffer 0 :le)
+           (when (>= len 2) (mem-write 16 (+ buffer 2) 0 :le))
+           0)))
+
+(defwin32-stdcall "CM_Locate_DevNodeA" :ret :u32 :args ((devinst :addr) (device-id :addr) (flags :u32)) :win-ret win-configret :win-args (win-devinst* win-devinstid_a win-ulong)
+  (declare (ignorable flags))
+  (cond ((= devinst 0) 3)
+        ((or (= device-id 0) (= (mem-read 8 device-id) 0)) (put-u32 devinst 1) 0)
+        (t (put-u32 devinst 0) 13))) ; CR_NO_SUCH_DEVNODE
+
+(defwin32-stdcall "CM_Locate_DevNodeW" :ret :u32 :args ((devinst :addr) (device-id :addr) (flags :u32)) :win-ret win-configret :win-args (win-devinst* win-devinstid_w win-ulong)
+  (declare (ignorable flags))
+  (cond ((= devinst 0) 3)
+        ((or (= device-id 0) (= (mem-read 16 device-id :le) 0)) (put-u32 devinst 1) 0)
+        (t (put-u32 devinst 0) 13)))
+
 ;;; STUBS (tools/winspec): 617. A stub says its name at its first call and returns 0.
 (defwin32-stub "AcquireSCMLock")
 (defwin32-stub "AddMiniIconToList")
@@ -92,12 +212,8 @@
 (defwin32-stdcall "CM_Get_Device_IDW" :ret :u32 :args ((devnode :u32) (buffer :addr) (len :u32) (flags :u32)) :win-ret win-configret :win-args (win-devinst win-wchar* win-ulong win-ulong))
 (defwin32-stdcall "CM_Get_Device_ID_ExA" :ret :u32 :args ((dn-dev-inst :u32) (buffer :addr) (buffer-len :u32) (ul-flags :u32) (h-machine :addr)) :win-ret win-dword :win-args (win-devinst win-pchar win-ulong win-ulong win-hmachine))
 (defwin32-stdcall "CM_Get_Device_ID_ExW" :ret :u32 :args ((dn-dev-inst :u32) (buffer :addr) (buffer-len :u32) (ul-flags :u32) (h-machine :addr)) :win-ret win-dword :win-args (win-devinst win-pwchar win-ulong win-ulong win-hmachine))
-(defwin32-stdcall "CM_Get_Device_ID_ListA" :ret :u32 :args ((filter :addr) (buffer :addr) (len :u32) (flags :u32)) :win-ret win-configret :win-args (win-char* win-char* win-ulong win-ulong))
-(defwin32-stdcall "CM_Get_Device_ID_ListW" :ret :u32 :args ((filter :addr) (buffer :addr) (len :u32) (flags :u32)) :win-ret win-configret :win-args (win-wchar* win-wchar* win-ulong win-ulong))
 (defwin32-stdcall "CM_Get_Device_ID_List_ExA" :ret :u32 :args ((filter :addr) (buffer :addr) (len :u32) (flags :u32) (machine :addr)) :win-ret win-configret :win-args (win-char* win-char* win-ulong win-ulong win-hmachine))
 (defwin32-stdcall "CM_Get_Device_ID_List_ExW" :ret :u32 :args ((filter :addr) (buffer :addr) (len :u32) (flags :u32) (machine :addr)) :win-ret win-configret :win-args (win-wchar* win-wchar* win-ulong win-ulong win-hmachine))
-(defwin32-stdcall "CM_Get_Device_ID_List_SizeA" :ret :u32 :args ((len :addr) (filter :addr) (flags :u32)) :win-ret win-configret :win-args (win-ulong* win-char* win-ulong))
-(defwin32-stdcall "CM_Get_Device_ID_List_SizeW" :ret :u32 :args ((len :addr) (filter :addr) (flags :u32)) :win-ret win-configret :win-args (win-ulong* win-wchar* win-ulong))
 (defwin32-stdcall "CM_Get_Device_ID_List_Size_ExA" :ret :u32 :args ((len :addr) (filter :addr) (flags :u32) (machine :addr)) :win-ret win-configret :win-args (win-ulong* win-char* win-ulong win-hmachine))
 (defwin32-stdcall "CM_Get_Device_ID_List_Size_ExW" :ret :u32 :args ((len :addr) (filter :addr) (flags :u32) (machine :addr)) :win-ret win-configret :win-args (win-ulong* win-wchar* win-ulong win-hmachine))
 (defwin32-stdcall "CM_Get_Device_ID_Size" :ret :u32 :args ((len :addr) (devnode :u32) (flags :u32)) :win-ret win-configret :win-args (win-ulong* win-devinst win-ulong))
@@ -145,8 +261,6 @@
 (defwin32-stub "CM_Intersect_Range_List")
 (defwin32-stub "CM_Invert_Range_List")
 (defwin32-stub "CM_Is_Dock_Station_Present")
-(defwin32-stdcall "CM_Locate_DevNodeA" :ret :u32 :args ((devinst :addr) (device-id :addr) (flags :u32)) :win-ret win-configret :win-args (win-devinst* win-devinstid_a win-ulong))
-(defwin32-stdcall "CM_Locate_DevNodeW" :ret :u32 :args ((devinst :addr) (device-id :addr) (flags :u32)) :win-ret win-configret :win-args (win-devinst* win-devinstid_w win-ulong))
 (defwin32-stdcall "CM_Locate_DevNode_ExA" :ret :u32 :args ((devinst :addr) (device-id :addr) (flags :u32) (machine :addr)) :win-ret win-configret :win-args (win-devinst* win-devinstid_a win-ulong win-hmachine))
 (defwin32-stdcall "CM_Locate_DevNode_ExW" :ret :u32 :args ((devinst :addr) (device-id :addr) (flags :u32) (machine :addr)) :win-ret win-configret :win-args (win-devinst* win-devinstid_w win-ulong win-hmachine))
 (defwin32-stub "CM_Merge_Range_List")
@@ -328,11 +442,8 @@
 (defwin32-stdcall "SetupDiDeleteDeviceInterfaceRegKey" :ret :i32 :args ((devinfo :addr) (iface-data :addr) (reserved :u32)) :win-ret win-bool :win-args (win-hdevinfo win-sp_device_interface_data* win-dword))
 (defwin32-stub "SetupDiDeleteDeviceRegKey")
 (defwin32-stdcall "SetupDiDestroyClassImageList" :ret :i32 :args ((class-list-image-data :addr)) :win-ret win-bool :win-args (win-psp_classimagelist_data))
-(defwin32-stdcall "SetupDiDestroyDeviceInfoList" :ret :i32 :args ((devinfo :addr)) :win-ret win-bool :win-args (win-hdevinfo))
 (defwin32-stdcall "SetupDiDestroyDriverInfoList" :ret :i32 :args ((device-info-set :addr) (device-info-data :addr) (driver-type :u32)) :win-ret win-bool :win-args (win-hdevinfo win-psp_devinfo_data win-dword))
 (defwin32-stdcall "SetupDiDrawMiniIcon" :ret :i32 :args ((hdc :addr) (rc :addr) (mini-icon-index :i32) (flags :u32)) :win-ret win-int :win-args (win-hdc win-rect win-int win-dword))
-(defwin32-stdcall "SetupDiEnumDeviceInfo" :ret :i32 :args ((devinfo :addr) (index :u32) (device-data :addr)) :win-ret win-bool :win-args (win-hdevinfo win-dword win-sp_devinfo_data*))
-(defwin32-stdcall "SetupDiEnumDeviceInterfaces" :ret :i32 :args ((devinfo :addr) (device-data :addr) (class :addr) (index :u32) (iface-data :addr)) :win-ret win-bool :win-args (win-hdevinfo win-sp_devinfo_data* win-guid* win-dword win-sp_device_interface_data*))
 (defwin32-stdcall "SetupDiEnumDriverInfoA" :ret :i32 :args ((devinfo :addr) (device-data :addr) (type :u32) (index :u32) (driver-data :addr)) :win-ret win-bool :win-args (win-hdevinfo win-sp_devinfo_data* win-dword win-dword win-sp_drvinfo_data_a*))
 (defwin32-stdcall "SetupDiEnumDriverInfoW" :ret :i32 :args ((devinfo :addr) (device-data :addr) (type :u32) (index :u32) (driver-data :addr)) :win-ret win-bool :win-args (win-hdevinfo win-sp_devinfo_data* win-dword win-dword win-sp_drvinfo_data_w*))
 (defwin32-stdcall "SetupDiGetActualSectionToInstallA" :ret :i32 :args ((hinf :addr) (section :addr) (section-ext :addr) (size :u32) (needed :addr) (extptr :addr)) :win-ret win-bool :win-args (win-hinf win-char* win-char* win-dword win-dword* win-char**))
@@ -346,10 +457,8 @@
 (defwin32-stdcall "SetupDiGetClassDescriptionW" :ret :i32 :args ((class-guid :addr) (class-description :addr) (class-description-size :u32) (required-size :addr)) :win-ret win-bool :win-args (win-guid* win-pwstr win-dword win-pdword))
 (defwin32-stub "SetupDiGetClassDevPropertySheetsA")
 (defwin32-stub "SetupDiGetClassDevPropertySheetsW")
-(defwin32-stdcall "SetupDiGetClassDevsA" :ret :addr :args ((class :addr) (enumstr :addr) (parent :addr) (flags :u32)) :win-ret win-hdevinfo :win-args (win-guid* win-lpcstr win-hwnd win-dword))
 (defwin32-stdcall "SetupDiGetClassDevsExA" :ret :addr :args ((class :addr) (enumstr :addr) (parent :addr) (flags :u32) (deviceset :addr) (machine :addr) (reserved :addr)) :win-ret win-hdevinfo :win-args (win-guid* win-pcstr win-hwnd win-dword win-hdevinfo win-pcstr win-pvoid))
 (defwin32-stdcall "SetupDiGetClassDevsExW" :ret :addr :args ((class :addr) (enumstr :addr) (parent :addr) (flags :u32) (deviceset :addr) (machine :addr) (reserved :addr)) :win-ret win-hdevinfo :win-args (win-guid* win-pcwstr win-hwnd win-dword win-hdevinfo win-pcwstr win-void*))
-(defwin32-stdcall "SetupDiGetClassDevsW" :ret :addr :args ((class :addr) (enumstr :addr) (parent :addr) (flags :u32)) :win-ret win-hdevinfo :win-args (win-guid* win-lpcwstr win-hwnd win-dword))
 (defwin32-stdcall "SetupDiGetClassImageIndex" :ret :i32 :args ((class-image-list-data :addr) (class :addr) (index :addr)) :win-ret win-bool :win-args (win-psp_classimagelist_data win-guid* win-pint))
 (defwin32-stdcall "SetupDiGetClassImageList" :ret :i32 :args ((class-image-list-data :addr)) :win-ret win-bool :win-args (win-psp_classimagelist_data))
 (defwin32-stub "SetupDiGetClassImageListExA")
@@ -367,14 +476,10 @@
 (defwin32-stdcall "SetupDiGetDeviceInstanceIdA" :ret :i32 :args ((devinfo :addr) (device-data :addr) (id :addr) (size :u32) (needed :addr)) :win-ret win-bool :win-args (win-hdevinfo win-sp_devinfo_data* win-char* win-dword win-dword*))
 (defwin32-stdcall "SetupDiGetDeviceInstanceIdW" :ret :i32 :args ((devinfo :addr) (device-data :addr) (device-instance-id :addr) (device-instance-id-size :u32) (required-size :addr)) :win-ret win-bool :win-args (win-hdevinfo win-sp_devinfo_data* win-wchar* win-dword win-dword*))
 (defwin32-stub "SetupDiGetDeviceInterfaceAlias")
-(defwin32-stdcall "SetupDiGetDeviceInterfaceDetailA" :ret :i32 :args ((devinfo :addr) (iface-data :addr) (device-interface-detail-data :addr) (device-interface-detail-data-size :u32) (ret-size :addr) (device-data :addr)) :win-ret win-bool :win-args (win-hdevinfo win-sp_device_interface_data* win-sp_device_interface_detail_data_a* win-dword win-dword* win-sp_devinfo_data*))
-(defwin32-stdcall "SetupDiGetDeviceInterfaceDetailW" :ret :i32 :args ((devinfo :addr) (iface-data :addr) (device-interface-detail-data :addr) (device-interface-detail-data-size :u32) (ret-size :addr) (device-data :addr)) :win-ret win-bool :win-args (win-hdevinfo win-sp_device_interface_data* win-sp_device_interface_detail_data_w* win-dword win-dword* win-sp_devinfo_data*))
 (defwin32-stdcall "SetupDiGetDeviceInterfacePropertyKeys" :ret :i32 :args ((devinfo :addr) (iface-data :addr) (buf :addr) (buf-len :u32) (req-len :addr) (flags :u32)) :win-ret win-bool :win-args (win-hdevinfo win-sp_device_interface_data* win-devpropkey* win-dword win-dword* win-dword))
 (defwin32-stdcall "SetupDiGetDeviceInterfacePropertyW" :ret :i32 :args ((devinfo :addr) (iface-data :addr) (key :addr) (type :addr) (buf :addr) (buf-size :u32) (req-size :addr) (flags :u32)) :win-ret win-bool :win-args (win-hdevinfo win-sp_device_interface_data* win-devpropkey* win-devproptype* win-byte* win-dword win-dword* win-dword))
 (defwin32-stdcall "SetupDiGetDevicePropertyKeys" :ret :i32 :args ((devinfo :addr) (device-data :addr) (prop-keys :addr) (prop-keys-len :u32) (required-prop-keys :addr) (flags :u32)) :win-ret win-bool :win-args (win-hdevinfo win-psp_devinfo_data win-devpropkey* win-dword win-dword* win-dword))
 (defwin32-stdcall "SetupDiGetDevicePropertyW" :ret :i32 :args ((devinfo :addr) (device-data :addr) (prop-key :addr) (prop-type :addr) (prop-buff :addr) (prop-buff-size :u32) (required-size :addr) (flags :u32)) :win-ret win-bool :win-args (win-hdevinfo win-psp_devinfo_data win-devpropkey* win-devproptype* win-byte* win-dword win-dword* win-dword))
-(defwin32-stdcall "SetupDiGetDeviceRegistryPropertyA" :ret :i32 :args ((devinfo :addr) (device-data :addr) (property :u32) (property-reg-data-type :addr) (property-buffer :addr) (property-buffer-size :u32) (required-size :addr)) :win-ret win-bool :win-args (win-hdevinfo win-sp_devinfo_data* win-dword win-dword* win-byte* win-dword win-dword*))
-(defwin32-stdcall "SetupDiGetDeviceRegistryPropertyW" :ret :i32 :args ((devinfo :addr) (device-data :addr) (property :u32) (property-reg-data-type :addr) (property-buffer :addr) (property-buffer-size :u32) (required-size :addr)) :win-ret win-bool :win-args (win-hdevinfo win-sp_devinfo_data* win-dword win-dword* win-byte* win-dword win-dword*))
 (defwin32-stdcall "SetupDiGetDriverInfoDetailA" :ret :i32 :args ((devinfo :addr) (device-data :addr) (driver-data :addr) (detail-data :addr) (size :u32) (ret-size :addr)) :win-ret win-bool :win-args (win-hdevinfo win-sp_devinfo_data* win-sp_drvinfo_data_a* win-sp_drvinfo_detail_data_a* win-dword win-dword*))
 (defwin32-stdcall "SetupDiGetDriverInfoDetailW" :ret :i32 :args ((devinfo :addr) (device-data :addr) (driver-data :addr) (detail-data :addr) (size :u32) (ret-size :addr)) :win-ret win-bool :win-args (win-hdevinfo win-sp_devinfo_data* win-sp_drvinfo_data_w* win-sp_drvinfo_detail_data_w* win-dword win-dword*))
 (defwin32-stub "SetupDiGetDriverInstallParamsA")
