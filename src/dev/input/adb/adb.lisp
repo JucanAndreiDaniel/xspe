@@ -66,7 +66,7 @@
 
 (declaim (type (simple-array u8 (256)) *adb-hid-map*))
 (defparameter *adb-hid-map*
-  (make-array 256 :element-type 'u8 :initial-contents #.(adb-hid-table)))
+  (make-array 256 :element-type 'u8 :initial-contents '#.(adb-hid-table)))
 
 (defstruct (adb (:include dev))
   ;; MMIO host controller registers

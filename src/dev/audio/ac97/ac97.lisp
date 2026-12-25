@@ -48,7 +48,7 @@
 
 (declaim (type (simple-array u16 (64)) *ac97-atten-q15*))
 (defparameter *ac97-atten-q15*
-  (make-array 64 :element-type 'u16 :initial-contents #.(ac97-vol-q15-table)))
+  (make-array 64 :element-type 'u16 :initial-contents '#.(ac97-vol-q15-table)))
 
 (defstruct (ac97 (:include dev))
   ;; NAM 16-bit mixer registers (64 words = 128 bytes, 00h..7Eh)
