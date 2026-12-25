@@ -85,6 +85,12 @@ enumbool: status 0
 0
 55
 flt: status 0
+manyargs: status 0
+506
+1285
+286
+15
+150
 undef: xcc 1
 undef.cpp:3:21: not lowered: a function that this file does not define
 

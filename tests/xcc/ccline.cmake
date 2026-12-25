@@ -141,16 +141,21 @@ if(NOT rc EQUAL 0 OR e OR NOT h MATCHES "^#pragma xcc object 1 x86_64-(sysv|win6
     string(APPEND bad "-g gave ${rc}, the head '${h}':\n${e}\n")
 endif()
 # -include: the file read first, after -D, as #include "FILE" (and in -MD's list); -isystem: a directory of
-# headers after -I's; -x c++: refused by name
+# headers after -I's; -x c++: compiles as C++; an unknown -x language: refused by name
 execute_process(COMMAND ${XCC} -DCCPRE=11 -include ${t}/inc/ccpre.h -isystem ${t}/inc -E ${t}/ccline.c -MD
     -MF ${OUT}/pre.d OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
 file(READ ${OUT}/pre.d d)
 if(NOT rc EQUAL 0 OR NOT o MATCHES "ccline_a = 11 ;" OR NOT o MATCHES "ccline_b = 7 ;" OR NOT d MATCHES "inc/ccpre.h")
     string(APPEND bad "-include and -isystem gave ${rc}:\n${o}${e}\n${d}\n")
 endif()
-execute_process(COMMAND ${XCC} -x c++ -c ${t}/ccline.c -o ${OUT}/no.o ERROR_VARIABLE e RESULT_VARIABLE rc)
-if(rc EQUAL 0 OR NOT e MATCHES "^xcc: -x c\\+\\+ is not taken: a language by name")
+file(WRITE ${OUT}/ccline_cxx.c "namespace ns { long v = __cplusplus; }\n")
+execute_process(COMMAND ${XCC} -x c++ -c ${OUT}/ccline_cxx.c -o ${OUT}/cxx.o ERROR_VARIABLE e RESULT_VARIABLE rc)
+if(NOT rc EQUAL 0)
     string(APPEND bad "-x c++ gave ${rc}:\n${e}\n")
+endif()
+execute_process(COMMAND ${XCC} -x fortran -c ${t}/ccline.c -o ${OUT}/no.o ERROR_VARIABLE e RESULT_VARIABLE rc)
+if(rc EQUAL 0 OR NOT e MATCHES "^xcc: -x fortran is not taken: xcc compiles C and C\\+\\+")
+    string(APPEND bad "-x fortran gave ${rc}:\n${e}\n")
 endif()
 
 # ARGS|WORDS: refused, by a message with WORDS
