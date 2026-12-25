@@ -26,8 +26,8 @@ endblock()
 set(os_dos_out ${CMAKE_CURRENT_BINARY_DIR}/os_dos)
 file(MAKE_DIRECTORY ${os_dos_out})
 list(JOIN os_dos_gen "|" os_dos_gen)
-add_test(NAME os_dos_inc COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${os_dos_gen}"
-    -DOUT=${os_dos_out}/dosfn.inc -P ${PROJECT_SOURCE_DIR}/tools/isagen/buildgen.cmake)
+add_test(NAME os_dos_inc COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DRUN_CACHE=OFF
+    "-DINPUT=${os_dos_gen}" -DOUT=${os_dos_out}/dosfn.inc -P ${PROJECT_SOURCE_DIR}/tools/isagen/buildgen.cmake)
 set_tests_properties(os_dos_inc PROPERTIES FIXTURES_SETUP os_dos_inc)
 add_test(NAME os_dos_prog COMMAND ${CMAKE_COMMAND} -DCC=${XSPE_DOS_CLANG} -DLLD=${XSPE_DOS_LLD} -DINC=${os_dos_out}
     -DSRC=${CMAKE_CURRENT_LIST_DIR} -DOUT=${os_dos_out}/progs.lisp -P ${CMAKE_CURRENT_LIST_DIR}/asm.cmake)
