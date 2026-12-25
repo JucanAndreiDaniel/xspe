@@ -2,7 +2,8 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (defpackage :sys.cy180.main
-  (:use :cl :core :lib :isa.cy180 :sys.cy180 :run))
+  (:use :cl :core :lib :isa.cy180 :sys.cy180 :run)
+  (:shadowing-import-from :sys.cy180 #:cy180-step-sys #:cy180-run-sys))
 
 (in-package :sys.cy180.main)
 

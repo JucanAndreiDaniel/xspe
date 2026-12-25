@@ -3,6 +3,7 @@
 
 (defpackage :sys.cy180
   (:use :cl :core :lib :isa.cy180)
+  (:shadow #:cy180-step-sys #:cy180-run-sys)
   (:export
    ;; Constants
    #:+ram-bytes+ #:+page-size+ #:+max-segs+ #:+io-seg+
