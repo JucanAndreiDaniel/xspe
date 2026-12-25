@@ -305,6 +305,8 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     xcc_program(aotecap aotecap.c)
     # 3-way compare fold (opt.lisp) and specialised clone function symbols (optinl.lisp, lstmt.lisp)
     xcc_program(cmp3way cmp3way.c)
+    # SIB constant-store fusion for window st{8,16,32,64}-kv (tools/cbcaot/fpreg.lisp, #3063)
+    xcc_program(sibkv sibkv.c)
     # calls lowered in place (lower.c, "inlining"), each answer a call's; the listing without the call
     xcc_program(inline inline.c)
     add_test(NAME xcc_inline_listing
@@ -620,6 +622,10 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                 COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot> ${cc_regs_extra}
                     -DLIBC=${PROJECT_SOURCE_DIR}/tools/xcc/libc -DDRIVER=${cc_t}/driver.c -DSRC=${cc_t}/aotecap.c
                     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_aotecap_regs -P ${cc_t}/aotecap.cmake)
+            add_test(NAME xcc_sibkv_regs
+                COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot> ${cc_regs_extra}
+                    -DLIBC=${PROJECT_SOURCE_DIR}/tools/xcc/libc -DDRIVER=${cc_t}/driver.c -DSRC=${cc_t}/sibkv.c
+                    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_sibkv_regs -P ${cc_t}/sibkv.cmake)
         endif()
         add_test(NAME xcc_opt
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCC=${CMAKE_C_COMPILER}

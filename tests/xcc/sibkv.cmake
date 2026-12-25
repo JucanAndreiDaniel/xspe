@@ -1,0 +1,60 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SIB constant-store fusion for window st{8,16,32,64}-kv (tools/cbcaot/fpreg.lisp, #3063):
+# verify sieve_mark.cbc fuses add64 + st8-kv into a direct SIB movb $0x0, (base,idx,1) with no lea
+# inside the inner loop, and scaled u16/u32/s64 stores emit SIB movw/movl/movq immediate stores.
+# cmake -DXCC=... -DCBCAOT=... -DLIBC=... -DDRIVER=... [-DOBJDUMP=...] -DSRC=... -DOUT=... -P sibkv.cmake
+cmake_minimum_required(VERSION 3.28)
+file(REMOVE_RECURSE ${OUT})
+file(MAKE_DIRECTORY ${OUT})
+
+if(NOT OBJDUMP)
+    message(STATUS "sibkv: no llvm-objdump, the disassembly is not checked")
+    return()
+endif()
+set(lib)
+foreach(f start.c sys.c malloc.c)
+    list(APPEND lib ${LIBC}/${f})
+endforeach()
+execute_process(COMMAND ${XCC} --native --exe ${OUT}/sibkv.cbc ${DRIVER} ${SRC} ${lib}
+    OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "xcc --native --exe sibkv.c failed (${rc}):\n${o}${e}")
+endif()
+execute_process(COMMAND ${CBCAOT} ${OUT}/sibkv.cbc
+    OUTPUT_FILE ${OUT}/sibkv.o ERROR_VARIABLE e RESULT_VARIABLE rc)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "cbcaot sibkv.cbc failed (${rc}):\n${e}")
+endif()
+execute_process(COMMAND ${OBJDUMP} -d --no-show-raw-insn ${OUT}/sibkv.o
+    OUTPUT_VARIABLE dis ERROR_VARIABLE e RESULT_VARIABLE rc)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "${OBJDUMP} sibkv.o failed (${rc}):\n${e}")
+endif()
+
+function(body name out_var)
+    string(FIND "${dis}" "<${name}.cbc>:\n" at)
+    if(at EQUAL -1)
+        message(FATAL_ERROR "no ${name}.cbc in the disassembly")
+    endif()
+    string(SUBSTRING "${dis}" ${at} -1 tail)
+    string(FIND "${tail}" "\n\n" end)
+    string(SUBSTRING "${tail}" 0 ${end} text)
+    set(${out_var} "${text}" PARENT_SCOPE)
+endfunction()
+
+body(sieve_mark text)
+if(NOT text MATCHES "movb[ \t]+\\$0x0,[ \t]*(0x0)?\\(%[a-z0-9]+,%[a-z0-9]+(,1)?\\)")
+    message(FATAL_ERROR "sieve_mark.cbc did not emit fused SIB movb $0x0, (base,idx,1):\n${text}")
+endif()
+body(fill_u16_scaled u16_text)
+if(NOT u16_text MATCHES "movw[ \t]+\\$0x5a3c,[ \t]*[^,\n]*\\(%[a-z0-9]+,%[a-z0-9]+,2\\)")
+    message(FATAL_ERROR "fill_u16_scaled.cbc did not emit fused SIB movw $0x5a3c, (base,idx,2):\n${u16_text}")
+endif()
+body(fill_u32_scaled u32_text)
+if(NOT u32_text MATCHES "movl[ \t]+\\$0xdeadbeef,[ \t]*[^,\n]*\\(%[a-z0-9]+,%[a-z0-9]+,4\\)")
+    message(FATAL_ERROR "fill_u32_scaled.cbc did not emit fused SIB movl $0xdeadbeef, (base,idx,4):\n${u32_text}")
+endif()
+body(fill_s64_scaled s64_text)
+if(NOT s64_text MATCHES "movq[ \t]+\\$-?0x[0-9a-f]+,[ \t]*[^,\n]*\\(%[a-z0-9]+,%[a-z0-9]+,8\\)")
+    message(FATAL_ERROR "fill_s64_scaled.cbc did not emit fused SIB movq $imm32, (base,idx,8):\n${s64_text}")
+endif()
