@@ -1,7 +1,6 @@
 ;;;; cellplan.lisp - declarative Cell Broadband Engine (PPU + 6x SPU + RSX) multi-domain DAG planner,
 ;;;; real ISA lowerer, and zero-allocation C99-lowerable runtime dispatcher.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (docs/plan.md, "Presenters"): the SPU local store's tiler. Wanted: src/core/passplan.lisp, by DEFCOST.
 ;;;;
 ;;;; Bridges core's generalised heterogeneous DAG solver (src/core/passplan.lisp) with xspe's three
 ;;;; bidirectional Cell ISAs (src/isa/ppc, src/isa/spu, src/isa/rsx) and their declarative cost models
@@ -56,13 +55,6 @@
 
 ;;; ---- compile-time hardware & passplan index constants (zero runtime overhead in C99) ----------
 
-(defmacro cell-spu-prop (key)
-  (let* ((m (find-cost-model 'cell-spu))
-         (v (getf (costm-props m) key)))
-    (unless (integerp v)
-      (error "cell-spu-prop: expected integer property ~S in CELL-SPU, got ~S" key v))
-    v))
-
 (defconstant +cell-dom-ppu+   (passplan-domain-index :cell :ppu))
 (defconstant +cell-dom-spu+   (passplan-domain-index :cell :spu))
 (defconstant +cell-dom-rsx+   (passplan-domain-index :cell :rsx))
@@ -79,37 +71,15 @@
 (defconstant +cell-op-fill+     (passplan-op-code :cell :fill))
 (defconstant +cell-op-flip+     (passplan-op-code :cell :flip))
 
-(defconstant +cell-spu-ls-bytes+        (cell-spu-prop :local-store-bytes))
-(defconstant +cell-spu-usable-ls-bytes+ (- (cell-spu-prop :local-store-bytes)
-                                           (cell-spu-prop :default-code-bytes)))
-(defconstant +cell-mfc-max-dma-bytes+   (cell-spu-prop :mfc-max-dma-bytes))
-(defconstant +cell-spu-cores+           (cell-spu-prop :cores))
+(defconstant +cell-spu-ls-bytes+        (passplan-domain-prop :cell :spu :local-capacity))
+(defconstant +cell-spu-usable-ls-bytes+ (passplan-domain-prop :cell :spu :usable-capacity))
+(defconstant +cell-mfc-max-dma-bytes+   (passplan-domain-prop :cell :spu :dma-chunk-bytes))
+(defconstant +cell-spu-cores+           (passplan-domain-prop :cell :spu :cores))
 
 ;;; ---- Data-Oriented static-subset C99-lowerable runtime Cell dispatcher ------------------------
 
 (define-passplan-rt-table cell-init-rt-table :cell)
-
-(defun cell-rt-mfc-chunks (bytes)
-  "Number of <= 16 KiB MFC DMA transfers required to move BYTES (zero allocation, C99-lowerable)."
-  (declare (type u64 bytes))
-  (if (= bytes 0)
-      0
-      (let ((c (floor (+ bytes (- +cell-mfc-max-dma-bytes+ 1)) +cell-mfc-max-dma-bytes+)))
-        (declare (type u64 c))
-        (logand c #xFFFFFFFF))))
-
-(defun cell-rt-tile-count (bytes double-buffer-p)
-  "Number of Local Store-resident tiles required for streaming BYTES on one SPU (1 when it fits in
-   usable 256 KiB Local Store, else ceiling(bytes / tile-cap) with double-buffering halved)."
-  (declare (type u64 bytes) (type u32 double-buffer-p))
-  (if (<= bytes +cell-spu-usable-ls-bytes+)
-      1
-      (let* ((cap (if (/= double-buffer-p 0)
-                      (ash +cell-spu-usable-ls-bytes+ -1)
-                      +cell-spu-usable-ls-bytes+))
-             (tcnt (floor (+ bytes (- cap 1)) cap)))
-        (declare (type u64 cap tcnt))
-        (if (< tcnt 2) 2 (logand tcnt #xFFFFFFFF)))))
+(define-passplan-rt-tiler cell-rt-tile-count cell-rt-mfc-chunks :cell :spu)
 
 (defun cell-rt-pick-domain (tbl op-kind items bytes src-mem dst-mem)
   "Zero-allocation O(ndomains) runtime Cell placement query over baked :cell PP-RT-TABLE."
@@ -198,75 +168,54 @@
                        :domain-hint (cop-domain-hint spec) :label (cop-label spec))))))
 
   (defun cell-tile-specs (specs &key (spu-count +cell-spu-cores+) (double-buffer-p t) (max-tile-bytes nil))
-    "Declaratively split tileable :dispatch CELL-OP specs exceeding SPU usable Local Store capacity
-     (queried from CELL-SPU, never hardcoded) into LS-resident, 16-byte-aligned tiles across up to
-     SPU-COUNT SPEs. Preserves exact byte-range resource metadata so PASSPLAN-DAG proves tiles disjoint."
-    (let* ((m (find-cost-model 'cell-spu))
-           (props (costm-props m))
-           (usable-ls (spu-usable-ls-bytes :model m))
-           (mfc-chunk (getf props :mfc-max-dma-bytes))
-           (raw-cap (if double-buffer-p (floor usable-ls 2) usable-ls))
-           ;; Round tile cap down to a multiple of the 16 KiB MFC DMA chunk size
-           (default-cap (max mfc-chunk (* mfc-chunk (floor raw-cap mfc-chunk))))
-           (tile-cap (if max-tile-bytes (min max-tile-bytes default-cap) default-cap))
-           (nspus (max 1 (min (getf props :cores) spu-count)))
-           (next-id (+ 1 (reduce #'max specs :key #'cop-id :initial-value 0)))
-           (out nil))
+    "Split tileable :dispatch CELL-OP specs exceeding :cell/:spu scratchpad capacity via
+     CORE:PASSPLAN-TILE-PARTITION, preserving exact byte-range resource metadata so PASSPLAN-DAG
+     proves tiles disjoint."
+    (let ((next-id (+ 1 (reduce #'max specs :key #'cop-id :initial-value 0)))
+          (out nil))
       (dolist (sp specs (nreverse out))
-        (let ((b (cop-bytes sp)))
-          (if (and (cop-tileable-p sp)
-                   (eq (cop-kind sp) :dispatch)
-                   (integerp (cop-items sp))
-                   (> b tile-cap))
-              ;; Split into per-SPU LS-resident streaming tiles (or bounded slice count for DAG clarity)
-              (let* ((ntiles (ceiling b tile-cap))
-                     ;; Group tiles across nspus parallel SPU workers: each worker streams its share in LS-sized chunks
-                     (workers (min nspus ntiles))
-                     (bytes-per-worker (* 16 (ceiling (ceiling b workers) 16)))
-                     (offset 0))
-                (dotimes (w workers)
-                  (let* ((rem (- b offset))
-                         (wb (if (= w (- workers 1)) rem (min rem bytes-per-worker)))
-                         (w-tiles (max 1 (ceiling wb tile-cap)))
-                         ;; Each op's resident LS footprint is one tile (<= tile-cap <= 256 KiB),
-                         ;; while :params records :stream-total-bytes and :stream-tiles for double-buffered codegen!
-                         (res-tile-b (min wb tile-cap))
-                         (w-items (ceiling (* (cop-items sp) wb) (max 1 b)))
-                         (r-res (mapcar (lambda (r)
-                                          (let ((rid (if (consp r) (car r) r)))
-                                            (list rid :offset offset :size wb)))
-                                        (cop-read-res sp)))
-                         (w-res (mapcar (lambda (r)
-                                          (let ((rid (if (consp r) (car r) r)))
-                                            (list rid :offset offset :size wb)))
-                                        (cop-write-res sp))))
-                    (when (> wb 0)
-                      (push (make-cell-op
-                             :id next-id
-                             :kind (cop-kind sp)
-                             :kernel (cop-kernel sp)
-                             :items w-items
-                             :bytes res-tile-b
-                             :src-ea (+ (cop-src-ea sp) offset)
-                             :dst-ea (+ (cop-dst-ea sp) offset)
-                             :aux-ea (cop-aux-ea sp)
-                             :src-space (cop-src-space sp)
-                             :dst-space (cop-dst-space sp)
-                             :read-res r-res
-                             :write-res w-res
-                             :full-overwrite (cop-full-overwrite sp)
-                             :tileable-p nil
-                             :domain-hint (cop-domain-hint sp)
-                             :params (append (list :spu-slot w
-                                                   :stream-total-bytes wb
-                                                   :stream-tile-bytes res-tile-b
-                                                   :stream-tiles w-tiles
-                                                   :double-buffer-p double-buffer-p)
-                                             (cop-params sp))
-                             :label (intern (format nil "~A-SPU~D" (or (cop-label sp) 'TILE) w) :keyword))
-                            out)
-                      (incf next-id)
-                      (incf offset wb)))))
+        (let ((parts (and (cop-tileable-p sp)
+                          (eq (cop-kind sp) :dispatch)
+                          (integerp (cop-items sp))
+                          (passplan-tile-partition :cell :spu (cop-bytes sp) (cop-items sp)
+                                                   :workers spu-count
+                                                   :double-buffer-p double-buffer-p
+                                                   :max-tile-bytes max-tile-bytes))))
+          (if parts
+              (dolist (pt parts)
+                (let* ((w (getf pt :slot))
+                       (offset (getf pt :offset))
+                       (wb (getf pt :bytes))
+                       (res-tile-b (getf pt :tile-bytes))
+                       (r-res (mapcar (lambda (r) (list (if (consp r) (car r) r) :offset offset :size wb))
+                                      (cop-read-res sp)))
+                       (w-res (mapcar (lambda (r) (list (if (consp r) (car r) r) :offset offset :size wb))
+                                      (cop-write-res sp))))
+                  (push (make-cell-op
+                         :id next-id
+                         :kind (cop-kind sp)
+                         :kernel (cop-kernel sp)
+                         :items (getf pt :items)
+                         :bytes res-tile-b
+                         :src-ea (+ (cop-src-ea sp) offset)
+                         :dst-ea (+ (cop-dst-ea sp) offset)
+                         :aux-ea (cop-aux-ea sp)
+                         :src-space (cop-src-space sp)
+                         :dst-space (cop-dst-space sp)
+                         :read-res r-res
+                         :write-res w-res
+                         :full-overwrite (cop-full-overwrite sp)
+                         :tileable-p nil
+                         :domain-hint (cop-domain-hint sp)
+                         :params (append (list :spu-slot w
+                                               :stream-total-bytes wb
+                                               :stream-tile-bytes res-tile-b
+                                               :stream-tiles (getf pt :tiles)
+                                               :double-buffer-p (getf pt :double-buffer-p))
+                                         (cop-params sp))
+                         :label (intern (format nil "~A-SPU~D" (or (cop-label sp) 'TILE) w) :keyword))
+                        out)
+                  (incf next-id)))
               (push sp out))))))
 
   (defun cell-plan-dag (specs &key (mode :static) (tile-for-ls nil) (spu-count +cell-spu-cores+)

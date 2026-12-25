@@ -697,6 +697,10 @@
            (spu-launch (or (getf sp :dispatch-overhead-ns) 1570))
            (rsx-launch (getf rp :fifo-submit-ns))
            (spu-ls-cap (or (getf sp :local-store-bytes) 262144))
+           (spu-code-bytes (or (getf sp :default-code-bytes) 32768))
+           (spu-usable-ls (max 1 (- spu-ls-cap spu-code-bytes)))
+           (spu-dma-chunk (or (getf sp :mfc-max-dma-bytes) 16384))
+           (spu-cores (or (getf sp :cores) 6))
            (rsx-vram-cap (getf rp :gddr3-bytes))
            (mfc-setup (or (getf sp :mfc-setup-ns) 75))
            (mfc-wait (or (getf sp :mfc-tag-wait-ns) 70))
@@ -737,6 +741,10 @@
                       :ops '(:dispatch :copy :fill)
                       :memory :ls
                       :local-capacity spu-ls-cap
+                      :usable-capacity spu-usable-ls
+                      :dma-chunk-bytes spu-dma-chunk
+                      :cores spu-cores
+                      :tile-align 16
                       :pass-capable nil
                       :launch-cost spu-launch
                       :base-cost 4

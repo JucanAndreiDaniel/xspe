@@ -429,9 +429,13 @@
     #:pe-from #:pe-to #:pe-kind #:pe-res #:pe-prod-domain #:pe-cons-domain
     #:gfx->pass-op #:gfx-state->pass-op
     #:passplan-dag #:passplan-barrier-cover #:passplan-transfer-cost #:passplan-place-dag
+    #:passplan-engine-capacity #:passplan-engine-usable-capacity #:passplan-engine-dma-chunk-bytes
+    #:passplan-engine-cores #:passplan-engine-tile-align
+    #:passplan-tile-cap #:passplan-tile-partition #:passplan-tile-ops
     #:passplan-solve #:passplan-verify #:passplan-report
     #:passplan-fold-clear-p #:passplan-defer-clear-p #:passplan-disjoint-tiles-parallel-p #:passplan-barrier-bits
-    #:passplan-domain-index #:passplan-mem-index #:passplan-op-code #:define-passplan-rt-table
+    #:passplan-domain-index #:passplan-mem-index #:passplan-op-code #:passplan-domain-prop
+    #:define-passplan-rt-table #:define-passplan-rt-tiler
     ;; static-subset Data-Oriented runtime heterogeneous DAG evaluator (lowerable to C99 by ctil)
     #:+pp-rt-max-domains+ #:+pp-rt-max-mems+ #:+pp-rt-max-op-kinds+ #:+pp-rt-max-ops+ #:+pp-rt-max-edges+
     #:+pp-op-draw+ #:+pp-op-draw-indirect+ #:+pp-op-clear+ #:+pp-op-clear-masked+
@@ -439,8 +443,11 @@
     #:+pp-op-resolve+ #:+pp-op-write-back+ #:+pp-op-flip+
     #:+pp-op-shade-vp+ #:+pp-op-shade-fp+ #:+pp-flag-fused-launch+
     #:pp-rt-table #:make-pp-rt-table #:pprt-ndomains #:pprt-nmems #:pprt-dom-avail
-    #:pprt-dom-mem #:pprt-dom-cap #:pprt-dom-min-bytes #:pprt-dom-op-mask #:pprt-dom-launch #:pprt-dom-per-item
+    #:pprt-dom-mem #:pprt-dom-cap #:pprt-dom-usable-cap #:pprt-dom-dma-chunk #:pprt-dom-cores
+    #:pprt-dom-min-bytes #:pprt-dom-op-mask #:pprt-dom-launch #:pprt-dom-per-item
     #:pprt-xfer-launch #:pprt-xfer-per-kib #:pprt-xfer-bmask #:pprt-dom-item-lat
+    #:pp-rt-set-domain-tiling #:pp-rt-chunk-count #:pp-rt-scratch-tiles
+    #:pp-rt-dma-chunks #:pp-rt-tile-count #:pp-rt-worker-count
     #:+pp-rt-max-segs+ #:pp-rt-env #:make-pp-rt-env #:ppe-nseg #:ppe-from #:ppe-dom
     #:pp-rt-sat-add #:pp-rt-sat-mul #:pp-rt-exec-cost #:pp-rt-xfer-item-cost #:pp-rt-items-legal-p
     #:pp-rt-items-cost #:pp-rt-pick-items #:pp-rt-envelope #:pp-rt-least-cost #:pp-rt-items-within

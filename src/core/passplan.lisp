@@ -136,8 +136,12 @@
                        host ename peer)))
             (let* ((mem (or (getf ep :memory) (passplan-default-engine-mem arch ename)))
                    (cap (getf ep :local-capacity))
+                   (usable-cap (if (member :usable-capacity ep) (getf ep :usable-capacity) cap))
+                   (dma-chunk (or (getf ep :dma-chunk-bytes) 0))
+                   (cores (or (getf ep :cores) 1))
                    (minb (or (getf ep :min-bytes) 0))
                    (align (or (getf ep :align-bytes) 0))
+                   (tile-align (or (getf ep :tile-align) (if (> align 0) align 16)))
                    (avail (if (member :available ep) (getf ep :available) t))
                    (launch (or (getf ep :launch-cost) 0))
                    (per-item (or (getf ep :per-item-cost) 0))
@@ -151,6 +155,18 @@
               (unless (or (null cap) (and (integerp cap) (> cap 0)))
                 (error "define-pass-host ~S: engine ~S :local-capacity must be nil or positive integer, got ~S"
                        host ename cap))
+              (unless (or (null usable-cap) (and (integerp usable-cap) (> usable-cap 0)))
+                (error "define-pass-host ~S: engine ~S :usable-capacity must be nil or positive integer, got ~S"
+                       host ename usable-cap))
+              (unless (and (integerp dma-chunk) (>= dma-chunk 0))
+                (error "define-pass-host ~S: engine ~S :dma-chunk-bytes must be non-negative integer, got ~S"
+                       host ename dma-chunk))
+              (unless (and (integerp cores) (> cores 0))
+                (error "define-pass-host ~S: engine ~S :cores must be positive integer, got ~S"
+                       host ename cores))
+              (unless (and (integerp tile-align) (> tile-align 0))
+                (error "define-pass-host ~S: engine ~S :tile-align must be positive integer, got ~S"
+                       host ename tile-align))
               (unless (and (integerp minb) (>= minb 0))
                 (error "define-pass-host ~S: engine ~S :min-bytes must be non-negative integer, got ~S"
                        host ename minb))
@@ -169,6 +185,10 @@
               (unless (member mem mem-list) (push mem mem-list))
               (push (cons ename (list* :memory mem
                                        :local-capacity cap
+                                       :usable-capacity usable-cap
+                                       :dma-chunk-bytes dma-chunk
+                                       :cores cores
+                                       :tile-align tile-align
                                        :min-bytes minb
                                        :align-bytes align
                                        :available avail
@@ -739,6 +759,109 @@
 
   (defun passplan-engine-capacity (host engine)
     (getf (passplan-engine-spec host engine) :local-capacity))
+
+  (defun passplan-engine-usable-capacity (host engine)
+    (getf (passplan-engine-spec host engine) :usable-capacity))
+
+  (defun passplan-engine-dma-chunk-bytes (host engine)
+    (or (getf (passplan-engine-spec host engine) :dma-chunk-bytes) 0))
+
+  (defun passplan-engine-cores (host engine)
+    (or (getf (passplan-engine-spec host engine) :cores) 1))
+
+  (defun passplan-engine-tile-align (host engine)
+    (or (getf (passplan-engine-spec host engine) :tile-align) 16))
+
+  (defun passplan-tile-cap (host engine &key (double-buffer-p t) (max-tile-bytes nil))
+    "Derive the per-tile scratchpad capacity in bytes for ENGINE on HOST from its declared
+     :usable-capacity, :dma-chunk-bytes, and double-buffering mode (nil when capacity is unbounded)."
+    (let* ((usable (passplan-engine-usable-capacity host engine))
+           (chunk (passplan-engine-dma-chunk-bytes host engine)))
+      (if (null usable)
+          max-tile-bytes
+          (let* ((raw-cap (if double-buffer-p (floor usable 2) usable))
+                 (default-cap (if (> chunk 0)
+                                  (max chunk (* chunk (floor raw-cap chunk)))
+                                  (max 1 raw-cap))))
+            (if max-tile-bytes (min max-tile-bytes default-cap) default-cap)))))
+
+  (defun passplan-tile-partition (host engine total-bytes total-items
+                                  &key (workers nil) (double-buffer-p t) (max-tile-bytes nil))
+    "Declaratively partition a scratchpad-exceeding workload (TOTAL-BYTES, TOTAL-ITEMS) across
+     ENGINE's parallel workers on HOST using declared :usable-capacity, :dma-chunk-bytes, :cores,
+     and :tile-align. Returns NIL when TOTAL-BYTES already fits in one tile, else a list of worker
+     plists (:slot :offset :bytes :tile-bytes :tiles :items :double-buffer-p)."
+    (let ((tile-cap (passplan-tile-cap host engine
+                                       :double-buffer-p double-buffer-p
+                                       :max-tile-bytes max-tile-bytes)))
+      (when (and tile-cap (> total-bytes tile-cap))
+        (let* ((ntiles (ceiling total-bytes tile-cap))
+               (max-w (passplan-engine-cores host engine))
+               (nworkers (min (max 1 (if workers (min max-w workers) max-w)) ntiles))
+               (align (passplan-engine-tile-align host engine))
+               (bytes-per-worker (* align (ceiling (ceiling total-bytes nworkers) align)))
+               (offset 0)
+               (out nil))
+          (dotimes (w nworkers (nreverse out))
+            (let* ((rem (- total-bytes offset))
+                   (wb (if (= w (- nworkers 1)) rem (min rem bytes-per-worker))))
+              (when (> wb 0)
+                (let ((res-tile-b (min wb tile-cap))
+                      (w-tiles (max 1 (ceiling wb tile-cap)))
+                      (w-items (if (integerp total-items)
+                                   (ceiling (* total-items wb) (max 1 total-bytes))
+                                   total-items)))
+                  (push (list :slot w
+                              :offset offset
+                              :bytes wb
+                              :tile-bytes res-tile-b
+                              :tiles w-tiles
+                              :items w-items
+                              :double-buffer-p double-buffer-p)
+                        out)
+                  (incf offset wb)))))))))
+
+  (defun passplan-tile-ops (host ops &key engine (op-kind :dispatch) (workers nil)
+                                          (double-buffer-p t) (max-tile-bytes nil))
+    "Split PASS-OPs of kind OP-KIND whose byte footprint exceeds ENGINE's scratchpad tile capacity
+     on HOST into disjoint byte-range worker PASS-OPs provably independent under PASSPLAN-DAG."
+    (let ((next-id (+ 1 (reduce #'max ops :key #'po-id :initial-value 0)))
+          (out nil))
+      (dolist (op ops (nreverse out))
+        (let ((parts (and (eq (po-kind op) op-kind)
+                          (integerp (po-items op))
+                          (passplan-tile-partition host engine (po-bytes op) (po-items op)
+                                                   :workers workers
+                                                   :double-buffer-p double-buffer-p
+                                                   :max-tile-bytes max-tile-bytes))))
+          (if parts
+              (dolist (pt parts)
+                (let* ((off (getf pt :offset))
+                       (wb (getf pt :bytes))
+                       (accs (mapcar (lambda (a)
+                                       (make-pass-access
+                                        :res (pa-res a)
+                                        :mode (pa-mode a)
+                                        :domain (pa-domain a)
+                                        :full-overwrite (pa-full-overwrite a)
+                                        :offset (+ (pa-offset a) off)
+                                        :size wb))
+                                     (po-accesses op))))
+                  (push (make-pass-op
+                         :id next-id
+                         :kind (po-kind op)
+                         :accesses accs
+                         :target-group (po-target-group op)
+                         :programmable-blend (po-programmable-blend op)
+                         :items (getf pt :items)
+                         :bytes (getf pt :tile-bytes)
+                         :residency (po-residency op)
+                         :domain-hint (po-domain-hint op)
+                         :label (intern (format nil "~A-W~D" (or (po-label op) 'TILE) (getf pt :slot))
+                                        :keyword))
+                        out)
+                  (incf next-id)))
+              (push op out))))))
 
   (defun passplan-engine-pass-capable-p (host engine)
     (getf (passplan-engine-spec host engine) :pass-capable))
@@ -2141,6 +2264,15 @@
          (p (passplan-op-kind-code k host)))
     p))
 
+(defmacro passplan-domain-prop (host domain key)
+  "Compile-time integer property KEY of execution DOMAIN on HOST (from DEFINE-PASS-HOST / DEFCOST)"
+  (let* ((d (if (and (consp domain) (eq (car domain) 'quote)) (cadr domain) domain))
+         (k (if (and (consp key) (eq (car key) 'quote)) (cadr key) key))
+         (v (getf (passplan-engine-spec host d) k)))
+    (unless (integerp v)
+      (error "passplan-domain-prop ~S ~S ~S: expected integer property, got ~S" host d k v))
+    v))
+
 ;;; ---- Data-Oriented static-subset runtime heterogeneous DAG evaluator (lowered to C99 by ctil) ---
 ;;;
 ;;; Zero heap allocations, 0 = invalid/unlimited, u32/u64 fixed flat arrays, arbitrary 1..8 execution
@@ -2177,6 +2309,12 @@
    :type (simple-array (unsigned-byte 32) (8)))
   (dom-cap (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0)
    :type (simple-array (unsigned-byte 64) (8)))
+  (dom-usable-cap (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (8)))
+  (dom-dma-chunk (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (8)))
+  (dom-cores (make-array 8 :element-type '(unsigned-byte 32) :initial-element 1)
+   :type (simple-array (unsigned-byte 32) (8)))
   (dom-min-bytes (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0)
    :type (simple-array (unsigned-byte 64) (8)))
   (dom-op-mask (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0)
@@ -2237,7 +2375,10 @@
    :type (simple-array (unsigned-byte 8) (64))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(pp-rt-table-reset pp-rt-set-domain pp-rt-set-op-cost pp-rt-set-xfer) :core))
+  (export '(pp-rt-table-reset pp-rt-set-domain pp-rt-set-domain-tiling
+            pp-rt-set-op-cost pp-rt-set-xfer
+            pp-rt-chunk-count pp-rt-scratch-tiles
+            pp-rt-dma-chunks pp-rt-tile-count pp-rt-worker-count) :core))
 
 (defun pp-rt-table-reset (tbl ndomains nmems)
   "reset a runtime cost table for NDOMAINS execution domains and NMEMS memory spaces (zero allocation,
@@ -2252,6 +2393,9 @@
     (dotimes (d +pp-rt-max-domains+)
       (setf (aref (pprt-dom-mem tbl) d) 0
             (aref (pprt-dom-cap tbl) d) 0
+            (aref (pprt-dom-usable-cap tbl) d) 0
+            (aref (pprt-dom-dma-chunk tbl) d) 0
+            (aref (pprt-dom-cores tbl) d) 1
             (aref (pprt-dom-min-bytes tbl) d) 0
             (aref (pprt-dom-op-mask tbl) d) 0
             (aref (pprt-dom-launch tbl) d) 0))
@@ -2271,11 +2415,68 @@
   (when (< dom +pp-rt-max-domains+)
     (setf (aref (pprt-dom-mem tbl) dom) (if (< mem +pp-rt-max-mems+) mem 0)
           (aref (pprt-dom-cap tbl) dom) cap
+          (aref (pprt-dom-usable-cap tbl) dom) cap
           (aref (pprt-dom-min-bytes tbl) dom) min-bytes
           (aref (pprt-dom-op-mask tbl) dom) op-mask
           (aref (pprt-dom-launch tbl) dom) launch)
     (pp-rt-set-domain-avail tbl dom avail))
   nil)
+
+(defun pp-rt-set-domain-tiling (tbl dom usable-cap dma-chunk cores)
+  "configure scratchpad tiling facts on DOM in TBL: USABLE-CAP bytes (0 = unlimited), max DMA-CHUNK
+   bytes per transfer (0 = unchunked), and parallel worker count CORES (>= 1)"
+  (declare (type pp-rt-table tbl) (type u32 dom cores) (type u64 usable-cap dma-chunk))
+  (when (< dom +pp-rt-max-domains+)
+    (setf (aref (pprt-dom-usable-cap tbl) dom) usable-cap
+          (aref (pprt-dom-dma-chunk tbl) dom) dma-chunk
+          (aref (pprt-dom-cores tbl) dom) (if (> cores 0) cores 1)))
+  nil)
+
+(defun pp-rt-chunk-count (bytes chunk-bytes)
+  "number of <= CHUNK-BYTES DMA transfers needed for BYTES (0 when BYTES=0, 1 when CHUNK-BYTES=0)"
+  (declare (type u64 bytes chunk-bytes))
+  (cond ((= bytes 0) 0)
+        ((= chunk-bytes 0) 1)
+        (t (let ((c (floor (+ bytes (- chunk-bytes 1)) chunk-bytes)))
+             (declare (type u64 c))
+             (logand c #xFFFFFFFF)))))
+
+(defun pp-rt-scratch-tiles (bytes usable-cap double-buffer-p)
+  "number of scratchpad-resident tiles for BYTES within USABLE-CAP bytes (halved when DOUBLE-BUFFER-P /= 0)"
+  (declare (type u64 bytes usable-cap) (type u32 double-buffer-p))
+  (if (or (= usable-cap 0) (<= bytes usable-cap))
+      1
+      (let* ((cap (if (/= double-buffer-p 0)
+                      (ash usable-cap -1)
+                      usable-cap))
+             (eff (if (> cap 0) cap 1))
+             (tcnt (floor (+ bytes (- eff 1)) eff)))
+        (declare (type u64 cap eff tcnt))
+        (if (< tcnt 2) 2 (logand tcnt #xFFFFFFFF)))))
+
+(defun pp-rt-dma-chunks (tbl dom bytes)
+  "number of DMA chunks required for BYTES on domain DOM in TBL (zero allocation, C99-lowerable)"
+  (declare (type pp-rt-table tbl) (type u32 dom) (type u64 bytes))
+  (if (>= dom +pp-rt-max-domains+)
+      (if (= bytes 0) 0 1)
+      (pp-rt-chunk-count bytes (aref (pprt-dom-dma-chunk tbl) dom))))
+
+(defun pp-rt-tile-count (tbl dom bytes double-buffer-p)
+  "number of scratchpad-resident tiles required for BYTES on domain DOM in TBL (zero allocation, C99-lowerable)"
+  (declare (type pp-rt-table tbl) (type u32 dom double-buffer-p) (type u64 bytes))
+  (if (>= dom +pp-rt-max-domains+)
+      1
+      (pp-rt-scratch-tiles bytes (aref (pprt-dom-usable-cap tbl) dom) double-buffer-p)))
+
+(defun pp-rt-worker-count (tbl dom bytes double-buffer-p)
+  "number of parallel workers to engage on domain DOM in TBL for BYTES (capped by dom-cores and tiles)"
+  (declare (type pp-rt-table tbl) (type u32 dom double-buffer-p) (type u64 bytes))
+  (if (>= dom +pp-rt-max-domains+)
+      1
+      (let ((tiles (pp-rt-tile-count tbl dom bytes double-buffer-p))
+            (cores (aref (pprt-dom-cores tbl) dom)))
+        (declare (type u32 tiles cores))
+        (if (< tiles cores) tiles cores))))
 
 (defun pp-rt-set-op-cost (tbl dom op-kind per-item item-lat)
   "set runtime-measured PER-ITEM cost and single-item latency floor ITEM-LAT for (DOM, OP-KIND) in TBL"
@@ -2867,6 +3068,9 @@
       (let* ((ep (cdr e))
              (mi (position (getf ep :memory) mems))
              (cap (or (getf ep :local-capacity) 0))
+             (ucap (or (getf ep :usable-capacity) cap))
+             (dchunk (or (getf ep :dma-chunk-bytes) 0))
+             (cores (or (getf ep :cores) 1))
              (minb (or (getf ep :min-bytes) 0))
              (launch (+ (or (getf ep :launch-cost) 0) (or (getf ep :base-cost) 1)))
              (omask 0))
@@ -2876,6 +3080,9 @@
               (setq omask (logior omask (ash 1 code))))))
         (push `(setf (aref (pprt-dom-mem tbl) ,d) ,mi
                      (aref (pprt-dom-cap tbl) ,d) ,cap
+                     (aref (pprt-dom-usable-cap tbl) ,d) ,ucap
+                     (aref (pprt-dom-dma-chunk tbl) ,d) ,dchunk
+                     (aref (pprt-dom-cores tbl) ,d) ,cores
                      (aref (pprt-dom-min-bytes tbl) ,d) ,minb
                      (aref (pprt-dom-op-mask tbl) ,d) ,omask
                      (aref (pprt-dom-launch tbl) ,d) ,launch)
@@ -2906,6 +3113,21 @@
        (declare (type pp-rt-table tbl))
        ,@(nreverse forms)
        tbl)))
+
+(defmacro define-passplan-rt-tiler (tile-fn chunk-fn host domain)
+  "Generate static-subset C99-lowerable scratchpad tile-count (TILE-FN BYTES DOUBLE-BUFFER-P) and
+   DMA chunk-count (CHUNK-FN BYTES) functions from HOST's declared DOMAIN facts."
+  (let* ((d (if (and (consp domain) (eq (car domain) 'quote)) (cadr domain) domain))
+         (ep (passplan-engine-spec host d))
+         (ucap (or (getf ep :usable-capacity) (getf ep :local-capacity) 0))
+         (dchunk (or (getf ep :dma-chunk-bytes) 0)))
+    `(progn
+       (defun ,tile-fn (bytes double-buffer-p)
+         (declare (type u64 bytes) (type u32 double-buffer-p))
+         (pp-rt-scratch-tiles bytes ,ucap double-buffer-p))
+       (defun ,chunk-fn (bytes)
+         (declare (type u64 bytes))
+         (pp-rt-chunk-count bytes ,dchunk)))))
 ;;;
 ;;; Presenters never hardcode TBDR/IMR heuristics or barrier bitmasks: they query the registered
 ;;; host model at compile/build time, and every derived strategy is checked by PASSPLAN-VERIFY.

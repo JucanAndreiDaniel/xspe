@@ -199,4 +199,15 @@
   ;; the lanes unavailable: one thread, then the pool
   (pp-rt-set-domain-avail *rt-loops* 2 0)
   (show-u32 "loops-segs-no-lanes: " (pp-rt-envelope *rt-loops* +pp-op-dispatch+ 100000 64 4 4 +loops-host+
-                                                    +loops-host+ *rt-env*)))
+                                                    +loops-host+ *rt-env*))
+
+  ;; 6. Declarative runtime scratchpad tiler / DMA chunker (silent on pass)
+  (pp-rt-set-domain-tiling *rt-cell* 1 229376 16384 6)
+  (when (or (/= (pp-rt-tile-count *rt-cell* 1 65536 1) 1)
+            (/= (pp-rt-tile-count *rt-cell* 1 2097152 2) 19)
+            (/= (pp-rt-dma-chunks *rt-cell* 1 65536) 4)
+            (/= (pp-rt-dma-chunks *rt-cell* 1 2097152) 128)
+            (/= (pp-rt-worker-count *rt-cell* 1 2097152 2) 6)
+            (/= (pp-rt-worker-count *rt-cell* 1 16384 2) 1))
+    (host-write-string "FAIL: pp-rt-tiler mismatch")
+    (host-newline)))
