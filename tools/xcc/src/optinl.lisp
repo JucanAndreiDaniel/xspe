@@ -941,6 +941,7 @@
                    ((or (= op +o-br+) (= op +o-bnz+) (= op +o-bz+) (= op +o-jr+) (= op +o-tail+) (= op +o-halt+))
                     (return-from opt-inl-addi-confined-p 0))
                    ((and (= op +o-st+) (= a +r-sp+) (= b rd) (/= (logand fl +of-save+) 0))
+                    (when (>= saved-off 0) (return-from opt-inl-addi-confined-p 0))
                     (setq saved-off (opt-s16 d)))
                    ((and (= op +o-ld+) (= a +r-sp+) (= d rd) (/= (logand fl +of-save+) 0)
                          (= (opt-s16 b) saved-off))
@@ -955,9 +956,10 @@
                             (when (and (< slo hi) (< lo (+ slo 8)))
                               (setf (inl fsk si) 0)))))))
                    ((and (= op +o-ld+) (= a rd))
-                    (when (= d rd) (return-from opt-inl-addi-confined-p 1)))
+                    (when (and (= d rd) (< saved-off 0)) (return-from opt-inl-addi-confined-p 1)))
                    ((or (= op +o-call+) (= op +o-callr+) (= op +o-sys+) (= op +o-hcall+))
-                    (when (< saved-off 0) (return-from opt-inl-addi-confined-p 0)))
+                    (when (or (< saved-off 0) (< rd +host-maxarg+))
+                      (return-from opt-inl-addi-confined-p 0)))
                    ((opt-insn-reads-p op d a b rd)
                     (return-from opt-inl-addi-confined-p 0))
                    ((opt-insn-writes-p op d rd)
@@ -1245,12 +1247,18 @@
          (opt-inl-emit-one-clone ci)
          (unless (lw-ok) (return-from opt-inl-emit-clones 0)))
        (when (and (= (lw pass) 1) (= (inl frozen) 0))
-         (opt-inl-process-pending)
-         (cond
-           ((and (> (inl nspec) nemit) (< (inl spec-rounds) +inl-max-rounds+))
-            (setf (inl spec-rounds) (+ (inl spec-rounds) 1) (lw big-new) 1))
-           ((= (lw big-new) 0)
-            (setf (inl frozen) 1)))))))
+         (if (< (inl spec-rounds) +inl-max-rounds+)
+             (progn
+               (opt-inl-process-pending)
+               (cond
+                 ((> (inl nspec) nemit)
+                  (setf (inl spec-rounds) (+ (inl spec-rounds) 1) (lw big-new) 1))
+                 ((= (lw big-new) 0)
+                  (setf (inl frozen) 1))))
+             (progn
+               (setf (inl npend) 0)
+               (when (= (lw big-new) 0)
+                 (setf (inl frozen) 1))))))))
   0)
 
 ;;; ---- redundant +of-save+ save/restore elimination (after inlining + dead-hcall pruning) -----------------
