@@ -80,7 +80,7 @@
 
 (defun sched-reset ()
   (setq *sched-stop* 0 *sched-stop-slot* 0 *sched-ran* 0 *sched-stamp* 0 *sched-last* thread-max *sched-idle* 0
-        *sched-world-stop* 0 *sched-unlocked* 0 *sched-spawn-pending* 1 *thr-ready-dirty* 1
+        *sched-world-stop* 0 *sched-unlocked* 0 *sched-main-unlocked* 0 *sched-spawn-pending* 1 *thr-ready-dirty* 1
         *sched-in* sched-in-none *sched-inside* 0)
   (sched-conc-reset))
 

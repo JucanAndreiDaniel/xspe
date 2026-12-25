@@ -1791,6 +1791,24 @@ xspe_lower_test(sound_stream ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/host
     ${PROJECT_SOURCE_DIR}/src/core/sched/host.lisp
     ${XSPE_CORE_DEVREG} ${XSPE_CORE_UNIT} ${XSPE_CORE_UNIT_WINDOWS}
     ${CMAKE_CURRENT_SOURCE_DIR}/lower/sound_stream.lisp)
+# Track D (#5135): re-entrant sched_lock acquire traps loudly instead of deadlocking
+if(NOT WIN32)
+    xspe_lower_test(sched_lock_reentry NO_ECL STDERR_DROP "^${XSPE_PREFIX}: trap:"
+        ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostmode.lisp
+        ${XSPE_LIB}
+        ${PROJECT_SOURCE_DIR}/src/core/sched/package.lisp
+        ${PROJECT_SOURCE_DIR}/src/core/sched/hosts.lisp
+        ${PROJECT_SOURCE_DIR}/src/core/sched/table.lisp
+        ${PROJECT_SOURCE_DIR}/src/core/sched/hooks.lisp
+        ${PROJECT_SOURCE_DIR}/src/core/sched/conc.lisp
+        ${PROJECT_SOURCE_DIR}/src/core/sched/wait.lisp
+        ${PROJECT_SOURCE_DIR}/src/core/sched/run.lisp
+        ${PROJECT_SOURCE_DIR}/src/core/sched/host.lisp
+        ${XSPE_CORE_DEVREG} ${XSPE_CORE_UNIT} ${XSPE_CORE_UNIT_WINDOWS}
+        ${CMAKE_CURRENT_SOURCE_DIR}/lower/sched_lock_reentry.lisp
+        ${CMAKE_CURRENT_SOURCE_DIR}/lower/ontrap.c)
+    set_tests_properties(lower_sched_lock_reentry PROPERTIES TIMEOUT 60)
+endif()
 # Track D (#3414) sched_lock hold-reduction & contention benchmark (waiter-tracked signal/broadcast + unlocked spawn)
 xspe_lower_test(sched_lock_perf ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostntsync.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/sched/spinpriced.lisp ${XSPE_LIB}

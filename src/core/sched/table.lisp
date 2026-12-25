@@ -76,7 +76,7 @@
 
 ;; one host thread alone (sched-stop-world, the host mode)
 (declaim (type (unsigned-byte 8) *sched-world-stop* *thr-ready-dirty*)
-         (type (unsigned-byte 32) *sched-world-who* *sched-unlocked* *sched-spawn-pending*)
+         (type (unsigned-byte 32) *sched-world-who* *sched-unlocked* *sched-main-unlocked* *sched-spawn-pending*)
          (type (unsigned-byte 64) *sched-core-busy* *sched-core-turn*)
          (type (simple-array (unsigned-byte 64) (4)) *thr-core-wait* *thr-waiting-bits* *thr-ready-bits* *thr-marked-bits*)
          (type (simple-array (unsigned-byte 64) (256)) *thr-wait-buckets*)
@@ -84,6 +84,7 @@
 (defparameter *sched-world-stop* 0 "1: one host thread runs alone; the others park at their safe points")
 (defparameter *sched-world-who* 0 "that thread's who")
 (defparameter *sched-unlocked* 0 "the host threads running guest or unit code now, the lock let go")
+(defparameter *sched-main-unlocked* 0 "unlocked stream :BODY/:LEAVES depth currently entered by the main thread (THREAD-MAX)")
 (defparameter *sched-spawn-pending* 1 "1: a thread became ready or a prior start failed; scan in sched-host-spawn")
 (defparameter *thr-ready-dirty* 0 "1: *THR-STATE* may have received a direct THREAD-READY write; sync *THR-READY-BITS* before scanning")
 (defparameter *sched-core-busy* 0 "bitmask of virtual guest cores currently running on a host thread (host mode)")
@@ -215,7 +216,7 @@
   `(define-state :packages (,@packages :sched) :variables ,variables
                  :except (,@except *sched-host* *thr-host* *thr-weak* *thr-weak-stop* *thr-conc-weak* *thr-weak-ok*
                           *thr-wait-start* *unit-host* *unit-running* *unit-parked*
-                          *sched-world-stop* *sched-world-who* *sched-unlocked* *sched-spawn-pending* *clock-host0*
+                          *sched-world-stop* *sched-world-who* *sched-unlocked* *sched-main-unlocked* *sched-spawn-pending* *clock-host0*
                           *sched-core-busy* *sched-core-turn* *thr-core-wait* *thr-held-core*
                           *sched-quantum* *sched-stop* *sched-ran* *sched-idle* *sched-dump* *sched-until*
                           *sched-conc-table* *sched-conc-state* *sched-conc-calibrated* *sched-conc-deterministic*
@@ -228,10 +229,10 @@
                           *sched-conc-cl-mask-lo* *sched-conc-cl-mask-hi*
                           *sched-probe-active* *sched-probe-cmd* *sched-probe-turn* *sched-probe-ready*
                           *sched-probe-done* *sched-probe-ev-w* *sched-probe-ev-m* *sched-probe-samples*
-                          *sched-lock-prof* *sched-lock-held-active* *sched-lock-held-since* *sched-lock-held-caller*
+                          *sched-lock-prof* *sched-lock-check* *sched-lock-held-active* *sched-lock-held-since* *sched-lock-held-caller*
                           *sched-lock-calls* *sched-lock-hold-us* *sched-lock-max-us* *sched-lock-wait-us*
                           *sched-lock-wake-us* *sched-lock-sig-us*
-                          *ref-sched-usec*)))
+                          *ref-sched-held* *ref-sched-usec*)))
 
 ;;; ---- the reset ------------------------------------------------------------------------
 

@@ -78,9 +78,10 @@
     #:+sched-lc-wait-own+ #:+sched-lc-wait-sync+ #:+sched-lc-wait-multi+
     #:+sched-lc-ext+ #:+sched-lc-unit-wake+ #:+sched-lc-stall+
     #:+sched-lc-tick+ #:+sched-lc-unit-sync+ #:+sched-lc-count+
-    #:*sched-lock-prof* #:*sched-lock-calls* #:*sched-lock-hold-us*
+    #:*sched-lock-prof* #:*sched-lock-check* #:*sched-lock-calls* #:*sched-lock-hold-us*
     #:*sched-lock-max-us* #:*sched-lock-wait-us* #:*sched-lock-wake-us*
     #:sched-lock-prof-reset #:sched-lock-prof-set #:sched-lock-prof-dump
+    #:sched-lock-check-set
     #:sched-lock-enter #:sched-lock-leave #:sched-lock-wait #:*sched-world-stop* #:unit-who
     #:sched-lock-signal #:sched-lock-broadcast
     ;; a machine's units in windows of time or item streams (unit.lisp)

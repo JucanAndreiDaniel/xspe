@@ -8,6 +8,7 @@ leaf-reentrant: sync=2 sync-leaf=3/2 push-only=1->2
 taking-interleave: drained=1 in-flight=0
 stopped-leaves-order: tag=2 irqs=1
 guest-wait: count=1 unlocked=1
+locked-caller: hash=5C9F527140089B40 count=21 unlocked=3 cur=7
 deterministic: thread=0 hash=5C9F527140089B40 syncs=0
 one-core: thread=0 hash=5C9F527140089B40
 non-host: thread=0 hash=5C9F527140089B40

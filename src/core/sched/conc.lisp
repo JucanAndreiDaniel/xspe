@@ -44,7 +44,7 @@
 (declaim (type conc-rt-table *sched-conc-table*)
          (type conc-rt-state *sched-conc-state*)
          (type (unsigned-byte 8) *sched-conc-calibrated* *sched-conc-deterministic*
-               *sched-lock-prof* *sched-lock-held-active* *sched-lock-held-caller*)
+               *sched-lock-prof* *sched-lock-check* *sched-lock-held-active* *sched-lock-held-caller*)
          (type (unsigned-byte 32) *sched-conc-exec-packed* *sched-conc-lock-mode* *sched-conc-weak-probe*)
          (type (unsigned-byte 64) *sched-conc-spin-hits* *sched-conc-futex-sleeps* *sched-conc-ntsync-sleeps*
                *sched-conc-ntsync-nosleep-ns* *sched-conc-ntsync-wait-ns* *sched-conc-ntsync-p99-ns*
@@ -89,6 +89,7 @@
 (defparameter *sched-probe-cmd* 0)
 (defparameter *sched-probe-turn* 0)
 (defparameter *sched-lock-prof* 0)
+(defparameter *sched-lock-check* 0)
 (defparameter *sched-lock-held-active* 0)
 (defparameter *sched-lock-held-since* 0)
 (defparameter *sched-lock-held-caller* 0)
@@ -137,6 +138,12 @@
   (setq *sched-lock-prof* (if (= on 0) 0 1))
   (when (= *sched-lock-prof* 0)
     (setq *sched-lock-held-active* 0 *sched-lock-held-since* 0))
+  nil)
+
+(defun sched-lock-check-set (on)
+  "Enable (ON /= 0) or disable (ON = 0) debug same-thread sched_lock re-entry detection."
+  (declare (type (unsigned-byte 8) on))
+  (setq *sched-lock-check* (if (= on 0) 0 1))
   nil)
 
 (defun sched-lock-caller-name (c)

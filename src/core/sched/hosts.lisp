@@ -42,10 +42,14 @@
 (defhost host-sched-start ((slot (unsigned-byte 32))) (signed-byte 32)
   -1)
 
+(defvar *ref-sched-held* 0 "Reference only: 1 while host-sched-lock is held under host-mode reference tests")
+
 (defhost host-sched-lock () nil
+  (setq *ref-sched-held* 1)
   nil)
 
 (defhost host-sched-unlock () nil
+  (setq *ref-sched-held* 0)
   nil)
 
 (defhost host-sched-wait ((who (unsigned-byte 32)) (usec (unsigned-byte 64))) nil
@@ -64,9 +68,12 @@
 (defhost host-sched-affinity ((lo (unsigned-byte 64)) (hi (unsigned-byte 64))) (signed-byte 32)
   -1)
 
-;; one thread has nobody to keep out: the references hold the lock always
+;; one thread has nobody to keep out: in deterministic mode the reference holds the lock always,
+;; while in host-mode reference tests it tracks host-sched-lock/unlock so lock checks never false-trap
 (defhost host-sched-held () (unsigned-byte 8)
-  1)
+  (if (and (boundp '*sched-host*) (= (symbol-value '*sched-host*) 1))
+      *ref-sched-held*
+      1))
 
 (defvar *ref-sched-usec* 0 "Reference only: the clock, one millisecond a reading")
 

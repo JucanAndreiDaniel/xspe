@@ -101,11 +101,36 @@
       (setq *sched-lock-held-active* 0 *sched-lock-held-since* 0)))
   nil)
 
-(defun sched-lock-enter (caller)
-  "Acquire host-sched-lock, recording acquire-wait and starting a hold interval for CALLER when profiling."
+(defun sched-lock-reentry-abort (caller)
+  "Cold diagnostic trap: the calling host thread already owns sched_lock and attempted a second acquire."
   (declare (type (unsigned-byte 8) caller))
+  (host-console-error 1)
+  (host-write-string "sched_lock: re-entrant lock acquire by host thread ")
+  (host-write-udec (host-sched-self))
+  (host-write-string " (caller=")
+  (host-write-string (sched-lock-caller-name caller))
+  (host-write-string ", held-by=")
+  (host-write-string (sched-lock-caller-name *sched-lock-held-caller*))
+  (host-write-string "); release sched_lock or use *-LOCKED")
+  (host-newline)
+  (host-console-error 0)
+  (aref core::*unsourced-end* core::*unsourced-at*))
+
+(defun sched-lock-enter (caller)
+  "Acquire host-sched-lock, trapping on same-thread re-entry when profiling or lock-checking is enabled,
+   and recording acquire-wait / hold interval for CALLER when profiling."
+  (declare (type (unsigned-byte 8) caller))
+  (build-case
+    (:threads-host
+     (when (and (or (/= *sched-lock-prof* 0) (/= *sched-lock-check* 0))
+                (= (host-sched-held) 1))
+       (setq *sched-lock-held-caller* (sched-lock-reentry-abort caller))))
+    (t nil))
   (if (= *sched-lock-prof* 0)
-      (host-sched-lock)
+      (progn
+        (host-sched-lock)
+        (when (/= *sched-lock-check* 0)
+          (setq *sched-lock-held-caller* (logand caller 15))))
       (let ((t0 (host-sched-usec)))
         (declare (type (unsigned-byte 64) t0))
         (host-sched-lock)
@@ -127,7 +152,10 @@
    When woken after a profiled sched-lock-signal/broadcast, records wake-to-reacquire delay in *SCHED-LOCK-WAKE-US*."
   (declare (type (unsigned-byte 32) who) (type (unsigned-byte 64) usec) (type (unsigned-byte 8) caller))
   (if (= *sched-lock-prof* 0)
-      (host-sched-wait who usec)
+      (progn
+        (host-sched-wait who usec)
+        (when (/= *sched-lock-check* 0)
+          (setq *sched-lock-held-caller* (logand caller 15))))
       (progn
         (when (< who 288)
           (setf (aref *sched-lock-sig-us* who) 0))
@@ -321,6 +349,7 @@
       (sched-host-relocked)
       (loop (when (= *sched-world-stop* 0) (return)) (sched-lock-wait me 0 +sched-lc-world+))
       (setq *sched-world-stop* 1 *sched-world-who* me)
+      (when (> *sched-unlocked* 0) (sched-lock-broadcast))
       (loop (when (= *sched-unlocked* 0) (return)) (sched-lock-wait me 0 +sched-lc-world+))
       (sched-lock-leave)))
   nil)

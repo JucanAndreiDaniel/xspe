@@ -21,6 +21,10 @@
 (defparameter *gfx-self-syncs* 0)
 (defparameter *gfx-leaf-chain* nil)
 (defparameter *interleave-push* nil)
+(defparameter *clobber-thr-cur* nil)
+(defparameter *irq-unlocked-seen* 0)
+(defparameter *body-unlocked-seen* 0)
+(defparameter *body-main-unlocked-seen* 0)
 (defparameter *gfx-tags* (make-array 4 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *trace* nil)
 (defparameter *aud-sum* 0)
@@ -35,6 +39,8 @@
            (gfx-irq :once ()
              (progn
                (incf *gfx-irqs*)
+               (setq *irq-unlocked-seen* sched::*sched-unlocked*)
+               (when *clobber-thr-cur* (setq sched:*thr-current* 99))
                (push :irq *trace*)
                (when *gfx-leaf-chain*
                  (let ((mode *gfx-leaf-chain*))
@@ -71,6 +77,9 @@
      (gfx-tag 0 (logand a0 #xFF))
      (gfx-irq))
     (t
+     (setq *body-unlocked-seen* sched::*sched-unlocked*
+           *body-main-unlocked-seen* sched::*sched-main-unlocked*)
+     (when *clobber-thr-cur* (setq sched:*thr-current* 98))
      (setq *gfx-hash* (wrap 64 (+ (* *gfx-hash* 131) (logxor a0 (* a1 17)) 1))
            *gfx-count* (+ *gfx-count* 1))
      (when (= (logand a0 7) 7) (gfx-irq))))
@@ -165,6 +174,7 @@
 
 (defun sched:host-sched-wait (who usec)
   (declare (ignore usec))
+  (when *clobber-thr-cur* (setq sched:*thr-current* 97))
   (cond
     (*interleave-push*
      ;; Simulate another thread finishing its take and pushing a new item while caller waited on *taking*
@@ -327,6 +337,52 @@
   (us-assert (= sched::*sched-unlocked* 1) "guest host thread restored *sched-unlocked*")
   (setq sched::*sched-unlocked* 0)
   (format t "guest-wait: count=~D unlocked=1~%" *gfx-count*)
+
+  ;; (3a-9) Locked-caller forms (Issue #5135): push/sync/rest with sched_lock held track *sched-unlocked*
+  ;;        around unlocked :BODY/:LEAVES, preserve *thr-current* even when callbacks/waits clobber it,
+  ;;        and cover parked-worker drain + 1-core inline + main-thread *sched-main-unlocked* tracking.
+  (setq *gfx-hash* 0 *gfx-count* 0 *gfx-irqs* 0 sched::*sched-unlocked* 3 sched::*sched-main-unlocked* 0
+        sched:*thr-current* 7 *clobber-thr-cur* t *irq-unlocked-seen* 0)
+  (gfx-stream-stream-reset)
+  (let ((*self* 7)
+        (h20 0))
+    (dotimes (i 20)
+      (gfx-stream-push-locked i (+ i 3)))
+    (us-assert (= *gfx-irqs* 0) "locked push must not deliver :leaves")
+    (us-assert (= sched::*sched-unlocked* 3) "locked push must not corrupt *sched-unlocked*")
+    (us-assert (= sched:*thr-current* 7) "locked push must restore *thr-current* after wait clobber")
+    (gfx-stream-sync-locked)
+    (setq h20 *gfx-hash*)
+    (us-assert (= h20 expected) "locked sync gfx hash mismatch")
+    (us-assert (= *gfx-count* 20) "locked sync gfx count")
+    (us-assert (= *gfx-irqs* 1) "locked sync delivered :leaves once")
+    (us-assert (= *irq-unlocked-seen* 4) "locked sync must increment *sched-unlocked* during :leaves")
+    (us-assert (= sched::*sched-unlocked* 3) "locked sync must restore *sched-unlocked*")
+    (us-assert (= sched:*thr-current* 7) "locked sync must restore *thr-current* after :leaves clobber")
+    (gfx-stream-push-locked 1 1)
+    (gfx-stream-thread-rest-locked)
+    (us-assert (= *gfx-count* 21) "locked rest drained item")
+    (us-assert (= sched::*sched-unlocked* 3) "locked rest preserved *sched-unlocked*")
+    (us-assert (= sched:*thr-current* 7) "locked rest preserved *thr-current*")
+    ;; Parked-worker locked drain on main thread (thread-max) must track *sched-main-unlocked* cleanly
+    (let ((*self* sched:thread-max))
+      (setq sched:*sched-stop* sched:sched-stop-exit *body-unlocked-seen* 0 *body-main-unlocked-seen* 0)
+      (gfx-stream-push-locked 2 2)
+      (us-assert (= *body-unlocked-seen* 4) "parked locked push increments *sched-unlocked*")
+      (us-assert (= *body-main-unlocked-seen* 1) "main-thread parked locked push increments *sched-main-unlocked*")
+      (us-assert (= sched::*sched-main-unlocked* 0) "main-thread *sched-main-unlocked* restored")
+      (us-assert (= sched:*thr-current* 7) "parked locked push restores *thr-current*")
+      (setq sched:*sched-stop* sched:sched-stop-running))
+    ;; 1-core inline locked push (*gfx-stream-thread* = 0, *sched-host* = 1)
+    (let ((saved-t *gfx-stream-thread*))
+      (setq *gfx-stream-thread* 0 *body-unlocked-seen* 0)
+      (gfx-stream-push-locked 3 3)
+      (us-assert (= *body-unlocked-seen* 4) "inline locked push increments *sched-unlocked*")
+      (us-assert (= sched::*sched-unlocked* 3) "inline locked push restores *sched-unlocked*")
+      (us-assert (= sched:*thr-current* 7) "inline locked push restores *thr-current*")
+      (setq *gfx-stream-thread* saved-t))
+    (setq *clobber-thr-cur* nil sched::*sched-unlocked* 0 sched::*sched-main-unlocked* 0 sched:*thr-current* 0)
+    (format t "locked-caller: hash=~X count=~D unlocked=3 cur=7~%" h20 21))
 
   ;; (3b) --deterministic with host=1 -> concplan forces inline, AND sched-conc-reset preserves it
   (sched:sched-conc-set-deterministic 1)

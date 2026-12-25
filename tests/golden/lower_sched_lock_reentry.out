@@ -1,0 +1,3 @@
+wait-caller ok
+aborted
+sched_lock: re-entrant lock acquire by host thread 256 (caller=unit-sync, held-by=thread); release sched_lock or use *-LOCKED
