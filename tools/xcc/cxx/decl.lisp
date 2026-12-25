@@ -81,6 +81,13 @@
 (defconstant +op-del+ 2004)
 (defconstant +op-del-arr+ 2005)
 (defconstant +op-udl+ 2006)
+(defconstant +op-pluseq+ 2010)
+(defconstant +op-minuseq+ 2011)
+(defconstant +op-stareq+ 2012)
+(defconstant +op-slasheq+ 2013)
+(defconstant +op-percenteq+ 2014)
+(defconstant +op-shleq+ 2015)
+(defconstant +op-shreq+ 2016)
 
 (defconstant +acc-public+ 0)
 (defconstant +acc-protected+ 1)
@@ -119,6 +126,14 @@
 (defun set-eflag (e f)
   (declare (type (unsigned-byte 32) e f))
   (setf (aref *en-flags* e) (logior (aref *en-flags* e) f)))
+
+(defun entity-class (e)
+  "the class entity that owns member E (walking past a member template's +S-PARAM+ scope), or 0"
+  (declare (type (unsigned-byte 32) e))
+  (let ((s (aref *en-scope* e)))
+    (declare (type (unsigned-byte 32) s))
+    (when (= (sk s) +s-param+) (setq s (sparent s)))
+    (if (= (sk s) +s-class+) (aref *s2-entity* s) 0)))
 
 (defun new-entity (kind sym ty node)
   (declare (type (unsigned-byte 32) kind sym ty node))
@@ -249,10 +264,17 @@
 
 (defun found-add (e)
   (declare (type (unsigned-byte 32) e))
-  (let ((r (resolve-using e)))
-    (declare (type (unsigned-byte 32) r))
+  (let* ((r (resolve-using e)) (rk (ek r)))
+    (declare (type (unsigned-byte 32) r rk))
     (dotimes (i *nfound*)
-      (when (= (resolve-using (aref *found* i)) r) (return-from found-add)))
+      (let* ((o (resolve-using (aref *found* i))) (ok (ek o)))
+        (declare (type (unsigned-byte 32) o ok))
+        (when (or (= o r)
+                  ;; [basic.lookup.general]/3: aliases denoting the same type are not ambiguous
+                  (and (or (= rk +e-alias+) (= rk +e-class+) (= rk +e-enum+))
+                       (or (= ok +e-alias+) (= ok +e-class+) (= ok +e-enum+))
+                       (= (etype o) (etype r))))
+          (return-from found-add))))
     (if (>= *nfound* +found-cap+)
         (fail +r-full+ 0)
         (progn (setf (aref *found* *nfound*) e) (setq *nfound* (+ *nfound* 1))))))
@@ -458,6 +480,12 @@
         (declare (type (unsigned-byte 32) q c))
         (setq *nfound* 0)
         (cond ((/= *bad* 0))
+              ((= (nk c) +n-operator-name+)
+               (let ((osym (operator-sym c)))
+                 (declare (type (unsigned-byte 32) osym))
+                 (cond ((= *dep-qual* 1))
+                       ((= q 0) (lookup-name osym c))
+                       (t (lookup-qualified q osym c)))))
               ((/= (leaf-tk c) +k-ident+) (fail +r-operator+ c))
               ((= *dep-qual* 1))
               ((= q 0) (lookup-name (leaf-sym c) c))
@@ -466,11 +494,13 @@
       (progn (lookup-name (leaf-sym n) n) 0)))
 
 (defun id-sym (n)
-  "the last name of the qualified name or leaf N, 0 when it is no identifier"
+  "the last name of the qualified name or leaf N, 0 when it is no identifier or operator"
   (declare (type (unsigned-byte 32) n))
   (let ((c (if (= (nk n) +n-qid+) (kid n (qid-last n)) n)))
     (declare (type (unsigned-byte 32) c))
-    (if (= (leaf-tk c) +k-ident+) (leaf-sym c) 0)))
+    (cond ((= (leaf-tk c) +k-ident+) (leaf-sym c))
+          ((= (nk c) +n-operator-name+) (operator-sym c))
+          (t 0))))
 
 (defun id-targs (n)
   "the template argument list of the last name of N, or 0"
@@ -478,3 +508,8 @@
   (let ((c (if (= (nk n) +n-qid+) (last-kid n) 0)))
     (declare (type (unsigned-byte 32) c))
     (if (= (nk c) +n-targs+) c 0)))
+
+(defun qid-qualified-p (n)
+  "true if N is a +N-QID+ with a nested-name-specifier (excluding trailing template-args)"
+  (declare (type (unsigned-byte 32) n))
+  (and (= (nk n) +n-qid+) (> (nn n) (if (= (id-targs n) 0) 1 2))))

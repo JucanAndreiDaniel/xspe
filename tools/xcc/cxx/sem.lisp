@@ -146,7 +146,14 @@
 (declaim (type (unsigned-byte 32) *bad* *bad-tok* *bad-sym*))
 
 (defvar *cur-node* 0 "the node being checked, the place of a reason with no node")
-(declaim (type (unsigned-byte 32) *cur-node*))
+(defvar *unevaluated* 0 "nesting depth inside unevaluated operands (decltype, sizeof, noexcept, requires)")
+(declaim (type (unsigned-byte 32) *cur-node* *unevaluated*))
+
+(defmacro with-unevaluated (&body body)
+  "evaluate BODY inside an unevaluated-operand context ([expr.context], [temp.inst]/4)"
+  `(with-saved-vars (*unevaluated*)
+     (setq *unevaluated* (+ *unevaluated* 1))
+     ,@body))
 
 (defun fail (why n)
   "record the reason WHY at node N (0: the node being checked)"
@@ -231,3 +238,11 @@
 (defun pl (at i)
   (declare (type (unsigned-byte 32) at i))
   (aref *lp* (+ at i)))
+
+(defmacro with-saved-vars (vars &body body)
+  "Save u32 globals VARS before BODY and restore them afterwards, returning BODY's value."
+  (let ((saves (mapcar (lambda (v) (cons v (gensym (symbol-name v)))) vars)))
+    `(let ,(mapcar (lambda (p) `(,(cdr p) ,(car p))) saves)
+       (declare (type (unsigned-byte 32) ,@(mapcar #'cdr saves)))
+       (prog1 (progn ,@body)
+         (setq ,@(loop for (v . s) in saves append (list v s)))))))

@@ -1140,6 +1140,8 @@
   (+k-slash+ "dv" "dv") (+k-percent+ "rm" "rm") (+k-pipe+ "or" "or") (+k-caret+ "eo" "eo")
   (+k-tilde+ "co" "co") (+k-bang+ "nt" "nt") (+k-eq+ "aS" "aS")
   (+k-andeq+ "aN" "aN") (+k-oreq+ "oR" "oR") (+k-xoreq+ "eO" "eO")
+  (+op-pluseq+ "pL" "pL") (+op-minuseq+ "mI" "mI") (+op-stareq+ "mL" "mL")
+  (+op-slasheq+ "dV" "dV") (+op-percenteq+ "rM" "rM") (+op-shleq+ "lS" "lS") (+op-shreq+ "rS" "rS")
   (+k-shl+ "ls" "ls") (+k-shr+ "rs" "rs") (+k-eqeq+ "eq" "eq") (+k-ne+ "ne" "ne")
   (+k-lt+ "lt" "lt") (+k-gt+ "gt" "gt") (+k-le+ "le" "le") (+k-ge+ "ge" "ge")
   (+k-spaceship+ "ss" "ss") (+k-ampamp+ "aa" "aa") (+k-pipepipe+ "oo" "oo")

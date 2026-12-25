@@ -342,6 +342,10 @@
           ((or (= (tkind from) +tk-arith+) (ptr-p from) (and (enum-p from) (not (eflag (ta from) +ef-explicit+)))
                (= (tkind from) +tk-nullptr+))
            (x1 +x-conv+ (t-bool) +prvalue+ +cv-bool+ (rvalue x)))
+          ((and (class-p from) (= (aref *en-state* (ta from)) 2))
+           (let ((cb (converting-bool x)))
+             (declare (type (unsigned-byte 32) cb))
+             (if (/= cb 0) cb (progn (fail +r-condition+ 0) x))))
           (t (fail +r-condition+ 0) x))))
 
 (defun promoted (x)

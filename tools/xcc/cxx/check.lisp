@@ -49,10 +49,12 @@
   (declare (type (unsigned-byte 32) i))
   (let ((f (aref *q-fn* i)) (body (aref *q-body* i)) (params (aref *q-params* i)))
     (declare (type (unsigned-byte 32) f body params))
+    (when (/= (aref *en-init* f) 0) (return-from run-queued nil))
     (setq *scope* (if (and (eflag f +ef-friend+) (/= (aref *en-link* f) 0))
                       (aref *en-members* (aref *en-link* f))
                       (aref *en-scope* f))
-          *vis* (aref *q-vis* i) *instance* (aref *q-instance* i)
+          *vis* (let ((qv (aref *q-vis* i))) (declare (type (unsigned-byte 32) qv)) (if (= qv 0) *nents* qv))
+          *instance* (aref *q-instance* i)
           *this* 0 *cur-fn* 0
           *tscope* (if (= (sk *scope*) +s-param+) *scope* 0)
           *cur-class* (let ((cs (enclosing-class-scope *scope*)))
@@ -66,10 +68,22 @@
                (reason-error-p *bad*))
       (setq *bad* +r-instantiation+))))
 
+(defun ensure-fn-checked (f)
+  "if function F's body is waiting in *Q-FN*, check it on demand so constexpr evaluation can run it"
+  (declare (type (unsigned-byte 32) f))
+  (when (= (aref *en-init* f) 0)
+    (loop for i from *nq-done* below *nq*
+          do (when (= (aref *q-fn* i) f)
+               (with-saved-vars (*scope* *vis* *this* *cur-class* *cur-fn* *tscope* *instance* *cur-node* *cfail*)
+                 (setq *cfail* 0)
+                 (run-queued i)
+                 0)
+               (return)))))
+
 (defun check-defaulted (f)
   "a constructor declared = default: each base and member is initialized by default"
   (declare (type (unsigned-byte 32) f))
-  (let ((from *ntmp*) (class (aref *s2-entity* (aref *en-scope* f))))
+  (let ((from *ntmp*) (class (entity-class f)))
     (declare (type (unsigned-byte 32) from class))
     (when (cflag class +cf-no-default+) (fail +r-need-init+ (aref *en-node* f)))
     (setq *this* (ptr-to (etype class)) *cur-fn* f *depth* 0)
@@ -88,7 +102,7 @@
         *cur-class* 0 *cur-fn* 0 *this* 0 *depth* 0 *nq* 0 *nq-done* 0 *instance* 0 *ncases* 0
         *no-user* 0 *found-naming* 0 *found-class* 0 *access* 0 *ret* 0 *ret-pattern* 0 *loops* 0
         *switches* 0 *inits* 0 *sub-scope* 0 *head-scope* 0 *list-auto* 0 *ndd* 0 *c-linkage* 0 *nstr* 0 *ngl* 0
-        *dep-qual* 0)
+        *dep-qual* 0 *unevaluated* 0 *nfr* 0)
   (types-reset)
   (scopes-reset)
   (templates-reset)
