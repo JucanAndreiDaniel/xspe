@@ -41,6 +41,7 @@
   (active nil (unsigned-byte 8)) (ovf nil (unsigned-byte 8))
   (fn-start) (nflab) (flab +opt-lab-cap+) (flab-pin +opt-lab-cap+ (unsigned-byte 8))
   (fn-p1-n +funcs-cap+) (cs-mask)
+  (fn-lab) (fn-sym) (fn-skip nil (unsigned-byte 8))
   ;; per-word metadata for current function (index k = word - fn-start)
   (wflag +opt-fn-cap+ (unsigned-byte 8))
   (br-lab +opt-fn-cap+)
@@ -56,6 +57,7 @@
   (rkonst-v +opt-regs+ (unsigned-byte 64))
   (rzero-w +opt-regs+ (unsigned-byte 8))       ; upper bits above 8<<w are known 0 (0..3)
   (rsext-w +opt-regs+ (unsigned-byte 8))       ; upper bits above 8<<w are sign copies of bit (8<<w)-1 (0..3)
+  (rfnonneg +opt-regs+ (unsigned-byte 8))      ; bit0: f64 !(x < 0.0), bit1: f32 !(x < 0.0)
   (rbase +opt-regs+ (unsigned-byte 16))        ; base + 1 if reg r == base + roff[r], else 0
   (roff +opt-regs+ (signed-byte 64))
   (copy-m0 nil (unsigned-byte 64)) (copy-m1 nil (unsigned-byte 64))
@@ -250,8 +252,16 @@
 
 (defun opt-fn-begin ()
   (when (= (lw no-opt) 0)
-    (setf (opt active) 1 (opt ovf) 0 (opt fn-start) (lw nw) (opt nflab) 0)
+    (setf (opt active) 1 (opt ovf) 0 (opt fn-start) (lw nw) (opt nflab) 0
+          (opt fn-lab) 0 (opt fn-sym) 0 (opt fn-skip) 0)
     (fval-begin))
+  0)
+
+(defun opt-fn-meta (lab sym skip)
+  "Record current function metadata for the shared-IR inliner (optinl.lisp)."
+  (declare (type (unsigned-byte 32) lab sym skip))
+  (when (= (opt active) 1)
+    (setf (opt fn-lab) lab (opt fn-sym) sym (opt fn-skip) (logand skip 255)))
   0)
 
 (defun opt-note-word ()
@@ -401,10 +411,20 @@
 
 ;;; ---- forward state management ---------------------------------------------------------------------------
 
+(defun opt-fnonneg-bits (u)
+  "IEEE 754 non-negative-or-NaN mask for 64-bit bit pattern U: bit0 = f64 !(x < 0.0), bit1 = f32 !(x < 0.0)."
+  (declare (type (unsigned-byte 64) u))
+  (let* ((a64 (logand u #x7FFFFFFFFFFFFFFF))
+         (a32 (logand u #x7FFFFFFF))
+         (b64 (if (or (= (ldb (byte 1 63) u) 0) (= a64 0) (> a64 #x7FF0000000000000)) 1 0))
+         (b32 (if (or (= (ldb (byte 1 31) u) 0) (= a32 0) (> a32 #x7F800000)) 2 0)))
+    (declare (type (unsigned-byte 64) a64 a32) (type (unsigned-byte 32) b64 b32))
+    (logior b64 b32)))
+
 (defun opt-fwd-reset ()
   (dotimes (r 256)
     (setf (opt rgen r) r (opt rlanes r) 0
-          (opt rcopy r) 0 (opt rkonst-ok r) 0 (opt rzero-w r) 3 (opt rsext-w r) 3 (opt rbase r) 0
+          (opt rcopy r) 0 (opt rkonst-ok r) 0 (opt rzero-w r) 3 (opt rsext-w r) 3 (opt rfnonneg r) 0 (opt rbase r) 0
           (opt rtrunc-src r) 0 (opt rcmpz-src r) 0))
   (setf (opt copy-m0) 0 (opt copy-m1) 0 (opt copy-m2) 0 (opt copy-m3) 0
         (opt base-m0) 0 (opt base-m1) 0 (opt base-m2) 0 (opt base-m3) 0
@@ -537,7 +557,7 @@
   (when (or (/= (opt rtrunc-src r) 0) (/= (opt rcmpz-src r) 0))
     (setf (opt rtrunc-src r) 0 (opt rcmpz-src r) 0)
     (opt-dep-mask-clr r))
-  (setf (opt rkonst-ok r) 0 (opt rzero-w r) 3 (opt rsext-w r) 3)
+  (setf (opt rkonst-ok r) 0 (opt rzero-w r) 3 (opt rsext-w r) 3 (opt rfnonneg r) 0)
   ;; Clear any y with rcopy[y] == r + 1 using the 4 x u64 active copy bitmasks
   (let ((target (+ r 1)))
     (declare (type (unsigned-byte 32) target))
@@ -595,7 +615,8 @@
       (setf (opt rcopy d) (+ root 1))
       (opt-copy-mask-set d)
       (setf (opt rzero-w d) (opt rzero-w root)
-            (opt rsext-w d) (opt rsext-w root))
+            (opt rsext-w d) (opt rsext-w root)
+            (opt rfnonneg d) (opt rfnonneg root))
       (when (= (opt rkonst-ok root) 1)
         (setf (opt rkonst-ok d) 1 (opt rkonst-v d) (opt rkonst-v root)))
       (when (/= (opt rbase root) 0)
@@ -840,7 +861,8 @@
                          (declare (type (unsigned-byte 64) u))
                          (setf (opt rkonst-ok d) 1 (opt rkonst-v d) u
                                (opt rzero-w d) (opt-zwidth-of u)
-                               (opt rsext-w d) (opt-swidth-of u))))))))
+                               (opt rsext-w d) (opt-swidth-of u)
+                               (opt rfnonneg d) (opt-fnonneg-bits u))))))))
 
             ;; ---- lih ----
             ((= op +o-lih+)
@@ -857,7 +879,8 @@
                          (declare (type (unsigned-byte 64) u))
                          (setf (opt rkonst-ok d) 1 (opt rkonst-v d) u
                                (opt rzero-w d) (opt-zwidth-of u)
-                               (opt rsext-w d) (opt-swidth-of u))))))))
+                               (opt rsext-w d) (opt-swidth-of u)
+                               (opt rfnonneg d) (opt-fnonneg-bits u))))))))
 
             ;; ---- addi ----
             ((= op +o-addi+)
@@ -1143,6 +1166,10 @@
                                     (opt-set-copy d hr))))
                        (progn
                          (let ((cmpsrc 0) (cmpinv 0)
+                               (fnn (if (and (= op +o-and+) (= kb 1))
+                                        (logior (if (and (= w 3) (= (ldb (byte 1 63) vb) 0)) 1 0)
+                                                (if (and (>= w 2) (= (ldb (byte 1 31) vb) 0)) 2 0))
+                                        0))
                                (zw (cond ((and (>= op +o-eq+) (<= op +o-les+)) 0)
                                          ((= op +o-and+)
                                           (min w (min (opt rzero-w a) (opt rzero-w b))))
@@ -1151,7 +1178,7 @@
                                            (ash (opt-wmask (min w (opt rzero-w a)))
                                                 (- (logand vb (- bits 1))))))
                                          (t w))))
-                           (declare (type (unsigned-byte 32) cmpsrc cmpinv))
+                           (declare (type (unsigned-byte 32) cmpsrc cmpinv fnn))
                            ;; Track eq/ne against 0 when operand fits in <= w bits -> fold into bnz/bz!
                            (when (or (= op +o-eq+) (= op +o-ne+))
                              (cond
@@ -1161,7 +1188,7 @@
                                 (setq cmpsrc (+ b 1) cmpinv (if (= op +o-eq+) 1 0)))))
                            (setf (lw w idx) (opt-pack op w d a b))
                            (opt-kill-reg d)
-                           (setf (opt rzero-w d) zw)
+                           (setf (opt rzero-w d) zw (opt rfnonneg d) fnn)
                            (when (and (/= cmpsrc 0) (/= d (- cmpsrc 1)))
                              (setf (opt rcmpz-src d) cmpsrc (opt rcmpz-inv d) cmpinv)
                              (opt-dep-mask-set d))
@@ -1245,15 +1272,41 @@
 
             ;; ---- floating-point ops ----
             ((opt-fp-dab-p op)
-             (setf (lw w idx) (opt-pack op w d a b))
-             (opt-kill-reg d)
-             (setf (opt rzero-w d) (if (>= op +o-feq+) 0 w)))
+             (let* ((fbit (if (= w 3) 1 2))
+                    (na (opt rfnonneg a))
+                    (nb (opt rfnonneg b)))
+               (declare (type (unsigned-byte 32) fbit na nb))
+               (if (and (= op +o-flt+) (= (opt rkonst-ok b) 1)
+                        (/= (logand na fbit) 0)
+                        (= (logand (opt rkonst-v b) (if (= w 3) #x7FFFFFFFFFFFFFFF #x7FFFFFFF)) 0))
+                   ;; IEEE 754: !(a < +-0.0) holds for all non-negative values, -0.0, and NaN
+                   (progn
+                     (setf (lw w idx) (opt-pack-imm32 +o-li+ d 0))
+                     (opt-kill-reg d)
+                     (setf (opt rkonst-ok d) 1 (opt rkonst-v d) 0 (opt rzero-w d) 0 (opt rsext-w d) 0
+                           (opt rfnonneg d) 3))
+                   (let ((out-nn (cond ((and (= op +o-fmul+) (= a b)) fbit)
+                                       ((and (or (= op +o-fadd+) (= op +o-fmul+))
+                                             (/= (logand na fbit) 0) (/= (logand nb fbit) 0))
+                                        fbit)
+                                       (t 0))))
+                     (declare (type (unsigned-byte 32) out-nn))
+                     (setf (lw w idx) (opt-pack op w d a b))
+                     (opt-kill-reg d)
+                     (setf (opt rzero-w d) (if (>= op +o-feq+) 0 w)
+                           (opt rfnonneg d) out-nn)))))
 
             ((opt-da-p op)
-             (setf (lw w idx) (opt-pack op w d a 0))
-             (opt-kill-reg d)
-             (when (or (= op +o-fsqrt+) (= op +o-fcvt+) (= op +o-itof+) (= op +o-utof+))
-               (setf (opt rzero-w d) w)))
+             (let ((in-nn (opt rfnonneg a)))
+               (declare (type (unsigned-byte 32) in-nn))
+               (setf (lw w idx) (opt-pack op w d a 0))
+               (opt-kill-reg d)
+               (when (or (= op +o-fsqrt+) (= op +o-fcvt+) (= op +o-itof+) (= op +o-utof+))
+                 (setf (opt rzero-w d) w))
+               (cond ((or (= op +o-fsqrt+) (= op +o-utof+))
+                      (setf (opt rfnonneg d) (if (= w 3) 1 2)))
+                     ((and (= op +o-fcvt+) (/= (logand in-nn (if (= w 3) 2 1)) 0))
+                      (setf (opt rfnonneg d) (if (= w 3) 1 2))))))
 
             ;; ---- constant branch folding + compare-with-zero branch fusion ----
             ((or (= op +o-bnz+) (= op +o-bz+))
@@ -4064,7 +4117,32 @@
                               ((= op +o-hcall+)
                                (dotimes (r +host-maxarg+) (opt-bit-set larr 0 r))
                                (opt-bit-set larr 0 +r-sp+) (opt-bit-set larr 0 +r-tp+))))))))))))
-    ;; Phase 2: Drop any +of-save+ st before a call whose saved reg has no live +of-save+ ld after it
+    ;; Phase 2: Drop any +of-save+ st before a call whose saved reg has no live +of-save+ ld after it.
+    ;; Track a 3-state machine per register (0=none, 1=st seen, 2=one call seen after st).
+    ;; Any live +of-save+ ld seen outside state 2 (e.g. across an inlined branch or multiple inlined calls)
+    ;; marks loc-col[r]=1 so Phase 2 never drops a save that could feed that reload.
+    (dotimes (r 256) (setf (opt loc-col r) 0 (opt reg-vn r) 0))
+    (dotimes (k n)
+      (when (= (opt is-tgt k) 1)
+        (dotimes (r 256) (setf (opt reg-vn r) 0)))
+      (when (= (logand (opt wflag k) +of-dead+) 0)
+        (let* ((vk (lw w (+ fs k))) (opk (ldb (byte 8 56) vk)) (flk (opt wflag k)))
+          (declare (type (unsigned-byte 64) vk) (type (unsigned-byte 32) opk flk))
+          (cond
+            ((and (= opk +o-st+) (/= (logand flk +of-save+) 0))
+             (setf (opt reg-vn (ldb (byte 16 0) vk)) 1))
+            ((and (= opk +o-ld+) (/= (logand flk +of-save+) 0))
+             (let ((dr (ldb (byte 16 32) vk)))
+               (declare (type (unsigned-byte 32) dr))
+               (when (/= (opt reg-vn dr) 2) (setf (opt loc-col dr) 1))
+               (setf (opt reg-vn dr) 0)))
+            ((or (= opk +o-call+) (= opk +o-callr+) (= opk +o-sys+) (= opk +o-hcall+))
+             (dotimes (r 256)
+               (let ((st (opt reg-vn r)))
+                 (declare (type (unsigned-byte 32) st))
+                 (setf (opt reg-vn r) (if (= st 1) 2 0)))))
+            ((and (>= opk +o-br+) (<= opk +o-halt+))
+             (dotimes (r 256) (setf (opt reg-vn r) 0)))))))
     (dotimes (k n)
       (when (= (logand (opt wflag k) +of-dead+) 0)
         (let ((op (ldb (byte 8 56) (lw w (+ fs k)))))
@@ -4084,10 +4162,13 @@
                        (let* ((vj (lw w (+ fs j))) (opj (ldb (byte 8 56) vj)))
                          (declare (type (unsigned-byte 64) vj) (type (unsigned-byte 32) opj))
                          (when (and (>= opj +o-br+) (<= opj +o-halt+)) (return))
+                         (when (and (= opj +o-ld+) (/= (logand (opt wflag j) +of-save+) 0))
+                           (setf (opt reg-used (ldb (byte 16 32) vj)) 1))
                          (when (and (= opj +o-st+) (/= (logand (opt wflag j) +of-save+) 0))
                            (let ((sr (ldb (byte 16 0) vj)))
                              (declare (type (unsigned-byte 32) sr))
-                             (when (and (>= sr +r-t+) (< sr +r-obj-end+) (= (opt reg-used sr) 0))
+                             (when (and (>= sr +r-t+) (< sr +r-obj-end+)
+                                        (= (opt reg-used sr) 0) (= (opt loc-col sr) 0))
                                (setf (opt wflag j) (logior (opt wflag j) +of-dead+))
                                (setq changed 1)))))
                          (when (= (opt is-tgt j) 1) (return))))))))
@@ -6130,12 +6211,19 @@
   "Optimize the just-lowered function [fn-start .. nw-1], compact in place, and update labels & debug entries."
   (declare (type (unsigned-byte 32) dbg0))
   (when (= (opt active) 0) (return-from opt-fn-end 0))
-  (setf (opt active) 0)
-  (when (or (= (opt ovf) 1) (not (lw-ok))) (return-from opt-fn-end 0))
+  (when (or (= (opt ovf) 1) (not (lw-ok)))
+    (setf (opt active) 0)
+    (return-from opt-fn-end 0))
   (let* ((fs (opt fn-start))
          (n (- (lw nw) fs)))
     (declare (type (unsigned-byte 32) fs n))
-    (when (or (= n 0) (> n +opt-fn-cap+)) (return-from opt-fn-end 0))
+    (when (or (= n 0) (> n +opt-fn-cap+))
+      (setf (opt active) 0)
+      (return-from opt-fn-end 0))
+    ;; Shared-IR cross-function and libc inlining before opt-fn-end runs its passes
+    ;; (keep opt active = 1 here so opt-note-lab and fval-object register inlined labels and slots)
+    (setq n (opt-inl-pass-inline n dbg0))
+    (setf (opt active) 0)
     ;; Mark label targets and run fast O(N) rounds + LVN load/address pinning + loop opts + constant sinking + local coloring
     ;; both passes over a function count the range pass's calls from 0: their words must be as many
     (setf (opt pin-mask) 0 (rng calls) 0)
@@ -6143,6 +6231,8 @@
     (opt-pass-cfg n)
     (opt-mark-targets n)
     (opt-pass-forward n)
+    (when (= (opt-pass-redundant-saves n) 1)
+      (opt-pass-forward n))
     (opt-trim-callee-saves n (opt-pass-backward n))
     (when (= (opt-pass-dead-saves n) 1)
       (opt-pass-backward n))
@@ -6151,6 +6241,11 @@
       (opt-pass-backward n))
     (opt-pass-cfg n)
     (opt-mark-targets n)
+    (when (= (opt-pass-redundant-saves n) 1)
+      (opt-pass-forward n)
+      (opt-pass-backward n)
+      (opt-pass-cfg n)
+      (opt-mark-targets n))
     (when (= (opt-pass-lvn-pin n 1) 1)
       (opt-pass-forward n)
       (opt-pass-backward n)
@@ -6217,7 +6312,8 @@
           (when (/= new-n k)
             (setf (lw w (+ fs new-n)) (lw w (+ fs k))
                   (opt br-lab new-n) (opt br-lab k)
-                  (opt wflag new-n) (opt wflag k)))
+                  (opt wflag new-n) (opt wflag k)
+                  (opt addr-id new-n) (opt addr-id k)))
           (setq new-n (+ new-n 1))))
       (setf (opt remap n) new-n)
       (setf (lw nw) (+ fs new-n))
@@ -6237,6 +6333,8 @@
           (declare (type (unsigned-byte 32) l old-at))
           (when (and (>= old-at fs) (<= (- old-at fs) n))
             (setf (lw lab l) (+ fs (opt remap (- old-at fs)))))))
+      ;; Capture eligible bodies (Phase 0) and record call sites for shared-IR inlining/specialisation
+      (opt-inl-post-fn fs new-n)
       ;; In pass 2, re-patch every branch/call relative offset and remap -g debug entries
       (when (= (lw pass) 2)
         (dotimes (k new-n)

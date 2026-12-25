@@ -603,6 +603,15 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCC=${CMAKE_C_COMPILER}
                 -DSRC=${cc_t}/opt.c -DSMALL=${cc_t}/small.c
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_opt -P ${cc_t}/opt.cmake)
+        add_test(NAME xcc_ir_inline_sqrt
+            COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc>
+                -DLIBC=${PROJECT_SOURCE_DIR}/tools/xcc/libc
+                -DSRC=${cc_t}/ir_inline_sqrt.c
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_ir_inline_sqrt -P ${cc_t}/ir_inline_sqrt.cmake)
+        add_test(NAME xcc_ir_inline_xunit
+            COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc>
+                -DSRC_A=${cc_t}/ir_inline_xunit_a.c -DSRC_B=${cc_t}/ir_inline_xunit_b.c
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_ir_inline_xunit -P ${cc_t}/ir_inline_xunit.cmake)
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             find_package(Python3 COMPONENTS Interpreter QUIET)
             if(Python3_Interpreter_FOUND)
