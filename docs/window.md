@@ -22,7 +22,7 @@
 
 The abstract window state (src/lib/window.lisp, tools/ctil/resolute/window) is what a run knows of its window(s):
 their size in logical units and in pixels, scale and DPI, mode (windowed, full screen, borderless), focus,
-minimised, close asked, refresh rate, present mode, cursor hidden or captured, and the events that changed them,
+minimised, maximised (or tiled), close asked, refresh rate, present mode, cursor hidden or captured, and the events that changed them,
 each with its stamp. One back end writes it, chosen when the build is configured (`XSPE_WINDOW_HOST`); the
 description and the device layers read it in place. As with the audio and the HID state, the build pays and the
 run does not: no back end table, no indirection, only the chosen back end's file compiled in.

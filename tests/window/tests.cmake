@@ -8,6 +8,9 @@ xspe_lower_test(window_state ${XSPE_CORE} ${XSPE_LIB} ${window_t}/state.lisp)
 # mode-following window sizing (enlarge small modes in aspect, preserve user drag on same shape, respect overrides)
 xspe_eval_test(window_mode ${XSPE_CORE} ${XSPE_LIB} ${window_t}/winmode.lisp ${window_t}/run.lisp)
 xspe_lower_test(window_mode ${XSPE_CORE} ${XSPE_LIB} ${window_t}/winmode.lisp)
+# maximised and tiled windows: preserve compositor size, ignore fit wants, restore mode-following cleanly
+xspe_eval_test(window_max ${XSPE_CORE} ${XSPE_LIB} ${window_t}/winmax.lisp ${window_t}/run.lisp)
+xspe_lower_test(window_max ${XSPE_CORE} ${XSPE_LIB} ${window_t}/winmax.lisp)
 # The Cocoa ABI without a display. On macOS also compile and link the AppKit implementation.
 if(CMAKE_C_COMPILER_ID MATCHES "Clang" AND NOT CMAKE_CROSSCOMPILING AND UNIX)
     add_executable(window_cocoa ${window_t}/cocoa.c ${window_rt}/window.c)

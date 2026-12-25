@@ -54,6 +54,7 @@
 (defconstant win-offscreen 16)
 (defconstant win-cursor-hidden 32)
 (defconstant win-cursor-captured 64)
+(defconstant win-maximised 128)
 
 ;; the modes, and the present modes
 (defconstant win-windowed 0)
@@ -63,8 +64,8 @@
 (defconstant win-mailbox 1)
 (defconstant win-immediate 2)
 
-;; the events' kinds; the argument: RESIZE the pixels w | h << 16, FOCUS and MINIMISE 0 or 1, MODE the mode,
-;; SCALE q16, REFRESH mHz
+;; the events' kinds; the argument: RESIZE the pixels w | h << 16, FOCUS, MINIMISE and MAXIMISE 0 or 1,
+;; MODE the mode, SCALE q16, REFRESH mHz
 (defconstant win-ev-resize 1)
 (defconstant win-ev-close 2)
 (defconstant win-ev-focus 3)
@@ -72,6 +73,7 @@
 (defconstant win-ev-mode 5)
 (defconstant win-ev-scale 6)
 (defconstant win-ev-refresh 7)
+(defconstant win-ev-maximise 8)
 
 ;; HOST-WIN-WANT's WHAT; HOST-WIN-STAMP's
 (defconstant win-want-mode 0)
@@ -174,6 +176,10 @@
            (unless (eq (= (logand f win-minimised) 0) (= arg 0))
              (ref-win-flag w win-minimised (/= arg 0))
              t))
+          ((= kind win-ev-maximise)
+           (unless (eq (= (logand f win-maximised) 0) (= arg 0))
+             (ref-win-flag w win-maximised (/= arg 0))
+             t))
           ((= kind win-ev-mode)
            (unless (or (= arg (aref w win-mode)) (> arg win-borderless))
              (setf (aref w win-mode) arg)
@@ -204,12 +210,13 @@
         (ref-win-note i win-ev-resize (if (= m win-windowed) (aref *ref-win-windowed* i) (logior 1920 (ash 1080 16)))
                       ns))
       (when (and (/= fit 0) (= (aref w win-mode) win-windowed))
-        ;; a logical size: its pixels at the scale
-        (let ((q (aref w win-scale)))
-          (ref-win-note i win-ev-resize
-                        (logior (ldb (byte 16 0) (ash (+ (* (ldb (byte 16 0) fit) q) 32768) -16))
-                                (ash (ldb (byte 16 0) (ash (+ (* (ldb (byte 16 16) fit) q) 32768) -16)) 16))
-                        ns))
+        (when (= (logand (aref w win-flags) win-maximised) 0)
+          ;; a logical size: its pixels at the scale
+          (let ((q (aref w win-scale)))
+            (ref-win-note i win-ev-resize
+                          (logior (ldb (byte 16 0) (ash (+ (* (ldb (byte 16 0) fit) q) 32768) -16))
+                                  (ash (ldb (byte 16 0) (ash (+ (* (ldb (byte 16 16) fit) q) 32768) -16)) 16))
+                          ns)))
         (setf (aref want win-want-fit) 0))
       (ref-win-flag w win-cursor-hidden (/= (logand (aref want win-want-cursor) 1) 0))
       (ref-win-flag w win-cursor-captured (/= (logand (aref want win-want-cursor) 2) 0))
@@ -317,47 +324,17 @@
         (push (code-char c) (aref *ref-win-title-chars* i))))
   nil)
 
-;;; ---- the run loop's reader -------------------------------------------------------------------------
-
-(declaim (type u32 *win-seen* *win-lost*) (type u64 *win-close-ns* *win-resize-ns*))
-(defparameter *win-seen* 0 "the ring's events the run loop has read")
-(defparameter *win-lost* 0 "events the ring dropped before the run loop read them")
-(defparameter *win-close-ns* 0 "the stamp of the close the run loop read, 0 for none")
-(defparameter *win-resize-ns* 0 "the stamp of the last resize the run loop read")
-
-(defun window-events ()
-  "the window's events since the last call, read in place from the ring, oldest first: a close's and a resize's
-   stamps kept, a resize said at --log 2 -> 1 when a close was among them (any window's: a closed window ends
-   the run, whichever of a multiplexing build's it is). The ring holds WIN-RING: more than
-   that since the last call, and the oldest are counted lost"
-  (let ((head (host-win-get 0 win-head)) (closed 0))
-    (declare (type u32 head closed))
-    (when (> (wrap 32 (- head *win-seen*)) win-ring)
-      (setq *win-lost* (wrap 32 (+ *win-lost* (- head *win-seen* win-ring)))
-            *win-seen* (wrap 32 (- head win-ring))))
-    (loop while (/= *win-seen* head)
-          do (let ((kind (ldb (byte 8 0) (host-win-ring-kind *win-seen*))) (arg (host-win-ring-arg *win-seen*))
-                   (ns (host-win-ring-ns *win-seen*)))
-               (declare (type u32 kind arg) (type u64 ns))
-               (cond ((= kind win-ev-close)
-                      (setq closed 1 *win-close-ns* ns))
-                     ((= kind win-ev-resize)
-                      (setq *win-resize-ns* ns)
-                      (say 2 "run: the window is " (udec (ldb (byte 16 0) arg)) " x " (udec (ldb (byte 16 16) arg))
-                           " pixels"))))
-             (setq *win-seen* (wrap 32 (+ *win-seen* 1))))
-    (kit-touch-poll)
-    closed))
-
 ;;; ---- sizing a window that follows the console's output mode ----------------------------------------
 ;;; One rule above every presenter (src/present/winmode.lisp): a small mode opens in its display aspect,
 ;;; enlarged by the largest whole multiple of its lines up to about two thirds of the display's usable
 ;;; height (7/10, keeping 3x on a 1080-line display even with a taskbar); a mode that is large already
 ;;; stays at 1x or clamps to the largest of its shape that fits. Once the user has resized the window,
-;;; a new mode of the same shape leaves its size alone.
+;;; a new mode of the same shape leaves its size alone. A maximised or tiled window keeps its compositor
+;;; size until un-maximised, when the latest console mode is applied again.
 
 (declaim (type u32 *win-mode-follow* *win-mode-aw* *win-mode-ah*
-               *win-mode-asked-w* *win-mode-asked-h* *win-mode-resizes* *win-mode-pulled*))
+               *win-mode-asked-w* *win-mode-asked-h* *win-mode-resizes* *win-mode-pulled*
+               *win-mode-w* *win-mode-h* *win-mode-asw* *win-mode-ash* *win-mode-maxed*))
 (defparameter *win-mode-follow* 0 "1 when host window 0 follows the console's video mode")
 (defparameter *win-mode-aw* 0 "last video mode's aspect width (or the opened window's width)")
 (defparameter *win-mode-ah* 0 "last video mode's aspect height (or the opened window's height)")
@@ -365,6 +342,11 @@
 (defparameter *win-mode-asked-h* 0 "logical height last asked of window 0")
 (defparameter *win-mode-resizes* 0 "window 0's resize count when the size was last asked")
 (defparameter *win-mode-pulled* 0 "1 once the user has resized window 0 away from the asked size")
+(defparameter *win-mode-w* 0 "latest console mode's width, remembered while maximised or tiled")
+(defparameter *win-mode-h* 0 "latest console mode's height, remembered while maximised or tiled")
+(defparameter *win-mode-asw* 0 "latest console mode's aspect width")
+(defparameter *win-mode-ash* 0 "latest console mode's aspect height")
+(defparameter *win-mode-maxed* 0 "1 while window 0 is or was maximised/tiled since the last floating fit")
 
 (defun window-aspect-width (h aw ah)
   "width for height H in aspect AW:AH, rounded to the nearest pixel (at least 1)"
@@ -431,24 +413,40 @@
           *win-mode-asked-w* cw
           *win-mode-asked-h* ch
           *win-mode-resizes* (host-win-get 0 win-resizes)
-          *win-mode-pulled* 0))
+          *win-mode-pulled* 0
+          *win-mode-w* 0
+          *win-mode-h* 0
+          *win-mode-asw* 0
+          *win-mode-ash* 0
+          *win-mode-maxed* (if (/= (logand (host-win-get 0 win-flags) win-maximised) 0) 1 0)))
   nil)
 
 (defun window-follow-step (width height aspect-w aspect-h disp-w disp-h cur-size resizes wmode flags)
   "decide window 0's next logical size (w | h << 16, or 0 to leave it alone) for a mode change"
   (declare (type u32 width height aspect-w aspect-h disp-w disp-h cur-size resizes wmode flags))
-  (when (or (= *win-mode-follow* 0) (= width 0) (= height 0)
-            (= (logand flags win-open) 0) (/= wmode win-windowed))
+  (when (or (= *win-mode-follow* 0) (= width 0) (= height 0))
     (return-from window-follow-step 0))
-  (let* ((has-asp (and (> aspect-w 0) (> aspect-h 0)))
+  (setq *win-mode-w* width
+        *win-mode-h* height
+        *win-mode-asw* aspect-w
+        *win-mode-ash* aspect-h)
+  (when (or (= (logand flags win-open) 0) (/= wmode win-windowed))
+    (return-from window-follow-step 0))
+  (when (/= (logand flags win-maximised) 0)
+    (setq *win-mode-maxed* 1)
+    (return-from window-follow-step 0))
+  (let* ((was-maxed *win-mode-maxed*)
+         (has-asp (and (> aspect-w 0) (> aspect-h 0)))
          (ew (if has-asp aspect-w width))
          (eh (if has-asp aspect-h height))
          (cw (ldb (byte 16 0) cur-size))
          (ch (ldb (byte 16 16) cur-size))
          (dw (if (>= cw *win-mode-asked-w*) (- cw *win-mode-asked-w*) (- *win-mode-asked-w* cw)))
          (dh (if (>= ch *win-mode-asked-h*) (- ch *win-mode-asked-h*) (- *win-mode-asked-h* ch))))
-    (declare (type u32 ew eh cw ch dw dh))
-    (when (and (= *win-mode-pulled* 0) (= (logand flags win-minimised) 0)
+    (declare (type u32 was-maxed ew eh cw ch dw dh))
+    (when (/= was-maxed 0)
+      (setq *win-mode-maxed* 0))
+    (when (and (= was-maxed 0) (= *win-mode-pulled* 0) (= (logand flags win-minimised) 0)
                (> cw 0) (> ch 0) (> *win-mode-asked-w* 0) (> *win-mode-asked-h* 0)
                (/= resizes *win-mode-resizes*) (or (> dw 1) (> dh 1)))
       (setq *win-mode-pulled* 1))
@@ -482,6 +480,43 @@
       (when (/= sz 0)
         (host-win-want 0 win-want-fit sz))))
   nil)
+
+;;; ---- the run loop's reader -------------------------------------------------------------------------
+
+(declaim (type u32 *win-seen* *win-lost*) (type u64 *win-close-ns* *win-resize-ns*))
+(defparameter *win-seen* 0 "the ring's events the run loop has read")
+(defparameter *win-lost* 0 "events the ring dropped before the run loop read them")
+(defparameter *win-close-ns* 0 "the stamp of the close the run loop read, 0 for none")
+(defparameter *win-resize-ns* 0 "the stamp of the last resize the run loop read")
+
+(defun window-events ()
+  "the window's events since the last call, read in place from the ring, oldest first: a close's and a resize's
+   stamps kept, a resize said at --log 2 -> 1 when a close was among them (any window's: a closed window ends
+   the run, whichever of a multiplexing build's it is). The ring holds WIN-RING: more than
+   that since the last call, and the oldest are counted lost"
+  (let ((head (host-win-get 0 win-head)) (closed 0))
+    (declare (type u32 head closed))
+    (when (> (wrap 32 (- head *win-seen*)) win-ring)
+      (setq *win-lost* (wrap 32 (+ *win-lost* (- head *win-seen* win-ring)))
+            *win-seen* (wrap 32 (- head win-ring))))
+    (loop while (/= *win-seen* head)
+          do (let ((kind (ldb (byte 8 0) (host-win-ring-kind *win-seen*))) (arg (host-win-ring-arg *win-seen*))
+                   (ns (host-win-ring-ns *win-seen*)))
+               (declare (type u32 kind arg) (type u64 ns))
+               (cond ((= kind win-ev-close)
+                      (setq closed 1 *win-close-ns* ns))
+                     ((= kind win-ev-resize)
+                      (setq *win-resize-ns* ns)
+                      (say 2 "run: the window is " (udec (ldb (byte 16 0) arg)) " x " (udec (ldb (byte 16 16) arg))
+                           " pixels"))
+                     ((= kind win-ev-maximise)
+                      (if (/= arg 0)
+                          (setq *win-mode-maxed* 1)
+                          (when (and (= *win-mode-follow* 1) (> *win-mode-w* 0) (> *win-mode-h* 0))
+                            (window-video-mode *win-mode-w* *win-mode-h* *win-mode-asw* *win-mode-ash*))))))
+             (setq *win-seen* (wrap 32 (+ *win-seen* 1))))
+    (kit-touch-poll)
+    closed))
 
 ;;; ---- host settings of the window back ends ---------------------------------------------------------
 

@@ -58,10 +58,11 @@ void CTIL_N(xraw_input)(const uint8_t *p, uint32_t len, int w, uint64_t ns);
 extern int CTIL_N(xraw_xi2);
 #endif
 
-enum { A_PROTOCOLS, A_DELETE, A_STATE, A_FULLSCREEN, A_HIDDEN, A_NAME, A_UTF8, A_CHECK, A_ATOMS };
+enum { A_PROTOCOLS, A_DELETE, A_STATE, A_FULLSCREEN, A_HIDDEN, A_MAX_HORZ, A_MAX_VERT, A_NAME, A_UTF8, A_CHECK, A_ATOMS };
 static const char *const atom_names[A_ATOMS] = {
 	"WM_PROTOCOLS", "WM_DELETE_WINDOW", "_NET_WM_STATE", "_NET_WM_STATE_FULLSCREEN", "_NET_WM_STATE_HIDDEN",
-	"_NET_WM_NAME", "UTF8_STRING", "_NET_SUPPORTING_WM_CHECK"
+	"_NET_WM_STATE_MAXIMIZED_HORZ", "_NET_WM_STATE_MAXIMIZED_VERT", "_NET_WM_NAME", "UTF8_STRING",
+	"_NET_SUPPORTING_WM_CHECK"
 };
 /* the core protocol's predefined atoms [XPROTO, "Predefined atoms"] */
 enum { XA_ATOM = 4, XA_STRING = 31, XA_WINDOW = 33, XA_WM_NAME = 39 };
@@ -358,17 +359,19 @@ uint32_t CTIL_N(win_display)(void)
 
 static void read_state_reply(uint32_t i, const uint8_t *p, uint64_t ns)
 {
-	int full = 0, hidden = 0;
+	int full = 0, hidden = 0, maxed = 0;
 	uint32_t n = p ? get32(p + 16) : 0, k;
 	if (p && p[1] == 32)
 		for (k = 0; k < n && 32 + 4 * (k + 1) <= 32 + 4 * get32(p + 4); k++) {
 			uint32_t a = get32(p + 32 + 4 * k);
 			full |= a == atom[A_FULLSCREEN];
 			hidden |= a == atom[A_HIDDEN];
+			maxed |= a == atom[A_MAX_HORZ] || a == atom[A_MAX_VERT];
 		}
 	CTIL_N(win_note)(i, CTIL_WIN_EV_MODE, full ? (asked_mode[i] ? asked_mode[i] : CTIL_WIN_BORDERLESS)
 						    : CTIL_WIN_WINDOWED, ns);
 	CTIL_N(win_note)(i, CTIL_WIN_EV_MINIMISE, hidden, ns);
+	CTIL_N(win_note)(i, CTIL_WIN_EV_MAXIMISE, maxed, ns);
 }
 
 /* RandR's modes in a GetScreenResourcesCurrent reply: the first with a rate, mHz */
@@ -776,21 +779,23 @@ static void apply_wants(uint32_t i, uint64_t ns)
 		set_fullscreen(i, m != CTIL_WIN_WINDOWED, ns);
 	}
 	if (f && s->mode[i] == CTIL_WIN_WINDOWED) {
-		uint64_t w = ((uint64_t)(f & 0xFFFF) * s->scale_q16[i] + 32768) >> 16;
-		uint64_t h = ((uint64_t)(f >> 16) * s->scale_q16[i] + 32768) >> 16;
-		uint32_t v[2];
-		if (w > X.width || h > X.height) {
-			if (w * X.height > h * X.width) {
-				h = h * X.width / w;
-				w = X.width;
-			} else {
-				w = w * X.height / h;
-				h = X.height;
+		if (!(s->flags[i] & CTIL_WIN_MAXIMISED)) {
+			uint64_t w = ((uint64_t)(f & 0xFFFF) * s->scale_q16[i] + 32768) >> 16;
+			uint64_t h = ((uint64_t)(f >> 16) * s->scale_q16[i] + 32768) >> 16;
+			uint32_t v[2];
+			if (w > X.width || h > X.height) {
+				if (w * X.height > h * X.width) {
+					h = h * X.width / w;
+					w = X.width;
+				} else {
+					w = w * X.height / h;
+					h = X.height;
+				}
 			}
+			v[0] = w ? (uint32_t)w : 1;
+			v[1] = h ? (uint32_t)h : 1;
+			rq_configure(window[i], 4 | 8, v, 2);
 		}
-		v[0] = w ? (uint32_t)w : 1;
-		v[1] = h ? (uint32_t)h : 1;
-		rq_configure(window[i], 4 | 8, v, 2);
 		s->want[CTIL_WIN_WANT_FIT][i] = 0;
 	}
 	hide_cursor(i, c & 1);

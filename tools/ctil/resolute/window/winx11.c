@@ -103,10 +103,11 @@ void CTIL_N(xcb_input_event)(const xcb_generic_event_t *e, uint64_t ns);
 extern uint8_t CTIL_N(xcb_xi_opcode);
 #endif
 
-enum { A_PROTOCOLS, A_DELETE, A_STATE, A_FULLSCREEN, A_HIDDEN, A_NAME, A_UTF8, A_CHECK, A_ATOMS };
+enum { A_PROTOCOLS, A_DELETE, A_STATE, A_FULLSCREEN, A_HIDDEN, A_MAX_HORZ, A_MAX_VERT, A_NAME, A_UTF8, A_CHECK, A_ATOMS };
 static const char *const atom_names[A_ATOMS] = {
 	"WM_PROTOCOLS", "WM_DELETE_WINDOW", "_NET_WM_STATE", "_NET_WM_STATE_FULLSCREEN", "_NET_WM_STATE_HIDDEN",
-	"_NET_WM_NAME", "UTF8_STRING", "_NET_SUPPORTING_WM_CHECK"
+	"_NET_WM_STATE_MAXIMIZED_HORZ", "_NET_WM_STATE_MAXIMIZED_VERT", "_NET_WM_NAME", "UTF8_STRING",
+	"_NET_SUPPORTING_WM_CHECK"
 };
 
 static xcb_connection_t *conn;
@@ -654,24 +655,26 @@ void CTIL_N(win_close)(uint32_t w)
 	}
 }
 
-/* window I's _NET_WM_STATE as the window manager set it: full screen, hidden */
+/* window I's _NET_WM_STATE as the window manager set it: full screen, hidden, maximised */
 static void read_state(uint32_t i, uint64_t ns)
 {
 	xcb_get_property_reply_t *r = xcb_get_property_reply(conn,
 		xcb_get_property(conn, 0, window[i], atom[A_STATE], XCB_ATOM_ATOM, 0, 32), NULL);
-	int full = 0, hidden = 0;
+	int full = 0, hidden = 0, maxed = 0;
 	if (r) {
 		xcb_atom_t *a = xcb_get_property_value(r);
 		int n = xcb_get_property_value_length(r) / 4, k;
 		for (k = 0; k < n; k++) {
 			full |= a[k] == atom[A_FULLSCREEN];
 			hidden |= a[k] == atom[A_HIDDEN];
+			maxed |= a[k] == atom[A_MAX_HORZ] || a[k] == atom[A_MAX_VERT];
 		}
 		free(r);
 	}
 	CTIL_N(win_note)(i, CTIL_WIN_EV_MODE, full ? (asked_mode[i] ? asked_mode[i] : CTIL_WIN_BORDERLESS)
 						    : CTIL_WIN_WINDOWED, ns);
 	CTIL_N(win_note)(i, CTIL_WIN_EV_MINIMISE, hidden, ns);
+	CTIL_N(win_note)(i, CTIL_WIN_EV_MAXIMISE, maxed, ns);
 }
 
 static void event(xcb_generic_event_t *e, uint64_t ns)
@@ -799,22 +802,24 @@ static void apply_wants(uint32_t i, uint64_t ns)
 		set_fullscreen(i, m != CTIL_WIN_WINDOWED, ns);
 	}
 	if (f && s->mode[i] == CTIL_WIN_WINDOWED) {
-		/* the logical size at the scale, no larger than the screen, its shape kept */
-		uint64_t w = ((uint64_t)(f & 0xFFFF) * s->scale_q16[i] + 32768) >> 16;
-		uint64_t h = ((uint64_t)(f >> 16) * s->scale_q16[i] + 32768) >> 16;
-		uint32_t v[2];
-		if (w > screen->width_in_pixels || h > screen->height_in_pixels) {
-			if (w * screen->height_in_pixels > h * screen->width_in_pixels) {
-				h = h * screen->width_in_pixels / w;
-				w = screen->width_in_pixels;
-			} else {
-				w = w * screen->height_in_pixels / h;
-				h = screen->height_in_pixels;
+		if (!(s->flags[i] & CTIL_WIN_MAXIMISED)) {
+			/* the logical size at the scale, no larger than the screen, its shape kept */
+			uint64_t w = ((uint64_t)(f & 0xFFFF) * s->scale_q16[i] + 32768) >> 16;
+			uint64_t h = ((uint64_t)(f >> 16) * s->scale_q16[i] + 32768) >> 16;
+			uint32_t v[2];
+			if (w > screen->width_in_pixels || h > screen->height_in_pixels) {
+				if (w * screen->height_in_pixels > h * screen->width_in_pixels) {
+					h = h * screen->width_in_pixels / w;
+					w = screen->width_in_pixels;
+				} else {
+					w = w * screen->height_in_pixels / h;
+					h = screen->height_in_pixels;
+				}
 			}
+			v[0] = w ? (uint32_t)w : 1;
+			v[1] = h ? (uint32_t)h : 1;
+			xcb_configure_window(conn, window[i], XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT, v);
 		}
-		v[0] = w ? (uint32_t)w : 1;
-		v[1] = h ? (uint32_t)h : 1;
-		xcb_configure_window(conn, window[i], XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT, v);
 		s->want[CTIL_WIN_WANT_FIT][i] = 0;
 	}
 	{

@@ -30,6 +30,7 @@
 #define _DEFAULT_SOURCE 1
 #endif
 #include <errno.h>
+#include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdint.h>
@@ -42,7 +43,6 @@
 #include <time.h>
 #include <unistd.h>
 #if defined(__linux__)
-#include <fcntl.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
@@ -781,6 +781,12 @@ static void request(uint32_t id, uint32_t op, const uint32_t *p, uint32_t words)
 			snprintf(s_title[i], sizeof s_title[i], "%s", (const char *)(p + 1));
 			if (!strcmp(s_title[i], "bye"))
 				ev(id, 1, 0);                   /* close */
+			else if (!strcmp(s_title[i], "maximise"))
+				configure(i, 1920, 1036, 1u << 1 | 1u << 4);
+			else if (!strcmp(s_title[i], "tile"))
+				configure(i, 960, 1036, 1u << 5 | 1u << 4);
+			else if (!strcmp(s_title[i], "unmaximise"))
+				configure(i, 0, 0, 1u << 4);
 			else if (s_case == 12 && !strcmp(s_title[i], "seat-press") && s_keyboard && s_pointer) {
 				uint32_t *q, kinit = 42u; /* KEY_LEFTSHIFT */
 				/* wl_keyboard.enter(serial, surface, keys=[KEY_LEFTSHIFT]) */
@@ -1729,6 +1735,31 @@ int main(int argc, char **argv)
 		CHECK(pump_until(CTIL_WIN_GET_MODE, ~0u, CTIL_WIN_WINDOWED), "mode %u, windowed wanted",
 		      CTIL_N(host_win_get)(0, CTIL_WIN_GET_MODE));
 		CHECK(CTIL_N(host_win_get)(0, CTIL_WIN_GET_PIXELS) == (400u | 300u << 16), "windowed size %08x, 400x300",
+		      CTIL_N(host_win_get)(0, CTIL_WIN_GET_PIXELS));
+		/* maximised and tiled: flag set, want-fit must not shrink, un-maximise restores floating 400x300 */
+		title("maximise");
+		CHECK(pump_until(CTIL_WIN_GET_FLAGS, CTIL_WIN_MAXIMISED, CTIL_WIN_MAXIMISED), "MAXIMISED not set");
+		CHECK(CTIL_N(host_win_get)(0, CTIL_WIN_GET_PIXELS) == (1920u | 1036u << 16), "maximised size %08x",
+		      CTIL_N(host_win_get)(0, CTIL_WIN_GET_PIXELS));
+		CTIL_N(host_win_want)(0, CTIL_WIN_WANT_FIT, 320u | 240u << 16);
+		CTIL_N(host_win_pump)();
+		CHECK(CTIL_N(host_win_get)(0, CTIL_WIN_GET_PIXELS) == (1920u | 1036u << 16), "fit shrank maximised %08x",
+		      CTIL_N(host_win_get)(0, CTIL_WIN_GET_PIXELS));
+		title("unmaximise");
+		CHECK(pump_until(CTIL_WIN_GET_FLAGS, CTIL_WIN_MAXIMISED, 0), "MAXIMISED not cleared");
+		CHECK(CTIL_N(host_win_get)(0, CTIL_WIN_GET_PIXELS) == (400u | 300u << 16), "restored size %08x, 400x300",
+		      CTIL_N(host_win_get)(0, CTIL_WIN_GET_PIXELS));
+		title("tile");
+		CHECK(pump_until(CTIL_WIN_GET_FLAGS, CTIL_WIN_MAXIMISED, CTIL_WIN_MAXIMISED), "tiled MAXIMISED not set");
+		CHECK(CTIL_N(host_win_get)(0, CTIL_WIN_GET_PIXELS) == (960u | 1036u << 16), "tiled size %08x",
+		      CTIL_N(host_win_get)(0, CTIL_WIN_GET_PIXELS));
+		CTIL_N(host_win_want)(0, CTIL_WIN_WANT_FIT, 320u | 240u << 16);
+		CTIL_N(host_win_pump)();
+		CHECK(CTIL_N(host_win_get)(0, CTIL_WIN_GET_PIXELS) == (960u | 1036u << 16), "fit shrank tiled %08x",
+		      CTIL_N(host_win_get)(0, CTIL_WIN_GET_PIXELS));
+		title("unmaximise");
+		CHECK(pump_until(CTIL_WIN_GET_FLAGS, CTIL_WIN_MAXIMISED, 0), "tiled MAXIMISED not cleared");
+		CHECK(CTIL_N(host_win_get)(0, CTIL_WIN_GET_PIXELS) == (400u | 300u << 16), "untiled size %08x, 400x300",
 		      CTIL_N(host_win_get)(0, CTIL_WIN_GET_PIXELS));
 		/* a dma-buf: refused, said */
 		CHECK(CTIL_N(win_dmabuf_import)(0, 0, -1, 64, 64, 256, 0, 0x34325258u, 0) == -1, "a dma-buf taken");

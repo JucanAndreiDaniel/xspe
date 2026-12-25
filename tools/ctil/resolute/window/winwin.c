@@ -752,6 +752,7 @@ static LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 		}
 		if (CTIL_N(win).flags[i] & CTIL_WIN_MINIMISED)
 			note(i, CTIL_WIN_EV_MINIMISE, 0);
+		note(i, CTIL_WIN_EV_MAXIMISE, wp == SIZE_MAXIMIZED ? 1 : 0);
 		note(i, CTIL_WIN_EV_RESIZE, (uint32_t)(LOWORD(lp)) | (uint32_t)HIWORD(lp) << 16);
 		return 0;
 	case WM_SETFOCUS:
@@ -928,7 +929,8 @@ static void apply_wants(void)
 		if (m <= CTIL_WIN_BORDERLESS)
 			set_mode(i, m);
 		if (f && s->mode[i] == CTIL_WIN_WINDOWED) {
-			fit(i, f & 0xFFFF, f >> 16);
+			if (!(s->flags[i] & CTIL_WIN_MAXIMISED))
+				fit(i, f & 0xFFFF, f >> 16);
 			s->want[CTIL_WIN_WANT_FIT][i] = 0;
 		}
 		cursor_want[i] = c;

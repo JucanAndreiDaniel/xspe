@@ -1,0 +1,12 @@
+ok initial mode asks 960x720
+ok maximised flag set
+ok maximised suppresses same-shape mode
+ok maximised suppresses new-shape mode
+ok want-fit ignored while maximised
+ok maximised flag cleared
+ok un-maximise applies latest mode 1280x720
+ok window resized to 1280x720
+ok no-mode-change maximise cycle keeps following 960x540
+ok user drag holds same-shape mode
+ok user drag still holds after un-maximise
+ok window stayed at dragged 1024x576

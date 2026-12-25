@@ -230,6 +230,7 @@ static void observe(uint32_t i)
 		metal[i].drawableSize = size;
 	CTIL_N(win_note)(i, CTIL_WIN_EV_FOCUS, window.isKeyWindow, ns);
 	CTIL_N(win_note)(i, CTIL_WIN_EV_MINIMISE, window.isMiniaturized, ns);
+	CTIL_N(win_note)(i, CTIL_WIN_EV_MAXIMISE, window.isZoomed, ns);
 	if (@available(macOS 12.0, *)) {
 		NSScreen *screen = window.screen ?: NSScreen.mainScreen;
 		NSInteger hz = screen.maximumFramesPerSecond;
@@ -344,14 +345,16 @@ static void wants(uint32_t i)
 	uint32_t fit = s->want[CTIL_WIN_WANT_FIT][i];
 	mode(i, s->want[CTIL_WIN_WANT_MODE][i]);
 	if (fit && !s->mode[i]) {
-		NSScreen *screen = window.screen ?: NSScreen.mainScreen;
-		NSSize limit = [window contentRectForFrameRect:screen.visibleFrame].size;
-		CGFloat width = fit & 65535, height = fit >> 16;
-		if (width && height && limit.width > 0 && limit.height > 0) {
-			CGFloat factor = MIN(1, MIN(limit.width / width, limit.height / height));
-			[window setContentSize:NSMakeSize(width * factor, height * factor)];
-			s->want[CTIL_WIN_WANT_FIT][i] = 0;
+		if (!(s->flags[i] & CTIL_WIN_MAXIMISED)) {
+			NSScreen *screen = window.screen ?: NSScreen.mainScreen;
+			NSSize limit = [window contentRectForFrameRect:screen.visibleFrame].size;
+			CGFloat width = fit & 65535, height = fit >> 16;
+			if (width && height && limit.width > 0 && limit.height > 0) {
+				CGFloat factor = MIN(1, MIN(limit.width / width, limit.height / height));
+				[window setContentSize:NSMakeSize(width * factor, height * factor)];
+			}
 		}
+		s->want[CTIL_WIN_WANT_FIT][i] = 0;
 	}
 	if (pace[i]) {
 		BOOL sync = s->want[CTIL_WIN_WANT_PRESENT][i] != CTIL_WIN_IMMEDIATE;

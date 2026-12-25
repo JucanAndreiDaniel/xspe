@@ -326,14 +326,27 @@ static int win_of_surface(uint32_t id, uint32_t *i)
 
 static void toplevel_configured(uint32_t i, uint64_t ns)
 {
+	struct ctil_window_state *s = &CTIL_N(win);
 	uint32_t mode = conf_states[i] & 1u << XDG_TOPLEVEL_STATE_FULLSCREEN ? (asked_mode[i] ? asked_mode[i]
 											   : CTIL_WIN_BORDERLESS)
 										  : CTIL_WIN_WINDOWED;
-	/* a size of 0 is the client's to choose: the one it has */
+	uint32_t fixed = conf_states[i] & (1u << XDG_TOPLEVEL_STATE_MAXIMIZED | 1u << XDG_TOPLEVEL_STATE_TILED_LEFT |
+					   1u << XDG_TOPLEVEL_STATE_TILED_RIGHT | 1u << XDG_TOPLEVEL_STATE_TILED_TOP |
+					   1u << XDG_TOPLEVEL_STATE_TILED_BOTTOM);
+	uint32_t was_fixed = s->flags[i] & CTIL_WIN_MAXIMISED;
+	if (fixed && !was_fixed && s->mode[i] == CTIL_WIN_WINDOWED) {
+		windowed_w[i] = cur_w[i];
+		windowed_h[i] = cur_h[i];
+	}
+	/* a size of 0 is the client's to choose: the floating size when un-maximising, else the one it has */
 	if (conf_w[i] && conf_h[i] && (conf_w[i] != cur_w[i] || conf_h[i] != cur_h[i])) {
 		cur_w[i] = conf_w[i];
 		cur_h[i] = conf_h[i];
+	} else if (was_fixed && !fixed && mode == CTIL_WIN_WINDOWED && windowed_w[i] && windowed_h[i]) {
+		cur_w[i] = windowed_w[i];
+		cur_h[i] = windowed_h[i];
 	}
+	CTIL_N(win_note)(i, CTIL_WIN_EV_MAXIMISE, fixed ? 1 : 0, ns);
 	CTIL_N(win_note)(i, CTIL_WIN_EV_RESIZE, cur_w[i] | cur_h[i] << 16, ns);
 	CTIL_N(win_note)(i, CTIL_WIN_EV_MODE, mode, ns);
 	CTIL_N(win_note)(i, CTIL_WIN_EV_FOCUS, conf_states[i] & 1u << XDG_TOPLEVEL_STATE_ACTIVATED ? 1 : 0, ns);
@@ -1366,7 +1379,7 @@ static void apply_wants(uint32_t i)
 	uint32_t f = s->want[CTIL_WIN_WANT_FIT][i], pm = s->want[CTIL_WIN_WANT_PRESENT][i];
 	uint64_t ns = CTIL_N(win_now_ns)();
 	if (m <= CTIL_WIN_BORDERLESS && m != s->mode[i]) {
-		if (s->mode[i] == CTIL_WIN_WINDOWED) {
+		if (s->mode[i] == CTIL_WIN_WINDOWED && !(s->flags[i] & CTIL_WIN_MAXIMISED)) {
 			windowed_w[i] = cur_w[i];
 			windowed_h[i] = cur_h[i];
 		}
@@ -1381,23 +1394,25 @@ static void apply_wants(uint32_t i)
 		}
 	}
 	if (f && s->mode[i] == CTIL_WIN_WINDOWED) {
-		/* a floating toplevel's size is the client's: the next pictures are shown at it */
-		uint32_t d = s->display, dw = d & 0xFFFF, dh = d >> 16;
-		uint64_t w = f & 0xFFFF, h = f >> 16;
-		if (dw && dh && (w > dw || h > dh)) {
-			if (w * dh > h * dw) {
-				h = h * dw / w;
-				w = dw;
-			} else {
-				w = w * dh / h;
-				h = dh;
+		if (!(s->flags[i] & CTIL_WIN_MAXIMISED)) {
+			/* a floating toplevel's size is the client's: the next pictures are shown at it */
+			uint32_t d = s->display, dw = d & 0xFFFF, dh = d >> 16;
+			uint64_t w = f & 0xFFFF, h = f >> 16;
+			if (dw && dh && (w > dw || h > dh)) {
+				if (w * dh > h * dw) {
+					h = h * dw / w;
+					w = dw;
+				} else {
+					w = w * dh / h;
+					h = dh;
+				}
 			}
+			cur_w[i] = w ? (uint32_t)w : 1;
+			cur_h[i] = h ? (uint32_t)h : 1;
+			CTIL_N(win_note)(i, CTIL_WIN_EV_RESIZE,
+					 CTIL_N(win_pixels_of)(cur_w[i] | cur_h[i] << 16, s->scale_q16[i]), ns);
 		}
-		cur_w[i] = w ? (uint32_t)w : 1;
-		cur_h[i] = h ? (uint32_t)h : 1;
 		s->want[CTIL_WIN_WANT_FIT][i] = 0;
-		CTIL_N(win_note)(i, CTIL_WIN_EV_RESIZE,
-				 CTIL_N(win_pixels_of)(cur_w[i] | cur_h[i] << 16, s->scale_q16[i]), ns);
 	}
 	if (c) {
 #ifdef CTIL_WLRAW_INPUT

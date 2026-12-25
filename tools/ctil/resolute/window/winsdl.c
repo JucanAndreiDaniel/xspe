@@ -135,8 +135,15 @@ static bool SDLCALL watch(void *userdata, SDL_Event *e)
 		CTIL_N(win_note)(i, CTIL_WIN_EV_FOCUS, e->type == SDL_EVENT_WINDOW_FOCUS_GAINED, ns);
 		break;
 	case SDL_EVENT_WINDOW_MINIMIZED:
+		CTIL_N(win_note)(i, CTIL_WIN_EV_MINIMISE, 1, ns);
+		break;
+	case SDL_EVENT_WINDOW_MAXIMIZED:
+		CTIL_N(win_note)(i, CTIL_WIN_EV_MAXIMISE, 1, ns);
+		break;
 	case SDL_EVENT_WINDOW_RESTORED:
-		CTIL_N(win_note)(i, CTIL_WIN_EV_MINIMISE, e->type == SDL_EVENT_WINDOW_MINIMIZED, ns);
+		CTIL_N(win_note)(i, CTIL_WIN_EV_MINIMISE, 0, ns);
+		CTIL_N(win_note)(i, CTIL_WIN_EV_MAXIMISE,
+				 (SDL_GetWindowFlags(window[i]) & SDL_WINDOW_MAXIMIZED) ? 1 : 0, ns);
 		break;
 	case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
 		CTIL_N(win_note)(i, CTIL_WIN_EV_MODE, asked_mode[i] ? asked_mode[i] : CTIL_WIN_BORDERLESS, ns);
@@ -246,6 +253,8 @@ int CTIL_N(win_open)(uint32_t w, uint32_t width, uint32_t height, uint32_t flags
 		CTIL_N(win_note)(i, CTIL_WIN_EV_MODE, CTIL_WIN_BORDERLESS, ns);
 	if (SDL_GetWindowFlags(window[i]) & SDL_WINDOW_INPUT_FOCUS)
 		CTIL_N(win_note)(i, CTIL_WIN_EV_FOCUS, 1, ns);
+	if (SDL_GetWindowFlags(window[i]) & SDL_WINDOW_MAXIMIZED)
+		CTIL_N(win_note)(i, CTIL_WIN_EV_MAXIMISE, 1, ns);
 	CTIL_N(win_store32)(&CTIL_N(win).flags[i], CTIL_N(win).flags[i] | CTIL_WIN_OPEN);
 	if (!watching++)
 		SDL_AddEventWatch(watch, NULL);
@@ -313,7 +322,8 @@ static void apply_wants(uint32_t i)
 		SDL_SetWindowFullscreen(window[i], m != CTIL_WIN_WINDOWED);
 	}
 	if (f && s->mode[i] == CTIL_WIN_WINDOWED) {
-		fit(i, f & 0xFFFF, f >> 16);
+		if (!(s->flags[i] & CTIL_WIN_MAXIMISED))
+			fit(i, f & 0xFFFF, f >> 16);
 		s->want[CTIL_WIN_WANT_FIT][i] = 0;
 	}
 	if (c & 1)

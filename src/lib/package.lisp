@@ -292,10 +292,10 @@
     #:xdvd-lookup #:xdvd-entry #:xdvd-read
     ;; the abstract window state (window.lisp)
     #:win-ring #:win-flags #:win-size #:win-pixels #:win-scale #:win-dpi #:win-refresh #:win-mode #:win-present
-    #:win-resizes #:win-head #:win-host #:win-open #:win-focus #:win-minimised #:win-close #:win-offscreen
+    #:win-resizes #:win-head #:win-host #:win-open #:win-focus #:win-minimised #:win-maximised #:win-close #:win-offscreen
     #:win-cursor-hidden #:win-cursor-captured #:win-windowed #:win-fullscreen #:win-borderless #:win-fifo
     #:win-mailbox #:win-immediate #:win-ev-resize #:win-ev-close #:win-ev-focus #:win-ev-minimise #:win-ev-mode
-    #:win-ev-scale #:win-ev-refresh #:win-want-mode #:win-want-present #:win-want-cursor #:win-want-fit
+    #:win-ev-scale #:win-ev-refresh #:win-ev-maximise #:win-want-mode #:win-want-present #:win-want-cursor #:win-want-fit
     #:win-stamp-close #:win-stamp-resize #:win-stamp-focus #:win-host-none #:win-host-sdl #:win-host-x11
     #:win-host-win #:win-host-android #:win-host-wayland #:win-host-lv2 #:win-host-cocoa #:win-host-kms
     #:host-win-open #:host-win-close #:win-open-fullscreen #:win-open-scanout

@@ -36,7 +36,7 @@ enum {
 
 	/* the flags */
 	CTIL_WIN_OPEN = 1, CTIL_WIN_FOCUS = 2, CTIL_WIN_MINIMISED = 4, CTIL_WIN_CLOSE = 8, CTIL_WIN_OFFSCREEN = 16,
-	CTIL_WIN_CURSOR_HIDDEN = 32, CTIL_WIN_CURSOR_CAPTURED = 64,
+	CTIL_WIN_CURSOR_HIDDEN = 32, CTIL_WIN_CURSOR_CAPTURED = 64, CTIL_WIN_MAXIMISED = 128,
 
 	/* the modes */
 	CTIL_WIN_WINDOWED = 0, CTIL_WIN_FULLSCREEN = 1, CTIL_WIN_BORDERLESS = 2,
@@ -45,10 +45,10 @@ enum {
 	   queue, with the newest only, or not at all */
 	CTIL_WIN_FIFO = 0, CTIL_WIN_MAILBOX = 1, CTIL_WIN_IMMEDIATE = 2,
 
-	/* the event kinds; ARG: RESIZE the pixels, w | h << 16; FOCUS and MINIMISE 0 or 1; MODE the mode; SCALE the
-	   scale (q16); REFRESH mHz */
+	/* the event kinds; ARG: RESIZE the pixels, w | h << 16; FOCUS, MINIMISE and MAXIMISE 0 or 1; MODE the mode;
+	   SCALE the scale (q16); REFRESH mHz */
 	CTIL_WIN_EV_RESIZE = 1, CTIL_WIN_EV_CLOSE = 2, CTIL_WIN_EV_FOCUS = 3, CTIL_WIN_EV_MINIMISE = 4,
-	CTIL_WIN_EV_MODE = 5, CTIL_WIN_EV_SCALE = 6, CTIL_WIN_EV_REFRESH = 7,
+	CTIL_WIN_EV_MODE = 5, CTIL_WIN_EV_SCALE = 6, CTIL_WIN_EV_REFRESH = 7, CTIL_WIN_EV_MAXIMISE = 8,
 
 	/* host-win-want's WHAT: the mode, the present mode, the cursor (1 hidden, 2 captured: relative motion), a
 	   logical size to fit (w | h << 16: that size, or the largest of its shape the display takes) */

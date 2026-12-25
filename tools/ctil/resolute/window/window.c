@@ -341,6 +341,11 @@ int CTIL_N(win_note)(uint32_t w, uint32_t kind, uint32_t arg, uint64_t ns)
 			return 0;
 		set_flag(i, CTIL_WIN_MINIMISED, arg != 0);
 		break;
+	case CTIL_WIN_EV_MAXIMISE:
+		if (!(s->flags[i] & CTIL_WIN_MAXIMISED) == !arg)
+			return 0;
+		set_flag(i, CTIL_WIN_MAXIMISED, arg != 0);
+		break;
 	case CTIL_WIN_EV_MODE:
 		if (arg == s->mode[i] || arg > CTIL_WIN_BORDERLESS)
 			return 0;
@@ -507,8 +512,9 @@ static void apply_wants(uint32_t i, uint64_t ns)
 					: (uint32_t)DISPLAY_W | (uint32_t)DISPLAY_H << 16, ns);
 	}
 	if (fit && s->mode[i] == CTIL_WIN_WINDOWED) {
-		/* a logical size: its pixels at the scale */
-		CTIL_N(win_note)(i, CTIL_WIN_EV_RESIZE, CTIL_N(win_pixels_of)(fit, s->scale_q16[i]), ns);
+		/* a logical size: its pixels at the scale; ignored while maximised or tiled */
+		if (!(s->flags[i] & CTIL_WIN_MAXIMISED))
+			CTIL_N(win_note)(i, CTIL_WIN_EV_RESIZE, CTIL_N(win_pixels_of)(fit, s->scale_q16[i]), ns);
 		s->want[CTIL_WIN_WANT_FIT][i] = 0;
 	}
 	set_flag(i, CTIL_WIN_CURSOR_HIDDEN, s->want[CTIL_WIN_WANT_CURSOR][i] & 1);
