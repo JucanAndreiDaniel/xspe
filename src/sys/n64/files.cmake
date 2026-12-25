@@ -24,8 +24,17 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/sp.lisp
     ${CMAKE_CURRENT_LIST_DIR}/dp.lisp
     ${CMAKE_CURRENT_LIST_DIR}/bus.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/save.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/libultra.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/save.lisp)
+# In HLE builds, compose the full libultra OS layer (src/os/ultra) and its N64 board wiring;
+# in LLE builds, keep the lightweight standalone libultra stub.
+if(NOT XSPE_MODE STREQUAL "lle")
+    xspe_os_dir(xspe_ultra_dir ultra)
+    include(${xspe_ultra_dir}/files.cmake)
+    list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/ultrahw.lisp)
+else()
+    list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/libultra.lisp)
+endif()
+list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/waits.lisp
     ${CMAKE_CURRENT_LIST_DIR}/boot.lisp
     ${CMAKE_CURRENT_LIST_DIR}/present.lisp

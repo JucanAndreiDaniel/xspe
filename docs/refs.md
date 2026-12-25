@@ -149,6 +149,7 @@
 * [MS-DOS (src/os/dos)](#ms-dos-srcosdos)
 * [Shared hardware peripherals (src/dev)](#shared-hardware-peripherals-srcdev)
 * [Win32 DLL Wine-parity references (`src/os/win32/dll/`)](#win32-dll-wine-parity-references-srcoswin32dll)
+* [N64 libultra OS layer (`src/os/ultra/`)](#n64-libultra-os-layer-srcosultra)
 
 xspe cites its sources. **Rule:** every fact, algorithm or table taken
 from somewhere else is cited here, and the code or document that uses it
@@ -10612,3 +10613,7 @@ code is never translated or copied. Cite the file and the commit.
 - **[RFC2104]** H. Krawczyk, M. Bellare, R. Canetti. *HMAC: Keyed-Hashing for Message Authentication*, RFC 2104, February 1997. Used for `src/os/win32/dll/bcrypt.lisp`.
 - **[RFC2898]** B. Kaliski. *PKCS #5: Password-Based Cryptography Specification Version 2.0*, RFC 2898, September 2000. Used for `src/os/win32/dll/bcrypt.lisp`.
 - **[RFC4122]** P. Leach, M. Mealling, R. Salz. *A Universally Unique IDentifier (UUID) URN Namespace*, RFC 4122, July 2005. Used for `src/os/win32/dll/{combase,rpcrt4}.lisp`.
+
+## N64 libultra OS layer (`src/os/ultra/`)
+
+- **[LIBULTRA-ABI]** Clean-room N64 `libultra` OS/SDK ABI reference (CC0 / clean-room facts only, no assets or code ported): `OSThread`, `OSMesgQueue`, `OSTimer`, `OSPiHandle`, `OSIoMesg`, `OSViMode`, `OSContStatus`, `OSContPad`, `OSPfs`, `OSTask`, `OSYield`, event numbers (`OS_EVENT_SW1..OS_EVENT_PRENMI`), and MIPS O32 `libultra` function signatures/contracts used in `src/os/ultra/` and `src/sys/n64/ultrahw.lisp` *(unverified: cross-checked with `[N64BREW]` and `[VR4300]`)*.
