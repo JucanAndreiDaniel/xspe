@@ -611,27 +611,28 @@
       (dotimes (i 3)    (setf (aref *vp8-saved-uv-prob* i)  (aref *vp8-uv-prob* i)))
       (dotimes (i 38)   (setf (aref *vp8-saved-mv-prob* i)  (aref *vp8-mv-prob* i))))
     (setq *vp8-upd-last* (if (/= key 0) 1 (vid-bd-flag 0 buf)))
-    ;; Token probability updates
-    (dotimes (idx 1056)
-      (when (/= (vid-bd-bit 0 buf (aref *vp8-tok-upd* idx)) 0)
-        (setf (aref *vp8-tok-prob* idx) (vid-bd-uint 0 buf 8))))
-    ;; mb_no_skip_coeff
-    (setq *vp8-mbskip-en* (vid-bd-flag 0 buf))
-    (when (/= *vp8-mbskip-en* 0) (setq *vp8-prob-skip* (vid-bd-uint 0 buf 8)))
-    ;; Interframe probs
-    (when (= key 0)
-      (setq *vp8-prob-intra*  (vid-bd-uint 0 buf 8)
-            *vp8-prob-last*   (vid-bd-uint 0 buf 8)
-            *vp8-prob-golden* (vid-bd-uint 0 buf 8))
-      (when (/= (vid-bd-flag 0 buf) 0)
-        (dotimes (i 4) (setf (aref *vp8-y16-prob* i) (vid-bd-uint 0 buf 8))))
-      (when (/= (vid-bd-flag 0 buf) 0)
-        (dotimes (i 3) (setf (aref *vp8-uv-prob* i) (vid-bd-uint 0 buf 8))))
-      (dotimes (idx 38)
-        (when (/= (vid-bd-bit 0 buf (aref *vp8-mv-upd* idx)) 0)
-          (let ((v (ash (vid-bd-uint 0 buf 7) 1)))
-            (declare (type u32 v))
-            (setf (aref *vp8-mv-prob* idx) (if (= v 0) 1 v))))))
+    ;; Token probability updates (register-hoisted across all 1056 symbols)
+    (vid-with-bd0
+      (dotimes (idx 1056)
+        (when (/= (vid-local-bd-bit buf (aref *vp8-tok-upd* idx)) 0)
+          (setf (aref *vp8-tok-prob* idx) (vid-local-bd-uint buf 8))))
+      ;; mb_no_skip_coeff
+      (setq *vp8-mbskip-en* (vid-local-bd-bit buf 128))
+      (when (/= *vp8-mbskip-en* 0) (setq *vp8-prob-skip* (vid-local-bd-uint buf 8)))
+      ;; Interframe probs
+      (when (= key 0)
+        (setq *vp8-prob-intra*  (vid-local-bd-uint buf 8)
+              *vp8-prob-last*   (vid-local-bd-uint buf 8)
+              *vp8-prob-golden* (vid-local-bd-uint buf 8))
+        (when (/= (vid-local-bd-bit buf 128) 0)
+          (dotimes (i 4) (setf (aref *vp8-y16-prob* i) (vid-local-bd-uint buf 8))))
+        (when (/= (vid-local-bd-bit buf 128) 0)
+          (dotimes (i 3) (setf (aref *vp8-uv-prob* i) (vid-local-bd-uint buf 8))))
+        (dotimes (idx 38)
+          (when (/= (vid-local-bd-bit buf (aref *vp8-mv-upd* idx)) 0)
+            (let ((v (ash (vid-local-bd-uint buf 7) 1)))
+              (declare (type u32 v))
+              (setf (aref *vp8-mv-prob* idx) (if (= v 0) 1 v)))))))
     (setq *vp8-ext-probs* 0)
     0))
 
@@ -639,73 +640,80 @@
 
 (defun vp8-read-y16-kf (buf)
   (declare (type (simple-array (unsigned-byte 8) (#.+media-stage-cap+)) buf))
-  (if (= (vid-bd-bit 0 buf 145) 0)
-      +vp8-mode-bpred+
-      (if (= (vid-bd-bit 0 buf 156) 0)
-          (if (= (vid-bd-bit 0 buf 163) 0) +vp8-mode-dc+ +vp8-mode-v+)
-          (if (= (vid-bd-bit 0 buf 128) 0) +vp8-mode-h+ +vp8-mode-tm+))))
+  (vid-with-bd0
+    (vid-local-bd-refill buf)
+    (if (= (vid-local-bd-bit-fast 145) 0)
+        +vp8-mode-bpred+
+        (if (= (vid-local-bd-bit-fast 156) 0)
+            (if (= (vid-local-bd-bit-fast 163) 0) +vp8-mode-dc+ +vp8-mode-v+)
+            (if (= (vid-local-bd-bit-fast 128) 0) +vp8-mode-h+ +vp8-mode-tm+)))))
 
 (defun vp8-read-y16-inter (buf)
   (declare (type (simple-array (unsigned-byte 8) (#.+media-stage-cap+)) buf))
-  (if (= (vid-bd-bit 0 buf (aref *vp8-y16-prob* 0)) 0)
-      +vp8-mode-dc+
-      (if (= (vid-bd-bit 0 buf (aref *vp8-y16-prob* 1)) 0)
-          (if (= (vid-bd-bit 0 buf (aref *vp8-y16-prob* 2)) 0) +vp8-mode-v+ +vp8-mode-h+)
-          (if (= (vid-bd-bit 0 buf (aref *vp8-y16-prob* 3)) 0) +vp8-mode-tm+ +vp8-mode-bpred+))))
+  (vid-with-bd0
+    (vid-local-bd-refill buf)
+    (if (= (vid-local-bd-bit-fast (aref *vp8-y16-prob* 0)) 0)
+        +vp8-mode-dc+
+        (if (= (vid-local-bd-bit-fast (aref *vp8-y16-prob* 1)) 0)
+            (if (= (vid-local-bd-bit-fast (aref *vp8-y16-prob* 2)) 0) +vp8-mode-v+ +vp8-mode-h+)
+            (if (= (vid-local-bd-bit-fast (aref *vp8-y16-prob* 3)) 0) +vp8-mode-tm+ +vp8-mode-bpred+)))))
 
 (defun vp8-read-uv-mode (buf p0 p1 p2)
   (declare (type (simple-array (unsigned-byte 8) (#.+media-stage-cap+)) buf)
            (type u32 p0 p1 p2))
-  (if (= (vid-bd-bit 0 buf p0) 0)
-      +vp8-mode-dc+
-      (if (= (vid-bd-bit 0 buf p1) 0)
-          +vp8-mode-v+
-          (if (= (vid-bd-bit 0 buf p2) 0) +vp8-mode-h+ +vp8-mode-tm+))))
+  (vid-with-bd0
+    (vid-local-bd-refill buf)
+    (if (= (vid-local-bd-bit-fast p0) 0)
+        +vp8-mode-dc+
+        (if (= (vid-local-bd-bit-fast p1) 0)
+            +vp8-mode-v+
+            (if (= (vid-local-bd-bit-fast p2) 0) +vp8-mode-h+ +vp8-mode-tm+)))))
 
 (defun vp8-read-bmode (buf probs off)
   (declare (type (simple-array (unsigned-byte 8) (#.+media-stage-cap+)) buf)
-           
            (type u32 off))
-  (if (= (vid-bd-bit 0 buf (aref probs off)) 0) 0
-      (if (= (vid-bd-bit 0 buf (aref probs (+ off 1))) 0) 1
-          (if (= (vid-bd-bit 0 buf (aref probs (+ off 2))) 0) 2
-              (if (= (vid-bd-bit 0 buf (aref probs (+ off 3))) 0)
-                  (if (= (vid-bd-bit 0 buf (aref probs (+ off 4))) 0) 3
-                      (if (= (vid-bd-bit 0 buf (aref probs (+ off 5))) 0) 5 6))
-                  (if (= (vid-bd-bit 0 buf (aref probs (+ off 6))) 0) 4
-                      (if (= (vid-bd-bit 0 buf (aref probs (+ off 7))) 0) 7
-                          (if (= (vid-bd-bit 0 buf (aref probs (+ off 8))) 0) 8 9))))))))
+  (vid-with-bd0
+    (if (= (vid-local-bd-bit buf (aref probs off)) 0) 0
+        (if (= (vid-local-bd-bit buf (aref probs (+ off 1))) 0) 1
+            (if (= (vid-local-bd-bit buf (aref probs (+ off 2))) 0) 2
+                (if (= (vid-local-bd-bit buf (aref probs (+ off 3))) 0)
+                    (if (= (vid-local-bd-bit buf (aref probs (+ off 4))) 0) 3
+                        (if (= (vid-local-bd-bit buf (aref probs (+ off 5))) 0) 5 6))
+                    (if (= (vid-local-bd-bit buf (aref probs (+ off 6))) 0) 4
+                        (if (= (vid-local-bd-bit buf (aref probs (+ off 7))) 0) 7
+                            (if (= (vid-local-bd-bit buf (aref probs (+ off 8))) 0) 8 9)))))))))
 
 (defun vp8-read-mv-comp (buf comp)
   "Decode one VP8 MV component (comp 0=Y, 1=X) -> signed 1/4-pel delta."
   (declare (type (simple-array (unsigned-byte 8) (#.+media-stage-cap+)) buf)
            (type u32 comp))
-  (let ((base (* comp 19))
-        (x 0))
-    (declare (type u32 base) (type s32 x))
-    (if (/= (vid-bd-bit 0 buf (aref *vp8-mv-prob* base)) 0)
-        (progn
-          (dotimes (i 3)
-            (setq x (+ x (the s32 (ash (vid-bd-bit 0 buf (aref *vp8-mv-prob* (+ base 9 i))) i)))))
-          (let ((i 9))
-            (declare (type u32 i))
-            (loop while (> i 3) do
-              (setq x (+ x (the s32 (ash (vid-bd-bit 0 buf (aref *vp8-mv-prob* (+ base 9 i))) i))))
-              (setq i (- i 1))))
-          (when (or (= (logand (the u32 x) #xFFF0) 0)
-                    (/= (vid-bd-bit 0 buf (aref *vp8-mv-prob* (+ base 12))) 0))
-            (setq x (+ x 8))))
-        (let* ((ps (+ base 2))
-               (b0 (vid-bd-bit 0 buf (aref *vp8-mv-prob* ps)))
-               (ps1 (+ ps 1 (* 3 b0)))
-               (b1 (vid-bd-bit 0 buf (aref *vp8-mv-prob* ps1)))
-               (ps2 (+ ps1 1 b1))
-               (b2 (vid-bd-bit 0 buf (aref *vp8-mv-prob* ps2))))
-          (declare (type u32 ps b0 ps1 b1 ps2 b2))
-          (setq x (the s32 (+ (* 4 b0) (* 2 b1) b2)))))
-    (if (and (/= x 0) (/= (vid-bd-bit 0 buf (aref *vp8-mv-prob* (+ base 1))) 0))
-        (- x)
-        x)))
+  (vid-with-bd0
+    (let ((base (* comp 19))
+          (x 0))
+      (declare (type u32 base) (type s32 x))
+      (if (/= (vid-local-bd-bit buf (aref *vp8-mv-prob* base)) 0)
+          (progn
+            (dotimes (i 3)
+              (setq x (+ x (the s32 (ash (vid-local-bd-bit buf (aref *vp8-mv-prob* (+ base 9 i))) i)))))
+            (let ((i 9))
+              (declare (type u32 i))
+              (loop while (> i 3) do
+                (setq x (+ x (the s32 (ash (vid-local-bd-bit buf (aref *vp8-mv-prob* (+ base 9 i))) i))))
+                (setq i (- i 1))))
+            (when (or (= (logand (the u32 x) #xFFF0) 0)
+                      (/= (vid-local-bd-bit buf (aref *vp8-mv-prob* (+ base 12))) 0))
+              (setq x (+ x 8))))
+          (let* ((ps (+ base 2))
+                 (b0 (vid-local-bd-bit buf (aref *vp8-mv-prob* ps)))
+                 (ps1 (+ ps 1 (* 3 b0)))
+                 (b1 (vid-local-bd-bit buf (aref *vp8-mv-prob* ps1)))
+                 (ps2 (+ ps1 1 b1))
+                 (b2 (vid-local-bd-bit buf (aref *vp8-mv-prob* ps2))))
+            (declare (type u32 ps b0 ps1 b1 ps2 b2))
+            (setq x (the s32 (+ (* 4 b0) (* 2 b1) b2)))))
+      (if (and (/= x 0) (/= (vid-local-bd-bit buf (aref *vp8-mv-prob* (+ base 1))) 0))
+          (- x)
+          x))))
 
 (defun vp8-decode-splitmvs (buf mb-x mb-y best-x best-y)
   (declare (type (simple-array (unsigned-byte 8) (#.+media-stage-cap+)) buf)
