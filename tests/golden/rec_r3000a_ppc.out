@@ -8,4 +8,5 @@ ok r3000a loads
 ok r3000a alias
 ok r3000a spr-stores
 ok r3000a ram-stores
-rec_r3000a_ppc: 10 passed, 0 failed
+ok r3000a br-trap-keep
+rec_r3000a_ppc: 11 passed, 0 failed

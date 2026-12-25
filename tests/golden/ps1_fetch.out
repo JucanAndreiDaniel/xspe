@@ -22,5 +22,6 @@ fetch at 00800000h: Cause, ExcCode 6 (IBE)           00000018
 fetch at 00800000h: EPC                              00800000
 load at 00800000h: Cause, ExcCode 7 (DBE)            0000001C
 load at 00800000h: EPC                               80001000
+fetch-line-cycles parity mismatches                  00000000
 0 wrong
 [exit 0]

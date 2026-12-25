@@ -246,7 +246,8 @@
                                (aref *rec-scold-dirty* k) saved-dirty
                                (aref *rec-scold-vdirty* k) saved-vdirty
                                (aref *rec-scold-fp* k) saved-fp
-                               *rec-scold-n* (+ k 1)))
+                               *rec-scold-n* (+ k 1)
+                               *rec-br-kept* 0))
                        (return-from rec-space-store-check nil))))
                ,@(when wanted (rec-space-skip-test-forms state wanted wanted-bits inline))
                (rec-flush-dirty)

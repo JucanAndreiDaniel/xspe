@@ -1154,7 +1154,8 @@
           (aref *rec-tcold-pre-fp* k) pre-fp
           (aref *rec-tcold-post-fp* k) *rec-fp-cur-word*
           (aref *rec-tcold-kind* k) kind
-          *rec-tcold-n* (+ k 1)))
+          *rec-tcold-n* (+ k 1)
+          *rec-br-kept* 0))
   nil)
 
 
@@ -1193,7 +1194,7 @@
               (,access store 0 r off)
               (when (< width (* 8 store))
                 (,narrow-mem store off (- (ash 1 width) 1)))
-              (when (= off *rec-br-capture*) (rec-emit-br-keep r)))
+              (when (and (= off *rec-br-capture*) (= width (* 8 store))) (rec-emit-br-keep r)))
            `(let ((store (rec-slot-bytes width)) (v r))
               (declare (type u8 store v))
               (when (< width (* 8 store))
