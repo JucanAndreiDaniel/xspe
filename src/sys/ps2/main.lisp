@@ -85,9 +85,6 @@
 
 ;;; ---- the run interface's hooks (src/run/machine.lisp) ----------------------------------------
 
-;; VU1's micro memory is another now, and its recompiler is told (src/rec/vu.lisp, VU-REC-STATUS-ASK)
-(defun machine-loaded () (setq isa.vu::*vu-micro-written* 1) nil)
-
 (defun machine-size () (+ 640 (* 65536 448)))
 ;; the GS on the device (src/sys/ps2/gsqueue.lisp) only writes the upload buffer: it may be device memory (ReBAR)
 (defun machine-upload-write-only-p () t)
@@ -95,7 +92,8 @@
 (defun machine-peek (address) (declare (type u32 address)) (sys.ps2::mips-bus-read32-peek address))
 (defun machine-loaded ()
   "a state was loaded: the options again, the video mode told again; the GS's memory on the device goes back to the
-   machine's"
+   machine's; VU1's micro memory is another now, and its recompiler is told (src/rec/vu.lisp, VU-REC-STATUS-ASK)"
+  (setq isa.vu::*vu-micro-written* 1)
   (apply-options)
   (rec-reset-if-any)
   (setq sys.ps2::*video-told* 0
