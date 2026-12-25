@@ -103,10 +103,14 @@
 ;; the FPCR exception bits of the summary bits SUM (INV DZE OVF UNF INE IOV
 ;; at 52-57 are the summary's bits 1-6), and SUM
 (defmacro note-fpcr (sum)
-  (let ((g (gensym "S")))
-    `(let ((,g (logand ,sum #x7E)))
-       (when (/= ,g 0)
-         (set-reg fpcr (logior (reg fpcr) (ash ,g 51) ,(ash 1 63)))))))
+  (let ((bit (cdr (assoc sum '((+sum-inv+ . inv) (+sum-dze+ . dze) (+sum-ovf+ . ovf)
+                               (+sum-unf+ . unf) (+sum-ine+ . ine) (+sum-iov+ . iov))))))
+    (if bit
+        `(set-reg-fields fpcr ,bit 1 sum 1)
+        (let ((g (gensym "S")))
+          `(let ((,g (logand ,sum #x7E)))
+             (when (/= ,g 0)
+               (set-reg fpcr (logior (reg fpcr) (ash ,g 51) ,(ash 1 63)))))))))
 
 ;; the summary bits of the primitive's flags FL (docs/float.md)
 (defmacro flags-sum (fl)

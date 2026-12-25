@@ -1,10 +1,10 @@
-Alpha ev67 tiles: 245 total (202 base, 43 zero-reg aliases), gpr-width 64
+Alpha ev67 tiles: 244 total (201 base, 43 zero-reg aliases), gpr-width 64
   soundness: 225 pure tiles checked, 0 semantic mismatches, 0 encode/decode mismatches
-Alpha ev56 tiles: 202 total (159 base, 43 zero-reg aliases), gpr-width 64
+Alpha ev56 tiles: 201 total (158 base, 43 zero-reg aliases), gpr-width 64
   soundness: 182 pure tiles checked, 0 semantic mismatches, 0 encode/decode mismatches
-Alpha ev5 tiles: 195 total (153 base, 42 zero-reg aliases), gpr-width 64
+Alpha ev5 tiles: 194 total (152 base, 42 zero-reg aliases), gpr-width 64
   soundness: 180 pure tiles checked, 0 semantic mismatches, 0 encode/decode mismatches
-Alpha ev4 tiles: 195 total (153 base, 42 zero-reg aliases), gpr-width 64
+Alpha ev4 tiles: 194 total (152 base, 42 zero-reg aliases), gpr-width 64
   soundness: 180 pure tiles checked, 0 semantic mismatches, 0 encode/decode mismatches
   addq insn=addq fixed=nil body=(WRAP 64 (+ ISA.ALPHA::RA ISA.ALPHA::RB))
   subq/ra31 insn=subq fixed=((isa.alpha::ra . 31)) body=(WRAP 64 (- ISA.ALPHA::RB))
