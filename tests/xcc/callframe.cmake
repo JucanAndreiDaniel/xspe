@@ -92,8 +92,16 @@ if(NOT nframes EQUAL 1 OR NOT npcs EQUAL 0)
         "the native stack at ${npcs} places (0 expected)")
 endif()
 # guest memory's base is 0 in an image of the native memory mode: C's way in does not take it (mov r9, rsi), its register
-# holds a value of the bitcode. Any other image has another base, and is refused
-string(FIND "${hex}" "4989f1" base)
+# holds a value of the bitcode (and rsi may hold a guest alias elsewhere in the object). Any other image has another base,
+# and is refused
+string(FIND "${hex}" "4883ec28" entry_at)
+string(FIND "${hex}" "ffd058" call_at)
+if(entry_at EQUAL -1 OR call_at LESS_EQUAL entry_at)
+    message(FATAL_ERROR "could not locate C's entry stub in CBCAOT.o")
+endif()
+math(EXPR entry_len "${call_at} - ${entry_at}")
+string(SUBSTRING "${hex}" ${entry_at} ${entry_len} entry_hex)
+string(FIND "${entry_hex}" "4989f1" base)
 if(NOT base EQUAL -1)
     message(FATAL_ERROR "the object takes guest memory's base from C")
 endif()
