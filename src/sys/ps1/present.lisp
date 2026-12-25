@@ -44,6 +44,10 @@
   (when (= (mod *frames* *present-every*) 0)
     (ps1-show))
   (when (and (/= *hash-every* 0) (= (mod *frames* *hash-every*) 0))
+    (let* ((s (display-size)) (w (logand s #xFFFF)) (h (ash s -16))
+           (hw (if (gpu-24bit-p *gpu*) (ash (+ (* w 3) 1) -1) w)))
+      (declare (type u32 s w h hw))
+      (ps1-vram-readback (gpu-disp-x *gpu*) (gpu-disp-y *gpu*) hw h))
     (say 0 "frame " (udec *frames*) " hash " (hex (ps1-frame-hash) 16) " size "
          (udec (gpu-display-width *gpu*)) "x" (udec (gpu-display-height *gpu*))
          " draws " (udec (gpu-draws *gpu*))))

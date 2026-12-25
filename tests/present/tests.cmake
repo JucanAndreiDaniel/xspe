@@ -1236,6 +1236,14 @@ set(present_rsxlv2_lisp ${XSPE_CORE} ${present_t}/rsxlv2b.lisp ${XSPE_LIB} ${XSP
 list(REMOVE_DUPLICATES present_rsxlv2_lisp)
 xspe_eval_test(present_rsxlv2 ${present_rsxlv2_lisp})
 set_tests_properties(present_rsxlv2 PROPERTIES LABELS "golden;build:grvrsx_plans")
+# PS1 GPU primitives through the RSX presenter (src/present/rsxraster.lisp) against the PS1 reference GPU
+set(present_rsxps1_lisp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PSXGPU} ${XSPE_RSX} ${XSPE_RSX_HOST} ${XSPE_ISEL_CORE}
+    ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp ${PROJECT_SOURCE_DIR}/src/isel/rsxfp.lisp
+    ${PROJECT_SOURCE_DIR}/src/isel/grvrsx.lisp ${CMAKE_CURRENT_BINARY_DIR}/grvrsxpl.lisp
+    ${XSPE_PRESENT_RSX} ${present_t}/rsxps1.lisp)
+list(REMOVE_DUPLICATES present_rsxps1_lisp)
+xspe_eval_test(present_rsxps1 ${present_rsxps1_lisp})
+set_tests_properties(present_rsxps1 PROPERTIES LABELS "golden;build:grvrsx_plans")
 # a value from 0 to 1 as an unorm: to nearest, 1.0 never past the format (no GPU needed)
 xspe_eval_test(present_sw_unorm ${XSPE_CORE} ${XSPE_PRESENT_SW} ${present_t}/swunorm.lisp)
 # software rasterizer surface and vertex pools sized to the machine's picture on LV2 (#4709)

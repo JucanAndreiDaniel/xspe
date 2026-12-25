@@ -177,6 +177,7 @@ set(XSPE_PRESENT_SW
 # using the declarative FIFO builder (src/isa/rsx/hostdraw.lisp) and grvrsx-compiled VP/FP programs
 set(XSPE_PRESENT_RSX
     ${XSPE_PRESENT_SW}
+    ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/line.lisp
     ${CMAKE_CURRENT_LIST_DIR}/rsxraster.lisp)
 # a machine's programs as the CPU's vector code on the software rasterizer's lanes (swlanes.lisp): its pair appends it
 # after its programs' grv translator, where the build has the CPU back end (XSPE_GRVX64), and defines its hooks
@@ -299,7 +300,7 @@ endif()
 if(XSPE_GPU STREQUAL "adreno")
     set(XSPE_PRESENT_GUEST_MEMORY ON)
 endif()
-if(NOT XSPE_GPU_HAS_RASTER AND NOT XSPE_GPU MATCHES "^(voodoo|pica)$")
+if(NOT XSPE_GPU_HAS_RASTER AND NOT XSPE_GPU MATCHES "^(voodoo|pica|rsx)$")
     list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/noraster.lisp)
 endif()
 if(XSPE_VOODOO_GPU)

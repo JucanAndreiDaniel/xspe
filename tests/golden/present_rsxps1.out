@@ -1,0 +1,40 @@
+ok   present-raster-open 1024x512
+ok   fill clear: diff=0 (step1=0)
+ok   flat tri/quad/rect/hline: diff=0 (step1=0)
+ok   diagonal line covers both endpoints
+ok   Gouraud dithered quad: diff=0 (step1=0)
+ok   flat dithered quad (exact 4x4 Bayer): diff=0 (step1=0)
+ok   15-bit direct raw + zero-discard + 8000h: diff=0 (step1=0)
+ok   15-bit direct modulated: diff=0 (step1=0)
+ok   8-bit CLUT raw + modulated: diff=0 (step1=0)
+ok   4-bit CLUT raw + modulated: diff=0 (step1=0)
+ok   POT texture window handled on RSX
+ok   POT texture window (8x8 repeat @ +8,+8): diff=0 (step1=0)
+ok   non-POT texture window refused cleanly
+ok   non-POT texture window fallback: diff=0 (step1=0)
+ok   semi mode 0 (untex/tex x force 0/1): diff=0 (step1=0)
+ok   semi mode 1 (untex/tex x force 0/1): diff=0 (step1=0)
+ok   semi mode 2 (untex/tex x force 0/1): diff=0 (step1=0)
+ok   semi mode 3 (untex/tex x force 0/1): diff=0 (step1=0)
+ok   mask-bit test refused cleanly
+ok   mask-bit test fallback: diff=0 (step1=0)
+ok   self-overlapping texture refused cleanly
+ok   self-overlap fallback: diff=0 (step1=0)
+ok   8-bit RTT raw-VRAM sync: diff=0 (step1=0)
+ok   12 batched 8-bit sprites (varying pages/CLUTs): diff=0 (step1=0)
+ok   12 sprites across pages/CLUTs batched into 1 draw
+ok   reversed horiz/vert lines (no overshoot): diff=0 (step1=0)
+ok   approx-lines counter increments for diagonal
+ok   reversed diagonal line covers endpoints without overshoot
+ok   half-valid quad keeps valid triangle: diff=0 (step1=0)
+ok   CLUT self-overlap refused cleanly
+ok   CLUT self-overlap fallback: diff=0 (step1=0)
+ok   merged-batch write->texture barrier: diff=0 (step1=0)
+ok   write->texture hazard splits batch for barrier
+ok   zero-size present-raster-read -> 0
+ok   flip-gen re-init preserves buffered FIFO: diff=0 (step1=0)
+ok   present-raster-show 15-bit -> 0
+ok   present-raster-show 24-bit -> 1
+present: rsx-raster (reference): draws=52 batches=39 submits=21 fp=18 refused=5 uploads=20 reads=25 approx-lines=2
+present_rsxps1: all checks passed
+[exit 0]

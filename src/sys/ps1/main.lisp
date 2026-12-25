@@ -31,7 +31,7 @@
 (defparameter *opt-bios* arg-none)
 (defparameter *opt-cards* 0)
 (defparameter *opt-vram* 0)
-;; on the Voodoo and the PICA200 the primitives go to the presenter's planner by default
+;; on the Voodoo and PICA200 the primitives go to the presenter's hardware rasterizer by default (RSX opt-in via --raster 1)
 (defparameter *opt-raster* (build-case (:gpu-voodoo 1) (:gpu-pica 1) (t 0)))
 (defparameter *opt-raster-check* 0)
 (defparameter *opt-raster-check-draws* 0)
@@ -47,7 +47,7 @@
   (:number "--frame-hash" *opt-hash* "N" "print a hash of the displayed picture every N frames (default 0: never)")
   (:number "--present-every" *opt-every* "N" "show one frame in N (with --dump-frames: write one in N; default 1)" :range (1 nil))
   (:flag "--show-vram" *opt-vram* "show all of VRAM instead of the display area")
-  (:number "--raster" *opt-raster* "N" "1: the GPU's primitives drawn on the GPU host too (Vulkan: exactly; the Voodoo: planned with the CPU), VRAM shown from there (default 0 on Vulkan, 1 on the Voodoo; 0: in software only)" :range (0 1))
+  (:number "--raster" *opt-raster* "N" "1: the GPU's primitives drawn on the GPU host too (Vulkan: exactly; Voodoo/PICA200/RSX: hardware rasterizer), VRAM shown from there (default 0 on Vulkan/RSX, 1 on Voodoo/PICA200; 0: in software only)" :range (0 1))
   (:number "--raster-check" *opt-raster-check* "N" "with --raster 1: every N frames, Vulkan's VRAM against the reference's (default 0: never)")
   (:number "--raster-check-draws" *opt-raster-check-draws* "N" "with --raster 1: after each primitive the GPU host drew, its rectangle against the reference's; the first N that differ are named with their state (default 0: never)")
   (:number "--cpi" *opt-cpi* "N" "CPU cycles every instruction takes, 1 to 64, instead of the R3000A's costs (default: those, 1 from the instruction cache, a fetch from RAM or the BIOS ROM at its access time, and a load's wait for its memory)" :range (1 64))
@@ -90,7 +90,7 @@
          (option-error
            (host-write-string "--exe side-loads IMAGE with the HLE BIOS, and --bios puts a BIOS image in the ROM: give one"))
          -1)
-        ((and (= *opt-raster* 1) (= *opt-no-gpu* 1) (build-case (:gpu-voodoo nil) (:gpu-pica nil) (t t)))
+        ((and (= *opt-raster* 1) (= *opt-no-gpu* 1) (build-case (:gpu-voodoo nil) (:gpu-pica nil) (:gpu-rsx nil) (t t)))
          (option-error
            (host-write-string "--raster 1 draws the GPU's primitives on the presenter, and --no-gpu opens none"))
          -1)
