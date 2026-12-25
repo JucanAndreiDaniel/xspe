@@ -119,6 +119,10 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         if(cc_native AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
             add_executable(xcc_${name}_cc ${cc_t}/driver.c ${cc_srcs})
             target_compile_options(xcc_${name}_cc PRIVATE -w ${cc_flags})
+            if("-fpermissive" IN_LIST cc_flags AND CMAKE_C_COMPILER_ID MATCHES "Clang")
+                # Clang has these two of -fpermissive's as errors of their own, which it leaves out by name alone
+                target_compile_options(xcc_${name}_cc PRIVATE -Wno-implicit-int -Wno-implicit-function-declaration)
+            endif()
             target_link_libraries(xcc_${name}_cc PRIVATE m Threads::Threads)
             # FreeBSD's C library answers some cases another way than glibc and ours: these programs, built with
             # it, have a golden of their own there, with every line. The differences are the library's to
