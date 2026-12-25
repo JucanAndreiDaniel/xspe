@@ -5,7 +5,8 @@ cmake_minimum_required(VERSION 3.28)
 set(dir ${ROOT}/dumped)
 file(REMOVE_RECURSE ${dir})
 file(MAKE_DIRECTORY ${dir})
-execute_process(COMMAND ${KIT} --headless --dump-frames ${dir} --fs-root ${ROOT} ${ROOT}/nx/sdmc/switch/fstest.nro
+# #4571: host_code_reset + IC IVAU runs the stale block when recompiled; drop once IC IVAU reaches rec.
+execute_process(COMMAND ${KIT} --headless --interp --dump-frames ${dir} --fs-root ${ROOT} ${ROOT}/nx/sdmc/switch/fstest.nro
     OUTPUT_VARIABLE out ERROR_VARIABLE out RESULT_VARIABLE rc)
 if(NOT out MATCHES "fstest: all checks passed")
     message(FATAL_ERROR "the program did not pass (${rc}):\n${out}")
