@@ -237,7 +237,7 @@
 (defm6800-unary rol "1001" m6800-rol8)
 (defm6800-unary dec "1010" m6800-dec8)
 (defm6800-unary inc "1100" m6800-inc8)
-(defm6800-unary tst "1101" m6800-tst8 :store nil :rmw-cyc 5)
+(defm6800-unary tst "1101" m6800-tst8 :store nil)
 (defm6800-unary clr "1111" m6800-clr8 :no-arg t)
 
 (definsn m6800 jmp-idx "0110 1110" (:asm "jmp-idx")

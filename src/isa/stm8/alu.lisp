@@ -189,6 +189,22 @@
                                     (logior vf hf nf zf cf)))
     res))
 
+(defsemantics stm8 stm8-cpw ((a u16) (b u16))
+  "Compare 16-bit A - B: updates V, N, Z, C and leaves H unchanged ([PM0044] CPW)."
+  (let* ((diff (- (the (signed-byte 32) a) (the (signed-byte 32) b)))
+         (res (logand diff #xFFFF))
+         (vf (if (and (/= (logand a #x8000) (logand b #x8000))
+                      (/= (logand a #x8000) (logand res #x8000)))
+                 +cc-v+ 0))
+         (nf (if (/= (logand res #x8000) 0) +cc-n+ 0))
+         (zf (if (= res 0) +cc-z+ 0))
+         (cf (if (< diff 0) +cc-c+ 0))
+         (mask (logior +cc-v+ +cc-n+ +cc-z+ +cc-c+)))
+    (declare (type (signed-byte 32) diff) (type u16 res) (type u8 vf nf zf cf mask))
+    (set-reg cc (logior (logand (reg cc) (logxor #xFF mask))
+                                    (logior vf nf zf cf)))
+    res))
+
 (defsemantics stm8 stm8-rmw16 ((sub u8) (v u16))
   "Execute 16-bit unary op SUB (#x0..#xF) on X/Y value V."
   (let ((cin (if (/= (logand (reg cc) +cc-c+) 0) 1 0)))

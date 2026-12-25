@@ -180,7 +180,34 @@
     (want m "mfctl SAR=19" (gr c 2) 19)
     (want m "mfsp SR5=#x77" (gr c 4) #x77)
     (want m "mfia=#x1010" (gr c 6) #x1010)
-    (want m "break raises +exc-break+" (hppa-exc c) +exc-break+)))
+    (want m "break raises +exc-break+" (hppa-exc c) +exc-break+))
+
+  ;; 10. SHLADD shift-out unsigned (UV) and signed (SV / TSV) overflow (32-bit)
+  (let ((c (setup m (hppa-assemble m '(;; sh=1, r1=#x80000000, r2=0: shifted-out bit 31 = 1 -> UV (cf=9) nullifies next
+                                       (add 2 1 9 1 0 3)
+                                       (:ldo 0 4 999)
+                                       ;; sh=1, r5=#x40000000, r2=0: bit 31 = 0 -> no UV (cf=9 does NOT nullify)
+                                       (add 2 5 9 1 0 3)
+                                       (:ldo 0 6 55)
+                                       ;; sh=1, r5=#x40000000, r2=0: bit 31 != bit 30 -> SV (cf=12) nullifies next
+                                       (add 2 5 12 1 0 3)
+                                       (:ldo 0 7 999)
+                                       ;; sh=3, r8=#x10000000, r2=0: bits 31..28 = 0001 -> add_tsv traps
+                                       (add_tsv 2 8 0 3 0 9)
+                                       (halt))
+                                   #x1000))))
+    (set-gr c 1 #x80000000)
+    (set-gr c 2 0)
+    (set-gr c 4 11)
+    (set-gr c 5 #x40000000)
+    (set-gr c 6 22)
+    (set-gr c 7 33)
+    (set-gr c 8 #x10000000)
+    (steps m c 15)
+    (want m "sh1add UV nullifies r4=11" (gr c 4) 11)
+    (want m "sh1add no-UV runs r6=55" (gr c 6) 55)
+    (want m "sh1add SV nullifies r7=33" (gr c 7) 33)
+    (want m "sh3add TSV traps overflow" (hppa-exc c) +exc-overflow+)))
 
 (defun test-pa20-differences ()
   ;; PA-2.0 64-bit arithmetic, MAX-2 multimedia, fmpyfadd_d, and hppa32 illegal check
@@ -213,6 +240,21 @@
     (want :hppa64 "permh reverse" (gr c64 10) #x0003000200017000)
     (want :hppa64 "mtsarcm ~7&63=56" (gr c64 12) 56)
     (want :hppa64 "fmpyfadd_d 2*3+4=10.0" (fr c64 7) #x4024000000000000))
+
+  ;; 64-bit SHLADD (d=1) shift-out UV and TSV
+  (let ((c64 (setup :hppa64 (hppa-assemble :hppa64
+                                           '((add 2 1 9 1 1 3)        ; sh=1, d=1, *UV -> nullifies
+                                             (:ldo 0 4 999)
+                                             (add_tsv 2 5 0 2 1 6)    ; sh=2, d=1 -> overflow trap
+                                             (halt))
+                                           #x1000))))
+    (set-gr c64 1 #x8000000000000000)
+    (set-gr c64 2 0)
+    (set-gr c64 4 19)
+    (set-gr c64 5 #x2000000000000000)
+    (steps :hppa64 c64 10)
+    (want :hppa64 "sh1add64 *UV nullifies r4=19" (gr c64 4) 19)
+    (want :hppa64 "sh2add64 TSV traps overflow" (hppa-exc c64) +exc-overflow+))
 
   ;; Verify PA-2.0-only instruction raises +exc-ill+ on hppa32
   (let ((c32 (setup :hppa32 (hppa-assemble :hppa32 '((hadd 2 1 3)) #x1000))))

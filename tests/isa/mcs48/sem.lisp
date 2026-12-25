@@ -173,6 +173,23 @@
   (chk "mb1-ok"  (mcs48-reg-read *cpu* 2) #x88)
   (chk "exc-0"   (mcs48-exc *cpu*) 0)
 
+  ;; 3. jcc page boundary (operand at 0FFh stays in page 0) & STRT T clears prescaler
+  (clear-mem)
+  (load-rom #x0FC (list #x23 #x01 #x96 #x20)) ; 0FC: MOV A,#1; 0FE: JNZ 20h (operand at 0FFh)
+  (load-rom #x020 (list #xB8 #x55))           ; page 0 target: MOV R0,#55h
+  (load-rom #x120 (list #xB8 #xEE))           ; wrong page 1 target: MOV R0,#EEh
+  (mcs48-reset *cpu* #x7F)
+  (setf (mcs48-pc *cpu*) #x0FC)
+  (mcs48-run *cpu* 3)
+  (chk "jcc-page0" (mcs48-reg-read *cpu* 0) #x55)
+
+  (clear-mem)
+  (load-rom #x000 (list #x55))                ; STRT T (1 cycle)
+  (mcs48-reset *cpu* #x7F)
+  (setf (mcs48-tprescale *cpu*) 17)
+  (mcs48-step *cpu*)
+  (chk "strt-t-pre" (mcs48-tprescale *cpu*) 1)
+
   (format t "mcs48_sem: ~D failures~%" *fails*)
   (when (> *fails* 0) (error "mcs48_sem failed")))
 

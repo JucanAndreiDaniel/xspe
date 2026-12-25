@@ -126,6 +126,12 @@
   * [CLIPPER (src/isa/clipper)](#clipper-srcisaclipper)
   * [Parallax Propeller (src/isa/prop1)](#parallax-propeller-srcisaprop1)
   * [Fairchild F8 (src/isa/f8)](#fairchild-f8-srcisaf8)
+  * [Motorola MC6800 / MC6801 / MC6803 (src/isa/m6800)](#motorola-mc6800--mc6801--mc6803-srcisam6800)
+  * [Motorola MC6809 (src/isa/m6809)](#motorola-mc6809-srcisam6809)
+  * [SPC700 (src/isa/spc700)](#spc700-srcisaspc700)
+  * [Intel MCS-48 (src/isa/mcs48)](#intel-mcs-48-srcisamcs48)
+  * [Signetics 2650 (src/isa/s2650)](#signetics-2650-srcisas2650)
+  * [Texas Instruments TMS9900 (src/isa/tms9900)](#texas-instruments-tms9900-srcisatms9900)
   * [Host: window systems (docs/window.md)](#host-window-systems-docswindowmd)
   * [Media: codecs and video engines (src/lib/mediafmt, docs/media.md)](#media-codecs-and-video-engines-srclibmediafmt-docsmediamd)
 * [Papers (methods)](#papers-methods)
@@ -6189,9 +6195,12 @@ documents, read for facts.
   Models `hppa32` (32-bit GRs, IAQ delay slots and nullification, IEEE 754
   FPU).
 - **[PA20]** Gerry Kane, Hewlett-Packard. *PA-RISC 2.0 Architecture*
-  (Prentice Hall, 1996) *(unverified: not at hand)*. Models `hppa64`
-  (64-bit wide addressing `PSW.W`, 64-bit conditions `d=1`, MAX-2 halfword
-  multimedia, `fmpyfadd`, `bve`, `ldd`/`std`, `stdby`).
+  (Prentice Hall, 1996), as kept by bitsavers / Internet Archive
+  (`bitsavers_hppariscPA_2078185`, `PA_RISC_2.0_Architecture.pdf`). Models
+  `hppa64` (64-bit wide addressing `PSW.W`, 64-bit conditions `d=1`, MAX-2
+  halfword multimedia, `fmpyfadd`, `bve`, `ldd`/`std`, `stdby`), and `DS`
+  (pp. 7-46–7-47) and `SHLADD` (pp. 7-120–7-121) shift-out contribution to
+  signed and unsigned overflow (`src/isa/hppa/alu.lisp`).
 
 ### Renesas RX (src/isa/rx, tools/isagen/rx.lisp)
 
@@ -6697,11 +6706,12 @@ documents, read for facts.
 ### STMicroelectronics STM8 (src/isa/stm8)
 
 - **[PM0044]** STMicroelectronics. *STM8 CPU Programming Manual* (PM0044,
-  DocID13590). Architected registers (`A`, `X`, `Y`, `SP`, `CC` bits
+  DocID13590 Rev 3). Architected registers (`A`, `X`, `Y`, `SP`, `CC` bits
   `V/I1/H/I0/N/Z/C`, 24-bit `PC`), variable-length big-endian instruction set
   across base and `72h`/`90h`/`91h`/`92h` prefix pages, 16-bit index/stack
-  ALU (`ADDW`/`SUBW`/`CPW`/`MUL`/`DIV`/`RLWA`/`RRWA`), bit operations, and
-  24-bit extended `LDF`/`JPF`/`CALLF`/`RETF` (`src/isa/stm8`).
+  ALU (`ADDW`/`SUBW`/`CPW` pp. 95–96/`MUL`/`DIV`/`DIVW` pp. 101–102/`LDW`
+  p. 118/`RLWA`/`RRWA`), bit operations, and 24-bit extended
+  `LDF`/`JPF`/`CALLF`/`RETF` (`src/isa/stm8`).
 - **[STM8-BINUTILS]** Rehnman, Ake / Friedrich, Sophie. *STM8-binutils-GDB*
   (`https://github.com/spseol/STM8-binutils-GDB`, GPL-3.0-or-later):
   `opcodes/stm8-opc.c` opcode and addressing-mode encodings (`src/isa/stm8/exec.lisp`).
@@ -7153,6 +7163,69 @@ read 2026-12-12; no licence stated.
   read 2026-12-12; an OCR text layer). Chapter 2 (the 3851 and 3852, DC1),
   chapter 6 (each instruction, its worked examples, table 6-2 of the
   scratchpad operands, the branch tables 6-3 to 6-5), appendix D.
+
+### Motorola MC6800 / MC6801 / MC6803 (src/isa/m6800)
+
+- **[MAME-M6800]** MAME, https://github.com/mamedev/mame, BSD-3-Clause,
+  commit `6065dea60b64442a9a64076c61c2093893e6d400` (2026-12-24),
+  `src/devices/cpu/m6800/` (`m6800.cpp`, `m6801.cpp`, `6800ops.hxx`). Read
+  for facts only: MC6800/MC6801/MC6803 opcode semantics, interrupt vectors,
+  and `cycles_6803` cycle counts including `TST` indexed (`6D`) and extended
+  (`7D`) at 6 cycles (`src/isa/m6800/exec.lisp`).
+- **[MC6801RM]** Motorola. *MC6801/MC6803 8-Bit Microcomputer Reference
+  Manual* *(unverified: not at hand)*.
+
+### Motorola MC6809 (src/isa/m6809)
+
+- **[MAME-M6809]** MAME, https://github.com/mamedev/mame, BSD-3-Clause,
+  commit `6065dea60b64442a9a64076c61c2093893e6d400` (2026-12-24),
+  `src/devices/cpu/m6809/` (`m6809.cpp`, `m6809.lst`, `base6x09.lst`). Read
+  for facts only: Page 1/2/3 opcode semantics, indexed postbyte modes, stack
+  frames, and interrupt vectors (`src/isa/m6809`).
+- **[MC6809PM]** Motorola. *MC6809-MC6809E 8-Bit Microprocessor Programming
+  Manual* (M6809PM/AD) *(unverified: not at hand)*.
+
+### SPC700 (src/isa/spc700)
+
+- **[MAME-SPC700]** MAME, https://github.com/mamedev/mame, BSD-3-Clause,
+  commit `6065dea60b64442a9a64076c61c2093893e6d400` (2026-12-24),
+  `src/devices/cpu/spc700/spc700.cpp`. Read for facts only: 256-opcode
+  semantics, PSW flags, `DAA`/`DAS`, `MUL YA`, and 9-step `DIV YA,X`
+  (`src/isa/spc700`).
+
+### Intel MCS-48 (src/isa/mcs48)
+
+- **[MAME-MCS48]** MAME, https://github.com/mamedev/mame, BSD-3-Clause,
+  commit `6065dea60b64442a9a64076c61c2093893e6d400` (2026-12-24),
+  `src/devices/cpu/mcs48/mcs48.cpp`. Read for facts only: opcode semantics,
+  `execute_jcc` capturing the operand's page before fetching the address byte,
+  and `strt_t` clearing the timer prescaler (`src/isa/mcs48/exec.lisp`).
+- **[MCS48UM]** Intel. *MCS-48 Family of Single Chip Microcomputers User's
+  Manual* *(unverified: not at hand)*.
+
+### Signetics 2650 (src/isa/s2650)
+
+- **[S2650M]** Signetics. *2650 Microprocessor Manual* (1975), as kept by
+  bitsavers / Internet Archive (`bitsavers_signetics20_9457350`,
+  `1975_Signetics_2650.pdf`). PSL flags (pp. 23–25) and `RRL`/`RRR` rotate
+  instructions (pp. 67–68): `WC=0` leaves `C` and `IDC` unchanged while
+  updating `OVF` and `CC`; `WC=1` rotates through `C` and writes `C`, `IDC`,
+  `OVF`, and `CC` (`src/isa/s2650/exec.lisp`).
+- **[MAME-S2650]** MAME, https://github.com/mamedev/mame, BSD-3-Clause,
+  commit `6065dea60b64442a9a64076c61c2093893e6d400` (2026-12-24),
+  `src/devices/cpu/s2650/s2650.cpp`. Read for facts only: opcode decoding,
+  `M_RRL`/`M_RRR`, `M_DAR`, addressing modes, and vectored IRQ
+  (`src/isa/s2650`).
+
+### Texas Instruments TMS9900 (src/isa/tms9900)
+
+- **[MAME-TMS9900]** MAME, https://github.com/mamedev/mame, BSD-3-Clause,
+  commit `6065dea60b64442a9a64076c61c2093893e6d400` (2026-12-24),
+  `src/devices/cpu/tms9900/tms9900.cpp`. Read for facts only: Formats I–IX
+  opcode semantics, workspace addressing, CRU I/O, and context-switch
+  interrupts (`src/isa/tms9900`).
+- **[TMS9900DM]** Texas Instruments. *TMS 9900 Microprocessor Data Manual*
+  *(unverified: not at hand)*.
 
 ### Host: window systems (docs/window.md)
 

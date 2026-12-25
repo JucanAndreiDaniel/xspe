@@ -169,6 +169,18 @@
   (chk "nmi2" (mem-read 8 #x0113) 1)
   (chk "exc2" (m6800-exc *cpu*) 0)
 
+  ;; 3. TST indexed (6D) and extended (7D) take 6 cycles on MC6801/MC6803
+  (clear-ram)
+  (set-vec +vec-reset+ #x0800)
+  (load-bytes #x0800 (list #x6D #x00 #x7D #x01 #x00)) ; TST 0,X; TST $0100
+  (m6800-reset *cpu*)
+  (let ((c0 (m6800-cycles *cpu*)))
+    (m6800-step *cpu*)
+    (chk "tst-idx-cyc" (- (m6800-cycles *cpu*) c0) 6))
+  (let ((c1 (m6800-cycles *cpu*)))
+    (m6800-step *cpu*)
+    (chk "tst-ext-cyc" (- (m6800-cycles *cpu*) c1) 6))
+
   (format t "m6800-sem: ~D failures~%" *fails*)
   (if (= *fails* 0) (format t "PASS~%") (format t "FAIL~%")))
 

@@ -124,10 +124,11 @@
   nil)
 
 (defsemantics mcs48 mcs48-jcc ((cond-p u8))
-  (let ((addr (mcs48-fetch8 cpu)))
-    (declare (type u8 addr))
+  (let* ((page (logand (mcs48-pc cpu) #xF00))
+         (addr (mcs48-fetch8 cpu)))
+    (declare (type u16 page) (type u8 addr))
     (when (/= cond-p 0)
-      (setf (mcs48-pc cpu) (logior (logand (mcs48-pc cpu) #xF00) addr))))
+      (setf (mcs48-pc cpu) (logior page addr))))
   nil)
 
 (defsemantics mcs48 mcs48-jmp-target ((op u8) (addr u8))
@@ -530,7 +531,8 @@
 
 (definsn mcs48 strt-t "0101 0101"
   (:asm "strt-t")
-  (setf (mcs48-tmode cpu) 1)
+  (setf (mcs48-tmode cpu) 1
+        (mcs48-tprescale cpu) 0)
   1)
 
 (definsn mcs48 jt1 "0101 0110"

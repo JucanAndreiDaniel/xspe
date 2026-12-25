@@ -35,6 +35,10 @@ hppa32 mfctl SAR=19                                 0000000000000013
 hppa32 mfsp SR5=#x77                                0000000000000077
 hppa32 mfia=#x1010                                  0000000000001010
 hppa32 break raises +exc-break+                     0000000000000009
+hppa32 sh1add UV nullifies r4=11                    000000000000000B
+hppa32 sh1add no-UV runs r6=55                      0000000000000037
+hppa32 sh1add SV nullifies r7=33                    0000000000000021
+hppa32 sh3add TSV traps overflow                    000000000000000C
 hppa64 gr0 stays zero                               0000000000000000
 hppa64 ldo r3=100                                   0000000000000064
 hppa64 ldo r4=75                                    000000000000004B
@@ -72,6 +76,10 @@ hppa64 mfctl SAR=19                                 0000000000000013
 hppa64 mfsp SR5=#x77                                0000000000000077
 hppa64 mfia=#x1010                                  0000000000001010
 hppa64 break raises +exc-break+                     0000000000000009
+hppa64 sh1add UV nullifies r4=11                    000000000000000B
+hppa64 sh1add no-UV runs r6=55                      0000000000000037
+hppa64 sh1add SV nullifies r7=33                    0000000000000021
+hppa64 sh3add TSV traps overflow                    000000000000000C
 hppa64 64-bit add                                   0000000200000000
 hppa64 hadd modular                                 9000000500070009
 hppa64 hadd_ss sat                                  7FFF000500070009
@@ -80,6 +88,8 @@ hppa64 mixw_r                                       0002000300050006
 hppa64 permh reverse                                0003000200017000
 hppa64 mtsarcm ~7&63=56                             0000000000000038
 hppa64 fmpyfadd_d 2*3+4=10.0                        4024000000000000
+hppa64 sh1add64 *UV nullifies r4=19                 0000000000000013
+hppa64 sh2add64 TSV traps overflow                  000000000000000C
 hppa32 hadd illegal on pa1.1                        0000000000000008
-83 checks, 0 wrong
+93 checks, 0 wrong
 [exit 0]

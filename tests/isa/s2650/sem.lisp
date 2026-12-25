@@ -64,9 +64,9 @@
                    (cpsl #x08)
                    ;; Rotate left (8-bit, WC=0) & right (9-bit, WC=1)
                    (lodi 0 #x85)
-                   (rrl 0)             ; 0Bh, C=1
+                   (rrl 0)             ; 0Bh, WC=0 leaves C/IDC unchanged
                    (stra 0 #x0201)
-                   (ppsl #x08)         ; WC=1, C=1
+                   (ppsl #x09)         ; WC=1, C=1
                    (rrr 0)             ; 85h, C=1
                    (stra 0 #x0202)
                    ;; COM signed vs unsigned: 80h vs 01h
@@ -144,7 +144,28 @@
     (chk "irq-mark" (s2650-read8 #x0311) #x77)
     (chk "post-irq" (s2650-reg-read cpu 2) #x99))
 
-  ;; 3. core:definsn decoder sanity (LODI,0=#x04, HALT=#x40, illegal=#x90)
+  ;; 3. RRL / RRR with WC=0 leave C and IDC unchanged (Signetics 2650 manual pp. 67-68)
+  (let* ((prog (s2650-assemble
+                 '((cpsl #x2D)         ; clear IDC, WC, OVF, C
+                   (ppsl #x21)         ; set IDC=1, C=1 (WC=0)
+                   (lodi 0 #x01)
+                   (rrl 0)             ; 02h (bit7=0, bit5=0): C and IDC must stay 1
+                   (spsl)
+                   (stra 0 #x0210)
+                   (cpsl #x2D)         ; clear IDC=0, WC=0, OVF=0, C=0
+                   (lodi 0 #x41)
+                   (rrr 0)             ; A0h (bit0=1, bit5=1, sign flipped): C=0, IDC=0, OVF=1
+                   (spsl)
+                   (stra 0 #x0211)
+                   (halt))
+                 0))
+         (cpu (setup-cpu prog 0)))
+    (s2650-run cpu 32)
+    (chk "rrl-wc0-c-idc" (logand (s2650-read8 #x0210) #x21) #x21)
+    (chk "rrr-wc0-c-idc" (logand (s2650-read8 #x0211) #x21) #x00)
+    (chk "rrr-wc0-ovf"   (logand (s2650-read8 #x0211) #x04) #x04))
+
+  ;; 4. core:definsn decoder sanity (LODI,0=#x04, HALT=#x40, illegal=#x90)
   (chk "dec-lodi" (if (>= (s2650-decode #x04) 0) 1 0) 1)
   (chk "dec-halt" (if (>= (s2650-decode #x40) 0) 1 0) 1)
   (chk "dec-diff" (if (/= (s2650-decode #x04) (s2650-decode #x40)) 1 0) 1)
