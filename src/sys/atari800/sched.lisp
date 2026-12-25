@@ -13,11 +13,9 @@
 ;;   00000h..0FFFFh  64 KiB Addressable RAM (0000h..BFFFh + vectors when no OS ROM)
 ;;   10000h..127FFh  10 KiB OS ROM (D800h..FFFFh when --os loaded)
 ;;   14000h..17FFFh  16 KiB Cartridge ROM (8000h..BFFFh when cart loaded)
-;;   20000h..5C000h  320x192 32-bit RGB framebuffer (245,760 bytes)
 (defconstant +ram+      #x00000)
 (defconstant +os-rom+   #x10000)
 (defconstant +cart-rom+ #x14000)
-(defconstant +fb+       #x20000)
 
 (declaim (type m6502 *cpu*)
          (type pia *pia*)

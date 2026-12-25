@@ -52,6 +52,32 @@
           (declare (type u32 r g b))
           (logior (ash r 16) (ash g 8) b)))))
 
+;; per-scanline registers passed to ISA.ANTIC:PICTURE: mode, msc, row, chbase, colbk, colpf0..2
+(declaim (type (simple-array u16 (8)) *antic-line-regs*))
+(defparameter *antic-line-regs* (make-array 8 :element-type 'u16 :initial-element 0))
+(define-run-variables *antic-line-regs*)
+
+;; the picture is ISA.ANTIC:PICTURE (src/isa/antic); each line carries its Display List mode and scan state
+(define-layer-rows antic isa.antic:picture
+  (ram i (mem-read 8 (+ +ram+ i)))
+  (r i (aref *antic-line-regs* i))
+  (colours i (gtia-color-rgb (logand (ash i 1) #xFF)) :still 0))
+
+(defun antic-emit-line (y mode msc row)
+  "record one scanline Y of ANTIC Display List output"
+  (declare (type u32 y) (type u16 mode msc row))
+  (when (< y +screen-h+)
+    (setf (aref *antic-line-regs* 0) mode
+          (aref *antic-line-regs* 1) msc
+          (aref *antic-line-regs* 2) row
+          (aref *antic-line-regs* 3) (ash (logand *antic-chbase* #xFC) 8)
+          (aref *antic-line-regs* 4) (ash *gtia-colbk* -1)
+          (aref *antic-line-regs* 5) (ash (aref *gtia-colpf* 0) -1)
+          (aref *antic-line-regs* 6) (ash (aref *gtia-colpf* 1) -1)
+          (aref *antic-line-regs* 7) (ash (aref *gtia-colpf* 2) -1))
+    (antic-line y))
+  nil)
+
 (defun antic-reset ()
   (dotimes (i 4)
     (setf (aref *gtia-colpm* i) 0
@@ -60,149 +86,73 @@
         *antic-dmactl* #x22 *antic-chactl* 0 *antic-dlist* 0
         *antic-hscrol* 0 *antic-vscrol* 0 *antic-pmbase* 0
         *antic-chbase* #xE0 *antic-nmien* 0 *antic-nmist* 0)
-  (dotimes (i (* +screen-w+ +screen-h+))
-    (mem-write 32 (+ +fb+ (* i 4)) 0))
-  nil)
-
-(defun a8-put-px (x y rgb)
-  (declare (type u32 x y rgb))
-  (when (and (< x +screen-w+) (< y +screen-h+))
-    (mem-write 32 (+ +fb+ (* (+ (* y +screen-w+) x) 4)) rgb))
-  nil)
-
-(defun a8-fill-line (y rgb)
-  (declare (type u32 y rgb))
-  (when (< y +screen-h+)
-    (let ((base (+ +fb+ (* y +screen-w+ 4))))
-      (declare (type u32 base))
-      (dotimes (x +screen-w+)
-        (mem-write 32 (+ base (* x 4)) rgb))))
+  (dotimes (y +screen-h+) (antic-emit-line y 0 0 0))
   nil)
 
 (defun antic-ram-byte (addr)
   (declare (type u16 addr))
   (mem-read 8 (+ +ram+ addr)))
 
-(defun antic-render-mode-e (y msc)
-  "render one 160px (doubled to 320px) 4-color 2-bpp line (ANTIC Mode E / D)"
-  (declare (type u32 y) (type u16 msc))
-  (let ((c0 (gtia-color-rgb *gtia-colbk*))
-        (c1 (gtia-color-rgb (aref *gtia-colpf* 0)))
-        (c2 (gtia-color-rgb (aref *gtia-colpf* 1)))
-        (c3 (gtia-color-rgb (aref *gtia-colpf* 2))))
-    (declare (type u32 c0 c1 c2 c3))
-    (dotimes (bx 40)
-      (let ((b (antic-ram-byte (wrap 16 (+ msc bx)))))
-        (declare (type u8 b))
-        (dotimes (p 4)
-          (let* ((shift (- 6 (* p 2)))
-                 (ci (logand (ash b (- 0 shift)) 3))
-                 (rgb (case ci (0 c0) (1 c1) (2 c2) (t c3)))
-                 (x (+ (* bx 8) (* p 2))))
-            (declare (type s32 shift) (type u8 ci) (type u32 rgb x))
-            (a8-put-px x y rgb)
-            (a8-put-px (+ x 1) y rgb))))))
-  nil)
-
-(defun antic-render-mode-f (y msc)
-  "render one 320px 1-bpp hi-res line (ANTIC Mode F / GR.8)"
-  (declare (type u32 y) (type u16 msc))
-  (let ((bg (gtia-color-rgb (aref *gtia-colpf* 2)))
-        (fg (gtia-color-rgb (aref *gtia-colpf* 1))))
-    (declare (type u32 bg fg))
-    (dotimes (bx 40)
-      (let ((b (antic-ram-byte (wrap 16 (+ msc bx)))))
-        (declare (type u8 b))
-        (dotimes (p 8)
-          (let ((rgb (if (logbitp (- 7 p) b) fg bg)))
-            (declare (type u32 rgb))
-            (a8-put-px (+ (* bx 8) p) y rgb))))))
-  nil)
-
-(defun antic-render-mode-2 (y0 msc)
-  "render 8 scanlines of ANTIC Mode 2 (40-col hi-res text via CHBASE)"
-  (declare (type u32 y0) (type u16 msc))
-  (let ((bg (gtia-color-rgb (aref *gtia-colpf* 2)))
-        (fg (gtia-color-rgb (aref *gtia-colpf* 1)))
-        (chbase (ash (logand *antic-chbase* #xFC) 8)))
-    (declare (type u32 bg fg) (type u16 chbase))
-    (dotimes (row 8)
-      (let ((y (+ y0 row)))
-        (declare (type u32 y))
-        (when (< y +screen-h+)
-          (dotimes (col 40)
-            (let* ((ch (antic-ram-byte (wrap 16 (+ msc col))))
-                   (inv (logbitp 7 ch))
-                   (glyph (antic-ram-byte (wrap 16 (+ chbase (* (logand ch #x7F) 8) row)))))
-              (declare (type u8 ch glyph))
-              (dotimes (p 8)
-                (let* ((bit-on (logbitp (- 7 p) glyph))
-                       (lit (if inv (not bit-on) bit-on))
-                       (rgb (if lit fg bg)))
-                  (declare (type u32 rgb))
-                  (a8-put-px (+ (* col 8) p) y rgb)))))))))
-  nil)
-
 (defun antic-render-frame ()
-  "execute ANTIC Display List from *antic-dlist* to populate the 320x192 framebuffer"
-  (let ((bg (gtia-color-rgb *gtia-colbk*)))
-    (declare (type u32 bg))
-    (when (= (logand *antic-dmactl* #x20) 0)
-      (dotimes (y +screen-h+) (a8-fill-line y bg))
-      (return-from antic-render-frame nil))
-    (let ((dl *antic-dlist*)
-          (msc 0)
-          (y 0)
-          (steps 0))
-      (declare (type u16 dl msc) (type u32 y steps))
-      (loop while (and (< y +screen-h+) (< steps 256)) do
-        (setq steps (+ steps 1))
-        (let* ((ir (antic-ram-byte dl))
-               (mode (logand ir #x0F)))
-          (declare (type u8 ir mode))
-          (setq dl (wrap 16 (+ dl 1)))
-          (cond
-            ((= mode 0) ; Blank 1..8 lines
-             (let ((cnt (+ (logand (ash ir -4) 7) 1)))
-               (declare (type u32 cnt))
-               (dotimes (k cnt)
-                 (when (< y +screen-h+)
-                   (a8-fill-line y bg)
-                   (setq y (+ y 1))))))
-            ((= mode 1) ; JMP (01h) or JVB (41h)
+  "execute ANTIC Display List from *antic-dlist* to record the 320x192 picture"
+  (when (= (logand *antic-dmactl* #x20) 0)
+    (dotimes (y +screen-h+) (antic-emit-line y 0 0 0))
+    (return-from antic-render-frame nil))
+  (let ((dl *antic-dlist*)
+        (msc 0)
+        (y 0)
+        (steps 0))
+    (declare (type u16 dl msc) (type u32 y steps))
+    (loop while (and (< y +screen-h+) (< steps 256)) do
+      (setq steps (+ steps 1))
+      (let* ((ir (antic-ram-byte dl))
+             (mode (logand ir #x0F)))
+        (declare (type u8 ir mode))
+        (setq dl (wrap 16 (+ dl 1)))
+        (cond
+          ((= mode 0) ; Blank 1..8 lines
+           (let ((cnt (+ (logand (ash ir -4) 7) 1)))
+             (declare (type u32 cnt))
+             (dotimes (k cnt)
+               (when (< y +screen-h+)
+                 (antic-emit-line y 0 0 0)
+                 (setq y (+ y 1))))))
+          ((= mode 1) ; JMP (01h) or JVB (41h)
+           (let ((lo (antic-ram-byte dl))
+                 (hi (antic-ram-byte (wrap 16 (+ dl 1)))))
+             (declare (type u8 lo hi))
+             (setq dl (logior lo (ash hi 8)))
+             (when (logbitp 6 ir) (return)))) ; JVB ends frame
+          (t
+           ;; LMS (bit 6): load 16-bit memory scan counter
+           (when (logbitp 6 ir)
              (let ((lo (antic-ram-byte dl))
                    (hi (antic-ram-byte (wrap 16 (+ dl 1)))))
                (declare (type u8 lo hi))
-               (setq dl (logior lo (ash hi 8)))
-               (when (logbitp 6 ir) (return)))) ; JVB ends frame
-            (t
-             ;; LMS (bit 6): load 16-bit memory scan counter
-             (when (logbitp 6 ir)
-               (let ((lo (antic-ram-byte dl))
-                     (hi (antic-ram-byte (wrap 16 (+ dl 1)))))
-                 (declare (type u8 lo hi))
-                 (setq msc (logior lo (ash hi 8))
-                       dl (wrap 16 (+ dl 2)))))
-             (case mode
-               (2 (antic-render-mode-2 y msc)
-                  (setq msc (wrap 16 (+ msc 40)) y (+ y 8)))
-               (#xD (antic-render-mode-e y msc)
-                    (when (< (+ y 1) +screen-h+) (antic-render-mode-e (+ y 1) msc))
-                    (setq msc (wrap 16 (+ msc 40)) y (+ y 2)))
-               (#xE (antic-render-mode-e y msc)
-                    (setq msc (wrap 16 (+ msc 40)) y (+ y 1)))
-               (#xF (antic-render-mode-f y msc)
-                    (setq msc (wrap 16 (+ msc 40)) y (+ y 1)))
-               (t (a8-fill-line y bg)
-                  (setq y (+ y 1))))))))
-      ;; the list has ended: the lines that are left have the background's colour
-      (loop while (< y +screen-h+) do
-        (a8-fill-line y bg)
-        (setq y (+ y 1)))))
+               (setq msc (logior lo (ash hi 8))
+                     dl (wrap 16 (+ dl 2)))))
+           (case mode
+             (2 (dotimes (row 8)
+                  (when (< (+ y row) +screen-h+)
+                    (antic-emit-line (+ y row) 1 msc row)))
+                (setq msc (wrap 16 (+ msc 40)) y (+ y 8)))
+             (#xD (antic-emit-line y 2 msc 0)
+                  (when (< (+ y 1) +screen-h+) (antic-emit-line (+ y 1) 2 msc 0))
+                  (setq msc (wrap 16 (+ msc 40)) y (+ y 2)))
+             (#xE (antic-emit-line y 2 msc 0)
+                  (setq msc (wrap 16 (+ msc 40)) y (+ y 1)))
+             (#xF (antic-emit-line y 3 msc 0)
+                  (setq msc (wrap 16 (+ msc 40)) y (+ y 1)))
+             (t (antic-emit-line y 0 0 0)
+                (setq y (+ y 1))))))))
+    ;; the list has ended: the lines that are left have the background's colour
+    (loop while (< y +screen-h+) do
+      (antic-emit-line y 0 0 0)
+      (setq y (+ y 1))))
   nil)
 
 (defun a8-pixel (x y)
   (declare (type u32 x y))
   (if (and (< x +screen-w+) (< y +screen-h+))
-      (mem-read 32 (+ +fb+ (* (+ (* y +screen-w+) x) 4)))
+      (antic-pixel x y)
       0))

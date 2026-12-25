@@ -26,7 +26,7 @@
 ;; CIA-A is on the low byte of a word and CIA-B on the high one; chip RAM is +CHIP-SIZE+ long
 (defbusmap ami-map (:bits 24 :sizes (8 16) :order :be :aligned :even :default (:read (ami-unmapped) :write (ami-unmapped)))
   (overlay #x000000 #x040000 :rom +kick-rom+ :when (and (= *ciaa-ovl* 1) (= *kick-loaded* 1)))
-  (chip    #x000000 #x100000 :ram +chip-ram+)
+  (chip    #x000000 #x100000 :ram +chip-ram+ :after-write (denise-mark-chip off))
   (slow    #xC00000 #x080000 :ram +slow-ram+)
   (kick    #xF80000 #x080000 :rom +kick-rom+)
   (kick-w  #xF80000 #x080000 :write :ignored)

@@ -5,7 +5,8 @@
 # - amiga_kit_hunk: loads a 2-hunk AmigaDOS executable (HUNK_CODE + HUNK_RELOC32 + HUNK_DATA Copper list) in kit.amiga.m68000.hle.
 if(XSPE_MACHINE STREQUAL "amiga")
     set(ami_t ${CMAKE_CURRENT_LIST_DIR})
-    set(ami_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M68K} ${XSPE_AMIGA})
+    set(ami_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M68K} ${XSPE_DENISE} ${XSPE_AMIGA})
+    xspe_picture_tests(amiga ${ami_lisp})
     xspe_eval_test(amiga_dev ${ami_lisp} ${ami_t}/dev.lisp)
     xspe_eval_test(amiga_low ${ami_lisp} ${ami_t}/low.lisp ${ami_t}/run.lisp)
     xspe_lower_test(amiga_low ${ami_lisp} ${ami_t}/low.lisp)

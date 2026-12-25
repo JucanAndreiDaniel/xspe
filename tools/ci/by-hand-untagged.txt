@@ -10,9 +10,6 @@ picture src/isa/pica/raster.lisp
 picture src/isa/rdp/geom.lisp
 picture src/isa/rdp/raster.lisp
 picture src/isa/voodoo/raster.lisp
-picture src/sys/amiga/custom.lisp
-picture src/sys/arcadia/uvi.lisp
-picture src/sys/atari800/antic.lisp
 picture src/sys/cps1/ppu.lisp
 picture src/sys/ctr/gpu.lisp
 picture src/sys/ctr/y2r.lisp
@@ -20,7 +17,6 @@ picture src/sys/dreamcast/pvr.lisp
 picture src/sys/jaguar/tom.lisp
 picture src/sys/mac/quadra800/dafb.lisp
 picture src/sys/neogeo/lspc.lisp
-picture src/sys/odyssey2/vdc.lisp
 picture src/sys/pce/vdc.lisp
 picture src/sys/pcfx/vdc.lisp
 picture src/sys/saturn/vdp.lisp

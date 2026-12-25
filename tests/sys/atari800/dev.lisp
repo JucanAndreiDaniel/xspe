@@ -29,7 +29,8 @@
   (chk "pf2-px" (screen-pixel 8 0) (gtia-color-rgb #x1E))
   (chk "bg-px"  (screen-pixel 0 10) (gtia-color-rgb #x82))
   ;; a list of more than one instruction, and the background after its JVB: 8 blank lines, a line of Mode E, one of Mode F
-  (dotimes (y 192) (a8-fill-line y #x123456))
+  (a8-write8 #xD01A #x26) (antic-render-frame) ; paint every line another colour first
+  (a8-write8 #xD01A #x82)
   (a8-write8 #x3000 #x70) (a8-write8 #x3001 #x4E) (a8-write8 #x3002 #x00) (a8-write8 #x3003 #x40)
   (a8-write8 #x3004 #x0F) (a8-write8 #x3005 #x41) (a8-write8 #x3006 #x00) (a8-write8 #x3007 #x30)
   (a8-write8 #x4028 #x80)

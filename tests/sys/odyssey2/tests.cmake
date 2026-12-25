@@ -2,7 +2,8 @@
 # Magnavox Odyssey 2 / Videopac G7000 (src/sys/odyssey2), in a build of it (XSPE_MACHINE=odyssey2).
 if(XSPE_MACHINE STREQUAL "odyssey2")
     set(o2_t ${CMAKE_CURRENT_LIST_DIR})
-    set(o2_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_MCS48} ${XSPE_ODYSSEY2})
+    set(o2_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_MCS48} ${XSPE_I8244} ${XSPE_ODYSSEY2})
+    xspe_picture_tests(odyssey2 ${o2_lisp})
     xspe_eval_test(odyssey2_dev ${o2_lisp} ${o2_t}/dev.lisp)
     xspe_eval_test(odyssey2_low ${o2_lisp} ${o2_t}/low.lisp ${o2_t}/run.lisp)
     xspe_lower_test(odyssey2_low ${o2_lisp} ${o2_t}/low.lisp)

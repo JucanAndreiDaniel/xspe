@@ -3,4 +3,5 @@
 
 (in-package :sys.arcadia)
 
-(define-picture-show arc-show (arc-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF))
+;; the picture of src/isa/s2637/picture.lisp, run by the graphics chip on what each line saw (uvi.lisp)
+(define-picture-show arc-show (arc-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF) :nodes core::s2637-picture-nodes :rows uvi-rows)

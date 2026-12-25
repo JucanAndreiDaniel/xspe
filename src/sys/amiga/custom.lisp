@@ -12,7 +12,9 @@
                *blits-run* *cop-insns*)
          (type u8 *cop-halted*)
          (type (simple-array (unsigned-byte 32) (6)) *bplpt*)
-         (type (simple-array (unsigned-byte 16) (32)) *color*))
+         (type (simple-array (unsigned-byte 16) (32)) *color*)
+         (type (simple-array u8 (256)) *denise-chip-marks*)
+         (type (simple-array u8 (1)) *denise-colour-marks*))
 
 (defparameter *dmacon* 0)
 (defparameter *intena* 0)
@@ -39,6 +41,16 @@
 
 (defparameter *bplpt* (make-array 6 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *color* (make-array 32 :element-type '(unsigned-byte 16) :initial-element 0))
+(defparameter *denise-chip-marks* (make-array 256 :element-type 'u8 :initial-element 1)
+  "1: these 4 KiB of Chip RAM were written since a Denise line saw them")
+(defparameter *denise-colour-marks* (make-array 1 :element-type 'u8 :initial-element 1))
+(define-run-variables *denise-chip-marks* *denise-colour-marks*)
+
+(defun denise-mark-chip (addr)
+  "mark the 4 KiB Chip RAM page containing ADDR as written"
+  (declare (type u32 addr))
+  (mark-picture-page *denise-chip-marks* 4096 (logand addr #xFFFFF))
+  nil)
 
 ;;; ---- Custom registers (DFF000h..DFF1FEh): (CUSTOM-READ16 off), (CUSTOM-WRITE16 off v) -------
 ;;; A register that is read is read at another offset than it is written; an offset with none reads 0.
@@ -108,7 +120,8 @@
 (defdevreg custom bplcon2  #x104 :var *bplcon2* :access :wo)
 (def-modulo bpl1mod #x108 *bpl1mod*)
 (def-modulo bpl2mod #x10A *bpl2mod*)
-(defdevreg custom color    (#x180 :count 32 :stride 2) :access :wo :place (aref *color* i) :keep #x0FFF)
+(defdevreg custom color    (#x180 :count 32 :stride 2) :access :wo :place (aref *color* i) :keep #x0FFF
+  :write ((mark-picture-page *denise-colour-marks* 32 0)))
 
 (define-device-access custom :read custom-read16 :write custom-write16)
 
@@ -121,6 +134,8 @@
         *bpl1mod* 0 *bpl2mod* 0)
   (dotimes (i 6) (setf (aref *bplpt* i) 0))
   (dotimes (i 32) (setf (aref *color* i) 0))
+  (dotimes (i 256) (setf (aref *denise-chip-marks* i) 1))
+  (setf (aref *denise-colour-marks* 0) 1)
   nil)
 
 (defun setclr16 (old val)
@@ -214,7 +229,10 @@
           (declare (type u16 amask am as bs dval))
           (setq prev-a am prev-b *bltbdat*)
           (when use-d
-            (mem-write 16 (logand *bltdpt* #xFFFFE) dval)
+            (let ((da (logand *bltdpt* #xFFFFE)))
+              (declare (type u32 da))
+              (mem-write 16 da dval)
+              (denise-mark-chip da))
             (setq *bltdpt* (logand (+ *bltdpt* step) #xFFFFE)))))
       (let ((sgn (if desc -1 1)))
         (declare (type (signed-byte 32) sgn))
@@ -289,41 +307,44 @@
     (declare (type u8 r4 g4 b4 r g b))
     (logior (ash r 16) (ash g 8) b)))
 
+(defun denise-bpu ()
+  "active OCS bitplane count (0..6) when both DMAEN and BPLEN are set"
+  (if (= (logand *dmacon* #x0300) #x0300)
+      (min 6 (ldb (byte 3 12) *bplcon0*))
+      0))
+
+(defun denise-page-seen-p (p)
+  "1 when 4 KiB Chip RAM page P holds bytes read by an active bitplane on this line"
+  (declare (type u32 p))
+  (let ((n (min 5 (denise-bpu)))
+        (seen 0))
+    (declare (type u8 n seen))
+    (dotimes (i n)
+      (let* ((a (logand (aref *bplpt* i) #xFFFFF))
+             (b (logand (+ a 39) #xFFFFF)))
+        (declare (type u32 a b))
+        (when (or (= p (ash a -12)) (= p (ash b -12)))
+          (setq seen 1))))
+    seen))
+
+;; the picture is ISA.DENISE:PICTURE (src/isa/denise); each line is taken from the registers and Chip RAM as it begins
+(define-layer-rows denise isa.denise:picture
+  (chip i (mem-read 8 (+ +chip-ram+ i)) :page 4096 :marks *denise-chip-marks* :seen (p (/= (denise-page-seen-p p) 0)))
+  (r i (if (= i 0) (denise-bpu) (aref *bplpt* (- i 1))))
+  (colours i (rgb444-to-rgb888 (aref *color* i)) :page 32 :marks *denise-colour-marks* :copies 256))
+
 (defun denise-render-line (vpos)
-  "Render one visible PAL scanline (vpos 44..299 -> y 0..255) into +screen+."
+  "Render one visible PAL scanline (vpos 44..299 -> y 0..255)."
   (declare (type u32 vpos))
   (when (and (>= vpos +vdisp-start+) (< vpos (+ +vdisp-start+ +screen-h+)))
-    (let* ((y (- vpos +vdisp-start+))
-           (srow (+ +screen+ (* y +screen-w+ 4)))
-           (bpl-on (= (logand *dmacon* #x0300) #x0300))
-           (bpu (if bpl-on (min 6 (ldb (byte 3 12) *bplcon0*)) 0))
-           (bg (rgb444-to-rgb888 (aref *color* 0))))
-      (declare (type u32 y srow bg) (type u8 bpu))
-      (if (= bpu 0)
-          (dotimes (x +screen-w+)
-            (mem-write 32 (+ srow (* x 4)) bg :le))
-          (progn
-            (dotimes (bx 40)
-              (let ((b0 (if (> bpu 0) (mem-read 8 (logand (+ (aref *bplpt* 0) bx) #xFFFFF)) 0))
-                    (b1 (if (> bpu 1) (mem-read 8 (logand (+ (aref *bplpt* 1) bx) #xFFFFF)) 0))
-                    (b2 (if (> bpu 2) (mem-read 8 (logand (+ (aref *bplpt* 2) bx) #xFFFFF)) 0))
-                    (b3 (if (> bpu 3) (mem-read 8 (logand (+ (aref *bplpt* 3) bx) #xFFFFF)) 0))
-                    (b4 (if (> bpu 4) (mem-read 8 (logand (+ (aref *bplpt* 4) bx) #xFFFFF)) 0)))
-                (declare (type u8 b0 b1 b2 b3 b4))
-                (dotimes (bit 8)
-                  (let* ((sh (- 7 bit))
-                         (idx (logior (ldb (byte 1 sh) b0)
-                                      (ash (ldb (byte 1 sh) b1) 1)
-                                      (ash (ldb (byte 1 sh) b2) 2)
-                                      (ash (ldb (byte 1 sh) b3) 3)
-                                      (ash (ldb (byte 1 sh) b4) 4)))
-                         (rgb (rgb444-to-rgb888 (aref *color* idx)))
-                         (x (+ (* bx 8) bit)))
-                    (declare (type u8 sh idx) (type u32 rgb x))
-                    (mem-write 32 (+ srow (* x 4)) rgb :le)))))
-            ;; Advance bitplane pointers by 40 bytes + odd/even modulo
-            (dotimes (p bpu)
-              (let ((m (if (= (logand p 1) 0) *bpl1mod* *bpl2mod*)))
-                (declare (type (signed-byte 16) m))
-                (setf (aref *bplpt* p) (logand (+ (aref *bplpt* p) 40 m) #xFFFFE))))))))
+    (let ((y (- vpos +vdisp-start+))
+          (bpu (denise-bpu)))
+      (declare (type u32 y) (type u8 bpu))
+      (denise-line y)
+      (when (> bpu 0)
+        ;; Advance bitplane pointers by 40 bytes + odd/even modulo
+        (dotimes (p bpu)
+          (let ((m (if (= (logand p 1) 0) *bpl1mod* *bpl2mod*)))
+            (declare (type (signed-byte 16) m))
+            (setf (aref *bplpt* p) (logand (+ (aref *bplpt* p) 40 m) #xFFFFE)))))))
   nil)

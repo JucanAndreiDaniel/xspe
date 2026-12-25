@@ -76,10 +76,11 @@
   (ami-write16 #xDFF0E0 #x0002) (ami-write16 #xDFF0E2 #x0400) ; BPL1PT = 020400h
   (ami-write8  #x020400 #x80)           ; pixel (0,0) = 1
   (copper-start-frame)
-  (copper-step-line 44) (denise-render-line 44)
+  (loop for vpos from 44 to 100 do
+    (copper-step-line vpos)
+    (denise-render-line vpos))
   (chk "denise-px0" (screen-pixel 0 0) #xFFFFFF)
   (chk "denise-bg-top" (screen-pixel 1 0) #x0000FF)
-  (copper-step-line 100) (denise-render-line 100)
   (chk "denise-bg-split" (screen-pixel 1 (- 100 44)) #xFF0000)
   (chk "denise-id" (ami-read16 #xDFF07C) #x00FF)
   (chk "unmapped-zero" (wrap 32 *ami-unmapped*) 0)

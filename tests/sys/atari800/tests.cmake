@@ -2,7 +2,8 @@
 # Atari 800 home computer (src/sys/atari800), in a build of it (XSPE_MACHINE=atari800).
 if(XSPE_MACHINE STREQUAL "atari800")
     set(a8_t ${CMAKE_CURRENT_LIST_DIR})
-    set(a8_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M6502} ${XSPE_POKEY} ${XSPE_M6821} ${XSPE_ATARI800})
+    set(a8_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M6502} ${XSPE_ANTIC} ${XSPE_POKEY} ${XSPE_M6821} ${XSPE_ATARI800})
+    xspe_picture_tests(atari800 ${a8_lisp})
     xspe_eval_test(atari800_dev ${a8_lisp} ${a8_t}/dev.lisp)
     xspe_eval_test(atari800_low ${a8_lisp} ${a8_t}/low.lisp ${a8_t}/run.lisp)
     xspe_lower_test(atari800_low ${a8_lisp} ${a8_t}/low.lisp)

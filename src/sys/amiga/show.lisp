@@ -3,4 +3,5 @@
 
 (in-package :sys.amiga)
 
-(define-picture-show amiga-show (amiga-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF))
+;; the picture of src/isa/denise/picture.lisp, run by the graphics chip on what each line saw (custom.lisp)
+(define-picture-show amiga-show (amiga-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF) :nodes core::denise-picture-nodes :rows denise-rows)

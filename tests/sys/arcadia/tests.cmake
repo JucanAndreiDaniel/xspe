@@ -2,7 +2,8 @@
 # Emerson Arcadia 2001 (src/sys/arcadia), in a build of it (XSPE_MACHINE=arcadia).
 if(XSPE_MACHINE STREQUAL "arcadia")
     set(arc_t ${CMAKE_CURRENT_LIST_DIR})
-    set(arc_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_S2650} ${XSPE_ARCADIA})
+    set(arc_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_S2650} ${XSPE_S2637} ${XSPE_ARCADIA})
+    xspe_picture_tests(arcadia ${arc_lisp})
     xspe_eval_test(arcadia_dev ${arc_lisp} ${arc_t}/dev.lisp)
     xspe_eval_test(arcadia_low ${arc_lisp} ${arc_t}/low.lisp ${arc_t}/run.lisp)
     xspe_lower_test(arcadia_low ${arc_lisp} ${arc_t}/low.lisp)

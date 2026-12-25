@@ -11,7 +11,7 @@
 
 (defun screen-pixel (x y)
   (declare (type u32 x y))
-  (mem-read 32 (+ +screen+ (* 4 (+ x (* y +screen-w+)))) :le))
+  (denise-pixel x y))
 
 (define-picture-hash amiga-frame-hash (amiga-size) (x y) (screen-pixel x y))
 
