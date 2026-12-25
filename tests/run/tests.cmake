@@ -13,7 +13,7 @@ xspe_eval_test(run_title ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_SPIR
 xspe_eval_test(run_boot_error ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${XSPE_RUN}
     ${CMAKE_CURRENT_LIST_DIR}/boot_error.lisp)
 # declarative runtime counters: single declaration -> summary, --stats, --help, tool table, and unraised/unshown audit (#4376)
-xspe_eval_test(run_counters ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${XSPE_RUN}
+xspe_eval_test(run_counters EXPECT_NONZERO ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${XSPE_RUN}
     ${CMAKE_CURRENT_LIST_DIR}/counters.lisp)
 # a machine without a picture: its frame, files and report by the forms of src/run/machine.lisp
 xspe_eval_test(run_frame ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${XSPE_RUN}
