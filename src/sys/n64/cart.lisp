@@ -67,7 +67,7 @@
 (defconstant +rom-v64+ 2)
 (defconstant +rom-n64+ 3)
 
-(declaim (type u32 *rom-size* *boot-crc*) (type u8 *rom-format* *cic* *cart-cic* *tv* *cart-tv* *save-type*))
+(declaim (type u32 *rom-size* *boot-crc*) (type u8 *rom-format* *cic* *cart-cic* *tv* *cart-tv* *save-type* *cart-rtc*))
 (defparameter *rom-size* 0)            ; 0: no cartridge
 (defparameter *rom-format* 0)
 (defparameter *boot-crc* 0)            ; the CRC-32 of IPL3
@@ -76,6 +76,7 @@
 (defparameter *cic* +cic-6102+)        ; the machine's: the cartridge's, or an override (--cic)
 (defparameter *tv* +tv-ntsc+)
 (defparameter *save-type* 0)
+(defparameter *cart-rtc* 0)            ; 1: cartridge carries a Joybus RTC (Animal Forest or ED header bit 0)
 
 (defun cart-detect-format (b0 b1 b3)
   "the format from the image's first bytes -> +ROM-Z64+ .. +ROM-N64+, or 0"
@@ -163,6 +164,15 @@
              +save-eeprom-16k+)
             (t +save-unknown+))))))
 
+(defun find-cart-rtc ()
+  "1 when the cartridge carries a Joybus RTC: Advanced Homebrew Header (\"ED\", byte 3Fh bit 0)
+   or Doubutsu no Mori / Animal Forest (\"AF\", 4146h) ([N64BREW] \"ROM Header\")"
+  (let ((c0 (mem-read 8 (+ +rom-base+ #x3C))) (c1 (mem-read 8 (+ +rom-base+ #x3D))))
+    (cond ((and (= c0 69) (= c1 68))
+           (if (logbitp 0 (mem-read 8 (+ +rom-base+ #x3F))) 1 0))
+          ((and (= c0 #x41) (= c1 #x46)) 1)
+          (t 0))))
+
 (defun cart-entry () (mem-read 32 (+ +rom-base+ 8)))
 (defun cart-crc1 () (mem-read 32 (+ +rom-base+ #x10)))
 (defun cart-crc2 () (mem-read 32 (+ +rom-base+ #x14)))
@@ -187,7 +197,8 @@
                  *boot-crc* (crc32 (+ +rom-base+ #x40) (- +cart-boot-size+ #x40)))
            (setq *cart-cic* (detect-cic *boot-crc*)
                  *cart-tv* (tv-from-country (mem-read 8 (+ +rom-base+ #x3E)))
-                 *save-type* (find-save-type))
+                 *save-type* (find-save-type)
+                 *cart-rtc* (find-cart-rtc))
            0))))
 
 (defun cart-load (i)

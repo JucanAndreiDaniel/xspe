@@ -38,7 +38,9 @@
     (3 (si-dma-event))
     (4 (ai-buffer-event))
     ;; the HLE's task changes the SP's and MI's registers: the RSP's window first ends (rspunit.lisp)
-    (t (rsp-sync) (rsp-hle-finish)))
+    (5 (rsp-sync) (rsp-hle-finish))
+    ;; LLE: an SP DMA finished while the RSP is halted
+    (t (rsp-sync) (sp-dma-event)))
   nil)
 
 (defun n64-limits ()

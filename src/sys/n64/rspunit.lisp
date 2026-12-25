@@ -35,5 +35,7 @@
            ;; what its DMA wrote, for the recompiler's code lines and the Voodoo pair's copies
            (rsp-code-write :each (p 256 *rdram-size*) (code-write p))
            ;; the graphics HLE took its task (gfx/task.lisp): the task's event one PClock on
-           (rsp-hle-event :once () (sched-in ev-sp-task 1))))
+           (rsp-hle-event :once () (sched-in ev-sp-task 1))
+           ;; LLE: an SP DMA queued on the RSP's thread that may outlive its window
+           (rsp-sp-dma-sync :once () (sp-dma-schedule))))
 (sched:define-unit-windows rsp)

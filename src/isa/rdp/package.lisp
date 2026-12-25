@@ -11,7 +11,7 @@
     #:rdp-ci-format #:rdp-ci-size #:rdp-ci-width #:rdp-ci-addr #:rdp-z-image
     #:rdp-ti-format #:rdp-ti-size #:rdp-ti-width #:rdp-ti-addr
     #:rdp-scissor-xh #:rdp-scissor-yh #:rdp-scissor-xl #:rdp-scissor-yl
-    #:rdp-commands #:rdp-pixels #:rdp-cmd-len
+    #:rdp-commands #:rdp-pixels #:rdp-tmem-loads #:rdp-cmd-len
     ;; RDRAM's hidden ninth bits (state.lisp)
     #:+rdp-hidden-base+ #:rdp-hidden-ref #:rdp-hidden-set #:rdp-hidden-write32 #:rdp-hidden-read32
     ;; the commands (cmd.lisp, exec.lisp)

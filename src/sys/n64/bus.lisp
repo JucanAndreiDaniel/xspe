@@ -37,8 +37,8 @@
 ;;;; the SP and DP registers (RSP-COP0-READ, -WRITE).
 ;;;;
 ;;;; LLE only: the hidden ninth bits a CPU write drives, and the ebus test
-;;;; mode's reads of them (MI_MODE bit 8): only the boot ROM and test
-;;;; programs use them.
+;;;; mode's reads and writes of them (MI_MODE bit 8): only the boot ROM and
+;;;; test programs use them.
 
 (in-package :sys.n64)
 
@@ -80,6 +80,24 @@
     (cond ((= size 4) bits)
           ((= size 8) (logior (ash bits 32) (rdp-hidden-read32 *rdp* (+ p 4))))
           (t (logand (ash bits (- (* 8 (- 4 size (logand p 3))))) (- (ash 1 (* 8 size)) 1))))))
+
+(defun ebus-write (p size lines)
+  "LLE: a CPU write in MI_MODE ebus test mode drives the low 4 bits of the 32-bit word onto the
+   four hidden ninth bits of the aligned word at P ([N64BREW] \"MIPS Interface\")"
+  (declare (type u32 p size lines) (ignore size))
+  (rsp-sync)
+  (let ((a (logand p #xFFFFFC)))
+    (declare (type u32 a))
+    (rdp-hidden-set *rdp* a (ldb (byte 2 2) lines))
+    (rdp-hidden-set *rdp* (+ a 2) (ldb (byte 2 0) lines)))
+  nil)
+
+(defun ebus-write64 (p v)
+  "LLE: a 64-bit CPU write in MI_MODE ebus test mode writes both aligned words' hidden ninth bits"
+  (declare (type u32 p) (type u64 v))
+  (ebus-write p 4 (wrap 32 (ash v -32)))
+  (ebus-write (+ p 4) 4 (wrap 32 v))
+  nil)
 
 (defmacro hidden-write (a word mask)
   ;; LLE: the ninth bits a CPU write drives (only the boot ROM and test programs read them back)
@@ -141,7 +159,8 @@
 (defbusmap isa.mips::mips-bus (:bits 32 :sizes (8 16 32 64) :order :be :aligned t :open 0)
   (repeat-64  #x00000000 #x03F00000 :sizes (64) :write (rdram-repeat a v 1) :when (repeat-armed-p))
   (repeat     #x00000000 #x03F00000 :write (rdram-repeat a lines 0) :when (repeat-armed-p))
-  (ebus       #x00000000 #x00800000 :window (0 *rdram-size*) :read (ebus-read a bytes) :when (ebus-test-p))
+  (ebus-64    #x00000000 #x00800000 :window (0 *rdram-size*) :sizes (64) :write (ebus-write64 a v) :when (ebus-test-p))
+  (ebus       #x00000000 #x00800000 :window (0 *rdram-size*) :read (ebus-read a bytes) :write (ebus-write a bytes lines) :when (ebus-test-p))
   (rdram      #x00000000 #x00800000 :ram 0 :limit *rdram-size*
               :before-write (rdram-before-write a bytes) :after-write (rdram-written a bytes lines))
   ;; a device sees one 32-bit write of a 64-bit one, the upper word ([AETHER64] r4300.c phys_store64)

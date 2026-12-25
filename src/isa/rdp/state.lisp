@@ -271,7 +271,7 @@
    :type (simple-array (unsigned-byte 16) (8)))
   (t-th (make-array 8 :element-type '(unsigned-byte 16) :initial-element 0)
    :type (simple-array (unsigned-byte 16) (8)))
-  (commands 0 :type u64) (pixels 0 :type u64)
+  (commands 0 :type u64) (pixels 0 :type u64) (tmem-loads 0 :type u64)
   ;; LLE: a fill rectangle in 1- or 2-cycle mode, not drawn yet (exec.lisp, the tail)
   (tail-live 0 :type u8) (tail-rect 0 :type u64) (tail-reach 0 :type s32) (tail-sets 0 :type s32)
   (tail-n 0 :type u8)
@@ -301,7 +301,7 @@
         (rdp-ci-format rdp) 0 (rdp-ci-size rdp) 0 (rdp-ci-width rdp) 0 (rdp-ci-addr rdp) 0
         (rdp-z-image rdp) 0
         (rdp-scissor-xh rdp) 0 (rdp-scissor-yh rdp) 0 (rdp-scissor-xl rdp) 0 (rdp-scissor-yl rdp) 0
-        (rdp-commands rdp) 0 (rdp-pixels rdp) 0 (rdp-tail-live rdp) 0)
+        (rdp-commands rdp) 0 (rdp-pixels rdp) 0 (rdp-tmem-loads rdp) 0 (rdp-tail-live rdp) 0)
   (dotimes (i 6) (setf (aref (rdp-convert rdp) i) 0))
   (dotimes (i 3)
     (setf (aref (rdp-key-center rdp) i) 0 (aref (rdp-key-scale rdp) i) 0 (aref (rdp-key-width rdp) i) 0))

@@ -53,4 +53,5 @@
 (defconstant ev-si-dma 3)               ; an SI DMA completed
 (defconstant ev-ai-buffer 4)            ; the AI finished playing its buffer
 (defconstant ev-sp-task 5)              ; an RSP task done in HLE ends (src/sys/n64/gfx)
-(define-event-slots ev-count 6 run-event)
+(defconstant ev-sp-dma 6)               ; LLE: an SP DMA completed while the RSP is halted
+(define-event-slots ev-count 7 run-event)

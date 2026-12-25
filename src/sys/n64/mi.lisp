@@ -18,8 +18,10 @@
 ;;;; interrupt line 2 (Cause.IP2) through vr4300-set-ip (src/isa/mips, the
 ;;;; contract in src/sys/n64/README.md).
 ;;;;
-;;;; LLE only: nothing here (the ebus test mode's reads are the bus's,
-;;;; bus.lisp).
+;;;; LLE only: simultaneous set+clear bit pairs on MI_MODE and MI_MASK
+;;;; preserve the previous state ([N64BREW] "MIPS Interface",
+;;;; [N64SYSTEMTEST]); the ebus test mode's reads and writes are the bus's
+;;;; (bus.lisp).
 
 (in-package :sys.n64)
 
@@ -34,12 +36,26 @@
 
 ;; at 0430_0000h
 (defdevice mi :size 16)
-(defdevreg mi mode #x00                     ; written: bits that clear, bits that set
-  :fields ((init-length 0 7) (init-mode 7 1 :clear-set 7) (ebus-test 8 1 :clear-set 9) (rdram-registers 9 1 :clear-set 12)
-           (acknowledge-dp 11 1 :act ((mi-clear +mi-dp+)))))
+;; LLE: simultaneous clear+set bits on MI_MODE and MI_MASK preserve the previous state
+;; ([N64BREW] "MIPS Interface", [N64SYSTEMTEST]; no game writes both bits of a pair at once)
+(build-case
+  (:hle
+   (defdevreg mi mode #x00                     ; written: bits that clear, bits that set
+     :fields ((init-length 0 7) (init-mode 7 1 :clear-set 7) (ebus-test 8 1 :clear-set 9) (rdram-registers 9 1 :clear-set 12)
+              (acknowledge-dp 11 1 :act ((mi-clear +mi-dp+))))))
+  (t
+   (defdevreg mi mode #x00
+     :fields ((init-length 0 7) (init-mode 7 1 :clear-set 7 :keep) (ebus-test 8 1 :clear-set 9 :keep)
+              (rdram-registers 9 1 :clear-set 12 :keep)
+              (acknowledge-dp 11 1 :act ((mi-clear +mi-dp+)))))))
 (defdevreg mi version #x04 :access :ro :read +mi-version+)
 (defdevreg mi intr #x08 :access :ro)        ; the pending lines
-(defdevreg mi mask #x0C :fields ((lines 0 6 :clear-set 0)) :write ((mi-update)))    ; the enabled ones
+;; LLE: simultaneous clear+set bits on MI_MASK preserve the previous state (see MI_MODE above)
+(build-case
+  (:hle
+   (defdevreg mi mask #x0C :fields ((lines 0 6 :clear-set 0)) :write ((mi-update))))    ; the enabled ones
+  (t
+   (defdevreg mi mask #x0C :fields ((lines 0 6 :clear-set 0 :keep)) :write ((mi-update)))))
 (define-device-access mi)
 
 (defmacro mi-pending (line) `(ldb (byte 1 ,line) (devreg mi intr)))

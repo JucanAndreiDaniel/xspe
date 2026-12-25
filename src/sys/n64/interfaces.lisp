@@ -53,9 +53,11 @@
 ;;;; the latch; a write in that time is dropped. The end of such a write
 ;;;; raises the PI interrupt as a DMA's end does (libdragon waits for it).
 ;;;;
-;;;; LLE only: open bus (in HLE an empty address reads 0) and the bus
-;;;; write's latch and IO busy (in HLE a write to ROM is dropped and
-;;;; raises nothing): only test programs look at them.
+;;;; LLE only: open bus (in HLE an empty address reads 0), the bus write's
+;;;; latch and IO busy (in HLE a write to ROM is dropped and raises
+;;;; nothing), PI_STATUS.ERROR on DMA during IO_BUSY, 128-byte block
+;;;; counting on RDRAM -> cartridge / save-chip DMAs, and RDRAM's hidden
+;;;; ninth bits on PI DMA writes.
 
 (defconstant +isv-base+ #x13FF0000)     ; the IS-Viewer's window
 (defconstant +isv-mem+ #x05450000)      ; its 4 KiB (machine-private guest memory)
@@ -113,7 +115,7 @@
   "the CPU's read of the cartridge's word at P"
   (declare (type u32 p))
   (cond ((in-isv-p p) (mem-read 32 (+ +isv-mem+ (logand (- p +isv-base+) #xFFC))))
-        ((pi-io-busy-p) (setq *pi-io-until* 0) *pi-latch*)
+        ((pi-io-busy-p) (setq *pi-io-until* 0) (sched-cancel ev-pi-io) *pi-latch*)
         ((and (in-rom-p p) (< (- p +rom-base+) *rom-size*) (>= (- *rom-size* (- p +rom-base+)) 4))
          (mem-read 32 p))
         ((in-save-p p) (flash-read32 (- p #x08000000)))
@@ -169,9 +171,13 @@
             (setq stored (logand (+ stored 1) -2)))       ; whole pairs
           (when (and (> stored 0) (< dram *rdram-size*))
             (rdram-before-write dram (wrap 32 stored)))
-          (dotimes (i stored)
-            (when (< dram *rdram-size*) (mem-write 8 dram (cart-byte (+ cart i))) (code-write dram))
-            (setq dram (+ dram 1)))
+          (let ((block-start dram))
+            (declare (type u32 block-start))
+            (dotimes (i stored)
+              (when (< dram *rdram-size*) (mem-write 8 dram (cart-byte (+ cart i))) (code-write dram))
+              (setq dram (+ dram 1)))
+            (when (> stored 0)
+              (rdram-dma-hidden-write block-start (wrap 32 stored))))
           (setq cart (wrap 32 (+ cart pairs)) remaining (- remaining pairs)
                 dram (logand (+ dram 7) #xFFFFFFF8)
                 *pi-wr-len* (if (<= fetched 8) (- 127 gap) 127)
@@ -181,7 +187,10 @@
 
 (defun pi-start-dma (to-rdram len-reg)
   (declare (type u8 to-rdram) (type u32 len-reg))
-  (if (= 1 (devfield pi status dma-busy))
+  (if (or (= 1 (devfield pi status dma-busy))
+          ;; LLE: starting a PI DMA while PI_STATUS.IO_BUSY is set also flags PI_STATUS.ERROR
+          ;; ([N64BREW] "Peripheral Interface"; no commercial game starts a DMA during a bus write)
+          (build-case (:hle nil) (t (pi-io-busy-p))))
       (progn (say 2 "pi: a DMA started while busy, ignored")
              (set-devfield pi status dma-error 1))
       (let ((len (+ (logand len-reg #x00FFFFFF) 1))
@@ -195,13 +204,15 @@
                (when (and (in-save-p cart) (<= (+ dram len) *rdram-size*))
                  (if (= to-rdram 1)
                      (progn (rdram-before-write dram len)
-                            (flash-dma-read (- cart #x08000000) dram len))
+                            (flash-dma-read (- cart #x08000000) dram len)
+                            (rdram-dma-hidden-write dram len))
                      (flash-dma-write (- cart #x08000000) dram len)))
                (setq *pi-dram* (logand (logand (+ dram len 7) #xFFFFFFF8) #x00FFFFFF)
                      *pi-cart* (logand (+ cart len 1) #xFFFFFFFE))
                (when (= to-rdram 1) (setq *pi-wr-len* #x7F))
                (set-devfield pi status dma-busy 1)
-               (sched-in ev-pi-dma (pi-dma-cycles cart len 1))))))
+               ;; LLE: count actual 128-byte blocks for save-chip and RDRAM -> cartridge DMA duration
+               (sched-in ev-pi-dma (pi-dma-cycles cart len (build-case (:hle 1) (t (max 1 (ceiling len 128))))))))))
   nil)
 
 (defun pi-io-event ()
@@ -249,7 +260,11 @@
 ;;;; stick the left stick (+-80). Port 0 has a Controller Pak in it
 ;;;; (blank), as [AETHER64]'s machine starts.
 ;;;;
-;;;; LLE only: nothing.
+;;;; LLE only: PIF ROM lockout (control byte bit 4, 0x10), IPL2 checksum
+;;;; acquisition and PIF RAM clear (bits 5 and 6, 0x20 and 0x40), TX byte
+;;;; skip/reset flags (0x80 and 0x40), RX overrun error bit (0x40), Joybus
+;;;; RTC commands (0x06, 0x07, 0x08) on channel 4, and PIF-BOOT-INIT for
+;;;; --pif boot.
 
 (defconstant +pif-rom+ #x1FC00000)
 (defconstant +pif-ram+ #x1FC007C0)
@@ -266,7 +281,10 @@
                *rumble* *mempak-dirty*)
          (type (simple-array (unsigned-byte 16) (4)) *pad-buttons*)
          (type (simple-array (signed-byte 8) (4)) *pad-x* *pad-y*)
-         (type u32 *eeprom-size*) (type u8 *eeprom-dirty* *joybus-armed*))
+         (type u32 *eeprom-size*) (type u8 *eeprom-dirty* *joybus-armed* *pif-rom-locked* *rtc-on*)
+         (type u16 *rtc-ctrl*)
+         (type (simple-array (unsigned-byte 8) (8)) *rtc-sram*)
+         (type u64 *rtc-base-sec* *rtc-epoch-now*))
 (defparameter *pad-on* (make-array 4 :element-type '(unsigned-byte 8) :initial-contents '(1 0 0 0)))
 (defparameter *pad-buttons* (make-array 4 :element-type '(unsigned-byte 16) :initial-element 0))
 (defparameter *pad-x* (make-array 4 :element-type '(signed-byte 8) :initial-element 0))
@@ -280,14 +298,38 @@
 (defparameter *eeprom-size* 512)       ; 0 (none), 512 (4 Kbit), 2048 (16 Kbit)
 (defparameter *eeprom-dirty* 0)
 (defparameter *joybus-armed* 0)        ; a command block is in place: run it at every read
+(defparameter *pif-rom-locked* 0)      ; LLE: 1 once PIF control bit 4 (0x10) locks out PIF ROM reads
+(defparameter *rtc-on* 0)              ; LLE: 1 when the cartridge carries a Joybus RTC on channel 4
+(defparameter *rtc-ctrl* 0)            ; LLE: RTC block 0 control register (bit 0/1 write-protect, bit 15 stop)
+(defparameter *rtc-sram* (make-array 8 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *rtc-base-sec* 0)        ; LLE: deterministic seconds since 2000-01-01 00:00:00 at *RTC-EPOCH-NOW*
+(defparameter *rtc-epoch-now* 0)
 
 (defmacro pif-ram (i) `(mem-read 8 (+ +pif-ram+ ,i)))
 (defmacro set-pif-ram (i v) `(mem-write 8 (+ +pif-ram+ ,i) ,v))
 
+(defun rtc-power-on ()
+  "reset the Joybus RTC at power on (deterministic epoch 2000-01-01 00:00:00)"
+  (setq *rtc-ctrl* 0 *rtc-base-sec* 0 *rtc-epoch-now* 0)
+  (dotimes (i 8) (setf (aref *rtc-sram* i) 0))
+  nil)
+
 (defun pif-reset ()
-  "the PIF's RAM cleared; the pads, their paks and the EEPROM stay"
+  "the PIF's RAM cleared and PIF ROM unlocked; the pads, their paks, the EEPROM and the RTC stay"
   (guest-zero +pif-ram+ 64)
-  (setq *joybus-armed* 0)
+  (setq *joybus-armed* 0 *pif-rom-locked* 0)
+  nil)
+
+(defun pif-boot-init ()
+  "LLE: populate PIF RAM boot parameters at 24h-27h (1FC0_07E4h) and ready bit 80h for a real PIF
+   ROM (--pif) ([N64BREW] \"PIF-NUS\"; exact IPL2/IPL3 seed byte split *(unverified)*)"
+  (let ((seed (cic-seed *cic*)))
+    (declare (type u8 seed))
+    (set-pif-ram #x24 0)
+    (set-pif-ram #x25 0)
+    (set-pif-ram #x26 seed)
+    (set-pif-ram #x27 seed)
+    (set-pif-ram #x3F #x80))
   nil)
 
 (defun pif-set-pak (port pak)
@@ -327,7 +369,9 @@
   (declare (type u32 p))
   (let ((o (- p +pif-rom+)))
     (if (< o +pif-rom-size+)
-        (mem-read 32 p)
+        ;; LLE: PIF ROM lockout (control byte bit 4, 0x10) hides 1FC0_0000h-1FC0_07BFh after boot
+        (build-case (:hle (mem-read 32 p))
+                    (t (if (= *pif-rom-locked* 1) 0 (mem-read 32 p))))
         (mem-read 32 (+ +pif-ram+ (logand (- o +pif-rom-size+) #x3C))))))
 
 (defun pif-write (p v mask)
@@ -400,11 +444,14 @@
 
 ;;; ---- the joybus ----------------------------------------------------------------------------------
 
-;;; A device's command, TXN bytes at guest TX, is answered at RX when there is room (RXN) for all of the answer: 1, or 0 when
-;;; nothing answers. A command that is sent without all of its bytes is not one.
+;;; A device's command, TXN bytes at guest TX, is answered at RX when there is room (RXN) for all of the answer: 1, 2 on RX
+;;; overrun (LLE: bit 6, 0x40), or 0 when nothing answers. A command that is sent without all of its bytes is not one.
 (defmacro joybus-answer (n &rest body)
   "BODY writes an answer of N bytes"
-  `(if (< rxn ,n) 0 (progn ,@body 1)))
+  `(if (< rxn ,n)
+       ;; LLE: a responding device whose answer exceeds RXN sets RX overrun (0x40), not no-device (0x80)
+       (build-case (:hle 0) (t 2))
+       (progn ,@body 1)))
 
 (defcommands joybus-pad :width 8 :with ((port u8) (tx u32) (rx u32) (rxn u32)) :items ((k) (mem-read 8 (+ tx k)))
   :answers u32 :unknown ((say 2 "pif: unknown controller command " (hex insn 2)) 0) :doc "a controller and what is in its slot")
@@ -434,8 +481,110 @@
   (joybus-answer 1 (mem-write 8 rx (pak-write port address (+ tx 3)))))
 (define-commands joybus-pad :run joybus-pad-run :takes joybus-pad-takes)
 
+;;; ---- the cartridge's Joybus RTC (LLE, [N64BREW] "Joybus Protocol") ------------------------------
+
+(defun bcd-byte (n)
+  (declare (type u32 n))
+  (logior (ash (mod (floor n 10) 10) 4) (mod n 10)))
+
+(defun unbcd-byte (b)
+  (declare (type u32 b))
+  (+ (* (logand (ash b -4) #xF) 10) (logand b #xF)))
+
+(defun rtc-leap-p (y)
+  (declare (type u32 y))
+  (and (= (mod y 4) 0) (or (/= (mod y 100) 0) (= (mod y 400) 0))))
+
+(defun rtc-days-in-month (m y)
+  (declare (type u32 m y))
+  (case m
+    ((1 3 5 7 8 10 12) 31)
+    ((4 6 9 11) 30)
+    (2 (if (rtc-leap-p y) 29 28))
+    (t 30)))
+
+(defun rtc-now-sec ()
+  "deterministic RTC time in seconds since 2000-01-01 00:00:00"
+  (if (or (logbitp 15 *rtc-ctrl*) (< *now* *rtc-epoch-now*))
+      *rtc-base-sec*
+      (wrap 64 (+ *rtc-base-sec* (floor (- *now* *rtc-epoch-now*) +cpu-hz+)))))
+
+(defun rtc-status-byte ()
+  (if (logbitp 15 *rtc-ctrl*) #x80 0))
+
+(defun rtc-info (rx)
+  "type 0010h (Joybus RTC) and status byte"
+  (declare (type u32 rx))
+  (mem-write 8 rx 0) (mem-write 8 (+ rx 1) #x10) (mem-write 8 (+ rx 2) (rtc-status-byte))
+  nil)
+
+(defun rtc-read-block (blk rx)
+  "read 8-byte RTC block BLK (0 control, 1 SRAM, 2 BCD date/time, 3 empty) plus status byte to RX"
+  (declare (type u32 blk rx))
+  (guest-zero rx 8)
+  (cond ((= blk 0)
+         (mem-write 8 rx (logand *rtc-ctrl* #xFF))
+         (mem-write 8 (+ rx 1) (logand (ash *rtc-ctrl* -8) #xFF)))
+        ((= blk 1)
+         (dotimes (i 8) (mem-write 8 (+ rx i) (aref *rtc-sram* i))))
+        ((= blk 2)
+         (let* ((total (rtc-now-sec))
+                (sec (wrap 32 (mod total 60)))
+                (rem-m (floor total 60))
+                (mins (wrap 32 (mod rem-m 60)))
+                (rem-h (floor rem-m 60))
+                (hrs (wrap 32 (mod rem-h 24)))
+                (days (wrap 32 (floor rem-h 24)))
+                (dow (mod (+ days 6) 7))             ; 2000-01-01 was Saturday (6)
+                (year 2000) (month 1))
+           (declare (type u64 total rem-m rem-h) (type u32 sec mins hrs days dow year month))
+           (loop while (>= days (if (rtc-leap-p year) 366 365)) do
+             (setq days (- days (if (rtc-leap-p year) 366 365)) year (+ year 1)))
+           (loop while (>= days (rtc-days-in-month month year)) do
+             (setq days (- days (rtc-days-in-month month year)) month (+ month 1)))
+           (mem-write 8 rx (bcd-byte sec))
+           (mem-write 8 (+ rx 1) (bcd-byte mins))
+           (mem-write 8 (+ rx 2) (logior (bcd-byte hrs) #x80))
+           (mem-write 8 (+ rx 3) (bcd-byte (+ days 1)))
+           (mem-write 8 (+ rx 4) dow)
+           (mem-write 8 (+ rx 5) (bcd-byte month))
+           (mem-write 8 (+ rx 6) (bcd-byte (mod year 100)))
+           (mem-write 8 (+ rx 7) (if (>= year 2000) 1 0)))))
+  (mem-write 8 (+ rx 8) (rtc-status-byte))
+  nil)
+
+(defun rtc-write-block (blk data)
+  "write 8-byte RTC block BLK from guest DATA -> status byte"
+  (declare (type u32 blk data))
+  (cond ((= blk 0)
+         (setq *rtc-base-sec* (rtc-now-sec) *rtc-epoch-now* *now*
+               *rtc-ctrl* (logior (mem-read 8 data) (ash (mem-read 8 (+ data 1)) 8))))
+        ((= blk 1)
+         (unless (logbitp 0 *rtc-ctrl*)
+           (dotimes (i 8) (setf (aref *rtc-sram* i) (mem-read 8 (+ data i))))))
+        ((= blk 2)
+         (unless (logbitp 1 *rtc-ctrl*)
+           (let* ((sec (min 59 (unbcd-byte (mem-read 8 data))))
+                  (mins (min 59 (unbcd-byte (mem-read 8 (+ data 1)))))
+                  (hrs (min 23 (unbcd-byte (logand (mem-read 8 (+ data 2)) #x3F))))
+                  (day (max 1 (min 31 (unbcd-byte (mem-read 8 (+ data 3))))))
+                  (month (max 1 (min 12 (unbcd-byte (mem-read 8 (+ data 5))))))
+                  (yy (unbcd-byte (mem-read 8 (+ data 6))))
+                  (cent (mem-read 8 (+ data 7)))
+                  (year (max 2000 (+ (if (>= cent 1) 2000 1900) yy)))
+                  (days 0))
+             (declare (type u32 sec mins hrs day month yy cent year days))
+             (loop for y of-type u32 from 2000 below year do
+               (setq days (+ days (if (rtc-leap-p y) 366 365))))
+             (loop for m of-type u32 from 1 below month do
+               (setq days (+ days (rtc-days-in-month m year))))
+             (setq days (+ days (- day 1)))
+             (setq *rtc-base-sec* (wrap 64 (+ (* (the u64 days) 86400) (* (the u64 hrs) 3600) (* (the u64 mins) 60) sec))
+                   *rtc-epoch-now* *now*)))))
+  (rtc-status-byte))
+
 (defcommands joybus-eeprom :width 8 :with ((tx u32) (rx u32) (rxn u32)) :items ((k) (mem-read 8 (+ tx k)))
-  :answers u32 :unknown ((say 2 "pif: unknown cartridge command " (hex insn 2)) 0) :doc "the cartridge's EEPROM")
+  :answers u32 :unknown ((say 2 "pif: unknown cartridge command " (hex insn 2)) 0) :doc "the cartridge's EEPROM and RTC")
 (defun eeprom-info (rx)
   "0080h 4 Kbit, 00C0h 16 Kbit, and not busy: writes complete at once"
   (declare (type u32 rx))
@@ -445,23 +594,37 @@
   "the address of block N, 8 bytes"
   (declare (type u32 n))
   (+ +eeprom-mem+ (* 8 (mod n (ash *eeprom-size* -3)))))
-(definsn joybus-eeprom info  "00000000" (joybus-answer 3 (eeprom-info rx)))
-(definsn joybus-eeprom reset "11111111" (joybus-answer 3 (eeprom-info rx)))
-(definsn joybus-eeprom read  "00000100 number:8" (joybus-answer 8 (guest-move rx (eeprom-block number) 8)))
+(definsn joybus-eeprom info  "00000000" (if (= *eeprom-size* 0) 0 (joybus-answer 3 (eeprom-info rx))))
+(definsn joybus-eeprom reset "11111111" (if (= *eeprom-size* 0) 0 (joybus-answer 3 (eeprom-info rx))))
+(definsn joybus-eeprom read  "00000100 number:8"
+  (if (= *eeprom-size* 0) 0 (joybus-answer 8 (guest-move rx (eeprom-block number) 8))))
 (definsn joybus-eeprom write "00000101 number:8 data:64"
-  (joybus-answer 1
-    (guest-move (eeprom-block number) (+ tx 2) 8)
-    (setq *eeprom-dirty* 1)
-    (mem-write 8 rx 0)))
+  (if (= *eeprom-size* 0)
+      0
+      (joybus-answer 1
+        (guest-move (eeprom-block number) (+ tx 2) 8)
+        (setq *eeprom-dirty* 1)
+        (mem-write 8 rx 0))))
+;; LLE: Joybus RTC commands 06h (info), 07h (read block), 08h (write block) on channel 4
+;; ([N64BREW] "Joybus Protocol"; Doubutsu no Mori / homebrew RTC cartridges)
+(definsn joybus-eeprom rtc-info "00000110"
+  (build-case (:hle 0) (t (if (= *rtc-on* 0) 0 (joybus-answer 3 (rtc-info rx))))))
+(definsn joybus-eeprom rtc-read "00000111 block:8"
+  (build-case (:hle 0) (t (if (= *rtc-on* 0) 0 (joybus-answer 9 (rtc-read-block block rx))))))
+(definsn joybus-eeprom rtc-write "00001000 block:8 data:64"
+  (build-case (:hle 0) (t (if (= *rtc-on* 0) 0 (joybus-answer 1 (mem-write 8 rx (rtc-write-block block (+ tx 2))))))))
 (define-commands joybus-eeprom :run joybus-eeprom-run :takes joybus-eeprom-takes)
 
 (defun joybus-exchange (channel tx txn rx rxn)
-  "the command of TXN bytes at guest TX to CHANNEL's device, its answer to RX (RXN bytes) -> 1, or 0 when nothing answers"
+  "the command of TXN bytes at guest TX to CHANNEL's device, its answer to RX (RXN bytes) -> 1, 2 (RX overrun), or 0 when nothing answers"
   (declare (type u32 channel tx txn rx rxn))
   (let ((port (logand channel 3)) (command (mem-read 8 tx)))
     (cond ((= txn 0) 0)
           ((= channel 4)
-           (if (or (= *eeprom-size* 0) (>= (joybus-eeprom-takes tx rx rxn command) txn)) 0 (joybus-eeprom-run tx rx rxn)))
+           (if (or (and (= *eeprom-size* 0) (build-case (:hle t) (t (= *rtc-on* 0))))
+                   (>= (joybus-eeprom-takes tx rx rxn command) txn))
+               0
+               (joybus-eeprom-run tx rx rxn)))
           ((or (= (aref *pad-on* port) 0) (>= (joybus-pad-takes port tx rx rxn command) txn)) 0)
           (t (joybus-pad-run port tx rx rxn)))))
 
@@ -472,14 +635,29 @@
 (definsn pif-block reset "11111101" (:doc "a channel's reset: passed over") (+ at 1))
 (definsn pif-block pad   "11111111" (+ at 1))
 (definsn pif-block end   "11111110" (* 5 64))
-(definsn pif-block exchange "-- send:6" (:doc "the bytes sent, the bytes of the answer (the last run's error bits go), then both")
-  (let* ((i (logand at 63)) (tx (+ +pif-ram+ i 2)) (answer 0) (next (* 5 64)))
-    (declare (type u32 i tx answer next))
+(definsn pif-block exchange "skip-flag:1 rst-flag:1 send:6"
+    (:doc "the bytes sent, the bytes of the answer (the last run's error bits go), then both")
+  (let* ((i (logand at 63)) (ch (ash at -6)) (tx (+ +pif-ram+ i 2)) (answer 0) (next (* 5 64))
+         (sf skip-flag) (rf rst-flag))
+    (declare (type u32 i ch tx answer next sf rf) (ignorable sf rf))
     (when (< (+ i 1) 63)
       (setq answer (logand (pif-ram (+ i 1)) #x3F))
       (set-pif-ram (+ i 1) answer)
       (when (<= (+ i 2 send answer) 63)
-        (when (= (joybus-exchange (ash at -6) tx send (+ tx send) answer) 0) (set-pif-ram (+ i 1) (logior answer #x80)))
+        ;; LLE: TX byte bit 7 (0x80) skips this channel's exchange; bit 6 (0x40) resets it;
+        ;; RX overrun returns 2 -> bit 6 (0x40) instead of no-device bit 7 (0x80) ([N64BREW] "PIF-NUS")
+        (build-case
+          (:hle
+           (when (= (joybus-exchange ch tx send (+ tx send) answer) 0)
+             (set-pif-ram (+ i 1) (logior answer #x80))))
+          (t
+           (unless (= sf 1)
+             (when (and (= rf 1) (< ch 4))
+               (setf (aref *pad-x* ch) 0 (aref *pad-y* ch) 0))
+             (let ((res (joybus-exchange ch tx send (+ tx send) answer)))
+               (declare (type u32 res))
+               (cond ((= res 0) (set-pif-ram (+ i 1) (logior answer #x80)))
+                     ((= res 2) (set-pif-ram (+ i 1) (logior answer #x40))))))))
         (setq next (+ at 66 send answer))))
     next))
 (define-commands pif-block :run pif-block-run)
@@ -544,7 +722,22 @@
       (setq *joybus-armed* 0 ctrl 0)
       (set-pif-ram 63 0))
     (when (logbitp 3 ctrl)                 ; IPL3: boot has ended (stops the lockout timer)
-      (set-pif-ram 63 (logand ctrl #xF7))))
+      (setq ctrl (logand ctrl #xF7))
+      (set-pif-ram 63 ctrl))
+    ;; LLE: PIF control byte boot commands: 0x10 ROM lockout, 0x20 acquire IPL2 checksum (-> set 0x80),
+    ;; 0x40 run checksum / clear PIF RAM ([N64BREW] "PIF-NUS"; only the PIF ROM and boot tests use them)
+    (build-case
+      (:hle nil)
+      (t (when (logbitp 4 ctrl)
+           (setq *pif-rom-locked* 1 ctrl (logand ctrl #xEF))
+           (set-pif-ram 63 ctrl))
+         (when (logbitp 5 ctrl)
+           (setq ctrl (logior (logand ctrl #xDF) #x80))
+           (set-pif-ram 63 ctrl))
+         (when (logbitp 6 ctrl)
+           (guest-zero +pif-ram+ 63)
+           (setq *joybus-armed* 0 ctrl (logand ctrl #xBF))
+           (set-pif-ram 63 ctrl)))))
   nil)
 
 ;;; ---- the pads from the platform ------------------------------------------------------------------
@@ -619,17 +812,28 @@
 ;;;; later ([AETHER64]'s round figure for the slow serial link; a gap: the
 ;;;; joybus's real timing per byte is not described).
 ;;;;
-;;;; Not modelled: the 4-byte transfers (as in [AETHER64]; refused, said
-;;;; once). LLE only: nothing.
+;;;; Not modelled in HLE: the 4-byte transfers (as in [AETHER64]; refused,
+;;;; said once). LLE only: 4-byte SI DMA transfers (RD4B/WR4B),
+;;;; SI_STATUS.DMA_ERROR on overlapping DMA, and RDRAM's hidden ninth bits
+;;;; on SI -> RDRAM transfers.
 
 (defconstant +si-dma-cycles+ 4096)
 
 (defdevice si :size #x20)
 (defdevreg si dram #x00 :keep #x00FFFFF8)
 (defdevreg si read-64 #x04 :access :wo :keep 0 :write ((si-dma 1)))
-(defdevreg si write-4 #x08 :access :wo :keep 0 :write ((si-refuse-word)))
+;; LLE: 4-byte SI DMA transfers (SI_PIF_AD_WR4B / SI_PIF_AD_RD4B; [N64BREW] "Serial Interface"; no game uses them)
+(build-case
+  (:hle
+   (defdevreg si write-4 #x08 :access :wo :keep 0 :write ((si-refuse-word))))
+  (t
+   (defdevreg si write-4 #x08 :access :wo :keep 0 :write ((si-dma-4b 0 v)))))
 (defdevreg si write-64 #x10 :access :wo :keep 0 :write ((si-dma 0)))
-(defdevreg si read-4 #x14 :access :wo :keep 0 :write ((si-refuse-word)))
+(build-case
+  (:hle
+   (defdevreg si read-4 #x14 :access :wo :keep 0 :write ((si-refuse-word))))
+  (t
+   (defdevreg si read-4 #x14 :access :wo :keep 0 :write ((si-dma-4b 1 v)))))
 (defdevreg si status #x18
   :fields ((dma-busy 0 1 :ro) (io-busy 1 1 :ro) (dma-error 3 1 :ro) (interrupt 12 1 :is (mi-pending +mi-si+)))
   :write ((mi-clear +mi-si+)))
@@ -644,15 +848,43 @@
     (say 0 "si: the 4-byte PIF transfers are not modelled; refused"))
   nil)
 
+(defun si-dma-4b (to-rdram pif-addr)
+  "LLE: 4-byte SI DMA transfer between SI_DRAM_ADDR and PIF address PIF-ADDR ([N64BREW] \"Serial Interface\")"
+  (declare (type u8 to-rdram) (type u32 pif-addr))
+  (when (= 1 (devfield si status dma-busy))
+    (set-devfield si status dma-error 1))
+  (let ((dram (devreg si dram)) (off (logand pif-addr #x7FC)))
+    (declare (type u32 dram off))
+    (cond ((> (+ dram 4) *rdram-size*)
+           (say 1 "si: a 4-byte DMA at " (hex dram 8) " outside RDRAM"))
+          ((= to-rdram 1)
+           (when (>= off +pif-rom-size+) (pif-poll))
+           (rdram-before-write dram 4)
+           (mem-write 32 dram (pif-read (+ +pif-rom+ off)))
+           (code-write dram)
+           (rdram-dma-hidden-write dram 4))
+          (t
+           (when (>= off +pif-rom-size+)
+             (pif-write (+ +pif-rom+ off) (mem-read 32 dram) #xFFFFFFFF)
+             (pif-process)))))
+  (set-devfield si status dma-busy 1)
+  (sched-in ev-si-dma +si-dma-cycles+))
+
 (defun si-dma (to-rdram)
   (declare (type u8 to-rdram))
+  ;; LLE: overlapping SI DMA sets sticky SI_STATUS.DMA_ERROR (bit 3, [N64BREW] "Serial Interface")
+  (build-case
+    (:hle nil)
+    (t (when (= 1 (devfield si status dma-busy))
+         (set-devfield si status dma-error 1))))
   (let ((dram (devreg si dram)))
     (cond ((> (+ dram 64) *rdram-size*)
            (say 1 "si: a DMA at " (hex dram 8) " outside RDRAM"))
           ((= to-rdram 1)
            (pif-poll)
            (rdram-before-write dram 64)
-           (guest-move dram +pif-ram+ 64))
+           (guest-move dram +pif-ram+ 64)
+           (rdram-dma-hidden-write dram 64))
           (t
            (guest-move +pif-ram+ dram 64)
            (pif-process))))
@@ -683,7 +915,10 @@
 ;;;; starts (the field flips when interlaced), the frame count goes up and
 ;;;; the picture is taken (present.lisp, N64-VBLANK).
 ;;;;
-;;;; LLE only: nothing.
+;;;; LLE only: interlace field alternation driven by VI_V_SYNC bit 0 (not
+;;;; VI_CTRL.SERRATE), interlaced even/odd field half-line counts, and the
+;;;; VI_V_INTR odd-field one-line-early and VI_V_INTR=0 hardware quirks
+;;;; ([N64BREW] "Video Interface").
 
 (defdevice vi :size #x40 :lanes t)
 (defdevreg vi ctrl #x00 :keep #x0001FFFF)
@@ -729,16 +964,41 @@
 
 (defun vi-line-event ()
   "a line ends"
-  (let ((line (+ (devreg vi v-current) 2)))
-    (declare (type u32 line))
-    (when (>= line (vi-half-lines))
-      ;; the next field; interlaced output alternates them, which moves V_CURRENT by one
-      (setq *vi-field* (if (logbitp 6 (devreg vi ctrl)) (logxor *vi-field* 1) 0))
-      (setq line *vi-field* *frames* (+ *frames* 1))
-      (n64-vblank))
-    (setf (devreg vi v-current) line)
-    (when (= (logand line #x3FE) (logand (devreg vi v-intr) #x3FE))
-      (mi-raise +mi-vi+)))
+  ;; LLE: VI interlace mode comes from VI_V_SYNC bit 0 = 0 (not VI_CTRL.SERRATE), with the
+  ;; VI_V_INTR odd-field one-line-early and VI_V_INTR=0 quirks ([N64BREW] "Video Interface")
+  (build-case
+    (:hle
+     (let ((line (+ (devreg vi v-current) 2)))
+       (declare (type u32 line))
+       (when (>= line (vi-half-lines))
+         ;; the next field; interlaced output alternates them, which moves V_CURRENT by one
+         (setq *vi-field* (if (logbitp 6 (devreg vi ctrl)) (logxor *vi-field* 1) 0))
+         (setq line *vi-field* *frames* (+ *frames* 1))
+         (n64-vblank))
+       (setf (devreg vi v-current) line)
+       (when (= (logand line #x3FE) (logand (devreg vi v-intr) #x3FE))
+         (mi-raise +mi-vi+))))
+    (t
+     (let* ((vsync-raw (logand (devreg vi v-sync) #x3FF))
+            (interlaced (and (> vsync-raw 0) (not (logbitp 0 vsync-raw))))
+            (limit (vi-half-lines))
+            (line (+ (devreg vi v-current) 2))
+            (vintr (logand (devreg vi v-intr) #x3FF)))
+       (declare (type u32 vsync-raw limit line vintr))
+       (if interlaced
+           (when (> line vsync-raw)
+             (setq *vi-field* (logxor *vi-field* 1) line *vi-field* *frames* (+ *frames* 1))
+             (n64-vblank))
+           (when (>= line limit)
+             (setq *vi-field* 0 line 0 *frames* (+ *frames* 1))
+             (n64-vblank)))
+       (setf (devreg vi v-current) line)
+       (let ((fire (if (and interlaced (not (logbitp 0 vintr)))
+                       (if (= *vi-field* 0)
+                           (or (= line vintr) (and (= vintr 0) (= line vsync-raw)))
+                           (and (>= vintr 2) (= (logand line #x3FE) (logand (- vintr 2) #x3FE))))
+                       (= (logand line #x3FE) (logand vintr #x3FE)))))
+         (when fire (mi-raise +mi-vi+))))))
   (sched-in ev-vi-line (vi-line-cycles)))
 
 ;;; ---- AI ---------------------------------------------------------------------------------------
@@ -770,12 +1030,19 @@
 ;;;; The ring has no rate of the AI's (AOUT-START 0): a game may change
 ;;;; AI_DACRATE while it plays, and the resampler follows it (from silence).
 ;;;;
-;;;; LLE only: nothing.
+;;;; LLE only: AI_CONTROL.DMA_ENABLE pause/resume gating, AI_LEN = 0 stop,
+;;;; and BU9480 DACRATE/BITRATE minimum clock period limits (132 VI clocks
+;;;; and 66 * (BITRATE + 1), [N64BREW] "Audio Interface").
 
 (defdevice ai :size #x20 :rest (ai-remaining) :rest-moves t)
 (defdevreg ai dram #x00 :access :wo :keep #x00FFFFF8)
 (defdevreg ai len #x04 :access :wo :keep 0 :write ((ai-queue (logand v #x0003FFF8))))
-(defdevreg ai control #x08 :access :wo :keep 1)
+;; LLE: AI_CONTROL bit 0 (DMA_ENABLE) pauses/resumes AI DMA playback ([N64BREW] "Audio Interface")
+(build-case
+  (:hle
+   (defdevreg ai control #x08 :access :wo :keep 1))
+  (t
+   (defdevreg ai control #x08 :access :wo :keep 1 :write ((ai-control-write (logand v 1))))))
 (defdevreg ai status #x0C
   :fields ((full 31 1 :is (if (>= *ai-count* 2) 1 0)) (busy 30 1 :is (if (> *ai-count* 0) 1 0))
            (enabled 25 1 :is (devreg ai control)) (full-too 0 1 :is (if (>= *ai-count* 2) 1 0)))
@@ -787,24 +1054,34 @@
 (declaim (type u32 *ai-rs-rate*)
          (type (simple-array (unsigned-byte 32) (4)) *ai-fifo*)
          (type u8 *ai-count* *audio-on*)
-         (type u64 *ai-started* *ai-duration*))
+         (type u64 *ai-started* *ai-duration* *ai-paused-rem*))
 (defparameter *ai-fifo* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))  ; addr len, addr len
 (defparameter *ai-count* 0)            ; buffers held: 0, 1 or 2 (the first playing)
 (defparameter *ai-started* 0)          ; the cycle the playing buffer started
 (defparameter *ai-duration* 0)         ; its length in PClocks
+(defparameter *ai-paused-rem* 0)       ; LLE: PClocks remaining when AI_CONTROL.DMA_ENABLE cleared
 (defparameter *audio-on* 1)
 (defvar *ai-rs* (make-aud-rs) "the AI's stream from its rate to the ring's")
 (defparameter *ai-rs-rate* 0)          ; the rate *AI-RS* was set for (0: not yet)
 
 (defun ai-reset ()
   (ai-registers-reset)
-  (setq *ai-count* 0 *ai-started* 0 *ai-duration* 0 *ai-rs-rate* 0)
+  (setq *ai-count* 0 *ai-started* 0 *ai-duration* 0 *ai-paused-rem* 0 *ai-rs-rate* 0)
   (dotimes (i 4) (setf (aref *ai-fifo* i) 0))
   nil)
 
 (defun ai-rate ()
   "the sample rate, Hz"
-  (max 1 (floor (vi-clock-hz) (+ (devreg ai dacrate) 1))))
+  ;; LLE: enforce BU9480 minimum DAC period (132 VI clocks) and 66 * (BITRATE + 1) clock limit
+  ;; when AI_BITRATE is configured ([N64BREW] "Audio Interface")
+  (build-case
+    (:hle (max 1 (floor (vi-clock-hz) (+ (devreg ai dacrate) 1))))
+    (t (let* ((dac (+ (devreg ai dacrate) 1))
+              (br (devreg ai bitrate))
+              (min-div (if (> br 0) (max 132 (* 66 (+ br 1))) 132))
+              (div (max min-div dac)))
+         (declare (type u32 dac br min-div div))
+         (max 1 (floor (vi-clock-hz) div))))))
 
 (defun ai-deliver (addr len)
   "the buffer's frames into the audio state's stream, resampled to the host's ring"
@@ -827,33 +1104,68 @@
   "the buffer at the FIFO's head starts to play"
   (let ((len (aref *ai-fifo* 1)))
     (setq *ai-started* *now*
+          *ai-paused-rem* 0
           *ai-duration* (max 1 (floor (* (ash len -2) +cpu-hz+) (ai-rate))))
     (sched-in ev-ai-buffer *ai-duration*)
     (ai-deliver (aref *ai-fifo* 0) len)
     (mi-raise +mi-ai+)))
+
+(defun ai-control-write (en)
+  "LLE: AI_CONTROL.DMA_ENABLE changed: pause or resume playback of buffered audio"
+  (declare (type u32 en))
+  (if (= en 0)
+      (when (and (> *ai-count* 0) (= *ai-paused-rem* 0) (> *ai-duration* 0))
+        (let ((elapsed (if (>= *now* *ai-started*) (- *now* *ai-started*) 0)))
+          (declare (type u64 elapsed))
+          (setq *ai-paused-rem* (if (< elapsed *ai-duration*) (- *ai-duration* elapsed) 1))
+          (sched-cancel ev-ai-buffer)))
+      (when (> *ai-count* 0)
+        (cond ((> *ai-paused-rem* 0)
+               (let* ((rem *ai-paused-rem*)
+                      (done (if (>= *ai-duration* rem) (- *ai-duration* rem) 0)))
+                 (declare (type u64 rem done))
+                 (setq *ai-paused-rem* 0
+                       *ai-started* (if (>= *now* done) (- *now* done) 0))
+                 (sched-in ev-ai-buffer rem)))
+              ((= *ai-duration* 0)
+               (ai-start)))))
+  nil)
 
 (defun ai-buffer-event ()
   "the playing buffer ended: the next one, if any, starts"
   (with-time-bucket-void (:audio)
     (when (> *ai-count* 0)
       (setf (aref *ai-fifo* 0) (aref *ai-fifo* 2) (aref *ai-fifo* 1) (aref *ai-fifo* 3))
-      (setq *ai-count* (- *ai-count* 1))
-      (when (> *ai-count* 0) (ai-start))))
+      (setq *ai-count* (- *ai-count* 1) *ai-duration* 0 *ai-paused-rem* 0)
+      (when (and (> *ai-count* 0)
+                 (build-case (:hle t) (t (= (devreg ai control) 1))))
+        (ai-start))))
   nil)
 
 (defun ai-remaining ()
   "AI_LEN as read: the playing buffer's bytes not yet played, 8-byte aligned"
-  (if (or (= *ai-count* 0) (= *ai-duration* 0) (>= (- *now* *ai-started*) *ai-duration*))
-      0
-      (logand (floor (* (aref *ai-fifo* 1) (- *ai-duration* (- *now* *ai-started*))) *ai-duration*)
-              #xFFFFFFF8)))
+  (cond ((= *ai-count* 0) 0)
+        ;; LLE: paused or waiting for AI_CONTROL.DMA_ENABLE holds remaining bytes steady
+        ((build-case (:hle nil) (t (= (devreg ai control) 0)))
+         (if (and (> *ai-paused-rem* 0) (> *ai-duration* 0))
+             (logand (floor (* (aref *ai-fifo* 1) *ai-paused-rem*) *ai-duration*) #xFFFFFFF8)
+             (logand (aref *ai-fifo* 1) #xFFFFFFF8)))
+        ((or (= *ai-duration* 0) (>= (- *now* *ai-started*) *ai-duration*)) 0)
+        (t (logand (floor (* (aref *ai-fifo* 1) (- *ai-duration* (- *now* *ai-started*))) *ai-duration*)
+                   #xFFFFFFF8))))
 
 (defun ai-queue (len)
   "a buffer of LEN bytes at AI_DRAM_ADDR waits behind those held, or starts"
   (declare (type u32 len))
-  (cond ((= len 0) nil)
+  (cond ((= len 0)
+         ;; LLE: writing 0 to AI_LEN stops active audio DMA (IPL3 init, [N64BREW] "Audio Interface")
+         (build-case (:hle nil)
+                     (t (setq *ai-count* 0 *ai-duration* 0 *ai-paused-rem* 0)
+                        (sched-cancel ev-ai-buffer))))
         ((>= *ai-count* 2) (say 2 "ai: a buffer queued while the FIFO is full, dropped"))
         (t (setf (aref *ai-fifo* (* 2 *ai-count*)) (devreg ai dram) (aref *ai-fifo* (+ (* 2 *ai-count*) 1)) len)
            (setq *ai-count* (+ *ai-count* 1))
-           (when (= *ai-count* 1) (ai-start))))
+           (when (and (= *ai-count* 1)
+                      (build-case (:hle t) (t (= (devreg ai control) 1))))
+             (ai-start))))
   nil)

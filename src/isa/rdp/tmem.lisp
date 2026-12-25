@@ -28,8 +28,11 @@
 ;;;; either of the two cycles. LOD (mipmaps, detail, sharpen) is not in
 ;;;; [AETHER64]: the combiner's LOD fraction is 0 (pixel.lisp).
 ;;;;
-;;;; LLE: nothing here; the loads' and the filter's quirks cost nothing a
-;;;; game's texel does not also pay.
+;;;; LLE (grep ';; LLE:'):
+;;;;   - counting 64-bit TMEM load words in LOAD-ROWS (rdp-tmem-loads) for
+;;;;     the machine's DPC_TMEM counter (src/sys/n64/dp.lisp); the loads'
+;;;;     and the filter's quirks cost nothing a game's texel does not also
+;;;;     pay.
 
 (in-package :isa.rdp)
 
@@ -142,6 +145,9 @@
                     (set-tmem-word rdp b lo1)
                     (set-tmem-word rdp (logior a #x400) hi0)
                     (set-tmem-word rdp (logior b #x400) hi1)))
+              ;; LLE: count 64-bit TMEM load words for the machine's DPC_TMEM counter (src/sys/n64/dp.lisp)
+              (build-case (:hle nil)
+                          (t (setf (rdp-tmem-loads rdp) (wrap 64 (+ (rdp-tmem-loads rdp) 1)))))
               (setq s (logand (wrap 32 (+ s ds)) #xFFFFFFE0)
                     tc (logand (wrap 32 (+ tc dt)) #xFFFFFFE0)
                     src (wrap 32 (+ src bytes))))))))

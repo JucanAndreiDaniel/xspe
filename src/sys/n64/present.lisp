@@ -22,11 +22,31 @@
 ;;;; N64-SHOW, which the binary defines again over the presenter
 ;;;; (show.lisp); the machine alone shows nothing.
 ;;;;
-;;;; LLE only: nothing.
+;;;; LLE only: VI_CTRL.GAMMA_ENABLE (bit 3) square-root gamma curve in
+;;;; scanout (VI-PIXEL); HLE emits raw linear RGB.
 
 (in-package :sys.n64)
 
 (defconstant +picture-max+ (* 640 576))
+
+;; VI_CTRL bit masks ([N64BREW] "Video Interface")
+(defconstant vi-ctrl-type #x0003)          ; 0/1 blank, 2 RGBA5551, 3 RGBA8888
+(defconstant vi-ctrl-gamma-dither #x0004)  ; bit 2: gamma dither enable
+(defconstant vi-ctrl-gamma #x0008)         ; bit 3: gamma correction (sqrt) enable
+(defconstant vi-ctrl-divot #x0010)         ; bit 4: divot filter enable
+(defconstant vi-ctrl-serrate #x0040)       ; bit 6: TV serration pulses (interlace sync)
+(defconstant vi-ctrl-aa-mode #x0300)       ; bits 9:8: AA / resampling mode
+(defconstant vi-ctrl-dedither #x10000)     ; bit 16: dedither filter (16-bit)
+
+;; LLE: hardware gamma lookup table (round(sqrt(i / 255) * 255) in exact integer arithmetic;
+;; exact 64-entry piecewise-linear hardware rounding *(unverified)*; [N64BREW] "Video Interface")
+(declaim (type (simple-array (unsigned-byte 8) (256)) *vi-gamma-lut*))
+(defparameter *vi-gamma-lut*
+  (let ((t8 (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)))
+    (dotimes (i 256 t8)
+      (let ((k 0) (target (* i 1020)))
+        (loop while (<= (* (+ k 1) (+ k 1)) target) do (setq k (+ k 1)))
+        (setf (aref t8 i) (min 255 (ash (+ k 1) -1)))))))
 
 (declaim (type u64 *hash-every* *present-every*))
 (defparameter *hash-every* 0)
@@ -56,6 +76,19 @@
                  0)
                 (t (+ w (* 65536 h))))))))
 
+(defun vi-apply-gamma (rgba)
+  "LLE: apply the VI_CTRL.GAMMA_ENABLE (bit 3) square-root gamma table to #xRRGGBBAA when enabled"
+  (declare (type u32 rgba))
+  ;; LLE: VI_CTRL.GAMMA_ENABLE (bit 3) square-root gamma curve ([N64BREW] "Video Interface")
+  (build-case
+    (:hle rgba)
+    (t (if (= (logand (devreg vi ctrl) vi-ctrl-gamma) 0)
+           rgba
+           (logior (ash (aref *vi-gamma-lut* (ldb (byte 8 24) rgba)) 24)
+                   (ash (aref *vi-gamma-lut* (ldb (byte 8 16) rgba)) 16)
+                   (ash (aref *vi-gamma-lut* (ldb (byte 8 8) rgba)) 8)
+                   (logand rgba #xFF))))))
+
 (defun vi-pixel (x y)
   "the frame buffer's pixel X, Y as #xRRGGBBAA (opaque black past RDRAM)"
   (declare (type u32 x y))
@@ -63,11 +96,12 @@
          (a (+ (logand (devreg vi origin) #xFFFFFF) (* (+ (* y (logand (devreg vi width) #xFFF)) x) bpp))))
     (declare (type u32 bpp) (type u64 a))
     (cond ((> (+ a bpp) *rdram-size*) #xFF)
-          ((= bpp 4) (logior (mem-read 32 a) #xFF))
+          ((= bpp 4) (vi-apply-gamma (logior (mem-read 32 a) #xFF)))
           (t (let* ((v (mem-read 16 a))
                     (r (logand (ash v -11) 31)) (g (logand (ash v -6) 31)) (b (logand (ash v -1) 31)))
-               (logior (ash (logior (ash r 3) (ash r -2)) 24) (ash (logior (ash g 3) (ash g -2)) 16)
-                       (ash (logior (ash b 3) (ash b -2)) 8) #xFF))))))
+               (vi-apply-gamma
+                 (logior (ash (logior (ash r 3) (ash r -2)) 24) (ash (logior (ash g 3) (ash g -2)) 16)
+                         (ash (logior (ash b 3) (ash b -2)) 8) #xFF)))))))
 
 ;; a 64-bit FNV-1a hash of the picture's pixels (src/lib/picture.lisp)
 (define-picture-hash n64-frame-hash (vi-picture-size) (x y) (vi-pixel x y))

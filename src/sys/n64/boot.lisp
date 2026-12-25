@@ -37,8 +37,8 @@
 ;;;;
 ;;;; LLE only: the PIF ROM itself (--pif FILE: the user's image of it, 7C0h
 ;;;; bytes at 1FC0_0000h, run from the reset vector instead of the HLE
-;;;; boot). The PIF's own part of that boot (what it puts in its RAM for
-;;;; IPL1) is not modelled, as in [AETHER64].
+;;;; boot), with PIF-BOOT-INIT populating the boot status word at
+;;;; 1FC0_07E4h and HLE boot locking out the PIF ROM as IPL2 does.
 
 (in-package :sys.n64)
 
@@ -67,6 +67,7 @@
     (mempak-format port)
     (setf (aref *pad-on* port) (if (= port 0) 1 0) (aref *mempak-dirty* port) 0))
   (pif-set-pak 0 pak-memory)
+  (rtc-power-on)
   nil)
 
 (defun n64-reset ()
@@ -92,7 +93,8 @@
   (vi-reset)                            ; schedules the first line
   (setq *eeprom-size* (cond ((= *save-type* +save-eeprom-16k+) 2048)
                             ((or (= *save-type* +save-eeprom-4k+) (= *save-type* +save-unknown+)) 512)
-                            (t 0)))
+                            (t 0))
+        *rtc-on* *cart-rtc*)
   nil)
 
 (defun entry-adjust (cic)
@@ -128,6 +130,8 @@
   ;; the RDRAM interface configured, as IPL3 leaves it
   (setf (devreg ri mode) #x0E (devreg ri config) #x40 (devreg ri select) #x14 (devreg ri refresh) #x00063634)
   (rdram-reset-chips 1)
+  ;; LLE: HLE boot skips IPL1/IPL2, leaving PIF ROM locked out as IPL2 does (PIF control bit 4, 0x10)
+  (build-case (:hle nil) (t (setq *pif-rom-locked* 1)))
   (boot-registers)
   (if (or (/= *cart-cic* +cic-unknown+) (= cic-override 0))
       (progn
@@ -168,4 +172,5 @@
      "the PIF ROM image named by command-line argument I (7C0h bytes) -> 0, or an error"
      (declare (type u32 i))
      (arg-file-load (size i +pif-rom+ +pif-rom-size+ +pif-rom-size+) "boot" "the PIF ROM image"
+       (pif-boot-init)
        0))))

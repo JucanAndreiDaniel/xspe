@@ -32,10 +32,12 @@
 ;;;; The RI (0470_0000h): eight registers (MODE CONFIG CURRENT_LOAD SELECT
 ;;;; REFRESH LATENCY RERROR WERROR), stored; only boot code uses them.
 ;;;;
-;;;; LLE only: the hidden bits' update by CPU writes and their ebus-test
-;;;; reads (bus.lisp); the chips' registers read back (in HLE they read 0
-;;;; and writes are dropped: IPL3 finds the RI already configured and skips
-;;;; sizing, boot.lisp).
+;;;; LLE only: the hidden bits' update by CPU writes (bus.lisp) and DMA
+;;;; writes (RDRAM-DMA-HIDDEN-WRITE) and their ebus-test reads/writes
+;;;; (bus.lisp); the chips' registers read back (in HLE they read 0 and
+;;;; writes are dropped: IPL3 finds the RI already configured and skips
+;;;; sizing, boot.lisp); the RI registers' exact hardware bit widths,
+;;;; write-only CURRENT_LOAD trigger and WERROR clearing RERROR.
 
 (in-package :sys.n64)
 
@@ -52,7 +54,11 @@
 (defconstant rr-id 1)
 (defconstant rr-delay 2)
 (defconstant rr-mode 3)
+(defconstant rr-ref-interval 4)
+(defconstant rr-ref-row 5)
 (defconstant rr-ras 6)
+(defconstant rr-min-interval 7)
+(defconstant rr-addr-select 8)
 (defconstant rr-manufacturer 9)
 
 (declaim (type (simple-array (unsigned-byte 32) (30)) *chip-regs*)
@@ -137,18 +143,56 @@
                (unless (= c 3) (chip-write c r bv bm)))))))
   nil)
 
+;;; ---- DMA hidden ninth bits ------------------------------------------------------------------------
+
+(defun rdram-dma-hidden-write (addr len)
+  "update RDRAM's hidden ninth bits for a DMA write of LEN bytes at ADDR: each written byte takes
+   the lowest bit of its 16-bit lane, matching CPU writes ([AETHER64] rdram_hidden_write32)"
+  (declare (type u32 addr len))
+  ;; LLE: the ninth bits a PI, SP or SI DMA write drives (only test programs and the RDP's coverage read them back)
+  (build-case
+    (:hle nil)
+    (t (when (and (> len 0) (< addr *rdram-size*))
+         (let* ((start (logand addr #xFFFFFC))
+                (end (min *rdram-size* (wrap 32 (+ addr len)))))
+           (declare (type u32 start end))
+           (loop for a of-type u32 from start below end by 4 do
+             (let ((mask 0))
+               (declare (type u32 mask))
+               (dotimes (b 4)
+                 (let ((p (+ a b)))
+                   (when (and (>= p addr) (< p end))
+                     (setq mask (logior mask (ash #xFF (* 8 (- 3 b))))))))
+               (when (/= mask 0)
+                 (rdp-hidden-write32 *rdp* a (mem-read 32 a) mask))))))))
+  nil)
+
 ;;; ---- the RI ---------------------------------------------------------------------------------------
 
-;; at 0470_0000h ([N64BREW] "RDRAM Interface"): nothing here acts, a write is read back
+;; at 0470_0000h ([N64BREW] "RDRAM Interface")
 (defdevice ri :size 32 :lanes t)
-(defdevreg ri mode #x00)
-(defdevreg ri config #x04)
-(defdevreg ri current-load #x08)
-(defdevreg ri select #x0C)
-(defdevreg ri refresh #x10)
-(defdevreg ri latency #x14)
-(defdevreg ri error #x18)
-(defdevreg ri bank-status #x1C)
+;; LLE: exact RI register bit widths, write-only CURRENT_LOAD trigger (CCtlLd) and WERROR clearing
+;; RERROR ([N64BREW] "RDRAM Interface"; only boot code and hardware tests probe them)
+(build-case
+  (:hle
+   (defdevreg ri mode #x00)
+   (defdevreg ri config #x04)
+   (defdevreg ri current-load #x08)
+   (defdevreg ri select #x0C)
+   (defdevreg ri refresh #x10)
+   (defdevreg ri latency #x14)
+   (defdevreg ri error #x18)
+   (defdevreg ri bank-status #x1C))
+  (t
+   (defdevreg ri mode #x00 :keep #x0F)                ; OP_MODE[1:0], STOP_T[2], STOP_R[3]
+   (defdevreg ri config #x04 :keep #x7F)              ; CC[5:0], AutoCC[6]
+   (defdevreg ri current-load #x08 :access :wo :keep 0) ; write-only CCtlLd calibration load trigger
+   (defdevreg ri select #x0C :keep #xFF)              ; RSEL[3:0], TSEL[7:4]
+   (defdevreg ri refresh #x10 :keep #x7FFFF)          ; Clean[7:0], Dirty[15:8], Bank[16], En[17], Opt[18]
+   (defdevreg ri latency #x14 :keep #x0F)             ; LAT[3:0]
+   (defdevreg ri error #x18 :access :ro :slot t)      ; RI_RERROR: NACK[0], ACK[1]
+   (defdevreg ri bank-status #x1C :access :wo :keep 0 ; RI_WERROR: any write clears RI_RERROR
+     :write ((setf (devreg ri error) 0)))))
 (define-device-access ri)
 
 ;;; ---- code lines -----------------------------------------------------------------------------------

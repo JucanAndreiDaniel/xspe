@@ -115,6 +115,9 @@ What commercial games use is in both modes. These parts are LLE only
   right-major fill-mode triangles into a 32-bit image write their spans
   from a queue of byte masks, which leaves gaps and delayed lines. HLE
   fills every pixel of each span.
+- **TMEM load word counting** (tmem.lisp `load-rows`): counts each
+  64-bit TMEM load word in `rdp-tmem-loads` for the machine's 24-bit
+  `DPC_TMEM` counter (`src/sys/n64/dp.lisp`).
 
 The shade of a triangle without a shade block (every shade word reads as
 the command's first) is in both modes: it costs nothing.

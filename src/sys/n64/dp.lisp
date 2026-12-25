@@ -37,7 +37,9 @@
 ;;;; that number instead of the RDP (DP-CAPTURE, which also moves CURRENT
 ;;;; to END: the RDP looks done with it).
 ;;;;
-;;;; LLE only: nothing.
+;;;; LLE only: simultaneous set+clear cancel-out on DPC_STATUS XBUS/FREEZE/
+;;;; FLUSH, END_VALID/DMA_BUSY/CMD_BUSY while frozen, FLUSH pipeline drain
+;;;; and gating, and 24-bit DPC_BUFBUSY/DPC_PIPEBUSY/DPC_TMEM counters.
 
 (in-package :sys.n64)
 
@@ -45,8 +47,12 @@
 (defconstant dpc-freeze #x2)
 (defconstant dpc-flush #x4)
 (defconstant dpc-start-gclk #x8)
+(defconstant dpc-tmem-busy #x10)
 (defconstant dpc-pipe-busy #x20)
+(defconstant dpc-cmd-busy #x40)
 (defconstant dpc-cbuf-ready #x80)
+(defconstant dpc-dma-busy #x100)
+(defconstant dpc-end-valid #x200)
 (defconstant dpc-start-valid #x400)
 
 ;; the CPU has them at 0410_0000h, the RSP by number (MFC0, MTC0 of 8 to 15)
@@ -59,14 +65,38 @@
             (setf (devreg dpc current) (devreg dpc start))
             (set-devfield dpc status start-valid 0))
           (setf (devreg dpc status) (logior (devreg dpc status) dpc-pipe-busy dpc-start-gclk))
+          ;; LLE: while FREEZE or FLUSH holds the command list, mark END_VALID/DMA_BUSY/CMD_BUSY
+          ;; ([N64BREW] "Reality Display Processor/Interface"; no game inspects them while frozen)
+          (build-case
+            (:hle nil)
+            (t (when (and (/= (logand *dpc-status* (logior dpc-freeze dpc-flush)) 0)
+                          (< *dpc-current* *dpc-end*))
+                 (setq *dpc-status* (logior *dpc-status* dpc-end-valid dpc-dma-busy dpc-cmd-busy)))))
           (dp-process)))
 (defdevreg dpc current #x08 :access :ro)
-(defdevreg dpc status #x0C :reset dpc-cbuf-ready
-  :fields ((xbus 0 1 :clear-set 0) (freeze 1 1 :clear-set 2) (flush 2 1 :clear-set 4) (start-gclk 3 1 :ro) (tmem-busy 4 1 :ro)
-           (pipe-busy 5 1 :ro) (command-busy 6 1 :ro) (cbuf-ready 7 1 :ro) (dma-busy 8 1 :ro) (end-valid 9 1 :ro) (start-valid 10 1 :ro)
-           (clear-tmem 6 1 :act ((setf (devreg dpc tmem) 0))) (clear-pipebusy 7 1 :act ((setf (devreg dpc pipebusy) 0)))
-           (clear-bufbusy 8 1 :act ((setf (devreg dpc bufbusy) 0))) (clear-clock 9 1 :act ((setq *dpc-clock-zero* (rcp-cycles)))))
-  :write ((when (logbitp 2 v) (dp-process))))                    ; unfreezing resumes a list
+;; LLE: simultaneous clear+set pairs on XBUS/FREEZE/FLUSH preserve the previous state, and setting
+;; FLUSH flushes the RDP pipeline ([N64BREW] "Reality Display Processor/Interface")
+(build-case
+  (:hle
+   (defdevreg dpc status #x0C :reset dpc-cbuf-ready
+     :fields ((xbus 0 1 :clear-set 0) (freeze 1 1 :clear-set 2) (flush 2 1 :clear-set 4) (start-gclk 3 1 :ro) (tmem-busy 4 1 :ro)
+              (pipe-busy 5 1 :ro) (command-busy 6 1 :ro) (cbuf-ready 7 1 :ro) (dma-busy 8 1 :ro) (end-valid 9 1 :ro) (start-valid 10 1 :ro)
+              (clear-tmem 6 1 :act ((setf (devreg dpc tmem) 0))) (clear-pipebusy 7 1 :act ((setf (devreg dpc pipebusy) 0)))
+              (clear-bufbusy 8 1 :act ((setf (devreg dpc bufbusy) 0))) (clear-clock 9 1 :act ((setq *dpc-clock-zero* (rcp-cycles)))))
+     :write ((when (logbitp 2 v) (dp-process)))))                    ; unfreezing resumes a list
+  (t
+   (defdevreg dpc status #x0C :reset dpc-cbuf-ready
+     :fields ((xbus 0 1 :clear-set 0 :keep) (freeze 1 1 :clear-set 2 :keep) (flush 2 1 :clear-set 4 :keep)
+              (start-gclk 3 1 :ro) (tmem-busy 4 1 :ro) (pipe-busy 5 1 :ro) (command-busy 6 1 :ro) (cbuf-ready 7 1 :ro)
+              (dma-busy 8 1 :ro) (end-valid 9 1 :ro) (start-valid 10 1 :ro)
+              (clear-tmem 6 1 :act ((setf (devreg dpc tmem) 0))) (clear-pipebusy 7 1 :act ((setf (devreg dpc pipebusy) 0)))
+              (clear-bufbusy 8 1 :act ((setf (devreg dpc bufbusy) 0))) (clear-clock 9 1 :act ((setq *dpc-clock-zero* (rcp-cycles)))))
+     :write ((when (and (logbitp 5 v) (not (logbitp 4 v)))
+               (rdp-flush *rdp*)
+               (setq *dpc-status* (logand *dpc-status* (lognot (logior dpc-end-valid dpc-dma-busy dpc-cmd-busy)))))
+             (when (or (and (logbitp 2 v) (not (logbitp 3 v)))
+                       (and (logbitp 4 v) (not (logbitp 5 v))))
+               (dp-process))))))
 (defdevreg dpc clock #x10 :access :ro :read (logand (- (rcp-cycles) *dpc-clock-zero*) #xFFFFFF) :moves t)
 (defdevreg dpc bufbusy #x14 :access :ro)
 (defdevreg dpc pipebusy #x18 :access :ro)
@@ -84,7 +114,13 @@
 ;; the RDP's SYNC_FULL (src/isa/rdp declares it notinline; this is the machine's)
 (defun rdp-sync-full ()
   "everything drawn: the pipeline idle, the DP interrupt"
-  (setq *dpc-status* (logand *dpc-status* (lognot (logior dpc-pipe-busy dpc-start-gclk))))
+  ;; LLE: clear TMEM/CMD/DMA busy and END_VALID along with PIPE_BUSY/START_GCLK, keeping CBUF_READY set
+  (build-case
+    (:hle (setq *dpc-status* (logand *dpc-status* (lognot (logior dpc-pipe-busy dpc-start-gclk)))))
+    (t (setq *dpc-status* (logior (logand *dpc-status*
+                                          (lognot (logior dpc-pipe-busy dpc-start-gclk dpc-tmem-busy
+                                                          dpc-cmd-busy dpc-dma-busy dpc-end-valid)))
+                                  dpc-cbuf-ready))))
   (mi-raise +mi-dp+))
 
 ;; The lists recorded for a replay (--rdp-record FILE, --rdp-frames A-B, the unix
@@ -124,13 +160,19 @@
 (defun dp-capture () nil)
 
 (defun dp-process ()
-  "the list from CURRENT to END to the RDP, unless frozen"
-  (when (and (= (logand *dpc-status* dpc-freeze) 0) (< *dpc-current* *dpc-end*))
+  "the list from CURRENT to END to the RDP, unless frozen (or flushing in LLE)"
+  (when (and (= (logand *dpc-status*
+                        ;; LLE: FLUSH holds command fetching until cleared
+                        (build-case (:hle dpc-freeze) (t (logior dpc-freeze dpc-flush))))
+                0)
+             (< *dpc-current* *dpc-end*))
     (with-time-bucket-id-void ((if (rsp-side-p) +tb-none+ +tb-draw+))
       (if (build-case (:n64-gfx-check (/= *dp-capture* 0)) (t nil))
           (dp-capture)
-          (let ((xbus (logand *dpc-status* dpc-xbus)) (rec (host-n64-rdp-recorded *frames*)))
-            (declare (type u32 xbus rec))
+          (let ((xbus (logand *dpc-status* dpc-xbus)) (rec (host-n64-rdp-recorded *frames*))
+                (cur0 *dpc-current*)
+                (cmds0 (rdp-commands *rdp*)) (pix0 (rdp-pixels *rdp*)) (tmem0 (rdp-tmem-loads *rdp*)))
+            (declare (type u32 xbus rec cur0) (type u64 cmds0 pix0 tmem0) (ignorable cur0 cmds0 pix0 tmem0))
             (when (= rec 1)
               (unless (= *dp-record-frame* *frames*)
                 (unless (= *dp-record-frame* #xFFFFFFFF) (host-n64-rdp-record 5 *dp-record-frame* 0))
@@ -141,6 +183,19 @@
                   (host-n64-rdp-record 4 a (mem-read 32 (+ #x04000000 a)))))
               (host-n64-rdp-record 3 *dpc-current* (logior *dpc-end* (ash xbus 31))))
             (setq *dpc-current* (rdp-process *rdp* *dpc-current* *dpc-end* xbus))
+            ;; LLE: accumulate 24-bit DPC_BUFBUSY, DPC_PIPEBUSY and DPC_TMEM counters (cycle weights *(unverified)*)
+            ;; and clear END_VALID/DMA_BUSY/CMD_BUSY once the list is consumed
+            (build-case
+              (:hle nil)
+              (t (let ((words (if (> *dpc-current* cur0) (ash (- *dpc-current* cur0) -3) 0))
+                       (dcmds (wrap 32 (- (rdp-commands *rdp*) cmds0)))
+                       (dpix (wrap 32 (- (rdp-pixels *rdp*) pix0)))
+                       (dtmem (wrap 32 (- (rdp-tmem-loads *rdp*) tmem0))))
+                   (declare (type u32 words dcmds dpix dtmem))
+                   (setf (devreg dpc bufbusy) (logand (+ (devreg dpc bufbusy) words) #xFFFFFF)
+                         (devreg dpc pipebusy) (logand (+ (devreg dpc pipebusy) dpix dcmds) #xFFFFFF)
+                         (devreg dpc tmem) (logand (+ (devreg dpc tmem) dtmem) #xFFFFFF))
+                   (setq *dpc-status* (logand *dpc-status* (lognot (logior dpc-end-valid dpc-dma-busy dpc-cmd-busy)))))))
             ;; what the RDP wrote is the replay's own
             (when (= rec 1) (dp-record-changes 0))))))
   nil)

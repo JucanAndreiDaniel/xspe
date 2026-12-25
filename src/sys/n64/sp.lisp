@@ -22,10 +22,11 @@
 ;;;;
 ;;;; A DMA length register packs three fields: bits 11:0 the bytes of a row
 ;;;; less one (rounded up to 8), 19:12 the rows less one, 31:20 the RDRAM
-;;;; bytes skipped between rows. The SP side wraps in its 4 KiB bank. The
-;;;; DMA is done at once (a gap: its time, and DMA_BUSY while it runs, are
-;;;; not described); then the address registers point past it and the
-;;;; length reads FF8h with the count 0.
+;;;; bytes skipped between rows. The SP side wraps in its 4 KiB bank. Data
+;;;; is copied at once; in LLE a 2-deep DMA queue tracks SP_DMA_BUSY and
+;;;; SP_DMA_FULL timing across RCP cycles and EV-SP-DMA, and RDRAM's hidden
+;;;; ninth bits are updated on SP -> RDRAM transfers. Then the address
+;;;; registers point past it and the length reads FF8h with the count 0.
 ;;;;
 ;;;; The RSP (src/isa/mips, model rsp) runs at the RCP's clock, 2/3 of the
 ;;;; CPU's: after each CPU step of N PClocks it gets 2N/3 RCP cycles, one
@@ -55,7 +56,9 @@
 ;;;; which every write into IMEM calls (a DMA, the CPU's stores, the boot),
 ;;;; so that its blocks, kept by their words, are compared again.
 ;;;;
-;;;; LLE only: nothing.
+;;;; LLE only: SP_STATUS.SSTEP single-stepping (bit 5), the 2-deep SP DMA
+;;;; queue timing (SP_DMA_BUSY and SP_DMA_FULL), SP_IBIST at 0408_0004h,
+;;;; and RDRAM's hidden ninth bits on SP -> RDRAM DMAs.
 
 (in-package :sys.n64)
 
@@ -64,6 +67,7 @@
 (defconstant sp-broke #x2)
 (defconstant sp-dma-busy #x4)
 (defconstant sp-dma-full #x8)
+(defconstant sp-single-step #x20)
 (defconstant sp-intr-break #x40)
 
 ;; the CPU has them at 0404_0000h, the RSP by number (MFC0, MTC0 of 0 to 7: the offset is four times the number)
@@ -88,12 +92,32 @@
 ;; at 0408_0000h
 (defdevice sp-pc :size 8)
 (defdevreg sp-pc pc #x00 :keep 0 :read (logand (mips-pc *rsp*) #xFFC) :write ((rsp-set-pc *rsp* (logand v #xFFC))))
+;; LLE: SP_IBIST at 0408_0004h (IMEM built-in self-test: CHECK bit 0, GO bit 1 -> DONE bit 2, CLEAR bit 2;
+;; [N64BREW] "Reality Signal Processor/Interface"; hardware diagnostics only)
+(build-case
+  (:hle nil)
+  (t
+   (defdevreg sp-pc ibist #x04 :keep 0 :slot t
+     :write ((let ((cur (devreg sp-pc ibist)))
+               (declare (type u32 cur))
+               (if (logbitp 2 v)
+                   (setq cur (logand cur 1))                         ; CLEAR: clears GO, DONE and FAIL
+                   (progn
+                     (setq cur (logior (logand cur #x7E) (logand v 1))) ; CHECK
+                     (when (logbitp 1 v)
+                       (setq cur (logior cur 6)))))                  ; GO -> DONE immediately (healthy IMEM)
+               (setf (devreg sp-pc ibist) cur))))))
 (define-device-access sp-pc)
 
-(declaim (type u32 *rsp-budget* *sp-rdram-writes*) (type u64 *rsp-insns*))
+(declaim (type u32 *rsp-budget* *sp-rdram-writes* *sp-dma-rem* *sp-dma-q-rem*)
+         (type u64 *rsp-insns*)
+         (type u8 *sp-dma-depth*))
 (defparameter *rsp-budget* 0)          ; RCP cycles owed, in thirds of a PClock
 (defparameter *sp-rdram-writes* 0)     ; SP DMA writes into RDRAM (lets CPU idle skip notice RDRAM writes)
 (defparameter *rsp-insns* 0)
+(defparameter *sp-dma-depth* 0)        ; LLE: 0 idle, 1 active DMA (DMA_BUSY), 2 active + queued (DMA_FULL)
+(defparameter *sp-dma-rem* 0)          ; LLE: RCP cycles remaining on active SP DMA
+(defparameter *sp-dma-q-rem* 0)        ; LLE: RCP cycles of queued second SP DMA
 (declaim (type u8 *rsp-hle* *rsp-yield-on-obs* *rsp-idle-stopped*))
 (defparameter *rsp-hle* 0)             ; 1: a task in HLE runs, the RSP's instructions wait;
                                        ; 2: rspboot runs on the RSP, RSP-HLE-BOOTED sees each step
@@ -124,11 +148,76 @@
 
 (defun sp-reset ()
   (sp-registers-reset)
+  (build-case (:hle nil) (t (sp-pc-registers-reset)))
   (setq *rsp-budget* 0 *sp-rdram-writes* 0 *rsp-insns* 0 *rsp-hle* 0
+        *sp-dma-depth* 0 *sp-dma-rem* 0 *sp-dma-q-rem* 0
         *rsp-yield-on-obs* 0 *rsp-idle-stopped* 0 *rsp-host-until* 0)
   (guest-zero +dmem+ #x2000)
   (rsp-imem-changed 0 #x1000)
   (rsp-set-pc *rsp* 0)
+  nil)
+
+(defun sp-dma-update-status ()
+  "LLE: reflect the 2-deep SP DMA queue depth in SP_STATUS.DMA_BUSY and SP_STATUS.DMA_FULL"
+  (set-devfield sp status dma-busy (if (> *sp-dma-depth* 0) 1 0))
+  (set-devfield sp status dma-full (if (>= *sp-dma-depth* 2) 1 0))
+  nil)
+
+(defun sp-dma-schedule ()
+  "LLE: schedule EV-SP-DMA on the CPU thread for any active SP DMA (called directly or via RSP-SP-DMA-SYNC)"
+  (build-case
+    (:hle nil)
+    (t (when (and (> *sp-dma-depth* 0) (> *sp-dma-rem* 0))
+         (sched-in ev-sp-dma (ceiling (* *sp-dma-rem* 3) 2)))))
+  nil)
+
+(defun sp-dma-tick (rcp-cycles)
+  "LLE: advance the 2-deep SP DMA queue by RCP-CYCLES while the RSP runs, so microcode polling
+   SP_DMA_BUSY/SP_DMA_FULL sees completion in step without waiting for a CPU event"
+  (declare (type u32 rcp-cycles))
+  (when (> *sp-dma-depth* 0)
+    (let ((left rcp-cycles))
+      (declare (type u32 left))
+      (loop while (and (> *sp-dma-depth* 0) (> left 0)) do
+        (if (< left *sp-dma-rem*)
+            (progn (setq *sp-dma-rem* (- *sp-dma-rem* left) left 0))
+            (progn
+              (setq left (- left *sp-dma-rem*))
+              (if (>= *sp-dma-depth* 2)
+                  (setq *sp-dma-depth* 1 *sp-dma-rem* *sp-dma-q-rem* *sp-dma-q-rem* 0)
+                  (setq *sp-dma-depth* 0 *sp-dma-rem* 0)))))
+      (sp-dma-update-status)))
+  nil)
+
+(defun sp-dma-event ()
+  "LLE: EV-SP-DMA fired on the CPU thread: finish the active SP DMA and promote any queued one"
+  (build-case
+    (:hle nil)
+    (t (when (> *sp-dma-depth* 0)
+         (if (>= *sp-dma-depth* 2)
+             (progn
+               (setq *sp-dma-depth* 1 *sp-dma-rem* *sp-dma-q-rem* *sp-dma-q-rem* 0)
+               (sp-dma-update-status)
+               (sp-dma-schedule))
+             (progn
+               (setq *sp-dma-depth* 0 *sp-dma-rem* 0)
+               (sp-dma-update-status))))))
+  nil)
+
+(defun sp-dma-enqueue (total-bytes)
+  "LLE: enqueue a DMA of TOTAL-BYTES into the 2-deep SP DMA queue (approximate RCP cycles
+   *(unverified)*: at least 8 RCP cycles, ~3/8 RCP cycles per byte)"
+  (declare (type u32 total-bytes))
+  (let ((cycles (max 8 (floor (* total-bytes 3) 8))))
+    (declare (type u32 cycles))
+    (cond ((= *sp-dma-depth* 0)
+           (setq *sp-dma-depth* 1 *sp-dma-rem* cycles))
+          ((= *sp-dma-depth* 1)
+           (setq *sp-dma-depth* 2 *sp-dma-q-rem* cycles))
+          (t
+           (setq *sp-dma-q-rem* (wrap 32 (+ *sp-dma-q-rem* cycles)))))
+    (sp-dma-update-status)
+    (rsp-sp-dma-sync))
   nil)
 
 ;;; ---- the RSP's runs ------------------------------------------------------------------------------
@@ -156,13 +245,23 @@
         (setq *rsp-budget* (+ *rsp-budget* (* cycles 2)))
         (loop while (>= *rsp-budget* 3) do
           (let* ((pc (mips-pc *rsp*))
-                 ;; recompiled blocks, unless the HLE watches each step (rspboot)
-                 (n (if (build-case (:n64-gfx (= *rsp-hle* 2)) (t nil)) 0 (rsp-runner-steps (floor *rsp-budget* 3)))))
+                 ;; recompiled blocks, unless the HLE watches each step (rspboot) or LLE single-step is armed
+                 (n (if (or (build-case (:n64-gfx (= *rsp-hle* 2)) (t nil))
+                            ;; LLE: SP_STATUS.SSTEP (bit 5) executes one instruction then halts ([N64BREW] "Reality Signal Processor")
+                            (build-case (:hle nil) (t (/= (logand *sp-status* sp-single-step) 0))))
+                        0
+                        (rsp-runner-steps (floor *rsp-budget* 3)))))
             (declare (type u32 pc n) (ignorable pc))
             (if (= n 0)
                 (progn (setq *rsp-budget* (- *rsp-budget* 3) *rsp-insns* (+ *rsp-insns* 1))
                        (rsp-step *rsp*))
                 (setq *rsp-budget* (- *rsp-budget* (* 3 n)) *rsp-insns* (+ *rsp-insns* n)))
+            ;; LLE: tick active SP DMA queue and halt after one instruction when SP_STATUS.SSTEP is set
+            (build-case
+              (:hle nil)
+              (t (sp-dma-tick (if (= n 0) 1 n))
+                 (when (/= (logand *sp-status* sp-single-step) 0)
+                   (setq *sp-status* (logior *sp-status* sp-halt)))))
             ;; a stop request: BREAK, or its own MTC0 that halted it (+rsp-halt+, rsp-cop0-write)
             (let ((e (mips-exc *rsp*)))
               (when (/= e 0)
@@ -203,7 +302,9 @@
           (declare (type u64 step-off))
           (setq *now* (+ t0 (* step-off cpi))))
         (let* ((pc (mips-pc *rsp*))
-               (n (if (build-case (:n64-gfx (= *rsp-hle* 2)) (t nil))
+               (n (if (or (build-case (:n64-gfx (= *rsp-hle* 2)) (t nil))
+                          ;; LLE: SP_STATUS.SSTEP (bit 5) executes one instruction then halts
+                          (build-case (:hle nil) (t (/= (logand *sp-status* sp-single-step) 0))))
                       0
                       (rsp-runner-steps (- max-rcp ran)))))
           (declare (type u32 pc n) (ignorable pc))
@@ -211,6 +312,12 @@
               (progn (setq ran (+ ran 1) *rsp-insns* (+ *rsp-insns* 1))
                      (rsp-step *rsp*))
               (setq ran (+ ran n) *rsp-insns* (+ *rsp-insns* n)))
+          ;; LLE: tick active SP DMA queue and halt after one instruction when SP_STATUS.SSTEP is set
+          (build-case
+            (:hle nil)
+            (t (sp-dma-tick (if (= n 0) 1 n))
+               (when (/= (logand *sp-status* sp-single-step) 0)
+                 (setq *sp-status* (logior *sp-status* sp-halt)))))
           (unit-again rsp)                ; this run may be as long as the CPU has nothing to do
           (let ((e (mips-exc *rsp*)))
             (when (/= e 0)
@@ -270,13 +377,17 @@
                 (rsp-code-write d)
                 (build-case (:n64-gfx-check (sp-dma-written d (mem-read 64 m))) (t nil)))
               (mem-write 64 m (if (< d *rdram-size*) (mem-read 64 d) 0)))))
+      (when (and (= to-rdram 1) (< dram *rdram-size*))
+        (rdram-dma-hidden-write dram (+ length 1)))
       (setq mem (logand (+ mem length 1) #xFFF) dram (+ dram length 1 skip)))
     (setq *sp-mem-addr* (logior (logand *sp-mem-addr* #x1000) mem)
           *sp-dram-addr* (logand dram #x00FFFFF8))
     (if (= to-rdram 1)
         (setq *sp-wr-len* (logior (ash skip 20) #xFF8)
               *sp-rdram-writes* (wrap 32 (+ *sp-rdram-writes* 1)))
-        (setq *sp-rd-len* (logior (ash skip 20) #xFF8))))
+        (setq *sp-rd-len* (logior (ash skip 20) #xFF8)))
+    ;; LLE: 2-deep SP DMA queue timing (SP_DMA_BUSY and SP_DMA_FULL; no commercial game requires busy polling timing)
+    (build-case (:hle nil) (t (sp-dma-enqueue (* count (+ length 1))))))
   nil)
 
 (defun sp-started ()

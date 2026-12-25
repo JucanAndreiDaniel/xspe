@@ -41,9 +41,11 @@ Examples (each area decides from [AETHER64] and the rule above):
 |---|---|
 | the TLB, kseg0/kseg1, exceptions, interrupts, Count/Compare | the caches' lines and the CACHE instruction's effects ([AETHER64]'s `--cpu-caches`; a no-op in HLE) |
 | the FPU's IEEE results, FCR31 causes, flags and enables, unimplemented-operation exceptions | 64-bit addressing (KX/SX/UX, xkseg, xkphys), reverse endian (SR.RE) |
-| RDRAM's hidden ninth bits as the RDP uses them (coverage) | RDRAM's registers and sizing as the PIF ROM and IPL3 probe them, open bus |
-| the RSP and its microcode, run as the hardware does (LLE RSP) | DMA corner cases no game uses (misaligned PI DMA's partial words, SI DMA's PIF timing) |
-| the PIF's joybus commands, saves (EEPROM, SRAM, FlashRAM), the Controller Pak | the PIF ROM itself (boot IPL1/IPL2 from a user's file: `--pif FILE`) |
+| RDRAM's hidden ninth bits as the RDP uses them (coverage) | RDRAM's registers and sizing as the PIF ROM and IPL3 probe them, RI register bit widths (`RI_MODE`/`CONFIG`/`CURRENT_LOAD`/`SELECT`/`REFRESH`/`LATENCY`/`RERROR`/`WERROR`), CPU/DMA hidden ninth bits, ebus test reads/writes, open bus |
+| MI interrupts and mask, VI line timing and frame scanout, AI double-buffered FIFO | MI simultaneous clear+set cancel-out (`MI_MODE`, `MI_MASK`); VI interlace from `VI_V_SYNC` bit 0, `VI_V_INTR` odd-field one-line-early and `VI_V_INTR=0` quirks, `VI_CTRL.GAMMA_ENABLE` curve; AI `AI_CONTROL.DMA_ENABLE` pause/resume, `AI_LEN=0` stop, `AI_DACRATE`/`AI_BITRATE` minimum clock limits |
+| the RSP and its microcode, run as the hardware does (LLE RSP) | `SP_STATUS.SSTEP` single-stepping, 2-deep SP DMA queue (`SP_DMA_BUSY`/`SP_DMA_FULL`), `SP_IBIST`, PI bus-write latch/`IO_BUSY` DMA conflict error/128-byte block counting, SI 4-byte transfers (`RD4B`/`WR4B`) and `SI_STATUS.DMA_ERROR` |
+| the RDP's command lists, rasteriser, TMEM and `SYNC_FULL` | `DPC_STATUS` simultaneous clear+set cancel-out, `END_VALID`/`DMA_BUSY`/`CMD_BUSY` while frozen, `FLUSH` drain/gating, 24-bit `DPC_BUFBUSY`/`DPC_PIPEBUSY`/`DPC_TMEM` counters, RDP fill-rect tail and 32-bit fill-triangle queue |
+| the PIF's joybus commands, saves (EEPROM, SRAM, FlashRAM), the Controller Pak | the PIF ROM itself (`--pif FILE`) and `1FC0_07E4h` boot status init, PIF control byte bits `0x10`/`0x20`/`0x40` (ROM lockout, checksum acquire/clear), Joybus TX skip/reset flags (`0x80`/`0x40`), RX overrun (`0x40`), Joybus RTC (`0x06`/`0x07`/`0x08`) |
 | HLE boot: IPL1/IPL2 skipped, the cartridge's own IPL3 run from DMEM | |
 
 High-level emulated microcode is an HLE area of its own
