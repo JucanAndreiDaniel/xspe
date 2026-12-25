@@ -7,7 +7,7 @@ file(REMOVE_RECURSE ${OUT})
 file(MAKE_DIRECTORY ${OUT})
 set(said "")
 foreach(name loop basics addover subunder mulover divzero remmin negmin shiftamt index forloop generic genmain tryfrom borrowed)
-    execute_process(COMMAND ${XCC} -o ${OUT}/${name} ${SRC}/${name}.rs RESULT_VARIABLE built
+    execute_process(COMMAND ${XCC} --cbcaot ${CBCAOT} -o ${OUT}/${name} ${SRC}/${name}.rs RESULT_VARIABLE built
         OUTPUT_VARIABLE msg ERROR_VARIABLE msg)
     if(built STREQUAL "0")
         execute_process(COMMAND ${OUT}/${name} RESULT_VARIABLE status OUTPUT_VARIABLE out TIMEOUT 60)
