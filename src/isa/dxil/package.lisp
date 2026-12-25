@@ -32,7 +32,7 @@
     #:dxil-emit-texture-load #:dxil-emit-texture-load-i32 #:dxil-emit-get-dimensions
     #:dxil-emit-texture-gather #:dxil-emit-texture-gather-i32 #:dxil-emit-texture-gather-cmp
     #:dxil-emit-discard #:dxil-emit-derivx #:dxil-emit-derivy
-    #:dxil-emit-wave-get-lane-index #:dxil-emit-quad-read-lane-at #:dxil-emit-quad-op
+    #:dxil-emit-sample-index #:dxil-emit-wave-get-lane-index #:dxil-emit-quad-read-lane-at #:dxil-emit-quad-op
     #:dxil-emit-load-input #:dxil-emit-load-input-i32 #:dxil-emit-load-input-v #:dxil-emit-load-input-i32-v
     #:dxil-emit-store-output #:dxil-emit-store-output-i32
     #:dxil-emit-emit-stream #:dxil-emit-cut-stream #:dxil-emit-emit-then-cut-stream

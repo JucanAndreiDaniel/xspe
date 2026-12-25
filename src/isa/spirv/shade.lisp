@@ -1209,14 +1209,15 @@
   "Decorate SPIR-V Input/Output variable VAR for core:shade-slot KIND, location IDX, interpolation INTERP."
   (declare (type spv-module m) (type u32 var kind idx interp))
   (macrolet ((bi (&rest pairs)
-               `(cond ,@(loop for (s b) in pairs
-                              collect `((= kind (gfx-code shade-slot ,s)) (spv-op m OpDecorate var 'BuiltIn ',b)))
+               `(cond ,@(loop for (s b . ex) in pairs
+                              collect `((= kind (gfx-code shade-slot ,s)) (spv-op m OpDecorate var 'BuiltIn ',b)
+                                        ,@(loop for d in ex collect `(spv-op m OpDecorate var ',d))))
                       (t (spv-op m OpDecorate var 'Location idx)
                          (when (= interp (gfx-code shade-interp flat)) (spv-op m OpDecorate var 'Flat))
                          (when (= interp (gfx-code shade-interp noperspective)) (spv-op m OpDecorate var 'NoPerspective))))))
     (bi (position Position) (point-size PointSize) (frag-coord FragCoord)
         (front-facing FrontFacing) (vertex-id VertexIndex) (instance-id InstanceIndex)
-        (point-coord PointCoord) (depth FragDepth) (primitive-id PrimitiveId)
+        (point-coord PointCoord) (sample-id SampleId Flat) (depth FragDepth) (primitive-id PrimitiveId)
         (layer Layer) (viewport-index ViewportIndex) (invocation-id InvocationId)))
   nil)
 
