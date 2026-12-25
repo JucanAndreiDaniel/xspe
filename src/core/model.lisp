@@ -186,9 +186,12 @@
 
 (defmacro with-family-models ((var family) &body forms)
   "FORMS evaluated when this expands, once per model of FAMILY in load order with VAR its name; each value a
-   form, the expansion their PROGN"
+   form, the expansion their PROGN. A cost model (REGISTER-COST-MODEL) is of its host's family with no ISA, and is none
+   of them"
   `(macrolet ((%each-model ()
-                (cons 'progn (mapcar (lambda (,var) (progn ,@forms)) (family-models ',family)))))
+                (cons 'progn (mapcar (lambda (,var) (progn ,@forms))
+                                     (remove :cost (family-models ',family)
+                                             :key (lambda (m) (getf (find-model m) :role)))))))
      (%each-model)))
 
 (defmacro defmodel (name &rest props)
