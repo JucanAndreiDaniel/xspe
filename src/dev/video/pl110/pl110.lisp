@@ -64,8 +64,10 @@
          (en (if (and (logbitp 0 ctrl) (logbitp 11 ctrl)) 1 0))
          (bpp-code (ldb (byte 3 1) ctrl))
          (bgr (logbitp 8 ctrl))
-         (fmt (cond ((or (= bpp-code 4) (= bpp-code 6)) +fb-rgb565+) ; 16bpp 5:5:5:1 or 5:6:5
-                    ((= bpp-code 5) (if bgr +fb-abgr8888+ +fb-argb8888+)) ; 24bpp unpacked in 32-bit word
+         ;; [PL110]/[PL111] Table 2-5: BGR=0 places Red in LSB (BGR565/BGR555/ABGR8888); BGR=1 swaps R and B
+         (fmt (cond ((= bpp-code 4) (if bgr +fb-rgb555+ +fb-bgr555+))       ; 16bpp 1:5:5:5
+                    ((= bpp-code 5) (if bgr +fb-argb8888+ +fb-abgr8888+))   ; 24bpp unpacked in 32-bit word
+                    ((= bpp-code 6) (if bgr +fb-rgb565+ +fb-bgr565+))       ; 16bpp 5:6:5 (PL111)
                     (t 0)))
          (stride (cond ((= bpp-code 0) (ash w -3))
                        ((= bpp-code 1) (ash w -2))

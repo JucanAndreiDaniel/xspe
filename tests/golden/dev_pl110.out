@@ -1,0 +1,7 @@
+ok PL111 24bpp BGR=0 -> +fb-abgr8888+ and R=0xCC B=0x00
+ok PL111 24bpp BGR=1 -> +fb-argb8888+ and R=0xCC B=0x11
+ok PL111 1:5:5:5 BGR=0 -> +fb-bgr555+, pure red and 5-bit pure green
+ok PL111 1:5:5:5 BGR=1 -> +fb-rgb555+, pure red and pure blue
+ok PL111 5:6:5 BGR=0 -> +fb-bgr565+, pure red and 6-bit pure green
+ok PL111 5:6:5 BGR=1 -> +fb-rgb565+, pure red and pure blue
+[exit 0]

@@ -1,0 +1,7 @@
+ok direct mode: setipnum with level line low stays non-pending
+ok MSI mode: setipnum with level line low emits no MSI and stays non-pending
+ok MSI mode: level line high delivers MSI eiid=5
+ok MSI mode: setipnum while level line high re-emits MSI eiid=5
+ok MSI mode: setipnum after line drops emits no MSI
+ok 100 simultaneous edges deliver all 100 MSIs with exact EIID sum
+[exit 0]

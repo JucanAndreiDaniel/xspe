@@ -27,7 +27,7 @@
     #:vio-memory #:vio-mem-p #:vio-rd #:vio-wr #:vio-init #:vio-queue #:vio-shm #:vio-field #:vio-offer #:vio-offer-legacy #:vio-withdraw
     #:vio-need #:vio-offered-p #:vio-has #:vio-legacy-p #:vio-packed-p #:vio-cfg-get #:vio-cfg-put #:vio-reset
     #:vio-take-event #:vio-live-p
-    #:vo-id #:vo-rev #:vo-status #:vo-gen #:vo-isr #:vo-nq #:vo-be #:vo-head #:vo-ndesc #:vo-irq #:vo-refused
+    #:vo-id #:vo-rev #:vo-status #:vo-gen #:vo-isr #:vo-nq #:vo-q-size #:vo-be #:vo-head #:vo-ndesc #:vo-irq #:vo-refused
     ;; ring.lisp: the request API
     #:vio-pop #:vio-push #:vio-flush #:vio-done #:vio-queue-ready-p #:vio-need-event
     #:vio-chain #:vio-more-p #:vio-in-len #:vio-out-len #:vio-seg-count #:vio-seg-in-count

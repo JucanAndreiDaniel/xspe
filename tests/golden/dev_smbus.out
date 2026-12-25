@@ -1,0 +1,6 @@
+ok attach generic I2C slave at 0x50
+ok SMBus block write completes with INTR
+ok SMBus block write sent byte count then payload
+ok SMBus block read stores first slave byte (count=4) in HST_D0
+ok SMBus block read delivers payload bytes (not count byte)
+[exit 0]

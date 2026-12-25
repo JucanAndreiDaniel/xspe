@@ -1,0 +1,12 @@
+ok reset sense 0 IRQ high before sense
+ok reset sense 1 IRQ high before sense
+ok reset sense 2 IRQ high before sense
+ok reset sense 3 IRQ high before sense
+ok IRQ drops after 4th reset Sense Interrupt Status
+ok initial read of sector 1 gets 512 bytes of 0xAA
+ok IRQ high after read enters result phase
+ok IRQ drops after reading result bytes
+ok IRQ high after TC ends write
+ok IRQ drops after reading write result bytes
+ok TC short write kept first 100 bytes and zero-padded remaining 412
+[exit 0]

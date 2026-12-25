@@ -304,6 +304,12 @@
   (when (= (fdc-phase f) +fdc-phase-exec+)
     (when (and (= (fdc-cur-dir f) 0) (> (fdc-sec-pos f) 0)
                (or (= (fdc-cur-op f) +cmd-write-data+) (= (fdc-cur-op f) +cmd-write-del+)))
+      ;; [82077AA] 5.1.2: zero-pad remainder of sector when TC ends a write mid-sector
+      (let ((pos (fdc-sec-pos f)))
+        (declare (type u32 pos))
+        (loop while (< pos 512) do
+          (setf (aref (fdc-sec-buf f) pos) 0
+                pos (+ pos 1))))
       (fdc-store-sector f))
     (setf (fdc-st0 f) (logior (ash (fdc-cur-h f) 2) (fdc-cur-drv f))
           (fdc-st1 f) 0
@@ -625,6 +631,9 @@
   (cond ((= (fdc-phase f) +fdc-phase-res+)
          (let ((b (aref (fdc-res-buf f) (logand (fdc-res-pos f) 15))))
            (declare (type u8 b))
+           ;; [82077AA] 4.1.2: reading result bytes lowers INT (keep reset-polling IRQ until all 4 drives sensed)
+           (when (= (fdc-reset-sense f) 0)
+             (fdc-clear-irq f))
            (setf (fdc-res-pos f) (+ (fdc-res-pos f) 1))
            (when (>= (fdc-res-pos f) (fdc-res-len f))
              (setf (fdc-phase f) +fdc-phase-cmd+ (fdc-res-pos f) 0 (fdc-res-len f) 0))

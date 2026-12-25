@@ -329,13 +329,13 @@
       (t 2))))
 
 (defun uhci-exec-td (u td)
-  "Execute one Transfer Descriptor at physical address TD -> 1 retired/inactive, 0 still active (NAK)."
+  "Execute one Transfer Descriptor at physical address TD -> 1 active TD completed, 0 inactive or NAK."
   (declare (type uhci u) (type u64 td))
   (let ((cs (usb-hc-rd32 u (+ td 4)))
         (tok (usb-hc-rd32 u (+ td 8)))
         (bpa (usb-hc-rd32 u (+ td 12))))
     (declare (type u32 cs tok) (type u64 bpa))
-    (unless (logbitp 23 cs) (return-from uhci-exec-td 1)) ; Inactive
+    (unless (logbitp 23 cs) (return-from uhci-exec-td 0)) ; Inactive: do not advance QH
     (let* ((pid (logand tok #xFF))
            (addr (ldb (byte 7 8) tok))
            (en (ldb (byte 4 15) tok))
@@ -369,17 +369,18 @@
                    (res (uhci-exec-td u pa)))
               (declare (type u32 link cs-before res))
               (if (= res 0)
-                  (setq go-on 0)          ; NAK: stop processing this QH for this frame
-                  (progn
-                    ;; Update QH Element Link Pointer to TD's Link Pointer ([UHCI11] 3.3.2)
-                    (usb-hc-wr32 u (+ qh 4) link)
-                    ;; Stop QH on error (Stalled/CRC-TO) or Breadth-first (Vf=0) after short packet
-                    (let ((cs-after (usb-hc-rd32 u (+ pa 4))))
-                      (declare (type u32 cs-after))
-                      (if (or (/= (logand cs-after #x007E0000) 0)
-                              (and (logbitp 29 cs-before) (not (logbitp 2 link))))
-                          (setq go-on 0)
-                          (setq elem link))))))))))
+                  (setq go-on 0)          ; Inactive or NAK: leave QH element unchanged
+                  (let ((cs-after (usb-hc-rd32 u (+ pa 4))))
+                    (declare (type u32 cs-after))
+                    ;; [UHCI11] 3.3.2: do not advance QH past a TD that ended with an error (CRC-TO/Stalled/etc.)
+                    (if (/= (logand cs-after #x007E0000) 0)
+                        (setq go-on 0)
+                        (progn
+                          (usb-hc-wr32 u (+ qh 4) link)
+                          ;; Stop QH on Breadth-first (Vf=0) after short packet
+                          (if (and (logbitp 29 cs-before) (not (logbitp 2 link)))
+                              (setq go-on 0)
+                              (setq elem link)))))))))))
   nil)
 
 (defun uhci-frame-step (u)

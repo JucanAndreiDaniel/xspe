@@ -1436,6 +1436,7 @@ foreach(area
         rec
         run
         ${xspe_ps3_late_tests}
+        dev/audio/ac97
         dev/audio/ay8910
         dev/audio/djis2
         dev/audio/fm
@@ -1460,6 +1461,7 @@ foreach(area
         dev/bus/css
         dev/bus/isa
         dev/bus/pci
+        dev/bus/smbus
         dev/bus/spi
         dev/bus/virtio
         dev/gpu/nvgpu
@@ -1467,9 +1469,14 @@ foreach(area
         dev/io/i8255
         dev/io/m6522
         dev/io/m6821
+        dev/io/pl011
+        dev/irq/aia
         dev/irq/gic
         dev/net/bt
         dev/net/c3705
+        dev/net/e1000
+        dev/net/pcnet
+        dev/net/rtl8139
         dev/net/wlan
         dev/samples
         dev/soc/tegra
@@ -1477,16 +1484,21 @@ foreach(area
         dev/storage/ata
         dev/storage/blk
         dev/storage/ckd
+        dev/storage/fdc
         dev/storage/nvme
         dev/storage/pflash
+        dev/storage/scsi
         dev/storage/sdhci
+        dev/storage/virtblk
         dev/timer/hpet
         dev/timer/rcnt
         dev/usb/core
         dev/usb/ehci
         dev/usb/ohci
+        dev/usb/uhci
         dev/usb/xhci
         dev/video/mc6845
+        dev/video/pl110
         dev/video/tms9918
         dev/video/vga
         sys/s390

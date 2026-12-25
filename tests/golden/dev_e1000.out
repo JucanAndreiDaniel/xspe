@@ -1,0 +1,12 @@
+ok E1000 EECD word 00h matches EERD
+ok E1000 EECD word 01h matches EERD
+ok E1000 EECD word 02h matches EERD
+ok E1000 EECD word 0Ah matches EERD
+ok E1000 EECD word 0Dh matches EERD
+ok E1000 EECD word 0Eh matches EERD
+ok E1000 EECD word 3Fh matches EERD
+ok E1000 DTYP=1 with VLE (bit 6) has no TSO refusal
+ok E1000 DTYP=1 with VLE sent 1 frame
+e1000: TSO (DCMD.TSE) is not described: sent as single frame
+ok E1000 DTYP=1 with TSE (bit 2) sets TSO refusal
+[exit 0]

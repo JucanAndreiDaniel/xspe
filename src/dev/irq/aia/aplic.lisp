@@ -31,7 +31,7 @@
 (defconstant +aplic-sources+ 1024)
 (defconstant +aplic-words+ 32)
 (defconstant +aplic-idcs+ 16)
-(defconstant +aplic-msi-q+ 64)
+(defconstant +aplic-msi-q+ 1024)
 
 ;; Source modes (SM field of sourcecfg when D=0)
 (defconstant +sm-inactive+ 0)
@@ -66,7 +66,7 @@
   (idc-out 0 :type u32)
   ;; Outgoing MSI queue: each u64 packs (1<<48) | (hart<<24) | (guest<<16) | eiid
   (msi-q (make-array +aplic-msi-q+ :element-type 'u64 :initial-element 0)
-   :type (simple-array u64 (64)))
+   :type (simple-array u64 (1024)))
   (msi-head 0 :type u32)
   (msi-count 0 :type u32))
 
@@ -132,7 +132,7 @@
     (dotimes (w +aplic-words+)
       (let ((cand (logand (aref (aplic-pending a) w) (aref (aplic-enable a) w))))
         (declare (type u32 cand))
-        (loop while (/= cand 0) do
+        (loop while (and (/= cand 0) (< (aplic-msi-count a) +aplic-msi-q+)) do
           (let* ((bit (ctz 32 cand))
                  (id (logior (ash w 5) bit)))
             (declare (type u32 bit id))
@@ -204,14 +204,14 @@
     top))
 
 (defun aplic-try-set-pending (a id)
-  "Software setip/setipnum on source ID: sets pending if active (level sources only in MSI mode or if rectified)."
+  "Software setip/setipnum on source ID: sets pending if active (level sources only while rectified input is high, [RVAIA] 4.5.3)."
   (declare (type aplic a) (type u32 id))
   (when (aplic-source-active-p a id)
     (let ((sm (aplic-source-mode a id)))
       (declare (type u32 sm))
       (when (or (= sm +sm-detached+) (= sm +sm-edge1+) (= sm +sm-edge0+)
                 (and (or (= sm +sm-level1+) (= sm +sm-level0+))
-                     (or (aplic-dm-msi-p a) (aplic-rectified-p a id))))
+                     (aplic-rectified-p a id)))
         (aplic-set-bit (aplic-pending a) id))))
   nil)
 
@@ -427,8 +427,7 @@
               ((or (= sm +sm-level1+) (= sm +sm-level0+))
                (if now
                    (aplic-set-bit (aplic-pending a) id)
-                   (unless (aplic-dm-msi-p a)
-                     (aplic-clear-bit (aplic-pending a) id))))))
+                   (aplic-clear-bit (aplic-pending a) id)))))
       (aplic-update a)))
   nil)
 
@@ -445,9 +444,12 @@
   (declare (type aplic a))
   (if (= (aplic-msi-count a) 0)
       0
-      (prog1 (aref (aplic-msi-q a) (aplic-msi-head a))
+      (let ((msg (aref (aplic-msi-q a) (aplic-msi-head a))))
+        (declare (type u64 msg))
         (setf (aplic-msi-head a) (logand (+ (aplic-msi-head a) 1) (- +aplic-msi-q+ 1))
-              (aplic-msi-count a) (- (aplic-msi-count a) 1)))))
+              (aplic-msi-count a) (- (aplic-msi-count a) 1))
+        (aplic-flush-msi a)
+        msg)))
 
 (defun aplic-deliver-imsic (a im target-hart)
   "Drain queued MSIs targeting TARGET-HART into IMSIC interrupt file IM; returns count delivered."

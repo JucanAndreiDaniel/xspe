@@ -1,0 +1,7 @@
+ok QH does not advance past inactive TD
+ok TD2 after inactive TD stays untouched (still Active)
+ok timed-out TD clears Active and sets CRC/TO
+ok QH does not advance past timed-out TD
+ok TD2 after timed-out TD stays untouched (still Active)
+ok healthy active TD retires without error and advances QH to T
+[exit 0]

@@ -1,0 +1,5 @@
+ok virtblk size_max * seg_max matches 1 MiB accepted limit
+ok maximal advertised 64x16KiB (1 MiB) READ returns OK
+ok 1 MiB READ spot-check first and last bytes
+ok oversized 2049-sector READ returns IOERR
+[exit 0]

@@ -117,13 +117,18 @@
   (declare (type rtl8139 r))
   (dev-irq r))
 
+(defun rtl-ring-size (rcr)
+  (declare (type u32 rcr))
+  (case (ldb (byte 2 11) rcr) (0 8192) (1 16384) (2 32768) (t 65536)))
+
 (defun rtl-update-bufe (r)
-  "CR.BUFE (bit 0 of CR / bit 24 of erbcr-cr) is 1 iff (CAPR + 16) mod 65536 == CBR."
+  "CR.BUFE (bit 0 of CR / bit 24 of erbcr-cr) is 1 iff (CAPR + 16) mod ring-size == CBR mod ring-size."
   (declare (type rtl8139 r))
-  (let* ((capr (logand (rtl8139-capr-cbr r) #xFFFF))
+  (let* ((rsize (rtl-ring-size (rtl8139-rcr r)))
+         (capr (logand (rtl8139-capr-cbr r) #xFFFF))
          (cbr (ldb (byte 16 16) (rtl8139-capr-cbr r)))
-         (empty (= (logand (+ capr 16) #xFFFF) cbr)))
-    (declare (type u32 capr cbr))
+         (empty (= (mod (logand (+ capr 16) #xFFFF) rsize) (mod cbr rsize))))
+    (declare (type u32 rsize capr cbr))
     (setf (rtl8139-erbcr-cr r)
           (if empty
               (logior (rtl8139-erbcr-cr r) #x01000000)
@@ -199,20 +204,18 @@
                            (rtl8139-ee-state r) 2 (rtl8139-ee-bits r) 16)
                      (setf (rtl8139-ee-state r) 0)))))
             ((= (rtl8139-ee-state r) 2)
-             (when (> (rtl8139-ee-bits r) 0)
-               (setf (rtl8139-ee-bits r) (- (rtl8139-ee-bits r) 1)
-                     (rtl8139-ee-out r) (logand (ash (rtl8139-ee-out r) 1) #x1FFFF)))))))
+             (if (> (rtl8139-ee-bits r) 0)
+                 (setf (rtl8139-ee-bits r) (- (rtl8139-ee-bits r) 1)
+                       (rtl8139-ee-out r) (logand (ash (rtl8139-ee-out r) 1) #x1FFFF))
+                 (setf (rtl8139-ee-state r) 0 (rtl8139-ee-out r) 0))))))
     (setf (rtl8139-ee-old-sk r) sk)
-    (let ((do-bit (if (and (= (rtl8139-ee-state r) 2) (logbitp 15 (rtl8139-ee-out r))) 1 0)))
+    ;; Bit 16 holds the shifted-out MSB after each rising SK edge (dummy 0 before first data clock)
+    (let ((do-bit (if (and (= (rtl8139-ee-state r) 2) (logbitp 16 (rtl8139-ee-out r))) 1 0)))
       (declare (type u32 do-bit))
       (setf (rtl8139-cfg9346 r) (dpb (logior (logand byte #xFE) do-bit) (byte 8 0) (rtl8139-cfg9346 r)))))
   nil)
 
 ;;; ---- Receive path ([RTL8139] 6.3) -----------------------------------------------------------
-
-(defun rtl-ring-size (rcr)
-  (declare (type u32 rcr))
-  (case (ldb (byte 2 11) rcr) (0 8192) (1 16384) (2 32768) (t 65536)))
 
 (defun rtl8139-receive (r buf len)
   "Deliver Ethernet frame BUF[0..LEN) into RTL8139 RX ring -> 1 accepted, 0 dropped."

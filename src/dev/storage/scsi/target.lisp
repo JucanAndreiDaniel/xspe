@@ -41,7 +41,7 @@
 (defconstant +scsi-sk-unit-attn+ #x06)
 (defconstant +scsi-sk-data-prot+ #x07)
 
-(defconstant +scsi-buf-size+ 512)
+(defconstant +scsi-buf-size+ 4096)
 (defconstant +rf-scsi-op+ 0)
 
 (defstruct (scsi-target (:include dev))
@@ -63,7 +63,7 @@
   (lba 0 :type u64)
   (rem-blocks 0 :type u32)
   (xfer-len 0 :type u32)                    ; total bytes remaining to transfer
-  (buf (make-array 512 :element-type 'u8 :initial-element 0) :type (simple-array u8 (512)))
+  (buf (make-array 4096 :element-type 'u8 :initial-element 0) :type (simple-array u8 (4096)))
   (buf-pos 0 :type u32)
   (buf-len 0 :type u32)
   (stage-ea 0 :type u32))
@@ -71,7 +71,7 @@
 (defun scsi-ensure-stage (tgt)
   (declare (type scsi-target tgt))
   (when (= (scsi-target-stage-ea tgt) 0)
-    (setf (scsi-target-stage-ea tgt) (stage-alloc 512)))
+    (setf (scsi-target-stage-ea tgt) (stage-alloc +scsi-buf-size+)))
   (scsi-target-stage-ea tgt))
 
 (defun scsi-target-reset (tgt)
@@ -87,10 +87,11 @@
   nil)
 
 (defun scsi-target-attach (tgt m block-size pdt)
-  "Attach block medium M with BLOCK-SIZE (default 512) and peripheral device type PDT."
+  "Attach block medium M with BLOCK-SIZE (default medium's block size or 512, up to +SCSI-BUF-SIZE+) and PDT."
   (declare (type scsi-target tgt) (type blk m) (type u32 block-size pdt))
-  (let ((bs (if (= block-size 0) 512 block-size)))
-    (declare (type u32 bs))
+  (let* ((raw-bs (if (= block-size 0) (if (> (blk-bs m) 0) (blk-bs m) 512) block-size))
+         (bs (min raw-bs +scsi-buf-size+)))
+    (declare (type u32 raw-bs bs))
     (blk-share (scsi-target-medium tgt) m)
     (setf (scsi-target-present tgt) (if (blk-present-p m) 1 0)
           (scsi-target-block-size tgt) bs
@@ -188,40 +189,92 @@
 
 (defun scsi-load-cur-block (tgt)
   (declare (type scsi-target tgt))
-  (let ((ea (scsi-ensure-stage tgt)))
-    (declare (type u32 ea))
-    (blk-read (scsi-target-medium tgt) (scsi-target-lba tgt) ea)
-    (dotimes (k 512) (setf (aref (scsi-target-buf tgt) k) (mem-read 8 (+ ea k))))
-    (setf (scsi-target-buf-pos tgt) 0 (scsi-target-buf-len tgt) 512))
+  (let* ((m (scsi-target-medium tgt))
+         (bs (min (scsi-target-block-size tgt) +scsi-buf-size+))
+         (mbs (if (> (blk-bs m) 0) (blk-bs m) 512))
+         (ea (scsi-ensure-stage tgt))
+         (lba (scsi-target-lba tgt)))
+    (declare (type u32 bs mbs ea) (type u64 lba))
+    (cond ((= mbs bs)
+           (blk-read m lba ea))
+          ((and (> mbs 0) (= (mod bs mbs) 0))
+           (let ((ratio (floor bs mbs)))
+             (declare (type u32 ratio))
+             (dotimes (s ratio)
+               (blk-read m (+ (* lba ratio) s) (+ ea (* s mbs))))))
+          (t
+           (let ((byte-off (* lba bs)) (done 0))
+             (declare (type u64 byte-off) (type u32 done))
+             (loop while (< done bs) do
+               (let* ((mb (floor (+ byte-off done) mbs))
+                      (in-mb (wrap 32 (mod (+ byte-off done) mbs)))
+                      (take (min (- bs done) (- mbs in-mb))))
+                 (declare (type u64 mb) (type u32 in-mb take))
+                 (blk-read m mb ea)
+                 (dotimes (k take)
+                   (setf (aref (scsi-target-buf tgt) (+ done k)) (mem-read 8 (+ ea in-mb k))))
+                 (setq done (+ done take))))
+             (setf (scsi-target-buf-pos tgt) 0 (scsi-target-buf-len tgt) bs)
+             (return-from scsi-load-cur-block nil))))
+    (dotimes (k bs) (setf (aref (scsi-target-buf tgt) k) (mem-read 8 (+ ea k))))
+    (setf (scsi-target-buf-pos tgt) 0 (scsi-target-buf-len tgt) bs))
   nil)
 
 (defun scsi-flush-cur-block (tgt)
   (declare (type scsi-target tgt))
-  (let ((ea (scsi-ensure-stage tgt)))
-    (declare (type u32 ea))
-    (dotimes (k 512) (mem-write 8 (+ ea k) (aref (scsi-target-buf tgt) k)))
-    (blk-write (scsi-target-medium tgt) (scsi-target-lba tgt) ea))
+  (let* ((m (scsi-target-medium tgt))
+         (bs (min (scsi-target-block-size tgt) +scsi-buf-size+))
+         (mbs (if (> (blk-bs m) 0) (blk-bs m) 512))
+         (ea (scsi-ensure-stage tgt))
+         (lba (scsi-target-lba tgt)))
+    (declare (type u32 bs mbs ea) (type u64 lba))
+    (cond ((= mbs bs)
+           (dotimes (k bs) (mem-write 8 (+ ea k) (aref (scsi-target-buf tgt) k)))
+           (blk-write m lba ea))
+          ((and (> mbs 0) (= (mod bs mbs) 0))
+           (let ((ratio (floor bs mbs)))
+             (declare (type u32 ratio))
+             (dotimes (k bs) (mem-write 8 (+ ea k) (aref (scsi-target-buf tgt) k)))
+             (dotimes (s ratio)
+               (blk-write m (+ (* lba ratio) s) (+ ea (* s mbs))))))
+          (t
+           (let ((byte-off (* lba bs)) (done 0))
+             (declare (type u64 byte-off) (type u32 done))
+             (loop while (< done bs) do
+               (let* ((mb (floor (+ byte-off done) mbs))
+                      (in-mb (wrap 32 (mod (+ byte-off done) mbs)))
+                      (take (min (- bs done) (- mbs in-mb))))
+                 (declare (type u64 mb) (type u32 in-mb take))
+                 (blk-read m mb ea)
+                 (dotimes (k take)
+                   (mem-write 8 (+ ea in-mb k) (aref (scsi-target-buf tgt) (+ done k))))
+                 (blk-write m mb ea)
+                 (setq done (+ done take))))))))
   nil)
 
 (defun scsi-start-rw (tgt lba count is-write)
   (declare (type scsi-target tgt) (type u64 lba) (type u32 count is-write))
-  (cond ((= (scsi-target-present tgt) 0)
-         (scsi-set-sense tgt +scsi-sk-not-ready+ #x3A #x00)) ; Medium not present
-        ((and (= is-write 1) (or (/= (scsi-target-wp tgt) 0) (not (blk-writable-p (scsi-target-medium tgt)))))
-         (scsi-set-sense tgt +scsi-sk-data-prot+ #x27 #x00)) ; Write protected
-        ((= count 0) (scsi-ok-nodata tgt))
-        ((or (> count 65535) (> (+ lba count) (scsi-target-blocks tgt)))
-         (scsi-set-sense tgt +scsi-sk-illegal+ #x21 #x00))   ; LBA out of range
-        (t
-         (setf (scsi-target-status tgt) +scsi-good+
-               (scsi-target-dir tgt) (if (= is-write 1) +scsi-dir-out+ +scsi-dir-in+)
-               (scsi-target-is-block-io tgt) 1
-               (scsi-target-lba tgt) lba
-               (scsi-target-rem-blocks tgt) count
-               (scsi-target-xfer-len tgt) (* count 512)
-               (scsi-target-buf-pos tgt) 0
-               (scsi-target-buf-len tgt) 512)
-         (when (= is-write 0) (scsi-load-cur-block tgt))))
+  (let ((bs (min (scsi-target-block-size tgt) +scsi-buf-size+)))
+    (declare (type u32 bs))
+    (cond ((= (scsi-target-present tgt) 0)
+           (scsi-set-sense tgt +scsi-sk-not-ready+ #x3A #x00)) ; Medium not present
+          ((and (= is-write 1) (or (/= (scsi-target-wp tgt) 0) (not (blk-writable-p (scsi-target-medium tgt)))))
+           (scsi-set-sense tgt +scsi-sk-data-prot+ #x27 #x00)) ; Write protected
+          ((= count 0) (scsi-ok-nodata tgt))
+          ((or (> count 65535) (> (+ lba count) (scsi-target-blocks tgt)))
+           (scsi-set-sense tgt +scsi-sk-illegal+ #x21 #x00))   ; LBA out of range
+          (t
+           (setf (scsi-target-status tgt) +scsi-good+
+                 (scsi-target-dir tgt) (if (= is-write 1) +scsi-dir-out+ +scsi-dir-in+)
+                 (scsi-target-is-block-io tgt) 1
+                 (scsi-target-lba tgt) lba
+                 (scsi-target-rem-blocks tgt) count
+                 (scsi-target-xfer-len tgt) (* count bs)
+                 (scsi-target-buf-pos tgt) 0
+                 (scsi-target-buf-len tgt) bs)
+           (if (= is-write 0)
+               (scsi-load-cur-block tgt)
+               (scsi-buf-clear tgt bs)))))
   nil)
 
 (defun scsi-do-inquiry (tgt cdb)
@@ -377,12 +430,13 @@
   (declare (type scsi-target tgt))
   (if (or (/= (scsi-target-dir tgt) +scsi-dir-in+) (= (scsi-target-xfer-len tgt) 0))
       0
-      (let ((b (aref (scsi-target-buf tgt) (logand (scsi-target-buf-pos tgt) 511))))
-        (declare (type u8 b))
-        (setf (scsi-target-buf-pos tgt) (+ (scsi-target-buf-pos tgt) 1)
+      (let* ((pos (scsi-target-buf-pos tgt))
+             (b (if (< pos +scsi-buf-size+) (aref (scsi-target-buf tgt) pos) 0)))
+        (declare (type u32 pos) (type u8 b))
+        (setf (scsi-target-buf-pos tgt) (+ pos 1)
               (scsi-target-xfer-len tgt) (- (scsi-target-xfer-len tgt) 1))
         (when (and (= (scsi-target-is-block-io tgt) 1)
-                   (>= (scsi-target-buf-pos tgt) 512)
+                   (>= (scsi-target-buf-pos tgt) (scsi-target-buf-len tgt))
                    (> (scsi-target-rem-blocks tgt) 1))
           (setf (scsi-target-lba tgt) (+ (scsi-target-lba tgt) 1)
                 (scsi-target-rem-blocks tgt) (- (scsi-target-rem-blocks tgt) 1))
@@ -395,10 +449,14 @@
   "Write next DATA-OUT byte V to target TGT."
   (declare (type scsi-target tgt) (type u32 v))
   (when (and (= (scsi-target-dir tgt) +scsi-dir-out+) (> (scsi-target-xfer-len tgt) 0))
-    (setf (aref (scsi-target-buf tgt) (logand (scsi-target-buf-pos tgt) 511)) (logand v #xFF)
-          (scsi-target-buf-pos tgt) (+ (scsi-target-buf-pos tgt) 1)
-          (scsi-target-xfer-len tgt) (- (scsi-target-xfer-len tgt) 1))
-    (when (and (= (scsi-target-is-block-io tgt) 1) (>= (scsi-target-buf-pos tgt) 512))
+    (let ((pos (scsi-target-buf-pos tgt)))
+      (declare (type u32 pos))
+      (when (< pos +scsi-buf-size+)
+        (setf (aref (scsi-target-buf tgt) pos) (logand v #xFF)))
+      (setf (scsi-target-buf-pos tgt) (+ pos 1)
+            (scsi-target-xfer-len tgt) (- (scsi-target-xfer-len tgt) 1)))
+    (when (and (= (scsi-target-is-block-io tgt) 1)
+               (>= (scsi-target-buf-pos tgt) (scsi-target-buf-len tgt)))
       (scsi-flush-cur-block tgt)
       (setf (scsi-target-buf-pos tgt) 0
             (scsi-target-lba tgt) (+ (scsi-target-lba tgt) 1)
@@ -409,9 +467,17 @@
   nil)
 
 (defun scsi-complete-write (tgt)
-  "Flush any partial trailing write block when a DATA-OUT phase terminates early."
+  "Commit any trailing block only once the DATA-OUT transfer has received all expected bytes."
   (declare (type scsi-target tgt))
-  (when (and (= (scsi-target-is-block-io tgt) 1) (> (scsi-target-buf-pos tgt) 0))
-    (scsi-flush-cur-block tgt)
-    (setf (scsi-target-buf-pos tgt) 0 (scsi-target-dir tgt) +scsi-dir-none+))
+  (when (and (= (scsi-target-is-block-io tgt) 1) (= (scsi-target-xfer-len tgt) 0))
+    (when (> (scsi-target-buf-pos tgt) 0)
+      (let ((pos (scsi-target-buf-pos tgt))
+            (lim (min (scsi-target-buf-len tgt) +scsi-buf-size+)))
+        (declare (type u32 pos lim))
+        (loop while (< pos lim) do
+          (setf (aref (scsi-target-buf tgt) pos) 0
+                pos (+ pos 1))))
+      (scsi-flush-cur-block tgt)
+      (setf (scsi-target-buf-pos tgt) 0))
+    (setf (scsi-target-dir tgt) +scsi-dir-none+))
   nil)

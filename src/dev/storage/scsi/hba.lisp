@@ -131,11 +131,13 @@
          (dien (ldb (byte 8 8) (lsi53c895a-dmode-word h)))
          (sien (logand (lsi53c895a-sien-sist h) #xFFFF))
          (sist (ldb (byte 16 16) (lsi53c895a-sien-sist h)))
-         (dip (if (/= (logand dstat dien) 0) +istat-dip+ 0))
-         (sip (if (/= (logand sist sien) 0) +istat-sip+ 0))
+         ;; ISTAT.DIP and ISTAT.SIP reflect unmasked DSTAT/SIST status ([LSI895A] 5.1)
+         (dip (if (/= dstat 0) +istat-dip+ 0))
+         (sip (if (/= sist 0) +istat-sip+ 0))
          (ist (logior (logand (lsi53c895a-istat-word h) (wrap 32 (lognot (logior +istat-dip+ +istat-sip+))))
                       dip sip))
-         (level (if (or (/= dip 0) (/= sip 0) (logbitp 2 ist)) 1 0)))
+         ;; External IRQ pin is gated by DIEN / SIEN (plus INTFLY)
+         (level (if (or (/= (logand dstat dien) 0) (/= (logand sist sien) 0) (logbitp 2 ist)) 1 0)))
     (declare (type u32 dstat dien sien sist dip sip ist level))
     (setf (lsi53c895a-istat-word h) ist
           (dev-irq h) level)
@@ -168,11 +170,12 @@
   "Execute SCRIPTS Block Move instruction (bits 31:30 = 00)."
   (declare (type lsi53c895a h) (type u32 insn addr))
   (let* ((phase (ldb (byte 3 24) insn))
-         (indirect (ldb (byte 1 28) insn))
-         (table-ind (ldb (byte 1 29) insn))
+         ;; [LSI895A] Block Move: bit 28 = Table Indirect, bit 29 = Indirect Data Address
+         (table-ind (ldb (byte 1 28) insn))
+         (indirect (ldb (byte 1 29) insn))
          (cnt (logand insn #x00FFFFFF))
          (buf-pa addr))
-    (declare (type u32 phase indirect table-ind cnt buf-pa))
+    (declare (type u32 phase table-ind indirect cnt buf-pa))
     (when (= table-ind 1)
       (let ((taddr (wrap 32 (+ (lsi53c895a-dsa h) addr))))
         (declare (type u32 taddr))
@@ -199,8 +202,9 @@
                  (when (= (scsi-target-xfer-len tgt) 0) (lsi-set-phase h +scsi-phase-stat+)))
                 ((= phase +scsi-phase-dout+)
                  (dotimes (i cnt) (scsi-write-byte tgt (dev-dma-read8 (+ buf-pa i))))
-                 (scsi-complete-write tgt)
-                 (when (= (scsi-target-xfer-len tgt) 0) (lsi-set-phase h +scsi-phase-stat+)))
+                 (when (= (scsi-target-xfer-len tgt) 0)
+                   (scsi-complete-write tgt)
+                   (lsi-set-phase h +scsi-phase-stat+)))
                 ((= phase +scsi-phase-stat+)
                  (when (> cnt 0)
                    (let ((st (scsi-target-status tgt)))
@@ -216,6 +220,44 @@
                 ((= phase +scsi-phase-mout+)
                  (lsi-set-phase h +scsi-phase-cmd+)))
           1))))
+
+(defun lsi-do-rmw (h insn sub)
+  "Execute SCRIPTS Read-Modify-Write register instruction (op2=1, sub=5..7, [LSI895A] Ch. 6)."
+  (declare (type lsi53c895a h) (type u32 insn sub))
+  (let* ((op (ldb (byte 3 24) insn))
+         (reg-off (ldb (byte 7 16) insn))
+         (sfbr (logand (lsi53c895a-sfbr-word h) #xFF))
+         (imm (ldb (byte 8 8) insn))
+         (rhs (if (logbitp 23 insn) sfbr imm))
+         ;; sub=5: SFBR op data -> reg; sub=6: reg op data -> SFBR; sub=7: reg op data -> reg
+         (src (if (= sub 5) sfbr (lsi53c895a-read-part h reg-off 1)))
+         (res 0))
+    (declare (type u32 op reg-off sfbr imm rhs src res))
+    (case op
+      (0 (setq res (if (= sub 7) rhs src))) ; MOVE
+      (1 (let ((c (lsi53c895a-carry h)))    ; SHL through carry
+           (declare (type u32 c))
+           (setf (lsi53c895a-carry h) (ldb (byte 1 7) src))
+           (setq res (logior (logand (ash src 1) #xFF) c))))
+      (2 (setq res (logior src rhs)))       ; OR
+      (3 (setq res (logxor src rhs)))       ; XOR
+      (4 (setq res (logand src rhs)))       ; AND
+      (5 (let ((c (lsi53c895a-carry h)))    ; SHR through carry
+           (declare (type u32 c))
+           (setf (lsi53c895a-carry h) (logand src 1))
+           (setq res (logior (ash src -1) (ash c 7)))))
+      (6 (let ((sum (+ src rhs)))           ; ADD
+           (declare (type u32 sum))
+           (setf (lsi53c895a-carry h) (if (> sum #xFF) 1 0))
+           (setq res (logand sum #xFF))))
+      (t (let ((sum (+ src rhs (lsi53c895a-carry h)))) ; ADDC
+           (declare (type u32 sum))
+           (setf (lsi53c895a-carry h) (if (> sum #xFF) 1 0))
+           (setq res (logand sum #xFF)))))
+    (if (= sub 6)
+        (setf (lsi53c895a-sfbr-word h) (dpb res (byte 8 0) (lsi53c895a-sfbr-word h)))
+        (lsi53c895a-write-part h reg-off 1 res)))
+  nil)
 
 (defun lsi-run-scripts (h)
   "Execute SCRIPTS from DSP until INT, WAIT DISCONNECT, error, or step limit."
@@ -233,14 +275,17 @@
                (setq steps (+ steps 1))
                (cond ((= op2 0)                             ; Block Move
                       (when (= (lsi-do-move h insn addr) 0) (setq run 0)))
-                     ((= op2 1)                             ; I/O Instruction
+                     ((= op2 1)                             ; I/O or Register RMW Instruction
                       (let ((sub (ldb (byte 3 27) insn)))
                         (declare (type u32 sub))
                         (cond ((= sub 0)                    ; SELECT / SELECT WITH ATN
+                               ;; [LSI895A] bit 25 = Table Indirect (offset in insn[23:0]), bit 24 = ATN
                                (let ((id (ldb (byte 4 16) insn)))
                                  (declare (type u32 id))
-                                 (when (logbitp 24 insn)    ; table indirect
-                                   (setq id (ldb (byte 4 16) (dev-dma-read32 (wrap 32 (+ (lsi53c895a-dsa h) addr))))))
+                                 (when (logbitp 25 insn)
+                                   (let ((toff (wrap 32 (+ (lsi53c895a-dsa h) (sext 24 (logand insn #xFFFFFF))))))
+                                     (declare (type u32 toff))
+                                     (setq id (ldb (byte 4 16) (dev-dma-read32 toff)))))
                                  (if (and (< id 8) (= (scsi-target-present (lsi-target h id)) 1))
                                      (progn
                                        (setf (lsi53c895a-cur-id h) id
@@ -259,8 +304,10 @@
                                (when (logbitp 10 insn) (setf (lsi53c895a-carry h) 1)))
                               ((= sub 4)                    ; CLEAR flags
                                (when (logbitp 10 insn) (setf (lsi53c895a-carry h) 0)))
+                              ((or (= sub 5) (= sub 6) (= sub 7)) ; Register Read-Modify-Write
+                               (lsi-do-rmw h insn sub))
                               (t nil))))
-                     ((= op2 2)                             ; Transfer Control (JUMP/CALL/RETURN/INT)
+                     ((= op2 2)                             ; Transfer Control (JUMP/CALL/RETURN/INT/INTFLY)
                       (let* ((sub (ldb (byte 3 27) insn))
                              (want-true (ldb (byte 1 19) insn))
                              (cond-ok t))
@@ -286,12 +333,15 @@
                                          (if (logbitp 23 insn) (wrap 32 (+ (lsi53c895a-dsp h) addr)) addr)))
                                   ((= sub 2)                ; RETURN
                                    (setf (lsi53c895a-dsp h) (lsi53c895a-temp h)))
-                                  ((= sub 3)                ; INT
-                                   (lsi-set-dstat h +dstat-sir+)
-                                   (setq run 0))
-                                  ((= sub 4)                ; INTFLY
-                                   (setf (lsi53c895a-istat-word h) (logior (lsi53c895a-istat-word h) +istat-intfly+))
-                                   (lsi-update-irq h))
+                                  ((= sub 3)                ; INT (bit 20 = 0) / INTFLY (bit 20 = 1)
+                                   (if (logbitp 20 insn)
+                                       (progn
+                                         (setf (lsi53c895a-istat-word h)
+                                               (logior (lsi53c895a-istat-word h) +istat-intfly+))
+                                         (lsi-update-irq h))
+                                       (progn
+                                         (lsi-set-dstat h +dstat-sir+)
+                                         (setq run 0))))
                                   (t nil))))))
                      (t                                     ; Memory Move / Load-Store (op2 = 3)
                       (dev-refuse h +rf-lsi-script+ "lsi53c895a: unhandled SCRIPTS op " (hex insn 8))
@@ -299,22 +349,25 @@
                       (setq run 0))))))
   nil)
 
-(defun lsi-stat-read (h)
-  "Reading DSTAT/SSTAT0..2 clears latched DSTAT bits (except DFE bit 7) and refreshes IRQ."
-  (declare (type lsi53c895a h))
+(defun lsi-stat-read (h mask)
+  "Reading DSTAT (bits 7:0) clears latched DSTAT bits (except DFE bit 7) and refreshes IRQ."
+  (declare (type lsi53c895a h) (type u32 mask))
   (let ((w (lsi53c895a-stat-word h)))
     (declare (type u32 w))
-    (setf (lsi53c895a-stat-word h) (logior (logand w #xFFFFFF00) +dstat-dfe+))
-    (lsi-update-irq h)
+    (when (/= (logand mask #xFF) 0)
+      (setf (lsi53c895a-stat-word h) (logior (logand w #xFFFFFF00) +dstat-dfe+))
+      (lsi-update-irq h))
     w))
 
-(defun lsi-sien-sist-read (h)
-  "Reading SIST0/SIST1 (upper 16 bits of 40h) clears them and refreshes IRQ."
-  (declare (type lsi53c895a h))
-  (let ((w (lsi53c895a-sien-sist h)))
-    (declare (type u32 w))
-    (setf (lsi53c895a-sien-sist h) (logand w #x0000FFFF))
-    (lsi-update-irq h)
+(defun lsi-sien-sist-read (h mask)
+  "Reading SIST0 (bits 23:16) or SIST1 (bits 31:24) clears only the read lane(s) and refreshes IRQ."
+  (declare (type lsi53c895a h) (type u32 mask))
+  (let ((w (lsi53c895a-sien-sist h))
+        (clr (logand mask #xFFFF0000)))
+    (declare (type u32 w clr))
+    (when (/= clr 0)
+      (setf (lsi53c895a-sien-sist h) (logand w (wrap 32 (lognot clr))))
+      (lsi-update-irq h))
     w))
 
 (defun lsi-istat-write (h written mask)
@@ -329,13 +382,13 @@
     (lsi-update-irq h))
   nil)
 
-(defdevice lsi53c895a :size #x100 :width 32 :order :le :lanes t :state (lsi53c895a h :declared t)
+(defdevice lsi53c895a :size #x100 :width 32 :order :le :lanes :both :state (lsi53c895a h :declared t)
   :rest (dev-read h off) :rest-write ((dev-store h off v mask)))
 
 (defdevreg lsi53c895a scntl       #x00)
 (defdevreg lsi53c895a scid-word   #x04)
 (defdevreg lsi53c895a sfbr-word   #x08)
-(defdevreg lsi53c895a stat-word   #x0C :access :ro :slot t :reset #x80 :read (lsi-stat-read h) :read-acts t)
+(defdevreg lsi53c895a stat-word   #x0C :access :ro :slot t :reset #x80 :read (lsi-stat-read h mask) :read-acts t)
 (defdevreg lsi53c895a dsa         #x10)
 (defdevreg lsi53c895a istat-word  #x14 :write ((lsi-istat-write h written mask)))
 (defdevreg lsi53c895a ctest3-word #x18)
@@ -349,7 +402,7 @@
 (defdevreg lsi53c895a scratcha    #x34)
 (defdevreg lsi53c895a dmode-word  #x38 :write ((lsi-update-irq h)))
 (defdevreg lsi53c895a adder       #x3C :access :ro)
-(defdevreg lsi53c895a sien-sist   #x40 :keep #x0000FFFF :read (lsi-sien-sist-read h) :read-acts t
+(defdevreg lsi53c895a sien-sist   #x40 :keep #x0000FFFF :read (lsi-sien-sist-read h mask) :read-acts t
   :write ((lsi-update-irq h)))
 (defdevreg lsi53c895a slpar-word  #x44)
 (defdevreg lsi53c895a stime-word  #x48)
@@ -360,7 +413,7 @@
 (defdevreg lsi53c895a scratchb    #x5C)
 (defdevreg lsi53c895a scratch     (#x60 :count 8 :stride 4))
 
-(define-device-access lsi53c895a)
+(define-device-access lsi53c895a :parts (lsi53c895a-read-part lsi53c895a-write-part))
 
 (defun lsi53c895a-soft-reset (h)
   (declare (type lsi53c895a h))
@@ -445,8 +498,9 @@
   (fifo (make-array 16 :element-type 'u8 :initial-element 0) :type (simple-array u8 (16)))
   (fifo-head 0 :type u32)
   (fifo-cnt 0 :type u32)
-  ;; Active target & CDB buffer
+  ;; Active target, pending DMA selection mode (0=none, 1=SEL, 2=SELA, 3=SELAS), & CDB buffer
   (cur-id #xFF :type u8)
+  (dma-sel 0 :type u8)
   (cdb (make-array 16 :element-type 'u8 :initial-element 0) :type (simple-array u8 (16)))
   ;; 8 attached targets
   (t0 (make-scsi-target) :type scsi-target)
@@ -513,28 +567,34 @@
           (dev-irq e) 0)
     v))
 
-(defun esp-exec-select (e with-atn)
-  (declare (type esp53c9x e) (type u32 with-atn))
+(defun esp-exec-select (e with-atn dma mode)
+  "Select target on ESP; when DMA is true, defer CDB fetch until ESP53C9X-DMA-STEP."
+  (declare (type esp53c9x e) (type u32 with-atn mode))
   (let ((id (logand (esp53c9x-wbusid e) 7)))
     (declare (type u32 id))
     (if (= (scsi-target-present (esp-target e id)) 0)
         (progn
           (esp-fifo-clear e)
+          (setf (esp53c9x-dma-sel e) 0)
           (esp-raise-irq e +esp-intr-dc+ 0 0))
-        (let ((tgt (esp-target e id)) (n 0))
-          (declare (type u32 n))
-          (setf (esp53c9x-cur-id e) id)
-          (when (and (= with-atn 1) (> (esp53c9x-fifo-cnt e) 0))
-            (esp-fifo-pop e))                               ; discard IDENTIFY message byte
-          (dotimes (i 16) (setf (aref (esp53c9x-cdb e) i) 0))
-          (loop while (and (> (esp53c9x-fifo-cnt e) 0) (< n 16))
-                do (setf (aref (esp53c9x-cdb e) n) (esp-fifo-pop e) n (+ n 1)))
-          (scsi-exec-cdb tgt (esp53c9x-cdb e) n)
-          (let ((ph (cond ((= (scsi-target-dir tgt) +scsi-dir-in+) +scsi-phase-din+)
-                          ((= (scsi-target-dir tgt) +scsi-dir-out+) +scsi-phase-dout+)
-                          (t +scsi-phase-stat+))))
-            (declare (type u32 ph))
-            (esp-raise-irq e (logior +esp-intr-fc+ +esp-intr-bs+) ph 4)))))
+        (if dma
+            (setf (esp53c9x-cur-id e) id
+                  (esp53c9x-dma-sel e) (logand mode #xFF))
+            (let ((tgt (esp-target e id)) (n 0))
+              (declare (type u32 n))
+              (setf (esp53c9x-cur-id e) id
+                    (esp53c9x-dma-sel e) 0)
+              (when (and (= with-atn 1) (> (esp53c9x-fifo-cnt e) 0))
+                (esp-fifo-pop e))                           ; discard IDENTIFY message byte
+              (dotimes (i 16) (setf (aref (esp53c9x-cdb e) i) 0))
+              (loop while (and (> (esp53c9x-fifo-cnt e) 0) (< n 16))
+                    do (setf (aref (esp53c9x-cdb e) n) (esp-fifo-pop e) n (+ n 1)))
+              (scsi-exec-cdb tgt (esp53c9x-cdb e) n)
+              (let ((ph (cond ((= (scsi-target-dir tgt) +scsi-dir-in+) +scsi-phase-din+)
+                              ((= (scsi-target-dir tgt) +scsi-dir-out+) +scsi-phase-dout+)
+                              (t +scsi-phase-stat+))))
+                (declare (type u32 ph))
+                (esp-raise-irq e (logior +esp-intr-fc+ +esp-intr-bs+) ph 4))))))
   nil)
 
 (defun esp53c9x-dma-step (e dma-pa)
@@ -544,24 +604,69 @@
     (let* ((tgt (esp-target e (esp53c9x-cur-id e)))
            (cnt (if (= (esp53c9x-tc-cur e) 0) 65536 (esp53c9x-tc-cur e))))
       (declare (type u32 cnt))
-      (cond ((= (scsi-target-dir tgt) +scsi-dir-in+)
-             (let ((n (min cnt (scsi-target-xfer-len tgt))))
+      (cond ((/= (esp53c9x-dma-sel e) 0)
+             ;; Complete deferred DMA SELECT / SELA / SELAS: fetch IDENTIFY (if ATN) + CDB from DMA
+             (let ((mode (esp53c9x-dma-sel e)) (n 0) (start 0))
+               (declare (type u32 mode n start))
+               (setf (esp53c9x-dma-sel e) 0)
+               (dotimes (i 16) (setf (aref (esp53c9x-cdb e) i) 0))
+               (when (/= mode 1)                            ; SELA / SELAS: consume IDENTIFY byte
+                 (if (> (esp53c9x-fifo-cnt e) 0)
+                     (esp-fifo-pop e)
+                     (when (> cnt 0) (setq start 1))))
+               (loop while (and (> (esp53c9x-fifo-cnt e) 0) (< n 16))
+                     do (setf (aref (esp53c9x-cdb e) n) (esp-fifo-pop e) n (+ n 1)))
+               (let ((i start))
+                 (declare (type u32 i))
+                 (loop while (and (< i cnt) (< n 16))
+                       do (setf (aref (esp53c9x-cdb e) n) (dev-dma-read8 (+ dma-pa i))
+                                n (+ n 1) i (+ i 1))))
+               (setf (esp53c9x-tc-cur e) 0
+                     (esp53c9x-rstat e) (logior (esp53c9x-rstat e) +esp-stat-tc+))
+               (if (and (= mode 3) (= n 0))
+                   ;; SELAS with only IDENTIFY byte: stop in CMD phase awaiting CDB via TI
+                   (esp-raise-irq e (logior +esp-intr-fc+ +esp-intr-bs+) +scsi-phase-cmd+ 1)
+                   (progn
+                     (scsi-exec-cdb tgt (esp53c9x-cdb e) n)
+                     (let ((ph (cond ((= (scsi-target-dir tgt) +scsi-dir-in+) +scsi-phase-din+)
+                                     ((= (scsi-target-dir tgt) +scsi-dir-out+) +scsi-phase-dout+)
+                                     (t +scsi-phase-stat+))))
+                       (declare (type u32 ph))
+                       (esp-raise-irq e (logior +esp-intr-fc+ +esp-intr-bs+) ph 4))))))
+            ((= (logand (esp53c9x-rstat e) 7) +scsi-phase-cmd+)
+             ;; DMA Transfer Information during CMD phase (after SELAS): fetch CDB
+             (let ((n (min cnt 16)))
                (declare (type u32 n))
-               (dotimes (i n) (dev-dma-write8 (+ dma-pa i) (scsi-read-byte tgt)))
-               (setf (esp53c9x-tc-cur e) (if (>= cnt n) (- cnt n) 0))))
-            ((= (scsi-target-dir tgt) +scsi-dir-out+)
-             (let ((n (min cnt (scsi-target-xfer-len tgt))))
-               (declare (type u32 n))
-               (dotimes (i n) (scsi-write-byte tgt (dev-dma-read8 (+ dma-pa i))))
-               (scsi-complete-write tgt)
-               (setf (esp53c9x-tc-cur e) (if (>= cnt n) (- cnt n) 0)))))
-      (when (= (esp53c9x-tc-cur e) 0)
-        (setf (esp53c9x-rstat e) (logior (esp53c9x-rstat e) +esp-stat-tc+)))
-      (let ((ph (cond ((= (scsi-target-dir tgt) +scsi-dir-in+) +scsi-phase-din+)
-                      ((= (scsi-target-dir tgt) +scsi-dir-out+) +scsi-phase-dout+)
-                      (t +scsi-phase-stat+))))
-        (declare (type u32 ph))
-        (esp-raise-irq e +esp-intr-bs+ ph 0))))
+               (dotimes (i 16) (setf (aref (esp53c9x-cdb e) i) 0))
+               (dotimes (i n) (setf (aref (esp53c9x-cdb e) i) (dev-dma-read8 (+ dma-pa i))))
+               (setf (esp53c9x-tc-cur e) (if (>= cnt n) (- cnt n) 0))
+               (when (= (esp53c9x-tc-cur e) 0)
+                 (setf (esp53c9x-rstat e) (logior (esp53c9x-rstat e) +esp-stat-tc+)))
+               (scsi-exec-cdb tgt (esp53c9x-cdb e) n)
+               (let ((ph (cond ((= (scsi-target-dir tgt) +scsi-dir-in+) +scsi-phase-din+)
+                               ((= (scsi-target-dir tgt) +scsi-dir-out+) +scsi-phase-dout+)
+                               (t +scsi-phase-stat+))))
+                 (declare (type u32 ph))
+                 (esp-raise-irq e +esp-intr-bs+ ph 0))))
+            (t
+             (cond ((= (scsi-target-dir tgt) +scsi-dir-in+)
+                    (let ((n (min cnt (scsi-target-xfer-len tgt))))
+                      (declare (type u32 n))
+                      (dotimes (i n) (dev-dma-write8 (+ dma-pa i) (scsi-read-byte tgt)))
+                      (setf (esp53c9x-tc-cur e) (if (>= cnt n) (- cnt n) 0))))
+                   ((= (scsi-target-dir tgt) +scsi-dir-out+)
+                    (let ((n (min cnt (scsi-target-xfer-len tgt))))
+                      (declare (type u32 n))
+                      (dotimes (i n) (scsi-write-byte tgt (dev-dma-read8 (+ dma-pa i))))
+                      (when (= (scsi-target-xfer-len tgt) 0) (scsi-complete-write tgt))
+                      (setf (esp53c9x-tc-cur e) (if (>= cnt n) (- cnt n) 0)))))
+             (when (= (esp53c9x-tc-cur e) 0)
+               (setf (esp53c9x-rstat e) (logior (esp53c9x-rstat e) +esp-stat-tc+)))
+             (let ((ph (cond ((= (scsi-target-dir tgt) +scsi-dir-in+) +scsi-phase-din+)
+                             ((= (scsi-target-dir tgt) +scsi-dir-out+) +scsi-phase-dout+)
+                             (t +scsi-phase-stat+))))
+               (declare (type u32 ph))
+               (esp-raise-irq e +esp-intr-bs+ ph 0))))))
   nil)
 
 (defun esp-cmd-write (e v)
@@ -577,7 +682,7 @@
       (#x02 (esp53c9x-reset e))                             ; RESET CHIP
       (#x03                                                 ; RESET BUS
        (esp-fifo-clear e)
-       (setf (esp53c9x-cur-id e) #xFF)
+       (setf (esp53c9x-cur-id e) #xFF (esp53c9x-dma-sel e) 0)
        (unless (logbitp 6 (esp53c9x-cfg1 e))                ; SCSI Reset Reporting Disable
          (esp-raise-irq e +esp-intr-rst+ 0 0)))
       (#x10                                                 ; Transfer Information (TI)
@@ -604,11 +709,12 @@
            (esp-fifo-push e 0)                              ; Command Complete message
            (esp-raise-irq e +esp-intr-fc+ +scsi-phase-min+ 0))))
       (#x12                                                 ; Message Accepted (MSGACC)
-       (setf (esp53c9x-cur-id e) #xFF)
+       (setf (esp53c9x-cur-id e) #xFF (esp53c9x-dma-sel e) 0)
        (esp-raise-irq e +esp-intr-dc+ 0 0))
       (#x1A nil)                                            ; SET ATN
-      (#x41 (esp-exec-select e 0))                          ; Select without ATN
-      ((#x42 #x43) (esp-exec-select e 1))                   ; Select with ATN / ATN & Stop
+      (#x41 (esp-exec-select e 0 dma 1))                    ; Select without ATN
+      (#x42 (esp-exec-select e 1 dma 2))                    ; Select with ATN
+      (#x43 (esp-exec-select e 1 dma 3))                    ; Select with ATN & Stop
       (#x44 nil)                                            ; Enable Selection/Reselection
       (t (dev-refuse e +rf-esp-cmd+ "esp53c9x: unsupported command " (hex v 2))
          (esp-raise-irq e +esp-intr-ic+ (logand (esp53c9x-rstat e) 7) 0))))
@@ -647,5 +753,5 @@
   (dev-reset e)
   (esp53c9x-registers-reset e)
   (esp-fifo-clear e)
-  (setf (esp53c9x-tc-load e) 0 (esp53c9x-tc-cur e) 0 (esp53c9x-cur-id e) #xFF)
+  (setf (esp53c9x-tc-load e) 0 (esp53c9x-tc-cur e) 0 (esp53c9x-cur-id e) #xFF (esp53c9x-dma-sel e) 0)
   nil)

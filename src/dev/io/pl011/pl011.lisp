@@ -86,11 +86,22 @@
     (if (>= (pl011-rx-count u) (pl011-rx-trigger u))
         (setq ris (logior ris +pl011-int-rx+))
         (setq ris (logand ris (logxor #x7FF +pl011-int-rx+))))
+    ;; [PL011] 3.4: RTIS clears automatically once the RX FIFO is empty
+    (when (= (pl011-rx-count u) 0)
+      (setq ris (logand ris (logxor #x7FF +pl011-int-rt+))))
     (if (<= (pl011-tx-count u) (pl011-tx-trigger u))
         (setq ris (logior ris +pl011-int-tx+))
         (setq ris (logand ris (logxor #x7FF +pl011-int-tx+))))
     (setf (pl011-ris u) ris
           (dev-irq u) (if (/= (logand ris (pl011-imsc u)) 0) 1 0)))
+  nil)
+
+(defun pl011-rx-timeout (u)
+  "Assert receive timeout interrupt (RTIS) when unread bytes remain in RX FIFO ([PL011] 3.4)."
+  (declare (type pl011 u))
+  (when (> (pl011-rx-count u) 0)
+    (setf (pl011-ris u) (logior (pl011-ris u) +pl011-int-rt+))
+    (pl011-update-irq u))
   nil)
 
 (defun pl011-receive (u byte err-flags)
@@ -108,7 +119,9 @@
                (entry (logior (logand byte #xFF) (ash (logand err-flags #x0F) 8))))
           (declare (type u32 tail entry))
           (setf (aref (pl011-rx-buf u) tail) (wrap 16 entry)
-                (pl011-rx-count u) (+ (pl011-rx-count u) 1))
+                (pl011-rx-count u) (+ (pl011-rx-count u) 1)
+                ;; [PL011] 3.4: raise RTIS so sub-threshold RX FIFO bytes still wake interrupt-driven drivers
+                (pl011-ris u) (logior (pl011-ris u) +pl011-int-rt+))
           (when (logbitp 0 err-flags) (setf (pl011-ris u) (logior (pl011-ris u) +pl011-int-fe+)))
           (when (logbitp 1 err-flags) (setf (pl011-ris u) (logior (pl011-ris u) +pl011-int-pe+)))
           (when (logbitp 2 err-flags) (setf (pl011-ris u) (logior (pl011-ris u) +pl011-int-be+)))

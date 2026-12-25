@@ -1,0 +1,7 @@
+ok empty FIFO has no RX/RT IRQ
+ok 3 bytes (< trigger 8) raise RTIS (bit 6) and IRQ without RXIS
+ok UARTICR RTIC clears RTIS and IRQ
+ok pl011-rx-timeout re-asserts RTIS while bytes remain
+ok drain 3 bytes from UARTDR
+ok draining RX FIFO clears RTIS and IRQ
+[exit 0]

@@ -1,0 +1,3 @@
+ok PCnet Am79C970A CSR88/CSR89 direct
+ok PCnet Am79C970A chip ID via RAP/RDP is 0x02621003
+[exit 0]

@@ -1,0 +1,9 @@
+ok CAS first read returns 0 (acquired)
+ok CAS second read before NAM access returns 1 (busy)
+ok CAS clears to 0 after NAM write
+ok CAS busy again after re-acquire
+ok CAS clears to 0 after NAM read
+ok buffer 0 played and halted at CIV=0 with DCH|CELV
+ok writing LVI=1 after halt advances CIV to 1 and clears DCH|CELV
+ok step after LVI=1 plays buffer 1 (L=1999, R=2000), never replays buffer 0
+[exit 0]

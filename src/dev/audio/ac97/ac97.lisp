@@ -344,8 +344,35 @@
 (defdevreg ac97-nam vendor-id1  #x7C :place (aref (ac97-nam a) #x3E) :access :ro :reset #x8384)
 (defdevreg ac97-nam vendor-id2  #x7E :place (aref (ac97-nam a) #x3F) :access :ro :reset #x7600)
 
-(define-device-access ac97-nam :read ac97-nam-read :write ac97-nam-write
-  :parts (ac97-nam-read-part ac97-nam-write-part))
+(define-device-access ac97-nam :read ac97-nam-reg-read :write ac97-nam-reg-write
+  :parts (ac97-nam-reg-read-part ac97-nam-reg-write-part))
+
+;; [INTEL-ICH] 12.2.10: hardware clears CAS to 0 when a codec (NAM) register access completes
+(defun ac97-nam-read (a off)
+  (declare (type ac97 a) (type u32 off))
+  (let ((v (ac97-nam-reg-read a off)))
+    (declare (type u16 v))
+    (setf (ac97-cas a) 0)
+    v))
+
+(defun ac97-nam-write (a off word mask)
+  (declare (type ac97 a) (type u32 off) (type u16 word mask))
+  (ac97-nam-reg-write a off word mask)
+  (setf (ac97-cas a) 0)
+  nil)
+
+(defun ac97-nam-read-part (a off bytes)
+  (declare (type ac97 a) (type u32 off) (type (integer 1 4) bytes))
+  (let ((v (ac97-nam-reg-read-part a off bytes)))
+    (declare (type u32 v))
+    (setf (ac97-cas a) 0)
+    v))
+
+(defun ac97-nam-write-part (a off bytes v)
+  (declare (type ac97 a) (type u32 off v) (type (integer 1 4) bytes))
+  (ac97-nam-reg-write-part a off bytes v)
+  (setf (ac97-cas a) 0)
+  nil)
 
 ;;; ---- Declarative NABM Register Bank (BAR1, 64 bytes, 32-bit) --------------------------------
 
@@ -356,9 +383,16 @@
 (defdevreg ac97-nabm civ-lvi-sr (#x04 :count 3 :stride #x10) :place (aref (ac97-civ-lvi-sr a) i)
   :fields ((civ 0 8 :ro) (lvi 8 5) (lvi-rsv 13 3 :ro)
            (dch 16 1 :ro) (celv 17 1 :ro) (lvbci 18 1 :w1c) (bcis 19 1 :w1c) (fifoe 20 1 :w1c) (sr-rsv 21 11 :ro))
-  :write ((when (/= (logand mask #xFF00) 0) ; LVI written: clear CELV if halted at LVI and new LVI differs
-            (when (and (logbitp 0 (ch-cr a i)) (/= (ch-civ a i) (ch-lvi a i)))
-              (ch-set-sr a i (logand (ch-sr a i) (lognot (logior +sr-dch+ +sr-celv+))))))
+  :write ((when (/= (logand mask #xFF00) 0) ; LVI written: if halted at completed LVI (CELV), advance CIV to next entry
+            (let ((sr (ch-sr a i)) (civ (ch-civ a i)) (lvi (ch-lvi a i)))
+              (declare (type u32 sr civ lvi))
+              (when (/= civ lvi)
+                (when (logbitp 1 sr)
+                  (ch-set-civ a i (logand (+ civ 1) #x1F))
+                  (setq sr (logand sr (lognot +sr-celv+))))
+                (when (logbitp 0 (ch-cr a i))
+                  (setq sr (logand sr (lognot (logior +sr-dch+ +sr-celv+)))))
+                (ch-set-sr a i sr))))
           (ac97-irq-update a)))
 (defdevreg ac97-nabm picb-piv-cr (#x08 :count 3 :stride #x10) :place (aref (ac97-picb-piv-cr a) i)
   :fields ((picb 0 16 :ro) (piv 16 8 :ro) (cr 24 5) (cr-rsv 29 3 :ro))

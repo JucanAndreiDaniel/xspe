@@ -1,0 +1,27 @@
+ok RTL8139 93C46 words 0,1,2,7,8,9
+ok BUFE starts 1 when ring empty
+ok receive frame
+ok BUFE=0 while frame unread
+ok BUFE=1 after consuming frame (including wrap capr=8176 cbr=0)
+ok receive frame
+ok BUFE=0 while frame unread
+ok BUFE=1 after consuming frame (including wrap capr=8176 cbr=0)
+ok receive frame
+ok BUFE=0 while frame unread
+ok BUFE=1 after consuming frame (including wrap capr=8176 cbr=0)
+ok receive frame
+ok BUFE=0 while frame unread
+ok BUFE=1 after consuming frame (including wrap capr=8176 cbr=0)
+ok receive frame
+ok BUFE=0 while frame unread
+ok BUFE=1 after consuming frame (including wrap capr=8176 cbr=0)
+ok receive frame
+ok BUFE=0 while frame unread
+ok BUFE=1 after consuming frame (including wrap capr=8176 cbr=0)
+ok receive frame
+ok BUFE=0 while frame unread
+ok BUFE=1 after consuming frame (including wrap capr=8176 cbr=0)
+ok receive frame
+ok BUFE=0 while frame unread
+ok BUFE=1 after consuming frame (including wrap capr=8176 cbr=0)
+[exit 0]

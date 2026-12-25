@@ -420,8 +420,8 @@
     (declare (type u32 i))
     (case i
       (58 (aref (pcnet-bcr p) 20))        ; CSR58 aliases BCR20 (SWSTYLE)
-      (88 #x0003)                         ; Chip ID Low (Am79C970A)
-      (89 #x2621)                         ; Chip ID High (Am79C970A: 0x26210003)
+      (88 #x1003)                         ; Chip ID Low (Am79C970A: 0x02621003)
+      (89 #x0262)                         ; Chip ID High (Am79C970A: 0x02621003)
       (t (aref (pcnet-csr p) i)))))
 
 (defun pcnet-csr-write (p idx val)

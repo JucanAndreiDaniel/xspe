@@ -1,0 +1,24 @@
+ok 2048B READ CAPACITY(10) last-lba and block-size
+ok 2048B READ(10) xfer-len is 4096
+ok 2048B READ(10) 4096 bytes match image
+ok 2048B WRITE(10) xfer-len is 2048
+ok 2048B WRITE(10) round-trip
+ok LSI split 100+924 WRITE(10) status GOOD & msg 0
+ok LSI RMW SCRATCHA0=0x67 SCRATCHA1=0x77 (ran past INTFLY) SCRATCHB0=0x6F
+ok LSI INTFLY set bit 2 and INT set DIP even with DIEN=0
+ok LSI ISTAT.DIP=1 with DIEN=0, external IRQ=0
+ok LSI SSTAT1 byte read preserves DSTAT
+ok LSI DSTAT byte read returns SIR
+ok LSI ISTAT.DIP clears after DSTAT read
+ok LSI split 100+924 wrote both sector 5 and sector 6
+ok LSI ISTAT.SIP=1 with SIEN=0, external IRQ=0
+ok LSI SIST0 byte read returns 0x80
+ok LSI SIST1 survives SIST0 byte read
+ok LSI ISTAT.SIP clears after both SIST0 and SIST1 read
+ok ESP DMA-select waits for DMA step (no premature IRQ)
+ok ESP DMA-select entered DATA-OUT phase
+ok ESP after 100B piece stays in DATA-OUT (not STATUS/GOOD)
+ok ESP after 924B piece transitions to STATUS
+ok ESP ICCS status GOOD and msg 0
+ok ESP split 100+924 wrote both sector 7 and sector 8
+[exit 0]
