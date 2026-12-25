@@ -25,6 +25,7 @@
   (cond ((arg-is 0 "mxgpu") (present-mxgpu-test:main))
         ((arg-is 0 "mxvi") (present-mxvi-test:main))
         ((arg-is 0 "mxdraw") (present-mxdraw-test:main))
+        ((arg-is 0 "mxzpass") (present-mxzpass-test:main))
         ((arg-is 0 "mxbindless") (present-mxbindless-test:main))
         ((arg-is 0 "mxdetile") (present-mxdetile-test:main))
         ((arg-is 0 "mxready") (present-mxready-test:main))

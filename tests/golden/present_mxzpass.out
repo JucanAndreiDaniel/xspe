@@ -1,0 +1,15 @@
+maxwell: a compare function 0x0000 is no value the class header names: using always
+drawn 3, queries 0
+maxwell: the first report of the sample count, with no clear before it, leaves out 3 draws: they are counted from the first clear or report on
+report 0, uncounted 1
+drawn 1, queries 1
+report 256, uncounted 1
+drawn 2, queries 2
+report 768, uncounted 1
+clear
+drawn 1, queries 1
+report 256, uncounted 1
+drawn 2, queries 0
+clear
+drawn 1, queries 1
+report 256, uncounted 1

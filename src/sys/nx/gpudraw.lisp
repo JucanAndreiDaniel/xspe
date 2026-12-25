@@ -249,16 +249,29 @@
   "1 when the presenter is open and supports ZPASS_PIXEL_CNT occlusion queries"
   (if (= (present:pr-open present:*present*) 1) 1 0))
 
-;; no draw is counted before the guest's first clear or report of the count: a guest that enables the count and never
-;; reads it (SET_ZPASS_PIXEL_COUNT) pays for no query. A first report with no clear before it does not count earlier draws
-(declaim (type (unsigned-byte 8) *mx-zpass-used*))
+;; No draw is counted before the guest's first clear or report of the count: SET_ZPASS_PIXEL_COUNT is often on for good in
+;; a guest that never reads it, which then pays for no query. A first report with no clear before it leaves the draws until
+;; then out, and is said and counted as one that the kit does not count: a query for each of them is what this saves
+(declaim (type (unsigned-byte 8) *mx-zpass-used*) (type (unsigned-byte 64) *mx-zpass-missed*))
 (defparameter *mx-zpass-used* 0)
+(defparameter *mx-zpass-missed* 0)      ; draws whose samples the guest enabled the count of before that
+
+(defun mx-vk-zpass (ch)
+  "a draw's place in the sample count of channel CH: 0 the guest does not count it, 1 it has a query, 2 it is missed"
+  (declare (type (unsigned-byte 32) ch))
+  (cond ((/= (mxf :3d set-zpass-pixel-count enable (reg-3d ch set-zpass-pixel-count)) 1) 0)
+        ((= *mx-zpass-used* 1) 1)
+        (t 2)))
 
 (defun mx-query-zpass ()
   "flush pending draws, wait for GPU completion, and return the accumulated ZPASS_PIXEL_CNT sample count"
   (let ((p present:*present*))
     (when (= (present:pr-open p) 0)
       (return-from mx-query-zpass 0))
+    (when (and (= *mx-zpass-used* 0) (/= *mx-zpass-missed* 0))
+      (setq *mx-reports-uncounted* (+ *mx-reports-uncounted* 1))
+      (say 0 "maxwell: the first report of the sample count, with no clear before it, leaves out " (udec *mx-zpass-missed*)
+           " draws: they are counted from the first clear or report on"))
     (setq *mx-zpass-used* 1)
     (present:present-flush p)
     (present:present-gpu-wait)
@@ -1041,8 +1054,8 @@
   (gfx-sync-draw-inputs *mx-gfx* +gmmu-va-limit+ (/= (present:rtcache-dirty-p) 0) mx-before-read)
   (present:present-frame p)
   (mx-stage-look)
-  (let ((zpass (mxf :3d set-zpass-pixel-count enable (reg-3d ch set-zpass-pixel-count))))
-    (declare (type (unsigned-byte 32) zpass))
+  (let ((zpass (mx-vk-zpass ch)))
+    (declare (type (unsigned-byte 8) zpass))
     (when (and (= zpass 1) (= (present:present-query-room) 0))
       (present:present-flush p)
       (present:present-gpu-wait)
@@ -1093,11 +1106,12 @@
                 (setq *mx-vk-drawn* (+ *mx-vk-drawn* 1))
                 (mx-vk-note-target-writes p 0))
               (progn
-                (setf (present:pr-zpass-count p) (if (and (= zpass 1) (= *mx-zpass-used* 1)) 1 0))
+                (setf (present:pr-zpass-count p) (if (= zpass 1) 1 0))
                 (let ((ok (present::present-draw p *mx-gfx* vs fs)))
                   (declare (type (unsigned-byte 8) ok))
                   (setf (present:pr-zpass-count p) 0)
                   (when (= ok 1)
+                    (when (= zpass 2) (setq *mx-zpass-missed* (+ *mx-zpass-missed* 1)))
                     (setq *mx-vk-drawn* (+ *mx-vk-drawn* 1))
                     (mx-vk-note-target-writes p 0)))))))))
   nil)
@@ -1107,7 +1121,7 @@
   (declare (type present:present p) (ignorable p))
   (present::progs-reset)
   (present:present-query-clear)
-  (setq *mx-zpass-used* 0)
+  (setq *mx-zpass-used* 0 *mx-zpass-missed* 0)
   (setq present:*progs-verbose* (if (>= lib:*fmt-verbose* 2) 1 0)
         *mx-vk-corner-in-place* 0 *mx-vk-corner-copy* 0 *mx-vk-fs-corner* 0 *mx-vk-fixed-data* 0 *mx-vk-data-at* 0)
   (dotimes (i 8) (setf (aref *mx-vk-corner-why* i) 0))
@@ -1164,10 +1178,9 @@
                     p gfx x0 y0 w h sx0 sy0 du dv
                     (max 1 (gs texture 0 width)) (max 1 (gs texture 0 height))
                     (if (= (gs texture 0 unnormalized) 1) 1 0) (if lower-left 1 0)
-                    (if (and (= *mx-zpass-used* 1)
-                             (= (mxf :3d set-zpass-pixel-count enable (reg-3d ch set-zpass-pixel-count)) 1))
-                        1 0))
+                    (if (= (mx-vk-zpass ch) 1) 1 0))
                    1)
+            (when (= (mx-vk-zpass ch) 2) (setq *mx-zpass-missed* (+ *mx-zpass-missed* 1)))
             (present:present-texpart-invalidate)
             (setq *mx-vk-drawn* (+ *mx-vk-drawn* 1))
             (mx-vk-note-target-writes p 0))))))

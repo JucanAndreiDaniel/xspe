@@ -36,14 +36,16 @@
 ;;;; where ScarletNX stops it at the wait. Said once.
 ;;;;
 ;;;; SET_ZPASS_PIXEL_COUNT (0x545) enables the count of samples passed, and CLEAR_REPORT_VALUE (0x54C) clears a
-;;;; counter before a REPORT_ONLY of ZPASS_PIXEL_CNT or another counter reads it. The kit keeps no count, so both
-;;;; methods only store their values; the report says what is not done.
+;;;; counter before a REPORT_ONLY of ZPASS_PIXEL_CNT or another counter reads it. The samples passed are counted by a GPU
+;;;; presenter alone, from the guest's first clear or report of them on (src/sys/nx/gpudraw.lisp); for every other counter
+;;;; both methods only store their values, and the report says what is not done.
 
 (in-package :dev.gpu.nvgpu)
 
 (declaim (type (unsigned-byte 64) *mx-reports* *mx-reports-uncounted*))
 (defparameter *mx-reports* 0)              ; report semaphore operations done
-(defparameter *mx-reports-uncounted* 0)    ; reports of a counter the kit does not count: nothing written
+(defparameter *mx-reports-uncounted* 0)    ; reports of a counter the kit does not count (nothing written), or of the
+                                           ; samples with draws left out (src/sys/nx/gpudraw.lisp, MX-QUERY-ZPASS)
 
 (declaim (notinline mx-query-zpass-p mx-query-zpass mx-query-zpass-clear))
 

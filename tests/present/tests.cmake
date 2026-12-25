@@ -818,6 +818,7 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
         ${present_t}/mxgpu.lisp
         ${present_t}/mxvi.lisp
         ${present_t}/mxdraw.lisp
+        ${present_t}/mxzpass.lisp
         ${present_t}/mxbindless.lisp
         ${present_t}/mxdetile.lisp
         ${present_t}/mxready.lisp
@@ -854,6 +855,9 @@ if(XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
         ${CMAKE_CURRENT_BINARY_DIR}/mxdraw
         # the bank's colour and draw 3's varying converted; draw 5's texel comes through exact
         -DUNORM_TOL=1 "-DUNORM_LINES=^(corner|middle) ")
+    # the count of samples passed: no query before the guest asks for the count (mxzpass.lisp)
+    _present_mx_kit_test(present_mxzpass mxzpass ${XSPE_GOLDEN_DIR}/present_mxzpass.out
+        ${CMAKE_CURRENT_BINARY_DIR}/mxzpass)
     # two draws of one frame from buffers that the program fills again between them
     _present_mx_kit_test(present_mxstaged mxstaged ${PROJECT_SOURCE_DIR}/tests/golden/present_mxstaged.out
         ${CMAKE_CURRENT_BINARY_DIR}/mxstaged -DUNORM_TOL=1 "-DUNORM_LINES=^(left|right) ")
