@@ -126,5 +126,8 @@ ok limit mid-us (WFI CCPLEX, 53) (one-call)
 ok limit mid-us (all-off multi-us, 1000) (per-10us)
 ok limit mid-us (all-off multi-us, 1000) (one-call)
 ok frame boundary: returns 1, us=16667, insns=533344, calls skipped
+ok wake on the display's VBLANK at its frame (per-1us)
+ok wake on the display's VBLANK at its frame (one-call)
+ok VBLANK woke BPMP and ran handler R3=0x33
 nx_bpmp_halt: all passed
 [exit 0]

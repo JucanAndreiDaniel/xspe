@@ -341,8 +341,9 @@
            (not (logbitp 0 (dev-reg *flow* (if (= n 0) #x08 (+ #x10 (* n 8)))))))))
 
 (defun bpmp-ccplex-off-p ()
-  "1 when all four CCPLEX cores are powered off / held in reset with no FLOW halt/powergate or CSR wait action"
-  (if (and (= *flow-cpu-halted* 0) (= *flow-cpu-pwrgated* 0)
+  "1 when all four CCPLEX cores are powered off / held in reset with no FLOW halt/powergate or CSR wait action;
+   not while CCPLEX-STEP has yet to see one off (*CCPLEX-ON*): that is what starts it from its reset the next time"
+  (if (and (= *ccplex-on* 0) (= *flow-cpu-halted* 0) (= *flow-cpu-pwrgated* 0)
            (bpmp-ccplex-core-off-p 0) (bpmp-ccplex-core-off-p 1)
            (bpmp-ccplex-core-off-p 2) (bpmp-ccplex-core-off-p 3))
       1 0))

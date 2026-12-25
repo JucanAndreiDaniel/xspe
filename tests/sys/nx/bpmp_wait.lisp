@@ -385,6 +385,49 @@
   (check "SWI stopped with *bpmp-stop*=3" *bpmp-stop* 3)
   (compare-runs "SWI exception mid active stretch" #'setup-exc-in-active-stretch 32 :step-us 1))
 
+(defun setup-uart-thr-in-wait ()
+  (setup-t16-rtc-ms)
+  ;; UART-A (interrupt 36, LIC bank 1 bit 4) to the COP; IER's THR-empty while the FIFO is empty
+  (w32 (+ +lic0+ #x100 #x34) #x10)
+  (w32 (+ +uarta+ #x04) 2))
+
+(defun test-uart-thr-in-wait ()
+  (compare-runs "UART IRQ raised by a write before a multi-us RTC wait" #'setup-uart-thr-in-wait 3200 :step-us 10)
+  (check "UART IRQ delivered at once (R5=0x55)" (aref (arm-r *bpmp*) 5) #x55))
+
+(defun setup-core-self-reset ()
+  (base-reset :thumb nil)
+  ;; core 0 counts its starts in IRAM and puts itself back in reset (CAR RST_CPUG_CMPLX_SET)
+  (emit-a32 +tzram+ '(#xD2A80041              ; movz x1, #0x4002, lsl #16
+                      #xB9400022              ; ldr w2, [x1]
+                      #x11000442              ; add w2, w2, #1
+                      #xB9000022              ; str w2, [x1]
+                      #xD28C0003              ; movz x3, #0x6000
+                      #xF2AC0003              ; movk x3, #0x6000, lsl #16
+                      #x52800024              ; movz w4, #1
+                      #x72A40024              ; movk w4, #0x2001, lsl #16
+                      #xB9045064              ; str w4, [x3, #0x450]
+                      #x14000000))            ; b .
+  (dolist (p '(0 15 14)) (w32 (+ +pmc+ #x30) (logior #x100 p)))
+  (w32 (+ +flow+ #x040) 1)
+  (w32 (+ +sb+ #x230) +tzram+)
+  (w32 (+ +sb+ #x234) 0)
+  (setf (aref (arm-r *bpmp*) 0) +tmrus+
+        (aref (arm-r *bpmp*) 3) 10
+        (aref (arm-r *bpmp*) 6) (+ +car+ #x454)
+        (aref (arm-r *bpmp*) 7) (logior 1 (ash 1 16) (ash 1 29)))
+  ;; the BPMP lets it go, waits 10 us and lets it go again
+  (emit-a32 +iram-entry+ '(#xE5867000         ; str r7, [r6]
+                           #xE5901000         ; loop: ldr r1, [r0]
+                           #xE1510003         ; cmp r1, r3
+                           #x3AFFFFFC         ; blo loop
+                           #xE5867000         ; str r7, [r6]
+                           #xEAFFFFFE)))      ; b .
+
+(defun test-core-self-reset ()
+  (compare-runs "a core that resets itself starts afresh when let go again" #'setup-core-self-reset 640 :step-us 1)
+  (check "core 0 started twice" (r32 +iram-data+) 2))
+
 (test-t16-tmrus)
 (test-a32-tmrus)
 (test-t16-sdmmc-tmrus)
@@ -397,6 +440,8 @@
 (test-unquiet-device-read)
 (test-insns-limit-in-wait)
 (test-exc-after-wait)
+(test-uart-thr-in-wait)
+(test-core-self-reset)
 ;;; a restart (SOC-PMC-REBOOT) sets the SoC's time back and not the BPMP's frame: the display's frame ends first
 (defun test-display-frame-edge ()
   (base-reset :thumb t)

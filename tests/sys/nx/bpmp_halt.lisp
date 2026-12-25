@@ -384,6 +384,22 @@
            (list ret *soc-us* *bpmp-insns* (<= *sync-calls* 8) (<= *ccplex-calls* 8))
            '(1 16667 533344 t t))))
 
+;;; ---- 13. a line that the display's frame raised, not told to the LIC yet ---------------------------
+
+(defun setup-dc-vblank-wake ()
+  (setup-halted-base)
+  ;; the DC's (interrupt 73, LIC bank 2 bit 9) VBLANK to the COP: INT_MASK and INT_ENABLE bit 2, the display running
+  (w32 (+ +lic0+ #x200 #x34) #x200)
+  (w32 (+ #x54200000 (* 4 #x38)) 4)
+  (w32 (+ #x54200000 (* 4 #x39)) 4)
+  (w32 (+ #x54200000 (* 4 #x32)) #x20)
+  ;; the display's frame ends inside the BPMP's
+  (setq sys.nx.soc::*soc-next-frame* 40))
+
+(defun test-halt-wake-dc-vblank ()
+  (compare-runs "wake on the display's VBLANK at its frame" #'setup-dc-vblank-wake 3200)
+  (check "VBLANK woke BPMP and ran handler R3=0x33" (aref (arm-r *bpmp*) 3) #x33))
+
 (test-halt-skips-really-happen)
 (test-halt-wake-lic-irq)
 (test-halt-wake-lic-fiq)
@@ -396,5 +412,9 @@
 (test-halt-ccplex-timer-wfi)
 (test-halt-insns-limit)
 (test-halt-frame-boundary)
+(test-halt-wake-dc-vblank)
+(setf (fdefinition 'bpmp-sync-lines) (fdefinition 'orig-bpmp-sync-lines)
+      (fdefinition 'ccplex-step) (fdefinition 'orig-ccplex-step)
+      (fdefinition 'adsp-step) (fdefinition 'orig-adsp-step))
 (host-write-string "nx_bpmp_halt: all passed")
 (host-newline)

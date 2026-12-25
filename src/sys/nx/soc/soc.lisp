@@ -527,14 +527,35 @@
        (gic-spi *gic* ,(+ 32 spi) l)
        (lic-set-irq ,spi l))))
 
+(defmacro define-soc-lines (binds &body lines)
+  "SOC-LINES-NOW, the devices' levels as they are, a bit each, and SOC-LINES-SYNC, which tells the GIC and the LIC
+   those that changed; each of LINES is (SPI LEVEL), its bit its place, under BINDS"
+  `(progn
+     (defun soc-lines-now ()
+       (let ,binds
+         (logior ,@(loop for (nil level) in lines for bit from 0
+                         collect `(if (/= 0 ,level) ,(ash 1 bit) 0)))))
+     (defun soc-lines-sync ()
+       (let ((now (soc-lines-now)))
+         (declare (type u32 now))
+         (unless (= now *soc-lines*)
+           ,@(loop for (spi nil) in lines for bit from 0
+                   collect `(soc-line ,bit ,spi (ldb (byte 1 ,bit) now)))))
+       nil)))
+
 (declaim (type u32 *soc-pd-alert*))
 (defparameter *soc-pd-alert* 1)
 
-(defun soc-pd-alert ()
+(defun soc-pd-alert-now ()
   "the BM92T36's ALERT pad (PK4): low while its ALERT_STATUS (02h) has a bit set *(active low: unverified; usb
    reads the pad and, while it is low, ALERT_STATUS)*"
-  (let* ((b1 (ti2c-bus *i2c1*)) (i (i2c-find b1 #x18))
-         (v (if (or (= i #xFF) (= (i2c-reg16 b1 i #x02) 0)) 1 0)))
+  (let* ((b1 (ti2c-bus *i2c1*)) (i (i2c-find b1 #x18)))
+    (if (or (= i #xFF) (= (i2c-reg16 b1 i #x02) 0)) 1 0)))
+
+(defun soc-pd-alert ()
+  "the ALERT pad driven as the chip holds it"
+  (let ((v (soc-pd-alert-now)))
+    (declare (type u32 v))
     (unless (= v *soc-pd-alert*)
       (setq *soc-pd-alert* v)
       (tgpio-drive *gpio* +port-k+ #x10 v)))
@@ -681,33 +702,36 @@
       (setq *soc-dma-lines* v))
     nil))
 
+(define-soc-lines ((g (dev-irq *gpio*)))
+  (14 (dev-irq *sdmmc1*)) (15 (dev-irq *sdmmc2*)) (19 (dev-irq *sdmmc3*)) (31 (dev-irq *sdmmc4*))
+  (58 (dev-irq *se*)) (73 (dev-irq *dc*))
+  (32 (logand g 1)) (33 (logand g 2)) (34 (logand g 4)) (35 (logand g 8))
+  (55 (logand g 16)) (87 (logand g 32)) (89 (logand g 64)) (125 (logand g 128))
+  (38 (dev-irq *i2c1*)) (84 (dev-irq *i2c2*)) (92 (dev-irq *i2c3*))
+  (120 (dev-irq *i2c4*)) (53 (dev-irq *i2c5*)) (63 (dev-irq *i2c6*))
+  (59 (dev-irq *spi1*)) (82 (dev-irq *spi2*)) (83 (dev-irq *spi3*)) (93 (dev-irq *spi4*))
+  (36 (dev-irq *uarta*)) (37 (dev-irq *uartb*)) (46 (dev-irq *uartc*)) (90 (dev-irq *uartd*)))
+
+(declaim (inline soc-host1x-level soc-emc-level))
+(defun soc-host1x-level () (if (/= (dev-irq *host1x*) 0) 1 0))
+(defun soc-emc-level () (if (/= (logior (dev-irq *emc0*) (dev-irq *emc1*)) 0) 1 0))
+
+(defun soc-irqs-pending-p ()
+  "a device's level, by a register's write or the display's frame, is not told to the GIC and the LIC yet: the next
+   SOC-ADVANCE tells it (SOC-IRQS), so no more than a microsecond may pass in it"
+  (or (/= (soc-lines-now) *soc-lines*)
+      (/= (soc-host1x-level) *soc-host1x-irq*)
+      (/= (dev-irq *apbdma*) *soc-dma-lines*)
+      (/= *tmr-irq* *soc-tmr-lines*)
+      (/= (dev-irq *mc*) *soc-mc-line*)
+      (/= (soc-emc-level) *soc-emc-line*)
+      (/= (soc-pd-alert-now) *soc-pd-alert*)))
+
 (defun soc-irqs ()
   (soc-pd-alert)
-  (soc-line 0 14 (dev-irq *sdmmc1*))
-  (soc-line 1 15 (dev-irq *sdmmc2*))
-  (soc-line 2 19 (dev-irq *sdmmc3*))
-  (soc-line 3 31 (dev-irq *sdmmc4*))
-  (soc-line 4 58 (dev-irq *se*))
-  (soc-line 5 73 (dev-irq *dc*))
-  (let ((g (dev-irq *gpio*)))
-    (soc-line 6 32 (logand g 1)) (soc-line 7 33 (logand g 2)) (soc-line 8 34 (logand g 4))
-    (soc-line 9 35 (logand g 8)) (soc-line 10 55 (logand g 16)) (soc-line 11 87 (logand g 32))
-    (soc-line 12 89 (logand g 64)) (soc-line 13 125 (logand g 128)))
-  (soc-line 14 38 (dev-irq *i2c1*))
-  (soc-line 15 84 (dev-irq *i2c2*))
-  (soc-line 16 92 (dev-irq *i2c3*))
-  (soc-line 17 120 (dev-irq *i2c4*))
-  (soc-line 18 53 (dev-irq *i2c5*))
-  (soc-line 19 63 (dev-irq *i2c6*))
-  (soc-line 20 59 (dev-irq *spi1*))
-  (soc-line 21 82 (dev-irq *spi2*))
-  (soc-line 22 83 (dev-irq *spi3*))
-  (soc-line 23 93 (dev-irq *spi4*))
-  (soc-line 24 36 (dev-irq *uarta*))
-  (soc-line 25 37 (dev-irq *uartb*))
-  (soc-line 26 46 (dev-irq *uartc*))
-  (soc-line 27 90 (dev-irq *uartd*))
-  (let ((l (if (/= (dev-irq *host1x*) 0) 1 0)))
+  (soc-lines-sync)
+  (let ((l (soc-host1x-level)))
+    (declare (type u32 l))
     (unless (= l *soc-host1x-irq*)
       (setq *soc-host1x-irq* l)
       (gic-spi *gic* (+ 32 65) l)))
@@ -721,7 +745,7 @@
       (setq *soc-mc-line* mc)
       (lic-set-irq 77 mc)
       (gic-spi *gic* (+ 32 77) mc)))
-  (let ((emc (if (/= (logior (dev-irq *emc0*) (dev-irq *emc1*)) 0) 1 0)))
+  (let ((emc (soc-emc-level)))
     (declare (type u32 emc))
     (unless (= emc *soc-emc-line*)
       (setq *soc-emc-line* emc)
@@ -749,7 +773,8 @@
 
 (defun soc-next-event-us (max-us)
   "how many microseconds up to MAX-US can pass in one SOC-ADVANCE without firing any TMR/WDT expiry,
-   RTC alarm, BT inquiry completion, UART/APBDMA serial work, or crossing more than one display frame"
+   RTC alarm, BT inquiry completion, UART/APBDMA serial work, or crossing more than one display frame;
+   0 while a device's interrupt line waits to be told"
   (declare (type u64 max-us))
   (let ((k max-us))
     (declare (type u64 k))
@@ -801,7 +826,7 @@
             (declare (type u64 rem))
             (when (= rem 0) (return-from soc-next-event-us 0))
             (when (< rem k) (setq k rem))))))
-    k))
+    (if (soc-irqs-pending-p) 0 k)))
 
 (defun soc-advance (us)
   "US microseconds pass: the display's frames that end in them; the devices' lines to the GIC"
