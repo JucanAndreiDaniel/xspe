@@ -181,7 +181,8 @@
   (declare (type u32 reason))
   (when (and (/= *prof-enabled* 0) (< reason +prof-max-skip-reasons+))
     (setf (aref *prof-dispatch-skipped* reason)
-          (wrap 64 (+ (aref *prof-dispatch-skipped* reason) 1))))
+          (wrap 64 (+ (aref *prof-dispatch-skipped* reason) 1)))
+    (counter-inc :job.idle.dispatch :prof-record-dispatch-skip))
   nil)
 
 (defun prof-record-upload (bytes)
@@ -189,7 +190,8 @@
   (declare (type u64 bytes))
   (when (/= *prof-enabled* 0)
     (setq *prof-uploads* (wrap 64 (+ *prof-uploads* 1))
-          *prof-upload-bytes* (wrap 64 (+ *prof-upload-bytes* bytes))))
+          *prof-upload-bytes* (wrap 64 (+ *prof-upload-bytes* bytes)))
+    (counter-add :gpu.bytes.upload bytes :prof-record-upload))
   nil)
 
 (defun prof-record-wait (caller ns)
@@ -202,7 +204,9 @@
       (setf (aref *prof-wait-caller-n* caller)
             (wrap 64 (+ (aref *prof-wait-caller-n* caller) 1)))
       (setf (aref *prof-wait-caller-ns* caller)
-            (wrap 64 (+ (aref *prof-wait-caller-ns* caller) ns)))))
+            (wrap 64 (+ (aref *prof-wait-caller-ns* caller) ns))))
+    (counter-inc :wait.gpu.fence :prof-record-wait)
+    (counter-add :wait.gpu.fence.ns ns :prof-record-wait))
   nil)
 
 (defun prof-record-phase (slot ns)
@@ -372,7 +376,8 @@ Zero clock calls and zero consing when *PROF-ENABLED* is 0; does not bind BODY's
           (host-write-string " ms, max ")
           (prof-write-ms (aref *prof-phase-max-ns* i))
           (host-write-string " ms)")
-          (host-newline)))))
+          (host-newline))))
+    (counter-say-stats))
   nil)
 
 (defun prof-present (now-ns)

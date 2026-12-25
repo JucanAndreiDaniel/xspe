@@ -314,7 +314,8 @@
        ,@(when host-settings
            `((:group "options of the platform (settings its resolutes read):")
              ,@host-settings))
-       ,@(shorthand-refusals (append *shared-options* (list (explore-option)) own host-settings))))))
+       ,@(shorthand-refusals (append *shared-options* (list (explore-option)) own host-settings)))
+      (define-counter-printers))))
 
 ;;; ---- what the binary is, and how a run goes -----------------------------------------------------
 ;;; Four things, said in the same words by --help, by a run's first line and by docs/run.md:
@@ -1085,6 +1086,7 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
     (host-newline)
     (say-build)
     (usage)
+    (counter-say-help)
     (return-from run-main 0))
   (unless (= *opt-explore* arg-none)
     (unless (= *opt-image* arg-none)
@@ -1128,6 +1130,7 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
   (when (setting-is "INPUT_DEV" "none")
     (host-hid-devices 0))
   (rec-set-enabled)
+  (counter-init)
   (setq *net-mode* (net-mode-of-word *opt-net*))
   (when (>= *opt-log* 1)
     (say-run-mode)
@@ -1181,6 +1184,9 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
            " us before the run stopped"))
     (when (= stop +run-stopped+) (say 0 "run: stopped by signal " (dec (host-stop-requested))))
     (machine-summary real)
+    (rec-sync-counters)
+    (counter-say-summary)
+    (counter-say-table)
     ;; the host's network: its calls, on `lan' and `host' (none on `loop' and `off': tests/run, net_quiet)
     (when (or (>= *net-mode* +net-mode-lan+) (/= *net-host-calls* 0))
       (say 0 "run: host network calls " (udec *net-host-calls*)))
@@ -1276,6 +1282,18 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
            (say 1 "run: blocks " (udec ,(s "*REC-BLOCKS*")) ", entered " (udec (,(s "REC-ENTERED")))
                 ", native " (udec ,(s "*REC-NATIVE*")) ", interpreted " (udec ,(s "*REC-FALLBACK*")))
            (say 1 "run: instructions in blocks " (udec (,(s "REC-RAN"))) ", native " (udec (,(s "REC-RAN-NATIVE")))))))))
+
+(defmacro rec-sync-counters ()
+  "Copy existing recompiler exit/reset/lock-wait totals into declared counters when active."
+  (let ((p (find-package :rec)))
+    (when (and p (find-symbol "*REC-FALLBACK*" p) (find-symbol "*REC-RESETS*" p) (find-symbol "*REC-LOCK-WAITS*" p))
+      `(when (/= *counters-active* 0)
+         (when (= (counter-value :rec.exit.fallback) 0)
+           (counter-set :rec.exit.fallback ,(find-symbol "*REC-FALLBACK*" p) :rec-sync-counters))
+         (when (= (counter-value :rec.exit.reset) 0)
+           (counter-set :rec.exit.reset ,(find-symbol "*REC-RESETS*" p) :rec-sync-counters))
+         (when (= (counter-value :wait.rec.lock) 0)
+           (counter-set :wait.rec.lock ,(find-symbol "*REC-LOCK-WAITS*" p) :rec-sync-counters))))))
 
 (defmacro rec-reset-if-any ()
   (let ((p (find-package :rec)))

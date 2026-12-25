@@ -28,6 +28,19 @@
     #:define-event-slots #:run-until-frame-end #:run-frames #:run-slice #:rgb565-to-rgb888 #:define-picture-hash #:define-picture-show #:picture-frame-end
     #:*picture-hash-due* #:*picture-hash-made*
     #:picture-hash-rgba8-span #:picture-blit-rgba8 #:picture-blit-rgb565-rgba8 #:picture-blit-rgba5551-rgba8
+    ;; declarative runtime counters (counter.lisp)
+    #:+counter-max+ #:*counters-active* #:*counter-on* #:*counter-values*
+    #:*counters* #:*counter-raisers* #:*counters-compile-enabled*
+    #:defcounter #:defcounter-raiser #:find-counter #:active-counters #:register-counter #:register-counter-raiser
+    #:audit-counters #:check-counters #:counter-help-text #:counter-schema-text
+    #:counter-add #:counter-inc #:counter-set #:counter-value #:counter-on-p
+    #:counter-reset #:counter-disable-all #:counter-enable-slot #:counter-enable-all
+    #:counter-rec-exit-fallback #:counter-rec-exit-reset #:counter-rec-exit-branch #:counter-rec-exit-trap
+    #:counter-wait-gpu #:counter-wait-rec-lock #:counter-wait-sync-guest
+    #:counter-job-idle-dispatch #:counter-job-idle-worker
+    #:counter-gpu-upload #:counter-gpu-readback
+    #:define-counter-printers #:counter-init #:counter-say-summary #:counter-say-stats
+    #:counter-say-table #:counter-say-help
     ;; arch-neutral periodic runtime profiling counters (prof.lisp)
     #:+prof-max-sites+ #:+prof-max-skip-reasons+ #:+prof-max-wait-callers+ #:+prof-max-phases+
     #:+prof-default-interval+ #:+prof-default-slow-ns+

@@ -1,0 +1,22 @@
+builtin-counters: 12 active across 4 groups, audit=OK
+off-path: side-effects=0 output-bytes=0 OK
+=== selective summary ===
+counter: rec.exit.fallback = 12 exits (block exited to interpreter for an uncovered or fallback instruction; cost: 1 u64 add per fallback exit (~1 ns))
+counter: rec.exit.reset = 0 exits (code cache reset dropped compiled blocks (region, table, or local store full); cost: 1 u64 add per cache reset (~1 ns))
+counter: rec.exit.branch = 4 exits (block exited at an unlinked or indirect branch target; cost: 1 u64 add per unlinked exit (~1 ns))
+counter: rec.exit.trap = 0 exits (block exited on a guest fault, syscall, or HLE hook; cost: 1 u64 add per trap exit (~1 ns))
+counter: gpu.bytes.upload = 65536 bytes (bytes uploaded from CPU memory to the GPU card (textures, buffers); cost: 1 u64 add per upload (~1 ns))
+=== selective stats ===
+stats: rec.exit.fallback = 12 exits (block exited to interpreter for an uncovered or fallback instruction; cost: 1 u64 add per fallback exit (~1 ns))
+stats: rec.exit.reset = 0 exits (code cache reset dropped compiled blocks (region, table, or local store full); cost: 1 u64 add per cache reset (~1 ns))
+stats: rec.exit.branch = 4 exits (block exited at an unlinked or indirect branch target; cost: 1 u64 add per unlinked exit (~1 ns))
+stats: rec.exit.trap = 0 exits (block exited on a guest fault, syscall, or HLE hook; cost: 1 u64 add per trap exit (~1 ns))
+stats: gpu.bytes.upload = 65536 bytes (bytes uploaded from CPU memory to the GPU card (textures, buffers); cost: 1 u64 add per upload (~1 ns))
+=== selective table (one line) ===
+counters-table: rec.exit.fallback=12:exits rec.exit.reset=0:exits rec.exit.branch=4:exits rec.exit.trap=0:exits wait.gpu.fence=off:waits wait.gpu.fence.ns=off:ns wait.rec.lock=off:waits wait.sync.guest=off:waits job.idle.dispatch=off:jobs job.idle.worker=off:jobs gpu.bytes.upload=65536:bytes gpu.bytes.readback=off:bytes
+stats-bridge: upload=32768 waits=1 wait-ns=2500000 idle-disp=1 OK
+help+schema: OK (13 lines in help)
+audit-catches: unraised=test.orphan.unraised unshown=test.hidden.unshown
+ALL DECLARED COUNTER CHECKS PASSED
+ctil: <src>/src/lib/counter.lisp:<line>: counter audit failed: unraised=test.orphan.unraised unshown=test.hidden.unshown: (ERROR "counter audit failed:~@[ unraised=~{~(~A~)~^, ~}~]~@[ unshown=~{~(~A~)~^, ~}~]" LIB::UNRAISED LIB::UNSHOWN)
+[exit 1]
