@@ -19,6 +19,15 @@
             active-pair-ops unit-share-tier-cost shared-write-cost-of
             choose-preferred-home choose-paired-home build-placement-result
             evaluate-single-file-placement
+            ;; arch-neutral DEFREGS/DEFABI/DEFINSN derivation & multi-file placement solver
+            regfile-reg-keywords abi-reserved-keywords
+            insn-fixed-gpr-indices insn-gpr-operand-constraints
+            solve-register-placement-search
+            ;; per-instruction register classes & zero-cost renaming
+            make-regclass-model derive-abi-regclass-model derive-host-fixed-regs
+            derive-regclass-model make-rc-insn derive-rc-insn
+            regclass-members regclass-member-p regclass-copy-cost
+            allocate-regclasses verify-regclass-allocation
             ;; lowered-C static-subset table-driven placement chooser
             +rp-max-regs+ +rp-max-files+ +rp-max-roles+ +rp-max-proles+ +rp-max-pairs+ +rp-max-tiers+
             *rp-nfiles* *rp-nroles* *rp-nproles* *rp-ntiers* *rp-share-units*
@@ -545,7 +554,1111 @@
                   (incf used)))
               (when (< used cap)
                 (setf (svref assign i) primary-file))))))
-      (build-placement-result model profiles assign pair-ops reserve-temps :single-file-baseline 1))))
+      (build-placement-result model profiles assign pair-ops reserve-temps :single-file-baseline 1)))
+
+  ;;; ============================================================================
+  ;;; Arch-Neutral DEFREGS / DEFABI / DEFINSN Derivation Helpers
+  ;;; ============================================================================
+
+  (defun regfile-reg-keywords (rf &optional prefix abi)
+    "Derive the ordered list of physical register keywords for DEFREGS file RF.
+     Uses explicit PREFIX when given, else RF's declared :NAMES, else ABI's GPR names
+     for a :GPR file, else RF's name as prefix."
+    (let ((cnt (rf-count rf)))
+      (cond
+        ((and (null prefix) (rf-names rf))
+         (mapcar (lambda (s) (intern (symbol-name s) :keyword)) (rf-names rf)))
+        ((and (null prefix) abi (eq (rf-role rf) :gpr) (abi abi :isa))
+         (mapcar (lambda (s) (intern (string-upcase s) :keyword))
+                 (abi-isa-names (abi abi :isa) :gprs)))
+        (cnt
+         (let ((pfx (or prefix (symbol-name (rf-name rf)))))
+           (loop for i from 0 below cnt
+                 collect (intern (format nil "~A~D" pfx i) :keyword))))
+        (t
+         (list (intern (or prefix (symbol-name (rf-name rf))) :keyword))))))
+
+  (defun abi-reserved-keywords (abi &optional own)
+    "Derive reserved GPR keywords from DEFABI (fixed registers, link register, and
+     optional host-layer OWN registers, resolving :FP and :LINK through ABI)."
+    (let* ((fixed (abi-fixed-regs abi))
+           (link (and (stringp (abi abi :link)) (list (abi abi :link))))
+           (extra (loop for r in own
+                        for resolved = (if (keywordp r) (abi abi r) r)
+                        when resolved collect (string resolved))))
+      (remove-duplicates
+       (mapcar (lambda (s) (intern (string-upcase s) :keyword))
+               (append fixed link extra))
+       :test #'eq)))
+
+  (defun rc-expand-body-form (form)
+    "Expand one layer of user helper macros while keeping core register/binding forms intact."
+    (let ((head (and (consp form) (car form))))
+      (if (and (symbolp head)
+               (not (member (symbol-name head)
+                            '("REG" "REG0" "SET-REG" "SET-REG-EXT" "SET-REG-FIELDS"
+                              "REG-FIELD" "SET-REG-FIELD" "MEM" "SET-MEM" "RAISE"
+                              "SETQ" "PSETQ" "LET" "LET*" "IF" "WHEN" "UNLESS"
+                              "COND" "CASE" "PROGN" "AND" "OR" "NOT" "DOTIMES")
+                            :test #'string=))
+               (macro-function head))
+          (macroexpand-1 form)
+          form)))
+
+  (defun rc-scan-body-rw (body tracked &optional bound)
+    "Walk semantics BODY and return (values reads writes) for symbols in TRACKED
+     (alist ((name-string . tag) ...)), ignoring symbols shadowed by BOUND."
+    (let ((reads nil) (writes nil))
+      (labels ((lookup (sym)
+                 (when (and (symbolp sym) (not (keywordp sym))
+                            (not (member (symbol-name sym) bound :test #'string=)))
+                   (cdr (assoc (symbol-name sym) tracked :test #'string=))))
+               (note-r (tag) (when tag (pushnew tag reads :test #'equal)))
+               (note-w (tag) (when tag (pushnew tag writes :test #'equal)))
+               (walk (f bnd)
+                 (let ((bound bnd))
+                   (cond
+                     ((null f) nil)
+                     ((symbolp f) (note-r (lookup f)))
+                     ((not (consp f)) nil)
+                     ((eq (car f) 'quote) nil)
+                     ((member (car f) '(setq psetq))
+                      (loop for tail on (cdr f) by #'cddr
+                            for lhs = (car tail)
+                            for rhs = (cadr tail)
+                            do (walk rhs bound)
+                               (when (symbolp lhs) (note-w (lookup lhs)))))
+                     ((eq (car f) 'let)
+                      (let ((new-bnd bound))
+                        (dolist (b (second f))
+                          (when (consp b) (walk (second b) bound))
+                          (push (symbol-name (if (consp b) (car b) b)) new-bnd))
+                        (dolist (sub (cddr f)) (walk sub new-bnd))))
+                     ((eq (car f) 'let*)
+                      (let ((new-bnd bound))
+                        (dolist (b (second f))
+                          (when (consp b) (walk (second b) new-bnd))
+                          (push (symbol-name (if (consp b) (car b) b)) new-bnd))
+                        (dolist (sub (cddr f)) (walk sub new-bnd))))
+                     (t
+                      (let ((exp (rc-expand-body-form f)))
+                        (if (not (eq exp f))
+                            (walk exp bound)
+                            (dolist (sub (cdr f)) (walk sub bound)))))))))
+        (dolist (form body) (walk form bound))
+        (values (nreverse reads) (nreverse writes)))))
+
+  (defun insn-fixed-gpr-indices (info &optional gpr-rf (scan-body t))
+    "Derive fixed GPR indices read and written by DEFINSN INFO from its :OPERANDS
+     (:fixed GPR ... :fixed N) and, when SCAN-BODY is true and GPR-RF declares :NAMES,
+     implicit named GPR references in its semantics body.
+     Returns (values read-indices write-indices)."
+    (let ((ops (insn-operands info))
+          (reads nil) (writes nil))
+      (dolist (o ops)
+        (when (and (eq (second o) :fixed)
+                   (symbolp (third o))
+                   (string= (symbol-name (third o)) "GPR"))
+          (let ((idx (getf (nthcdr 5 o) :fixed))
+                (acc (fifth o)))
+            (when (integerp idx)
+              (when (member acc '(:r :rw)) (pushnew idx reads))
+              (when (member acc '(:w :rw)) (pushnew idx writes))))))
+      (when (and scan-body gpr-rf (rf-names gpr-rf) (insn-body info))
+        (let* ((*isa-context* (insn-isa info))
+               (op-names (mapcar (lambda (o) (symbol-name (first o))) ops))
+               (tracked (loop for s in (rf-names gpr-rf)
+                              for i from 0
+                              unless (member (symbol-name s) op-names :test #'string=)
+                                collect (cons (symbol-name s) i))))
+          (when tracked
+            (multiple-value-bind (br bw) (rc-scan-body-rw (insn-body info) tracked)
+              (dolist (i br) (pushnew i reads))
+              (dolist (i bw) (pushnew i writes))))))
+      (values (sort reads #'<) (sort writes #'<))))
+
+  (defun insn-gpr-operand-constraints (info gpr-rf)
+    "Derive per-operand register-class constraints directly from DEFINSN INFO and GPR-RF.
+     Returns plist (:reads :writes :tied-src :fixed-regs :uses-reg0)."
+    (let* ((*isa-context* (insn-isa info))
+           (ops (insn-operands info))
+           (body (insn-body info))
+           (regs (and gpr-rf (regfile-reg-keywords gpr-rf)))
+           (idx-kw (lambda (i) (and regs (< i (length regs)) (nth i regs)))))
+      (if ops
+          ;; Explicit-operand DEFINSN (with optional :fixed operands and implicit GPR accesses)
+          (let* ((op-tracked (loop for o in ops
+                                   when (and (symbolp (third o)) (string= (symbol-name (third o)) "GPR"))
+                                     collect (cons (symbol-name (first o)) o)))
+                 (op-reads nil) (op-writes nil))
+            (when (and body op-tracked)
+              (multiple-value-bind (br bw) (rc-scan-body-rw body op-tracked)
+                (setq op-reads br op-writes bw)))
+            (multiple-value-bind (fix-r fix-w) (insn-fixed-gpr-indices info gpr-rf t)
+              (let ((reads nil) (writes nil) (fixed-all nil)
+                    (explicit-fix-r nil) (explicit-fix-w nil))
+                ;; Record explicit :fixed operands so implicit body scans don't duplicate them
+                (dolist (o ops)
+                  (when (and (eq (second o) :fixed) (symbolp (third o)) (string= (symbol-name (third o)) "GPR"))
+                    (let ((idx (getf (nthcdr 5 o) :fixed)))
+                      (when (integerp idx)
+                        (when (or (member o op-reads :test #'eq) (member (fifth o) '(:r :rw)))
+                          (pushnew idx explicit-fix-r))
+                        (when (or (member o op-writes :test #'eq) (member (fifth o) '(:w :rw)))
+                          (pushnew idx explicit-fix-w))))))
+                ;; Implicit fixed GPR reads (not already explicit operands) come first in register order
+                (dolist (i fix-r)
+                  (unless (member i explicit-fix-r)
+                    (let ((kw (funcall idx-kw i)))
+                      (when kw
+                        (push (cons :fixed kw) reads)
+                        (pushnew kw fixed-all :test #'eq)))))
+                ;; Explicit GPR operands in operand order
+                (dolist (o ops)
+                  (when (and (symbolp (third o)) (string= (symbol-name (third o)) "GPR"))
+                    (let* ((is-fix (eq (second o) :fixed))
+                           (fidx (and is-fix (getf (nthcdr 5 o) :fixed)))
+                           (fkw (and (integerp fidx) (funcall idx-kw fidx)))
+                           (r-p (if body (member o op-reads :test #'eq) (member (fifth o) '(:r :rw))))
+                           (w-p (if body (member o op-writes :test #'eq) (member (fifth o) '(:w :rw)))))
+                      (when fkw (pushnew fkw fixed-all :test #'eq))
+                      (when r-p (push (if is-fix (cons :fixed fkw) (cons :gpr (first o))) reads))
+                      (when w-p (push (if is-fix (cons :fixed fkw) (cons :gpr (first o))) writes)))))
+                ;; Implicit fixed GPR writes (not already explicit operands) in register order
+                (dolist (i fix-w)
+                  (unless (member i explicit-fix-w)
+                    (let ((kw (funcall idx-kw i)))
+                      (when kw
+                        (push (cons :fixed kw) writes)
+                        (pushnew kw fixed-all :test #'eq)))))
+                (setq reads (nreverse reads) writes (nreverse writes))
+                (let* ((w0 (first writes))
+                       (tied (and w0 (eq (car w0) :gpr)
+                                  (position (cdr w0) reads
+                                            :test (lambda (nm e) (and (eq (car e) :gpr) (eq (cdr e) nm)))))))
+                  (list :reads reads :writes writes :tied-src tied
+                        :fixed-regs (nreverse fixed-all) :uses-reg0 nil)))))
+          ;; Field-encoded DEFINSN: walk body for (reg gpr F), (reg0 gpr F), (set-reg[-ext] gpr F ...)
+          (let ((read-kinds (make-hash-table :test 'equal))
+                (read-order nil) (writes nil) (uses-reg0 nil)
+                (fields (mapcar (lambda (fd) (symbol-name (first fd))) (insn-fields info)))
+                (gpr-name (and gpr-rf (symbol-name (rf-name gpr-rf)))))
+            (labels ((gpr-file-p (sym)
+                       (and (symbolp sym) gpr-name (string= (symbol-name sym) gpr-name)))
+                     (note-read (field kind)
+                       (when (symbolp field)
+                         (let* ((fn (symbol-name field))
+                                (old (gethash fn read-kinds)))
+                           (unless old (push fn read-order))
+                           (when (or (null old) (eq kind :base))
+                             (setf (gethash fn read-kinds) kind)))))
+                     (walk (f)
+                       (when (consp f)
+                         (let* ((exp (rc-expand-body-form f))
+                                (head (and (consp exp) (car exp)))
+                                (hname (and (symbolp head) (symbol-name head))))
+                           (cond
+                             ((not (eq exp f)) (walk exp))
+                             ((eq head 'quote) nil)
+                             ((member head '(let let*))
+                              (dolist (b (second exp))
+                                (when (consp b) (walk (second b))))
+                              (dolist (sub (cddr exp)) (walk sub)))
+                             ((and hname (string= hname "REG0") (gpr-file-p (second exp)))
+                              (setq uses-reg0 t)
+                              (note-read (third exp) :base))
+                             ((and hname (string= hname "REG") (gpr-file-p (second exp)))
+                              (note-read (third exp) :gpr))
+                             ((and hname (member hname '("SET-REG" "SET-REG-EXT") :test #'string=)
+                                   (gpr-file-p (second exp)))
+                              (when (symbolp (third exp))
+                                (pushnew (symbol-name (third exp)) writes :test #'string=))
+                              (dolist (sub (cdddr exp)) (walk sub)))
+                             (t (dolist (sub (cdr exp)) (walk sub))))))))
+              (dolist (form body) (walk form)))
+            (let* ((ordered-reads
+                     (sort (nreverse read-order) #'<
+                           :key (lambda (fn) (or (position fn fields :test #'string=) 9999))))
+                   (reads (mapcar (lambda (fn) (cons (gethash fn read-kinds) fn)) ordered-reads))
+                   (wlist (mapcar (lambda (fn) (cons :gpr fn)) (nreverse writes))))
+              (list :reads reads :writes wlist :tied-src nil :fixed-regs nil :uses-reg0 uses-reg0))))))
+
+  ;;; ============================================================================
+  ;;; Arch-Neutral Multi-File Placement Search Solver (Branch-and-Bound + 1/2-Opt)
+  ;;; ============================================================================
+
+  (defun solve-register-placement-search (model profiles &key pair-ops reserve-temps (exact-limit 16))
+    "Solve optimal host register-file placement for guest register PROFILES on MODEL
+     subject to per-file capacity and width constraints, minimising unary role +
+     cross-file move + spill + pairwise operand costs. Uses exact regret-ordered
+     branch-and-bound for N <= EXACT-LIMIT, and regret-greedy + 1-opt/2-opt local
+     search for larger blocks."
+    (setq pair-ops (active-pair-ops model pair-ops))
+    (let* ((n (length profiles))
+           (pvec (coerce profiles 'vector)))
+      (when (= n 0)
+        (return-from solve-register-placement-search
+          (build-placement-result model profiles (make-array 0) pair-ops reserve-temps :exact 1)))
+      (let* ((fnames (append (getf model :file-names) (list :spill)))
+             (nf (length fnames))
+             (fvec (coerce fnames 'vector))
+             (fidx (make-hash-table :test 'eq))
+             (caps (make-array nf :initial-element 0))
+             (cands (make-array n :initial-element nil))
+             (ucost (make-array (* n nf) :initial-element +rc-inf+))
+             (interf (make-array (* n n) :initial-element nil))
+             (name-to-idx (make-hash-table :test 'eq))
+             (pair-adj (make-array n :initial-element nil)))
+        (dotimes (fi nf)
+          (let ((fn (svref fvec fi)))
+            (setf (gethash fn fidx) fi)
+            (setf (svref caps fi) (effective-file-capacity model fn reserve-temps))))
+        (dotimes (i n)
+          (let* ((p (svref pvec i))
+                 (cf (profile-compatible-files model p))
+                 (cis nil))
+            (setf (gethash (getf p :name) name-to-idx) i)
+            (dolist (fn cf)
+              (let ((fi (gethash fn fidx)))
+                (when (and fi (or (eq fn :spill) (> (svref caps fi) 0)))
+                  (multiple-value-bind (c mv) (profile-unary-cost model p fn)
+                    (declare (ignore mv))
+                    (setf (svref ucost (+ (* i nf) fi)) c)
+                    (push fi cis)))))
+            (setf (svref cands i)
+                  (sort (nreverse cis) #'< :key (lambda (fi) (svref ucost (+ (* i nf) fi)))))))
+        (dotimes (i n)
+          (dotimes (j n)
+            (when (and (/= i j) (profiles-interfere-p (svref pvec i) (svref pvec j)))
+              (setf (svref interf (+ (* i n) j)) t))))
+        (let ((pair-list nil))
+          (dolist (po pair-ops)
+            (destructuring-bind (op-role r1 r2 &optional (w 1)) po
+              (let ((i1 (gethash r1 name-to-idx))
+                    (i2 (gethash r2 name-to-idx)))
+                (when (and i1 i2 (/= i1 i2))
+                  (let ((entry (list op-role i1 i2 w)))
+                    (push entry pair-list)
+                    (push entry (svref pair-adj i1))
+                    (push entry (svref pair-adj i2)))))))
+          (let ((min-pair-cost (make-hash-table :test 'eq)))
+            (dolist (pe pair-list)
+              (let ((op-role (first pe)) (i1 (second pe)) (i2 (third pe)) (w (fourth pe))
+                    (best +rc-inf+))
+                (dolist (f1 (svref cands i1))
+                  (dolist (f2 (svref cands i2))
+                    (let ((c (* w (host-pair-cost model op-role (svref fvec f1) (svref fvec f2)))))
+                      (when (< c best) (setq best c)))))
+                (setf (gethash pe min-pair-cost) (if (< best +rc-inf+) best 0))))
+            (let* ((order
+                     (sort (loop for i from 0 below n collect i)
+                           #'>
+                           :key (lambda (i)
+                                  (let ((cs (svref cands i)))
+                                    (if (cdr cs)
+                                        (- (svref ucost (+ (* i nf) (second cs)))
+                                           (svref ucost (+ (* i nf) (first cs))))
+                                        1000000)))))
+                   (ord-vec (coerce order 'vector))
+                   (pos-of (make-array n :initial-element 0)))
+              (dotimes (k n)
+                (setf (svref pos-of (svref ord-vec k)) k))
+              (labels
+                  ((can-place-p (reg fi cur-assign)
+                     (let ((cap (svref caps fi)))
+                       (if (>= cap +rc-inf+)
+                           t
+                           (let ((used 0))
+                             (dotimes (j n (< used cap))
+                               (when (and (= (svref cur-assign j) fi)
+                                          (svref interf (+ (* reg n) j)))
+                                 (incf used)))))))
+                   (inc-pair-cost (reg fi cur-assign)
+                     (let ((tot 0))
+                       (dolist (pe (svref pair-adj reg) tot)
+                         (let* ((op-role (first pe))
+                                (i1 (second pe))
+                                (i2 (third pe))
+                                (w (fourth pe))
+                                (other (if (= reg i1) i2 i1))
+                                (fo (svref cur-assign other)))
+                           (when (>= fo 0)
+                             (let ((fa (if (= reg i1) fi fo))
+                                   (fb (if (= reg i1) fo fi)))
+                               (incf tot (* w (host-pair-cost model op-role
+                                                              (svref fvec fa)
+                                                              (svref fvec fb))))))))))
+                   (rem-lower-bound (depth cur-assign)
+                     (let ((lb 0))
+                       (loop for k from depth below n do
+                         (let* ((r (svref ord-vec k))
+                                (best +rc-inf+))
+                           (dolist (fi (svref cands r))
+                             (when (and (< (svref ucost (+ (* r nf) fi)) best)
+                                        (can-place-p r fi cur-assign))
+                               (setq best (svref ucost (+ (* r nf) fi)))))
+                           (incf lb best)))
+                       (dolist (pe pair-list lb)
+                         (when (or (< (svref cur-assign (second pe)) 0)
+                                   (< (svref cur-assign (third pe)) 0))
+                           (incf lb (gethash pe min-pair-cost 0))))))
+                   (shared-cost-of (assign)
+                     (if (null (getf model :unit-shares))
+                         0
+                         (let ((fa (make-array n :initial-element nil)))
+                           (dotimes (i n)
+                             (let ((fi (svref assign i)))
+                               (when (>= fi 0) (setf (svref fa i) (svref fvec fi)))))
+                           (shared-write-cost-of model pvec fa pair-ops))))
+                   (total-cost-of (assign)
+                     (let ((tot (shared-cost-of assign)))
+                       (dotimes (i n)
+                         (incf tot (svref ucost (+ (* i nf) (svref assign i)))))
+                       (dolist (pe pair-list tot)
+                         (incf tot (* (fourth pe)
+                                      (host-pair-cost model (first pe)
+                                                      (svref fvec (svref assign (second pe)))
+                                                      (svref fvec (svref assign (third pe))))))))))
+                (if (<= n exact-limit)
+                    (let ((cur (make-array n :initial-element -1))
+                          (best-assign (make-array n :initial-element -1))
+                          (best-cost +rc-inf+)
+                          (nodes 0))
+                      (labels ((dfs (depth cost-so-far)
+                                 (incf nodes)
+                                 (if (= depth n)
+                                     (let ((full-cost (+ cost-so-far (shared-cost-of cur))))
+                                       (when (< full-cost best-cost)
+                                         (setq best-cost full-cost)
+                                         (dotimes (i n)
+                                           (setf (svref best-assign i) (svref cur i)))))
+                                     (when (< (+ cost-so-far (rem-lower-bound depth cur)) best-cost)
+                                       (let ((r (svref ord-vec depth)))
+                                         (dolist (fi (svref cands r))
+                                           (when (can-place-p r fi cur)
+                                             (let ((nc (+ cost-so-far (svref ucost (+ (* r nf) fi))
+                                                          (inc-pair-cost r fi cur))))
+                                               (when (< nc best-cost)
+                                                 (setf (svref cur r) fi)
+                                                 (dfs (1+ depth) nc)
+                                                 (setf (svref cur r) -1))))))))))
+                        (dfs 0 0))
+                      (let ((fname-assign (make-array n)))
+                        (dotimes (i n)
+                          (setf (svref fname-assign i) (svref fvec (svref best-assign i))))
+                        (build-placement-result model profiles fname-assign pair-ops reserve-temps :exact nodes)))
+                    (let ((cur (make-array n :initial-element -1))
+                          (steps 0))
+                      (dotimes (k n)
+                        (let ((r (svref ord-vec k))
+                              (best-fi nil) (best-c +rc-inf+))
+                          (dolist (fi (svref cands r))
+                            (when (can-place-p r fi cur)
+                              (let ((c (+ (svref ucost (+ (* r nf) fi)) (inc-pair-cost r fi cur))))
+                                (when (< c best-c)
+                                  (setq best-c c best-fi fi)))))
+                          (setf (svref cur r) (or best-fi (gethash :spill fidx)))
+                          (incf steps)))
+                      (loop
+                        (let ((improved nil)
+                              (base-cost (total-cost-of cur)))
+                          (dotimes (i n)
+                            (let ((old (svref cur i)))
+                              (setf (svref cur i) -1)
+                              (dolist (fi (svref cands i))
+                                (when (and (/= fi old) (can-place-p i fi cur))
+                                  (setf (svref cur i) fi)
+                                  (incf steps)
+                                  (let ((nc (total-cost-of cur)))
+                                    (if (< nc base-cost)
+                                        (setq base-cost nc old fi improved t)
+                                        (setf (svref cur i) -1)))))
+                              (setf (svref cur i) old)))
+                          (dotimes (i n)
+                            (loop for j from (1+ i) below n do
+                              (let ((fi (svref cur i)) (fj (svref cur j)))
+                                (when (and (/= fi fj)
+                                           (member fj (svref cands i))
+                                           (member fi (svref cands j)))
+                                  (setf (svref cur i) -1 (svref cur j) -1)
+                                  (if (and (can-place-p i fj cur)
+                                           (progn (setf (svref cur i) fj)
+                                                  (can-place-p j fi cur)))
+                                      (progn
+                                        (setf (svref cur j) fi)
+                                        (incf steps)
+                                        (let ((nc (total-cost-of cur)))
+                                          (if (< nc base-cost)
+                                              (setq base-cost nc improved t)
+                                              (setf (svref cur i) fi (svref cur j) fj))))
+                                      (setf (svref cur i) fi (svref cur j) fj))))))
+                          (unless improved (return))))
+                      (let ((fname-assign (make-array n)))
+                        (dotimes (i n)
+                          (setf (svref fname-assign i) (svref fvec (svref cur i))))
+                        (build-placement-result model profiles fname-assign pair-ops reserve-temps :heuristic steps)))))))))))
+
+  ;;; ============================================================================
+  ;;; Arch-Neutral Per-Instruction Register Classes & Zero-Cost Renaming
+  ;;; ============================================================================
+
+  (defun make-regclass-model (&key name classes copy-costs (same-file-copy-cost 1)
+                                   (spill-cost 6) (reload-cost 6))
+    "Declarative per-instruction register class model:
+       CLASSES             alist ((class-name . (phys-reg ...)) ...)
+       COPY-COSTS          optional alist (((phys-or-class-a phys-or-class-b) . cost) ...)
+                           or function (from-phys to-phys) -> cost
+       SAME-FILE-COPY-COST default physical register-to-register move cost
+       SPILL-COST          cost to spill a register to memory/context
+       RELOAD-COST         cost to reload a spilled value back into a register"
+    (list :name name
+          :classes classes
+          :copy-costs copy-costs
+          :same-file-copy-cost same-file-copy-cost
+          :spill-cost spill-cost
+          :reload-cost reload-cost))
+
+  (defun derive-abi-regclass-model (isa &key name abi own fixed-regs exclude-base-regs extra-classes
+                                             (same-file-copy-cost 1) (spill-cost 4) (reload-cost 4)
+                                             (non-zero-class :gpr-base) (prefer-non-fixed t))
+    "Derive a MAKE-REGCLASS-MODEL directly from DEFREGS of ISA and optional DEFABI:
+     excludes hard-wired zero (RF-ZERO) and ABI fixed/reserved/own registers from :GPR,
+     creates singleton classes for every register in FIXED-REGS, and builds NON-ZERO-CLASS
+     excluding EXCLUDE-BASE-REGS."
+    (let* ((rfs (find-regs isa))
+           (gpr (or (find :gpr rfs :key #'rf-role)
+                    (error "derive-abi-regclass-model: ISA ~S has no :GPR file" isa)))
+           (all (regfile-reg-keywords gpr nil abi))
+           (zero-idx (rf-zero gpr))
+           (zero-kw (and (integerp zero-idx) (< zero-idx (length all)) (nth zero-idx all)))
+           (reserved (and abi (abi-reserved-keywords abi own)))
+           (excluded (append (and zero-kw (list zero-kw)) reserved))
+           (usable (remove-if (lambda (r) (member r excluded :test #'eq)) all))
+           (fixed-kws (remove-duplicates
+                       (loop for fr in fixed-regs
+                             for kw = (if (integerp fr)
+                                          (and (< fr (length all)) (nth fr all))
+                                          (intern (string-upcase (string fr)) :keyword))
+                             when (and kw (member kw usable :test #'eq))
+                               collect kw)
+                       :test #'eq :from-end t))
+           (gpr-order (if (and prefer-non-fixed fixed-kws)
+                          (append (remove-if (lambda (r) (member r fixed-kws :test #'eq)) usable)
+                                  (remove-if-not (lambda (r) (member r fixed-kws :test #'eq)) usable))
+                          usable))
+           (base-excl (loop for br in exclude-base-regs
+                            for kw = (if (integerp br)
+                                         (and (< br (length all)) (nth br all))
+                                         (intern (string-upcase (string br)) :keyword))
+                            when kw collect kw))
+           (base-regs (remove-if (lambda (r) (member r base-excl :test #'eq)) gpr-order))
+           (classes (append (list (cons :gpr gpr-order))
+                            (when (and non-zero-class (or base-excl zero-kw))
+                              (list (cons non-zero-class base-regs)))
+                            (mapcar (lambda (kw) (list kw kw)) fixed-kws)
+                            extra-classes)))
+      (make-regclass-model :name (or name (intern (symbol-name isa) :keyword))
+                           :classes classes
+                           :same-file-copy-cost same-file-copy-cost
+                           :spill-cost spill-cost
+                           :reload-cost reload-cost)))
+
+  (defun derive-host-fixed-regs (isa &key forms abi)
+    "Introspect DEFINSN FORMS (default: all DEFINSNs of ISA) and DEFREGS to derive:
+     (values fixed-gpr-keywords uses-reg0-p).
+     Fixed GPRs come from :FIXED operands and, when FORMS is explicit, implicit named
+     GPR reads/writes in the semantics body."
+    (let* ((rfs (find-regs isa))
+           (gpr (find :gpr rfs :key #'rf-role))
+           (regs (and gpr (regfile-reg-keywords gpr nil abi)))
+           (infos (if forms
+                      (mapcar (lambda (f) (if (symbolp f) (find-insn isa f) f)) forms)
+                      (and (gethash isa *isas*) (isa-insn-list isa))))
+           (indices nil)
+           (uses-reg0 nil))
+      (dolist (info infos)
+        (multiple-value-bind (fr fw) (insn-fixed-gpr-indices info gpr (and forms t))
+          (dolist (i fr) (pushnew i indices))
+          (dolist (i fw) (pushnew i indices)))
+        (when (and (not uses-reg0) (null (insn-operands info)) (insn-body info))
+          (when (getf (insn-gpr-operand-constraints info gpr) :uses-reg0)
+            (setq uses-reg0 t))))
+      (values (loop for i in (sort indices #'<)
+                    when (and regs (< i (length regs)))
+                      collect (nth i regs))
+              uses-reg0)))
+
+  (defun derive-regclass-model (isa &key name abi own forms extra-classes
+                                         (same-file-copy-cost 1) (spill-cost 4) (reload-cost 4)
+                                         (non-zero-class :gpr-base) (prefer-non-fixed t))
+    "Derive a per-instruction register-class model directly from DEFREGS, DEFABI, and
+     DEFINSN operand specs of ISA (fixed singleton classes and non-zero base classes
+     without hand-written register tables)."
+    (multiple-value-bind (fixed uses-reg0) (derive-host-fixed-regs isa :forms forms :abi abi)
+      (derive-abi-regclass-model isa
+                                 :name name :abi abi :own own
+                                 :fixed-regs fixed
+                                 :exclude-base-regs (and uses-reg0 '(0))
+                                 :extra-classes extra-classes
+                                 :same-file-copy-cost same-file-copy-cost
+                                 :spill-cost spill-cost
+                                 :reload-cost reload-cost
+                                 :non-zero-class non-zero-class
+                                 :prefer-non-fixed prefer-non-fixed)))
+
+  (defun derive-rc-insn (isa form &key dst dsts srcs (cost 1) (gpr-class :gpr) (base-class :gpr-base))
+    "Derive a MAKE-RC-INSN directly from DEFINSN FORM of ISA: extracts :READS-CLASS,
+     :WRITES-CLASS, :TIED-SRC, and implicit fixed :CLOBBERS from the form's operands
+     and semantics body."
+    (let* ((info (if (symbolp form) (find-insn isa form) form))
+           (gpr (find :gpr (find-regs isa) :key #'rf-role))
+           (c (insn-gpr-operand-constraints info gpr))
+           (dlist (cond (dsts dsts) (dst (list dst)) (t nil)))
+           (entry-cls (lambda (e)
+                        (case (car e)
+                          (:fixed (cdr e))
+                          (:base base-class)
+                          (otherwise gpr-class))))
+           (all-r (mapcar entry-cls (getf c :reads)))
+           (all-w (mapcar entry-cls (getf c :writes)))
+           (n-d (length dlist))
+           (wcls (subseq all-w 0 (min n-d (length all-w))))
+           (extra-w (nthcdr (min n-d (length all-w)) (getf c :writes)))
+           (clobbers (loop for e in extra-w when (eq (car e) :fixed) collect (cdr e)))
+           (tied (let ((ti (getf c :tied-src)))
+                   (and ti dlist (< ti (length srcs)) ti))))
+      (make-rc-insn :op (insn-name info)
+                    :dsts dlist
+                    :writes-class wcls
+                    :srcs srcs
+                    :reads-class (subseq all-r 0 (min (length srcs) (length all-r)))
+                    :clobbers clobbers
+                    :tied-src tied
+                    :cost cost)))
+
+  (defun regclass-members (rc-model class-name)
+    "Physical registers belonging to CLASS-NAME (a class keyword or an explicit list of regs)."
+    (cond ((null class-name) nil)
+          ((consp class-name) class-name)
+          (t (or (cdr (assoc class-name (getf rc-model :classes)))
+                 (error "regclass: unknown class ~S in model ~S" class-name (getf rc-model :name))))))
+
+  (defun regclass-member-p (rc-model phys class-name)
+    (and (member phys (regclass-members rc-model class-name) :test #'eq) t))
+
+  (defun regclass-copy-cost (rc-model from-phys to-phys)
+    (if (eq from-phys to-phys)
+        0
+        (let ((cc (getf rc-model :copy-costs)))
+          (cond ((functionp cc) (funcall cc from-phys to-phys))
+                ((consp cc)
+                 (let ((e (assoc (list from-phys to-phys) cc :test #'equal)))
+                   (if e (cdr e) (getf rc-model :same-file-copy-cost))))
+                (t (getf rc-model :same-file-copy-cost))))))
+
+  (defun make-rc-insn (&key op dst dsts writes-class srcs reads-class clobbers tied-src (cost 1))
+    "Declarative instruction with per-operand and per-result register class constraints:
+       OP           instruction mnemonic / op symbol
+       DST / DSTS   virtual register(s) written (nil if none, symbol or list)
+       WRITES-CLASS register class(es) for DST/DSTS
+       SRCS         list of virtual registers read
+       READS-CLASS  list of register classes matching SRCS
+       CLOBBERS     optional list of physical registers clobbered by OP
+       TIED-SRC     optional 0-based index into SRCS tied to first destination (two-address ISA)
+       COST         base instruction cost"
+    (let* ((dlist (cond (dsts dsts)
+                        (dst (list dst))
+                        (t nil)))
+           (wlist (cond ((null dlist) nil)
+                        ((and (consp writes-class) (= (length writes-class) (length dlist))
+                              (not (member (car writes-class) '(nil))))
+                         writes-class)
+                        (t (list writes-class)))))
+      (list :op op
+            :dsts dlist
+            :writes-class wlist
+            :srcs srcs
+            :reads-class reads-class
+            :clobbers clobbers
+            :tied-src tied-src
+            :cost cost)))
+
+  (defun compute-vreg-use-tables (insns live-out)
+    "Compute per-vreg ordered use lists ((insn-idx . req-class) ...) and last-use index."
+    (let ((n (length insns))
+          (uses (make-hash-table :test 'eq))
+          (last-use (make-hash-table :test 'eq))
+          (defs (make-hash-table :test 'eq)))
+      (let ((i 0))
+        (dolist (ins insns)
+          (loop for s in (getf ins :srcs)
+                for rc in (getf ins :reads-class) do
+                  (push (cons i rc) (gethash s uses))
+                  (setf (gethash s last-use) i))
+          (dolist (d (getf ins :dsts))
+            (push i (gethash d defs)))
+          (incf i)))
+      (dolist (lo live-out)
+        (let ((v (if (consp lo) (car lo) lo)))
+          (setf (gethash v last-use) n)))
+      (maphash (lambda (k v) (setf (gethash k uses) (nreverse v))) uses)
+      (maphash (lambda (k v) (setf (gethash k defs) (nreverse v))) defs)
+      (values uses last-use defs)))
+
+  (defun next-use-after (vreg idx uses live-out n)
+    "Earliest use index >= IDX of VREG (returns N if live-out, +RC-INF+ if dead)."
+    (dolist (u (gethash vreg uses))
+      (when (>= (car u) idx)
+        (return-from next-use-after (car u))))
+    (if (find vreg live-out :key (lambda (e) (if (consp e) (car e) e)))
+        n
+        +rc-inf+))
+
+  (defun upcoming-target-regs (rc-model vreg def-idx req-class uses defs live-out)
+    "Compute lookahead preferred subset of REQ-CLASS for VREG defined at DEF-IDX
+     by intersecting with upcoming constrained reads (until VREG's next redefinition)
+     and any constrained live-out home/class."
+    (let* ((allowed (copy-list (regclass-members rc-model req-class)))
+           (next-def (find-if (lambda (d) (> d def-idx)) (gethash vreg defs)))
+           (limit (or next-def +rc-inf+)))
+      (dolist (u (gethash vreg uses))
+        (let ((ui (car u)) (ucls (cdr u)))
+          (when (and (> ui def-idx) (<= ui limit))
+            (let* ((umem (regclass-members rc-model ucls))
+                   (inter (remove-if-not (lambda (r) (member r umem :test #'eq)) allowed)))
+              (when inter (setq allowed inter))))))
+      (when (null next-def)
+        (let ((lo (find vreg live-out :key (lambda (e) (if (consp e) (car e) e)))))
+          (when (and (consp lo) (cdr lo) (not (member (cdr lo) '(t :any))))
+            (let* ((target (cdr lo))
+                   (tmem (if (assoc target (getf rc-model :classes))
+                             (regclass-members rc-model target)
+                             (list target)))
+                   (inter (remove-if-not (lambda (r) (member r tmem :test #'eq)) allowed)))
+              (when inter (setq allowed inter))))))
+      allowed))
+
+  (defun allocate-regclasses (rc-model insns &key live-in live-out (rename-p t))
+    "Linear-interval per-instruction register-class allocator.
+     LIVE-IN:  alist ((vreg . phys-reg) ...) of registers live on block entry.
+     LIVE-OUT: alist ((vreg . target) ...) where TARGET is :any/t (keep renamed),
+               a class keyword, or a required exit physical register.
+     RENAME-P: when T, enables zero-cost renaming and lookahead class targeting;
+               when NIL, enforces fixed-home allocation (baseline for comparison)."
+    (let* ((n (length insns))
+           (vloc (make-hash-table :test 'eq))
+           (pocc (make-hash-table :test 'eq))
+           (homes (make-hash-table :test 'eq))
+           (schedule nil)
+           (copies 0) (copy-cost 0)
+           (spills 0) (spill-cost 0)
+           (reloads 0) (reload-cost 0)
+           (renames 0))
+      (multiple-value-bind (uses last-use defs) (compute-vreg-use-tables insns live-out)
+        (dolist (li live-in)
+          (let ((v (car li)) (p (cdr li)))
+            (setf (gethash v vloc) p)
+            (setf (gethash p pocc) v)
+            (setf (gethash v homes) p)))
+        (dolist (lo live-out)
+          (when (and (consp lo) (cdr lo) (not (member (cdr lo) '(t :any)))
+                     (not (assoc (cdr lo) (getf rc-model :classes)))
+                     (not (gethash (car lo) homes)))
+            (setf (gethash (car lo) homes) (cdr lo))))
+        (labels
+            ((free-reg (p)
+               (let ((old (gethash p pocc)))
+                 (when old
+                   (when (eq (gethash old vloc) p)
+                     (remhash old vloc))
+                   (remhash p pocc))))
+             (bind-reg (v p)
+               (let ((old-p (gethash v vloc)))
+                 (when (and old-p (not (eq old-p :spilled)) (eq (gethash old-p pocc) v))
+                   (remhash old-p pocc)))
+               (setf (gethash v vloc) p
+                     (gethash p pocc) v))
+             (all-model-regs ()
+               (let ((all nil))
+                 (dolist (e (getf rc-model :classes) (nreverse all))
+                   (dolist (r (cdr e))
+                     (pushnew r all :test #'eq)))))
+             (vreg-live-after-p (v idx)
+               (> (gethash v last-use -1) idx))
+             (evict-one (candidates pinned-regs idx)
+               "Free one physical register from CANDIDATES not in PINNED-REGS:
+                prefer relocating a live occupant to another free register (copy) if available,
+                otherwise spill the occupant with the furthest next use."
+               (let ((victim-p nil) (victim-v nil) (farthest -1))
+                 (dolist (p candidates)
+                   (unless (member p pinned-regs :test #'eq)
+                     (let ((occ (gethash p pocc)))
+                       (when occ
+                         (let ((nu (next-use-after occ idx uses live-out n)))
+                           (when (> nu farthest)
+                             (setq farthest nu victim-p p victim-v occ)))))))
+                 (unless victim-p
+                   (error "allocate-regclasses: no evictable register in ~S (pinned ~S) at insn ~D"
+                          candidates pinned-regs idx))
+                 (let ((alt (find-if (lambda (r)
+                                       (and (not (gethash r pocc))
+                                            (not (member r pinned-regs :test #'eq))
+                                            (not (member r candidates :test #'eq))))
+                                     (all-model-regs))))
+                   (if (and rename-p alt)
+                       (let ((cc (regclass-copy-cost rc-model victim-p alt)))
+                         (incf copies)
+                         (incf copy-cost cc)
+                         (push (list :copy :vreg victim-v :from victim-p :to alt :cost cc :reason :evict-move)
+                               schedule)
+                         (bind-reg victim-v alt)
+                         victim-p)
+                       (let ((sc (getf rc-model :spill-cost)))
+                         (incf spills)
+                         (incf spill-cost sc)
+                         (push (list :spill :vreg victim-v :from victim-p :cost sc) schedule)
+                         (remhash victim-p pocc)
+                         (setf (gethash victim-v vloc) :spilled)
+                         victim-p)))))
+             (pick-reg (preferred fallback pinned-regs idx)
+               "Pick a free register from PREFERRED, else FALLBACK; if all occupied, evict one."
+               (or (find-if (lambda (r) (and (not (gethash r pocc))
+                                             (not (member r pinned-regs :test #'eq))))
+                            preferred)
+                   (find-if (lambda (r) (and (not (gethash r pocc))
+                                             (not (member r pinned-regs :test #'eq))))
+                            fallback)
+                   (evict-one fallback pinned-regs idx))))
+          (let ((idx 0))
+            (dolist (ins insns)
+              (let* ((op (getf ins :op))
+                     (srcs (getf ins :srcs))
+                     (rclasses (getf ins :reads-class))
+                     (dsts (getf ins :dsts))
+                     (wclasses (getf ins :writes-class))
+                     (clobbers (getf ins :clobbers))
+                     (tied-src (getf ins :tied-src))
+                     (src-phys nil)
+                     (pinned-srcs nil)
+                     (temp-src-regs nil))
+                (loop for s in srcs for rc in rclasses do
+                  (let ((cur (gethash s vloc)))
+                    (when (and cur (not (eq cur :spilled)) (regclass-member-p rc-model cur rc))
+                      (pushnew cur pinned-srcs :test #'eq))))
+                (loop for s in srcs for rc in rclasses do
+                  (let ((cur (gethash s vloc))
+                        (allowed (regclass-members rc-model rc)))
+                    (cond
+                      ((and cur (not (eq cur :spilled)) (member cur allowed :test #'eq))
+                       (push (cons s cur) src-phys)
+                       (pushnew cur pinned-srcs :test #'eq))
+                      ((or (null cur) (eq cur :spilled))
+                       (let* ((p (pick-reg allowed allowed pinned-srcs idx))
+                              (rlc (getf rc-model :reload-cost)))
+                         (incf reloads)
+                         (incf reload-cost rlc)
+                         (push (list :reload :vreg s :to p :cost rlc) schedule)
+                         (bind-reg s p)
+                         (push (cons s p) src-phys)
+                         (pushnew p pinned-srcs :test #'eq)))
+                      (t
+                       (let* ((p (pick-reg allowed allowed pinned-srcs idx))
+                              (cc (regclass-copy-cost rc-model cur p)))
+                         (incf copies)
+                         (incf copy-cost cc)
+                         (push (list :copy :vreg s :from cur :to p :cost cc :reason :class-read)
+                               schedule)
+                         (if rename-p
+                             (progn
+                               (bind-reg s p)
+                               (push (cons s p) src-phys)
+                               (pushnew p pinned-srcs :test #'eq))
+                             (progn
+                               (push p temp-src-regs)
+                               (push (cons s p) src-phys)
+                               (pushnew p pinned-srcs :test #'eq))))))))
+                (setq src-phys (nreverse src-phys))
+                (let ((tied-phys nil))
+                  (when (and tied-src (< tied-src (length src-phys)) dsts)
+                    (let* ((tp (nth tied-src src-phys))
+                           (tv (car tp))
+                           (tr (cdr tp))
+                           (dst0 (first dsts))
+                           (w0 (first wclasses)))
+                      (cond
+                        ((not (regclass-member-p rc-model tr w0))
+                         (let* ((wmem (regclass-members rc-model w0))
+                                (p (pick-reg wmem wmem pinned-srcs idx))
+                                (cc (regclass-copy-cost rc-model tr p)))
+                           (incf copies)
+                           (incf copy-cost cc)
+                           (push (list :copy :vreg tv :from tr :to p :cost cc :reason :tied-class)
+                                 schedule)
+                           (setf (cdr (nth tied-src src-phys)) p)
+                           (setq tied-phys p)
+                           (pushnew p pinned-srcs :test #'eq)))
+                        ((and (not (eq tv dst0)) (vreg-live-after-p tv idx))
+                         (let* ((wmem (regclass-members rc-model w0))
+                                (p (pick-reg wmem wmem pinned-srcs idx))
+                                (cc (regclass-copy-cost rc-model tr p)))
+                           (incf copies)
+                           (incf copy-cost cc)
+                           (push (list :copy :vreg tv :from tr :to p :cost cc :reason :tied-preserve)
+                                 schedule)
+                           (setf (cdr (nth tied-src src-phys)) p)
+                           (setq tied-phys p)
+                           (pushnew p pinned-srcs :test #'eq)))
+                        (t
+                         (setq tied-phys tr)))))
+                  (dolist (s srcs)
+                    (unless (vreg-live-after-p s idx)
+                      (let ((cur (gethash s vloc)))
+                        (when (and cur (not (eq cur :spilled)))
+                          (free-reg cur)))))
+                  (dolist (cp clobbers)
+                    (let ((occ (gethash cp pocc)))
+                      (when (and occ (not (member occ dsts :test #'eq)) (vreg-live-after-p occ idx))
+                        (let ((alt (find-if (lambda (r)
+                                              (and (not (gethash r pocc))
+                                                   (not (member r clobbers :test #'eq))
+                                                   (not (member r pinned-srcs :test #'eq))))
+                                            (all-model-regs))))
+                          (if alt
+                              (let ((cc (regclass-copy-cost rc-model cp alt)))
+                                (incf copies)
+                                (incf copy-cost cc)
+                                (push (list :copy :vreg occ :from cp :to alt :cost cc :reason :clobber-save)
+                                      schedule)
+                                (bind-reg occ alt))
+                              (let ((sc (getf rc-model :spill-cost)))
+                                (incf spills)
+                                (incf spill-cost sc)
+                                (push (list :spill :vreg occ :from cp :cost sc) schedule)
+                                (remhash cp pocc)
+                                (setf (gethash occ vloc) :spilled)))))))
+                  (let ((dst-phys nil)
+                        (pinned-dsts nil)
+                        (post-home-copies nil))
+                    (loop for d in dsts
+                          for wc in wclasses
+                          for dpos from 0 do
+                            (let* ((allowed (regclass-members rc-model wc))
+                                   (old-loc (gethash d vloc))
+                                   (home (gethash d homes))
+                                   (chosen nil))
+                              (when (and old-loc (not (eq old-loc :spilled)) (eq (gethash old-loc pocc) d))
+                                (remhash old-loc pocc))
+                              (cond
+                                ((and (= dpos 0) tied-phys)
+                                 (setq chosen tied-phys))
+                                (rename-p
+                                 (let* ((pref (upcoming-target-regs rc-model d idx wc uses defs live-out))
+                                        (ordered-pref (if (and old-loc (member old-loc pref :test #'eq))
+                                                          (cons old-loc (remove old-loc pref :test #'eq))
+                                                          pref)))
+                                   (setq chosen (pick-reg ordered-pref allowed pinned-dsts idx))
+                                   (when (and old-loc (not (eq old-loc :spilled)) (not (eq old-loc chosen)))
+                                     (incf renames)
+                                     (push (list :rename :vreg d :from old-loc :to chosen :cost 0 :reason :class-def)
+                                           schedule))))
+                                (t
+                                 (if (and home (member home allowed :test #'eq)
+                                          (not (member home pinned-dsts :test #'eq))
+                                          (or (null (gethash home pocc)) (eq (gethash home pocc) d)))
+                                     (setq chosen home)
+                                     (progn
+                                       (setq chosen (pick-reg allowed allowed pinned-dsts idx))
+                                       (when (and home (not (eq home chosen)))
+                                         (push (list d chosen home) post-home-copies))))))
+                              (push (cons d chosen) dst-phys)
+                              (pushnew chosen pinned-dsts :test #'eq)
+                              (unless (and (not rename-p) home (not (eq home chosen)))
+                                (bind-reg d chosen))
+                              (when (and (not rename-p) (null home))
+                                (setf (gethash d homes) chosen))))
+                    (setq dst-phys (nreverse dst-phys))
+                    (push (list :insn :index idx :op op :dsts dst-phys :srcs src-phys :cost (getf ins :cost))
+                          schedule)
+                    (dolist (hc (nreverse post-home-copies))
+                      (destructuring-bind (dv from-p to-home) hc
+                        (let ((cc (regclass-copy-cost rc-model from-p to-home)))
+                          (incf copies)
+                          (incf copy-cost cc)
+                          (push (list :copy :vreg dv :from from-p :to to-home :cost cc :reason :fixed-home)
+                                schedule)
+                          (bind-reg dv to-home))))
+                    (dolist (dp dst-phys)
+                      (unless (vreg-live-after-p (car dp) idx)
+                        (let ((cur (gethash (car dp) vloc)))
+                          (when (and cur (not (eq cur :spilled)))
+                            (free-reg cur))))))))
+              (incf idx)))
+          (let ((settled nil))
+            (dolist (pass '(:register :class :any))
+              (let ((todo (loop for lo in live-out
+                                for v = (if (consp lo) (car lo) lo)
+                                for target = (if (and (consp lo) (not (member (cdr lo) '(nil t :any)))) (cdr lo) :any)
+                                for is-cls = (and (assoc target (getf rc-model :classes)) t)
+                                when (eq pass (cond ((eq target :any) :any) (is-cls :class) (t :register)))
+                                  collect (cons v (cond ((eq target :any) (all-model-regs))
+                                                        (is-cls (regclass-members rc-model target))
+                                                        (t (list target)))))))
+                (loop for (v . tmem) in todo
+                      when (member (gethash v vloc) tmem :test #'eq) do (push (gethash v vloc) settled))
+                (loop for (v . tmem) in todo
+                      for cur = (gethash v vloc)
+                      unless (or (member cur tmem :test #'eq)
+                                 (and (eq pass :any) (every (lambda (r) (gethash r pocc)) tmem)))
+                        do (let ((p (pick-reg tmem tmem settled n)))
+                             (if (or (null cur) (eq cur :spilled))
+                                 (let ((rlc (getf rc-model :reload-cost)))
+                                   (incf reloads) (incf reload-cost rlc)
+                                   (push (list :reload :vreg v :to p :cost rlc) schedule))
+                                 (let ((cc (regclass-copy-cost rc-model cur p)))
+                                   (incf copies) (incf copy-cost cc)
+                                   (push (list :copy :vreg v :from cur :to p :cost cc :reason :exit-reconcile) schedule)))
+                             (bind-reg v p)
+                             (push p settled)))))))
+        (let ((final-map nil))
+          (maphash (lambda (v p) (push (cons v p) final-map)) vloc)
+          (setq final-map (sort final-map #'string< :key (lambda (e) (symbol-name (car e)))))
+          (list :rename-p rename-p
+                :schedule (nreverse schedule)
+                :copies copies
+                :copy-cost copy-cost
+                :spills spills
+                :spill-cost spill-cost
+                :reloads reloads
+                :reload-cost reload-cost
+                :renames renames
+                :total-overhead (+ copy-cost spill-cost reload-cost)
+                :final-map final-map)))))
+
+  (defun verify-regclass-allocation (rc-model insns alloc &key live-in live-out)
+    "Independently simulate ALLOC's emitted schedule on symbolic value tokens and verify:
+       1. Every instruction reads each source from a physical register holding that vreg's
+          exact current value AND belonging to the instruction's :reads-class.
+       2. Every instruction writes each destination to a physical register belonging to its
+          :writes-class (and matching :tied-src when specified).
+       3. Every live-out vreg holds its final value in a register satisfying LIVE-OUT.
+     Returns (values t :ok) or (values nil diagnostic-string)."
+    (let ((phys-val (make-hash-table :test 'eq))
+          (vreg-ver (make-hash-table :test 'eq))
+          (spill-val (make-hash-table :test 'eq))
+          (ins-vec (coerce insns 'vector))
+          (next-ins 0))
+      (dolist (li live-in)
+        (setf (gethash (car li) vreg-ver) 0)
+        (setf (gethash (cdr li) phys-val) (cons (car li) 0)))
+      (dolist (ev (getf alloc :schedule))
+        (case (car ev)
+          (:rename nil)
+          (:copy
+           (let* ((v (getf (cdr ev) :vreg))
+                  (from (getf (cdr ev) :from))
+                  (to (getf (cdr ev) :to))
+                  (held (gethash from phys-val))
+                  (want (gethash v vreg-ver)))
+             (unless (and held (eq (car held) v) (eql (cdr held) want))
+               (return-from verify-regclass-allocation
+                 (values nil (format nil "copy of ~S from ~S: reg holds ~S, expected (~S . ~S)"
+                                     v from held v want))))
+             (setf (gethash to phys-val) held)))
+          (:spill
+           (let* ((v (getf (cdr ev) :vreg))
+                  (from (getf (cdr ev) :from))
+                  (held (gethash from phys-val))
+                  (want (gethash v vreg-ver)))
+             (unless (and held (eq (car held) v) (eql (cdr held) want))
+               (return-from verify-regclass-allocation
+                 (values nil (format nil "spill of ~S from ~S: reg holds ~S, expected (~S . ~S)"
+                                     v from held v want))))
+             (setf (gethash v spill-val) want)))
+          (:reload
+           (let* ((v (getf (cdr ev) :vreg))
+                  (to (getf (cdr ev) :to))
+                  (sver (gethash v spill-val))
+                  (want (gethash v vreg-ver)))
+             (cond
+               ((and (not (null want)) (eql sver want))
+                (setf (gethash to phys-val) (cons v want)))
+               ((null want)
+                (setf (gethash v vreg-ver) 0)
+                (setf (gethash to phys-val) (cons v 0)))
+               (t
+                (return-from verify-regclass-allocation
+                  (values nil (format nil "reload of ~S into ~S: spilled ver ~S /= current ver ~S"
+                                      v to sver want)))))))
+          (:insn
+           (let* ((idx (getf (cdr ev) :index))
+                  (spec (svref ins-vec idx))
+                  (src-pairs (getf (cdr ev) :srcs))
+                  (dst-pairs (getf (cdr ev) :dsts))
+                  (tied (getf spec :tied-src)))
+             (unless (= idx next-ins)
+               (return-from verify-regclass-allocation
+                 (values nil (format nil "out-of-order instruction ~D (expected ~D)" idx next-ins))))
+             (incf next-ins)
+             (loop for sp in src-pairs
+                   for want-v in (getf spec :srcs)
+                   for rcls in (getf spec :reads-class) do
+                     (let ((v (car sp)) (p (cdr sp)))
+                       (unless (eq v want-v)
+                         (return-from verify-regclass-allocation
+                           (values nil (format nil "insn ~D: src vreg ~S /= ~S" idx v want-v))))
+                       (unless (regclass-member-p rc-model p rcls)
+                         (return-from verify-regclass-allocation
+                           (values nil (format nil "insn ~D (~S): src ~S in ~S violates class ~S"
+                                               idx (getf spec :op) v p rcls))))
+                       (let ((held (gethash p phys-val))
+                             (want-ver (gethash v vreg-ver)))
+                         (unless (and held (eq (car held) v) (eql (cdr held) want-ver))
+                           (return-from verify-regclass-allocation
+                             (values nil (format nil "insn ~D (~S): src ~S in ~S holds ~S, expected (~S . ~S)"
+                                                 idx (getf spec :op) v p held v want-ver)))))))
+             (when (and tied dst-pairs)
+               (let ((tp (cdr (nth tied src-pairs)))
+                     (dp (cdr (first dst-pairs))))
+                 (unless (eq tp dp)
+                   (return-from verify-regclass-allocation
+                     (values nil (format nil "insn ~D (~S): tied-src ~S /= dst ~S"
+                                         idx (getf spec :op) tp dp))))))
+             (dolist (cp (getf spec :clobbers))
+               (remhash cp phys-val))
+             (loop for dp in dst-pairs
+                   for want-d in (getf spec :dsts)
+                   for wcls in (getf spec :writes-class) do
+                     (let ((v (car dp)) (p (cdr dp)))
+                       (unless (eq v want-d)
+                         (return-from verify-regclass-allocation
+                           (values nil (format nil "insn ~D: dst vreg ~S /= ~S" idx v want-d))))
+                       (unless (regclass-member-p rc-model p wcls)
+                         (return-from verify-regclass-allocation
+                           (values nil (format nil "insn ~D (~S): dst ~S in ~S violates class ~S"
+                                               idx (getf spec :op) v p wcls))))
+                       (let ((nv (1+ (gethash v vreg-ver 0))))
+                         (setf (gethash v vreg-ver) nv)
+                         (setf (gethash p phys-val) (cons v nv)))))))))
+      (unless (= next-ins (length insns))
+        (return-from verify-regclass-allocation
+          (values nil (format nil "only ~D of ~D instructions emitted" next-ins (length insns)))))
+      (dolist (lo live-out)
+        (let* ((v (if (consp lo) (car lo) lo))
+               (target (if (consp lo) (cdr lo) :any))
+               (want-ver (gethash v vreg-ver))
+               (found-p nil))
+          (maphash (lambda (p held)
+                     (when (and held (eq (car held) v) (eql (cdr held) want-ver))
+                       (when (or (member target '(t :any nil))
+                                 (if (assoc target (getf rc-model :classes))
+                                     (regclass-member-p rc-model p target)
+                                     (eq p target)))
+                         (setq found-p p))))
+                   phys-val)
+          (unless found-p
+            (return-from verify-regclass-allocation
+              (values nil (format nil "live-out ~S (ver ~S) missing from target ~S" v want-ver target))))))
+      (values t :ok))))
 
 ;;; ============================================================================
 ;;; Lowered-C Static-Subset Table-Driven Placement Chooser (ctil --emit to C99)

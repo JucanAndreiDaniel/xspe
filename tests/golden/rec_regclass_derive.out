@@ -1,0 +1,16 @@
+x86-64 DEFINSN explicit :fixed GPRs: rax rcx (reg0=NIL)
+x86-64 MUL/DIV/ROR(CL) fixed GPRs: rax rcx rdx (reg0=NIL)
+x86-64 derived MUL+ROR(CL)+SHL(CL)+ADD: fixed-copies=3 ren-copies=0 verified=OK
+x86-64 derived MUL+DIV: copies=0 verified=OK
+regmap fixed-scratch: x86-64=rax rcx (mul+ror=rax rcx rdx) a64=NIL ppc=NIL rv64=NIL
+PPC64 derived ADD+LWZ+STW: gpr=29 base=28 copies=0 verified=OK
+A64 derived SMULH+REV: gpr=27 copies=0 verified=OK
+RV64 derived ADD+SUB: gpr=27 copies=0 verified=OK
+x86-64 DEFREGS+ABI file placement: base=140 opt=18 spills=0
+regmap-place-files x86-64: base=89 opt=15 spills=0 vec=T
+regmap-place-files a64: base=89 opt=15 spills=0 vec=T
+regmap-place-files ppc: base=89 opt=15 spills=0 vec=T
+regmap-place-files rv64: base=130 opt=125 spills=2 vec=NIL
+ALL REGCLASS/REGMAP DERIVATION CHECKS PASSED
+ctil: <src>/src/rec/regmap.lisp:<line>: *rec-regmap*: RCX must be scratch: (ERROR "*rec-regmap*: ~A must be scratch" R)
+[exit 1]
