@@ -23,6 +23,7 @@ the BIOS is `SYS.PS1.BIOS` (src/os/ps1/bios), the binary's entry `SYS.PS1.MAIN`.
 | `package.lisp` | the package and its exports |
 | `hosts.lisp` | the host interfaces it calls: pads, audio, the Vulkan device layer (declared again: the PS3's areas and the RSX presenter are not loaded) |
 | `sched.lisp` | the clock (CPU cycles), device events, video timing (lines, hblank, vblank), the interrupt controller, the run loop and the HLE trap range |
+| `ps1unit.lisp` | `PS1-GPU` and `PS1-SPU` `:stream` unit declarations for `core:concplan` |
 | `disc.lisp` | disc images: CUE sheets and their BIN tracks, raw sectors, the ISO 9660 file system through `src/lib/iso.lisp` |
 | `rcnt.lisp` | the three root counters (timers): a bank of src/dev/timer/rcnt, with the PS1's clocks, gates and IRQs |
 | `dma.lisp` | the DMA controller: seven channels, block and linked-list modes, OTC, DICR and IRQ3 |
@@ -33,6 +34,7 @@ the BIOS is `SYS.PS1.BIOS` (src/os/ps1/bios), the binary's entry `SYS.PS1.MAIN`.
 | `mdec.lisp` | the MDEC: run-length decoding, IDCT, YUV to RGB, monochrome; DMA0/DMA1 |
 | `bus.lisp` | the memory map as three tables (`defbusmap`): the CPU's loads and stores (RAM mirrors, scratchpad, the BIOS ROM, bus errors, cache isolation, what each region costs), its fetches, the I/O ports; Memory Control, the interrupt controller and the GPU's ports |
 | `present.lisp` | showing the display area of VRAM through Vulkan at each vblank; frame hashes |
+| `ps1runs.lisp` | `core:concplan` unit runner registration (`define-unit-runs`), start and reset helpers |
 | `main.lisp` | the emulator binary's entry: options, boot, the run, the summary |
 
 ## The machine
@@ -145,6 +147,7 @@ pads, multitaps, SIO1, the expansion port.
 | `ps1_mdecdiff`, `lower_ps1_mdecdiff` | random colour macroblocks decoded by [XPS1EMU]'s mdec.c (built on the host, `mdecdiff.c`) and here: every output word |
 | `ps1_kanji` | the Kanji font in the ROM after the boot: B(53h) Krom2Offset and B(51h) Krom2RawAdd for the first and last codes of both charsets, a digit, Latin, kana and the kanji around a JIS row's trail byte 7Fh, each glyph drawn in the golden file; without the embedded font bytes, or one of the wrong size, the boot's message and -1; fails in a build without them |
 | `ps1_kanji_reloc` | copies the PS1 kit binary alone into a fresh folder, verifies no build-machine font path is present, and runs a PS-X EXE that reads both charsets via B(51h) Krom2RawAdd |
+| `ps1_units`, `lower_ps1_units` | `PS1-GPU` and `PS1-SPU` `:stream` units via `core:concplan`: bit-exact GPU/SPU/audio/IRQ9 parity across deterministic inline, 4-core threaded, `*ps1-gpu-apart* = 0`, and 1-core modes, DMA2 source-clobber value-copy proof, and mid-stream barriers |
 | `ps1_disc` (label `disc`) | `XSPE_TEST_PS1_CUE` (Vib-Ribbon) booted in the binary, headless, deterministic, 1000 frames: the hashes of every 100th frame and the run's counts against `tests/golden/ps1_disc.out`; skipped without the image |
 | `ps1_game` (label `disc`) | the same for 3000 frames with `game.pad`: the menus, then the first stage playing |
 

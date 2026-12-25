@@ -125,7 +125,7 @@
       (setq r (card-open 0))
       (when (= r 0) (setq r (card-open 1))))
     (when (= r 0)
-      (setq sys.ps1::*ps1-gpu-apart* 1)
+      (setq sys.ps1::*ps1-gpu-apart* (if (= *opt-raster* 1) 0 1))
       (sys.ps1::ps1-units-start))
     r))
 
@@ -135,8 +135,11 @@
     (let ((v (sys.ps1::ps1-raster-open)))
       (unless (= v 0)
         (say 0 "run: no rasterizer on the GPU host (" (dec v) "): VRAM is drawn in software only"))))
-  (setq sys.ps1::*ps1-gpu-apart* (if (= sys.ps1::*vk-raster* 1) 0 1))
-  (sys.ps1::ps1-gpu-thread-start)
+  (let ((want (if (= sys.ps1::*vk-raster* 1) 0 1)))
+    (declare (type u8 want))
+    (unless (= sys.ps1::*ps1-gpu-apart* want)
+      (setq sys.ps1::*ps1-gpu-apart* want)
+      (sys.ps1::ps1-gpu-thread-start)))
   0)
 
 (defun machine-run (until)
@@ -153,6 +156,10 @@
   (sys.ps1::cards-note)
   (when (= sys.ps1::*vk-raster* 1)
     (sys.ps1::ps1-vram-readback 0 0 1024 512))
+  nil)
+
+(defun machine-before-load ()
+  (units-rest)
   nil)
 
 (defun machine-loaded ()
@@ -174,6 +181,7 @@
   nil)
 
 (defun machine-status ()
+  (sys.ps1::ps1-gpu-sync)
   (say 0 "ok frame " (udec *frames*) " insns " (udec *insns*) " pc " (hex (mips-pc *cpu*) 8)
        " draws " (udec (gpu-draws *gpu*)) " bios calls " (udec *bios-calls*)))
 

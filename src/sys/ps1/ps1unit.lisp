@@ -1,7 +1,7 @@
 ;;;; ps1unit.lisp - PS1 GPU and SPU :STREAM units planned by CORE:CONCPLAN (src/core/sched/unit.lisp).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Declares two :STREAM units for the PlayStation:
+;;;; Declares two :STREAM units for the PS1:
 ;;;;   1. PS1-GPU (:role :compute): asynchronous GP0 command/data rasterization stream (4096-word DOD ring,
 ;;;;      64-word batch) active only when software rasterizing (*PS1-GPU-APART* = 1, i.e. *VK-RASTER* = 0;
 ;;;;      hardware presenters keep GPU commands on the main/presenter thread).
@@ -24,7 +24,7 @@
   :body ps1-gpu-step :items 4096 :batch 64 :arity 2
   :apart (= *ps1-gpu-apart* 1)
   :role :compute :work-ns 120000 :switches 1
-  :reads (ram) :writes (vram) :pass-op :gfx-raster
+  :reads (vram) :writes (vram) :pass-op :gfx-raster
   :syncs ((vram-read :wait-ns 15000 :late-weight 3)
           (vblank-show :wait-ns 20000 :late-weight 2)))
 

@@ -426,7 +426,7 @@
               (aref ram (+ #xC00 a)) 0 (aref ram (+ #xC01 a)) 0))
       (setq *spu-capture* (logand (+ *spu-capture* 1) #x1FF)))
     (setq *rv-inl* 0 *rv-inr* 0)
-    (when (= *spu-out* 0) (spu-out-frame 0 0))
+    (spu-ensure-out)
     (when (= *spu-out* 1)
       (dotimes (k spu-batch) (spu-out-frame 0 0))))
   nil)
@@ -984,10 +984,9 @@
              (batches (+ (floor (- *now* *spu-next*) step) 1)))
         (declare (type u64 step batches))
         (setq *spu-next* (+ *spu-next* (* batches step)))
+        (spu-ensure-out)
         (if (and (ps1-spu-threaded-p) (not (spu-irq-armed-p)))
-            (progn
-              (spu-ensure-out)
-              (ps1-spu-push batches))
+            (ps1-spu-push batches)
             (progn
               (ps1-spu-sync)
               (ps1-spu-step batches)))))
