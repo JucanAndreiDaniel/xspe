@@ -114,7 +114,7 @@ if(XSPE_REGEN AND TARGET gcngen AND XSPE_RDNA1_TEXT AND XSPE_RDNA2_TEXT AND XSPE
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/rdna_regen -DREF=${rdna_src}/gen -P ${rdna_t}/regen.cmake)
 endif()
 # the ROCm host's combinations (rop.lisp): both modes' roles and who runs the pixel output, a set that is none refused
-xspe_eval_test(rdna_rop ${XSPE_CORE} ${XSPE_RDNA_GFX1030} ${rdna_t}/rop.lisp)
+xspe_eval_test(rdna_rop EXPECT_NONZERO ${XSPE_CORE} ${XSPE_RDNA_GFX1030} ${rdna_t}/rop.lisp)
 # the cost model (cost.lisp, cost/amd/rdna2/navi22.lisp): each tile opcode's class and units
 xspe_eval_test(rdna_cost ${XSPE_CORE} ${XSPE_RDNA_GFX1030} ${rdna_t}/cost.lisp)
 # Phoenix / Radeon 780M (gfx1103, RDNA 3 APU) empirical opcode, hazard, occupancy, memory, PM4, KMD & passplan model
@@ -129,7 +129,7 @@ xspe_eval_test(rdna_cost_gfx9 ${XSPE_CORE}
     ${rdna_t}/cost_gfx9.lisp)
 # the encoder (encode.lisp): the instructions it writes, and a value its field cannot hold refused with both named
 xspe_eval_test(rdna_encode ${XSPE_CORE} ${XSPE_RDNA_GFX1030} ${rdna_t}/encode.lisp)
-xspe_eval_test(rdna_encode_refuse ${XSPE_CORE} ${XSPE_RDNA_GFX1030} ${rdna_t}/encerr.lisp)
+xspe_eval_test(rdna_encode_refuse EXPECT_NONZERO ${XSPE_CORE} ${XSPE_RDNA_GFX1030} ${rdna_t}/encerr.lisp)
 get_filename_component(xspe_cc_dir ${CMAKE_C_COMPILER} DIRECTORY)
 find_program(XSPE_LLVM_MC NAMES llvm-mc llvm-mc19 HINTS ${xspe_cc_dir})
 # gfx1100: LLVM 19 does not disassemble all of RDNA 3 (v_swap_b16, s_endpgm_ordered_ps_done); a newer llvm-mc does
@@ -201,7 +201,7 @@ set_tests_properties(rdna_hsa rdna_sem_gpu rdna_half_gpu PROPERTIES SKIP_REGULAR
 # a processor it refuses; with an llvm-readelf beside the compiler, its reading of the same file (the processor,
 # both symbol tables, the metadata note)
 xspe_eval_test(rdna_elf ${XSPE_CORE} ${XSPE_RDNA_GFX1030} ${rdna_t}/elf.lisp)
-xspe_eval_test(rdna_elf_refuse ${XSPE_CORE} ${XSPE_RDNA_GFX1030} ${rdna_t}/elferr.lisp)
+xspe_eval_test(rdna_elf_refuse EXPECT_NONZERO ${XSPE_CORE} ${XSPE_RDNA_GFX1030} ${rdna_t}/elferr.lisp)
 # the same writer lowered to C, as a kit runs it: each file's size and hash, and what it refuses (elflow.lisp)
 xspe_lower_test(rdna_elf ${XSPE_CORE} ${XSPE_RDNA_GFX1030} ${rdna_t}/elflow.lisp)
 find_program(XSPE_LLVM_READELF NAMES llvm-readelf HINTS ${xspe_cc_dir})

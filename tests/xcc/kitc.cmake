@@ -5,7 +5,7 @@
 if(XSPE_BUILD_XCC AND TARGET xcc)
     # __LINE__ and __FILE__, written, out of a macro, and after #line and a line marker
     xspe_cc_test(xcc_line --tree line.c)
-    xspe_cc_test(xcc_line_bad --tree line_bad.c)
+    xspe_cc_test(xcc_line_bad --tree line_bad.c EXPECT_NONZERO)
     add_test(NAME xcc_lines
         COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DOUT=${CMAKE_CURRENT_BINARY_DIR} -DN=200000
             -DLIMIT=30 -P ${cc_t}/lines.cmake)
@@ -18,11 +18,11 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
             -P ${cc_t}/kitc_check.cmake)
     set_tests_properties(xcc_many PROPERTIES TIMEOUT 60)
     # attributes: kept, constructor, or refused with the name
-    xspe_cc_test(xcc_attr_bad --tree attr_bad.c)
+    xspe_cc_test(xcc_attr_bad --tree attr_bad.c EXPECT_NONZERO)
     # the atomic built-ins and thread-local objects, a word a line, and what
     # they refuse
     xspe_cc_test(xcc_atomic --bitcode atomic.c)
-    xspe_cc_test(xcc_atomic_bad "-k --bitcode" atomic_bad.c)
+    xspe_cc_test(xcc_atomic_bad "-k --bitcode" atomic_bad.c EXPECT_NONZERO)
     # --exe's header: the flags (0 unless --native) and the thread-local block
     add_test(NAME xcc_exehead
         COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${PROJECT_SOURCE_DIR}

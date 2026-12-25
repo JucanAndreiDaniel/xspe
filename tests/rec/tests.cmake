@@ -858,7 +858,7 @@ xspe_eval_test(rec_idiom_order ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/core/ord
 # the units and slots of the hosts' register files and views, their encodings' reach, and the vector lists the
 # recompiler derives from them (x86-64 with AVX-512, A64, SPU), against the manuals' values; the weighted
 # preferences of a derived map
-xspe_eval_test(rec_slots ${XSPE_CORE} ${XSPE_X86} ${XSPE_A64_EL0} ${XSPE_SPU} ${XSPE_ISEL_CORE}
+xspe_eval_test(rec_slots EXPECT_NONZERO ${XSPE_CORE} ${XSPE_X86} ${XSPE_A64_EL0} ${XSPE_SPU} ${XSPE_ISEL_CORE}
     ${PROJECT_SOURCE_DIR}/src/rec/package.lisp ${PROJECT_SOURCE_DIR}/src/rec/regmap.lisp
     ${CMAKE_CURRENT_LIST_DIR}/slots.lisp)
 
@@ -1087,15 +1087,15 @@ set(rec_lisp_pinned_mode ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_PPC} ${XSPE_SPU}
     ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_X86} ${isel_ppu_start} ${XSPE_ISEL_PPCX86} ${XSPE_ISEL_SPUX86}
     ${isel_ppu_plans} ${rec_x86})
 # a second guest's map that differs in a shared role: refused, both said
-xspe_eval_test(rec_regmapmix ${rec_lisp_pinned_mode} ${rec_t}/regmapmix.lisp)
+xspe_eval_test(rec_regmapmix EXPECT_NONZERO ${rec_lisp_pinned_mode} ${rec_t}/regmapmix.lisp)
 # the vector scratch, all sixteen XMM registers, shared by the build's guests
-xspe_eval_test(rec_regmapvec ${rec_lisp_pinned_mode} ${rec_t}/regmapvec.lisp)
+xspe_eval_test(rec_regmapvec EXPECT_NONZERO ${rec_lisp_pinned_mode} ${rec_t}/regmapvec.lisp)
 # the register maps derived from the hosts' descriptions (regmap.lisp, REGMAP-DERIVE): each CPU host's, RV64's from
 # its ABI alone; every x86-64 pair's against the table it wrote by hand; a pin without a reason refused
-xspe_eval_test(rec_regmapderive ${XSPE_CORE} ${XSPE_X86} ${XSPE_ISEL_CORE} ${rec_core}/package.lisp ${rec_core}/regmap.lisp
+xspe_eval_test(rec_regmapderive EXPECT_NONZERO ${XSPE_CORE} ${XSPE_X86} ${XSPE_ISEL_CORE} ${rec_core}/package.lisp ${rec_core}/regmap.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/spu/abi.lisp ${rec_t}/regmapderive.lisp)
 # fewer instances in the table than the machine runs: refused, both counts said
-xspe_eval_test(rec_lcodemach ${rec_lisp_pinned_mode} ${rec_t}/lcodemach.lisp)
+xspe_eval_test(rec_lcodemach EXPECT_NONZERO ${rec_lisp_pinned_mode} ${rec_t}/lcodemach.lisp)
 # the SPU plan search these three share
 xspe_search_fixture(rec_search_pinned_mode TESTS rec_regmapmix rec_regmapvec rec_lcodemach
     INPUT ${rec_lisp_pinned_mode})
@@ -1129,17 +1129,17 @@ xspe_eval_test(rec_vmoves ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE}
     ${rec_core}/regmap.lisp ${rec_t}/spuvecm.lisp ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_emitx86} ${rec_core}/vec.lisp
     ${rec_t}/vmoves.lisp)
 # an instruction holding every scratch register asks for one more: the run stops, saying so
-xspe_eval_test(rec_scratchfull ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${rec_core}/package.lisp
+xspe_eval_test(rec_scratchfull EXPECT_NONZERO ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${rec_core}/package.lisp
     ${rec_core}/regmap.lisp ${rec_t}/spuvecm.lisp ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_emitx86} ${rec_core}/vec.lisp
     ${rec_core}/space.lisp ${rec_t}/scratchfull.lisp)
-xspe_eval_test(rec_scratchfullg ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${rec_core}/package.lisp
+xspe_eval_test(rec_scratchfullg EXPECT_NONZERO ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${rec_core}/package.lisp
     ${rec_core}/regmap.lisp ${rec_t}/spuvecm.lisp ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_emitx86} ${rec_core}/vec.lisp
     ${rec_core}/space.lisp ${rec_t}/scratchfullg.lisp)
 # a full constant pool stops the run with its counts
-xspe_eval_test(rec_poolfull ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${rec_core}/package.lisp
+xspe_eval_test(rec_poolfull EXPECT_NONZERO ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${rec_core}/package.lisp
     ${rec_core}/regmap.lisp ${rec_t}/spuvecm.lisp ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_emitx86} ${rec_core}/vec.lisp
     ${rec_core}/space.lisp ${rec_t}/poolfull.lisp)
-xspe_eval_test(rec_poolreads ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${rec_core}/package.lisp
+xspe_eval_test(rec_poolreads EXPECT_NONZERO ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${rec_core}/package.lisp
     ${rec_core}/regmap.lisp ${rec_t}/spuvecm.lisp ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_emitx86} ${rec_core}/vec.lisp
     ${rec_core}/space.lisp ${rec_t}/poolreads.lisp)
 # a block's room for its pool reads is the reads' own bound, not the values' (rec-room-p)

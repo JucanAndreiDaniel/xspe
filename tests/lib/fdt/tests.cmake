@@ -28,7 +28,7 @@ file(GLOB fdt_bad ${fdt_dir}/bad/*.dts)
 list(SORT fdt_bad)
 add_test(NAME fdt_dts_errors
     COMMAND ${CMAKE_COMMAND} -DMODE=errors ${fdt_tool} "-DIN=${fdt_bad}" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/fdt/bad
-        -DEXPECTED=${XSPE_GOLDEN_DIR}/fdt_dts_errors.out ${xspe_golden_args} -P ${fdt_dir}/tool.cmake)
+        -DEXPECTED=${XSPE_GOLDEN_DIR}/fdt_dts_errors.out -DEXPECT_NONZERO=ON ${xspe_golden_args} -P ${fdt_dir}/tool.cmake)
 set_tests_properties(fdt_dts_errors PROPERTIES LABELS golden)
 # dtc 1.7.1 and its fdtdump, fdtget and fdtput ([DTC171], docs/refs.md) as references: not BSD's dtc of
 # /usr/bin, which is another program; the tests are left out where they are not installed

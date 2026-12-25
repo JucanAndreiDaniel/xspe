@@ -5,14 +5,10 @@
 # stops the build.
 set(lv2_imp ${PROJECT_SOURCE_DIR}/tools/isagen/core/package.lisp ${PROJECT_SOURCE_DIR}/tools/isagen/core/text.lisp
     ${PROJECT_SOURCE_DIR}/tools/lv2/lv2imp.lisp ${PROJECT_SOURCE_DIR}/src/sys/ps3/gen/funcs.lisp)
-foreach(t imports unknown)
-    set(name lv2_imports)
-    if(t STREQUAL "unknown")
-        set(name lv2_imports_unknown)
-    endif()
-    ctil_golden(${name} --eval ${CMAKE_CURRENT_LIST_DIR}/${t}.out ${lv2_imp})
-    xspe_ctil_opts(TESTS ${name} OPTS --set callers=${CMAKE_CURRENT_LIST_DIR}/${t}.c)
-endforeach()
+ctil_golden(lv2_imports --eval ${CMAKE_CURRENT_LIST_DIR}/imports.out ${lv2_imp})
+xspe_ctil_opts(TESTS lv2_imports OPTS --set callers=${CMAKE_CURRENT_LIST_DIR}/imports.c)
+ctil_golden(lv2_imports_unknown --eval ${CMAKE_CURRENT_LIST_DIR}/unknown.out EXPECT_NONZERO ${lv2_imp})
+xspe_ctil_opts(TESTS lv2_imports_unknown OPTS --set callers=${CMAKE_CURRENT_LIST_DIR}/unknown.c)
 
 # the tests' ctil: what they make with it is small and made in a moment, so no run of it is kept (tests/caches.cmake)
 set(lv2_ctil -DCTIL=$<TARGET_FILE:ctil> -DRUN_CACHE=OFF)

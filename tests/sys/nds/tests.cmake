@@ -24,7 +24,7 @@ set(nds_gpu_board ${XSPE_CORE} ${XSPE_LIB} ${XSPE_CORE_DEVREG} ${XSPE_NDSGX} ${X
 xspe_eval_test(nds_gpu_board ${nds_gpu_board} ${nds_t}/runboard.lisp)
 xspe_lower_test(nds_gpu_board ${nds_gpu_board})
 # The DS's 512 MiB card image and GBA slot need the whole 4 GiB guest memory: refused in a 1 GiB window.
-xspe_eval_test(nds_ownmem_1g ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/lib/win1g.lisp ${XSPE_LIB}
+xspe_eval_test(nds_ownmem_1g EXPECT_NONZERO ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/lib/win1g.lisp ${XSPE_LIB}
     ${PROJECT_SOURCE_DIR}/src/isa/arm/a32/package.lisp ${PROJECT_SOURCE_DIR}/src/sys/gbads/package.lisp
     ${PROJECT_SOURCE_DIR}/src/sys/nds/package.lisp ${PROJECT_SOURCE_DIR}/src/sys/nds/params.lisp)
 # The board on a program of its own (boot.lisp, in a build of the DS: XSPE_MACHINE=nds), no card image:

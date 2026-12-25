@@ -10,7 +10,7 @@ add_test(NAME hostisa_body_c
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower -DNAME=hostisa_body_c "-DINPUT=${hostisa_body}"
         "-DMATCH=no GPU" "-DNOMATCH=dead;kit_host_vk;kit_host_mtl;kit_host_body" -P ${xspe_tests}/cmatch.cmake)
 foreach(t nohost twice count norule result)
-    ctil_golden(hostisa_body_${t} --eval ${CMAKE_CURRENT_LIST_DIR}/bodyerr/${t}.out
+    ctil_golden(hostisa_body_${t} --eval ${CMAKE_CURRENT_LIST_DIR}/bodyerr/${t}.out EXPECT_NONZERO
         ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/hostisa/body.lisp ${CMAKE_CURRENT_LIST_DIR}/bodyerr/${t}.lisp)
 endforeach()
 # DEFINE-HOST-VAR shared C/Lisp state, struct layout header (--emit-host-h), TLS, volatile and DEFHOST-IF
@@ -42,7 +42,7 @@ add_test(NAME hostisa_oscall_c
         "-DNOMATCH=kit_host_os_test_memcmp"
         -P ${xspe_tests}/cmatch.cmake)
 ctil_golden(hostisa_oscall_conflict "--emit ${CMAKE_CURRENT_BINARY_DIR}/lower/oscall_conflict.c"
-    ${CMAKE_CURRENT_LIST_DIR}/bodyerr/oscall_conflict.out
+    ${CMAKE_CURRENT_LIST_DIR}/bodyerr/oscall_conflict.out EXPECT_NONZERO
     ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/bodyerr/oscall_conflict.lisp)
 # The kit's frame wait (tools/ctil/resolute/unix/framewait.h, docs/hostisa.md "Wait hosts") in each wait host this
 # host builds (XSPE_WAIT_HOST's rows, each available or not as configure found it), with a table of its own

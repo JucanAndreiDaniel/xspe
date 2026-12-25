@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Shrinking allowlist for tools/ci/check-tests.py: tracked test-extension files under tests/
+# that are not run by any CMake list. Adding a new unregistered file fails ci-sync; removing
+# or registering a listed file requires removing its line here too.
+
+# Manual hardware calibrators, probes, benchmarks, replays, and external-SDK bring-up harnesses
+tests/dos/gcost.lisp
+tests/hostisa/d3d8blnd.c
+tests/hostisa/d3d8cal.c
+tests/hostisa/d3d8clip.c
+tests/hostisa/d3d8tex.c
+tests/hostisa/gdical.c
+tests/hostisa/kitrun.sh
+tests/hostisa/platprobe.c
+tests/hostisa/w32cal.c
+tests/hostisa/waitlate.c
+tests/hostisa/waitlinux.c
+tests/isa/adreno/bringup/kgslblit.c
+tests/isa/adreno/bringup/presentapk.sh
+tests/isa/adreno/bringup/tucap.c
+tests/isa/adreno/bringup/tucomp.c
+tests/isa/adreno/bringup/tudraw.c
+tests/isa/adreno/bringup/ubwcvk.c
+tests/isa/mali/oracle/formats-oracle.sh
+tests/isa/mali/oracle/formats.c
+tests/isa/sh/fpuref/fpuref.cpp
+tests/present/dx12_rebar_async.c
+tests/rec/rspall.lisp
+tests/rec/rspnnpc.lisp
+tests/rec/rsppiece.lisp
+tests/sys/n64/rdpreplay.lisp
+tests/sys/ps1/vdreplay.lisp
+tests/sys/ps3/cellbench/build_ps3.py
+tests/sys/ps3/cellbench/plot_silicon.py
+tests/sys/ps3/cellbench/ps3_main.c
+tests/sys/ps3/cellbench/rt_dispatch_entry.lisp
+tests/sys/ps3/cellbench/spu_runner.c
+
+# Pre-existing unwired unit/regression tests (wire into CMake or retire, then drop from here)
+tests/core/gfx_wb_batch.lisp
+tests/present/test_nx_show_buffer_parity.py
+tests/resolute/dx12_null_rtv_test.py
+tests/resolute/win32_host_dev_now_test.py
+tests/resolute/win32_rec_counts_tls_uaf_test.py

@@ -30,7 +30,7 @@ if(XSPE_MACHINE STREQUAL "threedo" AND TARGET ${XSPE_PREFIX} AND XSPE_KIT_RUNS)
             PASS_REGULAR_EXPRESSION "frame 2 hash 9EA135827C5BC29F size 320x240.*peek 00000800 3D000042.*peek 00000804 00000002.*peek 00000808 00000005")
         add_test(NAME threedo_pfkit
             COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> -DPYTHON=${Python3_EXECUTABLE}
-                -DOUT=${td_out}/pf -DEXPECTED=${XSPE_GOLDEN_DIR}/threedo_pfkit.out ${xspe_golden_args}
+                -DOUT=${td_out}/pf -DEXPECTED=${XSPE_GOLDEN_DIR}/threedo_pfkit.out -DEXPECT_NONZERO=ON ${xspe_golden_args}
                 -P ${CMAKE_CURRENT_LIST_DIR}/pfkit.cmake)
         set_tests_properties(threedo_pfkit PROPERTIES LABELS golden)
     endif()

@@ -7,18 +7,22 @@
 if(XSPE_BUILD_XCC AND TARGET xcc)
     set(cc_t ${CMAKE_CURRENT_LIST_DIR})
     function(xspe_cc_test name mode input)
+        set(nz_arg)
+        if(ARGN STREQUAL "EXPECT_NONZERO")
+            set(nz_arg -DEXPECT_NONZERO=ON)
+        endif()
         add_test(NAME ${name}
             COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:xcc> "-DMODE=${mode}" -DINPUT=${cc_t}/${input}
-                -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/${name}.out
+                -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/${name}.out ${nz_arg}
                 -DSRC=${PROJECT_SOURCE_DIR} -DBIN=${PROJECT_BINARY_DIR} -DACCEPT=${XSPE_ACCEPT}
                 -P ${PROJECT_SOURCE_DIR}/tests/golden.cmake)
         set_tests_properties(${name} PROPERTIES LABELS golden)
     endfunction()
     xspe_cc_test(xcc_tree --tree tree.c)
-    xspe_cc_test(xcc_refuse --tree refuse.c)
+    xspe_cc_test(xcc_refuse --tree refuse.c EXPECT_NONZERO)
     xspe_cc_test(xcc_options "-D WIDTH=3 -DFLAG -I ${cc_t}/inc --tree" options.c)
     # the POSIX declarations of ctil's unix path: each call a name no file defines
-    xspe_cc_test(xcc_posix "-t x86_64-sysv -k --bitcode" posix.c)
+    xspe_cc_test(xcc_posix "-t x86_64-sysv -k --bitcode" posix.c EXPECT_NONZERO)
     add_test(NAME xcc_posix_resolute
         COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${PROJECT_SOURCE_DIR}
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_posix_resolute -P ${cc_t}/posix_resolute.cmake)
@@ -39,18 +43,18 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     # from the image xcc writes at build time (the values are those a C
     # compiler gives for the same file)
     xspe_cc_test(xcc_bitcode "-t x86_64-sysv --bitcode" small.c)
-    xspe_cc_test(xcc_lower_refuse --bitcode nolower.c)
+    xspe_cc_test(xcc_lower_refuse --bitcode nolower.c EXPECT_NONZERO)
     # __attribute__((cleanup)) refused: jumps into a scope, and each declaration that takes none
-    xspe_cc_test(xcc_cujump "-k --bitcode" cujump.c)
+    xspe_cc_test(xcc_cujump "-k --bitcode" cujump.c EXPECT_NONZERO)
     add_test(NAME xcc_cuparse
         COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t} -DEXPECTED=${XSPE_GOLDEN_DIR}/xcc_cuparse.out
             -DACCEPT=${XSPE_ACCEPT} -P ${cc_t}/cuparse.cmake)
     set_tests_properties(xcc_cuparse PROPERTIES LABELS golden)
     # -k: every refusal and every name no file defines, then the count;
     # one file given twice is two that define the same names
-    xspe_cc_test(xcc_keep_going "-k --bitcode" nolower.c)
-    xspe_cc_test(xcc_undefined "-k --bitcode" undef.c)
-    xspe_cc_test(xcc_defined_twice "--bitcode ${cc_t}/undef.c" undef.c)
+    xspe_cc_test(xcc_keep_going "-k --bitcode" nolower.c EXPECT_NONZERO)
+    xspe_cc_test(xcc_undefined "-k --bitcode" undef.c EXPECT_NONZERO)
+    xspe_cc_test(xcc_defined_twice "--bitcode ${cc_t}/undef.c" undef.c EXPECT_NONZERO)
     set(cc_images)
     foreach(target x86_64-sysv aarch64-aapcs mipsel-o32 arm-aapcs)
         string(REPLACE "-" "_" cc_target_id ${target})
@@ -970,7 +974,7 @@ set(xcc_ir_lisp ${PROJECT_SOURCE_DIR}/src/core/package.lisp ${PROJECT_SOURCE_DIR
     ${PROJECT_SOURCE_DIR}/src/core/bits.lisp ${PROJECT_SOURCE_DIR}/tools/xcc/ebnf/package.lisp
     ${PROJECT_SOURCE_DIR}/tools/xcc/src/package.lisp ${PROJECT_SOURCE_DIR}/tools/xcc/src/ir.lisp)
 xspe_eval_test(xcc_ir ${xcc_ir_lisp} ${CMAKE_CURRENT_LIST_DIR}/ir.lisp)
-xspe_eval_test(xcc_ir_refuse ${xcc_ir_lisp} ${CMAKE_CURRENT_LIST_DIR}/err_ir.lisp)
+xspe_eval_test(xcc_ir_refuse EXPECT_NONZERO ${xcc_ir_lisp} ${CMAKE_CURRENT_LIST_DIR}/err_ir.lisp)
 add_test(NAME xcc_ir_seam
     COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}/tools/xcc/src -P ${CMAKE_CURRENT_LIST_DIR}/irseam.cmake)
 # the IR's unwinding (irunwind.lisp), from a front end of the test's own: xcc's sources but its command line, in
@@ -1017,28 +1021,36 @@ xspe_lower_test(xcc_rust_check ${xcc_rustck_lisp} ${CMAKE_CURRENT_LIST_DIR}/rust
 # (xcc_cxx_refuse)
 if(TARGET cxxparse)
     function(xcc_cxx_test name tree files)
+        set(nz_arg)
+        if(ARGN STREQUAL "EXPECT_NONZERO")
+            set(nz_arg -DEXPECT_NONZERO=ON)
+        endif()
         add_test(NAME ${name}
             COMMAND ${CMAKE_COMMAND} -DCXXPARSE=$<TARGET_FILE:cxxparse> "-DFILES=${files}" -DTREE=${tree}
-                -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/${name}.out -DACCEPT=${XSPE_ACCEPT}
+                -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/${name}.out ${nz_arg} -DACCEPT=${XSPE_ACCEPT}
                 -P ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/cxx/run.cmake)
         set_tests_properties(${name} PROPERTIES LABELS golden)
     endfunction()
     xcc_cxx_test(xcc_cxx_tree ON "tree.cpp;more.cpp")
     xcc_cxx_test(xcc_cxx_refuse OFF
-        "syntax.cpp;modules.cpp;body.cpp;fold.cpp;notype.cpp;delims.cpp;literal.cpp;badchar.cpp")
+        "syntax.cpp;modules.cpp;body.cpp;fold.cpp;notype.cpp;delims.cpp;literal.cpp;badchar.cpp" EXPECT_NONZERO)
 endif()
 # the C++ checker: the units it accepts (xcc_cxx_accept), the errors it names (xcc_cxx_reject) and what it
 # refuses as not checked (xcc_cxx_unchecked)
 if(TARGET cxxcheck)
     function(xcc_cxxck_test name cases)
+        set(nz_arg)
+        if(ARGN STREQUAL "EXPECT_NONZERO")
+            set(nz_arg -DEXPECT_NONZERO=ON)
+        endif()
         add_test(NAME ${name}
             COMMAND ${CMAKE_COMMAND} -DCXXCHECK=$<TARGET_FILE:cxxcheck> -DCASES=${cases}
                 -DWORK=${CMAKE_CURRENT_BINARY_DIR}/${name}
-                -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/${name}.out -DACCEPT=${XSPE_ACCEPT}
+                -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/${name}.out ${nz_arg} -DACCEPT=${XSPE_ACCEPT}
                 -P ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/cxx/cases.cmake)
         set_tests_properties(${name} PROPERTIES LABELS golden)
     endfunction()
     xcc_cxxck_test(xcc_cxx_accept ok.cpp)
-    xcc_cxxck_test(xcc_cxx_reject bad.cpp)
-    xcc_cxxck_test(xcc_cxx_unchecked unchk.cpp)
+    xcc_cxxck_test(xcc_cxx_reject bad.cpp EXPECT_NONZERO)
+    xcc_cxxck_test(xcc_cxx_unchecked unchk.cpp EXPECT_NONZERO)
 endif()

@@ -44,12 +44,12 @@ endforeach()
 # what the lookups refuse, each with the value given and what the chip has (a610); a source's modifier and a
 # conversion's type that alu.lisp has none for, a semantics at a width the encoding has not
 foreach(r field enum chip fit mod cov width)
-    xspe_eval_test(adreno_refuse_${r} ${XSPE_CORE} ${XSPE_ADRENO_A610} ${adreno_t}/refuse-${r}.lisp)
+    xspe_eval_test(adreno_refuse_${r} EXPECT_NONZERO ${XSPE_CORE} ${XSPE_ADRENO_A610} ${adreno_t}/refuse-${r}.lisp)
 endforeach()
-xspe_eval_test(adreno_refuse_plan ${XSPE_CORE} ${XSPE_ADRENO_A610} ${XSPE_ISEL_CORE} ${XSPE_ISEL_ADRENO}
+xspe_eval_test(adreno_refuse_plan EXPECT_NONZERO ${XSPE_CORE} ${XSPE_ADRENO_A610} ${XSPE_ISEL_CORE} ${XSPE_ISEL_ADRENO}
     ${adreno_t}/refuse-plan.lisp)
 # a place whose element the registers' values choose (a binding's rate): every register that could write it named
-xspe_eval_test(adreno_refuse_rate ${XSPE_CORE} ${XSPE_ADRENO_A610} ${XSPE_ISEL_CORE} ${XSPE_ISEL_ADRENO}
+xspe_eval_test(adreno_refuse_rate EXPECT_NONZERO ${XSPE_CORE} ${XSPE_ADRENO_A610} ${XSPE_ISEL_CORE} ${XSPE_ISEL_ADRENO}
     ${adreno_t}/refuse-rate.lisp)
 # the judge of the device runs' quotients (rcpbound.lisp): a reciprocal within its bound taken, no other
 xspe_eval_test(adreno_rcpjudge ${XSPE_CORE} ${XSPE_ADRENO_A610} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}

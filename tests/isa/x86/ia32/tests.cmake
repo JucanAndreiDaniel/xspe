@@ -31,11 +31,11 @@ if(NOT XSPE_I386_SYSTEM)
     xspe_eval_test(i386_misc ${XSPE_CORE} ${files_p3} ${i386_t}/misc.lisp)
 endif()
 # code of the i486 that names a P6 form: refused
-xspe_eval_test(i386_refuse ${XSPE_CORE} ${files_i486} ${i386_t}/refuse.lisp)
+xspe_eval_test(i386_refuse EXPECT_NONZERO ${XSPE_CORE} ${files_i486} ${i386_t}/refuse.lisp)
 # values a form's encoding cannot hold: refused, said, the run stopped (src/isa/x86/encfit.lisp, X86-UNFIT-P)
-xspe_eval_test(i386_encrefuse ${XSPE_CORE} ${files_p3} ${i386_t}/encrefuse.lisp)
+xspe_eval_test(i386_encrefuse EXPECT_NONZERO ${XSPE_CORE} ${files_p3} ${i386_t}/encrefuse.lisp)
 # a recompiler's vvvv on IA-32, which no form has: said, the run stopped
-xspe_eval_test(i386_novvvv ${XSPE_CORE} ${files_p3} ${i386_t}/novvvv.lisp)
+xspe_eval_test(i386_novvvv EXPECT_NONZERO ${XSPE_CORE} ${files_p3} ${i386_t}/novvvv.lisp)
 
 # the generated Lisp against its generator (the SDM's PDF and pdftotext, -DXSPE_REGEN=ON)
 if(XSPE_REGEN AND TARGET sdmgen)

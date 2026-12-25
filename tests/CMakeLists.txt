@@ -67,17 +67,28 @@ if(XSPE_ECL_ORACLE)
     endif()
 endif()
 
-# ctil_golden(name mode expected input...): ctil MODE over the inputs, its
+# ctil_golden(name mode expected [EXPECT_NONZERO] input...): ctil MODE over the inputs, its
 # output and exit status against EXPECTED (ctil's own reader, evaluator and
-# rejection tests, whose golden files sit beside their inputs).
+# rejection tests, whose golden files sit beside their inputs). EXPECT_NONZERO
+# marks a test whose golden is meant to end with a nonzero [exit N] (checked by
+# tools/ci/check-tests.py and goldcmp.cmake).
 function(ctil_golden name mode expected)
+    set(in ${ARGN})
+    set(nz_arg)
+    if(in)
+        list(GET in 0 _first)
+        if(_first STREQUAL "EXPECT_NONZERO")
+            list(REMOVE_AT in 0)
+            set(nz_arg -DEXPECT_NONZERO=ON)
+        endif()
+    endif()
     add_test(NAME ${name}
-        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/${name}.rsp "-DMODE=${mode}" "-DINPUT=${ARGN}"
-            -DEXPECTED=${expected} -DGOT=${name}.out ${xspe_golden_args} -P ${xspe_tests}/golden.cmake)
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/${name}.rsp "-DMODE=${mode}" "-DINPUT=${in}"
+            -DEXPECTED=${expected} -DGOT=${name}.out ${nz_arg} ${xspe_golden_args} -P ${xspe_tests}/golden.cmake)
     set_tests_properties(${name} PROPERTIES LABELS golden)
     # the files it evaluates, in order: what a search fixture it requires must read first (xspe_search_fixture);
     # kept at configure time only, not written into the test's properties
-    set_property(GLOBAL PROPERTY xspe_input_${name} "${ARGN}")
+    set_property(GLOBAL PROPERTY xspe_input_${name} "${in}")
 endfunction()
 set(xspe_tests ${CMAKE_CURRENT_SOURCE_DIR})
 # the SPU's description under the model with SPU ISA 1.2's optional double-precision instructions (pxc8i), whatever
@@ -92,7 +103,7 @@ endforeach()
 file(GLOB reader_rejects RELATIVE ${xspe_tests}/reader ${xspe_tests}/reader/err_*.lisp)
 foreach(f ${reader_rejects})
     get_filename_component(t ${f} NAME_WE)
-    ctil_golden(reader_${t} --read ${xspe_tests}/reader/${t}.out ${xspe_tests}/reader/${f})
+    ctil_golden(reader_${t} --read ${xspe_tests}/reader/${t}.out EXPECT_NONZERO ${xspe_tests}/reader/${f})
 endforeach()
 foreach(t basic package menv shadow native estack coerce exits closures circle bounds bignumreuse ival strgc readeval fmtflt seqpos seqlist strnul setops hashdag hashspread keylong)
     ctil_golden(eval_${t} --eval ${xspe_tests}/eval/${t}.out ${xspe_tests}/eval/${t}.lisp)
@@ -173,21 +184,21 @@ add_test(NAME lower_emit_parts_inline COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_F
 file(GLOB eval_rejects RELATIVE ${xspe_tests}/eval ${xspe_tests}/eval/err_*.lisp)
 foreach(f ${eval_rejects})
     get_filename_component(t ${f} NAME_WE)
-    ctil_golden(eval_${t} --eval ${xspe_tests}/eval/${t}.out ${xspe_tests}/eval/${f})
+    ctil_golden(eval_${t} --eval ${xspe_tests}/eval/${t}.out EXPECT_NONZERO ${xspe_tests}/eval/${f})
 endforeach()
 # a macro defined again in another file, here another package's inherited through :use (#382)
-ctil_golden(eval_err_macro_again --eval ${xspe_tests}/eval/macro_again.out
+ctil_golden(eval_err_macro_again --eval ${xspe_tests}/eval/macro_again.out EXPECT_NONZERO
     ${xspe_tests}/eval/macro_again_a.lisp ${xspe_tests}/eval/macro_again_b.lisp)
 # a function or a variable defined again in another file (#798): refused, both files named; a hook defined again
 # under its notinline mark taken
-ctil_golden(eval_err_defun_again --eval ${xspe_tests}/eval/defun_again.out
+ctil_golden(eval_err_defun_again --eval ${xspe_tests}/eval/defun_again.out EXPECT_NONZERO
     ${xspe_tests}/eval/defun_again_a.lisp ${xspe_tests}/eval/defun_again_b.lisp)
-ctil_golden(eval_err_defvar_again --eval ${xspe_tests}/eval/defvar_again.out
+ctil_golden(eval_err_defvar_again --eval ${xspe_tests}/eval/defvar_again.out EXPECT_NONZERO
     ${xspe_tests}/eval/defvar_again_a.lisp ${xspe_tests}/eval/defvar_again_b.lisp)
 # a DEFUN over another file's macro, or a DEFMACRO over its function (#867): refused, both places named
-ctil_golden(eval_err_defun_over_macro --eval ${xspe_tests}/eval/defun_over_macro.out
+ctil_golden(eval_err_defun_over_macro --eval ${xspe_tests}/eval/defun_over_macro.out EXPECT_NONZERO
     ${xspe_tests}/eval/defun_over_macro_a.lisp ${xspe_tests}/eval/defun_over_macro_b.lisp)
-ctil_golden(eval_err_defmacro_over_defun --eval ${xspe_tests}/eval/defmacro_over_defun.out
+ctil_golden(eval_err_defmacro_over_defun --eval ${xspe_tests}/eval/defmacro_over_defun.out EXPECT_NONZERO
     ${xspe_tests}/eval/defmacro_over_defun_a.lisp ${xspe_tests}/eval/defmacro_over_defun_b.lisp)
 
 # Machine-description files: ctil --eval against tests/golden/<name>.out,
@@ -388,8 +399,16 @@ endfunction()
 
 function(xspe_eval_test name)
     set(in ${ARGN})
+    set(nz)
+    if(in)
+        list(GET in 0 _first)
+        if(_first STREQUAL "EXPECT_NONZERO")
+            list(REMOVE_AT in 0)
+            set(nz EXPECT_NONZERO)
+        endif()
+    endif()
     xspe_dedup_inputs(in) # two areas may each name the file of a form that both use (xspe_area_added)
-    ctil_golden(${name} --eval ${XSPE_GOLDEN_DIR}/${name}.out ${in})
+    ctil_golden(${name} --eval ${XSPE_GOLDEN_DIR}/${name}.out ${nz} ${in})
     if(XSPE_ECL_ORACLE)
         add_test(NAME ${name}_ecl
             COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/${name}_ecl.rsp -DECL=${XSPE_ECL}
@@ -689,16 +708,16 @@ xspe_eval_test(core_hostmodel ${XSPE_CORE} ${xspe_tests}/core/hmodel.lisp)
 # WORKER-MAP (src/core/worker.lisp) in 3 worker processes (tools/btil/src/worker.c): the results in
 # item order with their sharing, the output, and a worker that fails
 ctil_golden(core_worker --eval ${XSPE_GOLDEN_DIR}/core_worker.out ${XSPE_CORE} ${xspe_tests}/core/worker.lisp)
-ctil_golden(core_workerr --eval ${XSPE_GOLDEN_DIR}/core_workerr.out ${XSPE_CORE} ${xspe_tests}/core/workerr.lisp)
+ctil_golden(core_workerr --eval ${XSPE_GOLDEN_DIR}/core_workerr.out EXPECT_NONZERO ${XSPE_CORE} ${xspe_tests}/core/workerr.lisp)
 # a function that leaves the map in a worker (a RETURN-FROM to a block outside it): an error with the item
-ctil_golden(core_workesc --eval ${XSPE_GOLDEN_DIR}/core_workesc.out ${XSPE_CORE} ${xspe_tests}/core/workesc.lisp)
+ctil_golden(core_workesc --eval ${XSPE_GOLDEN_DIR}/core_workesc.out EXPECT_NONZERO ${XSPE_CORE} ${xspe_tests}/core/workesc.lisp)
 ctil_golden(core_workone --eval ${XSPE_GOLDEN_DIR}/core_workone.out ${XSPE_CORE} ${xspe_tests}/core/workone.lisp)
 xspe_ctil_opts(TESTS core_workone OPTS --workers 2)
 # an error that is not the item's (WITH-RUN-ERRORS): it ends the run, with :failed too
-ctil_golden(core_workrun --eval ${XSPE_GOLDEN_DIR}/core_workrun.out ${XSPE_CORE} ${xspe_tests}/core/workrun.lisp)
+ctil_golden(core_workrun --eval ${XSPE_GOLDEN_DIR}/core_workrun.out EXPECT_NONZERO ${XSPE_CORE} ${xspe_tests}/core/workrun.lisp)
 xspe_ctil_opts(TESTS core_workrun OPTS --workers 1)
 # a result that does not read back (a struct in it): an error with the item, not a read error in ctil
-ctil_golden(core_workunr --eval ${XSPE_GOLDEN_DIR}/core_workunr.out ${XSPE_CORE} ${xspe_tests}/core/workunr.lisp)
+ctil_golden(core_workunr --eval ${XSPE_GOLDEN_DIR}/core_workunr.out EXPECT_NONZERO ${XSPE_CORE} ${xspe_tests}/core/workunr.lisp)
 xspe_ctil_opts(TESTS core_worker core_workerr core_workesc core_workunr OPTS --workers 3)
 # :failed and :limit: an item that fails, or runs past its limit, has a result of its own and the map goes on
 # (an item has no limit on Win32: tools/btil/src/worker.c)
@@ -898,7 +917,7 @@ add_test(NAME cmake_models_map COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_D
 # two models of one family (src/core/model.lisp): their own ISAs, MODEL-ISA-OF, WITH-FAMILY-MODELS expanded once each
 xspe_eval_test(core_models ${XSPE_CORE} ${xspe_tests}/core/models.lisp)
 # what an hle build may weaken, by name; its last line asks for a name nobody declared
-xspe_eval_test(core_weaken ${XSPE_CORE} ${xspe_tests}/core/weaken.lisp)
+xspe_eval_test(core_weaken EXPECT_NONZERO ${XSPE_CORE} ${xspe_tests}/core/weaken.lisp)
 # thread-pool cost lookup keyed by (model, threads) with nearest-thread fallback (src/core/cost/pool.lisp)
 xspe_eval_test(core_pool_costs ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/cost/pool.lisp
     ${xspe_tests}/core/pool_costs.lisp)
@@ -1185,7 +1204,7 @@ file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/reject)
 foreach(f ${lower_rejects})
     get_filename_component(t ${f} NAME_WE)
     ctil_golden(reject_${t} "--emit ${CMAKE_CURRENT_BINARY_DIR}/reject/${t}.c"
-        ${xspe_tests}/reject/${t}.out ${XSPE_CORE} ${xspe_tests}/reject/${f})
+        ${xspe_tests}/reject/${t}.out EXPECT_NONZERO ${XSPE_CORE} ${xspe_tests}/reject/${f})
 endforeach()
 
 # Each description area adds its own tests in tests/<area>/tests.cmake, using
@@ -1322,7 +1341,7 @@ xspe_rv64_files(core_reloc_rv64 rv64g)
 xspe_eval_test(core_reloc ${XSPE_CORE} ${XSPE_X86} ${XSPE_PPC} ${XSPE_A64_EL0} ${core_reloc_rv64} ${xspe_tests}/core/reloc.lisp)
 # parallel-move solver and DEFABI thunk frame planner (src/core/pmove.lisp)
 xspe_eval_test(core_pmove ${XSPE_CORE} ${xspe_tests}/core/pmove.lisp)
-xspe_eval_test(core_pmove_bad ${XSPE_CORE} ${xspe_tests}/core/pmove_bad.lisp)
+xspe_eval_test(core_pmove_bad EXPECT_NONZERO ${XSPE_CORE} ${xspe_tests}/core/pmove_bad.lisp)
 # branch odds, model :branch facts, DEFINSN :branch-hint and branch form cost (src/core/branch.lisp)
 xspe_eval_test(core_branch ${XSPE_CORE} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_A64_EL0}
     ${PROJECT_SOURCE_DIR}/src/isa/ppc/cost.lisp
@@ -2627,6 +2646,9 @@ if(Python3_Interpreter_FOUND)
     # forbidden characters, trailing dots/spaces, and case-insensitive file/directory collisions
     add_test(NAME paths_check COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/check-paths.py ${PROJECT_SOURCE_DIR})
     add_test(NAME ci_check_paths COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-check-paths.py)
+    # every test file under tests/ is run by a cmake list, and every golden ending in nonzero [exit N] asks for it (tools/ci/check-tests.py)
+    add_test(NAME tests_check COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/check-tests.py ${PROJECT_SOURCE_DIR})
+    add_test(NAME ci_check_tests COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-check-tests.py)
     # the one-sided plan golden files (tools/ci/goldplan.py, tests/goldcmp.cmake): fake golden pairs, cheaper and
     # gained passing, dearer and lost failing, through goldplan.py and through goldcmp.cmake in cmake -P
     add_test(NAME ci_goldplan COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-goldplan.py

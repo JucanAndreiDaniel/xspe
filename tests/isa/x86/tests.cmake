@@ -13,9 +13,9 @@ xspe_eval_test(x86_enc ${XSPE_CORE} ${XSPE_X86} ${x86_t}/enc.lisp)
 # each DEFX86 form the same instruction of the ISA's DEFINSN registry: name, index, encoding word, bytes
 xspe_eval_test(x86_definsn_same ${XSPE_CORE} ${XSPE_X86} ${x86_t}/definsn.lisp)
 # a DEFINSN whose word is not the one its opcode column gives: refused, the two words said
-xspe_eval_test(x86_definsn_word ${XSPE_CORE} ${XSPE_X86} ${x86_t}/defword.lisp)
+xspe_eval_test(x86_definsn_word EXPECT_NONZERO ${XSPE_CORE} ${XSPE_X86} ${x86_t}/defword.lisp)
 # values a form's encoding cannot hold: refused, said, the run stopped (encfit.lisp, X86-UNFIT-P)
-xspe_eval_test(x86_encrefuse ${XSPE_CORE} ${XSPE_X86} ${x86_t}/encrefuse.lisp)
+xspe_eval_test(x86_encrefuse EXPECT_NONZERO ${XSPE_CORE} ${XSPE_X86} ${x86_t}/encrefuse.lisp)
 xspe_eval_test(x86_semall ${XSPE_CORE} ${XSPE_X86} ${x86_t}/semall.lisp)
 
 # the emitter and decoder lowered to C (as the recompiler uses them)
@@ -157,15 +157,17 @@ endif()
 # the host maps of a 32-bit CPU host (src/core/mem.lisp, HOST-EA) on an x86-64 guest's stores and
 # loads: flat, the generic {4:28}, an XOR, {4:28} with mem-alias-check (stops at the alias), and a
 # machine's own map (DEFMEM-HOST-MAP) over {4:28}
-foreach(m flat r4o28 xor alias hook)
+foreach(m flat r4o28 xor hook)
     # the ISA's package first: a machine's map names its state type
     xspe_eval_test(x86_hostmap_${m} ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isa/x86/package.lisp ${x86_t}/map-${m}.lisp
         ${XSPE_X86} ${x86_t}/hostmap.lisp)
 endforeach()
+xspe_eval_test(x86_hostmap_alias EXPECT_NONZERO ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isa/x86/package.lisp ${x86_t}/map-alias.lisp
+    ${XSPE_X86} ${x86_t}/hostmap.lisp)
 
 # the masked loads and stores (VMASKMOV.sdm, VPMASKMOV.sdm) on a memory whose page at #x30000 is not mapped
 # (map-pages.lisp): an element whose mask bit is 0 touches no memory; the last load reaches the page and stops
-xspe_eval_test(x86_maskmov ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isa/x86/package.lisp ${x86_t}/map-pages.lisp
+xspe_eval_test(x86_maskmov EXPECT_NONZERO ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isa/x86/package.lisp ${x86_t}/map-pages.lisp
     ${XSPE_X86} ${x86_t}/maskmov.lisp)
 
 # IA-32 (32-bit mode of src/isa/x86, ia32/)

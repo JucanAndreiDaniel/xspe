@@ -6,7 +6,7 @@
 # - wiiu_kit_rpx / wiiu_kit_elf: runs a zlib-compressed Cafe OS .rpx (with RPL imports/relocations)
 #   and a big-endian PowerPC ELF32 through the compiled kit.wiiu.espresso.hle binary.
 # The Wii U's loader staging (50000000h-53FFFFFFh) needs the whole 4 GiB guest memory: refused in a 1 GiB window.
-xspe_eval_test(wiiu_ownmem_1g ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/lib/win1g.lisp ${XSPE_LIB}
+xspe_eval_test(wiiu_ownmem_1g EXPECT_NONZERO ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/lib/win1g.lisp ${XSPE_LIB}
     ${PROJECT_SOURCE_DIR}/src/isa/ppc/package.lisp ${PROJECT_SOURCE_DIR}/src/os/cafe/package.lisp
     ${PROJECT_SOURCE_DIR}/src/sys/wiiu/package.lisp ${XSPE_CORE_BUSMAP} ${PROJECT_SOURCE_DIR}/src/sys/wiiu/bus.lisp)
 if(XSPE_MACHINE STREQUAL "wiiu")

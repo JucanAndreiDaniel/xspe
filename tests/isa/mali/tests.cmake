@@ -56,7 +56,7 @@ xspe_eval_test(mali_bifrost_g52 ${XSPE_CORE} ${XSPE_MALI_G52} ${mali_t}/bifrost-
 # a model's other shader ISA is refused, naming why: Valhall's on the G52, Bifrost's on the G57
 foreach(m g52 g57)
     string(TOUPPER ${m} M)
-    xspe_eval_test(mali_refuse_isa_${m} ${XSPE_CORE} ${XSPE_MALI_${M}} ${mali_t}/refuse-isa.lisp)
+    xspe_eval_test(mali_refuse_isa_${m} EXPECT_NONZERO ${XSPE_CORE} ${XSPE_MALI_${M}} ${mali_t}/refuse-isa.lisp)
 endforeach()
 if(XSPE_REGEN AND XSPE_MESA_DIR)
     # kmd.lisp's panthor, panfrost and drm.h structs, numbers and constants against Mesa's headers, on this host's OS

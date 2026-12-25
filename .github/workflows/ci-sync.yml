@@ -4,8 +4,10 @@
 # forge's URL (--forge-url) and its token on standard input (--token-file -).
 #
 # Runs:
-# - tools/ci unit tests (test-todo-sync.py, test-check-docs.py, test-check-sys.py, test-check-pairings.py, test-check-arch-boundary.py, test-check-placement.py, test-check-getenv.py, test-check-paths.py, test-check-pr-contract.py, test-check-hostisa-boundary.py, test-check-hosts.py, test-suite-set.py, test-affected-tests.py, test-dist-publish.py)
+# - tools/ci unit tests (test-todo-sync.py, test-check-docs.py, test-check-sys.py, test-check-pairings.py, test-check-arch-boundary.py, test-check-placement.py, test-check-getenv.py, test-check-paths.py, test-check-tests.py, test-check-pr-contract.py, test-check-hostisa-boundary.py, test-check-hosts.py, test-suite-set.py, test-affected-tests.py, test-dist-publish.py)
 # - tools/ci/check-paths.py: refuses Windows-incompatible names and case-insensitive path collisions
+# - tools/ci/check-tests.py: refuses unregistered test files under tests/ and goldens ending in an unasked nonzero exit
+# - tools/ci/check-getenv.py: refuses environment variable reads outside allowed platform/tool variables
 # - tools/ci/check-sys.py: enforces keeping host GPU/CPU backend specifics out of src/sys/
 # - tools/ci/check-hostisa-boundary.py: no duplicate guest API command descriptions in src/hostisa/
 # - tools/ci/check-hosts.py: no host function with both a layer's Lisp body and a resolute's C function in one kit
@@ -63,6 +65,7 @@ jobs:
           python3 tools/ci/test-check-placement.py
           python3 tools/ci/test-check-getenv.py
           python3 tools/ci/test-check-paths.py
+          python3 tools/ci/test-check-tests.py
           python3 tools/ci/test-check-pr-contract.py
           python3 tools/ci/test-check-hostisa-boundary.py
           python3 tools/ci/test-check-hosts.py
@@ -74,6 +77,12 @@ jobs:
 
       - name: Windows and case-safe path check (reserved names, forbidden chars, case collisions)
         run: python3 tools/ci/check-paths.py
+
+      - name: Test registration and golden exit check (no orphan test files, no unasked nonzero goldens)
+        run: python3 tools/ci/check-tests.py
+
+      - name: Environment variable ban check (no new getenv reads)
+        run: python3 tools/ci/check-getenv.py
 
       - name: Sys boundary check (backend specifics out of src/sys)
         run: python3 tools/ci/check-sys.py

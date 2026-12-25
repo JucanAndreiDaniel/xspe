@@ -1009,7 +1009,7 @@ xspe_eval_test(isel_ctlforms ${XSPE_CORE} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_I
 # a host whose instructions write condition codes beside their result (DEFREGS :codes, src/isel/host.lisp): which
 # are tiles, and a table whose tile reads a code that another clobbers, refused (exit 1)
 xspe_eval_test(isel_hostcodes ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/hostcodes.lisp)
-xspe_eval_test(isel_hostcodes_refused ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/hostcodes.lisp
+xspe_eval_test(isel_hostcodes_refused EXPECT_NONZERO ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/hostcodes.lisp
     ${CMAKE_CURRENT_LIST_DIR}/hostcodesbad.lisp)
 # a host whose tiles take a constant only through a unify hook names one, or is refused: x86-64, A64, the PowerPC (and
 # its table without the hook, which must be found), the Cell's vectors; IA-32 by itself, isel_hosthook_i386 below
@@ -1639,7 +1639,7 @@ xspe_ctil_opts(TESTS isel_sm86dxil_xl OPTS --workers ${XSPE_CTIL_WORKERS})
 set_tests_properties(isel_sm86dxil_xl PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
 # a pair's plan search past its limit stops, the pair and the limit said, where a build would seem
 # to hang (src/isel/front.lisp, pair-search)
-xspe_eval_test(isel_pairsearch ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_SPUX86}
+xspe_eval_test(isel_pairsearch EXPECT_NONZERO ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_SPUX86}
     ${CMAKE_CURRENT_LIST_DIR}/pairsearch.lisp)
 # its golden file is the search's own error: in workers the error comes through WORKER-MAP, with the
 # instruction of the worker that met the limit first, which changes from run to run
@@ -1987,7 +1987,7 @@ xspe_eval_test(isel_hostisa ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.
     ${PROJECT_SOURCE_DIR}/tests/hostisa/x11.lisp)
 # a back end's choices between its ways (HOSTISA-CHOOSE) on wayland_raw's table, for four builds' facts, and on
 # wayland_lease's, which extends it
-xspe_eval_test(isel_hostisa_choose ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
+xspe_eval_test(isel_hostisa_choose EXPECT_NONZERO ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
     ${XSPE_ISEL_HOSTISA} ${PROJECT_SOURCE_DIR}/src/hostisa/window/wayland_raw.lisp
     ${PROJECT_SOURCE_DIR}/src/hostisa/window/wayland_lease.lisp
     ${PROJECT_SOURCE_DIR}/tests/hostisa/choose.lisp)
