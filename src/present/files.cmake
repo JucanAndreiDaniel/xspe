@@ -244,6 +244,7 @@ set(XSPE_PRESENT_NVRM
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/rows.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swraster.lisp
     ${CMAKE_CURRENT_LIST_DIR}/nvsw.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/nv3d.lisp
     ${CMAKE_CURRENT_LIST_DIR}/nvgrv.lisp)
 set(XSPE_PRESENT_NVRM_GRV ${CMAKE_CURRENT_LIST_DIR}/nvgrv.lisp)
 if(XSPE_GPU STREQUAL "voodoo")

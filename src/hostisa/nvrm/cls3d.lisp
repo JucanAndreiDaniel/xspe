@@ -49,7 +49,54 @@
                   (lambda (e)
                     (or (second (find (symbol-name name) (cdddr (dev.gpu.nvgpu:mx-field-find e method field))
                                       :key (lambda (x) (symbol-name (first x))) :test #'string=))
-                        (error "nvrm: ~A ~A has no value ~A" method field name))))))
+                        (error "nvrm: ~A ~A has no value ~A" method field name)))))
+
+  (defun nvrm-3d-b197-index (a) (apply #'dev.gpu.nvgpu:mx-method-index '(:host #xB197) (if (consp a) a (list a))))
+  (defun nvrm-3d-b197-field (m f) (rest (dev.gpu.nvgpu:mx-field-find '(:host #xB197) m f)))
+  (defun nvrm-3d-b197-value (m f n)
+    (or (second (find (symbol-name n) (cdddr (dev.gpu.nvgpu:mx-field-find '(:host #xB197) m f)) :key (lambda (x) (symbol-name (first x))) :test #'string=))
+        (error "nvrm: #xB197 ~A ~A has no value ~A" m f n)))
+  (defun nvrm-3d-word-expand (field-fn value-fn method fields)
+    (let ((const 0) (forms nil))
+      (dolist (f fields)
+        (destructuring-bind (hi lo &rest values) (funcall field-fn method (first f))
+          (declare (ignore values))
+          (let* ((w (+ 1 (- hi lo))) (v (if (keywordp (second f)) (funcall value-fn method (first f) (second f)) (second f))))
+            (cond ((not (integerp v)) (push (if (= w 32) v `(ash (logand ,v ,(- (ash 1 w) 1)) ,lo)) forms))
+                  ((< -1 v (ash 1 w)) (setq const (logior const (ash v lo))))
+                  (t (error "nvrm: ~A ~A: ~D does not fit" method (first f) v))))))
+      (cond ((null forms) const) ((and (= const 0) (null (rest forms))) (first forms)) (t `(logior ,const ,@(nreverse forms))))))
+  (defun nvrm-3d-emit-expand (index-fn word-macro set32 arg-off sends)
+    (let ((off (gensym "OFF")) (at 0) (out nil) (runs nil))
+      ;; the runs of consecutive methods, the last run first: (first-number last-number word...), the last word first
+      (dolist (s sends)
+        (let ((m (funcall index-fn (first s))) (word `(,word-macro ,(if (consp (first s)) (first (first s)) (first s)) ,@(rest s))))
+          (if (and runs (= m (+ 1 (second (first runs)))))
+              (setf (first runs) (list* (first (first runs)) m word (cddr (first runs))))
+              (push (list m m word) runs))))
+      (dolist (r (reverse runs))
+        (let ((words (reverse (cddr r))))
+          (push `(,set32 (+ ,off ,at) ,(nvrm-pb-header (nvrm-const-value "NV_PB_MODE_INCREMENT") (* 4 (first r)) (nvrm-const-value "NVRM_3D_SUBCH") (length words))) out)
+          (incf at 4) (dolist (w words) (push `(,set32 (+ ,off ,at) ,w) out) (incf at 4))))
+      `(let ((,off ,arg-off)) (declare (type u32 ,off)) ,@(nreverse out) ,at)))
+  (defun nvrm-3d-color-plans (engine)
+    "((guest-code . hw-code) ...): guest :color texfmts matching ENGINE's SET_COLOR_TARGET_FORMAT table without repack.
+     #xB197 (MAXWELL_B, Pascal's table) and #xC797 (AMPERE_B, Turing/Ampere/Ada's table) share the same table."
+    (flet ((nw (ws) (mapcar (lambda (w) (cons (first w) (mapcar (lambda (f) (list (symbol-name (first f)) (second f) (symbol-name (third f)))) (rest w)))) ws))
+           (nc (cs) (mapcar (lambda (c) (if (symbolp c) (symbol-name c) c)) cs)))
+      (let ((hosts (loop for (name code) in (dev.gpu.nvgpu::mx-header-values engine 'set-color-target-format 'v)
+                         for words = (and (/= code 0) (dev.gpu.nvgpu::mx-name-words :color name))
+                         when words collect (core::make-texfmt :name (symbol-name name) :code code :words words
+                                                               :block (list 1 1 (/ (reduce #'+ (mapcar #'first words)) 8))
+                                                               :channels (dev.gpu.nvgpu::mx-color-channels words) :host t))))
+        (loop for g in core::*texfmts*
+              for ok = (and (not (core::tf-host g)) (member :color (core::tf-usage g)) (not (core::tf-codec g)))
+              for exact = (and ok (eq (getf (core::tf-props g) :endian :big) :little)
+                               (let ((gw (nw (core::tf-words g))) (gc (nc (core::tf-channels g))))
+                                 (find-if (lambda (h) (and (equal gw (nw (core::tf-words h))) (equal gc (nc (core::tf-channels h))))) hosts)))
+              for plan = (and ok (not exact) (core::texfmt-select g (remove (core::texfmt-block-bytes g) hosts :key #'core::texfmt-block-bytes :test #'/=) :swizzle nil))
+              when (or exact (and plan (eq (getf plan :transform) :copy)))
+                collect (cons (core::tf-code g) (core::tf-code (or exact (getf plan :host)))))))))
 
 (defmacro nvrm-3d-method (name &rest idx)
   "the byte offset of method NAME of the 3D class, or of element IDX (integers) of an array method"
@@ -58,44 +105,56 @@
 (defmacro nvrm-3d-word (method &rest fields)
   "a value of METHOD with each (FIELD VALUE) in its place. VALUE is a keyword, one of the field's named values; an
 integer; or a u32 form, of which the field takes its low bits."
-  (let ((const 0) (forms nil))
-    (dolist (f fields)
-      (destructuring-bind (hi lo &rest values) (nvrm-3d-field method (first f))
-        (declare (ignore values))
-        (let* ((width (+ 1 (- hi lo)))
-               (v (if (keywordp (second f)) (nvrm-3d-value method (first f) (second f)) (second f))))
-          (cond ((not (integerp v))
-                 (push (if (= width 32) v `(ash (logand ,v ,(- (ash 1 width) 1)) ,lo)) forms))
-                ((< -1 v (ash 1 width)) (setq const (logior const (ash v lo))))
-                (t (error "nvrm: ~A ~A: ~D does not fit" method (first f) v))))))
-    (cond ((null forms) const)
-          ((and (= const 0) (null (rest forms))) (first forms))
-          (t `(logior ,const ,@(nreverse forms))))))
+  (nvrm-3d-word-expand #'nvrm-3d-field #'nvrm-3d-value method fields))
 
 (defmacro nvrm-3d-emit-body (set32 arg-off &rest sends)
   "Emit the 3D class's methods SENDS in order at ARG-OFF -> bytes. A send is (METHOD (FIELD VALUE)...): METHOD a name or
 (NAME INDEX), the fields as in NVRM-3D-WORD. Methods whose numbers follow each other share one header."
-  (let ((off (gensym "OFF")) (at 0) (out nil) (runs nil))
-    ;; the runs of consecutive methods, the last run first: (first-number last-number word...), the last word first
-    (dolist (s sends)
-      (let ((m (nvrm-3d-method-index (first s)))
-            (word `(nvrm-3d-word ,(if (consp (first s)) (first (first s)) (first s)) ,@(rest s))))
-        (if (and runs (= m (+ 1 (second (first runs)))))
-            (setf (first runs) (list* (first (first runs)) m word (cddr (first runs))))
-            (push (list m m word) runs))))
-    (dolist (r (reverse runs))
-      (let ((words (reverse (cddr r))))
-        (push `(,set32 (+ ,off ,at) ,(nvrm-pb-header (nvrm-const-value "NV_PB_MODE_INCREMENT") (* 4 (first r))
-                                                     (nvrm-const-value "NVRM_3D_SUBCH") (length words)))
-              out)
-        (incf at 4)
-        (dolist (w words)
-          (push `(,set32 (+ ,off ,at) ,w) out)
-          (incf at 4))))
-    `(let ((,off ,arg-off))
-       (declare (type u32 ,off))
-       ,@(nreverse out)
-       ,at)))
+  (nvrm-3d-emit-expand #'nvrm-3d-method-index 'nvrm-3d-word set32 arg-off sends))
+
+(defmacro nvrm-3d-b197-method (name &rest idx)
+  "Byte offset of method NAME (or element IDX) in #xB197 alone (Pascal's table, for methods #xC797 lacks or changed)."
+  (* 4 (nvrm-3d-b197-index (cons name idx))))
+
+(defmacro nvrm-3d-b197-word (method &rest fields)
+  "Value of METHOD from #xB197 alone (Pascal's table, for fields #xC797 lacks or widened, e.g. SET_PIPELINE_REGISTER_COUNT)."
+  (nvrm-3d-word-expand #'nvrm-3d-b197-field #'nvrm-3d-b197-value method fields))
+
+(defmacro nvrm-3d-b197-emit-body (set32 arg-off &rest sends)
+  "Emit SENDS from #xB197 alone (Pascal's table, for Pascal-only methods such as SET_PROGRAM_REGION and SET_PIPELINE_PROGRAM) -> bytes."
+  (nvrm-3d-emit-expand #'nvrm-3d-b197-index 'nvrm-3d-b197-word set32 arg-off sends))
+
+(defmacro nvrm-3d-state-known-p (group gfx n)
+  "1 when #xB197 (same state words as #xC797) can express GROUP of GFX for N targets, else 0."
+  `(dev.gpu.nvgpu::mx-state-known-p ,group (:host #xB197) ,gfx ,n))
+
+(defmacro nvrm-3d-state-methods ((group gfx n) head word)
+  "Emit GROUP of GFX for N targets from #xB197 (same state words as #xC797)."
+  `(dev.gpu.nvgpu::mx-state-methods (,group (:host #xB197) ,gfx ,n) ,head ,word))
+
+(defmacro nvrm-3d-viewport-methods ((gfx n) head word)
+  "Emit N viewports and scissors of GFX from #xB197 (same methods as #xC797)."
+  `(dev.gpu.nvgpu::mx-viewport-methods ((:host #xB197) ,gfx ,n) ,head ,word))
+
+(defmacro define-nvrm-3d-vertex-key (name)
+  "Define (NAME code) mapping guest vertex formats to #xB197's SET_VERTEX_ATTRIBUTE_A key (same table in #xC797)."
+  `(dev.gpu.nvgpu::define-mx-vertex-key ,name (:host #xB197)))
+
+(defmacro nvrm-3d-input-refusal (gfx key)
+  "Refusal code for GFX's vertex input against #xB197's limits (same attribute/stride limits in #xC797)."
+  `(dev.gpu.nvgpu::mx-input-refusal ((:host #xB197) ,gfx ,key)))
+
+(defmacro nvrm-3d-input-methods ((gfx key zeros &rest keys) head word)
+  "Emit GFX's vertex input for #xB197 (Pascal: uses SET_VERTEX_STREAM_LIMIT_A and SET_INDEX_BUFFER_C/D, unlike #xC797's SIZE_A/B)."
+  `(dev.gpu.nvgpu::mx-input-methods ((:host #xB197) ,gfx ,key ,zeros ,@keys) ,head ,word))
+
+(defmacro define-nvrm-3d-color-key (name)
+  "Define (NAME code) mapping guest :color texfmts to #xB197's SET_COLOR_TARGET_FORMAT value (same table in #xC797)."
+  (let ((by-key nil))
+    (loop for (code . hw) in (nvrm-3d-color-plans '(:host #xB197))
+          do (let ((e (assoc hw by-key))) (if e (push code (cdr e)) (push (list hw code) by-key))))
+    `(defun ,name (code) (declare (type u32 code))
+       (case code ,@(loop for (hw . codes) in (sort by-key #'< :key #'first) collect `(,(sort (copy-list codes) #'<) ,hw)) (otherwise 0)))))
 
 (defmacro nvrm-3d-emit-bind-body (set32 arg-off class-id)
   "Emit SET_OBJECT of the 3D class CLASS-ID on its subchannel -> 8."

@@ -41,7 +41,7 @@ set_tests_properties(nvrm_blend3d_hw PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: "
 add_test(NAME nvrm_raster3d_hw
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/nvrm_raster3d_hw.rsp ${XSPE_CC_ARG} -DPREFIX=${XSPE_PREFIX}
         -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DNAME=nvrm_raster3d_hw
-        "-DINPUT=${XSPE_CORE};${XSPE_HOSTISA_NVRM};${PROJECT_SOURCE_DIR}/src/dev/gpu/nvgpu/state3d.lisp;${nvrm_t}/draw3d.lisp;${nvrm_t}/raster3d.lisp"
+        "-DINPUT=${XSPE_CORE};${XSPE_HOSTISA_NVRM};${nvrm_t}/draw3d.lisp;${nvrm_t}/raster3d.lisp"
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/nvrm_raster3d_hw -P ${nvrm_t}/draw3d.cmake)
 set_tests_properties(nvrm_raster3d_hw PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
 # the vertex input of a graphics state (input3d.lisp): every vertex format, the streams' ends, the index buffer
@@ -49,20 +49,20 @@ set(nvgpu_s ${PROJECT_SOURCE_DIR}/src/dev/gpu/nvgpu)
 add_test(NAME nvrm_input3d_hw
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/nvrm_input3d_hw.rsp ${XSPE_CC_ARG} -DPREFIX=${XSPE_PREFIX}
         -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DNAME=nvrm_input3d_hw
-        "-DINPUT=${XSPE_CORE};${XSPE_HOSTISA_NVRM};${nvgpu_s}/fmtname.lisp;${nvgpu_s}/input3d.lisp;${nvrm_t}/draw3d.lisp;${nvrm_t}/input3d.lisp"
+        "-DINPUT=${XSPE_CORE};${XSPE_HOSTISA_NVRM};${nvrm_t}/draw3d.lisp;${nvrm_t}/input3d.lisp"
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/nvrm_input3d_hw -P ${nvrm_t}/draw3d.cmake)
 set_tests_properties(nvrm_input3d_hw PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
 # whole states one after another: nothing of a draw is left for the next (after3d.lisp)
 add_test(NAME nvrm_after3d_hw
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/nvrm_after3d_hw.rsp ${XSPE_CC_ARG} -DPREFIX=${XSPE_PREFIX}
         -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DNAME=nvrm_after3d_hw
-        "-DINPUT=${XSPE_CORE};${XSPE_HOSTISA_NVRM};${nvgpu_s}/fmtname.lisp;${nvgpu_s}/state3d.lisp;${nvgpu_s}/input3d.lisp;${nvrm_t}/draw3d.lisp;${nvrm_t}/after3d.lisp"
+        "-DINPUT=${XSPE_CORE};${XSPE_HOSTISA_NVRM};${nvrm_t}/draw3d.lisp;${nvrm_t}/after3d.lisp"
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/nvrm_after3d_hw -P ${nvrm_t}/draw3d.cmake)
 set_tests_properties(nvrm_after3d_hw PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
 # a Switch's draws by the card, with the guest's own programs, and by the processor (nxcard3d.lisp): one picture
 set(nvrm_nxcard ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_NVMME_MME} ${XSPE_DEV_GPU_NVGPU_GM20B} ${XSPE_NVSASS_SM53}
     ${XSPE_PRESENT_SW} ${PROJECT_SOURCE_DIR}/src/sys/nx/swshow.lisp ${PROJECT_SOURCE_DIR}/src/sys/nx/raster.lisp ${XSPE_HOSTISA_NVRM}
-    ${nvgpu_s}/fmtname.lisp ${nvgpu_s}/state3d.lisp ${nvgpu_s}/input3d.lisp ${nvgpu_s}/texture3d.lisp
+    ${nvgpu_s}/texture3d.lisp ${PROJECT_SOURCE_DIR}/src/present/nv3d.lisp
     ${nvrm_t}/draw3d.lisp ${nvrm_t}/nxprog3d.lisp ${nvrm_t}/nxcard3d.lisp ${nvrm_t}/nxtex3d.lisp)
 list(REMOVE_DUPLICATES nvrm_nxcard)
 add_test(NAME nvrm_nxcard3d_hw

@@ -52,4 +52,7 @@ set(XSPE_NVGPU_HOST_CLASSES
     ${xspe_nvhost_src}/dev/gpu/nvgpu/errata.lisp
     ${xspe_nvhost_src}/dev/gpu/nvgpu/mxcls.lisp
     ${xspe_nvhost_b197}
-    ${xspe_nvhost_c797})
+    ${xspe_nvhost_c797}
+    ${xspe_nvhost_src}/dev/gpu/nvgpu/fmtname.lisp
+    ${xspe_nvhost_src}/dev/gpu/nvgpu/state3d.lisp
+    ${xspe_nvhost_src}/dev/gpu/nvgpu/input3d.lisp)

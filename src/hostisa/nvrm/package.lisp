@@ -19,6 +19,10 @@
     #:nvrm-qmd3-round-gpr-count #:nvrm-say-sm
     ;; The 3D class (cls3d.lisp): methods and words by the names of its tables
     #:nvrm-3d-method #:nvrm-3d-word #:nvrm-3d-color-format
+    #:nvrm-3d-b197-method #:nvrm-3d-b197-word #:nvrm-3d-b197-emit-body
+    #:nvrm-3d-state-known-p #:nvrm-3d-state-methods #:nvrm-3d-viewport-methods
+    #:define-nvrm-3d-vertex-key #:nvrm-3d-input-refusal #:nvrm-3d-input-methods
+    #:define-nvrm-3d-color-key
     #:nvrm-3d-emit-body #:nvrm-3d-emit-bind-body #:nvrm-3d-emit-release-body #:nvrm-3d-emit-clear-body
     #:nvrm-arg-pb-emit-3d-bind #:nvrm-arg-pb-emit-3d-release #:nvrm-arg-pb-emit-3d-clear
     ;; GPFIFO and pushbuffer encoders
