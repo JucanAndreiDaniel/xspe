@@ -187,6 +187,7 @@ static inline int vkgpu_build_want(VkGpuWant *w)
 	w->has_uuid = vkgpu_parse_uuid(CTIL_VK_GPU_UUID, w->uuid);
 	return 1;
 #else
+	w->name = "none"; /* never said: gcc 16.2 sees a null %s in the callers' messages otherwise */
 	return 0;
 #endif
 }
