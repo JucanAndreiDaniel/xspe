@@ -1,2 +1,2 @@
-rec_a64_idiom: 110 cases bit-exact on isa.a64 PASS
+rec_a64_idiom: 117 cases bit-exact on isa.a64 PASS
 [exit 0]

@@ -787,7 +787,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
         list(APPEND rec_cbc_idiom_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     xspe_rec_auto_regmap(rec_cbc_idiom_lisp "${rec_auto_gen}" cbc x86)
-    foreach(f hosts emit ../isa/x86/shortwords emitx86 vec space gen genx86 block lcode guest idiom emitx86idiom emitidiom place)
+    foreach(f hosts emit ../isa/x86/shortwords emitx86 vec space gen genx86 block lcode guest idiom emitidiom place)
         list(APPEND rec_cbc_idiom_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     list(APPEND rec_cbc_idiom_lisp ${CMAKE_CURRENT_LIST_DIR}/cbcidfold.lisp)
@@ -807,10 +807,11 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
         list(APPEND rec_hostfeat_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     xspe_rec_auto_regmap(rec_hostfeat_lisp "${rec_auto_gen}" cbc x86)
-    foreach(f hosts emit ../isa/x86/shortwords emitx86 vec space idiom emitx86idiom)
+    foreach(f hosts emit ../isa/x86/shortwords emitx86 vec space idiom emitidiom)
         list(APPEND rec_hostfeat_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     xspe_eval_test(rec_hostfeat ${rec_hostfeat_lisp} ${CMAKE_CURRENT_LIST_DIR}/hostfeat.lisp)
+    xspe_eval_test(rec_x86_idiom ${rec_hostfeat_lisp} ${CMAKE_CURRENT_LIST_DIR}/x86idiom.lisp)
 endif()
 
 # devirtualisation (src/rec/devirt.lisp): the fold made from the A64 description over a block of virtual calls, the
@@ -941,14 +942,14 @@ xspe_eval_test(rec_fpmode_a64 ${XSPE_CORE} ${XSPE_SPU} ${XSPE_A64_EL0} ${XSPE_IS
     ${rec_fpmode_a64_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_core}/emitcore.lisp
     ${rec_core}/emita64.lisp ${rec_core}/vec.lisp ${rec_core}/space.lisp
     ${rec_core}/gen.lisp ${rec_core}/gena64.lisp ${rec_core}/guest.lisp ${rec_t}/fpmodea64.lisp)
-# AArch64 NEON JIT loop-idiom fast-path (emitidiom.lisp + emita64idiom.lisp) executed bit-exact on isa.a64
+# AArch64 NEON JIT loop-idiom fast-path (emitidiom.lisp) executed bit-exact on isa.a64
 set(rec_a64idiom_regmap)
 xspe_rec_auto_regmap(rec_a64idiom_regmap "${rec_auto_gen}" cbc a64)
 xspe_eval_test(rec_a64_idiom ${XSPE_CORE} ${XSPE_CBC} ${XSPE_A64_EL0} ${XSPE_ISEL_CORE} ${XSPE_ISEL_A64}
     ${rec_core}/package.lisp ${rec_core}/regmap.lisp
     ${rec_a64idiom_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_core}/emitcore.lisp
     ${rec_core}/emita64.lisp ${rec_core}/vec.lisp ${rec_core}/space.lisp
-    ${rec_core}/idiom.lisp ${rec_core}/emita64idiom.lisp ${rec_core}/emitidiom.lisp
+    ${rec_core}/idiom.lisp ${rec_core}/emitidiom.lisp
     ${rec_t}/a64idiom.lisp)
 # RV64 host emitter (src/rec/emitrv64.lisp) and plan generator (src/rec/genrv64.lisp): executes emitted RV64G
 # machine words through isa.rv64's interpreter and checks AOT hooks (thunk, atomics, indirect link, hcall)

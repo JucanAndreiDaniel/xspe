@@ -1,8 +1,8 @@
-;;;; a64idiom.lisp - bit-exact AArch64 interpreter verification of host-neutral emitidiom.lisp + emita64idiom.lisp.
+;;;; a64idiom.lisp - bit-exact AArch64 interpreter verification of declarative emitidiom.lisp.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Emits guarded AArch64 NEON JIT copy & fill fast-path blocks via REC-JIT-EMIT-IDIOM-FASTPATH
-;;;; (src/rec/emitidiom.lisp + src/rec/emita64idiom.lisp) and executes the emitted A64 machine words
+;;;; (src/rec/emitidiom.lisp) and executes the emitted A64 machine words
 ;;;; through isa.a64's interpreter (isa.a64:a64-run) across:
 ;;;;   - Copy & fill lengths 16..257 (every boundary around 16/32/64/128/257)
 ;;;;   - Source & destination alignments 0..15
@@ -145,8 +145,40 @@
             (unless (= (a64id-r8 (+ +a64id-mem+ i)) (aref ref i))
               (error "a64idiom: mem mismatch at off ~D (copy=~A k=~D)" i is-copy k)))))))
 
+(defun a64id-fnv64 (n)
+  (let ((h #xCBF29CE484222325))
+    (dotimes (i n h)
+      (setq h (ldb (byte 64 0) (* (logxor h (aref *rec-code* i)) #x100000001B3))))))
+
+(defun a64id-check-bytes ()
+  "Verify exact AArch64 NEON emitted lengths and FNV-1a checksums across copy/fill/pre-inc."
+  (dolist (c `((,+jid-copy+ 1 0 0 304 #x9F1A8614A0E56E81)
+               (,+jid-copy+ 4 0 0 312 #x0230449A76694418)
+               (,+jid-copy+ 6 0 0 324 #x34F6565A931A2FE6)
+               (,+jid-copy+ 4 1 1 320 #x82F35E59EBF7380D)
+               (,+jid-fill+ 1 0 0 248 #x43E2011C24E10B88)
+               (,+jid-fill+ 4 0 0 256 #x5A06F7873458F20D)
+               (,+jid-fill+ 5 1 0 272 #x3BE5A8CD35544B1C)))
+    (destructuring-bind (op insns pre-d pre-s want-len want-fnv) c
+      (setq *rec-pos* 0 *rec-exit* 64 *rec-chain* 1 *rec-aot* 0
+            *rec-gpr-bytes* 8 *rec-gpr-stride* 8 *rec-gpr-base* 0
+            *rec-pc-at* 512 *rec-npc-at* 520 *rec-pc-bytes* 8
+            *rec-idiom-ram-limit* #x10000000
+            *jid-op* op *jid-dst* 0 *jid-src* 1 *jid-val* 1 *jid-cnt* 2 *jid-tmp* 3
+            *jid-has-tmp* (if (= op +jid-copy+) 1 0) *jid-has-val* (if (= op +jid-fill+) 1 0)
+            *jid-pre-dst* pre-d *jid-pre-src* pre-s *jid-flags-written* 0
+            *jid-insns* insns *jid-loop-pc* #x1000 *jid-exit-pc* #x1030)
+      (dotimes (g *rec-gprs-held*) (setf (aref *rec-alias* g) +no-reg+))
+      (unless (rec-jit-emit-idiom-fastpath)
+        (error "a64idiom: expected T for op=~D insns=~D" op insns))
+      (let ((got-fnv (a64id-fnv64 *rec-pos*)))
+        (unless (and (= *rec-pos* want-len) (= got-fnv want-fnv))
+          (error "a64idiom: byte mismatch op=~D insns=~D pre=(~D ~D) len=~D/~D fnv=#x~16,'0X/#x~16,'0X"
+                 op insns pre-d pre-s *rec-pos* want-len got-fnv want-fnv)))))
+  7)
+
 (host-wmem-reserve 39)
-(let ((cases 0))
+(let ((cases (a64id-check-bytes)))
   ;; 1. Copy fast-path: lengths 16..257 x alignments + mid-loop budget + pre-inc + fallbacks
   (multiple-value-bind (e fb end) (a64id-emit-block +jid-copy+ 6 0 0 +a64id-span+)
     (dolist (len '(16 17 31 32 33 47 48 63 64 65 127 128 129 257))
