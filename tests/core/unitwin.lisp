@@ -14,6 +14,8 @@
 (defparameter *self* sched:thread-max)
 (defparameter *idle* 0)
 (defparameter *apart* t)
+(defparameter *told-sync* nil)
+(defparameter *win-interleave* nil)
 
 (defunit left
   :isa toy :cpu *toy* :step toy-step :code (+toy-code+ #x100 :read) :memory (((+ +toy-code+ #x1000) #x200 :read :write))
@@ -21,7 +23,13 @@
   :clock *time* :window 100 :span left-span :idle (= *idle* 1) :apart *apart*
   :leaves ((left-line :last ((line 4) op) (push (list :line line op) *done*))
            (left-wrote :each (at 64 (* 64 600)) (progn (incf *lines*) (when (< *lines* 4) (push (list :wrote at) *done*))))
-           (left-told :once () (push :told *done*))))
+           (left-told :once ()
+             (progn
+               (push :told *done*)
+               (when *told-sync*
+                 (let ((mode *told-sync*))
+                   (setq *told-sync* nil)
+                   (if (eq mode :rest) (units-rest) (left-sync))))))))
 (defunit right
   :isa toy :cpu *toy* :step toy-step :code (+toy-code+ #x100 :read) :memory (((+ +toy-code+ #x1000) #x200 :read :write))
   :ran *toy-ran* :pages (#x10000 #x80000) :lost (setq *toy-lost* 1)
@@ -58,7 +66,20 @@
       (setq *self* (sched:unit-who u))
       (let ((n (sched:os-unit-run u 0))) (setq *self* sched:thread-max) (sched:os-unit-end u n))
       (return t))))
-(defun sched:host-sched-wait (who usec) (declare (ignore usec)) (unless (a-window) (error "~D waits for nobody" who)))
+(defun sched:host-sched-wait (who usec)
+  (declare (ignore usec))
+  (cond
+    (*win-interleave*
+     ;; Another thread finishes its take while a new window is queued
+     (setq *win-interleave* nil
+           *left-taking* 0)
+     (setf (aref *left-q-from* *left-q-tail*) 0
+           (aref *left-q-quota* *left-q-tail*) 100
+           *left-q-tail* (logand (+ *left-q-tail* 1) (- sched::+unit-lag+ 1))
+           *left-q-count* (+ *left-q-count* 1)
+           *left-in-flight* 1))
+    ((a-window) t)
+    (t (error "~D waits for nobody" who))))
 
 (defun told (what) (format t "~5D ~A:~{ ~S~}~@[, ~D lines~]~%" *time* what (reverse *done*) (and (> *lines* 0) *lines*)) (setq *done* nil *lines* 0))
 (defun start (host turns &rest todo)
@@ -102,3 +123,33 @@
 (units-rest) (told "at rest")
 ;; in step the machine runs them
 (start 0 0) (on 100) (left-sync) (told "in step")
+;; leaf calling NAME-SYNC / UNITS-REST inside NAME-EDGE (Issue #5124 #1)
+(start 1 0 '(:left (told)) '(:left (line 1 3)))
+(on 100) (a-window) (setq *told-sync* :sync) (on 100)
+(unless (and (= *left-taking* 0) (= *left-in-flight* 0) (= *left-q-count* 0))
+  (error "unitwin leaf-sync state: taking=~D flying=~D count=~D" *left-taking* *left-in-flight* *left-q-count*))
+(told "leaf sync in edge")
+(start 1 0 '(:left (told)) '(:left (line 2 1)))
+(on 100) (a-window) (setq *told-sync* :rest) (on 100)
+(unless (and (= *left-taking* 0) (= *left-in-flight* 0) (= *left-q-count* 0))
+  (error "unitwin leaf-rest state: taking=~D flying=~D count=~D" *left-taking* *left-in-flight* *left-q-count*))
+(told "leaf rest in edge")
+;; interleaved window queued while waiting on another thread's *taking* (Issue #5124 #2)
+(start 1 0 '(:left (line 3 2)))
+(setq *left-in-flight* 1 *left-taking* 4 *win-interleave* t)
+(left-sync)
+(unless (and (= *left-taking* 0) (= *left-in-flight* 0) (= *left-q-count* 0))
+  (error "unitwin interleave state: taking=~D flying=~D count=~D" *left-taking* *left-in-flight* *left-q-count*))
+(told "taking interleave")
+;; stopped worker: NAME-EDGE at full ring drains inline without overflowing +unit-lag+ (Phee #1)
+(start 1 0 '(:left (line 0 1)) '(:left (line 0 2)))
+(setq sched:*sched-stop* sched:sched-stop-exit)
+(dotimes (k 12) (on 100))
+(unless (<= *left-q-count* sched::+unit-lag+)
+  (error "unitwin stopped edge overflowed ring: count=~D" *left-q-count*))
+(left-sync) (right-sync)
+(unless (and (= *left-taking* 0) (= *left-in-flight* 0) (= *left-q-count* 0) (= *left-busy* 0)
+             (= *right-in-flight* 0) (= *right-q-count* 0) (= *right-busy* 0))
+  (error "unitwin stopped sync state: taking=~D flying=~D count=~D busy=~D" *left-taking* *left-in-flight* *left-q-count* *left-busy*))
+(setq sched:*sched-stop* sched:sched-stop-running)
+(told "stopped edge drain")

@@ -19,6 +19,9 @@
 (defparameter *gfx-count* 0)
 (defparameter *gfx-irqs* 0)
 (defparameter *gfx-self-syncs* 0)
+(defparameter *gfx-leaf-chain* nil)
+(defparameter *interleave-push* nil)
+(defparameter *gfx-tags* (make-array 4 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *trace* nil)
 (defparameter *aud-sum* 0)
 (defparameter *self* sched:thread-max)
@@ -28,7 +31,19 @@
   :role :compute :work-ns 120000 :switches 1
   :reads (vram) :writes (fb) :pass-op :gfx-raster
   :syncs ((vram-read :wait-ns 15000 :late-weight 3))
-  :leaves ((gfx-irq :once () (progn (incf *gfx-irqs*) (push :irq *trace*)))))
+  :leaves ((gfx-tag :last ((slot 4) val) (setf (aref *gfx-tags* slot) val))
+           (gfx-irq :once ()
+             (progn
+               (incf *gfx-irqs*)
+               (push :irq *trace*)
+               (when *gfx-leaf-chain*
+                 (let ((mode *gfx-leaf-chain*))
+                   (setq *gfx-leaf-chain* nil)
+                   (gfx-stream-push 50 1)
+                   (when (eq mode :sync) (gfx-stream-sync))
+                   (when (eq mode :sync-leaf)
+                     (gfx-stream-push 7 1)
+                     (gfx-stream-sync))))))))
 
 (defunit aud-stream
   :body aud-item :items 8 :batch 4 :arity 1
@@ -50,6 +65,11 @@
     ((= a1 #xBAD1)
      ;; Re-entrant self-push from worker thread must report an error and stop instead of deadlocking
      (gfx-stream-push 99 0))
+    ((= a1 #x7A60)
+     ;; Tag leaf item: stages :last (slot 0 = low byte of a0) + :once irq
+     (setq *gfx-count* (+ *gfx-count* 1))
+     (gfx-tag 0 (logand a0 #xFF))
+     (gfx-irq))
     (t
      (setq *gfx-hash* (wrap 64 (+ (* *gfx-hash* 131) (logxor a0 (* a1 17)) 1))
            *gfx-count* (+ *gfx-count* 1))
@@ -98,7 +118,7 @@
   (us-assert (= (getf lv2cl :smt) 2) "lv2 PPE is 2-way SMT")
   (us-assert (= (getf lv2cl :l3-kib) 0) "lv2 PPE has no L3 cache")
   (us-assert (null (getf lv2h :affinity)) "lv2 should have affinity=nil")
-  (us-assert (= (getf lv2h :handoff-ns) 18000) "lv2 handoff-ns=18000")
+  (us-assert (= (getf lv2h :handoff-ns) 1000000000) "lv2 handoff-ns=1000000000 under CTIL_ONE_THREAD")
   (us-assert (= (getf lv2h :kernel-wait-ns) 6000) "lv2 kernel-wait-ns=6000")
   (us-assert (= (getf lv2h :fiber-switch-ns) 12) "ppc64 fiber-switch-ns=12"))
 
@@ -145,8 +165,15 @@
 
 (defun sched:host-sched-wait (who usec)
   (declare (ignore usec))
-  (unless (pump-one-batch)
-    (error "~D waits for nobody" who)))
+  (cond
+    (*interleave-push*
+     ;; Simulate another thread finishing its take and pushing a new item while caller waited on *taking*
+     (setq *interleave-push* nil
+           *gfx-stream-taking* 0)
+     (let ((*self* 3))
+       (gfx-stream-push 60 2)))
+    ((pump-one-batch) t)
+    (t (error "~D waits for nobody" who))))
 
 (defun reference-hash (n)
   (let ((h 0))
@@ -218,6 +245,88 @@
   (us-assert (= *gfx-count* 20) "stopped-worker inline drain count")
   (setq sched:*sched-stop* sched:sched-stop-running)
   (format t "stopped-drain: hash=~X count=~D~%" *gfx-hash* *gfx-count*)
+
+  ;; (3a-5) Leaf that pushes a follow-up item and calls NAME-SYNC (Issue #5124 #1)
+  (setq *gfx-hash* 0 *gfx-count* 0 *gfx-irqs* 0 *trace* nil *gfx-leaf-chain* :sync)
+  (gfx-stream-stream-reset)
+  (gfx-stream-push 7 1)
+  (gfx-stream-sync)
+  (us-assert (= *gfx-count* 2) "leaf push+sync must run both items")
+  (us-assert (= *gfx-irqs* 1) "leaf push+sync irq count")
+  (us-assert (= *gfx-stream-taking* 0) "leaf push+sync taking cleared")
+  (us-assert (= *gfx-stream-in-flight* 0) "leaf push+sync in-flight cleared")
+  (us-assert (= *gfx-stream-q-count* 0) "leaf push+sync queue empty")
+
+  ;; Leaf pushes two items (second also triggers :leaves) and syncs -> outer drain loop delivers nested leaf
+  (setq *gfx-hash* 0 *gfx-count* 0 *gfx-irqs* 0 *trace* nil *gfx-leaf-chain* :sync-leaf)
+  (gfx-stream-stream-reset)
+  (gfx-stream-push 7 1)
+  (gfx-stream-sync)
+  (us-assert (= *gfx-count* 3) "leaf push+sync-leaf must run all 3 items")
+  (us-assert (= *gfx-irqs* 2) "leaf push+sync-leaf must deliver nested leaf")
+  (us-assert (= *gfx-stream-taking* 0) "leaf push+sync-leaf taking cleared")
+  (us-assert (= *gfx-stream-in-flight* 0) "leaf push+sync-leaf in-flight cleared")
+  (us-assert (= *gfx-stream-q-count* 0) "leaf push+sync-leaf queue empty")
+
+  ;; Leaf pushes without syncing -> outer sync must keep in-flight=1 so next sync drains it
+  (setq *gfx-hash* 0 *gfx-count* 0 *gfx-irqs* 0 *trace* nil *gfx-leaf-chain* :push-only)
+  (gfx-stream-stream-reset)
+  (gfx-stream-push 7 1)
+  (gfx-stream-sync)
+  (us-assert (= *gfx-count* 1) "leaf push-only defers follow-up item")
+  (us-assert (= *gfx-stream-taking* 0) "leaf push-only taking cleared")
+  (us-assert (= *gfx-stream-q-count* 1) "leaf push-only leaves queued item")
+  (us-assert (= *gfx-stream-in-flight* 1) "leaf push-only keeps in-flight=1")
+  (gfx-stream-sync)
+  (us-assert (= *gfx-count* 2) "follow-up sync drains leaf-pushed item")
+  (us-assert (= *gfx-stream-in-flight* 0) "follow-up sync clears in-flight")
+  (format t "leaf-reentrant: sync=2 sync-leaf=3/2 push-only=1->2~%")
+
+  ;; (3a-6) Interleaved push while waiting on another thread's *taking* must not clear in-flight with count=1 (Issue #5124 #2)
+  (setq *gfx-hash* 0 *gfx-count* 0 *gfx-irqs* 0 *trace* nil)
+  (gfx-stream-stream-reset)
+  (setq *gfx-stream-in-flight* 1
+        *gfx-stream-taking* 4
+        *interleave-push* t)
+  (gfx-stream-sync)
+  (us-assert (= *gfx-count* 1) "interleaved push must be drained before sync returns")
+  (us-assert (= *gfx-stream-q-count* 0) "interleaved push queue empty")
+  (us-assert (= *gfx-stream-taking* 0) "interleaved push taking cleared")
+  (us-assert (= *gfx-stream-in-flight* 0) "interleaved push in-flight cleared")
+  (format t "taking-interleave: drained=~D in-flight=~D~%" *gfx-count* *gfx-stream-in-flight*)
+
+  ;; (3a-7) Partial worker completion + stopped inline drain preserves :last/:once order & never fires leaves in push (Phee #2)
+  (setq *gfx-count* 0 *gfx-irqs* 0 *trace* nil)
+  (setf (aref *gfx-tags* 0) 0)
+  (gfx-stream-stream-reset)
+  (dotimes (i 5) (gfx-stream-push 1 #x7A60))
+  ;; Let worker run the first batch (4 items -> done[0]=1, irq=1), leaving 1 item queued
+  (pump-one-batch)
+  (us-assert (= *gfx-count* 4) "partial worker ran first batch")
+  (us-assert (= *gfx-irqs* 0) "partial worker leaves stay staged")
+  ;; Stop worker, push a newer item (tag=2) while stopped -> must NOT fire leaves during push
+  (setq sched:*sched-stop* sched:sched-stop-exit)
+  (gfx-stream-push 2 #x7A60)
+  (us-assert (= *gfx-count* 6) "stopped push drained queued + self inline")
+  (us-assert (= *gfx-irqs* 0) "stopped push must NOT fire :leaves before sync")
+  (us-assert (= (aref *gfx-tags* 0) 0) "stopped push must NOT fire :last before sync")
+  (gfx-stream-sync)
+  (us-assert (= (aref *gfx-tags* 0) 2) "stopped inline drain must preserve newer :last value (2, not 1)")
+  (us-assert (= *gfx-irqs* 1) "stopped inline drain must not double-fire :once")
+  (us-assert (= *gfx-stream-in-flight* 0) "stopped drain clears in-flight")
+  (setq sched:*sched-stop* sched:sched-stop-running)
+  (format t "stopped-leaves-order: tag=~D irqs=~D~%" (aref *gfx-tags* 0) *gfx-irqs*)
+
+  ;; (3a-8) Guest host thread (< thread-max) waiting in unit-wait-form drops/restores *sched-unlocked* cleanly (Phee #5)
+  (setq *gfx-count* 0 *gfx-irqs* 0 sched::*sched-unlocked* 1)
+  (gfx-stream-stream-reset)
+  (let ((*self* 1))
+    (gfx-stream-push 10 1)
+    (gfx-stream-sync))
+  (us-assert (= *gfx-count* 1) "guest host thread sync drained item")
+  (us-assert (= sched::*sched-unlocked* 1) "guest host thread restored *sched-unlocked*")
+  (setq sched::*sched-unlocked* 0)
+  (format t "guest-wait: count=~D unlocked=1~%" *gfx-count*)
 
   ;; (3b) --deterministic with host=1 -> concplan forces inline, AND sched-conc-reset preserves it
   (sched:sched-conc-set-deterministic 1)

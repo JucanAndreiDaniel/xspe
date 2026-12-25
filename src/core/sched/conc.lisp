@@ -806,8 +806,8 @@
 ;;; ---- Adaptive weak-CAS vs strong-futex lock-strategy control (machine lock held) ------------------------
 
 (defun sched-conc-lock-slot (slot)
-  "Map guest thread SLOT into the lock-observation slice (16..63) of *SCHED-CONC-STATE*,
-   keeping lock EWMA/sample slots disjoint from syncpoint wait kinds (0..15)."
+  "Map guest thread SLOT into the lock-observation slice (32..63) of *SCHED-CONC-STATE*,
+   keeping lock EWMA/sample slots disjoint from syncpoint wait kinds (0..31)."
   (declare (type (unsigned-byte 32) slot))
   (+ +sched-conc-kinds-max+ (mod slot (- +cc-max-slots+ +sched-conc-kinds-max+))))
 

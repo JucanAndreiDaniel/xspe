@@ -278,7 +278,7 @@
     (cond
       ((/= *sched-stop* sched-stop-running)
        (setf (aref *unit-parked* u) 1)
-       (sched-lock-signal thread-max)
+       (sched-lock-broadcast)
        (sched-lock-wait (unit-who u) 0 +sched-lc-unit+)
        (setf (aref *unit-parked* u) 0))
       ((= *sched-world-stop* 1) (sched-lock-wait (unit-who u) 0 +sched-lc-unit+))
@@ -298,8 +298,8 @@
            (setf (aref *unit-running* u) 0)
            (setq *sched-ran* (wrap 64 (+ *sched-ran* n)))
            (os-unit-end u n)
-           ;; a stopping loop waits for the units' turns to end
-           (unless (= *sched-stop* sched-stop-running) (sched-lock-signal thread-max))))))))
+           ;; a stopping loop or sleeping guest caller waits for the units' turns to end
+           (unless (= *sched-stop* sched-stop-running) (sched-lock-broadcast))))))))
 
 (defun sched-host-relocked ()
   "a host thread back from its code holds the lock again (a safe point): one fewer runs unlocked, and
@@ -418,11 +418,11 @@
     n))
 
 (defun sched-host-stop (code)
-  "the run stops with CODE: the loop learns it"
+  "the run stops with CODE: the loop and any unit waiters learn it"
   (declare (type (unsigned-byte 8) code))
   (when (= *sched-stop* sched-stop-running)
     (setq *sched-stop* code))
-  (sched-lock-signal thread-max))
+  (sched-lock-broadcast))
 
 (defun sched-thread-stop (slot code)
   "the run stops with CODE, thread SLOT's own (its fault, a call it made): SLOT is kept when the stop is the first"

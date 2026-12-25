@@ -4,45 +4,64 @@
 ;;;; Exercises:
 ;;;;   1. Real multi-threaded :STREAM unit (ring capacity 32, batch 8, arity 2, :leaves :once) pushing 256
 ;;;;      items across wrap-around and full-ring backpressure, draining cleanly at WORK-SYNC, and observing
-;;;;      wait durations into CORE:CONCPLAN EWMA (+SCHED-CONC-UNIT-WAIT-KIND+).
+;;;;      wait durations into CORE:CONCPLAN EWMA (SCHED-CONC-UNIT-WAIT-KIND).
 ;;;;   2. UNITS-REST drain across a second burst of items.
 ;;;;   3. Deterministic override (SCHED-CONC-SET-DETERMINISTIC 1) resolving to inline execution (*WORK-THREAD* = 0).
 ;;;;   4. 1-core host topology resolving to inline execution (*WORK-THREAD* = 0) with identical rolling hash.
 
 (in-package :sched)
 
-(declaim (type (unsigned-byte 64) *work-hash* *work-count* *work-leaves* *work-self-syncs*))
+(declaim (type (unsigned-byte 64) *work-hash* *work-count* *work-leaves* *work-self-syncs* *work-chain*)
+         (type (simple-array (unsigned-byte 8) (4)) *work-tags*))
 (defparameter *work-hash* 0)
 (defparameter *work-count* 0)
 (defparameter *work-leaves* 0)
 (defparameter *work-self-syncs* 0)
+(defparameter *work-chain* 0)
+(defparameter *work-tags* (make-array 4 :element-type '(unsigned-byte 8) :initial-element 0))
 
 (defunit work
   :body work-item :items 32 :batch 8 :arity 2
   :role :compute :work-ns 80000 :switches 1
   :reads (cmd) :writes (out)
   :syncs ((drain :wait-ns 12000 :late-weight 2))
-  :leaves ((work-flag :once () (setq *work-leaves* (+ *work-leaves* 1)))))
+  :leaves ((work-tag :last ((slot 4) val) (setf (aref *work-tags* slot) val))
+           (work-flag :once ()
+             (progn
+               (setq *work-leaves* (+ *work-leaves* 1))
+               (when (= *work-chain* 1)
+                 (setq *work-chain* 0)
+                 (work-push 50 1)
+                 (work-sync))))))
 
 (define-unit-stream work)
 
 (defun work-item (a0 a1)
   (declare (type (unsigned-byte 64) a0 a1))
-  (if (= a1 999999)
-      (progn
-        ;; Re-entrant self-sync / units-rest on the worker thread must be a safe no-op
-        (work-sync)
-        (units-rest)
-        (setq *work-self-syncs* (+ *work-self-syncs* 1)))
-      (progn
-        ;; Brief deterministic delay on final burst item so WORK-SYNC observes a real wait sample
-        (when (= a0 255)
-          (let ((t0 (host-sched-usec)))
-            (declare (type (unsigned-byte 64) t0))
-            (loop (when (>= (- (host-sched-usec) t0) 2000) (return)))))
-        (setq *work-hash* (wrap 64 (+ (wrap 64 (* *work-hash* 131)) (logxor a0 (wrap 64 (* a1 17))) 1))
-              *work-count* (+ *work-count* 1))
-        (when (= (logand a0 15) 15) (work-flag))))
+  (cond
+    ((= a1 999999)
+     ;; Re-entrant self-sync / units-rest on the worker thread must be a safe no-op
+     (work-sync)
+     (units-rest)
+     (setq *work-self-syncs* (+ *work-self-syncs* 1)))
+    ((= a1 888888)
+     ;; Ordered :last + :once leaf item with brief delay on early items so worker finishes part before stop
+     (when (= a0 1)
+       (let ((t0 (host-sched-usec)))
+         (declare (type (unsigned-byte 64) t0))
+         (loop (when (>= (- (host-sched-usec) t0) 200) (return)))))
+     (setq *work-count* (+ *work-count* 1))
+     (work-tag 0 (logand a0 #xFF))
+     (work-flag))
+    (t
+     ;; Brief deterministic delay on final burst item so WORK-SYNC observes a real wait sample
+     (when (= a0 255)
+       (let ((t0 (host-sched-usec)))
+         (declare (type (unsigned-byte 64) t0))
+         (loop (when (>= (- (host-sched-usec) t0) 2000) (return)))))
+     (setq *work-hash* (wrap 64 (+ (wrap 64 (* *work-hash* 131)) (logxor a0 (wrap 64 (* a1 17))) 1))
+           *work-count* (+ *work-count* 1))
+     (when (= (logand a0 15) 15) (work-flag))))
   nil)
 
 (define-unit-runs)
@@ -107,6 +126,15 @@
   (work-sync)
   (us-check (= *work-self-syncs* 1) 111)
 
+  ;; 1c. Leaf pushing a follow-up item and calling WORK-SYNC on real OS threads (Issue #5124)
+  (setq *work-count* 0 *work-leaves* 0 *work-chain* 1)
+  (work-push 15 1)
+  (work-sync)
+  (us-check (= *work-count* 2) 113)
+  (us-check (= *work-leaves* 1) 114)
+  (us-check (= *work-taking* 0) 115)
+  (us-check (= *work-in-flight* 0) 116)
+
   ;; 2. Second burst drained by UNITS-REST
   (setq *work-hash* 0 *work-count* 0)
   (let ((i 0))
@@ -117,8 +145,8 @@
   (units-rest)
   (us-check (= *work-hash* (us-ref-hash 40)) 201)
   (us-check (= *work-count* 40) 202)
-  (us-check (= *work-submitted* 297) 203)
-  (us-check (= *work-completed* 297) 204)
+  (us-check (= *work-submitted* 299) 203)
+  (us-check (= *work-completed* 299) 204)
 
   ;; 2b. Stopped/parked worker (*sched-stop* /= sched-stop-running): sync & enqueue drain inline with zero deadlock
   (sched-lock-enter +sched-lc-loop+)
@@ -136,6 +164,43 @@
   (work-sync)
   (us-check (= *work-hash* (us-ref-hash 40)) 205)
   (us-check (= *work-count* 40) 206)
+
+  ;; 2c. Partial worker completion + stop + direct WORK-SYNC preserves :last/:once order (Phee #2/#10)
+  (sched-lock-enter +sched-lc-loop+)
+  (setq *sched-stop* sched-stop-running)
+  (sched-lock-broadcast)
+  (sched-lock-leave)
+  (setq *work-count* 0 *work-leaves* 0)
+  (setf (aref *work-tags* 0) 0)
+  (work-stream-reset)
+  ;; Queue 24 items: first 16 tag=1 (slow enough for partial worker progress), final 8 tag=2
+  (let ((i 0))
+    (declare (type (unsigned-byte 64) i))
+    (loop while (< i 16) do
+      (work-push 1 888888)
+      (setq i (+ i 1)))
+    ;; Wait for worker to finish at least 1 batch (tag=1 in *work-tag-done*) before stopping
+    (loop while (< *work-completed* 8) do
+      (let ((t0 (host-sched-usec)))
+        (declare (type (unsigned-byte 64) t0))
+        (loop (when (>= (- (host-sched-usec) t0) 100) (return)))))
+    (setq i 0)
+    (loop while (< i 8) do
+      (work-push 2 888888)
+      (setq i (+ i 1))))
+  (sched-lock-enter +sched-lc-loop+)
+  (setq *sched-stop* sched-stop-exit)
+  (sched-lock-broadcast)
+  (sched-lock-leave)
+  ;; Direct WORK-SYNC must wait for active worker turn, drain remaining queued items inline in order,
+  ;; and deliver :last=2 (never inverted to 1) and :once=1 (never double-fired)
+  (work-sync)
+  (us-check (= *work-count* 24) 207)
+  (us-check (= (aref *work-tags* 0) 2) 208)
+  (us-check (= *work-leaves* 1) 209)
+  (us-check (= *work-taking* 0) 210)
+  (us-check (= *work-in-flight* 0) 211)
+  (us-check (= *work-busy* 0) 212)
 
   ;; 3. Deterministic override with host=1 -> concplan selects inline, and sched-conc-reset preserves it
   (sched-conc-set-deterministic 1)

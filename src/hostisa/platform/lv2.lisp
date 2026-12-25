@@ -16,7 +16,7 @@
   :affinity nil)
 
 (defhostcmd lv2 helper-handoff
-  :kind :issue :cost (:cpu 18000 :p99 45000))  ; sys_cond_signal to second PPU hardware thread *(unverified)*
+  :kind :issue :cost (:cpu 1000000000))        ; CTIL_ONE_THREAD on LV2; estimated sys_cond_signal ~18000 ns / p99 45000 ns *(unverified)* once multi-threaded
 
 (defhostcmd lv2 mux-wait
   :kind :wait :on :kernel
