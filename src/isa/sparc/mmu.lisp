@@ -296,7 +296,7 @@ bits[63:40] = pte physical address >> 2 (for R/M updates)."
                                  (1 (and (not glob) (= tctx ctx)))
                                  (t (= (bit-at tte 6) 0))))) ; demap-all skips locked (L=1) entries
                    (when match
-                     (setf (aref ttes i) (logandc2 tte #x8000000000000000)))))))))
+                     (setf (aref ttes i) (logandc2 tte #x8000000000000000))))))))
          nil)
 
        (defun ,xlate-fn (cpu va ctx priv write-p nofault-p)
@@ -363,7 +363,7 @@ bits[63:40] = pte physical address >> 2 (for R/M updates)."
                     (let* ((mask (sparc-sun4u-size-mask tte))
                            (pa-base (logand tte #x000001FFFFFFE000 mask))
                            (off (logand va (wrap 64 (lognot mask)))))
-                      (logior pa-base off))))))))))
+                      (logior pa-base off)))))))))))
 
 (defsparc-sun4u-tlb i sparc-itlb-tag sparc-itlb-tte sparc-itlb-ptr
   sparc-immu-tag-access sparc-immu-tag-target sparc-immu-sfsr nil)
