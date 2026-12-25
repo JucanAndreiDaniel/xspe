@@ -24,7 +24,9 @@
 (defmacro ppu-step-leave-p (cpu fn)
   (cond ((rec-hw "HW-CPU-BLOCK")
          (if (let ((insn (find fn (isa-insn-list 'ppu) :key #'insn-fn)))
-               ;; sync and icbi go on as a load does
+               ;; sync only orders memory accesses (no guest register, MSR, MMU, or MMIO change); icbi only fences
+               ;; and marks a written code line via hw-code-stored (saving/restoring fault slots), so if it hits
+               ;; translated code *hw-code-dirty* leaves the block below and otherwise nothing changed
                (or (rec-only-memory-p insn 'ppu '(fpr vr) :stores t)
                    (member (symbol-name (insn-name insn)) '("SYNC" "ICBI") :test #'string=)))
              `(or (/= ,(rec-hw "*HW-MMIO-WRITTEN*") 0)
@@ -146,6 +148,9 @@
          (defhost host-lcode-bytes-at ((b (simple-array u8 (,npages)))) u64
            (declare (ignore b))
            0)
+         ;;; BY HAND (#4664): rec-gc-mem's body only emits base+disp unsigned big-endian MEM1 accesses
+         ;;; (leaving :index, :signed and :swap to the interpreter). Wanted: handle indexed, signed and
+         ;;; byte-swapped accesses here too, since define-rec-access-emitter already binds those facts.
          (define-rec-access-emitter (rec-gc-mem at i insn step-addr) ppu
              (:decode ppu-decode :without (:index :signed :swap) :temps 4)
            (let* ((dirty0 *rec-dirty*)

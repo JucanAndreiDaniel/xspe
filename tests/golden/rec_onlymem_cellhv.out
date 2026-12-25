@@ -1,0 +1,99 @@
+loads: LBZ LBZU LBZX LBZUX LHZ LHZU LHZX LHZUX LHA LHAU LHAX LHAUX LWZ LWZU LWZX LWZUX LWAX LWAUX LDX LDUX LD LDU LWA LHBRX LWBRX LDBRX LMW
+stores: STB STBU STBX STBUX STH STHU STHX STHUX STW STWU STWX STWUX STD STDU STDX STDUX STHBRX STWBRX STDBRX STMW STFS STFSU STFSX STFSUX STFD STFDU STFDX STFDUX STFIWX STVX STVXL STVEBX STVEHX STVEWX
+hw-loads: LBZ LBZU LBZX LBZUX LHZ LHZU LHZX LHZUX LHA LHAU LHAX LHAUX LWZ LWZU LWZX LWZUX LWAX LWAUX LDX LDUX LD LDU LWA LHBRX LWBRX LDBRX LMW LFS LFSU LFSX LFSUX LFD LFDU LFDX LFDUX LVX LVXL LVEBX LVEHX LVEWX LVLX LVLXL LVRX LVRXL
+LFD: T
+PSQ_L: no such instruction
+STFD: T
+DCBZ: NIL
+DCBI: no such instruction
+ICBI: NIL
+SYNC: NIL
+LWARX: NIL
+STWCX.: NIL
+MTMSR: NIL
+ADD: NIL
+B: NIL
+ADD: no one access
+LBZ: width 8 value rt base ra base-zero disp (sext 16 d)
+LBZU: width 8 value rt base ra disp (sext 16 d) update
+LBZX: width 8 value rt base ra base-zero index rb disp 0
+LBZUX: width 8 value rt base ra index rb disp 0 update
+LHZ: width 16 value rt base ra base-zero disp (sext 16 d)
+LHZU: width 16 value rt base ra disp (sext 16 d) update
+LHZX: width 16 value rt base ra base-zero index rb disp 0
+LHZUX: width 16 value rt base ra index rb disp 0 update
+LHA: width 16 signed value rt base ra base-zero disp (sext 16 d)
+LHAU: width 16 signed value rt base ra disp (sext 16 d) update
+LHAX: width 16 signed value rt base ra base-zero index rb disp 0
+LHAUX: width 16 signed value rt base ra index rb disp 0 update
+LWZ: width 32 value rt base ra base-zero disp (sext 16 d)
+LWZU: width 32 value rt base ra disp (sext 16 d) update
+LWZX: width 32 value rt base ra base-zero index rb disp 0
+LWZUX: width 32 value rt base ra index rb disp 0 update
+LWAX: width 32 signed value rt base ra base-zero index rb disp 0
+LWAUX: width 32 signed value rt base ra index rb disp 0 update
+LDX: width 64 value rt base ra base-zero index rb disp 0
+LDUX: width 64 value rt base ra index rb disp 0 update
+STB: width 8 store value rs base ra base-zero disp (sext 16 d)
+STBU: width 8 store value rs base ra disp (sext 16 d) update
+STBX: width 8 store value rs base ra base-zero index rb disp 0
+STBUX: width 8 store value rs base ra index rb disp 0 update
+STH: width 16 store value rs base ra base-zero disp (sext 16 d)
+STHU: width 16 store value rs base ra disp (sext 16 d) update
+STHX: width 16 store value rs base ra base-zero index rb disp 0
+STHUX: width 16 store value rs base ra index rb disp 0 update
+STW: width 32 store value rs base ra base-zero disp (sext 16 d)
+STWU: width 32 store value rs base ra disp (sext 16 d) update
+STWX: width 32 store value rs base ra base-zero index rb disp 0
+STWUX: width 32 store value rs base ra index rb disp 0 update
+LD: width 64 value rt base ra base-zero disp (sext 16 (ash ds 2))
+LDU: width 64 value rt base ra disp (sext 16 (ash ds 2)) update
+LWA: width 32 signed value rt base ra base-zero disp (sext 16 (ash ds 2))
+STD: width 64 store value rs base ra base-zero disp (sext 16 (ash ds 2))
+STDU: width 64 store value rs base ra disp (sext 16 (ash ds 2)) update
+STDX: width 64 store value rs base ra base-zero index rb disp 0
+STDUX: width 64 store value rs base ra index rb disp 0 update
+LHBRX: width 16 swap value rt base ra base-zero index rb disp 0
+LWBRX: width 32 swap value rt base ra base-zero index rb disp 0
+LDBRX: width 64 swap value rt base ra base-zero index rb disp 0
+STHBRX: width 16 store swap value rs base ra base-zero index rb disp 0
+STWBRX: width 32 store swap value rs base ra base-zero index rb disp 0
+STDBRX: width 64 store swap value rs base ra base-zero index rb disp 0
+LMW: no one access
+LFD: no one access
+emit lbz: w=8 st=0 sgn=0 swp=0 upd=0 b0=1 idx=0 val=3 base=5 ix=0 disp=FFFFFFFC
+emit lbz0: w=8 st=0 sgn=0 swp=0 upd=0 b0=1 idx=0 val=3 base=0 ix=0 disp=C
+emit lbzu: w=8 st=0 sgn=0 swp=0 upd=1 b0=0 idx=0 val=4 base=6 ix=0 disp=10
+emit lwzx: w=32 st=0 sgn=0 swp=0 upd=0 b0=1 idx=1 val=7 base=8 ix=9 disp=0
+emit lha: w=16 st=0 sgn=1 swp=0 upd=0 b0=1 idx=0 val=10 base=11 ix=0 disp=FFFFFFF8
+emit lhbrx: w=16 st=0 sgn=0 swp=1 upd=0 b0=1 idx=1 val=12 base=13 ix=14 disp=0
+emit stw: w=32 st=1 sgn=0 swp=0 upd=0 b0=1 idx=0 val=15 base=16 ix=0 disp=20
+emit stwu: w=32 st=1 sgn=0 swp=0 upd=1 b0=0 idx=0 val=17 base=18 ix=0 disp=FFFFFFF0
+emit stwbrx: w=32 st=1 sgn=0 swp=1 upd=0 b0=1 idx=1 val=19 base=20 ix=21 disp=0
+emit lmw: nil
+emit add: nil
+emit ld: w=64 st=0 sgn=0 swp=0 upd=0 b0=1 idx=0 val=3 base=5 ix=0 disp=18
+emit ldu: w=64 st=0 sgn=0 swp=0 upd=1 b0=0 idx=0 val=4 base=6 ix=0 disp=FFFFFFF8
+emit lwa: w=32 st=0 sgn=1 swp=0 upd=0 b0=1 idx=0 val=7 base=8 ix=0 disp=10
+emit std: w=64 st=1 sgn=0 swp=0 upd=0 b0=1 idx=0 val=9 base=10 ix=0 disp=28
+emit stdx: w=64 st=1 sgn=0 swp=0 upd=0 b0=1 idx=1 val=11 base=12 ix=13 disp=0
+emit ldbrx: w=64 st=0 sgn=0 swp=1 upd=0 b0=1 idx=1 val=14 base=15 ix=16 disp=0
+emit stdbrx: w=64 st=1 sgn=0 swp=1 upd=0 b0=1 idx=1 val=17 base=18 ix=19 disp=0
+count lbz0: T temps=4 regs= r3
+count lwzx: T temps=4 regs= r7 r8 r9
+count stw: T temps=4 regs= r15 r16
+CUT-NOTHING: no one access
+CUT-NO-SIGN: no one access
+CUT-LOADED: no one access
+CUT-STORED: no one access
+CUT-SWAPPED: no one access
+CUT-ADDRESS: no one access
+CUT-INDEX: no one access
+CUT-UPDATE: no one access
+CUT-SIGN: no one access
+LONG-SIGN: no one access
+LONG-UPDATE: no one access
+ONLYMEM-NARROW-64: NIL
+ONLYMEM-INCF-LOAD: NIL
+ONLYMEM-CAS-LOAD: NIL
+[exit 0]

@@ -1266,7 +1266,12 @@
                        ((symbolp (car x))
                         (cond ((member (car x) accesses) (setq any t))
                               ((string= (symbol-name (car x)) "RAISE"))
-                              ((isel::effectful-p (car x)) (setq ok nil)))
+                              ((or (isel::effectful-p (car x))
+                                   (member (symbol-name (car x))
+                                           '("INCF" "DECF" "PSETF" "PUSH" "POP" "SHIFTF" "ROTATEF"
+                                             "MEM-CAS" "WMEM-CAS" "WMEM-CAS128" "CAS-MEM" "CAS-MEM128")
+                                           :test #'string=))
+                               (setq ok nil)))
                         (mapc #'walk (cdr x)))
                        (t (mapc #'walk x)))))
         (walk (isel::insn-canon insn))

@@ -538,8 +538,8 @@ if("a32" IN_LIST XSPE_GUESTS AND XSPE_HOST STREQUAL "x86")
     xspe_eval_test(rec_fieldpin ${rec_fieldpin_lisp} ${CMAKE_CURRENT_LIST_DIR}/fieldpin.lisp)
 endif()
 
-# which of the Gekko's instructions only load, or only load and store, on the GameCube's bus (REC-ONLY-MEMORY-P,
-# guest.lisp): after one of these a machine's block goes on; and each access as an emitter gets it, the Cell's too
+# which of the Gekko's, Cell's (cellhv) and AArch32's instructions only load, or only load and store, on their
+# buses (REC-ONLY-MEMORY-P, guest.lisp), and what access each PPC one is (REC-ACCESS-OF, DEFINE-REC-ACCESS-EMITTER)
 if(XSPE_HOST STREQUAL "x86")
     foreach(m gekko cellhv)
         xspe_ppc_files(rec_onlymem_isa ${m} ON)
@@ -556,9 +556,25 @@ if(XSPE_HOST STREQUAL "x86")
             string(REPLACE "/src/rec/guest.lisp" "/src/rec/block.lisp;${PROJECT_SOURCE_DIR}/src/rec/guest.lisp"
                 rec_machform_lisp "${rec_onlymem_lisp}")
             xspe_eval_test(rec_machform ${rec_machform_lisp} ${CMAKE_CURRENT_LIST_DIR}/machform.lisp)
+        elseif(m STREQUAL "cellhv")
+            xspe_eval_test(rec_onlymem_cellhv ${rec_onlymem_lisp} ${CMAKE_CURRENT_LIST_DIR}/onlymem.lisp)
         endif()
         xspe_eval_test(rec_memfacts_${m} ${rec_onlymem_lisp} ${CMAKE_CURRENT_LIST_DIR}/memfacts.lisp)
     endforeach()
+
+    xspe_isa_with_models(rec_onlymem_a32_isa a32 ${PROJECT_SOURCE_DIR}/src/isa/arm/a32 a9 ${XSPE_A32_FLAT})
+    list(FIND rec_onlymem_a32_isa "${PROJECT_SOURCE_DIR}/src/isa/arm/a32/defa.lisp" _rec_onlymem_a32_idx)
+    if(_rec_onlymem_a32_idx GREATER_EQUAL 0)
+        list(INSERT rec_onlymem_a32_isa ${_rec_onlymem_a32_idx} "${PROJECT_SOURCE_DIR}/src/isa/arm/a32/bus.lisp")
+    endif()
+    set(rec_onlymem_a32_lisp ${XSPE_CORE} ${rec_onlymem_a32_isa} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
+        ${PROJECT_SOURCE_DIR}/src/isel/liveness.lisp ${PROJECT_SOURCE_DIR}/src/rec/package.lisp
+        ${PROJECT_SOURCE_DIR}/src/rec/regmap.lisp)
+    xspe_rec_auto_regmap(rec_onlymem_a32_lisp "${rec_auto_gen}" a32 x86)
+    foreach(f hosts emit guest)
+        list(APPEND rec_onlymem_a32_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
+    endforeach()
+    xspe_eval_test(rec_onlymem_a32 ${rec_onlymem_a32_lisp} ${CMAKE_CURRENT_LIST_DIR}/onlymema32.lisp)
 endif()
 # AArch32 blocks that end in a conditional branch, taken and not, against the interpreter (a32cond.lisp): the
 # condition is outside the branch's plan, so what the plan says of its target holds only where it is taken

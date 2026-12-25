@@ -47,6 +47,20 @@ STHBRX: width 16 store swap value rs base ra base-zero index rb disp 0
 STWBRX: width 32 store swap value rs base ra base-zero index rb disp 0
 LMW: no one access
 LFD: no one access
+emit lbz: w=8 st=0 sgn=0 swp=0 upd=0 b0=1 idx=0 val=3 base=5 ix=0 disp=FFFFFFFC
+emit lbz0: w=8 st=0 sgn=0 swp=0 upd=0 b0=1 idx=0 val=3 base=0 ix=0 disp=C
+emit lbzu: w=8 st=0 sgn=0 swp=0 upd=1 b0=0 idx=0 val=4 base=6 ix=0 disp=10
+emit lwzx: w=32 st=0 sgn=0 swp=0 upd=0 b0=1 idx=1 val=7 base=8 ix=9 disp=0
+emit lha: w=16 st=0 sgn=1 swp=0 upd=0 b0=1 idx=0 val=10 base=11 ix=0 disp=FFFFFFF8
+emit lhbrx: w=16 st=0 sgn=0 swp=1 upd=0 b0=1 idx=1 val=12 base=13 ix=14 disp=0
+emit stw: w=32 st=1 sgn=0 swp=0 upd=0 b0=1 idx=0 val=15 base=16 ix=0 disp=20
+emit stwu: w=32 st=1 sgn=0 swp=0 upd=1 b0=0 idx=0 val=17 base=18 ix=0 disp=FFFFFFF0
+emit stwbrx: w=32 st=1 sgn=0 swp=1 upd=0 b0=1 idx=1 val=19 base=20 ix=21 disp=0
+emit lmw: nil
+emit add: nil
+count lbz0: T temps=4 regs= r3
+count lwzx: T temps=4 regs= r7 r8 r9
+count stw: T temps=4 regs= r15 r16
 CUT-NOTHING: one access
 CUT-NO-SIGN: one access
 CUT-LOADED: no one access
@@ -58,4 +72,7 @@ CUT-UPDATE: no one access
 CUT-SIGN: no one access
 LONG-SIGN: no one access
 LONG-UPDATE: no one access
+ONLYMEM-NARROW-64: NIL
+ONLYMEM-INCF-LOAD: NIL
+ONLYMEM-CAS-LOAD: NIL
 [exit 0]
