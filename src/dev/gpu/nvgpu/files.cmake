@@ -41,6 +41,7 @@ foreach(m ${xspe_nvgpu_models})
         ${CMAKE_CURRENT_LIST_DIR}/gob.lisp
         ${CMAKE_CURRENT_LIST_DIR}/gen/gmmu.lisp
         ${CMAKE_CURRENT_LIST_DIR}/mmu.lisp
+        ${XSPE_CORE_STREAMBRIDGE}
         ${CMAKE_CURRENT_LIST_DIR}/stream.lisp
         ${CMAKE_CURRENT_LIST_DIR}/fmtdef.lisp
         ${CMAKE_CURRENT_LIST_DIR}/gen/formats.lisp

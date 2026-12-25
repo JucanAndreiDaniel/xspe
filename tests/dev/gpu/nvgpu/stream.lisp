@@ -164,4 +164,19 @@
             (aref (sxe-pick-items-a sx) 0) (aref (sxe-pick-items-b sx) 0)
             (aref (sxe-pick-mode sx) 1) (sxe-stat-vram-used sx) vram-cap)))
 
+;; ============================================================================
+;; 4. Overflow-free u64 KiB round-up boundary checks (1, 1024, 1025, u64 max)
+;; ============================================================================
+(mx-stream-reset)
+(let ((sx (mxs-sx *mx-stream*)))
+  (mx-stream-note-dma +st-src+ +st-dst+ 1 0)
+  (mx-stream-note-dma +st-src+ +st-dst+ 1024 0)
+  (mx-stream-note-dma +st-src+ +st-dst+ 1025 0)
+  (mx-stream-note-dma +st-src+ +st-dst+ #xFFFFFFFFFFFFFFFF 0)
+  (mxt-assert (= (aref (sxe-cmd-items sx) 0) 1) "1B -> 1 KiB, got ~D" (aref (sxe-cmd-items sx) 0))
+  (mxt-assert (= (aref (sxe-cmd-items sx) 1) 1) "1024B -> 1 KiB, got ~D" (aref (sxe-cmd-items sx) 1))
+  (mxt-assert (= (aref (sxe-cmd-items sx) 2) 2) "1025B -> 2 KiB, got ~D" (aref (sxe-cmd-items sx) 2))
+  (mxt-assert (= (aref (sxe-cmd-items sx) 3) #x40000000000000)
+              "u64 max -> 2^54 KiB without wrap, got ~D" (aref (sxe-cmd-items sx) 3)))
+
 (format t "PASS nvgpu_stream~%")

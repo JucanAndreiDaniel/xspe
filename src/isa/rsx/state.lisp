@@ -49,81 +49,12 @@
 (defmacro rsx-program-words () 2176)    ; 544 transform instructions of 4 words
 (defmacro rsx-constant-words () 1872)   ; 468 transform constants of 4 words
 
-(defconstant +rsx-q-3d+   0 "NV4097 3D graphics queue.")
-(defconstant +rsx-q-sync+ 1 "NV406E channel semaphore / host sync queue.")
-(defconstant +rsx-q-dma+  2 "NV0039 / NV3089 / NV308A async DMA & texture upload queue.")
-
-(defstruct (rsx-stream-ctx (:conc-name rss-))
-  "Zero-allocation live RSX -> core:stream-exec context and lifetime telemetry."
-  (sx               (make-stream-exec) :type stream-exec)
-  (tbl              (make-pp-rt-table) :type pp-rt-table)
-  (enabled          1 :type u32)
-  (flushed          0 :type u32)   ; 1 while SX holds the last resolved batch for inspection
-  (next-tag         1 :type u32)
-  (cpu-busy-pm      50       :type u64)
-  (gpu-busy-pm      100      :type u64)
-  (vram-free        67108864 :type u64)
-  (wide-stall-ns    80000    :type u64)
-  (split-overhead   1500     :type u64)
-  (batches          0 :type u32)
-  (cmds-in          0 :type u32)
-  (cmds-live        0 :type u32)
-  (elided-syncs     0 :type u32)
-  (coalesced-syncs  0 :type u32)
-  (hoisted-bubbles  0 :type u32)
-  (cpu-dispatches   0 :type u32)
-  (gpu-dispatches   0 :type u32)
-  (split-dispatches 0 :type u32)
-  (cpu-items        0 :type u64)
-  (gpu-items        0 :type u64)
-  (saved-cost-ns    0 :type u64))
-
-(defun rsx-stream-init-table (tbl xfer-launch xfer-kib)
-  "Populate a 2-domain (host CPU = 0, host GPU = 1) PP-RT-TABLE for RSX stream multiplexing."
-  (declare (type pp-rt-table tbl) (type u64 xfer-launch xfer-kib))
-  (let ((ops (logior (ash 1 +pp-op-draw+) (ash 1 +pp-op-clear+)
-                     (ash 1 +pp-op-dispatch+) (ash 1 +pp-op-copy+))))
-    (declare (type u32 ops))
-    (pp-rt-table-reset tbl 2 2)
-    (pp-rt-set-domain tbl 0 0 0 0 ops 100 1)
-    (pp-rt-set-op-cost tbl 0 +pp-op-draw+     60 0)
-    (pp-rt-set-op-cost tbl 0 +pp-op-clear+    20 0)
-    (pp-rt-set-op-cost tbl 0 +pp-op-dispatch+ 40 0)
-    (pp-rt-set-op-cost tbl 0 +pp-op-copy+     16 0)
-    (pp-rt-set-domain tbl 1 1 0 0 ops 8000 1)
-    (pp-rt-set-op-cost tbl 1 +pp-op-draw+      8 2000)
-    (pp-rt-set-op-cost tbl 1 +pp-op-clear+     2 1000)
-    (pp-rt-set-op-cost tbl 1 +pp-op-dispatch+ 12 2000)
-    (pp-rt-set-op-cost tbl 1 +pp-op-copy+      4 1000)
-    (pp-rt-set-xfer tbl 0 1 xfer-launch xfer-kib 1)
-    (pp-rt-set-xfer tbl 1 0 (+ xfer-launch 500) (+ xfer-kib 2) 1))
-  nil)
-
-(defun rsx-stream-ctx-reset (st)
-  (declare (type rsx-stream-ctx st))
-  (sx-reset (rss-sx st))
-  (rsx-stream-init-table (rss-tbl st) 2500 12)
-  (setf (rss-enabled st) 1
-        (rss-flushed st) 0
-        (rss-next-tag st) 1
-        (rss-cpu-busy-pm st) 50
-        (rss-gpu-busy-pm st) 100
-        (rss-vram-free st) 67108864
-        (rss-wide-stall-ns st) 80000
-        (rss-split-overhead st) 1500
-        (rss-batches st) 0
-        (rss-cmds-in st) 0
-        (rss-cmds-live st) 0
-        (rss-elided-syncs st) 0
-        (rss-coalesced-syncs st) 0
-        (rss-hoisted-bubbles st) 0
-        (rss-cpu-dispatches st) 0
-        (rss-gpu-dispatches st) 0
-        (rss-split-dispatches st) 0
-        (rss-cpu-items st) 0
-        (rss-gpu-items st) 0
-        (rss-saved-cost-ns st) 0)
-  nil)
+(define-gpu-stream-ctx rsx-stream
+  :ctx rsx-stream-ctx
+  :conc rss-
+  :queues ((+rsx-q-3d+   0 "NV4097 3D graphics queue.")
+           (+rsx-q-sync+ 1 "NV406E channel semaphore / host sync queue.")
+           (+rsx-q-dma+  2 "NV0039 / NV3089 / NV308A async DMA & texture upload queue.")))
 
 (defstruct (rsx (:conc-name rsx-))
   (gfx (make-gfx) :type gfx)

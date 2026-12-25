@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 list(APPEND XSPE_LISP
     ${XSPE_CORE_CMDPLAN}
+    ${XSPE_CORE_STREAMBRIDGE}
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/defrsx.lisp
     ${CMAKE_CURRENT_LIST_DIR}/format.lisp

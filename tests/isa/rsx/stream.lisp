@@ -170,4 +170,8 @@
                  "nothing may hoist across NV4097_WAIT_FOR_IDLE, got ~D" (rss-hoisted-bubbles st))
     (format t "f4: hoisted=~D kinds=~S~%" (rss-hoisted-bubbles st) (rsxt-order-kinds r))))
 
+;; Save-state layout guard: rsx-stream-ctx omits optional :rt-mask slot (22 slots, unchanged v3 size)
+(rsxt-assert (not (fboundp 'rss-rt-mask))
+             "rsx-stream-ctx must not define rss-rt-mask (preserves PS3 v3 save-state size)")
+
 (format t "PASS rsx_stream~%")

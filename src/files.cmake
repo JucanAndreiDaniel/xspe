@@ -288,6 +288,8 @@ set(XSPE_CORE_WAITTURN ${CMAKE_CURRENT_LIST_DIR}/core/waitturn.lisp)
 set(XSPE_CORE_GUESTPROF ${CMAKE_CURRENT_LIST_DIR}/core/guestprof.lisp)
 # declarative command-effect solver: ordering, cache invalidation, initial context state and verification (core/cmdplan.lisp)
 set(XSPE_CORE_CMDPLAN ${CMAKE_CURRENT_LIST_DIR}/core/cmdplan.lisp)
+# declarative command-queue bridge into core:stream-exec / core:streamplan (core/gfx/streambridge.lisp); no plan search reads it
+set(XSPE_CORE_STREAMBRIDGE ${CMAKE_CURRENT_LIST_DIR}/core/gfx/streambridge.lisp)
 # Compressed texture block decoders (package CORE, not loaded into XSPE_CORE directly; XSPE_CORE_CODEC):
 include(${CMAKE_CURRENT_LIST_DIR}/lib/texfmt/files.cmake)
 # Arch-neutral run-time RVSDG (grv) IR core, expansions, shared passes, and solver-derived peephole hook
