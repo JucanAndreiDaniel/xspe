@@ -98,8 +98,8 @@ ok
 ok
 [exit 0]
 == template_partial
-template_partial.cpp:1:84: not checked: partial ordering of templates: f
-[exit 1]
+ok
+[exit 0]
 == template_requires
 ok
 [exit 0]
