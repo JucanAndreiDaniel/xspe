@@ -2,7 +2,7 @@
 # CAVE 1st-Generation arcade board (src/sys/cave), in a build of it (XSPE_MACHINE=cave).
 if(XSPE_MACHINE STREQUAL "cave")
     set(cave_t ${CMAKE_CURRENT_LIST_DIR})
-    set(cave_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M68K} ${XSPE_MSM6295} ${XSPE_CAVE})
+    set(cave_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M68K} ${XSPE_CAVEVID} ${XSPE_MSM6295} ${XSPE_CAVE})
     xspe_eval_test(cave_dev ${cave_lisp} ${cave_t}/dev.lisp)
     xspe_eval_test(cave_low ${cave_lisp} ${cave_t}/low.lisp ${cave_t}/run.lisp)
     xspe_lower_test(cave_low ${cave_lisp} ${cave_t}/low.lisp)

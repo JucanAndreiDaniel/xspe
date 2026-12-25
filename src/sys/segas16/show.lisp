@@ -3,4 +3,6 @@
 
 (in-package :sys.segas16)
 
-(define-picture-show s16-show (s16-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF))
+;; the picture of src/isa/s16bvid/picture.lisp, run by the graphics chip on what each line saw (video.lisp)
+(define-picture-show s16-show (s16-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF)
+  :nodes core::s16bvid-picture-nodes :rows s16-vid-rows)

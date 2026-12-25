@@ -3,4 +3,6 @@
 
 (in-package :sys.cave)
 
-(define-picture-show cave-show (cave-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF))
+;; the picture of src/isa/cavevid/picture.lisp, run by the graphics chip on what each line saw (video.lisp)
+(define-picture-show cave-show (cave-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF)
+  :nodes core::cavevid-picture-nodes :rows cave-vid-rows)

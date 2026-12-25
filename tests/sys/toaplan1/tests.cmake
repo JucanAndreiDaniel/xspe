@@ -2,7 +2,7 @@
 # Toaplan 1 arcade board (src/sys/toaplan1), in a build of it (XSPE_MACHINE=toaplan1).
 if(XSPE_MACHINE STREQUAL "toaplan1")
     set(tp1_t ${CMAKE_CURRENT_LIST_DIR})
-    set(tp1_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M68K} ${XSPE_Z80} ${XSPE_DEV} ${XSPE_OPL} ${XSPE_TOAPLAN1})
+    set(tp1_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M68K} ${XSPE_Z80} ${XSPE_TP1VID} ${XSPE_DEV} ${XSPE_OPL} ${XSPE_TOAPLAN1})
     xspe_eval_test(toaplan1_dev ${tp1_lisp} ${tp1_t}/dev.lisp)
     xspe_eval_test(toaplan1_low ${tp1_lisp} ${tp1_t}/low.lisp ${tp1_t}/run.lisp)
     xspe_lower_test(toaplan1_low ${tp1_lisp} ${tp1_t}/low.lisp)

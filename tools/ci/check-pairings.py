@@ -41,7 +41,7 @@ LEGACY_HOST_EMITTING_FILES = frozenset()
 KNOWN_GUEST_TOKENS = frozenset({
     'a32', 'a64', 'adreno', 'agc', 'agx', 'air', 'alpha', 'amd', 'amd29k', 'apple2video', 'arc', 'arm',
     'avm1', 'avm2', 'avr', 'bbcvula', 'bf', 'bfin', 'bpf', 'c12', 'c16', 'c48', 'c60', 'c6x',
-    'cbc', 'cdc12', 'cdc16', 'cdc48', 'cdc60', 'clipper', 'cpcga', 'cris', 'crusoe', 'crx', 'csky', 'cuda',
+    'cavevid', 'cbc', 'cdc12', 'cdc16', 'cdc48', 'cdc60', 'clipper', 'cpcga', 'cris', 'crusoe', 'crx', 'csky', 'cuda',
     'cy180', 'cy200', 'dex', 'dx12', 'dxbc', 'dxil', 'epiphany', 'ez80', 'f8',
     'frv', 'gbppu', 'mdvdp', 'gbsm83', 'gcdsp', 'gcn', 'gs', 'gx', 'gxm', 'h8300', 'hexagon', 'hppa',
     'hps', 'i386', 'i432', 'i915', 'ia64', 'ip2k', 'iq2000', 'jvm', 'lm32',
@@ -49,9 +49,9 @@ KNOWN_GUEST_TOKENS = frozenset({
     'mali', 'mc6847', 'mcs48', 'microblaze', 'mips', 'mn10300', 'msp430', 'mtl',
     'mw8080', 'mx', 'n64', 'nds2d', 'nds32', 'ndsgx', 'nios2', 'ns32k', 'nv2a', 'nvmme', 'nvsass', 'or1k',
     'p11', 'pdp11', 'pic', 'pica', 'pm4', 'ppc', 'prop1', 'ps2', 'ppu2c02', 'psxgpu', 'r700', 'rdna', 'rdp', 'risc86', 'rogue', 'rsx',
-    'rv64', 'rx', 's2650', 's390', 'saturn', 'scanout', 'score', 'segavdp', 'sh',
+    'rv64', 'rx', 's16bvid', 's2650', 's390', 'saturn', 'scanout', 'score', 'segavdp', 'sh',
     'sm86', 'sm89', 'sparc', 'spc700', 'spirv', 'spu', 'spv', 'sq', 'stm8', 'subleq',
-    'tia', 'tile', 'tms9900', 'tms9918a', 'tpu', 'tricore', 'u1100', 'u1219', 'ucom4', 'univac1',
+    'tf2vid', 'tia', 'tile', 'tms9900', 'tms9918a', 'tp1vid', 'tpu', 'tricore', 'u1100', 'u1219', 'ucom4', 'univac1',
     'usse', 'uxn', 'uxnscreen', 'v810', 'vax', 'vd', 'vecbeam', 'videocore', 'vivante', 'vk', 'voodoo', 'vu', 'wasm', 'x86',
     'xstormy16', 'xtensa', 'z80', 'zxula',
 })
