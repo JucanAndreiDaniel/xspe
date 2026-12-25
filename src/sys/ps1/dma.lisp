@@ -127,8 +127,11 @@
 (defmacro ram-word (a) `(ram-read32 (logand ,a #x1FFFFC)))
 (defmacro ram-write32-raw (p v) `(mem-write 32 ,p (bswap 32 ,v)))
 (defmacro dma-code-range (p bytes) `(build-case (:interp nil) (t (code-range-check ,p ,bytes))))
-;; On LV2 (connone.h) --gpu-record records nothing (gp1-command and ps1-vblank still emit the one-time notice if set)
-(defmacro dma-gp0-record (w) `(build-case (:lv2 nil) (t (host-ps1-gpu-record 0 ,w))))
+;; On LV2/Horizon/DOS (connone.h) --gpu-record records nothing (gp1-command and ps1-vblank still emit the one-time notice if set)
+(defmacro dma-gp0-record (w)
+  (if (member (getf (find-model 'build nil) :platform :unix) '(:lv2 :horizon :dos))
+      nil
+      `(host-ps1-gpu-record 0 ,w)))
 
 ;;; ---- the GPU's drawing time ------------------------------------------------------------------
 ;;;
