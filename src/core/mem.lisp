@@ -415,6 +415,12 @@
     (let ((b (getf m :bus)))
       (if (consp b) (static-value b env) b)))
 
+  (defun mem-addr-width (m env)
+    "the address width of the memory plist M in ENV: its :addr-width, an
+     integer or a model form that expands to one"
+    (let ((w (getf m :addr-width)))
+      (if (consp w) (static-value w env) w)))
+
   (defun bus-order-form (order n)
     "the ORDER argument of an N-bit flat access: none for a byte"
     (if (= n 8) nil (list order)))
@@ -529,7 +535,7 @@
      outside it with no call, and inside it either the full device decode or the bus function's
      call as priced by BUS-DECODE-STRATEGY (src/core/bus.lisp) under the build's CPU cost model;
      the map's RAM (:ram) is the flat memory"
-    (let* ((aw (max 32 (getf m :addr-width)))
+    (let* ((aw (max 32 (mem-addr-width m env)))
            (map (getf m :busmap))
            (devices (and map (eq (getf map :prefix) prefix) (getf map :devices))))
       (if (not devices)
@@ -574,11 +580,11 @@
   (let* ((hook (when space
                  (or write-hook
                      (intern (format nil "~A-MEM-WROTE" (symbol-name state)) (symbol-package state)))))
-         (atype (if (> addr-width 32) 'u64 'u32)))
+         (atype (if (or (consp addr-width) (> addr-width 32)) 'u64 'u32)))
     `(progn
        (eval-when (:compile-toplevel :load-toplevel :execute)
          (setf (gethash ',state *mems*)
-               (list :order ',order :addr-width ,addr-width :bus ',bus :space ,space :slot ',slot
+               (list :order ',order :addr-width ',addr-width :bus ',bus :space ,space :slot ',slot
                      :instances ,instances :write-hook ',hook :write-filter ',write-filter
                      ;; a machine's DEFMEM-HOST-MAP may come first
                      :host-map (or ',host-map (getf (gethash ',state *mems*) :host-map))
@@ -600,7 +606,7 @@
        ',state)))
 
 (defmacro ea (x &environment env)
-  `(wrap ,(getf (env-mem env `(ea ,x)) :addr-width) ,x))
+  `(wrap ,(mem-addr-width (env-mem env `(ea ,x)) env) ,x))
 
 ;;; ---- the host map: a guest address to an offset in the flat 4 GiB -------------------
 ;;;
@@ -659,7 +665,7 @@
 
 (defmacro host-ea (a &environment env)
   "guest address A (wrapped to the ISA's address width) -> the 32-bit offset in the flat memory"
-  (let* ((m (env-mem env '(host-ea))) (map (host-map-kind)) (aw (getf m :addr-width)))
+  (let* ((m (env-mem env '(host-ea))) (map (host-map-kind)) (aw (mem-addr-width m env)))
     (cond ((eq map :flat) `(ea ,a))
           ((getf m :host-map) `(,(getf m :host-map) (wrap ,aw ,a)))
           ((consp map) `(ldb (byte 32 0) (logxor (wrap ,aw ,a) ,(second map))))

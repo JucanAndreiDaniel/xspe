@@ -1289,10 +1289,11 @@
      is :base's register, with :base-zero 0 where that field is 0, plus :index's register or :disp, a form of the fields;
      with :update it goes to :base's register too, 0 above it. A body that cuts bits off an address or a value, or keeps
      more of one (a register may be wider than an address), has none of these facts"
-    (let* ((bus (or (core::mem-bus (gethash state core::*mems*) nil) (error "~A has no bus (DEFBUS)" state)))
+    (let* ((core::*isa-context* (insn-isa insn))
+           (bus (or (core::mem-bus (gethash state core::*mems*) nil) (error "~A has no bus (DEFBUS)" state)))
            (sizes '(8 16 32 64)) (reads (core::bus-names bus "READ" sizes)) (writes (core::bus-names bus "WRITE" sizes))
            (raised (list (car (core::exct-place (find-exceptions state))) 'cpu))
-           (ea-bits (getf (find-mem state) :addr-width))
+           (ea-bits (core::mem-addr-width (find-mem state) nil))
            (reg-bits (or (core::static-file-width state :gpr) (error "rec-access-of: ~S's :gpr has no one width" state)))
            (word (min reg-bits ea-bits))
            ;; (what a body without an access writes is not asked: a float operation's takes seconds to work out)

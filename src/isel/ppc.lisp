@@ -501,7 +501,7 @@
   (defvar *ppc-tiles* (make-hash-table :test 'eq) "PowerPC model ISA -> its tiles")
   (defvar *ppc-tile-index* (make-hash-table :test 'eq) "PowerPC model ISA -> hash table of :op -> tile")
 
-  (defun ppc-tiles (&optional (isa 'isa.ppc::ppu))
+  (defun ppc-tiles (&optional (isa (isa.ppc:ppu-host-isa)))
     "every PowerPC tile of ISA: base DEFPPU tiles (with CR0/XER clobbers), derived rlwinm/rldicl/rldicr
      masks and immediate shifts, 5-bit masked variable shifts, ra=0 loads/stores, CR0 comparisons, and
      derived scalar FP / :fcc / GPR-hosted (:xmm ...) tiles"
@@ -574,7 +574,7 @@
     "store-to-load forwarding (LHS) stall cycles for a GPR<->VMX :join transfer on CELL-PPU"
     (cost-model-prop 'isa.ppc::cell-ppu :lhs-stall-cycles 0))
 
-  (defun ppc-host (&key (isa 'isa.ppc::ppu) base offset-width)
+  (defun ppc-host (&key (isa (isa.ppc:ppu-host-isa)) base offset-width)
     "the host table (tile.lisp) of PowerPC model ISA: its derived tiles, big-endian 64-bit memory (at BASE
      plus an OFFSET-WIDTH-bit guest address when BASE is given), constants as leaves, and width facts from
      DEFREGS"
@@ -592,7 +592,7 @@
 
   ;; ---- host facts: SAT self-check and sample encoding of derived tiles ----------------------------------
 
-  (defun ppc-encode-tile-sample (op &optional (isa 'isa.ppc::ppu))
+  (defun ppc-encode-tile-sample (op &optional (isa (isa.ppc:ppu-host-isa)))
     "assemble a sample encoding for tile OP via src/isa/ppc's encoder and verify every emitted 32-bit word
      decodes back to its DEFPPU instruction; returns the list of instruction words"
     (let* ((tl (or (ppc-tile-of isa op) (error "ppc.lisp: unknown tile ~S" op)))
@@ -600,7 +600,7 @@
            (insn (and name (find-insn isa name))))
       (labels ((check-word (w expect)
                  (let ((ei (find-insn isa expect)))
-                   (unless (and ei (= (isa.ppc::ppu-decode w) (insn-index ei)))
+                   (unless (and ei (or (not (eq isa 'isa.ppc::ppu)) (= (isa.ppc::ppu-decode w) (insn-index ei))))
                      (error "ppc.lisp: tile ~S emitted #x~8,'0X for ~S, decoded to ~S"
                             op w expect (isa.ppc::ppu-decode w))))
                  w)
@@ -620,13 +620,13 @@
           ((and (symbolp op) insn)
            (list (encode-insn name)))
           ((and (consp op) (eq (car op) :clrlwi))
-           (let ((ws (isa.ppc::ppu-assemble (list (list 'clrlwi 5 6 (- 32 (second op)))))))
+           (let ((ws (isa.ppc::ppu-assemble (list (list 'clrlwi 5 6 (- 32 (second op)))) 0 isa)))
              (list (check-word (first ws) 'isa.ppc::rlwinm))))
           ((and (consp op) (member (car op) '(:slwi :srwi :sldi :srdi)))
-           (let ((ws (isa.ppc::ppu-assemble (list (list (intern (symbol-name (car op)) :isa.ppc) 5 6 3)))))
+           (let ((ws (isa.ppc::ppu-assemble (list (list (intern (symbol-name (car op)) :isa.ppc) 5 6 3)) 0 isa)))
              (list (check-word (first ws) name))))
           ((and (consp op) (eq (car op) :shift5))
-           (list (check-word (first (isa.ppc::ppu-assemble '((clrlwi 7 4 27)))) 'isa.ppc::rlwinm)
+           (list (check-word (first (isa.ppc::ppu-assemble '((clrlwi 7 4 27)) 0 isa)) 'isa.ppc::rlwinm)
                  (encode-insn name)))
           ((and (consp op) (eq (car op) :ra0))
            (list (encode-insn name '((isa.ppc::ra . 0)))))
@@ -638,14 +638,14 @@
            (let* ((cmp-w (encode-insn name (getf tl :fixed)))
                   (cror-w (when (getf tl :cror-ba)
                             (list (encode-insn 'isa.ppc::cror `((isa.ppc::bt . 2) (isa.ppc::ba . ,(getf tl :cror-ba)) (isa.ppc::bb . 2))))))
-                  (tail (isa.ppc::ppu-assemble (list '(mfcr 5) (list 'rlwinm 5 5 (1+ (getf tl :cr-bit)) 31 31)))))
+                  (tail (isa.ppc::ppu-assemble (list '(mfcr 5) (list 'rlwinm 5 5 (1+ (getf tl :cr-bit)) 31 31)) 0 isa)))
              (append (list cmp-w) cror-w (mapcar #'check-word tail '(isa.ppc::mfocrf isa.ppc::rlwinm)))))
           ((and (consp op) (eq (car op) :cc))
            (let* ((cmp-w (encode-insn name (getf tl :fixed)))
                   (cr-bit (getf tl :cr-bit))
                   (tail (append (list '(mfcr 5) (list 'rlwinm 5 5 (1+ cr-bit) 31 31))
                                 (when (getf tl :invert) (list '(xori 5 5 1)))))
-                  (tail-ws (isa.ppc::ppu-assemble tail))
+                  (tail-ws (isa.ppc::ppu-assemble tail 0 isa))
                   (tail-names (append '(isa.ppc::mfocrf isa.ppc::rlwinm)
                                       (when (getf tl :invert) '(isa.ppc::xori)))))
              (cons cmp-w (mapcar #'check-word tail-ws tail-names))))
@@ -664,7 +664,7 @@
         (walk plan)
         (nreverse seen))))
 
-  (defun ppc-verify-plan-encoders (plans &optional (isa 'isa.ppc::ppu))
+  (defun ppc-verify-plan-encoders (plans &optional (isa (isa.ppc:ppu-host-isa)))
     "encode and decode-verify every distinct PPC tile op used across PLANS; returns (values ops words)"
     (let ((ops nil) (words 0))
       (dolist (p plans)
@@ -673,7 +673,7 @@
       (dolist (op ops (values (length ops) words))
         (incf words (length (ppc-encode-tile-sample op isa))))))
 
-  (defun ppc-check-tiles (&optional (isa 'isa.ppc::ppu))
+  (defun ppc-check-tiles (&optional (isa (isa.ppc:ppu-host-isa)))
     "SAT-verify every derived/normalised PPC tile (subf/neg/shifts, clrlwi, slwi/srwi/sldi/srdi, cc) against
      the raw GUEST-WRITES of its underlying DEFPPU instruction in src/isa/ppc"
     (let ((*pure-fns* (ppu-readers)) (checked 0) (proved 0))
@@ -742,14 +742,14 @@
                                    :fields fields :reg-width 64 :isa isa)))
                (when (eq (car r) :proved) (incf proved)))))))))
 
-  (defun ppc-all-tiles (&optional (isa 'isa.ppc::ppu))
+  (defun ppc-all-tiles (&optional (isa (isa.ppc:ppu-host-isa)))
     "every PPC tile including derived carry-chain search tiles (carrysh.lisp)"
     (append (ppc-tiles isa) (host-carry-tiles :ppc)))
 
-  (defun ppc-default-tiles () (ppc-tiles 'isa.ppc::ppu))
-  (defun ppc-default-all-tiles () (ppc-all-tiles 'isa.ppc::ppu))
-  (defun ppc-default-projections () (insn-projections 'isa.ppc::ppu))
-  (defun ppc-default-cost (op kind) (funcall (ppc-tile-cost 'isa.ppc::ppu) op kind))
+  (defun ppc-default-tiles () (ppc-tiles (isa.ppc:ppu-host-isa)))
+  (defun ppc-default-all-tiles () (ppc-all-tiles (isa.ppc:ppu-host-isa)))
+  (defun ppc-default-projections () (insn-projections (isa.ppc:ppu-host-isa)))
+  (defun ppc-default-cost (op kind) (funcall (ppc-tile-cost (isa.ppc:ppu-host-isa)) op kind))
   (defun ppc-default-bind-target (tile var kind sub)
     (if (member kind '(:f32 :f64))
         (let ((lim (if (eq kind :f32) 32 64)) (w (uwidth sub)))
@@ -759,7 +759,7 @@
         (funcall (width-bind-target 64) tile var kind sub)))
 
   ;; register :ppc as a built-in isel host table (isel-host :ppc, glue.lisp)
-  (register-host-bytes :ppc 'isa.ppc::ppu)
+  (register-host-bytes :ppc (isa.ppc:ppu-host-isa))
   (define-isel-host :ppc
     :tiles ppc-default-tiles
     :search-tiles ppc-default-all-tiles

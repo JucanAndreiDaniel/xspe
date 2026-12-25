@@ -16,6 +16,14 @@
   (defun ppu-model-has (&rest features)
     "does the build's PowerPC model have FEATURES? (a constant at transpile time)"
     (model-has-all (isa-model 'ppu) features))
+  (defun ppu-env-model (env)
+    "the model of the PowerPC ISA in scope in ENV, else the build's first"
+    (let* ((x (macroexpand-1 '(core::%isa) env))
+           (isa (and (consp x) (eq (car x) 'quote) (second x))))
+      (isa-model (or isa 'ppu))))
+  (defun ppu-has-in (env &rest features)
+    "does the model of the PowerPC ISA in scope in ENV have FEATURES?"
+    (model-has-all (ppu-env-model env) features))
   ;; a model with :oea's own (oea.lisp): MSR, the SPRs by number, the
   ;; segment registers, the time base's offset and the decrementer's start
   (defun oea-slots ()

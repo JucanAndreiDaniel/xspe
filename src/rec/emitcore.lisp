@@ -16,7 +16,8 @@
   "define ENC-FN, WORD-MACRO (packing DEFINSN match+fields), EMIT-FN (appending one 32-bit word to
    *rec-code* in ISA-SYM's declared byte order), and optionally REC-AOT-NOP-BYTES / REC-POOL-PAD
    derived from NOP-WORD (with no hardcoded opcode hex literals)."
-  (let* ((pkg-name (package-name (symbol-package isa-sym)))
+  (let* ((isa-sym (if (consp isa-sym) (eval isa-sym) isa-sym))
+         (pkg-name (package-name (symbol-package isa-sym)))
          (be-p (eq (core::isa-endian (core::find-isa isa-sym)) :big))
          (store-word (if be-p
                          '(setf (aref *rec-code* *rec-pos*)       (ldb (byte 8 24) w)

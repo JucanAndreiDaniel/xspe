@@ -24,7 +24,7 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
 
-  (defvar *ppu-asm-table* nil "mnemonic string -> (insn-name spec preset-plist)")
+  (defvar *ppu-asm-tables* (make-hash-table :test 'eq) "isa -> (mnemonic string -> (insn-name spec preset-plist))")
   (defvar *ppu-aliases* (make-hash-table :test 'equal) "mnemonic -> function of the operands")
   (defvar *ppu-alias-lists* (make-hash-table :test 'equal) "mnemonic -> its operands' lambda list")
 
@@ -39,9 +39,9 @@
   (defun ppu-asm-register (table mnemonic entry)
     (unless (gethash mnemonic table) (setf (gethash mnemonic table) entry)))
 
-  (defun ppu-build-asm-table ()
+  (defun ppu-build-asm-table (&optional (isa 'ppu))
     (let ((table (make-hash-table :test 'equal)) (variants nil))
-      (dolist (i (isa-insn-list 'ppu))
+      (dolist (i (isa-insn-list isa))
         (let ((asm (insn-asm i)))
           (when asm
             (let* ((base (car asm)) (spec (cdr asm))
@@ -64,9 +64,10 @@
       (dolist (v (nreverse variants)) (ppu-asm-register table (first v) (second v)))
       table))
 
-  (defun ppu-asm-entry (mnemonic)
-    (unless *ppu-asm-table* (setq *ppu-asm-table* (ppu-build-asm-table)))
-    (gethash mnemonic *ppu-asm-table*))
+  (defun ppu-asm-entry (mnemonic &optional (isa 'ppu))
+    (let ((table (or (gethash isa *ppu-asm-tables*)
+                     (setf (gethash isa *ppu-asm-tables*) (ppu-build-asm-table isa)))))
+      (gethash mnemonic table)))
 
   (defun ppu-label-value (x labels)
     (if (symbolp x)
@@ -92,14 +93,14 @@
             (sh6 (list k1 (logand x 31) (intern (symbol-name (caddr spec)) :keyword) (ash x -5)))
             (md6 (list k1 (logior (ash (logand x 31) 1) (ash x -5))))))))
 
-  (defun ppu-assemble-insn (form pc labels)
+  (defun ppu-assemble-insn (form pc labels &optional (isa 'ppu))
     "one instruction word"
     (let* ((mn (string-downcase (symbol-name (car form))))
            (alias (gethash mn *ppu-aliases*)))
       (if alias
           (let ((x (apply alias (cdr form))))
-            (if (integerp x) x (ppu-assemble-insn x pc labels)))
-          (let ((e (ppu-asm-entry mn)))
+            (if (integerp x) x (ppu-assemble-insn x pc labels isa)))
+          (let ((e (ppu-asm-entry mn isa)))
             (unless e (error "ppu-assemble: unknown mnemonic ~S" (car form)))
             (destructuring-bind (name spec preset) e
               (let ((plist (copy-list preset)) (ops (cdr form)))
@@ -110,9 +111,9 @@
                         (when (null ops) (error "ppu-assemble: too few operands in ~S" form))
                         (setq plist (append (ppu-operand-fields s (pop ops) pc preset labels) plist)))))
                 (when ops (error "ppu-assemble: too many operands in ~S" form))
-                (apply #'isa-encode 'ppu name plist)))))))
+                (apply #'isa-encode isa name plist)))))))
 
-  (defun ppu-assemble (program &optional (org 0))
+  (defun ppu-assemble (program &optional (org 0) (isa 'ppu))
     "the list of instruction words of PROGRAM placed at address ORG"
     (let ((labels nil) (pc org) (words nil))
       (dolist (x program)
@@ -122,7 +123,7 @@
       (setq pc org)
       (dolist (x program)
         (unless (and x (symbolp x))
-          (push (if (integerp x) (ldb (byte 32 0) x) (ppu-assemble-insn x pc labels)) words)
+          (push (if (integerp x) (ldb (byte 32 0) x) (ppu-assemble-insn x pc labels isa)) words)
           (setq pc (+ pc 4))))
       (nreverse words)))
 
@@ -287,7 +288,7 @@
                      (push (list* mn base (loop for s in spec unless (ppu-explore-const-p s)
                                                 collect (ppu-explore-operand name s preset base plist)))
                            out))))
-               *ppu-asm-table*)
+               (gethash 'ppu *ppu-asm-tables*))
       (maphash (lambda (mn args)
                  (let* ((req (or (position-if (lambda (x) (member x '(&optional &rest))) args) (length args)))
                         (most (cond ((member '&rest args) (+ req 3))

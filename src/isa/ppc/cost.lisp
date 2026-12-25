@@ -146,25 +146,36 @@
   (defparameter *ppc-syscall-ops* '("LV2-SYSCALL" "SC64-ACTION")
     "PPU-specific syscall hooks recognized by DERIVE-INSN-COST-CLASS.")
 
+  (defun ppc-resolve-insn (insn)
+    "Resolve INSN (symbol or insn-info) on the host PPU ISA first, falling back to PPU."
+    (if (symbolp insn)
+        (or (gethash insn (core::isa-insns-by-name (find-isa (ppu-host-isa))))
+            (gethash insn (core::isa-insns-by-name (find-isa 'ppu))))
+        insn))
+
   (defun ppc-insn-class (insn)
     "Classify a PPU instruction (symbol or insn-info) into a CELL-PPU cost class
      automatically from DEFINSN metadata/semantics and *PPC-COST-EXCEPTIONS*."
-    (values (derive-insn-cost-class insn 'cell-ppu :isa 'ppu
-                                    :exceptions *ppc-cost-exceptions*
-                                    :ignore-kinds '(:setcc :shift)
-                                    :fp-files '(fpr)
-                                    :syscall-ops *ppc-syscall-ops*
-                                    :empty-class :alu)))
+    (let ((i (ppc-resolve-insn insn)))
+      (when i
+        (values (derive-insn-cost-class i 'cell-ppu :isa (insn-isa i)
+                                        :exceptions *ppc-cost-exceptions*
+                                        :ignore-kinds '(:setcc :shift)
+                                        :fp-files '(fpr)
+                                        :syscall-ops *ppc-syscall-ops*
+                                        :empty-class :alu)))))
 
   (defun ppc-insn-cost (insn &optional (model 'cell-ppu))
     "-> (values cost-entry class) for PPU instruction INSN under MODEL (default CELL-PPU)."
-    (let ((ppc-p (eq (costm-isa (find-cost-model model)) :ppc)))
-      (derive-insn-cost insn model :isa 'ppu
-                        :exceptions (and ppc-p *ppc-cost-exceptions*)
-                        :ignore-kinds (and ppc-p '(:setcc :shift))
-                        :fp-files (and ppc-p '(fpr))
-                        :syscall-ops *ppc-syscall-ops*
-                        :empty-class (and ppc-p :alu))))
+    (let ((i (ppc-resolve-insn insn))
+          (ppc-p (eq (costm-isa (find-cost-model model)) :ppc)))
+      (when i
+        (derive-insn-cost i model :isa (insn-isa i)
+                          :exceptions (and ppc-p *ppc-cost-exceptions*)
+                          :ignore-kinds (and ppc-p '(:setcc :shift))
+                          :fp-files (and ppc-p '(fpr))
+                          :syscall-ops *ppc-syscall-ops*
+                          :empty-class (and ppc-p :alu)))))
 
   (defun ppc-insn-cost-units (insn &optional (model 'cell-ppu))
     "INSN's integer matcher price (COST-UNITS) under MODEL (default CELL-PPU)."

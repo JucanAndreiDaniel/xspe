@@ -46,7 +46,7 @@
 
 ;;; ---- the encoder ------------------------------------------------------------------------------------
 
-(define-rec-word-encoder isa.ppc::ppu ppc-enc-insn ppcw rec-ppc
+(define-rec-word-encoder (isa.ppc:ppu-host-isa) ppc-enc-insn ppcw rec-ppc
   :nop-word (ppcw ori :rs 0 :ra 0 :ui 0) :pool-pad t)
 
 ;; calling-convention registers and frame geometry derived from DEFABI (ppc64-elf / ppc64-elfv2)
@@ -378,7 +378,7 @@
   (setf (aref *rec-code* (+ (length *rec-code*) opc)) 0)
   nil)
 
-(define-rec-reloc-patcher :ppc isa.ppc::ppu
+(define-rec-reloc-patcher :ppc (isa.ppc:ppu-host-isa)
   :roles (:jump :cond-branch)
   :on-overflow (rec-ppc-branch-overflow p target (ldb (byte 6 26) w)))
 
@@ -1072,15 +1072,15 @@
   nil)
 
 (defmacro ppc-atomic-ll-word (width rt rb)
-  "emit the LL instruction for WIDTH derived from core:atomic-strategy on isa.ppc::ppu"
-  (let* ((st (atomic-strategy 'isa.ppc::ppu :op :cas :width width :order :seq-cst))
+  "emit the LL instruction for WIDTH derived from core:atomic-strategy on the host PPU ISA"
+  (let* ((st (atomic-strategy (isa.ppc:ppu-host-isa) :op :cas :width width :order :seq-cst))
          (ll (getf st :ll)))
     (unless ll (error "emitppc: no atomic LL strategy for width ~D" width))
     `(rec-ppc (ppcw ,(insn-name ll) :rt ,rt :ra 0 :rb ,rb))))
 
 (defmacro ppc-atomic-sc-word (width rs rb)
-  "emit the SC instruction for WIDTH derived from core:atomic-strategy on isa.ppc::ppu"
-  (let* ((st (atomic-strategy 'isa.ppc::ppu :op :cas :width width :order :seq-cst))
+  "emit the SC instruction for WIDTH derived from core:atomic-strategy on the host PPU ISA"
+  (let* ((st (atomic-strategy (isa.ppc:ppu-host-isa) :op :cas :width width :order :seq-cst))
          (sc (getf st :sc)))
     (unless sc (error "emitppc: no atomic SC strategy for width ~D" width))
     `(rec-ppc (ppcw ,(insn-name sc) :rs ,rs :ra 0 :rb ,rb))))
@@ -1586,8 +1586,8 @@
   "patch the ADDIS/ADDI pair at AT and AT+4 to point to literal pool entry TARGET relative to AT-4
    via DEFABI-RELOCS :pool-ha / :pool-lo + DEFINSN"
   (declare (type u32 at target ib) (ignore ib))
-  (rec-patch-code-reloc :ppc isa.ppc::ppu :pool-ha at target
+  (rec-patch-code-reloc :ppc (isa.ppc:ppu-host-isa) :pool-ha at target
                         :on-overflow (rec-ppc-branch-overflow at target 15))
-  (rec-patch-code-reloc :ppc isa.ppc::ppu :pool-lo (+ at 4) target
+  (rec-patch-code-reloc :ppc (isa.ppc:ppu-host-isa) :pool-lo (+ at 4) target
                         :on-overflow (rec-ppc-branch-overflow at target 15))
   nil)

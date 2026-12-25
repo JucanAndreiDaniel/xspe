@@ -10,8 +10,8 @@
 (in-package :isa.ppc)
 
 ;; the address after this instruction (32-bit wrapped in 32-bit mode on :oea64)
-(defmacro sf-addr (a)
-  (if (ppu-model-has :oea64)
+(defmacro sf-addr (a &environment env)
+  (if (ppu-has-in env :oea64)
       (let ((x (gensym "A")))
         `(let ((,x ,a)) (if (= (reg-field msr sf) 0) (wrap 32 ,x) ,x)))
       a))
@@ -22,12 +22,12 @@
 ;; 3 branch when CTR = 0 (else when CTR /= 0), 4 a prediction hint.
 ;; Decrements CTR when BO2 = 0 and yields the "condition met" test.
 ;; On :oea64 in 32-bit mode (MSR[SF] = 0), CTR's low 32 bits are tested ([PPCISA] Book I).
-(defmacro bo-cond (bo bi)
+(defmacro bo-cond (bo bi &environment env)
   `(progn
      (when (= (msb-bit 5 ,bo 2) 0)
        (set-reg ctr (xwrap (- (reg ctr) 1))))
      (and (or (= (msb-bit 5 ,bo 2) 1)
-              (/= (b2i (/= ,(if (ppu-model-has :oea64)
+              (/= (b2i (/= ,(if (ppu-has-in env :oea64)
                                 '(if (= (reg-field msr sf) 0) (wrap 32 (reg ctr)) (reg ctr))
                                 '(reg ctr))
                             0))
@@ -48,22 +48,22 @@
 ;;   - PowerPC 750 family (:oea: gekko/broadway/espresso): 1-bit `y` hint at BO[4] (mask 1:
 ;;     0 static default, 1 reverse static default; [PPC32PEM] 4.2.4.2).
 (defmacro defppu-br (name pieces doc ctr-p &body body)
-  `(defppu ,name ,pieces
-     (:asm ,(string-downcase (symbol-name name))
-           ,@(case name
-               (bc '(bo bi (rel bd)))
-               (t '(bo bi bh))))
-     (:doc ,doc)
-     (:props :branch-hint
-             ,(if (ppu-model-has :oea)
-                  '(:kind :in-word :field bo :mode :reverse-default :mask 1 :default 0 :reverse 1
-                    :ref "[PPC32PEM] 4.2.4.2")
-                  `(:kind :in-word :field bo
-                    :forms ((:kind :cond :when (:mask 20 :value 4) :mask 3 :none 0 :not-taken 2 :taken 3)
-                            ,@(when ctr-p
-                                '((:kind :ctr :when (:mask 20 :value 16) :mask 9 :none 0 :not-taken 8 :taken 9))))
-                    :ref "[PPCISA] Book I 2.4")))
-     ,@body))
+  (let ((enc (ppu-enc pieces))
+        (asm-ops (case name (bc '(bo bi (rel bd))) (t '(bo bi bh)))))
+    `(with-family-models (m ppc)
+       `(definsn ,(ppu-isa m) ,',name ,,enc
+          (:asm ,(string-downcase (symbol-name ',name)) ,@',asm-ops)
+          (:doc ,',doc)
+          (:props :branch-hint
+                  ,(if (model-has-all m '(:oea))
+                       '(:kind :in-word :field bo :mode :reverse-default :mask 1 :default 0 :reverse 1
+                         :ref "[PPC32PEM] 4.2.4.2")
+                       `(:kind :in-word :field bo
+                         :forms ((:kind :cond :when (:mask 20 :value 4) :mask 3 :none 0 :not-taken 2 :taken 3)
+                                 ,@(when ',ctr-p
+                                     '((:kind :ctr :when (:mask 20 :value 16) :mask 9 :none 0 :not-taken 8 :taken 9))))
+                         :ref "[PPCISA] Book I 2.4")))
+          ,@',body))))
 
 (defppu-br bc ((16 6) "bo:5 bi:5 bd:14 aa:1 lk:1") "Branch Conditional" t
   (let ((off (sext 16 (ash bd 2))) (taken (bo-cond bo bi)))
@@ -168,9 +168,9 @@
 ;; The SPR moves: a model with :oea moves the 750's SPRs (oea.lisp's
 ;; OEA-MFSPR and OEA-MTSPR); the others XER, LR, CTR, VRSAVE and the time
 ;; base, :privileged for any other SPR (the HLE has nothing behind it)
-(defmacro mfspr-body ()
-  (if (or (ppu-model-has :oea) (ppu-model-has :oea64))
-      (if (ppu-model-has :oea64) '(oea64-mfspr) '(oea-mfspr))
+(defmacro mfspr-body (&environment env)
+  (if (or (ppu-has-in env :oea) (ppu-has-in env :oea64))
+      (if (ppu-has-in env :oea64) '(oea64-mfspr) '(oea-mfspr))
       '(cond ((= n +spr-xer+) (set-reg gpr rt (reg xer)))
              ((= n +spr-lr+) (set-reg gpr rt (reg lr)))
              ((= n +spr-ctr+) (set-reg gpr rt (reg ctr)))
@@ -179,9 +179,9 @@
              ((= n +spr-tbu+) (set-reg gpr rt (ash (ppu-fast-timebase) -32)))
              (t (raise :privileged)))))
 
-(defmacro mtspr-body ()
-  (if (or (ppu-model-has :oea) (ppu-model-has :oea64))
-      (if (ppu-model-has :oea64) '(oea64-mtspr) '(oea-mtspr))
+(defmacro mtspr-body (&environment env)
+  (if (or (ppu-has-in env :oea) (ppu-has-in env :oea64))
+      (if (ppu-has-in env :oea64) '(oea64-mtspr) '(oea-mtspr))
       '(cond ((= n +spr-xer+) (set-reg xer (logand v #xE000007F)))
              ((= n +spr-lr+) (set-reg lr v))
              ((= n +spr-ctr+) (set-reg ctr v))
@@ -189,9 +189,9 @@
              (t (raise :privileged)))))
 
 ;; the time base a program reads: with :oea, moved by what mttbl and mttbu wrote
-(defmacro mftb-value ()
-  (cond ((ppu-model-has :oea64) '(oea64-timebase))
-        ((ppu-model-has :oea) '(oea-timebase))
+(defmacro mftb-value (&environment env)
+  (cond ((ppu-has-in env :oea64) '(oea64-timebase))
+        ((ppu-has-in env :oea) '(oea-timebase))
         (t '(ppu-fast-timebase))))
 
 (defppu mfspr ((31 6) "rt:5 spr:10" (339 10) ".") (:asm "mfspr" rt (spr spr))
@@ -216,9 +216,9 @@
 ;; lv2-syscall is defined by src/sys/ps3/lv2: syscall number in r11, arguments in
 ;; r3..r10, result in r3. A model with :oea raises :syscall instead, the
 ;; system call exception its own kernel takes (oea.lisp)
-(defmacro sc-action ()
-  (cond ((ppu-model-has :oea64) '(sc64-action))
-        ((ppu-model-has :oea) '(raise :syscall))
+(defmacro sc-action (&environment env)
+  (cond ((ppu-has-in env :oea64) '(sc64-action))
+        ((ppu-has-in env :oea) '(raise :syscall))
         (t '(lv2-syscall cpu))))
 (defppu sc ((17 6) "..... ..... .... lev:7 ... 1 .") (:asm "sc" lev) (:doc "System Call")
   (sc-action))
@@ -228,9 +228,11 @@
 ;; bits number the function, and hle-trap, which src/sys/ps3/lv2 defines, runs it.
 ;; A model with :oea runs the console's own system: no thunks, the word is illegal.
 (defmacro def-hletrap ()
-  (unless (or (ppu-model-has :oea) (ppu-model-has :oea64))
-    '(defppu hletrap ((1 6) "index:26") (:asm "hletrap" index) (:doc "HLE function trap (emulator)")
-      (hle-trap cpu index))))
+  (let ((enc (ppu-enc '((1 6) "index:26"))))
+    `(with-family-models (m ppc)
+       (unless (or (model-has-all m '(:oea)) (model-has-all m '(:oea64)))
+         `(definsn ,(ppu-isa m) hletrap ,,enc (:asm "hletrap" index) (:doc "HLE function trap (emulator)")
+            (hle-trap cpu index))))))
 (def-hletrap)
 
 ;;; synchronization and cache hints: no architectural effect on one thread
@@ -258,9 +260,11 @@
 ;; run on two host threads (src/sys/ps3/hw), and the machine is told (slb.lisp, the hooks)
 (defmacro def-synchronizer (name pieces asm doc form &optional flat)
   "FORM on a model with :oea64; FLAT, when given, on another whose fetches come from flat memory (no *PPC-BUS*)"
-  `(defppu ,name ,pieces (:asm ,@asm) (:doc ,doc)
-     ,@(cond ((ppu-model-has :oea64) (list form))
-             ((and flat (not *ppc-bus*)) (list flat)))))
+  (let ((enc (ppu-enc pieces)))
+    `(with-family-models (m ppc)
+       `(definsn ,(ppu-isa m) ,',name ,,enc (:asm ,@',asm) (:doc ,',doc)
+          ,@(cond ((model-has-all m '(:oea64)) (list ',form))
+                  ((and ',flat (not (and *ppc-bus* (eq (ppu-isa m) 'ppu)))) (list ',flat)))))))
 
 ;; icbi in flat memory (the PS3's HLE and MLE). The interpreter keeps nothing of the code it fetched, so there is no
 ;; line to invalidate: the hook does nothing and answers 0. The recompiler (src/rec/ppc.lisp, loaded after this)

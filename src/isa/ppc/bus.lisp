@@ -45,7 +45,7 @@
 ;; build's, known when this file loads)
 (defmacro def-ppc-bus ()
   `(defbus ppc-bus ppu :order (model-value :endian) :addr-width ,(ppu-xlen)
-     :sizes ,(if (ppu-model-has :vmx) '(8 16 32 64 128) '(8 16 32 64)) :fetch 32))
+     :sizes ,(if (ppu-model-has :vmx) '(8 16 32 64 128) '(8 16 32 64)) :fetch 32 :defmem nil))
 (def-ppc-bus)
 
 ;; atomic compare-and-swap through the machine's bus (XSPE_THREADS_HOST / :ppc-cas on :oea64);

@@ -29,6 +29,26 @@
     #:ppc-bus-cas32 #:ppc-bus-cas64
     ;; and what its two threads owe each other (slb.lisp)
     #:ppc64-phys-cas64 #:ppc-fence #:ppc-icbi
+    #:ppu-host-isa
     ;; declarative Cell PPU cost model (cost.lisp)
     #:*ppc-cost* #:cell-ppu #:ppc-insn-class #:ppc-insn-cost #:ppc-insn-cost-units
     #:ppc-working-set-latency-cycles #:ppc-gddr3-transfer-ns #:ppc-work-cost-ns))
+
+(in-package :isa.ppc)
+
+;;; Same-ISA / different-model builds (e.g. a 32-bit Broadway/Gekko guest on a 64-bit Cell PPU host):
+;;; the guest model holds PPU, and a second host model loaded after it (cell) gets PPU-CELL on the same
+;;; state without filtering instructions out of either model. Single-model builds keep PPU alone.
+(define-model-family ppc)
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun ppu-models () (family-models 'ppc))
+
+  (defun ppu-isa (model)
+    "the PPU ISA of MODEL (nil: the build's first model)"
+    (if model (model-isa-of model 'ppu) 'ppu))
+
+  (defun ppu-host-isa ()
+    "the host PPU ISA for tile derivation and code emission: cell's own ISA when a
+     guest model of another PowerPC variant holds PPU, else PPU"
+    (if (find-model 'cell nil) (model-isa-of 'cell 'ppu) 'ppu)))

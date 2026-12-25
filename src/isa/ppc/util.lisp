@@ -28,6 +28,10 @@
 
 (defisa ppu :width 32 :insn-bytes 4 :endian :big :state ppu
   :doc "PowerPC: 64-bit (PowerISA 2.02) with VMX, the model's variants (model/<name>.lisp)")
+(with-family-models (m ppc)
+  (unless (eq (ppu-isa m) 'ppu)
+    `(defisa ,(ppu-isa m) :width 32 :insn-bytes 4 :endian ,(if (eq (model-prop m :endian) :little) :little :big)
+       :state ppu :doc ,(format nil "PowerPC of the model ~(~A~)" m))))
 
 ;;; (defppu name (piece...) options-and-body...) is (definsn ppu name ...)
 ;;; with the encoding string built from pieces: a string is copied, a list
@@ -42,23 +46,27 @@
                     pieces))))
 
 (defmacro defppu (name pieces &rest options-and-body)
-  `(definsn ppu ,name ,(ppu-enc pieces) ,@options-and-body))
+  (let ((enc (ppu-enc pieces)))
+    `(with-family-models (m ppc)
+       `(definsn ,(ppu-isa m) ,',name ,,enc ,@',options-and-body))))
 
 ;;; (deffp name pieces options-and-body...): a floating-point instruction.
 ;;; On a model with the feature :oea it raises :cop-unusable, the FP
 ;;; unavailable exception, while MSR[FP] is clear ([PPC32PEM] 6.4.8),
 ;;; writing nothing; on the others it is DEFPPU's
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun fp-guarded (options-and-body)
-    "OPTIONS-AND-BODY, its body guarded by MSR[FP] on a model with :oea (DEFFP)"
-    (if (or (ppu-model-has :oea) (ppu-model-has :oea64))
+  (defun fp-guarded (options-and-body &optional (model (isa-model 'ppu)))
+    "OPTIONS-AND-BODY, its body guarded by MSR[FP] on MODEL with :oea/:oea64 (DEFFP)"
+    (if (or (model-has-all model '(:oea)) (model-has-all model '(:oea64)))
         (let ((options (loop while (and (consp (car options-and-body)) (keywordp (caar options-and-body)))
                              collect (pop options-and-body))))
           (append options
                   (list `(if (= (ldb (byte 1 13) (ppu-msr cpu)) 0) (raise :cop-unusable) (progn ,@options-and-body)))))
         options-and-body)))
 (defmacro deffp (name pieces &rest options-and-body)
-  `(defppu ,name ,pieces ,@(fp-guarded options-and-body)))
+  (let ((enc (ppu-enc pieces)))
+    `(with-family-models (m ppc)
+       `(definsn ,(ppu-isa m) ,',name ,,enc ,@(fp-guarded ',options-and-body m)))))
 
 ;;; the register width (the header): the model's :xlen, 32 or 64
 
@@ -90,7 +98,7 @@
 ;; the carry out of, and the signed overflow of, an XLEN-bit addition a + b [+ cin]
 ;; On :oea64, 32-bit mode (MSR[SF] = 0) takes the carry/overflow out of bit 32 ([PPCISA] Book I 3.3.1).
 (defmacro xcarry (a b &optional (cin 0) &environment env)
-  (if (ppu-model-has :oea64)
+  (if (ppu-has-in env :oea64)
       (let ((x (gensym "A")) (y (gensym "B")) (c (gensym "C")))
         `(let ((,x ,a) (,y ,b) (,c ,cin))
            (if (= (reg-field msr sf) 0)
@@ -98,7 +106,7 @@
                (carry-out 64 ,x ,y ,c))))
       `(carry-out ,(env-xlen env) ,a ,b ,cin)))
 (defmacro xoverflow (a b &optional (cin 0) &environment env)
-  (if (ppu-model-has :oea64)
+  (if (ppu-has-in env :oea64)
       (let ((x (gensym "A")) (y (gensym "B")) (c (gensym "C")))
         `(let ((,x ,a) (,y ,b) (,c ,cin))
            (if (= (reg-field msr sf) 0)
@@ -132,18 +140,23 @@
 ;;; Control-flow effective addresses are 32-bit on Cell/PS3 (:storage 64
 ;;; keeps the state slot u64), otherwise the model's width.
 (defmacro def-ppu-control ()
-  (let ((xlen (ppu-xlen))
-        (aw (ppu-addr-width)))
+  (let ((aw (ppu-addr-width)))
     `(defcontrol ppu :pc (ppu-pc cpu) :npc (ppu-npc cpu) :addr-width ,aw
-                 ,@(when (< aw xlen) `(:storage ,xlen))
+                 ,@(when (< aw 64) '(:storage 64))
                  :rel-base :pc)))
 (def-ppu-control)
 
 ;;; memory (topic 8): effective addresses of the model's width, in the
 ;;; model's byte order (the Cell big-endian; little-endian mode is a
 ;;; model's, chosen at build time, not MSR[LE] at run time)
+(defmacro ppc-mem-bus (&environment env)
+  (let* ((x (macroexpand-1 '(core::%isa) env))
+         (isa (or (and (consp x) (eq (car x) 'quote) (second x)) 'ppu)))
+    (if (and *ppc-bus* (eq isa 'ppu)) ''ppc-bus nil)))
+(defmacro ppc-mem-addr-width (&environment env)
+  (model-prop (ppu-env-model env) :xlen))
 (defmacro def-ppu-memory ()
-  `(defmem ppu :order (model-value :endian) :addr-width ,(ppu-xlen)))
+  `(defmem ppu :order (model-value :endian) :addr-width (ppc-mem-addr-width) :bus (ppc-mem-bus)))
 (def-ppu-memory)
 
 ;;; results Book I leaves undefined (topic 6): (cell-choice V SOURCE OTHER) is
@@ -197,10 +210,10 @@
 ;; the others the form itself (no test, no cost). FORM is (set-reg FILE N VALUE): VALUE, which holds
 ;; the access, is computed first and the fault tested after it ([PPCISA] Book III 5.5.3: a DSI leaves
 ;; the target register unchanged)
-(defmacro ppu-commit (form)
+(defmacro ppu-commit (form &environment env)
   (destructuring-bind (op file n value) form
     (unless (eq op 'set-reg) (error "ppu-commit: ~S is not a SET-REG form" form))
-    (if (ppu-model-has :oea64)
+    (if (ppu-has-in env :oea64)
         (let ((v (gensym "V")))
           `(let ((,v ,value)) (when (= (ppu-exc cpu) 0) (set-reg ,file ,n ,v))))
         form)))
@@ -246,8 +259,8 @@
     `(let ((,x ,a) (,y ,b)) (set-cr-field ,bf (cmp-field (< ,x ,y) (> ,x ,y))))))
 
 ;; CR0 <- the result v, signed XLEN bits (32 bits in 32-bit mode on :oea64), compared with 0 (record forms, Rc = 1)
-(defmacro update-cr0 (v)
-  (if (ppu-model-has :oea64)
+(defmacro update-cr0 (v &environment env)
+  (if (ppu-has-in env :oea64)
       (let ((r (gensym "V")))
         `(let ((,r ,v))
            (set-cr-cmps 0 (if (= (reg-field msr sf) 0) (sext 32 ,r) (sext 64 ,r)) 0)))

@@ -246,8 +246,8 @@
 ;; the operation in expr reports (set-fpx), for fp-commit. On a model with
 ;; :paired-singles a single-precision result goes to both halves of FRT
 ;; (ps.lisp; [DOLPHIN] Interpreter_FloatingPoint.cpp, the single forms' Fill)
-(defmacro fp-arith (sgl expr)
-  (if (ppu-model-has :paired-singles)
+(defmacro fp-arith (sgl expr &environment env)
+  (if (ppu-has-in env :paired-singles)
       `(let ((fpx 0))
          (declare (ignorable fpx))
          (let ((r ,expr))
@@ -265,8 +265,8 @@
 ;; the C operand of a multiply: on a model with :paired-singles a
 ;; single-precision multiply takes it rounded to 25 bits of mantissa
 ;; (ps.lisp's MUL-C25; [DOLPHIN] fmulsx, NI_madd_msub's Force25Bit)
-(defmacro mul-c (sgl c)
-  (if (ppu-model-has :paired-singles) `(if (= ,sgl 1) (mul-c25 ,c) ,c) c))
+(defmacro mul-c (sgl c &environment env)
+  (if (ppu-has-in env :paired-singles) `(if (= ,sgl 1) (mul-c25 ,c) ,c) c))
 
 ;; the instruction definitions: (op 63 double, 59 single)
 (defmacro def-fp-arith (name dname op xo fields asm-ops doc expr &optional features)

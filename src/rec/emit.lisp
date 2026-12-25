@@ -1943,7 +1943,8 @@
 (defmacro define-rec-reloc-patcher (host-key isa-sym &key (roles '(:jump :cond-branch :far-hi :far-lo :literal)) on-overflow)
   "derive REC-AOT-PATCH-BRANCH and REC-PATCH-REL32 from DEFABI-RELOCS and ISA-SYM's DEFINSN encodings
    (opcode masks, field positions, bit slices, signed reach, alignment and byte order)"
-  (let* ((abi-name (abi-of-host host-key))
+  (let* ((isa-sym (if (consp isa-sym) (eval isa-sym) isa-sym))
+         (abi-name (abi-of-host host-key))
          (be-p (eq (core::isa-endian (core::find-isa isa-sym)) :big))
          (load-word (if be-p
                         '(logior (ash (aref *rec-code* p) 24)
@@ -1985,7 +1986,8 @@
 (defmacro rec-patch-code-reloc (host-key isa-sym reloc-name at-expr target-expr &key on-overflow)
   "patch the single 32-bit word at AT-EXPR in *rec-code* to TARGET-EXPR using named relocation RELOC-NAME
    derived from DEFABI-RELOCS and ISA-SYM's DEFINSN"
-  (let* ((abi-name (abi-of-host host-key))
+  (let* ((isa-sym (if (consp isa-sym) (eval isa-sym) isa-sym))
+         (abi-name (abi-of-host host-key))
          (entry (or (abi-reloc abi-name reloc-name)
                     (error "rec-patch-code-reloc: no reloc ~S on ABI ~S" reloc-name abi-name)))
          (resolved (reloc-resolve entry isa-sym))

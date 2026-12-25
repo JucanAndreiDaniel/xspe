@@ -1,0 +1,9 @@
+guest ppu model broadway xlen 32
+host ppu-cell model cell xlen 64
+guest insns: ps_add defined, fsqrt absent, ld absent, vaddubm absent
+host insns: ps_add absent, fsqrt defined, ld defined, vaddubm defined
+guest mem: bus ppc-bus, width 32
+host mem: bus nil, width 64
+cost fsqrt: fsqrt64
+host tiles: fsqrt ok, ld ok, vmx ok
+[exit 0]

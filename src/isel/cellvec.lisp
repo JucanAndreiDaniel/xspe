@@ -890,7 +890,7 @@
     "TAG-VEC-TILES, every 128-bit tile derived by DERIVE from the DEFINSNs of ISA-NAME (no table by hand), TAG-VEC-LANE-TILES,
      their views per lane, TAG-VEC-WIDTH-TILES, those of one width, TAG-VEC-LANE-COVER, and the host table HOST with ENTRIES"
     (flet ((name (what) (intern (format nil "~A-VEC-~A" (symbol-name tag) what) :isel)))
-      (let ((isa `(isa (and (find-package ,package) (intern ,isa-name ,package)))) (whole (name "TILES")) (lanes (name "LANE-TILES")) (width (name "WIDTH-TILES")))
+      (let* ((isa-expr `(and (find-package ,package) (let ((fn (and (eq ,package :isa.ppc) (find-symbol "PPU-HOST-ISA" ,package)))) (if (and fn (fboundp fn)) (funcall fn) (intern ,isa-name ,package))))) (isa `(isa ,isa-expr)) (whole (name "TILES")) (lanes (name "LANE-TILES")) (width (name "WIDTH-TILES")))
         `(progn
            (defun ,whole (&optional ,isa)
              (when (and isa (gethash isa core::*isas*))
@@ -908,7 +908,7 @@
              (remove-if-not (lambda (tl) (eq (getf tl :rkind) (lane-kind w))) (,lanes isa)))
            (defun ,(name "LANE-COVER") (expr kind leaves memo)
              (cell-vec-lane-cover expr kind leaves memo #',width ,tag))
-           (when (find-package ,package) (register-host-bytes ,host (intern ,isa-name ,package)))
+           (when (find-package ,package) (register-host-bytes ,host ,isa-expr))
            (define-isel-host ,host
              :tiles ,whole :leaf-p cell-vec-leaf-p :leaf-cost cell-vec-leaf-cost :cost cell-vec-cost :bind-target cell-vec-bind-target
              :operand cell-vec-operand-value :word-place 96 :lane-cover ,(name "LANE-COVER") ,@entries)))))
