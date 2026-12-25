@@ -86,7 +86,7 @@ string(STRIP "${out2}" out2)
 if(NOT rc0 EQUAL 0 OR NOT rc2 EQUAL 0)
     message(FATAL_ERROR "run failed (rc0=${rc0} rc2=${rc2}):\n${e0}${e2}")
 endif()
-if(NOT out0 STREQUAL "25 18 32 65 130 21 12345678" OR NOT out2 STREQUAL "25 18 32 65 130 21 12345678")
+if(NOT out0 STREQUAL "25 18 32 65 130 21 314 12345678" OR NOT out2 STREQUAL "25 18 32 65 130 21 314 12345678")
     message(FATAL_ERROR "unexpected output (O0='${out0}', O2='${out2}')")
 endif()
 

@@ -81,6 +81,24 @@ int xunit_each(const int *a, int n, int (*f)(int))
 	return xunit_sink(s, n);
 }
 
+/* Framed callback ending in a tail call that uses one load twice across its arguments:
+ * catches opt-try-pin renaming an argument register loaded straight into r0 before +o-tail+. */
+int xunit_sink_pin(int a, int b)
+{
+	int i;
+	for (i = 0; i < 3; i++)
+		a = a * 3 + b;
+	return a;
+}
+
+int xunit_each_pin(const int *a, int n, int (*f)(int), int k)
+{
+	int s = 0, i;
+	for (i = 0; i < n; i++)
+		s += f(a[i]);
+	return xunit_sink_pin(a[k], a[k] + s);
+}
+
 /* Recursive quicksort with callback comparator: verifies recursive + middle tail-call clone soundness. */
 void xunit_qsort(int *a, int lo, int hi, int (*cmp)(int, int))
 {

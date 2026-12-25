@@ -7,6 +7,7 @@ extern int xunit_kept(int x);
 extern int xunit_apply(const int *arr, int n, int (*fn)(int));
 extern int xunit_hop1(const int *arr, int n, int (*fn)(int));
 extern int xunit_each(const int *a, int n, int (*f)(int));
+extern int xunit_each_pin(const int *a, int n, int (*f)(int), int k);
 extern void xunit_qsort(int *a, int lo, int hi, int (*cmp)(int, int));
 
 static int add_ten(int x)
@@ -65,10 +66,11 @@ int main(void)
 	int d = call_apply(data, 5);
 	int e = call_deep_hops(data, 5);
 	int f = call_each_tail(v, 3);
+	int g = xunit_each_pin(v, 3, mul_three, 1);
 	int qsum = 0, i;
 	xunit_qsort(qs, 0, 7, cmp_int);
 	for (i = 0; i < 8; i++)
 		qsum = qsum * 10 + qs[i];
-	printf("%d %d %d %d %d %d %d\n", a, b, c, d, e, f, qsum);
+	printf("%d %d %d %d %d %d %d %d\n", a, b, c, d, e, f, g, qsum);
 	return 0;
 }
