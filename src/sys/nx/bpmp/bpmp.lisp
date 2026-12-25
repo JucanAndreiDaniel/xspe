@@ -492,9 +492,11 @@
       (setq *soc-wait-hint* 0)
       (let* ((to-frame (- *bpmp-next-frame* *soc-us*))
              (ev-us (soc-next-event-us to-frame))
-             (max-adv-us (if (< ev-us to-frame) (+ ev-us 1) to-frame))
+             ;; up to the event, and never past the display's own frame, which a restart parts from the BPMP's
+             (to-display (if (> *soc-next-frame* *soc-us*) (- *soc-next-frame* *soc-us*) 1))
+             (max-adv-us (min to-frame to-display (+ ev-us 1)))
              (bud64 (- (* max-adv-us +insns-per-us+) *bpmp-tick*)))
-        (declare (type u64 to-frame ev-us max-adv-us bud64))
+        (declare (type u64 to-frame ev-us to-display max-adv-us bud64))
         (when (/= limit 0)
           (let ((left (- limit *bpmp-insns*)))
             (declare (type u64 left))

@@ -86,5 +86,6 @@ bpmp: r0=00000000 r1=00000000 r2=00000000 r3=00000000 r4=00000000 r5=00000000 r6
 bpmp: exception 3 (1 undefined, 2 unpredictable, 3 svc, 4 bkpt, 5 alignment) at 40010004: 0000DF00 after 3 instructions
 bpmp: r0=00000000 r1=00000000 r2=00000000 r3=00000000 r4=00000000 r5=00000000 r6=00000000 r7=00000000 r8=00000000 r9=00000000 r10=00000000 r11=00000000 r12=00000000 r13=00000000 r14=00000000 cpsr=00000033
 ok SWI exception mid active stretch (one-call)
+ok a counted wait ends at the display's frame
 nx_bpmp_wait: all passed
 [exit 0]

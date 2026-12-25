@@ -397,5 +397,16 @@
 (test-unquiet-device-read)
 (test-insns-limit-in-wait)
 (test-exc-after-wait)
+;;; a restart (SOC-PMC-REBOOT) sets the SoC's time back and not the BPMP's frame: the display's frame ends first
+(defun test-display-frame-edge ()
+  (base-reset :thumb t)
+  (setf (aref (arm-r *bpmp*) 6) (+ +sdmmc1+ #x30))
+  (emit-t16 +iram-entry+ '(#x6834 #xE7FD))         ; loop: ldr r4,[r6]; b loop
+  (setq sys.nx.soc::*soc-next-frame* 40)
+  (loop while (= sys.nx.soc::*soc-next-frame* 40) do
+    (setq *soc-wait-hint* 1)
+    (sys.nx.bpmp::bpmp-run-active 0))
+  (check "a counted wait ends at the display's frame" (list *soc-us* (> *bpmp-wait-insns* 0)) '(40 t)))
+(test-display-frame-edge)
 (host-write-string "nx_bpmp_wait: all passed")
 (host-newline)
