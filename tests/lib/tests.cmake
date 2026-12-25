@@ -508,7 +508,7 @@ xspe_eval_test(lib_sound_full ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}
     ${CMAKE_CURRENT_LIST_DIR}/soundfull.lisp)
 # arch-neutral periodic runtime profiling counters (src/lib/prof.lisp)
 xspe_eval_test(lib_prof ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/prof.lisp)
-# declarative opt-in subsystem time buckets (--stats-time, src/lib/timebuck.lisp): evaluated and lowered
+# declarative opt-in subsystem time buckets (--stats-time, src/lib/timebuck.lisp): evaluated
 set(lib_timebuck ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/timebuck.lisp)
 xspe_eval_test(lib_timebuck ${lib_timebuck})
 # Optimized texfmt, surface (standard-tile + 64B x 8 GOB), and picture paths: bit-exact parity, evaluated and lowered

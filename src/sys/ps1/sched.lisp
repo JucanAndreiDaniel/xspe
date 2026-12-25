@@ -360,25 +360,28 @@
 (defun ps1-cpu-step (cpu)
   "an instruction of CPU (or the interrupt it takes) and the cycles it costs"
   (declare (type mips cpu))
-  (with-time-bucket-void (:step)
-    (setq *fetch-cycles* 1 *data-cycles* 0 *fetch-word* 0)
-    (r3000a-sys-step cpu)
-    (ps1-cpu-charge cpu)
-    (setq *insns* (+ *insns* 1)))
+  (setq *fetch-cycles* 1 *data-cycles* 0 *fetch-word* 0)
+  (r3000a-sys-step cpu)
+  (ps1-cpu-charge cpu)
+  (setq *insns* (+ *insns* 1))
   nil)
 
 ;; The instructions at the pc, their cycles on *NOW* and their count on *INSNS*: the interpreter steps one; the
 ;; recompiler (src/rec/ps1.lisp, loaded after this) redefines it to run a block when one may run, which ends
 ;; before anything the CPU would see happens (an event, an interrupt, a device access).
-(declaim (notinline ps1-cpu-run))
+(declaim (notinline ps1-cpu-run ps1-run-bucket))
 (defun ps1-cpu-run (cpu)
   (declare (type mips cpu))
   (ps1-cpu-step cpu))
 
+(defun ps1-run-bucket ()
+  "the time bucket that PS1-RUN bills CPU execution to: :step without a recompiler"
+  +tb-step+)
+
 (defun ps1-run ()
   "run the machine until a limit (*FRAME-LIMIT*, *INSN-LIMIT*) or the end:
    *PS1-STOP* then says why (1 a limit, 2 the program ended)"
-  (with-time-bucket-void (:cpu)
+  (with-time-bucket-id-void ((ps1-run-bucket))
     (let ((cpu *cpu*))
       (loop
         (when (>= *now* *next-event*)

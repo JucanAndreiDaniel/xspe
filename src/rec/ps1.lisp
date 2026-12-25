@@ -30,12 +30,23 @@
 (define-rec-ram-read (:below #xC0000000) (:clear #x1F800000) :align (:mask #x1FFFFF))
 (define-rec-ram-write :align (:window #x1F800000 #x400 #x7FFFFFFF) (:below #xC0000000) (:clear #x1F800000) (:mask #x1FFFFF) (:code :sys.ps1))
 
+(defun ps1-rec-step (cpu)
+  "step one interpreted instruction from the recompiler; bill to :step (no-op when already in :step)"
+  (declare (type isa.mips::mips cpu))
+  (lib:with-time-bucket-void (:step)
+    (sys.ps1::ps1-cpu-step cpu))
+  nil)
+
 (define-rec-machine :sys.ps1 isa.mips::r3000a
   :step isa.mips::r3000a-step :steps sys.ps1::ps1-cpu-run :insns sys.ps1::*insns* :takes isa.mips::r3000a-take-exception
-  :costs (:one sys.ps1::ps1-cpu-step :now sys.ps1::*now* :next-event sys.ps1::*next-event* :each sys.ps1::*cpi*
+  :costs (:one ps1-rec-step :now sys.ps1::*now* :next-event sys.ps1::*next-event* :each sys.ps1::*cpi*
           :fetch (sys.ps1::fetch-cycles sys.ps1::fetch-run-cycles 7) :load 6
           :waits (45 isa.mips::r3k-reads-hilo isa.mips::r3k-waits-gte)
           :record (sys.ps1::*fetch-cycles* sys.ps1::*data-cycles* sys.ps1::*fetch-word*) :charge sys.ps1::ps1-cpu-charge)
   :inside (:below #xC0000000 :mask #x1FFFFFFF :ranges ((0 #x800000) (#x1F800000 #x400)))   ; RAM's mirrors, the scratchpad
   :pending ((logbitp 16 (aref (isa.mips::mips-cop0 cpu) 12)) (> sys.ps1::*dma-busy-until* sys.ps1::*now*)
             (isa.mips::r3000a-interrupt-pending-p cpu)))
+
+(defun sys.ps1::ps1-run-bucket ()
+  "the time bucket that PS1-RUN bills CPU execution to: :cpu when JIT is active, :step under --interp"
+  (if (= *rec-enabled* 0) lib:+tb-step+ lib:+tb-cpu+))

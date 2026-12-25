@@ -121,22 +121,23 @@
          nil)
 
        (defun time-bucket-enter (id)
-         "Switch the active exclusive bucket to ID -> previous bucket ID.
+         "Switch the active exclusive bucket to ID -> previous bucket ID (+TB-NONE+ if unchanged).
           Skips the clock read when inactive, invalid ID, or already inside ID."
          (declare (type u32 id))
          (let ((prev *tb-cur*))
            (declare (type u32 prev))
-           (when (and (/= *tb-active* 0) (< id +tb-count+) (/= id prev))
-             (let ((now (host-dev-now-ns)))
-               (declare (type u64 now))
-               (when (>= now *tb-ts*)
-                 (setf (aref *tb-ns* prev)
-                       (wrap 64 (+ (aref *tb-ns* prev) (wrap 64 (- now *tb-ts*))))))
-               (setf (aref *tb-calls* id) (wrap 64 (+ (aref *tb-calls* id) 1)))
-               (setq *tb-probes* (wrap 64 (+ *tb-probes* 1))
-                     *tb-cur* id
-                     *tb-ts* now)))
-           prev))
+           (if (and (/= *tb-active* 0) (< id +tb-count+) (/= id prev))
+               (let ((now (host-dev-now-ns)))
+                 (declare (type u64 now))
+                 (when (>= now *tb-ts*)
+                   (setf (aref *tb-ns* prev)
+                         (wrap 64 (+ (aref *tb-ns* prev) (wrap 64 (- now *tb-ts*))))))
+                 (setf (aref *tb-calls* id) (wrap 64 (+ (aref *tb-calls* id) 1)))
+                 (setq *tb-probes* (wrap 64 (+ *tb-probes* 1))
+                       *tb-cur* id
+                       *tb-ts* now)
+                 prev)
+               +tb-none+)))
 
        (defun time-bucket-leave (prev)
          "Restore the active exclusive bucket to PREV.
@@ -288,7 +289,7 @@ BODY must not perform an early non-local exit (RETURN-FROM / RETURN) across the 
     `(let ((,prev (if (= *tb-enabled* 0) +tb-none+ (time-bucket-enter ,id))))
        (declare (type u32 ,prev))
        (let ((,res (progn ,@body)))
-         (when (/= *tb-enabled* 0)
+         (when (/= ,prev +tb-none+)
            (time-bucket-leave ,prev))
          ,res))))
 
@@ -301,7 +302,7 @@ BODY must not perform an early non-local exit (RETURN-FROM / RETURN) across the 
     `(let ((,prev (if (= *tb-enabled* 0) +tb-none+ (time-bucket-enter ,id))))
        (declare (type u32 ,prev))
        (progn ,@body)
-       (when (/= *tb-enabled* 0)
+       (when (/= ,prev +tb-none+)
          (time-bucket-leave ,prev))
        nil)))
 
@@ -314,6 +315,18 @@ BODY must not perform an early non-local exit (RETURN-FROM / RETURN) across the 
     `(let ((,prev (if (= *tb-enabled* 0) +tb-none+ (time-bucket-enter ,id-expr))))
        (declare (type u32 ,prev))
        (let ((,res (progn ,@body)))
-         (when (/= *tb-enabled* 0)
+         (when (/= ,prev +tb-none+)
            (time-bucket-leave ,prev))
          ,res))))
+
+(defmacro with-time-bucket-id-void ((id-expr) &body body)
+  "Execute BODY for effect while billing exclusive monotonic time to dynamic bucket ID-EXPR (+TB-NONE+ = no switch).
+Zero clock calls and zero ID-EXPR evaluation when *TB-ENABLED* is 0.
+BODY must not perform an early non-local exit (RETURN-FROM / RETURN) across the wrapper."
+  (let ((prev (gensym "TB-PREV-")))
+    `(let ((,prev (if (= *tb-enabled* 0) +tb-none+ (time-bucket-enter ,id-expr))))
+       (declare (type u32 ,prev))
+       (progn ,@body)
+       (when (/= ,prev +tb-none+)
+         (time-bucket-leave ,prev))
+       nil)))

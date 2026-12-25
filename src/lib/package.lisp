@@ -66,7 +66,7 @@
     #:time-buckets-clear #:time-buckets-reset #:time-buckets-enable #:time-buckets-init
     #:time-bucket-enter #:time-bucket-leave #:time-buckets-calibrate
     #:time-buckets-start #:time-buckets-finish #:time-buckets-probe-ns #:time-buckets-summary
-    #:with-time-bucket #:with-time-bucket-void #:with-time-bucket-id
+    #:with-time-bucket #:with-time-bucket-void #:with-time-bucket-id #:with-time-bucket-id-void
     ;; structs in guest memory (gstruct.lisp)
     #:define-guest-struct #:guest-sizeof #:guest-offset #:guest-ref #:guest-set
     ;; host files, the console, the command line (hosts.lisp)
