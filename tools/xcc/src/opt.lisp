@@ -1334,8 +1334,8 @@
              (when (= (ldb (byte 8 56) (lw w idx)) +o-br+)
                (opt-fwd-reset)))
 
-            ;; ---- unconditional branch / jump / halt ----
-            ((or (= op +o-br+) (= op +o-jr+) (= op +o-halt+))
+            ;; ---- unconditional branch / jump / tail / halt ----
+            ((or (= op +o-br+) (= op +o-jr+) (= op +o-tail+) (= op +o-halt+))
              (when (= op +o-jr+) (setf (lw w idx) (opt-pack +o-jr+ 0 0 a 0)))
              (opt-fwd-reset))
 
@@ -1384,6 +1384,10 @@
        (rd d))
       ((= op +o-jr+)
        (rd a) (rd 0) (rd +r-sp+) (rd +r-tp+)
+       (dotimes (k (- +r-cs-end+ +r-cs+)) (rd (+ +r-cs+ k))))
+      ((= op +o-tail+)
+       (dotimes (r 10) (rd r))
+       (rd +r-lr+) (rd +r-sp+) (rd +r-tp+)
        (dotimes (k (- +r-cs-end+ +r-cs+)) (rd (+ +r-cs+ k))))
       ((= op +o-halt+)
        (rd 0) (rd +r-sp+) (rd +r-tp+))
@@ -1454,7 +1458,7 @@
       (when (= (logand (opt wflag k) +of-dead+) 0)
         (let ((op (ldb (byte 8 56) (lw w (+ fs k)))))
           (declare (type (unsigned-byte 32) op))
-          (when (or (= op +o-br+) (= op +o-bnz+) (= op +o-bz+) (= op +o-jr+) (= op +o-halt+))
+          (when (or (= op +o-br+) (= op +o-bnz+) (= op +o-bz+) (= op +o-jr+) (= op +o-tail+) (= op +o-halt+))
             (setq last-term 1)))))
     (when (= in-blk 1) (setf (opt b-end (- nb 1)) n))
     (setf (opt nb) nb)
@@ -1497,7 +1501,7 @@
                           (when (< tk n) (setq tgt (+ (opt wblk tk) 1)))))))
                   (cond ((= op +o-br+) (setf (opt b-s0 bi) tgt (opt b-s1 bi) 0))
                         ((or (= op +o-bnz+) (= op +o-bz+)) (setf (opt b-s0 bi) tgt (opt b-s1 bi) fall))
-                        ((or (= op +o-jr+) (= op +o-halt+)) (setf (opt b-s0 bi) 0 (opt b-s1 bi) 0))
+                        ((or (= op +o-jr+) (= op +o-tail+) (= op +o-halt+)) (setf (opt b-s0 bi) 0 (opt b-s1 bi) 0))
                         (t (setf (opt b-s0 bi) fall (opt b-s1 bi) 0)))))))))
     (when (and (= blocks-only 0) (= (opt-solve-liveness) 0))
       ;; Did not converge in 32 iters -> conservatively mark all regs live-in and live-out
@@ -1741,6 +1745,10 @@
                                (mark-rd d))
                               ((= op +o-jr+)
                                (mark-rd a) (mark-rd 0) (mark-rd +r-sp+) (mark-rd +r-tp+)
+                               (dotimes (k (- +r-cs-end+ +r-cs+)) (mark-rd (+ +r-cs+ k))))
+                              ((= op +o-tail+)
+                               (dotimes (r 10) (mark-rd r))
+                               (mark-rd +r-lr+) (mark-rd +r-sp+) (mark-rd +r-tp+)
                                (dotimes (k (- +r-cs-end+ +r-cs+)) (mark-rd (+ +r-cs+ k))))
                               ((= op +o-halt+)
                                (mark-rd 0) (mark-rd +r-sp+) (mark-rd +r-tp+))
@@ -2466,7 +2474,7 @@
                           (a  (ldb (byte 16 16) v))
                           (b  (ldb (byte 16 0) v)))
                      (declare (type (unsigned-byte 64) v) (type (unsigned-byte 32) op d a b))
-                     (when (or (= op +o-call+) (= op +o-callr+) (= op +o-sys+) (= op +o-hcall+) (= op +o-jr+))
+                     (when (or (= op +o-call+) (= op +o-callr+) (= op +o-sys+) (= op +o-hcall+) (= op +o-jr+) (= op +o-tail+))
                        (return-from opt-pass-leaf 0))
                      ;; Check register fields for +r-sp+ or +r-lr+
                      (cond
@@ -4104,6 +4112,10 @@
                               ((= op +o-jr+)
                                (opt-bit-set larr 0 a) (opt-bit-set larr 0 0)
                                (opt-bit-set larr 0 +r-sp+) (opt-bit-set larr 0 +r-tp+)
+                               (dotimes (k (- +r-cs-end+ +r-cs+)) (opt-bit-set larr 0 (+ +r-cs+ k))))
+                              ((= op +o-tail+)
+                               (dotimes (r 10) (opt-bit-set larr 0 r))
+                               (opt-bit-set larr 0 +r-lr+) (opt-bit-set larr 0 +r-sp+) (opt-bit-set larr 0 +r-tp+)
                                (dotimes (k (- +r-cs-end+ +r-cs+)) (opt-bit-set larr 0 (+ +r-cs+ k))))
                               ((= op +o-halt+)
                                (opt-bit-set larr 0 0) (opt-bit-set larr 0 +r-sp+) (opt-bit-set larr 0 +r-tp+))

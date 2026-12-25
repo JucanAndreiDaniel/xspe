@@ -579,7 +579,7 @@
       (when (/= (logand (sy attr s) +cs-attr-cgoto+) 0) (setf (opt active) 0))
       (opt-fn-meta (lw fnlab s) s
                    (if (or (/= (logand (sy inl s) +cs-inl-never+) 0)
-                           (/= (logand (sy attr s) (logior +cs-attr-weak+ +cs-attr-cgoto+)) 0)
+                           (/= (logand (sy attr s) (logior +cs-attr-weak+ +cs-attr-cgoto+ +cs-attr-dispatch+)) 0)
                            (/= (lw hascu) 0)
                            (= (ct variadic (lw fty)) 1) (> np +maxarg+) (isagg rt)
                            (name-is (sy name s) "main")
@@ -993,6 +993,56 @@
       (return-from reach-is-dispatch-p t)))
   (reach-ast-has-magic-p (ca a n)))
 
+(defun mark-dispatch-ast (n)
+  "mark every function symbol referenced in CBCDISP1 initializer AST N as +cs-attr-dispatch+"
+  (declare (type (unsigned-byte 32) n))
+  (when (= n 0) (return-from mark-dispatch-ast 0))
+  (let ((k (ca kind n)))
+    (declare (type (unsigned-byte 32) k))
+    (cond
+      ((or (= k +ca-num+) (= k +ca-fnum+) (= k +ca-charlit+) (= k +ca-str+)
+           (= k +ca-sizeof-e+) (= k +ca-sizeof-t+) (= k +ca-empty+) (= k +ca-typedef+)
+           (= k +ca-asm+) (= k +ca-labaddr+) (= k +ca-desig+))
+       0)
+      ((= k +ca-id+)
+       (let ((s (ca iv n)))
+         (declare (type (unsigned-byte 32) s))
+         (when (and (/= s 0) (= (sy kind s) +cs-func+))
+           (setf (sy attr s) (logior (sy attr s) +cs-attr-dispatch+))
+           (let ((dk (lw def s)))
+             (declare (type (unsigned-byte 32) dk))
+             (when (/= dk 0)
+               (let ((ds (lw def-sym dk)))
+                 (declare (type (unsigned-byte 32) ds))
+                 (setf (sy attr ds) (logior (sy attr ds) +cs-attr-dispatch+))))))))
+      ((or (= k +ca-block+) (= k +ca-init+))
+       (dotimes (i (ca b n)) (mark-dispatch-ast (ca lst (+ (ca a n) i)))))
+      ((or (= k +ca-bin+) (= k +ca-index+) (= k +ca-comma+))
+       (mark-dispatch-ast (ca a n)) (mark-dispatch-ast (ca b n)))
+      ((= k +ca-cond+)
+       (mark-dispatch-ast (ca a n)) (mark-dispatch-ast (ca b n)) (mark-dispatch-ast (ca c n)))
+      (t (mark-dispatch-ast (ca a n)))))
+  0)
+
+(defun mark-dispatch-node (n)
+  "walk top-level declaration N and mark targets of any CBCDISP1 descriptor"
+  (declare (type (unsigned-byte 32) n))
+  (let ((kind (ca kind n)))
+    (declare (type (unsigned-byte 32) kind))
+    (cond
+      ((= kind +ca-block+)
+       (dotimes (i (ca b n)) (mark-dispatch-node (ca lst (+ (ca a n) i)))))
+      ((and (or (= kind +ca-decl+) (= kind +ca-gdecl+)) (reach-is-dispatch-p n))
+       (mark-dispatch-ast (ca a n)))))
+  0)
+
+(defun mark-dispatch-targets ()
+  "mark all functions referenced by CBCDISP1 dispatch descriptors across all units"
+  (dotimes (k (un n))
+    (dotimes (j (un ntop k))
+      (mark-dispatch-node (ca lst (+ (un top k) j)))))
+  0)
+
 (defun reach-whole-name (u nm cap)
   "mark static or external symbol NM referenced from unit U"
   (declare (type (unsigned-byte 32) u nm cap))
@@ -1335,6 +1385,7 @@
     (when (/= (logand flags +lower-regs+) 0)
       (each-top 3)
       (unless (lw-ok) (return-from cc-lower 0)))
+    (mark-dispatch-targets)
     (opt-inl-reset)
     (setf (lw pass) 1)
     (loop while (<= (lw pass) 2)

@@ -35,6 +35,7 @@
 (defconstant +cs-attr-used+ 8)
 (defconstant +cs-attr-cgoto+ 16)   ; a function with a label's address or a computed goto
 (defconstant +cs-attr-sysv+ 32)
+(defconstant +cs-attr-dispatch+ 64) ; target of a CBCDISP1 dispatch descriptor
 
 ;; cc.h's warning bits, and cc_warn (parse.c's: CW_DEFAULT on)
 (defconstant +cw-unused-var+ 1)

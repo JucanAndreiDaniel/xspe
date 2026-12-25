@@ -287,25 +287,32 @@
          (true-locs (lw fhigh))
          (true-frame (frame-bytes true-saves true-locs))
          (loc-shift (* 8 true-saves))
-         (bstart 0) (bend new-n) (framed 0) (csmask 0) (leaf-tail 0)
+         (bstart 0) (bend new-n) (framed 0) (init-frame 0) (csmask 0) (leaf-tail 0)
          (can-inline 1) (can-spec 1) (has-call 0) (has-callr 0) (has-loop 0) (has-dcall 0)
          (pmask 0) (wmask 0) (vlast (lw w (+ fs (- new-n 1)))))
-    (declare (type (unsigned-byte 32) true-saves true-locs true-frame loc-shift bstart bend framed csmask
+    (declare (type (unsigned-byte 32) true-saves true-locs true-frame loc-shift bstart bend framed init-frame csmask
                    leaf-tail can-inline can-spec has-call has-callr has-loop has-dcall pmask wmask)
              (type (unsigned-byte 64) vlast))
     (when (> true-frame 4096) (return-from opt-inl-capture 0))
     ;; Parse prologue & epilogue
-    (let ((v0 (lw w fs)))
+    (let* ((v0 (lw w fs))
+           (v0-sp-adj (and (= (ldb (byte 8 56) v0) +o-addi+)
+                           (= (ldb (byte 16 32) v0) +r-sp+)
+                           (= (ldb (byte 16 16) v0) +r-sp+))))
       (declare (type (unsigned-byte 64) v0))
       (cond
-        ;; Framed function: addi r255, r255, -16; st64 r254, 0(r255); [CS saves...] ... [CS loads...]; [ld r254]; addi r255, +16; jr r254
+        ;; Framed function: addi r255, r255, -F; st64 r254, 0(r255); [CS saves...] ... [CS loads...]; [ld r254]; addi r255, +F; (jr r254 | tail L)
         ((and (>= new-n 4)
-              (= (ldb (byte 8 56) v0) +o-addi+)
-              (= (ldb (byte 16 32) v0) +r-sp+) (= (ldb (byte 16 16) v0) +r-sp+)
+              v0-sp-adj
               (< (opt-s16 (ldb (byte 16 0) v0)) 0)
               (= (lw w (+ fs 1)) (opt-pack +o-st+ 3 0 +r-sp+ +r-lr+))
-              (= (ldb (byte 8 56) vlast) +o-jr+) (= (ldb (byte 16 16) vlast) +r-lr+))
-         (setq framed 1 bstart 2)
+              (or (and (= (ldb (byte 8 56) vlast) +o-jr+) (= (ldb (byte 16 16) vlast) +r-lr+))
+                  (and (= (ldb (byte 8 56) vlast) +o-tail+) (/= (opt br-lab (- new-n 1)) 0))))
+         (setq framed 1
+               init-frame (- (opt-s16 (ldb (byte 16 0) v0)))
+               bstart 2)
+         (when (= (ldb (byte 8 56) vlast) +o-tail+)
+           (setq can-inline 0))
          ;; Scan CS saves at prologue
          (loop while (< bstart (- new-n 2))
                do (let* ((vp (lw w (+ fs bstart)))
@@ -317,14 +324,14 @@
                         (progn (setq csmask (logior csmask (ash 1 (- bp +r-cs+)))
                                      bstart (+ bstart 1)))
                         (return))))
-         ;; Scan epilogue from end back: jr r254, addi r255, +F, optional ld64 r254, 0(r255), CS loads
+         ;; Scan epilogue from end back: (jr r254 | tail L), addi r255, +F, optional ld64 r254, 0(r255), CS loads
          (let ((ek (- new-n 2)))
            (declare (type (signed-byte 32) ek))
            (let ((ve (lw w (+ fs ek))))
              (declare (type (unsigned-byte 64) ve))
              (unless (and (= (ldb (byte 8 56) ve) +o-addi+)
                           (= (ldb (byte 16 32) ve) +r-sp+) (= (ldb (byte 16 16) ve) +r-sp+)
-                          (= (+ (opt-s16 (ldb (byte 16 0) v0)) (opt-s16 (ldb (byte 16 0) ve))) 0))
+                          (= (opt-s16 (ldb (byte 16 0) ve)) init-frame))
                (return-from opt-inl-capture 0)))
            (setq ek (- ek 1))
            (when (and (>= ek bstart) (= (lw w (+ fs ek)) (opt-pack +o-ld+ 3 +r-lr+ +r-sp+ 0)))
@@ -340,6 +347,8 @@
                           (setq ek (- ek 1))
                           (return))))
            (setq bend (+ ek 1))))
+        ;; Never treat a framed function as a leaf
+        (v0-sp-adj (return-from opt-inl-capture 0))
         ;; Pure leaf ending in jr r254
         ((and (= (ldb (byte 8 56) vlast) +o-jr+) (= (ldb (byte 16 16) vlast) +r-lr+))
          (setq framed 0 bstart 0 bend (- new-n 1) true-frame 0))
@@ -398,6 +407,18 @@
           ((= op +o-jr+)
            (unless (= k (- new-n 1))
              (return-from opt-inl-capture 0))))
+        ;; Validate any stack pointer adjustment (only prologue k=0 or epilogue before jr/tail)
+        (when (and (= op +o-addi+) (= d +r-sp+) (= a +r-sp+))
+          (cond
+            ((= framed 0) (return-from opt-inl-capture 0))
+            ((= k 0) nil)
+            ((and (= (opt-s16 b) init-frame) (< (+ k 1) new-n))
+             (let* ((vn (lw w (+ fs (+ k 1)))) (opn (ldb (byte 8 56) vn)))
+               (declare (type (unsigned-byte 64) vn) (type (unsigned-byte 32) opn))
+               (unless (or (and (= opn +o-jr+) (= (ldb (byte 16 16) vn) +r-lr+))
+                           (= opn +o-tail+))
+                 (return-from opt-inl-capture 0))))
+            (t (return-from opt-inl-capture 0))))
         ;; Check forbidden registers inside body for inlining
         (when in-body
           ;; Track which parameter regs r0..r7 are read before written
@@ -474,12 +495,12 @@
                (wl 0))
           (declare (type (unsigned-byte 64) v)
                    (type (unsigned-byte 32) op d a b fl bl aid wl))
-          ;; Adjust frame prologue/epilogue and non-temp-save r255 offsets to true Pass-2 layout
+          ;; Adjust frame prologue, every epilogue (before jr or tail), and non-temp-save r255 offsets to true Pass-2 layout
           (when (= framed 1)
             (cond
               ((and (= k 0) (= op +o-addi+) (= d +r-sp+) (= a +r-sp+))
                (setq v (opt-pack +o-addi+ 0 +r-sp+ +r-sp+ (logand (- true-frame) #xFFFF))))
-              ((and (= k (- new-n 2)) (= op +o-addi+) (= d +r-sp+) (= a +r-sp+))
+              ((and (> k 0) (= op +o-addi+) (= d +r-sp+) (= a +r-sp+) (= (opt-s16 b) init-frame))
                (setq v (opt-pack +o-addi+ 0 +r-sp+ +r-sp+ (logand true-frame #xFFFF))))
               ((and (= op +o-ld+) (= a +r-sp+) (>= (opt-s16 b) 8)
                     (not (and (/= (logand fl +of-save+) 0) (= (logand fl +of-keep+) 0))))
@@ -966,6 +987,38 @@
                     (when (< saved-off 0) (return-from opt-inl-addi-confined-p 1)))))))
     (if (< saved-off 0) 1 0)))
 
+(defun opt-inl-epilogue-cs-restore-p (k n)
+  "Return 1 iff instruction K is a callee-saved register restore immediately leading to jr r254 or tail."
+  (declare (type (unsigned-byte 32) k n))
+  (let* ((fs (opt fn-start))
+         (v0 (lw w (+ fs k)))
+         (op0 (ldb (byte 8 56) v0))
+         (w0  (ldb (byte 4 52) v0))
+         (d0  (ldb (byte 16 32) v0))
+         (a0  (ldb (byte 16 16) v0)))
+    (declare (type (unsigned-byte 64) v0) (type (unsigned-byte 32) fs op0 w0 d0 a0))
+    (unless (and (= op0 +o-ld+) (= w0 3) (= a0 +r-sp+) (>= d0 +r-cs+) (< d0 +r-cs-end+))
+      (return-from opt-inl-epilogue-cs-restore-p 0))
+    (loop for j from (+ k 1) below n
+          do (when (= (opt is-tgt j) 1) (return-from opt-inl-epilogue-cs-restore-p 0))
+             (when (= (logand (opt wflag j) +of-dead+) 0)
+               (let* ((vj (lw w (+ fs j)))
+                      (op (ldb (byte 8 56) vj))
+                      (w  (ldb (byte 4 52) vj))
+                      (d  (ldb (byte 16 32) vj))
+                      (a  (ldb (byte 16 16) vj)))
+                 (declare (type (unsigned-byte 64) vj) (type (unsigned-byte 32) op w d a))
+                 (cond
+                   ((or (and (= op +o-jr+) (= a +r-lr+)) (= op +o-tail+))
+                    (return-from opt-inl-epilogue-cs-restore-p 1))
+                   ((and (= op +o-ld+) (= w 3) (= a +r-sp+)
+                         (or (and (>= d +r-cs+) (< d +r-cs-end+)) (= d +r-lr+)))
+                    nil)
+                   ((and (= op +o-addi+) (= d +r-sp+) (= a +r-sp+))
+                    nil)
+                   (t (return-from opt-inl-epilogue-cs-restore-p 0))))))
+    0))
+
 (defun opt-inl-prop-const (n bend dbg0)
   "Propagate single-def CS constants and provably-constant entry frame slots across a clone,
    devirtualise callr -> call, and strength-reduce mul by constant power-of-2 CS reg. Returns new N."
@@ -980,7 +1033,8 @@
       (when (= (logand (opt wflag k) +of-dead+) 0)
         (let* ((v (lw w (+ fs k))) (op (ldb (byte 8 56) v)) (d (ldb (byte 16 32) v)))
           (declare (type (unsigned-byte 64) v) (type (unsigned-byte 32) op d))
-          (when (opt-insn-writes-p op d d)
+          (when (and (opt-insn-writes-p op d d)
+                     (= (opt-inl-epilogue-cs-restore-p k n) 0))
             (when (< (inl dcnt d) 65535) (setf (inl dcnt d) (+ (inl dcnt d) 1)))))))
     ;; 2) Walk entry basic block to collect single-def CS constants & entry frame stores
     (opt-inl-ck-reset)
@@ -1326,8 +1380,8 @@
                                  (inl rs-k dst) (inl rs-k i)))
                          (setq dst (+ dst 1))))
                      (setf (inl rs-n) dst)))))
-            ;; Control flow / calls / sync clear active save table
-            ((or (and (>= op +o-br+) (<= op +o-halt+))
+            ;; Control flow / calls / tail / sync clear active save table
+            ((or (and (>= op +o-br+) (<= op +o-halt+)) (= op +o-tail+)
                  (= op +o-cas+) (and (>= op +o-amoadd+) (<= op +o-fence+))
                  (= op +o-stl+) (= op +o-lda+))
              (setf (inl rs-n) 0))

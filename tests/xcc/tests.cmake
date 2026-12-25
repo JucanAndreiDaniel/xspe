@@ -610,6 +610,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_ir_inline_sqrt -P ${cc_t}/ir_inline_sqrt.cmake)
         add_test(NAME xcc_ir_inline_xunit
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc>
+                -DINC=${PROJECT_SOURCE_DIR}/tools/cbcaot
                 -DSRC_A=${cc_t}/ir_inline_xunit_a.c -DSRC_B=${cc_t}/ir_inline_xunit_b.c
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_ir_inline_xunit -P ${cc_t}/ir_inline_xunit.cmake)
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
