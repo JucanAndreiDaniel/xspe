@@ -25,8 +25,8 @@ def bare(name):
 
 
 def strip(text):
-    """TEXT without comments, with every string empty"""
-    return re.sub(r'"(?:[^"\\]|\\.)*"|#\\.|;[^\n]*', lambda m: '""' if m[0][0] == '"' else ' ', text, flags=re.S)
+    """TEXT without comments, with nothing but the line ends left of every string"""
+    return re.sub(r'"(?:[^"\\]|\\.)*"|#\\.|;[^\n]*', lambda m: '"%s"' % ('\n' * m[0].count('\n')) if m[0][0] == '"' else ' ', text, flags=re.S)
 
 
 def form(text, at):

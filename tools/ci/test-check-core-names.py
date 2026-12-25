@@ -16,6 +16,7 @@ CASES = [
     ('a macro of the name', OLD % '', "(in-package :isa.old)\n(defmacro oc-add (n a b) `(- ,a ,b))\n", 1),
     ('a function of the name', OLD % '', '(in-package :isa.old)\n(defun oc-add (x y) (- x y))\n', 1),
     ('a macro where the core has a function', OLD % '', '(in-package :isa.old)\n(defmacro hook () 1)\n', 1),
+    ('below a string of three lines', OLD % '', '(in-package :isa.old) (defvar *x* "a\nb\nc")\n(defmacro oc-add () 1)\n', 1, 4),
     ('shadowed', OLD % '\n  (:shadow #:oc-add)', '(in-package :isa.old)\n(defmacro oc-add (n a b) (list n a b))\n', 0),
     ('a hook defined again', OLD % '', '(in-package :isa.old)\n(defun hook () 1)\n', 0),
     ("a function by a type's name", OLD % '', '(in-package :isa.old)\n(defun s16 (x) x)\n', 0),
@@ -39,9 +40,9 @@ def run(files):
 
 def main():
     bad = 0
-    for what, package, code, want in CASES:
+    for what, package, code, want, *line in CASES:
         got = run({'src/core/package.lisp': CORE, 'src/core/maths.lisp': MATHS, 'src/isa/old/package.lisp': package, 'src/isa/old/sem.lisp': code})
-        ok = got.returncode == want and (want == 0 or 'src/isa/old/sem.lisp:2:' in got.stdout)
+        ok = got.returncode == want and (want == 0 or 'src/isa/old/sem.lisp:%d:' % (line or [2])[0] in got.stdout)
         print('%s: %s' % ('ok' if ok else 'FAIL', what))
         if not ok:
             print(got.stdout + got.stderr)

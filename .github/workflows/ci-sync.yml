@@ -8,6 +8,7 @@
 # - tools/ci/check-paths.py: refuses Windows-incompatible names and case-insensitive path collisions
 # - tools/ci/check-tests.py: refuses unregistered test files under tests/ and goldens ending in an unasked nonzero exit
 # - tools/ci/check-getenv.py: refuses environment variable reads outside allowed platform/tool variables
+# - tools/ci/check-core-names.py: refuses a macro of a package that uses CORE under a name that core exports
 # - tools/ci/check-sys.py: enforces keeping host GPU/CPU backend specifics out of src/sys/
 # - tools/ci/check-hostisa-boundary.py: no duplicate guest API command descriptions in src/hostisa/
 # - tools/ci/check-hosts.py: no host function with both a layer's Lisp body and a resolute's C function in one kit
@@ -64,6 +65,7 @@ jobs:
           python3 tools/ci/test-check-arch-boundary.py
           python3 tools/ci/test-check-placement.py
           python3 tools/ci/test-check-getenv.py
+          python3 tools/ci/test-check-core-names.py
           python3 tools/ci/test-check-paths.py
           python3 tools/ci/test-check-tests.py
           python3 tools/ci/test-check-pr-contract.py
@@ -83,6 +85,9 @@ jobs:
 
       - name: Environment variable ban check (no new getenv reads)
         run: python3 tools/ci/check-getenv.py
+
+      - name: Core name check (no macro of a package under a name that core exports)
+        run: python3 tools/ci/check-core-names.py
 
       - name: Sys boundary check (backend specifics out of src/sys)
         run: python3 tools/ci/check-sys.py
