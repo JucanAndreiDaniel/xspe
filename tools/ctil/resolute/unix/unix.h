@@ -272,7 +272,7 @@ uint32_t CTIL_N(host_code_run_chain_wide)(uint32_t entry, void *cpu, uint32_t le
  * counters kept per thread, summed when read */
 uint8_t CTIL_N(host_rec_lock)(void);
 void CTIL_N(host_rec_unlock)(void);
-#if UINTPTR_MAX > 0xFFFFFFFFu
+#if UINTPTR_MAX > 0xFFFFFFFFu && !defined(CTIL_ONE_THREAD)
 static inline uint64_t CTIL_N(host_rec_tag)(const uint64_t *tags, uint32_t i)
 {
 	return __atomic_load_n(&tags[i], __ATOMIC_ACQUIRE);
@@ -282,9 +282,14 @@ static inline void CTIL_N(host_rec_tag_set)(uint64_t *tags, uint32_t i, uint64_t
 	__atomic_store_n(&tags[i], v, __ATOMIC_RELEASE);
 }
 #else
-/* a 32-bit host (IA-32) runs its blocks on one host thread, and its uint64_t is 4-aligned */
+/* a 32-bit host (IA-32) or a single-threaded build (CTIL_ONE_THREAD) runs its blocks on one host thread */
 static inline uint64_t CTIL_N(host_rec_tag)(const uint64_t *tags, uint32_t i) { return tags[i]; }
 static inline void CTIL_N(host_rec_tag_set)(uint64_t *tags, uint32_t i, uint64_t v) { tags[i] = v; }
+#endif
+#ifdef CTIL_ONE_THREAD
+static inline uint8_t CTIL_N(host_rec_one_thread)(void) { return 1; }
+#else
+static inline uint8_t CTIL_N(host_rec_one_thread)(void) { return 0; }
 #endif
 /* a host thread's own: none to tell apart in a build of one thread (CTIL_ONE_THREAD, the dos resolute, whose
  * loader sets up no thread-local storage) */

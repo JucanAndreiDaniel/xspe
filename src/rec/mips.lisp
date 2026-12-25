@@ -1254,7 +1254,8 @@
              (declare (type u64 key) (ignore key))
              ,@(when cpu `((setq *rec-cpu* ,(position isa (rec-mips-isas)))))
              ,@(mips-rec-context map mask)
-             (setq *rec-br* 0 *rec-br-slot* 0 *rec-br-reg* 0 *rec-br-exit* 0 *rec-ld* 0)
+             (setq *rec-br* 0 *rec-br-slot* 0 *rec-br-reg* 0 *rec-br-exit* 0 *rec-ld* 0
+                   *rec-br-capture* #xFFFFFFFF *rec-br-kept* 0)
              ,@(when cpu '((rec-stack-begin)))
              ;; the fold (DEFINE-MIPS-FOLD) and the call's record start again (the first pass's)
              ,@(when cpu '((setq *rec-kn* 1 *rec-cnt-state* 0 *rec-cnt-slot-native* 0 *rec-sys-state* 0)))
@@ -1340,12 +1341,16 @@
                       ;; a register jump: its target, the GPR's low 32 bits as the branch reads them (before
                       ;; its link and a value in flight land), in nnpc
                       (rec-begin-insn)
-                      (rec-state-out (rec-nnpc-off) 32 (rec-gpr-in (,breg insn))))
+                      (setq *rec-br-capture* (rec-nnpc-off))
+                      (rec-state-out (rec-nnpc-off) 32 (rec-gpr-in (,breg insn)))
+                      (setq *rec-br-capture* #xFFFFFFFF))
                      ((= (logand kind 3) 2)
                       ;; an unconditional jump (or call with plan): target/taken is static (*rec-br-exit* 1 or 3),
                       ;; so no round-trip through [ctx + nnpc] is needed
                       nil)
-                     (t (,bcond insn t)))
+                     (t (setq *rec-br-capture* (rec-nnpc-off))
+                        (,bcond insn t)
+                        (setq *rec-br-capture* #xFFFFFFFF)))
                (,link-out insn (wrap 32 at))
                ,@(funcall land 'prev)
                (when (/= (logand kind 4) 0)
@@ -1390,11 +1395,14 @@
                     having made pc, npc and nnpc (the native slot's end reads nnpc as the branch left it)"
                    (declare (type u64 at) (type u32 i insn))
                    (if (= *rec-br* 2)
-                       (progn (,slot-state)
-                              (rec-emit-fallback at i insn)
-                              (when (= *rec-chain* 1)
-                                (rec-emit-chain-add-native *rec-native-before*))
-                              (rec-exit-with (+ i 1)))
+                       (let ((kept *rec-br-kept*))
+                         (declare (type u8 kept))
+                         (,slot-state)
+                         (rec-emit-fallback at i insn)
+                         (when (= *rec-chain* 1)
+                           (rec-emit-chain-add-native *rec-native-before*))
+                         (rec-exit-with (+ i 1))
+                         (setq *rec-br-kept* kept))
                        (rec-emit-fallback at i insn))
                    nil)))
 
@@ -1456,6 +1464,7 @@
                  (rec-emit-end-pc-step r ,bytes ,(or mask 0))
                  (rec-store-next-pc r)
                  (rec-state-out (rec-nnpc-off) 32 r))
+               (setq *rec-br-kept* 0)
                (cond ((= *rec-br-exit* 1) (rec-note-exit-1 *rec-br-target*))
                      ((= *rec-br-exit* 3) (rec-note-exit-1 ,(cut `(+ *rec-br-pc* ,past))))
                      ((= *rec-br-exit* 2) (rec-note-exit-2 *rec-br-target* ,(cut `(+ *rec-br-pc* ,past)))))

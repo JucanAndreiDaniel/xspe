@@ -479,7 +479,8 @@
   :load-tag-acq (progn
                   (rec-ppc-sldi +ppc-t6+ +ppc-a1+ 3)
                   (rec-ppc (ppcw ldx :rt +ppc-ip1+ :ra +ppc-t5+ :rb +ppc-t6+))
-                  (rec-ppc-lwsync))
+                  (when (= (host-rec-one-thread) 0)
+                    (rec-ppc-lwsync)))
   :beq-tag (progn (rec-ppc (ppcw cmp :bf 0 :l 1 :ra +ppc-ip1+ :rb +ppc-t4+))
                   (rec-ppc-bc +ppc-bo-true+ +ppc-bi-eq+ 0)
                   *rec-pos*)
@@ -529,6 +530,14 @@
   (when (= *rec-pc-bytes* 4)
     (rec-mov +ppc-t4+ r)
     (setq *rec-pc-preloaded* 1))
+  nil)
+
+(defun rec-emit-br-keep (r)
+  "keep zero-extended 32-bit branch condition or register target in +ppc-a0+ (r3) across the delay slot so
+   rec-emit-branch-select skips reloading [ctx + nnpc] (eliminates a Cell PPU Load-Hit-Store stall)"
+  (declare (type u8 r))
+  (rec-mov-u32 +ppc-a0+ r)
+  (setq *rec-br-kept* 1)
   nil)
 
 (defun rec-emit-link (n cost)
@@ -772,9 +781,15 @@
   "R = the pc after the slot: a register jump's (INDIRECT 1) in the slot at OFF, else TARGET when the condition there
    (0 or 1) holds and PAST when not, with no branch: PAST ^ ((TARGET ^ PAST) & -condition)"
   (declare (type u8 r indirect) (type u32 off target past))
-  (rec-ppc-ctx 4 1 r off)
+  (if (= *rec-br-kept* 1)
+      (if (= indirect 1)
+          (rec-mov r +ppc-a0+)
+          (rec-ppc (ppcw neg :rt +ppc-ip1+ :ra +ppc-a0+)))
+      (progn
+        (rec-ppc-ctx 4 1 r off)
+        (when (= indirect 0)
+          (rec-ppc (ppcw neg :rt +ppc-ip1+ :ra r)))))
   (when (= indirect 0)
-    (rec-ppc (ppcw neg :rt +ppc-ip1+ :ra r))
     (rec-mov-imm +ppc-ip0+ (logxor target past))
     (rec-ppc (ppcw and :rs +ppc-ip0+ :ra +ppc-ip1+ :rb +ppc-ip1+))
     (rec-mov-imm r past)
@@ -833,6 +848,7 @@
   "call C runtime entry ADDR: BL + NOP TOC slot in AOT mode, else an indirect call as the ABI has it: r2 saved in
    the frame's TOC slot, CTR from the pointer (REC-PPC-CALL-TARGET), BCTRL, r2 restored"
   (declare (type u64 addr) (type u8 kind))
+  (setq *rec-br-kept* 0)
   (if (= *rec-aot* 1)
       (progn (rec-ppc-b 0 1)
              (rec-aot-note addr kind)

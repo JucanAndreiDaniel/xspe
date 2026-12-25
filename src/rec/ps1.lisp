@@ -40,7 +40,7 @@
 (define-rec-machine :sys.ps1 isa.mips::r3000a
   :step isa.mips::r3000a-step :steps sys.ps1::ps1-cpu-run :insns sys.ps1::*insns* :takes isa.mips::r3000a-take-exception
   :costs (:one ps1-rec-step :now sys.ps1::*now* :next-event sys.ps1::*next-event* :each sys.ps1::*cpi*
-          :fetch (sys.ps1::fetch-cycles sys.ps1::fetch-run-cycles 7) :load 6
+          :fetch (sys.ps1::fetch-cycles sys.ps1::fetch-run-cycles 7 sys.ps1::fetch-line-cycles) :load 6
           :waits (45 isa.mips::r3k-reads-hilo isa.mips::r3k-waits-gte)
           :record (sys.ps1::*fetch-cycles* sys.ps1::*data-cycles* sys.ps1::*fetch-word*) :charge sys.ps1::ps1-cpu-charge)
   :inside (:below #xC0000000 :mask #x1FFFFFFF :ranges ((0 #x800000) (#x1F800000 #x400)))   ; RAM's mirrors, the scratchpad

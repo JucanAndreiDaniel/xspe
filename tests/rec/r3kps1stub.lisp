@@ -29,6 +29,10 @@
   (declare (type u32 addr phys n) (ignore addr phys))
   n)
 
+(defun fetch-line-cycles (addr phys n)
+  (declare (type u32 addr phys n) (ignore addr phys))
+  (logior (ash n 9) 256 1))
+
 (defun ps1-cpu-charge (cpu)
   (declare (type mips cpu) (ignore cpu))
   (setq *now* (+ *now* 1))

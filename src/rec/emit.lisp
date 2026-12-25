@@ -102,6 +102,7 @@
             *rec-exit-ntargets* *rec-exit-target0* *rec-exit-target1*
             *rec-native-before* *rec-prefix-exit* *rec-prefix-n*
             *rec-writes-npc* *rec-npc-set* *rec-no-sync* *rec-insn-pc* *rec-pc-exact* *rec-pc-preloaded*
+            *rec-br-capture* *rec-br-kept*
             *rec-track-off* *rec-track-mask* *rec-noted-writes* *rec-noted-read* *rec-dead-fields*
             *rec-tfree* *rec-reserved* *rec-kept* *rec-loaded* *rec-pinned* *rec-vpinned*
             *rec-alias-scratch* *rec-call-hook* *rec-call-hook-on* *rec-insn-word*
@@ -436,7 +437,7 @@
                    msr-off tlb-ea-off tlb-pa-off ram-lim lines-addr))
   nil)
 
-(declaim (notinline rec-link-guard-regs rec-emit-link-guard rec-load-may-be-inflight-p rec-emit-end-pc-keep))
+(declaim (notinline rec-link-guard-regs rec-emit-link-guard rec-load-may-be-inflight-p rec-emit-end-pc-keep rec-emit-br-keep))
 (defun rec-link-guard-regs ()
   "the host registers (a bit each) the guest's own test before a linked block's exit writes (rec-emit-link-guard;
    its machine's glue redefines both): a callee-saved one among them is saved at the entry of a block that links,
@@ -456,6 +457,12 @@
 (defun rec-emit-end-pc-keep (r)
   "optional host hook right after storing guest PC from R in block-end-pc: keeps R in the link PC register so
    rec-emit-link skips reloading [ctx + pc] (avoids a Load-Hit-Store stall on in-order hosts)"
+  (declare (type u8 r) (ignore r))
+  nil)
+
+(defun rec-emit-br-keep (r)
+  "optional host hook when a delay-branch writes its condition or register target to nnpc: keeps R (zero-extended
+   32-bit) in a dedicated register across the delay slot so rec-emit-branch-select skips reloading [ctx + nnpc]"
   (declare (type u8 r) (ignore r))
   nil)
 
@@ -593,9 +600,13 @@
    facts start from (mips.lisp: the guest stack pointer's host address); none by default"
   nil)
 
-(declaim (type u8 *rec-pc-preloaded*))
+(declaim (type u8 *rec-pc-preloaded* *rec-br-kept*) (type u32 *rec-br-capture*))
 (defparameter *rec-pc-preloaded* 0
   "1: the host's link PC register already holds the guest PC just stored at block-end-pc")
+(defparameter *rec-br-capture* #xFFFFFFFF
+  "state offset whose REC-STATE-OUT triggers REC-EMIT-BR-KEEP (#xFFFFFFFF: inactive)")
+(defparameter *rec-br-kept* 0
+  "1: the host's branch-keep register already holds the delay-branch nnpc value written before the delay slot")
 
 (defun rec-begin-insn ()
   (setq *rec-ntemp* 0 *rec-nvtemp* 0 *rec-tfree* (logand (- (ash 1 +rec-nscratch+) 1) (lognot *rec-reserved*)
@@ -1181,13 +1192,15 @@
               (declare (type u8 store))
               (,access store 0 r off)
               (when (< width (* 8 store))
-                (,narrow-mem store off (- (ash 1 width) 1))))
+                (,narrow-mem store off (- (ash 1 width) 1)))
+              (when (= off *rec-br-capture*) (rec-emit-br-keep r)))
            `(let ((store (rec-slot-bytes width)) (v r))
               (declare (type u8 store v))
               (when (< width (* 8 store))
                 (,narrow ,scratch r width)
                 (setq v ,scratch))
-              (,access store 0 v off)))
+              (,access store 0 v off)
+              (when (= off *rec-br-capture*) (rec-emit-br-keep v))))
       (when (= off (rec-npc-off)) (setq *rec-npc-set* 1))
       nil)
 
@@ -1252,6 +1265,7 @@
    Ahead of time (*rec-aot* = 1) blocks share one cold epilogue at the end of .text instead of repeating it at 0."
   (setq *rec-pos* 0 *rec-dirty* 0 *rec-exit* 0 *rec-npc-set* 0 *rec-aot-nrel* 0 *rec-aot-ended* 0 *rec-eh-n* 0
         *rec-scold-n* 0 *rec-tcold-n* 0 *rec-fp-cur-word* *rec-fp-chain-word* *rec-pc-preloaded* 0
+        *rec-br-capture* #xFFFFFFFF *rec-br-kept* 0
         *rec-exit-probes* 0 *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0
         *rec-blk-known* 0 *rec-blk-exit-n* 0 *rec-blk-exit-t0* 0 *rec-blk-exit-t1* 0)
   (rec-choose-saved)

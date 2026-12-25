@@ -151,6 +151,58 @@
          (if (r3k-icache-hits-p *itag* p n) 1 0))
         (t 7)))
 
+(defun fetch-line-cycles (a p n)
+  "single-pass 4-word I-cache line fetch for N aligned RAM instructions starting at virtual A, physical P:
+   returns 0 for non-RAM or a 2 MiB boundary crossing (caller falls back to FETCH-CYCLES per instruction),
+   else packs (total << 9) | (clean << 8) | last-f where TOTAL is the exact sum of FETCH-CYCLES across the
+   N words, CLEAN is 1 when no *ITAG* entry changed, and LAST-F is FETCH-CYCLES of the last word. Updating
+   *ITAG* per 16-byte line matches R3K-ICACHE-FETCH bit-for-bit while reading *CACHE-CTL* once."
+  (declare (type u32 a p n))
+  (when (or (= n 0) (>= p #x800000) (> (+ (logand p #x1FFFFF) (* 4 n)) #x200000))
+    (return-from fetch-line-cycles 0))
+  (let ((ctl *cache-ctl*))
+    (declare (type u32 ctl))
+    (unless (and (< a #xA0000000) (logbitp 11 ctl))
+      (return-from fetch-line-cycles (logior (ash (* 7 n) 9) 256 7)))
+    (let ((two (if (= (bit-field ctl 8 2) 0) 1 0))
+          (q p) (left n) (total n) (clean 1) (last-f 1))
+      (declare (type u8 two clean) (type u32 q left total last-f))
+      (loop
+        (when (= left 0)
+          (return (logior (ash total 9) (if (= clean 1) 256 0) last-f)))
+        (let* ((w (logand (ash q -2) 3))
+               (k (min left (- 4 w)))
+               (idx (logand (ash q -4) #xFF))
+               (line (logand q #xFFFFFFF0))
+               (e (aref *itag* idx))
+               (want (logand (ash (- (ash 1 k) 1) w) #xF)))
+          (declare (type u32 w k idx line e want))
+          (cond
+            ((= (logand e #xFFFFFFF0) line)
+             (if (= (logand e want) want)
+                 (setq last-f 1)
+                 (let ((prev (logand want (lognot (ash 1 (+ w k -1))))))
+                   (declare (type u32 prev))
+                   (setf (aref *itag* idx) (logior line #xF))
+                   (setq total (+ total 4) clean 0
+                         last-f (if (= (logand e prev) prev) 5 1)))))
+            ((and (= w 0) (= two 1))
+             (setq clean 0)
+             (if (<= k 2)
+                 (progn
+                   (setf (aref *itag* idx) (logior line 3))
+                   (setq total (+ total 2) last-f (if (= k 1) 3 1)))
+                 (progn
+                   (setf (aref *itag* idx) (logior line #xF))
+                   (setq total (+ total 6) last-f (if (= k 3) 5 1)))))
+            (t
+             (let ((refill (- 4 w)))
+               (declare (type u32 refill))
+               (setf (aref *itag* idx) (logior line (logand #xF (ash #xF w))))
+               (setq total (+ total refill) clean 0
+                     last-f (if (= k 1) (+ 1 refill) 1)))))
+          (setq q (wrap 32 (+ q (* 4 k))) left (- left k)))))))
+
 (defun bus-error ()
   "a bus error on a data access of the CPU"
   (setf (mips-exc *cpu*) +exc-dbe+)

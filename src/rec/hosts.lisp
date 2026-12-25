@@ -97,6 +97,9 @@
 
 (define-rec-tag-hosts)
 
+(defhost host-rec-one-thread () u8
+  1)
+
 ;;; The table probe (emit.lisp, rec-emit-link): an exit whose next pc a native branch wrote, and whose cells name
 ;;; other blocks, looks that pc up in block.lisp's table from its own code, as REC-SLOT does, and goes on into the
 ;;; block it finds. Its code reads the table at these addresses, which stay put for the run:
