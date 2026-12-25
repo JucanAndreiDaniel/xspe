@@ -1270,6 +1270,14 @@ set(present_rsxquad_lisp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_RSX} ${XSPE_RSX_HOST} $
 list(REMOVE_DUPLICATES present_rsxquad_lisp)
 xspe_eval_test(present_rsxquad ${present_rsxquad_lisp})
 set_tests_properties(present_rsxquad PROPERTIES LABELS "golden;build:grvrsx_plans")
+# XSPE_GPU=rsx VRAM arena reclamation, LV2 scaling, >255-vertex chunking, and readback byte accounting
+set(present_rsxarena_lisp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_RSX} ${XSPE_RSX_HOST} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV}
+    ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp ${PROJECT_SOURCE_DIR}/src/isel/rsxfp.lisp
+    ${PROJECT_SOURCE_DIR}/src/isel/grvrsx.lisp ${CMAKE_CURRENT_BINARY_DIR}/grvrsxpl.lisp
+    ${XSPE_PRESENT_RSX} ${present_t}/rsxarena.lisp)
+list(REMOVE_DUPLICATES present_rsxarena_lisp)
+xspe_eval_test(present_rsxarena ${present_rsxarena_lisp})
+set_tests_properties(present_rsxarena PROPERTIES LABELS "golden;build:grvrsx_plans")
 # XSPE_GPU=rsx presenter (src/present/rsxraster.lisp): present-sw-clear and present-sw-draw through grvrsx VP/FP
 # compilation, compile-time planned RSX FIFO emission, and reference RSX execution vs CPU swraster parity (#3422)
 set(present_rsxrast_lisp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_RSX} ${XSPE_RSX_HOST} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV}

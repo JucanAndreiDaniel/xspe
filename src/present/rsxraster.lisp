@@ -79,15 +79,22 @@
 (declaim (type u8 *rsxr-open* *rsxr-hw* *rsxr-inited*)
          (type u32 *rsxr-vram-base* *rsxr-vram-len* *rsxr-io-base* *rsxr-io-len*
                *rsxr-flip-gen*
+               *rsxr-tex-base* *rsxr-tex-limit* *rsxr-sf-base* *rsxr-sf-limit* *rsxr-df-base* *rsxr-df-limit*
+               *rsxr-pr-col-off* *rsxr-pr-raw-off*
                *rsxr-fp-next* *rsxr-tex-next* *rsxr-sf-next* *rsxr-df-next*
+               *rsxr-sf-nfree* *rsxr-df-nfree* *rsxr-lru-tick*
                *rsxr-nprogs* *rsxr-ntex* *rsxr-draws* *rsxr-clears*
-               *rsxr-fp-compiled* *rsxr-fp-hits* *rsxr-fp-refused* *rsxr-tex-uploads* *rsxr-tex-hits*)
+               *rsxr-fp-compiled* *rsxr-fp-hits* *rsxr-fp-refused* *rsxr-tex-uploads* *rsxr-tex-hits*
+               *rsxr-readbacks*)
+         (type u64 *rsxr-readback-bytes* *rsxr-pr-read-bytes*)
          (type (simple-array u32 (4096)) *rsxr-fifo* *rsxr-init-fifo* *rsxr-banks*)
          (type (simple-array u32 (10)) *rsxr-refuse-n*)
          (type (simple-array u8 (10)) *rsxr-refuse-said*)
-         ;; Surface mirror tables (indexed by swraster slot 0..63)
+         ;; Surface mirror tables (indexed by swraster slot 0..63) + coalescing free-span lists
          (type (simple-array u8 (64)) *rsxr-sf-alloc* *rsxr-sf-gpu* *rsxr-df-alloc* *rsxr-df-gpu*)
-         (type (simple-array u32 (64)) *rsxr-sf-off* *rsxr-sf-cap* *rsxr-df-off* *rsxr-df-cap*)
+         (type (simple-array u32 (64)) *rsxr-sf-off* *rsxr-sf-cap* *rsxr-sf-stamp*
+               *rsxr-df-off* *rsxr-df-cap* *rsxr-df-stamp*
+               *rsxr-sf-free-off* *rsxr-sf-free-len* *rsxr-df-free-off* *rsxr-df-free-len*)
          ;; FP cache (open-addressed hash table)
          (type (simple-array u64 (256)) *rsxr-p-hash*)
          (type (simple-array u8 (256)) *rsxr-p-ok* *rsxr-p-nvary* *rsxr-p-regs*)
@@ -115,10 +122,21 @@
 (defparameter *rsxr-io-base* 0)
 (defparameter *rsxr-io-len* +rsxr-io-size+)
 (defparameter *rsxr-flip-gen* 0)
+(defparameter *rsxr-tex-base* +rsxr-tex-base+)
+(defparameter *rsxr-tex-limit* +rsxr-tex-limit+)
+(defparameter *rsxr-sf-base* +rsxr-sf-base+)
+(defparameter *rsxr-sf-limit* +rsxr-sf-limit+)
+(defparameter *rsxr-df-base* +rsxr-df-base+)
+(defparameter *rsxr-df-limit* +rsxr-df-limit+)
+(defparameter *rsxr-pr-col-off* +rsxr-sf-base+)
+(defparameter *rsxr-pr-raw-off* (+ +rsxr-sf-base+ 2097152))
 (defparameter *rsxr-fp-next* +rsxr-fp-base+)
 (defparameter *rsxr-tex-next* +rsxr-tex-base+)
 (defparameter *rsxr-sf-next* +rsxr-sf-base+)
 (defparameter *rsxr-df-next* +rsxr-df-base+)
+(defparameter *rsxr-sf-nfree* 0)
+(defparameter *rsxr-df-nfree* 0)
+(defparameter *rsxr-lru-tick* 0)
 (defparameter *rsxr-nprogs* 0)
 (defparameter *rsxr-ntex* 0)
 (defparameter *rsxr-draws* 0)
@@ -128,6 +146,9 @@
 (defparameter *rsxr-fp-refused* 0)
 (defparameter *rsxr-tex-uploads* 0)
 (defparameter *rsxr-tex-hits* 0)
+(defparameter *rsxr-readbacks* 0)
+(defparameter *rsxr-readback-bytes* 0)
+(defparameter *rsxr-pr-read-bytes* 0)
 (defparameter *rsxr-patch-next* 0)
 
 (defvar *rsxr-fifo*     (make-array 4096    :element-type 'u32 :initial-element 0))
@@ -140,10 +161,16 @@
 (defvar *rsxr-sf-gpu*   (make-array 64 :element-type 'u8  :initial-element 0))
 (defvar *rsxr-sf-off*   (make-array 64 :element-type 'u32 :initial-element 0))
 (defvar *rsxr-sf-cap*   (make-array 64 :element-type 'u32 :initial-element 0))
+(defvar *rsxr-sf-stamp* (make-array 64 :element-type 'u32 :initial-element 0))
 (defvar *rsxr-df-alloc* (make-array 64 :element-type 'u8  :initial-element 0))
 (defvar *rsxr-df-gpu*   (make-array 64 :element-type 'u8  :initial-element 0))
 (defvar *rsxr-df-off*   (make-array 64 :element-type 'u32 :initial-element 0))
 (defvar *rsxr-df-cap*   (make-array 64 :element-type 'u32 :initial-element 0))
+(defvar *rsxr-df-stamp* (make-array 64 :element-type 'u32 :initial-element 0))
+(defvar *rsxr-sf-free-off* (make-array 64 :element-type 'u32 :initial-element 0))
+(defvar *rsxr-sf-free-len* (make-array 64 :element-type 'u32 :initial-element 0))
+(defvar *rsxr-df-free-off* (make-array 64 :element-type 'u32 :initial-element 0))
+(defvar *rsxr-df-free-len* (make-array 64 :element-type 'u32 :initial-element 0))
 
 (defvar *rsxr-p-hash*   (make-array 256  :element-type 'u64 :initial-element 0))
 (defvar *rsxr-p-ok*     (make-array 256  :element-type 'u8  :initial-element 0))
@@ -846,6 +873,44 @@
 
 ;;; ---- Device open & one-time init ------------------------------------------------------------------
 
+(defun rsxr-layout-vram (vlen)
+  "Partition VLEN bytes of RSX local VRAM into 64-byte-aligned FP, texture, colour-surface, and depth-surface arenas."
+  (declare (type u32 vlen))
+  (let ((total (logand vlen (lognot 63))))
+    (declare (type u32 total))
+    (cond
+      ((<= total +rsxr-vram-size+)
+       ;; Preserve the 16 MiB reference profile (clamping cleanly if a host exposes < 16 MiB)
+       (setq *rsxr-tex-base*  (min total +rsxr-tex-base+)
+             *rsxr-tex-limit* (min total +rsxr-tex-limit+)
+             *rsxr-sf-base*   (min total +rsxr-sf-base+)
+             *rsxr-sf-limit*  (min total +rsxr-sf-limit+)
+             *rsxr-df-base*   (min total +rsxr-df-base+)
+             *rsxr-df-limit*  total))
+      (t
+       ;; Scale to real LV2 RSX local VRAM (e.g. 218 MiB): 512 KiB FP, up to 32 MiB textures, 70% colour, 30% depth
+       (let* ((tex-bytes (min 33554432 (logand (ash total -2) (lognot 63))))
+              (tex-lim   (wrap 32 (+ +rsxr-fp-limit+ tex-bytes)))
+              (rem       (wrap 32 (- total tex-lim)))
+              (sf-bytes  (logand (wrap 32 (floor (* (the u64 rem) 7) 10)) (lognot 63)))
+              (sf-lim    (wrap 32 (+ tex-lim sf-bytes))))
+         (declare (type u32 tex-bytes tex-lim rem sf-bytes sf-lim))
+         (setq *rsxr-tex-base*  +rsxr-fp-limit+
+               *rsxr-tex-limit* tex-lim
+               *rsxr-sf-base*   tex-lim
+               *rsxr-sf-limit*  sf-lim
+               *rsxr-df-base*   sf-lim
+               *rsxr-df-limit*  total))))
+    (setq *rsxr-pr-col-off* *rsxr-sf-base*
+          *rsxr-pr-raw-off* (wrap 32 (+ *rsxr-sf-base* 2097152))
+          *rsxr-fp-next*    +rsxr-fp-base+
+          *rsxr-tex-next*   *rsxr-tex-base*
+          *rsxr-sf-next*    *rsxr-sf-base*
+          *rsxr-df-next*    *rsxr-df-base*
+          *rsxr-sf-nfree*   0
+          *rsxr-df-nfree*   0))
+  nil)
+
 (defun rsxr-open ()
   (when (= *rsxr-open* 1) (return-from rsxr-open *rsxr-inited*))
   (if (= (host-rsx-open) 0)
@@ -864,18 +929,19 @@
               *rsxr-vram-len* +rsxr-vram-size+
               *rsxr-io-base* 0
               *rsxr-io-len* +rsxr-io-size+)))
+  (rsxr-layout-vram *rsxr-vram-len*)
   (setq *rsxr-open* 1
         *rsxr-inited* 0
-        *rsxr-fp-next* +rsxr-fp-base+
-        *rsxr-tex-next* +rsxr-tex-base+
-        *rsxr-sf-next* +rsxr-sf-base+
-        *rsxr-df-next* +rsxr-df-base+
-        *rsxr-nprogs* 0 *rsxr-ntex* 0 *rsxr-patch-next* 0)
+        *rsxr-lru-tick* 0
+        *rsxr-nprogs* 0 *rsxr-ntex* 0 *rsxr-patch-next* 0
+        *rsxr-readbacks* 0 *rsxr-readback-bytes* 0)
   (dotimes (i +rsxr-p-ht+) (setf (aref *rsxr-p-ht* i) #xFFFFFFFF))
   (dotimes (i 11) (setf (aref *rsxr-vp-ready* i) 0))
   (dotimes (i 64)
     (setf (aref *rsxr-sf-alloc* i) 0 (aref *rsxr-sf-gpu* i) 0
-          (aref *rsxr-df-alloc* i) 0 (aref *rsxr-df-gpu* i) 0))
+          (aref *rsxr-sf-off* i) 0 (aref *rsxr-sf-cap* i) 0 (aref *rsxr-sf-stamp* i) 0
+          (aref *rsxr-df-alloc* i) 0 (aref *rsxr-df-gpu* i) 0
+          (aref *rsxr-df-off* i) 0 (aref *rsxr-df-cap* i) 0 (aref *rsxr-df-stamp* i) 0))
   ;; Emit compile-time planned initial RSX state (NV4097_SET_OBJECT + DMA contexts + defaults)
   (isa.rsx:rsx-hd-reset-hw)
   (let ((n (isa.rsx:rsx-hd-emit-init *rsxr-init-fifo* 0 +rsxr-dma-local+ +rsxr-dma-main+)))
@@ -1108,37 +1174,6 @@
 
 ;;; ---- Surface mirrors (colour A8R8G8B8 + depth Z24S8 in RSX VRAM) ----------------------------------
 
-(defun rsxr-ensure-surface (slot depth)
-  "Allocate VRAM mirror for swraster surface SLOT (DEPTH 0 colour, 1 depth) -> 1 or 0 out of room."
-  (declare (type u32 slot depth))
-  (let* ((w (aref *sw-sf-width* slot))
-         (h (aref *sw-sf-height* slot))
-         (bytes (rsxr-align64 (* w h 4))))
-    (declare (type u32 w h bytes))
-    (if (= depth 0)
-        (progn
-          (when (and (= (aref *rsxr-sf-alloc* slot) 1) (>= (aref *rsxr-sf-cap* slot) bytes))
-            (return-from rsxr-ensure-surface 1))
-          (when (> (+ *rsxr-sf-next* bytes) +rsxr-sf-limit+)
-            (return-from rsxr-ensure-surface 0))
-          (setf (aref *rsxr-sf-off* slot) *rsxr-sf-next*
-                (aref *rsxr-sf-cap* slot) bytes
-                (aref *rsxr-sf-alloc* slot) 1
-                (aref *rsxr-sf-gpu* slot) 0)
-          (setq *rsxr-sf-next* (+ *rsxr-sf-next* bytes))
-          1)
-        (progn
-          (when (and (= (aref *rsxr-df-alloc* slot) 1) (>= (aref *rsxr-df-cap* slot) bytes))
-            (return-from rsxr-ensure-surface 1))
-          (when (> (+ *rsxr-df-next* bytes) +rsxr-df-limit+)
-            (return-from rsxr-ensure-surface 0))
-          (setf (aref *rsxr-df-off* slot) *rsxr-df-next*
-                (aref *rsxr-df-cap* slot) bytes
-                (aref *rsxr-df-alloc* slot) 1
-                (aref *rsxr-df-gpu* slot) 0)
-          (setq *rsxr-df-next* (+ *rsxr-df-next* bytes))
-          1))))
-
 (defun rsxr-upload-color (slot)
   "Upload CPU float surface SLOT (*SW-COLOR*) into RSX VRAM A8R8G8B8 mirror."
   (declare (type u32 slot))
@@ -1177,7 +1212,9 @@
         (setf (aref *sw-color* at)       (/ (float (ldb (byte 8 16) px) 1.0) 255.0)
               (aref *sw-color* (+ at 1)) (/ (float (ldb (byte 8 8) px) 1.0) 255.0)
               (aref *sw-color* (+ at 2)) (/ (float (ldb (byte 8 0) px) 1.0) 255.0)
-              (aref *sw-color* (+ at 3)) (/ (float (ldb (byte 8 24) px) 1.0) 255.0)))))
+              (aref *sw-color* (+ at 3)) (/ (float (ldb (byte 8 24) px) 1.0) 255.0))))
+    (setq *rsxr-readbacks* (wrap 32 (+ *rsxr-readbacks* 1))
+          *rsxr-readback-bytes* (wrap 64 (+ *rsxr-readback-bytes* (ash (the u64 npix) 2)))))
   (setf (aref *rsxr-sf-gpu* slot) 0)
   nil)
 
@@ -1218,9 +1255,192 @@
         (setf (aref *sw-depth* (+ base i))
               (if (= *sw-dfloat* 1)
                   (f32-bits (/ (float z24 1.0) 16777215.0))
-                  (if (= *sw-dbits* 16) (ash z24 -8) z24))))))
+                  (if (= *sw-dbits* 16) (ash z24 -8) z24)))))
+    (setq *rsxr-readbacks* (wrap 32 (+ *rsxr-readbacks* 1))
+          *rsxr-readback-bytes* (wrap 64 (+ *rsxr-readback-bytes* (ash (the u64 npix) 2)))))
   (setf (aref *rsxr-df-gpu* slot) 0)
   nil)
+
+(defun rsxr-free-span (depth off len)
+  "Return 64-byte-aligned VRAM span [OFF, OFF+LEN) to arena DEPTH (0 colour, 1 depth), coalescing neighbors
+   and shrinking the bump cursor whenever the freed span reaches it."
+  (declare (type u32 depth off len))
+  (when (= len 0) (return-from rsxr-free-span nil))
+  (let ((foff (if (= depth 0) *rsxr-sf-free-off* *rsxr-df-free-off*))
+        (flen (if (= depth 0) *rsxr-sf-free-len* *rsxr-df-free-len*))
+        (n    (if (= depth 0) *rsxr-sf-nfree* *rsxr-df-nfree*))
+        (next (if (= depth 0) *rsxr-sf-next* *rsxr-df-next*))
+        (a off) (sz len) (merged 1))
+    (declare (type (simple-array u32 (64)) foff flen)
+             (type u32 n next a sz merged))
+    (loop while (= merged 1) do
+      (setq merged 0)
+      (let ((i 0))
+        (declare (type u32 i))
+        (loop while (< i n) do
+          (let ((eo (aref foff i)) (el (aref flen i)))
+            (declare (type u32 eo el))
+            (cond
+              ((= (+ eo el) a)
+               (setq a eo sz (+ sz el) n (- n 1) merged 1)
+               (when (< i n)
+                 (setf (aref foff i) (aref foff n) (aref flen i) (aref flen n))))
+              ((= (+ a sz) eo)
+               (setq sz (+ sz el) n (- n 1) merged 1)
+               (when (< i n)
+                 (setf (aref foff i) (aref foff n) (aref flen i) (aref flen n))))
+              (t (incf i)))))))
+    (if (= (+ a sz) next)
+        (progn
+          (setq next a)
+          (let ((pulled 1))
+            (declare (type u32 pulled))
+            (loop while (= pulled 1) do
+              (setq pulled 0)
+              (let ((i 0))
+                (declare (type u32 i))
+                (loop while (< i n) do
+                  (if (= (+ (aref foff i) (aref flen i)) next)
+                      (progn
+                        (setq next (aref foff i) n (- n 1) pulled 1)
+                        (when (< i n)
+                          (setf (aref foff i) (aref foff n) (aref flen i) (aref flen n))))
+                      (incf i)))))))
+        (when (< n 64)
+          (setf (aref foff n) a (aref flen n) sz)
+          (incf n)))
+    (if (= depth 0)
+        (setq *rsxr-sf-nfree* n *rsxr-sf-next* next)
+        (setq *rsxr-df-nfree* n *rsxr-df-next* next)))
+  nil)
+
+(defun rsxr-try-alloc-span (depth bytes)
+  "Allocate BYTES (64-byte aligned) from arena DEPTH via best-fit free span or bump cursor -> offset or #xFFFFFFFF."
+  (declare (type u32 depth bytes))
+  (let ((foff  (if (= depth 0) *rsxr-sf-free-off* *rsxr-df-free-off*))
+        (flen  (if (= depth 0) *rsxr-sf-free-len* *rsxr-df-free-len*))
+        (n     (if (= depth 0) *rsxr-sf-nfree* *rsxr-df-nfree*))
+        (next  (if (= depth 0) *rsxr-sf-next* *rsxr-df-next*))
+        (limit (if (= depth 0) *rsxr-sf-limit* *rsxr-df-limit*))
+        (best  #xFFFFFFFF)
+        (best-len #xFFFFFFFF))
+    (declare (type (simple-array u32 (64)) foff flen)
+             (type u32 n next limit best best-len))
+    (dotimes (i n)
+      (let ((el (aref flen i)))
+        (declare (type u32 el))
+        (when (and (>= el bytes) (< el best-len))
+          (setq best i best-len el))))
+    (when (/= best #xFFFFFFFF)
+      (let ((out (aref foff best))
+            (rem (- (aref flen best) bytes)))
+        (declare (type u32 out rem))
+        (if (= rem 0)
+            (progn
+              (setq n (- n 1))
+              (when (< best n)
+                (setf (aref foff best) (aref foff n) (aref flen best) (aref flen n)))
+              (if (= depth 0) (setq *rsxr-sf-nfree* n) (setq *rsxr-df-nfree* n)))
+            (setf (aref foff best) (+ out bytes)
+                  (aref flen best) rem))
+        (return-from rsxr-try-alloc-span out)))
+    (when (and (<= bytes limit) (<= next (- limit bytes)))
+      (let ((out next))
+        (declare (type u32 out))
+        (if (= depth 0)
+            (setq *rsxr-sf-next* (+ next bytes))
+            (setq *rsxr-df-next* (+ next bytes)))
+        (return-from rsxr-try-alloc-span out)))
+    #xFFFFFFFF))
+
+(defun rsxr-release-slot (slot depth sync-p)
+  "Release SLOT's VRAM mirror in arena DEPTH (0 colour, 1 depth), syncing back to CPU first if SYNC-P is 1."
+  (declare (type u32 slot depth sync-p))
+  (if (= depth 0)
+      (when (= (aref *rsxr-sf-alloc* slot) 1)
+        (when (and (= sync-p 1) (= (aref *rsxr-sf-gpu* slot) 1))
+          (rsxr-download-color slot))
+        (let ((off (aref *rsxr-sf-off* slot))
+              (cap (aref *rsxr-sf-cap* slot)))
+          (declare (type u32 off cap))
+          (setf (aref *rsxr-sf-alloc* slot) 0 (aref *rsxr-sf-gpu* slot) 0
+                (aref *rsxr-sf-off* slot) 0 (aref *rsxr-sf-cap* slot) 0 (aref *rsxr-sf-stamp* slot) 0)
+          (rsxr-free-span 0 off cap)))
+      (when (= (aref *rsxr-df-alloc* slot) 1)
+        (when (and (= sync-p 1) (= (aref *rsxr-df-gpu* slot) 1))
+          (rsxr-download-depth slot))
+        (let ((off (aref *rsxr-df-off* slot))
+              (cap (aref *rsxr-df-cap* slot)))
+          (declare (type u32 off cap))
+          (setf (aref *rsxr-df-alloc* slot) 0 (aref *rsxr-df-gpu* slot) 0
+                (aref *rsxr-df-off* slot) 0 (aref *rsxr-df-cap* slot) 0 (aref *rsxr-df-stamp* slot) 0)
+          (rsxr-free-span 1 off cap))))
+  nil)
+
+(defun rsxr-evict-lru-surface (depth keep-slot)
+  "Evict the oldest resident surface in arena DEPTH (never KEEP-SLOT), flushing to CPU before freeing -> 1 or 0."
+  (declare (type u32 depth keep-slot))
+  (let ((alloc (if (= depth 0) *rsxr-sf-alloc* *rsxr-df-alloc*))
+        (stamp (if (= depth 0) *rsxr-sf-stamp* *rsxr-df-stamp*))
+        (victim 64)
+        (oldest #xFFFFFFFF))
+    (declare (type (simple-array u8 (64)) alloc)
+             (type (simple-array u32 (64)) stamp)
+             (type u32 victim oldest))
+    (dotimes (i 64)
+      (when (and (/= i keep-slot) (= (aref alloc i) 1))
+        (when (or (= victim 64) (< (aref stamp i) oldest))
+          (setq victim i oldest (aref stamp i)))))
+    (when (= victim 64) (return-from rsxr-evict-lru-surface 0))
+    (rsxr-release-slot victim depth 1)
+    1))
+
+(defun rsxr-ensure-surface (slot depth)
+  "Ensure a 64-byte-aligned VRAM mirror for swraster surface SLOT (DEPTH 0 colour, 1 depth), reclaiming freed
+   spans and evicting LRU resident surfaces when full -> 1 or 0 if larger than the entire arena."
+  (declare (type u32 slot depth))
+  (let* ((w (aref *sw-sf-width* slot))
+         (h (aref *sw-sf-height* slot))
+         (bytes (rsxr-align64 (* w h 4)))
+         (base  (if (= depth 0) *rsxr-sf-base* *rsxr-df-base*))
+         (limit (if (= depth 0) *rsxr-sf-limit* *rsxr-df-limit*))
+         (alloc (if (= depth 0) *rsxr-sf-alloc* *rsxr-df-alloc*))
+         (gpu   (if (= depth 0) *rsxr-sf-gpu* *rsxr-df-gpu*))
+         (soff  (if (= depth 0) *rsxr-sf-off* *rsxr-df-off*))
+         (scap  (if (= depth 0) *rsxr-sf-cap* *rsxr-df-cap*))
+         (stamp (if (= depth 0) *rsxr-sf-stamp* *rsxr-df-stamp*)))
+    (declare (type u32 w h bytes base limit)
+             (type (simple-array u8 (64)) alloc gpu)
+             (type (simple-array u32 (64)) soff scap stamp))
+    (when (= bytes 0) (return-from rsxr-ensure-surface 0))
+    (setq *rsxr-lru-tick* (wrap 32 (+ *rsxr-lru-tick* 1)))
+    (when (= (aref alloc slot) 1)
+      (when (>= (aref scap slot) bytes)
+        (setf (aref stamp slot) *rsxr-lru-tick*)
+        (return-from rsxr-ensure-surface 1))
+      ;; Slot grew: preserve any GPU-resident data and reclaim the undersized span first
+      (rsxr-release-slot slot depth 1))
+    (when (or (> base limit) (> bytes (- limit base)))
+      (return-from rsxr-ensure-surface 0))
+    (let ((off (rsxr-try-alloc-span depth bytes)))
+      (declare (type u32 off))
+      (loop while (and (= off #xFFFFFFFF) (= (rsxr-evict-lru-surface depth slot) 1)) do
+        (setq off (rsxr-try-alloc-span depth bytes)))
+      ;; Final defrag reset if free-list cap prevented coalescing every gap
+      (when (= off #xFFFFFFFF)
+        (dotimes (i 64)
+          (when (/= i slot) (rsxr-release-slot i depth 1)))
+        (if (= depth 0)
+            (setq *rsxr-sf-next* base *rsxr-sf-nfree* 0)
+            (setq *rsxr-df-next* base *rsxr-df-nfree* 0))
+        (setq off (rsxr-try-alloc-span depth bytes)))
+      (when (= off #xFFFFFFFF) (return-from rsxr-ensure-surface 0))
+      (setf (aref soff slot) off
+            (aref scap slot) bytes
+            (aref alloc slot) 1
+            (aref gpu slot) 0
+            (aref stamp slot) *rsxr-lru-tick*)
+      1)))
 
 ;;; ---- Decoded 2D texture cache (units 0..3 -> RSX VRAM A8R8G8B8 linear) ----------------------------
 
@@ -1253,10 +1473,10 @@
             (incf *rsxr-tex-hits*)
             (return)))
         (when (= voff #xFFFFFFFF)
-          (when (or (>= *rsxr-ntex* +rsxr-tcache+) (> (+ *rsxr-tex-next* bytes) +rsxr-tex-limit+))
+          (when (or (>= *rsxr-ntex* +rsxr-tcache+) (> bytes (- *rsxr-tex-limit* *rsxr-tex-next*)))
             ;; Reset texture cache arena when full
-            (setq *rsxr-ntex* 0 *rsxr-tex-next* +rsxr-tex-base+)
-            (when (> (+ *rsxr-tex-next* bytes) +rsxr-tex-limit+)
+            (setq *rsxr-ntex* 0 *rsxr-tex-next* *rsxr-tex-base*)
+            (when (or (> *rsxr-tex-base* *rsxr-tex-limit*) (> bytes (- *rsxr-tex-limit* *rsxr-tex-next*)))
               (return-from rsxr-upload-textures 0)))
           (setq voff *rsxr-tex-next*)
           (setq *rsxr-tex-next* (+ *rsxr-tex-next* bytes))
@@ -1329,7 +1549,8 @@
 (defun present-sw-gpu-forget-slot (slot)
   (declare (type u32 slot))
   (when (< slot 64)
-    (setf (aref *rsxr-sf-gpu* slot) 0 (aref *rsxr-df-gpu* slot) 0))
+    (rsxr-release-slot slot 0 0)
+    (rsxr-release-slot slot 1 0))
   nil)
 
 (defun present-sw-gpu-sync-slot (slot depth)
@@ -1437,43 +1658,27 @@
       (rsxr-why +rsxr-r-room+)
       (present-sw-gpu-sync)
       (return-from present-sw-gpu-draw 0))
-    ;; Pack assembled triangle vertices into IO vertex buffer (pos + active varyings)
+    ;; Pack assembled triangle vertices into IO vertex buffer in IO-sized chunks and <=255-vertex DRAW_ARRAYS packets
     (let* ((nvary (aref *rsxr-p-nvary* prog))
-           (vcount (* 3 *sw-ntri*))
            (stride (* 16 (+ 1 nvary)))
-           (vbytes (* vcount stride)))
-      (declare (type u32 nvary vcount stride vbytes))
-      (when (or (= vcount 0) (> vcount 256) (> (+ +rsxr-vtx-io+ vbytes) *rsxr-io-len*))
-        ;; Note: NV4097_DRAW_ARRAYS count field is 8-bit (1..256 verts per packet); chunking > 256 is a follow-up.
+           (io-room (if (> *rsxr-io-len* +rsxr-vtx-io+) (- *rsxr-io-len* +rsxr-vtx-io+) 0))
+           (max-tris (floor io-room (* 3 stride))))
+      (declare (type u32 nvary stride io-room max-tris))
+      (when (or (= *sw-ntri* 0) (= max-tris 0))
         (rsxr-why +rsxr-r-room+)
         (present-sw-gpu-sync)
         (return-from present-sw-gpu-draw 0))
       (when (= (aref *rsxr-sf-gpu* cslot) 0) (rsxr-upload-color cslot))
       (when (and (= zon 1) (= (aref *rsxr-df-gpu* zslot) 0)) (rsxr-upload-depth zslot))
       (rsxr-patch-fp-constants prog)
-      (let ((at +rsxr-vtx-io+))
-        (declare (type u32 at))
-        (dotimes (ti *sw-ntri*)
-          (dotimes (corner 3)
-            (let ((r (case corner (0 (aref *sw-ta* ti)) (1 (aref *sw-tb* ti)) (t (aref *sw-tc* ti)))))
-              (declare (type u32 r))
-              ;; Attribute 0: clip-space position (x y z w)
-              (dotimes (c 4)
-                (rsxr-io-write32 (+ at (* 4 c)) (f32-bits (sw-v r c))))
-              ;; Attributes 1..nvary: active varyings in slot order
-              (dotimes (s nvary)
-                (let ((v (aref *rsxr-p-vary* (+ (* +rsxr-nvary-max+ prog) s))))
-                  (declare (type u32 v))
-                  (dotimes (c 4)
-                    (rsxr-io-write32 (+ at 16 (* 16 s) (* 4 c)) (f32-bits (sw-v r (+ 4 (* 4 v) c)))))))
-              (setq at (+ at stride))))))
-      ;; Configure RSX-HD state and emit planned draw FIFO
+      ;; Configure RSX-HD invariant draw state once, then emit <=255-vertex packets per IO chunk
       (let* ((w (aref *sw-sf-width* cslot))
              (h (aref *sw-sf-height* cslot))
              (wm (aref *sw-wmask* 0))
              (vp-base (* nvary 2048))
-             (vp-nw (aref *rsxr-vp-nwords* nvary)))
-        (declare (type u32 w h wm vp-base vp-nw))
+             (vp-nw (aref *rsxr-vp-nwords* nvary))
+             (tri-base 0))
+        (declare (type u32 w h wm vp-base vp-nw tri-base))
         (setq isa.rsx:*rsx-hd-surf-w* w isa.rsx:*rsx-hd-surf-h* h
               isa.rsx:*rsx-hd-surf-pitch* (* w 4)
               isa.rsx:*rsx-hd-surf-off* (wrap 32 (+ *rsxr-vram-base* (aref *rsxr-sf-off* cslot)))
@@ -1514,10 +1719,7 @@
               isa.rsx:*rsx-hd-fp-loc* 1
               isa.rsx:*rsx-hd-fp-control* (isa.rsx:rsx-word isa.rsx::NV4097_SET_SHADER_CONTROL
                                                             :registers (aref *rsxr-p-regs* prog) :bit-10 1 :whole 1)
-              isa.rsx:*rsx-hd-va-dirty* 1
-              isa.rsx:*rsx-hd-topology* (isa.rsx:gfx->rsx topology (gfx-code topology triangle-list))
-              isa.rsx:*rsx-hd-first* 0
-              isa.rsx:*rsx-hd-count* vcount)
+              isa.rsx:*rsx-hd-topology* (isa.rsx:gfx->rsx topology (gfx-code topology triangle-list)))
         (dotimes (k vp-nw)
           (setf (aref isa.rsx:*rsx-hd-vp-words* k) (aref *rsxr-vp-cache* (+ vp-base k))))
         (dotimes (a 16)
@@ -1528,12 +1730,50 @@
               (setf (aref isa.rsx:*rsx-hd-va-en* a) 0
                     (aref isa.rsx:*rsx-hd-va-off* a) 0
                     (aref isa.rsx:*rsx-hd-va-fmt* a) 2)))
-        (let ((n (isa.rsx:rsx-hd-emit-draw *rsxr-fifo* 0)))
-          (declare (type u32 n))
-          (when (/= (rsxr-submit n) 0)
-            (rsxr-why +rsxr-r-submit+)
-            (present-sw-gpu-sync)
-            (return-from present-sw-gpu-draw 0))))
+        (loop while (< tri-base *sw-ntri*) do
+          (let ((io-tris (min (- *sw-ntri* tri-base) max-tris))
+                (at +rsxr-vtx-io+)
+                (fpos 0)
+                (vpos 0))
+            (declare (type u32 io-tris at fpos vpos))
+            (dotimes (k io-tris)
+              (let ((ti (+ tri-base k)))
+                (declare (type u32 ti))
+                (dotimes (corner 3)
+                  (let ((r (case corner (0 (aref *sw-ta* ti)) (1 (aref *sw-tb* ti)) (t (aref *sw-tc* ti)))))
+                    (declare (type u32 r))
+                    ;; Attribute 0: clip-space position (x y z w)
+                    (dotimes (c 4)
+                      (rsxr-io-write32 (+ at (* 4 c)) (f32-bits (sw-v r c))))
+                    ;; Attributes 1..nvary: active varyings in slot order
+                    (dotimes (s nvary)
+                      (let ((v (aref *rsxr-p-vary* (+ (* +rsxr-nvary-max+ prog) s))))
+                        (declare (type u32 v))
+                        (dotimes (c 4)
+                          (rsxr-io-write32 (+ at 16 (* 16 s) (* 4 c)) (f32-bits (sw-v r (+ 4 (* 4 v) c)))))))
+                    (setq at (+ at stride))))))
+            (setq isa.rsx:*rsx-hd-va-dirty* 1)
+            (let ((io-verts (* 3 io-tris)))
+              (declare (type u32 io-verts))
+              (loop while (< vpos io-verts) do
+                (let ((cnt (min 255 (- io-verts vpos))))
+                  (declare (type u32 cnt))
+                  (when (> fpos 3600)
+                    (when (/= (rsxr-submit fpos) 0)
+                      (rsxr-why +rsxr-r-submit+)
+                      (present-sw-gpu-sync)
+                      (return-from present-sw-gpu-draw 0))
+                    (setq fpos 0))
+                  (setq isa.rsx:*rsx-hd-first* vpos
+                        isa.rsx:*rsx-hd-count* cnt)
+                  (setq fpos (isa.rsx:rsx-hd-emit-draw *rsxr-fifo* fpos))
+                  (setq vpos (+ vpos cnt)))))
+            (when (> fpos 0)
+              (when (/= (rsxr-submit fpos) 0)
+                (rsxr-why +rsxr-r-submit+)
+                (present-sw-gpu-sync)
+                (return-from present-sw-gpu-draw 0)))
+            (setq tri-base (+ tri-base io-tris)))))
       (setf (aref *rsxr-sf-gpu* cslot) 1 (aref *sw-sf-dirty* cslot) 1)
       (when (= zon 1) (setf (aref *rsxr-df-gpu* zslot) 1 (aref *sw-sf-dirty* zslot) 1))
       (incf *rsxr-draws*)
@@ -1868,9 +2108,9 @@
     (setq isa.rsx:*rsx-hd-surf-w* 1024 isa.rsx:*rsx-hd-surf-h* 512
           isa.rsx:*rsx-hd-surf-pitch* 4096
           isa.rsx:*rsx-hd-surf-fmt* 8
-          isa.rsx:*rsx-hd-surf-off* (wrap 32 (+ *rsxr-vram-base* +rsxr-pr-col-off+))
+          isa.rsx:*rsx-hd-surf-off* (wrap 32 (+ *rsxr-vram-base* *rsxr-pr-col-off*))
           isa.rsx:*rsx-hd-depth-pitch* 4096
-          isa.rsx:*rsx-hd-depth-off* (wrap 32 (+ *rsxr-vram-base* +rsxr-df-base+))
+          isa.rsx:*rsx-hd-depth-off* (wrap 32 (+ *rsxr-vram-base* *rsxr-df-base*))
           isa.rsx:*rsx-hd-vp-x* 0 isa.rsx:*rsx-hd-vp-y* 0 isa.rsx:*rsx-hd-vp-w* 1024 isa.rsx:*rsx-hd-vp-h* 512
           isa.rsx:*rsx-hd-vp-sx* (f32-bits 512.0) isa.rsx:*rsx-hd-vp-sy* (f32-bits 256.0)
           isa.rsx:*rsx-hd-vp-ox* (f32-bits 512.0) isa.rsx:*rsx-hd-vp-oy* (f32-bits 256.0)
@@ -1904,10 +2144,10 @@
     (dotimes (u 4) (setf (aref isa.rsx::*rsx-hd-tex-u-en* u) 0))
     (setq isa.rsx:*rsx-hd-tex-en* 0)
     (when (logbitp 0 *rsxr-pr-b-tmask*)
-      (isa.rsx:rsx-hd-set-tex-u 0 1 1 (wrap 32 (+ *rsxr-vram-base* +rsxr-pr-col-off+))
+      (isa.rsx:rsx-hd-set-tex-u 0 1 1 (wrap 32 (+ *rsxr-vram-base* *rsxr-pr-col-off*))
                                 #xA5 isa.rsx:*rsx-hd-tex-remap* 1024 512 4096 1 1 1 1 1 0))
     (when (logbitp 1 *rsxr-pr-b-tmask*)
-      (isa.rsx:rsx-hd-set-tex-u 1 1 1 (wrap 32 (+ *rsxr-vram-base* +rsxr-pr-raw-off+))
+      (isa.rsx:rsx-hd-set-tex-u 1 1 1 (wrap 32 (+ *rsxr-vram-base* *rsxr-pr-raw-off*))
                                 #xA1 isa.rsx:*rsx-hd-tex-remap* 2048 512 2048 1 1 1 1 1 0))
     (dotimes (k vp-nw)
       (setf (aref isa.rsx:*rsx-hd-vp-words* k) (aref *rsxr-vp-cache* (+ vp-base k))))
@@ -1982,7 +2222,7 @@
   (declare (type u32 x y) (type u16 p))
   (let* ((bx (logand x 1023))
          (by (logand y 511))
-         (woff (wrap 32 (+ +rsxr-pr-raw-off+ (* by 2048) (* (logand bx #xFFFFFFFE) 2))))
+         (woff (wrap 32 (+ *rsxr-pr-raw-off* (* by 2048) (* (logand bx #xFFFFFFFE) 2))))
          (hi (logior (ash (ldb (byte 8 0) p) 8) (ldb (byte 8 8) p)))
          (old (rsxr-vram-read32 woff)))
     (declare (type u32 bx by woff hi old))
@@ -2001,7 +2241,7 @@
         (declare (type u32 row-bytes strip-h row))
         (loop while (< row h) do
           (let* ((rh (min strip-h (- h row)))
-                 (src (wrap 32 (+ *rsxr-vram-base* +rsxr-pr-col-off+ (* (+ y row) 4096) (* x 4))))
+                 (src (wrap 32 (+ *rsxr-vram-base* *rsxr-pr-col-off* (* (+ y row) 4096) (* x 4))))
                  (dst (wrap 32 (+ *rsxr-io-base* +rsxr-rb-io+)))
                  (n (isa.rsx:rsx-hd-emit-copy *rsxr-init-fifo* 0 +rsxr-dma-local+ +rsxr-dma-main+
                                               src dst 4096 row-bytes row-bytes rh)))
@@ -2020,12 +2260,13 @@
                         (rsxr-pr-unpack-argb (rsxr-io-read32 (+ +rsxr-rb-io+ ibase (* 4 i))))))))
             (incf row rh))))
       (dotimes (j h)
-        (let ((vrow (+ +rsxr-pr-col-off+ (* (logand (+ y j) 511) 4096)))
+        (let ((vrow (+ *rsxr-pr-col-off* (* (logand (+ y j) 511) 4096)))
               (sbase (* j w)))
           (declare (type u32 vrow sbase))
           (dotimes (i w)
             (setf (aref *rsxr-pr-stage* (+ sbase i))
                   (rsxr-pr-unpack-argb (rsxr-vram-read32 (+ vrow (* (logand (+ x i) 1023) 4)))))))))
+  (setq *rsxr-pr-read-bytes* (wrap 64 (+ *rsxr-pr-read-bytes* (ash (* (the u64 w) (the u64 h)) 2))))
   0)
 
 (defun rsxr-pr-sync-raw-dirty ()
@@ -2054,7 +2295,7 @@
                      (w32 (logior (ash (ldb (byte 8 0) p0) 24) (ash (ldb (byte 8 8) p0) 16)
                                   (ash (ldb (byte 8 0) p1) 8) (ldb (byte 8 8) p1))))
                 (declare (type u16 p0 p1) (type u32 w32))
-                (rsxr-vram-write32 (+ +rsxr-pr-raw-off+ (* ry 2048) (* (+ x0 i) 2)) w32))
+                (rsxr-vram-write32 (+ *rsxr-pr-raw-off* (* ry 2048) (* (+ x0 i) 2)) w32))
               (incf i 2))
             (when (< i w)
               (rsxr-pr-raw-put16 (+ x0 i) ry (aref *rsxr-pr-stage* (+ sbase i))))))
@@ -2076,7 +2317,7 @@
         *rsxr-pr-fclut-x0* 1024 *rsxr-pr-fclut-y0* 512 *rsxr-pr-fclut-x1* 0 *rsxr-pr-fclut-y1* 0
         *rsxr-pr-raw-dirty* 0 *rsxr-pr-rdx0* 1024 *rsxr-pr-rdy0* 512 *rsxr-pr-rdx1* 0 *rsxr-pr-rdy1* 0
         *rsxr-pr-nfp* 0 *rsxr-pr-draws* 0 *rsxr-pr-batches* 0 *rsxr-pr-submits* 0
-        *rsxr-pr-refused* 0 *rsxr-pr-uploads* 0 *rsxr-pr-reads* 0 *rsxr-pr-approx-lines* 0)
+        *rsxr-pr-refused* 0 *rsxr-pr-uploads* 0 *rsxr-pr-reads* 0 *rsxr-pr-read-bytes* 0 *rsxr-pr-approx-lines* 0)
   (dotimes (i +rsxr-pr-fp-max+)
     (setf (aref *rsxr-pr-fp-key* i) #xFFFFFFFF (aref *rsxr-pr-fp-ok* i) 0))
   0)
@@ -2139,8 +2380,8 @@
     (declare (type u32 base))
     (dotimes (j h)
       (let* ((ry (logand (+ y j) 511))
-             (crow (+ +rsxr-pr-col-off+ (* ry 4096)))
-             (rrow (+ +rsxr-pr-raw-off+ (* ry 2048)))
+             (crow (+ *rsxr-pr-col-off* (* ry 4096)))
+             (rrow (+ *rsxr-pr-raw-off* (* ry 2048)))
              (sbase (+ base (* j w)))
              (i 0))
         (declare (type u32 ry crow rrow sbase i))
@@ -2180,13 +2421,15 @@
   (if (and (<= (+ x w) 1024) (<= (+ y h) 512))
       (when (/= (rsxr-pr-read-vram-strip x y w h) 0)
         (return-from present-raster-read -1))
-      (dotimes (j h)
-        (let ((vrow (+ +rsxr-pr-col-off+ (* (logand (+ y j) 511) 4096)))
-              (sbase (* j w)))
-          (declare (type u32 vrow sbase))
-          (dotimes (i w)
-            (setf (aref *rsxr-pr-stage* (+ sbase i))
-                  (rsxr-pr-unpack-argb (rsxr-vram-read32 (+ vrow (* (logand (+ x i) 1023) 4)))))))))
+      (progn
+        (dotimes (j h)
+          (let ((vrow (+ *rsxr-pr-col-off* (* (logand (+ y j) 511) 4096)))
+                (sbase (* j w)))
+            (declare (type u32 vrow sbase))
+            (dotimes (i w)
+              (setf (aref *rsxr-pr-stage* (+ sbase i))
+                    (rsxr-pr-unpack-argb (rsxr-vram-read32 (+ vrow (* (logand (+ x i) 1023) 4))))))))
+        (setq *rsxr-pr-read-bytes* (wrap 64 (+ *rsxr-pr-read-bytes* (ash (* (the u64 w) (the u64 h)) 2))))))
   (incf *rsxr-pr-reads*)
   0)
 
@@ -2212,7 +2455,7 @@
       (declare (type s32 rc))
       (maybe-prof-phase-void 2
         (maybe-prof-finish-void 3
-          (setq rc (host-rsx-present (wrap 32 (+ *rsxr-vram-base* +rsxr-pr-col-off+))
+          (setq rc (host-rsx-present (wrap 32 (+ *rsxr-vram-base* *rsxr-pr-col-off*))
                                      4096 x y w h))))
       (when (= rc 0)
         (setq *sw-shown-w* w *sw-shown-h* h *sw-frames* (+ *sw-frames* 1))
@@ -2228,7 +2471,7 @@
         (declare (type u32 row-bytes strip-h row))
         (loop while (< row h) do
           (let* ((rh (min strip-h (- h row)))
-                 (src (wrap 32 (+ *rsxr-vram-base* +rsxr-pr-col-off+ (* (+ y row) 4096) (* x 4))))
+                 (src (wrap 32 (+ *rsxr-vram-base* *rsxr-pr-col-off* (* (+ y row) 4096) (* x 4))))
                  (dst (wrap 32 (+ *rsxr-io-base* +rsxr-rb-io+)))
                  (n (isa.rsx:rsx-hd-emit-copy *rsxr-init-fifo* 0 +rsxr-dma-local+ +rsxr-dma-main+
                                               src dst 4096 row-bytes row-bytes rh)))
@@ -2250,19 +2493,22 @@
                                                  (ash (logand px #xF8) 16)
                                                  (logand px #xF800)
                                                  (ash (logand px #xF80000) -16)))))))
-            (incf row rh))))
-      (dotimes (j h)
-        (let ((vrow (+ +rsxr-pr-col-off+ (* (logand (+ y j) 511) 4096)))
-              (pbase (* j w)))
-          (declare (type u32 vrow pbase))
-          (dotimes (i w)
-            (let ((px (rsxr-vram-read32 (+ vrow (* (logand (+ x i) 1023) 4)))))
-              (declare (type u32 px))
-              (present-picture-put (+ pbase i)
-                                   (logior #xFF000000
-                                           (ash (logand px #xF8) 16)
-                                           (logand px #xF800)
-                                           (ash (logand px #xF80000) -16))))))))
+            (incf row rh)))
+        (setq *rsxr-pr-read-bytes* (wrap 64 (+ *rsxr-pr-read-bytes* (ash (* (the u64 w) (the u64 h)) 2)))))
+      (progn
+        (dotimes (j h)
+          (let ((vrow (+ *rsxr-pr-col-off* (* (logand (+ y j) 511) 4096)))
+                (pbase (* j w)))
+            (declare (type u32 vrow pbase))
+            (dotimes (i w)
+              (let ((px (rsxr-vram-read32 (+ vrow (* (logand (+ x i) 1023) 4)))))
+                (declare (type u32 px))
+                (present-picture-put (+ pbase i)
+                                     (logior #xFF000000
+                                             (ash (logand px #xF8) 16)
+                                             (logand px #xF800)
+                                             (ash (logand px #xF80000) -16)))))))
+        (setq *rsxr-pr-read-bytes* (wrap 64 (+ *rsxr-pr-read-bytes* (ash (* (the u64 w) (the u64 h)) 2))))))
   (present-show)
   0)
 
@@ -2663,13 +2909,14 @@
     (host-write-string " refused=") (host-write-udec *rsxr-pr-refused*)
     (host-write-string " uploads=") (host-write-udec *rsxr-pr-uploads*)
     (host-write-string " reads=") (host-write-udec *rsxr-pr-reads*)
+    (host-write-string " read-bytes=") (host-write-udec *rsxr-pr-read-bytes*)
     (host-write-string " approx-lines=") (host-write-udec *rsxr-pr-approx-lines*)
     (host-newline)
     (setq *rsxr-pr-open* 0))
   nil)
 
 (defun present-sw-gpu-summary ()
-  "Print RSX host presenter draw, clear, program, texture, and refusal counts."
+  "Print RSX host presenter draw, clear, program, texture, readback, and refusal counts."
   (when (= *rsxr-open* 1)
     (host-write-string "present: rsx (")
     (host-write-string (if (= *rsxr-hw* 1) "LV2 hardware" (rsxr-if-lv2 "unavailable" "reference")))
@@ -2679,6 +2926,8 @@
     (host-write-string " fp-hits=") (host-write-udec *rsxr-fp-hits*)
     (host-write-string " tex=") (host-write-udec *rsxr-tex-uploads*)
     (host-write-string " tex-hits=") (host-write-udec *rsxr-tex-hits*)
+    (host-write-string " readbacks=") (host-write-udec *rsxr-readbacks*)
+    (host-write-string " readback-bytes=") (host-write-udec *rsxr-readback-bytes*)
     (host-newline)
     (dotimes (r +rsxr-r-count+)
       (when (> (aref *rsxr-refuse-n* r) 0)

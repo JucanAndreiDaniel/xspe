@@ -1,0 +1,7 @@
+ok   VRAM layout scaling (16 MiB ref + 218 MiB LV2)
+ok   40x 320x240/640x480 colour+depth reclamation & LRU eviction (0 leaks)
+ok   12-surface end-to-end RSX LRU eviction pixel/depth parity
+ok   300-vertex (>256) chunked RSX draw exact parity
+present: rsx (reference): draws=25 clears=13 fp=1 fp-hits=24 tex=0 tex-hits=0 readbacks=21 readback-bytes=5376
+present_rsxarena: all checks passed
+[exit 0]
