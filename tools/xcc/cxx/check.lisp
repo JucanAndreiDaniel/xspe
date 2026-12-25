@@ -121,12 +121,14 @@
 
 (defun cxx-check (ntok)
   "parse and check the unit that CXX-PREPROCESS made -> +CK-...+"
+  (setq *prune-ast* 1 *lazy-bodies* 1 *lazy-parse-err* 0)
   (setq *parse-status* (cxx-parse ntok))
   (cond
     ((/= *parse-status* +cxx-ok+) +ck-parse+)
     (t (checker-reset)
        (check-unit *root*)
-       (cond ((= *bad* 0) +ck-ok+)
+       (cond ((/= *lazy-parse-err* 0) (setq *parse-status* *lazy-parse-err*) +ck-parse+)
+             ((= *bad* 0) +ck-ok+)
              ((reason-error-p *bad*) +ck-error+)
              (t +ck-refused+)))))
 

@@ -145,10 +145,9 @@
 (defvar *ndef* 0)
 (defvar *npool* 0)
 (defvar *ncls* 0 "the classes being defined")
-(defvar *nck* 0)
 (defvar *resets* 0)
 (declaim (type (unsigned-byte 32) *fatal* *sticky* *sticky-tok* *fail-pos* *fail-id* *dfail* *nop* *ndef*
-               *npool* *ncls* *nck* *resets*))
+               *npool* *ncls* *resets*))
 
 (defun refuse (why)
   (declare (type (unsigned-byte 32) why))
@@ -167,7 +166,11 @@
 (defun nxt () (if (/= *fatal* 0) +k-eof+ (tk (+ *pos* 1))))
 (defun match-of (i) (declare (type (unsigned-byte 32) i)) (if (< i *ntk*) (aref *tk-match* i) 0))
 (defun joint (i) (declare (type (unsigned-byte 32) i)) (and (< i *ntk*) (/= (aref *tk-flags* i) 0)))
-(defun sym-at (i) (declare (type (unsigned-byte 32) i)) (xcc::tk xcc::sym (aref *tk-pp* i)))
+(defun sym-at (i)
+  (declare (type (unsigned-byte 32) i))
+  (let ((p (aref *tk-pp* i)))
+    (declare (type (unsigned-byte 32) p))
+    (if (>= p +tk-pp-packed+) (logand p #xFFFFF) (xcc::tk xcc::sym p))))
 
 (def-contextual-words is-word
   (final "final")
@@ -229,10 +232,11 @@
        (defun ,commit-fn (m)
          "release checkpoint M and any nested checkpoints when an ordered choice settles"
          (declare (type (unsigned-byte 32) m))
-         (when (< m *nck*) (setq *nck* m))))))
+         (when (< m *nck*) (setq *nck* m))
+         (when (= *nck* 0) (setq *nundo* 0))))))
 
 (defcheckpoint cx-mark cx-reset cx-commit
-  (*pos* *sp* *nmk* *nnodes* *nlst* *nundo* *nss* *ncx*
+  (*pos* *sp* *nmk* *nnodes* *nlst* *ncv* *nundo* *nss* *ncx*
    *nscopes* *nlinks* *nop* *ndef* *ncls* *why* *npool*))
 
 ;;; ---- contexts ------------------------------------------------------------------------------------
@@ -639,10 +643,37 @@
         (and (= k +k-ident+) (= (nxt) +k-colon+))
         (and (= k +k-lbracket+) (= (tk (+ (match-of *pos*) 1)) +k-eq+)))))
 (defpred defer-here
-  (and (/= (class-scope) 0)
+  (and (or (/= (class-scope) 0) (= *lazy-bodies* 1))
        (let ((k (cur)))
          (declare (type (unsigned-byte 32) k))
          (or (= k +k-lbrace+) (= k +k-colon+) (= k +k-try+)))))
+
+(defun try-raw-braced ()
+  "when *PRUNE-AST*=1 and the just-opened { ... } is a large (>64 tokens) flat numeric literal list,
+   skip directly to its closing } and tag the open mark's op with #xFFFFFFFF (0 AST/stack nodes)"
+  (when (and (= *prune-ast* 1) (> *pos* 0) (> *nmk* 0))
+    (let ((end (match-of (- *pos* 1))))
+      (declare (type (unsigned-byte 32) end))
+      (when (and (> end (+ *pos* 64)) (< end *ntk*))
+        (let ((j *pos*) (ok 1) (expect-val 1))
+          (declare (type (unsigned-byte 32) j ok expect-val))
+          (loop while (and (< j end) (= ok 1))
+                do (let ((k (tk j)))
+                     (declare (type (unsigned-byte 32) k))
+                     (cond
+                       ((= expect-val 1)
+                        (when (or (= k +k-plus+) (= k +k-minus+) (= k +k-tilde+))
+                          (setq j (+ j 1) k (tk j)))
+                        (if (and (< j end) (= k +k-number+))
+                            (setq j (+ j 1) expect-val 0)
+                            (setq ok 0)))
+                       (t
+                        (if (= k +k-comma+)
+                            (setq j (+ j 1) expect-val 1)
+                            (setq ok 0))))))
+          (when (= ok 1)
+            (setf (aref *mk-op* (- *nmk* 1)) #xFFFFFFFF)
+            (setq *pos* end)))))))
 (defpred starts-type-here (starts-type *pos*))
 (defpred at-attr (attr-at *pos*))
 (defpred at-class-name
@@ -1237,14 +1268,23 @@
 (defun reduce-top ()
   (setq *nop* (- *nop* 1))
   (when (>= *sp* 2)
-    (let ((a (aref *stk* (- *sp* 2))) (b (aref *stk* (- *sp* 1))) (first *nlst*))
-      (declare (type (unsigned-byte 32) a b first))
-      (if (> (+ first 2) +node-cap+)
-          (refuse +why-tree-full+)
-          (progn
-            (setf (aref *lst* first) a (aref *lst* (+ first 1)) b)
-            (setq *nlst* (+ first 2) *sp* (- *sp* 2))
-            (push-node (new-node +n-binary+ (aref *nd-t0* a) (aref *nd-t1* b) (aref *op-tok* *nop*) first 2)))))))
+    (let* ((a (aref *stk* (- *sp* 2))) (b (aref *stk* (- *sp* 1)))
+           (op-tok (aref *op-tok* *nop*))
+           (folded (try-fold-binary-nodes a b op-tok)))
+      (declare (type (unsigned-byte 32) a b op-tok folded))
+      (cond
+        ((/= folded 0)
+         (setq *sp* (- *sp* 2))
+         (push-node folded))
+        (t
+         (let ((first *nlst*))
+           (declare (type (unsigned-byte 32) first))
+           (if (> (+ first 2) +node-cap+)
+               (refuse +why-tree-full+)
+               (progn
+                 (setf (aref *lst* first) a (aref *lst* (+ first 1)) b)
+                 (setq *nlst* (+ first 2) *sp* (- *sp* 2))
+                 (push-node (new-node +n-binary+ (aref *nd-t0* a) (aref *nd-t1* b) op-tok first 2))))))))))
 
 (defun bin-begin () (op-push 0 0))
 (defun op-start () (setf (cxf +x-aux+) *pos*))
@@ -1262,10 +1302,20 @@
 
 (defun fold-check ()
   "the operand of a fold is a cast-expression ([expr.prim.fold]): an operator there needs parentheses"
-  (let ((k (aref *nd-kind* (top-node))))
-    (declare (type (unsigned-byte 32) k))
-    (when (or (= k +n-binary+) (= k +n-cond+) (= k +n-assign+) (= k +n-comma+))
+  (let* ((top (top-node)) (k (aref *nd-kind* top)) (t0 (aref *nd-t0* top)) (t1 (aref *nd-t1* top)))
+    (declare (type (unsigned-byte 32) top k t0 t1))
+    (when (and (or (= k +n-binary+) (= k +n-cond+) (= k +n-assign+) (= k +n-comma+))
+               (not (and (> t0 0) (= (tk (- t0 1)) +k-lparen+) (= (match-of (- t0 1)) t1))))
       (refuse +why-fold+))))
+
+(defun top-prune ()
+  "in syntax-only prune mode (*PRUNE-AST*=1, *LAZY-BODIES*=0), reclaim each completed top-level declaration's AST"
+  (when (and (= *prune-ast* 1) (= *lazy-bodies* 0) (= *nck* 0) (= *ncls* 0) (= *ndef* 0) (> *nmk* 0))
+    (setq *sp* (aref *mk-sp* (- *nmk* 1))
+          *nnodes* 1
+          *nlst* 0
+          *ncv* 0
+          *nundo* 0)))
 
 (defun refuse-modules () (refuse +why-modules+))
 

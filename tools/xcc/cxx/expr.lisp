@@ -13,11 +13,23 @@
 
 (defun bad-x () "what stands for a refused expression" (xconst 0 (t-int)))
 
-(defun tlen (i) (declare (type (unsigned-byte 32) i)) (xcc::tk xcc::len (aref *tk-pp* i)))
+(defun tlen (i)
+  (declare (type (unsigned-byte 32) i))
+  (let ((p (aref *tk-pp* i)))
+    (declare (type (unsigned-byte 32) p))
+    (if (>= p +tk-pp-packed+)
+        (xcc::tx xcc::nm-len (logand p #xFFFFF))
+        (xcc::tk xcc::len p))))
 (defun tch (i k)
   "byte K of the spelling of token I, 0 past its end"
   (declare (type (unsigned-byte 32) i k))
-  (if (< k (tlen i)) (xcc::tb (aref *tk-pp* i) k) 0))
+  (let ((p (aref *tk-pp* i)))
+    (declare (type (unsigned-byte 32) p))
+    (if (>= p +tk-pp-packed+)
+        (let ((s (logand p #xFFFFF)))
+          (declare (type (unsigned-byte 32) s))
+          (if (< k (xcc::tx xcc::nm-len s)) (xcc::name-byte s k) 0))
+        (if (< k (xcc::tk xcc::len p)) (xcc::tb p k) 0))))
 
 ;;; ---- literals -----------------------------------------------------------------------------------
 
@@ -176,7 +188,7 @@
         count)))
 
 (defconstant +str-cap+ (let ((s (build-setting "xcc-cxx-str"))) (if s (parse-integer s) 131072)))
-(defarray *str-pool* +str-cap+)
+(defarray8 *str-pool* +str-cap+)
 (defvar *nstr* 0)
 (declaim (type (unsigned-byte 32) *nstr*))
 
@@ -913,11 +925,13 @@
       "__builtin_ffs" "__builtin_ffsl" "__builtin_ffsll"
       "__builtin_memcmp" "__builtin_strcmp")
      (x0 +x-unlowered+ (t-int) +prvalue+ +ul-builtin+))
-    (("__builtin_huge_valf" "__builtin_inff" "__builtin_nanf" "__builtin_nansf")
+    (("__builtin_labs") (x0 +x-unlowered+ (t-long) +prvalue+ +ul-builtin+))
+    (("__builtin_llabs") (x0 +x-unlowered+ (arith +a-llong+) +prvalue+ +ul-builtin+))
+    (("__builtin_huge_valf" "__builtin_inff" "__builtin_nanf" "__builtin_nansf" "__builtin_fabsf")
      (x0 +x-unlowered+ (arith +a-float+) +prvalue+ +ul-builtin+))
-    (("__builtin_huge_val" "__builtin_inf" "__builtin_nan" "__builtin_nans")
+    (("__builtin_huge_val" "__builtin_inf" "__builtin_nan" "__builtin_nans" "__builtin_fabs")
      (x0 +x-unlowered+ (arith +a-double+) +prvalue+ +ul-builtin+))
-    (("__builtin_huge_vall" "__builtin_infl" "__builtin_nanl" "__builtin_nansl")
+    (("__builtin_huge_vall" "__builtin_infl" "__builtin_nanl" "__builtin_nansl" "__builtin_fabsl")
      (x0 +x-unlowered+ (arith +a-ldouble+) +prvalue+ +ul-builtin+))))
 
 (defun check-call (n)
@@ -1583,6 +1597,15 @@
       (t (cond ((= w +k-static-cast+) (setq r (static-cast x to n)))
                ((= w +k-const-cast+) (setq r (const-cast x to n)))
                ((= w +k-reinterpret-cast+) (setq r (reinterpret-cast x to n)))
+               ((= w +k-dynamic-cast+)
+                (cond ((or (dependent-p to) (dependent-p (xty x))) (setq r (dep-typed-x to)))
+                      ((or (ptr-p to) (ref-p to))
+                       (setq r (x1 +x-conv+ (if (ref-p to) (elem to) (unqual to))
+                                   (cond ((= (tkind to) +tk-lref+) +lvalue+)
+                                         ((= (tkind to) +tk-rref+) +xvalue+)
+                                         (t +prvalue+))
+                                   +cv-ptr+ (rvalue x))))
+                      (t (fail +r-bad-cast+ n) (setq r x))))
                (t (fail +r-rtti+ n)))
          (cond ((= r 0) (fail +r-bad-cast+ n) x)
                (t r))))))
@@ -1603,6 +1626,11 @@
   (let ((k (nk n)))
     (declare (type (unsigned-byte 32) k))
     (cond
+      ((= k +n-const+)
+       (let ((x (xconst (aref *cv-val* (aref *nd-first* n)) (arith (aref *nd-op* n)))))
+         (declare (type (unsigned-byte 32) x))
+         (setf (aref *x-b* x) 1)
+         x))
       ((= k +n-leaf+)
        (let ((w (leaf-tk n)))
          (declare (type (unsigned-byte 32) w))

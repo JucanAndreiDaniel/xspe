@@ -61,7 +61,11 @@
 
 (defun defer-close ()
   (n-deferred)
-  (when (> *ndef* 0) (setf (aref *def-node* (- *ndef* 1)) (top-node))))
+  (when (> *ndef* 0)
+    (let ((node (top-node)) (d (- *ndef* 1)))
+      (declare (type (unsigned-byte 32) node d))
+      (setf (aref *def-node* d) node
+            (aref *nd-op* node) d))))
 
 (defvar *defbase* 0 "the first held body of the parse under way")
 (declaim (type (unsigned-byte 32) *defbase*))
@@ -99,13 +103,47 @@
     (dotimes (i nss) (setf (aref *ss* i) (aref *pool* (+ save i))))))
 
 (defun class-done ()
-  "after the outermost class: the bodies that it held back, from *DEFBASE* on"
-  (when (and (= *ncls* 0) (> *ndef* *defbase*) (= *dfail* 0))
+  "after the outermost class: when not lazy, parse held bodies (reclaiming AST per body when pruning)"
+  (when (and (= *lazy-bodies* 0) (= *ncls* 0) (> *ndef* *defbase*) (= *dfail* 0))
     (let ((n *ndef*) (i *defbase*))
       (declare (type (unsigned-byte 32) n i))
-      (loop while (and (< i n) (= *dfail* 0)) do (parse-deferred i) (setq i (+ i 1)))
+      (loop while (and (< i n) (= *dfail* 0))
+            do (if (= *prune-ast* 1)
+                   (let ((nn0 *nnodes*) (nl0 *nlst*) (ncv0 *ncv*))
+                     (declare (type (unsigned-byte 32) nn0 nl0 ncv0))
+                     (parse-deferred i)
+                     (setq *nnodes* nn0 *nlst* nl0 *ncv* ncv0)
+                     (setf (aref *nd-n* (aref *def-node* i)) 0))
+                   (parse-deferred i))
+               (setq i (+ i 1)))
       (setq *ndef* *defbase*)
       (when (= *ndef* 0) (setq *npool* 0)))))
+
+(defvar *lazy-parse-err* 0 "non-zero +CXX-REFUSED+/+CXX-SYNTAX+ when parse-body-on-demand fails")
+(declaim (type (unsigned-byte 32) *lazy-parse-err*))
+
+(defun parse-body-on-demand (body)
+  "parse a lazy +N-DEFERRED+ function body on demand -> parsed +N-BODY+ node, or 0 on syntax error"
+  (declare (type (unsigned-byte 32) body))
+  (let ((d (aref *nd-op* body)) (save-lazy *lazy-bodies*) (save-df *dfail*)
+        (save-nck *nck*) (save-nundo *nundo*) (save-nsc *nscopes*) (save-nln *nlinks*))
+    (declare (type (unsigned-byte 32) d save-lazy save-df save-nck save-nundo save-nsc save-nln))
+    (setq *lazy-bodies* 0 *dfail* 0 *lazy-parse-err* 0 *nck* (+ save-nck 1))
+    (parse-deferred d)
+    ;; roll back parser name-table mutations made inside the function body's local scopes
+    (undo-to save-nundo)
+    (setq *nck* save-nck *nscopes* save-nsc *nlinks* save-nln *lazy-bodies* save-lazy)
+    (let ((res (if (and (= *dfail* 0) (> (aref *nd-n* body) 0)) (child body 0) 0)))
+      (declare (type (unsigned-byte 32) res))
+      (when (= res 0)
+        (setq *lazy-parse-err*
+              (cond ((/= *fatal* 0) (setq *why* *fatal*) +cxx-refused+)
+                    ((and (/= *sticky* 0) (>= *sticky-tok* *fail-pos*))
+                     (setq *why* *sticky* *why-tok* *sticky-tok*) +cxx-refused+)
+                    ((/= *why* 0) +cxx-refused+)
+                    (t +cxx-syntax+))))
+      (setq *dfail* save-df)
+      res)))
 
 ;;; the type names that GCC declares by itself
 (defmacro predeclare-type (text &optional (bits '+nm-ty+))
@@ -132,7 +170,7 @@
 (declaim (type (unsigned-byte 32) *root* *cxx-tg*))
 
 (defun parse-reset ()
-  (setq *pos* 0 *nnodes* 1 *nlst* 0 *sp* 0 *nmk* 0 *ncx* 0 *nop* 0 *ndef* 0 *npool* 0 *ncls* 0 *nck* 0
+  (setq *pos* 0 *nnodes* 1 *nlst* 0 *sp* 0 *nmk* 0 *ncv* 0 *ncx* 0 *nop* 0 *ndef* 0 *npool* 0 *ncls* 0 *nck* 0
         *resets* 0 *defbase* 0 *fatal* 0 *sticky* 0 *sticky-tok* 0 *fail-pos* 0 *fail-id* 0 *dfail* 0 *root* 0)
   (dotimes (k +cx-wide+) (setf (cxf k) 0))
   (names-reset)
@@ -141,8 +179,9 @@
 
 (defun cxx-parse (ntok)
   "parse the unit that CXX-PREPROCESS made, of NTOK tokens -> +CXX-OK+, +CXX-REFUSED+ or +CXX-SYNTAX+"
-  (setq *why* 0 *why-tok* 0)
-  (lex-unit ntok)
+  (if (= *lex-streamed* 1)
+      (setq *lex-streamed* 0)
+      (progn (setq *why* 0 *why-tok* 0) (lex-unit ntok)))
   (if (/= *why* 0)
       (progn (setq *sticky* 0 *fatal* 0) +cxx-refused+)
       (progn
@@ -193,7 +232,15 @@
 #define __cpp_structured_bindings 202411L
 #define __cpp_variadic_friend 202403L
 "))
-  (xcc::cf-preprocess nstart nlen tstart tlen tg))
+  (setq *lex-streamed* 0)
+  (if (= (xcc::cf-preprocess-begin nstart nlen tstart tlen tg) 0)
+      0
+      (progn
+        (lex-unit-stream)
+        (xcc::pp-stream-finish)
+        (if (or (/= (xcc::pp xcc::err) 0) (/= (xcc::tx xcc::full) 0))
+            0
+            (if (> *ntk* 0) *ntk* 1)))))
 
 ;;; ---- what the programs share -----------------------------------------------------------------------
 
@@ -223,19 +270,36 @@
         (cond ((joint i) (host-write-string ">"))
               ((and (> i 0) (joint (- i 1)))
                (host-write-string (if (= (tk i) +k-eq+) "=" ">")))
+              ((>= p +tk-pp-packed+)
+               (let ((s (logand p #xFFFFF)))
+                 (declare (type (unsigned-byte 32) s))
+                 (dotimes (k (xcc::tx xcc::nm-len s)) (host-write-char (xcc::name-byte s k)))))
               (t (dotimes (k (xcc::tk xcc::len p)) (host-write-char (xcc::tb p k))))))
       (host-write-string "<eof>")))
 
 (defun place-write (i)
   "file:line:col: of token I"
   (declare (type (unsigned-byte 32) i))
-  (let* ((p (aref *tk-pp* (if (< i *ntk*) i (- *ntk* 1)))) (f (xcc::tk xcc::file p)))
-    (declare (type (unsigned-byte 32) p f))
+  (let* ((ti (if (< i *ntk*) i (- *ntk* 1))) (p (aref *tk-pp* ti)) (f 0) (ln 0) (cl 0))
+    (declare (type (unsigned-byte 32) ti p f ln cl))
+    (if (< p +tk-pp-packed+)
+        (setq f (xcc::tk xcc::file p) ln (xcc::tk xcc::line p) cl (xcc::tk xcc::col p))
+        (let ((lo 0) (hi *nln*) (r 0))
+          (declare (type (unsigned-byte 32) lo hi r))
+          (loop while (< lo hi)
+                do (let ((mid (+ lo (ash (- hi lo) -1))))
+                     (declare (type (unsigned-byte 32) mid))
+                     (if (<= (aref *ln-tok* mid) ti)
+                         (setq r mid lo (+ mid 1))
+                         (setq hi mid))))
+          (setq f (if (> *nln* 0) (aref *ln-file* r) 0)
+                ln (if (> *nln* 0) (aref *ln-line* r) 0)
+                cl (logand (ash p -20) #x7FF))))
     (dotimes (k (xcc::file-nlen f)) (host-write-char (xcc::file-nbyte f k)))
     (host-write-string ":")
-    (host-write-dec (xcc::tk xcc::line p))
+    (host-write-dec ln)
     (host-write-string ":")
-    (host-write-dec (xcc::tk xcc::col p))
+    (host-write-dec cl)
     (host-write-string ": ")))
 
 (defun cxx-report (status)

@@ -1109,7 +1109,9 @@
   (+a-short+ "s") (+a-ushort+ "t") (+a-int+ "i") (+a-uint+ "j")
   (+a-long+ "l") (+a-ulong+ "m") (+a-llong+ "x") (+a-ullong+ "y")
   (+a-int128+ "n") (+a-uint128+ "o")
-  (+a-float+ "f") (+a-double+ "d") (+a-ldouble+ "e"))
+  (+a-float+ "f") (+a-double+ "d") (+a-ldouble+ "e") (+a-float128+ "g")
+  (+a-float16+ "DF16_") (+a-bfloat16+ "DF16b") (+a-float32+ "DF32_")
+  (+a-float64+ "DF64_") (+a-float32x+ "DF32x") (+a-float64x+ "DF64x"))
 
 (defmacro def-mangle-ops (fn-name &rest pairs)
   `(defun ,fn-name (op unary)

@@ -152,9 +152,31 @@
           (t (x1 +x-load+ (array-of (unqual (elem ty)) (if (= (ta ty) +no-bound+) (ta (xty x)) (ta ty)))
                  +prvalue+ 0 x)))))
 
+(defun count-raw-braced (b)
+  "count elements in a compact flat-literal +N-BRACED+ node (*ND-OP* = #xFFFFFFFF)"
+  (declare (type (unsigned-byte 32) b))
+  (let ((j (+ (t0 b) 1)) (end (- (t1 b) 1)) (cnt 0))
+    (declare (type (unsigned-byte 32) j end cnt))
+    (loop while (< j end)
+          do (let ((k (tk j)))
+               (declare (type (unsigned-byte 32) k))
+               (when (= k +k-number+) (setq cnt (+ cnt 1)))
+               (setq j (+ j 1))))
+    cnt))
+
 (defun init-braced (ty b)
   "list-initialization of a non-reference of type TY from the braced list B"
   (declare (type (unsigned-byte 32) ty b))
+  (when (= (aref *nd-op* b) #xFFFFFFFF)
+    ;; compact flat numeric literal braced list (pruned during expression parse -> 0 AST/SIR child nodes)
+    (let ((cnt (count-raw-braced b)) (k (tkind ty)))
+      (declare (type (unsigned-byte 32) cnt k))
+      (cond
+        ((= k +tk-array+)
+         (when (and (/= (ta ty) +no-bound+) (> cnt (ta ty))) (fail +r-excess-init+ b))
+         (return-from init-braced
+           (x0 +x-initlist+ (array-of (elem ty) (if (= (ta ty) +no-bound+) cnt (ta ty))) +prvalue+ b)))
+        (t (return-from init-braced (x0 +x-initlist+ (unqual ty) +prvalue+ b))))))
   (check-items b)
   (setq *cur-node* b)
   (let ((count (nn b)) (k (tkind ty)))

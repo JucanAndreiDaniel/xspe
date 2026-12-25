@@ -17,8 +17,8 @@ foreach(f sem types decl sir conv over expr declare init stmt class tmpl check m
     list(APPEND cxxck_lisp ${PROJECT_SOURCE_DIR}/tools/xcc/cxx/${f}.lisp)
 endforeach()
 list(APPEND cxx_lisp ${PROJECT_SOURCE_DIR}/tools/xcc/cxx/main.lisp)
-set(cxx_cap_set --set xcc-cxx-nodes=4194304 --set xcc-cxx-tokens=4194304 --set xcc-cxx-names=262144
-    --set xcc-cxx-pool=1048576 --set xcc-cxx-x=1048576 --set xcc-cxx-lp=2097152 --set xcc-cxx-str=1048576)
+set(cxx_cap_set --set xcc-tok-t=1048576 --set xcc-cxx-nodes=2097152 --set xcc-cxx-tokens=4194304 --set xcc-cxx-names=262144
+    --set xcc-cxx-pool=1048576 --set xcc-cxx-x=524288 --set xcc-cxx-lp=1048576 --set xcc-cxx-str=1048576)
 function(xcc_cxx_program name)
     set(_cx_parts 4)
     set(_cx_shared ${CMAKE_CURRENT_BINARY_DIR}/${name}_shared.h)

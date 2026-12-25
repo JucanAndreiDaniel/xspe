@@ -31,7 +31,7 @@
 (defconstant +ht-cap+ (let ((p 1)) (loop while (< p (* 2 +ent-cap+)) do (setq p (* p 2))) p))
 (defconstant +scope-cap+ +ent-cap+)
 (defconstant +link-cap+ +ent-cap+)
-(defconstant +undo-cap+ (* 4 +ent-cap+))
+(defconstant +undo-cap+ 32768 "active trial-parse undo log (reset whenever *NCK* reaches 0)")
 (defconstant +ss-cap+ 4096 "the open scopes")
 
 (defarray *ht-scope* +ht-cap+)        ; 0: an empty slot
@@ -59,8 +59,9 @@
 (defvar *nlinks* 0)
 (defvar *nundo* 0)
 (defvar *nss* 0)
+(defvar *nck* 0)
 (defvar *names-dirty* 0)
-(declaim (type (unsigned-byte 32) *nent* *nscopes* *nlinks* *nundo* *nss* *names-dirty*))
+(declaim (type (unsigned-byte 32) *nent* *nscopes* *nlinks* *nundo* *nss* *nck* *names-dirty*))
 
 (defconstant +global+ 1)
 
@@ -106,12 +107,14 @@
     j))
 
 (defun undo-push (slot bits member)
+  "record a name-table mutation only while a trial parse (*NCK* > 0) is active"
   (declare (type (unsigned-byte 32) slot bits member))
-  (if (>= *nundo* +undo-cap+)
-      (refuse-tok +why-names-full+ *pos*)
-      (progn (setf (aref *undo-slot* *nundo*) slot (aref *undo-bits* *nundo*) bits
-                   (aref *undo-member* *nundo*) member)
-             (setq *nundo* (+ *nundo* 1)))))
+  (when (> *nck* 0)
+    (if (>= *nundo* +undo-cap+)
+        (refuse-tok +why-names-full+ *pos*)
+        (progn (setf (aref *undo-slot* *nundo*) slot (aref *undo-bits* *nundo*) bits
+                     (aref *undo-member* *nundo*) member)
+               (setq *nundo* (+ *nundo* 1))))))
 
 (defun declare-in (scope sym bits member)
   "SYM in SCOPE has BITS too, and MEMBER as its members' scope when not 0"

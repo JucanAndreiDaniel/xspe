@@ -140,14 +140,22 @@
   `(progn (declaim (type (simple-array (unsigned-byte 8) (,(eval size))) ,name))
           (defvar ,name (make-array ,size :element-type '(unsigned-byte 8) :initial-element 0))))
 
+(defconstant +tk-pp-packed+ #x80000000 "bit 31 set: packed (col:11 << 20) | sym:20 instead of xcc::*tk* index")
+(defconstant +ln-cap+ 262144 "sparse (tok, file, line) entries for packed *TK-PP* tokens")
 (defarray8 *tk-kind* +tok-cap+)
-(defarray *tk-pp* +tok-cap+)          ; the preprocessor's token
+(defarray *tk-pp* +tok-cap+)          ; xcc::*tk* index (literals/fallback) or packed col|sym
 (defarray8 *tk-flags* +tok-cap+)
 (defarray *tk-match* +tok-cap+)       ; of ( [ { ) ] }: the other one
+(defarray *ln-tok* +ln-cap+)
+(defarray *ln-file* +ln-cap+)
+(defarray *ln-line* +ln-cap+)
 (defarray *open* 4096)
 (defvar *ntk* 0)
+(defvar *nln* 0)
 (defvar *nopen* 0)
-(declaim (type (unsigned-byte 32) *ntk* *nopen*))
+(defvar *lex-dirty* 0 "0 on first unit (BSS already zeroed); avoids dirtying *TK-FLAGS*/*TK-MATCH* pages")
+(defvar *lex-streamed* 0 "1 when CXX-PREPROCESS already streamed tokens into *TK-*")
+(declaim (type (unsigned-byte 32) *ntk* *nln* *nopen* *lex-dirty* *lex-streamed*))
 
 ;; by name: 0 not looked up yet, else the kind + 1 (permanent per interned symbol)
 (defconstant +word-cap+ xcc::+names-cap+)
@@ -229,7 +237,9 @@
       (refuse-tok +why-tokens-full+ (- *ntk* 1))
       (let ((i *ntk*))
         (declare (type (unsigned-byte 32) i))
-        (setf (aref *tk-kind* i) kind (aref *tk-pp* i) pp (aref *tk-flags* i) flags (aref *tk-match* i) 0)
+        (setf (aref *tk-kind* i) kind (aref *tk-pp* i) pp)
+        (when (or (/= flags 0) (/= *lex-dirty* 0)) (setf (aref *tk-flags* i) flags))
+        (when (/= *lex-dirty* 0) (setf (aref *tk-match* i) 0))
         (setq *ntk* (+ i 1))
         (cond ((or (= kind +k-lparen+) (= kind +k-lbracket+) (= kind +k-lbrace+))
                (if (>= *nopen* 4096)
@@ -262,10 +272,98 @@
   (and (= (xcc::file-nlen f) 10) (= (xcc::file-nbyte f 0) 60) (= (xcc::file-nbyte f 1) 98)
        (= (xcc::file-nbyte f 2) 117) (= (xcc::file-nbyte f 8) 115)))
 
+(defun lex-finish-pass (eof-pp)
+  "rewrite trait/xform keywords not followed by '(' to identifiers, check delimiters, push EOF"
+  (declare (type (unsigned-byte 32) eof-pp))
+  (dotimes (i *ntk*)
+    (when (and (or (= (aref *tk-kind* i) +k-trait+) (= (aref *tk-kind* i) +k-xform+))
+               (/= (if (< (+ i 1) *ntk*) (aref *tk-kind* (+ i 1)) +k-eof+) +k-lparen+))
+      (setf (aref *tk-kind* i) +k-ident+)))
+  (when (and (= *why* 0) (/= *nopen* 0)) (refuse-tok +why-delims+ (aref *open* (- *nopen* 1))))
+  (push-tok +k-eof+ eof-pp 0)
+  (setq *lex-dirty* 1))
+
+(defun lex-unit-stream ()
+  "stream tokens from cf-preprocess-begin into *TK-*, compacting only literals in xcc::*tk* region T"
+  (setq *ntk* 0 *nln* 0 *nopen* 0 *why* 0 *why-tok* 0)
+  (let ((base (xcc::pp xcc::tbase)) (nkeep 2) (leading 1) (done 0)
+        (last-f #xFFFFFFFF) (last-l #xFFFFFFFF) (last-c 0) (seen 0) (eof-pp 0))
+    (declare (type (unsigned-byte 32) base nkeep leading done last-f last-l last-c seen eof-pp))
+    (loop while (= done 0)
+          do (let ((avail (xcc::pp-fill-to (+ nkeep 4096))))
+               (declare (type (unsigned-byte 32) avail))
+               (when (or (xcc::pp-stopped) (<= avail nkeep))
+                 (setq done 1))
+               (loop for n from nkeep below avail
+                     while (= done 0)
+                     do (let* ((i (+ base n)) (pk (xcc::tk xcc::kind i)) (s (xcc::tk xcc::sym i))
+                               (f (xcc::tk xcc::file i)) (ln (xcc::tk xcc::line i)) (cl (xcc::tk xcc::col i)))
+                          (declare (type (unsigned-byte 32) i pk s f ln cl))
+                          (cond
+                            ((= pk xcc::+ck-eof+)
+                             (let ((dst (+ base nkeep)))
+                               (declare (type (unsigned-byte 32) dst))
+                               (when (/= dst i) (xcc::tk-copy dst i))
+                               (when (= seen 1)
+                                 (setf (xcc::tk xcc::file dst) last-f
+                                       (xcc::tk xcc::line dst) last-l
+                                       (xcc::tk xcc::col dst) last-c))
+                               (setq eof-pp dst nkeep (+ nkeep 1) done 1)))
+                            (t
+                             (unless (skip-file-p f) (setq leading 0))
+                             (when (and (= leading 0) (= *why* 0))
+                               (setq last-f f last-l ln last-c cl seen 1)
+                               (cond
+                                 ((or (= pk xcc::+ck-num+) (= pk xcc::+ck-str+) (= pk xcc::+ck-char+))
+                                  (let ((dst (+ base nkeep)))
+                                    (declare (type (unsigned-byte 32) dst))
+                                    (when (/= dst i) (xcc::tk-copy dst i))
+                                    (setq nkeep (+ nkeep 1))
+                                    (cond ((= pk xcc::+ck-num+) (push-tok +k-number+ dst 0))
+                                          ((= pk xcc::+ck-str+)
+                                           (push-tok +k-string+ dst 0)
+                                           (unless (literal-closed dst 34) (refuse-tok +why-literal-end+ (- *ntk* 1))))
+                                          (t
+                                           (push-tok +k-charlit+ dst 0)
+                                           (unless (literal-closed dst 39) (refuse-tok +why-literal-end+ (- *ntk* 1)))))))
+                                 (t
+                                  (let ((k (word-kind s)) (pp 0))
+                                    (declare (type (unsigned-byte 32) k pp))
+                                    (if (and (< s #x100000) (< cl #x800)
+                                             (not (and (= pk xcc::+ck-punct+) (= k +k-ident+)))
+                                             (or (and (> *nln* 0) (= (aref *ln-file* (- *nln* 1)) f)
+                                                      (= (aref *ln-line* (- *nln* 1)) ln))
+                                                 (< *nln* +ln-cap+)))
+                                        (progn
+                                          (when (or (= *nln* 0) (/= (aref *ln-file* (- *nln* 1)) f)
+                                                    (/= (aref *ln-line* (- *nln* 1)) ln))
+                                            (setf (aref *ln-tok* *nln*) *ntk*
+                                                  (aref *ln-file* *nln*) f
+                                                  (aref *ln-line* *nln*) ln)
+                                            (setq *nln* (+ *nln* 1)))
+                                          (setq pp (logior +tk-pp-packed+ (ash cl 20) s)))
+                                        (let ((dst (+ base nkeep)))
+                                          (declare (type (unsigned-byte 32) dst))
+                                          (when (/= dst i) (xcc::tk-copy dst i))
+                                          (setq nkeep (+ nkeep 1) pp dst)))
+                                    (cond ((= k +k-shr+) (push-tok +k-gt+ pp +joint+) (push-tok +k-gt+ pp 0))
+                                          ((= k +k-ge+) (push-tok +k-gt+ pp +joint+) (push-tok +k-eq+ pp 0))
+                                          ((= k +k-shreq+) (push-tok +k-gt+ pp +joint+) (push-tok +k-gt+ pp +joint+)
+                                           (push-tok +k-eq+ pp 0))
+                                          ((and (= pk xcc::+ck-punct+) (= k +k-ident+))
+                                           (push-tok +k-other+ pp 0)
+                                           (refuse-tok +why-bad-char+ (- *ntk* 1)))
+                                          (t (push-tok k pp 0)))))))))))
+               (setf (xcc::tk xcc::ttop) (+ base nkeep))
+               (when (/= *why* 0) (setq done 1))))
+    (when (= eof-pp 0) (setq eof-pp (+ base (- nkeep 1))))
+    (lex-finish-pass eof-pp)
+    (setq *lex-streamed* 1)))
+
 (defun lex-unit (ntok)
   "the grammar's tokens of the unit that CF-PREPROCESS has just made, of NTOK tokens"
   (declare (type (unsigned-byte 32) ntok))
-  (setq *ntk* 0 *nopen* 0)
+  (setq *ntk* 0 *nln* 0 *nopen* 0)
   ;; *word* caches permanent interned xcc symbols -> token kind and never needs clearing
   ;; the built-ins' own declarations come first and are C's: they are left out. Later tokens of that
   ;; file are a built-in macro's expansion, and are the program's
@@ -294,10 +392,4 @@
                                  (push-tok +k-other+ i 0)
                                  (refuse-tok +why-bad-char+ (- *ntk* 1)))
                                 (t (push-tok k i 0))))))))
-    ;; a trait's name is an identifier where no ( follows it: a library may use it as its own
-    (dotimes (i *ntk*)
-      (when (and (or (= (aref *tk-kind* i) +k-trait+) (= (aref *tk-kind* i) +k-xform+))
-                 (/= (aref *tk-kind* (+ i 1)) +k-lparen+))
-        (setf (aref *tk-kind* i) +k-ident+)))
-    (when (and (= *why* 0) (/= *nopen* 0)) (refuse-tok +why-delims+ (aref *open* (- *nopen* 1))))
-    (push-tok +k-eof+ (+ base (- ntok 1)) 0)))
+    (lex-finish-pass (+ base (- ntok 1)))))

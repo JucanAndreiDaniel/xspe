@@ -19,7 +19,7 @@
 
 (cxx-grammar "
 (* ---- the unit and declarations ([N4950] A.7) --------------------------------------------------- *)
-unit        = <o> { ? more ? declaration } EOF <n-unit> ;
+unit        = <o> { ? more ? declaration <top-prune> } EOF <n-unit> ;
 
 declaration = ? at-semi ? ';' <o-prev> <n-empty>
             | ? at-extension-declaration ? '__extension__' declaration
@@ -39,11 +39,11 @@ declaration = ? at-semi ? ';' <o-prev> <n-empty>
 
 namespace-def = 'namespace' <o-prev> attrs
               ( ? at-ns-alias ? IDENT <leaf> <ns-name> '=' qual-id <ns-alias> ';' <n-ns-alias>
-              | ns-head attrs '{' <ns-enter> { ? more-member ? declaration } '}' <ns-leave> <n-namespace> ) ;
+              | ns-head attrs '{' <ns-enter> { ? more-member ? declaration <top-prune> } '}' <ns-leave> <n-namespace> ) ;
 ns-head     = <ns-begin> [ ? at-ident ? IDENT <leaf> <ns-step> { '::' ['inline' <ns-inline>] IDENT <leaf> <ns-step> } ] ;
 
 linkage     = 'extern' <o-prev> STRING <leaf>
-              ( ? at-lbrace ? '{' { ? more-member ? declaration } '}' | declaration ) <n-linkage> ;
+              ( ? at-lbrace ? '{' { ? more-member ? declaration <top-prune> } '}' | declaration ) <n-linkage> ;
 
 using-decl  = 'using' <o-prev> using-rest ;
 using-rest  = 'namespace' qual-id <using-dir> attrs ';' <n-using-directive>
@@ -95,7 +95,7 @@ initializer = '=' <o-prev> init-value <n-init>
 init-value  = ? at-defaulted ? ('default' <leaf> | 'delete' <leaf> [ ? at-lparen ? delete-msg ]) | init-clause ;
 delete-msg  = '(' <o-prev> STRING <leaf> { STRING <leaf> } ')' <n-delete-msg> ;
 init-clause = braced | assign-expr ;
-braced      = '{' <o-prev> <cx-free> [ binit { ? comma-more ? ',' binit } [ ',' ] ] <cx-pop> '}' <n-braced> ;
+braced      = '{' <o-prev> <cx-free> <try-raw-braced> [ binit { ? comma-more ? ',' binit } [ ',' ] ] <cx-pop> '}' <n-braced> ;
 binit       = ? at-designator ? <o> designator [ '=' ] init-clause <n-designated>
             | init-clause [ '...' <o1> <n-expand> ] ;
 designator  = '.' IDENT <leaf> | '[' <cx-free> expr [ '...' expr ] <cx-pop> ']' | IDENT <leaf> ':' ;

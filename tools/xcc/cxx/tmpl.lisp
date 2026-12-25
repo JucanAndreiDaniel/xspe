@@ -308,6 +308,17 @@
       (when (= (nk (kid d i)) +n-params+) (return-from simple-has-params-p t))))
   nil)
 
+(defun declarator-qualified-p (d)
+  "true if declarator D's name is qualified (Class<...>::member), i.e. an out-of-line member definition"
+  (declare (type (unsigned-byte 32) d))
+  (when (= (nk d) +n-declarator+)
+    (dotimes (i (nn d))
+      (let ((c (kid d i)))
+        (declare (type (unsigned-byte 32) c))
+        (cond ((= (nk c) +n-qid+) (return-from declarator-qualified-p (> (nn c) 1)))
+              ((= (nk c) +n-paren+) (return-from declarator-qualified-p (declarator-qualified-p (last-kid c))))))))
+  nil)
+
 (defun declarator-head-sym (d)
   "extract the identifier or operator sym from declarator D without checking types"
   (declare (type (unsigned-byte 32) d))
@@ -393,7 +404,7 @@
        ;; general C++26 function template (packs, non-type params, defaults, member templates, requires, auto return)
        (let* ((sc (spec-count decl)) (d (kid decl sc)) (sym (declarator-head-sym d)))
          (declare (type (unsigned-byte 32) sc d sym))
-         (when (/= sym 0)
+         (when (and (/= sym 0) (not (declarator-qualified-p d)))
            (let* ((is-ctor (and (= (sk scope) +s-class+) (= sc 0)
                                 (= sym (esym (aref *s2-entity* scope)))))
                   (reg-sym (if is-ctor +sym-ctor+ sym))
@@ -458,11 +469,13 @@
       (declare (type (unsigned-byte 32) type flags d body))
       (cond
         ((/= *bad* 0))
-        ((or (= type 0) (/= (nk d) +n-declarator+) (/= (nk body) +n-body+)
-             (= (leaf-tk (kid body 0)) +k-delete+) (= (leaf-tk (kid body 0)) +k-default+))
+        ((or (= type 0) (/= (nk d) +n-declarator+)
+             (and (/= (nk body) +n-body+) (/= (nk body) +n-deferred+))
+             (and (= (nk body) +n-body+)
+                  (or (= (leaf-tk (kid body 0)) +k-delete+) (= (leaf-tk (kid body 0)) +k-default+))))
          (let ((sym (declarator-head-sym d)))
            (declare (type (unsigned-byte 32) sym))
-           (when (/= sym 0)
+           (when (and (/= sym 0) (not (declarator-qualified-p d)))
              (let ((e (new-entity +e-ftmpl+ sym 0 n)))
                (declare (type (unsigned-byte 32) e))
                (setf (aref *en-size* e) count)
@@ -476,12 +489,14 @@
                  ((/= *bad* 0))
                  ((or (= params 0) (not (func-p ty)) (>= sym +sym-op+) (= sym (main-sym))
                       (> (nn name) 1) (has-auto (fn-ret ty)) (has-dep-type-p ty))
-                  ;; defer complex signatures (auto/decltype/dependent-template-id, operators, out-of-line) to instantiation
-                  (let ((e (new-entity +e-ftmpl+ (if (/= sym 0) sym (declarator-head-sym d)) 0 n)))
-                    (declare (type (unsigned-byte 32) e))
-                    (setf (aref *en-size* e) count)
-                    (set-eflag e +ef-defined+)
-                    (scope-add ns e 0)))
+                  ;; defer complex signatures (auto/decltype/dependent-template-id, operators) to instantiation;
+                  ;; do not pollute enclosing namespace with out-of-line qualified member definitions
+                  (when (<= (nn name) 1)
+                    (let ((e (new-entity +e-ftmpl+ (if (/= sym 0) sym (declarator-head-sym d)) 0 n)))
+                      (declare (type (unsigned-byte 32) e))
+                      (setf (aref *en-size* e) count)
+                      (set-eflag e +ef-defined+)
+                      (scope-add ns e 0))))
                  (t (let ((f (add-template ns sym ty count n)))
                       (declare (type (unsigned-byte 32) f))
                       (when (and (/= f 0) (= *bad* 0))
@@ -507,13 +522,21 @@
         f)))
 
 (defun check-template-def (f params body tscope)
-  "check the argument-independent parts of the function template F at its definition"
+  "check the argument-independent parts of the function template F at its definition (reclaiming lazy body AST)"
   (declare (type (unsigned-byte 32) f params body tscope))
   (let ((scope *scope*) (tscope0 *tscope*) (in *in-template*) (this *this*) (class *cur-class*)
         (fn *cur-fn*) (ret *ret*) (pat *ret-pattern*) (loops *loops*) (switches *switches*)
-        (inits *inits*) (depth *depth*) (from *ntmp*) (ty (etype f)))
+        (inits *inits*) (depth *depth*) (from *ntmp*) (ty (etype f))
+        (orig-body body) (nn0 *nnodes*) (nl0 *nlst*) (ncv0 *ncv*) (reclaim 0))
     (declare (type (unsigned-byte 32) scope tscope0 in this class fn ret pat loops switches
-                   inits depth from ty))
+                   inits depth from ty orig-body nn0 nl0 ncv0 reclaim))
+    (when (= (nk body) +n-deferred+)
+      (if (> (nn body) 0)
+          (setq body (kid body 0))
+          (let ((parsed (parse-body-on-demand body)))
+            (declare (type (unsigned-byte 32) parsed))
+            (when (= parsed 0) (fail +r-construct+ body) (return-from check-template-def nil))
+            (setq body parsed reclaim 1))))
     (setq *in-template* 1 *tscope* tscope *this* 0 *cur-class* 0 *cur-fn* f
           *ret* (fn-ret ty) *ret-pattern* (fn-ret ty) *loops* 0 *switches* 0 *inits* 0 *depth* 0
           *scope* (new-scope +s-block+ tscope 0))
@@ -528,6 +551,9 @@
                 (t (fail +r-construct+ c)))))
       (when (= compound 0) (fail +r-construct+ body))
       (when (= *bad* 0) (check-block compound)))
+    (when (= reclaim 1)
+      (setq *nnodes* nn0 *nlst* nl0 *ncv* ncv0)
+      (setf (aref *nd-n* orig-body) 0))
     (setf (aref *en-params* f) 0 (aref *en-init* f) 0)
     (setq *ntmp* from *scope* scope *tscope* tscope0 *in-template* in *this* this
           *cur-class* class *cur-fn* fn *ret* ret *ret-pattern* pat *loops* loops
