@@ -1,5 +1,5 @@
-;; DEFINE-FIXED-HOST (src/isel/host-acc.lisp) says what is wrong in a declaration: the three hosts whose
-;; declarations have every kind of line, as they are, then each with one slip.
+;; DEFINE-FIXED-HOST (src/isel/host-acc.lisp) says what is wrong in a declaration: the hosts whose declarations
+;; have every kind of line (including two 6502 models that need each other's lines), as they are, then each slip.
 (in-package :isel)
 
 (defun slip-with (spec key value)
@@ -14,7 +14,7 @@
   "SPEC with TO for FROM in KEY's lines"
   (slip-with spec key (subst to from (getf spec key))))
 
-(let ((*print-pretty* nil) (agc *agc-fixed-host*) (ceva *ceva-fixed-host*) (c16 *c16-fixed-host*))
+(let ((*print-pretty* nil) (agc *agc-fixed-host*) (ceva *ceva-fixed-host*) (c16 *c16-fixed-host*) (m65 *m65-fixed-host*))
   (flet ((say (what spec isa)
            (let ((faults (fixed-host-faults spec)))
              (multiple-value-bind (tiles more) (if faults (values nil nil) (fixed-host-made spec isa))
@@ -23,6 +23,12 @@
     (say "agc" agc 'isa.agc:agc)
     (say "ceva" ceva 'isa.ceva::ceva)
     (say "c16" c16 'isa.cdc16::cdc1700)
+    (say "mos6507" m65 'isa.m6502::mos6507)
+    (say "w65c816" m65 'isa.m6502::w65c816)
+    (say "idle beside in every m65 model"
+         (slip-with m65 :beside (cons '(isa.m6502:m6502-rst) (getf m65 :beside))) 'isa.m6502::mos6507)
+    (say "idle register in every m65 model"
+         (slip-with m65 :registers (append (getf m65 :registers) '((:z isa.m6502::gpr isa.m6502:+rz+)))) 'isa.m6502::w65c816)
     (say ":costs for :cost" (slip-key agc :cost :costs) 'isa.agc:agc)
     (say "no :cost" (loop for (k v) on agc by #'cddr unless (eq k :cost) append (list k v)) 'isa.agc:agc)
     (say ":hold for :holds" (slip-key ceva :holds :hold) 'isa.ceva::ceva)

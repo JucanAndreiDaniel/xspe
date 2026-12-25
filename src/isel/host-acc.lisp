@@ -54,7 +54,7 @@
       line))
 
   (defun fixed-host-faults (spec &optional isa tiles)
-    "what is wrong in SPEC, a list of texts: its keys; and once ISA's instructions made TILES, its lines"
+    "what is wrong in SPEC, a list of texts: its keys; and once ISA's (or its family's) instructions made TILES, its lines"
     (append
      (loop for (k) on spec by #'cddr
            unless (member k +fixed-host-keys+)
@@ -63,21 +63,22 @@
      (loop for ((kind . place) . more) on (getf spec :registers)
            when (assoc kind more) collect (format nil ":registers ~S: that kind stands for ~S too" (cons kind place) (cdr (assoc kind more))))
      (when isa
-       (flet ((fields (i) (mapcar #'first (insn-fields i))))
-         (append
-          (loop for (kind file n) in (getf spec :registers)
-                unless (some (lambda (tl) (or (eq (getf tl :rkind) kind) (member kind (getf tl :okinds)))) tiles)
-                  collect (format nil ":registers ~S: no tile reads or writes it" (list* kind file (and n (list n)))))
-          (loop for (f . values) in (getf spec :assume)
-                for has = (remove-if-not (lambda (i) (member f (fields i))) (isa-insn-list isa))
-                unless has collect (format nil ":assume ~S: no instruction has that field" f)
-                append (loop for (g) in values
-                             when (and has (notany (lambda (i) (member g (fields i))) has))
-                               collect (format nil ":assume ~S: no instruction with that field has ~S" f g)))
-          (loop for k in '(:holds :functions :beside :rewrites)
-                append (loop for line in (getf spec k)
-                             unless (member line *fixed-host-met* :test #'eq)
-                               collect (format nil "~(~S~) ~S: no tile has a use for it" k line))))))))
+       (let ((insns (loop for x in (if (listp isa) isa (list isa)) append (isa-insn-list x))))
+         (flet ((fields (i) (mapcar #'first (insn-fields i))))
+           (append
+            (loop for (kind file n) in (getf spec :registers)
+                  unless (some (lambda (tl) (or (eq (getf tl :rkind) kind) (member kind (getf tl :okinds)))) tiles)
+                    collect (format nil ":registers ~S: no tile reads or writes it" (list* kind file (and n (list n)))))
+            (loop for (f . values) in (getf spec :assume)
+                  for has = (remove-if-not (lambda (i) (member f (fields i))) insns)
+                  unless has collect (format nil ":assume ~S: no instruction has that field" f)
+                  append (loop for (g) in values
+                               when (and has (notany (lambda (i) (member g (fields i))) has))
+                                 collect (format nil ":assume ~S: no instruction with that field has ~S" f g)))
+            (loop for k in '(:holds :functions :beside :rewrites)
+                  append (loop for line in (getf spec k)
+                               unless (member line *fixed-host-met* :test #'eq)
+                                 collect (format nil "~(~S~) ~S: no tile has a use for it" k line)))))))))
 
   (defun fixed-host-registers (spec isa)
     "((kind place param width) ...): each register of SPEC's :registers as symexec spells it, the variable
@@ -211,13 +212,28 @@
   (defvar *fixed-host-tiles* (make-hash-table :test 'equal) "(ISA width) -> its tiles")
 
   (defun fixed-host-made (spec isa)
-    "-> the tiles of ISA, and what is wrong in SPEC"
-    (let ((met nil) (tiles nil))
-      (dolist (i (isa-insn-list isa))
-        (let* ((*fixed-host-met* nil) (tile (fixed-host-tile spec i)))
-          (when tile (push tile tiles) (setq met (union *fixed-host-met* met :test #'eq)))))
-      (let ((tiles (nreverse tiles)) (*fixed-host-met* met))
-        (values tiles (fixed-host-faults spec isa tiles)))))
+    "-> the tiles of ISA, and what is wrong in SPEC (checked across the loaded models of ISA's family)"
+    (flet ((one (x)
+             (let ((met nil) (tiles nil))
+               (dolist (i (isa-insn-list x) (values (nreverse tiles) met))
+                 (let* ((*fixed-host-met* nil) (tile (fixed-host-tile spec i)))
+                   (when tile (push tile tiles) (setq met (union *fixed-host-met* met :test #'eq))))))))
+      (multiple-value-bind (tiles *fixed-host-met*) (one isa)
+        (let* ((faults (fixed-host-faults spec isa tiles))
+               (m (and tiles faults (core:isa-model isa nil)))
+               (fam (and m (getf (core:find-model m nil) :family)))
+               (isas (and fam (loop for x in (core:family-models fam :cpu)
+                                    for v = (getf (core:find-model x) :isa)
+                                    append (loop for i in (if (listp v) v (list v))
+                                                 when (gethash i core::*isas*) collect i)))))
+          (when (cdr isas)
+            (let ((all tiles))
+              (dolist (o isas)
+                (unless (eq o isa)
+                  (multiple-value-bind (ot om) (one o)
+                    (setq all (append all ot) *fixed-host-met* (union *fixed-host-met* om :test #'eq)))))
+              (setq faults (fixed-host-faults spec isas all))))
+          (values tiles faults)))))
 
   (defun fixed-host-tiles (spec isa &optional (name (symbol-name isa)))
     "the tiles of ISA, by the declaration of NAME"

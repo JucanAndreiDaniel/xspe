@@ -1,6 +1,6 @@
-pru: 28 tiles, (:OP ISA.PRU::ADD :I64 (:I64 :I64) (:LEAF (:REG B)) (:LEAF (:REG A))) at 1001; by its name the same
-ft32: 50 tiles, (:OP ISA.FT32::ADD :I64 (:I64 :I64) (:LEAF (:REG A)) (:LEAF (:REG B))) at 877; by its name the same
-mep: 74 tiles, (:OP ISA.MEP::ADD3 :I64 (:I64 :I64) (:LEAF (:REG A)) (:LEAF (:REG B))) at 627; by its name the same
-ip2k: 6 tiles, (:OP ISA.IP2K::ADDW_L :W (:W (:FIELD 8)) (:LEAF (:RF ISA.IP2K:W)) (:LEAF 1)) at 1; by its name the same
-ceva: 11 tiles, (:OP ISA.CEVA::ADD_IMM8_A0 :A0 (:A0 (:FIELD 8)) (:LEAF (:RF ISA.CEVA:A0)) (:LEAF 1)) at 1; by its name the same
+pru: 28 tiles, (:OP ISA.PRU::ADD :I64 (:I64 :I64) (:LEAF (:REG B)) (:LEAF (:REG A))) at 1001; by its name the same; flag-model gpr=32 flags=t unified=nil carry=(32) count=1
+ft32: 50 tiles, (:OP ISA.FT32::ADD :I64 (:I64 :I64) (:LEAF (:REG A)) (:LEAF (:REG B))) at 877; by its name the same; flag-model gpr=32 flags=nil unified=nil carry=NIL count=1
+mep: 74 tiles, (:OP ISA.MEP::ADD3 :I64 (:I64 :I64) (:LEAF (:REG A)) (:LEAF (:REG B))) at 627; by its name the same; flag-model gpr=32 flags=nil unified=nil carry=NIL count=1
+ip2k: 6 tiles, (:OP ISA.IP2K::ADDW_L :W (:W (:FIELD 8)) (:LEAF (:RF ISA.IP2K:W)) (:LEAF 1)) at 1; by its name the same; flag-model gpr=8 flags=t unified=nil carry=NIL count=1
+ceva: 11 tiles, (:OP ISA.CEVA::ADD_IMM8_A0 :A0 (:A0 (:FIELD 8)) (:LEAF (:RF ISA.CEVA:A0)) (:LEAF 1)) at 1; by its name the same; flag-model gpr=16 flags=t unified=t carry=NIL count=1
 [exit 0]

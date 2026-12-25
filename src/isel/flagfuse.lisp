@@ -88,29 +88,37 @@
 
   (defun host-flag-model (host)
     "what the flag optimiser knows of HOST, a host table's name, all from its ISA (the table's :ISA): the register
-     width, a flags register, condition codes (DEFREGS :codes: one compare answers both orders), its branches
-     (HOST-BRANCHES) and the carry widths (HOST-CARRY-CHAINS). What a job costs and the instructions that do it
-     come from the table's own cover (HOST-JOB), priced by the table's :COST; :TABLE is that table where it
-     is not (ISEL-HOST HOST)"
+     width, a flags register, unified condition codes (DEFREGS :codes with at least four codes, so one compare
+     answers both orders), its branches (HOST-BRANCHES) and carry widths (HOST-CARRY-CHAINS)"
     (let ((isa (host-fact host :isa)))
       (unless isa (error "flagfuse: host ~S declares no :ISA" host))
       (let* ((branches (host-branches isa))
              (arities (loop for b in branches unless (eq (second b) :flags) collect (length (second b))))
              (zero-p (some (lambda (r) (or (core::rf-zero r) (core::rf-zero-reads r))) (core::find-regs isa)))
-             (chains (host-carry-chains host)))
-        (list :name host
-              :isa isa
-              :gpr-width (host-gpr-width isa)
+             (chains (host-carry-chains host))
+             (gpr-w (or (host-gpr-width isa)
+                        (let* ((tbl (host-table host)) (op-fn (getf tbl :operand))
+                               (tl (and op-fn (first (funcall (getf tbl :tiles)))))
+                               (e (and tl (funcall op-fn (getf tl :rkind) 'x))))
+                          (and (consp e) (eq (car e) 'wrap) (second e))))))
+        (list :name host :isa isa :gpr-width gpr-w
               :has-flags-p (and (isa-flag-registers isa :include-fielded t) t)
-              :unified-cc-p (core:regs-codes-p isa)
+              :unified-cc-p (and (some (lambda (r)
+                                         (let ((c (core::rf-codes r)))
+                                           (and c (>= (if (eq c t)
+                                                          (or (and (core::rf-fields r) (length (core::rf-fields r)))
+                                                              (core::rf-width r))
+                                                          (length c))
+                                                      4))))
+                                       (core::find-regs isa nil))
+                                 t)
               :has-cmp-branch-p (and (member 2 arities) t)
               :has-cbz-p (and (or (member 1 arities) (and (member 2 arities) zero-p)) t)
               :hw-carry-widths (sort (remove-duplicates
                                       (loop for ch in chains unless (getf ch :chained-in) collect (getf ch :width)))
                                      #'<)
-              :flag-alu-p (and chains t) ; a carry's producer writes its result and a flag
-              :branches branches
-              :memo (make-hash-table :test 'equal)))))
+              :flag-alu-p (and chains t)
+              :branches branches :memo (make-hash-table :test 'equal)))))
 
   ;;; ---- a job: the host's cover of an expression, priced by its cost model --------------------
 
@@ -120,8 +128,8 @@
       (append (mapcan #'plan-names (cddddr plan)) (list (second plan)))))
 
   (defun host-table (host)
-    (let ((own (host-fact (getf host :name) :table)))
-      (if own (funcall own) (isel-host (getf host :name)))))
+    (let* ((h (if (consp host) (getf host :name) host)) (own (host-fact h :table)))
+      (if own (funcall own) (isel-host h))))
 
   (defun host-cover (host expr width &optional none-ok)
     "(cost . instructions) of HOST's cheapest cover of EXPR over registers (:reg x) of WIDTH bits; where it has
@@ -147,9 +155,13 @@
       (or best (host-cover host (first exprs) width none-ok))))
 
   (defun host-count (host cost)
-    "COST (of the host's :COST) in logical ANDs of the host, its one-instruction operation, at least one"
+    "COST (of the host's :COST) in logical ANDs of the host (or its cheapest tile without :i64), at least one"
     (let* ((w (getf host :gpr-width))
-           (unit (car (host-cover host '(logand (:reg a) (:reg b)) w))))
+           (c (and w (host-cover host '(logand (:reg a) (:reg b)) w t)))
+           (unit (or (car c)
+                     (let* ((tbl (host-table host)) (cf (getf tbl :cost)) (ts (and cf (funcall (getf tbl :tiles)))))
+                       (and ts (reduce #'min ts :key (lambda (tl) (funcall cf (getf tl :op) (getf tl :rkind))))))
+                     (error "flagfuse: host ~S covers no ~S" (getf host :name) '(logand (:reg a) (:reg b))))))
       (max 1 (floor (+ cost (floor unit 2)) unit))))
 
   (defun branch-holds-p (host br xs pred width)
@@ -1313,25 +1325,14 @@
                                   (setf (aref consumed-by-fusion ci) t)
                                   (incf optimized-insns total-fused)
                                   (incf eliminated-flag-mats (length (getf di :written-flags)))
-                                  (push (list :producer i :consumer ci
-                                              :producer-op (getf st :op)
-                                              :consumer-op (getf cst :op)
-                                              :fusion-kind (getf fp :fusion-kind)
-                                              :pred-kind (getf fp :pred-kind)
-                                              :canonical (getf fp :canonical)
-                                              :host-ops hops
-                                              :cost total-fused
-                                              :proved (getf fp :proved))
+                                  (push (list :producer i :consumer ci :producer-op (getf st :op)
+                                              :consumer-op (getf cst :op) :fusion-kind (getf fp :fusion-kind)
+                                              :pred-kind (getf fp :pred-kind) :canonical (getf fp :canonical)
+                                              :host-ops hops :cost total-fused :proved (getf fp :proved))
                                         fused-pairs)
-                                  (push (list :index i :fused-with ci :op (getf st :op)
-                                              :host-ops hops)
-                                        lowered-ops)
-                                  (push (list :index i :op (getf st :op)
-                                              :strategy :fuse
-                                              :consumer ci
-                                              :pred-kind (getf fp :pred-kind)
-                                              :host-ops hops
-                                              :cost total-fused)
+                                  (push (list :index i :fused-with ci :op (getf st :op) :host-ops hops) lowered-ops)
+                                  (push (list :index i :op (getf st :op) :strategy :fuse :consumer ci
+                                              :pred-kind (getf fp :pred-kind) :host-ops hops :cost total-fused)
                                         decisions)))))))
                        ((eq ckind :carry-op)
                         (let ((fc (fuse-carry-chain st cst host :verify verify)))
@@ -1456,55 +1457,30 @@
                                                         (- (length live-flags) (length escapes))
                                                         (length live-flags)))))
                                  (incf eliminated-flag-mats saved-bits))
-                               (push (list :producer i :op (getf st :op)
-                                           :mode lazy-mode
-                                           :live-flags live-flags
-                                           :escapes escapes
-                                           :queries (nreverse cons-lazy-info)
-                                           :save-cost save-cost
-                                           :exit-cost exit-lazy-cost
-                                           :cost lazy-total
-                                           :eager-cost eager-cost)
+                               (push (list :producer i :op (getf st :op) :mode lazy-mode
+                                           :live-flags live-flags :escapes escapes :queries (nreverse cons-lazy-info)
+                                           :save-cost save-cost :exit-cost exit-lazy-cost
+                                           :cost lazy-total :eager-cost eager-cost)
                                      lazy-states)
-                               (push (list :index i :op (getf st :op)
-                                           :strategy lazy-mode
-                                           :cost lazy-total)
-                                     lowered-ops)
-                               (push (list :index i :op (getf st :op)
-                                           :strategy lazy-mode
-                                           :live-flags live-flags
-                                           :escapes escapes
-                                           :cost lazy-total
-                                           :eager-cost eager-cost)
+                               (push (list :index i :op (getf st :op) :strategy lazy-mode :cost lazy-total) lowered-ops)
+                               (push (list :index i :op (getf st :op) :strategy lazy-mode :live-flags live-flags
+                                           :escapes escapes :cost lazy-total :eager-cost eager-cost)
                                      decisions))
                              ;; Choose Eager (cheaper on this host, e.g. x86-64 -> x86-64!)
                              (progn
                                (incf optimized-insns eager-only-self)
                                (incf eliminated-flag-mats (length dead-flags))
-                               (push (list :index i :op (getf st :op)
-                                           :host-ops (list (getf st :op)))
-                                     lowered-ops)
-                               (push (list :index i :op (getf st :op)
-                                           :strategy :eager
-                                           :live-flags live-flags
-                                           :cost eager-only-self)
+                               (push (list :index i :op (getf st :op) :host-ops (list (getf st :op))) lowered-ops)
+                               (push (list :index i :op (getf st :op) :strategy :eager
+                                           :live-flags live-flags :cost eager-only-self)
                                      decisions))))))))))))
 
-        (list :guest-isa guest-isa
-              :host (getf host :name)
-              :steps n
-              :liveness liveness
-              :decisions (nreverse decisions)
-              :fused-pairs (nreverse fused-pairs)
-              :lazy-states (nreverse lazy-states)
-              :lowered-ops (nreverse lowered-ops)
-              :baseline-insns baseline-insns
-              :liveness-only-insns liveness-only-insns
-              :optimized-insns optimized-insns
-              :baseline-flag-mats baseline-flag-mats
-              :eliminated-flag-mats eliminated-flag-mats
-              :sat-proofs sat-proofs
-              :sat-proved sat-proved
+        (list :guest-isa guest-isa :host (getf host :name) :steps n :liveness liveness
+              :decisions (nreverse decisions) :fused-pairs (nreverse fused-pairs)
+              :lazy-states (nreverse lazy-states) :lowered-ops (nreverse lowered-ops)
+              :baseline-insns baseline-insns :liveness-only-insns liveness-only-insns
+              :optimized-insns optimized-insns :baseline-flag-mats baseline-flag-mats
+              :eliminated-flag-mats eliminated-flag-mats :sat-proofs sat-proofs :sat-proved sat-proved
               :undecided (loop for st in sems when (getf st :undecided)
                                collect (cons (getf st :op) (getf st :undecided)))))))
 

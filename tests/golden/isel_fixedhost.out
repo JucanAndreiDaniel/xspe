@@ -1,6 +1,12 @@
 agc: 6 tiles
 ceva: 11 tiles
 c16: 15 tiles
+mos6507: 97 tiles
+w65c816: 1 tiles
+idle beside in every m65 model: 97 tiles
+  :beside (ISA.M6502:M6502-RST): no tile has a use for it
+idle register in every m65 model: 1 tiles
+  :registers (:Z ISA.M6502::GPR ISA.M6502:+RZ+): no tile reads or writes it
 :costs for :cost: no tiles
   no key :COSTS; the keys: :ISA :REGISTERS :COST :WIDTH :ASSUME :HOLDS :FUNCTIONS :BESIDE :REWRITES :MEMORY :BEFORE
   no :COST
