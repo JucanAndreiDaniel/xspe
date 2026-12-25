@@ -54,7 +54,7 @@ ir-br-z (r l) bz
 ir-br-if ((sense flag) r l) bnz bz
 ir-jump (r) jr
 ir-call-label (l) call
-ir-call-reg (r) callr
+ir-call-reg (r sig) callr
 ir-call-host (k) hcall
 ir-sys (k) sys
 ir-halt nil halt

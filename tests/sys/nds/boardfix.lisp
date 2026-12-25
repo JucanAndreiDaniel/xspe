@@ -47,7 +47,7 @@
   (setf (aref *stub-calls* k) (wrap 64 (+ (aref *stub-calls* k) 1)))
   nil)
 
-(declaim (notinline nds-vram-read nds-vram-write nds-pal-read nds-oam-read board-irq-raise))
+(declaim (notinline nds-vram-read nds-vram-write nds-pal-read nds-oam-read vram-addr board-irq-raise))
 
 (defun nds-vram-read (width space offset)
   (declare (type u8 width space) (type u32 offset) (ignorable width space offset))
@@ -58,6 +58,13 @@
   (declare (type u8 width space) (type u32 offset value) (ignorable width space offset value))
   (stub-call 1)
   nil)
+
+;; a display capture asks where the byte that it writes lies, for the pictures that keep a copy (compose.lisp): this
+;; board has no bank, and none keeps one
+(defun vram-addr (space offset)
+  (declare (type u8 space) (type u32 offset) (ignore space offset))
+  0)
+(defmacro copies-changed (a) `(progn ,a nil))
 
 (defun nds-pal-read (width offset)
   (declare (type u8 width) (type u32 offset) (ignorable width offset))
