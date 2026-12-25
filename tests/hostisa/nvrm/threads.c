@@ -25,6 +25,8 @@
 #include "nvrm.h"
 #include "unix.h"
 
+uint8_t *CTIL_N(mem); /* guest memory, for nvrm.c's copies: none is made here */
+
 static int traps;
 
 void CTIL_N(trap)(const char *msg, const char *where)
