@@ -183,13 +183,16 @@
   (vc-phase "the same object, Leaf's again" #x100840 0 5)
   (vc-phase "an object not known, a Leaf, slot 1" #x100880 #x103820 3)
   (vc-phase "an object not known, another vtable's slot 1" #x100880 #x103830 3)
-  ;; the target's code gone (as Horizon's OS-CODE-GONE says) and other code there: every block dropped
+  ;; the target's code gone (as Horizon's OS-CODE-GONE says) and other code there: its block alone is dropped
   (host-wmem-write32 +vc-leaf-bar+ +vc-new-movz+)
   (os.horizon.kernel::os-code-gone +vc-leaf-bar+ 8)
   (rec-drop-stale)
   (vc-phase "the target's code gone, other code there" #x100840 0 5)
   ;; the link cells' count at its end, a direct exit living (the one above): the next block's cells are given
-  ;; out again, so it does not go in, every block is dropped, and it goes in again with cells from 0
+  ;; out again, so it does not go in, every block is dropped, and it goes in again with cells from 0. The block
+  ;; has to be written for that, so its own code is said to be gone first
+  (os.horizon.kernel::os-code-gone #x100800 24)
+  (rec-drop-stale)
   (setq *rec-cells* (- +code-links+ 1))
   (vc-phase "a constructor's vptr, the link cells taken again" #x100800 #x103800 6)
   (host-write-string "every block dropped for the link cells ") (host-write-udec *rec-resets-cells*)
