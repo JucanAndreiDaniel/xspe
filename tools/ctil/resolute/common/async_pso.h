@@ -14,7 +14,9 @@
 #include <stdint.h>
 #include <string.h>
 
-#ifdef _WIN32
+#ifdef CTIL_ONE_THREAD
+/* Single-thread target (e.g. LV2 / bare-metal): inline synchronous compilation, zero OS threads. */
+#elif defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -25,6 +27,8 @@
 
 #define ASYNC_PSO_CAP 32u
 #define ASYNC_PSO_MASK (ASYNC_PSO_CAP - 1u)
+#define ASYNC_PSO_MODE_DETERMINISTIC 32u
+#define ASYNC_PSO_MODE_DISABLE       128u
 
 #if defined(__GNUC__) || defined(__clang__)
 #define ASYNC_PSO_FN static __attribute__((unused))
@@ -44,7 +48,9 @@ struct async_pso_job {
 };
 
 struct async_pso {
-#ifdef _WIN32
+#ifdef CTIL_ONE_THREAD
+	int unused_lock;
+#elif defined(_WIN32)
 	CRITICAL_SECTION lock;
 	CONDITION_VARIABLE cv_work;
 	CONDITION_VARIABLE cv_done;
@@ -72,13 +78,16 @@ struct async_pso {
 
 static inline uint64_t async_pso_self_tid(void)
 {
-#ifdef _WIN32
+#ifdef CTIL_ONE_THREAD
+	return 1u;
+#elif defined(_WIN32)
 	return (uint64_t)GetCurrentThreadId();
 #else
 	return (uint64_t)(uintptr_t)pthread_self();
 #endif
 }
 
+#ifndef CTIL_ONE_THREAD
 static inline void async_pso_lock(struct async_pso *q)
 {
 #ifdef _WIN32
@@ -132,6 +141,7 @@ static inline void async_pso_wake_done(struct async_pso *q)
 	pthread_cond_broadcast(&q->cv_done);
 #endif
 }
+#endif /* !CTIL_ONE_THREAD */
 
 ASYNC_PSO_FN int async_pso_setting_deterministic(const char *async_pso_val, const char *det_val)
 {
@@ -146,6 +156,19 @@ ASYNC_PSO_FN int async_pso_setting_deterministic(const char *async_pso_val, cons
 	return 0;
 }
 
+ASYNC_PSO_FN int async_pso_mode_deterministic(uint32_t mode, const char *async_pso_val)
+{
+#ifdef CTIL_ONE_THREAD
+	(void)mode;
+	(void)async_pso_val;
+	return 1;
+#else
+	return ((mode & (ASYNC_PSO_MODE_DETERMINISTIC | ASYNC_PSO_MODE_DISABLE)) != 0u ||
+		async_pso_setting_deterministic(async_pso_val, NULL)) ? 1 : 0;
+#endif
+}
+
+#ifndef CTIL_ONE_THREAD
 static void async_pso_loop(struct async_pso *q)
 {
 	async_pso_lock(q);
@@ -194,12 +217,17 @@ static void *async_pso_thread_proc(void *arg)
 	return NULL;
 }
 #endif
+#endif /* !CTIL_ONE_THREAD */
 
 ASYNC_PSO_FN int async_pso_start(struct async_pso *q, int deterministic)
 {
 	if (!q)
 		return -1;
 	memset(q, 0, sizeof *q);
+#ifdef CTIL_ONE_THREAD
+	q->deterministic = deterministic ? 1 : 0;
+	return 0;
+#else
 	q->deterministic = deterministic ? 1 : 0;
 	if (q->deterministic)
 		return 0;
@@ -233,6 +261,7 @@ ASYNC_PSO_FN int async_pso_start(struct async_pso *q, int deterministic)
 #endif
 	q->running = 1;
 	return 0;
+#endif
 }
 
 static uint64_t async_pso_run_sync(struct async_pso *q, const struct async_pso_job *job, int is_det)
@@ -259,11 +288,16 @@ static uint64_t async_pso_run_sync(struct async_pso *q, const struct async_pso_j
 
 ASYNC_PSO_FN uint64_t async_pso_enqueue(struct async_pso *q, const struct async_pso_job *job)
 {
+#ifndef CTIL_ONE_THREAD
 	uint64_t seq;
+#endif
 	if (!q || !job)
 		return 0;
 	if (!q->running)
 		return async_pso_run_sync(q, job, q->deterministic);
+#ifdef CTIL_ONE_THREAD
+	return async_pso_run_sync(q, job, q->deterministic);
+#else
 	async_pso_lock(q);
 	if (q->deterministic) {
 		uint64_t handle = 0;
@@ -299,32 +333,41 @@ ASYNC_PSO_FN uint64_t async_pso_enqueue(struct async_pso *q, const struct async_
 	async_pso_wake_work(q);
 	async_pso_unlock(q);
 	return seq;
+#endif
 }
 
 ASYNC_PSO_FN int async_pso_err(struct async_pso *q)
 {
-	int err;
 	if (!q)
 		return -1;
+#ifdef CTIL_ONE_THREAD
+	return q->last_err;
+#else
+	int err;
 	if (!q->running)
 		return q->last_err;
 	async_pso_lock(q);
 	err = q->last_err;
 	async_pso_unlock(q);
 	return err;
+#endif
 }
 
 ASYNC_PSO_FN uint64_t async_pso_completed(struct async_pso *q)
 {
-	uint64_t completed;
 	if (!q)
 		return 0;
+#ifdef CTIL_ONE_THREAD
+	return q->completed;
+#else
+	uint64_t completed;
 	if (!q->running)
 		return q->completed;
 	async_pso_lock(q);
 	completed = q->completed;
 	async_pso_unlock(q);
 	return completed;
+#endif
 }
 
 ASYNC_PSO_FN int async_pso_poll_seq(struct async_pso *q, uint64_t seq)
@@ -336,11 +379,14 @@ ASYNC_PSO_FN int async_pso_poll_seq(struct async_pso *q, uint64_t seq)
 
 ASYNC_PSO_FN int async_pso_wait_seq(struct async_pso *q, uint64_t seq)
 {
-	int err;
 	if (!q)
 		return -1;
 	if (seq == 0)
 		return async_pso_err(q);
+#ifdef CTIL_ONE_THREAD
+	return q->last_err;
+#else
+	int err;
 	if (!q->running)
 		return q->last_err;
 	async_pso_lock(q);
@@ -352,13 +398,17 @@ ASYNC_PSO_FN int async_pso_wait_seq(struct async_pso *q, uint64_t seq)
 	err = q->last_err;
 	async_pso_unlock(q);
 	return err;
+#endif
 }
 
 ASYNC_PSO_FN int async_pso_drain(struct async_pso *q)
 {
-	int err;
 	if (!q)
 		return -1;
+#ifdef CTIL_ONE_THREAD
+	return q->last_err;
+#else
+	int err;
 	if (!q->running)
 		return q->last_err;
 	async_pso_lock(q);
@@ -370,6 +420,7 @@ ASYNC_PSO_FN int async_pso_drain(struct async_pso *q)
 	err = q->last_err;
 	async_pso_unlock(q);
 	return err;
+#endif
 }
 
 ASYNC_PSO_FN void async_pso_set_deterministic(struct async_pso *q, int deterministic)
@@ -377,6 +428,10 @@ ASYNC_PSO_FN void async_pso_set_deterministic(struct async_pso *q, int determini
 	int det = deterministic ? 1 : 0;
 	if (!q)
 		return;
+#ifdef CTIL_ONE_THREAD
+	q->deterministic = det;
+	return;
+#else
 	if (!q->running) {
 		q->deterministic = det;
 		return;
@@ -389,6 +444,7 @@ ASYNC_PSO_FN void async_pso_set_deterministic(struct async_pso *q, int determini
 	}
 	q->deterministic = det;
 	async_pso_unlock(q);
+#endif
 }
 
 ASYNC_PSO_FN int async_pso_compile(struct async_pso *q, async_pso_fn fn, void *arg, uint64_t *out_handle)
@@ -417,6 +473,10 @@ ASYNC_PSO_FN int async_pso_compile(struct async_pso *q, async_pso_fn fn, void *a
 
 ASYNC_PSO_FN void async_pso_stop(struct async_pso *q)
 {
+#ifdef CTIL_ONE_THREAD
+	(void)q;
+	return;
+#else
 	if (!q || !q->running)
 		return;
 	async_pso_lock(q);
@@ -435,6 +495,7 @@ ASYNC_PSO_FN void async_pso_stop(struct async_pso *q)
 	pthread_mutex_destroy(&q->lock);
 #endif
 	q->running = 0;
+#endif
 }
 
 #endif /* CTIL_COMMON_ASYNC_PSO_H */

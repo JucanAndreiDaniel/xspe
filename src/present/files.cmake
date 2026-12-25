@@ -38,6 +38,7 @@ set(XSPE_PRESENT_VK
     ${CMAKE_CURRENT_LIST_DIR}/vkstate.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/common.lisp
     ${CMAKE_CURRENT_LIST_DIR}/winmode.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/conc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/frame.lisp
     ${CMAKE_CURRENT_LIST_DIR}/envshade.lisp
     ${CMAKE_CURRENT_LIST_DIR}/envgx.lisp
@@ -73,6 +74,7 @@ set(XSPE_PRESENT_VD
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/bake.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/line.lisp
     ${CMAKE_CURRENT_LIST_DIR}/winmode.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/conc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/vdframe.lisp
     ${CMAKE_CURRENT_LIST_DIR}/vdraster.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/texcache.lisp)
@@ -86,6 +88,7 @@ set(XSPE_PRESENT_PC
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/bake.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/line.lisp
     ${CMAKE_CURRENT_LIST_DIR}/winmode.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/conc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/pcframe.lisp
     ${CMAKE_CURRENT_LIST_DIR}/pcraster.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/texcache.lisp)
@@ -106,6 +109,7 @@ set(XSPE_PRESENT_DX12
     ${CMAKE_CURRENT_LIST_DIR}/../lib/texfmt/etc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/dx12shader.lisp
     ${CMAKE_CURRENT_LIST_DIR}/winmode.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/conc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/dx12frame.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/rows.lisp
     ${CMAKE_CURRENT_LIST_DIR}/dx12gfx.lisp)
@@ -124,6 +128,7 @@ set(XSPE_PRESENT_I9
     ${CMAKE_CURRENT_LIST_DIR}/i9pkg.lisp
     ${CMAKE_CURRENT_LIST_DIR}/vdhosts.lisp
     ${CMAKE_CURRENT_LIST_DIR}/winmode.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/conc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/i9frame.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../lib/texfmt/bc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swshade.lisp
@@ -146,6 +151,7 @@ set(XSPE_PRESENT_AM
     ${XSPE_PRESENT_AMPKG}
     ${CMAKE_CURRENT_LIST_DIR}/vdhosts.lisp
     ${CMAKE_CURRENT_LIST_DIR}/winmode.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/conc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/amframe.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../lib/texfmt/bc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swshade.lisp
@@ -161,6 +167,7 @@ set(XSPE_PRESENT_A8
     ${CMAKE_CURRENT_LIST_DIR}/swpkg.lisp
     ${CMAKE_CURRENT_LIST_DIR}/a8hosts.lisp
     ${CMAKE_CURRENT_LIST_DIR}/winmode.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/conc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swframe.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../lib/texfmt/bc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swshade.lisp
@@ -176,6 +183,7 @@ set(XSPE_PRESENT_SW
     ${CMAKE_CURRENT_LIST_DIR}/swpkg.lisp
     ${CMAKE_CURRENT_LIST_DIR}/vdhosts.lisp
     ${CMAKE_CURRENT_LIST_DIR}/winmode.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/conc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swframe.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../lib/texfmt/bc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swshade.lisp
@@ -203,6 +211,7 @@ set(XSPE_PRESENT_MTL
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/common.lisp
     ${CMAKE_CURRENT_LIST_DIR}/mtlplan.lisp
     ${CMAKE_CURRENT_LIST_DIR}/winmode.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/conc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/mtlframe.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/texcache.lisp)
 # on direct NVIDIA D3DKMT (XSPE_GPU=d3dkmt_nv): NVIDIA WDDM adapter via tools/ctil/resolute/{d3dkmt,d3dkmt_nv}
@@ -217,6 +226,7 @@ set(XSPE_PRESENT_D3DKMT_NV
     ${CMAKE_CURRENT_LIST_DIR}/nvcommon.lisp
     ${CMAKE_CURRENT_LIST_DIR}/d3dkmtframe.lisp
     ${CMAKE_CURRENT_LIST_DIR}/winmode.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/conc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/nvframe.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../lib/texfmt/bc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swshade.lisp
@@ -238,6 +248,7 @@ set(XSPE_PRESENT_NVRM
     ${CMAKE_CURRENT_LIST_DIR}/nvcommon.lisp
     ${CMAKE_CURRENT_LIST_DIR}/nvrmframe.lisp
     ${CMAKE_CURRENT_LIST_DIR}/winmode.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/conc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/nvframe.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../lib/texfmt/bc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swshade.lisp

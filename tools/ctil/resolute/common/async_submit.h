@@ -12,7 +12,9 @@
 #include <stdint.h>
 #include <string.h>
 
-#ifdef _WIN32
+#ifdef CTIL_ONE_THREAD
+/* Single-thread target (e.g. LV2 / bare-metal): inline synchronous execution, zero OS threads. */
+#elif defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -23,6 +25,8 @@
 
 #define ASYNC_SUBMIT_CAP 8u
 #define ASYNC_SUBMIT_MASK (ASYNC_SUBMIT_CAP - 1u)
+#define ASYNC_SUBMIT_MODE_DETERMINISTIC 32u
+#define ASYNC_SUBMIT_MODE_DISABLE       64u
 
 #if defined(__GNUC__) || defined(__clang__)
 #define ASYNC_SUBMIT_FN static __attribute__((unused))
@@ -38,7 +42,9 @@ struct async_submit_job {
 typedef int (*async_submit_fn)(void *ctx, const struct async_submit_job *job);
 
 struct async_submit {
-#ifdef _WIN32
+#ifdef CTIL_ONE_THREAD
+	int unused_lock;
+#elif defined(_WIN32)
 	CRITICAL_SECTION lock;
 	CONDITION_VARIABLE cv_work;
 	CONDITION_VARIABLE cv_done;
@@ -65,13 +71,26 @@ struct async_submit {
 
 static inline uint64_t async_submit_self_tid(void)
 {
-#ifdef _WIN32
+#ifdef CTIL_ONE_THREAD
+	return 1u;
+#elif defined(_WIN32)
 	return (uint64_t)GetCurrentThreadId();
 #else
 	return (uint64_t)(uintptr_t)pthread_self();
 #endif
 }
 
+ASYNC_SUBMIT_FN int async_submit_mode_allows(uint32_t mode)
+{
+#ifdef CTIL_ONE_THREAD
+	(void)mode;
+	return 0;
+#else
+	return (mode & (ASYNC_SUBMIT_MODE_DETERMINISTIC | ASYNC_SUBMIT_MODE_DISABLE)) == 0u ? 1 : 0;
+#endif
+}
+
+#ifndef CTIL_ONE_THREAD
 static inline void async_submit_lock(struct async_submit *q)
 {
 #ifdef _WIN32
@@ -165,12 +184,19 @@ static void *async_submit_thread_proc(void *arg)
 	return NULL;
 }
 #endif
+#endif /* !CTIL_ONE_THREAD */
 
-ASYNC_SUBMIT_FN int async_submit_start(struct async_submit *q, async_submit_fn fn, void *ctx)
+ASYNC_SUBMIT_FN int async_submit_start_ex(struct async_submit *q, async_submit_fn fn, void *ctx, int allow_async)
 {
 	memset(q, 0, sizeof *q);
 	q->fn = fn;
 	q->ctx = ctx;
+#ifdef CTIL_ONE_THREAD
+	(void)allow_async;
+	return 0;
+#else
+	if (!allow_async)
+		return 0;
 #ifdef _WIN32
 	InitializeCriticalSection(&q->lock);
 	InitializeConditionVariable(&q->cv_work);
@@ -201,11 +227,19 @@ ASYNC_SUBMIT_FN int async_submit_start(struct async_submit *q, async_submit_fn f
 #endif
 	q->running = 1;
 	return 0;
+#endif
+}
+
+ASYNC_SUBMIT_FN int async_submit_start(struct async_submit *q, async_submit_fn fn, void *ctx)
+{
+	return async_submit_start_ex(q, fn, ctx, 1);
 }
 
 ASYNC_SUBMIT_FN uint64_t async_submit_push(struct async_submit *q, const struct async_submit_job *job)
 {
+#ifndef CTIL_ONE_THREAD
 	uint64_t seq;
+#endif
 	if (!q->running) {
 		int err = q->fn ? q->fn(q->ctx, job) : 0;
 		if (err != 0 && q->last_err == 0)
@@ -215,6 +249,9 @@ ASYNC_SUBMIT_FN uint64_t async_submit_push(struct async_submit *q, const struct 
 		q->sync_fallbacks++;
 		return q->enqueued;
 	}
+#ifdef CTIL_ONE_THREAD
+	return q->enqueued;
+#else
 	async_submit_lock(q);
 	while ((q->enqueued - q->completed) >= ASYNC_SUBMIT_CAP)
 		async_submit_wait_done(q);
@@ -224,10 +261,14 @@ ASYNC_SUBMIT_FN uint64_t async_submit_push(struct async_submit *q, const struct 
 	async_submit_wake_work(q);
 	async_submit_unlock(q);
 	return seq;
+#endif
 }
 
 ASYNC_SUBMIT_FN int async_submit_err(struct async_submit *q)
 {
+#ifdef CTIL_ONE_THREAD
+	return q->last_err;
+#else
 	int err;
 	if (!q->running)
 		return q->last_err;
@@ -235,10 +276,14 @@ ASYNC_SUBMIT_FN int async_submit_err(struct async_submit *q)
 	err = q->last_err;
 	async_submit_unlock(q);
 	return err;
+#endif
 }
 
 ASYNC_SUBMIT_FN uint64_t async_submit_completed(struct async_submit *q)
 {
+#ifdef CTIL_ONE_THREAD
+	return q->completed;
+#else
 	uint64_t completed;
 	if (!q->running)
 		return q->completed;
@@ -246,10 +291,15 @@ ASYNC_SUBMIT_FN uint64_t async_submit_completed(struct async_submit *q)
 	completed = q->completed;
 	async_submit_unlock(q);
 	return completed;
+#endif
 }
 
 ASYNC_SUBMIT_FN int async_submit_wait_seq(struct async_submit *q, uint64_t seq)
 {
+#ifdef CTIL_ONE_THREAD
+	(void)seq;
+	return q->last_err;
+#else
 	int err;
 	if (seq == 0)
 		return async_submit_err(q);
@@ -264,10 +314,14 @@ ASYNC_SUBMIT_FN int async_submit_wait_seq(struct async_submit *q, uint64_t seq)
 	err = q->last_err;
 	async_submit_unlock(q);
 	return err;
+#endif
 }
 
 ASYNC_SUBMIT_FN int async_submit_drain(struct async_submit *q)
 {
+#ifdef CTIL_ONE_THREAD
+	return q->last_err;
+#else
 	int err;
 	if (!q->running)
 		return q->last_err;
@@ -280,10 +334,15 @@ ASYNC_SUBMIT_FN int async_submit_drain(struct async_submit *q)
 	err = q->last_err;
 	async_submit_unlock(q);
 	return err;
+#endif
 }
 
 ASYNC_SUBMIT_FN void async_submit_stop(struct async_submit *q)
 {
+#ifdef CTIL_ONE_THREAD
+	(void)q;
+	return;
+#else
 	if (!q->running)
 		return;
 	async_submit_lock(q);
@@ -302,6 +361,7 @@ ASYNC_SUBMIT_FN void async_submit_stop(struct async_submit *q)
 	pthread_mutex_destroy(&q->lock);
 #endif
 	q->running = 0;
+#endif
 }
 
 #endif /* CTIL_COMMON_ASYNC_SUBMIT_H */

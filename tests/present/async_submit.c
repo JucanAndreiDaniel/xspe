@@ -147,6 +147,37 @@ int main(void)
 		return 1;
 	}
 
+	/* 4. core:concplan inline mode (allow_async=0) and present-open mode bits (32, 64) */
+	if (async_submit_mode_allows(0u) != 1 ||
+	    async_submit_mode_allows(ASYNC_SUBMIT_MODE_DETERMINISTIC) != 0 ||
+	    async_submit_mode_allows(ASYNC_SUBMIT_MODE_DISABLE) != 0 ||
+	    async_submit_mode_allows(ASYNC_SUBMIT_MODE_DETERMINISTIC | ASYNC_SUBMIT_MODE_DISABLE) != 0) {
+		fprintf(stderr, "async_submit_mode_allows failed\n");
+		return 1;
+	}
+	memset(&st, 0, sizeof st);
+	st.main_tid = async_submit_self_tid();
+	st.expected_next = 1u;
+	if (async_submit_start_ex(&q, test_worker, &st, 0) != 0 || q.running != 0) {
+		fprintf(stderr, "async_submit_start_ex(allow_async=0) unexpectedly started worker\n");
+		return 1;
+	}
+	for (i = 1u; i <= 8u; i++) {
+		memset(&job, 0, sizeof job);
+		job.u[0] = i;
+		job.u[1] = 5u;
+		(void)async_submit_push(&q, &job);
+	}
+	async_submit_stop(&q);
+	if (q.sync_fallbacks != 8u || q.worker_runs != 0 || q.completed != 8u ||
+	    st.sum != 40u || st.off_thread_runs != 0) {
+		fprintf(stderr, "inline mode failed: sf=%llu wr=%llu comp=%llu sum=%llu off=%llu\n",
+			(unsigned long long)q.sync_fallbacks, (unsigned long long)q.worker_runs,
+			(unsigned long long)q.completed, (unsigned long long)st.sum,
+			(unsigned long long)st.off_thread_runs);
+		return 1;
+	}
+
 	printf("async_submit ok\n");
 	return 0;
 }

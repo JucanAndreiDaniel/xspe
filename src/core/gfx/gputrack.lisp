@@ -86,7 +86,7 @@
     ;; lifecycle
     #:gputrack-init #:gputrack-reset #:gputrack-apply-budget #:gputrack-next-epoch
     ;; backend hooks (notinline)
-    #:gputrack-wait-fence #:gputrack-hash-chunk #:gputrack-slot-hash-rgb
+    #:gputrack-wait-fence #:gputrack-hash-chunk #:gputrack-slot-hash-rgb #:gputrack-observe-wait
     ;; hashing
     #:gputrack-hash-mix #:gputrack-hash-u32 #:gputrack-check-chunk-hash
     ;; chunk & range tracking
@@ -136,7 +136,12 @@
 
 ;;; ---- backend hooks (notinline) --------------------------------------------------------------------
 
-(declaim (notinline gputrack-wait-fence gputrack-hash-chunk gputrack-slot-hash-rgb))
+(declaim (notinline gputrack-wait-fence gputrack-hash-chunk gputrack-slot-hash-rgb gputrack-observe-wait))
+
+(defun gputrack-observe-wait (wait-ns)
+  "backend hook: observe a GPU fence wait duration in nanoseconds (wired to pconc when loaded)"
+  (declare (type u64 wait-ns) (ignore wait-ns))
+  nil)
 
 (defun gputrack-wait-fence (fence)
   "backend hook: block until submission FENCE completes on the GPU -> 1 ok, 0 failed/timeout"
@@ -997,8 +1002,16 @@
     (setf (gt-wait-skips tr) (+ (gt-wait-skips tr) 1))
     (return-from gputrack-wait-for-fence 1))
   (setf (gt-waits tr) (+ (gt-waits tr) 1))
-  (when (= (gputrack-wait-fence fence) 0)
-    (return-from gputrack-wait-for-fence 0))
+  (if (build-has :threads-host)
+      (let ((t0 (host-dev-now-ns)))
+        (declare (type u64 t0))
+        (when (= (gputrack-wait-fence fence) 0)
+          (return-from gputrack-wait-for-fence 0))
+        (let ((t1 (host-dev-now-ns)))
+          (declare (type u64 t1))
+          (gputrack-observe-wait (if (>= t1 t0) (- t1 t0) 0))))
+      (when (= (gputrack-wait-fence fence) 0)
+        (return-from gputrack-wait-for-fence 0)))
   (setf (gt-completed-fence tr) fence)
   (gt-retire-up-to tr fence)
   1)

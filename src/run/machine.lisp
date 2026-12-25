@@ -1111,6 +1111,12 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
          -1)
         (t 0)))
 
+(defmacro maybe-present-conc-mode (mode)
+  (let ((fn (and (find-package :pconc) (find-symbol "PCONC-MODE-FLAGS" :pconc))))
+    (if (and fn (fboundp fn))
+        `(,fn ,mode)
+        mode)))
+
 (defun run-main ()
   "the binary: the command line, boot, the presenter, a state, the run, the summary -> the exit status"
   (unless (= (parse-args) 0)
@@ -1177,14 +1183,17 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
       (return-from run-main 1)))
   (unless (= *opt-no-gpu* 1)
     (let* ((size (machine-size))
+           (base-mode
+             ;; a window full screen (4), or of the user's size (8), not the mode's;
+             ;; the upload buffer never read back (16); a deterministic run (32);
+             ;; pconc adds bit 64 (no async submit) / bit 128 (no async PSO) from core:concplan
+             (logior (if (= *opt-headless* 1) 2 0) (if (= *opt-fullscreen* 1) 4 0)
+                     (if (or (/= *opt-width* 0) (/= *opt-height* 0)) 8 0)
+                     (if (machine-upload-write-only-p) 16 0)
+                     (if (= *opt-deterministic* 1) 32 0)))
            (r (present:present-open (if (= *opt-width* 0) (ldb (byte 16 0) size) *opt-width*)
                                     (if (= *opt-height* 0) (ldb (byte 16 16) size) *opt-height*)
-                                    ;; a window full screen (4), or of the user's size (8), not the mode's;
-                                    ;; the upload buffer never read back (16); a deterministic run (32)
-                                    (logior (if (= *opt-headless* 1) 2 0) (if (= *opt-fullscreen* 1) 4 0)
-                                            (if (or (/= *opt-width* 0) (/= *opt-height* 0)) 8 0)
-                                            (if (machine-upload-write-only-p) 16 0)
-                                            (if (= *opt-deterministic* 1) 32 0)))))
+                                    (maybe-present-conc-mode base-mode))))
       (cond ((= r 0)
              (window-follow-init (if (and (= *opt-headless* 0) (= *opt-fullscreen* 0)
                                           (= *opt-width* 0) (= *opt-height* 0)

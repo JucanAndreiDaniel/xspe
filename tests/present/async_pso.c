@@ -272,6 +272,16 @@ int main(void)
 		return 1;
 	}
 
+	/* 6. core:concplan mode bits (32 deterministic, 128 disable) and ASYNC_PSO setting */
+	if (async_pso_mode_deterministic(0u, NULL) != 0 ||
+	    async_pso_mode_deterministic(ASYNC_PSO_MODE_DETERMINISTIC, NULL) != 1 ||
+	    async_pso_mode_deterministic(ASYNC_PSO_MODE_DISABLE, NULL) != 1 ||
+	    async_pso_mode_deterministic(0u, "0") != 1 ||
+	    async_pso_mode_deterministic(0u, "1") != 0) {
+		fprintf(stderr, "async_pso_mode_deterministic failed\n");
+		return 1;
+	}
+
 	printf("async_pso ok\n");
 	return 0;
 }
