@@ -165,7 +165,15 @@ check_case(nes-android-kgsl       adreno android Linux   native ${sys_amd}   ${f
 check_case(gc-android-kgsl        vk     android Linux   native ${sys_amd}   ${fake_kgsl} ON  OFF OFF "${gc_gpus}"  "${gc_guests}"  "")
 check_case(nes-ci-android-kgsl    vk     android Linux   dynamic ${sys_amd}  ${fake_kgsl} ON  OFF OFF "${nes_gpus}" "${nes_guests}" "")
 
+# LV2 (PS3 GameOS): pick rsx when the machine declares it in XSPE_MACHINE_GPUS (PS1), else sw
+xspe_machine_list(ps1_gpus XSPE_MACHINE_GPUS "${SRC}/src/sys/ps1/machine.cmake" "")
+xspe_machine_list(ps1_guests XSPE_GUESTS "${SRC}/src/sys/ps1/machine.cmake" "")
+check_case(lv2-ps1-rsx            rsx    lv2     Linux   native  ${sys_amd}   ${no_kgsl}   ON  OFF OFF "${ps1_gpus}" "${ps1_guests}" "")
+check_case(lv2-ps1-rsx-dynamic    rsx    lv2     Linux   dynamic ${sys_amd}   ${no_kgsl}   ON  OFF OFF "${ps1_gpus}" "${ps1_guests}" "")
+check_case(lv2-nes-sw             sw     lv2     Linux   native  ${sys_amd}   ${no_kgsl}   ON  OFF OFF "${nes_gpus}" "${nes_guests}" "")
+check_case(lv2-gc-sw              sw     lv2     Linux   native  ${sys_amd}   ${no_kgsl}   ON  OFF OFF "${gc_gpus}"  "${gc_guests}"  "")
+
 if(failed)
     message(FATAL_ERROR "gpudefault:${failed}")
 endif()
-message(STATUS "cmake_gpu_default: all 41 cases passed")
+message(STATUS "cmake_gpu_default: all 45 cases passed")
