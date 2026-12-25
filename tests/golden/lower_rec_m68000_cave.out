@@ -1,1 +1,13 @@
-cavediff: 13 programs, 0 failures, native 10190, blocks 1658, code lines dropped 97
+prog 0: native 524, blocks 88
+prog 1: native 501, blocks 99
+prog 2: native 510, blocks 103
+prog 3: native 500, blocks 113
+prog 4: native 510, blocks 90
+prog 5: native 537, blocks 75
+prog 6: native 537, blocks 50
+prog 7: native 524, blocks 76
+prog 8: native 485, blocks 116
+prog 9: native 487, blocks 113
+prog 10: native 523, blocks 77
+prog 11: native 525, blocks 74
+cavediff: 13 programs, 0 failures, native 6163, blocks 1074, code lines dropped 97

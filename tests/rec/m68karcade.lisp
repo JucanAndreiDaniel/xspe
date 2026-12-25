@@ -105,6 +105,16 @@
          (dotimes (i #x400) (mem-write 16 (+ ,rom-sym (* i 2)) #x4E71 :be))
          (mem-write 32 (+ ,rom-sym 0) ,(+ ram-base #xFE00) :be)
          (mem-write 32 (+ ,rom-sym 4) #x00000200 :be)
+         ;; Vectors 2..63: group-0 (bus/address error) discards its 8-byte frame extension first;
+         ;; all increment the trap counter at ram-base + 8200h (outside the 4 KiB hash) and RTE.
+         (mem-write 32 (+ ,rom-sym 8) #x000001E0 :be)
+         (mem-write 32 (+ ,rom-sym 12) #x000001E0 :be)
+         (dotimes (v 60) (mem-write 32 (+ ,rom-sym (* (+ v 4) 4)) #x000001E2 :be))
+         (diff-write-rom16 #x01E0 #x508F)
+         (diff-write-rom16 #x01E2 #x5279)
+         (diff-write-rom16 #x01E4 ,(ash (+ ram-base #x8200) -16))
+         (diff-write-rom16 #x01E6 ,(logand (+ ram-base #x8200) #xFFFF))
+         (diff-write-rom16 #x01E8 #x4E73)
          nil)
 
        (defun diff-init-regs (seed)
@@ -195,8 +205,8 @@
                          (3 (logior #x48C0 ry))                                        ; EXT.L Dy
                          (4 (logior #x4840 ry))                                        ; SWAP Dy
                          (5 (logior #xC140 (ash rx 9) ry))                             ; EXG Dx, Dy
-                         (6 (logior #xC148 (ash (logand rx 6) 9) (logand ry 6)))       ; EXG Ax, Ay
-                         (7 (logior #xC188 (ash rx 9) (logand ry 6)))                  ; EXG Dx, Ay
+                         (6 (logior #xC148 (ash (logand rx 6) 9) (logand ry 6)))       ; EXG Ax, Ay (even A0/A2/A4/A6)
+                         (7 (logior #xC188 (ash rx 9) (+ 1 (* 2 (mod ry 3)))))         ; EXG Dx, Ay (odd A1/A3/A5)
                          (8 (logior #xD040 (ash rx 9) ry))                             ; ADD.W Dy, Dx
                          (9 (logior #x9080 (ash rx 9) ry))                             ; SUB.L Dy, Dx
                          (10 (logior #xB080 (ash rx 9) ry))                            ; CMP.L Dy, Dx
@@ -294,10 +304,26 @@
                (diff-emit-random-prog seed)
                (diff-run-prog 0 (+ seed 1) +arc-steps+)
                (diff-save-ref)
-               (diff-run-prog 1 (+ seed 1) +arc-steps+)
-               (diff-compare p)
-               (setq total-native (+ total-native (rec-ran-native))
-                     total-blocks (+ total-blocks *rec-entered*))))
+               (let ((nat0 (rec-ran-native)) (blk0 *rec-entered*))
+                 (declare (type u64 nat0 blk0))
+                 (diff-run-prog 1 (+ seed 1) +arc-steps+)
+                 (diff-compare p)
+                 (let ((nat (- (rec-ran-native) nat0))
+                       (blk (- *rec-entered* blk0))
+                       (pc (isa.m68k::m68k-pc ,cpu-sym))
+                       (traps (mem-read 16 (+ ,ram-sym #x8200) :be)))
+                   (declare (type u64 nat blk) (type u32 pc) (type u16 traps))
+                   (setq total-native (+ total-native nat)
+                         total-blocks (+ total-blocks blk))
+                   (host-write-string "prog ") (host-write-udec p)
+                   (host-write-string ": native ") (host-write-udec nat)
+                   (host-write-string ", blocks ") (host-write-udec blk)
+                   (when (or (< pc #x200) (> pc #x260) (/= (logand pc 1) 0)
+                             (/= traps 0) (< ,insns-sym +arc-steps+))
+                     (host-write-string " LEFT-CODE pc=") (host-write-hex pc 6)
+                     (host-write-string " insns=") (host-write-udec ,insns-sym)
+                     (host-write-string " traps=") (host-write-udec traps))
+                   (host-newline)))))
            (diff-test-selfmod)
            ,@(when bank-p `((diff-test-bank)))
            (host-write-string ,tag)

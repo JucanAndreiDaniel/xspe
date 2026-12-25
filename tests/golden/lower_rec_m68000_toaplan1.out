@@ -1,1 +1,13 @@
-toaplan1diff: 13 programs, 0 failures, native 10389, blocks 1719, code lines dropped 97
+prog 0: native 524, blocks 87
+prog 1: native 498, blocks 102
+prog 2: native 509, blocks 104
+prog 3: native 501, blocks 112
+prog 4: native 510, blocks 90
+prog 5: native 537, blocks 75
+prog 6: native 534, blocks 52
+prog 7: native 522, blocks 78
+prog 8: native 485, blocks 113
+prog 9: native 486, blocks 113
+prog 10: native 522, blocks 77
+prog 11: native 523, blocks 76
+toaplan1diff: 13 programs, 0 failures, native 6151, blocks 1079, code lines dropped 97

@@ -1,1 +1,13 @@
-segas16diff: 13 programs, 0 failures, native 9063, blocks 1418, code lines dropped 98
+prog 0: native 523, blocks 89
+prog 1: native 498, blocks 100
+prog 2: native 510, blocks 102
+prog 3: native 498, blocks 112
+prog 4: native 509, blocks 89
+prog 5: native 537, blocks 74
+prog 6: native 534, blocks 53
+prog 7: native 521, blocks 77
+prog 8: native 485, blocks 114
+prog 9: native 486, blocks 115
+prog 10: native 521, blocks 78
+prog 11: native 522, blocks 78
+segas16diff: 13 programs, 0 failures, native 6144, blocks 1081, code lines dropped 98

@@ -1,1 +1,13 @@
-taitof2diff: 13 programs, 0 failures, native 10400, blocks 1717, code lines dropped 97
+prog 0: native 525, blocks 88
+prog 1: native 499, blocks 100
+prog 2: native 511, blocks 101
+prog 3: native 500, blocks 112
+prog 4: native 511, blocks 88
+prog 5: native 536, blocks 76
+prog 6: native 535, blocks 49
+prog 7: native 523, blocks 77
+prog 8: native 486, blocks 115
+prog 9: native 488, blocks 112
+prog 10: native 522, blocks 78
+prog 11: native 524, blocks 76
+taitof2diff: 13 programs, 0 failures, native 6160, blocks 1072, code lines dropped 97
