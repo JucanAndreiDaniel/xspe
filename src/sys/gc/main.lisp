@@ -83,7 +83,7 @@
 
 (defun machine-size () (+ 640 (* 65536 480)))
 (define-machine-counters :frames *frames* :insns *insns* :clock (virtual-usec)
-                         :loaded ((apply-options) (state-loaded) (rec-reset-if-any)))
+                         :loaded ((apply-options) (state-loaded) (rec-reset-if-any) (guest-prof-ext-change gekko)))
 (defun machine-peek (address)
   (declare (type u32 address))
   (gc-read32 (logand address (if (= +gc-wii+ 1) #x3FFFFFFC #x01FFFFFC))))
@@ -139,6 +139,7 @@
     (rec-say-summary)
     (gc-rec-summary)
     (gc-say-other)
+    (guest-prof-report gekko)
     ;; GX: what the transform of its vertices cost the host, a frame (the CPU's side: src/isa/gx/vtx.lisp)
     (let ((g *gx*) (pd (isa.gx:fl-prim-draws *gx*)))
       (say 0 "run: gx vertices " (udec (isa.gx:fl-vertices g)) ", draws " (udec (isa.gx:fl-draws g))

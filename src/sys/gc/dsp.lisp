@@ -243,7 +243,7 @@
   nil)
 
 (defun dsp-control-read ()
-  (when (and (logbitp 10 *dspcr*) (>= (ppu-timebase) *dsp-initcode-until*))
+  (when (and (logbitp 10 *dspcr*) (>= (gc-raw-timebase) *dsp-initcode-until*))
     (setq *dspcr* (logandc2 *dspcr* #x400)))
   *dspcr*)
 
@@ -266,7 +266,7 @@
   "the control is stored: RES, or DSPInit going from 1 to 0, starts the init microcode"
   (declare (type u16 old v written))
   (when (or (logbitp 0 written) (and (logbitp 11 old) (not (logbitp 11 v))))
-    (setq *dspcr* (logior *dspcr* #x400) *dsp-initcode-until* (+ (ppu-timebase) 130))
+    (setq *dspcr* (logior *dspcr* #x400) *dsp-initcode-until* (+ (gc-raw-timebase) 130))
     (when (= *dsp-lle-active* 0)
       (setq *dsp-init-mail* 1)))
   (when (= *dsp-lle-active* 0)

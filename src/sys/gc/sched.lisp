@@ -50,9 +50,14 @@
 
 ;;; ---- the time base and the decrementer --------------------------------------------------------
 
+;; the raw time base for internal hardware bookkeeping (without noting a guest timer read)
+(defun gc-raw-timebase ()
+  (floor *now* +tb-ratio+))
+
 ;; the machine's time base (src/isa/ppc/branch.lisp's PPU-TIMEBASE, defined again)
 (defun ppu-timebase ()
-  (floor *now* +tb-ratio+))
+  (guest-prof-note-timer-read #x10C)
+  (gc-raw-timebase))
 
 ;; DEC written (oea.lisp's hook, defined again): its exception when it passes
 ;; 0 to -1 (bit 0 from 0 to 1, [PPC32PEM] 2.3.13.1), at once when the
@@ -60,12 +65,13 @@
 ;; it counts down from a value with bit 0 set (2^31 ticks away)
 (defun ppu-dec-written (cpu old new)
   (declare (type ppu cpu) (type u32 old new) (ignore cpu))
+  (guest-prof-note-dev-write)
   (cond ((and (= (ldb (byte 1 31) old) 0) (= (ldb (byte 1 31) new) 1))
          (setq *dec-pending* 1)
          (sched-cancel ev-dec))
         ((= (ldb (byte 1 31) new) 1) (sched-cancel ev-dec))
         ;; the tick at which DEC reads -1: NEW + 1 ticks after the write's, whose time base is *NOW* / 12
-        (t (let ((at (* (+ (ppu-timebase) new 1) +tb-ratio+)))
+        (t (let ((at (* (+ (gc-raw-timebase) new 1) +tb-ratio+)))
              (declare (type u64 at))
              (setf (aref *ev-at* ev-dec) at)
              (sched-recompute))))

@@ -8,7 +8,7 @@
     #:+gc-wii+
     ;; the machine and its clock (sched.lisp, loop.lisp)
     #:*cpu* #:*now* #:*insns* #:*frames* #:*cpi* #:*gc-deterministic* #:*gc-stop* #:*frame-limit* #:*insn-limit* #:+cpu-hz+
-    #:gc-reset #:gc-run #:run-events #:state-note #:state-loaded
+    #:gc-reset #:gc-run #:run-events #:state-note #:state-loaded #:gekko
     ;; interrupts (pi.lisp)
     #:pi-set #:*pi-cause* #:*pi-mask* #:+int-acr+
     ;; memory (bus.lisp)

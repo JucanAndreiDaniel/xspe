@@ -17,6 +17,17 @@
 
 (in-package :sys.gc)
 
+;; Other-CPU quiet predicate for guest profiling (1 on GC / Wii HLE; Wii LLE overrides when Starlet runs)
+(declaim (notinline gc-other-cpu-quiet-p))
+(defun gc-other-cpu-quiet-p () 1)
+
+(defmacro define-gc-guest-prof ()
+  `(define-guest-prof-cpu gekko
+     :label ,(if (= +gc-wii+ 1) "broadway" "gekko")
+     :quiet-others (gc-other-cpu-quiet-p)
+     :pc-bits 32))
+(define-gc-guest-prof)
+
 (defun cpu-reset (cpu)
   "the Gekko's registers 0 (the machine has one, made once: no struct is made at run time)"
   (declare (type ppu cpu))
@@ -49,17 +60,30 @@
   (di-reset)
   (gx-reset)
   (vi-reset)
+  (guest-prof-reset gekko)
   nil)
 
 (defun run-event (slot)
   (declare (type u8 slot))
-  (case slot
-    (0 (vi-half-line-event))
-    (1 (dec-event))
-    (2 (aram-dma-event))
-    (3 (ai-event))
-    (4 (aid-dma-event))
-    (t (dsp-mail-event)))
+  (if-guest-profile
+    (let ((pi0 *pi-cause*))
+      (declare (type u32 pi0))
+      (case slot
+        (0 (vi-half-line-event))
+        (1 (dec-event))
+        (2 (aram-dma-event))
+        (3 (ai-event))
+        (4 (aid-dma-event))
+        (t (dsp-mail-event)))
+      (when (or (/= slot 0) (/= *pi-cause* pi0))
+        (guest-prof-ext-change gekko)))
+    (case slot
+      (0 (vi-half-line-event))
+      (1 (dec-event))
+      (2 (aram-dma-event))
+      (3 (ai-event))
+      (4 (aid-dma-event))
+      (t (dsp-mail-event))))
   nil)
 
 (defun interrupt-due-p (cpu)
@@ -71,8 +95,8 @@
   "an interrupt the CPU takes now -> 1, or 0 (none pending, or MSR[EE] clear)"
   (declare (type ppu cpu))
   (cond ((not (interrupt-due-p cpu)) 0)
-        ((pi-pending-p) (ppc-interrupt cpu #x500))
-        (t (setq *dec-pending* 0) (ppc-interrupt cpu #x900))))
+        ((pi-pending-p) (guest-prof-ext-change gekko) (ppc-interrupt cpu #x500))
+        (t (guest-prof-ext-change gekko) (setq *dec-pending* 0) (ppc-interrupt cpu #x900))))
 
 (declaim (type u32 *exc-said*))
 (defparameter *exc-said* 0)
@@ -96,7 +120,7 @@
 (defun gc-step-one (cpu cpi)
   "the instruction at the pc interpreted, its CPI cycles passed"
   (declare (type ppu cpu) (type u32 cpi))
-  (ppu-step cpu)
+  (guest-prof-step gekko (wrap 32 (ppu-pc cpu)) (ppu-step cpu))
   (cpu-exception cpu)
   (setq *insns* (+ *insns* 1) *now* (+ *now* cpi))
   nil)
@@ -129,7 +153,7 @@
   (let ((pa (ppc-translate cpu (wrap 32 (ppu-pc cpu)) 1)))
     (declare (type u64 pa))
     (if (and (/= pa +ppc-no-bat+) (/= (gc-flat (wrap 32 pa)) #xFFFFFFFF))
-        (gc-read32 (wrap 32 pa))
+        (guest-prof-in-fetch (gc-read32 (wrap 32 pa)))
         0)))
 
 (defun gc-wait-stop-p (cpu)
@@ -141,7 +165,7 @@
 
 (define-wait-turn ppu-wait-turn (cpu ppu) isa.ppc::ppu :files (gpr cr xer lr ctr)
   :pc (wrap 32 (ppu-pc cpu)) :fetch (gc-wait-word cpu) :insns ppu-waits-p
-  :step (ppu-step cpu) :stop (gc-wait-stop-p cpu))
+  :step (ppu-step cpu) :stop (gc-wait-stop-p cpu) :prof gekko)
 
 (declaim (type u8 *idle-skip*) (type u32 *wait-last-pc*) (type u64 *idle-skips* *idle-insns* *wait-cap*))
 (defparameter *idle-skip* 1 "1: a waiting loop's turns up to the next event are counted at once")

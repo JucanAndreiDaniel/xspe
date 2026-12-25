@@ -1228,9 +1228,10 @@ pad already), the rest as usual.
   processor did anything, `stretch` how long such waits last (`b14=1/19993`: one
   of 2^14 instructions or more, 19993 in all), and `loop #1` to `#10` the
   waiting loops that took the most. It tells what skipping waits can win before
-  anybody writes it. The PlayStation 2's EE and IOP have it; blocks run
-  recompiled are not seen, so run with `--interp`. A processor is declared with
-  `DEFINE-GUEST-PROF-CPU` (src/core/guestprof.lisp).
+  anybody writes it. The PlayStation 2's EE and IOP, the GameCube's Gekko and
+  the Wii's Broadway have it; blocks run recompiled are not seen, so run with
+  `--interp`. A processor is declared with `DEFINE-GUEST-PROF-CPU`
+  (src/core/guestprof.lisp).
 * `--peek ADDR`: guest words, for `llvm-mc --disassemble -triple=powerpc64`.
 * `--log 4` on Horizon (the Switch and the Switch 2, a build with the
   kernel: the `hle` and `mle` modes): the IPC trace. One line for each

@@ -88,6 +88,10 @@ if(XSPE_MACHINE STREQUAL "wii")
     xspe_eval_test(wii_hle_batch7 ${wii_lisp} ${wii_t}/titles_made.lisp ${wii_t}/wii_hle_batch7.lisp)
     xspe_eval_test(wii_low ${wii_lisp} ${wii_t}/low.lisp ${wii_t}/run.lisp)
     xspe_lower_test(wii_low ${wii_lisp} ${wii_t}/low.lisp)
+    # guest CPU profiler (XSPE_GUEST_PROFILE=ON) on Broadway + Hollywood MMIO
+    set(wii_gp_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${PROJECT_SOURCE_DIR}/tests/core/gpbuild.lisp ${XSPE_LIB}
+        ${XSPE_PPC_MACHINE} ${XSPE_GX} ${XSPE_GCDSP} ${XSPE_GC} ${XSPE_WII})
+    xspe_lower_test(wii_guestprof ${wii_gp_lisp} ${wii_t}/../gc/guestprof.lisp)
     # no key in a save state: the first run is this test's own, the others are keystate.cmake's
     xspe_lower_run(lower_wii_keystate wii_keystate NO_ECL ${wii_lisp} ${wii_t}/keystate.lisp
         ARGS save ${CMAKE_CURRENT_BINARY_DIR}/lower/wii_keystate.img 1 0 --load-state ${CMAKE_CURRENT_BINARY_DIR}/lower/wii_keystate.state)

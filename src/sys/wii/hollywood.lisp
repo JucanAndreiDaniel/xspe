@@ -563,7 +563,7 @@
 
 (defun hw-timer-now ()
   "current 32-bit HW_TIMER value (~1.8984375 MHz)"
-  (wrap 32 (+ *hw-timer-off* (ash (ppu-timebase) -5))))
+  (wrap 32 (+ *hw-timer-off* (ash (gc-raw-timebase) -5))))
 
 (defun hw-check-alarm ()
   "if *HW-ALARM-ARMED* is set and HW_TIMER reached or passed *HW-ALARM* (unsigned), fire +HW-IRQ-TIMER+ once"
@@ -1525,7 +1525,7 @@
 (hw-device hw-timer)
 (defdevreg hw-timer timer #x010 :access :ro :read-acts t :moves t
   :read (progn (hw-check-alarm) (hw-timer-now))
-  :write ((setq *hw-timer-off* (wrap 32 (- v (ash (ppu-timebase) -5))))
+  :write ((setq *hw-timer-off* (wrap 32 (- v (ash (gc-raw-timebase) -5))))
           (hw-check-alarm)))
 (defdevreg hw-timer alarm #x014 :place *hw-alarm* :reset 0
   :write ((setq *hw-alarm-armed* (if (/= v 0) 1 0))

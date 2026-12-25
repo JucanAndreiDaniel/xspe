@@ -1,0 +1,18 @@
+gc-ram-step:  tot=10000 insns=10000 skip=0 tmr=0 td=0 dev=0 ram=9992 wrk=8 smax=9992
+gc-ram-skip:  tot=10000 insns=10000 skip=9987 tmr=0 td=0 dev=0 ram=9992 wrk=8 smax=9992
+guestprof cpu=broadway total=10000 others_quiet=10000 (100.0%)
+  class timer-poll=0(0.0%,q=0) timer-dev=0(0.0%,q=0) dev-poll=0(0.0%,q=0) ram-loop=9992(99.9%,q=9992) halted=0(0.0%,q=0) work=8(0.0%,q=8)
+  stretch max=9992 b13=1/9992
+  loop #1 pc=80004008 class=ram-loop insns=9992 turns=3331
+gc-msr-ram:  tot=10000 insns=10000 skip=0 tmr=0 td=0 dev=0 ram=9984 wrk=16 smax=9984
+gc-mftb:  tot=10000 insns=10000 skip=0 tmr=9994 td=0 dev=0 ram=0 wrk=6 smax=9994
+gc-vi-vct:  tot=10000 insns=10000 skip=0 tmr=9992 td=0 dev=0 ram=0 wrk=8 smax=9992
+gc-pi-intsr:  tot=10000 insns=10000 skip=0 tmr=0 td=0 dev=9992 ram=0 wrk=8 smax=9992
+gc-dsp-mail-lo:  tot=10000 insns=10000 skip=0 tmr=0 td=0 dev=9992 ram=0 wrk=8 smax=0
+gc-timer-dev:  tot=10000 insns=10000 skip=0 tmr=0 td=9990 dev=0 ram=0 wrk=10 smax=9990
+gc-work:  tot=2000 insns=2000 skip=0 tmr=0 td=0 dev=0 ram=0 wrk=2000 smax=0
+wii-hw-timer:  tot=10000 insns=10000 skip=0 tmr=9992 td=0 dev=0 ram=0 wrk=8 smax=9992
+wii-hw-ipc:  tot=10000 insns=10000 skip=0 tmr=0 td=0 dev=9992 ram=0 wrk=8 smax=9992
+gc-halted: h=3500 q=3500 smax=2500
+guestprof cpu=broadway incomplete: recompiled=4321 instructions ran in recompiled blocks (not profiled; rerun with --interp); observed=100
+fails 0

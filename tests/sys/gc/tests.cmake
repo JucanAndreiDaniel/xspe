@@ -52,6 +52,10 @@ if(XSPE_MACHINE STREQUAL "gc")
     xspe_lower_test(gc_hotopt ${gc_lisp} ${gc_t}/hotopt.lisp)
     xspe_eval_test(gc_waits ${gc_lisp} ${gc_t}/waits.lisp ${gc_t}/run.lisp)
     xspe_lower_test(gc_waits ${gc_lisp} ${gc_t}/waits.lisp)
+    # guest CPU profiler (XSPE_GUEST_PROFILE=ON) on Gekko: all classes, wait-turn skips, totals and recompiled notice
+    set(gc_gp_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${PROJECT_SOURCE_DIR}/tests/core/gpbuild.lisp ${XSPE_LIB}
+        ${XSPE_PPC_MACHINE} ${XSPE_GX} ${XSPE_GCDSP} ${XSPE_GC})
+    xspe_lower_test(gc_guestprof ${gc_gp_lisp} ${gc_t}/guestprof.lisp)
     xspe_eval_test(gc_rvz ${gc_lisp} ${gc_t}/rvz_made.lisp ${gc_t}/rvz.lisp ${gc_t}/run.lisp)
     xspe_lower_test(gc_rvz ${gc_lisp} ${gc_t}/rvz_made.lisp ${gc_t}/rvz.lisp)
     # a save state with a disc in: the first run is this test's own, the others are discstate.cmake's
