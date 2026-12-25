@@ -250,7 +250,10 @@
                                   *codec-handle* *codec-said* *codec-next*
                                   *line-log* *ll-line* *ll-next* *ll-gets* *ll-get-usec* *ll-get-pc*
                                   *ll-usec* *ll-who* *ll-pc* *ll-word* *ll-op*
-                                  *thr-woke-deadline*)))
+                                  *thr-woke-deadline*
+                                  *fs-fd-busy* *fs-fd-closing* *fs-fd-last-n*
+                                  *fs-disc-busy* *fs-write-busy* *fs-waiters*
+                                  *fs-dir-busy* *fs-dir-closing*)))
 
 (defun hle-state-before-load ()
   "a state is about to load: what the running machine's list is, kept, and none until the file gives one"

@@ -82,13 +82,15 @@
           size))))
 
 (defun flash-font-read (which off n ea)
-  "N bytes at byte OFF of font stand-in WHICH to EA -> the bytes read, or negative"
+  "N bytes at byte OFF of font stand-in WHICH to EA -> the bytes read, or negative.
+   Opens/closes the host handle under sched_lock (protecting host_fd[] and path scratch) and
+   releases sched_lock across the blocking host-file-read."
   (declare (type (unsigned-byte 32) which n ea) (type (unsigned-byte 64) off))
   (let* ((p (fs-path-scratch 1)) (h (lib:host-file-open p (flash-font-path which p))))
     (declare (type (unsigned-byte 32) p) (type (signed-byte 32) h))
     (if (< h 0)
         -1
-        (let ((k (lib:host-file-read h off ea n)))
+        (let ((k (fs-with-sched-unlocked (lib:host-file-read (wrap 32 h) off ea n))))
           (declare (type (signed-byte 64) k))
           (lib:host-file-close h)
           k))))

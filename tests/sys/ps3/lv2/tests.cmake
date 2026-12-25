@@ -25,6 +25,10 @@ endforeach()
 xspe_eval_test(hle_areas32 ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/core/hostmap-build.lisp ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2}
     ${hle_tests}/check.lisp ${hle_tests}/areas32.lisp)
 
+# Unlocked host FS I/O under host-thread scheduler: lock release, deferred close, and deterministic fallback.
+xspe_eval_test(hle_fsunlock ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/sched/hostmode.lisp ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2}
+    ${hle_tests}/check.lisp ${hle_tests}/fsunlock.lisp)
+
 # The flip log: a line per flip with the RSX's counts and the time each part spent.
 xspe_eval_test(hle_timeline ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2} ${hle_tests}/check.lisp
     ${hle_tests}/timeline.lisp)

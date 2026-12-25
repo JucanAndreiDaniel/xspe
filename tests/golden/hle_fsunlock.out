@@ -1,0 +1,25 @@
+ok open stream
+ok read result
+ok read unlocked cb
+ok read relocked
+ok read error code
+ok read error relocked
+ok inflight read completed
+ok concurrent close returned ok
+ok host handle kept alive during read
+ok second close ebadf
+ok concurrent read on closing fd ebadf
+ok concurrent open got distinct fd
+ok deferred close freed slot and host handle
+ok thr-current restored after concurrent thread
+ok slot 0 reused after deferred close
+ok write unlocked
+ok fstat unlocked
+ok read-with-offset unlocked
+ok read-with-offset preserved pos
+ok ftruncate unlocked
+ok disc-read unlocked
+ok readdir unlocked
+ok deferred closedir
+ok deterministic no unlock
+[exit 0]
