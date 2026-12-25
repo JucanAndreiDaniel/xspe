@@ -3,4 +3,4 @@
 
 (in-package :sys.dkong)
 
-(define-picture-show dk-show (dk-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF))
+(define-picture-show dk-show (dk-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF) :nodes core::dkvid-picture-nodes :rows dk-pic-rows)

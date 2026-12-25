@@ -2,7 +2,7 @@
 # TKG4 dual-CPU arcade board (src/sys/dkong), in a build of it (XSPE_MACHINE=dkong).
 if(XSPE_MACHINE STREQUAL "dkong")
     set(dk_t ${CMAKE_CURRENT_LIST_DIR})
-    set(dk_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_Z80} ${XSPE_MCS48} ${XSPE_I8255} ${XSPE_DKONG})
+    set(dk_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_Z80} ${XSPE_MCS48} ${XSPE_DKVID} ${XSPE_I8255} ${XSPE_DKONG})
     xspe_eval_test(dkong_dev ${dk_lisp} ${dk_t}/dev.lisp)
     xspe_eval_test(dkong_low ${dk_lisp} ${dk_t}/low.lisp ${dk_t}/run.lisp)
     xspe_lower_test(dkong_low ${dk_lisp} ${dk_t}/low.lisp)

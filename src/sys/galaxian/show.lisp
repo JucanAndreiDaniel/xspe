@@ -3,4 +3,4 @@
 
 (in-package :sys.galaxian)
 
-(define-picture-show gx-show (gx-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF))
+(define-picture-show gx-show (gx-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF) :nodes core::galvid-picture-nodes :rows gx-pic-rows)

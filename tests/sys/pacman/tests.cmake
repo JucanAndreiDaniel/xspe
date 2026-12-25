@@ -2,7 +2,7 @@
 # Namco Z80 arcade board (src/sys/pacman), in a build of it (XSPE_MACHINE=pacman).
 if(XSPE_MACHINE STREQUAL "pacman")
     set(pacman_t ${CMAKE_CURRENT_LIST_DIR})
-    set(pacman_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_Z80} ${XSPE_NAMCOWSG} ${XSPE_PACMAN})
+    set(pacman_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_Z80} ${XSPE_PACVID} ${XSPE_NAMCOWSG} ${XSPE_PACMAN})
     xspe_eval_test(pacman_dev ${pacman_lisp} ${pacman_t}/dev.lisp)
     xspe_eval_test(pacman_low ${pacman_lisp} ${pacman_t}/low.lisp ${pacman_t}/run.lisp)
     xspe_lower_test(pacman_low ${pacman_lisp} ${pacman_t}/low.lisp)

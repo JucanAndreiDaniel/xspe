@@ -103,14 +103,18 @@
             (wms-blit-write8 da v))))))
   nil)
 
+(define-layer-rows wms-pic isa.wmsvid:screen
+  (vram i (if (< i #x9800) (mem-read 8 (+ +ram+ i)) 0))
+  (colours i (aref *pal-rgb* i)))
+
+(defun wms-latch-picture ()
+  "latch 304x256 4-bpp column-major frame for CPU and GPU presentation"
+  (dotimes (y +screen-h+) (wms-pic-line y))
+  nil)
+
 (defun wms-pixel (x y)
   "24-bit RGB pixel at (X, Y) in 304x256 Williams framebuffer"
   (declare (type u32 x y))
   (if (and (< x +screen-w+) (< y +screen-h+))
-      (let* ((xb (ash x -1))
-             (addr (logior (ash xb 8) (logand y #xFF)))
-             (b (mem-read 8 (+ +ram+ addr)))
-             (idx (if (= (logand x 1) 0) (ash b -4) (logand b #x0F))))
-        (declare (type u32 xb addr) (type u8 b idx))
-        (aref *pal-rgb* idx))
+      (wms-pic-pixel x y)
       0))

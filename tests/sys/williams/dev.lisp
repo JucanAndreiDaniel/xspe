@@ -24,6 +24,7 @@
   (wms-bus-write8 #xCA04 #x00) (wms-bus-write8 #xCA05 #x00)
   (wms-bus-write8 #xCA06 #x02) (wms-bus-write8 #xCA07 #x04)
   (wms-bus-write8 #xCA00 #x12) ; solid + dst_stride256
+  (wms-latch-picture)
   (chk "blit-cnt" *blit-count* 1)
   (chk "pix-even" (screen-pixel 0 0) #xFF0000)
   (chk "pix-odd"  (screen-pixel 1 0) #x00FF00)
@@ -34,6 +35,7 @@
   (wms-bus-write8 #xCA04 #x00) (wms-bus-write8 #xCA05 #x00)
   (wms-bus-write8 #xCA06 #x01) (wms-bus-write8 #xCA07 #x01)
   (wms-bus-write8 #xCA00 #x0A) ; fg-only + dst_stride256
+  (wms-latch-picture)
   (chk "fg-hi" (screen-pixel 0 0) #x0000FF)
   (chk "fg-lo-kept" (screen-pixel 1 0) #x00FF00)
   ;; Watchdog kick

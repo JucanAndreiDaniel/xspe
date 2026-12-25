@@ -6,11 +6,12 @@
 # PROM, 8-bit sound DAC at 48 kHz, VBlank NMI, and flat/DKG4 bundle ROM loader.
 set(XSPE_MACHINE_NAME "TKG4 Arcade")
 set(XSPE_MACHINE_KIND arcade)
-set(XSPE_GUESTS z80 mcs48)
+set(XSPE_GUESTS z80 mcs48 dkvid)
 set(XSPE_MACHINE_REC z80)
 set(XSPE_MACHINE_BASE dev/io/i8255)
 set(XSPE_MACHINE_MODES hle)
 set(XSPE_MACHINE_CPU z80)
+set(XSPE_MACHINE_PIXELS dkvid:picture)
 set(XSPE_MACHINE_GPUS vk sw)
 set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/show.lisp ${CMAKE_CURRENT_LIST_DIR}/main.lisp)
 set(XSPE_MACHINE_ABI none)

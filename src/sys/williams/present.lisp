@@ -18,5 +18,6 @@
 (defun wms-show () nil)
 
 (defun wms-frame ()
+  (wms-latch-picture)
   (picture-frame-end *frames* 1 wms-show *hash-every* wms-frame-hash (wms-size))
   nil)
