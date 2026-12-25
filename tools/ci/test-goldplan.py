@@ -129,12 +129,17 @@ def plan(d, got, base=BASE):
     return p.returncode, p.stdout + p.stderr
 
 
-def golden_check(d, golden, text, accept=False):
+def golden_check(d, golden, text, accept=False, expect_nonzero=False):
     """GOLDEN_CHECK of TEXT against the file GOLDEN in D (cmake -P): -> exit status, output, .got kept"""
     textf = write(d, 'text.txt', text)
     script = write(d, 'check.cmake', 'include(%s)\nfile(READ "%s" t)\ngolden_check("${t}" "%s")\n'
                    % (GOLDCMP.replace('\\', '/'), textf.replace('\\', '/'), golden.replace('\\', '/')))
-    p = subprocess.run([cmake] + (['-DACCEPT=ON'] if accept else []) + ['-P', script], capture_output=True, text=True)
+    args = [cmake]
+    if accept:
+        args.append('-DACCEPT=ON')
+    if expect_nonzero:
+        args.append('-DEXPECT_NONZERO=ON')
+    p = subprocess.run(args + ['-P', script], capture_output=True, text=True)
     return p.returncode, p.stdout + p.stderr, os.path.exists(golden + '.got')
 
 
@@ -247,15 +252,21 @@ with open(g) as f:
     if rc != 0 or 'slw [7000]' not in f.read():
         bad.append('goldcmp -DACCEPT=ON: exit %d, the file not written, output:\n%s' % (rc, out))
 # nor over a golden that ended well the output of a run that stopped; a refusal's golden ([exit 1]) and a test with no
-# golden yet are written
+# golden yet are written only when the test declares EXPECT_NONZERO (or ends [exit 0])
 stopped = 'ctil: gen.lisp:1: no guest ISA is bound\n[exit 1]\n'
-for label, was, text, written in (('a stopped run', 'a\n[exit 0]\n', 'a\n' + stopped, False),
-                                  ('a run cut short', 'a\n[exit 0]\n', 'a\n', False),
-                                  ('a run that ended well', 'a\n[exit 0]\n', 'b\n[exit 0]\n', True),
-                                  ('a refusal', 'a\n[exit 1]\n', stopped, True), ('no golden yet', None, stopped, True)):
+for label, was, text, expect_nz, written in (
+        ('a stopped run', 'a\n[exit 0]\n', 'a\n' + stopped, False, False),
+        ('a stopped run with EXPECT_NONZERO', 'a\n[exit 0]\n', 'a\n' + stopped, True, False),
+        ('a run cut short', 'a\n[exit 0]\n', 'a\n', False, False),
+        ('a run that ended well', 'a\n[exit 0]\n', 'b\n[exit 0]\n', False, True),
+        ('a refusal without EXPECT_NONZERO', 'a\n[exit 1]\n', stopped, False, False),
+        ('a refusal', 'a\n[exit 1]\n', stopped, True, True),
+        ('no golden yet, exit 0', None, 'b\n[exit 0]\n', False, True),
+        ('no golden yet without EXPECT_NONZERO', None, stopped, False, False),
+        ('no golden yet with EXPECT_NONZERO', None, stopped, True, True)):
     d = tempfile.mkdtemp(prefix='goldplan-')
     g = os.path.join(d, 'rec_fake.out') if was is None else write(d, 'rec_fake.out', was)
-    rc, out, _ = golden_check(d, g, text, accept=True)
+    rc, out, _ = golden_check(d, g, text, accept=True, expect_nonzero=expect_nz)
     now = open(g).read() if os.path.exists(g) else None
     if (rc == 0) != written or now != (text if written else was) or (not written and 'not accepted' not in out):
         bad.append('goldcmp -DACCEPT=ON, %s: exit %d, output:\n%s' % (label, rc, out))
