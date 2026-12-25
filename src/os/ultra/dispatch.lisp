@@ -66,10 +66,13 @@
          (case f
            ,@(loop for (name install args ret body plan hash) in fns for k from 0
                    for binds = (ultra-o32-bindings args)
+                   for decls = (loop while (and (consp body) (consp (car body)) (eq (caar body) 'declare))
+                                     collect (pop body))
                    collect
                    `(,k
                      (let ,binds
                        (declare (ignorable ,@(mapcar #'first args)))
+                       ,@decls
                        ,(cond
                           ((eq ret :void)
                            `(when (= *ultra-declined* 0) ,@body))
