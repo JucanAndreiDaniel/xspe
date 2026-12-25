@@ -2428,13 +2428,15 @@ uint32_t CTIL_N(host_vkp_shade_debug)(void)
 }
 
 /* the constant banks of the draws that follow: offsets into the upload buffer
-   (multiples of minUniformBufferOffsetAlignment) */
+   (multiples of minUniformBufferOffsetAlignment); a caller that binds only one
+   stage's bank passes 0 for the other, so pick the chunk from the non-zero one */
 void CTIL_N(host_vkp_bind_programs)(uint32_t vp_offset, uint32_t fp_offset)
 {
 	prog_offsets[0] = vp_offset;
 	prog_offsets[1] = fp_offset;
 	if (P.recording)
-		bind_program_set(P.cb[P.slot], VK_PIPELINE_BIND_POINT_GRAPHICS, P.layout, prog_offsets, up_index(vp_offset));
+		bind_program_set(P.cb[P.slot], VK_PIPELINE_BIND_POINT_GRAPHICS, P.layout, prog_offsets,
+			up_index(vp_offset ? vp_offset : fp_offset));
 }
 
 /* a GCN draw's data from OFFSET (a multiple of minStorageBufferOffsetAlignment, at most
