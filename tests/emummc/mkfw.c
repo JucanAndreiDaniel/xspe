@@ -521,6 +521,10 @@ static uint8_t *vfile(const vol *v, const char *path, uint32_t *size)
 
 static uint8_t *readall(const char *path, uint32_t *n)
 {
+    struct stat st;
+    /* a folder opens too, and what its end is depends on the file system */
+    if (stat(path, &st) != 0 || S_ISDIR(st.st_mode))
+        return NULL;
     FILE *f = fopen(path, "rb");
     if (!f)
         return NULL;
