@@ -90,7 +90,9 @@
           (aref (a64-x cpu) 0) x0
           (aref (a64-x cpu) 28) x28
           (aref (a64-x cpu) 30) (+ +mod-base+ #x1800))
-    (ww32 (+ +mod-base+ #x1800) (enc-svc 7))
+    ;; svcExitProcess clears x0..x7: x22 keeps x0 for the checks
+    (ww32 (+ +mod-base+ #x1800) (enc-movr 22 0))
+    (ww32 (+ +mod-base+ #x1804) (enc-svc 7))
     (kernel-run 1000)
     cpu))
 
@@ -124,6 +126,7 @@
                      (enc-movr 21 0)
                      (enc-movz 0 0)
                      (enc-b t (- #x11A0 #x193C))
+                     (enc-movr 22 0)
                      (enc-svc 7))
       for off from 0 by 4
       do (ww32 (+ +mod-base+ #x1900 off) w))
@@ -134,7 +137,7 @@
   (check-eq "case1 _Znwm + vector D1Ev pattern hook freed" (alloc-own p) 3)
   (check-eq "case1 TlsHeapCache FreeFuncMode0 returns 0" (aref (a64-x cpu) 21) 0)
   (check-eq "case1 _Znwm nothrow + TlsHeapCache freed" (alloc-own q) 3)
-  (check-eq "case1 unhooked looping D2Ev runs own code" (aref (a64-x cpu) 0) 0))
+  (check-eq "case1 unhooked looping D2Ev runs own code" (aref (a64-x cpu) 22) 0))
 
 ;; Case 2: :check alloc-new-shape rejects _Znwm when module copies operator delete's lookup (even with _ZdlPv earlier in symtab)
 (setup-synth-module
@@ -156,7 +159,7 @@
 (alloc-reset)
 (check-eq "case2 alloc-new-shape rejects copied delete" (alloc-new-shape (+ +mod-base+ #x1240)) nil)
 (check-eq "case2 hook-install leaves _Znwm unhooked" (list (hook-install) *hook-undescribed*) '(1 1))
-(check-eq "case2 unhooked _Znwm runs own code" (aref (a64-x (run-at (+ +mod-base+ #x1240) 16)) 0) #x1234)
+(check-eq "case2 unhooked _Znwm runs own code" (aref (a64-x (run-at (+ +mod-base+ #x1240) 16)) 22) #x1234)
 
 ;; Case 3: alloc-kept disables family ALLOC when malloc dispatches through an allocator object
 (setup-synth-module
