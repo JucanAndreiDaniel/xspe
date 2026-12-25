@@ -253,6 +253,43 @@
   (ym2610-write 0 #xFF)
   (chk "id" (ym2610-read 1) 1)          ; FFh: which chip it is
 
+  ;; 11. FM modulation depth (-2: 256 -> quarter-cycle 64 of 256, 4 cycles at full 4096),
+  ;;     self-feedback depth (base 9 + shift -2), and OPN algorithms 1, 2, 3, 4, 6 routing
+  ;;     ([MAME] 3rdparty/ymfm/src/ymfm_fm.ipp:945, 1023-1030)
+  (ym2610-reset)
+  (setf (aref *opnb-phase* 0) 0 (aref *opnb-eg* 0) 0
+        (aref *opnb-fb0* 0) 512 (aref *opnb-fb1* 0) 512)
+  (wr-a #x41 0) (wr-a #x45 #x7F) (wr-a #x49 #x7F) (wr-a #x4D #x7F)
+  (wr-a #xB1 #x3F)                      ; FB=7, ALG=7
+  (chk "fm-mod-zero" (opnb-fm-operator 0 0 0) 50)
+  (chk "fm-mod-depth" (opnb-fm-operator 0 0 256) 4096)
+  (chk "fm-fb-depth" (opnb-fm 0) 4096)
+  (labels ((run-alg (alg m0 m1 m2 m3 t0 t1 t2 t3)
+             (ym2610-reset)
+             ;; OPN slot register offsets: slot0=+0 (#x31/#x41/#x51), slot1=+8 (#x39/#x49/#x59),
+             ;; slot2=+4 (#x35/#x45/#x55), slot3=+12 (#x3D/#x4D/#x5D)
+             (wr-a #x31 m0) (wr-a #x39 m1) (wr-a #x35 m2) (wr-a #x3D m3)
+             (wr-a #x41 t0) (wr-a #x49 t1) (wr-a #x45 t2) (wr-a #x4D t3)
+             (wr-a #x51 #x1F) (wr-a #x59 #x1F) (wr-a #x55 #x1F) (wr-a #x5D #x1F)
+             (wr-a #x81 #x0F) (wr-a #x89 #x0F) (wr-a #x85 #x0F) (wr-a #x8D #x0F)
+             (wr-a #xA5 #x22) (wr-a #xA1 #x6A) (wr-a #xB1 alg) (wr-a #xB5 #xC0)
+             (wr-a #x28 #xF1)
+             (let ((acc 0))
+               (dotimes (i 64)
+                 (ym2610-step)
+                 (setq acc (+ acc (* (ym2610-sample-l) (+ i 1)))))
+               acc)))
+    ;; Alg 1: (O0 + O1) -> O2 -> O3, so swapping O0 and O1 is symmetric (fb=0)
+    (chk "alg1-sym" (run-alg 1 1 2 1 1 0 0 0 0) (run-alg 1 2 1 1 1 0 0 0 0))
+    ;; Alg 2: (O0 + (O1 -> O2)) -> O3, so O1 modulates O2 even with O0 silent
+    (chk "alg2-op1" (if (/= (run-alg 2 1 1 1 1 127 0 0 0) (run-alg 2 1 1 1 1 127 127 0 0)) 1 0) 1)
+    ;; Alg 3: ((O0 -> O1) + O2) -> O3, so O1 modulates O3 even with O0 and O2 silent
+    (chk "alg3-op1" (if (/= (run-alg 3 1 1 1 1 127 0 127 0) (run-alg 3 1 1 1 1 127 127 127 0)) 1 0) 1)
+    ;; Alg 4: (O0 -> O1) + (O2 -> O3), so O0 modulates carrier O1
+    (chk "alg4-op0" (if (/= (run-alg 4 1 1 1 1 0 0 127 127) (run-alg 4 1 1 1 1 127 0 127 127)) 1 0) 1)
+    ;; Alg 6: (O0 -> O1) + O2 + O3, so O0 modulates carrier O1
+    (chk "alg6-op0" (if (/= (run-alg 6 1 1 1 1 0 0 127 127) (run-alg 6 1 1 1 1 127 0 127 127)) 1 0) 1))
+
   (format t "dev_ym2610: ~D failures~%" *fails*)
   (when (> *fails* 0) (error "dev_ym2610 failed")))
 

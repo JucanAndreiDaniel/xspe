@@ -185,8 +185,8 @@
 
 (deffm opn-fm (ch 3 slot 4)
   (:algorithm (logand (aref *opn-regs* (+ #xB0 ch)) 7))
-  (:feedback (logand (ash (aref *opn-regs* (+ #xB0 ch)) -3) 7) 8 *opn-fb0* *opn-fb1*)
-  (:phase *opn-phase* *opn-pinc* -6)
+  (:feedback (logand (ash (aref *opn-regs* (+ #xB0 ch)) -3) 7) 9 *opn-fb0* *opn-fb1*)
+  (:phase *opn-phase* *opn-pinc* -2)
   (:level (logand (opn-op #x40) #x7F) *opn-eg* 1000)
   (:envelope *opn-eg-state* fm-step-op-eg
              (logand (opn-op #x50) #x1F) (logand (opn-op #x60) #x1F) (logand (opn-op #x70) #x1F)

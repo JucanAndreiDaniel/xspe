@@ -33,10 +33,10 @@ I/O port for PLA banking), 64 KiB Main RAM, 1 KiB Color RAM, PAL VIC-II (`6569`)
 - **CIA1 & CIA2 (6526):** Timers A & B (continuous, one-shot, and Timer B cascading Timer A underflows),
   ICR flag/mask logic driving CPU IRQ (CIA1) and falling-edge NMI (CIA2), joystick ports, and CIA2 PRA
   bits 1..0 VIC-II 16 KiB bank selection.
-- **SID (`src/dev/audio/sid`, `$D400-$D7FF`):** three voices, their envelopes and the filter, a step a CPU cycle
-  (985,248 Hz), heard at 48 kHz; OSC3 and ENV3 read voice 3, the paddle inputs read FFh. Not verified: the 6581's and
-  the 8580's analogue filter curves (the chip's description has one linear filter); a resonance can pass full scale.
-  Missing: samples played by writes to the volume (D418h) are silent, for a real chip's mix has an offset and ours is 0.
+- **SID (`src/dev/audio/sid`, `$D400-$D7FF`):** three voices, their envelopes, the filter, and the 6581 mixer DC bias
+  (so samples written to `$D418` master volume are audible with all voices silent), a step a CPU cycle (985,248 Hz),
+  heard at 48 kHz; OSC3 and ENV3 read voice 3, the paddle inputs read FFh. Not verified: the 6581's and the 8580's
+  analogue filter curves (the chip's description has one linear filter); a resonance can pass full scale.
 - **PRG loader:** Loads 2-byte little-endian load-address `.prg` executables directly into RAM and
   auto-detects BASIC `SYS nnnn` stubs at `$0801`.
 

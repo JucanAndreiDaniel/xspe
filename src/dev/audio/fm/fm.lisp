@@ -224,8 +224,8 @@ COUNT, by the registers' rates and the key's SCALE: (logior (ash state 16) level
 ;;;
 ;;;   (deffm opm-fm (ch 8 slot 4)
 ;;;     (:algorithm (logand (aref *opm-regs* (+ #x20 ch)) 7))
-;;;     (:feedback (logand (ash (aref *opm-regs* (+ #x20 ch)) -3) 7) 8 *opm-fb0* *opm-fb1*)
-;;;     (:phase *opm-phase* *opm-pinc* -6)
+;;;     (:feedback (logand (ash (aref *opm-regs* (+ #x20 ch)) -3) 7) 9 *opm-fb0* *opm-fb1*)
+;;;     (:phase *opm-phase* *opm-pinc* -2)
 ;;;     (:level (logand (opm-op #x60) #x7F) *opm-eg* 1000)
 ;;;     (:envelope *opm-eg-state* fm-step-op-eg AR D1R D2R D1L RR SCALE *opm-eg-cnt*))
 ;;;

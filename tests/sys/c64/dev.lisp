@@ -125,5 +125,17 @@
     (check "the tone goes on from the state" (if (equal on again) 1 0) 1)))
 (c64-write8 #xD418 0)
 (check "volume 0 is silence" (count-if-not #'zerop (caught-frames 20000)) 0)
+;; D418h volume samples with no voice on: 15 and 0 in turn each 1000 cycles are heard
+(c64-power-on)
+(setf (m6502-por *cpu*) #x35)
+(sound-frames-restart)
+(setq lib::*got* nil)
+(dotimes (i 12)
+  (c64-write8 #xD418 (if (evenp i) 15 0))
+  (cycles 1000))
+(let* ((ls (mapcar #'car lib::*got*))
+       (nz (count-if-not #'zerop ls))
+       (zr (count-if #'zerop ls)))
+  (check "D418h volume samples heard" (if (and (> nz 100) (> zr 100)) 1 0) 1))
 
 (format t "c64_dev: ~D failures~%" *fails*)

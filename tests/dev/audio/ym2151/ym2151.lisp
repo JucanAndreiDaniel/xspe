@@ -60,6 +60,14 @@
   (chk "decay-rate-28" (decay 8 #x1A 0 14 6144) 50)
   (chk "decay-key-18" (decay 1 #x4A 3 5 6144) 50)
   (chk "decay-slowest" (decay 8 #x1A 0 1 6144) 100)
+  ;; FM modulation depth (-2: 256 -> quarter-cycle 64 of 256) and feedback base 9
+  (ym2151-reset)
+  (setf (aref *opm-phase* 0) 0 (aref *opm-eg* 0) 0
+        (aref *opm-fb0* 0) 512 (aref *opm-fb1* 0) 512)
+  (wr #x60 0) (wr #x68 #x7F) (wr #x70 #x7F) (wr #x78 #x7F)
+  (wr #x20 #xFF)                        ; L+R, FB=7, ALG=7
+  (chk "fm-mod-depth" (opm-fm-operator 0 0 256) 4096)
+  (chk "fm-fb-depth" (opm-fm 0) 4096)
   (format t "dev_ym2151: ~D failures~%" *fails*))
 
 (run-tests)

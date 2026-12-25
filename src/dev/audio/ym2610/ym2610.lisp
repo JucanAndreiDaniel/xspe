@@ -177,20 +177,11 @@
     (ash (fm-keycode (logior (opnb-ch-reg ch #xA0) (ash (logand hi 7) 8)) (logand (ash hi -3) 7))
          (- (logxor (ash (opnb-op-reg ch slot #x50) -6) 3)))))
 
-;; the connections are this chip's own, not the OPM's eight: for each, what modulates the operators 1, 2 and 3, and
-;; what is heard
+;; OPM/OPN 4-operator FM synthesis ([MAME] 3rdparty/ymfm/src/ymfm_fm.ipp:945, 1023-1030)
 (deffm opnb-fm (ch 4 slot 4)
-  (:algorithm (logand (opnb-ch-reg ch #xB0) 7)
-              (((0) (1)   (2)   (3))
-               ((0) (0 1) (2)   (3))
-               (()  ()    (2 0) (3))
-               ((0) ()    (2)   (3))
-               (()  ()    (2)   (1 3))
-               ((0) (0)   (0)   (1 2 3))
-               (()  ()    ()    (1 2 3))
-               (()  ()    ()    (0 1 2 3))))
+  (:algorithm (logand (opnb-ch-reg ch #xB0) 7))
   (:feedback (logand (ash (opnb-ch-reg ch #xB0) -3) 7) 9 *opnb-fb0* *opnb-fb1*)
-  (:phase *opnb-phase* *opnb-pinc* -3)
+  (:phase *opnb-phase* *opnb-pinc* -2)
   (:level (logand (opnb-op-reg ch slot #x40) #x7F) *opnb-eg* 1020)
   (:envelope *opnb-eg-state* fm-step-op-eg
              (logand (opnb-op-reg ch slot #x50) #x1F) (logand (opnb-op-reg ch slot #x60) #x1F)

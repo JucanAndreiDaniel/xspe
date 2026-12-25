@@ -102,6 +102,14 @@
   (chk "decay-rate-28" (= (decay 8 #x0A 0 14 6144) 51))
   (chk "decay-key-16" (= (decay 1 #x22 3 6 6144) 51))
   (chk "decay-slowest" (= (decay 8 #x0A 0 1 6144) 100))
+  ;; 6. FM modulation depth (-2: 256 -> quarter-cycle 64 of 256) and feedback base 9
+  (ym2203-reset)
+  (setf (aref dev.audio.ym2203::*opn-phase* 0) 0 (aref dev.audio.ym2203::*opn-eg* 0) 0
+        (aref dev.audio.ym2203::*opn-fb0* 0) 512 (aref dev.audio.ym2203::*opn-fb1* 0) 512)
+  (wr #x40 0) (wr #x44 #x7F) (wr #x48 #x7F) (wr #x4C #x7F)
+  (wr #xB0 #x3F)                        ; FB=7, ALG=7
+  (chk "fm-mod-depth" (= (dev.audio.ym2203::opn-fm-operator 0 0 256) 4096))
+  (chk "fm-fb-depth" (= (dev.audio.ym2203::opn-fm 0) 4096))
   (format t "dev-ym2203: ~D failures~%" *fails*)
   (if (= *fails* 0) (format t "PASS~%") (format t "FAIL~%")))
 
