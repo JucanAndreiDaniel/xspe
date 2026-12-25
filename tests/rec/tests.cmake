@@ -474,11 +474,17 @@ if(XSPE_MACHINE STREQUAL "ps2" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD6
     foreach(f hosts emit ../isa/x86/shortwords emitx86 vec space gen genx86 block guest mips ps2)
         list(APPEND rec_ee_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
+    # which FPU instructions have a plan follows the host too: RSQRT.S and CVT.S.W have one with AVX-512 only. One
+    # golden file for each, as rec_vu1_x86's
+    set(rec_r5900_golden rec_r5900_ps2)
+    if(NOT XSPE_REC_V4)
+        set(rec_r5900_golden rec_r5900_ps2_avx2)
+    endif()
     add_test(NAME rec_r5900_ps2
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_r5900_ps2.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
             "-DINPUT=${rec_ee_lisp};${CMAKE_CURRENT_LIST_DIR}/needs.lisp;${CMAKE_CURRENT_LIST_DIR}/eediff.lisp" -DNAME=rec_r5900_ps2
-            -DEXPECTED=${XSPE_GOLDEN_DIR}/rec_r5900_ps2.out ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
+            -DEXPECTED=${XSPE_GOLDEN_DIR}/${rec_r5900_golden}.out ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
     set_tests_properties(rec_r5900_ps2 PROPERTIES LABELS golden ${xspe_rec_props})
     xspe_ctil_opts(TESTS rec_r5900_ps2 OPTS --workers ${xspe_rec_workers})
     set_property(GLOBAL PROPERTY xspe_input_rec_r5900_ps2 "${rec_ee_lisp};${CMAKE_CURRENT_LIST_DIR}/needs.lisp;${CMAKE_CURRENT_LIST_DIR}/eediff.lisp")

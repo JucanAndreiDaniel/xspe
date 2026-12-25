@@ -35,37 +35,37 @@ multimedia prog 5: state 2AC73272042DEB8D, pc 80900000, ran 6000, exc 0: same, e
 multimedia prog 6: state DD0912E8BF99D862, pc 00900000, ran 6000, exc 0: same, entered 6 times, 6 through links
 multimedia prog 7: state D913ED7FA2BD14EB, pc 00900000, ran 6000, exc 0: same, entered 6 times, 6 through links
 FPU prog 0: state 1BFA573E50825860, pc 00900000, ran 6000, exc 0: same, entered 6 times, 6 through links
-  fpr EDF80746D6BF1C50, ACC 39467D87, FCR31 00000058, interpreter calls 1224
+  fpr EDF80746D6BF1C50, ACC 39467D87, FCR31 00000058, interpreter calls 977
 FPU prog 1: state 536C3D9C2E241DB3, pc 00900000, ran 6000, exc 0: same, entered 6 times, 6 through links
-  fpr C2CA7114F653DF60, ACC 80000000, FCR31 00000068, interpreter calls 734
+  fpr C2CA7114F653DF60, ACC 80000000, FCR31 00000068, interpreter calls 487
 FPU prog 2: state D1F2B718CEEF3A05, pc 80900000, ran 6000, exc 0: same, entered 6 times, 6 through links
-  fpr B574EE65DAD76F0C, ACC 00000000, FCR31 00010068, interpreter calls 981
+  fpr B574EE65DAD76F0C, ACC 00000000, FCR31 00010068, interpreter calls 489
 FPU prog 3: state A11B7700A86EA32D, pc 00900000, ran 6000, exc 0: same, entered 6 times, 6 through links
-  fpr 13315D1B773C8EF3, ACC C465BE15, FCR31 00000050, interpreter calls 739
+  fpr 13315D1B773C8EF3, ACC C465BE15, FCR31 00000050, interpreter calls 618
 FPU prog 4: state A80E3D1435FF644D, pc 00900000, ran 6000, exc 0: same, entered 6 times, 6 through links
-  fpr 9417E0A3CA499F81, ACC 00000000, FCR31 00800050, interpreter calls 981
+  fpr 9417E0A3CA499F81, ACC 00000000, FCR31 00800050, interpreter calls 857
 FPU prog 5: state D5759D40CC3D333E, pc 80900000, ran 6000, exc 0: same, entered 6 times, 6 through links
-  fpr 1A1F1FF974F8B0C9, ACC 4706D800, FCR31 00020050, interpreter calls 1100
+  fpr 1A1F1FF974F8B0C9, ACC 4706D800, FCR31 00020050, interpreter calls 612
 FPU prog 6: state 1F09B38FAF6B426C, pc 00900000, ran 6000, exc 0: same, entered 6 times, 6 through links
-  fpr BA88ED9389384DC2, ACC FFFFFFFF, FCR31 00000050, interpreter calls 1948
+  fpr BA88ED9389384DC2, ACC FFFFFFFF, FCR31 00000050, interpreter calls 1099
 FPU prog 7: state 88EBB68731C0FDD6, pc 00900000, ran 6000, exc 0: same, entered 6 times, 6 through links
-  fpr 7702F440A3054DA2, ACC 321DC504, FCR31 00800018, interpreter calls 982
+  fpr 7702F440A3054DA2, ACC 321DC504, FCR31 00800018, interpreter calls 861
 FPU prog 8: state 80F6289D775EA55F, pc 80900000, ran 6000, exc 0: same, entered 6 times, 6 through links
-  fpr ECD97E80ECC2A034, ACC 81A00000, FCR31 00800018, interpreter calls 1230
+  fpr ECD97E80ECC2A034, ACC 81A00000, FCR31 00800018, interpreter calls 736
 FPU prog 9: state 7B9CC0B97AC49F7B, pc 00900000, ran 6000, exc 0: same, entered 6 times, 6 through links
-  fpr A74D9F4F898B07B1, ACC 00000000, FCR31 00000060, interpreter calls 732
+  fpr A74D9F4F898B07B1, ACC 00000000, FCR31 00000060, interpreter calls 607
 FPU prog 10: state 8E8AA87065C995B4, pc 00900000, ran 6000, exc 0: same, entered 6 times, 6 through links
-  fpr FC7D5627FC7C47DB, ACC CE8478CD, FCR31 00820048, interpreter calls 973
+  fpr FC7D5627FC7C47DB, ACC CE8478CD, FCR31 00820048, interpreter calls 366
 FPU prog 11: state 0CF3D605E0B06393, pc 80900000, ran 6000, exc 0: same, entered 6 times, 6 through links
-  fpr 6B259E6234D3F3E7, ACC C2412622, FCR31 00000018, interpreter calls 1472
-FPU instructions with no native code: mul.s mula.s madd.s msub.s madda.s msuba.s trunc.w.s
+  fpr 6B259E6234D3F3E7, ACC C2412622, FCR31 00000018, interpreter calls 857
+FPU instructions with no native code: madd.s msub.s madda.s msuba.s trunc.w.s
 instructions that write nothing: state 16331067C0BBDEE7, pc 00905000, ran 6000, exc 0: same, entered 6 times, 6 through links
   their interpreter calls 0
 register jumps: state 7D0064E6D3D2B88B, pc 00905148, ran 6000, exc 0: same, entered 410 times, 401 through links
 a register jump to a misaligned address: state 0DA8E27C039F98CF, pc 00905203, ran 5, exc 5: same, entered 1 times, 0 through links
 loads and stores in delay slots: state 0255FF6D392DCF33, pc 00905344, ran 6000, exc 0: same, entered 714 times, 354 through links
   their interpreter calls 705
-blocks 3625; instructions native 34408, interpreted 2771 (through the step that decodes 0), interpreter calls run 28805; branches 3625 (native slots 3551), lines dropped 1499, cells emptied for a dropped block 2318
+blocks 3625; instructions native 35270, interpreted 1909 (through the step that decodes 0), interpreter calls run 24275; branches 3625 (native slots 3551), lines dropped 1499, cells emptied for a dropped block 2318
 instructions taken back for want of registers 0
 r5900 emitters: each instruction's words tried, over their count 0, taken back in a full block 0
 rec: r5900 daddu at 0000000000000118 holds more registers at once than the map's 8 general scratch registers: interpreted
