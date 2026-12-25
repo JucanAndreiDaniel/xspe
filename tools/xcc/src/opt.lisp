@@ -5233,10 +5233,11 @@
                                                           (all-ok 1)
                                                           (wr-mask 0)
                                                           (inv-wr-mask 0)
+                                                          (inv-bad-mask 0)
                                                           (disjoint-ptrs 0))
                                                      (declare (type (unsigned-byte 32) pinv piv router jivr all-ok disjoint-ptrs)
                                                               (type (signed-byte 64) stride)
-                                                              (type (unsigned-byte 64) wr-mask inv-wr-mask))
+                                                              (type (unsigned-byte 64) wr-mask inv-wr-mask inv-bad-mask))
                                                      ;; Propagate copies of pinv/piv inside body via sym-r
                                                      (dotimes (r 256) (setf (opt sym-r r) r))
                                                      (loop for j from lkb below lkback
@@ -5245,11 +5246,37 @@
                                                                        (opj (ldb (byte 8 56) vj))
                                                                        (wj  (ldb (byte 4 52) vj))
                                                                        (dj  (ldb (byte 16 32) vj))
-                                                                       (aj  (ldb (byte 16 16) vj)))
-                                                                  (declare (type (unsigned-byte 64) vj) (type (unsigned-byte 32) opj wj dj aj))
+                                                                       (aj  (ldb (byte 16 16) vj))
+                                                                       (bj  (ldb (byte 16 0) vj)))
+                                                                  (declare (type (unsigned-byte 64) vj) (type (unsigned-byte 32) opj wj dj aj bj))
                                                                   (cond
+                                                                    ((/= (logand (opt wflag j) +of-vol+) 0)
+                                                                     (setq all-ok 0))
+                                                                    ((or (= opj +o-lda+) (= opj +o-stl+) (= opj +o-cas+)
+                                                                         (and (>= opj +o-amoadd+) (<= opj +o-fence+)))
+                                                                     (setq all-ok 0))
                                                                     ((and (= opj +o-zext+) (= wj 3))
                                                                      (setf (opt sym-r dj) (opt sym-r aj)))
+                                                                    ((= opj +o-ld+)
+                                                                     (let* ((ba (opt sym-r aj))
+                                                                            (off (opt-s16 bj))
+                                                                            (sz (ash 1 wj)))
+                                                                       (declare (type (unsigned-byte 32) ba sz) (type (signed-byte 64) off))
+                                                                       (cond
+                                                                         ((= ba pinv)
+                                                                          (cond
+                                                                            ((and (>= off 0) (<= (+ off sz) stride))
+                                                                             (when (or (/= wj 3) (/= (logand off 7) 0))
+                                                                               (setq inv-bad-mask (logior inv-bad-mask (ash (- (ash 1 sz) 1) off)))))
+                                                                            ((and (< off stride) (> (+ off sz) 0))
+                                                                             (setq inv-bad-mask #xFFFFFFFFFFFFFFFF))))
+                                                                         ((and (= ba piv) (>= off 0) (<= (+ off sz) stride))
+                                                                          nil)
+                                                                         (t
+                                                                          ;; A load via another base or out-of-stride piv can read a pinv field
+                                                                          ;; whose store Step 4 would sink behind the loop.
+                                                                          (setq inv-bad-mask #xFFFFFFFFFFFFFFFF))))
+                                                                     (setf (opt sym-r dj) dj))
                                                                     ((= opj +o-st+)
                                                                      (let* ((ba (opt sym-r aj))
                                                                             (off (opt-s16 dj))
@@ -5261,7 +5288,9 @@
                                                                              (declare (type (unsigned-byte 64) bm))
                                                                              (setq wr-mask (logior wr-mask bm))
                                                                              (when (= ba pinv)
-                                                                               (setq inv-wr-mask (logior inv-wr-mask bm))))
+                                                                               (setq inv-wr-mask (logior inv-wr-mask bm))
+                                                                               (when (or (/= wj 3) (/= (logand off 7) 0))
+                                                                                 (setq inv-bad-mask (logior inv-bad-mask bm)))))
                                                                            (setq all-ok 0))))
                                                                     ((opt-insn-writes-p opj dj dj)
                                                                      (setf (opt sym-r dj) dj))))))
@@ -5291,9 +5320,14 @@
                                                        ;;   2. Disjoint loads [piv+off] repeated in body -> CSE into temp!
                                                        ;;   3. If disjoint-ptrs=1: RMW fields [pinv+off] (offset in inv-wr-mask, 8-byte aligned) -> promote to reg!
                                                        (let ((pre-n 0) (post-n 0)
-                                                             (inv-reg-tbl (opt-loc-col *opt*))) ; reuse loc-col[0..63] for pinv off->reg, [64..127] for piv off->reg, [128..191] for rmw off->reg
+                                                             ;; Reuse loc-col (256 x u16):
+                                                             ;;   [0..63]   pinv invariant off -> reg | (width << 8)
+                                                             ;;   [64..127] piv first-load off -> (j - lkb) + 1
+                                                             ;;   [128..191] pinv RMW off -> promoted reg
+                                                             ;;   [192..255] piv pinned temp off -> reg | (width << 8)
+                                                             (inv-reg-tbl (opt-loc-col *opt*)))
                                                          (declare (type (unsigned-byte 32) pre-n post-n))
-                                                         (dotimes (o 192) (setf (aref inv-reg-tbl o) 0))
+                                                         (dotimes (o 256) (setf (aref inv-reg-tbl o) 0))
                                                          (dotimes (r 256) (setf (opt sym-r r) r))
                                                          (loop for j from lkb below lkback
                                                                do (when (= (logand (opt wflag j) +of-dead+) 0)
@@ -5318,35 +5352,38 @@
                                                                                (cond
                                                                                  ;; Disjoint invariant load from pinv -> hoist!
                                                                                  ((and (= ba pinv) (= (logand wr-mask bm) 0))
-                                                                                  (let ((hr (aref inv-reg-tbl off)))
-                                                                                    (declare (type (unsigned-byte 32) hr))
-                                                                                    (when (and (= hr 0) (< pre-n +opt-pre-cap+))
+                                                                                  (let* ((hrent (aref inv-reg-tbl off))
+                                                                                         (hr (if (= hrent 0) 0 (logand hrent #xFF))))
+                                                                                    (declare (type (unsigned-byte 32) hrent hr))
+                                                                                    (when (and (= hrent 0) (< pre-n +opt-pre-cap+))
                                                                                       (setq hr (opt-alloc-obj))
                                                                                       (when (/= hr 0)
-                                                                                        (setf (aref inv-reg-tbl off) hr)
+                                                                                        (setq hrent (logior hr (ash wj 8)))
+                                                                                        (setf (aref inv-reg-tbl off) hrent)
                                                                                         (setq pre-n (opt-emit-pre-word pre-n
                                                                                                       (opt-pack +o-ld+ wj hr pinv (logand off #xFFFF)) 0 0))))
-                                                                                    (when (/= hr 0)
+                                                                                    (when (and (/= hr 0) (= (ash hrent -8) wj))
                                                                                       (setf (lw w (+ fs j)) (opt-pack +o-zext+ 3 dj hr 0)
                                                                                             (opt wflag j) 0))))
                                                                                  ;; Disjoint load from piv -> deduplicate within iteration!
                                                                                  ((and (= ba piv) (= (logand wr-mask bm) 0))
-                                                                                  (let ((cr (aref inv-reg-tbl (+ 64 off))))
-                                                                                    (declare (type (unsigned-byte 32) cr))
-                                                                                    (if (= cr 0)
-                                                                                        (setf (aref inv-reg-tbl (+ 64 off)) (+ j 1))
+                                                                                  (let ((pin (aref inv-reg-tbl (+ 192 off)))
+                                                                                        (cr (aref inv-reg-tbl (+ 64 off))))
+                                                                                    (declare (type (unsigned-byte 32) pin cr))
+                                                                                    (if (and (= pin 0) (= cr 0))
+                                                                                        (when (< (- j lkb) 65534)
+                                                                                          (setf (aref inv-reg-tbl (+ 64 off)) (+ (- j lkb) 1)))
                                                                                         ;; 2nd+ load of same disjoint [piv+off]:
-                                                                                        ;; If pinned into fresh temp rt (cr >= 1000, width in bits 16..19), reuse rt.
-                                                                                        ;; Else k1 = cr - 1: if d1 was NOT overwritten in (k1..j), reuse d1 directly
-                                                                                        ;; without touching k1 (preserving live-out/later uses of d1!). If d1 WAS
-                                                                                        ;; overwritten in (k1..j), k1's def is dead past that overwrite so pinning
-                                                                                        ;; k1 -> rt and renaming reads up to that overwrite is exact.
+                                                                                        ;; If pinned into fresh temp rt ([192+off] = rt | w1<<8), reuse rt.
+                                                                                        ;; Else k1 = lkb + cr - 1: if d1 was NOT overwritten in (k1..j), reuse d1
+                                                                                        ;; directly (preserving live-out/later uses). If d1 WAS overwritten in (k1..j),
+                                                                                        ;; k1's def is dead past that overwrite so pinning k1 -> rt is exact.
                                                                                         (let ((rpin 0))
                                                                                           (declare (type (unsigned-byte 32) rpin))
-                                                                                          (if (>= (logand cr #xFFFF) 1000)
-                                                                                              (when (= (ash cr -16) wj)
-                                                                                                (setq rpin (- (logand cr #xFFFF) 1000)))
-                                                                                              (let* ((k1 (- cr 1))
+                                                                                          (if (/= pin 0)
+                                                                                              (when (= (ash pin -8) wj)
+                                                                                                (setq rpin (logand pin #xFF)))
+                                                                                              (let* ((k1 (+ lkb (- cr 1)))
                                                                                                      (v1 (lw w (+ fs k1)))
                                                                                                      (w1 (ldb (byte 4 52) v1))
                                                                                                      (d1 (ldb (byte 16 32) v1))
@@ -5376,14 +5413,14 @@
                                                                                                                          (declare (type (unsigned-byte 64) vq) (type (unsigned-byte 32) opq dq))
                                                                                                                          (opt-rewrite-src (+ fs q) d1 rt)
                                                                                                                          (when (opt-insn-writes-p opq dq d1) (return)))))
-                                                                                                            (setf (aref inv-reg-tbl (+ 64 off)) (logior (+ rt 1000) (ash w1 16)))
+                                                                                                            (setf (aref inv-reg-tbl (+ 192 off)) (logior rt (ash w1 8)))
                                                                                                             (setq rpin rt))))))))
                                                                                           (when (/= rpin 0)
                                                                                             (setf (lw w (+ fs j)) (opt-pack +o-zext+ 3 dj rpin 0)
                                                                                                   (opt wflag j) 0))))))
                                                                                  ;; Disjoint-ptrs RMW load from pinv (e.g. b[i].vx/vy/vz)!
-                                                                                 ((and (= ba pinv) (= disjoint-ptrs 1) (= wj 3)
-                                                                                       (/= (logand inv-wr-mask bm) 0))
+                                                                                 ((and (= ba pinv) (= disjoint-ptrs 1) (= wj 3) (= (logand off 7) 0)
+                                                                                       (/= (logand inv-wr-mask bm) 0) (= (logand inv-bad-mask bm) 0))
                                                                                   (let ((pr (aref inv-reg-tbl (+ 128 off))))
                                                                                     (declare (type (unsigned-byte 32) pr))
                                                                                     (when (and (= pr 0) (< pre-n +opt-pre-cap+) (< post-n 16))
@@ -5393,25 +5430,39 @@
                                                                                         (setq pre-n (opt-emit-pre-word pre-n
                                                                                                       (opt-pack +o-ld+ 3 pr pinv (logand off #xFFFF)) 0 0))
                                                                                         (setq post-n (+ post-n 1))))
-                                                                                    (when (/= pr 0)
-                                                                                      (setf (lw w (+ fs j)) (opt-pack +o-zext+ 3 dj pr 0)
-                                                                                            (opt wflag j) 0))))))))
+                                                                                    (if (/= pr 0)
+                                                                                        (setf (lw w (+ fs j)) (opt-pack +o-zext+ 3 dj pr 0)
+                                                                                              (opt wflag j) 0)
+                                                                                        (setq inv-bad-mask (logior inv-bad-mask bm)))))))))
                                                                          (setf (opt sym-r dj) dj))
                                                                         ((= opj +o-st+)
                                                                          (let* ((ba (opt sym-r aj))
                                                                                 (off (opt-s16 dj)))
                                                                            (declare (type (unsigned-byte 32) ba) (type (signed-byte 64) off))
-                                                                           (when (and (= ba pinv) (= disjoint-ptrs 1) (= wj 3)
-                                                                                      (>= off 0) (< off 64))
-                                                                             (let ((pr (aref inv-reg-tbl (+ 128 off))))
-                                                                               (declare (type (unsigned-byte 32) pr))
-                                                                               (when (/= pr 0)
-                                                                                 (setf (lw w (+ fs j)) (opt-pack +o-zext+ 3 pr bj 0)
-                                                                                       (opt wflag j) 0))))))
+                                                                           (when (and (= ba pinv) (= disjoint-ptrs 1) (= wj 3) (= (logand off 7) 0)
+                                                                                      (>= off 0) (< off 64) (<= (+ off 8) stride))
+                                                                             (let ((bm (ash #xFF off)))
+                                                                               (declare (type (unsigned-byte 64) bm))
+                                                                               (when (and (/= (logand inv-wr-mask bm) 0) (= (logand inv-bad-mask bm) 0))
+                                                                                 (let ((pr (aref inv-reg-tbl (+ 128 off))))
+                                                                                   (declare (type (unsigned-byte 32) pr))
+                                                                                   (when (and (= pr 0) (< pre-n +opt-pre-cap+) (< post-n 16))
+                                                                                     (setq pr (opt-alloc-obj))
+                                                                                     (when (/= pr 0)
+                                                                                       (setf (aref inv-reg-tbl (+ 128 off)) pr)
+                                                                                       (setq pre-n (opt-emit-pre-word pre-n
+                                                                                                     (opt-pack +o-ld+ 3 pr pinv (logand off #xFFFF)) 0 0))
+                                                                                       (setq post-n (+ post-n 1))))
+                                                                                   (if (/= pr 0)
+                                                                                       (setf (lw w (+ fs j)) (opt-pack +o-zext+ 3 pr bj 0)
+                                                                                             (opt wflag j) 0)
+                                                                                       (setq inv-bad-mask (logior inv-bad-mask bm)))))))))
                                                                         ((opt-insn-writes-p opj dj dj)
                                                                          (setf (opt sym-r dj) dj)
                                                                          (when (= dj piv)
-                                                                           (dotimes (o 64) (setf (aref inv-reg-tbl (+ 64 o)) 0))))))))
+                                                                           (dotimes (o 64)
+                                                                             (setf (aref inv-reg-tbl (+ 64 o)) 0
+                                                                                   (aref inv-reg-tbl (+ 192 o)) 0))))))))
                                                          ;; Emit preheader loads at lkb
                                                          (when (and (> pre-n 0) (<= pre-n +opt-pre-cap+))
                                                            (let ((nn (opt-insert-gap lkb pre-n n dbg0)))

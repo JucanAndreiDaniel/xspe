@@ -197,7 +197,162 @@ d2u(double d)
 	return u;
 }
 
-const int ncheck = 10;
+/* #5080: repeated S[j].x load with overwritten 1st def (pins rt in inv-reg-tbl[192..255]) */
+__attribute__((noinline))
+double
+repeat_load_pinned_ovw(int n)
+{
+	double r = 0.0, t;
+	int i, j;
+
+	for (i = 0; i < n; i++)
+		for (j = i + 1; j < n; j++) {
+			t = g_d[j].a;
+			g_d[i].c += t;
+			t = t * 0.5;
+			g_d[j].c += t;
+			r += g_d[j].a;
+		}
+	return r;
+}
+
+/* #5080 & #5088: nested struct loop past word index 1000 (relative j - lkb + 1 in [64..127]) */
+#define BIGFN_STEP(k) do { acc += (int)(g_a8[(k) & 7] ^ ((k) * 3)); g_a8[(k) & 7] = (g_a8[(k) & 7] + 1) & 15; } while (0)
+#define BIGFN_16(b) \
+	BIGFN_STEP((b) + 0); BIGFN_STEP((b) + 1); BIGFN_STEP((b) + 2); BIGFN_STEP((b) + 3); \
+	BIGFN_STEP((b) + 4); BIGFN_STEP((b) + 5); BIGFN_STEP((b) + 6); BIGFN_STEP((b) + 7); \
+	BIGFN_STEP((b) + 8); BIGFN_STEP((b) + 9); BIGFN_STEP((b) + 10); BIGFN_STEP((b) + 11); \
+	BIGFN_STEP((b) + 12); BIGFN_STEP((b) + 13); BIGFN_STEP((b) + 14); BIGFN_STEP((b) + 15)
+
+__attribute__((noinline))
+double
+repeat_load_bigfn(int n)
+{
+	volatile int acc = 0;
+	double r = 0.0, t;
+	int i, j;
+
+	BIGFN_16(0); BIGFN_16(16); BIGFN_16(32); BIGFN_16(48);
+	BIGFN_16(64); BIGFN_16(80); BIGFN_16(96); BIGFN_16(112);
+	BIGFN_16(128); BIGFN_16(144); BIGFN_16(160); BIGFN_16(176);
+	BIGFN_16(192); BIGFN_16(208); BIGFN_16(224); BIGFN_16(240);
+	for (i = 0; i < n; i++)
+		for (j = i + 1; j < n; j++) {
+			t = g_d[j].a;
+			g_d[i].c += t;
+			t = t * 0.5;
+			g_d[j].c += t;
+			r += g_d[j].a;
+		}
+	return r + (double)(acc & 7);
+}
+
+/* #5088: store to S[i].x before first load in inner loop */
+__attribute__((noinline))
+double
+store_before_load_pinv(int n)
+{
+	double r = 0.0;
+	int i, j;
+
+	for (i = 0; i < n; i++)
+		for (j = i + 1; j < n; j++) {
+			g_d[i].a = g_d[j].b;
+			g_d[j].c += 1.0;
+			r += g_d[i].a;
+		}
+	return r;
+}
+
+/* #5088: S[i].x read as double and written by 32-bit half */
+union dbl_u32 {
+	double d;
+	uint32_t w[2];
+};
+
+struct pair_u {
+	union dbl_u32 x;
+	double y, z;
+};
+
+static struct pair_u g_u[6];
+
+__attribute__((noinline))
+double
+union_half_write_pinv(int n)
+{
+	double r = 0.0;
+	int i, j;
+
+	for (i = 0; i < n; i++)
+		for (j = i + 1; j < n; j++) {
+			r += g_u[i].x.d;
+			g_u[i].x.w[1] ^= 0x80000000u;
+			g_u[j].z += r;
+		}
+	return r;
+}
+
+static long g_z[12];
+
+/* #5080: plain accumulation where Step 4 must not sink store past unhoisted alias load */
+__attribute__((noinline))
+uint64_t
+nested_accum_z(void)
+{
+	long t = 0;
+	uint64_t h = 0;
+	int i, j;
+
+	for (i = 0; i < 12; i++)
+		g_z[i] = 0;
+	for (i = 0; i < 12; i++)
+		for (j = i + 1; j < 12; j++) {
+			t = g_z[j];
+			g_z[i] = g_z[i] + 1;
+		}
+	for (i = 0; i < 12; i++)
+		h = h * 31u + (uint64_t)g_z[i];
+	return h ^ (uint64_t)t;
+}
+
+/* #5080: external-base pointer load aliasing pinv field updated in inner loop */
+__attribute__((noinline))
+uint64_t
+nested_alias_ptr(void)
+{
+	long *o = &g_z[3];
+	long t = 0;
+	int i, j;
+
+	for (i = 0; i < 8; i++)
+		g_z[i] = i * 5 + 2;
+	for (i = 0; i < 8; i++)
+		for (j = i + 1; j < 8; j++) {
+			t += *o;
+			g_z[i] += g_z[j];
+		}
+	return (uint64_t)t ^ ((uint64_t)g_z[3] << 1);
+}
+
+/* #5080: out-of-stride negative piv load (g_d[j - 1]) aliasing pinv (g_d[i]) */
+__attribute__((noinline))
+uint64_t
+nested_piv_neg_off(void)
+{
+	double t = 0.0;
+	int i, j;
+
+	reset_d();
+	for (i = 0; i < 6; i++)
+		for (j = i + 1; j < 6; j++) {
+			g_d[i].b -= g_d[j].c;
+			t += g_d[j - 1].b;
+		}
+	return d2u(t) ^ d2u(g_d[2].b);
+}
+
+const int ncheck = 17;
 
 uint64_t
 check(int k)
@@ -231,6 +386,48 @@ check(int k)
 		r = hoist_temp_clobber(77u, 5, 20);
 		return d2u(r) ^ ((uint64_t)(uint32_t)g_qs[20].c << 1) ^ (uint64_t)(uint32_t)g_qs[5].c;
 	}
+	case 10: {
+		double r;
+		reset_d();
+		r = repeat_load_pinned_ovw(4);
+		return d2u(r) ^ d2u(g_d[0].c) ^ d2u(g_d[3].c);
+	}
+	case 11: {
+		int save[8];
+		double r;
+		memcpy(save, g_a8, sizeof(save));
+		reset_d();
+		r = repeat_load_bigfn(4);
+		memcpy(g_a8, save, sizeof(save));
+		return d2u(r) ^ d2u(g_d[0].c) ^ d2u(g_d[3].c);
+	}
+	case 12: {
+		uint64_t h = 0;
+		int n;
+		reset_d();
+		for (n = 1; n < 6; n++) {
+			double r = store_before_load_pinv(n);
+			h = h * 31u + d2u(r) + d2u(g_d[0].a) + d2u(g_d[1].a);
+		}
+		return h;
+	}
+	case 13: {
+		int i;
+		double r;
+		for (i = 0; i < 4; i++) {
+			g_u[i].x.d = (double)(2 * i + 1);
+			g_u[i].y = 2.0;
+			g_u[i].z = 1.0;
+		}
+		r = union_half_write_pinv(4);
+		return d2u(r) ^ d2u(g_u[0].x.d) ^ d2u(g_u[3].z);
+	}
+	case 14:
+		return nested_accum_z();
+	case 15:
+		return nested_alias_ptr();
+	case 16:
+		return nested_piv_neg_off();
 	}
 	return 0;
 }
