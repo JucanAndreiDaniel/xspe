@@ -20,19 +20,28 @@ list(APPEND cxx_lisp ${PROJECT_SOURCE_DIR}/tools/xcc/cxx/main.lisp)
 set(cxx_cap_set --set xcc-cxx-nodes=4194304 --set xcc-cxx-tokens=4194304 --set xcc-cxx-names=262144
     --set xcc-cxx-pool=1048576 --set xcc-cxx-x=1048576 --set xcc-cxx-lp=2097152 --set xcc-cxx-str=1048576)
 function(xcc_cxx_program name)
-    add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/${name}.c
-        COMMAND $<TARGET_FILE:${xcc_ctil}> ${xcc_set} ${cxx_cap_set} --emit ${CMAKE_CURRENT_BINARY_DIR}/${name}.c --prefix cxx ${ARGN}
+    set(_cx_parts 4)
+    set(_cx_shared ${CMAKE_CURRENT_BINARY_DIR}/${name}_shared.h)
+    set(_cx_srcs)
+    math(EXPR _cx_last "${_cx_parts} - 1")
+    foreach(_cp RANGE 0 ${_cx_last})
+        list(APPEND _cx_srcs ${CMAKE_CURRENT_BINARY_DIR}/${name}_p${_cp}.c)
+    endforeach()
+    list(GET _cx_srcs 0 _cx_p0)
+    add_custom_command(OUTPUT ${_cx_srcs} ${_cx_shared}
+        COMMAND $<TARGET_FILE:${xcc_ctil}> ${xcc_set} ${cxx_cap_set} --emit ${_cx_p0} --emit-parts ${_cx_parts}
+            ${xspe_ctil_cache_args} --prefix cxx ${ARGN}
         DEPENDS ${xcc_ctil} ${ARGN}
-        COMMENT "ctil: tools/xcc/cxx (Lisp) to C"
+        COMMENT "ctil: tools/xcc/cxx (${name}) to C (${_cx_parts} parts)"
         VERBATIM)
     if(WIN32 OR XSPE_PLATFORM STREQUAL "win32")
-        add_executable(${name} ${CMAKE_CURRENT_BINARY_DIR}/${name}.c ${xcc_rt}/win32/win32.c ${xcc_rt}/unix/media.c)
-        target_include_directories(${name} PRIVATE ${xcc_rt}/common ${xcc_rt}/win32 ${xcc_rt}/unix)
+        add_executable(${name} ${_cx_srcs} ${xcc_rt}/win32/win32.c ${xcc_rt}/unix/media.c)
+        target_include_directories(${name} PRIVATE ${CMAKE_CURRENT_BINARY_DIR} ${xcc_rt}/common ${xcc_rt}/win32 ${xcc_rt}/unix)
         target_link_libraries(${name} PRIVATE ws2_32 winmm)
     else()
-        add_executable(${name} ${CMAKE_CURRENT_BINARY_DIR}/${name}.c ${xcc_rt}/unix/unix.c ${xcc_rt}/unix/media.c
+        add_executable(${name} ${_cx_srcs} ${xcc_rt}/unix/unix.c ${xcc_rt}/unix/media.c
             ${xcc_rt}/unix/oss.c)
-        target_include_directories(${name} PRIVATE ${xcc_rt}/common ${xcc_rt}/unix)
+        target_include_directories(${name} PRIVATE ${CMAKE_CURRENT_BINARY_DIR} ${xcc_rt}/common ${xcc_rt}/unix)
         find_package(Threads REQUIRED)
         target_link_libraries(${name} PRIVATE m Threads::Threads)
     endif()

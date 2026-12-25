@@ -84,13 +84,10 @@ enumbool: status 0
 1
 0
 55
-flt: xcc 1
-flt.cpp:2:25: not lowered: floating point
-
+flt: status 0
 undef: xcc 1
 undef.cpp:3:21: not lowered: a function that this file does not define
 
 bad: xcc 1
 bad.cpp:2:23: error: no conversion to the needed type
-target32: xcc 1
-not lowered: a C++ file on a target whose pointers are not 8 bytes
+target32: xcc 0

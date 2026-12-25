@@ -1013,10 +1013,14 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
             set_tests_properties(xcc_ctil_workkill PROPERTIES TIMEOUT 120)
         endif()
     endif()
-    # #4395: generated xcc.c and cbcaot*.c hold neither the source tree path nor the build folder path
+    # #4395: generated xcc C files and cbcaot*.c hold neither the source tree path nor the build folder path
     find_package(Python3 COMPONENTS Interpreter QUIET)
     if(Python3_Interpreter_FOUND)
-        set(cc_nopaths_files "${PROJECT_BINARY_DIR}/tools/xcc/xcc.c")
+        if(XSPE_XCC_GEN_FILES)
+            set(cc_nopaths_files ${XSPE_XCC_GEN_FILES})
+        else()
+            set(cc_nopaths_files "${PROJECT_BINARY_DIR}/tools/xcc/xcc.c")
+        endif()
         set(cc_nopaths_labels "build:xcc")
         foreach(t cbcaot cbcaot_a64 cbcaot_rv64 cbcaot_rt cbcaot_lib)
             if(TARGET ${t})
@@ -1128,7 +1132,7 @@ if(TARGET cxxcheck)
     endfunction()
     xcc_cxxck_test(xcc_cxx_accept ok.cpp)
     xcc_cxxck_test(xcc_cxx_reject bad.cpp EXPECT_NONZERO)
-    xcc_cxxck_test(xcc_cxx_unchecked unchk.cpp EXPECT_NONZERO)
+    xcc_cxxck_test(xcc_cxx_unchecked unchk.cpp)
     add_test(NAME xcc_cxx_mangle
         COMMAND ${CMAKE_COMMAND} -DCXXCHECK=$<TARGET_FILE:cxxcheck>
             -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/xcc_cxx_mangle.out -DACCEPT=${XSPE_ACCEPT}

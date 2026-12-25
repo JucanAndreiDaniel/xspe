@@ -68,14 +68,23 @@ else()
     set(xcc_ctil ctil)
 endif()
 set(xcc_rt ${PROJECT_SOURCE_DIR}/tools/ctil/resolute)
-add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/xcc.c
-    COMMAND $<TARGET_FILE:${xcc_ctil}> ${xcc_set} --emit ${CMAKE_CURRENT_BINARY_DIR}/xcc.c ${xspe_ctil_cache_args}
-        --prefix xcc ${xcc_lisp}
+set(xcc_parts_n 8)
+set(xcc_shared_h ${CMAKE_CURRENT_BINARY_DIR}/xcc_shared.h)
+set(xcc_c_srcs)
+math(EXPR xcc_parts_last "${xcc_parts_n} - 1")
+foreach(_xp RANGE 0 ${xcc_parts_last})
+    list(APPEND xcc_c_srcs ${CMAKE_CURRENT_BINARY_DIR}/xcc_p${_xp}.c)
+endforeach()
+list(GET xcc_c_srcs 0 xcc_part0)
+set(XSPE_XCC_GEN_FILES ${xcc_c_srcs} ${xcc_shared_h} PARENT_SCOPE)
+add_custom_command(OUTPUT ${xcc_c_srcs} ${xcc_shared_h}
+    COMMAND $<TARGET_FILE:${xcc_ctil}> ${xcc_set} --emit ${xcc_part0} --emit-parts ${xcc_parts_n}
+        ${xspe_ctil_cache_args} --prefix xcc ${xcc_lisp}
     DEPENDS ${xcc_ctil} ${xcc_lisp}
-    COMMENT "ctil: tools/xcc (Lisp) to C"
+    COMMENT "ctil: tools/xcc (Lisp) to C (${xcc_parts_n} parts)"
     VERBATIM)
-# through ccache (cmake/ccache.cmake), keep xcc.c's include paths inside the build tree via symlinks (as cmake/kit.cmake
-# does for kit.c) so xcc.c.o hits ccache across worktrees even when the build directory sits outside the source tree
+# through ccache (cmake/ccache.cmake), keep xcc's include paths inside the build tree via symlinks (as cmake/kit.cmake
+# does for kit.c) so xcc_p*.c.o hit ccache across worktrees even when the build directory sits outside the source tree
 set(xcc_rt_inc ${xcc_rt})
 set(xcc_paths_h ${CMAKE_CURRENT_SOURCE_DIR}/xcc_paths.h)
 if(xspe_ccache AND CMAKE_HOST_UNIX)
@@ -85,16 +94,16 @@ if(xspe_ccache AND CMAKE_HOST_UNIX)
     set(xcc_paths_h ${CMAKE_CURRENT_BINARY_DIR}/xcc_paths.h)
 endif()
 if(WIN32 OR XSPE_PLATFORM STREQUAL "win32")
-    add_library(xcc_objs OBJECT ${CMAKE_CURRENT_BINARY_DIR}/xcc.c ${xcc_rt}/win32/win32.c ${xcc_rt}/unix/media.c)
-    target_include_directories(xcc_objs PRIVATE ${xcc_rt_inc}/common ${xcc_rt_inc}/win32 ${xcc_rt_inc}/unix)
+    add_library(xcc_objs OBJECT ${xcc_c_srcs} ${xcc_rt}/win32/win32.c ${xcc_rt}/unix/media.c)
+    target_include_directories(xcc_objs PRIVATE ${CMAKE_CURRENT_BINARY_DIR} ${xcc_rt_inc}/common ${xcc_rt_inc}/win32 ${xcc_rt_inc}/unix)
 else()
-    add_library(xcc_objs OBJECT ${CMAKE_CURRENT_BINARY_DIR}/xcc.c ${xcc_rt}/unix/unix.c ${xcc_rt}/unix/media.c
+    add_library(xcc_objs OBJECT ${xcc_c_srcs} ${xcc_rt}/unix/unix.c ${xcc_rt}/unix/media.c
         ${xcc_rt}/unix/oss.c)
-    target_include_directories(xcc_objs PRIVATE ${xcc_rt_inc}/common ${xcc_rt_inc}/unix)
+    target_include_directories(xcc_objs PRIVATE ${CMAKE_CURRENT_BINARY_DIR} ${xcc_rt_inc}/common ${xcc_rt_inc}/unix)
 endif()
 set_target_properties(xcc_objs PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 target_compile_options(xcc_objs PRIVATE -ffp-contract=off -w)
-set_source_files_properties(${CMAKE_CURRENT_BINARY_DIR}/xcc.c PROPERTIES
+set_source_files_properties(${xcc_c_srcs} PROPERTIES
     COMPILE_OPTIONS "-include;${xcc_paths_h}")
 target_compile_definitions(xcc_objs PRIVATE CTIL_PREFIX=xcc "CTIL_ENV_PREFIX=\"XCC_\"")
 

@@ -160,6 +160,24 @@
        (and (= (xcc::tx xcc::nm-len ,v) ,(length text))
             ,@(loop for c across text for k from 0 collect `(= (xcc::name-byte ,v ,k) ,(char-code c)))))))
 
+(defmacro def-name-switch (sym-expr default-expr &rest clauses)
+  "dispatch on interned xcc symbol SYM-EXPR by exact name string: (((name ...) body...) ...)"
+  (let ((sv (gensym "S")) (by-len nil))
+    (dolist (cl clauses)
+      (let ((names (car cl)) (body (cdr cl)))
+        (dolist (nm (if (listp names) names (list names)))
+          (let ((g (assoc (length nm) by-len)))
+            (if g (push (cons nm body) (cdr g))
+                (push (list (length nm) (cons nm body)) by-len))))))
+    `(let ((,sv ,sym-expr))
+       (declare (type (unsigned-byte 32) ,sv))
+       (case (xcc::tx xcc::nm-len ,sv)
+         ,@(loop for (len . entries) in by-len
+                 collect `((,len) (cond ,@(loop for (nm . body) in entries
+                                                collect `((name-is ,sv ,nm) ,@body))
+                                        (t ,default-expr))))
+         (t ,default-expr)))))
+
 (defmacro defwords (name table)
   "a function of a name's kind: one test of its length, then of its bytes"
   (let ((by-len nil))

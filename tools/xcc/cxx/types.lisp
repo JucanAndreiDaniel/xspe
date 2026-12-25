@@ -22,6 +22,7 @@
 (defconstant +tk-enum+ 11 "A: the enumeration's entity")
 (defconstant +tk-tparam+ 13 "A: the place of a template's type parameter")
 (defconstant +tk-dep+ 14 "a type-dependent type or expression in a template body")
+(defconstant +tk-memptr+ 15 "A: class entity; the list: member type")
 
 ;; the arithmetic types; the integral ones in the order of their ranks
 (defconstant +a-bool+ 0)
@@ -51,6 +52,7 @@
 (defconstant +fn-const+ 4 "a const member function's type")
 (defconstant +fn-lref+ 8)
 (defconstant +fn-rref+ 16)
+(defconstant +fn-volatile+ 32)
 
 (defconstant +no-bound+ #xFFFFFFFF)
 (defconstant +dep-bound+ #xFFFFFFFE "a value-dependent array bound in a template body")
@@ -158,6 +160,7 @@
   (declare (type (unsigned-byte 32) e bound))
   (mk1 +tk-array+ bound e))
 (defun ptr-to (x) (declare (type (unsigned-byte 32) x)) (mk1 +tk-ptr+ 0 x))
+(defun memptr-of (cls x) (declare (type (unsigned-byte 32) cls x)) (mk1 +tk-memptr+ cls x))
 (defun lref-to (x) (declare (type (unsigned-byte 32) x)) (mk1 +tk-lref+ 0 x))
 (defun rref-to (x) (declare (type (unsigned-byte 32) x)) (mk1 +tk-rref+ 0 x))
 
@@ -197,6 +200,7 @@
   (declare (type (unsigned-byte 32) ty))
   (and (= (tkind ty) +tk-arith+) (>= (ta ty) +a-float+)))
 (defun ptr-p (ty) (declare (type (unsigned-byte 32) ty)) (= (tkind ty) +tk-ptr+))
+(defun memptr-p (ty) (declare (type (unsigned-byte 32) ty)) (= (tkind ty) +tk-memptr+))
 (defun class-p (ty) (declare (type (unsigned-byte 32) ty)) (= (tkind ty) +tk-class+))
 (defun enum-p (ty) (declare (type (unsigned-byte 32) ty)) (= (tkind ty) +tk-enum+))
 (defun func-p (ty) (declare (type (unsigned-byte 32) ty)) (= (tkind ty) +tk-func+))

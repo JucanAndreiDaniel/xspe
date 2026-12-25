@@ -27,8 +27,10 @@
 ;;; ---- access -------------------------------------------------------------------------------------
 
 (defun context-in-class (c)
-  "is the current context inside a member of the class entity C, or of a class nested in it"
+  "is the current context inside a member or friend of the class entity C, or of a class nested in it"
   (declare (type (unsigned-byte 32) c))
+  (when (and (/= *cur-fn* 0) (eflag *cur-fn* +ef-friend+) (= (aref *en-link* *cur-fn*) c))
+    (return-from context-in-class t))
   (let ((k *cur-class*))
     (declare (type (unsigned-byte 32) k))
     (loop while (/= k 0)
@@ -225,13 +227,18 @@
          (and (class-p ty) (< (base-depth (ta ty) c) 100)))))
 
 (defun add-ctor-candidates (c args nargs copy)
-  "the constructors of the class entity C; COPY not 0 leaves the explicit ones out"
+  "the constructors (including constructor templates) of the class entity C; COPY not 0 leaves explicit out"
   (declare (type (unsigned-byte 32) c args nargs copy))
   (let ((e (scope-first (aref *en-members* c) +sym-ctor+ 0)))
     (declare (type (unsigned-byte 32) e))
     (loop while (/= e 0)
           do (unless (and (= copy 1) (eflag e +ef-explicit+))
-               (add-candidate e (etype e) 0 0 args nargs))
+               (cond ((= (ek e) +e-func+) (add-candidate e (etype e) 0 0 args nargs))
+                     ((= (ek e) +e-ftmpl+)
+                      (let ((d (deduce e args nargs 0 0)))
+                        (declare (type (unsigned-byte 32) d))
+                        (when (/= d 0)
+                          (add-candidate e (instance-type d) d 0 args nargs))))))
              (setq e (aref *en-next* e)))))
 
 (defun converting-ctor (x to)
@@ -297,8 +304,10 @@
            (setq *ncand* from *nics* ics-from)
            (if (= best +cand-cap+)
                (xconst 0 (t-int))
-               (let ((f (aref *cd-fn* best)) (ty (aref *cd-type* best)))
-                 (declare (type (unsigned-byte 32) f ty))
+               (let ((f (aref *cd-fn* best)) (ty (aref *cd-type* best)) (ta (aref *cd-targs* best)))
+                 (declare (type (unsigned-byte 32) f ty ta))
+                 (when (/= ta 0)
+                   (setq f (if (= *in-template* 0) (instantiate-function f ta n) (aref *sp-ent* (- ta 1)))))
                  (when (eflag f +ef-deleted+) (fail +r-deleted+ n))
                  (when (and (= copy 1) (eflag f +ef-explicit+)) (fail +r-no-convert+ n))
                  (check-access f 0 n)

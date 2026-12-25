@@ -49,7 +49,10 @@
   (declare (type (unsigned-byte 32) i))
   (let ((f (aref *q-fn* i)) (body (aref *q-body* i)) (params (aref *q-params* i)))
     (declare (type (unsigned-byte 32) f body params))
-    (setq *scope* (aref *en-scope* f) *vis* (aref *q-vis* i) *instance* (aref *q-instance* i)
+    (setq *scope* (if (and (eflag f +ef-friend+) (/= (aref *en-link* f) 0))
+                      (aref *en-members* (aref *en-link* f))
+                      (aref *en-scope* f))
+          *vis* (aref *q-vis* i) *instance* (aref *q-instance* i)
           *this* 0 *cur-fn* 0
           *tscope* (if (= (sk *scope*) +s-param+) *scope* 0)
           *cur-class* (if (= (sk *scope*) +s-class+) (aref *s2-entity* *scope*) 0))

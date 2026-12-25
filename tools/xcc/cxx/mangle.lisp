@@ -423,21 +423,21 @@
        (it-emit-scope-chain s)
        (it-unqual-name e)
        (when (/= spec 0)
-         (let* ((si (- spec 1)) (tmpl (aref *sp-tmpl* si))
-                (nargs (aref *en-size* tmpl)) (args (aref *sp-args* si)))
-           (declare (type (unsigned-byte 32) si tmpl nargs args))
+         (let* ((si (- spec 1)) (nargs (aref *sp-nargs* si)) (args (aref *sp-args* si)))
+           (declare (type (unsigned-byte 32) si nargs args))
            (mg-byte 73) ; 'I'
-           (dotimes (j nargs) (it-type (pl args j)))
+           (dotimes (j nargs)
+             (when (= (pl args (* 2 j)) +ta-type+) (it-type (pl args (+ (* 2 j) 1)))))
            (mg-byte 69))) ; 'E'
        (mg-byte 69)) ; 'E'
       (t
        (it-unqual-name e)
        (when (/= spec 0)
-         (let* ((si (- spec 1)) (tmpl (aref *sp-tmpl* si))
-                (nargs (aref *en-size* tmpl)) (args (aref *sp-args* si)))
-           (declare (type (unsigned-byte 32) si tmpl nargs args))
+         (let* ((si (- spec 1)) (nargs (aref *sp-nargs* si)) (args (aref *sp-args* si)))
+           (declare (type (unsigned-byte 32) si nargs args))
            (mg-byte 73) ; 'I'
-           (dotimes (j nargs) (it-type (pl args j)))
+           (dotimes (j nargs)
+             (when (= (pl args (* 2 j)) +ta-type+) (it-type (pl args (+ (* 2 j) 1)))))
            (mg-byte 69))))) ; 'E'
     ;; template specializations include return type before parameters in Itanium ABI
     (when (/= spec 0) (it-type (fn-ret ty)))
@@ -627,15 +627,14 @@
 (defun ms-template-name (e spec)
   "emit MSVC template unqualified name ?$name@<args>@ with its own local name backref scope"
   (declare (type (unsigned-byte 32) e spec))
-  (let* ((si (- spec 1)) (tmpl (aref *sp-tmpl* si))
-         (nargs (aref *en-size* tmpl)) (args (aref *sp-args* si))
+  (let* ((si (- spec 1)) (nargs (aref *sp-nargs* si)) (args (aref *sp-args* si))
          (saved-nnb *mg-nnb*))
-    (declare (type (unsigned-byte 32) si tmpl nargs args saved-nnb))
+    (declare (type (unsigned-byte 32) si nargs args saved-nnb))
     (setq *mg-nnb* 0)
     (mg-str "?$")
     (ms-name-emit (esym e))
     (dotimes (j nargs)
-      (ms-type (pl args j)))
+      (when (= (pl args (* 2 j)) +ta-type+) (ms-type (pl args (+ (* 2 j) 1)))))
     (mg-byte 64) ; '@'
     (setq *mg-nnb* saved-nnb)))
 
@@ -820,14 +819,14 @@
           ((mg-is-dtor e) (mg-str "$bdtr"))
           ((>= (esym e) +sym-op+) (mg-op-borland (- (esym e) +sym-op+)))
           ((/= spec 0)
-           (let* ((si (- spec 1)) (tmpl (aref *sp-tmpl* si))
-                  (nargs (aref *en-size* tmpl)) (args (aref *sp-args* si)))
-             (declare (type (unsigned-byte 32) si tmpl nargs args))
+           (let* ((si (- spec 1)) (nargs (aref *sp-nargs* si)) (args (aref *sp-args* si)))
+             (declare (type (unsigned-byte 32) si nargs args))
              (mg-byte 37) ; '%'
              (mg-sym-raw (esym e))
              (dotimes (j nargs)
-               (mg-byte 36) ; '$'
-               (bo-type (pl args j)))
+               (when (= (pl args (* 2 j)) +ta-type+)
+                 (mg-byte 36) ; '$'
+                 (bo-type (pl args (+ (* 2 j) 1)))))
              (mg-byte 37))) ; '%'
           (t (mg-sym-raw (esym e))))
     ;; signature introducer: $[w][x]q[q|s]

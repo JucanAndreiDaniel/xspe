@@ -63,7 +63,7 @@ template-decl = 'template' <o-prev>
                 ( ? at-specialization ? '<' '>' <tmpl-none> declaration <n-specialization>
                 | '<' <tparams-enter> tparam-list '>' <cx-pop> <tmpl-head> [ requires-clause ]!
                   declaration <tparams-leave> <n-template> ) ;
-tparam-list = tparam { ',' tparam } ;
+tparam-list = <tparam-next> tparam { ',' <tparam-next> tparam } ;
 tparam      = ? at-type-param ? <o> ('class' | 'typename') tparam-name
                 [ '=' type-id ] <n-tparam>
             | ? at-template ? 'template' <o-prev> '<' <tparams-enter> tparam-list '>' <cx-pop> <tparams-leave>
@@ -205,8 +205,8 @@ params      = '(' <o-prev> <params-enter> param-clause ')' <cx-pop> fn-quals <sc
 param-clause = [ ? not-rparen ? param-items ] ;
 param-items = '...' <o-prev> <n-variadic> | param { ',' param-or-ellipsis } [ '...' <o-prev> <n-variadic> ] ;
 param-or-ellipsis = '...' <o-prev> <n-variadic> | param ;
-param       = <o> <ds-open> <f-param> [ 'this' <l-spec> ] type-spec spec-seq <d-open> declarator <declare>
-              [ '=' <o-prev> <cx-keep> init-clause <cx-pop> <n-init> ] <d-close> <ds-close> <n-param> ;
+param       = <o> <ds-open> <f-param> [ 'this' <l-spec> ] type-spec spec-seq <d-open> declarator
+              [ '=' <o-prev> <cx-keep> init-clause <cx-pop> <n-init> ] <declare> <d-close> <ds-close> <n-param> ;
 fn-quals    = { ? at-fn-qual ? fn-qual } [ '->' <o-prev> <cx-typeonly> type-id <cx-pop> <n-trailing> ]!
               { ? at-virt ? virt } ;
 fn-qual     = cv <l-spec>
@@ -257,8 +257,8 @@ init-statement = ? at-semi ? ';' <o-prev> <n-empty>
 condition   = ? at-cond-declaration ? (cond-decl / expr) | expr ;
 cond-decl   = <o> <ds-open> type-spec spec-seq
               ( ? at-binding ? binding
-              | <d-open> declarator <declare> cond-init <d-close> ) <ds-close>
-              <n-cond-decl> ;
+              | <d-open> declarator ? is-named ? <declare> cond-init <d-close> ) <ds-close>
+              ? at-cond-end ? <n-cond-decl> ;
 cond-init   = '=' <o-prev> init-clause <n-init> | braced ;
 for-head    = ? at-range-for ? range-decl ':' return-value ')' statement <cx-pop> <block-leave> <n-range-for>
             | ? at-range-init ? init-statement range-decl ':' return-value ')' statement <cx-pop> <block-leave>
@@ -395,7 +395,7 @@ requirement-body = ? at-type-requirement ? 'typename' <f-typeonly> qual-id ';'
 (* ---- names ([expr.prim.id], [temp.names]) ------------------------------------------------------- *)
 qual-id     = <o> <q-start> [ '::' <q-global> ] { ? at-nns ? nns-part '::' <q-enter> } unqual-id <n-qid> ;
 nns-part    = [ 'template' <q-template> ] nns-name ;
-nns-name    = IDENT <q-name> <leaf> [ ? at-targs ? targs ]
+nns-name    = IDENT <q-nns-name> <leaf> [ ? at-targs ? targs ]
               [ ? at-pack-index ? <o1> '...' '[' <cx-free> expr <cx-pop> ']' <q-decltype> <n-pack-index> ]
             | 'decltype' <q-decltype> '(' <cx-free> expr <cx-pop> ')'
               [ ? at-pack-index ? <o1> '...' '[' <cx-free> expr <cx-pop> ']' <n-pack-index> ] ;
