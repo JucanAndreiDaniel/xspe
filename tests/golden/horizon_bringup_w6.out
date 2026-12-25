@@ -62,7 +62,7 @@ ok: 32kHz 160 frames resampled to 240 stereo frames (480 samples)
 sm GetServiceHandle audout:u: 0
 OpenAudioOut 4ch: 0 0000BB80 00000004 00000002 00000001 handles 8000F
 ok: audout-append rejects unmapped non-zero buffer
-ok: audout-mix-pcm 4ch and 6ch complete
+ok: audout-mix-pcm 4ch and 6ch stereo downmix
 
 ---- 7. ngc ProfanityFilterOption 0x18-byte request compatibility
 sm GetServiceHandle ngc:u: 0

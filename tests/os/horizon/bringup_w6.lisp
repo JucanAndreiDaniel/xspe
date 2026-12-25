@@ -261,13 +261,29 @@
 (check "audout-append rejects unmapped non-zero buffer"
        (os.horizon.service::audout-append 0 #x1234 #x40000000 #x28) #x499)
 
-;; 4ch and 6ch mix helpers execute without fault on valid PCM frames
-(let ((pcm4 (+ +buf+ #x5000)) (pcm6 (+ +buf+ #x5200)))
-  (dotimes (i 4) (ww16 (+ pcm4 (* i 2)) 1000))
-  (dotimes (i 6) (ww16 (+ pcm6 (* i 2)) 1000))
+;; 4ch and 6ch surround downmix produce exact stereo s16 frames scaled by *audio-volume* (0.5)
+;; (input PCM normalized by /32768, output quantized by aud-f32-s16 using *32767)
+(let ((pcm4 (+ +buf+ #x5000)) (pcm6 (+ +buf+ #x5200))
+      (p0 (lib::aout-pos)))
+  ;; 4ch: FL=1000, FR=2000, RL=1000, RR=4000 -> L=trunc(853.5*32767/32768)=853, R=trunc(2414*32767/32768)=2413
+  (ww16 pcm4 1000) (ww16 (+ pcm4 2) 2000) (ww16 (+ pcm4 4) 1000) (ww16 (+ pcm4 6) 4000)
   (os.horizon.service::audout-mix-pcm pcm4 4 #x3F800000 0 1)
-  (os.horizon.service::audout-mix-pcm pcm6 6 #x3F800000 0 1)
-  (check "audout-mix-pcm 4ch and 6ch complete" t t))
+  (let* ((p1 (lib::aout-pos))
+         (f4 (+ lib::*aout-ea* (* 4 (mod p0 lib::*aout-frames*))))
+         (l4 (sext 16 (mem-read 16 f4 :le)))
+         (r4 (sext 16 (mem-read 16 (+ f4 2) :le))))
+    ;; 6ch: FL=1000, FR=2000, FC=4000, LFE=8000, RL=1000, RR=4000
+    ;; mid = 0.707*4000 + 0.251*8000 = 4836 -> L=trunc(3271.5*32767/32768)=3271, R=trunc(4832*32767/32768)=4831
+    (ww16 pcm6 1000) (ww16 (+ pcm6 2) 2000) (ww16 (+ pcm6 4) 4000)
+    (ww16 (+ pcm6 6) 8000) (ww16 (+ pcm6 8) 1000) (ww16 (+ pcm6 10) 4000)
+    (os.horizon.service::audout-mix-pcm pcm6 6 #x3F800000 0 1)
+    (let* ((p2 (lib::aout-pos))
+           (f6 (+ lib::*aout-ea* (* 4 (mod p1 lib::*aout-frames*))))
+           (l6 (sext 16 (mem-read 16 f6 :le)))
+           (r6 (sext 16 (mem-read 16 (+ f6 2) :le))))
+      (check "audout-mix-pcm 4ch and 6ch stereo downmix"
+             (list (- p1 p0) l4 r4 (- p2 p1) l6 r6)
+             '(1 853 2413 1 3271 4831)))))
 
 (format t "~%---- 7. ngc ProfanityFilterOption 0x18-byte request compatibility~%")
 (defparameter *w6-ngc* (open-service "ngc:u"))

@@ -9,7 +9,7 @@
 
 ;;; 1. Model registration & hardware geometry (gfx1103 + phoenix-rdna + SPIR-V phoenix)
 (phx-assert (eq *rdna-cost* 'phoenix-rdna) "expected *rdna-cost* = phoenix-rdna, got ~S" *rdna-cost*)
-(phx-assert (eq (find-model 'gfx1103) (find-model 'gfx1103)) "gfx1103 defmodel missing")
+(phx-assert (find-model 'gfx1103) "gfx1103 defmodel missing")
 (phx-assert (= (model-prop 'gfx1103 :gfx) 11) "gfx1103 :gfx must be 11")
 (phx-assert (= (model-prop 'gfx1103 :amdgpu-family) (amdgpu-const "AMDGPU_FAMILY_GC_11_0_1"))
             "gfx1103 family mismatch")
