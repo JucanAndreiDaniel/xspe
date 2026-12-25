@@ -2713,6 +2713,9 @@ if(Python3_Interpreter_FOUND)
     # BY HAND lines and the places without one against a number for each issue, and the check on small trees
     add_test(NAME by_hand_check COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/check-by-hand.py ${PROJECT_SOURCE_DIR})
     add_test(NAME ci_check_by_hand COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-check-by-hand.py)
+    # a name that src/core exports is no macro or function of a package that uses it, or a machine stops building
+    add_test(NAME core_names_check COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/check-core-names.py)
+    add_test(NAME ci_check_core_names COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-check-core-names.py)
     # no tracked path breaks Windows or case-insensitive checkouts (tools/ci/check-paths.py): reserved device names,
     # forbidden characters, trailing dots/spaces, and case-insensitive file/directory collisions
     add_test(NAME paths_check COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/check-paths.py ${PROJECT_SOURCE_DIR})
