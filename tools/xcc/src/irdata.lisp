@@ -338,12 +338,14 @@
 
 (defun ir-code-sized ()
   "the first pass is over: the code's words, padded, and the data it left. With --native and in the link the
-   data starts on the page after the code's last, so that an ahead-of-time runtime can make the code's pages
-   executable apart from the data's (tools/cbcaot/runtime.c); otherwise round up only when an object asks for
-   alignment > 8"
-  (let ((aw (if (> (lw dataalign) 8) (ceiling (lw dataalign) 8) 1)))
-    (declare (type (unsigned-byte 32) aw))
-    (setf (lw codewords) (if (= (lw code-page) 1) (* (ceiling (lw nw) 512) 512) (* (ceiling (lw nw) aw) aw))
+   data starts on the page after the code's last (16 KiB on macOS arm64, 4 KiB elsewhere), so that an
+   ahead-of-time runtime can make the code's pages executable apart from the data's (tools/cbcaot/runtime.c);
+   otherwise round up only when an object asks for alignment > 8"
+  (let* ((aw (if (> (lw dataalign) 8) (ceiling (lw dataalign) 8) 1))
+         (pw (if (= (lw tg) +tg-aarch64-darwin+) 2048 512))
+         (step (max aw pw)))
+    (declare (type (unsigned-byte 32) aw pw step))
+    (setf (lw codewords) (if (= (lw code-page) 1) (* (ceiling (lw nw) step) step) (* (ceiling (lw nw) aw) aw))
           (lw ndata-fixed) (lw ndata))))
 
 (defun ir-image-check ()

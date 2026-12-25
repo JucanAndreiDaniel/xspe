@@ -745,6 +745,8 @@ typedef unsigned long rlim_t; struct rlimit { rlim_t rlim_cur, rlim_max; }; int 
 ")
         ("sys/sysctl.h"
          "#include <stddef.h>
+int sysctl(const int *name, unsigned int namelen, void *oldp, size_t *oldlenp, const void *newp, size_t newlen);
+int sysctlbyname(const char *name, void *oldp, size_t *oldlenp, const void *newp, size_t newlen);
 ")
         ("complex.h"
          "#define complex _Complex

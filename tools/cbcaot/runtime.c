@@ -186,6 +186,23 @@ static void ensure_loaded(void) { pthread_once(&load_once, load); }
 
 CBCAOT_EXPORT uint64_t cbc_aot_call(const uint8_t *desc, const uint64_t *regs);
 
+static uint64_t host_page_size(void)
+{
+#ifdef _WIN32
+	SYSTEM_INFO si;
+
+	GetSystemInfo(&si);
+	return (si.dwPageSize >= 4096u && (si.dwPageSize & (si.dwPageSize - 1u)) == 0) ? (uint64_t)si.dwPageSize
+											: 4096u;
+#elif defined(_SC_PAGESIZE)
+	long ps = sysconf(_SC_PAGESIZE);
+
+	return (ps >= 4096 && (ps & (ps - 1)) == 0) ? (uint64_t)ps : 4096u;
+#else
+	return 4096u;
+#endif
+}
+
 /* the way in from a host's call of a function's address: the call [rip+slot] that load wrote there pushed
  * the word's address + 6, which tells the slot, whose second word is the descriptor; then as a thunk
  * (aot.lisp, aot-thunk): rdi to r9 and xmm0 to xmm7 saved below rsp, cbc_aot_call, r0 in rax and xmm0. The
@@ -197,7 +214,7 @@ static uint64_t cbc_aot_enter_page;
 
 static uint64_t cbc_aot_enter_addr(void)
 {
-	uint64_t target = (uint64_t)(uintptr_t)cbc_aot_call;
+	uint64_t target = (uint64_t)(uintptr_t)cbc_aot_call, page = host_page_size();
 	void *p;
 	size_t n;
 #if defined(_WIN32) && defined(__x86_64__)
@@ -247,11 +264,11 @@ static uint64_t cbc_aot_enter_addr(void)
 		return cbc_aot_enter_page;
 	n = patch_off + 8 > sizeof code ? patch_off + 8 : sizeof code;
 #ifdef _WIN32
-	p = VirtualAlloc(NULL, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+	p = VirtualAlloc(NULL, (SIZE_T)page, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
 	if (p == NULL)
 		return 0;
 #else
-	p = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+	p = mmap(NULL, (size_t)page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
 	if (p == MAP_FAILED)
 		return 0;
 #endif
@@ -263,7 +280,7 @@ static uint64_t cbc_aot_enter_addr(void)
 #if defined(__aarch64__)
 		FlushInstructionCache(GetCurrentProcess(), p, n);
 #endif
-		if (!VirtualProtect(p, 4096, PAGE_EXECUTE_READ, &oldp)) {
+		if (!VirtualProtect(p, (SIZE_T)page, PAGE_EXECUTE_READ, &oldp)) {
 			VirtualFree(p, 0, MEM_RELEASE);
 			return 0;
 		}
@@ -272,8 +289,8 @@ static uint64_t cbc_aot_enter_addr(void)
 #if defined(__aarch64__) || (defined(__riscv) && __riscv_xlen == 64)
 	__builtin___clear_cache((char *)p, (char *)p + n);
 #endif
-	if (mprotect(p, 4096, PROT_READ | PROT_EXEC) != 0) {
-		munmap(p, 4096);
+	if (mprotect(p, (size_t)page, PROT_READ | PROT_EXEC) != 0) {
+		munmap(p, (size_t)page);
 		return 0;
 	}
 #endif
@@ -505,8 +522,9 @@ static const uint8_t *desc_next(const uint8_t *d)
  * after saying why */
 static int ways_in(uint64_t base, uint64_t after, int noreplace)
 {
-	uint64_t n = cbc_aot_fns[0], code = 8 * cbc_aot_desc[3], room = (WAY_BYTES * n + 4095) & ~(uint64_t)4095, i;
-	uint64_t pages = (code + 4095) & ~(uint64_t)4095; /* to the data's page (cbcaot checks the image's flags) */
+	uint64_t page = host_page_size(), n = cbc_aot_fns[0], code = 8 * cbc_aot_desc[3];
+	uint64_t room = (WAY_BYTES * n + page - 1) & ~(page - 1), i;
+	uint64_t pages = (code + page - 1) & ~(page - 1); /* to the data's page (cbcaot checks the image's flags) */
 	const uint8_t *d = (const uint8_t *)&cbc_aot_fns[1];
 	void *want = (void *)(uintptr_t)after, *m;
 	uint64_t *slot, enter_fn;
@@ -619,7 +637,7 @@ static int bytes_nonzero(const uint8_t *p, size_t n)
 #ifdef _WIN32
 static void load(void)
 {
-	uint64_t base, words, code, img, bss, gran = 65536, page = 4096, size, pos, run_start = 0;
+	uint64_t base, words, code, img, bss, gran = 65536, page = host_page_size(), size, pos, run_start = 0;
 	int in_run = 0;
 	void *want, *m;
 
@@ -767,7 +785,7 @@ static void fork_child(void);
 
 static void load(void)
 {
-	uint64_t base, words, code, img, bss, page = 4096, size;
+	uint64_t base, words, code, img, bss, page = host_page_size(), size;
 	off_t fd_off;
 	void *want, *m, *h;
 	int flags = MAP_SHARED, fd;
@@ -860,7 +878,7 @@ static int fork_errno;
 static void fork_prepare(void)
 {
 	uint64_t base = cbc_aot_desc[0], words = cbc_aot_desc[2], bss = cbc_aot_desc[4];
-	uint64_t page = 4096, size = (8 * words + bss + page - 1) & ~(page - 1);
+	uint64_t page = host_page_size(), size = (8 * words + bss + page - 1) & ~(page - 1);
 	off_t fd_off = image_fd_off(base), at = fd_off, limit = fd_off + (off_t)size, end;
 	const char *why = NULL;
 	int fd;
@@ -939,7 +957,7 @@ static void fork_parent(void)
 static void fork_child(void)
 {
 	uint64_t base = cbc_aot_desc[0], words = cbc_aot_desc[2], bss = cbc_aot_desc[4];
-	uint64_t page = 4096, size = (8 * words + bss + page - 1) & ~(page - 1);
+	uint64_t page = host_page_size(), size = (8 * words + bss + page - 1) & ~(page - 1);
 	uint64_t code = (8 * cbc_aot_desc[3] + page - 1) & ~(page - 1);
 	off_t fd_off = image_fd_off(base);
 	const char *why = fork_why;
@@ -1699,12 +1717,7 @@ static int disp_patch_text_jump(uint32_t target_off, uint32_t winner_off)
 	}
 #else
 	{
-#if !defined(__xspe_cc__) && defined(_SC_PAGESIZE)
-		long ps_raw = sysconf(_SC_PAGESIZE);
-		uintptr_t pagesz = (ps_raw >= 4096 && (ps_raw & (ps_raw - 1)) == 0) ? (uintptr_t)ps_raw : 4096u;
-#else
-		uintptr_t pagesz = 4096u;
-#endif
+		uintptr_t pagesz = (uintptr_t)host_page_size();
 		uintptr_t pstart = at & ~(pagesz - 1u);
 		uintptr_t pend = (at + patch_len + pagesz - 1u) & ~(pagesz - 1u);
 		size_t plen = (size_t)(pend - pstart);
@@ -1745,7 +1758,7 @@ static int disp_patch_text_jump(uint32_t target_off, uint32_t winner_off)
 
 static int disp_resolve_all(void)
 {
-	uint64_t base, words, ncode, bss, img_end, code_end, data_end, addr, features;
+	uint64_t base, words, ncode, bss, page = host_page_size(), img_end, code_end, data_end, addr, features;
 
 #if defined(CBCAOT_EXEC) || defined(CBCAOT_SHARED)
 	if (!cbc_aot_desc || !cbc_aot_image || !cbc_aot_table || !cbc_aot_text)
@@ -1759,7 +1772,7 @@ static int disp_resolve_all(void)
 	bss = cbc_aot_desc[4];
 	code_end = base + 8u * ncode;
 	data_end = base + 8u * words;
-	img_end = base + ((8u * words + bss + 4095u) & ~(uint64_t)4095u);
+	img_end = base + ((8u * words + bss + page - 1u) & ~(page - 1u));
 	if (data_end <= code_end || data_end - code_end < sizeof(struct cbc_dispatch_desc))
 		return 0;
 

@@ -633,6 +633,12 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                     -DCBCAOT_RT_C=${PROJECT_BINARY_DIR}/tools/cbcaot/cbcaot_rt.c
                     -DGEN=${XSPE_GEN_DIR} -DSRC=${PROJECT_SOURCE_DIR}
                     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_r2_cbcaot_lib -P ${cc_t}/r2_cbcaot_lib.cmake)
+            if(TARGET cbcaot_lib)
+                add_test(NAME xcc_page16k
+                    COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc>
+                        -DLIB=$<TARGET_FILE:cbcaot_lib> -DCC=${CMAKE_C_COMPILER}
+                        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_page16k -P ${cc_t}/page16k.cmake)
+            endif()
             if(Python3_Interpreter_FOUND)
                 add_test(NAME xcc_runtime_above_image
                     COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc>
@@ -654,6 +660,9 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         add_test(NAME xcc_sys_ext
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}/sys_ext.c
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_sys_ext -P ${cc_t}/sys_ext.cmake)
+        add_test(NAME xcc_sysctl
+            COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${PROJECT_SOURCE_DIR}
+                -DRUN_HOST=ON -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_sysctl -P ${cc_t}/sysctl.cmake)
         add_test(NAME xcc_threads_sockets
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}/threads_sockets.c
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_threads_sockets -P ${cc_t}/threads_sockets.cmake)

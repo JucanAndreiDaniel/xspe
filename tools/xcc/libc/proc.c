@@ -35,6 +35,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
+#include <sys/sysctl.h>
 #include <sys/time.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -184,6 +185,23 @@ sysconf(int n)
 	if (n == _SC_PAGESIZE)
 		return (long)__xcc_sys(XCC_SYS_PAGESIZE, 0, 0, 0, 0, 0, 0);
 	errno = EINVAL;
+	return -1;
+}
+
+/* BSD/macOS sysctl and sysctlbyname: no portable bitcode sys call yet, so refuse with ENOSYS */
+int
+sysctl(const int *name, unsigned int namelen, void *oldp, size_t *oldlenp, const void *newp, size_t newlen)
+{
+	(void)name, (void)namelen, (void)oldp, (void)oldlenp, (void)newp, (void)newlen;
+	errno = ENOSYS;
+	return -1;
+}
+
+int
+sysctlbyname(const char *name, void *oldp, size_t *oldlenp, const void *newp, size_t newlen)
+{
+	(void)name, (void)oldp, (void)oldlenp, (void)newp, (void)newlen;
+	errno = ENOSYS;
 	return -1;
 }
 
