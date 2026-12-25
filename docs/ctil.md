@@ -17,6 +17,7 @@
   * [Partial evaluation](#partial-evaluation)
   * [Data and control](#data-and-control)
   * [Weak sections](#weak-sections)
+  * [Forbidden under a lock](#forbidden-under-a-lock)
   * [Weak waits](#weak-waits)
   * [Calls once for each page](#calls-once-for-each-page)
   * [Counted loops](#counted-loops)
@@ -745,6 +746,32 @@ without the lock; any other build lowers ELSE and FORM is not in the program.
   guest memory is changed by compare-and-swap or in fields a compare-and-swap
   made the thread's own, and that a `strongly` body checks again under the
   lock what was read before it.
+
+### Forbidden under a lock
+
+In the other direction, a lock (`deflock`, `src/core/lock.lisp`) may declare
+`:never (CLASS...)` naming effect classes that must never be reached while
+that lock is held (such as `:file`, `:gpu-wait`, `:compile`, `:audio-wait`,
+`:guest-code`, `:thread`, or `:thread-join`):
+
+* `(host-does CLASS NAME...)` declares that host or Lisp functions perform
+  effect `CLASS`.
+* `(without-lock (LOCK) body...)` marks a lexical region that runs with
+  `LOCK` released (it expands to `progn` at run time; on exit it restores
+  the outer held state and also keeps the lock held if `body` re-acquired
+  it).
+* `(lock-allow LOCK CLASS fn :issue N :owner WHO)` records an existing
+  violation under `LOCK` for `CLASS` at caller or subsystem boundary `FN`
+  (every entry must name a non-empty `:issue` or `:owner`). The allowlist
+  applies only to `FN`'s subtree; any other caller reaching the same callee
+  is still refused.
+* Before emitting C, ctil walks every lowered program entry unconditionally
+  (`refuse_lock_nevers` in `tools/btil/src/lower.c`), tracking `:take` /
+  `:release` and their may-acquire / must-release wrappers, `without-lock`,
+  `strongly`, and `weak-section`, and refuses any unlisted call chain
+  reaching a forbidden class while the lock is held, naming the lock,
+  callee, class, and full call chain (`tests/reject/locknever*.lisp`,
+  `tests/lower/lock_never.lisp`).
 
 ### Weak waits
 

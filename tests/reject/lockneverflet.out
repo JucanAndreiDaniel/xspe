@@ -1,0 +1,2 @@
+ctil: <src>/tests/reject/lockneverflet.lisp:<line>: while the lock LK is held, HOST-COMPILE-SH is reached, which LK forbids (:COMPILE, through MAIN): (CORE::HOST-COMPILE-SH CORE::X)
+[exit 1]

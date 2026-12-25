@@ -150,6 +150,8 @@
              *ref-aout-played*)
       *ref-aout-frames*))
 
+(host-does :audio-wait host-audio-open host-audio-commit host-audio-wait)
+
 ;;; ---- a real sound chip -------------------------------------------------------------------------------
 
 ;; A host with a real chip that plays voices, not samples (an OPL at 388h, the PC speaker) takes register writes,

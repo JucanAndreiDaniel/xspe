@@ -1,0 +1,2 @@
+ctil: <src>/tests/reject/lockneveropt.lisp:<line>: while the lock LK is held, HOST-BLK-READ is reached, which LK forbids (:FILE, through MAIN -> WITH-OPT): (CORE::HOST-BLK-READ 3)
+[exit 1]

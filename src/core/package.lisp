@@ -321,6 +321,7 @@
     #:host-model #:host-dynamic-p #:host-model-case #:host-model-of
     ;; the host locks and the sections that run without one (lock.lisp)
     #:deflock #:weak-section #:strongly #:weak-globals #:lock-free-hosts
+    #:host-does #:without-lock #:lock-allow
     ;; calls once for each page (host.lisp, docs/ctil.md) and declarative host settings (host.lisp, model.lisp)
     #:define-paged #:storeless-hosts
     #:*host-settings* #:define-host-setting #:register-host-setting #:host-setting-active-p #:active-host-settings

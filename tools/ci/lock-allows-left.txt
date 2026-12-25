@@ -1,0 +1,4 @@
+# Ratchet for (lock-allow ...) entries in src/ (#5210).
+# Counts may only shrink; run tools/ci/check-lock-allows.py --update after removing entries.
+src/isa/spu/mfc.lisp 1
+src/sys/ps3/lv2/spurs.lisp 1

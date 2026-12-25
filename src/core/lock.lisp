@@ -5,8 +5,10 @@
 ;;;;
 ;;;;   (deflock machine :take host-sched-lock :release host-sched-unlock
 ;;;;     :waits (host-sched-wait host-sched-signal host-sched-broadcast)
-;;;;     :upgrade sched-strengthen :weakening machine-lock)
-;;;;   (deflock line :take host-line-lock :release host-line-unlock)
+;;;;     :upgrade sched-strengthen :weakening machine-lock
+;;;;     :never (:file :gpu-wait :compile :audio-wait :thread))
+;;;;   (deflock line :take host-line-lock :release host-line-unlock
+;;;;     :never (:file :gpu-wait :compile :audio-wait :guest-code :thread :thread-join))
 ;;;;
 ;;;; A lock with no :WEAKENING is always taken: the stripes of the lines
 ;;;; are the guest hardware's own atomicity, in every mode. One that names a weakening (DEFWEAKENING, weaken.lisp)
@@ -39,6 +41,17 @@
 ;;;;   (lock-free-hosts name...)       host functions safe from any thread
 ;;;;                                   with no lock (guest memory, the clock)
 ;;;;
+;;;; In the other direction, a lock's :NEVER clause names effect classes that
+;;;; must never be reached while that lock is held (#5210):
+;;;;
+;;;;   (host-does :file host-file-read host-file-open ...)
+;;;;       declare that host or Lisp functions perform effect CLASS.
+;;;;   (without-lock (LOCK) body...)
+;;;;       lexical marker that BODY runs with LOCK released (expands to PROGN).
+;;;;   (lock-allow LOCK CLASS fn :issue N :owner WHO)
+;;;;       recorded existing violation under LOCK for CLASS at caller/boundary FN
+;;;;       (must name an :issue or :owner); only listed chains pass until fixed.
+;;;;
 ;;;; The rule is lexical: code after an IF one of whose branches is a
 ;;;; STRONGLY counts as outside it. What the proof does not cover is the
 ;;;; author's: that an :own element is the running thread's, that a :frozen
@@ -50,11 +63,15 @@
 (in-package :core)
 
 (defvar *ctil-locks* nil
-  "The locks: ((name :take f :release f :waits (f...) :upgrade f :weakening name) ...).")
+  "The locks: ((name :take f :release f :waits (f...) :upgrade f :weakening name :never (cls...)) ...).")
 (defvar *ctil-lock-free-hosts* nil
   "Host functions a weak section may call.")
 (defvar *ctil-weak-globals* nil
   "Globals a weak section may refer to: ((symbol . :frozen) (symbol . :own) ...).")
+(defvar *ctil-host-does* nil
+  "Effect classes of host or Lisp functions: ((symbol . class-keyword) ...).")
+(defvar *ctil-lock-allows* nil
+  "Recorded existing :NEVER violations with an owner or issue: ((lock class fn issue owner) ...).")
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun find-lock (name form)
@@ -66,17 +83,58 @@
     (let ((weakening (getf (cdr (find-lock name form)) :weakening)))
       (and weakening (weakening-counts-p weakening)))))
 
-(defmacro deflock (name &key take release waits upgrade weakening)
+(defmacro deflock (name &key take release waits upgrade weakening never)
   (when weakening
     (unless (eq (first (getf (find-weakening weakening) :what)) :lock)
       (error "DEFLOCK ~S: the weakening ~S is of no lock" name weakening))
     (unless upgrade (error "DEFLOCK ~S: a lock with the weakening ~S needs its :upgrade function" name weakening)))
+  (dolist (cls never)
+    (unless (keywordp cls)
+      (error "DEFLOCK ~S: :never class ~S is not a keyword" name cls)))
   `(eval-when (:compile-toplevel :load-toplevel :execute)
      (setq *ctil-locks*
            (cons (list ',name :take ',take :release ',release :waits ',waits :upgrade ',upgrade
-                       :weakening ',weakening)
+                       :weakening ',weakening :never ',never)
                  (remove ',name *ctil-locks* :key #'car :test #'same-name-p)))
      ',name))
+
+(defmacro host-does (class &rest names)
+  (unless (keywordp class)
+    (error "HOST-DOES: effect class ~S is not a keyword" class))
+  (dolist (n names)
+    (unless (symbolp n)
+      (error "HOST-DOES ~S: ~S is not a symbol" class n)))
+  `(eval-when (:compile-toplevel :load-toplevel :execute)
+     (dolist (n ',names)
+       (unless (some (lambda (e) (and (eq (car e) n) (eq (cdr e) ,class))) *ctil-host-does*)
+         (push (cons n ,class) *ctil-host-does*)))
+     nil))
+
+(defmacro without-lock ((lock) &body body)
+  (find-lock lock `(without-lock (,lock)))
+  `(progn ,@body))
+
+(defmacro lock-allow (lock class fn &key issue owner)
+  (find-lock lock (list 'lock-allow lock class fn))
+  (unless (keywordp class)
+    (error "LOCK-ALLOW ~S: class ~S is not a keyword" lock class))
+  (unless (symbolp fn)
+    (error "LOCK-ALLOW ~S ~S: ~S is not a function symbol" lock class fn))
+  (flet ((nonempty-p (v)
+           (cond ((null v) nil)
+                 ((stringp v)
+                  (let ((ok nil))
+                    (dotimes (i (length v) ok)
+                      (let ((ch (char v i)))
+                        (unless (or (char= ch #\Space) (char= ch #\Tab)
+                                    (char= ch #\Newline) (char= ch #\Return))
+                          (setq ok t))))))
+                 (t t))))
+    (unless (or (nonempty-p issue) (nonempty-p owner))
+      (error "LOCK-ALLOW ~S ~S ~S: name a non-empty :issue or :owner" lock class fn)))
+  `(eval-when (:compile-toplevel :load-toplevel :execute)
+     (push (list ',lock ,class ',fn ',issue ',owner) *ctil-lock-allows*)
+     nil))
 
 (defmacro lock-free-hosts (&rest names)
   `(eval-when (:compile-toplevel :load-toplevel :execute)
@@ -112,4 +170,5 @@
                  host-wmem-cas8 host-wmem-cas16 host-wmem-cas32 host-wmem-cas64 host-wmem-cas128
                  host-wmem-rmw8 host-wmem-rmw16 host-wmem-rmw32 host-wmem-rmw64 host-wmem-cmpxchg128)
 
-(deflock line :take host-line-lock :release host-line-unlock)
+(deflock line :take host-line-lock :release host-line-unlock
+  :never (:file :gpu-wait :compile :audio-wait :guest-code :thread :thread-join))

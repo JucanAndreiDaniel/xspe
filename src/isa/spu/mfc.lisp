@@ -404,6 +404,9 @@
   (line-put line)
   (when (= (spu-llr-ea cpu) line) (setf (spu-llr-valid cpu) 0))
   nil)
+;; Baseline violation caught by #5210: mfc-put-line holds in-line-lock across
+;; mfc-transfer -> mfc-spu-space -> spt-signal-from-spu -> spu-wake -> host-sched-start.
+(core:lock-allow core::line :thread mfc-put-line :issue 5210 :owner dravee)
 
 (define-commands mfc :run mfc-execute)
 

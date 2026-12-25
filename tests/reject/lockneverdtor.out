@@ -1,0 +1,2 @@
+ctil: <src>/tests/reject/lockneverdtor.lisp:<line>: while the lock LK is held, HOST-FD-CLOSE is reached, which LK forbids (:FILE, through MAIN -> HANDLE-RELEASE -> OBJ-UNREF -> FSP-OBJ-FREED): (CORE::HOST-FD-CLOSE CORE::FD)
+[exit 1]

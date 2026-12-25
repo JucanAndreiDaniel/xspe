@@ -1,0 +1,2 @@
+ctil: <src>/tests/reject/locknevermacro.lisp:<line>: while the lock LK is held, HOST-BLK-READ is reached, which LK forbids (:FILE, through MAIN -> LK-MACRO-UPGRADE): (CORE::HOST-BLK-READ CORE::N)
+[exit 1]

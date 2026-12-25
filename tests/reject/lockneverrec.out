@@ -1,0 +1,2 @@
+ctil: <src>/tests/reject/lockneverrec.lisp:<line>: while the lock LK is held, HOST-BLK-READ is reached, which LK forbids (:FILE, through MAIN): (CORE::HOST-BLK-READ 1)
+[exit 1]

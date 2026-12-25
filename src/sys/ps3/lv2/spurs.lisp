@@ -901,6 +901,10 @@
                       (ts-set-bit ea ts-signalled id 1)))))
           (t (setf (aref *tk-signal* tk) 1)
              (ts-set-bit ea ts-signalled id 1)))))
+;; Baseline violation caught by #5210: lfq-push-locked / sq-transfer / cellSpursEventFlagSet
+;; call spurs-signal -> spurs-return -> spu-go -> spu-wake -> sched-unit-wake -> host-sched-start
+;; while holding a spu-shared-line stripe. Remove once callers wake outside spu-shared-line.
+(lock-allow line :thread spurs-signal :issue 5210 :owner dravee)
 
 (defhle "cellSpurs" "_cellSpursSendSignal" ((taskset u32) (task-id u32))
   (let ((ts (spurs-ts-find taskset)))

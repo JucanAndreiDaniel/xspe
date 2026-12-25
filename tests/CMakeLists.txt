@@ -1822,6 +1822,8 @@ if(NOT WIN32)
         ${CMAKE_CURRENT_SOURCE_DIR}/lower/ontrap.c)
     set_tests_properties(lower_sched_lock_reentry PROPERTIES TIMEOUT 60)
 endif()
+# DEFLOCK :NEVER, HOST-DOES, WITHOUT-LOCK, and LOCK-ALLOW static lock-discipline checks (src/core/lock.lisp, #5210)
+xspe_lower_test(lock_never ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/lock_never.lisp)
 # Track D (#3414) sched_lock hold-reduction & contention benchmark (waiter-tracked signal/broadcast + unlocked spawn)
 xspe_lower_test(sched_lock_perf ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostntsync.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/sched/spinpriced.lisp ${XSPE_LIB}
@@ -2822,6 +2824,9 @@ if(Python3_Interpreter_FOUND)
     # BY HAND lines and the places without one against a number for each issue, and the check on small trees
     add_test(NAME by_hand_check COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/check-by-hand.py ${PROJECT_SOURCE_DIR})
     add_test(NAME ci_check_by_hand COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-check-by-hand.py)
+    # shrinks-only ratchet for (lock-allow ...) entries in src/ (tools/ci/check-lock-allows.py, #5210)
+    add_test(NAME lock_allows_check COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/check-lock-allows.py ${PROJECT_SOURCE_DIR})
+    add_test(NAME ci_check_lock_allows COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-check-lock-allows.py)
     # a name that src/core exports is no macro or function of a package that uses it, or a machine stops building
     add_test(NAME core_names_check COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/check-core-names.py)
     add_test(NAME ci_check_core_names COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-check-core-names.py)

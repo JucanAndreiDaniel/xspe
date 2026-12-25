@@ -1,0 +1,13 @@
+;; SPDX-License-Identifier: GPL-3.0-or-later
+;; direct call to a :file host function while lock LK is held (#5210)
+(in-package :core)
+(defhost host-lk-take () nil nil)
+(defhost host-lk-drop () nil nil)
+(defhost host-blk-read ((n (unsigned-byte 32))) (unsigned-byte 32) n)
+(host-does :file host-blk-read)
+(deflock lk :take host-lk-take :release host-lk-drop :never (:file))
+(define-entry main "main" ()
+  (host-lk-take)
+  (host-write-udec (host-blk-read 7))
+  (host-lk-drop)
+  (host-newline))

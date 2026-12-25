@@ -131,3 +131,5 @@
                  host-ntsync-avail host-ntsync-event-create host-ntsync-sem-create
                  host-ntsync-close host-ntsync-event-set host-ntsync-event-reset
                  host-ntsync-sem-release host-ntsync-wait)
+(host-does :thread host-sched-start)
+(host-does :thread-join host-ntsync-wait)

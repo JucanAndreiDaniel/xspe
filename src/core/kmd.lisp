@@ -214,6 +214,7 @@
 (defhost host-dev-fence-wait ((fd s32) (deadline u64)) s32
   (declare (ignore deadline))
   (if (< fd 0) -9 1))
+(host-does :gpu-wait host-dev-fence-wait)
 (declaim (notinline dev-ref-fence-merge dev-ref-fd-size))
 (defun dev-ref-fence-merge (a b)
   "the reference kernel's merge of two sync files (no driver's kernel: ENOSYS)"
