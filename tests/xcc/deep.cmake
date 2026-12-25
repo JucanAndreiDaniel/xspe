@@ -2,6 +2,7 @@
 # Deep nesting is taken or refused, and never crashes (tools/xcc/README.md, "Limits of nesting"): 40000 of each
 # construct compile, 100000 are refused by the nesting limit, and 300000 links of an operator chain by the chain's.
 #   cmake -DXCC=<xcc> -DOUT=<dir> -P deep.cmake
+cmake_minimum_required(VERSION 3.28)
 file(MAKE_DIRECTORY ${OUT})
 set(bad "")
 
