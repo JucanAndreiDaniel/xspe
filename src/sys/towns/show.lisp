@@ -3,4 +3,5 @@
 
 (in-package :sys.towns)
 
-(define-picture-show towns-show (towns-size) (x y) (logior (ash (towns-screen-rgb x y) 8) #xFF))
+(define-picture-show towns-show (towns-size) (x y) (logior (ash (towns-screen-rgb x y) 8) #xFF)
+  :nodes core::townsvid-picture-nodes :rows towns-pic-rows)

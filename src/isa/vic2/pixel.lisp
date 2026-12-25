@@ -1,0 +1,95 @@
+;;;; pixel.lisp - the picture of the MOS 6569 VIC-II: border, text/bitmap modes and 8 hardware sprites.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; 384 x 272 visible display (PAL raster lines 15..286): 320 x 200 active area centred at
+;;;; x = 32..351, y = 36..235 (raster lines 51..250) inside a border coloured by $D020.
+;;;; Supports Standard Text, Multicolour Text, Standard Bitmap, Multicolour Bitmap, and
+;;;; 8 hardware sprites (24 x 21, hires/multicolour, X/Y expand, sprite 0 highest priority).
+
+(in-package :isa.vic2)
+
+(deflayers picture
+  "the picture of the MOS 6569 VIC-II: text/bitmap/multicolour background and 8 hardware sprites"
+  (:size 384 272)
+  (:memory vmem 16384 8)
+  (:memory cram 1024 8)
+  (:chip r 64 8)
+  (:colours 16)
+  (:let (line (+ y 15))
+        (ctrl1 (r #x11))
+        (ctrl2 (r #x16))
+        (den (logbitp 4 ctrl1))
+        (bmm (logbitp 5 ctrl1))
+        (mcm (logbitp 4 ctrl2))
+        (active-y (and den (>= y 36) (< y 236)))
+        (active-x (and (>= x 32) (< x 352)))
+        (ax (min 319 (max 0 (- x 32))))
+        (ay (min 199 (max 0 (- y 36))))
+        (memptr (r #x18))
+        (scr-off (ash (ash memptr -4) 10))
+        (chr-off (ash (logand (ash memptr -1) 7) 11))
+        (bmp-off (ash (logand (ash memptr -3) 1) 13))
+        (bg0 (logand (r #x21) 15))
+        (bg1 (logand (r #x22) 15))
+        (bg2 (logand (r #x23) 15)))
+  (:backdrop (logand (r #x20) 15))
+  (:layer background
+    (:when active-y)
+    (:let (crow (ash ay -3))
+          (cy (logand ay 7))
+          (col (ash ax -3))
+          (px (logand ax 7))
+          (cell (+ (* crow 40) col))
+          (scr (vmem (+ scr-off cell)))
+          (cram-v (logand (cram cell) 15))
+          (bits (vmem (+ (if bmm (+ bmp-off (* cell 8)) (+ chr-off (* scr 8))) cy)))
+          (pair (logand (ash bits (- (* 2 (- 3 (ash px -1))))) 3))
+          (bit (logbitp (- 7 px) bits)))
+    (:shows active-x)
+    (:colour (cond
+               ((and bmm (not mcm))
+                (if bit (ash scr -4) (logand scr 15)))
+               ((and bmm mcm)
+                (case pair
+                  (0 bg0)
+                  (1 (ash scr -4))
+                  (2 (logand scr 15))
+                  (t cram-v)))
+               ((and mcm (logbitp 3 cram-v))
+                (case pair
+                  (0 bg0)
+                  (1 bg1)
+                  (2 bg2)
+                  (t (logand cram-v 7))))
+               (t
+                (if bit cram-v bg0))))
+    (:rank 2))
+  (:sprites sprite (n 8)
+    (:when (and active-y (/= (r #x15) 0)))
+    (:skip (not (logbitp n (r #x15))))
+    (:let (ye (logbitp n (r #x17)))
+          (xe (logbitp n (r #x1D)))
+          (mc (logbitp n (r #x1C))))
+    (:size (if xe 48 24) (if ye 42 21))
+    (:row (- line (r (+ (* n 2) 1))))
+    (:most 8)
+    (:left (+ (logior (r (* n 2)) (if (logbitp n (r #x10)) 256 0)) 8))
+    (:let (srow (if ye (ash row -1) row))
+          (ptr (vmem (+ scr-off #x03F8 n)))
+          (base (+ (* ptr 64) (* srow 3)))
+          (bits (logior (ash (vmem base) 16)
+                        (ash (vmem (+ base 1)) 8)
+                        (vmem (+ base 2))))
+          (scol (logand (r (+ #x27 n)) 15))
+          (mc0 (logand (r #x25) 15))
+          (mc1 (logand (r #x26) 15))
+          (src-x (min 23 (if xe (ash across -1) across)))
+          (pair (logand (ash bits (- (* 2 (- 11 (ash src-x -1))))) 3)))
+    (:shows (and active-x (if mc (/= pair 0) (logbitp (- 23 src-x) bits))))
+    (:colour (if mc
+                 (case pair
+                   (1 mc0)
+                   (2 scol)
+                   (t mc1))
+                 scol))
+    (:rank 1)))

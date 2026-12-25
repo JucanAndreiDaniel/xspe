@@ -90,9 +90,9 @@
   :write ((towns-audio-catch-up) (rf5c68-write i v)))
 ;; the 256-colour palette and the video output mode
 (defdevreg ports pal-index  #xFD90 :place *pal-idx*)
-(defdevreg ports pal-blue   #xFD92 :place (aref *pal-b* *pal-idx*))
-(defdevreg ports pal-red    #xFD94 :place (aref *pal-r* *pal-idx*))
-(defdevreg ports pal-green  #xFD96 :place (aref *pal-g* *pal-idx*))
+(defdevreg ports pal-blue   #xFD92 :place (aref *pal-b* *pal-idx*) :write ((towns-pal-changed)))
+(defdevreg ports pal-red    #xFD94 :place (aref *pal-r* *pal-idx*) :write ((towns-pal-changed)))
+(defdevreg ports pal-green  #xFD96 :place (aref *pal-g* *pal-idx*) :write ((towns-pal-changed)))
 (defdevreg ports video-mode #xFDA0 :place *video-mode*)
 (define-device-access ports :read hw-in8 :write hw-out8)
 

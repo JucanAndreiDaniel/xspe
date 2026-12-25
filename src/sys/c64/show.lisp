@@ -3,4 +3,5 @@
 
 (in-package :sys.c64)
 
-(define-picture-show c64-show (c64-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF))
+(define-picture-show c64-show (c64-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF)
+  :nodes core::vic2-picture-nodes :rows vic-pic-rows)

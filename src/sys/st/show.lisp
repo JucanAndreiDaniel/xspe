@@ -3,4 +3,5 @@
 
 (in-package :sys.st)
 
-(define-picture-show st-show (st-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF))
+(define-picture-show st-show (st-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF)
+  :nodes core::stshifter-picture-nodes :rows shifter-pic-rows)

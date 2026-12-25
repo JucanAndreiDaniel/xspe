@@ -32,6 +32,19 @@
   (c64-audio-tick)
   nil)
 
+(defun c64-cram-write (off v)
+  (declare (type u32 off) (type u8 v))
+  (mem-write 8 (+ +cram+ off) (logand v #x0F))
+  (mark-picture-page *vic-cram-marks* 64 off)
+  nil)
+
+(defun c64-cia2-write (off v)
+  (declare (type u32 off) (type u8 v))
+  (cia-write *cia2* off v 1)
+  (when (or (= off 0) (= off 2))
+    (vic-mark-all-vmem))
+  nil)
+
 ;;; ---- the 6502 bus -----------------------------------------------------------------------------
 
 ;; (c64-pla-bits) over 4 is the I/O space at D000h, else LORAM or HIRAM set is the character ROM there
@@ -42,13 +55,15 @@
   (sid     #xD400 #x400  :mirror #x20 :read (sid-read off) :write (sid-write off v) :when (> (c64-pla-bits) 4))
   ;; the colour RAM has four bits
   (cram    #xD800 #x400  :read (logior #xF0 (logand (mem-read 8 (+ +cram+ off)) #x0F))
-                         :write (mem-write 8 (+ +cram+ off) (logand v #x0F)) :quiet t :when (> (c64-pla-bits) 4))
+                         :write (c64-cram-write off v)
+                         :quiet t :when (> (c64-pla-bits) 4))
   (cia1    #xDC00 #x100  :mirror #x10 :read (cia-read *cia1* off 0) :write (cia-write *cia1* off v 0)
                          :when (> (c64-pla-bits) 4))
-  (cia2    #xDD00 #x100  :mirror #x10 :read (cia-read *cia2* off 1) :write (cia-write *cia2* off v 1)
+  (cia2    #xDD00 #x100  :mirror #x10 :read (cia-read *cia2* off 1) :write (c64-cia2-write off v)
                          :when (> (c64-pla-bits) 4))
   (io-gap  #xDE00 #x200  :read #xFF :write :ignored :when (> (c64-pla-bits) 4))
   (chargen #xD000 #x1000 :rom +chargen+ :when (/= (logand (c64-pla-bits) 3) 0))
   (kernal  #xE000 #x2000 :rom +kernal+ :when (and (logbitp 1 (c64-pla-bits)) (> *kernal-size* 0)))
   ;; a write to a ROM goes through to the RAM under it
+  (vmarks  #x0000 #x10000 :write (mark-picture-page *vic-vmem-marks* 256 (logand a #x3FFF)) :also t)
   (ram     #x0000 #x10000 :ram +ram+))

@@ -13,7 +13,6 @@ picture src/isa/voodoo/raster.lisp
 picture src/sys/amiga/custom.lisp
 picture src/sys/arcadia/uvi.lisp
 picture src/sys/atari800/antic.lisp
-picture src/sys/c64/vic.lisp
 picture src/sys/cave/video.lisp
 picture src/sys/cps1/ppu.lisp
 picture src/sys/ctr/gpu.lisp
@@ -27,9 +26,7 @@ picture src/sys/pce/vdc.lisp
 picture src/sys/pcfx/vdc.lisp
 picture src/sys/saturn/vdp.lisp
 picture src/sys/segas16/video.lisp
-picture src/sys/st/shifter.lisp
 picture src/sys/taitof2/video.lisp
 picture src/sys/threedo/vdl.lisp
 picture src/sys/toaplan1/video.lisp
-picture src/sys/towns/video.lisp
 picture src/sys/vb/vip.lisp

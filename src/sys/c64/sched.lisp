@@ -50,3 +50,6 @@
 (defun c64-clock-usec ()
   "machine time in microseconds (~985,248 Hz)"
   (floor (* *cycles* 1000000) +cpu-hz+))
+
+(declaim (notinline c64-frame))
+(defun c64-frame () nil)

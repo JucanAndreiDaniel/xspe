@@ -81,7 +81,7 @@
 (c64-write8 #xD018 #x18)                ; screen $0400, bitmap $2000
 (mem-write 8 (+ +ram+ #x0400) #x26)     ; cell 0: fg=2 (red), bg=6 (blue)
 (mem-write 8 (+ +ram+ #x2000) #xF0)     ; row 0: left 4 px fg, right 4 px bg
-(vic-render-line 51)                    ; first active line -> vis-y = 36
+(loop for line from +first-vis-line+ to 51 do (vic-render-line line)) ; lines 15..51 -> vis-y = 0..36
 (check "bitmap border pixel white" (screen-pixel 0 36) (aref *vic-pal* 1))
 (check "bitmap fg pixel red" (screen-pixel 32 36) (aref *vic-pal* 2))
 (check "bitmap bg pixel blue" (screen-pixel 36 36) (aref *vic-pal* 6))

@@ -8,10 +8,10 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sched.lisp
     ${CMAKE_CURRENT_LIST_DIR}/audio.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/present.lisp
     ${XSPE_CORE_DEVREG}
     ${XSPE_CORE_BUSMAP}
     ${CMAKE_CURRENT_LIST_DIR}/shifter.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/present.lisp
     ${CMAKE_CURRENT_LIST_DIR}/mfp.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ym2149.lisp
     ${CMAKE_CURRENT_LIST_DIR}/mem.lisp

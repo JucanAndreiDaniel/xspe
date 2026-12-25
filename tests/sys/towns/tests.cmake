@@ -5,7 +5,7 @@
 # - towns_kit_exp / towns_kit_elf: runs generated Phar Lap .EXP and IA-32 ELF32 through kit.towns.i486.hle.
 if(XSPE_MACHINE STREQUAL "towns")
     set(tw_t ${CMAKE_CURRENT_LIST_DIR})
-    set(tw_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_I386_MACHINE} ${XSPE_RF5C68}
+    set(tw_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_I386_MACHINE} ${XSPE_TOWNSVID} ${XSPE_RF5C68}
         ${XSPE_TOWNSOS} ${XSPE_TOWNS})
     xspe_eval_test(towns_dev ${tw_lisp} ${PROJECT_SOURCE_DIR}/tests/lib/soundcatch.lisp ${tw_t}/dev.lisp)
     xspe_eval_test(towns_low ${tw_lisp} ${tw_t}/low.lisp ${tw_t}/run.lisp)

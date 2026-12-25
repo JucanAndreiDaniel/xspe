@@ -7,9 +7,10 @@
 # - c64_tone, c64_statesnd: a generated .prg plays a tone: its pitch in --audio-out's file, and a state saved while it plays.
 if(XSPE_MACHINE STREQUAL "c64")
     set(c64_t ${CMAKE_CURRENT_LIST_DIR})
-    set(c64_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M6502} ${XSPE_SID} ${XSPE_C64})
+    set(c64_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M6502} ${XSPE_VIC2} ${XSPE_SID} ${XSPE_C64})
     # with the kit's main.lisp, whose DEFINE-STATE the sound's test saves and loads by
     xspe_eval_test(c64_dev ${c64_lisp} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${XSPE_RUN}
+        ${PROJECT_SOURCE_DIR}/src/present/nopixelpicture.lisp
         ${PROJECT_SOURCE_DIR}/src/sys/c64/show.lisp ${PROJECT_SOURCE_DIR}/src/sys/c64/main.lisp
         ${PROJECT_SOURCE_DIR}/tests/lib/soundcatch.lisp ${c64_t}/dev.lisp)
     xspe_eval_test(c64_low ${c64_lisp} ${c64_t}/low.lisp ${c64_t}/run.lisp)

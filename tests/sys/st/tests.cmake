@@ -8,9 +8,10 @@
 # - st_tone, st_statesnd: a generated .prg plays a tone: its pitch in --audio-out's file, and a state saved while it plays.
 if(XSPE_MACHINE STREQUAL "st")
     set(st_t ${CMAKE_CURRENT_LIST_DIR})
-    set(st_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M68K} ${XSPE_AY8910} ${XSPE_ST})
+    set(st_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M68K} ${XSPE_STSHIFTER} ${XSPE_AY8910} ${XSPE_ST})
     # with the kit's main.lisp, whose DEFINE-STATE the sound's test saves and loads by
     xspe_eval_test(st_dev ${st_lisp} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${XSPE_RUN}
+        ${PROJECT_SOURCE_DIR}/src/present/nopixelpicture.lisp
         ${PROJECT_SOURCE_DIR}/src/sys/st/show.lisp ${PROJECT_SOURCE_DIR}/src/sys/st/main.lisp
         ${PROJECT_SOURCE_DIR}/tests/lib/soundcatch.lisp ${st_t}/dev.lisp)
     xspe_eval_test(st_low ${st_lisp} ${st_t}/low.lisp ${st_t}/run.lisp)
