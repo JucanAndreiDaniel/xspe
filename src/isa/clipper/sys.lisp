@@ -170,6 +170,51 @@
           (clipper-sys-mode cpu) 1))
   nil)
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun clipper-form-uses-mem-p (form)
+    "True when FORM contains any MEM or SET-MEM access."
+    (cond ((atom form) nil)
+          ((member (car form) '(mem set-mem)) t)
+          (t (or (clipper-form-uses-mem-p (car form))
+                 (clipper-form-uses-mem-p (cdr form)))))))
+
+(defmacro define-clipper-sys-executor ()
+  "Generate CLIPPER-EXECUTE-SYS routing all data MEM/SET-MEM accesses through D-CAMMU with precise fault abort."
+  (let ((insns (isa-insn-list 'clipper)))
+    `(defun clipper-execute-sys (cpu insn)
+       "Execute one CLIPPER instruction in system mode with D-CAMMU data translation and precise fault abort."
+       (declare (type clipper cpu) (type (unsigned-byte 64) insn))
+       (let ((idx (clipper-decode insn)))
+         (declare (type (signed-byte 32) idx))
+         (macrolet ((mem (n a)
+                      (let ((v (gensym "V")))
+                        `(let ((,v (clipper-sys-load cpu ,n ,a)))
+                           (declare (type (unsigned-byte 64) ,v))
+                           (when (/= (clipper-exc cpu) +exc-none+)
+                             (return-from clipper-execute-sys nil))
+                           (wrap ,n ,v))))
+                    (set-mem (n a v)
+                      `(progn
+                         (clipper-sys-store cpu ,n ,a ,v)
+                         (when (/= (clipper-exc cpu) +exc-none+)
+                           (return-from clipper-execute-sys nil))
+                         nil)))
+           (case idx
+             ,@(loop for i in insns
+                     collect (if (clipper-form-uses-mem-p (insn-body i))
+                                 `(,(insn-index i)
+                                   (let ,(mapcar (lambda (f) `(,(first f) (ldb (byte ,(third f) ,(second f)) insn)))
+                                                 (insn-fields i))
+                                     (declare ,@(mapcar (lambda (f) `(type (unsigned-byte ,(third f)) ,(first f)))
+                                                        (insn-fields i))
+                                              (ignorable ,@(mapcar #'first (insn-fields i))))
+                                     (with-isa (clipper) ,@(insn-body i))))
+                                 `(,(insn-index i) (,(insn-fn i) cpu insn))))
+             (t (clipper-illegal cpu insn)))))
+       nil)))
+
+(define-clipper-sys-executor)
+
 (defun clipper-step-sys (cpu)
   "Execute one CLIPPER instruction in system mode (I-CAMMU fetch, NMI/IRQ polling, trace & Page-0 trap dispatch)."
   (declare (type clipper cpu))
@@ -196,7 +241,7 @@
               (trace-arm (/= (logand (clipper-psw cpu) #x00800000) 0)))
           (declare (type (unsigned-byte 64) w))
           (step-begin len)
-          (clipper-execute cpu w)
+          (clipper-execute-sys cpu w)
           (if (= (clipper-exc cpu) +exc-none+)
               (progn
                 (step-end)

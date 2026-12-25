@@ -154,32 +154,49 @@
 
 (defmacro mwords () `(model-value :mwords))
 (defmacro pword (a)
-  `(feature-case
-     (:banked (wrap 48 (mem-read 64 (* 8 (logior (ash (logand (cdc48-ib cpu) 7) 15) (wrap 15 ,a))) :be)))
-     (t       (wrap 48 (mem-read 64 (* 8 (mod (wrap 15 ,a) (mwords))) :be)))))
+  (let ((x (gensym "A")))
+    `(let ((,x ,a))
+       (if (/= (cdc48-sys-mode cpu) 0)
+           (cdc48-sys-read48 cpu ,x 1)
+           (feature-case
+             (:banked (wrap 48 (mem-read 64 (* 8 (logior (ash (logand (cdc48-ib cpu) 7) 15) (wrap 15 ,x))) :be)))
+             (t       (wrap 48 (mem-read 64 (* 8 (mod (wrap 15 ,x) (mwords))) :be))))))))
 (defmacro set-pword (a v)
-  `(feature-case
-     (:banked (mem-write 64 (* 8 (logior (ash (logand (cdc48-ib cpu) 7) 15) (wrap 15 ,a))) (wrap 48 ,v) :be))
-     (t       (mem-write 64 (* 8 (mod (wrap 15 ,a) (mwords))) (wrap 48 ,v) :be))))
+  (let ((x (gensym "A")) (val (gensym "V")))
+    `(let ((,x ,a) (,val ,v))
+       (if (/= (cdc48-sys-mode cpu) 0)
+           (let ((pa (cdc48-translate48 cpu ,x 1 1)))
+             (declare (type (unsigned-byte 32) pa))
+             (when (/= pa #xFFFFFFFF)
+               (mem-write 64 (* 8 pa) (wrap 48 ,val) :be)))
+           (feature-case
+             (:banked (mem-write 64 (* 8 (logior (ash (logand (cdc48-ib cpu) 7) 15) (wrap 15 ,x))) (wrap 48 ,val) :be))
+             (t       (mem-write 64 (* 8 (mod (wrap 15 ,x) (mwords))) (wrap 48 ,val) :be)))))))
 (defmacro word (a)
-  `(feature-case
-     (:banked (wrap 48 (mem-read 64 (* 8 (logior (ash (logand (cdc48-ob cpu) 7) 15) (wrap 15 ,a))) :be)))
-     (t       (wrap 48 (mem-read 64 (* 8 (mod (wrap 15 ,a) (mwords))) :be)))))
+  (let ((x (gensym "A")))
+    `(let ((,x ,a))
+       (if (/= (cdc48-sys-mode cpu) 0)
+           (cdc48-sys-read48 cpu ,x 0)
+           (feature-case
+             (:banked (wrap 48 (mem-read 64 (* 8 (logior (ash (logand (cdc48-ob cpu) 7) 15) (wrap 15 ,x))) :be)))
+             (t       (wrap 48 (mem-read 64 (* 8 (mod (wrap 15 ,x) (mwords))) :be))))))))
 (defmacro set-word (a v)
-  (let ((pa (gensym "PA")) (val (gensym "V")))
-    `(feature-case
-       (:banked
-        (let ((,pa (logior (ash (logand (cdc48-ob cpu) 7) 15) (wrap 15 ,a)))
-              (,val (wrap 48 ,v)))
-          (declare (type (unsigned-byte 32) ,pa) (type (unsigned-byte 64) ,val))
-          (if (and (/= (cdc48-protect cpu) 0)
-                   (or (< ,pa (cdc48-bounds-lo cpu)) (>= ,pa (cdc48-bounds-hi cpu))))
-              (progn
-                (setf (cdc48-fault cpu) (logior (cdc48-fault cpu) +fault-bounds+)
-                      (cdc48-stop cpu) +stop-fault+)
-                nil)
-              (mem-write 64 (* 8 ,pa) ,val :be))))
-       (t (mem-write 64 (* 8 (mod (wrap 15 ,a) (mwords))) (wrap 48 ,v) :be)))))
+  (let ((x (gensym "A")) (pa (gensym "PA")) (val (gensym "V")))
+    `(let ((,x ,a) (,val (wrap 48 ,v)))
+       (if (/= (cdc48-sys-mode cpu) 0)
+           (cdc48-sys-write48 cpu ,x ,val)
+           (feature-case
+             (:banked
+              (let ((,pa (logior (ash (logand (cdc48-ob cpu) 7) 15) (wrap 15 ,x))))
+                (declare (type (unsigned-byte 32) ,pa) (type (unsigned-byte 64) ,val))
+                (if (and (/= (cdc48-protect cpu) 0)
+                         (or (< ,pa (cdc48-bounds-lo cpu)) (>= ,pa (cdc48-bounds-hi cpu))))
+                    (progn
+                      (setf (cdc48-fault cpu) (logior (cdc48-fault cpu) +fault-bounds+)
+                            (cdc48-stop cpu) +stop-fault+)
+                      nil)
+                    (mem-write 64 (* 8 ,pa) ,val :be))))
+             (t (mem-write 64 (* 8 (mod (wrap 15 ,x) (mwords))) ,val :be)))))))
 
 ;;; ---- P and the exits -------------------------------------------------------------
 
@@ -204,6 +221,8 @@
 ;;; adder; b 0 leaves m. A chain of indirect words that never ends is cut
 ;;; after 32768 steps (the machine would run on; a test must not).
 
+(declaim (ftype (function (cdc48 (unsigned-byte 32) (unsigned-byte 8)) (unsigned-byte 64)) cdc48-sys-read48))
+
 (defun cdc48-indirect (cpu m)
   "the final b and m of an indirect chain from word M: b * 2^15 + m"
   (declare (type cdc48 cpu) (type (unsigned-byte 32) m))
@@ -211,7 +230,9 @@
     (declare (type (unsigned-byte 32) bv mv n bank))
     (loop
       (when (or (/= bv 7) (> n 32767)) (return))
-      (let ((w (wrap 48 (mem-read 64 (* 8 (logior bank mv)) :be))))
+      (let ((w (if (/= (cdc48-sys-mode cpu) 0)
+                   (cdc48-sys-read48 cpu mv 0)
+                   (wrap 48 (mem-read 64 (* 8 (logior bank mv)) :be)))))
         (setq bv (ldb (byte 3 15) w) mv (ldb (byte 15 0) w) n (+ n 1))))
     (the (unsigned-byte 32) (logior (ash bv 15) mv))))
 
@@ -273,8 +294,13 @@
          (if (or (= (logand entry #x100) 0)
                  (and (= write-p 1) (/= (logand entry #x80) 0)))
              (progn
-               (setf (cdc48-fault cpu) (logior (cdc48-fault cpu) +fault-bounds+)
-                     (cdc48-stop cpu) +stop-fault+)
+               (setf (cdc48-fault cpu) (logior (cdc48-fault cpu) +fault-bounds+))
+               (if (/= (cdc48-sys-mode cpu) 0)
+                   (progn
+                     (setf (cdc48-int-pend cpu) (logior (cdc48-int-pend cpu) (ash 1 +irq-bounds+)))
+                     (when (= (cdc48-int-en cpu) 0)
+                       (setf (cdc48-stop cpu) +stop-fault+)))
+                   (setf (cdc48-stop cpu) +stop-fault+))
                (the (unsigned-byte 8) 0))
              (the (unsigned-byte 8) 1))))
       ((and (= write-p 1) (/= (cdc48-protect cpu) 0))
@@ -282,8 +308,13 @@
          (declare (type (unsigned-byte 32) pa))
          (if (or (< pa (cdc48-bounds-lo cpu)) (>= pa (cdc48-bounds-hi cpu)))
              (progn
-               (setf (cdc48-fault cpu) (logior (cdc48-fault cpu) +fault-bounds+)
-                     (cdc48-stop cpu) +stop-fault+)
+               (setf (cdc48-fault cpu) (logior (cdc48-fault cpu) +fault-bounds+))
+               (if (/= (cdc48-sys-mode cpu) 0)
+                   (progn
+                     (setf (cdc48-int-pend cpu) (logior (cdc48-int-pend cpu) (ash 1 +irq-bounds+)))
+                     (when (= (cdc48-int-en cpu) 0)
+                       (setf (cdc48-stop cpu) +stop-fault+)))
+                   (setf (cdc48-stop cpu) +stop-fault+))
                (the (unsigned-byte 8) 0))
              (the (unsigned-byte 8) 1))))
       (t (the (unsigned-byte 8) 1)))))

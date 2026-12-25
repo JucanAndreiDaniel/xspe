@@ -97,6 +97,8 @@ Returns 24-bit PA, or #xFFFFFFFF on mapper fault."
 (defun tms-mem-read8 (cpu va force-file)
   "Read 8-bit byte at VA: Macrostore if ms-active=1, TIM99610 if mapper-en=1, else legacy bus."
   (declare (type tms9900 cpu) (type u32 va) (type u8 force-file))
+  (when (/= (tms9900-exc cpu) 0)
+    (return-from tms-mem-read8 0))
   (cond
     ((/= (tms9900-ms-active cpu) 0)
      (tms9900-ms-read8 va))
@@ -109,6 +111,8 @@ Returns 24-bit PA, or #xFFFFFFFF on mapper fault."
 (defun tms-mem-write8 (cpu va v force-file)
   "Write 8-bit byte V at VA: Macrostore if ms-active=1, TIM99610 if mapper-en=1, else legacy bus."
   (declare (type tms9900 cpu) (type u32 va) (type u8 v force-file))
+  (when (/= (tms9900-exc cpu) 0)
+    (return-from tms-mem-write8 nil))
   (cond
     ((/= (tms9900-ms-active cpu) 0)
      (tms9900-ms-write8 va v))
@@ -123,6 +127,8 @@ Returns 24-bit PA, or #xFFFFFFFF on mapper fault."
 (defun tms-mem-read16 (cpu va force-file)
   "Read big-endian 16-bit word at word-aligned VA through active memory routing."
   (declare (type tms9900 cpu) (type u32 va) (type u8 force-file))
+  (when (/= (tms9900-exc cpu) 0)
+    (return-from tms-mem-read16 0))
   (if (and (= (tms9900-ms-active cpu) 0)
            (or (= (tms9900-sys-mode cpu) 0) (= (tms9900-mapper-en cpu) 0)))
       (tms9900-read16 va)
@@ -135,6 +141,8 @@ Returns 24-bit PA, or #xFFFFFFFF on mapper fault."
 (defun tms-mem-write16 (cpu va v force-file)
   "Write big-endian 16-bit word V at word-aligned VA through active memory routing."
   (declare (type tms9900 cpu) (type u32 va) (type u16 v) (type u8 force-file))
+  (when (/= (tms9900-exc cpu) 0)
+    (return-from tms-mem-write16 nil))
   (if (and (= (tms9900-ms-active cpu) 0)
            (or (= (tms9900-sys-mode cpu) 0) (= (tms9900-mapper-en cpu) 0)))
       (tms9900-write16 va v)

@@ -157,9 +157,13 @@
          (if (>= j 14)
              (let ((v (if (= (bit-field insn 18 4) 0) (bit-field insn 0 18) (u11-ea cpu insn))))
                (declare (type (unsigned-byte 64) v))
-               (if (= j 14) v (oc-sext v 18)))
+               (if (/= (u1100-exc cpu) 0)
+                   0
+                   (if (= j 14) v (oc-sext v 18))))
              (let ((u (u11-ea cpu insn)))
-               (if (< u #o200) (aref (u1100-cr cpu) u) (u11-partial (u11-read cpu u abits) j qw)))))))
+               (cond ((/= (u1100-exc cpu) 0) 0)
+                     ((< u #o200) (aref (u1100-cr cpu) u))
+                     (t (u11-partial (u11-read cpu u abits) j qw))))))))
 
 (defun u11-store (cpu insn abits qw v)
   "V to (U) by INSN's j field; j = 016 and 017 store nothing"
@@ -167,9 +171,12 @@
   (let ((j (u11-j insn)))
     (when (< j 14)
       (let ((u (u11-ea cpu insn)))
-        (if (< u #o200)
-            (u11-write cpu u abits v)
-            (u11-write cpu u abits (u11-insert (u11-read cpu u abits) v j qw))))))
+        (when (= (u1100-exc cpu) 0)
+          (if (or (< u #o200) (= j 0))
+              (u11-write cpu u abits v)
+              (let ((old (u11-read cpu u abits)))
+                (when (= (u1100-exc cpu) 0)
+                  (u11-write cpu u abits (u11-insert old v j qw)))))))))
   nil)
 
 ;;; ---- products, quotients, shifts ---------------------------------------------------------

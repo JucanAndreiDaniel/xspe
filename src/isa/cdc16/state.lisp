@@ -138,7 +138,12 @@
 ;;; ---- storage ---------------------------------------------------------------------
 
 (defmacro mwords () `(model-value :mwords))
-(defmacro word (a) `(mem-read 16 (* 2 (mod (wrap 16 ,a) (mwords))) :be))
+(defmacro word (a)
+  (let ((x (gensym "A")))
+    `(let ((,x ,a))
+       (if (/= (cdc16-sys-mode cpu) 0)
+           (cdc16-sys-read cpu ,x)
+           (mem-read 16 (* 2 (mod (wrap 16 ,x) (mwords))) :be)))))
 (defmacro set-word-raw (a v) `(mem-write 16 (* 2 (mod (wrap 16 ,a) (mwords))) (wrap 16 ,v) :be))
 
 (defmacro prot-bit (a)
@@ -157,11 +162,13 @@
 ;; a store: "A nonprotected instruction attempting to write into an address
 ;; which is protected" sets the fault, and the write is aborted (3-19, 4-6)
 (defmacro set-word (a v)
-  (let ((x (gensym "A")))
-    `(let ((,x ,a))
-       (if (and (unprotected-p) (= (prot-bit ,x) 1))
-           (setf (cdc16-pfault cpu) 1)
-           (set-word-raw ,x ,v)))))
+  (let ((x (gensym "A")) (val (gensym "V")))
+    `(let ((,x ,a) (,val ,v))
+       (if (/= (cdc16-sys-mode cpu) 0)
+           (cdc16-sys-write cpu ,x ,val)
+           (if (and (unprotected-p) (= (prot-bit ,x) 1))
+               (setf (cdc16-pfault cpu) 1)
+               (set-word-raw ,x ,val))))))
 
 ;;; ---- the Cyber 18's register numbers ([CY18HR] 4-11) ------------------------------
 ;;;
@@ -193,14 +200,22 @@
 ;;; host's tiles); a chain that never ends is cut after 32768 steps.
 ;;; Indexing adds by the 16-bit one's complement adder.
 
+(declaim (ftype (function (cdc16 (unsigned-byte 32)) (unsigned-byte 32)) cdc16-sys-read))
+
 (defun cdc16-indirect (cpu a mwords)
   "the base address at the end of the indirect chain from the word at A"
-  (declare (type cdc16 cpu) (type (unsigned-byte 32) a mwords) (ignore cpu))
-  (let ((v (mem-read 16 (* 2 (mod (wrap 15 a) mwords)) :be)) (n 0))
+  (declare (type cdc16 cpu) (type (unsigned-byte 32) a mwords))
+  (let ((v (if (/= (cdc16-sys-mode cpu) 0)
+               (cdc16-sys-read cpu (wrap 15 a))
+               (mem-read 16 (* 2 (mod (wrap 15 a) mwords)) :be)))
+        (n 0))
     (declare (type (unsigned-byte 32) v n))
     (loop
       (when (or (= (bit-at v 15) 0) (> n 32767)) (return))
-      (setq v (mem-read 16 (* 2 (mod (wrap 15 v) mwords)) :be) n (+ n 1)))
+      (setq v (if (/= (cdc16-sys-mode cpu) 0)
+                  (cdc16-sys-read cpu (wrap 15 v))
+                  (mem-read 16 (* 2 (mod (wrap 15 v) mwords)) :be))
+            n (+ n 1)))
     (the (unsigned-byte 32) (wrap 15 v))))
 
 ;; the index sum of the q and x flags, or nil-free 0 when neither

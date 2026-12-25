@@ -235,6 +235,8 @@
 (defun clipper-sys-load (cpu bits va)
   "System-mode little-endian load of BITS (8/16/32/64) from VA via D-CAMMU (and C300 ATE check)."
   (declare (type clipper cpu) (type (unsigned-byte 8) bits) (type (unsigned-byte 32) va))
+  (when (/= (clipper-exc cpu) +exc-none+)
+    (return-from clipper-sys-load 0))
   (let ((bytes (ash bits -3)))
     (when (and (> bytes 1)
                (/= (logand (clipper-dc-ctrl cpu) +cammu-ctrl-ate+) 0)
@@ -259,6 +261,8 @@
   "System-mode little-endian store of BITS (8/16/32/64) VAL to VA via D-CAMMU (and C300 ATE check)."
   (declare (type clipper cpu) (type (unsigned-byte 8) bits)
            (type (unsigned-byte 32) va) (type (unsigned-byte 64) val))
+  (when (/= (clipper-exc cpu) +exc-none+)
+    (return-from clipper-sys-store nil))
   (let ((bytes (ash bits -3)))
     (when (and (> bytes 1)
                (/= (logand (clipper-dc-ctrl cpu) +cammu-ctrl-ate+) 0)
