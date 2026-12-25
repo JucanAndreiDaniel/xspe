@@ -126,6 +126,7 @@ Returns 1 if exchange occurred, 0 otherwise."
 
 (defun cdc60-deliver-error-exit (cpu)
   "In system mode, trap a Job-mode (MF=0) error exit into Monitor mode via exchange at EEA/MA.
+Restores preserved faulting/next P (err-pc) before swapping out the Job exchange package.
 Returns 1 if monitor exchange occurred, 0 otherwise."
   (declare (type cdc60 cpu))
   (when (and (= (cdc60-stop cpu) +stop-error+)
@@ -133,9 +134,12 @@ Returns 1 if monitor exchange occurred, 0 otherwise."
              (/= (cdc60-sys-mode cpu) 0))
     (let ((pkg (if (/= (cdc60-eea cpu) 0) (cdc60-eea cpu) (cdc60-ma cpu))))
       (declare (type (unsigned-byte 32) pkg))
+      (when (and (= (cdc60-pc cpu) 0) (/= (cdc60-err-pc cpu) 0))
+        (setf (cdc60-pc cpu) (cdc60-err-pc cpu)))
       (setf (cdc60-psd cpu)
             (logior (logand (cdc60-psd cpu) #xFFFFFFFFFFFFFF00) (cdc60-exitc cpu)))
       (when (/= (cdc60-exchange-sys cpu pkg 1) 0)
+        (setf (cdc60-err-pc cpu) 0)
         (return-from cdc60-deliver-error-exit (the (unsigned-byte 8) 1)))))
   (the (unsigned-byte 8) 0))
 
@@ -165,6 +169,7 @@ Returns 1 if monitor exchange occurred, 0 otherwise."
           (cdc60-exc cpu) 0
           (cdc60-refused cpu) 0
           (cdc60-sys-mode cpu) 1
+          (cdc60-err-pc cpu) 0
           (cdc60-cej-en cpu) 1
           (cdc60-nea cpu) 0
           (cdc60-eea cpu) 0

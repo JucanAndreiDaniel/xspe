@@ -69,12 +69,12 @@
 (defsemantics m6800 m6800-op8-read ((mode u8))
   (if (= mode 0)
       (m6800-fetch8 cpu)
-      (m6800-rd8 (m6800-ea cpu mode))))
+      (m6800-cpu-rd8 cpu (m6800-ea cpu mode))))
 
 (defsemantics m6800 m6800-op16-read ((mode u8))
   (if (= mode 0)
       (m6800-fetch16 cpu)
-      (m6800-rd16 (m6800-ea cpu mode))))
+      (m6800-cpu-rd16 cpu (m6800-ea cpu mode))))
 
 (defun-in-place m6800-mode-cyc (mode imm-c dir-c idx-c ext-c)
   "the cycles of addressing mode MODE, of the four given"
@@ -112,18 +112,18 @@
          (:asm ,(string-downcase (symbol-name i-name)))
          (let ((ea (wrap 16 (+ (m6800-x cpu) (m6800-fetch8 cpu)))))
            (declare (type u16 ea))
-           ,(cond (no-arg `(m6800-wr8 ea (,alu-fn cpu)))
-                  (store  `(m6800-wr8 ea (,alu-fn cpu (m6800-rd8 ea))))
-                  (t      `(,alu-fn cpu (m6800-rd8 ea)))))
+           ,(cond (no-arg `(m6800-cpu-wr8 cpu ea (,alu-fn cpu)))
+                  (store  `(m6800-cpu-wr8 cpu ea (,alu-fn cpu (m6800-cpu-rd8 cpu ea))))
+                  (t      `(,alu-fn cpu (m6800-cpu-rd8 cpu ea)))))
          (m6800-add-cycles cpu ,rmw-cyc)
          nil)
        (definsn m6800 ,e-name ,e-enc
          (:asm ,(string-downcase (symbol-name e-name)))
          (let ((ea (m6800-fetch16 cpu)))
            (declare (type u16 ea))
-           ,(cond (no-arg `(m6800-wr8 ea (,alu-fn cpu)))
-                  (store  `(m6800-wr8 ea (,alu-fn cpu (m6800-rd8 ea))))
-                  (t      `(,alu-fn cpu (m6800-rd8 ea)))))
+           ,(cond (no-arg `(m6800-cpu-wr8 cpu ea (,alu-fn cpu)))
+                  (store  `(m6800-cpu-wr8 cpu ea (,alu-fn cpu (m6800-cpu-rd8 cpu ea))))
+                  (t      `(,alu-fn cpu (m6800-cpu-rd8 cpu ea)))))
          (m6800-add-cycles cpu ,rmw-cyc)
          nil))))
 
@@ -297,7 +297,7 @@
 (definsn m6800 staa "10 mode:2!00 0111" (:asm "staa" (imm mode))
   (let ((ea (m6800-ea cpu mode)))
     (declare (type u16 ea))
-    (m6800-wr8 ea (m6800-nzv0-8 cpu (m6800-a cpu)))
+    (m6800-cpu-wr8 cpu ea (m6800-nzv0-8 cpu (m6800-a cpu)))
     (m6800-add-cycles cpu (m6800-mode-cyc mode 0 3 4 4)))
   nil)
 
@@ -348,7 +348,7 @@
 (definsn m6800 sts "10 mode:2!00 1111" (:asm "sts" (imm mode))
   (let ((ea (m6800-ea cpu mode)))
     (declare (type u16 ea))
-    (m6800-wr16 ea (m6800-nzv0-16 cpu (m6800-sp cpu)))
+    (m6800-cpu-wr16 cpu ea (m6800-nzv0-16 cpu (m6800-sp cpu)))
     (m6800-add-cycles cpu (m6800-mode-cyc mode 0 4 5 5)))
   nil)
 
@@ -388,7 +388,7 @@
 (definsn m6800 stab "11 mode:2!00 0111" (:asm "stab" (imm mode))
   (let ((ea (m6800-ea cpu mode)))
     (declare (type u16 ea))
-    (m6800-wr8 ea (m6800-nzv0-8 cpu (m6800-b cpu)))
+    (m6800-cpu-wr8 cpu ea (m6800-nzv0-8 cpu (m6800-b cpu)))
     (m6800-add-cycles cpu (m6800-mode-cyc mode 0 3 4 4)))
   nil)
 
@@ -417,7 +417,7 @@
 (definsn m6800 std "11 mode:2!00 1101" (:asm "std" (imm mode))
   (let ((ea (m6800-ea cpu mode)))
     (declare (type u16 ea))
-    (m6800-wr16 ea (m6800-nzv0-16 cpu (m6800-d cpu)))
+    (m6800-cpu-wr16 cpu ea (m6800-nzv0-16 cpu (m6800-d cpu)))
     (m6800-add-cycles cpu (m6800-mode-cyc mode 0 4 5 5)))
   nil)
 
@@ -428,7 +428,7 @@
 (definsn m6800 stx "11 mode:2!00 1111" (:asm "stx" (imm mode))
   (let ((ea (m6800-ea cpu mode)))
     (declare (type u16 ea))
-    (m6800-wr16 ea (m6800-nzv0-16 cpu (m6800-x cpu)))
+    (m6800-cpu-wr16 cpu ea (m6800-nzv0-16 cpu (m6800-x cpu)))
     (m6800-add-cycles cpu (m6800-mode-cyc mode 0 4 5 5)))
   nil)
 

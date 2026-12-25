@@ -7,11 +7,12 @@
 ;;;;     (or {MBASE, #x0066} in pure Z80 mode).
 ;;;;   - Maskable IRQ (level-triggered, requires IFF1=1 and eidelay=0): wakes HALT/SLP, clears IFF1/IFF2,
 ;;;;     pushes PC (plus MADL mode marker when MADL=1 and forces ADL=1):
-;;;;       IM 0: executes RST vector (ivec & #x38) supplied by Z80/eZ80 bus
+;;;;       IM 0: executes RST vector (ivec & #x38) when (ivec & #xC7) == #xC7; other bus opcodes fault
 ;;;;       IM 1: jumps to #x000038 (or {MBASE, #x0038} in Z80 mode)
-;;;;       IM 2: in ADL mode (or MADL=1), fetches 24-bit ISR address from IVECT table at
-;;;;             {I[15:0], IVECT[7:0] & #xFE}; in Z80 mode (ADL=0, MADL=0), fetches 16-bit ISR
-;;;;             address from {MBASE, I[7:0], IVECT[7:0] & #xFE} and forms {MBASE, addr16}.
+;;;;       IM 2: in ADL mode (or MADL=1), fetches 16-bit jump-table pointer from 2-byte aligned
+;;;;             {I[15:0], IVECT[7:0] & #xFE} and jumps to {I[15:8], addr16} ([EZ80UM] ch. 5);
+;;;;             in Z80 mode (ADL=0, MADL=0), fetches 16-bit ISR address from
+;;;;             {MBASE, I[7:0], IVECT[7:0] & #xFE} and forms {MBASE, addr16}.
 
 (in-package :isa.ez80)
 
@@ -63,26 +64,33 @@
   nil)
 
 (defun ez80-serve-irq (cpu)
-  "Service maskable IRQ under IM 0, IM 1, or IM 2 (24-bit IVECT table in ADL mode, 16-bit in Z80 mode)."
+  "Service maskable IRQ under IM 0, IM 1, or IM 2 (2-byte IVECT entries in both ADL and Z80 mode, [EZ80UM] ch. 5)."
   (declare (type ez80 cpu))
   (setf (ez80-halt cpu) 0
         (ez80-slp cpu) 0
         (ez80-iff1 cpu) 0
         (ez80-iff2 cpu) 0
         (ez80-eidelay cpu) 0)
-  (let ((vec (ez80-irq-ack-hook cpu)))
-    (declare (type (unsigned-byte 8) vec))
+  (let ((vec (ez80-irq-ack-hook cpu))
+        (im (ez80-im cpu)))
+    (declare (type (unsigned-byte 8) vec im))
+    ;; IM 0: only RST opcodes ((vec & #xC7) == #xC7) and NOP (#x00) are handled here; refuse arbitrary bus bytes
+    (when (and (= im 0) (/= (logand vec #xC7) #xC7))
+      (unless (= vec #x00)
+        (setf (ez80-exc cpu) +exc-illegal+))
+      (return-from ez80-serve-irq nil))
     (ez80-int-push-pc cpu)
     (let* ((adl (ez80-adl cpu))
-           (dst (case (ez80-im cpu)
+           (dst (case im
                   (2 (if (/= adl 0)
-                         ;; ADL mode: 24-bit IVECT table at {I[15:0], vec & #xFE} -> 24-bit ISR PC
-                         (let* ((ta (logand (logior (ash (ez80-i cpu) 8) (logand vec #xFE)) #xFFFFFF))
+                         ;; ADL mode ([EZ80UM] ch. 5): 2-byte pointer at {I[15:0], vec & #xFE} -> {I[15:8], addr16}
+                         (let* ((ireq (ez80-i cpu))
+                                (hi-bank (ash (logand (ash ireq -8) #xFF) 16))
+                                (ta (logand (logior (ash ireq 8) (logand vec #xFE)) #xFFFFFF))
                                 (b0 (mem-read 8 ta :le))
-                                (b1 (mem-read 8 (logand (+ ta 1) #xFFFFFF) :le))
-                                (b2 (mem-read 8 (logand (+ ta 2) #xFFFFFF) :le)))
-                           (logior b0 (ash b1 8) (ash b2 16)))
-                         ;; Z80 mode: 16-bit vector table at {MBASE, I[7:0], vec & #xFE} -> {MBASE, addr16}
+                                (b1 (mem-read 8 (logand (+ ta 1) #xFFFFFF) :le)))
+                           (logior hi-bank b0 (ash b1 8)))
+                         ;; Z80 mode: 2-byte pointer at {MBASE, I[7:0], vec & #xFE} -> {MBASE, addr16}
                          (let* ((mb (ash (ez80-mbase cpu) 16))
                                 (ta (logior mb (ash (logand (ez80-i cpu) #xFF) 8) (logand vec #xFE)))
                                 (b0 (mem-read 8 ta :le))

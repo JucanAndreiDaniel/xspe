@@ -11,6 +11,8 @@
 (in-package :isa.univac1)
 
 ;;; ---- Uniservo Tape Backing Store (10 units x 64 blocks x 720 chars) --------
+;;; Note: *u1-tape-store* (460 KiB) is a single global tape backing array shared
+;;; across UNIVAC I instances rather than embedded per-CPU struct.
 
 (defconstant +u1-tape-units+ 10)
 (defconstant +u1-tape-max-blocks+ 64)
@@ -227,8 +229,12 @@ Returns 1 if queued, 0 if full."
   nil)
 
 (defun u1-bp-hit-p (cpu n)
-  "Non-zero when sys-mode != 0 and Supervisory Control breakpoint switch for digit N (0..9) is ON."
+  "Non-zero when sys-mode != 0 and Supervisory Control breakpoint switch for digit N (0..9) is ON.
+Consumes UNIVAC-BP-RESUME on resume from a breakpoint stop so the suspended Qnm/Tnm evaluates."
   (declare (type univac cpu) (type (unsigned-byte 8) n))
+  (when (/= (univac-bp-resume cpu) 0)
+    (setf (univac-bp-resume cpu) 0)
+    (return-from u1-bp-hit-p 0))
   (if (= (univac-sys-mode cpu) 0)
       0
       (let ((d (u1-digit n)))
@@ -253,18 +259,25 @@ Returns 1 if valid, 0 if invalid (raises :check)."
   1)
 
 (defun univac1-continue (cpu)
-  "Operator presses START after a breakpoint/stop/one-op halt: clears EXC and advances past stopped half."
+  "Operator presses START after a breakpoint/stop/one-op halt:
+- On +exc-breakpoint+, clears EXC and arms BP-RESUME without advancing HALF so the next step
+  evaluates the suspended Qnm/Tnm conditional transfer (or ,m skip).
+- On +exc-stop+ / +exc-one-op+, clears EXC and advances past the completed half."
   (declare (type univac cpu))
   (let ((e (univac-exc cpu)))
     (declare (type (unsigned-byte 8) e))
-    (when (or (= e +exc-breakpoint+) (= e +exc-stop+) (= e +exc-one-op+))
-      (setf (univac-exc cpu) +exc-none+)
-      (if (= (univac-half cpu) 1)
-          (setf (univac-half cpu) 2)
-          (when (= (univac-half cpu) 2)
-            (setf (univac-half cpu) 0)
-            (when (= (univac-ovf cpu) 1)
-              (setf (univac-ovf cpu) 0 (univac-ovfetch cpu) 1))))))
+    (cond
+      ((= e +exc-breakpoint+)
+       (setf (univac-exc cpu) +exc-none+
+             (univac-bp-resume cpu) 1))
+      ((or (= e +exc-stop+) (= e +exc-one-op+))
+       (setf (univac-exc cpu) +exc-none+)
+       (if (= (univac-half cpu) 1)
+           (setf (univac-half cpu) 2)
+           (when (= (univac-half cpu) 2)
+             (setf (univac-half cpu) 0)
+             (when (= (univac-ovf cpu) 1)
+               (setf (univac-ovf cpu) 0 (univac-ovfetch cpu) 1)))))))
   nil)
 
 (defun univac1-reset-sys (cpu)
@@ -279,6 +292,7 @@ Returns 1 if valid, 0 if invalid (raises :check)."
         (univac-sys-mode cpu) 1
         (univac-bp-mask cpu) 0
         (univac-bp-comma cpu) 0
+        (univac-bp-resume cpu) 0
         (univac-sw-q-mode cpu) 0
         (univac-sw-t-mode cpu) 0
         (univac-sw-ovf-stop cpu) 0

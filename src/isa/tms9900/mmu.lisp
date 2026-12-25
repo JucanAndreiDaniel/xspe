@@ -1,7 +1,7 @@
 ;;;; mmu.lisp - TI TIM99610 (SN74LS610) Memory Mapper & TMS99000 privilege / Macrostore memory routing.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; TI TIM99610 / SN74LS610 Memory Mapper ([TMS99000] Data Manual, [TIM99610]):
+;;;; TI TIM99610 / SN74LS610 Memory Mapper ([TMS9900DM], [TMS99000DM], [TIM99610DM]):
 ;;;;   - 2 map files (Map File 0 = Supervisor, Map File 1 = User) x 16 page registers
 ;;;;     (each 4 KiB page: VA[15:12] selects map register 0..15).
 ;;;;   - Each map register holds a 12-bit physical page frame in bits 11..0, giving
@@ -17,21 +17,21 @@
 ;;; ---- Privilege & Trap Helpers ----------------------------------------------
 
 (defun tms-user-mode-p (cpu)
-  "Non-zero when TMS99000 is running in non-privileged User Mode (sys-mode=1, variant=99000, ST.P=1)."
+  "Non-zero when TMS99000 is running in non-privileged User Mode (sys-mode=1, ST.P=1, not in Macrostore)."
   (declare (type tms9900 cpu))
   (if (and (/= (tms9900-sys-mode cpu) 0)
-           (= (tms9900-variant cpu) +var-99000+)
            (= (tms9900-ms-active cpu) 0)
            (/= (logand (tms9900-st cpu) +st-p+) 0))
       1
       0))
 
 (defun tms-raise-trap2 (cpu cause addr)
-  "Record Level-2 trap CAUSE (+trap-mid+, +trap-priv+, +trap-ovf+, +trap-map+) and assert EXC/IRQ2."
+  "Record Level-2 trap CAUSE (+trap-mid+, +trap-priv+, +trap-ovf+, +trap-map+) and assert EXC.
+Synchronous Level-2 traps are delivered directly by tms9900-step-sys without setting irq-mask bit 2
+(avoiding a spurious second Level-2 trap after RTWP)."
   (declare (type tms9900 cpu) (type u8 cause) (type u16 addr))
   (setf (tms9900-trap-cause cpu) cause
         (tms9900-fault-addr cpu) addr
-        (tms9900-irq-mask cpu) (logior (tms9900-irq-mask cpu) (ash 1 2))
         (tms9900-exc cpu) (case cause
                             (2 +exc-priv+)
                             (4 +exc-map+)

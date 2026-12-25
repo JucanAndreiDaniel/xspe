@@ -7,6 +7,7 @@
 set(u1219_t ${CMAKE_CURRENT_LIST_DIR})
 xspe_u1219_files(XSPE_U1219_ALL "u1219")
 xspe_eval_test(u1219_sem ${XSPE_CORE} ${XSPE_U1219_ALL} ${u1219_t}/run.lisp ${u1219_t}/sem.lisp)
+xspe_eval_test(u1219_sys ${XSPE_CORE} ${XSPE_U1219_ALL} ${u1219_t}/sys.lisp)
 xspe_eval_test(u1219_prog ${XSPE_CORE} ${XSPE_U1219_ALL} ${u1219_t}/prog.lisp ${u1219_t}/main.lisp)
 xspe_lower_test(u1219 ${XSPE_CORE} ${XSPE_U1219_ALL} ${u1219_t}/prog.lisp)
 # two computers on an intercomputer link (ic.lisp): evaluated and lowered

@@ -7,6 +7,7 @@
 set(ez80_t ${CMAKE_CURRENT_LIST_DIR})
 xspe_eval_test(ez80_enc ${XSPE_CORE} ${XSPE_EZ80} ${ez80_t}/enc.lisp)
 xspe_eval_test(ez80_sem ${XSPE_CORE} ${XSPE_EZ80} ${ez80_t}/sem.lisp)
+xspe_eval_test(ez80_sys ${XSPE_CORE} ${XSPE_EZ80} ${ez80_t}/sys.lisp)
 xspe_eval_test(ez80_prog ${XSPE_CORE} ${XSPE_EZ80} ${ez80_t}/prog.lisp ${ez80_t}/run.lisp)
 xspe_lower_test(ez80 ${XSPE_CORE} ${XSPE_EZ80} ${ez80_t}/prog.lisp)
 xspe_eval_test(ez80_cost ${XSPE_CORE} ${XSPE_EZ80} ${ez80_t}/cost.lisp)

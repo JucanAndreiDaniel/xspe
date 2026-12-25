@@ -41,7 +41,29 @@
     (cy18-step-sys cpu)
     (chk "bounds-pfault" (cdc16-pfault cpu) 1)
     (chk "bounds-irq0" (logand (cdc16-irq-pend cpu) 1) 1)
-    (chk "bounds-aborted-write" (mem-read 16 (* 2 #x1412) :be) #x7777))
+    (chk "bounds-aborted-write" (mem-read 16 (* 2 #x1412) :be) #x7777)
+
+    ;; LLB = LUB = #x0800 still enforces bounds (rejects write to #x0801)
+    (setf (cdc16-llb cpu) #x0800 (cdc16-lub cpu) #x0800 (cdc16-pfault cpu) 0)
+    (chk "bounds-eq-reject" (cdc16-bounds-ok-p cpu #x0801) 0)
+    (chk "bounds-eq-allow" (cdc16-bounds-ok-p cpu #x0800) 1)
+
+    ;; Unprotected jump to protected word with IEN=0 sets pfault and must NOT advance PC
+    (cdc16-prot-set cpu #x0406 0)
+    (cdc16-prot-set cpu #x0600 1)
+    (setf (cdc16-pc cpu) #x0406 (cdc16-npc cpu) #x0406
+          (cdc16-ien cpu) 0 (cdc16-pfault cpu) 0 (cdc16-irq-pend cpu) 0)
+    (let ((ws (cdc16-assemble :cy18 '((jmp #x0600)) #x0406)))
+      (loop for w in ws for i from 0 do (mem-write 16 (* 2 (+ #x0406 i)) w :be)))
+    (cy18-step-sys cpu)
+    (chk "jump-prot-pfault" (cdc16-pfault cpu) 1)
+    (chk "jump-prot-pc-held" (cdc16-pc cpu) #x0406)
+
+    ;; Interrupt delivery resets pmode to 0 (APM) so handler runs in low memory
+    (setf (cdc16-pmode cpu) 1 (cdc16-ien cpu) 1 (aref (cdc16-m cpu) 0) 1)
+    (cdc16-raise-irq cpu 0)
+    (chk "irq-delivered" (cdc16-poll-irq cpu) 1)
+    (chk "irq-resets-pmode" (cdc16-pmode cpu) 0))
   (format t "cdc16_sys: ~D failures~%" *fails*)
   (when (> *fails* 0) (error "cdc16_sys failed")))
 

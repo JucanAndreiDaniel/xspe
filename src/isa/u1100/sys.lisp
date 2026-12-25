@@ -107,13 +107,13 @@
           (u1100-npc cpu) (bit-field u 0 18)))
   nil)
 
-(defun u1100-sys-aaij (cpu u)
-  "AAIJ (074-07): Allow All Interrupts and Jump to U (clears defer in exec mode)."
-  (declare (type u1100 cpu) (type (unsigned-byte 64) u))
-  (when (= (u1100-guard-p cpu) 0)
+(defun u1100-sys-aaij (cpu u insn)
+  "AAIJ (074-07): Allow All Interrupts and Jump to U (privileged in Guard Mode)."
+  (declare (type u1100 cpu) (type (unsigned-byte 64) u insn))
+  (with-u1100-priv cpu insn
     (setf (u1100-psr cpu) (logand (u1100-psr cpu) (lognot (logior +d-defer+ +d-ext-int+)))
-          (u1100-desig cpu) (logior (u1100-desig cpu) +db-defer+)))
-  (setf (u1100-npc cpu) (bit-field u 0 18))
+          (u1100-desig cpu) (logior (u1100-desig cpu) +db-defer+)
+          (u1100-npc cpu) (bit-field u 0 18)))
   nil)
 
 (defun u1100-sys-scn (cpu u abits insn)
@@ -285,13 +285,14 @@ Returns 1 if delivered, 0 if none (or halt/refused)."
             (u1100-set-word cpu (+ frame 7) 0)
             (when (< (+ ptr 8) (u1100-ics-limit cpu))
               (setf (u1100-ics-ptr cpu) (+ ptr 8)))))
-      ;; Enter Executive Mode: clear Guard(D3), set Defer(D4), Exec Regs(D6), Absolute(D7); PP=0
+      ;; Enter Executive Basic Mode: clear Guard(D3), set Defer(D4), Exec Regs(D6), Absolute(D7), Basic(DB16); PP=0
+      ;; Setting +db-basic+ ensures handler fetch at VEC uses absolute addressing instead of user B0.
       (setf (u1100-psr cpu)
             (logior (logand (u1100-psr cpu) (lognot +d-guard+))
                     +d-defer+ +d-exec+ +d-abs+))
       (setf (u1100-desig cpu)
             (logior (logand (u1100-desig cpu) (logxor +m36+ (logior +db-defer+ +db-pp-mask+)))
-                    +db-exec-regs+))
+                    +db-exec-regs+ +db-basic+))
       ;; Jump to interrupt vector (MSR + offset)
       (setf (u1100-pc cpu) vec
             (u1100-npc cpu) vec

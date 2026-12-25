@@ -154,17 +154,23 @@
 ;; word A of this computer: its memory starts at word MBASE of core's memory (state.lisp).
 ;; In system mode (sys-mode != 0), accesses route through memory protection & NDRO checks (sys.lisp).
 (defmacro mword (a)
-  (let ((addr (gensym "A")))
+  (let ((addr (gensym "A")) (res (gensym "V")))
     `(let ((,addr ,a))
        (if (= (u1219-sys-mode cpu) 0)
            (wrap 18 (mem 32 (* 4 (+ (u1219-mbase cpu) (wrap 16 ,addr)))))
-           (u1219-sys-read cpu (wrap 16 ,addr))))))
+           (let ((,res (u1219-sys-read cpu (wrap 16 ,addr))))
+             (when (/= (logand (u1219-intp cpu) +int-prot+) 0)
+               (return-from u12-sem 0))
+             ,res)))))
 (defmacro set-mword (a v)
   (let ((addr (gensym "A")) (val (gensym "V")))
     `(let ((,addr ,a) (,val ,v))
        (if (= (u1219-sys-mode cpu) 0)
            (set-mem 32 (* 4 (+ (u1219-mbase cpu) (wrap 16 ,addr))) (wrap 18 ,val))
-           (u1219-sys-write cpu (wrap 16 ,addr) (wrap 18 ,val))))))
+           (progn
+             (u1219-sys-write cpu (wrap 16 ,addr) (wrap 18 ,val))
+             (when (/= (logand (u1219-intp cpu) +int-prot+) 0)
+               (return-from u12-sem 0)))))))
 
 (defmacro y-p (y) `(logior (logand (insn-pc) #o170000) ,y))
 (defmacro y-sr (y)

@@ -50,7 +50,7 @@
   (defconstant +mmu-eia+   #xF) ; Error/Invalidate Address (NS32082) / IVAR1 (NS32532)
   (defconstant +ns32k-tlb-size+ 32))
 
-;;; NS32082 MSR bit masks ([NS32082] Section 2.2)
+;;; NS32082 MSR bit masks ([NS32KPRM] *(unverified)*)
 (defconstant +msr-te+   #x00000001) ; Translation Error
 (defconstant +msr-ed+   #x00000004) ; External Breakpoint Detect
 (defconstant +msr-bd+   #x00000008) ; Breakpoint Detect
@@ -63,7 +63,7 @@
 (defconstant +msr-ai+   #x00400000) ; Abort Interrupt
 (defconstant +msr-ft+   #x00800000) ; Flow Trace
 
-;;; NS32532 MCR bit masks ([NS32532] Section 3.4)
+;;; NS32532 MCR bit masks ([NS32KPRM] *(unverified)*)
 (defconstant +mcr-tu+   #x00000001) ; Translate User Space
 (defconstant +mcr-ts+   #x00000002) ; Translate Supervisor Space
 (defconstant +mcr-ds+   #x00000004) ; Dual Space (PTB1 for User)
@@ -120,11 +120,12 @@
   (refused 0 :type (unsigned-byte 8))
   ;; ---- System mode state: NS32082 / NS32532 MMU 32-entry TLB & Interrupt Controller ----
   (sys-mode  0 :type (unsigned-byte 8))  ; 0 = legacy 4 KiB flat RAM, 1 = full MMU + 32-bit physical memory + IDT
-  (is-532    0 :type (unsigned-byte 8))  ; 0 = NS32082 MMU (512B pages), 1 = NS32532 MMU (4KiB pages)
   (tlb-tag   (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (32))) ; bit0=valid, bit1=space(0=Sup,1=User), bits31..9=VPN
   (tlb-pte   (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (32))) ; cached L2 PTE (PFN + PL + M + CI)
+   :type (simple-array (unsigned-byte 32) (32))) ; cached L2 PTE (PFN + effective min(L1,L2) PL + R/M + CI)
+  (tlb-l2a   (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (32))) ; physical address of L2 PTE for clean-TLB write-hit M writeback
   (tlb-next  0 :type (unsigned-byte 8))  ; round-robin replacement pointer (0..31)
   (irq-pend  0 :type (unsigned-byte 8))  ; 1 = maskable external INT pending
   (irq-vec   0 :type (unsigned-byte 8))  ; external interrupt vector (0=non-vectored, 16..255=vectored)

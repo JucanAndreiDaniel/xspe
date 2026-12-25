@@ -56,7 +56,7 @@ Returns 1 if allowed, 0 if out-of-bounds (sets pfault and asserts IRQ 0 when pro
         (hi (cdc16-lub cpu))
         (a (logand addr #xFFFF)))
     (declare (type (unsigned-byte 32) lo hi a))
-    (if (and unprot (> hi lo) (or (< a lo) (> a hi)))
+    (if (and unprot (or (/= lo 0) (/= hi 0)) (or (< a lo) (> a hi)))
         (progn
           (setf (cdc16-pfault cpu) 1)
           (when (/= (cdc16-prot-irq cpu) 0)

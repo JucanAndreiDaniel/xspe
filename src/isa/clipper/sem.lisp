@@ -584,12 +584,5 @@
     (if (/= (clipper-sys-mode cpu) 0)
         (setf (clipper-halted cpu) 1)
         (raise :wait))))
-;; C400 / supervisor CAMMU register transfers *(encoding unverified; [C400S])*
-(defclip movs2c "10110110 00000110 00000000 r1:4 r2:4" (:asm "movs2c" r1 r2)
-  (:doc "CAMMU register R2[3:0] <- supervisor R1 (privileged, [C400S] *(unverified)*)")
-  (supervisor (clipper-cammu-write cpu r2 (r r1))))
-(defclip movc2s "10110110 00000111 00000000 r1:4 r2:4" (:asm "movc2s" r1 r2)
-  (:doc "supervisor R2 <- CAMMU register R1[3:0] (privileged, [C400S] *(unverified)*)")
-  (supervisor (let ((v (clipper-cammu-read cpu r1))) (setr r2 v) (logic-flags v))))
 
 (define-clipper-lengths)

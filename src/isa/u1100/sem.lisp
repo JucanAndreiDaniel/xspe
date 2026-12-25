@@ -24,7 +24,7 @@
 (defmacro ab () `(model-value :addr-bits))
 (defmacro qw () `(feature-case (:u1108 (if (= (logand (reg psr) +psr-qw+) 0) 0 1)) (t 0)))
 (defmacro opnd () `(u11-operand cpu insn (ab) (qw)))
-(defmacro eff-addr () `(u11-ea cpu insn))
+(defmacro eff-addr () `(u11-ea cpu insn (ab)))
 (defmacro store (v) `(u11-store cpu insn (ab) (qw) ,v))
 (defmacro ga () `(reg cr (u1100-a cpu a)))
 (defmacro put-a (v) `(set-reg cr (u1100-a cpu a) (wrap 36 ,v)))
@@ -236,11 +236,11 @@
 ;; HJ with a = 0 stops, P at U; HKJ with a key: no key is set, so it jumps
 (defu11 hj #o74 5 (let ((u (eff-addr))) (branch-to u) (when (= a 0) (raise :halt :address u))))
 (defu11 nop #o74 6 (eff-addr))
-;; AAIJ: clears interrupt lockout in system mode, jumps to U
+;; AAIJ: privileged in system mode; clears interrupt lockout and jumps to U
 (defu11 aaij #o74 7
   (if (= (u1100-sys-mode cpu) 0)
       (branch-to (eff-addr))
-      (u1100-sys-aaij cpu (eff-addr))))
+      (u1100-sys-aaij cpu (eff-addr) insn)))
 (defu11 jnb #o74 #o10 (when (= (bit-at (ga) 0) 0) (branch-to (eff-addr))))
 (defu11 jb #o74 #o11 (when (= (bit-at (ga) 0) 1) (branch-to (eff-addr))))
 (defu11 jmgi #o74 #o12

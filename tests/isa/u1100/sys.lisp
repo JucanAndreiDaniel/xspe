@@ -51,7 +51,35 @@
     (u1100-set-word cpu #o20003 (wd #o72 #o15 0 0 0 0 #o4010)) ; LPS #o4010
     (u1108-step-sys cpu)
     (chk "guard-lps-vec" (u1100-pc cpu) (+ #o10000 #o241))
-    (chk "guard-lps-exec-mode" (u1100-guard-p cpu) 0))
+    (chk "guard-lps-exec-mode" (u1100-guard-p cpu) 0)
+
+    ;; 4. Guard-mode read/write of Executive GRS (#o100..#o177) raises :guard (#o10241)
+    (setf (aref (u1100-cr cpu) #o100) #o555555555555
+          (u1100-pc cpu) #o1004
+          (u1100-psr cpu) (logior +d-guard+ +d-rel+))
+    (u1100-set-word cpu #o20004 (wd #o10 0 0 0 0 0 #o100)) ; LA A0, #o100 (Exec GRS)
+    (u1108-step-sys cpu)
+    (chk "guard-exec-grs-rd-vec" (u1100-pc cpu) (+ #o10000 #o241))
+    (setf (u1100-pc cpu) #o1005
+          (u1100-psr cpu) (logior +d-guard+ +d-rel+))
+    (u1100-set-word cpu #o20005 (wd #o01 0 0 0 0 0 #o100)) ; SA A0, #o100 (Exec GRS)
+    (u1108-step-sys cpu)
+    (chk "guard-exec-grs-wr-vec" (u1100-pc cpu) (+ #o10000 #o241))
+    (chk "guard-exec-grs-intact" (aref (u1100-cr cpu) #o100) #o555555555555)
+
+    ;; 5. Guard-mode AAIJ (074-07) raises :guard (#o10241)
+    (setf (u1100-pc cpu) #o1006
+          (u1100-psr cpu) (logior +d-guard+ +d-rel+))
+    (u1100-set-word cpu #o20006 (wd #o74 #o07 0 0 0 0 #o1010))
+    (u1108-step-sys cpu)
+    (chk "guard-aaij-vec" (u1100-pc cpu) (+ #o10000 #o241))
+
+    ;; 6. Exception delivery from Extended Mode (DB16=0) sets +db-basic+ so Executive vector fetches cleanly
+    (u1100-reset-sys cpu #o1000 0 #o10000) ; basic-p = 0 (Extended Mode)
+    (setf (u1100-exc cpu) +exc-bdt+)
+    (chk "ext-deliver-ok" (u1100-deliver-exc cpu) 1)
+    (chk "ext-deliver-basic-mode" (u1100-basic-mode-p cpu) 1)
+    (chk "ext-deliver-vec" (u1100-pc cpu) (+ #o10000 #o251)))
   (format t "u1100_sys: ~D failures~%" *fails*)
   (when (> *fails* 0) (error "u1100_sys failed")))
 

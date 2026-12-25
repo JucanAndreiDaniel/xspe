@@ -3,7 +3,7 @@
 ;;;;
 ;;;; References:
 ;;;;   - [C1604RM] ch. 3 (EXF 0/1..6/7, INT, OUT, buffer channels).
-;;;;   - [C3600RM], [C3800RM] *(unverified)*: Monitor/Program mode, 32-bit interrupt
+;;;;   - [C3600RM] *(unverified for 3800/3300 extensions)*: Monitor/Program mode, 32-bit interrupt
 ;;;;     mask & vector dispatch in Bank 0, executive function subcodes for bank/bounds/
 ;;;;     relocation/interrupt control, and 8 bidirectional DMA I/O channels.
 
@@ -198,7 +198,12 @@ Enforces Monitor mode (mon=1); unprivileged execution latches +irq-protect+ trap
     ;; Program mode EXF: only monitor call #o00077 allowed to trap voluntarily; others raise protect fault
     (if (and (= bb 0) (= mx #o77))
         (cdc48-raise-irq cpu +irq-monitor+)
-        (cdc48-raise-irq cpu +irq-protect+))
+        (progn
+          (cdc48-raise-irq cpu +irq-protect+)
+          (when (or (= (cdc48-int-en cpu) 0)
+                    (= (logand (cdc48-int-mask cpu) (wrap 32 (ash 1 +irq-protect+))) 0))
+            (setf (cdc48-stop cpu) +stop-fault+
+                  (cdc48-npc cpu) (cdc48-pc cpu)))))
     (return-from cdc48-sys-exf (the (unsigned-byte 8) 0)))
   (cond
     ((= bb 0)

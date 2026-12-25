@@ -4,7 +4,7 @@
 ;;;; References:
 ;;;;   - [C3600RM]: CDC 3600 8x32K banked 48-bit core (OB/IB bank registers),
 ;;;;     storage-protect lower/upper bounds, and Monitor vs Program mode.
-;;;;   - [C3800RM] *(unverified)*: CDC 3800 program relocation base/limit
+;;;;   - [C3600RM] *(unverified for 3800/3300 extensions)*: CDC 3800 program relocation base/limit
 ;;;;     registers (reloc-base, reloc-limit) in Program mode.
 ;;;;   - [C3300RM]: CDC 3300 16x2K-word Page Index File (PIF) translating 15-bit
 ;;;;     logical addresses into 18-bit physical core with present (#x100) and

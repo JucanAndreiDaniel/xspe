@@ -7321,6 +7321,14 @@ read 2026-12-12; no licence stated.
   interrupts (`src/isa/tms9900`).
 - **[TMS9900DM]** Texas Instruments. *TMS 9900 Microprocessor Data Manual*
   *(unverified: not at hand)*.
+- **[TMS9995DM]** Texas Instruments. *TMS9995 16-Bit Microcomputer Data
+  Manual* (Decrementer, MID and Overflow Level-2 traps) *(unverified: not at
+  hand)*.
+- **[TMS99000DM]** Texas Instruments. *TMS99105A and TMS99110A 16-Bit
+  Microprocessors Data Manual* (Supervisor/User `ST.P`, Map File `ST.M`,
+  Macrostore, `LDS`/`LDD`/`BIND`) *(unverified: not at hand)*.
+- **[TIM99610DM]** Texas Instruments. *SN54LS610–SN54LS613 / SN74LS610–SN74LS613
+  (TIM99610) Memory Mappers Data Sheet* *(unverified: not at hand)*.
 
 ### Host: window systems (docs/window.md)
 

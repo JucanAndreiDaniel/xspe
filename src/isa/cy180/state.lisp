@@ -43,11 +43,19 @@
   (int-mask 0 :type (unsigned-byte 32))      ; 32-bit interrupt enable mask
   (int-pend 0 :type (unsigned-byte 32))      ; 32-bit pending interrupt latch
   (fault-pva 0 :type (unsigned-byte 64))     ; Faulting 48-bit PVA
-  ;; 64-entry direct-mapped virtual-address TLB
+  ;; 64-entry direct-mapped virtual-address TLB (with lock, segment limit, perms/dirty, and PTE phys addr)
   (tlb-tag (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
    :type (simple-array (unsigned-byte 64) (64)))
   (tlb-val (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
    :type (simple-array (unsigned-byte 64) (64)))
+  (tlb-lock (make-array 64 :element-type '(unsigned-byte 16) :initial-element 0)
+   :type (simple-array (unsigned-byte 16) (64)))
+  (tlb-lim (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (64)))
+  (tlb-perm (make-array 64 :element-type '(unsigned-byte 16) :initial-element 0)
+   :type (simple-array (unsigned-byte 16) (64)))
+  (tlb-pte (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (64)))
   ;; Real-time / interval timer clock
   (clock 0 :type (unsigned-byte 64))
   (timer-cmp 0 :type (unsigned-byte 64)))

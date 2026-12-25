@@ -10,13 +10,14 @@
 ;;; ---- Executive / Worker Fault Helper ---------------------------------------
 
 (defun u1219-sys-fault (cpu cause addr)
-  "Record protection/privilege fault CAUSE at ADDR, enter Executive mode, and assert +int-prot+."
+  "Record protection/privilege fault CAUSE at ADDR and assert +int-prot+.
+Executive mode transition happens in u1219-int-take so a faulting Worker instruction
+never continues executing with Executive privilege."
   (declare (type u1219 cpu) (type (unsigned-byte 8) cause) (type (unsigned-byte 32) addr))
   (setf (u1219-fault-cause cpu) cause
         (u1219-fault-addr cpu) (wrap 16 addr)
         (u1219-worker-pc cpu) (u1219-pc cpu)
         (u1219-saved-mode cpu) (u1219-exec-mode cpu)
-        (u1219-exec-mode cpu) 0
         (u1219-intp cpu) (logior (u1219-intp cpu) +int-prot+)
         ;; Clear interrupt lockout on synchronous Worker fault so Executive catches it immediately
         (u1219-des cpu) (logand (u1219-des cpu) (lognot +des-il+)))
@@ -68,6 +69,8 @@ Returns physical 16-bit address, or #xFFFFFFFF on fault."
 (defun u1219-sys-read (cpu a)
   "System-mode protected read of 18-bit word at logical address A."
   (declare (type u1219 cpu) (type (unsigned-byte 32) a))
+  (when (/= (logand (u1219-intp cpu) +int-prot+) 0)
+    (return-from u1219-sys-read 0))
   (let ((pa (u1219-prot-xlate cpu a 0)))
     (declare (type (unsigned-byte 32) pa))
     (if (= pa #xFFFFFFFF)
@@ -77,6 +80,8 @@ Returns physical 16-bit address, or #xFFFFFFFF on fault."
 (defun u1219-sys-write (cpu a v)
   "System-mode protected write of 18-bit word V to logical address A."
   (declare (type u1219 cpu) (type (unsigned-byte 32) a v))
+  (when (/= (logand (u1219-intp cpu) +int-prot+) 0)
+    (return-from u1219-sys-write nil))
   (let ((pa (u1219-prot-xlate cpu a 1)))
     (declare (type (unsigned-byte 32) pa))
     (when (/= pa #xFFFFFFFF)

@@ -6,6 +6,7 @@
 set(cdc60_t ${CMAKE_CURRENT_LIST_DIR})
 xspe_cdc60_files(cdc60_l "cdc6600;cdc7600;cyber173;cyber175;cyber865" ON)
 xspe_eval_test(cdc60_sem ${XSPE_CORE} ${cdc60_l} ${cdc60_t}/run.lisp ${cdc60_t}/sem.lisp)
+xspe_eval_test(cdc60_sys ${XSPE_CORE} ${cdc60_l} ${cdc60_t}/sys.lisp)
 xspe_eval_test(cdc60_enc ${XSPE_CORE} ${cdc60_l} ${cdc60_t}/enc.lisp)
 xspe_eval_test(cdc60_fcheck ${XSPE_CORE} ${cdc60_l} ${cdc60_t}/fcheck.lisp)
 xspe_eval_test(cdc60_fcheck175 ${XSPE_CORE} ${cdc60_l} ${cdc60_t}/fcheck.lisp ${cdc60_t}/fcheck175.lisp)

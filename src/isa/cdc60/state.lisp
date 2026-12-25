@@ -69,6 +69,7 @@
   (clock 0 :type (unsigned-byte 64))
   ;; system-mode state (mmu.lisp, sys.lisp): 0 preserves standalone user-mode/io.lisp hooks
   (sys-mode 0 :type (unsigned-byte 8))
+  (err-pc 0 :type (unsigned-byte 32))       ; Preserved P+1 parcel address across error-exit for Monitor swap
   (cej-en 1 :type (unsigned-byte 8))        ; CEJ/MEJ switch enabled
   (nea 0 :type (unsigned-byte 32))          ; CDC 7600 Normal Exit Address
   (eea 0 :type (unsigned-byte 32))          ; Error Exit Exchange Address (0 -> use MA)
@@ -181,7 +182,8 @@
      (when (< (cdc60-ra cpu) (cdc60-cmwords cpu))
        (mem-write 64 (* 8 (cdc60-ra cpu))
                   (logior (ash (cdc60-exitc cpu) 48) (ash (wrap 18 (+ (p-word) 1)) 30)) :be))
-     (setf (cdc60-stop cpu) +stop-error+)
+     (setf (cdc60-err-pc cpu) (ash (wrap 18 (+ (p-word) 1)) 2)
+           (cdc60-stop cpu) +stop-error+)
      (branch-to 0)
      ;; P cleared also where no step-end follows (the step's own exits)
      (setf (cdc60-pc cpu) 0)

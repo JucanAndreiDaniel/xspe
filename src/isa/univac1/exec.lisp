@@ -26,7 +26,7 @@
 (defun univac1-reset (cpu)
   (declare (type univac cpu))
   (setf (univac-cc cpu) 0 (univac-half cpu) 0 (univac-ovf cpu) 0 (univac-ovfetch cpu) 0
-        (univac-exc cpu) +exc-none+)
+        (univac-bp-resume cpu) 0 (univac-exc cpu) +exc-none+)
   nil)
 
 (defun univac1-step (cpu)

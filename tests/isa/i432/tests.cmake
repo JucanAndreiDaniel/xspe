@@ -4,5 +4,6 @@
 # (i432_prog, lower_i432).
 set(i432_t ${CMAKE_CURRENT_LIST_DIR})
 xspe_eval_test(i432_sem ${XSPE_CORE} ${XSPE_I432} ${i432_t}/sem.lisp)
+xspe_eval_test(i432_sys ${XSPE_CORE} ${XSPE_I432} ${i432_t}/sys.lisp)
 xspe_eval_test(i432_prog ${XSPE_CORE} ${XSPE_I432} ${i432_t}/prog.lisp ${i432_t}/run.lisp)
 xspe_lower_test(i432 ${XSPE_CORE} ${XSPE_I432} ${i432_t}/prog.lisp)

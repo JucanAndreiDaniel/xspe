@@ -135,7 +135,9 @@
          (m6809-add-cycles cpu (if (= op #xFF) 7 6))))
       (t
        (if (/= (m6809-sys-mode cpu) 0)
-           (m6809-take-trap cpu +md-il+)
+           (progn
+             (setf (m6809-pc cpu) (wrap 16 (- (m6809-pc cpu) 2)))
+             (m6809-take-trap cpu +md-il+))
            (setf (m6809-exc cpu) +exc-refused+ (m6809-refused cpu) op)))))
   nil)
 
@@ -204,7 +206,9 @@
          (m6809-add-cycles cpu (case op (#x8C 5) (#x9C 7) (#xAC 7) (t 8)))))
       (t
        (if (/= (m6809-sys-mode cpu) 0)
-           (m6809-take-trap cpu +md-il+)
+           (progn
+             (setf (m6809-pc cpu) (wrap 16 (- (m6809-pc cpu) 2)))
+             (m6809-take-trap cpu +md-il+))
            (setf (m6809-exc cpu) +exc-refused+ (m6809-refused cpu) op)))))
   nil)
 

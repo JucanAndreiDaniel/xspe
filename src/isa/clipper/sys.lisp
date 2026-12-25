@@ -108,7 +108,9 @@
       1)))
 
 (defun clipper-check-interrupts (cpu)
-  "Check NMI and prioritized external interrupts (SSW.EI=1, level >= SSW.IL); deliver via Page-0 vector -> 1 or 0."
+  "Check NMI and prioritized external interrupts (SSW.EI=1); deliver via Page-0 vector -> 1 or 0.
+Priority direction (15 highest, 0 lowest) and equal-level masking (lvl > SSW.IL for SSW.IL > 0;
+all levels enabled at base SSW.IL = 0) are *(unverified against [DS100] p.32-33)*."
   (declare (type clipper cpu))
   ;; Non-maskable interrupt takes priority over maskable interrupts and wakes WAIT
   (when (/= (clipper-nmi-pending cpu) 0)
@@ -120,11 +122,12 @@
   (let ((ssw (clipper-ssw cpu)))
     (when (= (logand ssw +ssw-ei+) 0)
       (return-from clipper-check-interrupts 0))
-    ;; Scan priority levels from 15 down to SSW.IL (higher level = higher priority)
-    (let ((min-lvl (bit-field ssw 4 4))
-          (lvl 15))
-      (declare (type (unsigned-byte 8) min-lvl) (type (signed-byte 16) lvl))
-      (loop while (>= lvl min-lvl) do
+    ;; Scan priority levels from 15 down; mask lvl <= SSW.IL when SSW.IL > 0 (base SSW.IL = 0 allows 0..15)
+    (let* ((cur-lvl (bit-field ssw 4 4))
+           (stop-lvl (if (= cur-lvl 0) 0 (+ cur-lvl 1)))
+           (lvl 15))
+      (declare (type (unsigned-byte 8) cur-lvl stop-lvl) (type (signed-byte 16) lvl))
+      (loop while (>= lvl stop-lvl) do
         (let ((mask (aref (clipper-irq-pending cpu) lvl)))
           (declare (type (unsigned-byte 16) mask))
           (when (/= mask 0)
@@ -247,12 +250,13 @@
                 (step-end)
                 (setf (clipper-steps cpu) (+ (clipper-steps cpu) 1))
                 ;; Trace trap when PSW.T was set before instruction execution
-                (when (and trace-arm (/= (logand (clipper-ssw cpu) +ssw-tp+) 0))
-                  (setf (clipper-ssw cpu) (logandc2 (clipper-ssw cpu) +ssw-tp+)
-                        (clipper-exc cpu) +exc-trace+)
-                  (clipper-deliver-exception cpu))
-                (when (and trace-arm (= (logand (clipper-ssw cpu) +ssw-tp+) 0))
-                  (setf (clipper-ssw cpu) (logior (clipper-ssw cpu) +ssw-tp+))))
+                (when trace-arm
+                  (if (/= (logand (clipper-ssw cpu) +ssw-tp+) 0)
+                      (progn
+                        (setf (clipper-ssw cpu) (logandc2 (clipper-ssw cpu) +ssw-tp+)
+                              (clipper-exc cpu) +exc-trace+)
+                        (clipper-deliver-exception cpu))
+                      (setf (clipper-ssw cpu) (logior (clipper-ssw cpu) +ssw-tp+)))))
               (clipper-deliver-exception cpu))))))
   nil)
 

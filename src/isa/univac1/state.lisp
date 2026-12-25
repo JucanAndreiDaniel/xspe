@@ -55,6 +55,7 @@
   ;; Operator console switches ([U1-M54] PDF p14-18, p63)
   (bp-mask 0 :type (unsigned-byte 16))                    ; bits 0..9: breakpoint switches 0..9 (for Qnm, Tnm)
   (bp-comma 0 :type (unsigned-byte 8))                    ; 1 = comma (,) breakpoint switch ON
+  (bp-resume 0 :type (unsigned-byte 8))                   ; 1 = bypass next breakpoint check after univac1-continue
   (sw-q-mode 0 :type (unsigned-byte 8))                   ; Q transfer override: 0=normal, 1=force, 2=inhibit
   (sw-t-mode 0 :type (unsigned-byte 8))                   ; T transfer override: 0=normal, 1=force, 2=inhibit
   (sw-ovf-stop 0 :type (unsigned-byte 8))                 ; 1 = stop on any arithmetic overflow

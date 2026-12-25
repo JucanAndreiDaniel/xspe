@@ -90,7 +90,7 @@ a delayed compare-and-branch, with no encodings.
 - `state.lisp`: the state, the registers (PSW, SSW, dual CAMMU registers, I-TLB/D-TLB), the exceptions, `clipper-set-mode`.
 - `mmu.lisp`: dual I-CAMMU and D-CAMMU 2-level page-table walk, 64-set x 2-way LRU TLBs, 4-bit PL protection table, CAMMU register interface, and system-mode load/store/fetch helpers.
 - `ops.lisp`: DEFCLIP, DEFCLIP-MEM and the modes, the length table.
-- `sem.lisp`: the rows and their semantics, including privileged macro instructions (`movus`, `movsu`, `saveur`, `restur`, `reti`, `wait`, and `movs2c`/`movc2s` *(C400 encoding unverified)*).
+- `sem.lisp`: the rows and their semantics, including privileged macro instructions (`movus`, `movsu`, `saveur`, `restur`, `reti`, `wait`).
 - `exec.lisp`: the executor, the step, `clipper-run`, `clipper-intrap` (the trap sequence).
 - `sys.lisp`: Page-0 trap and interrupt vector table (`#x0000..#x0FFF`), NMI and 16-level x 16-number prioritized IRQ dispatch, `clipper-reset-sys`, `clipper-step-sys`, and `clipper-run-sys`.
 - `asm.lisp`: an assembler at transpile time, for the tests.

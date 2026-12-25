@@ -28,7 +28,8 @@
     (the (unsigned-byte 8) (if (< r (cdc60-fl cpu)) 1 0))))
 
 (defun cdc60-cm-reloc (cpu rel-addr rawidth)
-  "Relocate relative CM address REL-ADDR by RA using RAWIDTH-bit one's-complement adder."
+  "Relocate relative CM address REL-ADDR by RA using RAWIDTH-bit one's-complement adder
+(matches state.lisp cm-abs and [DTCYBER] cpuAddRa per [C170HR] 4-2)."
   (declare (type cdc60 cpu) (type (unsigned-byte 32) rel-addr) (type (unsigned-byte 8) rawidth))
   (the (unsigned-byte 32) (cdc60-oc-add-w rawidth (cdc60-ra cpu) rel-addr)))
 
@@ -88,6 +89,9 @@ Returns 1 on full completion, 0 on bounds violation (setting +exit-address+)."
         (rae (cdc60-rae cpu))
         (sz (cdc60-cmwords cpu)))
     (declare (type (unsigned-byte 32) rae sz))
+    (when (= sz 0)
+      (setf (cdc60-exitc cpu) (logior (cdc60-exitc cpu) +exit-address+))
+      (return-from cdc60-sys-ecs-block (the (unsigned-byte 8) 0)))
     (dotimes (k count)
       (let ((cm-abs (mod (cdc60-cm-reloc cpu (+ cm-rel k) rawidth) sz))
             (ecs-abs (+ rae ecs-rel k)))

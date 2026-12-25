@@ -35,6 +35,7 @@
   (sys-mode 0 :type (unsigned-byte 8))
   ;; MC6801/MC6803/HD6303 internal I/O registers (#x0000..#x001F)
   (tcsr 0 :type (unsigned-byte 8))      ; #x08 Timer Control/Status (ICF/OCF/TOF/EICI/EOCI/ETOI/IEDG/OLVL)
+  (tcsr-tof-armed 0 :type (unsigned-byte 8)) ; 1 after reading TCSR with TOF=1 (cleared on FRCH read)
   (frc 0 :type (unsigned-byte 16))      ; #x09..#x0A Free-Running Counter
   (ocr #xFFFF :type (unsigned-byte 16)) ; #x0B..#x0C Output Compare Register
   (icr 0 :type (unsigned-byte 16))      ; #x0D..#x0E Input Capture Register

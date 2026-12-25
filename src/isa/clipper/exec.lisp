@@ -49,11 +49,22 @@
     (let* ((ssw (clipper-ssw cpu))
            (psw (dpb cts (byte 4 24) (clipper-psw cpu))))
       (clipper-set-mode cpu 0)
+      (when (/= (clipper-sys-mode cpu) 0)
+        ;; Clear SSW.UU and pending exc so supervisor stack pushes translate in Supervisor space
+        (setf (clipper-ssw cpu) (logandc2 (clipper-ssw cpu) +ssw-uu+)
+              (clipper-exc cpu) +exc-none+))
       (let ((sp (wrap 32 (- (aref (clipper-r cpu) 15) 12))))
-        (set-mem 32 sp psw)
-        (set-mem 32 (wrap 32 (+ sp 4)) ssw)
-        (set-mem 32 (wrap 32 (+ sp 8)) pc)
+        (if (/= (clipper-sys-mode cpu) 0)
+            (progn
+              (clipper-sys-store cpu 32 sp psw)
+              (clipper-sys-store cpu 32 (wrap 32 (+ sp 4)) ssw)
+              (clipper-sys-store cpu 32 (wrap 32 (+ sp 8)) pc))
+            (progn
+              (set-mem 32 sp psw)
+              (set-mem 32 (wrap 32 (+ sp 4)) ssw)
+              (set-mem 32 (wrap 32 (+ sp 8)) pc)))
         (setf (aref (clipper-r cpu) 15) sp))
+      ;; Page-0 vector fetches are hardwired physical ([DS100] p.41)
       ;; P <- U; U, K, UU, KU cleared; the PSW cleared; the new SSW keeps P
       (let ((new (mem 32 (wrap 32 (+ vector 4)))))
         (setf (clipper-psw cpu) 0

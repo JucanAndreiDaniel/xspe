@@ -41,11 +41,37 @@
   (m6800-wr8 (wrap 16 (+ a 1)) (logand v #xFF))
   nil)
 
+(defsemantics m6800 m6800-cpu-rd8 ((a u16))
+  "Read byte at A, routing #x0000..#x001F to internal MC6801/6803 I/O page when sys-mode = 1."
+  (if (and (/= (m6800-sys-mode cpu) 0) (< a #x0020))
+      (m6800-io-read cpu (logand a #x1F))
+      (m6800-bus-read8 a)))
+
+(defsemantics m6800 m6800-cpu-wr8 ((a u16) (v u8))
+  "Write byte V at A, routing #x0000..#x001F to internal MC6801/6803 I/O page when sys-mode = 1."
+  (if (and (/= (m6800-sys-mode cpu) 0) (< a #x0020))
+      (m6800-io-write cpu (logand a #x1F) v)
+      (m6800-bus-write8 a v))
+  nil)
+
+(defsemantics m6800 m6800-cpu-rd16 ((a u16))
+  "Big-endian 16-bit CPU read at A (routes #x0000..#x001F in sys-mode = 1)."
+  (let ((hi (m6800-cpu-rd8 cpu a))
+        (lo (m6800-cpu-rd8 cpu (wrap 16 (+ a 1)))))
+    (declare (type u8 hi lo))
+    (logior (ash hi 8) lo)))
+
+(defsemantics m6800 m6800-cpu-wr16 ((a u16) (v u16))
+  "Big-endian 16-bit CPU write at A (routes #x0000..#x001F in sys-mode = 1)."
+  (m6800-cpu-wr8 cpu a (logand (ash v -8) #xFF))
+  (m6800-cpu-wr8 cpu (wrap 16 (+ a 1)) (logand v #xFF))
+  nil)
+
 (defsemantics m6800 m6800-fetch8 ()
   (let ((pc (m6800-pc cpu)))
     (declare (type u16 pc))
     (setf (m6800-pc cpu) (wrap 16 (+ pc 1)))
-    (m6800-rd8 pc)))
+    (m6800-cpu-rd8 cpu pc)))
 
 (defsemantics m6800 m6800-fetch16 ()
   (let ((hi (m6800-fetch8 cpu))
@@ -63,7 +89,7 @@
 (defsemantics m6800 m6800-push8 ((v u8))
   (let ((sp (reg sp)))
     (declare (type u16 sp))
-    (m6800-wr8 sp v)
+    (m6800-cpu-wr8 cpu sp v)
     (set-reg sp (wrap 16 (- sp 1))))
   nil)
 
@@ -76,7 +102,7 @@
   (let ((sp (wrap 16 (+ (reg sp) 1))))
     (declare (type u16 sp))
     (set-reg sp sp)
-    (m6800-rd8 sp)))
+    (m6800-cpu-rd8 cpu sp)))
 
 (defsemantics m6800 m6800-pull16 ()
   (let ((hi (m6800-pull8 cpu))

@@ -172,7 +172,8 @@
 ;; WAI ends when IRQ, NMI, or 65C816 ABORT is asserted, whatever I holds [W65C02S] 7.x / [W65C816S]
 (defmacro halt-released ()
   `(and (= (m6502-halt cpu) +halt-wai+)
-        (or (/= (m6502-irq cpu) 0) (/= (m6502-nmi cpu) 0) (/= (m6502-abort cpu) 0))))
+        (or (/= (m6502-irq cpu) 0) (/= (m6502-nmi cpu) 0)
+            (feature-case (:c816 (/= (m6502-abort cpu) 0)) (t nil)))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun m6502-sym (m suffix)

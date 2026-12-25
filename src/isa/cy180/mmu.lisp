@@ -21,10 +21,18 @@
   "Invalidate all 64 entries of the Cyber 180 virtual-address TLB."
   (declare (type cy180 cpu))
   (let ((tags (cy180-tlb-tag cpu))
-        (vals (cy180-tlb-val cpu)))
+        (vals (cy180-tlb-val cpu))
+        (locks (cy180-tlb-lock cpu))
+        (lims (cy180-tlb-lim cpu))
+        (perms (cy180-tlb-perm cpu))
+        (ptes (cy180-tlb-pte cpu)))
     (dotimes (i +cy180-tlb-sets+)
       (setf (aref tags i) 0
-            (aref vals i) 0)))
+            (aref vals i) 0
+            (aref locks i) 0
+            (aref lims i) 0
+            (aref perms i) 0
+            (aref ptes i) 0)))
   nil)
 
 (defun cy180-tlb-inv (cpu pva)
@@ -101,6 +109,7 @@ Segment Descriptor + Page Table walk with 64-entry TLB caching."
          (off (cy180-pva-off pva))
          (sh (cy180-page-shift cpu))
          (page-mask (- (ash 1 sh) 1))
+         (ppn-mask (logand #x0000FFFFFFFFFFFF (lognot (the (unsigned-byte 64) page-mask))))
          (eff-ring (cy180-effective-ring cpu pva))
          (mon (cy180-mon cpu))
          (vpn (ash off (- sh)))
@@ -113,24 +122,44 @@ Segment Descriptor + Page Table walk with 64-entry TLB caching."
     (declare (type (unsigned-byte 16) seg)
              (type (unsigned-byte 32) off page-mask vpn tlb-idx)
              (type (unsigned-byte 8) sh eff-ring mon)
-             (type (unsigned-byte 64) want-tag tag))
-    ;; Fast path: 64-entry TLB hit (ring brackets checked on every hit)
+             (type (unsigned-byte 64) ppn-mask want-tag tag))
+    ;; Fast path: 64-entry TLB hit (verifies segment limit, 16-bit Key/Lock, Ring brackets, and Dirty bit)
     (when (= tag want-tag)
-      (let* ((val (aref (cy180-tlb-val cpu) tlb-idx))
-             (rr (bit-field val 8 4))
-             (wr (bit-field val 4 4))
-             (xr (bit-field val 0 4))
-             (ok (or (/= mon 0)
-                     (cond ((= access +cy180-acc-read+)  (<= eff-ring rr))
-                           ((= access +cy180-acc-write+) (<= eff-ring wr))
-                           (t                            (<= eff-ring xr))))))
-        (declare (type (unsigned-byte 64) val) (type (unsigned-byte 8) rr wr xr))
-        (if ok
-            (return-from cy180-mmu-translate
-              (the (unsigned-byte 32) (wrap 32 (logior (logand val #x0000FFFFFFFFF000) (logand off page-mask)))))
-            (progn
-              (cy180-mmu-fault cpu pva +exc-prot-fault+)
-              (return-from cy180-mmu-translate (the (unsigned-byte 32) 0))))))
+      (let* ((base-pa (aref (cy180-tlb-val cpu) tlb-idx))
+             (lock (aref (cy180-tlb-lock cpu) tlb-idx))
+             (lim (aref (cy180-tlb-lim cpu) tlb-idx))
+             (perm (aref (cy180-tlb-perm cpu) tlb-idx))
+             (rr (bit-field perm 8 4))
+             (wr (bit-field perm 4 4))
+             (xr (bit-field perm 0 4)))
+        (declare (type (unsigned-byte 64) base-pa)
+                 (type (unsigned-byte 16) lock perm)
+                 (type (unsigned-byte 32) lim)
+                 (type (unsigned-byte 8) rr wr xr))
+        (when (> off lim)
+          (cy180-mmu-fault cpu pva +exc-seg-fault+)
+          (return-from cy180-mmu-translate (the (unsigned-byte 32) 0)))
+        (when (and (= mon 0) (/= lock 0) (/= lock (cy180-key cpu)))
+          (cy180-mmu-fault cpu pva +exc-prot-fault+)
+          (return-from cy180-mmu-translate (the (unsigned-byte 32) 0)))
+        (let ((ok (or (/= mon 0)
+                      (cond ((= access +cy180-acc-read+)  (<= eff-ring rr))
+                            ((= access +cy180-acc-write+) (<= eff-ring wr))
+                            (t                            (<= eff-ring xr))))))
+          (unless ok
+            (cy180-mmu-fault cpu pva +exc-prot-fault+)
+            (return-from cy180-mmu-translate (the (unsigned-byte 32) 0))))
+        ;; On write hit to a clean paged TLB entry, write Dirty (and Accessed) back to in-memory PTE
+        (when (and (= access +cy180-acc-write+) (= (bit-at perm 12) 0))
+          (let* ((pte-addr (aref (cy180-tlb-pte cpu) tlb-idx))
+                 (pte (with-isa (cy180) (mem 64 pte-addr)))
+                 (new-pte (logior pte (ash 1 61) (ash 1 62))))
+            (declare (type (unsigned-byte 32) pte-addr) (type (unsigned-byte 64) pte new-pte))
+            (when (/= new-pte pte)
+              (with-isa (cy180) (set-mem 64 pte-addr new-pte)))
+            (setf (aref (cy180-tlb-perm cpu) tlb-idx) (logior perm (ash 1 12)))))
+        (return-from cy180-mmu-translate
+          (the (unsigned-byte 32) (wrap 32 (+ base-pa (logand off page-mask)))))))
     ;; Stage 1: Segment Descriptor lookup at stba + seg * 16
     (when (and (> (cy180-stlen cpu) 0) (>= seg (cy180-stlen cpu)))
       (cy180-mmu-fault cpu pva +exc-seg-fault+)
@@ -167,12 +196,16 @@ Segment Descriptor + Page Table walk with 64-entry TLB caching."
           (return-from cy180-mmu-translate (the (unsigned-byte 32) 0))))
       ;; Stage 2: Direct segment vs Page Table walk
       (if (= paged 0)
-          (let ((pa (wrap 32 (+ base off))))
-            (declare (type (unsigned-byte 32) pa))
+          (let ((pa (wrap 32 (+ base off)))
+                (page-base (wrap 48 (+ base (logand off (logxor #xFFFFFFFF page-mask))))))
+            (declare (type (unsigned-byte 32) pa) (type (unsigned-byte 64) page-base))
+            ;; Store exact unmasked byte base for this page so non-page-aligned segment bases stay exact
             (setf (aref (cy180-tlb-tag cpu) tlb-idx) want-tag
-                  (aref (cy180-tlb-val cpu) tlb-idx)
-                  (logior (logand (+ base (logand off (logxor #xFFFFFFFF page-mask))) #x0000FFFFFFFFF000)
-                          (ash rr 8) (ash wr 4) xr))
+                  (aref (cy180-tlb-val cpu) tlb-idx) page-base
+                  (aref (cy180-tlb-lock cpu) tlb-idx) lock
+                  (aref (cy180-tlb-lim cpu) tlb-idx) limit
+                  (aref (cy180-tlb-perm cpu) tlb-idx) (logior (ash 1 12) (ash rr 8) (ash wr 4) xr)
+                  (aref (cy180-tlb-pte cpu) tlb-idx) 0)
             (the (unsigned-byte 32) pa))
           (let* ((pt-base (if (/= base 0) base (cy180-ptba cpu)))
                  (pte-addr (wrap 32 (+ pt-base (* vpn 8))))
@@ -181,7 +214,7 @@ Segment Descriptor + Page Table walk with 64-entry TLB caching."
                  (p-r (bit-at pte 60))
                  (p-w (bit-at pte 59))
                  (p-x (bit-at pte 58))
-                 (ppn (logand pte #x0000FFFFFFFFF000)))
+                 (ppn (logand pte ppn-mask)))
             (declare (type (unsigned-byte 64) pt-base pte ppn)
                      (type (unsigned-byte 32) pte-addr)
                      (type (unsigned-byte 8) p-valid p-r p-w p-x))
@@ -199,21 +232,27 @@ Segment Descriptor + Page Table walk with 64-entry TLB caching."
             ;; Mark Accessed (and Dirty on write) in PTE
             (let ((new-pte (logior pte (ash 1 61) (if (= access +cy180-acc-write+) (ash 1 62) 0))))
               (when (/= new-pte pte)
-                (with-isa (cy180) (set-mem 64 pte-addr new-pte))))
-            ;; Refill TLB (effective ring brackets constrained by PTE R/W/X)
-            (let ((eff-rr (if (/= p-r 0) rr 0))
-                  (eff-wr (if (/= p-w 0) wr 0))
-                  (eff-xr (if (/= p-x 0) xr 0)))
-              (setf (aref (cy180-tlb-tag cpu) tlb-idx) want-tag
-                    (aref (cy180-tlb-val cpu) tlb-idx)
-                    (logior ppn (ash eff-rr 8) (ash eff-wr 4) eff-xr)))
-            (the (unsigned-byte 32) (wrap 32 (logior ppn (logand off page-mask)))))))))
+                (with-isa (cy180) (set-mem 64 pte-addr new-pte)))
+              ;; Refill TLB (effective ring brackets constrained by PTE R/W/X; bit 12 = Dirty)
+              (let ((eff-rr (if (/= p-r 0) rr 0))
+                    (eff-wr (if (/= p-w 0) wr 0))
+                    (eff-xr (if (/= p-x 0) xr 0))
+                    (dirty (bit-at new-pte 62)))
+                (setf (aref (cy180-tlb-tag cpu) tlb-idx) want-tag
+                      (aref (cy180-tlb-val cpu) tlb-idx) ppn
+                      (aref (cy180-tlb-lock cpu) tlb-idx) lock
+                      (aref (cy180-tlb-lim cpu) tlb-idx) limit
+                      (aref (cy180-tlb-perm cpu) tlb-idx) (logior (ash dirty 12) (ash eff-rr 8) (ash eff-wr 4) eff-xr)
+                      (aref (cy180-tlb-pte cpu) tlb-idx) pte-addr)))
+            (the (unsigned-byte 32) (wrap 32 (+ ppn (logand off page-mask)))))))))
 
 ;;; ---- Translated System-Mode Loads, Stores & Fetch --------------------------
 
 (defun cy180-sys-load (cpu bits pva)
   "Translated big-endian load of BITS (8/16/32/64) from 48-bit PVA."
   (declare (type cy180 cpu) (type (unsigned-byte 8) bits) (type (unsigned-byte 64) pva))
+  (when (/= (cy180-exc cpu) 0)
+    (return-from cy180-sys-load (the (unsigned-byte 64) 0)))
   (let ((pa (cy180-mmu-translate cpu pva +cy180-acc-read+)))
     (declare (type (unsigned-byte 32) pa))
     (if (/= (cy180-exc cpu) 0)
@@ -229,6 +268,8 @@ Segment Descriptor + Page Table walk with 64-entry TLB caching."
   "Translated big-endian store of BITS (8/16/32/64) VAL to 48-bit PVA."
   (declare (type cy180 cpu) (type (unsigned-byte 8) bits)
            (type (unsigned-byte 64) pva val))
+  (when (/= (cy180-exc cpu) 0)
+    (return-from cy180-sys-store nil))
   (let ((pa (cy180-mmu-translate cpu pva +cy180-acc-write+)))
     (declare (type (unsigned-byte 32) pa))
     (when (= (cy180-exc cpu) 0)

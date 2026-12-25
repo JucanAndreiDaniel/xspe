@@ -425,6 +425,26 @@
   (z80-add-cycles cpu 11)
   nil)
 
+(defun z80-im0-single-byte-p (op)
+  "Return 1 when OP is a single-byte main-page Z80 instruction (no extra bus operand bytes)."
+  (declare (type u8 op))
+  (if (or (and (>= op #x40) (<= op #xBF))
+          (= (logand op #xC7) #xC7) ; RST 00h..38h
+          (= (logand op #xC7) #xC0) ; RET cc
+          (= (logand op #xCF) #xC1) ; POP rr
+          (= (logand op #xCF) #xC5) ; PUSH rr
+          (= (logand op #xCF) #x03) ; INC rr
+          (= (logand op #xCF) #x0B) ; DEC rr
+          (= (logand op #xCF) #x09) ; ADD HL,rr
+          (= (logand op #xC7) #x04) ; INC r
+          (= (logand op #xC7) #x05) ; DEC r
+          (= (logand op #xC7) #x07) ; RLCA/RRCA/RLA/RRA/DAA/CPL/SCF/CCF
+          (= op #x00) (= op #x02) (= op #x08) (= op #x0A) (= op #x12) (= op #x1A)
+          (= op #xC9) (= op #xD9) (= op #xE3) (= op #xE9) (= op #xEB)
+          (= op #xF3) (= op #xF9) (= op #xFB))
+      1
+      0))
+
 (defun z80-serve-irq (cpu)
   (declare (type z80 cpu))
   (setf (z80-halt cpu) 0 (z80-iff1 cpu) 0 (z80-iff2 cpu) 0 (z80-eidelay cpu) 0
@@ -439,7 +459,8 @@
            (setf (z80-pc cpu) dst (z80-wz cpu) dst))
          (z80-add-cycles cpu 19))
       (0 (z80-add-cycles cpu 2)
-         ;; IM 0: execute bus-supplied opcode (CALL nn / JP nn use im0-lo/im0-hi, RST/single-byte via exec-main)
+         ;; IM 0: CALL nn / JP nn use im0-lo/im0-hi; single-byte opcodes (RST/NOP/etc.) via exec-main;
+         ;; other multi-byte or prefixed bus opcodes are refused cleanly rather than reading from PC.
          (cond
            ((= vec #xCD)
             (let ((dst (logior (z80-im0-lo cpu) (ash (z80-im0-hi cpu) 8))))
@@ -452,7 +473,11 @@
               (declare (type u16 dst))
               (setf (z80-pc cpu) dst (z80-wz cpu) dst)
               (z80-add-cycles cpu 10)))
-           (t (z80-exec-main cpu vec 0 0))))
+           ((/= (z80-im0-single-byte-p vec) 0)
+            (z80-exec-main cpu vec 0 0))
+           (t
+            (setf (z80-exc cpu) +exc-refused+
+                  (z80-refused cpu) vec))))
       (t (z80-push16 cpu (z80-pc cpu))
          (setf (z80-pc cpu) #x0038 (z80-wz cpu) #x0038)
          (z80-add-cycles cpu 13))))
@@ -505,7 +530,7 @@
     n))
 
 (defun z80-reset (cpu)
-  "hardware reset [Z80UM]: PC 0, IFF1/IFF2 0, IM 0, I/R 0, AF/SP FFFFh"
+  "hardware reset [Z80UM]: PC 0, IFF1/IFF2 0, IM 0, I/R 0, AF/SP FFFFh; clears daisy-chain & IM0 state"
   (declare (type z80 cpu))
   (setf (z80-a cpu) #xFF (z80-f cpu) #xFF (z80-b cpu) 0 (z80-c cpu) 0
         (z80-d cpu) 0 (z80-e cpu) 0 (z80-h cpu) 0 (z80-l cpu) 0
@@ -516,21 +541,16 @@
         (z80-i cpu) 0 (z80-r cpu) 0
         (z80-iff1 cpu) 0 (z80-iff2 cpu) 0 (z80-im cpu) 0 (z80-eidelay cpu) 0
         (z80-halt cpu) 0 (z80-irq cpu) 0 (z80-nmi cpu) 0 (z80-nmilast cpu) 0
-        (z80-ivec cpu) #xFF (z80-cycles cpu) 0 (z80-exc cpu) 0 (z80-refused cpu) 0)
+        (z80-ivec cpu) #xFF (z80-im0-lo cpu) 0 (z80-im0-hi cpu) 0
+        (z80-daisy-pending cpu) 0 (z80-daisy-isr cpu) 0
+        (z80-cycles cpu) 0 (z80-exc cpu) 0 (z80-refused cpu) 0)
+  (dotimes (i 8) (setf (aref (z80-daisy-vec cpu) i) #xFF))
   nil)
 
 (defun z80-reset-sys (cpu)
-  "Hardware reset Z80 in system mode (clears daisy-chain PIC, IM0 operands, and 64 KiB I/O array)."
+  "Hardware reset Z80 in system mode (alias of z80-reset)."
   (declare (type z80 cpu))
-  (z80-reset cpu)
-  (setf (z80-im0-lo cpu) 0
-        (z80-im0-hi cpu) 0
-        (z80-daisy-pending cpu) 0
-        (z80-daisy-isr cpu) 0
-        (z80-sys-mode cpu) 1)
-  (dotimes (i 8) (setf (aref (z80-daisy-vec cpu) i) #xFF))
-  (dotimes (i 65536) (setf (aref (z80-io-ram cpu) i) #xFF))
-  nil)
+  (z80-reset cpu))
 
 (defun z80-step-dt (cpu &optional (min-cycles 0))
   "execute one Z80 step and return elapsed T-states (clamped below at MIN-CYCLES)"

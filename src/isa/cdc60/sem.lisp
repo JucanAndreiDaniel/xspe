@@ -52,9 +52,10 @@
   (if (/= (cdc60-sys-mode cpu) 0)
       (if (/= (logand (insn-pc) 3) 0)
           (error-exit)
-          (progn
+          (let ((orig-pc (cdc60-pc cpu)))
             (setf (cdc60-pc cpu) (ash (wrap 18 (+ (p-word) 1)) 2))
             (when (= (cdc60-cej-mej cpu (add18 (br j) q)) 0)
+              (setf (cdc60-pc cpu) orig-pc)
               (error-exit))))
       (feature-case
         (:lcm (refuse +refused-lcm+))

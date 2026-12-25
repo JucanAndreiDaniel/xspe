@@ -1,10 +1,10 @@
 ;;;; sys.lisp - TI TMS9900 / TMS9995 / TMS99000 system mode: 16-level IRQs, Decrementer, Macrostore, Traps.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; [TMS9900] TMS9900 Microprocessor Data Manual (vectors 0000h..007Ch, CRU),
-;;;; [TMS9995] TMS9995 16-Bit Microcomputer Data Manual (MID/Overflow Level-2,
+;;;; [TMS9900DM] TMS9900 Microprocessor Data Manual (vectors 0000h..007Ch, CRU),
+;;;; [TMS9995DM] TMS9995 16-Bit Microcomputer Data Manual (MID/Overflow Level-2,
 ;;;;   Decrementer Level-3, MPYS/DIVS/LST/LWP),
-;;;; [TMS99000] TMS99105A/TMS99110A Data Manual (Supervisor/User mode ST.P,
+;;;; [TMS99000DM] TMS99105A/TMS99110A Data Manual (Supervisor/User mode ST.P,
 ;;;;   Map File ST.M, Macrostore ROM/RAM entry/exit, LDS/LDD/BIND, Privilege trap).
 
 (in-package :isa.tms9900)
@@ -54,9 +54,8 @@ update ST.IM to LV-1 (0 for LV=0)."
           (npc (tms-mem-read16 cpu (+ vec 2) 0))
           (nmask (if (> lv 0) (- lv 1) 0)))
       (declare (type u16 nwp npc) (type u8 nmask))
-      ;; Restore old-st briefly so context-switch saves original ST into new R15
-      (setf (tms9900-st cpu) old-st)
-      (tms-context-switch cpu nwp npc)
+      ;; Save R13/R14/R15 under Supervisor Map File 0 (sup-st) while writing original old-st into R15
+      (tms-context-switch-with-st cpu nwp npc old-st)
       ;; Enter Supervisor Mode (ST.P=0, ST.M=0) with updated interrupt mask
       (setf (tms9900-st cpu)
             (logior (logand sup-st #xFFF0) nmask)
@@ -97,7 +96,7 @@ update ST.IM to LV-1 (0 for LV=0)."
 (defun tms-tick-decrementer (cpu)
   "Decrement TMS9995 timer by 1; reload from latch and assert Level 3 IRQ on underflow."
   (declare (type tms9900 cpu))
-  (when (and (/= (tms9900-dec-en cpu) 0) (= (tms9900-variant cpu) +var-9995+))
+  (when (/= (tms9900-dec-en cpu) 0)
     (let ((v (tms9900-dec-val cpu)))
       (declare (type u16 v))
       (if (<= v 1)
@@ -133,13 +132,12 @@ update ST.IM to LV-1 (0 for LV=0)."
     (tms-mem-write16 cpu (logand (+ ms-wp 30) #xFFFE) old-st 0))
   nil)
 
-;;; ---- System-Mode Reset, Step & Run -----------------------------------------
+;;; ---- System-Mode Reset, Step & Run (compile-time per-model specialization) -
 
-(defun tms9900-reset-sys (cpu &optional (variant +var-99000+))
-  "Reset TMS9900/9995/99000 into Supervisor system mode (loads Reset WP/PC from vector #x0000/#x0002)."
-  (declare (type tms9900 cpu) (type u8 variant))
+(defun tms-reset-sys-common (cpu)
+  "Reset TMS9900 family state into Supervisor system mode (loads Reset WP/PC from vector #x0000/#x0002)."
+  (declare (type tms9900 cpu))
   (setf (tms9900-sys-mode cpu) 1
-        (tms9900-variant cpu) variant
         (tms9900-mapper-en cpu) 0
         (tms9900-ms-en cpu) 0
         (tms9900-ms-active cpu) 0
@@ -160,7 +158,6 @@ update ST.IM to LV-1 (0 for LV=0)."
         (tms9900-exc cpu) 0
         (tms9900-refused cpu) 0
         (tms9900-st cpu) 0)
-  ;; Initialize TIM99610 identity map for both files (valid, writable)
   (dotimes (f 2)
     (dotimes (p 16)
       (tms9900-map-set cpu f p p 0 1)))
@@ -172,74 +169,87 @@ update ST.IM to LV-1 (0 for LV=0)."
           (tms9900-npc cpu) pc))
   nil)
 
-(defun tms9900-step-sys (cpu)
-  "Execute one TMS9900/9995/99000 instruction in system mode (Decrementer, 16-level IRQ, TIM99610, Macrostore, Traps)."
-  (declare (type tms9900 cpu))
-  (tms-tick-decrementer cpu)
-  (let ((ic (tms-check-irq-sys cpu)))
-    (declare (type u32 ic))
-    (when (> ic 0)
-      (setf (tms9900-npc cpu) (tms9900-pc cpu))
-      (return-from tms9900-step-sys ic)))
-  (when (/= (tms9900-idle cpu) 0)
-    (setf (tms9900-cycles cpu) (wrap 64 (+ (tms9900-cycles cpu) 6)))
-    (return-from tms9900-step-sys 6))
-  (let* ((start-pc (logand (tms9900-pc cpu) #xFFFE))
-         (op (tms-mem-read16 cpu start-pc 0))
-         (cyc 0)
-         (xdepth 0))
-    (declare (type u16 start-pc op) (type u32 cyc xdepth))
-    ;; Instruction fetch mapper fault -> deliver Level-2 trap immediately
-    (when (/= (tms9900-exc cpu) 0)
-      (setf (tms9900-exc cpu) 0)
-      (tms-deliver-irq-level cpu 2)
-      (setf (tms9900-npc cpu) (tms9900-pc cpu))
-      (return-from tms9900-step-sys 22))
-    (setf (tms9900-pc cpu) (logand (+ start-pc 2) #xFFFE))
-    ;; Resolve X (execute indirect, 0480h..04BFh)
-    (loop while (and (= (logand op #xFFC0) #x0480) (< xdepth 4)) do
-      (let* ((ts (logand (ash op -4) 3))
-             (s (logand op #x0F))
-             (ea (tms-ea cpu ts s 2)))
-        (declare (type u32 ts s ea))
-        (setq op (tms-mem-read16 cpu ea 0)
-              cyc (+ cyc 8)
-              xdepth (+ xdepth 1))))
-    (setq cyc (+ cyc (tms9900-execute cpu op)))
-    ;; Consume LDS/LDD one-shot overrides unless this instruction WAS LDS/LDD
-    (unless (or (= (logand op #xFFC0) #x0780) (= (logand op #xFFC0) #x07C0))
-      (setf (tms9900-lds-pend cpu) 0
-            (tms9900-ldd-pend cpu) 0))
-    ;; Handle traps / MID Macrostore / Overflow trap
-    (cond
-      ;; MID / Illegal opcode: enter Macrostore if enabled on TMS99000, else Level-2 MID trap on 9995/99000
-      ((and (or (= (tms9900-exc cpu) +exc-mid+) (= (tms9900-exc cpu) +exc-refused+))
-            (/= (tms9900-variant cpu) +var-9900+))
-       (setf (tms9900-exc cpu) 0
-             (tms9900-refused cpu) 0)
-       (if (and (= (tms9900-variant cpu) +var-99000+)
-                (/= (tms9900-ms-en cpu) 0)
-                (= (tms9900-ms-active cpu) 0))
-           (tms-enter-macrostore cpu op)
-           (progn
-             (setf (tms9900-trap-cause cpu) +trap-mid+
-                   (tms9900-fault-addr cpu) start-pc)
-             (tms-deliver-irq-level cpu 2))))
-      ;; Privilege or Mapper fault -> deliver Level-2 trap immediately
-      ((or (= (tms9900-exc cpu) +exc-priv+) (= (tms9900-exc cpu) +exc-map+))
-       (setf (tms9900-exc cpu) 0
-             (tms9900-pc cpu) start-pc)
-       (tms-deliver-irq-level cpu 2))
-      ;; Arithmetic Overflow Trap on TMS9995/99000 when ST.OVIE=1 and ST.OV=1
-      ((and (/= (tms9900-variant cpu) +var-9900+)
-            (/= (logand (tms9900-st cpu) +st-ovie+) 0)
-            (/= (logand (tms9900-st cpu) +st-ov+) 0))
-       (setf (tms9900-trap-cause cpu) +trap-ovf+
-             (tms9900-fault-addr cpu) start-pc)
-       (tms-deliver-irq-level cpu 2)))
-    (setf (tms9900-npc cpu) (tms9900-pc cpu)
-          (tms9900-cycles cpu) (wrap 64 (+ (tms9900-cycles cpu) cyc)))
-    cyc))
+(defmacro define-tms9900-sys-model (m)
+  (let* ((reset-fn (intern (format nil "~A-RESET-SYS" (symbol-name m)) :isa.tms9900))
+         (step-fn  (intern (format nil "~A-STEP-SYS" (symbol-name m)) :isa.tms9900))
+         (run-fn   (intern (format nil "~A-RUN-SYS" (symbol-name m)) :isa.tms9900))
+         (has-9995  (model-prop m :has-9995))
+         (has-99000 (model-prop m :has-99000))
+         (has-dec   (model-prop m :has-dec)))
+    `(progn
+       (defun ,reset-fn (cpu)
+         (declare (type tms9900 cpu))
+         (tms-reset-sys-common cpu))
+       (defun ,step-fn (cpu)
+         "Execute one system-mode instruction specialized at compile time for model."
+         (declare (type tms9900 cpu))
+         ,@(when has-dec '((tms-tick-decrementer cpu)))
+         (let ((ic (tms-check-irq-sys cpu)))
+           (declare (type u32 ic))
+           (when (> ic 0)
+             (setf (tms9900-npc cpu) (tms9900-pc cpu))
+             (return-from ,step-fn ic)))
+         (when (/= (tms9900-idle cpu) 0)
+           (setf (tms9900-cycles cpu) (wrap 64 (+ (tms9900-cycles cpu) 6)))
+           (return-from ,step-fn 6))
+         (let* ((start-pc (logand (tms9900-pc cpu) #xFFFE))
+                (op (tms-mem-read16 cpu start-pc 0))
+                (cyc 0)
+                (xdepth 0))
+           (declare (type u16 start-pc op) (type u32 cyc xdepth))
+           (when (/= (tms9900-exc cpu) 0)
+             (setf (tms9900-exc cpu) 0)
+             (tms-deliver-irq-level cpu 2)
+             (setf (tms9900-npc cpu) (tms9900-pc cpu))
+             (return-from ,step-fn 22))
+           (setf (tms9900-pc cpu) (logand (+ start-pc 2) #xFFFE))
+           (loop while (and (= (tms9900-exc cpu) 0) (= (logand op #xFFC0) #x0480) (< xdepth 4)) do
+             (let* ((ts (logand (ash op -4) 3))
+                    (s (logand op #x0F))
+                    (ea (tms-ea cpu ts s 2)))
+               (declare (type u32 ts s ea))
+               (when (/= (tms9900-exc cpu) 0) (return))
+               (setq op (tms-mem-read16 cpu ea 0)
+                     cyc (+ cyc 8)
+                     xdepth (+ xdepth 1))))
+           (when (= (tms9900-exc cpu) 0)
+             (setq cyc (+ cyc (tms9900-execute cpu op))))
+           (unless (or (= (logand op #xFFC0) #x0780) (= (logand op #xFFC0) #x07C0))
+             (setf (tms9900-lds-pend cpu) 0
+                   (tms9900-ldd-pend cpu) 0))
+           (cond
+             ,@(when has-9995
+                 `(((or (= (tms9900-exc cpu) +exc-mid+) (= (tms9900-exc cpu) +exc-refused+))
+                    (setf (tms9900-exc cpu) 0
+                          (tms9900-refused cpu) 0)
+                    ,(if has-99000
+                         '(if (and (/= (tms9900-ms-en cpu) 0)
+                                   (= (tms9900-ms-active cpu) 0))
+                              (tms-enter-macrostore cpu op)
+                              (progn
+                                (setf (tms9900-trap-cause cpu) +trap-mid+
+                                      (tms9900-fault-addr cpu) start-pc)
+                                (tms-deliver-irq-level cpu 2)))
+                         '(progn
+                            (setf (tms9900-trap-cause cpu) +trap-mid+
+                                  (tms9900-fault-addr cpu) start-pc)
+                            (tms-deliver-irq-level cpu 2))))))
+             ((or (= (tms9900-exc cpu) +exc-priv+) (= (tms9900-exc cpu) +exc-map+))
+              (setf (tms9900-exc cpu) 0
+                    (tms9900-pc cpu) start-pc)
+              (tms-deliver-irq-level cpu 2))
+             ,@(when has-9995
+                 '(((and (/= (logand (tms9900-st cpu) +st-ovie+) 0)
+                         (/= (logand (tms9900-st cpu) +st-ov+) 0))
+                    (setf (tms9900-trap-cause cpu) +trap-ovf+
+                          (tms9900-fault-addr cpu) start-pc)
+                    (tms-deliver-irq-level cpu 2)))))
+           (setf (tms9900-npc cpu) (tms9900-pc cpu)
+                 (tms9900-cycles cpu) (wrap 64 (+ (tms9900-cycles cpu) cyc)))
+           cyc))
+       (define-isa-run-loop ,run-fn :state tms9900 :step ,step-fn :max-type u32
+         :while (and (= (tms9900-exc cpu) 0) (= (tms9900-idle cpu) 0))))))
 
-(define-isa-run-loop tms9900-run-sys :state tms9900 :step tms9900-step-sys :max-type u32
-  :while (and (= (tms9900-exc cpu) 0) (= (tms9900-idle cpu) 0)))
+(define-tms9900-sys-model tms9900)
+(define-tms9900-sys-model tms9995)
+(define-tms9900-sys-model tms99000)

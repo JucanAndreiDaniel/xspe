@@ -57,30 +57,41 @@
 
 ;;; ---- External procedure calls via MOD table (cxp, cxpd, rxp) ----
 
-(defun ns32k-do-cxp-desc (cpu desc)
-  (declare (type ns32k-cpu cpu) (type (unsigned-byte 32) desc))
-  (let* ((new-mod (logand desc #xFFFF))
-         (off (logand (ash desc -16) #xFFFF))
-         (new-sb (ns32k-r32 cpu (the (unsigned-byte 32) new-mod)))
-         (pb (ns32k-r32 cpu (n32 (+ new-mod 8)))))
-    (ns32k-push32 cpu (ns32k-npc cpu))
-    (ns32k-push16 cpu 0)
-    (ns32k-push16 cpu (ns32k-mod cpu))
-    (setf (ns32k-mod cpu) new-mod
-          (ns32k-sb cpu) new-sb
-          (ns32k-npc cpu) (n32 (+ pb off))))
-  0)
+(defmacro define-ns32k-cxp-model (m)
+  (let ((do-cxp (ns32k-sym m 'do-cxp-desc)))
+    `(with-ns32k-model-mem ,m
+       (defun ,do-cxp (cpu desc)
+         (declare (type ns32k-cpu cpu) (type (unsigned-byte 32) desc))
+         (let* ((new-mod (logand desc #xFFFF))
+                (off (logand (ash desc -16) #xFFFF))
+                (new-sb (ns32k-r32 cpu (the (unsigned-byte 32) new-mod)))
+                (pb (ns32k-r32 cpu (n32 (+ new-mod 8)))))
+           (when (= (ns32k-exc cpu) 0)
+             (ns32k-push32 cpu (ns32k-npc cpu))
+             (ns32k-push16 cpu 0)
+             (ns32k-push16 cpu (ns32k-mod cpu))
+             (when (= (ns32k-exc cpu) 0)
+               (setf (ns32k-mod cpu) new-mod
+                     (ns32k-sb cpu) new-sb
+                     (ns32k-npc cpu) (n32 (+ pb off))))))
+         0))))
+
+(defmacro define-ns32k-cxps ()
+  `(progn ,@(mapcar (lambda (m) `(define-ns32k-cxp-model ,m)) (ns32k-models))))
+(define-ns32k-cxps)
 
 (defns32k cxp ()
   (let* ((idx (ns32k-stream-disp cpu))
          (lb (ns32k-r32 cpu (n32 (+ (ns32k-mod cpu) 4))))
          (desc (ns32k-r32 cpu (n32 (+ lb (n32 (* idx 4)))))))
-    (ns32k-do-cxp-desc cpu desc)))
+    (when (= (ns32k-exc cpu) 0)
+      (ns32k-do-cxp-desc cpu desc))))
 
 (defns32k cxpd ()
   (ns32k-prep1 cpu g1 4 0)
   (let ((desc (ns32k-r32 cpu (ns32k-op-ea cpu 0))))
-    (ns32k-do-cxp-desc cpu desc)))
+    (when (= (ns32k-exc cpu) 0)
+      (ns32k-do-cxp-desc cpu desc))))
 
 (defns32k rxp ()
   (let* ((disp (ns32k-stream-disp cpu))
@@ -88,28 +99,34 @@
          (_pad (ns32k-pop16 cpu))
          (retpc (ns32k-pop32 cpu)))
     (declare (ignore _pad))
-    (ns32k-set-sp cpu (n32 (+ (ns32k-sp cpu) disp)))
-    (setf (ns32k-mod cpu) old-mod
-          (ns32k-sb cpu) (ns32k-r32 cpu (the (unsigned-byte 32) old-mod))
-          (ns32k-npc cpu) retpc)))
+    (when (= (ns32k-exc cpu) 0)
+      (let ((new-sb (ns32k-r32 cpu (the (unsigned-byte 32) old-mod))))
+        (when (= (ns32k-exc cpu) 0)
+          (ns32k-set-sp cpu (n32 (+ (ns32k-sp cpu) disp)))
+          (setf (ns32k-mod cpu) old-mod
+                (ns32k-sb cpu) new-sb
+                (ns32k-npc cpu) retpc))))))
 
 ;;; ---- Processor & PSR control (model-aware NS32032 vs NS32532 LPR/SPR map) ----
 
 (defun ns32k-read-preg (cpu preg is-532)
   (declare (type ns32k-cpu cpu) (type (unsigned-byte 8) preg is-532))
-  (cond ((= preg #x0) (the (unsigned-byte 32) (logand (ns32k-psr cpu) #xFF))) ; UPSR / US
-        ((and (= is-532 1) (>= preg #x1) (<= preg #x4))
-         (aref (ns32k-dbg cpu) preg))
-        ((= preg #x8) (ns32k-fp cpu))
-        ((= preg #x9) (ns32k-sp cpu))
-        ((= preg #xA) (ns32k-sb cpu))
-        ((and (= is-532 0) (= preg #xB)) (the (unsigned-byte 32) (ns32k-psr cpu)))
-        ((and (= is-532 1) (= preg #xB)) (ns32k-sp1 cpu))                      ; USP
-        ((and (= is-532 1) (= preg #xC)) (ns32k-cfg cpu))                      ; CFG
-        ((and (= is-532 1) (= preg #xD)) (the (unsigned-byte 32) (ns32k-psr cpu)))
-        ((= preg #xE) (ns32k-intbase cpu))
-        ((= preg #xF) (the (unsigned-byte 32) (ns32k-mod cpu)))
-        (t (ns32k-raise cpu +exc-illegal+) 0)))
+  (let ((priv-reg (not (or (= preg #x0) (= preg #x8) (= preg #x9) (= preg #xA) (= preg #xF)))))
+    (if (and priv-reg (ns32k-flag-p cpu +psr-u+))
+        (progn (ns32k-raise cpu +exc-priv+) 0)
+        (cond ((= preg #x0) (the (unsigned-byte 32) (logand (ns32k-psr cpu) #xFF))) ; UPSR / US
+              ((and (= is-532 1) (>= preg #x1) (<= preg #x4))
+               (aref (ns32k-dbg cpu) preg))
+              ((= preg #x8) (ns32k-fp cpu))
+              ((= preg #x9) (ns32k-sp cpu))
+              ((= preg #xA) (ns32k-sb cpu))
+              ((and (= is-532 0) (= preg #xB)) (the (unsigned-byte 32) (ns32k-psr cpu)))
+              ((and (= is-532 1) (= preg #xB)) (ns32k-sp1 cpu))                      ; USP
+              ((and (= is-532 1) (= preg #xC)) (ns32k-cfg cpu))                      ; CFG
+              ((and (= is-532 1) (= preg #xD)) (the (unsigned-byte 32) (ns32k-psr cpu)))
+              ((= preg #xE) (ns32k-intbase cpu))
+              ((= preg #xF) (the (unsigned-byte 32) (ns32k-mod cpu)))
+              (t (ns32k-raise cpu +exc-illegal+) 0)))))
 
 (defun ns32k-write-preg (cpu preg v bytes is-532)
   (declare (type ns32k-cpu cpu) (type (unsigned-byte 8) preg bytes is-532)
@@ -143,18 +160,21 @@
   (ns32k-prep1 cpu g1 sz 0)
   (let ((v (ns32k-op-read32 cpu 0 sz 0))
         (is532 (if (eq (prop-val :proc-regs) :ns32532) 1 0)))
-    (ns32k-write-preg cpu preg v sz is532)))
+    (when (= (ns32k-exc cpu) 0)
+      (ns32k-write-preg cpu preg v sz is532))))
 
 (def-ns32k-bwd spr (sz)
   (ns32k-prep1 cpu g1 sz 0)
   (let* ((is532 (if (eq (prop-val :proc-regs) :ns32532) 1 0))
          (v (ns32k-read-preg cpu preg is532)))
-    (ns32k-op-write32 cpu 0 sz (logand v (ns32k-size-mask sz)) 0)))
+    (when (= (ns32k-exc cpu) 0)
+      (ns32k-op-write32 cpu 0 sz (logand v (ns32k-size-mask sz)) 0))))
 
 (defns32k bicpsrb ()
   (ns32k-prep1 cpu g1 1 0)
   (let ((m (logand (ns32k-op-read32 cpu 0 1 0) #xFF)))
-    (setf (ns32k-psr cpu) (logand (ns32k-psr cpu) (logand #xFFFF (lognot m))))))
+    (when (= (ns32k-exc cpu) 0)
+      (setf (ns32k-psr cpu) (logand (ns32k-psr cpu) (logand #xFFFF (lognot m)))))))
 
 (defns32k bicpsrw ()
   (if (ns32k-flag-p cpu +psr-u+)
@@ -162,12 +182,14 @@
       (progn
         (ns32k-prep1 cpu g1 2 0)
         (let ((m (logand (ns32k-op-read32 cpu 0 2 0) #xFFFF)))
-          (setf (ns32k-psr cpu) (logand (ns32k-psr cpu) (logand #xFFFF (lognot m))))))))
+          (when (= (ns32k-exc cpu) 0)
+            (setf (ns32k-psr cpu) (logand (ns32k-psr cpu) (logand #xFFFF (lognot m)))))))))
 
 (defns32k bispsrb ()
   (ns32k-prep1 cpu g1 1 0)
   (let ((m (logand (ns32k-op-read32 cpu 0 1 0) #xFF)))
-    (setf (ns32k-psr cpu) (logior (ns32k-psr cpu) m))))
+    (when (= (ns32k-exc cpu) 0)
+      (setf (ns32k-psr cpu) (logior (ns32k-psr cpu) m)))))
 
 (defns32k bispsrw ()
   (if (ns32k-flag-p cpu +psr-u+)
@@ -175,7 +197,8 @@
       (progn
         (ns32k-prep1 cpu g1 2 0)
         (let ((m (logand (ns32k-op-read32 cpu 0 2 0) #xFFFF)))
-          (setf (ns32k-psr cpu) (logior (ns32k-psr cpu) m))))))
+          (when (= (ns32k-exc cpu) 0)
+            (setf (ns32k-psr cpu) (logior (ns32k-psr cpu) m)))))))
 
 (defns32k setcfg ()
   (if (ns32k-flag-p cpu +psr-u+)
@@ -242,11 +265,16 @@
              (retpc (ns32k-pop32 cpu))
              (old-mod (ns32k-pop16 cpu))
              (old-psr (ns32k-pop16 cpu)))
-        (ns32k-set-sp cpu (n32 (+ (ns32k-sp cpu) disp)))
-        (setf (ns32k-mod cpu) old-mod
-              (ns32k-sb cpu) (ns32k-r32 cpu (the (unsigned-byte 32) old-mod))
-              (ns32k-psr cpu) old-psr
-              (ns32k-npc cpu) retpc))))
+        (when (= (ns32k-exc cpu) 0)
+          ;; Read old-mod's SB in the restored address space (User if old-psr.U=1 in Dual Space)
+          (let* ((target-u (if (/= (logand old-psr +psr-u+) 0) 1 0))
+                 (new-sb (the (unsigned-byte 32) (logand (ns32k-rmem-space cpu (the (unsigned-byte 32) old-mod) 4 target-u) #xFFFFFFFF))))
+            (when (= (ns32k-exc cpu) 0)
+              (ns32k-set-sp cpu (n32 (+ (ns32k-sp cpu) disp)))
+              (setf (ns32k-mod cpu) old-mod
+                    (ns32k-sb cpu) new-sb
+                    (ns32k-psr cpu) old-psr
+                    (ns32k-npc cpu) retpc)))))))
 
 (defns32k reti ()
   (if (ns32k-flag-p cpu +psr-u+)
@@ -254,8 +282,13 @@
       (let* ((retpc (ns32k-pop32 cpu))
              (old-mod (ns32k-pop16 cpu))
              (old-psr (ns32k-pop16 cpu)))
-        (setf (ns32k-eoi-count cpu) (n32 (+ (ns32k-eoi-count cpu) 1))
-              (ns32k-mod cpu) old-mod
-              (ns32k-sb cpu) (ns32k-r32 cpu (the (unsigned-byte 32) old-mod))
-              (ns32k-psr cpu) old-psr
-              (ns32k-npc cpu) retpc))))
+        (when (= (ns32k-exc cpu) 0)
+          ;; Read old-mod's SB in the restored address space (User if old-psr.U=1 in Dual Space)
+          (let* ((target-u (if (/= (logand old-psr +psr-u+) 0) 1 0))
+                 (new-sb (the (unsigned-byte 32) (logand (ns32k-rmem-space cpu (the (unsigned-byte 32) old-mod) 4 target-u) #xFFFFFFFF))))
+            (when (= (ns32k-exc cpu) 0)
+              (setf (ns32k-eoi-count cpu) (n32 (+ (ns32k-eoi-count cpu) 1))
+                    (ns32k-mod cpu) old-mod
+                    (ns32k-sb cpu) new-sb
+                    (ns32k-psr cpu) old-psr
+                    (ns32k-npc cpu) retpc)))))))

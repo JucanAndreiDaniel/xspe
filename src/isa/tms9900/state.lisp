@@ -29,7 +29,6 @@
   (refused 0 :type (unsigned-byte 8))
   ;; ---- System mode state (TMS9900 / TMS9995 / TMS99000 + TIM99610 Mapper) ----
   (sys-mode 0 :type (unsigned-byte 8))     ; 0 = legacy TMS9900 mode, 1 = full system mode
-  (variant 0 :type (unsigned-byte 8))      ; 0 = TMS9900, 1 = TMS9995, 2 = TMS99000 (99105/99110)
   (irq-mask 0 :type (unsigned-byte 16))    ; 16-bit pending interrupt bitmap (bits 0..15 = levels 0..15)
   (trap-cause 0 :type (unsigned-byte 8))   ; Level-2 trap cause: 1=MID, 2=Priv, 3=Ovfl, 4=MapFault
   (fault-addr 0 :type (unsigned-byte 16))  ; faulting logical address (mapper/privilege)
@@ -64,10 +63,17 @@
 (defconstant +st-ovie+    #x0020)  ; Bit 10 (TMS9995/99000): Arithmetic Overflow Interrupt Enable
 (defconstant +st-im-mask+ #x000F)  ; Bits 12..15: 4-bit Interrupt Mask (levels 0..IM enabled)
 
-;;; CPU variant constants
-(defconstant +var-9900+   0)
-(defconstant +var-9995+   1)
-(defconstant +var-99000+  2)
+;;; Family models (resolved at compile time via defmodel / model-prop, zero runtime variant flag)
+(define-model-family tms9900)
+(defmodel tms9900 :family tms9900 :isa tms9900
+  :doc "Texas Instruments TMS9900 16-bit microprocessor"
+  :has-9995 nil :has-99000 nil :has-dec nil)
+(defmodel tms9995 :family tms9900 :isa tms9900
+  :doc "Texas Instruments TMS9995 16-bit microcomputer (Decrementer, MID/Overflow Level-2 traps)"
+  :has-9995 t :has-99000 nil :has-dec t)
+(defmodel tms99000 :family tms9900 :isa tms9900
+  :doc "Texas Instruments TMS99105A/TMS99110A (TMS99000: Supervisor/User mode, TIM99610 mapper, Macrostore)"
+  :has-9995 t :has-99000 t :has-dec nil)
 
 ;;; Level-2 trap cause codes
 (defconstant +trap-none+  0)

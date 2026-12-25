@@ -1,4 +1,4 @@
-;;;; sys.lisp - Zilog Z80 system-mode interrupt controller (IEI/IEO daisy-chain), RETI/IACK hooks and 64K I/O.
+;;;; sys.lisp - Zilog Z80 system-mode interrupt controller (IEI/IEO daisy-chain) and RETI/IACK hooks.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; [Z80UM] "Interrupts" & Z80 Peripheral Family Technical Manual (CTC/SIO/PIO/DMA):
@@ -7,7 +7,7 @@
 ;;;;     to supply the bus vector/opcode byte).
 ;;;;   - 8-channel priority daisy-chain interrupt controller (channel 0 = highest IEI priority):
 ;;;;     supports pending/in-service tracking, automatic vector selection on IACK, and RETI release.
-;;;;   - 64 KiB I/O port space helpers and NMI/IRQ line control.
+;;;;   - External NMI/IRQ line control helpers.
 
 (in-package :isa.z80)
 
@@ -21,7 +21,8 @@
         (fire 0))
     (declare (type u8 pend isr fire))
     (dotimes (ch 8)
-      (let ((bit (ash 1 ch)))
+      (let ((bit (wrap 8 (ash 1 ch))))
+        (declare (type u8 bit))
         ;; Higher-priority device already in service blocks lower-priority devices (IEO = 0)
         (when (/= (logand isr bit) 0)
           (return))
@@ -57,6 +58,7 @@
       (declare (type u8 pend isr))
       (dotimes (ch 8)
         (let ((bit (wrap 8 (ash 1 ch))))
+          (declare (type u8 bit))
           (when (/= (logand isr bit) 0)
             (return))
           (when (/= (logand pend bit) 0)
@@ -76,13 +78,14 @@
     (when (/= isr 0)
       (dotimes (ch 8)
         (let ((bit (wrap 8 (ash 1 ch))))
+          (declare (type u8 bit))
           (when (/= (logand isr bit) 0)
             (setf (z80-daisy-isr cpu) (logandc2 isr bit))
             (z80-daisy-update-irq cpu)
             (return))))))
   nil)
 
-;;; ---- External Interrupt Line & 64 KiB I/O Port Helpers ---------------------
+;;; ---- External Interrupt Line Helpers ---------------------------------------
 
 (defun z80-raise-irq (cpu vec)
   "Assert external level-triggered IRQ with data-bus vector/opcode VEC."
@@ -106,15 +109,4 @@
   "Deassert NMI line."
   (declare (type z80 cpu))
   (setf (z80-nmi cpu) 0)
-  nil)
-
-(defun z80-port-read (cpu port)
-  "Read from CPU's built-in 64 KiB I/O port array (for standalone system-mode testing)."
-  (declare (type z80 cpu) (type u16 port))
-  (aref (z80-io-ram cpu) port))
-
-(defun z80-port-write (cpu port val)
-  "Write to CPU's built-in 64 KiB I/O port array (for standalone system-mode testing)."
-  (declare (type z80 cpu) (type u16 port) (type u8 val))
-  (setf (aref (z80-io-ram cpu) port) val)
   nil)

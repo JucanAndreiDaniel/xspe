@@ -74,10 +74,13 @@
 (defun cdc60-illegal (cpu insn)
   (declare (type cdc60 cpu) (ignore insn))
   ;; an error exit, as ERROR-EXIT (state.lisp) with no model in scope: P's word is pc's
-  (when (< (cdc60-ra cpu) (cdc60-cmwords cpu))
-    (mem-write 64 (* 8 (cdc60-ra cpu))
-               (logior (ash (cdc60-exitc cpu) 48) (ash (wrap 18 (+ (ash (cdc60-pc cpu) -2) 1)) 30)) :be))
-  (setf (cdc60-stop cpu) +stop-error+ (cdc60-npc cpu) 0)
+  (let ((next-p (wrap 18 (+ (ash (cdc60-pc cpu) -2) 1))))
+    (when (< (cdc60-ra cpu) (cdc60-cmwords cpu))
+      (mem-write 64 (* 8 (cdc60-ra cpu))
+                 (logior (ash (cdc60-exitc cpu) 48) (ash next-p 30)) :be))
+    (setf (cdc60-err-pc cpu) (ash next-p 2)
+          (cdc60-stop cpu) +stop-error+
+          (cdc60-npc cpu) 0))
   nil)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)

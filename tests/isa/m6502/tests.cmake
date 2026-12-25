@@ -6,6 +6,7 @@ set(m6502_t ${CMAKE_CURRENT_LIST_DIR})
 set(m6502_all mos6502 mos6507 mos6510 mos8500 mos8502 rp2a03 rp2a07 w65c02s r65c02 sy65c02 g65sc02 w65c816)
 xspe_m6502_files(m6502_sem_l "${m6502_all}" ON)
 xspe_eval_test(m6502_sem ${XSPE_CORE} ${m6502_sem_l} ${m6502_t}/sem.lisp ${m6502_t}/run.lisp)
+xspe_eval_test(m6502_sys ${XSPE_CORE} ${m6502_sem_l} ${m6502_t}/sys.lisp)
 # the run-time encoders (enc.lisp) against the opcode table, evaluated and lowered
 xspe_eval_test(m6502_enc ${XSPE_CORE} ${m6502_sem_l} ${m6502_t}/enc.lisp ${m6502_t}/run.lisp)
 xspe_lower_test(m6502_enc ${XSPE_CORE} ${m6502_sem_l} ${m6502_t}/enc.lisp)

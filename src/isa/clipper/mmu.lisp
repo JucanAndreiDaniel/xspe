@@ -18,7 +18,7 @@
 
 (in-package :isa.clipper)
 
-;;; ---- CAMMU register indices (for movs2c/movc2s and memory-mapped CAMMU I/O) ---
+;;; ---- CAMMU register indices (memory-mapped CAMMU I/O at #x4800) ---
 
 (defconstant +cammu-d-spdo+  #x00)
 (defconstant +cammu-d-updo+  #x01)
@@ -67,57 +67,24 @@
 
 ;;; ---- Macro-generated I-CAMMU and D-CAMMU TLB + 2-level walk -----------------
 
-(defmacro defclipper-cammu (kind tag-acc pte-acc lru-acc spdo-acc updo-acc fault-acc
+(defmacro defclipper-cammu (kind tag-acc pte-acc ptea-acc lru-acc spdo-acc updo-acc fault-acc
                                  pf-kind rprot-kind wprot-kind is-dcammu)
   "Generate flush, 2-level page walk, and translate routines for I-CAMMU or D-CAMMU."
   (let ((flush-fn (intern (format nil "CLIPPER-~ACAMMU-FLUSH" kind) :isa.clipper))
-        (walk-fn  (intern (format nil "CLIPPER-~ACAMMU-WALK" kind) :isa.clipper))
         (xlate-fn (intern (format nil "CLIPPER-~ACAMMU-TRANSLATE" kind) :isa.clipper)))
     `(progn
        (defun ,flush-fn (cpu user-only)
          "Invalidate CAMMU TLB entries (USER-ONLY=0 flushes all, 1 flushes user-space entries only)."
          (declare (type clipper cpu) (type (unsigned-byte 8) user-only))
-         (let ((tags (,tag-acc cpu)))
+         (let ((tags (,tag-acc cpu))
+               (ptes (,pte-acc cpu))
+               (pteas (,ptea-acc cpu)))
            (dotimes (i 128)
              (when (or (= user-only 0) (/= (logand (aref tags i) 2) 0))
-               (setf (aref tags i) 0))))
+               (setf (aref tags i) 0
+                     (aref ptes i) 0
+                     (aref pteas i) 0))))
          nil)
-
-       (defun ,walk-fn (cpu va user-p write-p)
-         "2-level Clipper CAMMU walk: PDO -> PDE -> PTE; updates R/D bits, fills 2-way LRU TLB -> PTE or 1 (fault)."
-         (declare (type clipper cpu) (type (unsigned-byte 32) va) (type (unsigned-byte 8) user-p write-p))
-         (with-isa (clipper)
-           (let* ((pdo (logand (if (/= user-p 0) (,updo-acc cpu) (,spdo-acc cpu)) #xFFFFF000))
-                  (pde-idx (bit-field va 22 10))
-                  (pde-addr (wrap 32 (+ pdo (ash pde-idx 2))))
-                  (pde (mem 32 pde-addr)))
-             (declare (type (unsigned-byte 32) pdo pde-idx pde-addr pde))
-             ;; Bit 0 = F (Page Fault: 1 means not present / invalid)
-             (when (/= (logand pde 1) 0)
-               (return-from ,walk-fn 1))
-             (let* ((pto (logand pde #xFFFFF000))
-                    (pte-idx (bit-field va 12 10))
-                    (pte-addr (wrap 32 (+ pto (ash pte-idx 2))))
-                    (pte (mem 32 pte-addr)))
-               (declare (type (unsigned-byte 32) pto pte-idx pte-addr pte))
-               (when (/= (logand pte 1) 0)
-                 (return-from ,walk-fn 1))
-               ;; Update Referenced (bit 1) and Dirty (bit 2, on write) in page table
-               (let ((npte (logior pte 2 (if (/= write-p 0) 4 0))))
-                 (declare (type (unsigned-byte 32) npte))
-                 (when (/= npte pte)
-                   (set-mem 32 pte-addr npte)
-                   (setq pte npte)))
-               ;; Install into 64-set x 2-way LRU TLB
-               (let* ((set (bit-field va 12 6))
-                      (way (aref (,lru-acc cpu) set))
-                      (slot (+ (ash set 1) (logand way 1)))
-                      (tag (logior (logand va #xFFFFF000) (if (/= user-p 0) 2 0) 1)))
-                 (declare (type (unsigned-byte 32) set slot tag) (type (unsigned-byte 8) way))
-                 (setf (aref (,tag-acc cpu) slot) tag
-                       (aref (,pte-acc cpu) slot) pte
-                       (aref (,lru-acc cpu) set) (logxor (logand way 1) 1)))
-               pte))))
 
        (defun ,xlate-fn (cpu va access)
          "Translate 32-bit VA through CAMMU (ACCESS: 0=read, 1=write, 2=exec) -> 32-bit PA."
@@ -147,24 +114,43 @@
            (let* ((set (bit-field va 12 6))
                   (base (ash set 1))
                   (want-tag (logior (logand va #xFFFFF000) (if (/= user-p 0) 2 0) 1))
-                  (pte 1))
-             (declare (type (unsigned-byte 32) set base want-tag pte))
+                  (hit-slot -1)
+                  (pte 1)
+                  (pte-addr 0))
+             (declare (type (unsigned-byte 32) set base want-tag pte pte-addr)
+                      (type (signed-byte 32) hit-slot))
              (cond
                ((= (aref (,tag-acc cpu) base) want-tag)
-                (setq pte (aref (,pte-acc cpu) base))
+                (setq hit-slot base
+                      pte (aref (,pte-acc cpu) base)
+                      pte-addr (aref (,ptea-acc cpu) base))
                 (setf (aref (,lru-acc cpu) set) 1))
                ((= (aref (,tag-acc cpu) (+ base 1)) want-tag)
-                (setq pte (aref (,pte-acc cpu) (+ base 1)))
+                (setq hit-slot (+ base 1)
+                      pte (aref (,pte-acc cpu) (+ base 1))
+                      pte-addr (aref (,ptea-acc cpu) (+ base 1)))
                 (setf (aref (,lru-acc cpu) set) 0))
                (t
-                (setq pte (,walk-fn cpu va user-p (if (= access 1) 1 0)))))
+                ;; 2-level page table walk without side effects until PL check passes
+                (with-isa (clipper)
+                  (let* ((pdo (logand (if (/= user-p 0) (,updo-acc cpu) (,spdo-acc cpu)) #xFFFFF000))
+                         (pde-idx (bit-field va 22 10))
+                         (pde-addr (wrap 32 (+ pdo (ash pde-idx 2))))
+                         (pde (mem 32 pde-addr)))
+                    (declare (type (unsigned-byte 32) pdo pde-idx pde-addr pde))
+                    (when (= (logand pde 1) 0)
+                      (let* ((pto (logand pde #xFFFFF000))
+                             (pte-idx (bit-field va 12 10)))
+                        (declare (type (unsigned-byte 32) pto pte-idx))
+                        (setq pte-addr (wrap 32 (+ pto (ash pte-idx 2)))
+                              pte (mem 32 pte-addr))))))))
              ;; Check page fault (F = 1)
              (when (/= (logand pte 1) 0)
                (setf (,fault-acc cpu) va
                      (clipper-psw cpu) (dpb ,(if is-dcammu 1 4) (byte 4 28) (clipper-psw cpu)))
                (with-isa (clipper) (raise ,pf-kind :address va))
                (return-from ,xlate-fn 0))
-             ;; Check protection level (PL in PTE bits 6:3)
+             ;; Check protection level (PL in PTE bits 6:3) BEFORE marking R/D or filling TLB
              (let ((pl (bit-field pte 3 4)))
                (declare (type (unsigned-byte 8) pl))
                (when (= (clipper-pl-allow-p pl user-p access) 0)
@@ -175,20 +161,33 @@
                        (raise ,wprot-kind :address va)
                        (raise ,rprot-kind :address va)))
                  (return-from ,xlate-fn 0)))
-             ;; Update dirty bit in TLB entry on write hit
-             (when (and (= access 1) (= (logand pte 4) 0))
-               (,walk-fn cpu va user-p 1))
+             ;; Update Referenced (bit 1) and Dirty (bit 2, on write) in page table & TLB
+             (let ((npte (logior pte 2 (if (= access 1) 4 0))))
+               (declare (type (unsigned-byte 32) npte))
+               (when (/= npte pte)
+                 (with-isa (clipper) (set-mem 32 pte-addr npte))
+                 (setq pte npte))
+               (if (>= hit-slot 0)
+                   ;; Update existing TLB slot in place (no duplicate entry in opposite LRU way)
+                   (setf (aref (,pte-acc cpu) hit-slot) pte)
+                   (let* ((way (aref (,lru-acc cpu) set))
+                          (slot (+ base (logand way 1))))
+                     (declare (type (unsigned-byte 8) way) (type (unsigned-byte 32) slot))
+                     (setf (aref (,tag-acc cpu) slot) want-tag
+                           (aref (,pte-acc cpu) slot) pte
+                           (aref (,ptea-acc cpu) slot) pte-addr
+                           (aref (,lru-acc cpu) set) (logxor (logand way 1) 1)))))
              (logior (logand pte #xFFFFF000) (logand va #x00000FFF))))))))
 
-(defclipper-cammu d clipper-dtlb-tag clipper-dtlb-pte clipper-dtlb-lru
+(defclipper-cammu d clipper-dtlb-tag clipper-dtlb-pte clipper-dtlb-ptea clipper-dtlb-lru
                   clipper-dc-spdo clipper-dc-updo clipper-dc-fault
                   :d-page-fault :d-rprot :d-wprot t)
 
-(defclipper-cammu i clipper-itlb-tag clipper-itlb-pte clipper-itlb-lru
+(defclipper-cammu i clipper-itlb-tag clipper-itlb-pte clipper-itlb-ptea clipper-itlb-lru
                   clipper-ic-spdo clipper-ic-updo clipper-ic-fault
                   :i-page-fault :i-xprot :i-xprot nil)
 
-;;; ---- CAMMU Control Register Interface (Memory-Mapped & MOVS2C/MOVC2S) -------
+;;; ---- CAMMU Control Register Interface (Memory-Mapped at #x4800) ------------
 
 (defun clipper-cammu-read (cpu reg)
   "Read 32-bit CAMMU register REG (0..4 = D-CAMMU, 8..12 = I-CAMMU)."

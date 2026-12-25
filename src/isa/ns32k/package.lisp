@@ -12,7 +12,7 @@
    #:ns32k-r #:ns32k-f #:ns32k-pc #:ns32k-npc #:ns32k-fp #:ns32k-sp0 #:ns32k-sp1
    #:ns32k-sb #:ns32k-intbase #:ns32k-mod #:ns32k-psr #:ns32k-cfg #:ns32k-fsr
    #:ns32k-dbg #:ns32k-mmu #:ns32k-mem #:ns32k-stop #:ns32k-exc #:ns32k-refused
-   #:ns32k-sys-mode #:ns32k-is-532 #:ns32k-tlb-tag #:ns32k-tlb-pte #:ns32k-tlb-next
+   #:ns32k-sys-mode #:ns32k-tlb-tag #:ns32k-tlb-pte #:ns32k-tlb-l2a #:ns32k-tlb-next
    #:ns32k-irq-pend #:ns32k-irq-vec #:ns32k-nmi-pend #:ns32k-eoi-count #:ns32k-cinv-cnt
    #:ns32k-sp #:ns32k-reset #:ns32k-start
    #:ns32k-phys-r8 #:ns32k-phys-w8 #:ns32k-phys-r32 #:ns32k-phys-w32
@@ -30,11 +30,14 @@
    #:+mcr-tu+ #:+mcr-ts+ #:+mcr-ds+ #:+mcr-ao+
    #:+pte-v+ #:+pte-pl+ #:+pte-r+ #:+pte-m+ #:+pte-ci+
    ;; MMU & TLB (mmu.lisp)
-   #:ns32k-tlb-flush-all #:ns32k-tlb-flush-space #:ns32k-tlb-inv-va
-   #:ns32k-lmr #:ns32k-smr #:ns32k-mmu-translate #:ns32k-mmu-validate #:ns32k-bpr-check
+   #:ns32k-tlb-flush-all #:ns32k-tlb-flush-space #:ns32k-smr
+   #:ns32032-tlb-inv-va #:ns32032-lmr #:ns32032-mmu-translate #:ns32032-mmu-validate #:ns32032-bpr-check
+   #:ns32032-r8 #:ns32032-w8 #:ns32032-r32 #:ns32032-w32
+   #:ns32532-tlb-inv-va #:ns32532-lmr #:ns32532-mmu-translate #:ns32532-mmu-validate #:ns32532-bpr-check
+   #:ns32532-r8 #:ns32532-w8 #:ns32532-r32 #:ns32532-w32
    ;; System mode, IDT & interrupts (exc.lisp, sys.lisp)
-   #:ns32k-sys-vector #:ns32k-deliver-sys-exc
-   #:ns32k-raise-irq #:ns32k-clear-irq #:ns32k-raise-nmi #:ns32k-check-irqs #:ns32k-reset-sys
+   #:ns32k-sys-vector #:ns32032-deliver-sys-exc #:ns32532-deliver-sys-exc
+   #:ns32k-raise-irq #:ns32k-clear-irq #:ns32k-raise-nmi #:ns32032-check-irqs #:ns32532-check-irqs #:ns32k-reset-sys
    ;; executors / decoders / step / run per model
    #:ns32032-decode #:ns32032-execute #:ns32032-step #:ns32032-run
    #:ns32032-step-sys #:ns32032-run-sys

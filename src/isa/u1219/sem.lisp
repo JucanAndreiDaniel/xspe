@@ -83,13 +83,14 @@
 (defu12 irjpb (irjp-to (ypb)))
 (defu12 jp (jump (yp)))
 (defu12 jpb (jump (ypb)))
-;; to the low 16 bits of (y); IJPEI removes the interrupt lockout first (and returns to Worker if armed)
+;; to the low 16 bits of (y); IJPEI reads the Executive jump cell first, then removes lockout and enters Worker if armed
 (defu12 ijpei
   (when (/= (u1219-priv-check cpu) 0) (return-from u12-sem 0))
-  (set-des il 0)
-  (when (and (/= (u1219-sys-mode cpu) 0) (/= (u1219-ret-worker cpu) 0))
-    (setf (u1219-exec-mode cpu) 1 (u1219-ret-worker cpu) 0))
-  (jump (wrap 16 (mword (yp)))))
+  (let ((dst (wrap 16 (mword (yp)))))
+    (set-des il 0)
+    (when (and (/= (u1219-sys-mode cpu) 0) (/= (u1219-ret-worker cpu) 0))
+      (setf (u1219-exec-mode cpu) 1 (u1219-ret-worker cpu) 0))
+    (jump dst)))
 (defu12 ijp (jump (wrap 16 (mword (yp)))))
 ;; P + 1 to y, "the upper two bits set to zero", then to y + 1
 (defu12 rjp

@@ -51,6 +51,7 @@ Returns 1 if delivered, 0 otherwise."
         (setf (cdc16-ovf cpu) 0
               (cdc16-ien cpu) 0
               (cdc16-ienp cpu) 0
+              (cdc16-pmode cpu) 0
               (cdc16-pc cpu) (wrap 15 (+ vec 1))
               (cdc16-npc cpu) (wrap 15 (+ vec 1)))
         (the (unsigned-byte 8) 1)))))

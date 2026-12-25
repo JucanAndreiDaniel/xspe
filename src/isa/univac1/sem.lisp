@@ -268,8 +268,10 @@
 (defu1 stop #\9 "9m: the machine stops"
   (raise :stop :address insn))
 (defu1 comma-breakpoint #\, ",m: a stop when the comma breakpoint switch is on; otherwise a skip"
-  (when (and (/= (univac-sys-mode cpu) 0) (/= (univac-bp-comma cpu) 0))
-    (raise :breakpoint :address insn)))
+  (if (/= (univac-bp-resume cpu) 0)
+      (setf (univac-bp-resume cpu) 0)
+      (when (and (/= (univac-sys-mode cpu) 0) (/= (univac-bp-comma cpu) 0))
+        (raise :breakpoint :address insn))))
 
 ;;; ---- input and output ([U1-M54] PDF p70 and p73) ------------------------------------------------
 
