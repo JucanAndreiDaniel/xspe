@@ -674,6 +674,20 @@ add_test(NAME core_devregslips COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:cti
 xspe_eval_test(core_devnarrow ${XSPE_CORE} ${XSPE_CORE_DEVREG} ${xspe_tests}/core/devnarrow.lisp ${xspe_tests}/core/run.lisp)
 # registers that go by the access: ports of several sizes, rows of rows, a register in two halves
 xspe_eval_test(core_devwords ${XSPE_CORE} ${XSPE_CORE_DEVREG} ${xspe_tests}/core/devwords.lisp ${xspe_tests}/core/run.lisp)
+# a chip's known faults, quirks and bans as rows of its model (src/core/errata.lisp): refusals, prices, substitutions,
+# waits, flushes, derived Markdown table, and each slip's reason
+set(core_errata_files ${XSPE_CORE} ${XSPE_CORE_ERRATA}
+    ${PROJECT_SOURCE_DIR}/src/isa/rdna/package.lisp ${PROJECT_SOURCE_DIR}/src/isa/rdna/errata.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/i915/package.lisp ${PROJECT_SOURCE_DIR}/src/isa/i915/errata.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/ppc/package.lisp ${PROJECT_SOURCE_DIR}/src/isa/ppc/errata.lisp
+    ${PROJECT_SOURCE_DIR}/src/lib/package.lisp ${PROJECT_SOURCE_DIR}/src/dev/gpu/nvgpu/package.lisp
+    ${PROJECT_SOURCE_DIR}/src/dev/gpu/nvgpu/errata.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/errata.lisp)
+xspe_eval_test(core_errata ${core_errata_files} ${xspe_tests}/core/errata.lisp)
+add_test(NAME core_errataslips COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
+    "-DFILES=${core_devreg_files}|${XSPE_CORE_ERRATA}|${xspe_tests}/core/erratabox.lisp" -DSLIPS=${xspe_tests}/core/errataslips.lisp
+    -DGOLDEN=${xspe_tests}/golden/core_errataslips.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/errataslips
+    -P ${xspe_tests}/core/devregslips.cmake)
 # a unit's commands, each declared once (src/core/commands.lisp): a stream of words, an exchange of bytes, a packet; each slip
 xspe_eval_test(core_commands ${XSPE_CORE} ${XSPE_CORE_COMMANDS} ${xspe_tests}/core/commands.lisp ${xspe_tests}/core/run.lisp)
 add_test(NAME core_commandslips COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
@@ -2661,6 +2675,10 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME arch_boundary_check COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/check-arch-boundary.py)
     add_test(NAME ci_check_arch_boundary COMMAND ${Python3_EXECUTABLE}
         ${PROJECT_SOURCE_DIR}/tools/ci/test-check-arch-boundary.py)
+    # chip errata row validation and docs/errata.md table sync (tools/ci/check-errata.py, #4286)
+    add_test(NAME errata_check COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/check-errata.py)
+    add_test(NAME ci_check_errata COMMAND ${Python3_EXECUTABLE}
+        ${PROJECT_SOURCE_DIR}/tools/ci/test-check-errata.py)
     # fast static placement gate (tools/ci/check-placement.py): src/core/ arch-neutrality, thin-only host-isel
     # ceilings, and arch-free defun placement; then the check itself on synthetic trees and diffs
     add_test(NAME placement_check COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/check-placement.py)

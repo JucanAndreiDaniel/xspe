@@ -1172,11 +1172,8 @@
   nil)
 
 (defmacro msr-decoded (idx)
-  "the MSR number that ECX's IDX names: with :msr16, its low 16 bits. [P2SPEC] erratum A61 (all steppings,
-   no fix): some invalid MSR numbers do not raise #GP(0). Which ones it does not say; that the P6 drops ECX's
-   bits 31:16 is *unverified*, from Intel's own BIOS for the Pentium II, which writes MTRRdefType with
-   ECX 001002FFh"
-  (if (member :msr16 (i386-model-features)) `(logand ,idx #xFFFF) idx))
+  "the MSR number that ECX's IDX names: derived from the model's errata rows (e.g. p2-a61-msr16)"
+  (if (erratum-substitute-p (i386-model) :msr32 :msr16) `(logand ,idx #xFFFF) idx))
 
 (defun i386-rdmsr (cpu idx0)
   "MSR IDX0 -> its value, or #GP(0) raised for an index this description does not keep"

@@ -87,7 +87,8 @@ xspe_eval_test(i915_bufs ${XSPE_CORE} ${XSPE_I915_CFL} ${i915_t}/bufs.lisp)
 # memory and fences shared: the CPU's pages, a buffer of another context, a batch after another's sync file; refusals
 xspe_eval_test(i915_share ${XSPE_CORE} ${XSPE_I915_CFL} ${i915_t}/share.lisp ${i915_t}/sharee.lisp)
 # the presenter's fill (src/present/i9frame.lisp) against the reference kernel: its batches checked and run
-xspe_eval_test(i915_fill ${XSPE_CORE} ${XSPE_I915_CFL} ${PROJECT_SOURCE_DIR}/src/present/i9pkg.lisp
+xspe_eval_test(i915_fill ${XSPE_CORE} ${XSPE_CORE_ERRATA} ${XSPE_I915_CFL}
+    ${i915_src}/errata.lisp ${PROJECT_SOURCE_DIR}/src/present/i9pkg.lisp
     ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/i9frame.lisp ${i915_t}/fill.lisp)
 # a machine's clear is the software rasterizer's store in the surface: no batch, guest memory at the write-back
 xspe_eval_test(i915_clear ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/present/deferclearfmt.lisp ${XSPE_I915_CFL}
@@ -107,8 +108,8 @@ target_compile_definitions(i915_smoke PRIVATE CTIL_PREFIX=${XSPE_PREFIX})
 target_compile_options(i915_smoke PRIVATE -w)
 target_link_libraries(i915_smoke PRIVATE m pthread)
 # the presenter's fill on the device, in growing steps (not a ctest): build the target i915_filldev
-set(i915_present ${PROJECT_SOURCE_DIR}/src/present/i9pkg.lisp ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp
-    ${PROJECT_SOURCE_DIR}/src/present/i9frame.lisp)
+set(i915_present ${XSPE_CORE_ERRATA} ${i915_src}/errata.lisp ${PROJECT_SOURCE_DIR}/src/present/i9pkg.lisp
+    ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/i9frame.lisp)
 add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/i915_filldev.c
     COMMAND ctil --emit ${CMAKE_CURRENT_BINARY_DIR}/i915_filldev.c --prefix ${XSPE_PREFIX} -R unix,screen ${XSPE_CORE}
         ${i915_dev} ${i915_present} ${i915_t}/filldev.lisp

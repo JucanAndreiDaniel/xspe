@@ -42,3 +42,5 @@ function(xspe_ppc_files var model bus)
 endfunction()
 xspe_ppc_files(xspe_ppc_model_files ${XSPE_PPC_MODEL} "${XSPE_PPC_BUS}")
 list(APPEND XSPE_LISP ${xspe_ppc_model_files})
+# model errata rows (docs/errata.md): kept outside XSPE_PPC so no plan search reads them
+set(XSPE_PPC_ERRATA ${XSPE_CORE_ERRATA} ${CMAKE_CURRENT_LIST_DIR}/errata.lisp)

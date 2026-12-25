@@ -46,8 +46,10 @@ xspe_nvgpu_host_class(xspe_nvhost_c797 ga10f)
 # that a build that loads a file for the guest too has it once
 get_filename_component(xspe_nvhost_src ${CMAKE_CURRENT_LIST_DIR}/../../.. ABSOLUTE)
 set(XSPE_NVGPU_HOST_CLASSES
+    ${XSPE_CORE_ERRATA}
     ${xspe_nvhost_src}/lib/package.lisp
     ${xspe_nvhost_src}/dev/gpu/nvgpu/package.lisp
+    ${xspe_nvhost_src}/dev/gpu/nvgpu/errata.lisp
     ${xspe_nvhost_src}/dev/gpu/nvgpu/mxcls.lisp
     ${xspe_nvhost_b197}
     ${xspe_nvhost_c797})

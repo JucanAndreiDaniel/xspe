@@ -112,6 +112,8 @@ set(XSPE_PRESENT_DX12_GRV ${CMAKE_CURRENT_LIST_DIR}/dx12grv.lisp)
 # shared 4 KiB page/range tracker and N-in-flight ring (../core/gfx/gputrack.lisp), pictures to the platform's screen
 # (vdhosts.lisp's); SX's forms built as grv graphs (sxgrv.lisp: the build's choice of sink, SPIR-V's sx.lisp on Vulkan)
 set(XSPE_PRESENT_I9
+    ${XSPE_CORE_ERRATA}
+    ${CMAKE_CURRENT_LIST_DIR}/../isa/i915/errata.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/gpuown.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/bufplan.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/gputrack.lisp
@@ -128,7 +130,9 @@ set(XSPE_PRESENT_I9
 # N-in-flight ring (../core/gfx/gputrack.lisp), software vertex/setup front-end (lib/texfmt/bc.lisp, swshade.lisp, swraster.lisp),
 # pictures to the platform's screen (vdhosts.lisp's); the picture's flow to the screen derived by core's zero-copy
 # solver (../core/gfx/bufplan.lisp, the facts in amraster.lisp)
-set(XSPE_PRESENT_AMPKG ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/gpucard.lisp
+set(XSPE_PRESENT_AMPKG ${XSPE_CORE_ERRATA}
+    ${CMAKE_CURRENT_LIST_DIR}/../isa/rdna/errata.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/gpucard.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../hostisa/amdgpu/package.lisp ${CMAKE_CURRENT_LIST_DIR}/../hostisa/amdgpu/card.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ampkg.lisp)
 set(XSPE_PRESENT_AM

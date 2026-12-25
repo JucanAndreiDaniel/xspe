@@ -67,11 +67,13 @@ set(xspe_x86_shared
 
 # IA-32 file list (XSPE_I386: used by XSPE_HOST=i386, IA-32 guests, and IA-32 / isel / rec tests)
 set(XSPE_I386
+    ${XSPE_CORE_ERRATA}
     ${xspe_x86_shared}
     ${CMAKE_CURRENT_LIST_DIR}/ia32/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ia32/model.lisp
     ${XSPE_I386_FEAT_LISP}
     ${XSPE_I386_MODEL_FILES}
+    ${CMAKE_CURRENT_LIST_DIR}/ia32/errata.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ia32/state.lisp)
 if(XSPE_I386_BUS)
     list(APPEND XSPE_I386 ${CMAKE_CURRENT_LIST_DIR}/ia32/bus.lisp)

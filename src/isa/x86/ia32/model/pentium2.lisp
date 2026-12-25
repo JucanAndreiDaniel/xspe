@@ -13,9 +13,8 @@
 ;;;;        (79h) and signature (8Bh), EBL_CR_POWERON (2Ah), the L2 cache's
 ;;;;        BBL_CR_* registers ([SDM] Vol. 4, the table of the P6 family's
 ;;;;        MSRs *(unverified: Vol. 4 is not pinned in docs/refs.md)*)
-;;;; :msr16 RDMSR and WRMSR decode ECX's low 16 bits: [P2SPEC] erratum A61
-;;;;        (an invalid MSR number may not raise #GP); the bits dropped are
-;;;;        *unverified* (sys.lisp, msr-decoded)
+;;;; RDMSR and WRMSR decode ECX's low 16 bits via erratum row P2-A61-MSR16
+;;;; (docs/errata.md; [P2SPEC] erratum A61, read by sys.lisp's msr-decoded).
 ;;;;
 ;;;; No PAT (the Pentium III added it) and no PSE-36. The signature (CPUID.01H:EAX and EDX after reset) is
 ;;;; family 6, model 3, stepping 4: the C1 stepping of the Klamath core, 0634h, the signature [P2SPEC]'s
@@ -26,7 +25,7 @@
 
 (define-i386-model pentium2
   :doc "Pentium II (Klamath, family 6 model 3): the P6 base with MMX, SYSENTER, MTRRs, the machine check"
-  :base (:fpu :i486 :cpuid :cx8 :tsc :msr :cmov :pmc :i686 :mmx :sep :mtrr :mce :mca :p6msr :msr16)
+  :base (:fpu :i486 :cpuid :cx8 :tsc :msr :cmov :pmc :i686 :mmx :sep :mtrr :mce :mca :p6msr)
   :optional ()
   :signature #x634
   :march ((() . "pentium2")))

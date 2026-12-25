@@ -29,6 +29,8 @@
 
 (defconstant +i9-pic-max+ 2073600 "1920 x 1080")
 (defconstant +i9-buffer-bytes+ #x1000000 "each buffer: 16 MiB")
+(defconstant +i9-wc-read-factor+ (erratum-price (isa-model 'isa.i915::i915) :wc-read-factor 1)
+  "CPU readback cost factor of a write-combined map over a cached map, derived from the model's errata rows")
 (declaim (type u32 *i9-batch-pixels*))
 (defparameter *i9-batch-pixels* 262144 "a batch's pixels at most: 131072 commands of 5 dwords, 2.5 MiB")
 

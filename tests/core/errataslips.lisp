@@ -1,0 +1,17 @@
+;;;; errataslips.lisp - malformed DEFERRATA forms that src/core/errata.lisp must refuse (run by devregslips.cmake).
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+(deferrata :bad-kw :models (m) :blame :chip :worst :slow :what "x" :source (:doc "d") :effect (:flush :kind :k))
+(deferrata bad-key :models (m) :colour :red :blame :chip :worst :slow :what "x" :source (:doc "d") :effect (:flush :kind :k))
+(deferrata both-models :model m1 :models (m2) :blame :chip :worst :slow :what "x" :source (:doc "d") :effect (:flush :kind :k))
+(deferrata empty-models :models () :blame :chip :worst :slow :what "x" :source (:doc "d") :effect (:flush :kind :k))
+(deferrata bad-blame :models (m) :blame :gremlin :worst :slow :what "x" :source (:doc "d") :effect (:flush :kind :k))
+(deferrata ours-no-issue :models (m) :blame :ours :worst :wrong-result :what "x" :source (:doc "d") :lifts (:run "t" :card "c") :effect (:flush :kind :k))
+(deferrata bad-worst :models (m) :blame :chip :worst :mild :what "x" :source (:doc "d") :effect (:flush :kind :k))
+(deferrata empty-what :models (m) :blame :chip :worst :slow :what "" :source (:doc "d") :effect (:flush :kind :k))
+(deferrata none-on-chip :models (m) :blame :chip :worst :slow :what "x" :source (:none "untried") :effect (:flush :kind :k))
+(deferrata run-no-date :models (m) :blame :chip :worst :slow :what "x" :source (:run :card "c") :effect (:flush :kind :k))
+(deferrata refuse-no-lifts :models (m) :blame :chip :worst :hung-card :what "x" :source (:doc "d") :effect (:refuse :scope :s :reason "r"))
+(deferrata bad-effect :models (m) :blame :chip :worst :slow :what "x" :source (:doc "d") :effect (:explode :boom 1))
+(deferrata bad-price :models (m) :blame :chip :worst :slow :what "x" :source (:doc "d") :effect (:price :key :k :cost -5))
+(deferrata bad-wait :models (m) :blame :chip :worst :slow :what "x" :source (:doc "d") :effect (:wait :kind :k :cycles -1))
+(deferrata dup-row :models (m1) :blame :chip :worst :slow :what "a" :source (:doc "d") :effect (:flush :kind :k))

@@ -1542,7 +1542,8 @@ xspe_eval_test(present_ps1i9 ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PSXGPU} ${XSPE_I915
     ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV}
     ${PROJECT_SOURCE_DIR}/src/isel/grvi915.lisp ${CMAKE_CURRENT_BINARY_DIR}/grvi915pl.lisp
     ${PROJECT_SOURCE_DIR}/src/core/gfx/bufplan.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp ${PROJECT_SOURCE_DIR}/src/present/i9pkg.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp ${XSPE_CORE_ERRATA}
+    ${PROJECT_SOURCE_DIR}/src/isa/i915/errata.lisp ${PROJECT_SOURCE_DIR}/src/present/i9pkg.lisp
     ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
     ${PROJECT_SOURCE_DIR}/src/present/i9frame.lisp ${PROJECT_SOURCE_DIR}/src/present/i9raster.lisp
     ${PROJECT_SOURCE_DIR}/src/present/sxspr.lisp ${XSPE_PIXEL_SEARCH}
@@ -1590,7 +1591,8 @@ xspe_eval_test(i9_raster_ring ${XSPE_CORE} ${XSPE_I915_CFL}
     ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
     ${PROJECT_SOURCE_DIR}/src/isel/grvi915.lisp ${CMAKE_CURRENT_BINARY_DIR}/grvi915pl.lisp
     ${PROJECT_SOURCE_DIR}/src/core/gfx/bufplan.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp ${PROJECT_SOURCE_DIR}/src/present/i9pkg.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp ${XSPE_CORE_ERRATA}
+    ${PROJECT_SOURCE_DIR}/src/isa/i915/errata.lisp ${PROJECT_SOURCE_DIR}/src/present/i9pkg.lisp
     ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
     ${PROJECT_SOURCE_DIR}/src/present/i9frame.lisp ${PROJECT_SOURCE_DIR}/src/present/i9raster.lisp
     ${present_t}/i9ring.lisp)
