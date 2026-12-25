@@ -317,6 +317,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     xcc_program(sumdw sumdw.c)
     # 2-address RMW/copy recolour affinity (recolour.lisp) and bottom-tested loop LICM/IV (opt.lisp, #3063)
     xcc_program(recolaff recolaff.c)
+    xcc_program(loopopt loopopt.c)
     # calls lowered in place (lower.c, "inlining"), each answer a call's; the listing without the call
     xcc_program(inline inline.c)
     add_test(NAME xcc_inline_listing
