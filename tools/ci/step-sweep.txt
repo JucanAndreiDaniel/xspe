@@ -102,17 +102,15 @@ gba --file src/sys/gba/apu.lisp
 # the sound's bit is set by the bus
 mc10
     --shake *sound-bit*=0,1
-# 24 operators; the master clock is a few samples ahead at most, or AUDIO-CATCH-UP does not end
-md --file src/sys/md/ym.lisp
-    --real fm --clocks 300 --among ch=0,1,2,3,4,5 --among op=0,1,2,3 --among part=0,1 --among fms=0,1,2,3,4,5,6,7 --not ym-eg-step-inc --not ym-step-eg
+# 24 operators; the YM2612 shared device
+md --file src/dev/audio/ym2612/ym2612.lisp
+    --real fm --clocks 300 --among ch=0,1,2,3,4,5 --among op=0,1,2,3 --among part=0,1 --among fms=0,1,2,3,4,5,6,7
     --shake *ym-eg-state*=0,1,2,3 --shake *ym-eg* --shake *ym-eg*[0-17]=0,200,3e8,3ff --shake *ym-tl* --shake *ym-tl*[0-17]=0 --shake *ym-ar*
     --shake *ym-d1r* --shake *ym-d2r* --shake *ym-d1l* --shake *ym-rr* --shake *ym-rs*=0,1,2,3 --shake *ym-ssg* --shake *ym-ssg-inv*=0,1
     --shake *ym-alg*=0,1,2,3,4,5,6,7 --shake *ym-fb*=0,1,5,7 --shake *ym-pan*=0,1,2,3 --shake *ym-ams*=0,1,2,3 --shake *ym-am*=0,1
     --shake *ym-fms*=0,1,4,7 --shake *ym-fnum* --shake *ym-blk*=0,1,4,7 --shake *ym-mul*=0,1,f --shake *ym-dt*=0,1,3,5,7 --shake *ym-ctl*=0,40,80,c0
     --shake *ym-phase* --shake *ym-lfo-on*=0,1 --shake *ym-lfo-freq*=0,6,7 --shake *ym-lfo-cnt*=0,3f,40,7f --shake *ym-eg-div*=0,1,2
     --shake *ym-eg-cnt*=0,1,ffe,fff --shake *ym-dac-on*=0,1 --shake *ym-dac* --shake *ym-fb0* --shake *ym-fb1*
-    --among *pal*=0,1 --among *audio-on*=0,1 --shake *aud-master*=0,1,3f0,4b0 --shake *aud-acc*=0,3200000,3300000
-    --shake *ym-clk-acc*=0,3ef,3f0 --shake *psg-clk-acc*=0,ef,f0 --shake *ym-a-next*=0,1,4b0,100000 --shake *ym-b-next*=0,1,4b0,100000
     --shake *ym-addr*=22,24,25,26,27,28,2a,2b,30,40,50,60,70,80,90,a0,a4,a8,ac,b0,b4,130,1a0,1b4
     --shake *ym-out-l*=0,7fff,ffff0000 --shake *ym-out-r*=0,7fff,ffff0000
 midway8080

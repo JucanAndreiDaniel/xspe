@@ -46,28 +46,14 @@
 (defun rtc-days-from-civil (y m d)
   "the days from 0001-01-01 to year Y (1..9999), month M (1..12), day D"
   (declare (type u64 y m d))
-  (let* ((yy (if (<= m 2) (- y 1) y))
-         (era (floor yy 400))
-         (yoe (- yy (* era 400)))
-         (doy (+ (floor (+ (* 153 (if (> m 2) (- m 3) (+ m 9))) 2) 5) (- d 1)))
-         (doe (+ (* yoe 365) (floor yoe 4) (- (floor yoe 100)) doy)))
-    (declare (type u64 yy era yoe doy doe))
-    ;; Hinnant's count from 0000-03-01 less the 306 days to 0001-01-01
-    (- (+ (* era 146097) doe) 306)))
+  (civil-to-days y m d +civil-epoch-0001+))
 
 (defun rtc-civil-from-days (days)
   "the date of DAYS since 0001-01-01 into *RTC-YEAR*, *RTC-MONTH*, *RTC-DAY*"
   (declare (type u64 days))
-  (let* ((z (+ days 306))
-         (era (floor z 146097))
-         (doe (- z (* era 146097)))
-         (yoe (floor (+ (- doe (floor doe 1460)) (floor doe 36524) (- (floor doe 146096))) 365))
-         (doy (- doe (+ (* 365 yoe) (floor yoe 4) (- (floor yoe 100)))))
-         (mp (floor (+ (* 5 doy) 2) 153))
-         (d (+ (- doy (floor (+ (* 153 mp) 2) 5)) 1))
-         (m (if (< mp 10) (+ mp 3) (- mp 9))))
-    (declare (type u64 z era doe yoe doy mp d m))
-    (setq *rtc-year* (+ yoe (* era 400) (if (<= m 2) 1 0)) *rtc-month* m *rtc-day* d)
+  (let ((ymd (days-to-civil days +civil-epoch-0001+)))
+    (declare (type (signed-byte 64) ymd))
+    (setq *rtc-year* (civil-year ymd) *rtc-month* (civil-month ymd) *rtc-day* (civil-day ymd))
     nil))
 
 (defun rtc-leap-p (y) (declare (type u64 y)) (and (= (mod y 4) 0) (or (/= (mod y 100) 0) (= (mod y 400) 0))))

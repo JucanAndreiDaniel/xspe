@@ -1,7 +1,7 @@
 ;;;; fm.lisp - shared Yamaha FM synthesis tables, operator maths, ADSR, algorithms and Timer A/B.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Factored core used by src/dev/audio/{ym2151,ym2203,ym2413,ym2610}.
+;;;; Factored core used by src/dev/audio/{ym2151,ym2203,ym2413,ym2610,ym2612}.
 
 (in-package :dev.audio.fm)
 
@@ -25,6 +25,26 @@
                 3444 3407 3371 3334 3298 3263 3228 3193 3158 3124 3091 3057 3025 2992 2960 2928
                 2896 2865 2834 2804 2773 2743 2714 2685 2656 2627 2599 2571 2543 2516 2489 2462
                 2435 2409 2383 2358 2332 2307 2282 2258 2233 2209 2185 2162 2139 2116 2093 2070)))
+
+;; 10-bit full-wave 14-bit sine (-8191..+8191) and 10-bit exponential attenuation (0..4096) tables
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun make-fm-sin10-list ()
+    (loop for i below 1024
+          collect (round (* 8191.0d0 (sin (/ (* 6.283185307179586d0 i) 1024.0d0))))))
+  (defun make-fm-exp10-list ()
+    (loop for i below 1024
+          collect (if (>= i 1000) 0 (round (* 4096.0d0 (expt 2.0d0 (/ (- i) 64.0d0))))))))
+
+(defmacro define-fm-tables10 ()
+  `(progn
+     (declaim (type (simple-array (signed-byte 16) (1024)) *fm-sin10*)
+              (type (simple-array (unsigned-byte 16) (1024)) *fm-exp10*))
+     (defparameter *fm-sin10*
+       (make-array 1024 :element-type '(signed-byte 16) :initial-contents ',(make-fm-sin10-list)))
+     (defparameter *fm-exp10*
+       (make-array 1024 :element-type '(unsigned-byte 16) :initial-contents ',(make-fm-exp10-list)))))
+
+(define-fm-tables10)
 
 ;; OPM/OPN internal slot order (0=S1, 1=S2, 2=S3, 3=S4) <-> register group offset (0, 2, 1, 3)
 (defparameter *fm-slot-from-reg*
@@ -79,6 +99,16 @@
         (declare (type u8 quad idx qidx sh) (type u16 s e) (type s32 mag))
         (if (logbitp 1 quad) (- mag) mag))))
 
+(defun fm-wave10 (ph att silent)
+  "evaluate 14-bit signed sine at 10-bit phase PH scaled by 10-bit ATT (muted at >=SILENT)"
+  (declare (type u16 ph att silent))
+  (if (>= att silent)
+      0
+      (let ((v (aref *fm-sin10* ph))
+            (e (aref *fm-exp10* att)))
+        (declare (type s16 v) (type u16 e))
+        (ash (* v e) -12))))
+
 (defun fm-feedback (fb fb0 fb1 shift-base)
   "compute self-feedback modulation from 3-bit FB and last two samples FB0/FB1"
   (declare (type u8 fb shift-base) (type s16 fb0 fb1))
@@ -103,6 +133,11 @@
   (logior (ash block 2) (ash (logand (ash fnum -10) 1) 1)
           (logand (ash #xFE80 (- (logand (ash fnum -7) #xF))) 1)))
 
+(defun fm-ksr (kc rs)
+  "key-scale rate addition from 5-bit key code KC and 2-bit RS (0..3)"
+  (declare (type u8 kc rs))
+  (ash kc (- rs 3)))
+
 (defun fm-detune (base dt kc)
   "BASE, the increment before MUL, moved by DT1 (bit 2 the sign, bits 1-0 the size) at key code KC, in 17 bits"
   (declare (type u32 base) (type u8 dt kc))
@@ -114,6 +149,65 @@
   "apply 4-bit Yamaha FM frequency multiplier MUL (0 -> 0.5x, 1..15 -> MUL*x) to BASE"
   (declare (type u32 base) (type u8 mul))
   (if (= mul 0) (ash base -1) (* base mul)))
+
+(defun fm-opn-phase-inc (fnum block dt mul pm-delta)
+  "20-bit OPN phase increment: (((fnum+pm) << block) >> 1) +/- DT1 (17 bits), scaled by MUL (0 -> 0.5x)"
+  (declare (type u16 fnum) (type u8 block dt mul) (type s32 pm-delta))
+  (let* ((fn (logand (+ fnum pm-delta) #x7FF))
+         (kc (fm-keycode fn block))
+         (base (ash (ash (the u32 fn) block) -1))
+         (freq (fm-detune base dt kc)))
+    (declare (type u16 fn) (type u8 kc) (type u32 base freq))
+    (logand (fm-mul-inc freq mul) #xFFFFF)))
+
+;; OPN LFO divider periods in FM samples (reg 22h bits 2..0) and PM quarter-wave table (8 FMS x 8 steps)
+(declaim (type (simple-array (unsigned-byte 8) (8)) *fm-lfo-div*)
+         (type (simple-array (unsigned-byte 8) (64)) *fm-pm-tab*))
+
+(defparameter *fm-lfo-div*
+  (make-array 8 :element-type '(unsigned-byte 8)
+              :initial-contents '(108 77 71 67 62 44 8 5)))
+
+(defparameter *fm-pm-tab*
+  (make-array 64 :element-type '(unsigned-byte 8)
+              :initial-contents
+              '(0 0 0 0 0 0 0 0
+                0 0 0 0 1 1 1 1
+                0 0 0 1 1 1 2 2
+                0 0 1 1 2 2 3 3
+                0 0 1 2 2 2 3 4
+                0 0 2 3 4 4 5 6
+                0 0 4 6 8 8 10 12
+                0 0 8 12 16 16 20 24)))
+
+(defun fm-lfo-am (on cnt)
+  "OPN LFO AM triangle value (0..126) for enable ON and 7-bit counter CNT"
+  (declare (type u8 on cnt))
+  (if (= on 0)
+      0
+      (if (< cnt 64) (ash cnt 1) (ash (- 127 cnt) 1))))
+
+(defun fm-lfo-am-atten (on cnt am-en ams)
+  "attenuation added by OPN LFO AM when operator AM-EN is 1 at channel sensitivity AMS (0..3)"
+  (declare (type u8 on cnt am-en ams))
+  (if (= am-en 1)
+      (let ((raw (fm-lfo-am on cnt)))
+        (declare (type u8 raw))
+        (case ams (1 (ash raw -3)) (2 (ash raw -1)) (3 raw) (t 0)))
+      0))
+
+(defun fm-lfo-pm-delta (on cnt fnum fms)
+  "signed F-number delta from OPN LFO PM for enable ON, 7-bit CNT, 11-bit FNUM and 3-bit FMS"
+  (declare (type u8 on cnt fms) (type u16 fnum))
+  (if (or (= on 0) (= fms 0))
+      0
+      (let* ((step (logand (ash cnt -2) #x1F))
+             (q (logand step 7))
+             (idx (if (logbitp 3 step) (- 7 q) q))
+             (mag (aref *fm-pm-tab* (logior (ash fms 3) idx)))
+             (delta (ash (* (ash fnum -4) mag) -5)))
+        (declare (type u8 step q idx mag) (type s32 delta))
+        (if (logbitp 4 step) (- delta) delta))))
 
 (defun fm-clamp16 (v)
   "saturate signed 32-bit sample V to signed 16-bit range [-32768, 32767]"
@@ -182,6 +276,76 @@ COUNT, by the registers' rates and the key's SCALE: (logior (ash state 16) level
            (declare (type u32 ,r))
            (setf (aref ,levels ,i) (logand ,r #xFFFF)
                  (aref ,states ,i) (ash ,r -16))))
+       nil)))
+
+(defun fm-ssg-eg-level (eg ssg inv)
+  "operator attenuation EG after SSG-EG inversion when bit 3 of SSG (reg 90h) is set"
+  (declare (type u16 eg) (type u8 ssg inv))
+  (if (and (logbitp 3 ssg) (= (logxor inv (logand (ash ssg -2) 1)) 1))
+      (logand (- #x200 eg) #x3FF)
+      eg))
+
+(defun fm-eg-next-ssg (eg st inv count ar d1r d2r d1l rr ssg scale)
+  "one clock of an OPN2 envelope with SSG-EG (ST: 0=attack, 1=decay, 2=sustain, 3=release; D1L: 0..14 or 31).
+Returns packed u32: bits 0..15=EG, bits 16..17=ST, bit 18=INV, bit 19=1 to reset phase"
+  (declare (type u16 eg count) (type u8 st inv ar d1r d2r d1l rr ssg scale))
+  (let ((reset-ph 0))
+    (declare (type u8 reset-ph))
+    ;; SSG-EG update on crossing 0x200 during Decay/Sustain
+    (when (and (logbitp 3 ssg) (/= st 0) (/= st 3) (>= eg #x200))
+      (if (logbitp 0 ssg)                                   ; Hold
+          (progn
+            (when (logbitp 1 ssg) (setq inv 1))
+            (return-from fm-eg-next-ssg
+              (logior (ash (the u32 inv) 18) (ash (the u32 st) 16) #x3FF)))
+          (progn
+            (if (logbitp 1 ssg)                             ; Alternate
+                (setq inv (logxor inv 1))
+                (setq reset-ph 1))
+            (if (>= (fm-eg-rate (* ar 2) scale) 62)
+                (setq eg 0 st 1)
+                (setq st 0)))))
+    (case st
+      (0 (let* ((eff (fm-eg-rate (* ar 2) scale))
+                (inc (fm-eg-inc eff count)))
+           (declare (type u8 eff inc))
+           (when (> inc 0)
+             ;; Hardware attack curve: eg += (~eg * inc) >> 4
+             (let ((delta (ash (+ (* (+ eg 1) inc) 15) -4)))
+               (declare (type u32 delta))
+               (if (<= eg delta)
+                   (setq eg 0 st 1)
+                   (setq eg (- eg delta)))))))
+      (1 (let* ((eff (fm-eg-rate (* d1r 2) scale))
+                (inc (fm-eg-inc eff count))
+                (step (if (logbitp 3 ssg) (ash inc 2) inc))
+                (sl (ash d1l 5))
+                (next (min 1023 (+ eg step))))
+           (declare (type u8 eff inc step) (type u16 sl next))
+           (setq eg next)
+           (when (>= next sl) (setq st 2))))
+      (2 (let* ((eff (fm-eg-rate (* d2r 2) scale))
+                (inc (fm-eg-inc eff count))
+                (step (if (logbitp 3 ssg) (ash inc 2) inc)))
+           (declare (type u8 eff inc step))
+           (setq eg (min 1023 (+ eg step)))))
+      (t (let* ((eff (fm-eg-rate (+ (* rr 4) 2) scale))
+                (inc (fm-eg-inc eff count)))
+           (declare (type u8 eff inc))
+           (setq eg (min 1023 (+ eg inc))))))
+    (logior (ash (the u32 reset-ph) 19) (ash (the u32 inv) 18) (ash (the u32 st) 16) eg)))
+
+(defmacro fm-step-op-eg-ssg (levels states op phases ssg-invs ar d1r d2r d1l rr ssg scale count)
+  "one clock of operator OP's envelope with SSG-EG in LEVELS, STATES, PHASES and SSG-INVS"
+  (let ((i (gensym "OP")) (r (gensym "RES")))
+    `(let* ((,i ,op)
+            (,r (fm-eg-next-ssg (aref ,levels ,i) (aref ,states ,i) (aref ,ssg-invs ,i)
+                                ,count ,ar ,d1r ,d2r ,d1l ,rr ,ssg ,scale)))
+       (declare (type u8 ,i) (type u32 ,r))
+       (setf (aref ,levels ,i) (logand ,r #xFFFF)
+             (aref ,states ,i) (logand (ash ,r -16) 3)
+             (aref ,ssg-invs ,i) (logand (ash ,r -18) 1))
+       (when (logbitp 19 ,r) (setf (aref ,phases ,i) 0))
        nil)))
 
 ;; the OPM's and OPN's eight connections of four operators: for each, whose outputs modulate the operators 1, 2 and 3,

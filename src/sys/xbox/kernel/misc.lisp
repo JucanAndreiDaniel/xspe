@@ -186,17 +186,11 @@
   (kernel-stop (rd32 rec))
   0)
 
-;; the dates: a day count from 1601-01-01 to a civil date and back [HINNANT-DATE] (days_from_civil,
-;; civil_from_days), the era of 400 years; 1601-01-01 is day 584389 of that count from 0000-03-01
-(defconstant +days-1601+ 584389)
-
+;; the dates: a day count from 1601-01-01 to a civil date and back (shared lib/util.lisp)
 (defun civil-days (y m d)
   "the days from 1601-01-01 to the date Y-M-D"
   (declare (type u32 y m d))
-  (let* ((yy (if (<= m 2) (- y 1) y)) (era (floor yy 400)) (yoe (- yy (* era 400)))
-         (doy (+ (floor (+ (* 153 (if (> m 2) (- m 3) (+ m 9))) 2) 5) (- d 1)))
-         (doe (+ (* yoe 365) (floor yoe 4) (- (floor yoe 100)) doy)))
-    (- (+ (* era 146097) doe) +days-1601+)))
+  (civil-to-days y m d +civil-epoch-1601+))
 
 ;; RtlTimeFieldsToTime(TimeFields, Time*) -> BOOLEAN
 (defkernel "RtlTimeFieldsToTime" (tf out)
@@ -210,12 +204,9 @@
 ;; RtlTimeToTimeFields(Time*, TimeFields)
 (defkernel "RtlTimeToTimeFields" (in tf)
   (let* ((t100 (rd64 in)) (ms-all (floor t100 10000)) (days (floor ms-all 86400000)) (rest (- ms-all (* days 86400000)))
-         (z (+ days +days-1601+)) (era (floor z 146097)) (doe (- z (* era 146097)))
-         (yoe (floor (- doe (floor doe 1460) (- (floor doe 36524)) (floor doe 146096)) 365))
-         (doy (- doe (+ (* 365 yoe) (floor yoe 4) (- (floor yoe 100)))))
-         (mp (floor (+ (* 5 doy) 2) 153)) (d (+ (- doy (floor (+ (* 153 mp) 2) 5)) 1))
-         (m (if (< mp 10) (+ mp 3) (- mp 9))) (y (+ yoe (* era 400) (if (<= m 2) 1 0))))
-    (declare (type u64 t100 ms-all days rest z era doe yoe doy mp d m y))
+         (ymd (days-to-civil days +civil-epoch-1601+))
+         (y (civil-year ymd)) (m (civil-month ymd)) (d (civil-day ymd)))
+    (declare (type u64 t100 ms-all days rest) (type (signed-byte 64) ymd y m d))
     (wr16 tf y) (wr16 (+ tf 2) m) (wr16 (+ tf 4) d)
     (wr16 (+ tf 6) (floor rest 3600000)) (wr16 (+ tf 8) (mod (floor rest 60000) 60))
     (wr16 (+ tf 10) (mod (floor rest 1000) 60)) (wr16 (+ tf 12) (mod rest 1000))

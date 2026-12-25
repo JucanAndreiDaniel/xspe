@@ -10,7 +10,7 @@
 ;;;; m68k-bus switch).
 
 (defpackage :sys.md
-  (:use :cl :core :lib :isa.m68k :isa.z80 :dev.audio.sn76489 :dev.audio.fm)
+  (:use :cl :core :lib :isa.m68k :isa.z80 :dev.audio.sn76489 :dev.audio.fm :dev.audio.ym2612)
   (:export
     ;; the machine and its clocks (sched.lisp, loop.lisp, boot.lisp, z80bus.lisp)
     #:*cpu* #:*z80* #:*insns* #:*z80-insns* #:*frames* #:*frame-done* #:*md-stop* #:*frame-limit* #:*insn-limit*

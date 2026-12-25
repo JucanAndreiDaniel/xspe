@@ -414,3 +414,51 @@
   (let ((e (gensym "EA")) (o (gensym "OFF")) (i (gensym "I")))
     `(let ((,e ,ea) (,o ,off))
        (dotimes (,i ,n) (mem-write 8 (+ ,e ,i) (aref ,table (+ ,o ,i)))))))
+
+;;; ---- proleptic Gregorian calendar (H. Hinnant's days_from_civil / civil_from_days) --------
+
+;; Days from 0000-03-01 to each standard epoch
+(defconstant +civil-epoch-0001+ 306)     ; 0001-01-01 (PS3 cellRtc, Vita/Orbis sceRtc)
+(defconstant +civil-epoch-1601+ 584694)  ; 1601-01-01 (Windows / Xbox FILETIME)
+(defconstant +civil-epoch-1970+ 719468)  ; 1970-01-01 (Unix / POSIX)
+
+(defun civil-to-days (y m d epoch)
+  "signed days from EPOCH (e.g. +CIVIL-EPOCH-1970+) to proleptic Gregorian date Y-M-D"
+  (declare (type (signed-byte 64) y m d epoch))
+  (let* ((yy (if (<= m 2) (- y 1) y))
+         (era (floor yy 400))
+         (yoe (- yy (* era 400)))
+         (doy (+ (floor (+ (* 153 (if (> m 2) (- m 3) (+ m 9))) 2) 5) (- d 1)))
+         (doe (+ (* yoe 365) (floor yoe 4) (- (floor yoe 100)) doy)))
+    (declare (type (signed-byte 64) yy era yoe doy doe))
+    (- (+ (* era 146097) doe) epoch)))
+
+(defun days-to-civil (days epoch)
+  "proleptic Gregorian date of signed DAYS since EPOCH -> packed s64: (year << 16) | (month << 8) | day"
+  (declare (type (signed-byte 64) days epoch))
+  (let* ((z (+ days epoch))
+         (era (floor z 146097))
+         (doe (- z (* era 146097)))
+         (yoe (floor (+ (- doe (floor doe 1460)) (floor doe 36524) (- (floor doe 146096))) 365))
+         (doy (- doe (+ (* 365 yoe) (floor yoe 4) (- (floor yoe 100)))))
+         (mp (floor (+ (* 5 doy) 2) 153))
+         (d (+ (- doy (floor (+ (* 153 mp) 2) 5)) 1))
+         (m (if (< mp 10) (+ mp 3) (- mp 9)))
+         (y (+ yoe (* era 400) (if (<= m 2) 1 0))))
+    (declare (type (signed-byte 64) z era doe yoe doy mp d m y))
+    (logior (ash y 16) (ash m 8) d)))
+
+(defun civil-year (ymd)
+  "signed year extracted from a DAYS-TO-CIVIL packed value"
+  (declare (type (signed-byte 64) ymd))
+  (ash ymd -16))
+
+(defun civil-month (ymd)
+  "month (1..12) extracted from a DAYS-TO-CIVIL packed value"
+  (declare (type (signed-byte 64) ymd))
+  (logand (ash ymd -8) #xFF))
+
+(defun civil-day (ymd)
+  "day of month (1..31) extracted from a DAYS-TO-CIVIL packed value"
+  (declare (type (signed-byte 64) ymd))
+  (logand ymd #xFF))

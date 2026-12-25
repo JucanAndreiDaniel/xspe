@@ -53,29 +53,17 @@
 (defun rtc-cmos (r i) (declare (type rtc r) (type u32 i)) (aref (rtc-ram r) (logand i #xFF)))
 (defun rtc-set-cmos (r i v) (declare (type rtc r) (type u32 i v)) (setf (aref (rtc-ram r) (logand i #xFF)) (wrap 8 v)) nil)
 
-;;; ---- the calendar ([CIVIL]) ----------------------------------------------------------------------
+;;; ---- the calendar (shared lib/util.lisp) ---------------------------------------------------------
 
 (defun days-from-civil (y m d)
   "days from 1970-01-01 to Y-M-D (a year 1970 or later)"
   (declare (type u32 y m d))
-  (let* ((yy (if (<= m 2) (- y 1) y)) (era (floor yy 400)) (yoe (- yy (* era 400)))
-         (doy (+ (floor (+ (* 153 (if (> m 2) (- m 3) (+ m 9))) 2) 5) (- d 1)))
-         (doe (+ (* yoe 365) (floor yoe 4) (- (floor yoe 100)) doy)))
-    (declare (type u32 yy era yoe doy doe))
-    (- (+ (* era 146097) doe) 719468)))
+  (civil-to-days y m d +civil-epoch-1970+))
 
 (defun civil (z)
   "the date of day Z since 1970-01-01 -> year * 65536 + month * 256 + day"
   (declare (type u64 z))
-  (let* ((zz (+ z 719468)) (era (floor zz 146097)) (doe (- zz (* era 146097)))
-         (yoe (floor (- (+ (- doe (floor doe 1460)) (floor doe 36524)) (floor doe 146096)) 365))
-         (doy (- doe (- (+ (* 365 yoe) (floor yoe 4)) (floor yoe 100))))
-         (mp (floor (+ (* 5 doy) 2) 153))
-         (d (+ (- doy (floor (+ (* 153 mp) 2) 5)) 1))
-         (m (if (< mp 10) (+ mp 3) (- mp 9)))
-         (y (+ yoe (* era 400) (if (<= m 2) 1 0))))
-    (declare (type u64 zz era doe yoe doy mp d m y))
-    (+ (* y 65536) (* m 256) d)))
+  (days-to-civil z +civil-epoch-1970+))
 
 ;;; ---- the registers -------------------------------------------------------------------------------
 

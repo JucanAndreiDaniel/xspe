@@ -84,17 +84,16 @@
 (defun opn-update-ch-freq (ch)
   "recompute 20-bit phase increments for all 4 operators of FM channel CH (0..2)"
   (declare (type u8 ch))
-  (let* ((fnum (aref *opn-fnum* ch))
-         (blk (aref *opn-block* ch))
-         ;; Base 17-bit increment = (fnum << blk) >> 1; scale by MUL (0 -> 0.5x)
-         (base (ash (ash (the u32 fnum) blk) -1)))
-    (declare (type u16 fnum) (type u8 blk) (type u32 base))
+  (let ((fnum (aref *opn-fnum* ch))
+        (blk (aref *opn-block* ch)))
+    (declare (type u16 fnum) (type u8 blk))
     (dotimes (slot 4)
       (let* ((op (+ (* ch 4) slot))
-             (rgrp (fm-reg-slot slot))
-             (mul (logand (aref *opn-regs* (+ #x30 (* rgrp 4) ch)) #x0F)))
-        (declare (type u8 op rgrp mul))
-        (setf (aref *opn-pinc* op) (logand (fm-mul-inc base mul) #xFFFFF)))))
+             (r30 (aref *opn-regs* (+ #x30 (* (fm-reg-slot slot) 4) ch)))
+             (dt (logand (ash r30 -4) 7))
+             (mul (logand r30 #x0F)))
+        (declare (type u8 op r30 dt mul))
+        (setf (aref *opn-pinc* op) (fm-opn-phase-inc fnum blk dt mul 0)))))
   nil)
 
 (defun opn-ssg-start-env (shape)
@@ -181,7 +180,7 @@
   "what the note of channel CH adds to twice the rates of operator SLOT: its key code, shifted by KS (50h, bits 7-6;
 [MAME] 3rdparty/ymfm/src/ymfm_opn.cpp:304, 338)"
   (declare (type u8 ch slot))
-  (ash (fm-keycode (aref *opn-fnum* ch) (aref *opn-block* ch)) (- (ash (opn-op #x50) -6) 3)))
+  (fm-ksr (fm-keycode (aref *opn-fnum* ch) (aref *opn-block* ch)) (ash (opn-op #x50) -6)))
 
 (deffm opn-fm (ch 3 slot 4)
   (:algorithm (logand (aref *opn-regs* (+ #xB0 ch)) 7))

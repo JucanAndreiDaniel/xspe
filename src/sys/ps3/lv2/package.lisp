@@ -9,6 +9,7 @@
                 #:arena #:make-arena #:arena-base #:arena-count #:arena-used-bytes #:arena-max-granules #:arena-size
                 #:arena-reset #:arena-alloc #:arena-free #:arena-owns #:arena-holds
                 #:define-guest-struct #:guest-ref #:guest-set #:guest-offset #:guest-sizeof
+                #:+civil-epoch-0001+ #:civil-to-days #:days-to-civil #:civil-year #:civil-month #:civil-day
                 ;; the abstract HID state and audio sink
                 #:host-hid-sample #:host-hid-axis #:defhid-pad #:hid-pad-buttons #:hid-pad-axis
                 #:host-audio-block #:host-audio-period

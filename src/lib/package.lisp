@@ -12,6 +12,8 @@
     #:le32 #:bytes= #:put-literal #:upcase8 #:define-slot-cards #:bytes-ci=
     #:bytes-equal-ci #:put-table
     #:own-memory
+    #:+civil-epoch-0001+ #:+civil-epoch-1601+ #:+civil-epoch-1970+
+    #:civil-to-days #:days-to-civil #:civil-year #:civil-month #:civil-day
     ;; EBCDIC code pages 037 and 1047 (ebcdic.lisp)
     #:ebcdic-latin1 #:latin1-ebcdic #:ebcdic1047-latin1 #:latin1-ebcdic1047
     ;; guest address arenas (arena.lisp)

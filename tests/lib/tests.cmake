@@ -48,6 +48,11 @@ xspe_lower_run(lower_lib_loopnet lib_loopnet ${lib_loopnet})
 set(lib_cipher ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/cipher.lisp)
 xspe_eval_test(lib_cipher ${lib_cipher} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
 xspe_lower_run(lower_lib_cipher lib_cipher ${lib_cipher})
+# Shared proleptic Gregorian calendar (src/lib/util.lisp): epochs 0001/1601/1970, leap/century boundaries,
+# negative years, and a full 400-year era round-trip; evaluated and lowered (both print the same)
+set(lib_civil ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/civil.lisp)
+xspe_eval_test(lib_civil ${lib_civil} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
+xspe_lower_run(lower_lib_civil lib_civil ${lib_civil})
 # Lowered native SIMD Adler-32 execution (core:adler-plan -> <build>/gen/adlerhwpl.lisp): runs the emitted
 # host DEFINSN SIMD kernel on the host CPU and verifies bit-exactness against adler32-update-sw across
 # RFC 1950 vectors, 0..512B, NMAX all-0xFF overflow stress, unaligned offsets, 2 MiB, and zlib round-trip.

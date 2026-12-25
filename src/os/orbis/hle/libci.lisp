@@ -70,26 +70,16 @@
   (declare (type u64 v))
   (sext 32 v))
 (defun lci-days-from-civil (y m d)
-  "the days from 1970-01-01 of the date Y-M-D (M 1..12; the era algorithm of H. Hinnant's date
-   library, public domain)"
+  "the days from 1970-01-01 of the date Y-M-D (M 1..12; shared lib/util.lisp)"
   (declare (type (signed-byte 64) y m d))
-  (let* ((yy (if (<= m 2) (- y 1) y)) (era (floor yy 400)) (yoe (- yy (* era 400)))
-         (doy (+ (floor (+ (* 153 (if (> m 2) (- m 3) (+ m 9))) 2) 5) (- d 1)))
-         (doe (+ (* yoe 365) (floor yoe 4) (- (floor yoe 100)) doy)))
-    (declare (type (signed-byte 64) yy era yoe doy doe))
-    (+ (* era 146097) doe -719468)))
+  (civil-to-days y m d +civil-epoch-1970+))
 (defun lci-fill-tm (tm tv)
   "the struct tm at TM of the UTC time TV (seconds, signed) -> 0, or 1 when the year is out of int's range"
   (declare (type u64 tm) (type (signed-byte 64) tv))
   (let* ((days (floor tv 86400)) (s (- tv (* days 86400)))
-         (z (+ days 719468)) (era (floor z 146097)) (doe (- z (* era 146097)))
-         (yoe (floor (- (+ doe (floor doe 146096)) (floor doe 1460) (floor doe 36524)) 365))
-         (doy (- doe (- (+ (* 365 yoe) (floor yoe 4)) (floor yoe 100))))
-         (mp (floor (+ (* 5 doy) 2) 153))
-         (d (+ (- doy (floor (+ (* 153 mp) 2) 5)) 1))
-         (m (if (< mp 10) (+ mp 3) (- mp 9)))
-         (y (+ yoe (* era 400) (if (<= m 2) 1 0))))
-    (declare (type (signed-byte 64) days s z era doe yoe doy mp d m y))
+         (ymd (days-to-civil days +civil-epoch-1970+))
+         (y (civil-year ymd)) (m (civil-month ymd)) (d (civil-day ymd)))
+    (declare (type (signed-byte 64) days s ymd y m d))
     (if (or (> (- y 1900) #x7FFFFFFF) (< (- y 1900) (- #x80000000)))
         1
         (progn

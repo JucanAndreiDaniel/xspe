@@ -71,14 +71,10 @@
    hour 0-23 with MODE24 1, else 0-11"
   (declare (type u8 mode24))
   (let* ((secs (clock-seconds)) (days (floor secs 86400)) (tod (mod secs 86400))
-         ;; the civil date of DAYS since 1970-01-01 (H. Hinnant's days_from_civil, inverted)
-         (z (+ days 719468)) (era (floor z 146097)) (doe (- z (* era 146097)))
-         (yoe (floor (- doe (floor doe 1460) (- (floor doe 36524)) (floor doe 146096)) 365))
-         (doy (- doe (- (+ (* 365 yoe) (floor yoe 4)) (floor yoe 100))))
-         (mp (floor (+ (* 5 doy) 2) 153)) (d (+ (- doy (floor (+ (* 153 mp) 2) 5)) 1))
-         (m (if (< mp 10) (+ mp 3) (- mp 9))) (y (+ yoe (* era 400) (if (<= m 2) 1 0)))
+         (ymd (days-to-civil days +civil-epoch-1970+))
+         (y (civil-year ymd)) (m (civil-month ymd)) (d (civil-day ymd))
          (hour (floor tod 3600)) (pm (if (>= hour 12) #x40 0)))
-    (declare (type u64 secs days tod z era doe yoe doy mp d m y hour) (type u32 pm))
+    (declare (type u64 secs days tod hour) (type (signed-byte 64) ymd y m d) (type u32 pm))
     (setf (aref *clock-bytes* 0) (bcd (mod y 100)) (aref *clock-bytes* 1) (bcd m) (aref *clock-bytes* 2) (bcd d)
           (aref *clock-bytes* 3) (mod (+ days 4 *clock-weekday*) 7)
           (aref *clock-bytes* 4) (logior (bcd (if (or (= mode24 1) (< hour 12)) hour (- hour 12))) pm)
@@ -214,9 +210,7 @@
     (when (> day (month-days year month))
       (setq day 1 month (+ month 1)))            ; December has 31: never past it
     (when (and (not (logbitp 1 *rtc-status1*)) (logbitp 6 (aref *rtc-date* 4))) (setq hour (+ hour 12)))
-    ;; 2000-01-01 is day 10957, a Saturday
-    (setq days (+ 10957 (* 365 year) (floor (+ year 3) 4) (- day 1)))
-    (loop for m from 1 below month do (setq days (+ days (month-days year m))))
+    (setq days (civil-to-days (+ 2000 year) month day +civil-epoch-1970+))
     (setq *clock-weekday* (mod (- (+ (aref *rtc-date* 3) 7) (mod (+ days 4) 7)) 7))
     (rtc-clock-set (+ (* 86400 (the u64 days)) (* 3600 hour) (* 60 (unbcd (aref *rtc-date* 5)))
                       (unbcd (aref *rtc-date* 6)))))

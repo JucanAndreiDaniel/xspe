@@ -1406,6 +1406,7 @@ foreach(area
         dev/audio/ym2203
         dev/audio/ym2413
         dev/audio/ym2610
+        dev/audio/ym2612
         dev/bus/css
         dev/bus/isa
         dev/bus/pci

@@ -134,13 +134,7 @@
 (defun days-from-civil (y m d)
   "the days since 1970-01-01 of the proleptic Gregorian date Y-M-D"
   (declare (type (signed-byte 64) y m d))
-  (let* ((yy (if (<= m 2) (- y 1) y))
-         (era (floor yy 400))
-         (yoe (- yy (* era 400)))
-         (doy (+ (floor (+ (* 153 (if (> m 2) (- m 3) (+ m 9))) 2) 5) (- d 1)))
-         (doe (+ (* yoe 365) (floor yoe 4) (- (floor yoe 100)) doy)))
-    (declare (type (signed-byte 64) yy era yoe doy doe))
-    (+ (* era 146097) doe -719468)))
+  (civil-to-days y m d +civil-epoch-1970+))
 
 ;; the calendar time of posix time T at OFFSET seconds east of UTC, as the word CalendarTime's 8 bytes make,
 ;; and the day of the week and of the year -> the word; *TIME-DOW* and *TIME-DOY*; 0 for a year past i16
@@ -152,14 +146,9 @@
 (defun time-calendar (tm offset)
   (declare (type (signed-byte 64) tm offset))
   (let* ((s (+ tm offset)) (days (floor s 86400)) (secs (- s (* days 86400)))
-         (z (+ days 719468)) (era (floor z 146097)) (doe (- z (* era 146097)))
-         (yoe (floor (- doe (floor doe 1460) (- (floor doe 36524)) (floor doe 146096)) 365))
-         (doy (- doe (- (+ (* 365 yoe) (floor yoe 4)) (floor yoe 100))))
-         (mp (floor (+ (* 5 doy) 2) 153))
-         (d (+ (- doy (floor (+ (* 153 mp) 2) 5)) 1))
-         (m (if (< mp 10) (+ mp 3) (- mp 9)))
-         (y (+ yoe (* era 400) (if (<= m 2) 1 0))))
-    (declare (type (signed-byte 64) s days secs z era doe yoe doy mp d m y))
+         (ymd (days-to-civil days +civil-epoch-1970+))
+         (y (civil-year ymd)) (m (civil-month ymd)) (d (civil-day ymd)))
+    (declare (type (signed-byte 64) s days secs ymd y m d))
     (setq *time-range* (if (or (< y -32768) (> y 32767)) 1 0))
     (setq *time-dow* (wrap 32 (+ (- days (* (floor (+ days 4) 7) 7)) 4))
           *time-doy* (wrap 32 (- days (days-from-civil y 1 1))))

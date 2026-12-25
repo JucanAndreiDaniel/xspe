@@ -175,7 +175,7 @@
   "what the note of channel CH adds to twice the rates of operator SLOT: the upper 5 bits of its key code, shifted by KS
 (80h, bits 7-6; [MAME] 3rdparty/ymfm/src/ymfm_opm.cpp:273, 299)"
   (declare (type u8 ch slot))
-  (ash (logand (ash (aref *opm-regs* (+ #x28 ch)) -2) #x1F) (- (ash (opm-op #x80) -6) 3)))
+  (fm-ksr (logand (ash (aref *opm-regs* (+ #x28 ch)) -2) #x1F) (ash (opm-op #x80) -6)))
 
 (deffm opm-fm (ch 8 slot 4)
   (:algorithm (logand (aref *opm-regs* (+ #x20 ch)) 7))

@@ -23,22 +23,6 @@
 (define-guest-struct cell-rtc-date-time
   (year u16) (month u16) (day u16) (hour u16) (minute u16) (second u16) (microsecond u32))
 
-(defun rtc-leap-p (y)
-  (declare (type (unsigned-byte 32) y))
-  (and (= (mod y 4) 0) (or (/= (mod y 100) 0) (= (mod y 400) 0))))
-
-(defun rtc-month-start (y m)
-  "the days of year Y before month M (1..12)"
-  (declare (type (unsigned-byte 32) y m))
-  (+ (case m (1 0) (2 31) (3 59) (4 90) (5 120) (6 151) (7 181) (8 212) (9 243) (10 273) (11 304) (t 334))
-     (if (and (> m 2) (rtc-leap-p y)) 1 0)))
-
-(defun rtc-days-before-year (y)
-  "the days from 0001-01-01 to January 1 of year Y (>= 1)"
-  (declare (type (unsigned-byte 32) y))
-  (let ((p (- y 1)))
-    (+ (* 365 p) (floor p 4) (- (floor p 100)) (floor p 400))))
-
 (defun rtc-date-tick (dt)
   "the tick of the CellRtcDateTime at DT; a month outside 1..12 is taken as
    the nearest, and said"
@@ -47,7 +31,7 @@
     (when (or (= m 0) (> m 12))
       (lib:say 1 "cellRtc: month " (udec m) " of a date is taken as " (udec (if (= m 0) 1 12)))
       (setq m (if (= m 0) 1 12)))
-    (+ (* (+ (rtc-days-before-year y) (rtc-month-start y m) (guest-ref cell-rtc-date-time day dt) -1)
+    (+ (* (civil-to-days y m (guest-ref cell-rtc-date-time day dt) +civil-epoch-0001+)
           rtc-usec-per-day)
        (* (guest-ref cell-rtc-date-time hour dt) 3600000000)
        (* (guest-ref cell-rtc-date-time minute dt) 60000000)
@@ -59,21 +43,11 @@
   (declare (type (unsigned-byte 32) dt) (type (unsigned-byte 64) tick))
   (let* ((days (floor tick rtc-usec-per-day))
          (us (mod tick rtc-usec-per-day))
-         (n400 (floor days 146097))
-         (r (mod days 146097))
-         (n100 (min (floor r 36524) 3))
-         (r1 (- r (* n100 36524)))
-         (n4 (floor r1 1461))
-         (r2 (- r1 (* n4 1461)))
-         (n1 (min (floor r2 365) 3))
-         (yday (- r2 (* n1 365)))
-         (y (+ (* 400 n400) (* 100 n100) (* 4 n4) n1 1))
-         (m 12))
-    (declare (type (unsigned-byte 32) m))
-    (loop while (and (> m 1) (< yday (rtc-month-start y m))) do (setq m (- m 1)))
-    (guest-set cell-rtc-date-time year dt y)
-    (guest-set cell-rtc-date-time month dt m)
-    (guest-set cell-rtc-date-time day dt (+ (- yday (rtc-month-start y m)) 1))
+         (ymd (days-to-civil days +civil-epoch-0001+)))
+    (declare (type (signed-byte 64) ymd))
+    (guest-set cell-rtc-date-time year dt (civil-year ymd))
+    (guest-set cell-rtc-date-time month dt (civil-month ymd))
+    (guest-set cell-rtc-date-time day dt (civil-day ymd))
     (guest-set cell-rtc-date-time hour dt (floor us 3600000000))
     (guest-set cell-rtc-date-time minute dt (mod (floor us 60000000) 60))
     (guest-set cell-rtc-date-time second dt (mod (floor us 1000000) 60))
@@ -119,7 +93,7 @@
   (if (or (< year 1) (< month 1) (> month 12) (< day 1))
       (progn (lib:say 1 "cellRtc: no weekday for " (dec year) "-" (dec month) "-" (dec day) ": 0 (Sunday) given")
              0)
-      (mod (+ (rtc-days-before-year year) (rtc-month-start year month) day) 7)))
+      (mod (+ (civil-to-days year month day +civil-epoch-0001+) 1) 7)))
 
 
 ;; the current tick, UTC, as RPCS3's Modules/cellRtc.cpp has it: an address the guest cannot

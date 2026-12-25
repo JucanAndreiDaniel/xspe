@@ -110,6 +110,12 @@
   (wr #xB0 #x3F)                        ; FB=7, ALG=7
   (chk "fm-mod-depth" (= (dev.audio.ym2203::opn-fm-operator 0 0 256) 4096))
   (chk "fm-fb-depth" (= (dev.audio.ym2203::opn-fm 0) 4096))
+  ;; 7. OPN DT1 detune via shared FM-OPN-PHASE-INC (fnum=512, blk=4 -> kc=16, dt[3,16]=8)
+  (ym2203-reset)
+  (wr #xA4 #x22) (wr #xA0 #x00)
+  (wr #x30 #x01) (chk "dt-zero" (= (aref dev.audio.ym2203::*opn-pinc* 0) 4096))
+  (wr #x30 #x31) (chk "dt-pos"  (= (aref dev.audio.ym2203::*opn-pinc* 0) 4104))
+  (wr #x30 #x71) (chk "dt-neg"  (= (aref dev.audio.ym2203::*opn-pinc* 0) 4088))
   (format t "dev-ym2203: ~D failures~%" *fails*)
   (if (= *fails* 0) (format t "PASS~%") (format t "FAIL~%")))
 

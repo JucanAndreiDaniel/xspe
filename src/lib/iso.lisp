@@ -172,14 +172,8 @@
     (declare (type s64 y m d hh mm ss tz))
     (if (or (< m 1) (> m 12) (< d 1) (> d 31) (> hh 23) (> mm 59) (> ss 59))
         0
-        (let* ((y0 (if (<= m 2) (- y 1) y))
-               (era (floor y0 400))
-               (yoe (- y0 (* era 400)))
-               (mp (if (> m 2) (- m 3) (+ m 9)))
-               (doy (+ (floor (+ (* 153 mp) 2) 5) d -1))
-               (doe (+ (* yoe 365) (floor yoe 4) (- (floor yoe 100)) doy))
-               (days (- (+ (* era 146097) doe) 719468)))
-          (declare (type s64 y0 era yoe mp doy doe days))
+        (let ((days (civil-to-days y m d +civil-epoch-1970+)))
+          (declare (type s64 days))
           (+ (* days 86400) (* hh 3600) (* mm 60) ss (- (* tz 900)))))))
 
 (defun iso-find-in-dir (lba size name len)

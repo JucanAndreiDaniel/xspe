@@ -83,22 +83,16 @@
 (defun days-from-civil (y m d)
   "days since 0001-01-01 of the proleptic Gregorian date Y-M-D"
   (declare (type u32 y m d))
-  (let* ((y2 (if (<= m 2) (- y 1) y)) (era (floor y2 400)) (yoe (- y2 (* era 400)))
-         (doy (+ (floor (+ (* 153 (if (> m 2) (- m 3) (+ m 9))) 2) 5) (- d 1)))
-         (doe (+ (* yoe 365) (floor yoe 4) (- (floor yoe 100)) doy)))
-    (- (+ (* era 146097) doe) 306)))
+  (civil-to-days y m d +civil-epoch-0001+))
 
 ;; SceDateTime: year u16, month, day, hour, minute, second u16, microsecond u32
 (defun rtc-write-date (out tick)
   "the SceDateTime of TICK at OUT"
   (declare (type u32 out) (type u64 tick))
   (let* ((days (floor tick 86400000000)) (us (- tick (* days 86400000000)))
-         ;; the civil date of DAYS since 0001-01-01 (H. Hinnant's days_from_civil, inverted)
-         (z (+ days 306)) (era (floor z 146097)) (doe (- z (* era 146097)))
-         (yoe (floor (- doe (floor doe 1460) (- (floor doe 36524)) (floor doe 146096)) 365))
-         (doy (- doe (+ (* 365 yoe) (floor yoe 4) (- (floor yoe 100)))))
-         (mp (floor (+ (* 5 doy) 2) 153)) (d (+ (- doy (floor (+ (* 153 mp) 2) 5)) 1))
-         (m (if (< mp 10) (+ mp 3) (- mp 9))) (y (+ yoe (* era 400) (if (<= m 2) 1 0))))
+         (ymd (days-to-civil days +civil-epoch-0001+))
+         (y (civil-year ymd)) (m (civil-month ymd)) (d (civil-day ymd)))
+    (declare (type u64 days us) (type (signed-byte 64) ymd y m d))
     (mem-write 16 out y :le)
     (mem-write 16 (+ out 2) m :le)
     (mem-write 16 (+ out 4) d :le)

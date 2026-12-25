@@ -16,8 +16,8 @@ set(XSPE_MACHINE_PIXELS mdvdp:mode5)
 xspe_machine_models(m68k m68000 REQUIRE m68000)
 set(XSPE_MACHINE_REC m68k)
 set(XSPE_M68K_BUS ON)
-# the PSG inside its VDP: the shared device with the noise register of Sega's chip
-set(XSPE_MACHINE_BASE dev/audio/sn76489)
+# the PSG inside its VDP and the YM2612 FM synthesizer: shared devices
+set(XSPE_MACHINE_BASE dev/audio/sn76489 dev/audio/ym2612)
 set(XSPE_SN76489_MODEL segapsg)
 set(XSPE_MACHINE_MODES hle)
 # the main CPU's model, which a window's title names after the machine (cmake/switch.cmake)

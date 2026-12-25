@@ -4,8 +4,6 @@
 # (render.lisp), the I/O chip and the pads (io.lisp), the YM2612's timers (ym.lisp), the memory map and the bus's
 # cycles (mem.lisp), power on (boot.lisp) and the run loop (loop.lisp). Each file's globals are defined before a
 # later file reads them.
-include(${CMAKE_CURRENT_LIST_DIR}/../../dev/audio/fm/files.cmake)
-include(${CMAKE_CURRENT_LIST_DIR}/../../core/soundchip.cmake)
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/../../lib/savefile.lisp
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp

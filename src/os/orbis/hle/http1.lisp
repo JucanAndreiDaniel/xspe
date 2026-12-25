@@ -381,10 +381,7 @@
 (defun days-from-civil (y m d)
   "days from 1970-01-01 of the proleptic Gregorian date (Y M D), Y >= 1601"
   (declare (type u64 y m d))
-  (let* ((yy (if (<= m 2) (- y 1) y)) (era (floor yy 400)) (yoe (- yy (* era 400)))
-         (doy (+ (floor (+ (* 153 (if (> m 2) (- m 3) (+ m 9))) 2) 5) (- d 1)))
-         (doe (+ (* yoe 365) (floor yoe 4) (- (floor yoe 100)) doy)))
-    (- (+ (* era 146097) doe) 719468)))
+  (civil-to-days y m d +civil-epoch-1970+))
 (defun cookie-date (a n)
   (declare (type u64 a n))
   (let ((i 0) (ft 0) (fd 0) (fm 0) (fy 0) (hh 0) (mi 0) (ss 0) (dd 0) (mo 0) (yy 0))

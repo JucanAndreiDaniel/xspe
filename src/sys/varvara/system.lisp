@@ -134,37 +134,17 @@
       (+ 1767225600 (floor *frames* 60))
       (floor (host-time-usec 1) 1000000)))
 
-(defun days-from-civil (y m d)
-  "the days from 1970-01-01 to Y-M-D (H. Hinnant's days_from_civil), for a year from 1970"
-  (declare (type u32 y m d))
-  (let* ((yy (if (<= m 2) (- y 1) y)) (era (floor yy 400)) (yoe (- yy (* era 400)))
-         (doy (+ (floor (+ (* 153 (if (> m 2) (- m 3) (+ m 9))) 2) 5) (- d 1)))
-         (doe (+ (* yoe 365) (floor yoe 4) (- (floor yoe 100)) doy)))
-    (- (+ (* era 146097) doe) 719468)))
-
 (defun date-days ()
   "the days since 1970-01-01"
   (floor (clock-seconds) 86400))
 
-(defun civil-date (days)
-  "the civil date of DAYS (H. Hinnant's civil_from_days): the year * 512 + the month * 32 + the day"
-  (declare (type u32 days))
-  (let* ((z (+ days 719468)) (era (floor z 146097)) (doe (- z (* era 146097)))
-         (yoe (floor (+ (- doe (floor doe 1460)) (floor doe 36524) (- (floor doe 146096))) 365))
-         (doy (- doe (+ (* 365 yoe) (floor yoe 4) (- (floor yoe 100)))))
-         (mp (floor (+ (* 5 doy) 2) 153))
-         (d (+ (- doy (floor (+ (* 153 mp) 2) 5)) 1))
-         (m (if (< mp 10) (+ mp 3) (- mp 9)))
-         (y (+ yoe (* era 400) (if (<= m 2) 1 0))))
-    (+ (* y 512) (* m 32) d)))
-
 (defun date-year ()
-  (ash (civil-date (date-days)) -9))
+  (civil-year (days-to-civil (date-days) +civil-epoch-1970+)))
 
 (defun date-year-day ()
   "0 on the 1st of January"
   (let* ((days (date-days)))
-    (- days (days-from-civil (ash (civil-date days) -9) 1 1))))
+    (- days (civil-to-days (civil-year (days-to-civil days +civil-epoch-1970+)) 1 1 +civil-epoch-1970+))))
 
 (defun time-of-day ()
   (mod (clock-seconds) 86400))
@@ -173,8 +153,8 @@
 (defdevice vv-time :size 16 :width 8 :rest (uxn-dev8 (+ #xc0 off)))
 (defdevreg vv-time year     #x0 :access :ro :read-acts t :moves t
   :read (let ((y (date-year))) (uxn-set-dev8 #xc1 y) (ash y -8)))
-(defdevreg vv-time month    #x2 :access :ro :moves t :read (- (logand (ash (civil-date (date-days)) -5) 15) 1))
-(defdevreg vv-time day      #x3 :access :ro :moves t :read (logand (civil-date (date-days)) 31))
+(defdevreg vv-time month    #x2 :access :ro :moves t :read (- (civil-month (days-to-civil (date-days) +civil-epoch-1970+)) 1))
+(defdevreg vv-time day      #x3 :access :ro :moves t :read (civil-day (days-to-civil (date-days) +civil-epoch-1970+)))
 (defdevreg vv-time hour     #x4 :access :ro :moves t :read (floor (time-of-day) 3600))
 (defdevreg vv-time minute   #x5 :access :ro :moves t :read (mod (floor (time-of-day) 60) 60))
 (defdevreg vv-time second   #x6 :access :ro :moves t :read (mod (time-of-day) 60))
