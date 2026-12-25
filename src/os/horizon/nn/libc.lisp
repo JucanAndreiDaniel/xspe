@@ -11,10 +11,16 @@
 
 (in-package :os.horizon.nn)
 
+(defun mem-move (dst src size)
+  "memmove -> DST. A copy onto itself touches nothing, as in the SDK's (musl): a SIZE that wrapped below 0 ends at once"
+  (declare (type (unsigned-byte 64) dst src size))
+  (unless (= dst src) (libc:lc-memmove dst src size))
+  dst)
+
 (defhook hook-memmove "memcpy"
   :family libc :ret :addr :args ((dst :addr) (src :addr) (size :u64))
   :effects ((:writes dst size) (:reads src size)) :weak t
-  (libc:lc-memmove dst src size))
+  (mem-move dst src size))
 
 (defhook hook-memmove "memmove"
   :family libc :ret :addr :args ((dst :addr) (src :addr) (size :u64))

@@ -1,4 +1,4 @@
-;;;; nvn_devinfo.lisp - NVN2 device info values and libc mem-move edge cases on Switch 2 (ounce, UNVERIFIED).
+;;;; nvn_devinfo.lisp - NVN2 device info values and the edge cases of memmove on Switch 2 (ounce, UNVERIFIED).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :sys.nx.nvn)
@@ -32,17 +32,17 @@
   (t-check "pool-page-size" (t-dev-int dev out #x3A) #x10000)
   (t-check "out-null" (if (null (nvn-device-get-integer dev #x00 0)) 1 0) 1)
 
-  ;; 2. libc mem-move edge cases: n=0 and dst==src return cleanly without touching memory
+  ;; 2. the edge cases of memmove: n=0 and dst==src return cleanly without touching memory
   (nw8 buf #xAA)
   (t-check "memmove n=0"
-           (if (and (null (os.horizon.nn::mem-move 0 0 0))
-                    (null (os.horizon.nn::mem-move buf (+ buf 1) 0))
+           (if (and (= (os.horizon.nn::mem-move 0 0 0) 0)
+                    (= (os.horizon.nn::mem-move buf (+ buf 1) 0) buf)
                     (= (nr8 buf) #xAA))
                1 0)
            1)
   (t-check "memmove dst==src"
-           (if (and (null (os.horizon.nn::mem-move 0 0 #xFFFFFFFFFFFFFFF8))
-                    (null (os.horizon.nn::mem-move buf buf 16))
+           (if (and (= (os.horizon.nn::mem-move 0 0 #xFFFFFFFFFFFFFFF8) 0)
+                    (= (os.horizon.nn::mem-move buf buf 16) buf)
                     (= (nr8 buf) #xAA))
                1 0)
            1)
