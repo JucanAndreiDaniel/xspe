@@ -85,9 +85,10 @@ and the C stick the right one (`si.lisp`).
 - The 750's caches, pipeline and latencies are not described: each instruction takes `--cpi`
   cycles, a cache instruction acts on memory directly.
 - The page table walk is not described: an address no BAT maps stops the run, said.
-- The DSP does not run: the interface answers the IPL's init microcode's mail (as [DOLPHIN]'s
-  DSP HLE does) and takes the CPU's mails unread (said once). ARAM and its DMA work; the audio
-  DMA and the AI's stream make no sound.
+- The DSP's HLE answers the IPL's init microcode, loads ucodes by HashEctor CRC, and runs
+  AX / AXWii command lists (`ax.lisp`: DSP-ADPCM/PCM voices, SRC, LPF/biquad filters, AUX mix,
+  compressor, and delayed `DCD10002` completion). Unhandled mails are taken at once (said once).
+  ARAM and its DMA work; the audio DMA feeds stereo 32/48 kHz PCM into the host audio ring.
 - GX runs each command when it arrives, on the CPU (`src/isa/gx`, its gaps in its README): no
   lighting, lines, points, clipping, fog or indirect texturing yet, each said once; the picture
   shown is still the XFB from memory.
@@ -137,6 +138,8 @@ DSP's init mail, an ARAM DMA both ways, AI, DI), `gc_disc` (a synthetic `.gcm` d
 detection, HLE apploader boot of its main DOL/FST/`bi2.bin`, cover-closed status, DI `INQUIRY`,
 `READ_DISC_ID`, `READ` DMA, `SEEK`, `REQUEST_ERROR`, interrupts and live Gekko execution performing DI
 DMA), `gc_rvz` and `lower_gc_rvz` (the same logical disc read as raw, WIA, stored RVZ and
-Zstandard RVZ, including a cross-group FST and packed junk), and `gc_low` with `lower_gc_low` (a DOL of ours
+Zstandard RVZ, including a cross-group FST and packed junk), `gc_dsp_ax` with `gc_dsp_ax_low` /
+`lower_gc_dsp_ax_low` (AX DSP HLE voice decoding, filters, AUX mix, updates, compressor, delayed
+completion mail, and lowered C99 execution), and `gc_low` with `lower_gc_low` (a DOL of ours
 boots, draws its XFB and takes the VI's and the decrementer's interrupts; evaluated and lowered
 to C). The CPU's own are `tests/isa/ppc` (`ppu_g32`, `ppu_oea`, `ppu_ps`).

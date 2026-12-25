@@ -1,6 +1,13 @@
-dsp: the mail 3ABE000D goes to no microcode (the DSP's are not run): taken at once, each counted
 gc-adpcm-oneshot: cur 20B8->216E->2002 run 1->1->0 s0=(31,15) s1=(63,31) silent=0
 gc-adpcm-loop: run=1 cur=2018 last-l=-32
-gc-pcm: pcm16-cur=2010 l10=499 pcm8-cur=5020 r0=4095
-gc-guards-aidfr: unmapped=0 t48=81000 t32=121500
+gc-pcm: pcm16-cur=2010 l10=499 pcm8-cur=5020 r0=4095 neg=-4096 wrap=-32767
+gc-adpcm-ends: nib0=1 nib1=1 nib5=0
+ax: compressor release clamped from 50
+gc-fx: lpf=(2047,3071) out=(1523,2594) upd-lc=1234 comp=(-1000,1000,-32768) pos=11
+ax: voice list truncated at 256
+ax: cmdlist rejected words=8 addr=00104400
+ax: out-of-bounds address 017FFFF0 bytes=64
+ax: unknown opcode 0099 (crc=3AD3B7AC)
+ax: src ratio clamped from 00090000
+gc-guards-aidfr: unmapped=0 warns=3F t48=81000 t32=121500
 [exit 0]

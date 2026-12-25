@@ -8343,8 +8343,10 @@ code is never translated or copied. Cite the file and the commit.
   and .h, EXI/EXI_Channel.cpp and .h, EXI/EXI.cpp, EXI/EXI_DeviceIPL.cpp
   and .h, Sram.cpp and .h, SI/SI.cpp and .h, SI/SI_Device.cpp and .h,
   SI/SI_DeviceGCController.cpp and .h, InputCommon/GCPadStatus.h, DSP.cpp
-  and .h, DSPHLE/DSPHLE.cpp, DSPHLE/UCodes/INIT.cpp,
-  DSPHLE/UCodes/UCodes.cpp, AudioInterface.cpp,
+  and .h, DSP/DSPAccelerator.cpp, DSPHLE/DSPHLE.cpp, DSPHLE/UCodes/INIT.cpp,
+  DSPHLE/UCodes/UCodes.cpp, DSPHLE/UCodes/AX.cpp, DSPHLE/UCodes/AX.h,
+  DSPHLE/UCodes/AXWii.cpp, DSPHLE/UCodes/AXVoice.h, DSPHLE/UCodes/AXStructs.h,
+  AudioInterface.cpp,
   DVD/DVDInterface.cpp, Memmap.cpp, Boot/Boot.cpp, Boot/Boot_BS2Emu.cpp,
   Boot/DolReader.cpp, VideoCommon/CommandProcessor.h and
   VideoCommon/TextureDecoder_Common.cpp (the XFB's Y'CbCr to RGB): each

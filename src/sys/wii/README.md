@@ -24,6 +24,9 @@ Hollywood MMIO and minimal synchronous IOS HLE over IPC.
   registers (`0D000000h` / `0D800000h`).
 - **Video & graphics:** Shared `src/sys/gc` VI (scaled to Broadway's 729 MHz clock, scanning XFB from MEM1 or MEM2),
   GX (`src/isa/gx`), and presenter (`src/sys/gc/gpuvk.lisp`, `show.lisp`).
+- **Audio & DSP HLE:** Shared `src/sys/gc/dsp.lisp` and `ax.lisp` running AXWii command lists (old and new layouts,
+  3 ms / 96-sample frames, MEM1/MEM2 sample fetch, biquad/IIR filters, AUX buses, `DSP_SYNC` and delayed `DSP_YIELD`,
+  and 32/48 kHz AI DMA output).
 - **Hollywood IPC & IOS HLE:** Synchronous IPC over `HW_IPC_PPCMSG` (`0D000000h`), `HW_IPC_PPCCTRL` (`0D000004h`),
   `HW_IPC_ARMMSG` (`0D000008h`), and Hollywood IRQ routing (`HW_PPCIRQFLAG`/`HW_PPCIRQMASK` bit 30 -> PI bit 14
   `+int-acr+`). Minimal stubs for `/dev/es`, `/dev/stm/immediate`, `/dev/stm/eventhook`, `/dev/fs`, `/dev/di`,
@@ -88,6 +91,8 @@ In a `wii` build (`tests/sys/wii/tests.cmake`):
 
 - `wii_dev`: MEM2 accesses, Broadway high-BAT translation, Hollywood timer/revision/IRQ routing to PI `+int-acr+`,
   and synchronous IOS IPC (`/dev/es` open, `ES_GETDEVICEID` ioctlv, close, unknown device `-6`).
+- `wii_dsp_ax`: AXWii DSP HLE command lists (new and old layouts, MEM2 ADPCM, `PBUpdates`, `CMD_SUB_ADD_1_TO_LR`,
+  biquad/AUX mix, `dpop` clearing, and delayed `DSP_YIELD`).
 - `wii_disc`, `wii_wbfs`: a made-up encrypted disc, its key given in each of the two forms, booted and read.
 - `wii_keys`: the key's file in both forms, files that hold none (each said with its reason), and an encrypted disc
   refused without the key.

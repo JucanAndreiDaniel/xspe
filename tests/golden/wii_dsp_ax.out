@@ -1,4 +1,5 @@
-dsp: the mail 3ABE000D goes to no microcode (the DSP's are not run): taken at once, each counted
 wii-ax-new: m1=5CD10004 m2=5CD10002 cur1=2000406E run=1->0 s0=(64,32)
-wii-ax-old: ms0=1000 ms1=500 unmapped=0
+wii-ax-old: ms0=1000 ms1=500
+wii-sub-add-lr: new=(700,1300) old=(700,1300)
+wii-dpop-biquad: dp=(500,0,0,0) aux=500 out95=1500 unmapped=0
 [exit 0]

@@ -142,12 +142,13 @@
       (format t "fifo: ~4,'0X~4,'0X(~4,'0X) ~4,'0X~4,'0X(~4,'0X) ~4,'0X~4,'0X empty=~4,'0X~%"
               h1 l1 c1 h2 l2 c2 h3 l3 h4))))
 
-;; AX (#xBABE0000 + cmdlist addr -> #xDCD10002) and Zelda/JAudio sync acks
+;; AX (#xBABE0000 + cmdlist addr -> #xDCD10002 ~2500 cycles later) and Zelda/JAudio sync acks
 (w16 #x0C00500A #x0180)
 (w16 #x0C005000 #xBABE)
 (w16 #x0C005002 #x0000)
 (w16 #x0C005000 #x0012)
 (w16 #x0C005002 #x3456)
+(pass 2500)
 (let ((ah (r16 #x0C005004)) (al (r16 #x0C005006)))
   (w16 #x0C005000 #xF355)
   (w16 #x0C005002 #x0000)

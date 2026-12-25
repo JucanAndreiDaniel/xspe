@@ -26,9 +26,10 @@
 ;;;; at the level of the mailboxes, as [DOLPHIN]'s DSP HLE does: a reset
 ;;;; (RES) is done at once; DSPInit going from 1 to 0 starts the init
 ;;;; microcode, which sets DSPInitCode for 130 time base ticks and, once
-;;;; HALT is clear, sends the mail #x80544348 (INITUCode::Initialize). A
-;;;; mail the CPU sends is taken at once (its bit 15 cleared) and counted:
-;;;; no microcode reads it, said once. ARAM (16 MiB) is kept apart from
+;;;; HALT is clear, sends the mail #x80544348 (INITUCode::Initialize). Known
+;;;; microcodes (INIT loader, AX/AXWii, Zelda/JAudio, CARD, GBA) are handled
+;;;; in HLE (ax.lisp for AX/AXWii); any unhandled CPU mail is taken at once
+;;;; (its bit 15 cleared), counted, and noted once. ARAM (16 MiB) is kept apart from
 ;;;; the CPU's memory map; its addresses wrap at 16 MiB *(unverified)*. An
 ;;;; ARAM DMA copies at once and ends (ARINT) a core cycle per byte later
 ;;;; (its time is not described, a gap). The audio DMA reads 32-byte blocks
@@ -628,7 +629,8 @@
         (when (and (= *dsp-lle-active* 0) (= *dsp-mail-count* 0))
           (setq *dspcr* (logandc2 *dspcr* #x80))
           (dsp-update-interrupts))
-        (when (or (> *dsp-mail-count* 0) (/= *dsp-pending-mail* 0))
+        (when (and (or (> *dsp-mail-count* 0) (/= *dsp-pending-mail* 0))
+                   (= (aref *ev-at* ev-dsp-mail) ev-never))
           (sched-in ev-dsp-mail 4000))
         (logand w #xFFFF))
       (logand *dsp-mail-latched* #xFFFF)))
@@ -657,10 +659,6 @@
       (setq *dsp-cpu-mail* (logior m #x80000000))
       (progn
         (setq *dsp-cpu-mail* (logand m #x7FFFFFFF))
-        (when (= (logand *dsp-said* 1) 0)
-          (setq *dsp-said* (logior *dsp-said* 1))
-          (say 1 "dsp: the mail " (hex *dsp-cpu-mail* 8)
-               " goes to no microcode (the DSP's are not run): taken at once, each counted"))
         (when (< *dsp-mails-sent* 32)
           (say 2 "dsp: cpu->dsp mail " (hex m 8)))
         (cond
@@ -669,8 +667,10 @@
              (declare (type u32 crc))
              (setq *dsp-mail-state* 0
                    *dsp-zelda-left* 0
+                   *dsp-pending-mail* 0
                    *dsp-ucode-crc* crc
                    *dsp-ucode-kind* (dsp-identify-ucode crc))
+             (sched-cancel ev-dsp-mail)
              (when (= *dsp-ucode-kind* 1) (ax-reset))
              (when (and (= *dsp-ucode-kind* 0) (/= *dsp-iram-len* 0))
                (dsp-note-unknown-ucode crc *dsp-iram-len* *dsp-dram-len*))
@@ -687,7 +687,14 @@
            (setq *dsp-mail-state* 0)
            (ax-process-cmdlist m *ax-cmdlist-size*)
            (setq *ax-cmdlist-size* 0)
-           (dsp-send-mail #xDCD10002))
+           ;; [DOLPHIN] AX.cpp / AXWii.cpp (SignalWorkEnd): deliver DSP_YIELD ~2,500 cycles later
+           (when (/= *dsp-pending-mail* 0)
+             (let ((prev *dsp-pending-mail*))
+               (declare (type u32 prev))
+               (setq *dsp-pending-mail* 0)
+               (dsp-send-mail prev)))
+           (setq *dsp-pending-mail* #xDCD10002)
+           (sched-in ev-dsp-mail 2500))
           ((= *dsp-mail-state* 3)
            (case *dsp-init-slot*
              (1 (setq *dsp-iram-mm* m))
@@ -733,7 +740,8 @@
            ;; MAIL_RESUME: acknowledge silently; replying #xDCD10002 causes an infinite DSPINT storm
            nil)
           ((= m #xCDD10002)
-           (setq *dsp-ucode-kind* 0 *dsp-ucode-crc* 0 *dsp-zelda-left* 0)
+           (setq *dsp-ucode-kind* 0 *dsp-ucode-crc* 0 *dsp-zelda-left* 0 *dsp-pending-mail* 0)
+           (sched-cancel ev-dsp-mail)
            (ax-reset)
            (dsp-send-mail #xDCD10003))
           ((= m #xCDD10003)
@@ -759,5 +767,10 @@
              ((= (logand m #xFFFF0000) #x80000000)
               (setq *dsp-mail-state* 5))
              (t
-              (dsp-send-mail #xDCD10001)))))))
+              (dsp-send-mail #xDCD10001))))
+          (t
+           (when (= (logand *dsp-said* 1) 0)
+             (setq *dsp-said* (logior *dsp-said* 1))
+             (say 1 "dsp: the mail " (hex *dsp-cpu-mail* 8)
+                  " goes to no microcode (the DSP's are not run): taken at once, each counted"))))))
   nil)
