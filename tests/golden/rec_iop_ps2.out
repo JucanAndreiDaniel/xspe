@@ -4,7 +4,7 @@ prog 2: state 9A54E56486540943, clock 6162, interrupts 0: same, in blocks 3800 (
 prog 3: state 9F792DC737F6759A, clock 6162, interrupts 0: same, in blocks 3181 (entered 699 times, 254 through links; interpreter calls 1444; lines dropped 1)
 prog 4: state 89576969E1EE7E84, clock 6162, interrupts 0: same, in blocks 2901 (entered 690 times, 166 through links; interpreter calls 1411; lines dropped 1)
 prog 5: state C12B70CD94EC5D8D, clock 6162, interrupts 0: same, in blocks 4349 (entered 828 times, 334 through links; interpreter calls 2175; lines dropped 1)
-prog 6: state D0238EA7EB069597, clock 6162, interrupts 0: same, in blocks 4713 (entered 86 times, 0 through links; interpreter calls 24; lines dropped 1)
+prog 6: state D0238EA7EB069597, clock 6162, interrupts 0: same, in blocks 4713 (entered 86 times, 0 through links; interpreter calls 23; lines dropped 1)
 prog 7: state 7F57CBE391FAC1EA, clock 6162, interrupts 0: same, in blocks 3003 (entered 726 times, 73 through links; interpreter calls 1209; lines dropped 1)
 prog 8: state 9E47062B7ED6DD13, clock 6162, interrupts 0: same, in blocks 3650 (entered 655 times, 234 through links; interpreter calls 1906; lines dropped 1)
 prog 9: state 2F80368E1C476817, clock 6162, interrupts 0: same, in blocks 3235 (entered 612 times, 190 through links; interpreter calls 1446; lines dropped 1)
@@ -15,7 +15,7 @@ prog 13: state 5EA5AA5BEEC4519E, clock 6162, interrupts 0: same, in blocks 3890 
 prog 14: state 9A1B7EB81B519636, clock 6162, interrupts 0: same, in blocks 2703 (entered 787 times, 126 through links; interpreter calls 1287; lines dropped 1)
 prog 15: state 17902E8F4BFB4707, clock 6162, interrupts 0: same, in blocks 2922 (entered 672 times, 244 through links; interpreter calls 1344; lines dropped 1)
 prog 16: state 9FDE6C734437BE22, clock 6162, interrupts 0: same, in blocks 4433 (entered 1094 times, 261 through links; interpreter calls 2013; lines dropped 1)
-prog 17: state 2F5DA97A534EDE2D, clock 6162, interrupts 0: same, in blocks 3846 (entered 876 times, 210 through links; interpreter calls 1602; lines dropped 1)
+prog 17: state 2F5DA97A534EDE2D, clock 6162, interrupts 0: same, in blocks 3846 (entered 876 times, 210 through links; interpreter calls 1495; lines dropped 1)
 prog 18: state EC177EC1BC88C86C, clock 6162, interrupts 0: same, in blocks 2702 (entered 735 times, 183 through links; interpreter calls 1345; lines dropped 1)
 prog 19: state 4209E6B8AE764442, clock 6162, interrupts 0: same, in blocks 3074 (entered 659 times, 260 through links; interpreter calls 1684; lines dropped 1)
 prog 20: state 8764B023D854942A, clock 6162, interrupts 0: same, in blocks 3107 (entered 532 times, 120 through links; interpreter calls 1581; lines dropped 1)
@@ -31,5 +31,5 @@ a loop that moves the time due: state 0AED71B2F5195BEA, clock 6162, interrupts 0
 a load in a jump's slot: state DBDBA11A906BBC0F, clock 6162, interrupts 0: same, in blocks 2775 (entered 1109 times, 0 through links; interpreter calls 0; lines dropped 1)
 code that the sound chip's DMA writes: state 4442B648DFCE2D6D, clock 1940, interrupts 0: same, in blocks 1863 (entered 63 times, 23 through links; interpreter calls 0; lines dropped 20)
 both CPUs at one address: state 20E2F8A3E29461FB, clock 12200, interrupts 0: same, in blocks 11439 (entered 431 times, 213 through links; interpreter calls 0; lines dropped 60)
-blocks 6066, instructions native 123879, fallback 1310
-rec: iop entered blocks 22599 times (5099 went on through links), ran 126095 instructions (91632 native), interpreter calls 38122, stepped 79031 (a block too long for the time left 8166), lines dropped 1734, branches 4591 (native slots 4309)
+blocks 6066, instructions native 123884, fallback 1305
+rec: iop entered blocks 22599 times (5099 went on through links), ran 126095 instructions (91740 native), interpreter calls 38014, stepped 79031 (a block too long for the time left 8166), lines dropped 1734, branches 4591 (native slots 4309)
