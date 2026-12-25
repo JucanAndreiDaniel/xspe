@@ -120,6 +120,7 @@
 (defconstant +tzram+ #x7C010000)
 (defconstant +tzram-size+ #x10000)
 (defconstant +frame-us+ 16667)
+(defconstant +bpmp-insns-per-us+ 32)
 (defconstant +sd-overlay-base+ #x4000000000)   ; the SD card's write overlay in the wide space
 
 (declaim (type (simple-array (unsigned-byte 8) (98304)) *soc-irom*)
@@ -241,8 +242,10 @@
 (defparameter *ctr-ticks-soc* 0)        ; CTR-TICKS of *SOC-US*, kept as time advances
 (defparameter *ctr-ticks-us* 0)         ; CTR-TICKS of *CTR-US*
 (defparameter *soc-ctr-gen* 0)          ; changes whenever soc-counter may change
+(declaim (type u8 *soc-wait-hint*))
 (defparameter *soc-touch-gen* 0)         ; changes when a device register or SoC control changes
-(defparameter *soc-halt-gen* 0)          ; changes when BPMP halt/LIC COP lines/ADSP CAR/PMC reset change
+(defparameter *soc-halt-gen* 0)          ; changes when BPMP halt/LIC COP lines/ADSP CAR/PMC/FLOW change
+(defparameter *soc-wait-hint* 0)         ; 1 when a declared quiet register was read outside a proof
 
 (declaim (inline soc-halt-bump))
 (defun soc-halt-bump ()
@@ -462,7 +465,8 @@
           (aref *media-dmactl* i) 0 (aref *media-mailbox0* i) 0
           (aref *media-mailbox1* i) 0 (aref *media-scratch* i) 0))
   (dotimes (i 6144) (setf (aref *soc-pages-said* i) 0))
-  (setq *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1)))
+  (setq *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1))
+        *soc-wait-hint* 0)
   (soc-halt-bump)
   nil)
 
@@ -1965,6 +1969,7 @@
   (and (= *soc-ns* 1) (logbitp 0 (dev-reg *se* #x004))))
 
 (defun soc-tzram-deny ()
+  (when (= *wait-proving* 1) (setq *wait-broken* 1))
   (setq *soc-tzram-denied* (wrap 32 (+ *soc-tzram-denied* 1)))
   0)
 
@@ -1972,6 +1977,7 @@
   "an access to DRAM that the MC's carveouts refuse, counted"
   (declare (type u64 a))
   (when (and (/= *soc-ns* 0) (tmc-dram-denied-p *mc* a *soc-ns*))
+    (when (= *wait-proving* 1) (setq *wait-broken* 1))
     (setq *soc-tzdram-denied* (wrap 32 (+ *soc-tzdram-denied* 1)))
     t))
 
@@ -2021,6 +2027,7 @@
 
 (defun soc-unclaimed-read (pa a)
   (declare (type u64 pa a))
+  (when (= *wait-proving* 1) (setq *wait-broken* 1))
   (soc-unmapped pa)
   (if (soc-mmio-plain-p a) (dev-dma-read32 a) 0))
 
@@ -2127,7 +2134,8 @@
      :after-write (soc-halt-bump))
   (flow #x60007000 #x1000
      :read flow-read
-     :write flow-write)
+     :write flow-write
+     :after-write (soc-halt-bump))
   (sb #x6000C000 #x800
      :read sb-regs-read
      :write sb-write)
@@ -2223,7 +2231,8 @@
      :write rtc-write)
   (pmc #x7000E400 #xC00
      :read pmc-read
-     :write pmc-write)
+     :write pmc-write
+     :after-write (soc-halt-bump))
   (fuse #x7000F800 #x400
      :read fuse-read
      :write fuse-write)
@@ -2309,14 +2318,60 @@
      :read usb1-read
      :write usb1-write))
 
+;; Declarative quiescence for BPMP MMIO reads during wait-turn proofs (core/waitturn.lisp).
+;; Units are BPMP instruction ticks: (+ (* *soc-us* +bpmp-insns-per-us+) *bpmp-tick*).
+;;   - TMR TIMERUS_CNTR_1US (6000_5010h): (wrap 32 *soc-us*), stands still until the next microsecond.
+;;   - SDMMC1..4 INT_STATUS (700B_0030h + i*200h) and PRESENT_STATE (700B_0024h + i*200h): pure read-only
+;;     status, never changed by SOC-ADVANCE (only by writes, which break the turn).
+;;   - RTC MILLI_SECONDS (7000_E010h) and SHADOW_SECONDS (7000_E00Ch): MILLI_SECONDS latches (rtc-seconds)
+;;     into *rtc-shadow-sec* (idempotent within a millisecond) and returns (mod (floor *soc-us* 1000) 1000);
+;;     both stand still until the next millisecond boundary.
+;;   - RTC SECONDS (7000_E008h): stands still until the next second boundary.
+;;   - BPCACHE INT_RAW_EVENT (5004_0048h): pure read-only, never changed by SOC-ADVANCE.
+(define-wait-quiet soc-wait-quiet (pa)
+  (#x60005010 4 :until (* (+ *soc-us* 1) +bpmp-insns-per-us+))
+  (#x700B0030 4 :count 4 :stride #x200 :until #xFFFFFFFFFFFFFFFF)
+  (#x700B0024 4 :count 4 :stride #x200 :until #xFFFFFFFFFFFFFFFF)
+  (#x7000E010 4 :until (* (+ (floor *soc-us* 1000) 1) 1000 +bpmp-insns-per-us+))
+  (#x7000E00C 4 :until (* (+ (floor *soc-us* 1000) 1) 1000 +bpmp-insns-per-us+))
+  (#x7000E008 4 :until (* (+ (floor *soc-us* 1000000) 1) 1000000 +bpmp-insns-per-us+))
+  (#x50040048 4 :until #xFFFFFFFFFFFFFFFF))
+
+(declaim (inline soc-ram-fetch-word soc-ram-fetch-half))
+(defun soc-ram-fetch-word (pa)
+  "aligned 32-bit instruction word from IRAM or DRAM without side effects; #xFFFFFFFF elsewhere"
+  (declare (type u32 pa))
+  (let ((a (logand pa #xFFFFFFFC)))
+    (declare (type u32 a))
+    (cond ((and (>= a #x40000000) (< a #x40040000)) (dev-dma-read32 a))
+          ((and (= *soc-ns* 0) (>= a #x80000000) (< (the u64 a) (+ #x80000000 *dram-size*))) (dev-dma-read32 a))
+          (t #xFFFFFFFF))))
+
+(defun soc-ram-fetch-half (pa)
+  "aligned 16-bit Thumb instruction from IRAM or DRAM without side effects; #xFFFFFFFF elsewhere"
+  (declare (type u32 pa))
+  (let* ((a (logand pa #xFFFFFFFC))
+         (w (cond ((and (>= a #x40000000) (< a #x40040000)) (dev-dma-read32 a))
+                  ((and (= *soc-ns* 0) (>= a #x80000000) (< (the u64 a) (+ #x80000000 *dram-size*))) (dev-dma-read32 a))
+                  (t #xFFFFFFFF))))
+    (declare (type u32 a w))
+    (if (= w #xFFFFFFFF) #xFFFFFFFF (ldb (byte 16 (if (logbitp 1 pa) 16 0)) w))))
+
 (defun soc-read32-at (pa)
   (declare (type u64 pa))
-  (unless (or (< pa #x50000000) (>= pa #x80000000)) (setq *soc-last-read* pa))
+  (unless (or (< pa #x50000000) (>= pa #x80000000))
+    (setq *soc-last-read* pa)
+    (unless (and (>= pa +tzram+) (< pa (+ +tzram+ +tzram-size+)))
+      (if (= *wait-proving* 1)
+          (soc-wait-quiet (wrap 32 pa))
+          (when (or (= pa #x60005010) (= pa #x7000E010) (= pa #x700B0030) (= pa #x50040048))
+            (setq *soc-wait-hint* 1)))))
   (soc-bus-read32 pa))
 
 (defun soc-write32 (pa v mask)
   "the byte lanes MASK selects of V to the aligned word at physical PA"
   (declare (type u64 pa) (type u32 v mask))
+  (when (= *wait-proving* 1) (setq *wait-broken* 1))
   (soc-note pa v 1)
   (setq *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1)))
   (soc-bus-write32 pa v mask)

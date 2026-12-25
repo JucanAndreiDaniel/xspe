@@ -1,0 +1,90 @@
+ok Thumb TIMERUS_CNTR_1US wait loop (per-1us)
+ok Thumb TIMERUS_CNTR_1US wait loop (one-call)
+ok Thumb TIMERUS_CNTR_1US: loop exited (R4=1) and steps were skipped
+ok ARM TIMERUS_CNTR_1US wait loop (per-1us)
+ok ARM TIMERUS_CNTR_1US wait loop (one-call)
+ok ARM TIMERUS_CNTR_1US: loop exited (R4=7) and steps were skipped
+ok Thumb SDMMC1+TIMERUS_CNTR_1US timeout loop (per-1us)
+ok Thumb SDMMC1+TIMERUS_CNTR_1US timeout loop (one-call)
+ok Thumb SDMMC1+TIMERUS_CNTR_1US: exited (R5=1) and steps were skipped
+ok Thumb RTC MILLI_SECONDS+SHADOW_SECONDS wait loop (per-500us)
+ok Thumb RTC MILLI_SECONDS+SHADOW_SECONDS wait loop (one-call)
+ok Thumb RTC ms: exited (R4=1) and >60000 insns skipped across multi-us
+ok Thumb RTC MILLI_SECONDS-only wait loop (per-500us)
+ok Thumb RTC MILLI_SECONDS-only wait loop (one-call)
+ok Thumb timer loop with RAM write (per-1us)
+ok Thumb timer loop with RAM write (one-call)
+ok RAM-writing loop: zero wait-skips and exact counter stored
+ok Thumb register-invariant RAM-write loop (per-1us)
+ok Thumb register-invariant RAM-write loop (one-call)
+ok register-invariant RAM-write loop: zero wait-skips and RAM incremented
+ok TMR0 IRQ arriving inside multi-us RTC wait stretch (per-1us)
+ok TMR0 IRQ arriving inside multi-us RTC wait stretch (one-call)
+ok TMR0 IRQ delivered during RTC stretch (R5=0x55)
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok CCPLEX core 0 waking from BPMP stretch (per-1us)
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok CCPLEX core 0 waking from BPMP stretch (one-call)
+ok CCPLEX core 0 ran and wrote IRAM mailbox
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok CCPLEX core 0 waking mid-stretch with trailing NOPs (per-1us)
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok CCPLEX core 0 waking mid-stretch with trailing NOPs (one-call)
+nx adsp: out of reset, its reset vector 00000000
+nx adsp: a read of AROM at 00000040 (reads 0; said once)
+nx adsp: out of reset, its reset vector 00000000
+nx adsp: a read of AROM at 00000040 (reads 0; said once)
+ok ADSP waking from BPMP stretch (per-1us)
+nx adsp: out of reset, its reset vector 00000000
+nx adsp: a read of AROM at 00000040 (reads 0; said once)
+nx adsp: out of reset, its reset vector 00000000
+nx adsp: a read of AROM at 00000040 (reads 0; said once)
+ok ADSP waking from BPMP stretch (one-call)
+ok ADSP executed instructions after BPMP wake
+ok device write between timer waits (per-1us)
+ok device write between timer waits (one-call)
+ok PMC_SCRATCH0 holds 0x1235
+ok unquiet device read breaks wait-turn (per-1us)
+ok unquiet device read breaks wait-turn (one-call)
+ok unquiet device read: zero wait-skips
+ok limit inside Thumb TMRUS wait (103) (per-1us)
+ok limit inside Thumb TMRUS wait (103) (one-call)
+ok limit inside Thumb RTC multi-us wait (1500) (per-10us)
+ok limit inside Thumb RTC multi-us wait (1500) (one-call)
+ok limit inside active BPMP stretch (19) (per-1us)
+ok limit inside active BPMP stretch (19) (one-call)
+bpmp: exception 3 (1 undefined, 2 unpredictable, 3 svc, 4 bkpt, 5 alignment) at 40010006: 0000DF00 after 70 instructions
+bpmp: r0=60005010 r1=00000002 r2=00000000 r3=00000002 r4=00000000 r5=00000000 r6=00000000 r7=00000000 r8=00000000 r9=00000000 r10=00000000 r11=00000000 r12=00000000 r13=00000000 r14=00000000 cpsr=60000033
+bpmp: exception 3 (1 undefined, 2 unpredictable, 3 svc, 4 bkpt, 5 alignment) at 40010006: 0000DF00 after 70 instructions
+bpmp: r0=60005010 r1=00000002 r2=00000000 r3=00000002 r4=00000000 r5=00000000 r6=00000000 r7=00000000 r8=00000000 r9=00000000 r10=00000000 r11=00000000 r12=00000000 r13=00000000 r14=00000000 cpsr=60000033
+ok SWI exception after Thumb timer wait (per-1us)
+bpmp: exception 3 (1 undefined, 2 unpredictable, 3 svc, 4 bkpt, 5 alignment) at 40010006: 0000DF00 after 70 instructions
+bpmp: r0=60005010 r1=00000002 r2=00000000 r3=00000002 r4=00000000 r5=00000000 r6=00000000 r7=00000000 r8=00000000 r9=00000000 r10=00000000 r11=00000000 r12=00000000 r13=00000000 r14=00000000 cpsr=60000033
+bpmp: exception 3 (1 undefined, 2 unpredictable, 3 svc, 4 bkpt, 5 alignment) at 40010006: 0000DF00 after 70 instructions
+bpmp: r0=60005010 r1=00000002 r2=00000000 r3=00000002 r4=00000000 r5=00000000 r6=00000000 r7=00000000 r8=00000000 r9=00000000 r10=00000000 r11=00000000 r12=00000000 r13=00000000 r14=00000000 cpsr=60000033
+ok SWI exception after Thumb timer wait (one-call)
+ok SWI stopped with *bpmp-stop*=3
+bpmp: exception 3 (1 undefined, 2 unpredictable, 3 svc, 4 bkpt, 5 alignment) at 40010004: 0000DF00 after 3 instructions
+bpmp: r0=00000000 r1=00000000 r2=00000000 r3=00000000 r4=00000000 r5=00000000 r6=00000000 r7=00000000 r8=00000000 r9=00000000 r10=00000000 r11=00000000 r12=00000000 r13=00000000 r14=00000000 cpsr=00000033
+bpmp: exception 3 (1 undefined, 2 unpredictable, 3 svc, 4 bkpt, 5 alignment) at 40010004: 0000DF00 after 3 instructions
+bpmp: r0=00000000 r1=00000000 r2=00000000 r3=00000000 r4=00000000 r5=00000000 r6=00000000 r7=00000000 r8=00000000 r9=00000000 r10=00000000 r11=00000000 r12=00000000 r13=00000000 r14=00000000 cpsr=00000033
+ok SWI exception mid active stretch (per-1us)
+bpmp: exception 3 (1 undefined, 2 unpredictable, 3 svc, 4 bkpt, 5 alignment) at 40010004: 0000DF00 after 3 instructions
+bpmp: r0=00000000 r1=00000000 r2=00000000 r3=00000000 r4=00000000 r5=00000000 r6=00000000 r7=00000000 r8=00000000 r9=00000000 r10=00000000 r11=00000000 r12=00000000 r13=00000000 r14=00000000 cpsr=00000033
+bpmp: exception 3 (1 undefined, 2 unpredictable, 3 svc, 4 bkpt, 5 alignment) at 40010004: 0000DF00 after 3 instructions
+bpmp: r0=00000000 r1=00000000 r2=00000000 r3=00000000 r4=00000000 r5=00000000 r6=00000000 r7=00000000 r8=00000000 r9=00000000 r10=00000000 r11=00000000 r12=00000000 r13=00000000 r14=00000000 cpsr=00000033
+ok SWI exception mid active stretch (one-call)
+nx_bpmp_wait: all passed
+[exit 0]

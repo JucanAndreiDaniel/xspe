@@ -6,6 +6,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${XSPE_CORE_DEVREG}
     ${XSPE_CORE_BUSMAP}
+    ${XSPE_CORE_WAITTURN}
     ${CMAKE_CURRENT_LIST_DIR}/soc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ape.lisp
     ${CMAKE_CURRENT_LIST_DIR}/boot.lisp)
