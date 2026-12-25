@@ -207,7 +207,8 @@
         (handle 17 19)
         (target #x400000 8 8) (clear 0.25)
         (draw-case p "a target's corner on unit 17" #x000 #x400)
-        (target #x400000 8 8) (clear 0.5)
+        ;; 80h to the bit: 0.5 lies between two values, and one card takes the lower, another the upper
+        (target #x400000 8 8) (clear (/ 128.0 255.0))
         (draw-case p "and after a clear of the target" #x000 #x400)
         (count-line "corners read in place" *mx-vk-corner-in-place*)
         (count-line "unshaded" *mx-vk-unshaded*)
