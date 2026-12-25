@@ -100,15 +100,18 @@
                        (progn
                          (mem-write 8 (+ path n) 47)
                          (guest-move (+ path n 1) name len)
-                         (when (host-file-exists-p path (+ n 1 len))
+                         (when (and (> n 0)
+                                    (/= (host-file-confined-p path (wrap 32 n) path (+ (wrap 32 n) 1 len)) 0)
+                                    (host-file-exists-p path (+ n 1 len)))
                            (setq r (load-image path (+ n 1 len)))
                            (say 1 "win32: " (text name len) " from " (text path (+ n 1 len)) " (an override)"))))
                    (setq k (+ k 1))))))
-    (when (and (< r 0) (not (hle-dll-p (dll-hash name len))))
+    (when (and (< r 0) (> *prog-dir-len* 0) (not (hle-dll-p (dll-hash name len))))
       (guest-move path *prog-path* *prog-dir-len*)
       (mem-write 8 (+ path *prog-dir-len*) 47)
       (guest-move (+ path *prog-dir-len* 1) name len)
-      (when (host-file-exists-p path (+ *prog-dir-len* 1 len))
+      (when (and (/= (host-file-confined-p *prog-path* *prog-dir-len* path (+ *prog-dir-len* 1 len)) 0)
+                 (host-file-exists-p path (+ *prog-dir-len* 1 len)))
         (setq r (load-image path (+ *prog-dir-len* 1 len)))))
     (when (>= r 0) (load-deps-of (wrap 32 r)))
     r))
@@ -154,32 +157,54 @@
 
 ;;; ---- the program --------------------------------------------------------------------------------
 
+(defun w32-set-prog-path (image)
+  "read the executable path from command-line argument IMAGE into *PROG-PATH* (+BUF-BASE+);
+   prepend './' when it has no directory separator so *PROG-DIR-LEN* > 0 -> length, or <= 0"
+  (declare (type u32 image))
+  (setq *prog-path* +buf-base+)
+  (let ((n (host-arg image +buf-base+ 3998)))
+    (if (<= n 0)
+        n
+        (progn
+          (setq *prog-dir-len* 0)
+          (mem-write 8 (+ +buf-base+ n) 0)
+          (let ((has-slash 0))
+            (declare (type u8 has-slash))
+            (dotimes (i (wrap 32 n))
+              (let ((c (mem-read 8 (+ +buf-base+ i))))
+                (when (or (= c 47) (= c 92)) (setq *prog-dir-len* i has-slash 1))))
+            (if (= has-slash 0)
+                (progn
+                  (dotimes (k (wrap 32 (+ n 1)))
+                    (let ((j (wrap 32 (- n k))))
+                      (mem-write 8 (+ +buf-base+ j 2) (mem-read 8 (+ +buf-base+ j)))))
+                  (mem-write 8 +buf-base+ 46)
+                  (mem-write 8 (+ +buf-base+ 1) 47)
+                  (setq *prog-len* (wrap 32 (+ n 2)) *prog-dir-len* 1))
+                (setq *prog-len* (wrap 32 n))))
+          *prog-len*))))
+
 (defun w32-load-program (image)
   "the executable command-line argument IMAGE names, its DLLs, their imports bound -> FMT-OK or a negative code"
   (declare (type u32 image))
   (pe-reset)
   (hle-boot)
   (stage-reset)
-  (setq *prog-path* +buf-base+)
-  (let ((n (host-arg image +buf-base+ 4000)))
+  (let ((n (w32-set-prog-path image)))
     (if (<= n 0)
         fmt-e-io
-        (progn
-          (setq *prog-len* (wrap 32 n) *prog-dir-len* 0)
-          (mem-write 8 (+ +buf-base+ n) 0)
-          (dotimes (i *prog-len*) (when (= (mem-read 8 (+ +buf-base+ i)) 47) (setq *prog-dir-len* i)))
-          (let ((r (load-image +buf-base+ *prog-len*)))
-            (if (< r 0)
-                r
-                (if (wine-ntdll-p)
-                    (wine-load)
-                    (let ((m 0))
-                      (declare (type u32 m))
-                      (load-deps-of 0)
-                      (loop while (< m *mod-count*) do (pe-link m) (setq m (+ m 1)))
-                      (say 1 "win32: " (udec *mod-count*) " modules; imports: " (udec *link-module*) " from modules, "
-                           (udec *link-hle*) " virtual, " (udec *link-unknown*) " unknown (" (udec *unk-count*) " functions)")
-                      fmt-ok))))))))
+        (let ((r (load-image +buf-base+ *prog-len*)))
+          (if (< r 0)
+              r
+              (if (wine-ntdll-p)
+                  (wine-load)
+                  (let ((m 0))
+                    (declare (type u32 m))
+                    (load-deps-of 0)
+                    (loop while (< m *mod-count*) do (pe-link m) (setq m (+ m 1)))
+                    (say 1 "win32: " (udec *mod-count*) " modules; imports: " (udec *link-module*) " from modules, "
+                         (udec *link-hle*) " virtual, " (udec *link-unknown*) " unknown (" (udec *unk-count*) " functions)")
+                    fmt-ok)))))))
 
 ;;; ---- the process's blocks -------------------------------------------------------------------------
 

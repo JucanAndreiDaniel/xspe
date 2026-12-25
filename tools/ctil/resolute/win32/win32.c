@@ -534,7 +534,11 @@ static DWORD win32_get_file_attributes(const char *p)
 		return INVALID_FILE_ATTRIBUTES;
 	}
 	a = GetFileAttributesW(wp);
-	free(hb);
+	if (hb) {
+		DWORD err = GetLastError();
+		free(hb);
+		SetLastError(err);
+	}
 	return a;
 }
 
@@ -2397,6 +2401,123 @@ int32_t CTIL_N(host_file_remove)(uint32_t path, uint32_t len)
 		return -1;
 	dir_cache_bump();
 	return 0;
+}
+
+static int win32_wide_within_root(const wchar_t *root, const wchar_t *p)
+{
+	size_t rl = wcslen(root);
+	if (rl == 0)
+		return 0;
+	if (_wcsicmp(root, p) == 0)
+		return 1;
+	if (_wcsnicmp(root, p, rl) != 0)
+		return 0;
+	return (root[rl - 1] == L'\\' || p[rl] == L'\\') ? 1 : 0;
+}
+
+#ifdef CTIL_WIN32_9X
+static int win32_has_dotdot(const char *s)
+{
+	const char *p = s;
+	while (*p) {
+		const char *e = p;
+		while (*e && *e != '/' && *e != '\\')
+			e++;
+		if (e - p == 2 && p[0] == '.' && p[1] == '.')
+			return 1;
+		p = *e ? e + 1 : e;
+	}
+	return 0;
+}
+#endif
+
+static int win32_final_path(const char *p, wchar_t *out, DWORD cap)
+{
+#ifdef CTIL_WIN32_9X
+	wchar_t sb[512], *hb = NULL;
+	const wchar_t *wp;
+	DWORD n;
+	if (win32_has_dotdot(p))
+		return 0;
+	wp = win32_wide_path(p, sb, sizeof sb / sizeof sb[0], &hb);
+	if (!wp)
+		return 0;
+	n = GetFullPathNameW(wp, cap, out, NULL);
+	free(hb);
+	return n > 0 && n < cap;
+#else
+	HANDLE h = win32_create_file(p, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+				     OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+	DWORD n;
+	if (h == INVALID_HANDLE_VALUE)
+		return 0;
+	n = GetFinalPathNameByHandleW(h, out, cap, FILE_NAME_NORMALIZED);
+	CloseHandle(h);
+	return n > 0 && n < cap;
+#endif
+}
+
+/* 1 when host path PATH (PLEN bytes) resolves strictly inside host directory ROOT (RLEN bytes) */
+uint32_t CTIL_N(host_file_confined_p)(uint32_t root, uint32_t rlen, uint32_t path, uint32_t plen)
+{
+	char r[4096], p[4096];
+	wchar_t rr[4096], rp[4096];
+	DWORD attr;
+	if (rlen == 0 || plen == 0 || !guest_string(root, rlen, r, sizeof r) ||
+	    !guest_string(path, plen, p, sizeof p))
+		return 0u;
+	if (memchr(r, '\0', rlen) != NULL || memchr(p, '\0', plen) != NULL)
+		return 0u;
+	if (!win32_final_path(r, rr, (DWORD)(sizeof rr / sizeof rr[0])))
+		return 0u;
+	attr = win32_get_file_attributes(p);
+	if (attr != INVALID_FILE_ATTRIBUTES) {
+		if (!win32_final_path(p, rp, (DWORD)(sizeof rp / sizeof rp[0])))
+			return 0u;
+		return win32_wide_within_root(rr, rp) ? 1u : 0u;
+	}
+	{
+		DWORD err = GetLastError();
+		char cur[4096];
+		int first = 1;
+		if (err != ERROR_FILE_NOT_FOUND && err != ERROR_PATH_NOT_FOUND)
+			return 0u;
+		memcpy(cur, p, plen + 1);
+		for (;;) {
+			char *s1 = strrchr(cur, '/'), *s2 = strrchr(cur, '\\');
+			char *slash = s1 && s2 ? (s1 > s2 ? s1 : s2) : (s1 ? s1 : s2);
+			const char *leaf;
+			size_t dl, curlen;
+			if (!slash)
+				return 0u;
+			leaf = slash + 1;
+			if (strcmp(leaf, "..") == 0)
+				return 0u;
+			if (first && (leaf[0] == '\0' || strcmp(leaf, ".") == 0))
+				return 0u;
+			first = 0;
+			curlen = strlen(cur);
+			dl = (slash == cur) ? 1u : (size_t)(slash - cur);
+			if (dl == 2u &&
+			    ((cur[0] >= 'A' && cur[0] <= 'Z') || (cur[0] >= 'a' && cur[0] <= 'z')) &&
+			    cur[1] == ':')
+				dl = 3u;
+			if (dl >= curlen)
+				return 0u;
+			cur[dl] = '\0';
+			attr = win32_get_file_attributes(cur);
+			if (attr != INVALID_FILE_ATTRIBUTES) {
+				if (!(attr & FILE_ATTRIBUTE_DIRECTORY))
+					return 0u;
+				if (!win32_final_path(cur, rp, (DWORD)(sizeof rp / sizeof rp[0])))
+					return 0u;
+				return win32_wide_within_root(rr, rp) ? 1u : 0u;
+			}
+			err = GetLastError();
+			if (err != ERROR_FILE_NOT_FOUND && err != ERROR_PATH_NOT_FOUND)
+				return 0u;
+		}
+	}
 }
 
 /* a file with the N bytes at EA in one step (src/lib/hosts.lisp): written beside it, then moved over it */

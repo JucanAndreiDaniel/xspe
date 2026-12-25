@@ -26,6 +26,14 @@ if(XSPE_MACHINE_PATH STREQUAL "android/arm64")
     xspe_eval_test(android_vfs ${os_android_lisp} ${android_t}/vfs.lisp)
     xspe_eval_test(android_vk ${android_lisp} ${android_t}/vulkan.lisp)
     xspe_lower_test(android_low ${android_lisp} ${android_t}/low.lisp)
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if((UNIX OR WIN32) AND Python3_Interpreter_FOUND)
+        xspe_lower_run(lower_android_vfs android_vfs NO_ECL
+            RUN ${Python3_EXECUTABLE} ${android_t}/vfs_run.py
+            ONLY "^(PASS|FAIL):"
+            GOLDEN ${android_t}/vfs_host.out
+            ${os_android_lisp} ${android_t}/vfs_host.lisp)
+    endif()
 endif()
 # Android arm64 SoC LLE test (EL3->EL1, 4 KiB MMU, GICv2, Generic Timer PPI 30, PL011 UART, ARM64 Image + FDT):
 # runs in every build (uses XSPE_A64_A57 + src/dev/irq/gic + src/sys/android/arm64/lle/soc.lisp)

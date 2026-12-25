@@ -285,21 +285,41 @@
         (setq eq 0)))
     eq))
 
+(defun u8-comp-bad-p (cs ce)
+  "1 when +FS-U8+ CS..CE contains a '/' or NUL byte (unsafe to append to a POSIX host path)"
+  (declare (type u32 cs ce))
+  (let ((i cs) (bad 0))
+    (declare (type u32 i bad))
+    (loop while (and (< i ce) (= bad 0)) do
+      (let ((c (u8-at i)))
+        (declare (type u32 c))
+        (when (or (= c 0) (= c 47)) (setq bad 1)))
+      (setq i (+ i 1)))
+    bad))
+
 (defun nt-dll-name (p n8)
   "the start of NAME in the DLL form \\windows\\NAME or \\windows\\system32\\NAME, the separators from P on;
    -1 when the name is not that form"
   (declare (type u32 p n8))
   (let* ((s1 (u8-skip-seps p n8)) (e1 (u8-comp-end s1 n8)) (s2 (u8-skip-seps e1 n8))
-         (e2 (u8-comp-end s2 n8)) (r -1))
-    (declare (type u32 s1 e1 s2 e2) (type s32 r))
+         (e2 (u8-comp-end s2 n8)) (r -1) (re 0))
+    (declare (type u32 s1 e1 s2 e2 re) (type s32 r))
     (when (u8-lit-ci s1 e1 "windows")
       (cond ((and (< s2 n8) (u8-lit-ci s2 e2 "system32"))
              (let* ((s3 (u8-skip-seps e2 n8)) (e3 (u8-comp-end s3 n8)))
                (declare (type u32 s3 e3))
                (when (and (< s3 n8) (>= (u8-skip-seps e3 n8) n8))
-                 (setq r s3))))
+                 (setq r s3 re e3))))
             ((and (< s2 n8) (>= (u8-skip-seps e2 n8) n8))
-             (setq r s2))))
+             (setq r s2 re e2))))
+    (when (>= r 0)
+      (let ((rl (- re (wrap 32 r))))
+        (declare (type u32 rl))
+        (when (or (= rl 0)
+                  (= (u8-comp-bad-p (wrap 32 r) re) 1)
+                  (and (= rl 1) (= (u8-at (wrap 32 r)) 46))
+                  (and (= rl 2) (= (u8-at (wrap 32 r)) 46) (= (u8-at (+ (wrap 32 r) 1)) 46)))
+          (setq r -1))))
     r))
 
 (defun nt-find (dst dl cs ce)
@@ -323,7 +343,8 @@
 (defun nt-walk (dst p n8 dl)
   "the components of +FS-U8+ from P on, found under the host directory at DST (DL bytes), appended to DST
    -> the length. *NT-FOUND* 1 when the last one exists; 0 when only the last one is missing (its name
-   is appended as written). -1 when a directory on the way is missing or is a file"
+   is appended as written). -1 when a directory on the way is missing or is a file, -2 when '..' or a
+   symbolic link escapes below DL, -4 when a component holds '/' or NUL"
   (declare (type u32 dst p n8 dl))
   (let ((s (u8-skip-seps p n8)) (cur dl) (res 0) (e 0) (nx 0) (r 0) (stop 0))
     (declare (type u32 s cur e nx stop) (type s32 res r))
@@ -331,18 +352,40 @@
     (loop while (and (< s n8) (= stop 0)) do
       (setq e (u8-comp-end s n8))
       (setq nx (u8-skip-seps e n8))
-      (setq r (nt-find dst cur s e))
-      (cond ((>= r 0)
-             (when (and (< nx n8) (= *nt-dir* 0))
-               (setq res -1 stop 1))
-             (setq cur r))
-            ((>= nx n8)
-             (mem-write 8 (+ dst cur) 47)
-             (guest-move (+ dst cur 1) (+ +fs-u8+ s) (- e s))
-             (setq cur (+ cur 1 (- e s)))
-             (setq *nt-found* 0 *nt-dir* 0 stop 1))
-            (t (setq res -1 stop 1)))
+      (let ((clen (- e s)))
+        (declare (type u32 clen))
+        (cond ((= (u8-comp-bad-p s e) 1)
+               (setq *nt-found* 0 *nt-dir* 0 res -4 stop 1))
+              ((and (= clen 1) (= (u8-at s) 46))
+               nil)
+              ((and (= clen 2) (= (u8-at s) 46) (= (u8-at (+ s 1)) 46))
+               (if (<= cur dl)
+                   (setq *nt-found* 0 *nt-dir* 0 res -2 stop 1)
+                   (progn
+                     (loop while (and (> cur dl) (/= (mem-read 8 (+ dst (- cur 1))) 47)) do
+                       (setq cur (- cur 1)))
+                     (when (> cur dl) (setq cur (- cur 1)))
+                     (setq *nt-found* 1 *nt-dir* 1))))
+              (t
+               (setq r (nt-find dst cur s e))
+               (cond ((>= r 0)
+                      (cond ((= (host-file-confined-p dst dl dst (wrap 32 r)) 0)
+                             (setq *nt-found* 0 *nt-dir* 0 res -2 stop 1))
+                            (t
+                             (when (and (< nx n8) (= *nt-dir* 0))
+                               (setq res -1 stop 1))
+                             (setq cur (wrap 32 r)))))
+                     ((>= nx n8)
+                      (mem-write 8 (+ dst cur) 47)
+                      (guest-move (+ dst cur 1) (+ +fs-u8+ s) clen)
+                      (setq cur (+ cur 1 clen))
+                      (if (= (host-file-confined-p dst dl dst cur) 0)
+                          (setq *nt-found* 0 *nt-dir* 0 res -2 stop 1)
+                          (setq *nt-found* 0 *nt-dir* 0 stop 1)))
+                     (t (setq res -1 stop 1))))))
       (setq s nx))
+    (when (and (>= res 0) (= (host-file-confined-p dst dl dst cur) 0))
+      (setq *nt-found* 0 *nt-dir* 0 res -2))
     (if (< res 0) res cur)))
 
 (defun dll-item (k)
@@ -351,16 +394,18 @@
   (if (= *opt-dll-dir* #xFFFFFFFF) -1 (arg-item *opt-dll-dir* k 58 +fs-args+)))
 
 (defun nt-dll-find (dst dn n8)
-  "the NAME of the DLL form (+FS-U8+ from DN to N8) in the --dll-dirs, in order: the path at DST -> its length.
-   When no directory has it: the first directory's path with the name, *NT-FOUND* 0. -1 when there is no
-   --dll-dir. Always read only"
+  "the NAME of the DLL form (+FS-U8+ from DN to N8, trailing separators stripped) in the --dll-dirs, in order:
+   the path at DST -> its length. When no directory has it: the first directory's path with the name,
+   *NT-FOUND* 0. -1 when there is no --dll-dir. Always read only"
   (declare (type u32 dst dn n8))
-  (let ((k 0) (n (dll-item 0)) (r -1))
-    (declare (type u32 k) (type s32 n r))
+  (let ((de (u8-comp-end dn n8)) (k 0) (n (dll-item 0)) (r -1))
+    (declare (type u32 de k) (type s32 n r))
     (loop while (and (>= n 0) (< r 0)) do
       (when (> n 0)
         (guest-move dst +fs-args+ n)
-        (setq r (nt-find dst n dn n8)))
+        (setq r (nt-find dst n dn de))
+        (when (and (>= r 0) (= (host-file-confined-p dst (wrap 32 n) dst (wrap 32 r)) 0))
+          (setq r -1)))
       (setq k (+ k 1))
       (when (< r 0) (setq n (dll-item k))))
     (cond ((>= r 0)
@@ -374,14 +419,17 @@
                  (progn
                    (guest-move dst +fs-args+ n0)
                    (mem-write 8 (+ dst n0) 47)
-                   (guest-move (+ dst n0 1) (+ +fs-u8+ dn) (- n8 dn))
-                   (setq *nt-found* 0 *nt-dir* 0 *nt-ro* 1)
-                   (+ n0 1 (- n8 dn)))))))))
+                   (guest-move (+ dst n0 1) (+ +fs-u8+ dn) (- de dn))
+                   (if (= (host-file-confined-p dst (wrap 32 n0) dst (wrap 32 (+ n0 1 (- de dn)))) 0)
+                       -2
+                       (progn
+                         (setq *nt-found* 0 *nt-dir* 0 *nt-ro* 1)
+                         (+ n0 1 (- de dn)))))))))))
 
 (defun nt-path-to-host (wbuf wlen dst)
   "the NT path of WLEN bytes of UTF-16 at WBUF as a host path, UTF-8, at DST -> its length (*NT-FOUND* and
    *NT-DIR* tell the last component's state; *NT-RO* 1 for a --dll-dir file). -1 a directory on the way is
-   missing or a file, -2 an object path (\\Device\\..., another drive), -4 a name too long"
+   missing or a file, -2 an object path (\\Device\\..., another drive, or an escape), -4 a name too long"
   (declare (type u64 wbuf) (type u32 wlen dst))
   (let ((n8 (nt-utf8 wbuf wlen)) (p 0) (pre 0) (r -4))
     (declare (type s32 n8 r) (type u32 p pre))
@@ -396,14 +444,15 @@
                         (setq r -2)
                         (let ((dn (nt-dll-name p n8)))
                           (declare (type s32 dn))
-                          (if (>= dn 0)
-                              (setq r (nt-dll-find dst dn n8))
-                              (progn
-                                (guest-move dst *prog-path* *prog-dir-len*)
-                                (setq r (nt-walk dst p n8 *prog-dir-len*)))))))
+                          (cond ((>= dn 0) (setq r (nt-dll-find dst dn n8)))
+                                ((= *prog-dir-len* 0) (setq r -2))
+                                (t
+                                 (guest-move dst *prog-path* *prog-dir-len*)
+                                 (setq r (nt-walk dst p n8 *prog-dir-len*)))))))
                    (t (setq r -2))))
             ((= pre 1) (setq r -2))
             ((and (< p n8) (= (u8-at p) 92)) (setq r -2))
+            ((= *prog-dir-len* 0) (setq r -2))
             (t
              (guest-move dst *prog-path* *prog-dir-len*)
              (setq r (nt-walk dst 0 n8 *prog-dir-len*)))))
@@ -419,6 +468,7 @@
     (declare (type u32 slot) (type s32 n8 r))
     (setq *nt-ro* 0 *nt-found* 0 *nt-dir* 0)
     (cond ((>= slot +file-max+) (setq r -1))
+          ((or (= (aref *fo-dir* slot) 0) (= (aref *fo-plen* slot) 0)) (setq r -1))
           ((< n8 0) (setq r -4))
           ((and (> n8 0) (= (u8-at 0) 92)) (setq r -4))
           (t

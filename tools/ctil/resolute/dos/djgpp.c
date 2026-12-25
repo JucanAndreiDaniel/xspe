@@ -282,6 +282,39 @@ int32_t CTIL_N(host_file_remove)(uint32_t path, uint32_t len)
 	return remove(name) == 0 ? 0 : -1;
 }
 
+uint32_t CTIL_N(host_file_confined_p)(uint32_t root, uint32_t rlen, uint32_t path, uint32_t plen)
+{
+	char r[1024], p[1024];
+	size_t rl, pl;
+	const char *s;
+	if (rlen == 0 || plen < rlen || !guest_path(root, rlen, r, sizeof r) ||
+	    !guest_path(path, plen, p, sizeof p))
+		return 0u;
+	if (memchr(r, '\0', rlen) != NULL || memchr(p, '\0', plen) != NULL)
+		return 0u;
+	for (s = r; *s; ) {
+		const char *e = s;
+		while (*e && *e != '/' && *e != '\\')
+			e++;
+		if (e - s == 2 && s[0] == '.' && s[1] == '.')
+			return 0u;
+		s = *e ? e + 1 : e;
+	}
+	for (s = p; *s; ) {
+		const char *e = s;
+		while (*e && *e != '/' && *e != '\\')
+			e++;
+		if (e - s == 2 && s[0] == '.' && s[1] == '.')
+			return 0u;
+		s = *e ? e + 1 : e;
+	}
+	rl = strlen(r);
+	pl = strlen(p);
+	if (rl == 0 || pl < rl || memcmp(r, p, rl) != 0)
+		return 0u;
+	return (pl == rl || r[rl - 1] == '/' || r[rl - 1] == '\\' || p[rl] == '/' || p[rl] == '\\') ? 1u : 0u;
+}
+
 uint32_t CTIL_N(host_file_exec_p)(uint32_t path, uint32_t len)
 {
 	char name[1024];

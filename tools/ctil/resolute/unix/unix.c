@@ -494,6 +494,79 @@ int32_t CTIL_N(host_file_remove)(uint32_t path, uint32_t len)
 	return 0;
 }
 
+static int path_within_root(const char *root, const char *p)
+{
+	size_t rl = strlen(root);
+	if (rl == 0)
+		return 0;
+	if (strcmp(root, p) == 0)
+		return 1;
+	if (strncmp(p, root, rl) != 0)
+		return 0;
+	return (root[rl - 1] == '/' || p[rl] == '/') ? 1 : 0;
+}
+
+/* 1 when host path PATH (PLEN bytes) resolves strictly inside host directory ROOT (RLEN bytes),
+ * rejecting '..' escapes, intermediate directory symlinks, leaf symlinks escaping ROOT, and
+ * dangling symlinks (src/lib/hosts.lisp) */
+uint32_t CTIL_N(host_file_confined_p)(uint32_t root, uint32_t rlen, uint32_t path, uint32_t plen)
+{
+	char r[4096], p[4096];
+	char *rr = NULL, *rp = NULL;
+	struct stat st;
+	uint32_t ok = 0u;
+	if (rlen == 0 || plen == 0 || !guest_string(root, rlen, r, sizeof r) ||
+	    !guest_string(path, plen, p, sizeof p))
+		return 0u;
+	if (memchr(r, '\0', rlen) != NULL || memchr(p, '\0', plen) != NULL)
+		return 0u;
+	rr = realpath(r, NULL);
+	if (!rr)
+		return 0u;
+	if (lstat(p, &st) == 0) {
+		rp = realpath(p, NULL);
+		if (rp && path_within_root(rr, rp))
+			ok = 1u;
+		free(rp);
+	} else if (errno == ENOENT) {
+		char cur[4096];
+		int first = 1;
+		memcpy(cur, p, plen + 1);
+		for (;;) {
+			char *slash = strrchr(cur, '/');
+			const char *leaf;
+			size_t dl, curlen;
+			if (!slash)
+				break;
+			leaf = slash + 1;
+			if (strcmp(leaf, "..") == 0)
+				break;
+			if (first && (leaf[0] == '\0' || strcmp(leaf, ".") == 0))
+				break;
+			first = 0;
+			curlen = strlen(cur);
+			dl = (slash == cur) ? 1u : (size_t)(slash - cur);
+			if (dl >= curlen)
+				break;
+			cur[dl] = '\0';
+			if (lstat(cur, &st) == 0) {
+				rp = realpath(cur, NULL);
+				if (rp && path_within_root(rr, rp)) {
+					struct stat dst;
+					if (stat(rp, &dst) == 0 && S_ISDIR(dst.st_mode))
+						ok = 1u;
+				}
+				free(rp);
+				break;
+			}
+			if (errno != ENOENT)
+				break;
+		}
+	}
+	free(rr);
+	return ok;
+}
+
 /* a file with the N bytes at EA in one step (src/lib/hosts.lisp): written beside it, then renamed over it */
 int32_t CTIL_N(host_file_replace)(uint32_t path, uint32_t len, uint32_t ea, uint32_t n)
 {

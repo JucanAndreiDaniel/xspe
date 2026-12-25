@@ -1,0 +1,68 @@
+;;;; vfs_host.lisp - lower_android_vfs: real host-filesystem, symlink & APK-fallback test (issue #5160).
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :os.android)
+
+(declaim (type u32 *vh-fail*))
+(defparameter *vh-fail* 0)
+
+(defmacro vh-put-lit (va s)
+  `(progn
+     ,@(loop for c across s for i from 0
+             collect `(android-write8 (+ ,va ,i) ,(char-code c)))
+     (android-write8 (+ ,va ,(length s)) 0)
+     ,va))
+
+(defun vh-check (code got want)
+  (declare (type u32 code) (type u64 got want))
+  (when (/= got want)
+    (setq *vh-fail* (+ *vh-fail* 1))
+    (say 0 "FAIL: case " (udec code) " got " (hex got 1) " want " (hex want 1)))
+  nil)
+
+(define-entry main "main" ()
+  (mem-reset)
+  (display-reset)
+  (svc-reset)
+  (apk-reset)
+  (vfs-clear-root)
+  (setq *vh-fail* 0)
+  ;; arg 0: --vfs-root directory; arg 1: test APK archive containing assets/sub/deep.txt
+  (vh-check 1 (if (> (vfs-set-root-arg 0) 0) 1 0) 1)
+  (vh-check 2 (if (= (apk-mount-file 1) fmt-ok) 1 0) 1)
+  ;; 1. APK fallback when intermediate subdir does not exist on host disk (--vfs-root + missing subdir)
+  (let* ((p-apk (vh-put-lit #x00100100 "/assets/sub/deep.txt"))
+         (buf #x00100200)
+         (sbuf #x00100300)
+         (fd (android-linux-syscall 56 +at-fdcwd+ p-apk +o-rdonly+ 0)))
+    (declare (type u64 p-apk buf sbuf fd))
+    (vh-check 10 (if (= fd 3) 1 0) 1)
+    (vh-check 11 (android-linux-syscall 79 +at-fdcwd+ p-apk sbuf 0) 0)
+    (vh-check 12 (android-read64 (+ sbuf 48)) 8)
+    (vh-check 13 (android-linux-syscall 63 fd buf 16 0) 8)
+    (vh-check 14 (android-read8 buf) 70) ; 'F' of "FROM-APK"
+    (vh-check 15 (android-linux-syscall 57 fd 0 0 0) 0))
+  ;; 2. Symlink escapes in openat and vfs-open-lib are refused on real host filesystem (arg 2 == "1")
+  (let ((n2 (host-arg 2 +vfs-path-stage+ 16)))
+    (declare (type s32 n2))
+    (when (and (> n2 0) (= (mem-read 8 +vfs-path-stage+) 49))
+      (let ((p-link (vh-put-lit #x00100400 "/data/link_secret.txt"))
+            (p-dirlink (vh-put-lit #x00100440 "/data/link_dir/secret.txt"))
+            (s-liblink (vh-put-lit #x00100480 "libesc.so")))
+        (declare (type u64 p-link p-dirlink s-liblink))
+        (vh-check 20 (android-linux-syscall 56 +at-fdcwd+ p-link +o-rdonly+ 0) +neg-eacces+)
+        (vh-check 21 (android-linux-syscall 56 +at-fdcwd+ p-dirlink +o-rdonly+ 0) +neg-eacces+)
+        (vh-check 22 (if (< (vfs-open-lib s-liblink) 0) 1 0) 1))))
+  ;; 3. In-root library opens cleanly; backslash '..' and raw host path refused in vfs-open-lib
+  (let* ((s-ok (vh-put-lit #x00100500 "libok.so"))
+         (s-bs (vh-put-lit #x00100540 "..\\..\\..\\outside\\secret.so"))
+         (s-fwd (vh-put-lit #x00100580 "../../../outside/secret.so"))
+         (h (vfs-open-lib s-ok)))
+    (declare (type u64 s-ok s-bs s-fwd) (type s32 h))
+    (vh-check 30 (if (>= h 0) 1 0) 1)
+    (when (>= h 0) (host-file-close (wrap 32 h)))
+    (vh-check 31 (if (< (vfs-open-lib s-bs) 0) 1 0) 1)
+    (vh-check 32 (if (< (vfs-open-lib s-fwd) 0) 1 0) 1))
+  (when (= *vh-fail* 0)
+    (say 0 "PASS: android VFS host-path jail"))
+  nil)

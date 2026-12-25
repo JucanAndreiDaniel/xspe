@@ -144,6 +144,30 @@
         (progn (remhash name *ref-host-files*) (setq *ref-host-dir-cache* nil) 0)
         host-file-enoent)))
 
+;; 1 when the host path PATH (PLEN bytes) resolves strictly inside the host directory ROOT (RLEN bytes)
+;; without escaping through '..', absolute redirects, or symbolic links (including intermediate directory
+;; links and dangling leaf links); 0 otherwise
+(defhost host-file-confined-p ((root u32) (rlen u32) (path u32) (plen u32)) u32
+  (let* ((r (ref-host-string root rlen))
+         (p (ref-host-string path plen)))
+    (flet ((sep-p (c) (or (char= c #\/) (char= c #\\)))
+           (has-dotdot (s)
+             (let ((i 0) (n (length s)))
+               (loop while (< i n) do
+                 (let ((j (or (position-if (lambda (c) (or (char= c #\/) (char= c #\\))) s :start i) n)))
+                   (when (and (= (- j i) 2) (char= (char s i) #\.) (char= (char s (+ i 1)) #\.))
+                     (return-from has-dotdot t))
+                   (setq i (+ j 1))))
+               nil)))
+      (if (and (> rlen 0) (>= plen rlen)
+               (not (position #\Nul r)) (not (position #\Nul p))
+               (not (has-dotdot r)) (not (has-dotdot p))
+               (string= r p :end2 rlen)
+               (or (= plen rlen)
+                   (sep-p (char r (- rlen 1)))
+                   (sep-p (char p rlen))))
+          1 0))))
+
 ;; the N bytes at EA as all that the host file named by the LEN bytes at PATH has, in one step for whoever reads it: they are
 ;; written beside it, PATH.new, which then takes its name, so that a stop or a full disk leaves the old file. A link to the file
 ;; stays a link, and its mode stays -> 0, or the old file is as it was: -1 no file can be made beside it, -2 it may not be

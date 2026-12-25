@@ -152,6 +152,42 @@ add_test(NAME win32_lastthr COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/win
          ${PROJECT_SOURCE_DIR}/src/os/win32/nt/layout.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/object.lisp
          ${PROJECT_SOURCE_DIR}/src/os/win32/nt/thread.lisp ${CMAKE_CURRENT_LIST_DIR}/lastthr.lisp)
 set_tests_properties(win32_lastthr PROPERTIES PASS_REGULAR_EXPRESSION "PASS: last thread" FAIL_REGULAR_EXPRESSION "FAIL:")
+# - win32_crtjail: CRT (ucrtbase/msvcrt/msvcr120) and winmm path-jail refusals (issue #5160): host paths,
+#   .. above the drive root, and unmapped drives are refused with ENOENT and leave outside host files intact
+add_test(NAME win32_crtjail COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/win32_decls.rsp --eval ${xspe_ctil_cache_args}
+         ${XSPE_CORE} ${XSPE_X86} ${win32_decls_in} ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/lib/util.lisp ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp
+         ${PROJECT_SOURCE_DIR}/src/sys/win32/params.lisp ${PROJECT_SOURCE_DIR}/src/sys/x64/cpu.lisp
+         ${PROJECT_SOURCE_DIR}/src/lib/gstruct.lisp ${PROJECT_SOURCE_DIR}/src/sys/x64/pe.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/nt/layout.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/object.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/nt/thread.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/context.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/nt/vm.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/sync.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/nt/file.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/pipe.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/nt/reg.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/sysinfo.lisp
+         ${PROJECT_SOURCE_DIR}/src/os/win32/nt/dlls.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/process.lisp
+         ${CMAKE_CURRENT_LIST_DIR}/crtjail.lisp)
+set_tests_properties(win32_crtjail PROPERTIES PASS_REGULAR_EXPRESSION "PASS: win32 CRT/MMIO path jail" FAIL_REGULAR_EXPRESSION "FAIL:")
+if((UNIX OR WIN32) AND Python3_EXECUTABLE)
+    # - lower_win32_crtjail: lowered native binary exercising real host files and symlinks
+    xspe_lower_run(lower_win32_crtjail win32_crtjail NO_ECL
+        RUN ${Python3_EXECUTABLE} ${CMAKE_CURRENT_LIST_DIR}/crtjail_run.py
+        ONLY "^(PASS|FAIL):"
+        GOLDEN ${CMAKE_CURRENT_LIST_DIR}/crtjail.out
+        ${XSPE_CORE} ${XSPE_X86} ${XSPE_CORE_ADDRSPACE}
+        ${PROJECT_SOURCE_DIR}/src/lib/package.lisp ${PROJECT_SOURCE_DIR}/src/lib/util.lisp
+        ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp ${PROJECT_SOURCE_DIR}/src/lib/gstruct.lisp
+        ${PROJECT_SOURCE_DIR}/src/sys/x64/package.lisp ${PROJECT_SOURCE_DIR}/src/sys/win32/params.lisp
+        ${PROJECT_SOURCE_DIR}/src/sys/x64/cpu.lisp ${PROJECT_SOURCE_DIR}/src/sys/x64/pe.lisp
+        ${PROJECT_SOURCE_DIR}/src/os/win32/package.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/win32.lisp
+        ${PROJECT_SOURCE_DIR}/src/os/win32/types.lisp
+        ${PROJECT_SOURCE_DIR}/src/os/win32/nt/layout.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/object.lisp
+        ${PROJECT_SOURCE_DIR}/src/os/win32/nt/thread.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/context.lisp
+        ${PROJECT_SOURCE_DIR}/src/os/win32/nt/vm.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/sync.lisp
+        ${PROJECT_SOURCE_DIR}/src/os/win32/nt/file.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/pipe.lisp
+        ${PROJECT_SOURCE_DIR}/src/os/win32/nt/reg.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/sysinfo.lisp
+        ${PROJECT_SOURCE_DIR}/src/os/win32/nt/dlls.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/process.lisp
+        ${PROJECT_SOURCE_DIR}/src/os/win32/dll/ucrtbase.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/dll/winmm.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/crtjail_host.lisp)
+endif()
 # - win32_vmpage: each load, store and fetch checked against the region table's rights (nt/vmpage.lisp) through the x86
 #   bus (src/isa/x86/bus.lisp, after state.lisp as the machine loads it): a #PF, its address and access, no write-back.
 #   A build whose guest is no x86-64 has the forms and not the guest's step (guest.lisp), which is then loaded after them

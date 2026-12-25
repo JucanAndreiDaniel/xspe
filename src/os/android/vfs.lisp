@@ -135,7 +135,7 @@
     (loop
       (let ((b (if (< i max-len) (wmem-read 8 (+ va i)) 0)))
         (declare (type u8 b))
-        (when (or (= b 0) (= b 47)) ; NUL or '/'
+        (when (or (= b 0) (= b 47) (= b 92)) ; NUL, '/' or '\'
           (when (and (= (- i comp-start) 2)
                      (= (wmem-read 8 (+ va comp-start)) 46)
                      (= (wmem-read 8 (+ va comp-start 1)) 46))
@@ -160,31 +160,30 @@
         (when (= b 0) (return))
         (setq glen (+ glen 1))))
     (when (= glen 0) (return-from vfs-stage-guest-path -1))
-    ;; Skip leading '/' characters when joining with a VFS root
+    (when (= *vfs-root-len* 0) (return-from vfs-stage-guest-path -1))
+    ;; Skip leading '/' characters when joining with the configured VFS root
     (let ((off 0))
       (declare (type u32 off))
-      (when (> *vfs-root-len* 0)
-        (loop while (and (< off glen) (= (wmem-read 8 (+ va off)) 47))
-              do (setq off (+ off 1))))
+      (loop while (and (< off glen) (= (wmem-read 8 (+ va off)) 47))
+            do (setq off (+ off 1)))
       (let ((rem (- glen off))
             (pos 0))
         (declare (type u32 rem pos))
         (when (= rem 0) (return-from vfs-stage-guest-path -1))
-        (when (> *vfs-root-len* 0)
-          (when (>= (+ *vfs-root-len* 1 rem) +vfs-path-cap+)
-            (return-from vfs-stage-guest-path -1))
-          (dotimes (i *vfs-root-len*)
-            (mem-write 8 (wrap 32 (+ +vfs-path-stage+ pos)) (aref *vfs-root* i))
-            (setq pos (+ pos 1)))
-          (mem-write 8 (wrap 32 (+ +vfs-path-stage+ pos)) 47) ; '/'
-          (setq pos (+ pos 1)))
-        (when (>= (+ pos rem) +vfs-path-cap+)
+        (when (>= (+ *vfs-root-len* 1 rem) +vfs-path-cap+)
           (return-from vfs-stage-guest-path -1))
+        (dotimes (i *vfs-root-len*)
+          (mem-write 8 (wrap 32 (+ +vfs-path-stage+ pos)) (aref *vfs-root* i))
+          (setq pos (+ pos 1)))
+        (mem-write 8 (wrap 32 (+ +vfs-path-stage+ pos)) 47) ; '/'
+        (setq pos (+ pos 1))
         (dotimes (i rem)
           (mem-write 8 (wrap 32 (+ +vfs-path-stage+ pos)) (wmem-read 8 (+ va off i)))
           (setq pos (+ pos 1)))
         (mem-write 8 (wrap 32 (+ +vfs-path-stage+ pos)) 0)
-        (wrap 32 pos)))))
+        (if (= (host-file-confined-p +vfs-path-stage+ *vfs-root-len* +vfs-path-stage+ (wrap 32 pos)) 0)
+            -2
+            (wrap 32 pos))))))
 
 (defun vfs-fd-slot (fd)
   "Return fd table index 0..63 for an open guest fd >= 3, or -1 if invalid/closed."
@@ -207,7 +206,7 @@
   (let ((slen (vfs-stage-guest-path path-va)))
     (declare (type s32 slen))
     (when (= slen -2) (return-from vfs-openat +neg-eacces+))
-    (when (<= slen 0) (return-from vfs-openat +neg-enoent+))
+    (when (and (<= slen 0) (= *apk-mounted* 0)) (return-from vfs-openat +neg-enoent+))
     ;; Find free guest fd slot first so we do not leak a host handle on EMFILE
     (let ((slot -1))
       (declare (type s32 slot))
@@ -220,6 +219,7 @@
              (creat (/= (logand (wrap 32 flags) +o-creat+) 0))
              (trunc (/= (logand (wrap 32 flags) +o-trunc+) 0))
              (h (cond
+                  ((<= slen 0) -1)
                   ((= acc +o-rdonly+)
                    (let ((r (host-file-open +vfs-path-stage+ (wrap 32 slen))))
                      (declare (type s32 r))
@@ -457,8 +457,8 @@
   (let ((slen (vfs-stage-guest-path path-va)))
     (declare (type s32 slen))
     (when (= slen -2) (return-from vfs-newfstatat +neg-eacces+))
-    (when (<= slen 0) (return-from vfs-newfstatat +neg-enoent+))
-    (let ((h (host-file-open +vfs-path-stage+ (wrap 32 slen))))
+    (when (and (<= slen 0) (= *apk-mounted* 0)) (return-from vfs-newfstatat +neg-enoent+))
+    (let ((h (if (> slen 0) (host-file-open +vfs-path-stage+ (wrap 32 slen)) -1)))
       (declare (type s32 h))
       (if (< h 0)
           (if (= *apk-mounted* 1)
@@ -499,12 +499,15 @@
                (mem-write 8 (wrap 32 (+ +vfs-path-stage+ ,pos)) (wmem-read 8 (+ ,sva ,i)))
                (setq ,pos (+ ,pos 1)))
              (mem-write 8 (wrap 32 (+ +vfs-path-stage+ ,pos)) 0)
-             (host-file-open +vfs-path-stage+ ,pos))))))
+             (if (or (= ,plen 0)
+                     (= (host-file-confined-p +vfs-path-stage+ ,plen +vfs-path-stage+ ,pos) 0))
+                 -1
+                 (host-file-open +vfs-path-stage+ ,pos)))))))
 
 (defun vfs-open-lib (soname-va)
   "Search for a DT_NEEDED shared library named by NUL-terminated SONAME-VA in guest memory.
    Search order: <elf-dir>/<soname>, <vfs-root>/system/lib64/<soname>,
-   <vfs-root>/vendor/lib64/<soname>, <vfs-root>/<soname>, then <soname>.
+   <vfs-root>/vendor/lib64/<soname>, <vfs-root>/<soname>.
    Returns host-file handle >= 0 or -1 if not found."
   (declare (type u64 soname-va))
   (when (= soname-va 0) (return-from vfs-open-lib -1))
@@ -535,8 +538,5 @@
       (let ((h (vfs-try-open-prefixed *vfs-root* *vfs-root-len* "" soname-va slen)))
         (declare (type s32 h))
         (when (>= h 0) (return-from vfs-open-lib h))))
-    ;; 5. Direct / relative soname (e.g. in-memory ref-host-file-put)
-    (dotimes (i slen)
-      (mem-write 8 (wrap 32 (+ +vfs-path-stage+ i)) (wmem-read 8 (+ soname-va i))))
-    (mem-write 8 (wrap 32 (+ +vfs-path-stage+ slen)) 0)
-    (host-file-open +vfs-path-stage+ slen)))
+    ;; Never fall back to opening an unprefixed raw host path from guest DT_NEEDED
+    -1))

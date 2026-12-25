@@ -860,6 +860,38 @@ int32_t CTIL_N(host_file_close)(uint32_t h)
 	return 0;
 }
 
+uint32_t CTIL_N(host_file_confined_p)(uint32_t root, uint32_t rlen, uint32_t path, uint32_t plen)
+{
+	char r[CON_PATH_BYTES], p[CON_PATH_BYTES];
+	size_t rl, pl;
+	const char *s;
+	if (rlen == 0 || plen < rlen || guest_string(root, rlen, r) || guest_string(path, plen, p))
+		return 0u;
+	if (memchr(r, '\0', rlen) != NULL || memchr(p, '\0', plen) != NULL)
+		return 0u;
+	for (s = r; *s; ) {
+		const char *e = s;
+		while (*e && !con_slash(*e))
+			e++;
+		if (e - s == 2 && s[0] == '.' && s[1] == '.')
+			return 0u;
+		s = *e ? e + 1 : e;
+	}
+	for (s = p; *s; ) {
+		const char *e = s;
+		while (*e && !con_slash(*e))
+			e++;
+		if (e - s == 2 && s[0] == '.' && s[1] == '.')
+			return 0u;
+		s = *e ? e + 1 : e;
+	}
+	rl = strlen(r);
+	pl = strlen(p);
+	if (rl == 0 || pl < rl || memcmp(r, p, rl) != 0)
+		return 0u;
+	return (pl == rl || con_slash(r[rl - 1]) || con_slash(p[rl])) ? 1u : 0u;
+}
+
 int32_t CTIL_N(host_file_dirent)(uint32_t path, uint32_t len, uint32_t index, uint32_t name, uint32_t max)
 {
 	char raw[CON_PATH_BYTES], full[CON_PATH_BYTES];

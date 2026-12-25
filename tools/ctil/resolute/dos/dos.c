@@ -601,6 +601,38 @@ int32_t CTIL_N(host_file_remove)(uint32_t path, uint32_t len)
 	return 0;
 }
 
+static int dos_has_dotdot(const char *s)
+{
+	const char *p = s;
+	while (*p) {
+		const char *e = p;
+		while (*e && *e != '/' && *e != '\\')
+			e++;
+		if (e - p == 2 && p[0] == '.' && p[1] == '.')
+			return 1;
+		p = *e ? e + 1 : e;
+	}
+	return 0;
+}
+
+uint32_t CTIL_N(host_file_confined_p)(uint32_t root, uint32_t rlen, uint32_t path, uint32_t plen)
+{
+	char r[128], p[128];
+	size_t rl, pl;
+	if (rlen == 0 || plen < rlen || !guest_string(root, rlen, r, sizeof r) ||
+	    !guest_string(path, plen, p, sizeof p))
+		return 0u;
+	if (memchr(r, '\0', rlen) != NULL || memchr(p, '\0', plen) != NULL)
+		return 0u;
+	if (dos_has_dotdot(r) || dos_has_dotdot(p))
+		return 0u;
+	rl = strlen(r);
+	pl = strlen(p);
+	if (rl == 0 || pl < rl || memcmp(r, p, rl) != 0)
+		return 0u;
+	return (pl == rl || r[rl - 1] == '/' || r[rl - 1] == '\\' || p[rl] == '/' || p[rl] == '\\') ? 1u : 0u;
+}
+
 /* the directory of the running binary (from argv[0]) at EA, at most MAX bytes -> length, or -1 */
 int32_t CTIL_N(host_self_dir)(uint32_t ea, uint32_t max)
 {

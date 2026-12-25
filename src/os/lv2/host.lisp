@@ -368,6 +368,33 @@
 ;; LV2 renames over no file that is there: the menu writes its settings twice then (tools/gui/src/state.lisp)
 (defhost-body lib:host-file-replace (name len ea n) (progn name len ea n -3))
 
+(defhost-body lib:host-file-confined-p (root rlen path plen)
+  (if (or (= rlen 0) (< plen rlen))
+      0
+      (let ((ok 1) (i 0))
+        (declare (type u32 ok i))
+        (dotimes (k rlen)
+          (let ((rb (mem-read 8 (+ root k)))
+                (pb (mem-read 8 (+ path k))))
+            (declare (type u8 rb pb))
+            (when (or (= rb 0) (/= rb pb)) (setq ok 0))))
+        (when (and (= ok 1) (> plen rlen)
+                   (/= (mem-read 8 (+ root (- rlen 1))) 47)
+                   (/= (mem-read 8 (+ path rlen)) 47))
+          (setq ok 0))
+        (loop while (and (= ok 1) (< i plen)) do
+          (let ((j i))
+            (declare (type u32 j))
+            (loop while (and (< j plen) (/= (mem-read 8 (+ path j)) 47)) do
+              (when (= (mem-read 8 (+ path j)) 0) (setq ok 0))
+              (setq j (+ j 1)))
+            (when (and (= (- j i) 2)
+                       (= (mem-read 8 (+ path i)) 46)
+                       (= (mem-read 8 (+ path (+ i 1))) 46))
+              (setq ok 0))
+            (setq i (+ j 1))))
+        ok)))
+
 ;; a console has no users' folders: the menu's settings are beside it
 (defhost-body lib:host-user-dir (which ea max) (progn which ea max -1))
 
