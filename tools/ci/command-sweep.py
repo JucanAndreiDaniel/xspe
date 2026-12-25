@@ -122,7 +122,7 @@ from the right block of another medium, is another number"
   (let ((h seq) (k 0))
     (dotimes (n (length items))
       (let ((item (aref items n)))
-        (setq *sweep-sum* 0 *sweep-order* 0 *sweep-events* nil)
+        (setq *sweep-sum* 0 *sweep-order* 0 *sweep-events* nil *sweep-calls* nil *sweep-text-gap* nil)
         (if (= item -2) (setq item (cs-right)))
         (when (= item -3)                               ; to the command's end; the state is compared there
           (let ((more (sweep-memory seq)))
