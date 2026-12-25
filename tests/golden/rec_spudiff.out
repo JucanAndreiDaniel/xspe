@@ -56,7 +56,7 @@ chaining with spu-ie 0 and pending event: ran 44 status 02 pc 0002C same
   stop 0055, r3 10, handler runs 1, SRR0 00024, runs that went on through a link 1
 lockstep: blocks 219, of them up to a call into the machine 108, mismatches 0, stale 0
 context after the SPU's blocks: gprs 0, aliases 0, pc bytes 4
-after a PPU block: gprs 32, aliases 5, pc bytes 4
+after a PPU block: gprs 32, aliases 5, pc bytes 8
 table: translated 154, found by content 36, new epochs 36, blocks run 235, instructions in them 959, natively 938
 code at the end: held, by address some, by content some; blocks in the table 1; made, by address some, by content some
 code after a reset: held, by address none, by content none; blocks in the table 0; made, by address some, by content some
