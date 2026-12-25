@@ -47,13 +47,6 @@ LV2_PRX(void, sys_process_exit, int32_t status);
 
 __attribute__((used, noreturn)) static void lv2_enter(uint64_t argc, char **argv, char **envp)
 {
-#ifdef CTIL_PREFIX
-	{
-		static const char enter_msg[] = "xspe: enter\n";
-		uint32_t done = 0;
-		LV2_SC(sys_tty_write, 0, lv2_ptr(enter_msg), sizeof enter_msg - 1, lv2_ptr(&done));
-	}
-#endif
 	int status = main((int)argc, argv, envp);
 
 	sys_process_exit(status);
