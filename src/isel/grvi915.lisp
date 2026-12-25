@@ -210,80 +210,26 @@
   (be-class-range 0 *grv-n*)
   nil)
 
-;;; ---- registers
+;;; ---- registers (shared online linear-scan slot allocator: core/grvwalk.lisp)
 
-(defun be-free-expired ()
-  "the values whose last use is before the position give their dwords back"
-  (let ((j 0))
-    (declare (type u32 j))
-    (dotimes (i *be-nact*)
-      (let ((x (aref *be-act* i)))
-        (declare (type u32 x))
-        (if (< (aref *grv-p-end* x) *be-p*)
-            (let ((s (aref *be-reg* x)) (n (if (= (aref *be-class* x) +be-vector+) 16 1)))
-              (declare (type u32 s n))
-              (dotimes (d n) (setf (aref *be-slot* (+ s d)) 0)))
-            (progn (setf (aref *be-act* j) x) (setq j (+ j 1))))))
-    (setq *be-nact* j))
-  nil)
-
-(defun be-alloc-slots (vector)
-  "a free dword (VECTOR 0: the lowest, from r2) or two free GRFs (from r125 down) -> the first dword, or
-   +GRV-NONE+"
-  (declare (type u32 vector))
-  (if (= vector 0)
-      (let ((s 16))
-        (declare (type u32 s))
-        (loop
-          (when (>= s (* 8 126)) (return +grv-none+))
-          (when (= (aref *be-slot* s) 0) (setf (aref *be-slot* s) 1) (return s))
-          (setq s (+ s 1))))
-      (let ((r 124))
-        (declare (type u32 r))
-        (loop
-          (let ((free 1))
-            (declare (type u32 free))
-            (dotimes (d 16) (when (= (aref *be-slot* (+ (* 8 r) d)) 1) (setq free 0)))
-            (when (= free 1)
-              (dotimes (d 16) (setf (aref *be-slot* (+ (* 8 r) d)) 1))
-              (return (* 8 r))))
-          (when (<= r 2) (return +grv-none+))
-          (setq r (- r 1))))))
-
-(defun be-def (x)
-  "value X made here: its position (walk 0), its register (walk 1)"
-  (declare (type u32 x))
-  (if (= *be-mode* 0)
-      (grv-p-def-pos x *be-p*)
-      (let ((c (aref *be-class* x)))
-        (declare (type u32 c))
-        (when (or (= c +be-scalar+) (= c +be-vector+))
-          (be-free-expired)
-          (let ((s (be-alloc-slots (if (= c +be-vector+) 1 0))))
-            (declare (type u32 s))
-            (if (or (= s +grv-none+) (>= *be-nact* 1024))
-                (be-refuse 2)
-                (setf (aref *be-reg* x) s (aref *be-act* *be-nact*) x *be-nact* (+ *be-nact* 1)))))))
-  nil)
-
-(defun be-use (x)
-  "value X read here"
-  (declare (type u32 x))
-  (when (= *be-mode* 0) (grv-p-use-pos x *be-p*))
-  nil)
+(define-grv-slot-alloc be
+  :mode *be-mode* :pos *be-p* :reg *be-reg* :slot *be-slot* :act *be-act* :nact *be-nact* :refuse be-refuse
+  :down t
+  :expire-width ((x) (if (= (aref *be-class* x) +be-vector+) 16 1))
+  :valued ((x) (let ((c (aref *be-class* x))) (declare (type u32 c)) (if (or (= c +be-scalar+) (= c +be-vector+)) 1 0)))
+  :def-alloc ((x) (if (= (aref *be-class* x) +be-vector+) (be-slot-take-down 16 (* 8 124) 16 8) (be-slot-take 16 (* 8 126) 1 1))))
 
 (defun be-temp (vector)
   "a register for one instruction (freed by BE-TEMP-FREE) -> its first dword"
   (declare (type u32 vector))
-  (let ((s (be-alloc-slots vector)))
+  (let ((s (if (= vector 0) (be-slot-take 16 (* 8 126) 1 1) (be-slot-take-down 16 (* 8 124) 16 8))))
     (declare (type u32 s))
-    (when (= s +grv-none+) (be-refuse 2) (setq s (* 8 2)))
+    (when (= s +grv-none+) (be-refuse 2) (setq s 16))
     s))
 
 (defun be-temp-free (s vector)
   (declare (type u32 s vector))
-  (dotimes (d (if (= vector 1) 16 1)) (setf (aref *be-slot* (+ s d)) 0))
-  nil)
+  (be-slot-free s (if (= vector 1) 16 1)))
 
 ;;; ---- operands and instructions
 
@@ -639,17 +585,9 @@
 
 (defun be-temp-4 ()
   "four free GRFs in a row -> the first dword"
-  (let ((r 120))
-    (declare (type u32 r))
-    (loop
-      (let ((free 1))
-        (declare (type u32 free))
-        (dotimes (d 32) (when (= (aref *be-slot* (+ (* 8 r) d)) 1) (setq free 0)))
-        (when (= free 1)
-          (dotimes (d 32) (setf (aref *be-slot* (+ (* 8 r) d)) 1))
-          (return (* 8 r))))
-      (when (<= r 2) (be-refuse 2) (return 16))
-      (setq r (- r 1)))))
+  (let ((s (be-slot-take-down 32 (* 8 120) 16 8)))
+    (declare (type u32 s))
+    (if (= s +grv-none+) (progn (be-refuse 2) 16) s)))
 
 ;;; typed surface messages: SIMD8 only ([MESAINTEL] brw_eu.h's brw_dp_typed_surface_rw_desc), a SIMD16
 ;;; value's in two halves of slot groups 1 and 2 (the second of quarter 2); the payload u, v, then the data

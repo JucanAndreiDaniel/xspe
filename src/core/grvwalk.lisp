@@ -1,10 +1,13 @@
-;;;; grvwalk.lisp - shared RVSDG region, gamma, and theta lowering walk for two-pass grv back ends.
+;;;; grvwalk.lisp - shared RVSDG region/gamma/theta walk and online slot allocator for two-pass grv back ends.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Shared arch-neutral structured-control-flow walk for linear-order two-pass (walk 0 liveness,
-;;;; walk 1 emission) grv back ends. DEFINE-GRV-WALK expands directly into static-subset functions
-;;;; (<PREFIX>-REGION, <PREFIX>-ARM, <PREFIX>-OUTS-WRITE, <PREFIX>-GAMMA, <PREFIX>-THETA) with
-;;;; zero run-time dispatch overhead:
+;;;; Shared arch-neutral structured-control-flow walk and two-pass linear-scan slot allocator
+;;;; for linear-order two-pass (walk 0 liveness, walk 1 emission) grv back ends.
+;;;; DEFINE-GRV-WALK expands directly into static-subset functions
+;;;; (<PREFIX>-REGION, <PREFIX>-ARM, <PREFIX>-OUTS-WRITE, <PREFIX>-GAMMA, <PREFIX>-THETA) and
+;;;; DEFINE-GRV-SLOT-ALLOC expands directly into (<PREFIX>-FREE-EXPIRED, <PREFIX>-SLOT-TAKE,
+;;;; optional <PREFIX>-SLOT-TAKE-DOWN, <PREFIX>-SLOT-FREE, <PREFIX>-TRACK, <PREFIX>-DEF,
+;;;; <PREFIX>-USE) with zero run-time dispatch overhead:
 ;;;;   - region traversal of live, non-absorbed nodes in topological order (with optional batching
 ;;;;     of pure schedulable runs for targets with a local list scheduler);
 ;;;;   - gamma lowering (optional select-form fast path for small pure branches, plus structured
@@ -15,7 +18,7 @@
 (in-package :core)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(define-grv-walk) :core))
+  (export '(define-grv-walk define-grv-slot-alloc) :core))
 
 (defmacro define-grv-walk (prefix &key mode pos pc tmps (tmps-cap 64) (max-carry 64)
                                        node use def refuse move
@@ -217,4 +220,114 @@
              (when (= ,mode 0)
                ,@(when theta-extend-hook `(,(form theta-extend-hook thv)))
                (grv-p-theta-extend ,thv ,startv ,pos)))
+           nil)))))
+
+(defmacro define-grv-slot-alloc (prefix &key mode pos reg slot act nact (act-cap 1024) refuse
+                                             expire-width expire-after on-take down
+                                             def-walk0 valued before-expire after-expire def-alloc)
+  "Define two-pass linear-scan slot allocator functions for a grv back end:
+     <PREFIX>-FREE-EXPIRED, <PREFIX>-SLOT-TAKE, <PREFIX>-SLOT-TAKE-DOWN (when DOWN),
+     <PREFIX>-SLOT-FREE, <PREFIX>-TRACK, <PREFIX>-DEF, and <PREFIX>-USE.
+   Hooks with lambda lists take u32 arguments:
+     (EXPIRE-WIDTH (x) ...)   width in slots of active node X when freed
+     (EXPIRE-AFTER () ...)    optional action after expiring main-file slots
+     (ON-TAKE (s w) ...)      optional action after taking [S, S + W)
+     (DEF-WALK0 (x) ...)      optional walk-0 hook after GRV-P-DEF-POS
+     (VALUED (x) ...)         1 when node X takes a register in walk 1
+     (BEFORE-EXPIRE (x) ...)  optional walk-1 fast-path before expiration (1 = handled)
+     (AFTER-EXPIRE (x) ...)   optional walk-1 fast-path after expiration (1 = handled)
+     (DEF-ALLOC (x) ...)      slot allocation expression for node X -> slot or +GRV-NONE+"
+  (labels ((sym (&rest parts) (intern (format nil "~{~A~}" parts) (symbol-package prefix)))
+           (form (f &rest args)
+             (cond ((null f) nil)
+                   ((null (first f)) `(progn ,@(rest f)))
+                   (t `(let ,(mapcar #'list (first f) args)
+                         (declare (ignorable ,@(first f)) (type u32 ,@(first f)))
+                         ,@(rest f))))))
+    (let* ((free-fn  (sym prefix "-FREE-EXPIRED"))
+           (take-fn  (sym prefix "-SLOT-TAKE"))
+           (down-fn  (sym prefix "-SLOT-TAKE-DOWN"))
+           (sfree-fn (sym prefix "-SLOT-FREE"))
+           (track-fn (sym prefix "-TRACK"))
+           (def-fn   (sym prefix "-DEF"))
+           (use-fn   (sym prefix "-USE"))
+           (iv (gensym "I")) (jv (gensym "J")) (xv (gensym "X"))
+           (lov (gensym "LO")) (hiv (gensym "HI")) (wv (gensym "W")) (stv (gensym "ST"))
+           (sv (gensym "S")) (rv (gensym "R")) (okv (gensym "OK"))
+           (alloc-step `(,track-fn ,xv ,(form def-alloc xv)))
+           (after-step (if after-expire
+                           `(when (= ,(form after-expire xv) 0) ,alloc-step)
+                           alloc-step))
+           (exp-step   `(progn (,free-fn) ,after-step))
+           (walk1-body (if before-expire
+                           `(when (= ,(form before-expire xv) 0) ,exp-step)
+                           exp-step))
+           (walk1-guarded (if valued
+                              `(when (= ,(form valued xv) 1) ,walk1-body)
+                              walk1-body)))
+      `(progn
+         (defun ,free-fn ()
+           (let ((,jv 0))
+             (declare (type u32 ,jv))
+             (dotimes (,iv ,nact)
+               (let ((,xv (aref ,act ,iv)))
+                 (declare (type u32 ,xv))
+                 (if (< (aref *grv-p-end* ,xv) ,pos)
+                     (grv-p-slot-mark ,slot (aref ,reg ,xv) ,(form expire-width xv) 0)
+                     (progn (setf (aref ,act ,jv) ,xv) (setq ,jv (+ ,jv 1))))))
+             (setq ,nact ,jv))
+           ,@(when expire-after `(,(form expire-after)))
+           nil)
+
+         (defun ,take-fn (,lov ,hiv ,wv ,stv)
+           (declare (type u32 ,lov ,hiv ,wv ,stv))
+           (let ((,sv (grv-p-slot-find ,slot ,lov ,hiv ,wv ,stv)))
+             (declare (type u32 ,sv))
+             (unless (= ,sv +grv-none+)
+               (grv-p-slot-mark ,slot ,sv ,wv 1)
+               ,@(when on-take `(,(form on-take sv wv))))
+             ,sv))
+
+         ,@(when down
+             `((defun ,down-fn (,wv ,hiv ,lov ,stv)
+                 (declare (type u32 ,wv ,hiv ,lov ,stv))
+                 (let ((,rv ,hiv))
+                   (declare (type u32 ,rv))
+                   (loop
+                     (let ((,okv 1))
+                       (declare (type u32 ,okv))
+                       (dotimes (,iv ,wv)
+                         (when (/= (aref ,slot (+ ,rv ,iv)) 0) (setq ,okv 0)))
+                       (when (= ,okv 1)
+                         (grv-p-slot-mark ,slot ,rv ,wv 1)
+                         ,@(when on-take `(,(form on-take rv wv)))
+                         (return ,rv)))
+                     (when (<= ,rv ,lov) (return +grv-none+))
+                     (setq ,rv (- ,rv ,stv)))))))
+
+         (defun ,sfree-fn (,sv ,wv)
+           (declare (type u32 ,sv ,wv))
+           (grv-p-slot-mark ,slot ,sv ,wv 0)
+           nil)
+
+         (defun ,track-fn (,xv ,sv)
+           (declare (type u32 ,xv ,sv))
+           (if (or (= ,sv +grv-none+) (>= ,nact ,act-cap))
+               (progn (,refuse 2) 0)
+               (progn
+                 (setf (aref ,reg ,xv) ,sv (aref ,act ,nact) ,xv ,nact (+ ,nact 1))
+                 1)))
+
+         (defun ,def-fn (,xv)
+           (declare (type u32 ,xv))
+           (if (= ,mode 0)
+               (progn
+                 (grv-p-def-pos ,xv ,pos)
+                 ,@(when def-walk0 `(,(form def-walk0 xv))))
+               ,walk1-guarded)
+           nil)
+
+         (defun ,use-fn (,xv)
+           (declare (type u32 ,xv))
+           (when (= ,mode 0) (grv-p-use-pos ,xv ,pos))
            nil)))))

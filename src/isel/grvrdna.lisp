@@ -536,50 +536,21 @@
   (when (and (< s +rd-s-limit+) (> (+ s 1) *rd-maxs*)) (setq *rd-maxs* (+ s 1)))
   nil)
 
-;;; ---- 3. register allocation (outputs, aliases, and fusions are shared in grvpass.lisp) -----------
+;;; ---- 3. register allocation (shared online slot allocator: core/grvwalk.lisp; masks: core/grvalloc.lisp)
 
-(defun rd-free-expired ()
-  (let ((j 0))
-    (declare (type u32 j))
-    (dotimes (i *rd-nvact*)
-      (let ((x (aref *rd-vact* i)))
-        (declare (type u32 x))
-        (if (< (aref *grv-p-end* x) *rd-p*)
-            (let ((r (aref *rd-reg* x)))
-              (declare (type u32 r))
-              (grv-p-slot-mark *rd-vslot* r
-                               (cond ((= (aref *grv-kind* x) (rd-k "sample")) 4)
-                                     ((= (grv-p-wide-p x) 1) 2)
-                                     (t 1))
-                               0))
-            (progn (setf (aref *rd-vact* j) x) (setq j (+ j 1))))))
-    (setq *rd-nvact* j))
-  (rd-mask-expire *rd-p*)
-  nil)
+(define-grv-slot-alloc rd
+  :mode *rd-mode* :pos *rd-p* :reg *rd-reg* :slot *rd-vslot* :act *rd-vact* :nact *rd-nvact* :refuse rd-refuse
+  :expire-width ((x) (cond ((= (aref *grv-kind* x) (rd-k "sample")) 4) ((= (grv-p-wide-p x) 1) 2) (t 1)))
+  :expire-after (() (rd-mask-expire *rd-p*))
+  :on-take ((s w) (dotimes (i w) (rd-wait-vreg (+ s i))) (rd-note-v (+ s w -1)))
+  :def-walk0 ((x) (rd-mask-met x))
+  :valued ((x) (grv-p-valued-p x))
+  :after-expire ((x) (if (= (grv-p-bool-p x) 1) (progn (rd-mask-own x) 1) 0))
+  :def-alloc ((x) (if (= (grv-p-wide-p x) 1) (rd-alloc-vpair) (rd-alloc-v))))
 
-(defun rd-alloc-v ()
-  (let ((v (grv-p-slot-find *rd-vslot* +rd-vgpr-lo+ +rd-vgpr-pool+ 1 1)))
-    (declare (type u32 v))
-    (unless (= v +grv-none+) (rd-wait-vreg v) (setf (aref *rd-vslot* v) 1) (rd-note-v v))
-    v))
-
-(defun rd-alloc-vpair ()
-  (let ((v (grv-p-slot-find *rd-vslot* +rd-vgpr-lo+ +rd-vgpr-pool+ 2 2)))
-    (declare (type u32 v))
-    (unless (= v +grv-none+)
-      (rd-wait-vreg v) (rd-wait-vreg (+ v 1))
-      (grv-p-slot-mark *rd-vslot* v 2 1)
-      (rd-note-v (+ v 1)))
-    v))
-
-(defun rd-alloc-vquad ()
-  (let ((v (grv-p-slot-find *rd-vslot* +rd-vgpr-lo+ +rd-vgpr-pool+ 4 1)))
-    (declare (type u32 v))
-    (unless (= v +grv-none+)
-      (dotimes (i 4) (rd-wait-vreg (+ v i)))
-      (grv-p-slot-mark *rd-vslot* v 4 1)
-      (rd-note-v (+ v 3)))
-    v))
+(defun rd-alloc-v () (rd-slot-take +rd-vgpr-lo+ +rd-vgpr-pool+ 1 1))
+(defun rd-alloc-vpair () (rd-slot-take +rd-vgpr-lo+ +rd-vgpr-pool+ 2 2))
+(defun rd-alloc-vquad () (rd-slot-take +rd-vgpr-lo+ +rd-vgpr-pool+ 4 1))
 
 ;; the masks: V_READLANE_B32 and V_WRITELANE_B32 move an SGPR whole and heed no EXEC; in wave64 a mask has two lanes
 (define-grv-ra-few rd-mask
@@ -590,34 +561,6 @@
   :store ((r s d) (dotimes (h +rd-s-step+)
                     (rd-emit-vop3-raw (rd-op-vop3 isa.rdna::v_writelane_b32) r (+ d h) (+ 128 (* s +rd-s-step+) h) 128 0)))
   :copy ((d s) (rd-mov-s-bool d s)) :note ((d) (rd-note-s-bool d)) :refuse (() (rd-refuse 2)))
-
-(defun rd-def (x)
-  "define value X: record position (walk 0) or allocate VGPR/VGPR-pair/SGPR (walk 1)"
-  (declare (type u32 x))
-  (if (= *rd-mode* 0)
-      (progn (grv-p-def-pos x *rd-p*) (rd-mask-met x))
-      (when (= (grv-p-valued-p x) 1)
-        (rd-free-expired)
-        (cond
-          ((= (grv-p-bool-p x) 1) (rd-mask-own x))
-          ((= (grv-p-wide-p x) 1)
-           (let ((v (rd-alloc-vpair)))
-             (declare (type u32 v))
-             (if (or (= v +grv-none+) (>= *rd-nvact* 1024))
-                 (rd-refuse 2)
-                 (setf (aref *rd-reg* x) v (aref *rd-vact* *rd-nvact*) x *rd-nvact* (+ *rd-nvact* 1)))))
-          (t
-           (let ((v (rd-alloc-v)))
-             (declare (type u32 v))
-             (if (or (= v +grv-none+) (>= *rd-nvact* 1024))
-                 (rd-refuse 2)
-                 (setf (aref *rd-reg* x) v (aref *rd-vact* *rd-nvact*) x *rd-nvact* (+ *rd-nvact* 1))))))))
-  nil)
-
-(defun rd-use (x)
-  (declare (type u32 x))
-  (when (= *rd-mode* 0) (grv-p-use-pos x *rd-p*))
-  nil)
 
 ;;; ---- operand materialisation (constant-bus safe: every non-inline u32/u64 is in a VGPR) ----------
 
@@ -1466,12 +1409,8 @@
                    (rd-free-expired)
                    (let ((r (rd-alloc-vquad)))
                      (declare (type u32 r))
-                     (if (or (= r +grv-none+) (>= *rd-nvact* 1024))
-                         (rd-refuse 2)
-                         (progn
-                           (setf (aref *rd-reg* x) r
-                                 (aref *rd-vact* *rd-nvact*) x
-                                 *rd-nvact* (+ *rd-nvact* 1))
+                     (when (= (rd-track x r) 1)
+                       (progn
                            (dotimes (c 4)
                              (let ((o (grv-p-out x c)))
                                (declare (type u32 o))

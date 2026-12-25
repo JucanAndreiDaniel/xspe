@@ -205,64 +205,29 @@
                  (= k (ad-k "arg")) (= ty +grv-state+) (= ty +grv-tuple+)))
         0 1)))
 
-(defun ad-free-expired ()
-  (let ((j 0))
-    (declare (type u32 j))
-    (dotimes (i *ad-nact*)
-      (let ((x (aref *ad-act* i)))
-        (declare (type u32 x))
-        (if (< (aref *grv-p-end* x) *ad-p*)
-            (setf (aref *ad-slot* (aref *ad-reg* x)) 0)
-            (progn (setf (aref *ad-act* j) x) (setq j (+ j 1))))))
-    (setq *ad-nact* j))
-  nil)
-
-(defun ad-alloc ()
-  "a free component, from r0.w -> it, or +GRV-NONE+"
-  (let ((c 3))
-    (declare (type u32 c))
-    (loop
-      (when (>= c +ad-comps+) (return +grv-none+))
-      (when (= (aref *ad-slot* c) 0)
-        (setf (aref *ad-slot* c) 1)
-        (when (> c *ad-maxcomp*) (setq *ad-maxcomp* c))
-        (return c))
-      (setq c (+ c 1)))))
-
-(defun ad-def (x)
-  "value X made here: its position (walk 0), its component (walk 1)"
-  (declare (type u32 x))
-  (if (= *ad-mode* 0)
-      (grv-p-def-pos x *ad-p*)
-      (when (= (ad-valued-p x) 1)
-        (let ((co (aref *ad-out-reg* x)))
-          (declare (type u32 co))
-          (if (/= co +grv-none+)
-              (progn
-                (setf (aref *ad-reg* x) co)
-                (when (> co *ad-maxcomp*) (setq *ad-maxcomp* co)))
-              (progn
-                (ad-free-expired)
-                (let ((c (ad-alloc)))
-                  (declare (type u32 c))
-                  (if (or (= c +grv-none+) (>= *ad-nact* 1024))
-                      (ad-refuse 2)
-                      (setf (aref *ad-reg* x) c (aref *ad-act* *ad-nact*) x *ad-nact* (+ *ad-nact* 1)))))))))
-  nil)
-
-(defun ad-use (x)
-  (declare (type u32 x))
-  (when (= *ad-mode* 0) (grv-p-use-pos x *ad-p*))
-  nil)
+(define-grv-slot-alloc ad
+  :mode *ad-mode* :pos *ad-p* :reg *ad-reg* :slot *ad-slot* :act *ad-act* :nact *ad-nact* :refuse ad-refuse
+  :expire-width ((x) 1)
+  :on-take ((s w) (when (> (+ s w -1) *ad-maxcomp*) (setq *ad-maxcomp* (+ s w -1))))
+  :valued ((x) (ad-valued-p x))
+  :before-expire ((x)
+    (let ((co (aref *ad-out-reg* x)))
+      (declare (type u32 co))
+      (if (/= co +grv-none+)
+          (progn (setf (aref *ad-reg* x) co)
+                 (when (> co *ad-maxcomp*) (setq *ad-maxcomp* co))
+                 1)
+          0)))
+  :def-alloc ((x) (ad-slot-take 3 +ad-comps+ 1 1)))
 
 (defun ad-temp ()
   "a component for one instruction (freed by AD-TEMP-FREE)"
-  (let ((c (ad-alloc)))
+  (let ((c (ad-slot-take 3 +ad-comps+ 1 1)))
     (declare (type u32 c))
     (when (= c +grv-none+) (ad-refuse 2) (setq c 3))
     c))
 
-(defun ad-temp-free (c) (declare (type u32 c)) (setf (aref *ad-slot* c) 0) nil)
+(defun ad-temp-free (c) (declare (type u32 c)) (ad-slot-free c 1))
 
 ;;; ---- the scoreboard and the words
 
@@ -717,31 +682,17 @@
 
 (defun ad-alloc-pair ()
   "two free components in a row (a register's .x .y, or any neighbours) -> the first"
-  (let ((c 3))
+  (let ((c (ad-slot-take 3 +ad-comps+ 2 1)))
     (declare (type u32 c))
-    (loop
-      (when (>= (+ c 1) +ad-comps+) (ad-refuse 2) (return 3))
-      (when (and (= (aref *ad-slot* c) 0) (= (aref *ad-slot* (+ c 1)) 0))
-        (setf (aref *ad-slot* c) 1 (aref *ad-slot* (+ c 1)) 1)
-        (when (> (+ c 1) *ad-maxcomp*) (setq *ad-maxcomp* (+ c 1)))
-        (return c))
-      (setq c (+ c 1)))))
+    (if (= c +grv-none+) (progn (ad-refuse 2) 3) c)))
 
 (defun ad-alloc-run (n)
   "N free components in a row -> the first, or +GRV-NONE+ (why 2)"
   (declare (type u32 n))
-  (let ((c 3))
+  (let ((c (ad-slot-take 3 +ad-comps+ n 1)))
     (declare (type u32 c))
-    (loop
-      (when (> (+ c n) +ad-comps+) (ad-refuse 2) (return +grv-none+))
-      (let ((free 1))
-        (declare (type u32 free))
-        (dotimes (i n) (unless (= (aref *ad-slot* (+ c i)) 0) (setq free 0)))
-        (when (= free 1)
-          (dotimes (i n) (setf (aref *ad-slot* (+ c i)) 1))
-          (when (> (+ c n -1) *ad-maxcomp*) (setq *ad-maxcomp* (+ c n -1)))
-          (return c)))
-      (setq c (+ c 1)))))
+    (when (= c +grv-none+) (ad-refuse 2))
+    c))
 
 (defun ad-atomic (x op)
   "X := each lane's old dword at its address, V combined by OP (0 add, 1 and, 2 or). Its first source is a pair
@@ -1217,9 +1168,7 @@
         (declare (type u32 o))
         (if (= o +grv-none+)
             (ad-temp-free (+ dst k))
-            (if (>= *ad-nact* 1024)
-                (ad-refuse 2)
-                (setf (aref *ad-reg* o) (+ dst k) (aref *ad-act* *ad-nact*) o *ad-nact* (+ *ad-nact* 1))))))
+            (ad-track o (+ dst k)))))
     nil))
 
 (defun ad-node (x)
