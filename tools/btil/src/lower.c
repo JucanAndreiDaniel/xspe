@@ -22,6 +22,7 @@
 #include "lower.h"
 #include "engine.h"
 #include "gpudisp.h"
+#include "value.h"
 
 #include <ctype.h>
 #include <math.h>
@@ -549,7 +550,7 @@ L expand_deftype(L spec, L form)
 static int int_of(L x, L form)
 {
 	if (IMMP(x))
-		return (int)(x & CTIL_HANDLE_MASK);
+		return (int)ctil_imm_decode(x);
 	if (!INTP(x) || !iv_fits_i64(INT_IV(x)))
 		ctil_error(form, "integer expected in type specifier");
 	return (int)iv_to_i64(INT_IV(x));
@@ -1413,7 +1414,7 @@ static lt *store_get(fctx *c, L key, L v)
 static void store_join(fctx *c, L key, L v, lt *t)
 {
 	uint32_t i, e;
-	if (!ts_cap || (ts_n + 1u) * 2u >= ts_cap)
+	if (!ts_cap || (ts_cap < TS_SLOTS && (ts_n + 1u) * 2u >= ts_cap))
 		ts_grow();
 	i = ts_find(c->sp->id, key, v);
 	e = ts_slot[i];
@@ -1455,7 +1456,7 @@ static void store_join(fctx *c, L key, L v, lt *t)
 static void store_seed(fctx *c, L key, L v, lt *t)
 {
 	uint32_t i, e;
-	if (!ts_cap || (ts_n + 1u) * 2u >= ts_cap)
+	if (!ts_cap || (ts_cap < TS_SLOTS && (ts_n + 1u) * 2u >= ts_cap))
 		ts_grow();
 	i = ts_find(c->sp->id, key, v);
 	e = ts_slot[i];
@@ -1605,7 +1606,7 @@ static char *c_string(L s)
 	char buf[512];
 	size_t i, n = 0, sn = STR_N(s);
 	const char *sp = STR_P(s);
-	if (sn * 4u + 3u <= sizeof buf) {
+	if (sn <= (sizeof buf - 3u) / 4u) {
 		buf[n++] = '"';
 		for (i = 0; i < sn; i++) {
 			unsigned char ch = (unsigned char)sp[i];

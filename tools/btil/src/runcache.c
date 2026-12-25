@@ -97,6 +97,7 @@ int runcache_take(const char *dir, long max_mib, const char *mode, const char *o
 	exit(2);
 }
 void runcache_keep(void) {}
+void runcache_abort(void) {}
 void runcache_static_load(void) {}
 int runcache_notes(void) { return 0; }
 void runcache_note_load(const char *path, const void *bytes, size_t n)
@@ -125,11 +126,12 @@ int runcache_mux_try_take(const char *dir, long max_mib, const char *mode, const
 }
 void runcache_mux_begin_child(const char *dir, long max_mib, const char *mode, const char *out, const char *resolutes,
 			      const char *prefix, int nshared, char **shared_files, unsigned char **shared_bytes,
-			      size_t *shared_lens, int njob, char **job_files, int cmd_argc, char **cmd_argv)
+			      size_t *shared_lens, int njob, char **job_files, int cmd_argc, char **cmd_argv,
+			      const char *shared_out, size_t shared_out_n, const char *shared_err, size_t shared_err_n)
 {
 	(void)dir, (void)max_mib, (void)mode, (void)out, (void)resolutes, (void)prefix, (void)nshared,
 	    (void)shared_files, (void)shared_bytes, (void)shared_lens, (void)njob, (void)job_files, (void)cmd_argc,
-	    (void)cmd_argv;
+	    (void)cmd_argv, (void)shared_out, (void)shared_out_n, (void)shared_err, (void)shared_err_n;
 }
 
 #else
@@ -452,9 +454,22 @@ static int note_cmp(const void *a, const void *b)
 static int mux_rec;
 static char *mux_notes_buf;
 static size_t mux_notes_len, mux_notes_cap;
+struct mux_loaded_file {
+	char *path;
+	unsigned char *bytes;
+	size_t n;
+};
+static struct mux_loaded_file *mux_loaded;
+static size_t mux_loaded_n, mux_loaded_cap;
 
 void runcache_mux_record_start(void)
 {
+	size_t i;
+	for (i = 0; i < mux_loaded_n; i++) {
+		free(mux_loaded[i].path);
+		free(mux_loaded[i].bytes);
+	}
+	mux_loaded_n = 0;
 	mux_notes_len = 0;
 	mux_rec = 1;
 }
@@ -515,6 +530,25 @@ void runcache_note_load(const char *path, const void *bytes, size_t n)
 		rc.static_next = 0;
 		if (rc.on)
 			add_file(&rc.loaded, path, bytes, n);
+		else if (mux_rec) {
+			if (mux_loaded_n == mux_loaded_cap) {
+				size_t ncap = mux_loaded_cap ? mux_loaded_cap * 2 : 16;
+				struct mux_loaded_file *nv = realloc(mux_loaded, ncap * sizeof *nv);
+				if (!nv)
+					die("--mux: out of memory recording loaded shared files%s%s", "", "");
+				mux_loaded = nv;
+				mux_loaded_cap = ncap;
+			}
+			mux_loaded[mux_loaded_n].path = malloc(strlen(path) + 1);
+			mux_loaded[mux_loaded_n].bytes = n ? malloc(n) : NULL;
+			if (!mux_loaded[mux_loaded_n].path || (n && !mux_loaded[mux_loaded_n].bytes))
+				die("--mux: out of memory recording loaded shared files%s%s", "", "");
+			strcpy(mux_loaded[mux_loaded_n].path, path);
+			if (n)
+				memcpy(mux_loaded[mux_loaded_n].bytes, bytes, n);
+			mux_loaded[mux_loaded_n].n = n;
+			mux_loaded_n++;
+		}
 	} else {
 		char cbuf[CTIL_LISP_PATH_MAX], hex[65];
 		hex_of(bytes, n, hex);
@@ -1086,6 +1120,8 @@ static void at_exit(void)
 	drop_tmp();
 	rc.on = 0;
 }
+
+void runcache_abort(void) { at_exit(); }
 
 static int open_tmp(const char *path, int append)
 {
@@ -1829,7 +1865,8 @@ int runcache_mux_try_take(const char *dir, long max_mib, const char *mode, const
 /* Activate run cache recording in a forked mux child after shared files have already been loaded. */
 void runcache_mux_begin_child(const char *dir, long max_mib, const char *mode, const char *out, const char *resolutes,
 			      const char *prefix, int nshared, char **shared_files, unsigned char **shared_bytes,
-			      size_t *shared_lens, int njob, char **job_files, int cmd_argc, char **cmd_argv)
+			      size_t *shared_lens, int njob, char **job_files, int cmd_argc, char **cmd_argv,
+			      const char *shared_out, size_t shared_out_n, const char *shared_err, size_t shared_err_n)
 {
 	ctil_sha256 s, paths;
 	unsigned char phex_d[32];
@@ -1860,10 +1897,13 @@ void runcache_mux_begin_child(const char *dir, long max_mib, const char *mode, c
 			return;
 		}
 		add_file(&s, shared_files[i], shared_bytes[i], shared_lens[i]);
-		add_file(&rc.loaded, shared_files[i], shared_bytes[i], shared_lens[i]);
+		if (mux_loaded_n == 0)
+			add_file(&rc.loaded, shared_files[i], shared_bytes[i], shared_lens[i]);
 		add_bytes(&paths, shared_files[i], strlen(shared_files[i]));
 		rc.files[i] = shared_files[i];
 	}
+	for (n = 0; n < mux_loaded_n; n++)
+		add_file(&rc.loaded, mux_loaded[n].path, mux_loaded[n].bytes, mux_loaded[n].n);
 	for (i = 0; i < njob; i++) {
 		unsigned char *bytes = ctil_read_whole(job_files[i], &n);
 		if (!bytes) {
@@ -1950,6 +1990,10 @@ void runcache_mux_begin_child(const char *dir, long max_mib, const char *mode, c
 		die("--cache %s: cannot write %s", rc.dir, rc.notes_path);
 	fout = open_tmp(rc.stdout_path, 0);
 	ferr = open_tmp(rc.stderr_path, 0);
+	if (shared_out_n > 0 && write_all_fd(fout, shared_out, shared_out_n) < 0)
+		die("--cache %s: cannot write %s", rc.dir, rc.stdout_path);
+	if (shared_err_n > 0 && write_all_fd(ferr, shared_err, shared_err_n) < 0)
+		die("--cache %s: cannot write %s", rc.dir, rc.stderr_path);
 	fflush(stdout);
 	fflush(stderr);
 #ifdef CTIL_HAVE_FORK

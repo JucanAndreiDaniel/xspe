@@ -158,6 +158,22 @@ static const char *win_boot_arg(int *argc, char **argv, const char *name)
 }
 #endif
 
+void worker_set_argv(int argc, char **argv)
+{
+#ifdef CTIL_HAVE_WIN32
+	char **copy = malloc((size_t)(argc + 1) * sizeof *copy);
+	if (copy) {
+		memcpy(copy, argv, (size_t)argc * sizeof *copy);
+		copy[argc] = NULL;
+		win_argc = argc;
+		win_argv = copy;
+	}
+#else
+	(void)argc;
+	(void)argv;
+#endif
+}
+
 void worker_boot(int *argc, char **argv)
 {
 #ifdef CTIL_HAVE_WIN32

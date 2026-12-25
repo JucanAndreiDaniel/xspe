@@ -630,6 +630,7 @@ extern const char ctil_lisp_paths[2][CTIL_LISP_PATH_MAX];
 int runcache_take(const char *dir, long max_mib, const char *mode, const char *out, const char *resolutes,
 		  const char *prefix, int nfiles, char **files);
 void runcache_keep(void);
+void runcache_abort(void);
 void runcache_command(int argc, char **argv); /* main.c: the command line, @FILEs read, for a kept run's "cmd" lines */
 void runcache_search_hit(const char *path); /* digest.c: %CACHE-READ found PATH (counted in the "cmd" lines) */
 void runcache_static_load(void); /* main.c: the next load is of a file ctil was started with */
@@ -647,10 +648,12 @@ int runcache_mux_try_take(const char *dir, long max_mib, const char *mode, const
 			  char **cap_err, size_t *cap_err_n);
 void runcache_mux_begin_child(const char *dir, long max_mib, const char *mode, const char *out, const char *resolutes,
 			      const char *prefix, int nshared, char **shared_files, unsigned char **shared_bytes,
-			      size_t *shared_lens, int njob, char **job_files, int cmd_argc, char **cmd_argv);
+			      size_t *shared_lens, int njob, char **job_files, int cmd_argc, char **cmd_argv,
+			      const char *shared_out, size_t shared_out_n, const char *shared_err, size_t shared_err_n);
 void ctil_mux_set_share(int share);
 extern const char *ctil_argv0; /* the path ctil was started by (main.c) */
 void worker_boot(int *argc, char **argv);
+void worker_set_argv(int argc, char **argv);
 
 /* prof.c: ctil --profile FILE, the evaluator's named functions sampled (apply_fn keeps their stack) */
 #define PROF_DEPTH 4096
@@ -714,6 +717,8 @@ struct ctil_opts {
 	int gpu_plan;            /* --gpu-plan: calibrate CPU/GPU probes for plancore +PLNK-GPU+ (lower.c) */
 	int multi_target;        /* --multi-target: emit machine-independent CPU+GPU blobs with runtime passplan */
 	const char *gpu_cal;     /* --gpu-cal FILE: plancore's GPU slots and kernels from ctil --gpu-calibrate's FILE */
+	const char *gpu_backends; /* --gpu-backends LIST: GPU back ends allowed to open devices (gpudisp.c) */
+	int gpu_stats;           /* --gpu-stats: print GPU dispatch summary on stderr at exit (gpudisp.c) */
 	const char *profile;     /* --profile FILE: the evaluator's functions sampled, to FILE (prof.c) */
 	long profile_us;         /* --profile-us N: the samples' interval that ctil asks, microseconds (0: 1000) */
 	long emit_parts;         /* --emit-parts N: split lowered C into N parallel translation units (<=1: single file) */

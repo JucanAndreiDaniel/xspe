@@ -41,6 +41,7 @@ into C99. It is C99 itself (`tools/btil/src`).
 | `digest.c` | The digest of what an evaluation read, for the search cache (below) |
 | `pack.c` | The kept searches in one file (below) |
 | `runcache.c` | A whole run kept in a cache outside the tree, `--cache` (below) |
+| `mux.c`, `mux.h` | Shared-prefix multiplexer (`--mux`), loading common Lisp prefixes once and running jobs in parallel CoW workers (Usage) |
 | `engine.c`, `engine.h` | The engines: ctil's own parts written in the static subset, lowered into ctil and run as C (below) |
 | `paths.c` | Where the build's tree has the prelude and the symbols' file |
 | `eval.c` | The evaluator: special operators, non-local exits, lambda lists, multiple values |
@@ -510,6 +511,15 @@ ctil --emit OUT.c [--cache DIR [--cache-max MIB] [--cache-verify]] [-P PRELUDE]
                                    NAME (default kit) is the C prefix;
                                    ENGINE: the entries of that engine
                                    instead, with its table (Engines)
+ctil [GLOBAL-OPTS] --mux [--cache DIR [--cache-max MIB] [--cache-verify]] [-P PRELUDE]
+     [--shared FILE...] --job [JOB-OPTS...] [JOB-FILES...] --job ...
+ctil [GLOBAL-OPTS] --mux [--cache DIR [--cache-max MIB] [--cache-verify]] [-P PRELUDE] MANIFEST
+                                   load the shared prefix once and run each
+                                   job in an isolated worker (CoW fork on
+                                   POSIX, isolated children on Windows/DOS),
+                                   producing deterministic job-ordered output
+                                   and full --cache interop with cold ctil
+                                   (CMake helper: cmake/ctilmux.cmake)
 ```
 
 Options of every mode, before the mode or after it. ctil reads no

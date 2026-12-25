@@ -275,6 +275,7 @@ static void objs_init(void)
 	FIELDS(K_PVEC, g_objs.pv.p);
 	FIELDS(K_PVEC, g_objs.pv.n);
 	FIELDS(K_PVEC, g_objs.pv.type);
+	FIELDS(K_PVEC, g_objs.pv.dirty);
 	qsort(g_spans, (size_t)g_nspans, sizeof g_spans[0], span_cmp);
 	/* symbol 0 is NIL, the first symbol made; symbol 1 is ABSENT, never made, never given back */
 	BIT_SET(g_box[K_SYM].res, 1);

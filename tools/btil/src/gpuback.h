@@ -14,6 +14,7 @@
  * list stands (CTIL_GPU_BACKENDS, CMake's XSPE_CTIL_GPU_BACKENDS; "all" with none). Call it before the first discovery.
  * Returns 1; or 0, nothing changed, with LIST's unknown name in BAD (NBAD bytes). */
 #define CTIL_GPU_BACKENDS_KNOWN "all, none, or a list of vk,amdgpu,amdgpu_gfx9,d3dkmt_nv"
+int ctil_gpu_backends_valid(const char *list, char *bad, size_t nbad);
 int ctil_gpu_backends(const char *list, char *bad, size_t nbad);
 
 #endif

@@ -200,8 +200,9 @@ if(NOT out STREQUAL "sv=one\nsv=two\n")
     message(FATAL_ERROR "mux shared-set conflict gave wrong output:\n'${out}'")
 endif()
 
-# 7. Failure propagation: non-zero exit when any job fails
-execute_process(COMMAND ${CTIL} --workers 2 --mux
+# 7. Failure propagation: non-zero exit when any job fails, and no leftover temp files in --cache DIR
+file(MAKE_DIRECTORY ${OUT}/cache_fail)
+execute_process(COMMAND ${CTIL} --workers 2 --mux --cache ${OUT}/cache_fail
     --shared ${core_min} ${OUT}/src/shared.lisp
     --job --set k=11 --emit ${OUT}/mux_cli/ok.c -R "" --prefix pfxa ${OUT}/src/job_a.lisp
     --job --eval ${OUT}/src/bad.lisp
@@ -211,6 +212,111 @@ if(rc EQUAL 0)
 endif()
 if(NOT err MATCHES "intentional mux job failure")
     message(FATAL_ERROR "mux failure did not report child error:\n${err}")
+endif()
+file(GLOB fail_leftovers "${OUT}/cache_fail/*.notes" "${OUT}/cache_fail/*.stdout" "${OUT}/cache_fail/*.stderr")
+if(fail_leftovers)
+    message(FATAL_ERROR "mux failing child leaked runcache temp files: ${fail_leftovers}")
+endif()
+
+# 8. Shared-prefix stdout/stderr fidelity (ordered per job, preserved across --cache hit and cold interop)
+file(MAKE_DIRECTORY ${OUT}/cache_shared_out)
+file(WRITE ${OUT}/src/shared_noisy.lisp "(format t \"SH-OUT~%\")(%say \"SH-ERR\")")
+file(WRITE ${OUT}/src/noisy_a.lisp "(format t \"JOB-A~%\")")
+file(WRITE ${OUT}/src/noisy_b.lisp "(format t \"JOB-B~%\")")
+execute_process(COMMAND ${CTIL} --workers 2 --mux --cache ${OUT}/cache_shared_out
+    --shared ${OUT}/src/shared_noisy.lisp
+    --job --eval ${OUT}/src/noisy_a.lisp
+    --job --eval ${OUT}/src/noisy_b.lisp
+    RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "mux noisy shared populate failed (${rc}): ${err}")
+endif()
+string(REPLACE "\r\n" "\n" out "${out}")
+if(NOT out STREQUAL "SH-OUT\nJOB-A\nSH-OUT\nJOB-B\n")
+    message(FATAL_ERROR "mux noisy shared stdout mismatch:\n'${out}'")
+endif()
+if(NOT err MATCHES "ctil: SH-ERR.*ctil: SH-ERR")
+    message(FATAL_ERROR "mux noisy shared stderr missing per-job shared output:\n${err}")
+endif()
+# Verify cold ctil takes the cached run with identical shared+job stdout
+execute_process(COMMAND ${CTIL} --eval --cache ${OUT}/cache_shared_out ${OUT}/src/shared_noisy.lisp ${OUT}/src/noisy_b.lisp
+    RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err)
+if(NOT rc EQUAL 0 OR NOT err MATCHES "the run cache had this run")
+    message(FATAL_ERROR "cold ctil did not take noisy shared mux-cached run (${rc}):\n${err}")
+endif()
+string(REPLACE "\r\n" "\n" out "${out}")
+if(NOT out STREQUAL "SH-OUT\nJOB-B\n")
+    message(FATAL_ERROR "cold cache interop noisy shared stdout mismatch:\n'${out}'")
+endif()
+
+# 9. --cache-verify works cleanly under --mux
+execute_process(COMMAND ${CTIL} --workers 2 --mux --cache ${OUT}/cache_shared_out --cache-verify
+    --shared ${OUT}/src/shared_noisy.lisp
+    --job --eval ${OUT}/src/noisy_a.lisp
+    --job --eval ${OUT}/src/noisy_b.lisp
+    RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "mux --cache-verify failed (${rc}): ${err}")
+endif()
+string(REPLACE "\r\n" "\n" out "${out}")
+if(NOT out STREQUAL "SH-OUT\nJOB-A\nSH-OUT\nJOB-B\n")
+    message(FATAL_ERROR "mux --cache-verify stdout mismatch:\n'${out}'")
+endif()
+
+# 10. Per-job --gpu-backends does not leak across jobs (validation + isolation)
+execute_process(COMMAND ${CTIL} --workers 2 --mux
+    --shared ${core_min} ${OUT}/src/shared.lisp
+    --job --gpu-backends none --set v=g1 --eval ${OUT}/src/ev1.lisp
+    --job --gpu-backends all --set v=g2 --eval ${OUT}/src/ev2.lisp
+    RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "mux per-job --gpu-backends failed (${rc}): ${err}")
+endif()
+string(REPLACE "\r\n" "\n" out "${out}")
+if(NOT out STREQUAL "job-1=g1\njob-2=g2\n")
+    message(FATAL_ERROR "mux per-job --gpu-backends stdout mismatch:\n'${out}'")
+endif()
+
+# 11. CLI options take precedence over manifest directives (opt and cache-max)
+file(WRITE ${OUT}/src/prio.mux "opt --set v=from_manifest\njob --eval \"${OUT}/src/ev1.lisp\"\njob --eval \"${OUT}/src/ev2.lisp\"\n")
+execute_process(COMMAND ${CTIL} --set v=from_cli --mux ${OUT}/src/prio.mux
+    RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "mux CLI precedence test failed (${rc}): ${err}")
+endif()
+string(REPLACE "\r\n" "\n" out "${out}")
+if(NOT out STREQUAL "job-1=from_cli\njob-2=from_cli\n")
+    message(FATAL_ERROR "mux CLI precedence failed:\n'${out}'")
+endif()
+
+# 12. Deterministic ordering under skew (slow job 0 vs fast job 1, and uncached job 0 vs cached job 1)
+file(WRITE ${OUT}/src/slow.lisp "(let ((s 0)) (dotimes (i 200000) (setq s (+ s i))) (format t \"slow-0=~D~%\" s))")
+file(WRITE ${OUT}/src/fast.lisp "(format t \"fast-1~%\")")
+execute_process(COMMAND ${CTIL} --workers 2 --mux --cache ${OUT}/cache_shared_out
+    --shared ${OUT}/src/shared_noisy.lisp
+    --job --eval ${OUT}/src/slow.lisp
+    --job --eval ${OUT}/src/fast.lisp
+    RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "mux slow/fast ordering failed (${rc}): ${err}")
+endif()
+string(REPLACE "\r\n" "\n" out "${out}")
+if(NOT out STREQUAL "SH-OUT\nslow-0=19999900000\nSH-OUT\nfast-1\n")
+    message(FATAL_ERROR "mux slow/fast stdout mismatch:\n'${out}'")
+endif()
+# Now job 0 is uncached (fresh file) while job 1 hits cache: job 0 must still print before job 1
+file(WRITE ${OUT}/src/slow2.lisp "(let ((s 0)) (dotimes (i 100000) (setq s (+ s i))) (format t \"slow2-0=~D~%\" s))")
+execute_process(COMMAND ${CTIL} --workers 2 --mux --cache ${OUT}/cache_shared_out
+    --shared ${OUT}/src/shared_noisy.lisp
+    --job --eval ${OUT}/src/slow2.lisp
+    --job --eval ${OUT}/src/fast.lisp
+    RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "mux uncached+cached ordering failed (${rc}): ${err}")
+endif()
+string(REPLACE "\r\n" "\n" out "${out}")
+if(NOT out STREQUAL "SH-OUT\nslow2-0=4999950000\nSH-OUT\nfast-1\n")
+    message(FATAL_ERROR "mux uncached+cached stdout mismatch:\n'${out}'")
 endif()
 
 message(STATUS "ctil_mux: PASS")

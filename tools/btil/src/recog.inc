@@ -124,11 +124,12 @@ static rgctx *rg_cur; /* the analysis running: its atoms' ranges fold terms (low
 static void *rg_alloc(rgctx *x, size_t n)
 {
 	rgblk *b = x->mem;
+	size_t hdr = (sizeof *b + 7u) & ~(size_t)7u;
 	size_t need = (n + 7u) & ~(size_t)7u;
 	char *p;
 	if (!b || b->used + need > b->cap) {
 		size_t cap = need > 65536u ? need : 65536u;
-		b = malloc(sizeof *b + cap);
+		b = malloc(hdr + cap);
 		if (!b)
 			ctil_error(ABSENT, "out of memory recognising a loop");
 		b->next = x->mem;
@@ -136,7 +137,7 @@ static void *rg_alloc(rgctx *x, size_t n)
 		b->cap = cap;
 		x->mem = b;
 	}
-	p = (char *)(b + 1) + b->used;
+	p = (char *)b + hdr + b->used;
 	b->used += need;
 	memset(p, 0, n);
 	return p;

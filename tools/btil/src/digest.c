@@ -109,6 +109,8 @@ static void sha_block(sha256 *s, const unsigned char *p)
 void ctil_sha_add(ctil_sha256 *s, const void *data, size_t n)
 {
 	const unsigned char *p = data;
+	if (!n)
+		return;
 	s->n += n;
 	if (s->used) {
 		size_t k = 64 - s->used < n ? 64 - s->used : n;
@@ -602,19 +604,26 @@ static void mux_record_setting(const char *name, const char *value)
 	if (mux_sets_n == mux_sets_cap) {
 		size_t ncap = mux_sets_cap ? mux_sets_cap * 2 : 16;
 		struct mux_set_rec *nv = realloc(mux_sets, ncap * sizeof *nv);
-		if (!nv)
-			return;
+		if (!nv) {
+			fputs("ctil: --mux: out of memory recording shared settings\n", stderr);
+			exit(1);
+		}
 		mux_sets = nv;
 		mux_sets_cap = ncap;
 	}
 	mux_sets[mux_sets_n].name = malloc(strlen(name) + 1);
-	if (!mux_sets[mux_sets_n].name)
-		return;
+	if (!mux_sets[mux_sets_n].name) {
+		fputs("ctil: --mux: out of memory recording shared settings\n", stderr);
+		exit(1);
+	}
 	strcpy(mux_sets[mux_sets_n].name, name);
 	if (value) {
 		mux_sets[mux_sets_n].value = malloc(strlen(value) + 1);
-		if (mux_sets[mux_sets_n].value)
-			strcpy(mux_sets[mux_sets_n].value, value);
+		if (!mux_sets[mux_sets_n].value) {
+			fputs("ctil: --mux: out of memory recording shared settings\n", stderr);
+			exit(1);
+		}
+		strcpy(mux_sets[mux_sets_n].value, value);
 	} else
 		mux_sets[mux_sets_n].value = NULL;
 	mux_sets_n++;

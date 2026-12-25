@@ -589,12 +589,12 @@ enum { GPU_BE_VK, GPU_BE_AMDGPU, GPU_BE_AMDGPU_GFX9, GPU_BE_NV, GPU_BE_N };
 static const char *const gpu_be_names[GPU_BE_N] = {"vk", "amdgpu", "amdgpu_gfx9", "d3dkmt_nv"};
 static int g_gpu_be_on = -1; /* a bit for each GPU_BE_..., -1 until a list is taken */
 
-int ctil_gpu_backends(const char *list, char *bad, size_t nbad)
+static int gpu_backends_parse(const char *list, int *on_out, char *bad, size_t nbad)
 {
 	int on = 0;
 	const char *p = list;
 	if (!strcmp(list, "all") || !strcmp(list, "none")) {
-		g_gpu_be_on = list[0] == 'a' ? (1 << GPU_BE_N) - 1 : 0;
+		*on_out = list[0] == 'a' ? (1 << GPU_BE_N) - 1 : 0;
 		return 1;
 	}
 	for (;;) {
@@ -604,7 +604,8 @@ int ctil_gpu_backends(const char *list, char *bad, size_t nbad)
 			if (strlen(gpu_be_names[k]) == n && !strncmp(gpu_be_names[k], p, n))
 				break;
 		if (k == GPU_BE_N) {
-			snprintf(bad, nbad, "%.*s", (int)n, p);
+			if (bad && nbad)
+				snprintf(bad, nbad, "%.*s", (int)n, p);
 			return 0;
 		}
 		on |= 1 << k;
@@ -612,6 +613,21 @@ int ctil_gpu_backends(const char *list, char *bad, size_t nbad)
 			break;
 		p += n + 1;
 	}
+	*on_out = on;
+	return 1;
+}
+
+int ctil_gpu_backends_valid(const char *list, char *bad, size_t nbad)
+{
+	int on = 0;
+	return gpu_backends_parse(list, &on, bad, nbad);
+}
+
+int ctil_gpu_backends(const char *list, char *bad, size_t nbad)
+{
+	int on = 0;
+	if (!gpu_backends_parse(list, &on, bad, nbad))
+		return 0;
 	g_gpu_be_on = on;
 	return 1;
 }

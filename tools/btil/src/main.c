@@ -601,13 +601,14 @@ void ctil_take_options_into(int *argc, char **argv, struct ctil_opts *opt, int *
 			opt->gpu_plan = 1, opt->gpu_cal = v, i++;
 		else if (v && !strcmp(a, "--gpu-backends")) {
 			char bad[64];
-			if (!ctil_gpu_backends(v, bad, sizeof bad)) {
+			if (!ctil_gpu_backends_valid(v, bad, sizeof bad)) {
 				fprintf(stderr, "ctil: --gpu-backends %s: '%s' is none of %s\n", v, bad, CTIL_GPU_BACKENDS_KNOWN);
 				exit(2);
 			}
+			opt->gpu_backends = v;
 			i++;
 		} else if (!strcmp(a, "--gpu-stats"))
-			ctil_gpu_stats_on();
+			opt->gpu_stats = 1;
 		else if (v && !strcmp(a, "--profile"))
 			opt->profile = v, i++;
 		else if (v && !strcmp(a, "--profile-us"))
@@ -659,6 +660,20 @@ void ctil_take_options_into(int *argc, char **argv, struct ctil_opts *opt, int *
 	*argc = o;
 }
 
+void ctil_apply_gpu_opts(const struct ctil_opts *opt)
+{
+	if (opt->gpu_backends) {
+		char bad[64];
+		if (!ctil_gpu_backends(opt->gpu_backends, bad, sizeof bad)) {
+			fprintf(stderr, "ctil: --gpu-backends %s: '%s' is none of %s\n", opt->gpu_backends, bad,
+				CTIL_GPU_BACKENDS_KNOWN);
+			exit(2);
+		}
+	}
+	if (opt->gpu_stats)
+		ctil_gpu_stats_on();
+}
+
 static void take_options(int *argc, char **argv)
 {
 	ctil_take_options_into(argc, argv, &ctil_opt, &ctil_time_on, NULL);
@@ -670,6 +685,7 @@ static int run(int argc, char **argv)
 	int i;
 	jmp_buf top;
 	gc_init(&top);
+	ctil_apply_gpu_opts(&ctil_opt);
 	if (ctil_opt.profile && !worker_is_child())
 		prof_start(ctil_opt.profile, ctil_opt.profile_us ? ctil_opt.profile_us : 1000);
 	lisp_init_symbols();

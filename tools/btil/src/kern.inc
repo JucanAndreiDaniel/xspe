@@ -573,7 +573,10 @@ static void kn_assign(kctx *k, int i, kval v, L form)
 /* the C type of SYM bound at FORM in the specialisation being walked, or NULL */
 static lt *kn_store(kctx *k, L form, L sym)
 {
-	uint32_t e = ts_slot[ts_find(k->spid, form, sym)];
+	uint32_t e;
+	if (!ts_cap)
+		return NULL;
+	e = ts_slot[ts_find(k->spid, form, sym)];
 	return e ? ts_t[e] : NULL;
 }
 

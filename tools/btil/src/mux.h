@@ -41,6 +41,7 @@ long ctil_cache_max_arg(const char *a);
 int ctil_valid_prefix(const char *p);
 void ctil_append_keyed(struct ctil_opts *opt, const char *extra);
 void ctil_take_options_into(int *argc, char **argv, struct ctil_opts *opt, int *time_on, int *workers_explicit);
+void ctil_apply_gpu_opts(const struct ctil_opts *opt);
 void ctil_init_runtime(void);
 int ctil_mux_run(int argc, char **argv);
 

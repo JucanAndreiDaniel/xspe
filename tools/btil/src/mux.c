@@ -28,6 +28,7 @@
 
 #if (defined(__unix__) || defined(__APPLE__)) && !defined(__DJGPP__) && !defined(__MSDOS__)
 #define CTIL_HAVE_FORK 1
+#define MUX_NULL_DEV "/dev/null"
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
@@ -41,9 +42,13 @@
 #endif
 #elif defined(_WIN32) && !defined(__xspe_cc__)
 #define CTIL_HAVE_WIN32 1
+#define MUX_NULL_DEV "nul"
 #define WIN32_LEAN_AND_MEAN
+#include <io.h>
 #include <process.h>
 #include <windows.h>
+#else
+#define MUX_NULL_DEV "nul"
 #endif
 
 enum mux_mode {
@@ -221,10 +226,11 @@ static void tokenize_into(str_vec *out, str_vec *owned, const char *text, const 
 	}
 }
 
-/* parse a manifest file into global_opts, shared_args, job_vecs, prelude, cache, cache_max, cache_verify */
-static void parse_manifest(const char *path, str_vec *owned, str_vec *global_opts, str_vec *shared_args,
-			   str_vec **jobs_out, int *njobs_out, const char **prelude, const char **cache,
-			   long *cache_max, int *cache_verify)
+/* parse a manifest file into man_opts, shared_args, job_vecs, prelude, cache, cache_max, cache_verify */
+static void parse_manifest(const char *path, str_vec *owned, str_vec *man_opts, str_vec *shared_args,
+			   str_vec **jobs_out, int *njobs_out, const char **prelude, int cli_has_prelude,
+			   const char **cache, int cli_has_cache, long *cache_max, int cli_has_cache_max,
+			   int *cache_verify, int cli_has_cache_verify)
 {
 	size_t fn = 0;
 	unsigned char *raw = ctil_read_whole(path, &fn);
@@ -264,33 +270,35 @@ static void parse_manifest(const char *path, str_vec *owned, str_vec *global_opt
 			} else if (!strcmp(kw, "opt")) {
 				int k;
 				for (k = 1; k < toks.n; k++)
-					sv_push(global_opts, toks.v[k]);
+					sv_push(man_opts, toks.v[k]);
 			} else if (!strcmp(kw, "prelude")) {
 				if (toks.n != 2) {
 					fprintf(stderr, "ctil: --mux: %s:%d: prelude expects 1 argument\n", path, lineno);
 					exit(2);
 				}
-				*prelude = toks.v[1];
+				if (!cli_has_prelude)
+					*prelude = toks.v[1];
 			} else if (!strcmp(kw, "cache")) {
 				if (toks.n != 2) {
 					fprintf(stderr, "ctil: --mux: %s:%d: cache expects 1 argument\n", path, lineno);
 					exit(2);
 				}
-				if (!*cache)
+				if (!cli_has_cache)
 					*cache = toks.v[1];
 			} else if (!strcmp(kw, "cache-max")) {
 				if (toks.n != 2) {
 					fprintf(stderr, "ctil: --mux: %s:%d: cache-max expects 1 argument\n", path, lineno);
 					exit(2);
 				}
-				if (*cache_max == 0)
+				if (!cli_has_cache_max)
 					*cache_max = ctil_cache_max_arg(toks.v[1]);
 			} else if (!strcmp(kw, "cache-verify")) {
 				if (toks.n != 1) {
 					fprintf(stderr, "ctil: --mux: %s:%d: cache-verify takes no arguments\n", path, lineno);
 					exit(2);
 				}
-				*cache_verify = 1;
+				if (!cli_has_cache_verify)
+					*cache_verify = 1;
 			} else if (!strcmp(kw, "job")) {
 				int k;
 				if (toks.n < 2) {
@@ -349,7 +357,7 @@ static void parse_one_job(mux_job *j, int idx, const str_vec *global_opts, const
 	sv_push(&tmp, NULL);
 	{
 		int targc = tmp.n - 1;
-		ctil_take_options_into(&targc, tmp.v, &j->opt, &j->time_on, &j->workers_explicit);
+		ctil_take_options_into(&targc, tmp.v, &j->opt, &j->time_on, NULL);
 		if (targc < 2) {
 			fprintf(stderr, "ctil: --mux: job %d has no mode (--eval, --check, --emit, --cbc, --cbc-native)\n",
 				idx);
@@ -547,6 +555,8 @@ static void parse_one_job(mux_job *j, int idx, const str_vec *global_opts, const
 			if (!strcmp(a, "--workers") || !strcmp(a, "--set") || !strcmp(a, "--gc-stress") ||
 			    !strcmp(a, "--independent") || !strcmp(a, "--gpu-cal") || !strcmp(a, "--gpu-backends") ||
 			    !strcmp(a, "--profile") || !strcmp(a, "--profile-us") || !strcmp(a, "--emit-parts")) {
+				if (!strcmp(a, "--workers"))
+					j->workers_explicit = 1;
 				sv_push(&j->cmd_argv, xstrdup(a));
 				if (k + 1 < jargs->n)
 					sv_push(&j->cmd_argv, xstrdup(jargs->v[++k]));
@@ -579,7 +589,7 @@ static int exec_job_action(const mux_job *j)
 		return 0;
 	}
 	if (j->mode == MMODE_EMIT) {
-		FILE *out = fopen(j->outp, "w");
+		FILE *out = fopen(worker_is_child() ? MUX_NULL_DEV : j->outp, "w");
 		uint64_t t0;
 		if (!out) {
 			fprintf(stderr, "ctil: cannot write %s\n", j->outp);
@@ -599,7 +609,7 @@ static int exec_job_action(const mux_job *j)
 	}
 	/* MMODE_CBC / MMODE_CBC_NATIVE */
 	{
-		FILE *out = fopen(j->outp, "wb");
+		FILE *out = fopen(worker_is_child() ? MUX_NULL_DEV : j->outp, "wb");
 		uint64_t t0;
 		if (!out) {
 			fprintf(stderr, "ctil: cannot write %s\n", j->outp);
@@ -646,9 +656,26 @@ static void flush_job_streams(const mux_job *j)
 	}
 }
 
-#ifdef CTIL_HAVE_FORK
+static int has_profile_collision(const mux_job *jobs, int njobs)
+{
+	int i, j;
+	for (i = 0; i < njobs; i++) {
+		if (jobs[i].done || !jobs[i].opt.profile)
+			continue;
+		for (j = i + 1; j < njobs; j++) {
+			if (jobs[j].done || !jobs[j].opt.profile)
+				continue;
+			if (!strcmp(jobs[i].opt.profile, jobs[j].opt.profile))
+				return 1;
+		}
+	}
+	return 0;
+}
+
 static void cap_append(char **buf, size_t *len, size_t *cap, const char *data, size_t n)
 {
+	if (!n)
+		return;
 	if (*len + n + 1 > *cap) {
 		size_t ncap = *cap ? *cap * 2 : 4096;
 		char *nb;
@@ -667,6 +694,7 @@ static void cap_append(char **buf, size_t *len, size_t *cap, const char *data, s
 	(*buf)[*len] = '\0';
 }
 
+#ifdef CTIL_HAVE_FORK
 static void mux_end_with_parent(void)
 {
 #if defined(__linux__)
@@ -677,35 +705,9 @@ static void mux_end_with_parent(void)
 #endif
 }
 
-/* write a quoted response file for a cold fallback child */
-static int write_rsp_file(const char *path, int argc, char **argv)
-{
-	FILE *f = fopen(path, "wb");
-	int i;
-	if (!f)
-		return -1;
-	for (i = 1; i < argc; i++) {
-		const char *s = argv[i];
-		int need_q = !*s;
-		const char *p;
-		for (p = s; *p; p++)
-			if (is_space_ch((unsigned char)*p) || *p == '"' || *p == '\'')
-				need_q = 1;
-		if (i > 1)
-			fputc('\n', f);
-		if (!need_q)
-			fputs(s, f);
-		else if (!strchr(s, '"'))
-			fprintf(f, "\"%s\"", s);
-		else
-			fprintf(f, "'%s'", s);
-	}
-	fputc('\n', f);
-	return fclose(f) == 0 ? 0 : -1;
-}
-
 static int run_jobs_fork(mux_job *jobs, int njobs, long global_workers, int nshared, char **shared_files,
-			 unsigned char **shared_bytes, size_t *shared_lens)
+			 unsigned char **shared_bytes, size_t *shared_lens, const char *shared_out,
+			 size_t shared_out_n, const char *shared_err, size_t shared_err_n)
 {
 	int max_slots = (int)(global_workers > 1 ? global_workers : 1);
 	int n_uncached = 0, i, next_q = 0, active = 0, first_err = 0;
@@ -714,7 +716,6 @@ static int run_jobs_fork(mux_job *jobs, int njobs, long global_workers, int nsha
 		int job_idx;
 		pid_t pid;
 		int out_fd, err_fd;
-		char rsp_path[256];
 	} *slots;
 	struct pollfd *pfds;
 	pid_t parent_pid = getpid();
@@ -727,6 +728,8 @@ static int run_jobs_fork(mux_job *jobs, int njobs, long global_workers, int nsha
 			queue[n_uncached++] = i;
 	if (max_slots > n_uncached)
 		max_slots = n_uncached;
+	if (has_profile_collision(jobs, njobs))
+		max_slots = 1;
 	if (max_slots < 1)
 		max_slots = 1;
 	slots = calloc((size_t)max_slots, sizeof *slots);
@@ -750,24 +753,25 @@ static int run_jobs_fork(mux_job *jobs, int njobs, long global_workers, int nsha
 			for (s = 0; s < max_slots; s++)
 				if (slots[s].job_idx < 0)
 					break;
-			if (pipe(pout) < 0 || pipe(perr) < 0) {
+			if (pipe(pout) < 0) {
 				fprintf(stderr, "ctil: --mux: cannot create pipe: %s\n", strerror(errno));
 				first_err = 1;
 				break;
 			}
-			slots[s].rsp_path[0] = '\0';
-			if (j->needs_cold) {
-				snprintf(slots[s].rsp_path, sizeof slots[s].rsp_path, "/tmp/ctil_mux_%ld_%d.rsp",
-					 (long)parent_pid, jidx);
-				if (write_rsp_file(slots[s].rsp_path, j->cmd_argv.n, j->cmd_argv.v) != 0) {
-					fprintf(stderr, "ctil: --mux: cannot write cold fallback %s\n", slots[s].rsp_path);
-					close(pout[0]);
-					close(pout[1]);
-					close(perr[0]);
-					close(perr[1]);
-					first_err = 1;
-					break;
-				}
+			if (pipe(perr) < 0) {
+				fprintf(stderr, "ctil: --mux: cannot create pipe: %s\n", strerror(errno));
+				close(pout[0]);
+				close(pout[1]);
+				first_err = 1;
+				break;
+			}
+			if (!j->needs_cold) {
+				if (shared_out_n > 0)
+					cap_append(&j->cap_out, &j->cap_out_n, &j->cap_out_cap, shared_out,
+						   shared_out_n);
+				if (shared_err_n > 0)
+					cap_append(&j->cap_err, &j->cap_err_n, &j->cap_err_cap, shared_err,
+						   shared_err_n);
 			}
 			fflush(stdout);
 			fflush(stderr);
@@ -778,8 +782,6 @@ static int run_jobs_fork(mux_job *jobs, int njobs, long global_workers, int nsha
 				close(pout[1]);
 				close(perr[0]);
 				close(perr[1]);
-				if (slots[s].rsp_path[0])
-					unlink(slots[s].rsp_path);
 				first_err = 1;
 				break;
 			}
@@ -803,12 +805,22 @@ static int run_jobs_fork(mux_job *jobs, int njobs, long global_workers, int nsha
 				close(pout[1]);
 				close(perr[1]);
 				if (j->needs_cold) {
-					char at_arg[272];
-					char *eargv[3];
-					snprintf(at_arg, sizeof at_arg, "@%s", slots[s].rsp_path);
-					eargv[0] = (char *)(ctil_argv0 ? ctil_argv0 : "ctil");
-					eargv[1] = at_arg;
-					eargv[2] = NULL;
+					int extra = (!j->workers_explicit && max_slots > 1) ? 2 : 0;
+					char **eargv = malloc((size_t)(j->cmd_argv.n + extra + 1) * sizeof *eargv);
+					char sub_buf[32];
+					if (!eargv) {
+						fputs("ctil: --mux: out of memory\n", stderr);
+						_exit(1);
+					}
+					for (k = 0; k < j->cmd_argv.n; k++)
+						eargv[k] = j->cmd_argv.v[k];
+					if (extra) {
+						long sub = global_workers / max_slots;
+						snprintf(sub_buf, sizeof sub_buf, "%ld", sub >= 1 ? sub : 1);
+						eargv[k++] = "--workers";
+						eargv[k++] = sub_buf;
+					}
+					eargv[k] = NULL;
 					execvp(eargv[0], eargv);
 					fprintf(stderr, "ctil: --mux: exec %s failed: %s\n", eargv[0], strerror(errno));
 					_exit(127);
@@ -819,25 +831,31 @@ static int run_jobs_fork(mux_job *jobs, int njobs, long global_workers, int nsha
 					long sub = global_workers / max_slots;
 					ctil_opt.workers = sub >= 1 ? sub : 1;
 				}
+				ctil_apply_gpu_opts(&ctil_opt);
 				ctil_mux_set_share(max_slots);
 				ctil_prefix = j->prefix;
 				ctil_time_on = j->time_on;
 				ctil_cache_verify = j->cache_verify;
 				ctil_err_jmp = &child_top;
 				if (CTIL_SETJMP(child_top)) {
+					worker_fail(ctil_err_msg);
 					fprintf(stderr, "ctil: %s\n", ctil_err_msg);
+					runcache_abort();
+					ctil_gpu_stats_say();
 					fflush(stdout);
 					fflush(stderr);
 					_exit(1);
 				}
-				if (ctil_opt.profile)
+				if (ctil_opt.profile && !worker_is_child())
 					prof_start(ctil_opt.profile, ctil_opt.profile_us ? ctil_opt.profile_us : 1000);
-				if (j->cache && !ctil_opt.profile && (!ctil_opt.gpu_plan || ctil_opt.gpu_cal)) {
+				if (j->cache && !worker_is_child() && !ctil_opt.profile &&
+				    (!ctil_opt.gpu_plan || ctil_opt.gpu_cal)) {
 					int njf = 0;
 					char **jf = job_files_with_cal(j, &njf);
 					runcache_mux_begin_child(j->cache, j->cache_max, j->mode_key, j->outp, j->res,
 								 j->prefix, nshared, shared_files, shared_bytes,
-								 shared_lens, njf, jf, j->cmd_argv.n, j->cmd_argv.v);
+								 shared_lens, njf, jf, j->cmd_argv.n, j->cmd_argv.v,
+								 shared_out, shared_out_n, shared_err, shared_err_n);
 					free(jf);
 				}
 				if (ctil_opt.gpu_cal && !ctil_gpu_load_cal(ctil_opt.gpu_cal))
@@ -845,10 +863,15 @@ static int run_jobs_fork(mux_job *jobs, int njobs, long global_workers, int nsha
 				ctil_exec_load_plan(&j->plan);
 				rc = exec_job_action(j);
 				if (rc == 0) {
-					runcache_keep();
-					ctil_time_report();
-					prof_report();
+					if (!worker_is_child()) {
+						runcache_keep();
+						ctil_time_report();
+						prof_report();
+					}
+				} else {
+					runcache_abort();
 				}
+				ctil_gpu_stats_say();
 				fflush(stdout);
 				fflush(stderr);
 				_exit(rc);
@@ -884,36 +907,51 @@ static int run_jobs_fork(mux_job *jobs, int njobs, long global_workers, int nsha
 			}
 			if (nfds > 0) {
 				pr = poll(pfds, (nfds_t)nfds, -1);
-				if (pr < 0 && errno == EINTR)
-					continue;
-				for (s = 0; s < max_slots; s++) {
-					char buf[16384];
-					mux_job *j;
-					int k;
-					if (slots[s].job_idx < 0)
+				if (pr < 0) {
+					if (errno == EINTR)
 						continue;
-					j = &jobs[slots[s].job_idx];
-					for (k = 0; k < nfds; k++) {
-						ssize_t got;
-						if (pfds[k].fd == slots[s].out_fd &&
-						    (pfds[k].revents & (POLLIN | POLLHUP | POLLERR))) {
-							got = read(slots[s].out_fd, buf, sizeof buf);
-							if (got > 0)
-								cap_append(&j->cap_out, &j->cap_out_n, &j->cap_out_cap,
-									   buf, (size_t)got);
-							else if (got == 0 || (got < 0 && errno != EINTR)) {
-								close(slots[s].out_fd);
-								slots[s].out_fd = -1;
-							}
-						} else if (pfds[k].fd == slots[s].err_fd &&
-							   (pfds[k].revents & (POLLIN | POLLHUP | POLLERR))) {
-							got = read(slots[s].err_fd, buf, sizeof buf);
-							if (got > 0)
-								cap_append(&j->cap_err, &j->cap_err_n, &j->cap_err_cap,
-									   buf, (size_t)got);
-							else if (got == 0 || (got < 0 && errno != EINTR)) {
-								close(slots[s].err_fd);
-								slots[s].err_fd = -1;
+					fprintf(stderr, "ctil: --mux: poll failed: %s\n", strerror(errno));
+					first_err = 1;
+					for (s = 0; s < max_slots; s++) {
+						if (slots[s].out_fd >= 0) {
+							close(slots[s].out_fd);
+							slots[s].out_fd = -1;
+						}
+						if (slots[s].err_fd >= 0) {
+							close(slots[s].err_fd);
+							slots[s].err_fd = -1;
+						}
+					}
+				} else {
+					for (s = 0; s < max_slots; s++) {
+						char buf[16384];
+						mux_job *j;
+						int k;
+						if (slots[s].job_idx < 0)
+							continue;
+						j = &jobs[slots[s].job_idx];
+						for (k = 0; k < nfds; k++) {
+							ssize_t got;
+							if (pfds[k].fd == slots[s].out_fd &&
+							    (pfds[k].revents & (POLLIN | POLLHUP | POLLERR))) {
+								got = read(slots[s].out_fd, buf, sizeof buf);
+								if (got > 0)
+									cap_append(&j->cap_out, &j->cap_out_n,
+										   &j->cap_out_cap, buf, (size_t)got);
+								else if (got == 0 || (got < 0 && errno != EINTR)) {
+									close(slots[s].out_fd);
+									slots[s].out_fd = -1;
+								}
+							} else if (pfds[k].fd == slots[s].err_fd &&
+								   (pfds[k].revents & (POLLIN | POLLHUP | POLLERR))) {
+								got = read(slots[s].err_fd, buf, sizeof buf);
+								if (got > 0)
+									cap_append(&j->cap_err, &j->cap_err_n,
+										   &j->cap_err_cap, buf, (size_t)got);
+								else if (got == 0 || (got < 0 && errno != EINTR)) {
+									close(slots[s].err_fd);
+									slots[s].err_fd = -1;
+								}
 							}
 						}
 					}
@@ -926,8 +964,6 @@ static int run_jobs_fork(mux_job *jobs, int njobs, long global_workers, int nsha
 					mux_job *j = &jobs[slots[s].job_idx];
 					while (waitpid(slots[s].pid, &st, 0) < 0 && errno == EINTR)
 						;
-					if (slots[s].rsp_path[0])
-						unlink(slots[s].rsp_path);
 					code = WIFEXITED(st) ? WEXITSTATUS(st) : WIFSIGNALED(st) ? 128 + WTERMSIG(st) : 1;
 					j->status = code;
 					j->done = 1;
@@ -949,27 +985,55 @@ static int run_jobs_fork(mux_job *jobs, int njobs, long global_workers, int nsha
 }
 #else
 /* Non-fork fallback (Windows / MS-DOS): isolated child invocations via @rsp files. */
-static int write_rsp_file_nf(const char *path, int argc, char **argv)
+static void write_rsp_arg(FILE *f, const char *s)
+{
+	int need_q = !*s;
+	const char *p;
+	for (p = s; *p; p++)
+		if (is_space_ch((unsigned char)*p) || *p == '"' || *p == '\'')
+			need_q = 1;
+	if (!need_q) {
+		fputs(s, f);
+		return;
+	}
+	if (!strchr(s, '"')) {
+		fprintf(f, "\"%s\"", s);
+		return;
+	}
+	if (!strchr(s, '\'')) {
+		fprintf(f, "'%s'", s);
+		return;
+	}
+	/* Contains both " and ': emit adjacent quoted segments that rsp_expand_file concatenates. */
+	p = s;
+	while (*p) {
+		if (*p == '"') {
+			fputs("'\"'", f);
+			p++;
+		} else {
+			fputc('"', f);
+			while (*p && *p != '"')
+				fputc(*p++, f);
+			fputc('"', f);
+		}
+	}
+}
+
+static int write_rsp_file_nf(const char *path, int argc, char **argv, long sub_workers)
 {
 	FILE *f = fopen(path, "wb");
 	int i;
 	if (!f)
 		return -1;
 	for (i = 1; i < argc; i++) {
-		const char *s = argv[i];
-		int need_q = !*s;
-		const char *p;
-		for (p = s; *p; p++)
-			if (is_space_ch((unsigned char)*p) || *p == '"' || *p == '\'')
-				need_q = 1;
 		if (i > 1)
 			fputc('\n', f);
-		if (!need_q)
-			fputs(s, f);
-		else if (!strchr(s, '"'))
-			fprintf(f, "\"%s\"", s);
-		else
-			fprintf(f, "'%s'", s);
+		write_rsp_arg(f, argv[i]);
+	}
+	if (sub_workers > 0) {
+		if (argc > 1)
+			fputc('\n', f);
+		fprintf(f, "--workers\n%ld", sub_workers);
 	}
 	fputc('\n', f);
 	return fclose(f) == 0 ? 0 : -1;
@@ -984,34 +1048,72 @@ static int run_jobs_nofork(mux_job *jobs, int njobs, long global_workers)
 	int max_slots = (int)(global_workers > 1 ? global_workers : 1);
 	int n_uncached = 0, next_q = 0, active = 0;
 	int *queue = malloc((size_t)(njobs ? njobs : 1) * sizeof *queue);
-	HANDLE *procs;
+	HANDLE *procs, *out_h, *err_h;
 	int *slot_job;
 	char (*rsp_paths)[MAX_PATH];
+	char (*out_paths)[MAX_PATH];
+	char (*err_paths)[MAX_PATH];
+	if (!queue) {
+		fputs("ctil: --mux: out of memory\n", stderr);
+		exit(1);
+	}
 	if (!tdlen || tdlen >= sizeof tdir)
 		strcpy(tdir, ".\\");
 	if (max_slots > MAXIMUM_WAIT_OBJECTS)
 		max_slots = MAXIMUM_WAIT_OBJECTS;
-	for (i = 0; i < njobs; i++) {
-		if (jobs[i].done)
-			flush_job_streams(&jobs[i]);
-		else
+	for (i = 0; i < njobs; i++)
+		if (!jobs[i].done)
 			queue[n_uncached++] = i;
-	}
 	if (max_slots > n_uncached)
 		max_slots = n_uncached;
+	if (has_profile_collision(jobs, njobs))
+		max_slots = 1;
 	if (max_slots < 1)
 		max_slots = 1;
 	procs = calloc((size_t)max_slots, sizeof *procs);
+	out_h = calloc((size_t)max_slots, sizeof *out_h);
+	err_h = calloc((size_t)max_slots, sizeof *err_h);
 	slot_job = calloc((size_t)max_slots, sizeof *slot_job);
 	rsp_paths = calloc((size_t)max_slots, sizeof *rsp_paths);
+	out_paths = calloc((size_t)max_slots, sizeof *out_paths);
+	err_paths = calloc((size_t)max_slots, sizeof *err_paths);
+	if (!procs || !out_h || !err_h || !slot_job || !rsp_paths || !out_paths || !err_paths) {
+		fputs("ctil: --mux: out of memory\n", stderr);
+		exit(1);
+	}
 	while (active > 0 || (next_q < n_uncached && !first_err)) {
 		while (!first_err && active < max_slots && next_q < n_uncached) {
 			int jidx = queue[next_q++];
 			char cmdline[MAX_PATH * 2 + 32];
+			SECURITY_ATTRIBUTES sa;
 			STARTUPINFOA si;
 			PROCESS_INFORMATION pi;
+			HANDLE ho, he;
+			long sub = (!jobs[jidx].workers_explicit && max_slots > 1)
+				       ? (global_workers / max_slots >= 1 ? global_workers / max_slots : 1)
+				       : 0;
 			snprintf(rsp_paths[active], MAX_PATH, "%sctil_mux_%ld_%d.rsp", tdir, (long)_getpid(), jidx);
-			if (write_rsp_file_nf(rsp_paths[active], jobs[jidx].cmd_argv.n, jobs[jidx].cmd_argv.v) != 0) {
+			snprintf(out_paths[active], MAX_PATH, "%sctil_mux_%ld_%d.out", tdir, (long)_getpid(), jidx);
+			snprintf(err_paths[active], MAX_PATH, "%sctil_mux_%ld_%d.err", tdir, (long)_getpid(), jidx);
+			if (write_rsp_file_nf(rsp_paths[active], jobs[jidx].cmd_argv.n, jobs[jidx].cmd_argv.v, sub) != 0) {
+				first_err = 1;
+				break;
+			}
+			memset(&sa, 0, sizeof sa);
+			sa.nLength = sizeof sa;
+			sa.bInheritHandle = TRUE;
+			ho = CreateFileA(out_paths[active], GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa,
+					 CREATE_ALWAYS, FILE_ATTRIBUTE_TEMPORARY, NULL);
+			he = CreateFileA(err_paths[active], GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa,
+					 CREATE_ALWAYS, FILE_ATTRIBUTE_TEMPORARY, NULL);
+			if (ho == INVALID_HANDLE_VALUE || he == INVALID_HANDLE_VALUE) {
+				if (ho != INVALID_HANDLE_VALUE)
+					CloseHandle(ho);
+				if (he != INVALID_HANDLE_VALUE)
+					CloseHandle(he);
+				_unlink(rsp_paths[active]);
+				_unlink(out_paths[active]);
+				_unlink(err_paths[active]);
 				first_err = 1;
 				break;
 			}
@@ -1019,14 +1121,24 @@ static int run_jobs_nofork(mux_job *jobs, int njobs, long global_workers)
 				 rsp_paths[active]);
 			memset(&si, 0, sizeof si);
 			si.cb = sizeof si;
+			si.dwFlags = STARTF_USESTDHANDLES;
+			si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+			si.hStdOutput = ho;
+			si.hStdError = he;
 			memset(&pi, 0, sizeof pi);
 			if (!CreateProcessA(NULL, cmdline, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi)) {
+				CloseHandle(ho);
+				CloseHandle(he);
 				_unlink(rsp_paths[active]);
+				_unlink(out_paths[active]);
+				_unlink(err_paths[active]);
 				first_err = 1;
 				break;
 			}
 			CloseHandle(pi.hThread);
 			procs[active] = pi.hProcess;
+			out_h[active] = ho;
+			err_h[active] = he;
 			slot_job[active] = jidx;
 			active++;
 		}
@@ -1034,27 +1146,74 @@ static int run_jobs_nofork(mux_job *jobs, int njobs, long global_workers)
 			break;
 		{
 			DWORD w = WaitForMultipleObjects((DWORD)active, procs, FALSE, INFINITE);
-			int done_s = (w >= WAIT_OBJECT_0 && w < WAIT_OBJECT_0 + (DWORD)active) ? (int)(w - WAIT_OBJECT_0) : 0;
+			int done_s;
 			DWORD ec = 1;
+			int jidx;
+			unsigned char *ob, *eb;
+			size_t on = 0, en = 0;
+			if (w == WAIT_FAILED || w < WAIT_OBJECT_0 || w >= WAIT_OBJECT_0 + (DWORD)active) {
+				fprintf(stderr, "ctil: --mux: WaitForMultipleObjects failed (%lu)\n",
+					(unsigned long)GetLastError());
+				first_err = 1;
+				for (i = 0; i < active; i++) {
+					WaitForSingleObject(procs[i], INFINITE);
+					CloseHandle(procs[i]);
+					CloseHandle(out_h[i]);
+					CloseHandle(err_h[i]);
+					_unlink(rsp_paths[i]);
+					_unlink(out_paths[i]);
+					_unlink(err_paths[i]);
+				}
+				active = 0;
+				break;
+			}
+			done_s = (int)(w - WAIT_OBJECT_0);
+			jidx = slot_job[done_s];
 			GetExitCodeProcess(procs[done_s], &ec);
 			CloseHandle(procs[done_s]);
+			CloseHandle(out_h[done_s]);
+			CloseHandle(err_h[done_s]);
+			ob = ctil_read_whole(out_paths[done_s], &on);
+			if (ob) {
+				cap_append(&jobs[jidx].cap_out, &jobs[jidx].cap_out_n, &jobs[jidx].cap_out_cap,
+					   (const char *)ob, on);
+				free(ob);
+			}
+			eb = ctil_read_whole(err_paths[done_s], &en);
+			if (eb) {
+				cap_append(&jobs[jidx].cap_err, &jobs[jidx].cap_err_n, &jobs[jidx].cap_err_cap,
+					   (const char *)eb, en);
+				free(eb);
+			}
 			_unlink(rsp_paths[done_s]);
-			jobs[slot_job[done_s]].status = (int)ec;
-			jobs[slot_job[done_s]].done = 1;
+			_unlink(out_paths[done_s]);
+			_unlink(err_paths[done_s]);
+			jobs[jidx].status = (int)ec;
+			jobs[jidx].done = 1;
 			if (ec != 0 && !first_err)
 				first_err = (int)ec;
 			active--;
 			if (done_s < active) {
 				procs[done_s] = procs[active];
+				out_h[done_s] = out_h[active];
+				err_h[done_s] = err_h[active];
 				slot_job[done_s] = slot_job[active];
 				memcpy(rsp_paths[done_s], rsp_paths[active], MAX_PATH);
+				memcpy(out_paths[done_s], out_paths[active], MAX_PATH);
+				memcpy(err_paths[done_s], err_paths[active], MAX_PATH);
 			}
 		}
 	}
 	free(queue);
 	free(procs);
+	free(out_h);
+	free(err_h);
 	free(slot_job);
 	free(rsp_paths);
+	free(out_paths);
+	free(err_paths);
+	for (i = 0; i < njobs; i++)
+		flush_job_streams(&jobs[i]);
 #else
 	(void)global_workers;
 	for (i = 0; i < njobs; i++) {
@@ -1066,7 +1225,7 @@ static int run_jobs_nofork(mux_job *jobs, int njobs, long global_workers)
 			char rpath[128], cmd[512];
 			int rc;
 			snprintf(rpath, sizeof rpath, "ctil_mux_%d.rsp", i);
-			if (write_rsp_file_nf(rpath, jobs[i].cmd_argv.n, jobs[i].cmd_argv.v) != 0) {
+			if (write_rsp_file_nf(rpath, jobs[i].cmd_argv.n, jobs[i].cmd_argv.v, 0) != 0) {
 				first_err = 1;
 				continue;
 			}
@@ -1087,24 +1246,28 @@ static int run_single_job_inproc(mux_job *jobs, int njobs, int only_idx, const s
 	mux_job *j = &jobs[only_idx];
 	jmp_buf top;
 	int i, rc;
-	for (i = 0; i < only_idx; i++)
-		flush_job_streams(&jobs[i]);
+	if (!worker_is_child())
+		for (i = 0; i < only_idx; i++)
+			flush_job_streams(&jobs[i]);
 	gc_init(&top);
 	ctil_opt = j->opt;
 	ctil_prefix = j->prefix;
 	ctil_time_on = j->time_on;
 	ctil_cache_verify = j->cache_verify;
+	ctil_apply_gpu_opts(&ctil_opt);
+	worker_set_argv(j->cmd_argv.n, j->cmd_argv.v);
 	runcache_command(j->cmd_argv.n, j->cmd_argv.v);
-	if (ctil_opt.profile)
+	if (ctil_opt.profile && !worker_is_child())
 		prof_start(ctil_opt.profile, ctil_opt.profile_us ? ctil_opt.profile_us : 1000);
 	lisp_init_symbols();
 	add_feature(":CTIL");
 	ctil_err_jmp = &top;
 	if (CTIL_SETJMP(top)) {
+		worker_fail(ctil_err_msg);
 		fprintf(stderr, "ctil: %s\n", ctil_err_msg);
 		return 1;
 	}
-	if (j->cache && !ctil_opt.profile && (!ctil_opt.gpu_plan || ctil_opt.gpu_cal)) {
+	if (j->cache && !worker_is_child() && !ctil_opt.profile && (!ctil_opt.gpu_plan || ctil_opt.gpu_cal)) {
 		int nall = 2 + shared_plan->nfiles + j->plan.nfiles + (ctil_opt.gpu_cal ? 1 : 0);
 		char **all = malloc((size_t)nall * sizeof *all);
 		int k, at = 0, taken;
@@ -1137,15 +1300,42 @@ static int run_single_job_inproc(mux_job *jobs, int njobs, int only_idx, const s
 	ctil_exec_load_plan(shared_plan);
 	ctil_exec_load_plan(&j->plan);
 	rc = exec_job_action(j);
-	if (rc == 0) {
+	if (rc == 0 && !worker_is_child()) {
 		runcache_keep();
 		ctil_time_report();
 		prof_report();
 	}
-	for (i = only_idx + 1; i < njobs; i++)
-		flush_job_streams(&jobs[i]);
+	if (!worker_is_child())
+		for (i = only_idx + 1; i < njobs; i++)
+			flush_job_streams(&jobs[i]);
 	return rc;
 }
+
+#ifdef CTIL_HAVE_FORK
+static char *read_tmpfile_all(FILE *f, size_t *out_n)
+{
+	long sz;
+	char *buf;
+	*out_n = 0;
+	if (!f)
+		return NULL;
+	if (fseek(f, 0, SEEK_END) != 0)
+		return NULL;
+	sz = ftell(f);
+	if (sz <= 0)
+		return NULL;
+	if (fseek(f, 0, SEEK_SET) != 0)
+		return NULL;
+	buf = malloc((size_t)sz + 1);
+	if (!buf) {
+		fputs("ctil: --mux: out of memory reading shared output\n", stderr);
+		exit(1);
+	}
+	*out_n = fread(buf, 1, (size_t)sz, f);
+	buf[*out_n] = '\0';
+	return buf;
+}
+#endif
 
 int ctil_mux_run(int argc, char **argv)
 {
@@ -1157,6 +1347,7 @@ int ctil_mux_run(int argc, char **argv)
 	const char *mux_prelude = ctil_lisp_paths[0], *mux_cache = NULL;
 	long mux_cache_max = 0;
 	int mux_cache_verify = 0;
+	int cli_has_prelude = 0, cli_has_cache = 0, cli_has_cache_max = 0, cli_has_cache_verify = 0;
 	int mux_pos = -1, i, k;
 	struct ctil_opts base_opt;
 	int base_time_on = 0, base_workers_explicit = 0;
@@ -1166,6 +1357,8 @@ int ctil_mux_run(int argc, char **argv)
 	char **shared_files = NULL;
 	unsigned char **shared_bytes = NULL;
 	size_t *shared_lens = NULL;
+	char *shared_out = NULL, *shared_err = NULL;
+	size_t shared_out_n = 0, shared_err_n = 0;
 	int n_uncached = 0, only_uncached = -1;
 	int ret = 0;
 
@@ -1185,15 +1378,19 @@ int ctil_mux_run(int argc, char **argv)
 	for (;;) {
 		if (i + 1 < argc && !strcmp(argv[i], "--cache")) {
 			mux_cache = argv[i + 1];
+			cli_has_cache = 1;
 			i += 2;
 		} else if (i < argc && !strcmp(argv[i], "--cache-verify")) {
 			mux_cache_verify = 1;
+			cli_has_cache_verify = 1;
 			i++;
 		} else if (i + 1 < argc && !strcmp(argv[i], "--cache-max")) {
 			mux_cache_max = ctil_cache_max_arg(argv[i + 1]);
+			cli_has_cache_max = 1;
 			i += 2;
 		} else if (i + 1 < argc && !strcmp(argv[i], "-P")) {
 			mux_prelude = argv[i + 1];
+			cli_has_prelude = 1;
 			i += 2;
 		} else if (i < argc && (!strcmp(argv[i], "--workers") || !strcmp(argv[i], "--set") ||
 					!strcmp(argv[i], "--gc-stress") || !strcmp(argv[i], "--independent") ||
@@ -1225,10 +1422,23 @@ int ctil_mux_run(int argc, char **argv)
 				break;
 			}
 		if (!has_job_flag) {
+			str_vec man_opts = {NULL, 0, 0};
 			if (i + 1 != argc)
 				mux_usage();
-			parse_manifest(argv[i], &owned, &global_opts, &shared_args, &job_vecs, &njobs, &mux_prelude,
-				       &mux_cache, &mux_cache_max, &mux_cache_verify);
+			parse_manifest(argv[i], &owned, &man_opts, &shared_args, &job_vecs, &njobs, &mux_prelude,
+				       cli_has_prelude, &mux_cache, cli_has_cache, &mux_cache_max, cli_has_cache_max,
+				       &mux_cache_verify, cli_has_cache_verify);
+			/* Manifest opt directives come before CLI global_opts so CLI options take precedence. */
+			if (man_opts.n > 0) {
+				str_vec merged = {NULL, 0, 0};
+				for (k = 0; k < man_opts.n; k++)
+					sv_push(&merged, man_opts.v[k]);
+				for (k = 0; k < global_opts.n; k++)
+					sv_push(&merged, global_opts.v[k]);
+				free(global_opts.v);
+				global_opts = merged;
+			}
+			free(man_opts.v);
 		} else {
 			int cur_job = -1;
 			for (k = i; k < argc; k++) {
@@ -1314,8 +1524,8 @@ int ctil_mux_run(int argc, char **argv)
 	/* Phase 1: Fast runcache pre-probe for every job BEFORE initializing Lisp or loading shared files */
 	for (i = 0; i < njobs; i++) {
 		mux_job *j = &jobs[i];
-		if (j->cache && !j->cache_verify && !j->opt.profile && (!j->opt.gpu_plan || j->opt.gpu_cal) &&
-		    !strcmp(j->prelude, mux_prelude)) {
+		if (!worker_is_child() && j->cache && !j->cache_verify && !j->opt.profile &&
+		    (!j->opt.gpu_plan || j->opt.gpu_cal) && !strcmp(j->prelude, mux_prelude)) {
 			int njf = 0;
 			char **jf = job_files_with_cal(j, &njf);
 			struct ctil_opts saved_opt = ctil_opt;
@@ -1337,8 +1547,9 @@ int ctil_mux_run(int argc, char **argv)
 
 	/* All jobs served from cache! */
 	if (n_uncached == 0) {
-		for (i = 0; i < njobs; i++)
-			flush_job_streams(&jobs[i]);
+		if (!worker_is_child())
+			for (i = 0; i < njobs; i++)
+				flush_job_streams(&jobs[i]);
 		ret = 0;
 		goto cleanup;
 	}
@@ -1354,17 +1565,65 @@ int ctil_mux_run(int argc, char **argv)
 	{
 		jmp_buf top;
 		int any_warm = 0;
-		for (i = 0; i < njobs; i++)
-			if (!jobs[i].done && !strcmp(jobs[i].prelude, mux_prelude))
+		FILE *cap_out_f = NULL, *cap_err_f = NULL;
+		int saved_out = -1, saved_err = -1;
+		for (i = 0; i < njobs; i++) {
+			if (jobs[i].done)
+				continue;
+			if (strcmp(jobs[i].prelude, mux_prelude) != 0 || jobs[i].cache_verify)
+				jobs[i].needs_cold = 1;
+			else
 				any_warm = 1;
+		}
 		if (any_warm) {
 			gc_init(&top);
 			ctil_opt = base_opt;
 			ctil_time_on = base_time_on;
 			lisp_init_symbols();
 			add_feature(":CTIL");
+			fflush(stdout);
+			fflush(stderr);
+			cap_out_f = tmpfile();
+			cap_err_f = tmpfile();
+			if (cap_out_f && cap_err_f) {
+				saved_out = dup(1);
+				saved_err = dup(2);
+				if (saved_out >= 0 && saved_err >= 0) {
+					dup2(fileno(cap_out_f), 1);
+					dup2(fileno(cap_err_f), 2);
+				} else {
+					if (saved_out >= 0)
+						close(saved_out);
+					if (saved_err >= 0)
+						close(saved_err);
+					saved_out = saved_err = -1;
+				}
+			}
 			ctil_err_jmp = &top;
 			if (CTIL_SETJMP(top)) {
+				fflush(stdout);
+				fflush(stderr);
+				if (saved_out >= 0) {
+					dup2(saved_out, 1);
+					close(saved_out);
+				}
+				if (saved_err >= 0) {
+					dup2(saved_err, 2);
+					close(saved_err);
+				}
+				shared_out = read_tmpfile_all(cap_out_f, &shared_out_n);
+				shared_err = read_tmpfile_all(cap_err_f, &shared_err_n);
+				if (cap_out_f)
+					fclose(cap_out_f);
+				if (cap_err_f)
+					fclose(cap_err_f);
+				if (shared_out && shared_out_n > 0)
+					fwrite(shared_out, 1, shared_out_n, stdout);
+				if (shared_err && shared_err_n > 0)
+					fwrite(shared_err, 1, shared_err_n, stderr);
+				fflush(stdout);
+				fflush(stderr);
+				worker_fail(ctil_err_msg);
 				fprintf(stderr, "ctil: %s\n", ctil_err_msg);
 				ret = 1;
 				goto cleanup;
@@ -1378,21 +1637,39 @@ int ctil_mux_run(int argc, char **argv)
 			ctil_exec_load_plan(&shared_plan);
 			digest_mux_record_stop();
 			runcache_mux_record_stop();
+			fflush(stdout);
+			fflush(stderr);
+			if (saved_out >= 0) {
+				dup2(saved_out, 1);
+				close(saved_out);
+			}
+			if (saved_err >= 0) {
+				dup2(saved_err, 2);
+				close(saved_err);
+			}
+			shared_out = read_tmpfile_all(cap_out_f, &shared_out_n);
+			shared_err = read_tmpfile_all(cap_err_f, &shared_err_n);
+			if (cap_out_f)
+				fclose(cap_out_f);
+			if (cap_err_f)
+				fclose(cap_err_f);
 		}
 		for (i = 0; i < njobs; i++) {
-			if (jobs[i].done)
+			if (jobs[i].done || jobs[i].needs_cold)
 				continue;
-			if (strcmp(jobs[i].prelude, mux_prelude) != 0 || digest_mux_setting_conflict(&jobs[i].opt))
+			if (digest_mux_setting_conflict(&jobs[i].opt))
 				jobs[i].needs_cold = 1;
 		}
 		ret = run_jobs_fork(jobs, njobs, base_opt.workers, nshared_all, shared_files, shared_bytes,
-				    shared_lens);
+				    shared_lens, shared_out, shared_out_n, shared_err, shared_err_n);
 	}
 #else
 	ret = run_jobs_nofork(jobs, njobs, base_opt.workers);
 #endif
 
 cleanup:
+	free(shared_out);
+	free(shared_err);
 	for (k = 0; k < nshared_all; k++)
 		free(shared_bytes[k]);
 	free(shared_files);
