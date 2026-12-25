@@ -3,9 +3,12 @@ ok   40x 320x240/640x480 colour+depth reclamation & LRU eviction (0 leaks)
 ok   12-surface end-to-end RSX LRU eviction pixel/depth parity
 ok   post-eviction Z16 depth-tested draw round-trip under Z24S8 eviction
 ok   300-vertex multi-IO-chunk + tri 84/85 seam RSX draw exact parity
+ok   3D FIFO/IO vertex batching and FP constant-patch hazard flush
+ok   multi-strip NV0039 M2MF colour+depth readback under constrained IO aperture
+ok   FIFO-full clear batch proactive flush (0 RSX-HD refusals)
 present: rsx: VRAM or vertex arena full: CPU tiles draw it
 ok   oversized-surface refusal and CPU fallback
-present: rsx (reference): draws=32 clears=19 fp=1 fp-hits=32 tex=0 tex-hits=0 readbacks=39 readback-bytes=9984
+present: rsx (reference): draws=46 clears=222 submits=24 fp=2 fp-hits=45 tex=0 tex-hits=0 readbacks=46 readback-bytes=11776
 present: rsx refused[8]=1
 present_rsxarena: all checks passed
 [exit 0]
