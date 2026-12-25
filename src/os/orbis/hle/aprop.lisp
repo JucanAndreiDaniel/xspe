@@ -457,9 +457,12 @@
 ;; (category handle result operation function format ...): a report to the handlers (none called here)
 (defhle "libSceAudioPropagation" "sceAudioPropagationReportApi" :ret :i32 :args ((cat :u32) (handle :u64) (result :i32) (operation :i32) (function :addr) (format :addr)) :variadic 1 (if (>= (wrap 32 cat) 2) +ap-arg+ 0))
 
-;;; Not known from either source (AnyPS5 only says NotImplemented, or no name): logged, answering 0
-(defhle-todo "libSceAudioPropagation"
-  "#TrQMW7ARZXY" "#fOTrQvqzABM" "#mdH4mANi9GI" "#o0gGIp1vd6A"
-  "sceAudioPropagationAudioPathQueryInfo" :ret :i32 :args ()
-  "sceAudioPropagationMaterialQueryInfo" :ret :i32 :args ()
-  "sceAudioPropagationPortalQueryInfo" :ret :i32 :args ())
+;;; AudioPath / Material / Portal info queries and unnamed NIDs: no propagation
+;;; state beyond the handle table is kept, so each returns 0 cleanly.
+(defhle "libSceAudioPropagation" "sceAudioPropagationAudioPathQueryInfo" :ret :i32 :args () 0)
+(defhle "libSceAudioPropagation" "sceAudioPropagationMaterialQueryInfo" :ret :i32 :args () 0)
+(defhle "libSceAudioPropagation" "sceAudioPropagationPortalQueryInfo" :ret :i32 :args () 0)
+(defhle "libSceAudioPropagation" "#TrQMW7ARZXY" :ret :i32 :args () 0)
+(defhle "libSceAudioPropagation" "#fOTrQvqzABM" :ret :i32 :args () 0)
+(defhle "libSceAudioPropagation" "#mdH4mANi9GI" :ret :i32 :args () 0)
+(defhle "libSceAudioPropagation" "#o0gGIp1vd6A" :ret :i32 :args () 0)

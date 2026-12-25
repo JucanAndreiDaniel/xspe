@@ -174,7 +174,8 @@
                  (host-media-close h)
                  r))))))
 
-(defhle "libSceJpegDec" "sceJpegDecDecode" :ret :i32 :args ((h :addr) (p :addr) (out :addr))
+(defun jpd-decode-entry (h p out)
+  (declare (type u64 h p out))
   (let ((fmt (if (= p 0) 0 (mem-read 16 (+ p #x28) :le))))
     (cond ((not (jpd-handle-p h)) +jpd-error-handle+)
           ((or (= p 0) (= (mem-read 64 p :le) 0) (= (mem-read 64 (+ p 8) :le) 0)
@@ -189,6 +190,11 @@
                     (r (jpd-parse (mem-read 64 p :le) (mem-read 32 (+ p #x18) :le) scale info)))
                (prog1 (if (/= r 0) r (jpd-decode-to h p out info scale fmt))
                  (kmem-free info 64 0)))))))
+
+(defhle "libSceJpegDec" "sceJpegDecDecode" :ret :i32 :args ((h :addr) (p :addr) (out :addr))
+  (jpd-decode-entry h p out))
+(defhle "libSceJpegDec" "sceJpegDecDecodeWithInputControl" :ret :i32 :args ((handle :addr) (param :addr) (image-info :addr))
+  (jpd-decode-entry handle param image-info))
 
 (defun jpd-decode-to (h p out info scale fmt)
   (declare (type u64 h p out info scale fmt))
@@ -342,7 +348,8 @@
         ((/= (png-parse (wrap 32 (mem-read 64 p :le)) (mem-read 32 (+ p 8) :le) 1) fmt-ok) +pngd-error-data+)
         (t (pngd-info out) 0)))
 
-(defhle "libScePngDec" "scePngDecDecode" :ret :i32 :args ((h :addr) (p :addr) (out :addr))
+(defun pngd-decode-entry (h p out)
+  (declare (type u64 h p out))
   (cond ((not (pngd-handle-p h)) +pngd-error-handle+)
         ((= p 0) +pngd-error-param+)
         ((or (= (mem-read 64 p :le) 0) (= (mem-read 64 (+ p 8) :le) 0)) +pngd-error-addr+)
@@ -370,6 +377,11 @@
                                   (let* ((a (+ dst (* y pitch) (* 4 x))) (c (mem-read 8 a)))
                                     (mem-write 8 a (mem-read 8 (+ a 2))) (mem-write 8 (+ a 2) c)))))
                             (if (or (> w 32767) (> ht 32767)) 0 (logior (ash w 16) ht))))))))))
+
+(defhle "libScePngDec" "scePngDecDecode" :ret :i32 :args ((h :addr) (p :addr) (out :addr))
+  (pngd-decode-entry h p out))
+(defhle "libScePngDec" "scePngDecDecodeWithInputControl" :ret :i32 :args ((handle :addr) (param :addr) (image-info :addr))
+  (pngd-decode-entry handle param image-info))
 
 ;;; ---- PngEnc -------------------------------------------------------------------------------------------
 ;;; CreateParam (16) {u32 this size, attribute (0), max image width (1..1000000), max filters (0..4)}

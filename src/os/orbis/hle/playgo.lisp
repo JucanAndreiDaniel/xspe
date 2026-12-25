@@ -23,8 +23,10 @@
 (defconstant +pgo-error-bad-locus+ #x80B20010)
 (defconstant +pgo-error-bad-optional-type+ #x80B20024)
 
-(declaim (type u32 *pgo-chunks*))
+(declaim (type u32 *pgo-chunks* *pgo-speed*) (type u64 *pgo-lang-mask*))
 (defparameter *pgo-chunks* 0)          ; the game's chunks (playgo-chunk.dat is not read: 0)
+(defparameter *pgo-speed* 2)           ; 2 = full install speed
+(defparameter *pgo-lang-mask* #xFFFFFFFFFFFFFFFF)
 
 (defun pgo-chunks-ok (ids n)
   "1 when each of the N u16 chunk ids at IDS is a chunk of the game"
@@ -87,11 +89,13 @@
 (defhle "libScePlayGo" "scePlayGoGetInstallSpeed" :ret :i32 :args ((handle :i32) (speed :addr))
   (cond ((/= handle 1) +pgo-error-bad-handle+)
         ((= speed 0) +pgo-error-bad-pointer+)
-        (t (mem-write 32 speed 2 :le) 0)))
+        (t (mem-write 32 speed *pgo-speed* :le) 0)))
 (defhle "libScePlayGo" "scePlayGoSetInstallSpeed" :ret :i32 :args ((handle :i32) (speed :i32))
   (cond ((/= handle 1) +pgo-error-bad-handle+)
         ((> speed 2) +pgo-error-bad-speed+)        ; a negative speed is above 2 as a u64
-        (t 0)))
+        (t (setq *pgo-speed* (wrap 32 speed)) 0)))
+(defhle "libScePlayGo" "scePlayGoSetInstallSpeed2" :ret :i32 :args ((reserved :i32) (speed :u32))
+  (if (> (wrap 32 speed) 2) +pgo-error-bad-speed+ (progn (setq *pgo-speed* (wrap 32 speed)) 0)))
 (defhle "libScePlayGo" "scePlayGoGetChunkId" :ret :i32 :args ((handle :i32) (ids :addr) (n :u32) (out :addr))
   (pgo-chunk-list handle ids n out))
 (defhle "libScePlayGo" "scePlayGoGetInstallChunkId" :ret :i32 :args ((handle :i32) (ids :addr) (n :u32) (out :addr))
@@ -127,7 +131,9 @@
 (defhle "libScePlayGo" "scePlayGoGetLanguageMask" :ret :i32 :args ((handle :i32) (mask :addr))
   (cond ((/= handle 1) +pgo-error-bad-handle+)
         ((= mask 0) +pgo-error-bad-pointer+)
-        (t (mem-write 64 mask #xFFFFFFFFFFFFFFFF :le) 0)))
+        (t (mem-write 64 mask *pgo-lang-mask* :le) 0)))
+(defhle "libScePlayGo" "scePlayGoSetLanguageMask" :ret :i32 :args ((handle :i32) (language-mask :u64))
+  (if (/= handle 1) +pgo-error-bad-handle+ (progn (setq *pgo-lang-mask* language-mask) 0)))
 ;; done: the progress and the total are both the number of chunks asked about (KytyPS5's numbers)
 (defhle "libScePlayGo" "scePlayGoGetProgress" :ret :i32 :args ((handle :i32) (ids :addr) (n :u32) (out :addr))
   (let ((e (pgo-chunks-call handle ids n out)))
@@ -143,3 +149,50 @@
         ((= option 0) +pgo-error-bad-pointer+)
         ((> type 1) +pgo-error-bad-optional-type+)
         (t 0)))
+(defhle "libScePlayGo" "scePlayGoRequestOptionalChunk" :ret :i32 :args ((handle :i32) (type :u32) (option :addr))
+  (cond ((/= handle 1) +pgo-error-bad-handle+)
+        ((= option 0) +pgo-error-bad-pointer+)
+        ((> (wrap 32 type) 1) +pgo-error-bad-optional-type+)
+        (t 0)))
+(defhle "libScePlayGo" "scePlayGoGetRequiredDisc" :ret :i32
+  :args ((handle :i32) (type :u32) (option :addr) (out-required-disc :addr))
+  (cond ((/= handle 1) +pgo-error-bad-handle+)
+        ((or (= option 0) (= out-required-disc 0)) +pgo-error-bad-pointer+)
+        ((> (wrap 32 type) 1) +pgo-error-bad-optional-type+)
+        (t (mem-write 32 out-required-disc 0 :le) 0)))
+(defhle "libScePlayGo" "scePlayGoRequestNextChunk" :ret :i32 :args ((handle :i32) (reserved :addr))
+  (if (/= handle 1) +pgo-error-bad-handle+ 0))
+(defhle "libScePlayGo" "scePlayGoSnapshot" :ret :i32 :args ((handle :i32) (filename :addr))
+  (cond ((/= handle 1) +pgo-error-bad-handle+)
+        ((= filename 0) +pgo-error-bad-pointer+)
+        (t 0)))
+
+;;; ---- libScePlayGoDialog ----------------------------------------------------------------------------
+;;; CommonDialog status machine: all chunks are local, so the dialog finishes OK at once.
+;;; ScePlayGoDialogResult (36 bytes): result (s32, 0 OK) at 0, reserved[32] at 4.
+
+(declaim (type u32 *pgod-status*))
+(defparameter *pgod-status* 0)
+
+(defhle "libScePlayGoDialog" "scePlayGoDialogInitialize" :ret :i32 :args ()
+  (if (/= *pgod-status* +cdlg-none+) +cdlg-error-already-initialized+
+      (progn (setq *pgod-status* +cdlg-initialized+) 0)))
+(defhle "libScePlayGoDialog" "scePlayGoDialogTerminate" :ret :i32 :args ()
+  (if (= *pgod-status* +cdlg-none+) +cdlg-error-not-initialized+
+      (progn (setq *pgod-status* +cdlg-none+) 0)))
+(defhle "libScePlayGoDialog" "scePlayGoDialogOpen" :ret :i32 :args ((param :addr))
+  (cond ((= *pgod-status* +cdlg-none+) +cdlg-error-not-initialized+)
+        ((= *pgod-status* +cdlg-running+) +cdlg-error-invalid-state+)
+        ((= param 0) +cdlg-error-arg-null+)
+        (t (setq *pgod-status* +cdlg-finished+) 0)))
+(defhle "libScePlayGoDialog" "scePlayGoDialogUpdateStatus" :ret :i32 :args () *pgod-status*)
+(defhle "libScePlayGoDialog" "scePlayGoDialogGetStatus" :ret :i32 :args () *pgod-status*)
+(defhle "libScePlayGoDialog" "scePlayGoDialogClose" :ret :i32 :args ()
+  (cond ((= *pgod-status* +cdlg-none+) +cdlg-error-not-initialized+)
+        ((/= *pgod-status* +cdlg-running+) +cdlg-error-not-running+)
+        (t (setq *pgod-status* +cdlg-finished+) 0)))
+(defhle "libScePlayGoDialog" "scePlayGoDialogGetResult" :ret :i32 :args ((result :addr))
+  (cond ((= *pgod-status* +cdlg-none+) +cdlg-error-not-initialized+)
+        ((/= *pgod-status* +cdlg-finished+) +cdlg-error-not-finished+)
+        ((= result 0) +cdlg-error-arg-null+)
+        (t (guest-zero (wrap 32 result) 36) 0)))

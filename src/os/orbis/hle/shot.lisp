@@ -16,8 +16,9 @@
 (defconstant +shot-overlay-max-path+ #x400)
 (defconstant +shot-large-overlay-sdk+ #x3500000)
 
-(declaim (type u32 *shot-disabled*))
+(declaim (type u32 *shot-disabled* *shot-notif-disabled*))
 (defparameter *shot-disabled* 0)
+(defparameter *shot-notif-disabled* 0)
 
 (defun shot-string-fits (text max-len)
   "1 when TEXT is 0 or a NUL-ended guest string of at most MAX-LEN bytes before NUL"
@@ -70,8 +71,10 @@
   (setq *shot-disabled* 1) 0)
 (defhle "libSceScreenShot" "sceScreenShotEnable" :ret :i32 :args ()
   (setq *shot-disabled* 0) 0)
-(defhle "libSceScreenShot" "sceScreenShotDisableNotification" :ret :i32 :args () 0)
-(defhle "libSceScreenShot" "sceScreenShotEnableNotification" :ret :i32 :args () 0)
+(defhle "libSceScreenShot" "sceScreenShotDisableNotification" :ret :i32 :args ()
+  (setq *shot-notif-disabled* 1) 0)
+(defhle "libSceScreenShot" "sceScreenShotEnableNotification" :ret :i32 :args ()
+  (setq *shot-notif-disabled* 0) 0)
 
 (defhle "libSceScreenShot" "sceScreenShotIsDisabled" :ret :i32 :args ((id :i32) (out :addr))
   (cond ((or (= (wrap 32 id) #xFFFFFFFF) (= out 0)) +shot-error-argument+)
@@ -86,10 +89,22 @@
         +shot-error-argument+
         (shot-set-overlay path offset-x offset-y))))
 
-(defhle-todo "libSceScreenShot"
-  "sceScreenShotCapture" :ret :i32 :args ((type :u32) (result :addr) (cancel :addr) (cancel-arg :addr))
-  "sceScreenShotGetAppInfo" :ret :i32 :args ((id :i32) (info :addr))
-  "sceScreenShotGetDrcParam" :ret :i32 :args ((id :i32) (first :addr) (first-count :u64) (second :addr) (third :addr) (third-count :u64) (fourth :addr))
-  "sceScreenShotIsVshScreenCaptureDisabled" :ret :i32 :args ((out :addr))
-  "sceScreenShotSetDrcParam" :ret :i32 :args ((param :addr))
-  "sceScreenShotSetParam" :ret :i32 :args ((param :addr)))
+(defhle "libSceScreenShot" "sceScreenShotCapture" :ret :i32
+  :args ((type :u32) (result :addr) (cancel :addr) (cancel-arg :addr))
+  (when (/= result 0) (mem-write 32 result 0 :le))
+  0)
+(defhle "libSceScreenShot" "sceScreenShotGetAppInfo" :ret :i32 :args ((id :i32) (info :addr))
+  (cond ((or (= (wrap 32 id) #xFFFFFFFF) (= info 0)) +shot-error-argument+)
+        (t (mem-write 32 info 0 :le) 0)))
+(defhle "libSceScreenShot" "sceScreenShotGetDrcParam" :ret :i32
+  :args ((id :i32) (first :addr) (first-count :u64) (second :addr) (third :addr) (third-count :u64) (fourth :addr))
+  (cond ((= (wrap 32 id) #xFFFFFFFF) +shot-error-argument+)
+        (t (when (/= second 0) (mem-write 64 second 0 :le))
+           (when (/= fourth 0) (mem-write 64 fourth 0 :le))
+           0)))
+(defhle "libSceScreenShot" "sceScreenShotIsVshScreenCaptureDisabled" :ret :i32 :args ((out :addr))
+  (if (= out 0) +shot-error-argument+ (progn (mem-write 32 out *shot-disabled* :le) 0)))
+(defhle "libSceScreenShot" "sceScreenShotSetDrcParam" :ret :i32 :args ((param :addr))
+  (if (= param 0) +shot-error-argument+ 0))
+(defhle "libSceScreenShot" "sceScreenShotSetParam" :ret :i32 :args ((param :addr))
+  (if (= param 0) +shot-error-argument+ 0))

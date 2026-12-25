@@ -72,7 +72,7 @@
 ;; the tables' sizes: +max-threads+ rows (192), 16 registers (3072) or 256 keys (49152) a row
 (declaim (type (simple-array u64 (192)) *thr-state* *thr-wait-kind* *thr-wait-obj* *thr-wake-at* *thr-timed-out*
                *thr-phase* *thr-seq* *thr-rip* *thr-rflags* *thr-mxcsr* *thr-x87* *thr-fs* *thr-gs* *thr-entry*
-               *thr-arg* *thr-ret* *thr-stack* *thr-stacksize* *thr-detached* *thr-prio* *thr-saved*
+               *thr-arg* *thr-ret* *thr-stack* *thr-stacksize* *thr-detached* *thr-prio* *thr-affinity* *thr-saved*
                *thr-own-stack* *thr-own-stacksize* *thr-tcb-block*)
          (type (simple-array u64 (3072)) *thr-gpr*)
          (type (simple-array (unsigned-byte 128) (3072)) *thr-xmm* *thr-ymmh*)
@@ -90,9 +90,11 @@
 (define-thread-states)
 (define-thread-table *thr-wait-kind* *thr-wait-obj* *thr-wake-at* *thr-timed-out* *thr-phase* *thr-seq*
   *thr-rip* *thr-rflags* *thr-mxcsr* *thr-x87* *thr-fs* *thr-gs* *thr-entry* *thr-arg* *thr-ret* *thr-stack*
-  *thr-stacksize* *thr-detached* *thr-prio* *thr-saved*
+  *thr-stacksize* *thr-detached* *thr-saved*
   *thr-own-stack* *thr-own-stacksize*   ; a row's stack block of the kernel's range (0: none), kept
   *thr-tcb-block*)                      ; a row's TCB block of the kernel's range (0: none), kept
+(defparameter *thr-prio* (make-array +max-threads+ :element-type 'u64 :initial-element 700))
+(defparameter *thr-affinity* (make-array +max-threads+ :element-type 'u64 :initial-element #x7F))
 (defparameter *thr-gpr* (make-array 3072 :element-type 'u64 :initial-element 0))
 (defparameter *thr-xmm* (make-array 3072 :element-type '(unsigned-byte 128) :initial-element 0))
 (defparameter *thr-ymmh* (make-array 3072 :element-type '(unsigned-byte 128) :initial-element 0))
@@ -437,7 +439,9 @@
                 (aref *thr-state* i) +thr-run+ (aref *thr-phase* i) 0 (aref *thr-timed-out* i) 0
                 (aref *thr-entry* i) entry (aref *thr-arg* i) arg (aref *thr-ret* i) 0
                 (aref *thr-stack* i) (- top size) (aref *thr-stacksize* i) size
-                (aref *thr-detached* i) (if (= ao 0) 0 (mem-read 32 (+ ao 16) :le)) (aref *thr-prio* i) 700)
+                (aref *thr-detached* i) (if (= ao 0) 0 (mem-read 32 (+ ao 16) :le))
+                (aref *thr-prio* i) (if (= ao 0) 700 (let ((pr (mem-read 32 (+ ao 24) :le))) (if (= pr 0) 700 pr)))
+                (aref *thr-affinity* i) (if (= ao 0) #x7F (let ((af (mem-read 64 (+ ao 32) :le))) (if (= af 0) #x7F af))))
           (thread-name-set i name)
           (say 1 "kernel: thread " (udec i) " created at " (hex entry 8) " ("
                (text (wrap 32 name) (if (= name 0) 0 (cstr-len (wrap 32 name) 32))) ")")
@@ -561,19 +565,42 @@
 (defhle "libkernel" "sceKernelNanosleep" :ret :i32 :args ((req :addr) (rem :addr)) (thread-sleep (timespec-usec req)))
 (defhle "libkernel" "sceKernelSleep" :ret :u32 :args ((sec :u32)) (thread-sleep (* sec 1000000)))
 
-;; priorities, affinity, names: kept or ignored
-(defpthread ("scePthreadGetprio" "pthread_getprio") (h out) (mem-write 32 out 700 :le) 0)
-(defpthread-ok "scePthreadSetprio" "pthread_setprio"
-  "scePthreadSetaffinity" "pthread_setaffinity_np" "scePthreadSetschedparam" "pthread_setschedparam"
-  "pthread_sigmask"
-  "scePthreadSetDefaultstacksize")
-;; A thread's name: 32 bytes, its NUL in them ([KYTYPS5] src/kernel/pthread.cpp: Getname of no thread
-;; ESRCH, to NULL EFAULT; Rename of no thread EINVAL, to NULL nothing done). pthread_set_name_np is void.
+;; priorities, affinity, names: persisted per thread
 (defun thread-live (h)
   "the thread of handle H when it is one not yet freed, else +MAX-THREADS+"
   (declare (type u64 h))
   (let ((i (thread-of-handle h)))
     (if (or (>= i +max-threads+) (>= i *thr-count*) (= (aref *thr-state* i) +thr-free+)) +max-threads+ i)))
+(defpthread ("scePthreadGetprio" "pthread_getprio") (h out)
+  (let ((i (thread-live h)))
+    (cond ((>= i +max-threads+) 3)
+          ((= out 0) 22)
+          (t (mem-write 32 out (aref *thr-prio* i) :le) 0))))
+(defpthread ("scePthreadSetprio" "pthread_setprio") (h prio)
+  (let ((i (thread-live h)))
+    (if (>= i +max-threads+) 3 (progn (setf (aref *thr-prio* i) (wrap 32 prio)) 0))))
+(defpthread ("scePthreadSetaffinity" "pthread_setaffinity_np") (h mask)
+  (let ((i (thread-live h)))
+    (if (>= i +max-threads+) 3 (progn (setf (aref *thr-affinity* i) mask) 0))))
+(defpthread ("scePthreadGetaffinity" "pthread_getaffinity_np") (h out)
+  (let ((i (thread-live h)))
+    (cond ((>= i +max-threads+) 3)
+          ((= out 0) 22)
+          (t (mem-write 64 out (aref *thr-affinity* i) :le) 0))))
+(defpthread ("scePthreadSetschedparam" "pthread_setschedparam") (h policy param)
+  (let ((i (thread-live h)))
+    (cond ((>= i +max-threads+) 3)
+          ((= param 0) 22)
+          (t (setf (aref *thr-prio* i) (mem-read 32 param :le)) 0))))
+(defpthread ("scePthreadGetschedparam" "pthread_getschedparam") (h policy param)
+  (let ((i (thread-live h)))
+    (cond ((>= i +max-threads+) 3)
+          (t (unless (= policy 0) (mem-write 32 policy 1 :le))
+             (unless (= param 0) (mem-write 32 param (aref *thr-prio* i) :le))
+             0))))
+(defpthread-ok "pthread_sigmask" "scePthreadSetDefaultstacksize")
+;; A thread's name: 32 bytes, its NUL in them ([KYTYPS5] src/kernel/pthread.cpp: Getname of no thread
+;; ESRCH, to NULL EFAULT; Rename of no thread EINVAL, to NULL nothing done). pthread_set_name_np is void.
 (defpthread ("scePthreadGetname" nil) (h out)
   (let ((i (thread-live h)))
     (cond ((>= i +max-threads+) 3)                                     ; ESRCH
@@ -585,9 +612,6 @@
           (t (unless (= name 0) (thread-name-set i name)) 0))))
 (defhle "libkernel" "pthread_set_name_np" :ret :void :args ((h :addr) (name :addr))
   (let ((i (thread-live h))) (unless (or (>= i +max-threads+) (= name 0)) (thread-name-set i name)) 0))
-(defpthread ("scePthreadGetaffinity" "pthread_getaffinity_np") (h out) (mem-write 64 out #x7F :le) 0)
-(defpthread ("scePthreadGetschedparam" "pthread_getschedparam") (h policy param)
-  (mem-write 32 policy 1 :le) (mem-write 32 param 700 :le) 0)
 (defhle "libkernel" "sched_get_priority_max" :ret :i32 :args ((policy :i32)) 256)
 (defhle "libkernel" "sched_get_priority_min" :ret :i32 :args ((policy :i32)) 767)
 
@@ -643,7 +667,11 @@
   (if (>= *tsd-keys* 256)
       11
       (progn (mem-write 32 key *tsd-keys* :le) (setq *tsd-keys* (wrap 32 (+ *tsd-keys* 1))) 0)))
-(defpthread ("scePthreadKeyDelete" "pthread_key_delete") (key) 0)
+(defpthread ("scePthreadKeyDelete" "pthread_key_delete") (key)
+  (let ((k (wrap 32 key)))
+    (if (or (= k 0) (>= k *tsd-keys*) (>= k 256))
+        22
+        (progn (dotimes (i *thr-count*) (setf (aref *thr-tsd* (+ (* i 256) k)) 0)) 0))))
 (defhle "libkernel" "scePthreadGetspecific" :ret :addr :args ((key :i32)) (aref *thr-tsd* (+ (* *cur-thread* 256) (logand key 255))))
 (defhle "libkernel" "pthread_getspecific" :ret :addr :args ((key :i32)) (aref *thr-tsd* (+ (* *cur-thread* 256) (logand key 255))))
 (defpthread ("scePthreadSetspecific" "pthread_setspecific") (key v)
@@ -709,11 +737,32 @@
             (thread-wake +wait-mutex+ o))
           0))))
 
+(defun mutex-lock-timed (m usec)
+  "lock mutex at M waiting at most USEC microseconds -> 0, ETIMEDOUT (60), EDEADLK (11)"
+  (declare (type u64 m usec))
+  (let* ((o (mutex-obj m)) (owner (mem-read 32 o :le)) (me (+ *cur-thread* 1)))
+    (cond ((= owner 0) (mem-write 32 o me :le) (mem-write 32 (+ o 4) 1 :le) 0)
+          ((= owner me)
+           (if (= (mem-read 32 (+ o 8) :le) 2)
+               (progn (mem-write 32 (+ o 4) (+ 1 (mem-read 32 (+ o 4) :le)) :le) 0)
+               11))                                                     ; EDEADLK
+          ((= (thread-timed-out-p) 1) (setf (aref *thr-timed-out* *cur-thread*) 0) 60)
+          ((= usec 0) 60)
+          ((= (thread-block +wait-mutex+ o usec) 1) 0)
+          (t 60))))
+
 (defpthread ("scePthreadMutexInit" "pthread_mutex_init") (m attr) (mutex-init m attr))
 (defpthread ("scePthreadMutexDestroy" "pthread_mutex_destroy") (m) 0)
 (defpthread ("scePthreadMutexLock" "pthread_mutex_lock") (m) (mutex-lock m 0))
 (defpthread ("scePthreadMutexTrylock" "pthread_mutex_trylock") (m) (mutex-lock m 1))
-(defpthread ("scePthreadMutexTimedlock" "pthread_mutex_timedlock") (m t1) (mutex-lock m 0))
+;; sce takes relative microseconds (u32); POSIX takes absolute struct timespec *
+(defhle "libkernel" "scePthreadMutexTimedlock" :ret :i32 :args ((m :addr) (usec :u32))
+  (let ((e (mutex-lock-timed m (wrap 32 usec)))) (if (= e 0) 0 (+ #x80020000 e))))
+(defhle "libkernel" "pthread_mutex_timedlock" :ret :i32 :args ((m :addr) (ts :addr))
+  (if (= ts 0)
+      22
+      (let ((now (guest-usec)) (at (timespec-usec ts)))
+        (mutex-lock-timed m (if (> at now) (- at now) 0)))))
 (defpthread ("scePthreadMutexUnlock" "pthread_mutex_unlock") (m) (mutex-unlock m))
 (defhle "libkernel" "pthread_mutex_isowned_np" :ret :i32 :args ((m :addr))
   (let ((o (mem-read 64 m :le))) (if (< o 4) 0 (b2i (= (mem-read 32 o :le) (+ *cur-thread* 1))))))
@@ -810,6 +859,18 @@
     (thread-wake +wait-rwlock+ o)
     0))
 
+(defun rwlock-lock-timed (l wr usec)
+  "lock rwlock at L waiting at most USEC microseconds -> 0, ETIMEDOUT (60), EDEADLK (11)"
+  (declare (type u64 l wr usec))
+  (let* ((o (rwlock-obj l)) (w (mem-read 32 o :le)) (r (mem-read 32 (+ o 4) :le)) (me (+ *cur-thread* 1)))
+    (cond ((and (= wr 0) (or (= w 0) (= w me))) (mem-write 32 (+ o 4) (+ r 1) :le) 0)
+          ((and (= wr 1) (= w 0) (= r 0)) (mem-write 32 o me :le) 0)
+          ((and (= wr 1) (= w me)) 11)
+          ((= (thread-timed-out-p) 1) (setf (aref *thr-timed-out* *cur-thread*) 0) 60)
+          ((= usec 0) 60)
+          ((= (thread-block +wait-rwlock+ o usec) 1) 0)
+          (t 60))))
+
 (defpthread ("scePthreadRwlockInit" "pthread_rwlock_init") (l attr)
   (let ((p (heap-alloc 16 16))) (guest-zero (wrap 32 p) 16) (mem-write 64 l p :le) 0))
 (defpthread ("scePthreadRwlockDestroy" "pthread_rwlock_destroy") (l) 0)
@@ -817,8 +878,21 @@
 (defpthread ("scePthreadRwlockWrlock" "pthread_rwlock_wrlock") (l) (rwlock-lock l 1 0))
 (defpthread ("scePthreadRwlockTryrdlock" "pthread_rwlock_tryrdlock") (l) (rwlock-lock l 0 1))
 (defpthread ("scePthreadRwlockTrywrlock" "pthread_rwlock_trywrlock") (l) (rwlock-lock l 1 1))
-(defpthread ("scePthreadRwlockTimedrdlock" "pthread_rwlock_timedrdlock") (l ts) (rwlock-lock l 0 0))
-(defpthread ("scePthreadRwlockTimedwrlock" "pthread_rwlock_timedwrlock") (l ts) (rwlock-lock l 1 0))
+;; sce takes relative microseconds (u32); POSIX takes absolute struct timespec *
+(defhle "libkernel" "scePthreadRwlockTimedrdlock" :ret :i32 :args ((l :addr) (usec :u32))
+  (let ((e (rwlock-lock-timed l 0 (wrap 32 usec)))) (if (= e 0) 0 (+ #x80020000 e))))
+(defhle "libkernel" "scePthreadRwlockTimedwrlock" :ret :i32 :args ((l :addr) (usec :u32))
+  (let ((e (rwlock-lock-timed l 1 (wrap 32 usec)))) (if (= e 0) 0 (+ #x80020000 e))))
+(defhle "libkernel" "pthread_rwlock_timedrdlock" :ret :i32 :args ((l :addr) (ts :addr))
+  (if (= ts 0)
+      22
+      (let ((now (guest-usec)) (at (timespec-usec ts)))
+        (rwlock-lock-timed l 0 (if (> at now) (- at now) 0)))))
+(defhle "libkernel" "pthread_rwlock_timedwrlock" :ret :i32 :args ((l :addr) (ts :addr))
+  (if (= ts 0)
+      22
+      (let ((now (guest-usec)) (at (timespec-usec ts)))
+        (rwlock-lock-timed l 1 (if (> at now) (- at now) 0)))))
 (defpthread ("scePthreadRwlockUnlock" "pthread_rwlock_unlock") (l) (rwlock-unlock l))
 ;; an attribute block: the type at 0 (1 at the start, as [KYTYPS5]'s), process-shared at 4
 (defpthread ("scePthreadRwlockattrInit" "pthread_rwlockattr_init") (a)

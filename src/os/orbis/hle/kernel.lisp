@@ -261,14 +261,9 @@
     (when (and (<= (aref *db-start* i) offset) (< offset (+ (aref *db-start* i) (aref *db-len* i))))
       (return-from direct-block i))))
 
-;; (start end len align type *out): the range's offset (its address less +kmem-base+)
-(defhle "libkernel" "sceKernelAllocateDirectMemory" :ret :i32 :args ((start :i64) (end :i64) (len :usize) (align :usize) (type :i32) (out :addr))
-  (direct-alloc len align type out))
-;; (len align type *out): the same, anywhere in the direct memory
-(defhle "libkernel" "sceKernelAllocateMainDirectMemory" :ret :i32 :args ((len :usize) (align :usize) (type :i32) (out :addr))
-  (direct-alloc len align type out))
-
-(defhle "libkernel" "sceKernelDirectMemoryQuery" :ret :i32 :args ((offset :i64) (flags :i32) (info :addr) (size :usize))
+(defun direct-query (offset flags info size)
+  "query direct memory block holding OFFSET (FLAGS 0) or at/after it (FLAGS 1) into 24-byte INFO"
+  (declare (type u64 offset flags info size))
   (let ((r -1))
     (declare (type (signed-byte 32) r))
     (dotimes (i *db-count*)
@@ -283,6 +278,20 @@
              (mem-write 32 (+ info 16) (aref *db-type* r) :le)
              (mem-write 32 (+ info 20) 0 :le)
              0))))
+
+;; (start end len align type *out): the range's offset (its address less +kmem-base+)
+(defhle "libkernel" "sceKernelAllocateDirectMemory" :ret :i32 :args ((start :i64) (end :i64) (len :usize) (align :usize) (type :i32) (out :addr))
+  (direct-alloc len align type out))
+(defhle "libkernel" "sceKernelAllocateDirectMemory2" :ret :i32 :args ((start :i64) (end :i64) (len :usize) (align :usize) (type :i32) (out :addr))
+  (direct-alloc len align type out))
+;; (len align type *out): the same, anywhere in the direct memory
+(defhle "libkernel" "sceKernelAllocateMainDirectMemory" :ret :i32 :args ((len :usize) (align :usize) (type :i32) (out :addr))
+  (direct-alloc len align type out))
+
+(defhle "libkernel" "sceKernelDirectMemoryQuery" :ret :i32 :args ((offset :i64) (flags :i32) (info :addr) (size :usize))
+  (direct-query offset flags info size))
+(defhle "libkernel" "sceKernelDirectMemoryQueryForId" :ret :i32 :args ((id :i32) (offset :i64) (flags :i32) (info :addr) (size :usize))
+  (direct-query offset flags info size))
 ;; (*size): the flexible memory the process is given, the first part of the kernel's range
 (defhle "libkernel" "sceKernelConfiguredFlexibleMemorySize" :ret :i32 :args ((out :addr))
   (mem-write 64 out (- +kmem-end+ +kmem-base+) :le)
@@ -295,8 +304,24 @@
     0))
 ;; no sanitizer: none enabled, no replacement functions
 (defhle "libkernel" "sceKernelIsAddressSanitizerEnabled" :ret :i32 :args () 0)
+(defhle "libkernel" "sceKernelGetSanitizerMallocReplace" :ret :addr :args () 0)
+(defhle "libkernel" "sceKernelGetSanitizerNewReplace" :ret :addr :args () 0)
 (defhle "libkernel" "sceKernelGetSanitizerMallocReplaceExternal" :ret :addr :args () 0)
 (defhle "libkernel" "sceKernelGetSanitizerNewReplaceExternal" :ret :addr :args () 0)
+;; console model and sandbox predicates: CEX retail unit inside sandbox, no Neo/Trinity/DevKit/debugger
+(defhle "libkernel" "sceKernelHasNeoMode" :ret :i32 :args () 0)
+(defhle "libkernel" "sceKernelIsAuthenticNeo" :ret :i32 :args () 0)
+(defhle "libkernel" "sceKernelIsAuthenticTrinity" :ret :i32 :args () 0)
+(defhle "libkernel" "sceKernelIsCEX" :ret :i32 :args () 1)
+(defhle "libkernel" "sceKernelIsGenuineCEX" :ret :i32 :args () 1)
+(defhle "libkernel" "sceKernelIsDevKit" :ret :i32 :args () 0)
+(defhle "libkernel" "sceKernelIsGenuineDevKit" :ret :i32 :args () 0)
+(defhle "libkernel" "sceKernelIsTestKit" :ret :i32 :args () 0)
+(defhle "libkernel" "sceKernelIsGenuineTestKit" :ret :i32 :args () 0)
+(defhle "libkernel" "sceKernelIsDebuggerAttached" :ret :i32 :args () 0)
+(defhle "libkernel" "sceKernelIsInSandbox" :ret :i32 :args () 1)
+(defhle "libkernel" "sceKernelGetPhysPageSize" :ret :i32 :args ((addr :addr) (out :addr))
+  (if (= out 0) #x80020016 (progn (mem-write 64 out #x4000 :le) 0)))
 
 ;;; The ranges a program mapped or reserved, as sceKernelVirtualQuery reports them (a program walks
 ;;; them, asking each time for the range at or after an address). A range is its start and end, its
@@ -358,6 +383,16 @@
         (setq r i)))
     r))
 
+(defun vrange-set-prot (addr len prot)
+  "update protection on virtual ranges overlapping [ADDR, ADDR + LEN)"
+  (declare (type u64 addr len prot))
+  (let ((end (+ addr len)))
+    (declare (type u64 end))
+    (dotimes (i *vr-count*)
+      (when (and (< (aref *vr-start* i) end) (> (aref *vr-end* i) addr))
+        (setf (aref *vr-prot* i) (wrap 32 prot)))))
+  0)
+
 (defun kmem-unmap (addr len)
   "munmap: the range at ADDR forgotten (unaliased when it is a second view of direct memory); the
    allocation of LEN bytes (or LEN to whole pages) there, mapped memory, given back -> 0"
@@ -401,6 +436,52 @@
                (when (/= name 0)
                  (guest-move (wrap 32 (+ info 36)) (wrap 32 name) (cstr-len (wrap 32 name) 31)))
                0)))))
+
+;; (addr flags *info size): queries virtual ranges and loaded module images alike ([SHADPS4] memory.cpp)
+(defhle "libkernel" "sceKernelVirtualQueryAll" :ret :i32 :args ((addr :addr) (flags :i32) (info :addr) (size :usize))
+  (if (or (= info 0) (/= size 72) (> flags 1))
+      #x80020016
+      (let ((vi (vrange-find addr flags)) (mi -1) (mstart #xFFFFFFFFFFFFFFFF) (mend 0) (mprot 5) (mname 0) (mnlen 0))
+        (declare (type (signed-byte 32) vi mi) (type u64 mstart mend mprot mname) (type u32 mnlen))
+        (dotimes (m *mod-count*)
+          (let ((b (aref *mod-base* m)) (e (aref *mod-end* m)))
+            (declare (type u64 b e))
+            (when (and (> e addr) (or (= flags 1) (<= b addr)) (< b mstart))
+              (setq mi m mstart b mend e mprot 5 mname (aref *mod-name* m) mnlen (aref *mod-namelen* m)))))
+        (let ((use-vr (and (>= vi 0) (or (< mi 0) (<= (aref *vr-start* vi) mstart)))))
+          (cond (use-vr
+                 (let ((k (aref *vr-kind* vi)) (name (aref *vr-name* vi)))
+                   (guest-zero (wrap 32 info) 72)
+                   (mem-write 64 info (aref *vr-start* vi) :le)
+                   (mem-write 64 (+ info 8) (aref *vr-end* vi) :le)
+                   (mem-write 64 (+ info 16) (aref *vr-offset* vi) :le)
+                   (mem-write 32 (+ info 24) (aref *vr-prot* vi) :le)
+                   (mem-write 32 (+ info 32) (case k (0 #b10001) (1 #b10010) (t 0)) :le)
+                   (when (/= name 0)
+                     (guest-move (wrap 32 (+ info 36)) (wrap 32 name) (cstr-len (wrap 32 name) 31)))
+                   0))
+                ((>= mi 0)
+                 (guest-zero (wrap 32 info) 72)
+                 (mem-write 64 info mstart :le)
+                 (mem-write 64 (+ info 8) mend :le)
+                 (mem-write 32 (+ info 24) mprot :le)
+                 (mem-write 32 (+ info 32) #b10000 :le)
+                 (when (and (/= mname 0) (> mnlen 0))
+                   (guest-move (wrap 32 (+ info 36)) (wrap 32 mname) (min 31 mnlen)))
+                 0)
+                (t #x8002000D))))))
+
+;; (addr): 1 when ADDR lies in a mapped/reserved range, loaded module, stack, or kernel data area, else 0
+(defhle "libkernel" "sceKernelIsAddressSpace" :ret :i32 :args ((addr :addr))
+  (let ((in (if (or (>= (vrange-find addr 0) 0)
+                    (and (>= addr +stack-base+) (< addr +stack-end+))
+                    (and (>= addr +kdata-base+) (< addr (+ +kdata-base+ #x100000))))
+                1 0)))
+    (declare (type u32 in))
+    (when (= in 0)
+      (dotimes (m *mod-count*)
+        (when (and (>= addr (aref *mod-base* m)) (< addr (aref *mod-end* m))) (setq in 1))))
+    in))
 
 ;; (*addr len flags align): a range of addresses kept for later fixed mappings; MAP_FIXED (#x10)
 ;; takes *addr as it is
@@ -472,8 +553,21 @@
 ;; (*addr len prot flags offset align): DIRECT-MAP
 (defhle "libkernel" "sceKernelMapDirectMemory" :ret :i32 :args ((addr :addr) (len :usize) (prot :i32) (flags :i32) (offset :i64) (align :usize))
   (direct-map addr len prot flags offset align 0))
+(defhle "libkernel" "sceKernelInternalMapDirectMemory" :ret :i32 :args ((addr :addr) (len :usize) (prot :i32) (flags :i32) (offset :i64) (align :usize))
+  (direct-map addr len prot flags offset align 0))
 (defhle "libkernel" "sceKernelMapNamedDirectMemory" :ret :i32 :args ((addr :addr) (len :usize) (prot :i32) (flags :i32) (offset :i64) (align :usize) (name-arg :addr))
   (direct-map addr len prot flags offset align (stack-arg 0)))
+(defhle "libkernel" "sceKernelInternalMapNamedDirectMemory" :ret :i32 :args ((addr :addr) (len :usize) (prot :i32) (flags :i32) (offset :i64) (align :usize) (name-arg :addr))
+  (direct-map addr len prot flags offset align name-arg))
+(defhle "libkernel" "sceKernelProtectDirectMemory" :ret :i32 :args ((start :i64) (len :usize) (prot :i32))
+  (let ((end (+ start len)))
+    (declare (type u64 end))
+    (dotimes (i *vr-count*)
+      (when (and (= (aref *vr-kind* i) +vr-direct+)
+                 (< (aref *vr-offset* i) end)
+                 (> (+ (aref *vr-offset* i) (- (aref *vr-end* i) (aref *vr-start* i))) start))
+        (setf (aref *vr-prot* i) (wrap 32 prot)))))
+  0)
 (defun direct-release (start len)
   "the direct memory block at offset START given back (its memory, when it is the kernel range's own);
    out of the query's blocks"
@@ -522,6 +616,24 @@
     (mem-write 64 addr p :le)
     (vrange-add p len 0 prot +vr-flexible+ name)
     (if (= p 0) #x8002000C 0)))
+(defhle "libkernel" "sceKernelMapFlexibleMemoryInternal" :ret :i32 :args ((addr :addr) (len :usize) (prot :i32) (flags :i32))
+  (let ((p (kmem-alloc len #x4000)))
+    (mem-write 64 addr p :le)
+    (vrange-add p len 0 prot +vr-flexible+ 0)
+    (if (= p 0) #x8002000C 0)))
+(defhle "libkernel" "sceKernelMapFlexibleMemoryInternal2" :ret :i32 :args ((addr :addr) (len :usize) (prot :i32) (flags :i32))
+  (let ((p (kmem-alloc len #x4000)))
+    (mem-write 64 addr p :le)
+    (vrange-add p len 0 prot +vr-flexible+ 0)
+    (if (= p 0) #x8002000C 0)))
+(defhle "libkernel" "sceKernelMapNamedFlexibleMemoryInternal2" :ret :i32 :args ((addr :addr) (len :usize) (prot :i32) (flags :i32) (name :addr))
+  (let ((p (kmem-alloc len #x4000)))
+    (mem-write 64 addr p :le)
+    (vrange-add p len 0 prot +vr-flexible+ name)
+    (if (= p 0) #x8002000C 0)))
+(defhle "libkernel" "sceKernelMlockall" :ret :i32 :args ((how :i32))
+  (if (or (= how 0) (/= (logand how (lognot 3)) 0)) #x80020016 0))
+(defhle "libkernel" "sceKernelMsync" :ret :i32 :args ((addr :addr) (len :usize) (flags :i32)) 0)
 
 ;;; ---- files ----------------------------------------------------------------------------------
 ;;; Two kinds of descriptor. The game's directory ("/app0/...") is read-only, through the host's
@@ -1011,6 +1123,8 @@
     (dotimes (i k) (mem-write 32 (+ out (* 4 i)) (+ i 1) :le))
     (mem-write 64 count k :le)
     0))
+(defhle "libkernel" "sceKernelIsModuleLoaded" :ret :i32 :args ((name :addr))
+  (if (and (/= name 0) (>= (module-find name) 0)) 1 0))
 
 ;; (handle symbol *addr): the address module HANDLE - 1 exports for SYMBOL's NID; handle 0 is the
 ;; executable's, as module 1 (a Unity game asks the executable for its exports so: [KYTYPS5]

@@ -71,13 +71,14 @@
 ;; blocks (count, current, passes of it done, CONTINUE), position in the block, samples decoded,
 ;; waveform data
 (defn2-table 4096 u32 *n2v-used* *n2v-state* *n2v-ch* *n2v-wtype* *n2v-wrate* *n2v-pitch* *n2v-nblk* *n2v-cur*
-             *n2v-pass* *n2v-cont* *n2v-mcount0* *n2v-mcount1*)
+             *n2v-pass* *n2v-cont* *n2v-mcount0* *n2v-mcount1* *n2v-mute* *n2v-bypass* *n2v-dsp-gain*
+             *n2v-reverb-preset*)
 (defn2-table 4096 u64 *n2v-decoded* *n2v-data*)
 (declaim (type (simple-array double-float (4096)) *n2v-pos*))
 (defparameter *n2v-pos* (make-array 4096 :element-type 'double-float :initial-element 0d0))
-;; blocks: samples, passes (max(1, repeats); ~0 for ever), user data, data size
+;; blocks: samples, passes (max(1, repeats); ~0 for ever), user data, data size, data byte offset
 (defn2-table 65536 u32 *n2b-samples* *n2b-repeats*)
-(defn2-table 65536 u64 *n2b-user* *n2b-size*)
+(defn2-table 65536 u64 *n2b-user* *n2b-size* *n2b-offset*)
 ;; ports (8 a voice): matrix (s32 bits), volume (f32 bits), delay, destination input and handle
 (defn2-table 32768 u32 *n2p-matrix* *n2p-volume* *n2p-delay* *n2p-input*)
 (defn2-table 32768 u64 *n2p-dest*)
@@ -437,6 +438,62 @@
           ((< size (if (= q #xF14000) 232 8)) +n2-out-size+)
           ((= q #xF14000) (n2-rack-info r info))
           (t (mem-write 64 info (aref *n2r-user* r) :le) 0))))
+(defhle "libSceNgs2" "sceNgs2RackReset" :ret :i32 :args ((h :u64))
+  (let ((r (n2-rack h)))
+    (if (= r +n2-racks+)
+        +n2-rack-handle+
+        (progn (dotimes (k (aref *n2r-nv* r)) (n2-voice-reset (+ (aref *n2r-first* r) k) 1))
+               (setf (aref *n2r-renders* r) 0)
+               0))))
+(defun n2-reset-rack-base (o size voices mats ports ch)
+  (declare (type u64 o size voices mats ports ch))
+  (n2-zero o size)
+  (mem-write 64 o size :le)
+  (mem-write 32 (+ o #x4C) 512 :le)
+  (mem-write 32 (+ o #x50) voices :le)
+  (mem-write 32 (+ o #x58) mats :le)
+  (mem-write 32 (+ o #x5C) ports :le)
+  (mem-write 32 (+ o #x60) ch :le)
+  (mem-write 32 (+ o #x64) ch :le)
+  nil)
+(defhle "libSceNgs2" "sceNgs2SamplerRackResetOption" :ret :i32 :args ((o :addr))
+  (if (= o 0)
+      +n2-out-address+
+      (progn (n2-reset-rack-base o 216 256 1 8 8)
+             (mem-write 32 (+ o #xB0) 256 :le)
+             (mem-write 32 (+ o #xB8) 4 :le)
+             (mem-write 32 (+ o #xD0) 1 :le)
+             0)))
+(defhle "libSceNgs2" "sceNgs2SubmixerRackResetOption" :ret :i32 :args ((o :addr))
+  (if (= o 0)
+      +n2-out-address+
+      (progn (n2-reset-rack-base o 200 1 1 8 8)
+             (mem-write 32 (+ o #xB0) 8 :le)
+             (mem-write 32 (+ o #xBC) 1 :le)
+             (mem-write 32 (+ o #xC0) 1 :le)
+             0)))
+(defhle "libSceNgs2" "sceNgs2ReverbRackResetOption" :ret :i32 :args ((o :addr))
+  (if (= o 0)
+      +n2-out-address+
+      (progn (n2-reset-rack-base o 184 1 1 8 8)
+             (mem-write 32 (+ o #xB0) 8 :le)
+             0)))
+(defhle "libSceNgs2" "sceNgs2MasteringRackResetOption" :ret :i32 :args ((o :addr))
+  (if (= o 0)
+      +n2-out-address+
+      (progn (n2-reset-rack-base o 184 1 0 0 8)
+             (mem-write 32 (+ o #xB0) 8 :le)
+             0)))
+(defhle "libSceNgs2" "sceNgs2CustomRackResetOption" :ret :i32 :args ((id :u32) (o :addr))
+  (let ((sz (n2-option-size (wrap 32 id))))
+    (cond ((= o 0) +n2-out-address+)
+          ((= sz 0) +n2-param-id+)
+          (t (n2-reset-rack-base o sz 1 1 8 8)
+             (when (= (wrap 32 id) #x4001) (mem-write 32 (+ o #x504) 4 :le))
+             (when (>= (wrap 32 id) #x4002)
+               (mem-write 32 (+ o #x500) 8 :le)
+               (mem-write 32 (+ o #x508) 1 :le))
+             0))))
 
 ;;; ---- voices -------------------------------------------------------------------------------------------
 ;;; Events: PLAY 1, STOP 2, STOP_IMM 4, KILL 8, PAUSE 16, RESUME 32. State flags: INUSE 1, PLAYING 2,
@@ -451,12 +508,16 @@
         (aref *n2v-cont* v) 0 (aref *n2v-pos* v) 0d0 (aref *n2v-decoded* v) 0 (aref *n2v-data* v) 0)
   (when (= ports 1)
     (setf (aref *n2v-ch* v) 0 (aref *n2v-wtype* v) 0 (aref *n2v-wrate* v) 0 (aref *n2v-pitch* v) #x3F800000
-          (aref *n2v-mcount0* v) 0 (aref *n2v-mcount1* v) 0)
+          (aref *n2v-mcount0* v) 0 (aref *n2v-mcount1* v) 0 (aref *n2v-mute* v) 0 (aref *n2v-bypass* v) 0
+          (aref *n2v-dsp-gain* v) #x3F800000 (aref *n2v-reverb-preset* v) 0)
     (dotimes (p 8)
       (let ((i (+ (* v 8) p)))
         (setf (aref *n2p-matrix* i) #xFFFFFFFF (aref *n2p-volume* i) #x3F800000 (aref *n2p-delay* i) 0
               (aref *n2p-input* i) 0 (aref *n2p-dest* i) 0))))
   nil)
+(defhle "libSceNgs2" "sceNgs2VoiceReset" :ret :i32 :args ((h :u64))
+  (let ((v (n2-voice h)))
+    (if (= v +n2-voices+) +n2-voice-handle+ (progn (n2-voice-reset v 1) 0))))
 (defun n2-sampler-p (v) (declare (type u32 v)) (let ((id (aref *n2r-id* *n2-vrack*))) (or (= id #x1000) (= id #x4001))))
 
 (defun n2-event (v e)
@@ -506,6 +567,7 @@
               (setf (aref *n2b-samples* j) (if (and (= ns 0) (/= fb 0)) (wrap 32 (floor size fb)) ns)
                     (aref *n2b-repeats* j) (mem-read 32 (+ a #x10) :le)
                     (aref *n2b-user* j) (mem-read 64 (+ a #x20) :le) (aref *n2b-size* j) size
+                    (aref *n2b-offset* j) (mem-read 64 a :le)
                     (aref *n2v-nblk* v) (+ k 1))))))
     r))
 
@@ -537,11 +599,19 @@
              (when (< (aref *n2v-cur* v) (aref *n2v-nblk* v)) (setf (aref *n2b-repeats* j) 0))
              0))
           ((or (= id #x10000005) (= id #x40010005)) (setf (aref *n2v-pitch* v) (mem-read 32 (+ p 8) :le)) 0)
+          ((or (= id #x10000006) (= id #x20000002) (= id #x30000002))
+           (setf (aref *n2v-dsp-gain* v) (mem-read 32 (+ p 8) :le)) 0)
+          ((or (= id #x10000007) (= id #x20000003) (= id #x20010002) (= id #x30000003))
+           (setf (aref *n2v-bypass* v) (mem-read 32 (+ p 8) :le)) 0)
+          ((or (= id #x20000001) (= id #x30000001))
+           (setf (aref *n2v-mute* v) (mem-read 32 (+ p 8) :le)) 0)
+          ((= id #x20010001)
+           (setf (aref *n2v-reverb-preset* v) (mem-read 32 (+ p 8) :le)) 0)
           ((or (= id #x20000000) (= id #x30000000))
            (n2-voice-reset v 1) (setf (aref *n2v-ch* v) (mem-read 32 (+ p 8) :le)) 0)
           ((or (= id #x20010000) (= id #x40020000) (= id #x40030000))
            (n2-voice-reset v 1) (setf (aref *n2v-ch* v) (mem-read 32 (+ p 12) :le)) 0)
-          (t 0))))                                                       ; effects: taken, not applied
+          (t 0))))                                                       ; other DSP effects: stored or ignored
 
 ;; (voice param-list): Ngs2VoiceParamHeader {u16 size, s16 next (bytes to the next, 0: the last), u32 id}
 (defhle "libSceNgs2" "sceNgs2VoiceControl" :ret :i32 :args ((h :u64) (list :addr))
@@ -673,6 +743,49 @@
           (t nil))
     nil))
 
+(defun n2-mix-voice (v grain srate dst dst-size dst-ty dst-ch)
+  "mix active PCM sampler voice V (s16le #x12 or f32le #x18) into render buffer DST before advancing"
+  (declare (type u32 v) (type u64 grain srate dst dst-size dst-ty dst-ch))
+  (let ((wt (aref *n2v-wtype* v)) (data (aref *n2v-data* v)) (cur (aref *n2v-cur* v)))
+    (when (and (= (aref *n2v-state* v) 3) (n2-sampler-p v) (= (aref *n2v-mute* v) 0)
+               (/= dst 0) (/= data 0) (< cur (aref *n2v-nblk* v))
+               (or (= wt #x12) (= wt #x18)) (or (= dst-ty #x12) (= dst-ty #x18))
+               (> dst-ch 0))
+      (let* ((j (+ (* v +n2-blocks+) cur))
+             (blk-samples (aref *n2b-samples* j))
+             (blk-off (aref *n2b-offset* j))
+             (src-ch (max 1 (aref *n2v-ch* v)))
+             (src-sb (if (= wt #x18) 4 2))
+             (dst-sb (if (= dst-ty #x18) 4 2))
+             (pitch (float (bits-f32 (aref *n2v-pitch* v)) 1d0))
+             (rate (if (= (aref *n2v-wrate* v) 0) srate (aref *n2v-wrate* v)))
+             (step (* (/ (float rate 1d0) (float (max 1 srate) 1d0)) (max 0d0 pitch)))
+             (pos (aref *n2v-pos* v))
+             (vol (* (bits-f32 (aref *n2p-volume* (* v 8))) (bits-f32 (aref *n2v-dsp-gain* v))))
+             (max-frames (min grain (floor dst-size (* dst-ch dst-sb)))))
+        (declare (type u64 blk-samples blk-off src-ch src-sb dst-sb max-frames)
+                 (type double-float pitch step pos) (type single-float vol))
+        (when (and (> blk-samples 0) (/= vol 0f0))
+          (dotimes (i max-frames)
+            (let ((idx (fcvt-to-int :f64 :rtz (f64-bits pos) 0 #xFFFFFFFF)))
+              (when (< idx blk-samples)
+                (dotimes (c dst-ch)
+                  (let* ((sc (if (< c src-ch) c (mod c src-ch)))
+                         (saddr (+ data blk-off (* (+ (* idx src-ch) sc) src-sb)))
+                         (sv (* vol (if (= wt #x18)
+                                        (bits-f32 (mem-read 32 saddr :le))
+                                        (/ (float (sext 16 (mem-read 16 saddr :le)) 1f0) 32768f0))))
+                         (daddr (+ dst (* (+ (* i dst-ch) c) dst-sb))))
+                    (if (= dst-ty #x18)
+                        (let ((cur-v (bits-f32 (mem-read 32 daddr :le))))
+                          (mem-write 32 daddr (f32-bits (+ cur-v sv)) :le))
+                        (let* ((cur-s (sext 16 (mem-read 16 daddr :le)))
+                               (add-s (aud-f32-s16 sv))
+                               (sum (max -32768 (min 32767 (+ cur-s add-s)))))
+                          (mem-write 16 daddr (wrap 16 sum) :le)))))))
+            (setq pos (+ pos step)))))))
+  nil)
+
 (defhle "libSceNgs2" "sceNgs2SystemRender" :ret :i32 :args ((h :u64) (bufs :addr) (n :u32))
   (let ((s (n2-sys h)) (n (wrap 32 n)))
     (cond ((= s +n2-systems+) +n2-system-handle+)
@@ -687,11 +800,16 @@
                    (let* ((b (+ bufs (* 24 i))) (p (mem-read 64 b :le)) (size (mem-read 64 (+ b 8) :le))
                           (ty (mem-read 32 (+ b 16) :le)) (ch (mem-read 32 (+ b 20) :le)))
                      (when (/= p 0) (n2-zero p (min size (* grain (max 1 ch) (if (< ty #x18) 2 4)))))))
-                 (dotimes (rk +n2-racks+)
-                   (when (and (/= (aref *n2r-h* rk) 0) (= (aref *n2r-sys* rk) s))
-                     (setq *n2-vrack* rk)
-                     (setf (aref *n2r-renders* rk) (+ (aref *n2r-renders* rk) 1))
-                     (dotimes (k (aref *n2r-nv* rk)) (n2-advance (+ (aref *n2r-first* rk) k) grain (aref *n2s-rate* s)))))
+                 (let ((p0 (mem-read 64 bufs :le)) (sz0 (mem-read 64 (+ bufs 8) :le))
+                       (ty0 (mem-read 32 (+ bufs 16) :le)) (ch0 (mem-read 32 (+ bufs 20) :le)))
+                   (dotimes (rk +n2-racks+)
+                     (when (and (/= (aref *n2r-h* rk) 0) (= (aref *n2r-sys* rk) s))
+                       (setq *n2-vrack* rk)
+                       (setf (aref *n2r-renders* rk) (+ (aref *n2r-renders* rk) 1))
+                       (dotimes (k (aref *n2r-nv* rk))
+                         (let ((vi (+ (aref *n2r-first* rk) k)))
+                           (n2-mix-voice vi grain (aref *n2s-rate* s) p0 sz0 ty0 ch0)
+                           (n2-advance vi grain (aref *n2s-rate* s)))))))
                  (setf (aref *n2s-renders* s) (+ (aref *n2s-renders* s) 1)))
                r)))))
 
@@ -1364,11 +1482,28 @@
                              (otherwise #x804A8401))))))
              r))))
 
-;;; Not known from either source: the configurations' list (ModuleEnumConfigs) and a stream's destroy
-;;; ([ANYPS5] neither does more than check), the user parser (ParseWaveformUser: its arguments not
-;;; known) and FftQuerySize.
-(defhle-todo "libSceNgs2"
-  "sceNgs2ModuleEnumConfigs" :ret :i32 :args ((out :addr) (max :u32))
-  "sceNgs2StreamDestroy" :ret :i32 :args ((stream-handle :u64) (buffer-info :addr))
-  "sceNgs2ParseWaveformUser" :ret :i32 :args ((handler :u64) (user-data :u64) (out-info :addr))
-  "sceNgs2FftQuerySize" :ret :i32 :args ((length :u32) (flags :u32) (size :addr)))
+;;; ---- remaining NGS2 module, stream, user waveform and FFT size query exports ---------------------
+(defhle "libSceNgs2" "sceNgs2ModuleEnumConfigs" :ret :i32 :args ((out :addr) (max :u32))
+  (if (and (/= (wrap 32 max) 0) (= out 0)) +n2-out-address+ 0))
+
+(defhle "libSceNgs2" "sceNgs2StreamDestroy" :ret :i32 :args ((stream-handle :u64) (buffer-info :addr))
+  (let ((s (n2-stream stream-handle)))
+    (if (= s 16)
+        +n2-stream-handle+
+        (progn (when (/= buffer-info 0)
+                 (n2-zero buffer-info 64)
+                 (mem-write 64 buffer-info stream-handle :le))
+               (setf (aref *n2t-h* s) 0)
+               0))))
+
+(defhle "libSceNgs2" "sceNgs2ParseWaveformUser" :ret :i32 :args ((handler :u64) (user-data :u64) (out-info :addr))
+  (cond ((= out-info 0) +n2-out-address+)
+        ((= handler 0) (n2-zero out-info 232) +n2-wf-data+)
+        (t (n2-zero out-info 232) +n2-wf-unknown+)))
+
+(defhle "libSceNgs2" "sceNgs2FftQuerySize" :ret :i32 :args ((length :u32) (flags :u32) (size :addr))
+  (let* ((lg (wrap 32 length))
+         (count (if (and (>= lg 8) (<= lg 12)) (ash 1 (- lg 2)) 0))
+         (count (if (/= (logand flags 2) 0) (ash count -1) count)))
+    (cond ((or (= count 0) (= size 0)) #xFFFFFFFF)
+          (t (mem-write 64 size (+ 64 (* 32 count)) :le) 0))))

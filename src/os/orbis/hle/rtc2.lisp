@@ -190,6 +190,7 @@
 (defhle "libSceRtc" "sceRtcSetCurrentNetworkTick" :ret :i32 :args ((tick :addr)) (rtc-set-clock 1 tick))
 (defhle "libSceRtc" "sceRtcSetCurrentAdNetworkTick" :ret :i32 :args ((tick :addr)) (rtc-set-clock 2 tick))
 (defhle "libSceRtc" "sceRtcSetCurrentDebugNetworkTick" :ret :i32 :args ((tick :addr)) (rtc-set-clock 3 tick))
+(defhle "libSceRtc" "sceRtcSetCurrentRawNetworkTick" :ret :i32 :args ((tick :addr)) (rtc-set-clock 4 tick))
 ;; (a b timeZone dst): the time zone is not kept (local time stays UTC)
 (defhle "libSceRtc" "sceRtcSetConf" :ret :i32 :args ((a :i32) (b :i32) (tz :i32) (dst :i32))
   (if (and (logbitp 31 dst) (/= (wrap 32 dst) #xFFFFFFFF)) +rtc-error-invalid-value-k+ 0))

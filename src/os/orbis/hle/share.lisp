@@ -144,3 +144,149 @@
 (defhle "libSceSharePlay" "#891hmdoV7UQ" :ret :i32 :args () +shareplay-error-not-initialized+)
 (defhle "libSceSharePlay" "#LpPA6mprZ8Q" :ret :i32 :args () +shareplay-error-not-initialized+)
 (defhle "libSceSharePlay" "#wcI2co2I4Xc" :ret :i32 :args () +shareplay-error-not-initialized+)
+
+;; unnamed libSceShare NIDs
+(defhle "libSceShare" "#YPIiGz4uKOU" :ret :i32 :args () 0)
+(defhle "libSceShare" "#txixe0fiPKM" :ret :i32 :args () 0)
+
+;;; ---- libSceShareUtility: share menu and advance helpers, no sharing service -----------------------
+
+(declaim (type u8 *shareutil-init* *shareutil-adv-init*))
+(defparameter *shareutil-init* 0)
+(defparameter *shareutil-adv-init* 0)
+
+(defhle "libSceShareUtility" "sceShareUtilityInitialize" :ret :i32
+  :args ((argument1 :u64) (argument2 :u64))
+  (setq *shareutil-init* 1) 0)
+(defhle "libSceShareUtility" "sceShareUtilityInitializeEx2" :ret :i32
+  :args ((argument1 :u64) (argument2 :u64))
+  (setq *shareutil-init* 1) 0)
+(defhle "libSceShareUtility" "sceShareUtilityTerminate" :ret :i32 :args ()
+  (setq *shareutil-init* 0) 0)
+(defhle "libSceShareUtility" "sceShareUtilityOpenShareMenu" :ret :i32
+  :args ((argument1 :i64) (argument2 :u32)) 0)
+(defhle "libSceShareUtility" "sceShareUtilityOpenShareMenuBroadcast" :ret :i32 :args () 0)
+(defhle "libSceShareUtility" "sceShareUtilityOpenShareMenuDefault" :ret :i32 :args () 0)
+(defhle "libSceShareUtility" "sceShareUtilityOpenShareMenuForShareContent" :ret :i32
+  :args ((argument1 :addr) (argument2 :u64)) 0)
+(defhle "libSceShareUtility" "sceShareUtilityAdvanceInitialize" :ret :i32
+  :args ((argument1 :u64) (argument2 :u64))
+  (setq *shareutil-adv-init* 1) 0)
+(defhle "libSceShareUtility" "sceShareUtilityAdvanceTerminate" :ret :i32 :args ()
+  (setq *shareutil-adv-init* 0) 0)
+(defhle "libSceShareUtility" "sceShareUtilityAdvanceFromFileWithContentIdList" :ret :i32 :args () 0)
+(defhle "libSceShareUtility" "sceShareUtilityAdvanceFromFileWithTitleIdList" :ret :i32 :args () 0)
+(defhle "libSceShareUtility" "sceShareUtilityAdvanceGetServiceInfo" :ret :i32 :args () 0)
+(defhle "libSceShareUtility" "sceShareUtilityAdvanceQueryServiceInfo" :ret :i32 :args () 0)
+(defhle "libSceShareUtility" "sceShareUtilityAdvanceQueryServiceInfoA" :ret :i32 :args () 0)
+(defhle "libSceShareUtility" "sceShareUtilityAdvanceResetPlayingContent" :ret :i32 :args () 0)
+(defhle "libSceShareUtility" "sceShareUtilityAdvanceSetPlayingContent" :ret :i32 :args ((argument1 :i64)) 0)
+(defhle "libSceShareUtility" "sceShareUtilityAdvanceSetUploadContentData" :ret :i32
+  :args ((argument1 :addr) (argument2 :u64)) 0)
+(defhle "libSceShareUtility" "sceShareUtilityAdvanceValidateContents" :ret :i32 :args () 0)
+(defhle "libSceShareUtility" "sceShareUtilityAdvanceWakeUpShareMenu" :ret :i32
+  :args ((argument1 :i64) (argument2 :u32)) 0)
+(defhle "libSceShareUtility" "sceShareUtilityAdvanceWakeUpShareMenuBroadcast" :ret :i32 :args () 0)
+(defhle "libSceShareUtility" "sceShareUtilityAdvanceWakeUpShareMenuDefault" :ret :i32 :args () 0)
+(defhle "libSceShareUtility" "sceShareUtilityAdvanceWakeUpShareMenuForShareContent" :ret :i32
+  :args ((argument1 :addr) (argument2 :u64)) 0)
+
+;;; ---- libSceGameLiveStreaming: remaining calls (Initialize/Terminate/GetCurrentStatus2/Count in npmisc.lisp)
+;;; Offline: not broadcasting, no social feedback messages, callbacks accepted and never invoked.
+
+(defconstant +gls-share-error-invalid-param+ #x80B40001)
+
+(defhle "libSceGameLiveStreaming" "sceGameLiveStreamingCheckCallback" :ret :i32 :args () 0)
+(defhle "libSceGameLiveStreaming" "sceGameLiveStreamingEnableLiveStreaming" :ret :i32
+  :args ((is-enable-live-streaming :bool)) 0)
+(defhle "libSceGameLiveStreaming" "sceGameLiveStreamingEnableSocialFeedback" :ret :i32 :args ((enable :bool)) 0)
+(defhle "libSceGameLiveStreaming" "sceGameLiveStreamingPermitLiveStreaming" :ret :i32 :args ((permit :bool)) 0)
+(defhle "libSceGameLiveStreaming" "sceGameLiveStreamingPermitServerSideRecording" :ret :i32
+  :args ((permit :bool)) 0)
+(defhle "libSceGameLiveStreaming" "sceGameLiveStreamingGetCurrentStatus" :ret :i32 :args ((status :addr))
+  (if (= status 0) +gls-share-error-invalid-param+ (progn (guest-zero (wrap 32 status) 16) 0)))
+(defhle "libSceGameLiveStreaming" "sceGameLiveStreamingGetProgramInfo" :ret :i32 :args ((info :addr))
+  (if (= info 0) +gls-share-error-invalid-param+ (progn (guest-zero (wrap 32 info) 16) 0)))
+(defhle "libSceGameLiveStreaming" "sceGameLiveStreamingGetSocialFeedbackMessages" :ret :i32
+  :args ((type :i32) (capacity :usize) (messages :addr) (acquired :addr))
+  (when (/= acquired 0) (mem-write 64 acquired 0 :le))
+  0)
+(defhle "libSceGameLiveStreaming" "sceGameLiveStreamingClearSocialFeedbackMessages" :ret :i32
+  :args ((type :i32)) 0)
+(defhle "libSceGameLiveStreaming" "sceGameLiveStreamingApplySocialFeedbackMessageFilter" :ret :i32 :args () 0)
+(defhle "libSceGameLiveStreaming" "sceGameLiveStreamingStartSocialFeedbackMessageFiltering" :ret :i32 :args () 0)
+(defhle "libSceGameLiveStreaming" "sceGameLiveStreamingStopSocialFeedbackMessageFiltering" :ret :i32 :args () 0)
+(defhle "libSceGameLiveStreaming" "sceGameLiveStreamingClearPresetSocialFeedbackCommands" :ret :i32 :args () 0)
+(defhle "libSceGameLiveStreaming" "sceGameLiveStreamingSetPresetSocialFeedbackCommands" :ret :i32
+  :args ((count :usize) (commands :addr)) 0)
+(defhle "libSceGameLiveStreaming" "sceGameLiveStreamingSetPresetSocialFeedbackCommandsDescription" :ret :i32
+  :args ((description :addr)) 0)
+(defhle "libSceGameLiveStreaming" "sceGameLiveStreamingClearSpoilerTag" :ret :i32 :args () 0)
+(defhle "libSceGameLiveStreaming" "sceGameLiveStreamingSetSpoilerTag" :ret :i32
+  :args ((count :usize) (tags :addr)) 0)
+(defhle "libSceGameLiveStreaming" "sceGameLiveStreamingPostSocialMessage" :ret :i32 :args ((message :addr)) 0)
+(defhle "libSceGameLiveStreaming" "sceGameLiveStreamingRegisterCallback" :ret :i32
+  :args ((callback :addr) (user-data :addr)) 0)
+(defhle "libSceGameLiveStreaming" "sceGameLiveStreamingUnregisterCallback" :ret :i32 :args () 0)
+(defhle "libSceGameLiveStreaming" "sceGameLiveStreamingGetCurrentBroadcastScreenLayout" :ret :i32 :args () 0)
+(defhle "libSceGameLiveStreaming" "sceGameLiveStreamingLaunchLiveViewer" :ret :i32 :args () 0)
+(defhle "libSceGameLiveStreaming" "sceGameLiveStreamingLaunchLiveViewerA" :ret :i32 :args () 0)
+(defhle "libSceGameLiveStreaming" "sceGameLiveStreamingScreenInitialize" :ret :i32 :args () 0)
+(defhle "libSceGameLiveStreaming" "sceGameLiveStreamingScreenTerminate" :ret :i32 :args () 0)
+(defhle "libSceGameLiveStreaming" "sceGameLiveStreamingScreenOpenSeparateMode" :ret :i32 :args () 0)
+(defhle "libSceGameLiveStreaming" "sceGameLiveStreamingScreenCloseSeparateMode" :ret :i32 :args () 0)
+(defhle "libSceGameLiveStreaming" "sceGameLiveStreamingScreenConfigureSeparateMode" :ret :i32 :args () 0)
+(defhle "libSceGameLiveStreaming" "sceGameLiveStreamingScreenInitializeSeparateModeParameter" :ret :i32
+  :args ((parameter :addr)) 0)
+(defhle "libSceGameLiveStreaming" "sceGameLiveStreamingScreenSetMode" :ret :i32 :args () 0)
+(defhle "libSceGameLiveStreaming" "sceGameLiveStreamingSetCameraFrameSetting" :ret :i32
+  :args ((setting :addr)) 0)
+(defhle "libSceGameLiveStreaming" "sceGameLiveStreamingSetDefaultServiceProviderPermission" :ret :i32 :args () 0)
+(defhle "libSceGameLiveStreaming" "sceGameLiveStreamingSetGuardAreas" :ret :i32 :args () 0)
+(defhle "libSceGameLiveStreaming" "sceGameLiveStreamingSetInvitationSessionId" :ret :i32
+  :args ((session-id :addr)) 0)
+(defhle "libSceGameLiveStreaming" "sceGameLiveStreamingSetLinkCommentPreset" :ret :i32 :args () 0)
+(defhle "libSceGameLiveStreaming" "sceGameLiveStreamingSetMaxBitrate" :ret :i32 :args ((bitrate :u32)) 0)
+(defhle "libSceGameLiveStreaming" "sceGameLiveStreamingSetMetadata" :ret :i32 :args ((metadata :addr)) 0)
+(defhle "libSceGameLiveStreaming" "sceGameLiveStreamingSetServiceProviderPermission" :ret :i32 :args () 0)
+(defhle "libSceGameLiveStreaming" "sceGameLiveStreamingSetStandbyScreenResource" :ret :i32 :args () 0)
+(defhle "libSceGameLiveStreaming" "sceGameLiveStreamingStartDebugBroadcast" :ret :i32 :args () 0)
+(defhle "libSceGameLiveStreaming" "sceGameLiveStreamingStopDebugBroadcast" :ret :i32 :args () 0)
+(defhle "libSceGameLiveStreaming" "sceGameLiveStreamingStartGenerateStandbyScreenResource" :ret :i32 :args () 0)
+(defhle "libSceGameLiveStreaming" "sceGameLiveStreamingStopGenerateStandbyScreenResource" :ret :i32 :args () 0)
+
+;;; ---- libSceVideoRecording: state machine, no video encoder attached -------------------------------
+;;; Status: 0 closed, 1 open/stopped, 2 recording. Memory requirement 64 KiB.
+
+(defconstant +vrec-error-invalid-arg+ #x80B70001)
+(defconstant +vrec-error-not-open+ #x80B70003)
+(defconstant +vrec-error-already-open+ #x80B70004)
+(declaim (type u32 *vrec-status*))
+(defparameter *vrec-status* 0)
+
+(defhle "libSceVideoRecording" "sceVideoRecordingQueryMemSize" :ret :i32 :args ((param :addr))
+  (if (= param 0) +vrec-error-invalid-arg+ #x10000))
+(defhle "libSceVideoRecording" "sceVideoRecordingQueryMemSize2" :ret :i32 :args ((param :addr))
+  (if (= param 0) +vrec-error-invalid-arg+ #x10000))
+(defhle "libSceVideoRecording" "sceVideoRecordingOpen" :ret :i32
+  :args ((path :addr) (param :addr) (heap :addr) (heap-size :i32))
+  (cond ((/= *vrec-status* 0) +vrec-error-already-open+)
+        ((or (= path 0) (= param 0)) +vrec-error-invalid-arg+)
+        (t (setq *vrec-status* 1) 0)))
+(defhle "libSceVideoRecording" "sceVideoRecordingOpen2" :ret :i32
+  :args ((path :addr) (param :addr) (heap :addr) (heap-size :i32))
+  (cond ((/= *vrec-status* 0) +vrec-error-already-open+)
+        ((or (= path 0) (= param 0)) +vrec-error-invalid-arg+)
+        (t (setq *vrec-status* 1) 0)))
+(defhle "libSceVideoRecording" "sceVideoRecordingClose" :ret :i32 :args ((discard :i32))
+  (if (= *vrec-status* 0) +vrec-error-not-open+ (progn (setq *vrec-status* 0) 0)))
+(defhle "libSceVideoRecording" "sceVideoRecordingStart" :ret :i32 :args ()
+  (if (= *vrec-status* 0) +vrec-error-not-open+ (progn (setq *vrec-status* 2) 0)))
+(defhle "libSceVideoRecording" "sceVideoRecordingStop" :ret :i32 :args ()
+  (if (= *vrec-status* 0) +vrec-error-not-open+ (progn (setq *vrec-status* 1) 0)))
+(defhle "libSceVideoRecording" "sceVideoRecordingGetStatus" :ret :i32 :args () *vrec-status*)
+(defhle "libSceVideoRecording" "sceVideoRecordingSetInfo" :ret :i32
+  :args ((info :i32) (data :addr) (size :usize))
+  (cond ((= *vrec-status* 0) +vrec-error-not-open+)
+        ((= data 0) +vrec-error-invalid-arg+)
+        (t 0)))

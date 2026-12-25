@@ -576,3 +576,22 @@
 (defhle "libSceNpManager" "sceNpAsmClientExtAbortRequest" :ret :i32 :args () +npm-asmc-ext-not-initialized+)
 (defhle "libSceNpManager" "sceNpAsmClientExtTerminate" :ret :i32 :args () +npm-asmc-ext-not-initialized+)
 (defhle "libSceNpManager" "sceNpAsmClientExtGetPlayingTitleNpTitleToken" :ret :i32 :args () +npm-asmc-ext-not-initialized+)
+
+;; Plus notification, internal title-id / presence / app-type getters, scope and service client
+(defhle "libSceNpManager" "sceNpNotifyPlusFeature" :ret :i32 :args ((param :addr))
+  (if (= param 0) +np-error-invalid-argument+ 0))
+(defhle "libSceNpManager" "sceNpIntGetNpTitleId" :ret :i32 :args ((out :addr))
+  (if (= out 0)
+      +np-error-invalid-argument+
+      (progn (dotimes (i 16) (mem-write 8 (+ out i) (aref *np-title* i))) 0)))
+(defhle "libSceNpManager" "sceNpIntGetNpTitleIdSecret" :ret :i32 :args ((out :addr))
+  (if (= out 0)
+      +np-error-invalid-argument+
+      (progn (dotimes (i 128) (mem-write 8 (+ out i) (aref *np-title* (+ 16 i)))) 0)))
+(defhle "libSceNpManager" "sceNpIntGetAppType" :ret :i32 :args ((out :addr))
+  (if (= out 0) +np-error-invalid-argument+ (progn (mem-write 32 out 0 :le) 0)))
+(defhle "libSceNpManager" "sceNpIntGetGamePresenceStatus" :ret :i32 :args ((user :i32) (out :addr))
+  (if (= out 0) +np-error-invalid-argument+ (progn (mem-write 32 out 0 :le) 0)))
+(defhle "libSceNpManager" "sceNpSetAdditionalScope" :ret :i32 :args ((scope :addr)) 0)
+(defhle "libSceNpManager" "sceNpServiceClientInit" :ret :i32 :args () 0)
+(defhle "libSceNpManager" "sceNpServiceClientTerm" :ret :i32 :args () 0)

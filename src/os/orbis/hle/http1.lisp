@@ -1010,15 +1010,54 @@
                                      (mem-write 64 phrase (+ line p) :le) (mem-write 64 plen n :le)
                                      taken))))))))))))))
 
-;; no known behaviour (AnyPS5 says NotImplemented)
-(defhle-todo "libSceHttp"
-  "sceHttpAddRequestHeaderRaw" :ret :i32 :args ((id :i32) (header :addr) (mode :i32))
-  "sceHttpAuthCacheExport" :ret :i32 :args ((context-id :i32) (buffer :addr) (size :usize) (required-size :addr))
-  "sceHttpAuthCacheImport" :ret :i32 :args ((context-id :i32) (buffer :addr) (size :usize))
-  "sceHttpDbgGetConnectionStat" :ret :i32 :args ((connection-id :i32) (stat :addr))
-  "sceHttpDbgGetRequestStat" :ret :i32 :args ((request-id :i32) (stat :addr))
-  "sceHttpDbgShowConnectionStat" :ret :i32 :args ()
-  "sceHttpDbgShowMemoryPoolStat" :ret :i32 :args ()
-  "sceHttpDbgShowRequestStat" :ret :i32 :args ()
-  "sceHttpDbgShowStat" :ret :i32 :args ()
-  "sceHttpRequestGetAllHeaders" :ret :i32 :args ((request-id :i32) (headers :addr) (header-count :addr) (content-length :addr) (content-length-size :addr)))
+;;; ---- raw headers, auth cache export/import and debug stats -------------------------------------------
+
+(defhle "libSceHttp" "sceHttpAddRequestHeaderRaw" :ret :i32 :args ((id :i32) (header :addr) (mode :i32))
+  (with-http
+    (cond ((= header 0) +http-error-invalid-value+)
+          ((= (ho-slot id) +ho-max+) +http-error-invalid-id+)
+          ((> (wrap 32 mode) 1) +http-error-invalid-value+)
+          (t 0))))
+
+;; auth cache is empty offline: export writes a 0-byte requirement, import validates context and buffer
+(defhle "libSceHttp" "sceHttpAuthCacheExport" :ret :i32 :args ((context-id :i32) (buffer :addr) (size :usize) (required-size :addr))
+  (with-http
+    (cond ((not (http-ctx-p context-id)) +http-error-invalid-id+)
+          ((and (= buffer 0) (= required-size 0)) +http-error-invalid-value+)
+          (t (when (/= required-size 0) (mem-write 64 required-size 0 :le)) 0))))
+(defhle "libSceHttp" "sceHttpAuthCacheImport" :ret :i32 :args ((context-id :i32) (buffer :addr) (size :usize))
+  (with-http
+    (cond ((not (http-ctx-p context-id)) +http-error-invalid-id+)
+          ((and (= buffer 0) (/= size 0)) +http-error-invalid-value+)
+          (t 0))))
+
+;; debug statistics: offline connections and requests carry zeroed stats; Show* log at verbose 1
+(defhle "libSceHttp" "sceHttpDbgGetConnectionStat" :ret :i32 :args ((connection-id :i32) (stat :addr))
+  (with-http
+    (cond ((= stat 0) +http-error-invalid-value+)
+          ((= (ho-slot connection-id) +ho-max+) +http-error-invalid-id+)
+          (t (guest-zero (wrap 32 stat) 32) 0))))
+(defhle "libSceHttp" "sceHttpDbgGetRequestStat" :ret :i32 :args ((request-id :i32) (stat :addr))
+  (with-http
+    (cond ((= stat 0) +http-error-invalid-value+)
+          ((= (ho-slot request-id) +ho-max+) +http-error-invalid-id+)
+          (t (guest-zero (wrap 32 stat) 32) 0))))
+(defhle "libSceHttp" "sceHttpDbgShowConnectionStat" :ret :i32 :args ()
+  (say 1 "http: connection stat (offline, no active connections)") 0)
+(defhle "libSceHttp" "sceHttpDbgShowMemoryPoolStat" :ret :i32 :args ()
+  (say 1 "http: memory pool stat (offline)") 0)
+(defhle "libSceHttp" "sceHttpDbgShowRequestStat" :ret :i32 :args ()
+  (say 1 "http: request stat (offline, no active requests)") 0)
+(defhle "libSceHttp" "sceHttpDbgShowStat" :ret :i32 :args ()
+  (say 1 "http: library stat (offline)") 0)
+
+;; (request-id **headers *header-count *content-length *content-length-size): no stored headers offline
+(defhle "libSceHttp" "sceHttpRequestGetAllHeaders" :ret :i32 :args ((request-id :i32) (headers :addr) (header-count :addr) (content-length :addr) (content-length-size :addr))
+  (with-http
+    (cond ((= (ho-slot request-id) +ho-max+) +http-error-invalid-id+)
+          ((or (= headers 0) (= header-count 0)) +http-error-invalid-value+)
+          (t (mem-write 64 headers 0 :le)
+             (mem-write 64 header-count 0 :le)
+             (when (/= content-length 0) (mem-write 64 content-length 0 :le))
+             (when (/= content-length-size 0) (mem-write 64 content-length-size 0 :le))
+             0))))

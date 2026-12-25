@@ -59,7 +59,11 @@
 (defhle "libSceLibcInternal" "strtol" :ret :i64 :args ((str :addr) (endp :addr) (base :i32))   ; strtol
   (lci-strto str endp base 0))
 (defhle "libSceLibcInternal" "strtoul" :ret :u64 :args ((str :addr) (endp :addr) (base :i32)) (lci-strto str endp base 1))
+(defhle "libSceLibcInternal" "strtoll" :ret :i64 :args ((str :addr) (endp :addr) (base :i32)) (lci-strto str endp base 0))
+(defhle "libSceLibcInternal" "strtoull" :ret :u64 :args ((str :addr) (endp :addr) (base :i32)) (lci-strto str endp base 1))
 (defhle "libSceLibcInternal" "atoi" :ret :i32 :args ((str :addr)) (lci-strto str 0 10 0))
+(defhle "libSceLibcInternal" "atol" :ret :i64 :args ((str :addr)) (lci-strto str 0 10 0))
+(defhle "libSceLibcInternal" "atoll" :ret :i64 :args ((str :addr)) (lci-strto str 0 10 0))
 
 ;;; ---- <time.h> -------------------------------------------------------------------------------------
 
@@ -104,6 +108,14 @@
         (t *lci-tm*)))
 (defhle "libSceLibcInternal" "gmtime" :ret :addr :args ((pt :addr)) (lci-gmtime pt))           ; gmtime
 (defhle "libSceLibcInternal" "localtime" :ret :addr :args ((pt :addr)) (lci-gmtime pt))           ; localtime: UTC
+(defun lci-gmtime-r (pt res)
+  (declare (type u64 pt res))
+  (cond ((or (= pt 0) (= res 0)) (set-errno 22) 0)
+        ((= (lci-fill-tm res (sext 64 (mem-read 64 pt :le))) 1) (set-errno 84) 0)
+        (t res)))
+(defhle "libSceLibcInternal" "gmtime_r" :ret :addr :args ((pt :addr) (result :addr)) (lci-gmtime-r pt result))
+(defhle "libSceLibcInternal" "localtime_r" :ret :addr :args ((pt :addr) (result :addr)) (lci-gmtime-r pt result))
+(defhle "libSceLibcInternal" "clock" :ret :i64 :args () (guest-usec))
 ;; mktime(struct tm *): the fields normalized (months into years, the rest into seconds), wday and
 ;; yday set, isdst 0 -> the time
 (defhle "libSceLibcInternal" "mktime" :ret :i64 :args ((tm :addr))
@@ -219,6 +231,22 @@
             (progn (mem-write 8 s 0) 0)
             (progn (mem-write 8 (+ s *lci-out*) 0) *lci-out*)))))
 
+(defparameter *lci-asc* 0)
+(defun lci-asctime-buf (tm)
+  "format struct tm at TM into a static 32-byte guest buffer -> its address, or 0"
+  (declare (type u64 tm))
+  (when (= *lci-asc* 0) (setq *lci-asc* (heap-alloc 32 16)))
+  (if (or (= tm 0) (= *lci-asc* 0))
+      0
+      (progn (setq *lci-out* 0 *lci-left* 32)
+             (lci-conv *lci-asc* 99 tm)
+             (lci-put *lci-asc* 10)
+             (mem-write 8 (+ *lci-asc* *lci-out*) 0)
+             *lci-asc*)))
+(defhle "libSceLibcInternal" "asctime" :ret :addr :args ((tm :addr)) (lci-asctime-buf tm))
+(defhle "libSceLibcInternal" "ctime" :ret :addr :args ((pt :addr))
+  (let ((tm (lci-gmtime pt))) (if (= tm 0) 0 (lci-asctime-buf tm))))
+
 ;;; ---- the rest -------------------------------------------------------------------------------------
 
 ;; setenv(name, value, overwrite) [POSIX]: EINVAL for no name, an empty one or one with '='; the
@@ -261,6 +289,33 @@
                          (aref *lci-env-val* *lci-env-count*) (lci-strdup val))
                    (setq *lci-env-count* (+ *lci-env-count* 1))
                    0))))))
+;; guest environment lookup and removal over the table setenv keeps (reads no host env)
+(defhle "libSceLibcInternal" "getenv" :ret :addr :args ((name :addr))
+  (if (= name 0)
+      0
+      (let ((r 0))
+        (declare (type u64 r))
+        (dotimes (i *lci-env-count*)
+          (when (and (= r 0) (lci-streq (aref *lci-env-name* i) name))
+            (setq r (aref *lci-env-val* i))))
+        r)))
+(defhle "libSceLibcInternal" "unsetenv" :ret :i32 :args ((name :addr))
+  (let ((bad (or (= name 0) (= (mem-read 8 name) 0))))
+    (unless bad
+      (let ((i 0)) (declare (type u64 i))
+        (loop while (/= (mem-read 8 (+ name i)) 0) do
+          (when (= (mem-read 8 (+ name i)) 61) (setq bad t))
+          (setq i (+ i 1)))))
+    (if bad
+        (progn (set-errno 22) (wrap 64 -1))
+        (progn
+          (dotimes (i *lci-env-count*)
+            (when (lci-streq (aref *lci-env-name* i) name)
+              (setq *lci-env-count* (- *lci-env-count* 1))
+              (setf (aref *lci-env-name* i) (aref *lci-env-name* *lci-env-count*)
+                    (aref *lci-env-val* i) (aref *lci-env-val* *lci-env-count*))
+              (return)))
+          0))))
 ;; fflush(FILE *): the HLE's streams keep nothing back -> 0
 (defhle "libSceLibcInternal" "fflush" :ret :i32 :args ((f :addr)) 0)
 

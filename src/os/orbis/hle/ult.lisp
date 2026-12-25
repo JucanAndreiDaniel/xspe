@@ -187,6 +187,8 @@
 ;;; ---- the library ------------------------------------------------------------------------------------
 
 (defhle "libSceUlt" "sceUltInitialize" :ret :i32 :args () 0)
+(defhle "libSceUlt" "sceUltModuleInitialize" :ret :i32 :args () 0)
+(defhle "libSceUlt" "sceUltModuleFinalize" :ret :i32 :args () 0)
 
 ;; every object goes, its waiters woken (they find it gone: ULT_ERROR_STATE); not while an ulthread is
 (defhle "libSceUlt" "sceUltFinalize" :ret :i32 :args ()

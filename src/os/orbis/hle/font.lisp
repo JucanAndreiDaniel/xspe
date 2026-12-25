@@ -65,12 +65,12 @@
 (defconstant +fnt-line+ 5)
 (defconstant +fnt-glyph+ 6)
 (defconstant +fnt-writing+ 7)
+(defconstant +fnt-words+ 8)
 ;; f32 constants
 (defconstant +f32-4+ #x40800000)
 (defconstant +f32-8+ #x41000000)
 (defconstant +f32-16+ #x41800000)
 (defconstant +f32-half+ #x3F000000)
-(defconstant +f32-one+ #x3F800000)
 (defconstant +f32-three-quarters+ #x3F400000)
 (defconstant +f32-minus-12+ #xC1400000)
 
@@ -94,7 +94,8 @@
   *fnt-block* *fnt-owner* *fnt-next* *fnt-cur* *fnt-first* *fnt-count* *fnt-cursor* *fnt-form*
   *fnt-term-code* *fnt-term-order*)
 (define-fnt-fields u32 *fnt-sw* *fnt-sh* *fnt-wx* *fnt-wy* *fnt-wm* *fnt-slant* *fnt-rsw* *fnt-rsh*
-  *fnt-rwx* *fnt-rwy* *fnt-rwm* *fnt-rslant*)
+  *fnt-rwx* *fnt-rwy* *fnt-rwm* *fnt-rslant* *fnt-hdpi* *fnt-vdpi* *fnt-spw* *fnt-sph* *fnt-rspw*
+  *fnt-rsph* *fnt-script* *fnt-lang* *fnt-typo* *fnt-feat*)
 
 ;; the characters: each its string's slot (0 free), font, code and order; one a slot of 8 bytes of the
 ;; kernel's memory, its address the guest's SceFontTextCharacter
@@ -269,7 +270,10 @@
                     (aref *fnt-sw* s) +f32-8+ (aref *fnt-sh* s) +f32-16+ (aref *fnt-rsw* s) +f32-8+
                     (aref *fnt-rsh* s) +f32-16+ (aref *fnt-wx* s) 0 (aref *fnt-wy* s) 0 (aref *fnt-wm* s) 0
                     (aref *fnt-slant* s) 0 (aref *fnt-rwx* s) 0 (aref *fnt-rwy* s) 0 (aref *fnt-rwm* s) 0
-                    (aref *fnt-rslant* s) 0
+                    (aref *fnt-rslant* s) 0 (aref *fnt-hdpi* s) 72 (aref *fnt-vdpi* s) 72
+                    (aref *fnt-spw* s) +f32-16+ (aref *fnt-sph* s) +f32-16+
+                    (aref *fnt-rspw* s) +f32-16+ (aref *fnt-rsph* s) +f32-16+
+                    (aref *fnt-script* s) 0 (aref *fnt-lang* s) 0 (aref *fnt-typo* s) 0 (aref *fnt-feat* s) 0
                     ;; its trans image: no image (0 by 0)
                     (aref *fnt-block* s) (kmem-alloc 32 16))
               (mem-write 64 out (fnt-handle s) :le)
@@ -431,8 +435,9 @@
                  (progn
                    (setf (aref *fnt-lib* s) font (aref *fnt-size* s) code
                          (aref *fnt-mode* s) (if (/= detail 0) (mem-read 8 (+ detail 6)) 0)
-                         ;; its outline: 0 contours, 0 points
-                         (aref *fnt-block* s) (kmem-alloc 32 16))
+                         ;; 0..31 outline (0 contours, 0 points), 32..63 SceFontGlyphMetrics
+                         (aref *fnt-block* s) (kmem-alloc 64 16))
+                   (fnt-metrics font (+ (aref *fnt-block* s) 32))
                    (when (= (aref *fnt-mode* s) 1)
                      (fnt-once 4 "font: glyph outlines refused: no font rasterizer (an empty outline)"))
                    (mem-write 64 out (fnt-handle s) :le)
@@ -442,7 +447,7 @@
   (when (/= out 0)
     (let ((s (fnt-slot (mem-read 64 out :le) +fnt-glyph+)))
       (declare (type u64 s))
-      (when (/= s 0) (fnt-free s 32)))
+      (when (/= s 0) (fnt-free s 64)))
     (mem-write 64 out 0 :le))
   0)
 
@@ -975,3 +980,372 @@
   (if (or (= path 0) (= (mem-read 8 path) 0))
       (if (= (fft-table) 0) +font-error-not-initialized+ +font-error-invalid-parameter+)
       (fft-add alias path (+ (cstr-len (wrap 32 path) 1024) 1))))
+
+;;; ---- additional libSceFont exports ([SHADPS4] [KYTYPS5] [ANYPS5]) -------------------------------
+
+(defhle "libSceFont" "sceFontOpenFontFile" :ret :i32
+    :args ((library :addr) (path :addr) (open-mode :u32) (open-detail :addr) (p-font-handle :addr))
+  (cond ((= (fnt-slot library +fnt-library+) 0) +font-error-invalid-library+)
+        ((or (= path 0) (= p-font-handle 0)) +font-error-invalid-parameter+)
+        (t (fnt-open library path 0 0 (wrap 32 open-mode) p-font-handle))))
+
+(defhle "libSceFont" "sceFontGetLibrary" :ret :i32 :args ((font-handle :addr) (p-library :addr))
+  (let ((s (fnt-slot font-handle +fnt-font+)))
+    (cond ((= s 0) +font-error-invalid-font-handle+)
+          ((= p-library 0) +font-error-invalid-parameter+)
+          (t (mem-write 64 p-library (aref *fnt-lib* s) :le) 0))))
+
+(defhle "libSceFont" "sceFontClearDeviceCache" :ret :i32 :args ((library :addr)) (fnt-library-call library))
+(defhle "libSceFont" "sceFontDettachDeviceCacheBuffer" :ret :i32 :args ((library :addr) (buffer :addr) (size :addr))
+  (let ((r (fnt-library-call library)))
+    (when (= r 0)
+      (when (/= buffer 0) (mem-write 64 buffer 0 :le))
+      (when (/= size 0) (mem-write 32 size 0 :le)))
+    r))
+(defhle "libSceFont" "sceFontSetFontsOpenMode" :ret :i32 :args ((library :addr) (open-mode :u32))
+  (fnt-library-call library))
+(defhle "libSceFont" "sceFontGetPixelResolution" :ret :i32 :args ((library :addr) (sub-pixel-count :addr))
+  (cond ((= (fnt-slot library +fnt-library+) 0) +font-error-invalid-library+)
+        ((= sub-pixel-count 0) +font-error-invalid-parameter+)
+        (t (mem-write 32 sub-pixel-count 64 :le) 0)))
+(defhle "libSceFont" "sceFontSetResolutionDpi" :ret :i32 :args ((font-handle :addr) (h-dpi :u32) (v-dpi :u32))
+  (let ((s (fnt-slot font-handle +fnt-font+)))
+    (if (= s 0)
+        +font-error-invalid-font-handle+
+        (progn (setf (aref *fnt-hdpi* s) (wrap 32 h-dpi) (aref *fnt-vdpi* s) (wrap 32 v-dpi)) 0))))
+(defhle "libSceFont" "sceFontGetResolutionDpi" :ret :i32 :args ((font-handle :addr) (h-dpi :addr) (v-dpi :addr))
+  (let ((s (fnt-slot font-handle +fnt-font+)))
+    (if (= s 0)
+        +font-error-invalid-font-handle+
+        (progn (when (/= h-dpi 0) (mem-write 32 h-dpi (aref *fnt-hdpi* s) :le))
+               (when (/= v-dpi 0) (mem-write 32 v-dpi (aref *fnt-vdpi* s) :le))
+               0))))
+(defhle "libSceFont" "sceFontGetFontResolution" :ret :i32 :args ((font-handle :addr) (p-resolution :addr) (p-scale-pixel :addr))
+  (let ((s (fnt-slot font-handle +fnt-font+)))
+    (if (= s 0)
+        +font-error-invalid-font-handle+
+        (progn (when (/= p-resolution 0) (mem-write 32 p-resolution (aref *fnt-hdpi* s) :le))
+               (when (/= p-scale-pixel 0) (mem-write 32 p-scale-pixel (aref *fnt-sh* s) :le))
+               0))))
+(defhle "libSceFont" "sceFontGetScalePixel" :ret :i32 :args ((font-handle :addr) (w :addr) (h :addr))
+  (let ((s (fnt-slot font-handle +fnt-font+)))
+    (if (= s 0)
+        +font-error-invalid-font-handle+
+        (progn (when (/= w 0) (mem-write 32 w (aref *fnt-sw* s) :le))
+               (when (/= h 0) (mem-write 32 h (aref *fnt-sh* s) :le))
+               0))))
+(defhle "libSceFont" "sceFontSetScalePoint" :ret :i32 :args ((font-handle :addr) (w :f32) (h :f32))
+  (fnt-set-style font-handle *fnt-spw* w *fnt-sph* h *fnt-sw* w *fnt-sh* h))
+(defhle "libSceFont" "sceFontGetScalePoint" :ret :i32 :args ((font-handle :addr) (w :addr) (h :addr))
+  (let ((s (fnt-slot font-handle +fnt-font+)))
+    (if (= s 0)
+        +font-error-invalid-font-handle+
+        (progn (when (/= w 0) (mem-write 32 w (aref *fnt-spw* s) :le))
+               (when (/= h 0) (mem-write 32 h (aref *fnt-sph* s) :le))
+               0))))
+(defhle "libSceFont" "sceFontGetRenderScalePixel" :ret :i32 :args ((font-handle :addr) (w :addr) (h :addr))
+  (let ((s (fnt-slot font-handle +fnt-font+)))
+    (if (= s 0)
+        +font-error-invalid-font-handle+
+        (progn (when (/= w 0) (mem-write 32 w (aref *fnt-rsw* s) :le))
+               (when (/= h 0) (mem-write 32 h (aref *fnt-rsh* s) :le))
+               0))))
+(defhle "libSceFont" "sceFontSetupRenderScalePoint" :ret :i32 :args ((font-handle :addr) (w :f32) (h :f32))
+  (fnt-set-style font-handle *fnt-rspw* w *fnt-rsph* h *fnt-rsw* w *fnt-rsh* h))
+(defhle "libSceFont" "sceFontGetRenderScalePoint" :ret :i32 :args ((font-handle :addr) (w :addr) (h :addr))
+  (let ((s (fnt-slot font-handle +fnt-font+)))
+    (if (= s 0)
+        +font-error-invalid-font-handle+
+        (progn (when (/= w 0) (mem-write 32 w (aref *fnt-rspw* s) :le))
+               (when (/= h 0) (mem-write 32 h (aref *fnt-rsph* s) :le))
+               0))))
+(defhle "libSceFont" "sceFontGetEffectSlant" :ret :i32 :args ((font-handle :addr) (slant-ratio :addr))
+  (let ((s (fnt-slot font-handle +fnt-font+)))
+    (cond ((= s 0) +font-error-invalid-font-handle+)
+          ((= slant-ratio 0) +font-error-invalid-parameter+)
+          (t (mem-write 32 slant-ratio (aref *fnt-slant* s) :le) 0))))
+(defhle "libSceFont" "sceFontGetEffectWeight" :ret :i32
+    :args ((font-handle :addr) (weight-xscale :addr) (weight-yscale :addr) (mode :addr))
+  (let ((s (fnt-slot font-handle +fnt-font+)))
+    (if (= s 0)
+        +font-error-invalid-font-handle+
+        (progn (when (/= weight-xscale 0) (mem-write 32 weight-xscale (aref *fnt-wx* s) :le))
+               (when (/= weight-yscale 0) (mem-write 32 weight-yscale (aref *fnt-wy* s) :le))
+               (when (/= mode 0) (mem-write 32 mode (aref *fnt-wm* s) :le))
+               0))))
+(defhle "libSceFont" "sceFontGetRenderEffectSlant" :ret :i32 :args ((font-handle :addr) (slant-ratio :addr))
+  (let ((s (fnt-slot font-handle +fnt-font+)))
+    (cond ((= s 0) +font-error-invalid-font-handle+)
+          ((= slant-ratio 0) +font-error-invalid-parameter+)
+          (t (mem-write 32 slant-ratio (aref *fnt-rslant* s) :le) 0))))
+(defhle "libSceFont" "sceFontGetRenderEffectWeight" :ret :i32
+    :args ((font-handle :addr) (weight-xscale :addr) (weight-yscale :addr) (mode :addr))
+  (let ((s (fnt-slot font-handle +fnt-font+)))
+    (if (= s 0)
+        +font-error-invalid-font-handle+
+        (progn (when (/= weight-xscale 0) (mem-write 32 weight-xscale (aref *fnt-rwx* s) :le))
+               (when (/= weight-yscale 0) (mem-write 32 weight-yscale (aref *fnt-rwy* s) :le))
+               (when (/= mode 0) (mem-write 32 mode (aref *fnt-rwm* s) :le))
+               0))))
+(defhle "libSceFont" "sceFontGetAttribute" :ret :i32 :args ((font-handle :addr) (attribute :i32) (now-attribute :addr))
+  (let ((s (fnt-slot font-handle +fnt-font+)))
+    (cond ((= s 0) +font-error-invalid-font-handle+)
+          ((= now-attribute 0) +font-error-invalid-parameter+)
+          (t (mem-write 32 now-attribute (aref *fnt-attr* s) :le) 0))))
+(defhle "libSceFont" "sceFontGetCharGlyphCode" :ret :i32 :args ((font-handle :addr) (code :u32) (glyph-code :addr))
+  (cond ((= (fnt-slot font-handle +fnt-font+) 0) +font-error-invalid-font-handle+)
+        ((= glyph-code 0) +font-error-invalid-parameter+)
+        (t (mem-write 32 glyph-code (wrap 32 code) :le) 0)))
+(defhle "libSceFont" "sceFontGetFontGlyphsCount" :ret :i32 :args ((font-handle :addr) (glyphs-count :addr))
+  (cond ((= (fnt-slot font-handle +fnt-font+) 0) +font-error-invalid-font-handle+)
+        ((= glyphs-count 0) +font-error-invalid-parameter+)
+        (t (mem-write 32 glyphs-count 256 :le) 0)))
+(defhle "libSceFont" "sceFontGetFontMetrics" :ret :i32 :args ((font :addr) (mode :u32) (metrics :addr))
+  (cond ((= (fnt-slot font +fnt-font+) 0) +font-error-invalid-font-handle+)
+        ((= metrics 0) +font-error-invalid-parameter+)
+        (t (guest-zero (wrap 32 metrics) 48)
+           (let ((h (fnt-int-f32 (fnt-height font))))
+             (fnt-set-f32 metrics (fmul :f32 :rne h +f32-three-quarters+))
+             (fnt-set-f32 (+ metrics 4) (fneg :f32 (fmul :f32 :rne h #x3E800000)))
+             (fnt-set-f32 (+ metrics 8) h))
+           0)))
+(defhle "libSceFont" "sceFontGetFontStyleInformation" :ret :i32 :args ((font :addr) (information :addr))
+  (cond ((= (fnt-slot font +fnt-font+) 0) +font-error-invalid-font-handle+)
+        ((= information 0) +font-error-invalid-parameter+)
+        (t (guest-zero (wrap 32 information) 64) 0)))
+(defhle "libSceFont" "sceFontGetFontGlyphsOutlineProfile" :ret :i32 :args ((font :addr) (profile :addr))
+  (cond ((= (fnt-slot font +fnt-font+) 0) +font-error-invalid-font-handle+)
+        ((= profile 0) +font-error-invalid-parameter+)
+        (t (guest-zero (wrap 32 profile) 16) 0)))
+(defhle "libSceFont" "sceFontGetGlyphExpandBufferState" :ret :i32 :args ((font :addr) (state :addr))
+  (cond ((= (fnt-slot font +fnt-font+) 0) +font-error-invalid-font-handle+)
+        ((= state 0) +font-error-invalid-parameter+)
+        (t (guest-zero (wrap 32 state) 16) 0)))
+(defhle "libSceFont" "sceFontGetRenderScaledKerning" :ret :i32
+    :args ((font-handle :addr) (pre-code :u32) (code :u32) (kerning :addr))
+  (cond ((= kerning 0) +font-error-invalid-parameter+)
+        (t (guest-zero (wrap 32 kerning) 16)
+           (if (= (fnt-slot font-handle +fnt-font+) 0) +font-error-invalid-font-handle+ 0))))
+(defhle "libSceFont" "sceFontSetScriptLanguage" :ret :i32 :args ((font-handle :addr) (font-script :i32) (font-language :i32))
+  (let ((s (fnt-slot font-handle +fnt-font+)))
+    (if (= s 0)
+        +font-error-invalid-font-handle+
+        (progn (setf (aref *fnt-script* s) (wrap 32 font-script) (aref *fnt-lang* s) (wrap 32 font-language)) 0))))
+(defhle "libSceFont" "sceFontGetScriptLanguage" :ret :i32 :args ((font-handle :addr) (font-script :i32) (font-language :addr))
+  (let ((s (fnt-slot font-handle +fnt-font+)))
+    (cond ((= s 0) +font-error-invalid-font-handle+)
+          ((= font-language 0) +font-error-invalid-parameter+)
+          (t (mem-write 32 font-language (aref *fnt-lang* s) :le) 0))))
+(defhle "libSceFont" "sceFontSetTypographicDesign" :ret :i32 :args ((font-handle :addr) (typographic :i32) (feature :i32))
+  (let ((s (fnt-slot font-handle +fnt-font+)))
+    (if (= s 0)
+        +font-error-invalid-font-handle+
+        (progn (setf (aref *fnt-typo* s) (wrap 32 typographic) (aref *fnt-feat* s) (wrap 32 feature)) 0))))
+(defhle "libSceFont" "sceFontGetTypographicDesign" :ret :i32 :args ((font-handle :addr) (typographic :i32) (feature :addr))
+  (let ((s (fnt-slot font-handle +fnt-font+)))
+    (cond ((= s 0) +font-error-invalid-font-handle+)
+          ((= feature 0) +font-error-invalid-parameter+)
+          (t (mem-write 32 feature (aref *fnt-feat* s) :le) 0))))
+(defhle "libSceFont" "sceFontGlyphGetAttribute" :ret :i32 :args ((glyph :addr) (attribute :i32) (now-attribute :addr))
+  (let ((s (fnt-slot glyph +fnt-glyph+)))
+    (cond ((= s 0) +font-error-invalid-glyph+)
+          ((= now-attribute 0) +font-error-invalid-parameter+)
+          (t (mem-write 32 now-attribute (aref *fnt-attr* s) :le) 0))))
+(defhle "libSceFont" "sceFontGlyphGetGlyphForm" :ret :i32 :args ((glyph :addr))
+  (let ((s (fnt-slot glyph +fnt-glyph+))) (if (= s 0) +font-error-invalid-glyph+ (aref *fnt-mode* s))))
+(defhle "libSceFont" "sceFontGlyphGetMetricsForm" :ret :i32 :args ((glyph :addr))
+  (if (= (fnt-slot glyph +fnt-glyph+) 0) +font-error-invalid-glyph+ 1))
+(defhle "libSceFont" "sceFontGlyphGetScalePixel" :ret :i32 :args ((glyph :addr) (w :addr) (h :addr))
+  (let ((s (fnt-slot glyph +fnt-glyph+)))
+    (if (= s 0)
+        +font-error-invalid-glyph+
+        (let ((fs (fnt-slot (aref *fnt-lib* s) +fnt-font+)))
+          (when (/= w 0) (mem-write 32 w (if (/= fs 0) (aref *fnt-sw* fs) +f32-8+) :le))
+          (when (/= h 0) (mem-write 32 h (if (/= fs 0) (aref *fnt-sh* fs) +f32-16+) :le))
+          0))))
+(defhle "libSceFont" "sceFontGlyphRefersMetrics" :ret :addr :args ((glyph :addr))
+  (let ((s (fnt-slot glyph +fnt-glyph+))) (if (/= s 0) (+ (aref *fnt-block* s) 32) 0)))
+(defhle "libSceFont" "sceFontGlyphRefersMetricsHorizontal" :ret :addr :args ((glyph :addr))
+  (let ((s (fnt-slot glyph +fnt-glyph+))) (if (/= s 0) (+ (aref *fnt-block* s) 32) 0)))
+(defhle "libSceFont" "sceFontGlyphRefersMetricsHorizontalX" :ret :addr :args ((glyph :addr))
+  (let ((s (fnt-slot glyph +fnt-glyph+))) (if (/= s 0) (+ (aref *fnt-block* s) 40) 0)))
+(defhle "libSceFont" "sceFontGlyphRefersMetricsHorizontalAdvance" :ret :addr :args ((glyph :addr))
+  (let ((s (fnt-slot glyph +fnt-glyph+))) (if (/= s 0) (+ (aref *fnt-block* s) 48) 0)))
+(defun fnt-glyph-render (glyph surface x y metrics output)
+  (declare (type u64 glyph surface x y metrics output))
+  (let ((s (fnt-slot glyph +fnt-glyph+)))
+    (if (= s 0)
+        +font-error-invalid-glyph+
+        (fnt-render (aref *fnt-lib* s) (aref *fnt-size* s) surface x y metrics output))))
+(defhle "libSceFont" "sceFontGlyphRenderImage" :ret :i32
+    :args ((glyph :addr) (style-frame :addr) (renderer :addr) (surface :addr) (x :f32) (y :f32) (metrics :addr) (output :addr))
+  (fnt-glyph-render glyph surface x y metrics output))
+(defhle "libSceFont" "sceFontGlyphRenderImageHorizontal" :ret :i32
+    :args ((glyph :addr) (style-frame :addr) (renderer :addr) (surface :addr) (x :f32) (y :f32) (metrics :addr) (output :addr))
+  (fnt-glyph-render glyph surface x y metrics output))
+(defhle "libSceFont" "sceFontGlyphRenderImageVertical" :ret :i32
+    :args ((glyph :addr) (style-frame :addr) (renderer :addr) (surface :addr) (x :f32) (y :f32) (metrics :addr) (output :addr))
+  (fnt-glyph-render glyph surface x y metrics output))
+(defhle "libSceFont" "sceFontControl" :ret :i32 :args ((command :i32) (object :addr) (argument :u64)) 0)
+(defhle "libSceFont" "sceFontRenderSurfaceSetStyleFrame" :ret :i32 :args ((render-surface :addr) (style-frame :addr))
+  (if (= render-surface 0) +font-error-invalid-parameter+ 0))
+(defhle "libSceFont" "sceFontRendererResetOutlineBuffer" :ret :i32 :args ((font-renderer :addr))
+  (if (= (fnt-slot font-renderer +fnt-renderer+) 0) +font-error-invalid-renderer+ 0))
+(defhle "libSceFont" "sceFontRendererGetOutlineBufferSize" :ret :i32 :args ((font-renderer :addr) (size :addr))
+  (cond ((= (fnt-slot font-renderer +fnt-renderer+) 0) +font-error-invalid-renderer+)
+        ((= size 0) +font-error-invalid-parameter+)
+        (t (mem-write 32 size 65536 :le) 0)))
+(defhle "libSceFont" "sceFontRendererSetOutlineBufferPolicy" :ret :i32
+    :args ((font-renderer :addr) (buffer-policy :u64) (basal-size :u32) (limit-size :u32))
+  (if (= (fnt-slot font-renderer +fnt-renderer+) 0) +font-error-invalid-renderer+ 0))
+
+;; StyleFrame (48 bytes): 0 scale-x, 4 scale-y, 8 pt-x, 12 pt-y, 16 hdpi, 20 vdpi, 24 slant, 28 wx, 32 wy, 36 wmode
+(defhle "libSceFont" "sceFontStyleFrameInit" :ret :i32 :args ((style-frame :addr))
+  (if (= style-frame 0) +font-error-invalid-parameter+ (progn (guest-zero (wrap 32 style-frame) 48) 0)))
+(defhle "libSceFont" "sceFontStyleFrameSetScalePixel" :ret :i32 :args ((style-frame :addr) (w :f32) (h :f32))
+  (if (= style-frame 0) +font-error-invalid-parameter+
+      (progn (mem-write 32 style-frame (wrap 32 w) :le) (mem-write 32 (+ style-frame 4) (wrap 32 h) :le) 0)))
+(defhle "libSceFont" "sceFontStyleFrameGetScalePixel" :ret :i32 :args ((style-frame :addr) (w :addr) (h :addr))
+  (if (= style-frame 0) +font-error-invalid-parameter+
+      (progn (when (/= w 0) (mem-write 32 w (mem-read 32 style-frame :le) :le))
+             (when (/= h 0) (mem-write 32 h (mem-read 32 (+ style-frame 4) :le) :le)) 0)))
+(defhle "libSceFont" "sceFontStyleFrameSetScalePoint" :ret :i32 :args ((style-frame :addr) (w :f32) (h :f32))
+  (if (= style-frame 0) +font-error-invalid-parameter+
+      (progn (mem-write 32 (+ style-frame 8) (wrap 32 w) :le) (mem-write 32 (+ style-frame 12) (wrap 32 h) :le) 0)))
+(defhle "libSceFont" "sceFontStyleFrameGetScalePoint" :ret :i32 :args ((style-frame :addr) (w :addr) (h :addr))
+  (if (= style-frame 0) +font-error-invalid-parameter+
+      (progn (when (/= w 0) (mem-write 32 w (mem-read 32 (+ style-frame 8) :le) :le))
+             (when (/= h 0) (mem-write 32 h (mem-read 32 (+ style-frame 12) :le) :le)) 0)))
+(defhle "libSceFont" "sceFontStyleFrameSetResolutionDpi" :ret :i32 :args ((style-frame :addr) (h-dpi :u32) (v-dpi :u32))
+  (if (= style-frame 0) +font-error-invalid-parameter+
+      (progn (mem-write 32 (+ style-frame 16) (wrap 32 h-dpi) :le) (mem-write 32 (+ style-frame 20) (wrap 32 v-dpi) :le) 0)))
+(defhle "libSceFont" "sceFontStyleFrameGetResolutionDpi" :ret :i32 :args ((style-frame :addr) (h-dpi :addr) (v-dpi :addr))
+  (if (= style-frame 0) +font-error-invalid-parameter+
+      (progn (when (/= h-dpi 0) (mem-write 32 h-dpi (mem-read 32 (+ style-frame 16) :le) :le))
+             (when (/= v-dpi 0) (mem-write 32 v-dpi (mem-read 32 (+ style-frame 20) :le) :le)) 0)))
+(defhle "libSceFont" "sceFontStyleFrameSetEffectSlant" :ret :i32 :args ((style-frame :addr) (slant-ratio :f32))
+  (if (= style-frame 0) +font-error-invalid-parameter+ (progn (mem-write 32 (+ style-frame 24) (wrap 32 slant-ratio) :le) 0)))
+(defhle "libSceFont" "sceFontStyleFrameGetEffectSlant" :ret :i32 :args ((style-frame :addr) (slant-ratio :addr))
+  (if (or (= style-frame 0) (= slant-ratio 0)) +font-error-invalid-parameter+
+      (progn (mem-write 32 slant-ratio (mem-read 32 (+ style-frame 24) :le) :le) 0)))
+(defhle "libSceFont" "sceFontStyleFrameSetEffectWeight" :ret :i32
+    :args ((style-frame :addr) (weight-xscale :f32) (weight-yscale :f32) (mode :u32))
+  (if (= style-frame 0) +font-error-invalid-parameter+
+      (progn (mem-write 32 (+ style-frame 28) (wrap 32 weight-xscale) :le)
+             (mem-write 32 (+ style-frame 32) (wrap 32 weight-yscale) :le)
+             (mem-write 32 (+ style-frame 36) (wrap 32 mode) :le) 0)))
+(defhle "libSceFont" "sceFontStyleFrameGetEffectWeight" :ret :i32
+    :args ((style-frame :addr) (weight-xscale :addr) (weight-yscale :addr) (mode :addr))
+  (if (= style-frame 0) +font-error-invalid-parameter+
+      (progn (when (/= weight-xscale 0) (mem-write 32 weight-xscale (mem-read 32 (+ style-frame 28) :le) :le))
+             (when (/= weight-yscale 0) (mem-write 32 weight-yscale (mem-read 32 (+ style-frame 32) :le) :le))
+             (when (/= mode 0) (mem-write 32 mode (mem-read 32 (+ style-frame 36) :le) :le)) 0)))
+(defhle "libSceFont" "sceFontStyleFrameUnsetScale" :ret :i32 :args ((style-frame :addr))
+  (if (= style-frame 0) +font-error-invalid-parameter+
+      (progn (mem-write 64 style-frame 0 :le) (mem-write 64 (+ style-frame 8) 0 :le) 0)))
+(defhle "libSceFont" "sceFontStyleFrameUnsetEffectSlant" :ret :i32 :args ((style-frame :addr))
+  (if (= style-frame 0) +font-error-invalid-parameter+ (progn (mem-write 32 (+ style-frame 24) 0 :le) 0)))
+(defhle "libSceFont" "sceFontStyleFrameUnsetEffectWeight" :ret :i32 :args ((style-frame :addr))
+  (if (= style-frame 0) +font-error-invalid-parameter+
+      (progn (mem-write 64 (+ style-frame 28) 0 :le) (mem-write 32 (+ style-frame 36) 0 :le) 0)))
+
+(defhle "libSceFont" "sceFontCreateWords" :ret :i32 :args ((memory :addr) (source :addr) (unused-slot :u64) (words :addr))
+  (if (= words 0)
+      +font-error-invalid-parameter+
+      (let ((s (fnt-new +fnt-words+)))
+        (if (= s 0) +font-error-allocation-failed+ (progn (mem-write 64 words (fnt-handle s) :le) 0)))))
+(defhle "libSceFont" "sceFontDestroyWords" :ret :i32 :args ((words :addr)) (fnt-destroy +fnt-words+ words))
+(defhle "libSceFont" "sceFontWordsFindWordCharacters" :ret :i32
+    :args ((words :addr) (first-character :addr) (end-character :addr) (last-character :addr) (next-character :addr))
+  (when (/= last-character 0) (mem-write 64 last-character first-character :le))
+  (when (/= next-character 0) (mem-write 64 next-character (fch-next first-character) :le))
+  0)
+(defhle "libSceFont" "sceFontSupportGlyphs" :ret :i32 :args ((support :addr)) 0)
+(defhle "libSceFont" "sceFontSupportSystemUpdation" :ret :i32 :args ((library :addr) (version :u32))
+  (fnt-library-call library))
+
+;;; ---- libSceFreeType: FreeType C API facade without rasterizer ([SHADPS4]) ----------------------
+;;; Each FT_FaceRec block is 512 bytes: LP64 header (0..255, glyph ptr at #x98, size ptr at #xA0),
+;;; FT_GlyphSlotRec at +256, FT_SizeRec at +416.
+
+(defun ft-new-face (out)
+  (declare (type u64 out))
+  (if (= out 0)
+      1
+      (let ((f (kmem-alloc 512 16)))
+        (if (= f 0)
+            #x40
+            (progn (guest-zero (wrap 32 f) 512)
+                   (mem-write 64 (+ f 16) 256 :le)       ; num_glyphs
+                   (mem-write 16 (+ f 104) 2048 :le)     ; units_per_EM
+                   (mem-write 16 (+ f 106) 1536 :le)     ; ascender
+                   (mem-write 16 (+ f 108) #xFE00 :le)   ; descender (-512)
+                   (mem-write 16 (+ f 110) 2048 :le)     ; height
+                   (mem-write 64 (+ f #x98) (+ f 256) :le) ; glyph slot
+                   (mem-write 64 (+ f #xA0) (+ f 416) :le) ; size rec
+                   (mem-write 64 out f :le)
+                   0)))))
+
+(defhle "libSceFreeType" "FT_Init_FreeType" :ret :i32 :args ((alibrary :addr))
+  (if (= alibrary 0)
+      1
+      (let ((lib (kmem-alloc 32 16)))
+        (if (= lib 0) #x40 (progn (mem-write 32 lib #x424C5446 :le) (mem-write 64 alibrary lib :le) 0)))))
+(defhle "libSceFreeType" "FT_Done_FreeType" :ret :i32 :args ((library :addr))
+  (when (/= library 0) (kmem-free library 32 0))
+  0)
+(defhle "libSceFreeType" "FT_New_Face" :ret :i32 :args ((library :addr) (pathname :addr) (face-index :i64) (aface :addr))
+  (ft-new-face aface))
+(defhle "libSceFreeType" "FT_New_Memory_Face" :ret :i32
+    :args ((library :addr) (file-base :addr) (file-size :i64) (face-index :i64) (aface :addr))
+  (ft-new-face aface))
+(defhle "libSceFreeType" "FT_Done_Face" :ret :i32 :args ((face :addr))
+  (when (/= face 0) (kmem-free face 512 0))
+  0)
+(defhle "libSceFreeType" "FT_Set_Pixel_Sizes" :ret :i32 :args ((face :addr) (pixel-width :u32) (pixel-height :u32))
+  (if (= face 0)
+      1
+      (let ((sz (mem-read 64 (+ face #xA0) :le))
+            (h (if (= (wrap 32 pixel-height) 0) (wrap 32 pixel-width) (wrap 32 pixel-height))))
+        (when (/= sz 0)
+          (mem-write 16 (+ sz 24) (wrap 16 (if (= (wrap 32 pixel-width) 0) h (wrap 32 pixel-width))) :le)
+          (mem-write 16 (+ sz 26) (wrap 16 h) :le))
+        0)))
+(defhle "libSceFreeType" "FT_Set_Char_Size" :ret :i32
+    :args ((face :addr) (char-width :i64) (char-height :i64) (horz-res :u32) (vert-res :u32))
+  (if (= face 0) 1 0))
+(defhle "libSceFreeType" "FT_Get_Char_Index" :ret :u32 :args ((face :addr) (charcode :u64))
+  (if (= face 0) 0 (wrap 32 charcode)))
+(defhle "libSceFreeType" "FT_Load_Glyph" :ret :i32 :args ((face :addr) (glyph-index :u32) (load-flags :i32))
+  (if (= face 0)
+      1
+      (let ((slot (mem-read 64 (+ face #x98) :le)))
+        (when (/= slot 0)
+          ;; FT_Glyph_Metrics at slot + #x30 (width, height, horiBearingX/Y, horiAdvance in 26.6 fixed)
+          (mem-write 64 (+ slot #x30) 512 :le)
+          (mem-write 64 (+ slot #x38) 1024 :le)
+          (mem-write 64 (+ slot #x40) 0 :le)
+          (mem-write 64 (+ slot #x48) 768 :le)
+          (mem-write 64 (+ slot #x50) 512 :le)
+          (mem-write 64 (+ slot #x80) 512 :le)  ; advance.x
+          (mem-write 64 (+ slot #x88) 0 :le))   ; advance.y
+        0)))
+(defhle "libSceFreeType" "FT_Load_Char" :ret :i32 :args ((face :addr) (char-code :u64) (load-flags :i32))
+  (if (= face 0) 1 0))
+(defhle "libSceFreeType" "FT_Render_Glyph" :ret :i32 :args ((slot :addr) (render-mode :u32))
+  (if (= slot 0) 1 0))
+(defhle "libSceFreeType" "FT_Get_Kerning" :ret :i32
+    :args ((face :addr) (left-glyph :u32) (right-glyph :u32) (kern-mode :u32) (akerning :addr))
+  (when (/= akerning 0) (mem-write 64 akerning 0 :le) (mem-write 64 (+ akerning 8) 0 :le))
+  (if (= face 0) 1 0))
+(defhle "libSceFreeType" "FT_Select_Charmap" :ret :i32 :args ((face :addr) (encoding :u32))
+  (if (= face 0) 1 0))
+(defhle "libSceFreeType" "FT_Set_Transform" :ret :void :args ((face :addr) (matrix :addr) (delta :addr)) 0)
+(defhle "libSceFreeType" "FT_Library_Version" :ret :void :args ((library :addr) (amajor :addr) (aminor :addr) (apatch :addr))
+  (when (/= amajor 0) (mem-write 32 amajor 2 :le))
+  (when (/= aminor 0) (mem-write 32 aminor 10 :le))
+  (when (/= apatch 0) (mem-write 32 apatch 0 :le))
+  0)
+(defhle "libSceFreeType" "FT_MulFix" :ret :i64 :args ((a :i64) (b :i64))
+  (let* ((sa (sext 64 a)) (sb (sext 64 b)) (p (* sa sb)))
+    (wrap 64 (ash (+ p (if (< p 0) -32768 32768)) -16))))

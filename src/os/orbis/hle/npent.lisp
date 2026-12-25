@@ -36,6 +36,7 @@
 (defconstant +npent-consume-unified+ 4)
 (defconstant +npent-service-info+ 5)
 (defconstant +npent-consume-service+ 6)
+(defconstant +npent-consumable-info+ 7)
 
 (declaim (type (simple-array u64 (32)) *npent-req-id* *npent-req-kind* *npent-req-result*))
 (defparameter *npent-req-id* (make-array 32 :element-type 'u64 :initial-element 0))     ; 0 free
@@ -206,3 +207,23 @@
 ;; (NpEntitlementAccessPftUnknowneDXKe9FndlE, its own guess: *unverified*)
 (defhle "libSceNpEntitlementAccess" "#eDXKe9FndlE" :ret :i32 :args ((state :addr))
   (if (= state 0) +npent-error-parameter+ (progn (mem-write 32 state 2 :le) 0)))
+
+;; individual user add-on queries and consumable entitlement requests (no add-ons or consumables offline)
+(defhle "libSceNpEntitlementAccess" "sceNpEntitlementAccessGetAddcontEntitlementInfoIndividual" :ret :i32 :args ((user-id :i32) (service-label :u32) (entitlement-label :addr) (info :addr))
+  (if (or (= entitlement-label 0) (= info 0))
+      +npent-error-parameter+
+      (progn (guest-zero (wrap 32 info) 28) +npent-error-no-entitlement+)))
+(defhle "libSceNpEntitlementAccess" "sceNpEntitlementAccessGetAddcontEntitlementInfoListIndividual" :ret :i32 :args ((user-id :i32) (service-label :u32) (list :addr) (list-num :u32) (hit-num :addr))
+  (if (or (= hit-num 0) (and (= list 0) (/= (wrap 32 list-num) 0)))
+      +npent-error-parameter+
+      (progn (mem-write 32 hit-num 0 :le) 0)))
+(defhle "libSceNpEntitlementAccess" "sceNpEntitlementAccessRequestConsumableEntitlementInfo" :ret :i32 :args ((user-id :i32) (service-label :u32) (entitlement-label :addr) (request-id :addr))
+  (cond ((= *npent-up* 0) +npent-error-not-initialized+)
+        ((= entitlement-label 0) +npent-error-parameter+)
+        (t (npent-request +npent-consumable-info+ +npent-error-no-entitlement+ request-id))))
+(defhle "libSceNpEntitlementAccess" "sceNpEntitlementAccessPollConsumableEntitlementInfo" :ret :i32 :args ((request-id :i64) (result :addr) (info :addr))
+  (cond ((= *npent-up* 0) +npent-error-not-initialized+)
+        ((= info 0) +npent-error-parameter+)
+        (t (npent-poll request-id +npent-consumable-info+ result))))
+(defhle "libSceNpEntitlementAccess" "sceNpEntitlementAccessRequestConsumeEntitlement" :ret :i32 :args ((user-id :i32) (service-label :u32) (entitlement-label :addr) (transaction-id :addr) (use-count :i32) (request-id :addr))
+  (npent-consume +npent-consume-unified+ entitlement-label transaction-id use-count request-id))

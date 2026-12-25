@@ -250,3 +250,18 @@
   (if (= stat 0) +uds-error-invalid-argument+ (progn (guest-zero (wrap 32 stat) 56) 0)))
 ;; (handle): no operation of a handle ever waits
 (defhle "libSceNpUniversalDataSystem" "sceNpUniversalDataSystemAbortHandle" :ret :i32 :args ((h :i32)) 0)
+
+;; internal lifecycle aliases matching the public UDS context/handle model
+(defhle "libSceNpUniversalDataSystem" "sceNpUniversalDataSystemIntInitialize" :ret :i32 :args ((param :addr))
+  (hle-as "sceNpUniversalDataSystemInitialize"))
+(defhle "libSceNpUniversalDataSystem" "sceNpUniversalDataSystemIntTerminate" :ret :i32 :args () 0)
+(defhle "libSceNpUniversalDataSystem" "sceNpUniversalDataSystemIntGetMemoryStat" :ret :i32 :args ((stat :addr))
+  (hle-as "sceNpUniversalDataSystemGetMemoryStat"))
+(defhle "libSceNpUniversalDataSystem" "sceNpUniversalDataSystemIntCreateHandle" :ret :i32 :args ((out :addr))
+  (hle-as "sceNpUniversalDataSystemCreateHandle"))
+(defhle "libSceNpUniversalDataSystem" "sceNpUniversalDataSystemIntDestroyHandle" :ret :i32 :args ((h :i32)) 0)
+(defhle "libSceNpUniversalDataSystem" "sceNpUniversalDataSystemIntAbortHandle" :ret :i32 :args ((h :i32)) 0)
+(defhle "libSceNpUniversalDataSystem" "sceNpUniversalDataSystemIntCreateContext" :ret :i32 :args ((out :addr) (user :i32) (label :u32) (options :u64))
+  (hle-as "sceNpUniversalDataSystemCreateContext"))
+(defhle "libSceNpUniversalDataSystem" "sceNpUniversalDataSystemIntDestroyContext" :ret :i32 :args ((ctx :i32))
+  (hle-as "sceNpUniversalDataSystemDestroyContext"))

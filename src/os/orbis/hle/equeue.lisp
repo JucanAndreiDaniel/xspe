@@ -111,14 +111,17 @@
 (defun equeue-block (handle timeout)
   "wait on queue HANDLE until an event triggers or TIMEOUT (a guest pointer to microseconds, 0: forever)
    -> 0 when the thread blocked (src/os/orbis/hle/thread.lisp: the call is made again when it is
-   woken, RIP at the thunk) or something may have triggered, else ETIMEDOUT (the wait timed out, or
-   the thread cannot block: a guest call from the HLE)"
+   woken, RIP at the thunk) or something may have triggered, else ETIMEDOUT (the wait timed out,
+   *TIMEOUT is 0, or the thread cannot block: a guest call from the HLE)"
   (declare (type u64 handle timeout))
-  (if (= (thread-timed-out-p) 1)
-      (progn (setf (aref *thr-timed-out* *cur-thread*) 0) +kernel-etimedout+)
-      (if (= (thread-block +wait-equeue+ handle (if (= timeout 0) 0 (mem-read 32 timeout :le))) 1)
-          0
-          +kernel-etimedout+)))
+  (cond ((= (thread-timed-out-p) 1)
+         (setf (aref *thr-timed-out* *cur-thread*) 0)
+         +kernel-etimedout+)
+        ((and (/= timeout 0) (= (mem-read 32 timeout :le) 0))
+         +kernel-etimedout+)
+        ((= (thread-block +wait-equeue+ handle (if (= timeout 0) 0 (mem-read 32 timeout :le))) 1)
+         0)
+        (t +kernel-etimedout+)))
 
 (defun equeue-collect (q ev num)
   "copy up to NUM triggered events of queue Q to EV, clearing them -> how many"
@@ -142,16 +145,18 @@
 
 ;; (*eq name)
 (defhle "libkernel" "sceKernelCreateEqueue" :ret :i32 :args ((out :addr) (name :addr))
-  (let ((q +eq-max+))
-    (dotimes (i +eq-max+)
-      (when (= (aref *eq-used* i) 0) (setq q i) (return)))
-    (if (= q +eq-max+)
-        +kernel-enomem+
-        (progn
-          (setf (aref *eq-used* q) 1)
-          (dotimes (k +eq-events+) (setf (aref *ev-used* (+ (* q +eq-events+) k)) 0))
-          (mem-write 64 out (+ +eq-handle-base+ q) :le)
-          0))))
+  (if (= out 0)
+      #x80020016
+      (let ((q +eq-max+))
+        (dotimes (i +eq-max+)
+          (when (= (aref *eq-used* i) 0) (setq q i) (return)))
+        (if (= q +eq-max+)
+            +kernel-enomem+
+            (progn
+              (setf (aref *eq-used* q) 1)
+              (dotimes (k +eq-events+) (setf (aref *ev-used* (+ (* q +eq-events+) k)) 0))
+              (mem-write 64 out (+ +eq-handle-base+ q) :le)
+              0)))))
 
 (defhle "libkernel" "sceKernelDeleteEqueue" :ret :i32 :args ((eq :i64))
   (let ((q (eq-index eq)))
@@ -159,27 +164,38 @@
 
 ;; (eq *ev num *out *timo)
 (defhle "libkernel" "sceKernelWaitEqueue" :ret :i32 :args ((eq :i64) (ev :addr) (num :i32) (out :addr) (timo :addr))
-  (let ((q (eq-index eq)))
-    (if (= q +eq-max+)
-        +kernel-ebadf+
-        (let ((n (equeue-collect q ev num)) (r 0))
-          (declare (type u64 n r))
-          ;; blocked (r 0): the call is made again when the thread is woken, and collects then (collecting
-          ;; here too would take the events from that call: a trigger while switching, the scheduler's timer)
-          (when (= n 0)
-            (setq r (equeue-block eq timo)))
-          (unless (= out 0) (mem-write 32 out n :le))
-          (if (> n 0) 0 r)))))
+  (let ((q (eq-index eq)) (nmax (sext 32 (wrap 32 num))))
+    (declare (type (signed-byte 64) nmax))
+    (cond ((= q +eq-max+) +kernel-ebadf+)
+          ((or (= ev 0) (<= nmax 0)) #x80020016)
+          (t (let ((n (equeue-collect q ev (wrap 32 nmax))) (r 0))
+               (declare (type u64 n r))
+               ;; blocked (r 0): the call is made again when the thread is woken, and collects then (collecting
+               ;; here too would take the events from that call: a trigger while switching, the scheduler's timer)
+               (when (= n 0)
+                 (setq r (equeue-block eq timo)))
+               (unless (= out 0) (mem-write 32 out n :le))
+               (if (> n 0) 0 r))))))
 
 (defhle "libkernel" "sceKernelAddUserEvent" :ret :i32 :args ((eq :i64) (id :i32)) (equeue-add eq id +filter-user+ +ev-add+ 0))
 (defhle "libkernel" "sceKernelAddUserEventEdge" :ret :i32 :args ((eq :i64) (id :i32)) (equeue-add eq id +filter-user+ (logior +ev-add+ +ev-clear+) 0))
 (defhle "libkernel" "sceKernelTriggerUserEvent" :ret :i32 :args ((eq :i64) (id :i32) (udata :addr))
-  (if (= (eq-index eq) +eq-max+) +kernel-ebadf+ (progn (equeue-trigger id +filter-user+ udata) 0)))
+  (let ((q (eq-index eq)))
+    (if (= q +eq-max+)
+        +kernel-ebadf+
+        (let ((s (eq-find q id +filter-user+)))
+          (if (= s 256)
+              +kernel-enoent+
+              (progn (setf (aref *ev-udata* s) udata (aref *ev-triggered* s) 1)
+                     (thread-wake +wait-equeue+ eq)
+                     0))))))
 (defhle "libkernel" "sceKernelDeleteUserEvent" :ret :i32 :args ((eq :i64) (id :i32)) (equeue-delete eq id +filter-user+))
 
-(defhle "libkernel" "sceKernelGetEventUserData" :ret :addr :args ((ev :addr)) (mem-read 64 (+ ev 24) :le))
-(defhle "libkernel" "sceKernelGetEventId" :ret :u64 :args ((ev :addr)) (mem-read 64 ev :le))
-(defhle "libkernel" "sceKernelGetEventFilter" :ret :i32 :args ((ev :addr)) (sext 16 (mem-read 16 (+ ev 8) :le)))
-(defhle "libkernel" "sceKernelGetEventData" :ret :i64 :args ((ev :addr)) (mem-read 64 (+ ev 16) :le))
-(defhle "libkernel" "sceKernelGetEventFflags" :ret :i64 :args ((ev :addr)) (mem-read 32 (+ ev 12) :le))
+(defhle "libkernel" "sceKernelGetEventUserData" :ret :addr :args ((ev :addr)) (if (= ev 0) 0 (mem-read 64 (+ ev 24) :le)))
+(defhle "libkernel" "sceKernelGetEventId" :ret :u64 :args ((ev :addr)) (if (= ev 0) 0 (mem-read 64 ev :le)))
+(defhle "libkernel" "sceKernelGetEventFilter" :ret :i32 :args ((ev :addr)) (if (= ev 0) 0 (sext 16 (mem-read 16 (+ ev 8) :le))))
+(defhle "libkernel" "sceKernelGetEventData" :ret :i64 :args ((ev :addr)) (if (= ev 0) 0 (mem-read 64 (+ ev 16) :le)))
+(defhle "libkernel" "sceKernelGetEventFflags" :ret :i64 :args ((ev :addr)) (if (= ev 0) 0 (mem-read 32 (+ ev 12) :le)))
 (defhle "libkernel" "sceKernelGetEventError" :ret :i32 :args ((ev :addr)) 0)
+(defhle "libkernel" "sceKernelGetKqueueFromEqueue" :ret :i32 :args ((eq :i64))
+  (let ((q (eq-index eq))) (if (= q +eq-max+) +kernel-ebadf+ q)))

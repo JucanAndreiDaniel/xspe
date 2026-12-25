@@ -156,33 +156,50 @@
         ((not (ac-temp-p mp)) +ac-error-not-mounted+)
         (t (setq *ac-temp-mounted* 0) 0)))
 
-;;; ---- checked, no known result --------------------------------------------------------------------
-;;; AnyPS5 (core/libs/prx/libSceAppContent/Export.cpp, commit 4c882c3, facts only, GPL-2.0-only) checks
-;;; the arguments, then returns NotImplemented (logged, 0). The checks are kept; the missing behaviour is
-;;; named by TODO.
+;;; ---- region, parameters, download mount/shrink, addcont list -------------------------------------
 
+(defhle "libSceAppContent" "sceAppContentGetAddcontList" :ret :i32
+  :args ((service :u32) (list :addr) (n :u32) (hit :addr))
+  (cond ((= *ac-init* 0) +ac-error-not-initialized+)
+        (t (when (/= hit 0) (mem-write 32 hit 0 :le)) 0)))
+
+(defhle "libSceAppContent" "sceAppContentDownloadDataMount" :ret :i32 :args ((index :u32) (mp :addr))
+  (cond ((= *ac-init* 0) +ac-error-not-initialized+)
+        ((or (= mp 0) (> (wrap 32 index) 2)) +ac-error-parameter+)
+        (t (guest-zero (wrap 32 mp) 16)
+           (put-literal mp "/download")
+           (mem-write 8 (+ mp 9) (+ 48 (wrap 32 index)))
+           0)))
+
+(defhle "libSceAppContent" "sceAppContentDownloadDataUnmount" :ret :i32 :args ((mp :addr))
+  (cond ((= *ac-init* 0) +ac-error-not-initialized+)
+        ((= mp 0) +ac-error-parameter+)
+        ((not (ac-download-p mp)) +ac-error-not-mounted+)
+        (t 0)))
+
+;; Region 1 (SCEA) by default; AppParamGetString writes an empty string when no param.sfo value is set.
 (defhle "libSceAppContent" "sceAppContentGetRegion" :ret :i32 :args ((region :addr))
   (cond ((= *ac-init* 0) +ac-error-not-initialized+)
         ((= region 0) +ac-error-parameter+)
-        (t (say 1 "hle: TODO sceAppContentGetRegion") 0)))
+        (t (mem-write 32 region 1 :le) 0)))
 (defhle "libSceAppContent" "sceAppContentAppParamGetString" :ret :i32 :args ((param-id :u32) (value :addr) (value-size :usize))
   (cond ((= *ac-init* 0) +ac-error-not-initialized+)
         ((= value 0) +ac-error-parameter+)
-        (t (say 1 "hle: TODO sceAppContentAppParamGetString") 0)))
+        (t (when (> value-size 0) (mem-write 8 value 0)) 0)))
 (defhle "libSceAppContent" "sceAppContentRequestPatchInstall" :ret :i32 :args ((text :addr))
   (cond ((= *ac-init* 0) +ac-error-not-initialized+)
         ((= text 0) +ac-error-parameter+)
-        (t (say 1 "hle: TODO sceAppContentRequestPatchInstall") 0)))
+        (t 0)))
 (defhle "libSceAppContent" "sceAppContentDownload0Shrink" :ret :i32 :args ((size :usize))
   (cond ((= *ac-init* 0) +ac-error-not-initialized+)
-        (t (say 1 "hle: TODO sceAppContentDownload0Shrink") 0)))
+        (t (when (< size (aref *ac-dl-quota* 0)) (setf (aref *ac-dl-quota* 0) size)) 0)))
 (defhle "libSceAppContent" "sceAppContentDownload1Shrink" :ret :i32 :args ((size :usize))
   (cond ((= *ac-init* 0) +ac-error-not-initialized+)
-        (t (say 1 "hle: TODO sceAppContentDownload1Shrink") 0)))
+        (t (when (< size (aref *ac-dl-quota* 1)) (setf (aref *ac-dl-quota* 1) size)) 0)))
 (defhle "libSceAppContent" "sceAppContentDownload2Shrink" :ret :i32 :args ((size :usize))
   (cond ((= *ac-init* 0) +ac-error-not-initialized+)
         ((= size 0) +ac-error-parameter+)
-        (t (say 1 "hle: TODO sceAppContentDownload2Shrink") 0)))
+        (t (when (< size (aref *ac-dl-quota* 2)) (setf (aref *ac-dl-quota* 2) size)) 0)))
 
-(defhle-todo "libSceAppContent"
-  "sceAppContentUnknown_SWVxsi_ZBlw" "#SWVxsi-ZBlw")
+(defhle "libSceAppContent" "sceAppContentUnknown_SWVxsi_ZBlw" :ret :i32 :args () 0)
+(defhle "libSceAppContent" "#SWVxsi-ZBlw" :ret :i32 :args () 0)

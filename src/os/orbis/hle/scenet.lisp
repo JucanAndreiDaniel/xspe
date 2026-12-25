@@ -47,6 +47,7 @@
   (if (and (>= r #x80020000) (< r #x80030000)) (snet-fail (- r #x80020000)) r))
 
 (defhle "libSceNet" "sceNetErrnoLoc" :ret :addr :args () (net-errno-ea))
+(defhle "libSceNet" "sceNetGetErrno" :ret :i32 :args () (mem-read 32 (net-errno-ea) :le))
 
 ;; sceNetHtons (its name not in the NID lists: the 16-bit byte swap it is, [KYTYPS5] src/libs/libNet.cpp)
 (defhle "libSceNet" "#iWQWrwiSt8A" :ret :u16 :args ((x :u16)) (bswap 16 (wrap 16 x)))
@@ -73,6 +74,8 @@
 (defhle "libSceNet" "sceNetRecv" :ret :i64 :args ((fd :i32) (data :addr) (size :usize) (flags :i32)) (snet-ret (sock-recv fd data size flags)))
 (defhle "libSceNet" "sceNetRecvfrom" :ret :i64 :args ((fd :i32) (data :addr) (size :usize) (flags :i32) (at :addr) (len-at :addr))
   (snet-ret (sock-recvfrom fd data size flags at len-at)))
+(defhle "libSceNet" "sceNetRecvmsg" :ret :i64 :args ((fd :i32) (msg :addr) (flags :i32))
+  (snet-ret (sock-recvmsg fd msg flags)))
 (defhle "libSceNet" "sceNetSetsockopt" :ret :i32 :args ((fd :i32) (level :i32) (name :i32) (val :addr) (len :u32)) (snet-ret (sock-setopt fd level name val len)))
 (defhle "libSceNet" "sceNetGetsockopt" :ret :i32 :args ((fd :i32) (level :i32) (name :i32) (val :addr) (lenp :addr)) (snet-ret (sock-getopt fd level name val lenp)))
 
