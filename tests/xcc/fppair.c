@@ -172,7 +172,31 @@ pair_switch_fallthrough(struct body *b, int sel, int idx)
 	return (d2u(out[0]) * 1315423911ull) ^ d2u(out[1]);
 }
 
-const int ncheck = 7;
+__attribute__((noinline))
+uint64_t
+pair_switch_half_write(double x0, double y0, int c, int n)
+{
+	double x = x0, y = y0;
+	double q[2] = {0.0, 0.0};
+	int i;
+
+	/* Jump-table arms entered only via #x35 jr that overwrite half of the
+	 * (x, y) pair: must invalidate the pair at the post-switch merge. */
+	for (i = 0; i < n; i++) {
+		double a = x - q[0], b = y - q[1];
+		q[0] = a;
+		q[1] = b;
+		if (c == 0) y = a;
+		else if (c == 1) x = b;
+		else if (c == 2) y = b;
+		else if (c == 3) y = 13.0;
+		else if (c == 4) x = a;
+		else if (c == 5) y = x;
+	}
+	return (d2u(q[0]) * 1315423911ull) ^ d2u(q[1]);
+}
+
+const int ncheck = 9;
 
 uint64_t
 check(int k)
@@ -196,6 +220,20 @@ check(int k)
 	case 6:
 		return pair_switch_fallthrough(g_b, 2, 3) ^
 		       (pair_switch_fallthrough(g_b, 3, 1) * 5ull);
+	case 7: {
+		uint64_t h = 0;
+		int c;
+		for (c = 0; c < 7; c++)
+			h = (h * 1099511628211ull) ^ pair_switch_half_write(1.0, 2.0, c, 3);
+		return h;
+	}
+	case 8: {
+		uint64_t h = 0;
+		int c;
+		for (c = 0; c < 7; c++)
+			h = (h * 1099511628211ull) ^ pair_switch_half_write(-1.5, 3.25, c, 5);
+		return h;
+	}
 	}
 	return 0;
 }
