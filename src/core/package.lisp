@@ -261,7 +261,7 @@
     #:abi-frame #:abi-arg-numbers #:abi-result-numbers #:abi-callee-saved-numbers #:abi-frame-layout #:abi-call-frame-layout #:abi-reserved-number
     #:abi-fixed-regs #:abi-callee-saved-slots #:abi-of-build #:abi-hosts #:abi-isa-names #:abi-of-host #:abi-number #:abi-dwarf
     ;; ABI relocation facts and DEFINSN-derived patching (reloc.lisp)
-    #:defabi-relocs #:abi-relocs #:abi-reloc #:abi-reloc-elf #:abi-live-patchable-p
+    #:defabi-relocs #:abi-relocs #:abi-reloc #:abi-reloc-elf #:abi-reloc-emit #:abi-live-patchable-p
     #:reloc-resolve #:reloc-reach #:reloc-patch-word-form #:reloc-dispatch-form
     ;; parallel-move solver and two-ABI call/thunk bridge (pmove.lisp)
     #:plan-parallel-move #:abi-float-reg-number #:plan-thunk-frame
@@ -548,4 +548,45 @@
     #:explicit-conditions #:pack-dpb-lanes #:collect-add-terms
     #:pass-through-lane-of #:pass-through-lanes-p #:lane-slice-form #:normalize-packed-lane
     #:guard-fixed-fields #:subst-guard-fields
-    #:lane-insert-dpb-form #:lane-extract-shift-form #:byte-concat-shift-form #:guarded-store-parts))
+    #:lane-insert-dpb-form #:lane-extract-shift-form #:byte-concat-shift-form #:guarded-store-parts
+    ;; general AdamW optimizer and parameter fitting kernels (adamw.lisp)
+    #:+adamw-max-dim+ #:+adamw-sched-const+ #:+adamw-sched-linear+ #:+adamw-sched-cosine+ #:+adamw-sched-warmup-cosine+
+    #:+adamw-loss-l2+ #:+adamw-loss-huber+ #:+adamw-loss-l1+ #:+adamw-pi+
+    #:adamw-state #:make-adamw-state #:adamw-state-p
+    #:aw-dim #:aw-step #:aw-lr #:aw-beta1 #:aw-beta2 #:aw-eps #:aw-wd #:aw-clip-norm
+    #:aw-beta1-pow #:aw-beta2-pow #:aw-params #:aw-grad #:aw-m #:aw-v
+    #:adamw-rt-init #:adamw-rt-zero-grad #:adamw-rt-lr-schedule #:adamw-rt-grad-norm
+    #:adamw-rt-clip-grad #:adamw-rt-step #:adamw-rt-predict-linear #:adamw-rt-accum-residual
+    #:adamw-opt #:adamw-opt-p #:adamw-make-opt
+    #:adamw-opt-params #:adamw-opt-m #:adamw-opt-v #:adamw-opt-step-count
+    #:adamw-schedule-lr #:adamw-step #:adamw-numerical-grad #:adamw-minimize
+    #:adamw-fit-linear #:adamw-fit-poly #:adamw-fit-nonlinear #:adamw-fit-cost-terms
+    ;; general Muon matrix optimizer and Newton-Schulz polar orthogonalization (muon.lisp)
+    #:+muon-max-side+ #:+muon-max-elems+
+    #:+muon-ns-a+ #:+muon-ns-b+ #:+muon-ns-c+
+    #:+muon-exact-a+ #:+muon-exact-b+ #:+muon-exact-c+
+    #:muon-state #:make-muon-state #:muon-state-p
+    #:mn-rows #:mn-cols #:mn-step #:mn-lr #:mn-momentum #:mn-wd #:mn-eps
+    #:mn-ns-a #:mn-ns-b #:mn-ns-c #:mn-ns-steps #:mn-polish-steps #:mn-nesterov
+    #:mn-params #:mn-grad #:mn-buf #:mn-work-x #:mn-work-a #:mn-work-b #:mn-work-out
+    #:muon-rt-init #:muon-rt-zero-grad #:muon-rt-frob-norm #:muon-rt-transpose
+    #:muon-rt-matmul #:muon-rt-gram #:muon-rt-ortho-err #:muon-rt-rms-scale
+    #:muon-rt-newton-schulz #:muon-rt-step
+    #:muon-mat-make #:muon-mat-ref #:muon-mat-set #:muon-mat-copy
+    #:muon-mat-transpose #:muon-mat-mul #:muon-mat-gram
+    #:muon-mat-frob-norm #:muon-mat-ortho-err #:muon-newton-schulz
+    #:muon-opt #:muon-opt-p #:muon-make-opt
+    #:muon-opt-params #:muon-opt-buf #:muon-opt-rows #:muon-opt-cols #:muon-opt-step-count
+    #:muon-step #:muon-minimize #:muon-fit-linear-op #:muon-fit-bilinear #:muon-fit-factorize
+    ;; general architecture-independent symbolic regression engine (symreg.lisp)
+    #:+sr-max-ops+ #:+sr-max-consts+ #:+sr-max-stack+
+    #:+sr-op-const+ #:+sr-op-var+ #:+sr-op-add+ #:+sr-op-sub+ #:+sr-op-mul+ #:+sr-op-div+
+    #:+sr-op-min+ #:+sr-op-max+ #:+sr-op-neg+ #:+sr-op-abs+ #:+sr-op-sq+ #:+sr-op-sqrt+
+    #:+sr-op-log2+ #:+sr-op-ash+ #:+sr-op-hinge+ #:+sr-op-pow+
+    #:symreg-rt-prog #:make-symreg-rt-prog #:symreg-rt-prog-p
+    #:srp-nops #:srp-nconsts #:srp-nvars #:srp-code #:srp-arg #:srp-consts
+    #:symreg-rt-eval
+    #:*symreg-default-ops* #:*symreg-op-costs*
+    #:symreg-eval #:symreg-complexity #:symreg-canonicalize #:symreg-reindex-consts
+    #:symreg-struct-key #:symreg-mdl-score #:symreg-solve-linear #:symreg-optimize-consts
+    #:symreg-pareto-front #:symreg-emit-sexp #:symreg-compile-rt #:symreg-fit))

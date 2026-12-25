@@ -132,3 +132,13 @@
   (let ((a (wrap 32 (- (reg r n) 4))))
     (wr 32 a (reg rbank b))
     (set-reg r n a)))
+
+;;; ---- ABI relocation facts (src/core/reloc.lisp) ---------------------------
+
+(defabi-relocs sh-elf
+  :isa isa.sh::sh4
+  :ref "[SH4SM]; SuperH ELF relocations (R_SH_DIR32=1)"
+  :elf (:machine 42 :flags 9 :abs64 1 :patch-bytes 2
+        :call-reloc 1 :call-addend 0
+        :addr-reloc 1 :addr-off 0 :addr-addend 0
+        :addr-lo-pcrel nil :pad-byte 0 :nop-bytes ((#x09 #x00))))

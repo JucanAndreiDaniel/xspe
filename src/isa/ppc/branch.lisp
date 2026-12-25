@@ -340,3 +340,11 @@
    (:name :pool-lo :role :pool-lo :insns (addi)
     :slices ((si (0 16))) :pc-delta -8 :reach (-2147483648 2147450879) :align 1 :live-patch nil
     :ref "[PPC64ELFV2] R_PPC64_REL16_LO")))
+
+(defabi-relocs ppc32-eabi
+  :isa isa.ppc::ppu
+  :ref "[PPC32PEM]; PowerPC 32-bit SVR4/EABI ELF relocations"
+  :elf (:machine 20 :abs64 1 :call-reloc 10 :call-addend 0
+        :addr-reloc 6 :addr-off 2 :addr-addend 0
+        :addr-lo-reloc 4 :addr-lo-off 6 :addr-lo-addend 0
+        :addr-lo-pcrel nil :pad-byte 0 :nop-bytes ((#x60 #x00 #x00 #x00))))

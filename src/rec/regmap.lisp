@@ -73,12 +73,68 @@
   (defparameter *regmap-alias-most* 8
     "maximum GPR aliases a derived map gives")
 
+  (defun host-derived-scratch-regs (abi-name)
+    "derive 3 emitter scratch register names (ip0 ip1 ip2) from DEFABI alone: highest-numbered volatile
+     non-arg non-result registers first (avoiding reg 0 for ip0/ip1), then highest callee-saved registers"
+    (let* ((gprs (abi-isa-names (abi abi-name :isa) :gprs))
+           (fixed (append (abi-fixed-regs abi-name)
+                          (and (stringp (abi abi-name :link)) (list (abi abi-name :link)))))
+           (call (append (abi-args abi-name :int) (abi-results abi-name :int)))
+           (cs (abi abi-name :callee-saved))
+           (avail (remove-if (lambda (r) (member r fixed :test #'string=)) gprs))
+           (vol-free (remove-if (lambda (r) (or (member r call :test #'string=) (member r cs :test #'string=))) avail))
+           (r0 (first gprs))
+           (vol-nz (reverse (remove r0 vol-free :test #'string=)))
+           (cs-rev (reverse (remove-if-not (lambda (r) (member r cs :test #'string=)) avail)))
+           (vol-0 (and (member r0 vol-free :test #'string=) (list r0)))
+           (pool (append vol-nz cs-rev vol-0)))
+      (list (first pool) (second pool) (third pool))))
+
+  (defun host-layer-derived (host key)
+    "derive host layer fact KEY from DEFABI, DEFABI-RELOCS and DEFISA when HOST has no explicit entry in *REC-HOST-LAYERS*"
+    (let* ((a (abi-of-host host))
+           (wb (or (abi a :word-bits) 64))
+           (ih (if (assoc host isel::*isel-hosts*)
+                   host
+                   (intern (symbol-name (abi a :isa)) :keyword)))
+           (htbl (cdr (assoc ih isel::*isel-hosts*)))
+           (isa-sym (or (and htbl (getf htbl :isa))
+                        (let ((row (core::abi-relocs-row a nil)))
+                          (and row (getf row :isa) (gethash (getf row :isa) core::*isas*) (getf row :isa)))
+                        (and (gethash (abi a :isa) core::*isas*) (abi a :isa)))))
+      (case key
+        (:name (symbol-name host))
+        (:word-bits wb)
+        (:cmake-host host)
+        (:isel-host ih)
+        (:layer "emitisa.lisp")
+        (:membase (= wb 64))
+        (:big-endian (let ((info (and isa-sym (gethash isa-sym core::*isas*))))
+                       (if info
+                           (eq (isa-endian info) :big)
+                           (eq (getf (and htbl (getf htbl :memory)) :order) :be))))
+        (:min-scratch 4)
+        (:own (or (core:abi-reloc-emit a :own)
+                  (let* ((ips (host-derived-scratch-regs a))
+                         (r0 (first (abi-isa-names (abi a :isa) :gprs)))
+                         (res0 (first (abi-results a :int)))
+                         (arg0 (first (abi-args a :int))))
+                    (remove-duplicates
+                     (remove nil (append ips (list res0 arg0)
+                                         (when (and r0 (not (member r0 (abi-fixed-regs a) :test #'string=))
+                                                    (not (member r0 (abi-args a :int) :test #'string=))
+                                                    (not (member r0 (abi-results a :int) :test #'string=))
+                                                    (not (member r0 (abi a :callee-saved) :test #'string=)))
+                                           (list r0))))
+                     :test #'string=))))
+        (t nil))))
+
   (defun host-layer (host key)
-    "the fact KEY of HOST's recompiler layer (*REC-HOST-LAYERS*)"
-    (getf (cdr (or (assoc host *rec-host-layers*)
-                   (error "no recompiler host layer ~S (*rec-host-layers*: ~{~S~^ ~})" host
-                          (mapcar #'car *rec-host-layers*))))
-          key))
+    "the fact KEY of HOST's recompiler layer (*REC-HOST-LAYERS*, or derived from DEFABI/DEFISA)"
+    (let ((e (assoc host *rec-host-layers*)))
+      (if e
+          (getf (cdr e) key)
+          (host-layer-derived host key))))
 
   (defun rec-low-part-off (slot-bytes bytes)
     "byte offset of the low BYTES of a SLOT-BYTES state slot: 0 on little-endian, (- slot bytes) on big-endian"
@@ -102,7 +158,8 @@
   (defun host-layer-own (host)
     "the GPRs (names) HOST's layer keeps for its blocks, no role's"
     (let ((a (abi-of-host host)))
-      (mapcar (lambda (r) (if (keywordp r) (abi a r) r)) (host-layer host :own))))
+      (remove nil (mapcar (lambda (r) (if (keywordp r) (let ((v (abi a r))) (and (stringp v) v)) r))
+                          (host-layer host :own)))))
 
   (defun regmap-allocatable (host)
     "the GPRs (names) of HOST a role may take, in encoding order: ISA GPRs less ABI fixed, link, and layer own"
@@ -549,12 +606,14 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun rec-host-by-tag (tag)
-    "the *REC-HOST-LAYERS* key matching TAG (:x86, :x86-64, :i386, :a64, :rv64, :ppc, :spu)"
+    "the host key matching TAG (:x86, :x86-64, :i386, :a64, :rv64, :ppc, :spu, :ppc32, :a32, :mips, :m68k, :sh ...)"
     (or (car (find-if (lambda (e)
                         (or (core::same-name-p (car e) tag)
                             (core::same-name-p (getf (cdr e) :cmake-host) tag)
                             (core::same-name-p (getf (cdr e) :isel-host) tag)))
                       *rec-host-layers*))
+        (let ((kw (intern (symbol-name tag) :keyword)))
+          (when (member kw (abi-hosts)) kw))
         (error "no recompiler host layer matches ~S" tag)))
 
   (defun rec-resolve-guest (spec)

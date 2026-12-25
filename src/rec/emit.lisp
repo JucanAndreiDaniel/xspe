@@ -1106,16 +1106,21 @@
 ;;; a runtime entry it calls is a call rel32 whose place the object's relocation fills (PLT32, which a
 ;;; position-independent binary takes), noted here with its place in *rec-code*.
 
-(defun rec-aot-note (addr kind)
-  "the 4 bytes before *rec-pos* are a call's rel32 to ADDR, of KIND (*rec-aot-rel-kind*)"
-  (declare (type u64 addr) (type u8 kind))
+(defun rec-aot-note-at (pos addr kind)
+  "record a relocation/fixup at exact *rec-code* byte offset POS to ADDR of KIND (*rec-aot-rel-kind*)"
+  (declare (type u32 pos) (type u64 addr) (type u8 kind))
   (if (>= *rec-aot-nrel* 512)
-      (setq *rec-aot-nrel* 513)         ; aot.lisp refuses the block, saying so
-      (progn (setf (aref *rec-aot-rel-pos* *rec-aot-nrel*) (- *rec-pos* 4)
+      (setq *rec-aot-nrel* 513)
+      (progn (setf (aref *rec-aot-rel-pos* *rec-aot-nrel*) pos
                    (aref *rec-aot-rel-addr* *rec-aot-nrel*) addr
                    (aref *rec-aot-rel-kind* *rec-aot-nrel*) kind)
              (setq *rec-aot-nrel* (+ *rec-aot-nrel* 1))))
   nil)
+
+(defun rec-aot-note (addr kind)
+  "the 4 bytes before *rec-pos* are a call's rel32 to ADDR, of KIND (*rec-aot-rel-kind*)"
+  (declare (type u64 addr) (type u8 kind))
+  (rec-aot-note-at (- *rec-pos* 4) addr kind))
 
 ;; the instructions an ahead-of-time block writes itself, instead of a plan or the interpreter (aot.lisp
 ;; redefines both: the C bitcode's hcall, a host function by SysV, and its atomics, which threads share):
@@ -1997,38 +2002,39 @@
      (defun rec-aot-emit-jr-check (fn-lo fn-size far)
        (declare (type u64 fn-lo fn-size) (type u8 far) (ignore fn-lo fn-size far)) nil)))
 
-(defmacro define-rec-reloc-patcher (host-key isa-sym &key (roles '(:jump :cond-branch :far-hi :far-lo :literal)) on-overflow)
-  "derive REC-AOT-PATCH-BRANCH and REC-PATCH-REL32 from DEFABI-RELOCS and ISA-SYM's DEFINSN encodings
-   (opcode masks, field positions, bit slices, signed reach, alignment and byte order)"
+(defmacro define-rec-reloc-patcher (host-key isa-sym &key (roles '(:jump :cond-branch :far-hi :far-lo :literal)) entries on-overflow)
+  "derive REC-AOT-PATCH-BRANCH and REC-PATCH-REL32 from DEFABI-RELOCS (or auto-derived ENTRIES) and
+   ISA-SYM's DEFINSN encodings (opcode masks, field positions, bit slices, signed reach, alignment, width and byte order)"
   (let* ((isa-sym (if (consp isa-sym) (eval isa-sym) isa-sym))
          (abi-name (abi-of-host host-key))
          (be-p (eq (core::isa-endian (core::find-isa isa-sym)) :big))
+         (pbytes (or (core:abi-reloc-elf abi-name :patch-bytes) 4))
          (load-word (if be-p
-                        '(logior (ash (aref *rec-code* p) 24)
-                                 (ash (aref *rec-code* (+ p 1)) 16)
-                                 (ash (aref *rec-code* (+ p 2)) 8)
-                                 (aref *rec-code* (+ p 3)))
-                        '(logior (aref *rec-code* p)
-                                 (ash (aref *rec-code* (+ p 1)) 8)
-                                 (ash (aref *rec-code* (+ p 2)) 16)
-                                 (ash (aref *rec-code* (+ p 3)) 24))))
+                        `(logior ,@(loop for k below pbytes
+                                         for sh = (* 8 (- pbytes 1 k))
+                                         for b = (if (= k 0) '(aref *rec-code* p) `(aref *rec-code* (+ p ,k)))
+                                         collect (if (= sh 0) b `(ash ,b ,sh))))
+                        `(logior ,@(loop for k below pbytes
+                                         for sh = (* 8 k)
+                                         for b = (if (= k 0) '(aref *rec-code* p) `(aref *rec-code* (+ p ,k)))
+                                         collect (if (= sh 0) b `(ash ,b ,sh))))))
          (store-word (if be-p
-                         '(setf (aref *rec-code* p)       (ldb (byte 8 24) nw)
-                                (aref *rec-code* (+ p 1)) (ldb (byte 8 16) nw)
-                                (aref *rec-code* (+ p 2)) (ldb (byte 8 8)  nw)
-                                (aref *rec-code* (+ p 3)) (ldb (byte 8 0)  nw))
-                         '(dotimes (k 4)
+                         `(setf ,@(loop for k below pbytes
+                                        for sh = (* 8 (- pbytes 1 k))
+                                        append `(,(if (= k 0) '(aref *rec-code* p) `(aref *rec-code* (+ p ,k)))
+                                                 (ldb (byte 8 ,sh) nw))))
+                         `(dotimes (k ,pbytes)
                             (setf (aref *rec-code* (+ p k)) (ldb (byte 8 (* 8 k)) nw))))))
     `(progn
        (defun rec-aot-patch-branch (w at target)
          "patch branch/relocation word W at AT to TARGET from DEFABI-RELOCS + DEFINSN -> u64 (bit 32 = overflow)"
          (declare (type u64 w) (type u32 at target))
-         ,(reloc-dispatch-form abi-name isa-sym 'w 'at 'target :roles roles))
+         ,(reloc-dispatch-form abi-name isa-sym 'w 'at 'target :roles roles :entries entries))
 
        (defun rec-patch-rel32 (at)
          "patch the branch ending at AT in *rec-code* to *rec-pos* via DEFABI-RELOCS + DEFINSN"
          (declare (type u32 at))
-         (let* ((p (- at 4))
+         (let* ((p (- at ,pbytes))
                 (target *rec-pos*)
                 (w ,load-word)
                 (nw (rec-aot-patch-branch w p target)))

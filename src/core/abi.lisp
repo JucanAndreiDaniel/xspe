@@ -259,7 +259,7 @@
                extra-base (+ save-base (* nregs slot-bytes))
                size (abi-align-up (+ extra-base (* extra-slots slot-bytes)) align)))
         (t
-         (let ((link-slot (and with-link (stringp (abi name :link)))))
+         (let ((link-slot (and with-link (abi name :link) (not (eq (abi name :link) :stack)))))
            (setq lr-off (and link-slot call-area)
                  save-base (+ call-area (if link-slot slot-bytes 0))
                  extra-base (+ save-base (* nregs slot-bytes))
@@ -327,15 +327,18 @@
     (or (getf (find-model 'build nil) :abi) 'none))
 
   (defun abi-hosts ()
-    "the recompiler's host keys: the ISAs of the ABIs that declare :host"
+    "the recompiler's host keys: the :host-key (or :isa) of the ABIs that declare :host"
     (remove-duplicates (loop for (name . plist) in (reverse *abis*)
-                             when (getf plist :host) collect (intern (symbol-name (getf plist :isa)) :keyword))))
+                             when (getf plist :host)
+                               collect (intern (symbol-name (or (getf plist :host-key) (getf plist :isa))) :keyword))))
 
   (defun abi-of-host (host)
-    "the ABI of host HOST (the recompiler's key: the ISA's name, :x86-64 :i386 :a64) on the build's platform:
-     the one of its ISA that declares :host, with a switch the build has on before the one with T"
-    (or (let ((mine (remove-if-not (lambda (e) (and (getf (cdr e) :host) (getf (cdr e) :isa)
-                                                    (string= (symbol-name (getf (cdr e) :isa)) (symbol-name host))))
+    "the ABI of host HOST (the recompiler's key: :x86-64 :i386 :a64 :rv64 :ppc :ppc32 :a32 :mips :m68k :sh ...)
+     on the build's platform: matches :host-key first, then :isa, preferring a build-feature match before T"
+    (or (let ((mine (remove-if-not (lambda (e)
+                                     (and (getf (cdr e) :host)
+                                          (let ((k (or (getf (cdr e) :host-key) (getf (cdr e) :isa))))
+                                            (and k (string= (symbol-name k) (symbol-name host))))))
                                    *abis*)))
           (car (or (find-if (lambda (e) (member (getf (cdr e) :host) (build-features))) mine)
                    (find-if (lambda (e) (eq (getf (cdr e) :host) t)) mine))))
@@ -560,8 +563,11 @@
 ;; 32-bit PowerPC EABI / SVR4: GameCube (Gekko), Wii (Broadway), Wii U (Espresso). R1 is SP (8-byte
 ;; aligned under EABI, 16 under SVR4), LR is the link register, R2/R13 are the small-data bases
 ;; (_SDA2_BASE_ / _SDA_BASE_), R3-R10 integer args, F1-F8 float args, R3/R3:R4 integer result, F1 float result.
-(defabi ppc32-eabi :isa ppc :ref "[PPC32PEM] *(unverified: from memory)*"
+(defabi ppc32-eabi :isa ppc :host-key ppc32 :ref "[PPC32PEM] *(unverified: from memory)*"
   :unwind :flag
+  :host t
+  :frame (:linkage 8 :param-save 0 :lr-caller-off 4)
+  :u64-arg-align t
   :word-bits 32
   :sp "R1" :grows :down :align 8 :red-zone 0
   :fp "R31" :fp-optional t :link :lr
@@ -582,6 +588,9 @@
 ;; doubles), R0/R0:R1 integer result, FR0/FR0:FR1 float result.
 (defabi sh-elf :isa sh :ref "[SH4SM] *(unverified: from memory)*"
   :unwind :flag
+  :host t
+  :frame (:linkage 0 :param-save 0)
+  :u64-arg-align nil
   :word-bits 32
   :float-bits 32
   :sp "R15" :grows :down :align 4 :red-zone 0
@@ -638,6 +647,9 @@
 (defabi mips-o32 :isa mips :ref "[SYSVMIPS] 3, \"Function Calling Sequence\""
   ;; [SYSVMIPS] declares no unwinding tables and no unwinder *(unverified: from memory)*
   :unwind :flag
+  :host t
+  :frame (:linkage 0 :param-save 16)
+  :u64-arg-align t
   :word-bits 32
   :sp "R29" :grows :down :align 8 :red-zone 0
   :fp "R30" :fp-optional t :link "R31"
@@ -761,6 +773,9 @@
 ;; frame pointer (R11 in A32 code and R7 in T32 code are compilers' conventions)
 (defabi aapcs32 :isa a32 :ref "[AAPCS32] 6.1, 6.5"
   :unwind :flag
+  :host t
+  :frame (:linkage 0 :param-save 0)
+  :u64-arg-align t
   :word-bits 32
   :sp "R13" :grows :down :align 8 :red-zone 0
   :fp nil :link "R14"
@@ -770,7 +785,7 @@
   :float-bits 32
   :results (:int ("R0" "R1") :float ("S0" "S1" "S2" "S3"))
   :callee-saved ("R4" "R5" "R6" "R7" "R8" "R9" "R10" "R11")
-  :reserved ((:platform "R9"))
+  :reserved ((:platform "R9") (:pc "R15"))
   :c-model (:char-signed nil :ldouble 8 :max-align 8)
 ;; Itanium with the Arm C++ ABI's deltas ([CPPABI32]): the pointer to member function's virtual flag in adj's
 ;; low bit (4.2.1), as a T32 function's address has bit 0 set (a function pointer's bit 0 selects T32: [AAPCS32]

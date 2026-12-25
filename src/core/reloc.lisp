@@ -50,6 +50,12 @@
       (unless elf (error "ABI ~S has no :elf relocation facts" abi))
       (getf elf key)))
 
+  (defun abi-reloc-emit (abi key)
+    "optional declarative DEFINSN emission fact KEY of ABI (:own :ip0 :ip1 :imm32 :addr :call :jump
+     :jump-reg :call-reg :ret :save-link :restore-link :branch-eq :branch-ne :branch-geu ...)"
+    (let ((row (abi-relocs-row abi nil)))
+      (and row (getf (getf row :emit) key))))
+
   (defun abi-live-patchable-p (abi name)
     "true when relocation NAME of ABI may be patched live while another thread executes it"
     (let ((e (abi-reloc abi name)))
@@ -93,6 +99,28 @@
         (when (= cmask 0)
           (error "reloc ~S on ~S has empty common fixed-bit mask across ~S"
                  (getf entry :name) isa-sym (mapcar #'insn-name insns)))
+        (when (getf entry :ext16)
+          (let* ((align (or (getf entry :align) 2))
+                 (explicit-reach (getf entry :reach))
+                 (min-bytes (if explicit-reach (first explicit-reach) -32768))
+                 (max-bytes (if explicit-reach (second explicit-reach) (- 32768 align)))
+                 (sh (if (= wbits 16) 16 0)))
+            (return-from reloc-resolve
+              (list :name (getf entry :name)
+                    :role (getf entry :role)
+                    :mask (ash cmask sh)
+                    :match (ash cmatch sh)
+                    :clear-mask #xFFFF0000
+                    :fields '((0 16 ((0 16))))
+                    :min min-bytes
+                    :max max-bytes
+                    :align align
+                    :bias (or (getf entry :bias) 0)
+                    :pc-delta (or (getf entry :pc-delta) 2)
+                    :live-patch (getf entry :live-patch)
+                    :ref (getf entry :ref)
+                    :width 32
+                    :endian (isa-endian info)))))
         (dolist (fspec slices)
           (let* ((fname (first fspec))
                  (parts (rest fspec))
@@ -184,12 +212,13 @@
     (let ((both (logand (getf a :mask) (getf b :mask))))
       (/= (logand (getf a :match) both) (logand (getf b :match) both))))
 
-  (defun reloc-dispatch-form (abi isa-sym w-var at-var target-var &key roles)
+  (defun reloc-dispatch-form (abi isa-sym w-var at-var target-var &key roles entries)
     "generate a COND dispatching W-VAR across all relocations of ABI matching ROLES (derived from DEFINSN),
      returning the patched u64 word or (ash 1 32) on mismatch/overflow"
-    (let ((resolved (loop for e in (abi-relocs abi)
-                          when (or (null roles) (member (getf e :role) roles))
-                            collect (reloc-resolve e isa-sym))))
+    (let* ((raw (or entries (abi-relocs abi)))
+           (resolved (loop for e in raw
+                           when (or (null roles) (member (getf e :role) roles))
+                             collect (reloc-resolve e isa-sym))))
       (unless resolved
         (error "reloc-dispatch-form: no matching relocations for ABI ~S roles ~S" abi roles))
       (loop for tail on resolved

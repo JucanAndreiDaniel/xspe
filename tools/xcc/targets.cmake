@@ -99,7 +99,7 @@ endforeach()
 # Collect all targets declared by src/isa/*/cabi.cmake
 set(xcc_tg_keys)
 macro(xspe_cabi_target name)
-    cmake_parse_arguments(TG "" "ABI;DEFISA;ENDIAN;X86;MODEL_ISA;HOST_MACRO;HOST_NAME;ELF;ORDER" "PREDEF" ${ARGN})
+    cmake_parse_arguments(TG "" "ABI;DEFISA;ENDIAN;X86;MODEL_ISA;HOST_MACRO;HOST_NAME;ELF;ORDER;AOT_MODEL;AOT_TARGET" "PREDEF" ${ARGN})
     if(NOT TG_ABI)
         message(FATAL_ERROR "targets.cmake: ${name} missing ABI")
     endif()

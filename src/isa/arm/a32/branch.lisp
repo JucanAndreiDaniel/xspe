@@ -50,3 +50,14 @@
 ;; with Jazelle disabled (no bytecode state described), behaves as BX Rm; Rm 15 is UNPREDICTABLE
 (defa32enc bxj-a1 "cond:4 000100101111111111110010 rm:4" :set a32 :sail nil)
 (defa32 bxj-a1 (:feature :jazelle) (if (= rm 15) (raise :unpredictable) (bx-op rm)))
+
+;;; ---- ABI relocation facts (src/core/reloc.lisp) ---------------------------
+
+(defabi-relocs aapcs32
+  :isa a32
+  :ref "[AAELF32] 5.6 (ARM Relocations); [ARMARM7] A8.8"
+  :elf (:machine 40 :flags #x05000400 :rel-kind :rel :abs64 2
+        :call-reloc 28 :call-addend 0
+        :addr-reloc 43 :addr-off 0 :addr-addend 0
+        :addr-lo-reloc 44 :addr-lo-off 4 :addr-lo-addend 0
+        :addr-lo-pcrel nil :pad-byte 0 :nop-bytes ((#x00 #xF0 #x20 #xE3))))

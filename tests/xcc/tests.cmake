@@ -888,13 +888,32 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                 -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_ppc64_obj
                 -P ${cc_t}/ppc64obj.cmake)
     endif()
-    if(TARGET cbcaot_i386)
-        add_test(NAME xcc_i386_obj
-            COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot_i386>
-                -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_i386_obj
-                -DXCC_TARGET=i386-sysv -DIDENT=7f454c460101 -DETYPE=0100 -DEMACHINE=0300
-                -P ${cc_t}/archobj.cmake)
-    endif()
+    foreach(_arch_spec
+            "cbcaot_i386|i386|i386-sysv|7f454c460101|0100|0300"
+            "cbcaot_a32|a32|arm-aapcs|7f454c460101|0100|2800"
+            "cbcaot_mips|mips|mipsel-o32|7f454c460101|0100|0800"
+            "cbcaot_sh|sh|sh-elf|7f454c460101|0100|2a00"
+            "cbcaot_ppc32|ppc32||7f454c460102|0001|0014"
+            "cbcaot_m68k|m68k||7f454c460102|0001|0004")
+        string(REPLACE "|" ";" _p "${_arch_spec}")
+        list(GET _p 0 _t)
+        list(GET _p 1 _h)
+        list(GET _p 2 _xt)
+        list(GET _p 3 _id)
+        list(GET _p 4 _et)
+        list(GET _p 5 _em)
+        if(TARGET ${_t})
+            set(_no_atomics OFF)
+            if(NOT _h STREQUAL "i386")
+                set(_no_atomics ON)
+            endif()
+            add_test(NAME xcc_${_h}_obj
+                COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:${_t}>
+                    -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_${_h}_obj
+                    -DXCC_TARGET=${_xt} -DIDENT=${_id} -DETYPE=${_et} -DEMACHINE=${_em}
+                    -DNO_ATOMICS=${_no_atomics} -P ${cc_t}/archobj.cmake)
+        endif()
+    endforeach()
     # xcc with no system C compiler (nocc.cmake): a dist's xcc (no XCC_LIBC_DIR, no XCC_CBCAOT) shares xcc_objs
     # with xcc, links xcc_paths.c with empty paths, links with the library and cbcaot beside it, and answers
     # cmake/hostcpu.cmake as hostcpu.c does

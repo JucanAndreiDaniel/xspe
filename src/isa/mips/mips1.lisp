@@ -436,3 +436,14 @@
 
 (defmips break (:asm "break" code code2) (:doc "Breakpoint")
   (raise :breakpoint))
+
+;;; ---- ABI relocation facts (src/core/reloc.lisp) ---------------------------
+
+(defabi-relocs mips-o32
+  :isa isa.mips::r3000a
+  :ref "[SYSVMIPS] 4 (Relocation); [MIPSIV]"
+  :elf (:machine 8 :flags #x10001000 :rel-kind :rel :abs64 2
+        :call-reloc 4 :call-addend 0
+        :addr-reloc 5 :addr-off 0 :addr-addend 0
+        :addr-lo-reloc 6 :addr-lo-off 4 :addr-lo-addend 0
+        :addr-lo-pcrel nil :pad-byte 0 :nop-bytes ((#x00 #x00 #x00 #x00))))
