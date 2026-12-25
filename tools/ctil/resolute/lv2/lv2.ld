@@ -32,7 +32,7 @@ SECTIONS
 {
 	. = 0x10000 + SIZEOF_HEADERS;
 	/* .stext: the hot loops, side by side (ctilrt.h, CTIL_HOT_SECTION) */
-	.text : { *(.stext .stext.*) *(.text .text.*) } :text
+	.text : { __lv2_text_start = .; *(.stext .stext.*) *(.text .text.*) __lv2_text_end = .; } :text
 	.rodata.sceFNID : { KEEP(*(.rodata.sceFNID .rodata.sceFNID.*)) } :text
 	.lib.ent : { __libentstart = .; KEEP(*(.lib.ent .lib.ent.*)) __libentend = .; } :text
 	.lib.stub : ALIGN(4) { __libstubstart = .; KEEP(*(.lib.stub .lib.stub.*)) __libstubend = .; } :text

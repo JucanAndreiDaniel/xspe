@@ -20,6 +20,11 @@ if(CMAKE_C_COMPILER_ID STREQUAL "Clang")
         -P ${CMAKE_CURRENT_LIST_DIR}/count.cmake)
 endif()
 
+# lv2_prof: bounded LV2 sampling profiler histograms, closed sums, codecache regions, and PPC64 backchain walk, on this host
+add_executable(lv2_prof ${CMAKE_CURRENT_LIST_DIR}/prof.c)
+target_include_directories(lv2_prof PRIVATE ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common)
+add_test(NAME lv2_prof COMMAND lv2_prof)
+
 # lv2_standstill: the rule by which a kit's watching thread says that the run stood still, on this host
 add_executable(lv2_standstill ${CMAKE_CURRENT_LIST_DIR}/standstill.c)
 target_include_directories(lv2_standstill PRIVATE ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common)
@@ -232,6 +237,13 @@ if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND TARGET ${XSP
                     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lv2_still_${t} -P ${xspe_tests}/lv2/core.cmake)
             set_tests_properties(lv2_still_${t} PROPERTIES TIMEOUT 200)
         endforeach()
+        # lv2_profile: end-to-end --profile 1 (~2 ms) page-fault sampling, recovery, and closed-sum report (prof_lv2.c)
+        add_test(NAME lv2_profile
+            COMMAND ${CMAKE_COMMAND} ${lv2_core_args} -DCTIL_OPTS=@${xspe_ctil_optdir}/lv2_profile.rsp -DNAME=prof_lv2
+                "-DTXT=--profile 1\n"
+                "-DWANT=prof_lv2: PASS\nkit: profile: cadence requested=2000 us, elapsed=[0-9]+ ms, samples=[1-9][0-9]*, [^\n]+\nkit: profile: regions total=[1-9][0-9]* \\(100\\.0%\\):[^\n]+\nkit: profile: self-pc top .*TOTAL     [1-9][0-9]*  100\\.0%\nkit: profile: caller-pc top .*no_chain  [0-9]+  [0-9]+\\.[0-9]%  [^\n]+\n  TOTAL     [1-9][0-9]*  100\\.0%"
+                -DSTATUS=0 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lv2_profile -P ${xspe_tests}/lv2/core.cmake)
+        set_tests_properties(lv2_profile PROPERTIES TIMEOUT 200)
         # lv2_files_lisp: the same program with the host files in Lisp over LV2's calls (XSPE_LV2_LISP_HOST's)
         add_test(NAME lv2_files_lisp
             COMMAND ${CMAKE_COMMAND} ${lv2_core_args} -DCTIL_OPTS=@${xspe_ctil_optdir}/lv2_files_lisp.rsp -DNAME=files

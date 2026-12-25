@@ -430,7 +430,7 @@
           ((= prio 0) cell_efault)
           (t (mem-write 32 prio (wrap 32 (aref *thr-prio* slot))) cell_ok))))
 
-(deflv2 49 "sys_ppu_thread_get_stack_information" ((sp u32))
+(deflv2 "sys_ppu_thread_get_stack_information" ; sp
   (cond ((= sp 0) cell_efault)
         (t (guest-set sys-ppu-thread-stack addr sp (aref *thr-stack* *thr-current*))
            (guest-set sys-ppu-thread-stack size sp (aref *thr-stack-size* *thr-current*))

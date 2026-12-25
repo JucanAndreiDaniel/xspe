@@ -20,6 +20,7 @@
 (defsvc-decl 22 -sys-process-exit "_sys_process_exit" :ret void :args ((status s32) (arg2 u32) (arg3 u32)))
 (defsvc-decl 41 -sys-ppu-thread-exit "_sys_ppu_thread_exit" :ret void :args ((errorcode u64)))
 (defsvc-decl 44 sys-ppu-thread-join "sys_ppu_thread_join" :ret s32 :args ((thread-id u32) (vptr u32)))
+(defsvc-decl 49 sys-ppu-thread-get-stack-information "sys_ppu_thread_get_stack_information" :ret s32 :args ((sp u32)))
 (defsvc-decl 52 -sys-ppu-thread-create "_sys_ppu_thread_create" :ret s32
   :args ((thread-id u32) (param u32) (arg u64) (arg2 u64) (prio s32) (stacksize u64) (flags u64) (threadname u32)))
 (defsvc-decl 53 sys-ppu-thread-start "sys_ppu_thread_start" :ret s32 :args ((thread-id u32)))

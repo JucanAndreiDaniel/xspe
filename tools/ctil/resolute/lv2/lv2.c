@@ -32,6 +32,7 @@
 #include "lv2prx.h"
 #include "lv2core.h"
 #include "concodes.h"
+#include "prof.h"
 #include "standstill.h"
 #include "lv2parts.h" /* CTIL_LV2_PARTS, the build's (cmake/lv2plat.cmake) */
 
@@ -121,13 +122,19 @@ static int64_t gfs_size(int32_t fd)
 }
 
 /* up to N bytes -> the bytes read, fewer at the file's end only */
+static void prof_io_enter(const void *p, uint64_t n);
+static void prof_io_leave(void);
+
 static int64_t gfs_read(int32_t fd, void *p, uint64_t n)
 {
 	uint64_t done = 0;
 	while (done < n) {
 		uint64_t k = 0;
-		int64_t r = LV2_CALL(0, "a file's bytes", sys_fs_read, fd, lv2_ptr((uint8_t *)p + done), n - done,
-				     lv2_ptr(&k));
+		int64_t r;
+		prof_io_enter((const uint8_t *)p + done, n - done);
+		r = LV2_CALL(0, "a file's bytes", sys_fs_read, fd, lv2_ptr((uint8_t *)p + done), n - done,
+			     lv2_ptr(&k));
+		prof_io_leave();
 		if (r)
 			return fs_error(r);
 		if (k == 0)
@@ -144,8 +151,11 @@ static int64_t gfs_write(int32_t fd, const void *p, uint64_t n)
 	uint64_t done = 0;
 	while (done < n) {
 		uint64_t k = 0;
-		int64_t r = LV2_CALL(0, "a file's bytes", sys_fs_write, fd, lv2_ptr((const uint8_t *)p + done), n - done,
-				     lv2_ptr(&k));
+		int64_t r;
+		prof_io_enter((const uint8_t *)p + done, n - done);
+		r = LV2_CALL(0, "a file's bytes", sys_fs_write, fd, lv2_ptr((const uint8_t *)p + done), n - done,
+			     lv2_ptr(&k));
+		prof_io_leave();
 		if (r)
 			return fs_error(r);
 		if (k == 0)
@@ -373,7 +383,34 @@ enum { GUARD_SECS = 60 };
 static uint32_t guard_secs = GUARD_SECS;
 static int guard_given;
 static int watchdog_running;
+static uint64_t watch_tid;
 static struct still watched;
+
+/* --profile: opt-in ~2 ms sampling profiler riding on the watch thread + mem_watch page-fault context (default OFF) */
+enum { PROF_IDLE = 0, PROF_ARMING = 1, PROF_ARMED = 2, PROF_RECOVERING = 3 };
+static uint32_t prof_period_us;
+static volatile uint32_t prof_active;
+static int mem_watched;
+static volatile uint32_t prof_state;
+static volatile uint32_t prof_io_busy;
+static volatile uint32_t prof_stalled;
+static volatile uint32_t prof_ticks;
+static volatile uint32_t prof_evts;
+static volatile uint32_t prof_arming_waits;
+static volatile uint32_t prof_idle_remaps;
+static volatile uint32_t prof_last_tid;
+static volatile uint64_t prof_armed_since_us;
+static volatile int64_t prof_last_unmap_rc;
+static volatile int64_t prof_last_map_rc;
+static volatile int64_t prof_last_ctx_rc;
+static volatile int64_t prof_last_recover_rc;
+static uint64_t main_stack_lo, main_stack_hi;
+static struct lv2_prof prof_data;
+
+extern uint8_t __lv2_text_start[], __lv2_text_end[], lv2_codecache[], lv2_codecache_end[];
+extern uint32_t lv2_code_blocks_bytes(void) __attribute__((weak));
+extern uint32_t lv2_code_prof_lookup(uint32_t off, uint32_t *blk_at, uint32_t *blk_len, uint64_t *guest_pc)
+	__attribute__((weak));
 
 /* when lv2rsx.c is linked, non-blocking atomic RSX context release for emergency/watchdog exits */
 extern void lv2rsx_emergency_close(void) __attribute__((weak));
@@ -647,13 +684,16 @@ static void last_start(void)
 }
 
 static void stood_still(uint64_t us);
+static void prof_say_armed(void);
+static void prof_arm_tick(void);
+static void prof_finish_and_dump(void);
 
 static void watch(void *arg)
 {
 	(void)arg;
 	still_begin(&watched, life_sign(), lv2_usec());
 	for (;;) {
-		LV2_SC(sys_timer_usleep, WATCHDOG_POLL_US);
+		LV2_SC(sys_timer_usleep, __atomic_load_n(&prof_active, __ATOMIC_ACQUIRE) ? prof_period_us : WATCHDOG_POLL_US);
 		if (__atomic_load_n(&watchdog_stop_req, __ATOMIC_ACQUIRE))
 			return;
 		switch (still_step(&watched, life_sign(), lv2_usec(), guard_secs * 1000000ull, watchdog_secs * 1000000ull)) {
@@ -673,13 +713,15 @@ static void watch(void *arg)
 			log_end(70);
 			lv2_exit(70);
 		}
+		if (__atomic_load_n(&prof_active, __ATOMIC_ACQUIRE))
+			prof_arm_tick();
 	}
 }
 
 static void watchdog_start(void)
 {
 	uint64_t id = 0;
-	if ((!watchdog_secs && !guard_secs) || watchdog_running)
+	if ((!watchdog_secs && !guard_secs && !prof_period_us) || watchdog_running)
 		return;
 	__atomic_store_n(&watchdog_stop_req, 0u, __ATOMIC_RELEASE);
 	if (watchdog_secs) {
@@ -687,19 +729,55 @@ static void watchdog_start(void)
 		put_num(watchdog_secs, 10, 1);
 		lv2_puts(" s\n");
 	}
-	if (lv2_thread_start(&id, watch, NULL, 500, 0x4000, "watch") == 0)
+	if (prof_period_us) {
+		if (mem_watched) {
+			uint64_t cc_lo = (uint64_t)(uintptr_t)lv2_codecache;
+			uint64_t cc_hi = (uint64_t)(uintptr_t)lv2_codecache_end;
+			uint64_t cc_blk_end = cc_lo + (lv2_code_blocks_bytes ? (uint64_t)lv2_code_blocks_bytes() : 0ull);
+			if (cc_blk_end > cc_hi)
+				cc_blk_end = cc_hi;
+			prof_init(&prof_data, prof_period_us, (uint64_t)(uintptr_t)__lv2_text_start,
+				  (uint64_t)(uintptr_t)__lv2_text_end, cc_lo, cc_hi, cc_blk_end, main_stack_lo,
+				  main_stack_hi, lv2_usec());
+			__atomic_store_n(&prof_stalled, 0u, __ATOMIC_RELAXED);
+			__atomic_store_n(&prof_ticks, 0u, __ATOMIC_RELAXED);
+			__atomic_store_n(&prof_evts, 0u, __ATOMIC_RELAXED);
+			__atomic_store_n(&prof_arming_waits, 0u, __ATOMIC_RELAXED);
+			__atomic_store_n(&prof_idle_remaps, 0u, __ATOMIC_RELAXED);
+			__atomic_store_n(&prof_last_tid, 0u, __ATOMIC_RELAXED);
+			__atomic_store_n(&prof_armed_since_us, 0ull, __ATOMIC_RELAXED);
+			__atomic_store_n(&prof_last_unmap_rc, 0, __ATOMIC_RELAXED);
+			__atomic_store_n(&prof_last_map_rc, 0, __ATOMIC_RELAXED);
+			__atomic_store_n(&prof_last_ctx_rc, 0, __ATOMIC_RELAXED);
+			__atomic_store_n(&prof_last_recover_rc, 0, __ATOMIC_RELAXED);
+			__atomic_store_n(&prof_state, PROF_IDLE, __ATOMIC_SEQ_CST);
+			__atomic_store_n(&prof_active, 1u, __ATOMIC_RELEASE);
+			prof_say_armed();
+		} else {
+			lv2_puts(CTIL_NAME ": profile disabled: guest memory page-fault watch is not active\n");
+		}
+	}
+	if (lv2_thread_start(&id, watch, NULL, 500, 0x4000, "watch") == 0) {
+		watch_tid = id;
 		watchdog_running = 1;
-	else
+	} else {
+		__atomic_store_n(&prof_active, 0u, __ATOMIC_RELEASE);
 		lv2_puts(CTIL_NAME ": no watch: a run that stands still does not end by itself\n");
+	}
 }
 
-/* the thread ends at its next look. Nobody waits for that: the sound's port, still open, would play its blocks again */
+/* the thread ends at its next look. Nobody waits for that: the sound's port, still open, would play its blocks again;
+ * when --profile is on, the thread wakes every ~2 ms so joining it takes <= 2 ms and ensures clean remap + dump */
 static void watchdog_stop(void)
 {
 	if (!watchdog_running)
 		return;
 	__atomic_store_n(&watchdog_stop_req, 1u, __ATOMIC_RELEASE);
 	watchdog_running = 0;
+	if (__atomic_load_n(&prof_active, __ATOMIC_ACQUIRE)) {
+		lv2_thread_join(watch_tid);
+		prof_finish_and_dump();
+	}
 	if (guard_given) { /* what a limit is chosen by */
 		lv2_puts(CTIL_NAME ": the longest without a sign of life was ");
 		put_num(__atomic_load_n(&watched.longest, __ATOMIC_RELAXED) / 1000u, 10, 1);
@@ -806,6 +884,8 @@ static const struct mem_part {
 	uint32_t at, mib;
 } mem_parts[] = { CTIL_LV2_PARTS };
 #define MEM_PARTS (sizeof mem_parts / sizeof mem_parts[0])
+static uint32_t mem_area;
+static uint32_t mem_part_ids[MEM_PARTS];
 
 static void say_free(void)
 {
@@ -841,8 +921,11 @@ static uint32_t mem_map(uint32_t page)
 			break;
 		}
 	}
-	if (got == MEM_PARTS)
+	if (got == MEM_PARTS) {
+		for (i = 0; i < MEM_PARTS; i++)
+			mem_part_ids[i] = id[i];
 		return area;
+	}
 	lv2_puts(CTIL_NAME ": that is the part of ");
 	put_num(mem_parts[got].mib, 10, 1);
 	lv2_puts(" MiB at offset ");
@@ -876,6 +959,7 @@ static void mem_init(void)
 	lv2_puts(page);
 	lv2_putc('\n');
 	say_free();
+	mem_area = area;
 	CTIL_N(mem) = (uint8_t *)(uintptr_t)area;
 	for (i = 0; i < MEM_PARTS; i++)
 		memset(CTIL_N(mem) + mem_parts[i].at, 0, (size_t)mem_parts[i].mib * MIB);
@@ -888,7 +972,6 @@ static void mem_init(void)
 
 #define FAULT_KEY 0xFFFE000000000000ull
 static uint32_t watch_queue;
-static int mem_watched;
 /* what STOOD-STILL asks of this thread: where is the main one? */
 enum { ASK_NONE, ASK_OPEN, ASK_TAKEN, ASK_OVER };
 static uint32_t where_asked;
@@ -899,26 +982,362 @@ struct fault_context { /* sys_ppu_thread_icontext_t */
 	uint64_t xer, lr, ctr, pc;
 };
 
+static uint64_t lv2_prof_read_u64(void *ctx, uint64_t addr)
+{
+	(void)ctx;
+	return *(const uint64_t *)(uintptr_t)addr;
+}
+
+static void prof_io_enter(const void *p, uint64_t n)
+{
+	uint32_t st;
+	if (!__atomic_load_n(&prof_active, __ATOMIC_ACQUIRE) || thread_storage() != main_storage)
+		return;
+	__atomic_fetch_add(&prof_io_busy, 1u, __ATOMIC_SEQ_CST);
+	/* Wait for any in-flight unmap (PROF_ARMING) or remap (PROF_RECOVERING) to settle before touching guest RAM */
+	for (;;) {
+		st = __atomic_load_n(&prof_state, __ATOMIC_SEQ_CST);
+		if (st != PROF_ARMING && st != PROF_RECOVERING)
+			break;
+		LV2_SC(sys_timer_usleep, 100u);
+	}
+	if (n && mem_area && st == PROF_ARMED) {
+		uint64_t a = (uint64_t)(uintptr_t)p;
+		uint64_t lo = (uint64_t)mem_area + mem_parts[0].at;
+		uint64_t hi = lo + (uint64_t)mem_parts[0].mib * MIB;
+		if (a < hi && a + n > lo)
+			(void)*(const volatile uint8_t *)(uintptr_t)(a >= lo ? a : lo);
+	}
+}
+
+static void prof_io_leave(void)
+{
+	if (__atomic_load_n(&prof_active, __ATOMIC_ACQUIRE) && thread_storage() == main_storage)
+		__atomic_fetch_sub(&prof_io_busy, 1u, __ATOMIC_SEQ_CST);
+}
+
+static void prof_say_armed(void)
+{
+	lv2_puts(CTIL_NAME ": profile armed at ");
+	put_num(prof_period_us, 10, 1);
+	lv2_puts(" us (stack=[");
+	put_num(main_stack_lo, 16, 8);
+	lv2_putc(',');
+	put_num(main_stack_hi, 16, 8);
+	lv2_puts(") part0=[");
+	put_num(mem_area + mem_parts[0].at, 16, 8);
+	lv2_putc(',');
+	put_num(mem_area + mem_parts[0].at + mem_parts[0].mib * MIB, 16, 8);
+	lv2_puts(") id=");
+	put_num(mem_part_ids[0], 16, 8);
+	lv2_puts(")\n");
+	log_sync();
+}
+
+static void prof_arm_tick(void)
+{
+	uint32_t expected = PROF_IDLE;
+	uint64_t now;
+	if (!mem_area || __atomic_load_n(&prof_stalled, __ATOMIC_ACQUIRE))
+		return;
+	now = lv2_usec();
+	if (__atomic_compare_exchange_n(&prof_state, &expected, PROF_ARMING, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) {
+		uint32_t gone = 0;
+		int64_t rc;
+		if (__atomic_load_n(&prof_io_busy, __ATOMIC_SEQ_CST) != 0) {
+			__atomic_store_n(&prof_state, PROF_IDLE, __ATOMIC_SEQ_CST);
+			return;
+		}
+		__atomic_store_n(&prof_armed_since_us, now, __ATOMIC_RELEASE);
+		__atomic_fetch_add(&prof_ticks, 1u, __ATOMIC_RELAXED);
+		rc = LV2_SC(sys_mmapper_unmap_shared_memory, mem_area + mem_parts[0].at, lv2_ptr(&gone));
+		__atomic_store_n(&prof_last_unmap_rc, rc, __ATOMIC_RELAXED);
+		/* mem_watch always waits for PROF_ARMING to finish before mapping, so this store never collides */
+		__atomic_store_n(&prof_state, rc == 0 ? PROF_ARMED : PROF_IDLE, __ATOMIC_SEQ_CST);
+	} else if (expected == PROF_ARMED) {
+		uint64_t since = __atomic_load_n(&prof_armed_since_us, __ATOMIC_ACQUIRE);
+		__atomic_fetch_add(&prof_data.non_gmem_ticks, 1u, __ATOMIC_RELAXED);
+		/* Periodic safety remap if main has not touched guest RAM for >= 1 s (e.g. RSX window open):
+		 * remap cleanly back to PROF_IDLE and let the next tick arm again; only disable if remap fails. */
+		if (since && now > since && now - since >= 1000000ull) {
+			uint32_t cur = PROF_ARMED;
+			if (__atomic_compare_exchange_n(&prof_state, &cur, PROF_RECOVERING, 0, __ATOMIC_SEQ_CST,
+							__ATOMIC_SEQ_CST)) {
+				int64_t hmap = LV2_SC(sys_mmapper_map_shared_memory, mem_area + mem_parts[0].at,
+						      mem_part_ids[0], PROT_RW);
+				__atomic_store_n(&prof_last_map_rc, hmap, __ATOMIC_RELAXED);
+				__atomic_store_n(&prof_armed_since_us, 0ull, __ATOMIC_RELEASE);
+				if (hmap != 0) {
+					__atomic_store_n(&prof_stalled, 1u, __ATOMIC_SEQ_CST);
+					lv2_puts(CTIL_NAME ": profile: idle remap failed: rc=");
+					put_num((uint64_t)hmap, 16, 16);
+					lv2_putc('\n');
+					log_sync();
+				} else {
+					__atomic_fetch_add(&prof_idle_remaps, 1u, __ATOMIC_RELAXED);
+					__atomic_store_n(&prof_state, PROF_IDLE, __ATOMIC_SEQ_CST);
+				}
+			}
+		}
+	}
+}
+
+static void put_pct(uint32_t count, uint32_t total)
+{
+	uint32_t t = prof_pct_tenths(count, total);
+	put_num(t / 10u, 10, 1);
+	lv2_putc('.');
+	put_num(t % 10u, 10, 1);
+	lv2_putc('%');
+}
+
+static void prof_say_pc_where(uint64_t pc)
+{
+	if (prof_in_cc(&prof_data, pc)) {
+		uint32_t off = (uint32_t)(pc - prof_data.cc_lo);
+		uint32_t blk_at = 0, blk_len = 0, kind = 0;
+		uint64_t gpc = 0;
+		if (lv2_code_prof_lookup)
+			kind = lv2_code_prof_lookup(off, &blk_at, &blk_len, &gpc);
+		if (kind == 2u) {
+			uint32_t stub_off = (uint32_t)(pc - prof_data.cc_blocks_end);
+			lv2_puts("cc stub+");
+			put_num(stub_off, 16, 4);
+		} else {
+			lv2_puts("cc+");
+			put_num(off, 16, 8);
+			if (kind == 1u) {
+				lv2_puts(" blk ");
+				put_num(blk_at, 16, 8);
+				lv2_putc('+');
+				put_num(off - blk_at, 16, 4);
+				lv2_putc('/');
+				put_num(blk_len, 16, 4);
+				if (gpc) {
+					lv2_puts(" guest=");
+					put_num(gpc, 16, 8);
+				}
+			}
+		}
+	} else {
+		lv2_puts("host");
+	}
+}
+
+static void prof_finish_and_dump(void)
+{
+	static struct prof_entry top[PROF_TOP_N];
+	uint32_t expected = PROF_ARMED;
+	uint32_t n, i, outside = 0, total = 0;
+	uint64_t el_us = 0, us_per_s = 0, us_per_t = 0;
+	__atomic_store_n(&prof_active, 0u, __ATOMIC_RELEASE);
+	if (__atomic_compare_exchange_n(&prof_state, &expected, PROF_RECOVERING, 0, __ATOMIC_SEQ_CST,
+					__ATOMIC_SEQ_CST)) {
+		int64_t mrc = LV2_SC(sys_mmapper_map_shared_memory, mem_area + mem_parts[0].at, mem_part_ids[0], PROT_RW);
+		__atomic_store_n(&prof_last_map_rc, mrc, __ATOMIC_RELAXED);
+		__atomic_store_n(&prof_state, PROF_IDLE, __ATOMIC_SEQ_CST);
+	}
+	prof_data.end_us = lv2_usec();
+	prof_cadence(&prof_data, &el_us, &us_per_s, &us_per_t);
+	total = prof_data.samples;
+
+	lv2_puts(CTIL_NAME ": profile: cadence requested=");
+	put_num(prof_data.period_us, 10, 1);
+	lv2_puts(" us, elapsed=");
+	put_num(el_us / 1000u, 10, 1);
+	lv2_puts(" ms, samples=");
+	put_num(total, 10, 1);
+	lv2_puts(", non_gmem_ticks=");
+	put_num(prof_data.non_gmem_ticks, 10, 1);
+	lv2_puts(", actual_us_per_sample=");
+	put_num(us_per_s, 10, 1);
+	lv2_puts(", actual_us_per_tick=");
+	put_num(us_per_t, 10, 1);
+	lv2_puts(", arming_waits=");
+	put_num(__atomic_load_n(&prof_arming_waits, __ATOMIC_RELAXED), 10, 1);
+	lv2_puts(", idle_remaps=");
+	put_num(__atomic_load_n(&prof_idle_remaps, __ATOMIC_RELAXED), 10, 1);
+	lv2_puts(", ctx_errors=");
+	put_num(prof_data.ctx_errors, 10, 1);
+	lv2_putc('\n');
+
+	lv2_puts(CTIL_NAME ": profile: regions total=");
+	put_num(total, 10, 1);
+	lv2_puts(" (");
+	put_pct(total, total);
+	lv2_puts("): host=");
+	put_num(prof_data.host_samples, 10, 1);
+	lv2_puts(" (");
+	put_pct(prof_data.host_samples, total);
+	lv2_puts("), codecache=");
+	put_num(prof_data.cc_samples, 10, 1);
+	lv2_puts(" (");
+	put_pct(prof_data.cc_samples, total);
+	lv2_puts(": blocks=");
+	put_num(prof_data.cc_samples - prof_data.cc_stub_samples, 10, 1);
+	lv2_puts(", stubs=");
+	put_num(prof_data.cc_stub_samples, 10, 1);
+	lv2_puts(")\n");
+
+	n = prof_top(&prof_data.self_pc, top, PROF_TOP_N, &outside);
+	lv2_puts(CTIL_NAME ": profile: self-pc top ");
+	put_num(n, 10, 1);
+	lv2_puts(" of ");
+	put_num(prof_data.self_pc.total, 10, 1);
+	lv2_puts(" samples (unique=");
+	put_num(prof_data.self_pc.used, 10, 1);
+	lv2_puts(", overflow=");
+	put_num(prof_data.self_pc.overflow, 10, 1);
+	lv2_puts("):\n");
+	for (i = 0; i < n; i++) {
+		lv2_puts("  ");
+		put_num(top[i].key, 16, 8);
+		lv2_puts("  ");
+		put_num(top[i].count, 10, 1);
+		lv2_puts("  ");
+		put_pct(top[i].count, prof_data.self_pc.total);
+		lv2_puts("  ");
+		prof_say_pc_where(top[i].key);
+		lv2_putc('\n');
+	}
+	lv2_puts("  other     ");
+	put_num(outside, 10, 1);
+	lv2_puts("  ");
+	put_pct(outside, prof_data.self_pc.total);
+	lv2_puts("  (outside top ");
+	put_num(PROF_TOP_N, 10, 1);
+	lv2_puts(", overflow=");
+	put_num(prof_data.self_pc.overflow, 10, 1);
+	lv2_puts(")\n");
+	lv2_puts("  TOTAL     ");
+	put_num(prof_data.self_pc.total, 10, 1);
+	lv2_puts("  ");
+	put_pct(prof_data.self_pc.total, prof_data.self_pc.total);
+	lv2_putc('\n');
+
+	n = prof_top(&prof_data.caller_pc, top, PROF_TOP_N, &outside);
+	lv2_puts(CTIL_NAME ": profile: caller-pc top ");
+	put_num(n, 10, 1);
+	lv2_puts(" of ");
+	put_num(total, 10, 1);
+	lv2_puts(" samples (chained=");
+	put_num(prof_data.caller_pc.total, 10, 1);
+	lv2_puts(", no_chain=");
+	put_num(prof_data.no_chain, 10, 1);
+	lv2_puts(", chain_frames=");
+	put_num(prof_data.chain_frames, 10, 1);
+	lv2_puts(", unique=");
+	put_num(prof_data.caller_pc.used, 10, 1);
+	lv2_puts(", overflow=");
+	put_num(prof_data.caller_pc.overflow, 10, 1);
+	lv2_puts("):\n");
+	for (i = 0; i < n; i++) {
+		lv2_puts("  ");
+		put_num(top[i].key, 16, 8);
+		lv2_puts("  ");
+		put_num(top[i].count, 10, 1);
+		lv2_puts("  ");
+		put_pct(top[i].count, total);
+		lv2_puts("  ");
+		prof_say_pc_where(top[i].key);
+		lv2_putc('\n');
+	}
+	lv2_puts("  other     ");
+	put_num(outside, 10, 1);
+	lv2_puts("  ");
+	put_pct(outside, total);
+	lv2_puts("  (outside top ");
+	put_num(PROF_TOP_N, 10, 1);
+	lv2_puts(", overflow=");
+	put_num(prof_data.caller_pc.overflow, 10, 1);
+	lv2_puts(")\n");
+	lv2_puts("  no_chain  ");
+	put_num(prof_data.no_chain, 10, 1);
+	lv2_puts("  ");
+	put_pct(prof_data.no_chain, total);
+	lv2_puts("  (invalid or mid-prologue backchain)\n");
+	lv2_puts("  TOTAL     ");
+	put_num(total, 10, 1);
+	lv2_puts("  ");
+	put_pct(total, total);
+	lv2_putc('\n');
+}
+
 static void mem_watch(void *arg)
 {
 	static struct fault_context ctx;
 	struct lv2_regs e;
 	(void)arg;
-	do {
-		e = (struct lv2_regs){ .r3 = watch_queue };
-		lv2_sc_regs(LV2_NR_sys_event_queue_receive, &e);
-		if (e.r3)
-			return; /* the queue is gone: the process ends */
-	} while (e.r4 != FAULT_KEY);
-	if (__atomic_load_n(&where_asked, __ATOMIC_ACQUIRE) != ASK_NONE) {
-		uint32_t open = ASK_OPEN;
-		if (!__atomic_compare_exchange_n(&where_asked, &open, ASK_TAKEN, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
-			return; /* too late: STOOD-STILL is at the end already */
-		lv2_puts(CTIL_NAME ": it still touches guest memory, now offset ");
-		put_num((uint32_t)e.r5 - lv2_ptr(CTIL_N(mem)), 16, 8);
-		lv2_putc('\n');
-	} else {
-		/* the thread that touched it is stopped, so the console is this one's */
+	for (;;) {
+		do {
+			e = (struct lv2_regs){ .r3 = watch_queue };
+			lv2_sc_regs(LV2_NR_sys_event_queue_receive, &e);
+			if (e.r3)
+				return; /* the queue is gone: the process ends */
+		} while (e.r4 != FAULT_KEY);
+		if (__atomic_load_n(&where_asked, __ATOMIC_ACQUIRE) != ASK_NONE) {
+			uint32_t open = ASK_OPEN;
+			if (!__atomic_compare_exchange_n(&where_asked, &open, ASK_TAKEN, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+				return; /* too late: STOOD-STILL is at the end already */
+			lv2_puts(CTIL_NAME ": it still touches guest memory, now offset ");
+			put_num((uint32_t)e.r5 - lv2_ptr(CTIL_N(mem)), 16, 8);
+			lv2_putc('\n');
+			break;
+		}
+		if (__atomic_load_n(&prof_active, __ATOMIC_ACQUIRE) && (e.r6 >> 32) == 0) {
+			uint32_t addr = (uint32_t)e.r5;
+			uint32_t lo = mem_area + mem_parts[0].at;
+			uint32_t hi = lo + mem_parts[0].mib * MIB;
+			if (addr >= lo && addr < hi) {
+				uint32_t st = __atomic_load_n(&prof_state, __ATOMIC_SEQ_CST);
+				__atomic_fetch_add(&prof_evts, 1u, __ATOMIC_RELAXED);
+				/* On real Cell LV2, sys_mmapper_unmap_shared_memory unmaps pages non-atomically, so
+				 * main can fault while watch is still inside unmap (PROF_ARMING). Yield until watch
+				 * finishes unmap and publishes PROF_ARMED (or PROF_IDLE on unmap error) so map never
+				 * collides with an in-flight unmap. */
+				if (st == PROF_ARMING) {
+					int w;
+					__atomic_fetch_add(&prof_arming_waits, 1u, __ATOMIC_RELAXED);
+					for (w = 0; w < 10000 && st == PROF_ARMING; w++) {
+						LV2_SC(sys_timer_usleep, 50u);
+						st = __atomic_load_n(&prof_state, __ATOMIC_SEQ_CST);
+					}
+					if (st == PROF_ARMING)
+						lv2_puts(CTIL_NAME ": profile: timed out waiting for ARMING -> ARMED\n");
+				}
+				if (st == PROF_ARMED &&
+				    __atomic_compare_exchange_n(&prof_state, &st, PROF_RECOVERING, 0, __ATOMIC_SEQ_CST,
+								__ATOMIC_SEQ_CST)) {
+					int64_t crc, mrc, rrc;
+					uint32_t tid = (uint32_t)e.r6;
+					__atomic_store_n(&prof_last_tid, tid, __ATOMIC_RELEASE);
+					crc = LV2_SC(sys_ppu_thread_get_page_fault_context, tid, lv2_ptr(&ctx));
+					__atomic_store_n(&prof_last_ctx_rc, crc, __ATOMIC_RELAXED);
+					if (crc == 0)
+						prof_record(&prof_data, ctx.pc, ctx.gpr[1], lv2_prof_read_u64, NULL);
+					else
+						prof_data.ctx_errors++;
+					mrc = LV2_SC(sys_mmapper_map_shared_memory, lo, mem_part_ids[0], PROT_RW);
+					__atomic_store_n(&prof_last_map_rc, mrc, __ATOMIC_RELAXED);
+					if (mrc != 0) {
+						lv2_puts(CTIL_NAME ": profile: remap failed: rc=");
+						put_num((uint64_t)mrc, 16, 16);
+						lv2_putc('\n');
+					} else {
+						__atomic_store_n(&prof_armed_since_us, 0ull, __ATOMIC_RELEASE);
+						__atomic_store_n(&prof_state, PROF_IDLE, __ATOMIC_SEQ_CST);
+						rrc = LV2_SC(sys_ppu_thread_recover_page_fault, tid);
+						__atomic_store_n(&prof_last_recover_rc, rrc, __ATOMIC_RELAXED);
+						if (rrc == 0)
+							continue;
+						lv2_puts(CTIL_NAME ": profile: recover failed: rc=");
+						put_num((uint64_t)rrc, 16, 16);
+						lv2_putc('\n');
+					}
+				}
+			}
+		}
+		/* genuine unmapped guest memory fault: the thread is stopped, so the console is this one's */
 		CTIL_N(host_console_error)(1);
 		CTIL_N(host_fresh_line)();
 		lv2_puts(CTIL_NAME ": guest memory offset ");
@@ -926,6 +1345,38 @@ static void mem_watch(void *arg)
 		lv2_puts(" has no memory behind it (address ");
 		put_num((uint32_t)e.r5, 16, 8);
 		lv2_puts(")\n");
+		if (__atomic_load_n(&prof_active, __ATOMIC_ACQUIRE)) {
+			lv2_puts(CTIL_NAME ": profile diag: r4=");
+			put_num(e.r4, 16, 16);
+			lv2_puts(" r5=");
+			put_num(e.r5, 16, 16);
+			lv2_puts(" r6=");
+			put_num(e.r6, 16, 16);
+			lv2_puts(" r7=");
+			put_num(e.r7, 16, 16);
+			lv2_putc('\n');
+			lv2_puts(CTIL_NAME ": profile diag: state=");
+			put_num(__atomic_load_n(&prof_state, __ATOMIC_SEQ_CST), 10, 1);
+			lv2_puts(" samples=");
+			put_num(prof_data.samples, 10, 1);
+			lv2_puts(" ctx_errors=");
+			put_num(prof_data.ctx_errors, 10, 1);
+			lv2_puts(" part0=[");
+			put_num(mem_area + mem_parts[0].at, 16, 8);
+			lv2_putc(',');
+			put_num(mem_area + mem_parts[0].at + mem_parts[0].mib * MIB, 16, 8);
+			lv2_puts(")\n");
+			lv2_puts(CTIL_NAME ": profile diag: unmap_rc=");
+			put_num((uint64_t)__atomic_load_n(&prof_last_unmap_rc, __ATOMIC_RELAXED), 16, 16);
+			lv2_puts(" map_rc=");
+			put_num((uint64_t)__atomic_load_n(&prof_last_map_rc, __ATOMIC_RELAXED), 16, 16);
+			lv2_puts(" ctx_rc=");
+			put_num((uint64_t)__atomic_load_n(&prof_last_ctx_rc, __ATOMIC_RELAXED), 16, 16);
+			lv2_puts(" rec_rc=");
+			put_num((uint64_t)__atomic_load_n(&prof_last_recover_rc, __ATOMIC_RELAXED), 16, 16);
+			lv2_putc('\n');
+		}
+		break;
 	}
 	if (!LV2_CALL(0, "the stopped thread's registers", sys_ppu_thread_get_page_fault_context, (uint32_t)e.r6,
 		      lv2_ptr(&ctx))) {
@@ -981,8 +1432,9 @@ static void stood_still(uint64_t us)
 		__atomic_store_n(&where_asked, ASK_OPEN, __ATOMIC_RELEASE);
 		for (i = 0; i < MEM_PARTS; i++) {
 			uint32_t gone = 0;
-			LV2_CALL(0, "guest memory, to see who touches it", sys_mmapper_unmap_shared_memory,
-				 lv2_ptr(CTIL_N(mem)) + mem_parts[i].at, lv2_ptr(&gone));
+			LV2_CALL(i == 0 && __atomic_load_n(&prof_active, __ATOMIC_ACQUIRE) ? LV2_EINVAL : 0,
+				 "guest memory, to see who touches it",
+				 sys_mmapper_unmap_shared_memory, lv2_ptr(CTIL_N(mem)) + mem_parts[i].at, lv2_ptr(&gone));
 		}
 		LV2_SC(sys_timer_usleep, 200000u);
 		if (!__atomic_compare_exchange_n(&where_asked, &open, ASK_OVER, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
@@ -1018,8 +1470,13 @@ static void args_watch(void)
 {
 	static const struct {
 		const char *name;
-		uint32_t *secs;
-	} opts[] = { { "--rsx-watchdog", &watchdog_secs }, { "--hang-guard", &guard_secs } };
+		uint32_t *val;
+		int is_profile;
+	} opts[] = {
+		{ "--rsx-watchdog", &watchdog_secs, 0 },
+		{ "--hang-guard", &guard_secs, 0 },
+		{ "--profile", &prof_period_us, 1 },
+	};
 	uint32_t i = 0, out = 0, k;
 	while (i < args_n && strcmp(args[i], "--")) {
 		const char *a = args[i++], *val = NULL;
@@ -1037,15 +1494,26 @@ static void args_watch(void)
 			val = a + n + 1;
 		else if (i < args_n)
 			val = args[i++];
-		if (parse_u32(val, opts[k].secs) != 0) {
+		if (opts[k].is_profile) {
+			uint32_t v = 0;
+			if (parse_u32(val, &v) != 0 || (v > 1u && (v < PROF_MIN_PERIOD_US || v > PROF_MAX_PERIOD_US))) {
+				lv2_puts(CTIL_NAME ": --profile takes 0 (off), 1 (2000 us), or 100..1000000 us, not \"");
+				lv2_puts(val ? val : "");
+				lv2_puts("\": it is ");
+				put_num(prof_period_us, 10, 1);
+				lv2_putc('\n');
+			} else {
+				prof_period_us = v == 1u ? PROF_DEFAULT_PERIOD_US : v;
+			}
+		} else if (parse_u32(val, opts[k].val) != 0) {
 			lv2_puts(CTIL_NAME ": ");
 			lv2_puts(opts[k].name);
 			lv2_puts(" takes seconds (0: off), not \"");
 			lv2_puts(val ? val : "");
 			lv2_puts("\": it is ");
-			put_num(*opts[k].secs, 10, 1);
+			put_num(*opts[k].val, 10, 1);
 			lv2_putc('\n');
-		} else if (opts[k].secs == &guard_secs) {
+		} else if (opts[k].val == &guard_secs) {
 			guard_given = 1;
 		}
 	}
@@ -1206,6 +1674,19 @@ int main(int argc, char **argv, char **envp)
 	(void)envp;
 	fp_init();
 	main_storage = thread_storage();
+	{
+		struct {
+			uint32_t addr, size;
+		} st = { 0, 0 };
+		if (LV2_SC(sys_ppu_thread_get_stack_information, lv2_ptr(&st)) == 0 && st.addr && st.size) {
+			main_stack_lo = st.addr;
+			main_stack_hi = (uint64_t)st.addr + st.size;
+		} else {
+			uint64_t sp = (uint64_t)(uintptr_t)__builtin_frame_address(0);
+			main_stack_hi = (sp + 0xFFFFu) & ~UINT64_C(0xFFFF);
+			main_stack_lo = main_stack_hi > 0x100000u ? main_stack_hi - 0x100000u : 0x10000u;
+		}
+	}
 	for (f = __init_array_start; f < __init_array_end; f++)
 		(*f)();
 	lv2_tick_hz = (uint64_t)LV2_SC(sys_time_get_timebase_frequency);

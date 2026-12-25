@@ -67,3 +67,38 @@ static void con_code_put(uint32_t at, const uint8_t *buf, uint32_t n)
 }
 
 #include "concode.h"
+
+uint32_t lv2_code_blocks_bytes(void) { return CON_CODE_BYTES; }
+
+/* Shutdown-only codecache lookup for --profile: returns 2 for shared stub, 1 for block (filling BLK_AT, BLK_LEN,
+ * and GUEST_PC if present in links[]), or 0 if not in the bounded block directory. */
+uint32_t lv2_code_prof_lookup(uint32_t off, uint32_t *blk_at, uint32_t *blk_len, uint64_t *guest_pc)
+{
+	uint32_t lo = 0, hi = con_prof_blocks_n, c;
+	uint64_t entry_addr;
+	if (off >= CON_CODE_BYTES)
+		return 2u;
+	while (lo < hi) {
+		uint32_t mid = lo + ((hi - lo) >> 1);
+		uint32_t at = con_prof_blocks[mid].at;
+		uint32_t len = con_prof_blocks[mid].len;
+		if (off < at) {
+			hi = mid;
+		} else if (off >= at + len) {
+			lo = mid + 1u;
+		} else {
+			*blk_at = at;
+			*blk_len = len;
+			*guest_pc = 0;
+			entry_addr = (uint64_t)(uintptr_t)(lv2_codecache + at);
+			for (c = 0; c < CON_CODE_LINKS; c++) {
+				if (links[c].entry == entry_addr) {
+					*guest_pc = links[c].pc;
+					break;
+				}
+			}
+			return 1u;
+		}
+	}
+	return 0;
+}

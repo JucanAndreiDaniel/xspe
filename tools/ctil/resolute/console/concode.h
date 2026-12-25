@@ -19,6 +19,14 @@
 
 static uint32_t used, resets, stubs;
 
+/* Bounded block directory for offline/shutdown profiler attribution (sorted by AT between resets). */
+enum { CON_PROF_BLOCKS = 16384u };
+struct con_prof_block {
+	uint32_t at, len;
+};
+static struct con_prof_block con_prof_blocks[CON_PROF_BLOCKS];
+static uint32_t con_prof_blocks_n;
+
 #ifndef CON_CODE_OWN
 #define CON_CODE_OWN() ((void)0)
 #endif
@@ -26,6 +34,7 @@ static uint32_t used, resets, stubs;
 void CTIL_N(host_code_reset)(void)
 {
 	used = 0;
+	con_prof_blocks_n = 0;
 	resets++;
 }
 
@@ -40,6 +49,11 @@ uint32_t CTIL_N(host_code_commit)(const uint8_t *buf, uint32_t len)
 	if ((uint64_t)at + len > CON_CODE_BYTES)
 		return CODE_FULL;
 	con_code_put(at, buf, len);
+	if (con_prof_blocks_n < CON_PROF_BLOCKS) {
+		con_prof_blocks[con_prof_blocks_n].at = at;
+		con_prof_blocks[con_prof_blocks_n].len = len;
+		con_prof_blocks_n++;
+	}
 	used = (at + len + 15u) & ~15u;
 	return at;
 }

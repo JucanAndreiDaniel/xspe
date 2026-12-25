@@ -331,6 +331,7 @@ code made, a picture, a block of sound. Another thread's work is none.
 |---|---|---|
 | `--hang-guard S` | 60 | after S seconds without a sign of life the program ends with status 70, all that it has open closed first; 0: never. Given, it also has the log say the longest time without a sign in a run that ended well |
 | `--rsx-watchdog S` | 0: off | after S seconds the console starts again (379), for runs with nobody beside it |
+| `--profile N` | 0: off | opt-in sampling profiler (`prof.h`) riding on the watching thread and guest memory page-fault context (58/57): `1` samples every 2000 us, `100..1000000` sets a custom period in microseconds, `0` turns it off (zero overhead). Reports requested vs actual cadence, host vs codecache (blocks + stubs, with block offset and guest PC) regions, closed-sum top-32 self-PC + `other` = 100.0%, and closed-sum top-32 safe PPC64 caller-PC + `other` + `no_chain` = 100.0%. Because LV2 delivers registers only on a guest-memory page fault, each sample is attributed to the next guest-memory access after the tick (pure non-memory host/guest loops show up in `non_gmem_ticks` and on the following guest-memory access) |
 
 The default is 24 times the slowest that was seen to work on a console: 2.5 s a frame, an interpreted N64 kit on 2026-12-22.
 A guest that goes round without a frame is no such case: the run loop turns, the XMB's "Quit Game" works, and `--watchdog`
