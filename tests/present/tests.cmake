@@ -173,6 +173,8 @@ if(present_rsx)
     xspe_eval_test(present_cache ${present_lisp_pinned} ${present_t}/cache.lisp)
     # the table of render targets when it is full: the one used longest ago gives way (targetlru.lisp)
     xspe_eval_test(present_targetlru ${present_lisp_pinned} ${present_t}/targetlru.lisp)
+    # RSX vertex program serial hash & unit-mask cache: hits on unchanged serial, invalidates on upload/start/state-load
+    xspe_eval_test(present_vpcache ${present_lisp_pinned} ${present_t}/vpcache.lisp)
     # RSX samplers stay normalised in Vulkan even on unnormalised textures (SPIR-V divides by size)
     xspe_eval_test(present_rsxsampler ${present_lisp_pinned} ${present_t}/rsxsampler.lisp)
 endif()

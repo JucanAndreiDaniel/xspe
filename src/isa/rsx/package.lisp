@@ -20,6 +20,8 @@
     #:rsx-transfers #:rsx-blits #:rsx-draws #:rsx-clears #:rsx-first-draw #:rsx-texture-formats #:rsx-first-content #:rsx-cpu-frames #:rsx-picture-hash #:rsx-display-hash #:rsx-display-hashed #:rsx-display-wrote #:rsx-call-return #:rsx-address #:rsx-io #:rsx-ea-to-io #:rsx-address-space
     #:rsx-constants #:rsx-program-words #:rsx-constant-words #:rsx-const-gen
     #:rsx-prog-serial #:rsx-const-serial #:rsx-state-loaded
+    #:rsx-vp-cache #:make-rsx-vp-cache #:rvpx-serial #:rvpx-start #:rvpx-limit #:rvpx-hash #:rvpx-units #:rvpx-misses
+    #:rsx-vp-cache-reset #:rsx-vp-cache-hit-p #:rsx-vp-cache-store
     #:rsx-io-map #:rsx-io-mapped #:rsx-fifo-local #:rsx-fifo-address #:rsx-map-io #:rsx-unmap-io
     #:rsx-display-offset #:rsx-display-pitch #:rsx-display-width #:rsx-display-height #:rsx-display-count
     #:rsx-flip-status #:rsx-flip-handlers #:rsx-queue-handlers #:rsx-flip #:rsx-flip-done #:rsx-flip-latch #:rsx-flip-sync #:rsx-flip-wait #:rsx-vblank #:rsx-reset

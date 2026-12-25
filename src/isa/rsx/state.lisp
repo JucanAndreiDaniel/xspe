@@ -257,6 +257,41 @@
   (setf (rsx-prog-serial rsx) 0 (rsx-const-serial rsx) 0)
   nil)
 
+(defstruct (rsx-vp-cache (:conc-name rvpx-))
+  "Last vertex-program hash and sampled vertex-texture unit mask keyed by (serial, start, limit)."
+  (serial 0 :type u32)
+  (start  0 :type u32)
+  (limit  0 :type u32)
+  (hash   0 :type u64)
+  (units  0 :type u32)
+  (misses 0 :type u32))
+
+(defun rsx-vp-cache-reset (c)
+  "Invalidate cached RSX vertex program hash and texture unit mask."
+  (declare (type rsx-vp-cache c))
+  (setf (rvpx-serial c) 0 (rvpx-start c) 0 (rvpx-limit c) 0 (rvpx-hash c) 0 (rvpx-units c) 0)
+  nil)
+
+(defun rsx-vp-cache-hit-p (c serial start limit)
+  "1 when C holds a valid cached VP hash/units for non-zero SERIAL, START, and LIMIT; 0 else."
+  (declare (type rsx-vp-cache c) (type u32 serial start limit))
+  (if (and (/= serial 0)
+           (= serial (rvpx-serial c))
+           (= start (rvpx-start c))
+           (= limit (rvpx-limit c)))
+      1 0))
+
+(defun rsx-vp-cache-store (c serial start limit hash units)
+  "Record HASH and UNITS in C for SERIAL, START, LIMIT (SERIAL=0 stays uncached on subsequent draws)."
+  (declare (type rsx-vp-cache c) (type u32 serial start limit units) (type u64 hash))
+  (setf (rvpx-serial c) serial
+        (rvpx-start c) start
+        (rvpx-limit c) limit
+        (rvpx-hash c) hash
+        (rvpx-units c) units
+        (rvpx-misses c) (wrap 32 (+ (rvpx-misses c) 1)))
+  nil)
+
 ;; a machine as MAKE-RSX makes it, in place (the HLE's RSX is a global)
 (defmacro rsx-fill (array n value)
   (let ((a (gensym "A")))

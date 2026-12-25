@@ -25,8 +25,8 @@
 (declaim (type (simple-array u32 (2176)) *ps3sw-program*) (type (simple-array u32 (1872)) *ps3sw-constants*)
          (type (simple-array u32 (64)) *ps3sw-defaults*) (type u32 *ps3sw-branch-bits*)
          (type u32 *ps3sw-flips* *ps3sw-shown-guest* *ps3sw-gen* *ps3sw-fp* *ps3sw-control* *ps3sw-vp-start*
-               *ps3sw-prog-serial* *ps3sw-const-serial* *ps3sw-vp-hash-serial* *ps3sw-vp-hash-start*)
-         (type u64 *ps3sw-vp-hash-val*)
+               *ps3sw-prog-serial* *ps3sw-const-serial*)
+         (type rsx-vp-cache *ps3sw-vp-cache*)
          (type u1 *ps3sw-two-side* *ps3sw-srgb-output*)
          (type (simple-array u32 (32)) *ps3sw-worker-gen*))
 ;; what the hooks read of the RSX, copied when a draw begins (the workers read these)
@@ -47,9 +47,7 @@
 (defvar *ps3sw-vp-start* 0)
 (defvar *ps3sw-prog-serial* 0)
 (defvar *ps3sw-const-serial* 0)
-(defvar *ps3sw-vp-hash-serial* 0)
-(defvar *ps3sw-vp-hash-start* 0)
-(defvar *ps3sw-vp-hash-val* 0)
+(defvar *ps3sw-vp-cache* (make-rsx-vp-cache))
 (defvar *ps3sw-two-side* 0)
 (defvar *ps3sw-srgb-output* 0)
 
@@ -343,7 +341,8 @@
 
 (defun ps3-present-forget-uploads ()
   "a state was loaded: the rasterizer keeps no copy of guest memory"
-  (setq *ps3sw-prog-serial* 0 *ps3sw-const-serial* 0 *ps3sw-vp-hash-serial* 0)
+  (setq *ps3sw-prog-serial* 0 *ps3sw-const-serial* 0)
+  (rsx-vp-cache-reset *ps3sw-vp-cache*)
   nil)
 
 (declaim (type u32 *ps3sw-trace-until*))
