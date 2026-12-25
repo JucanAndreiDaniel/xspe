@@ -316,7 +316,8 @@
     #:defabi-relocs #:abi-relocs #:abi-reloc #:abi-reloc-elf #:abi-reloc-emit #:abi-live-patchable-p
     #:reloc-resolve #:reloc-reach #:reloc-patch-word-form #:reloc-dispatch-form
     ;; parallel-move solver and two-ABI call/thunk bridge (pmove.lisp)
-    #:plan-parallel-move #:abi-float-reg-number #:plan-thunk-frame
+    #:plan-parallel-move #:abi-float-reg-number #:abi-thunk-save-base #:plan-thunk-frame
+    #:abi-bridge-facts #:plan-abi-bridge
     #:host-model #:host-dynamic-p #:host-model-case #:host-model-of
     ;; the host locks and the sections that run without one (lock.lisp)
     #:deflock #:weak-section #:strongly #:weak-globals #:lock-free-hosts

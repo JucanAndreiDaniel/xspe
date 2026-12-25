@@ -832,6 +832,17 @@ xspe_eval_test(rec_aotswitch ${XSPE_CORE} ${XSPE_CBC} ${XSPE_X86} ${XSPE_ISEL_CO
     ${PROJECT_SOURCE_DIR}/src/rec/elfout.lisp ${PROJECT_SOURCE_DIR}/src/rec/aoteh.lisp
     ${PROJECT_SOURCE_DIR}/src/rec/aot.lisp
     ${PROJECT_SOURCE_DIR}/tools/cbcaot/switch.lisp ${CMAKE_CURRENT_LIST_DIR}/aotswitch.lisp)
+# DEFABI two-ABI bridge (plan-abi-bridge), derived thunk frames (plan-thunk-frame), and A64 AOT thunk/hcall execution (#3674)
+set(rec_aotthunk_regmap)
+xspe_rec_auto_regmap(rec_aotthunk_regmap "${rec_auto_gen}" cbc a64)
+xspe_eval_test(rec_aotthunk ${XSPE_CORE} ${XSPE_CBC} ${XSPE_A64_EL0} ${XSPE_ISEL_CORE} ${XSPE_ISEL_A64}
+    ${PROJECT_SOURCE_DIR}/src/lib/package.lisp ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp
+    ${PROJECT_SOURCE_DIR}/src/run/package.lisp ${PROJECT_SOURCE_DIR}/src/run/hosts.lisp
+    ${PROJECT_SOURCE_DIR}/src/rec/package.lisp ${PROJECT_SOURCE_DIR}/src/rec/regmap.lisp
+    ${rec_aotthunk_regmap} ${PROJECT_SOURCE_DIR}/src/rec/hosts.lisp ${PROJECT_SOURCE_DIR}/src/rec/emit.lisp
+    ${PROJECT_SOURCE_DIR}/src/rec/emitcore.lisp ${PROJECT_SOURCE_DIR}/src/rec/emita64.lisp
+    ${PROJECT_SOURCE_DIR}/src/rec/elfout.lisp ${PROJECT_SOURCE_DIR}/src/rec/aoteh.lisp
+    ${PROJECT_SOURCE_DIR}/src/rec/aot.lisp ${CMAKE_CURRENT_LIST_DIR}/aotthunk.lisp)
 
 # The C bitcode recompiled onto x86-64 (src/rec/cbcx86.lisp, cbcx86m.lisp) against its interpreter (cbcdiff.lisp),
 # in any build on an x86-64 machine: 256 registers, the first 64 held in host registers and the rest in the state

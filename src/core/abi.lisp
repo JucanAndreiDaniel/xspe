@@ -42,6 +42,11 @@
 ;;;;     :fp-optional T          a compiler may omit it (the CFI says, per function, whether it did)
 ;;;;     :link REG-or-:stack     where a call leaves the return address
 ;;;;     :args (:int (REG...) :float (REG...) :vec (REG...))
+;;;;     :arg-slots :positional  when integer and float arguments share one positional counter (slot K uses
+;;;;                             int reg K or float reg K; nil means independent counters per class)
+;;;;     :fp-shadow-int T        when float arguments in register slots are also shadowed in the matching
+;;;;                             integer argument register (variadic/unprototyped calls)
+;;;;     :fp-consumes-int-slot T when each float argument also consumes one integer parameter register slot
 ;;;;     :results (:int (REG...) :float (REG...))
 ;;;;     :struct-result REG      where the caller gives the address a struct or union result goes to, when the
 ;;;;                             convention passes it outside :args
@@ -510,6 +515,7 @@
   :fp "RBP" :fp-optional t :link :stack
   :args (:int ("RCX" "RDX" "R8" "R9")
          :float ("XMM0" "XMM1" "XMM2" "XMM3"))
+  :arg-slots :positional :fp-shadow-int t
   :results (:int ("RAX") :float ("XMM0"))
   :callee-saved ("RBX" "RBP" "RDI" "RSI" "R12" "R13" "R14" "R15")
   :callee-saved-bits ((xmm 6 15 0 128))
@@ -737,6 +743,7 @@
   :args (:int ("R3" "R4" "R5" "R6" "R7" "R8" "R9" "R10")
          :float ("F1" "F2" "F3" "F4" "F5" "F6" "F7" "F8" "F9" "F10" "F11" "F12" "F13")
          :vec ("V2" "V3" "V4" "V5" "V6" "V7" "V8" "V9" "V10" "V11" "V12" "V13"))
+  :fp-consumes-int-slot t
   :results (:int ("R3") :float ("F1") :vec ("V2"))
   :callee-saved ("R14" "R15" "R16" "R17" "R18" "R19" "R20" "R21" "R22" "R23" "R24" "R25" "R26" "R27" "R28"
                  "R29" "R30" "R31")
@@ -760,6 +767,7 @@
   :args (:int ("R3" "R4" "R5" "R6" "R7" "R8" "R9" "R10")
          :float ("F1" "F2" "F3" "F4" "F5" "F6" "F7" "F8" "F9" "F10" "F11" "F12" "F13")
          :vec ("V2" "V3" "V4" "V5" "V6" "V7" "V8" "V9" "V10" "V11" "V12" "V13"))
+  :fp-consumes-int-slot t
   :results (:int ("R3") :float ("F1") :vec ("V2"))
   :callee-saved ("R14" "R15" "R16" "R17" "R18" "R19" "R20" "R21" "R22" "R23" "R24" "R25" "R26" "R27" "R28"
                  "R29" "R30" "R31")

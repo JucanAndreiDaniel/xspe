@@ -1450,35 +1450,47 @@
                  (a64w str-v-bhsd-uimm :size 3 :rt v :rn c :imm12 (ash off -3)))))
   nil)
 
-(defun rec-aot-hcall-fp-arg (double v g)
-  "load float (DOUBLE 0) or double (DOUBLE 1) argument V from guest register G's slot"
-  (declare (type u8 double v) (type u16 g))
-  (rec-a64-aot-fp-ctx 1 double v g))
+(defmacro define-a64-aot-hcall ()
+  "derive A64 host-call FP argument/return marshalling and return extension from DEFABI"
+  (let* ((a (abi-of-host :a64))
+         (fregs (mapcar #'abi-float-reg-number (abi-args a :float)))
+         (ri (abi-reg-number a (first (abi-results a :int))))
+         (rf (abi-float-reg-number (first (abi-results a :float)))))
+    `(progn
+       (defun rec-aot-hcall-fp-arg (double v g)
+         "load float (DOUBLE 0) or double (DOUBLE 1) argument V from guest register G's slot (DEFABI)"
+         (declare (type u8 double v) (type u16 g))
+         (let ((hw (case v
+                     ,@(loop for r in (butlast fregs) for i from 0 collect `(,i ,r))
+                     (t ,(car (last fregs))))))
+           (declare (type u8 hw))
+           (rec-a64-aot-fp-ctx 1 double hw g)))
 
-(defun rec-aot-hcall-ret-fp (double g)
-  "store float (DOUBLE 0) or double (DOUBLE 1) return value into guest register G"
-  (declare (type u8 double) (type u16 g))
-  (if (= double 1)
-      (rec-a64-aot-fp-ctx 0 1 0 g)
-      (progn (rec-a64 (a64w fmov-float-gen-s2w :ftype 0 :rd 0 :rn 0))
-             (rec-store-gpr g 0)))
-  nil)
+       (defun rec-aot-hcall-ret-fp (double g)
+         "store float (DOUBLE 0) or double (DOUBLE 1) return value into guest register G (DEFABI)"
+         (declare (type u8 double) (type u16 g))
+         (if (= double 1)
+             (rec-a64-aot-fp-ctx 0 1 ,rf g)
+             (progn (rec-a64 (a64w fmov-float-gen-s2w :ftype 0 :rd ,ri :rn ,rf))
+                    (rec-store-gpr g ,ri)))
+         nil)
 
-(defun rec-aot-extend-ret (kind)
-  "extend narrow integer return in x0 to 64 bits: KIND 0=s8 1=u8 2=s16 3=u16 4=s32 5=u32"
-  (declare (type u8 kind))
-  (case kind
-    (0 (rec-a64 (a64w sbfm-64 :rd 0 :rn 0 :n 1 :immr 0 :imms 7)))
-    (1 (rec-a64 (a64w ubfm-32 :rd 0 :rn 0 :n 0 :immr 0 :imms 7)))
-    (2 (rec-a64 (a64w sbfm-64 :rd 0 :rn 0 :n 1 :immr 0 :imms 15)))
-    (3 (rec-a64 (a64w ubfm-32 :rd 0 :rn 0 :n 0 :immr 0 :imms 15)))
-    (4 (rec-a64 (a64w sbfm-64 :rd 0 :rn 0 :n 1 :immr 0 :imms 31)))
-    (5 (rec-a64 (a64w orr-log-shift-32 :rd 0 :rn +a64-zr+ :rm 0 :shift 0 :imm6 0))))
-  nil)
+       (defun rec-aot-extend-ret (kind)
+         "extend narrow integer return in the ABI result register to 64 bits: KIND 0=s8 1=u8 2=s16 3=u16 4=s32 5=u32"
+         (declare (type u8 kind))
+         (case kind
+           (0 (rec-a64 (a64w sbfm-64 :rd ,ri :rn ,ri :n 1 :immr 0 :imms 7)))
+           (1 (rec-a64 (a64w ubfm-32 :rd ,ri :rn ,ri :n 0 :immr 0 :imms 7)))
+           (2 (rec-a64 (a64w sbfm-64 :rd ,ri :rn ,ri :n 1 :immr 0 :imms 15)))
+           (3 (rec-a64 (a64w ubfm-32 :rd ,ri :rn ,ri :n 0 :immr 0 :imms 15)))
+           (4 (rec-a64 (a64w sbfm-64 :rd ,ri :rn ,ri :n 1 :immr 0 :imms 31)))
+           (5 (rec-a64 (a64w orr-log-shift-32 :rd ,ri :rn +a64-zr+ :rm ,ri :shift 0 :imm6 0))))
+         nil))))
+(define-a64-aot-hcall)
 
 (defmacro define-a64-aot-thunk ()
   "derive REC-AOT-EMIT-THUNK from DEFABI via core:plan-thunk-frame (no hardcoded arg register lists or offsets)"
-  (let* ((tf (plan-thunk-frame (abi-of-host :a64) :max-int 6 :max-float 8 :save-base 16))
+  (let* ((tf (plan-thunk-frame (abi-of-host :a64) :max-int 6 :max-float 8 :save-base :abi))
          (fp (getf tf :fp))
          (lr (getf tf :link))
          (fwords (ash (getf tf :frame-bytes) -3))
