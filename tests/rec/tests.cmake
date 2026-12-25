@@ -1480,6 +1480,23 @@ if(XSPE_REC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|AMD64|x86_64)$")
     # the SPU plan search these tests share (src/isel/recplans.lisp's, or src/rec/spux86.lisp's define-rec-guest
     # in a build without it; docs/isel.md, "The search cache")
     set(rec_search_tests rec_diff rec_ppccodegone rec_threads rec_lcode rec_lcode_threads rec_spudiff rec_spupagelinks rec_sputhreads rec_parcompile rec_link)
+    if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND XSPE_THREADS_HOST)
+        # mid-block PPU page fault context (#4974): exact faulting instruction PC and live/cold GPRs
+        # in both interpreter and recompiled (host-aliased + chained) code; hostmode.lisp resets
+        # build features after rec_isel so XSPE_LIB/XSPE_LV2 link under lowcmp without host net/audio libs
+        set(rec_pgfault_lv2 ${XSPE_LV2})
+        if(isel_ppu_start)
+            list(FILTER rec_pgfault_lv2 EXCLUDE REGEX "/start\\.lisp$")
+        endif()
+        set(rec_pgfault_kit ${rec_kit})
+        list(FILTER rec_pgfault_kit EXCLUDE REGEX "/(spu|place)\\.lisp$")
+        xspe_lower_run(rec_pgfault rec_pgfault NO_ECL
+            ${rec_isel} ${PROJECT_SOURCE_DIR}/tests/sched/hostmode.lisp
+            ${XSPE_LIB} ${XSPE_RSX} ${rec_pgfault_lv2} ${rec_pgfault_kit}
+            ${PROJECT_SOURCE_DIR}/tests/sys/ps3/lv2/schedprg.lisp ${rec_t}/pgfault.lisp)
+        set_tests_properties(rec_pgfault PROPERTIES TIMEOUT 900)
+        list(APPEND rec_search_tests rec_pgfault)
+    endif()
     if(XSPE_ISEL_RECPLANS)
         xspe_search_fixture(rec_search TESTS rec_recplans ${rec_search_tests} INPUT ${rec_isel})
     else()

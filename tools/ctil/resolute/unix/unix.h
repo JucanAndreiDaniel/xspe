@@ -227,6 +227,8 @@ void CTIL_N(host_code_reset)(void);
 uint32_t CTIL_N(host_code_resets)(void);
 uint32_t CTIL_N(host_code_commit)(const uint8_t *buf, uint32_t len);
 uint32_t CTIL_N(host_code_used)(void);
+uint32_t CTIL_N(host_code_fault_off)(void);
+uint64_t CTIL_N(host_code_fault_reg)(uint32_t r);
 uint32_t CTIL_N(host_code_run)(uint32_t entry, void *cpu);
 /* a block with prefix exits (src/rec/block.lisp): FIT, the most instructions it may run, its third argument */
 uint32_t CTIL_N(host_code_run_upto)(uint32_t entry, void *cpu, uint32_t fit);

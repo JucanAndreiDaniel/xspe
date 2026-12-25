@@ -864,6 +864,7 @@
                   ,@(when explore '((rec-explore-mark i)))
                   (rec-begin-insn)
                   (setq *rec-insn-pc* at *rec-insn-index* i *rec-insn-word* insn)
+                  (rec-fm-mark i *rec-pos* at)
                   (when (and (= *rec-aot* 1) (< i 64)) (setf (aref *rec-aot-ipos* i) *rec-pos*))
                   (when (= *rec-aot* 1)
                     (setq *rec-aot-fused* 0)

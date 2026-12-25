@@ -40,6 +40,8 @@ void CTIL_N(host_code_reset)(void)
 
 uint32_t CTIL_N(host_code_used)(void) { return used; }
 uint32_t CTIL_N(host_code_resets)(void) { return resets; }
+uint32_t CTIL_N(host_code_fault_off)(void) { return CODE_FULL; }
+uint64_t CTIL_N(host_code_fault_reg)(uint32_t r) { (void)r; return 0u; }
 uint64_t CTIL_N(host_code_base)(void) { return (uint64_t)(uintptr_t)con_code_base(); }
 
 uint32_t CTIL_N(host_code_commit)(const uint8_t *buf, uint32_t len)

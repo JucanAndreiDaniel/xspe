@@ -26,6 +26,10 @@
 #include <pthread.h>
 #include <sched.h>
 #include <signal.h>
+#if !defined(__xspe_cc__) && (defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__)) && \
+    (defined(__x86_64__) || defined(__aarch64__)) && (!defined(__ANDROID__) || __ANDROID_API__ >= 21)
+#include <sys/ucontext.h>
+#endif
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -6053,6 +6057,156 @@ uint64_t CTIL_N(host_rec_count)(uint32_t k)
 /* the guest's blocks this host thread is in the middle of: a fault that waits (guard_fault) returns into them */
 static __thread uint32_t code_inside;
 
+/* host PC offset into code_base and host GPR snapshot captured in guard_fault for mid-block fault context */
+typedef struct {
+	uint32_t valid;
+	uint32_t host_off;
+	uint64_t gpr[32];
+} code_fault_t;
+static __thread code_fault_t code_fault;
+
+uint32_t CTIL_N(host_code_fault_off)(void)
+{
+	return code_fault.valid ? code_fault.host_off : CODE_FULL;
+}
+
+uint64_t CTIL_N(host_code_fault_reg)(uint32_t r)
+{
+	return (code_fault.valid && r < 32u) ? code_fault.gpr[r] : 0u;
+}
+
+static void code_fault_capture(const void *uc_raw)
+{
+	code_fault.valid = 0;
+	code_fault.host_off = CODE_FULL;
+#if !defined(__xspe_cc__) && (defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__)) && \
+    (defined(__x86_64__) || defined(__aarch64__)) && (!defined(__ANDROID__) || __ANDROID_API__ >= 21)
+	if (!uc_raw)
+		return;
+	{
+		uint8_t *cb = __atomic_load_n(&code_base, __ATOMIC_ACQUIRE);
+		const ucontext_t *uc = (const ucontext_t *)uc_raw;
+		uintptr_t pc = 0;
+		if (!cb)
+			return;
+#if defined(__linux__) && defined(__x86_64__)
+		{
+			/* Linux x86-64 gregset_t ABI order (sys/ucontext.h):
+			 * 0..7=R8..R15, 8=RDI, 9=RSI, 10=RBP, 11=RBX, 12=RDX, 13=RAX, 14=RCX, 15=RSP, 16=RIP */
+			const greg_t *g = uc->uc_mcontext.gregs;
+			int i;
+			pc = (uintptr_t)g[16];
+			if (pc < (uintptr_t)cb || (size_t)(pc - (uintptr_t)cb) >= CODE_SIZE)
+				return;
+			code_fault.host_off = (uint32_t)(pc - (uintptr_t)cb);
+			/* x86-64 host GPR order (src/isa/x86/state.lisp):
+			 * 0=RAX, 1=RCX, 2=RDX, 3=RBX, 4=RSP, 5=RBP, 6=RSI, 7=RDI, 8..15=R8..R15 */
+			code_fault.gpr[0] = (uint64_t)g[13];
+			code_fault.gpr[1] = (uint64_t)g[14];
+			code_fault.gpr[2] = (uint64_t)g[12];
+			code_fault.gpr[3] = (uint64_t)g[11];
+			code_fault.gpr[4] = (uint64_t)g[15];
+			code_fault.gpr[5] = (uint64_t)g[10];
+			code_fault.gpr[6] = (uint64_t)g[9];
+			code_fault.gpr[7] = (uint64_t)g[8];
+			for (i = 0; i < 8; i++)
+				code_fault.gpr[8 + i] = (uint64_t)g[i];
+			code_fault.valid = 1;
+		}
+#elif defined(__linux__) && defined(__aarch64__)
+		{
+			int i;
+			pc = (uintptr_t)uc->uc_mcontext.pc;
+			if (pc < (uintptr_t)cb || (size_t)(pc - (uintptr_t)cb) >= CODE_SIZE)
+				return;
+			code_fault.host_off = (uint32_t)(pc - (uintptr_t)cb);
+			for (i = 0; i < 31; i++)
+				code_fault.gpr[i] = (uint64_t)uc->uc_mcontext.regs[i];
+			code_fault.valid = 1;
+		}
+#elif defined(__APPLE__) && defined(__x86_64__)
+		if (!uc->uc_mcontext)
+			return;
+		pc = (uintptr_t)uc->uc_mcontext->__ss.__rip;
+		if (pc < (uintptr_t)cb || (size_t)(pc - (uintptr_t)cb) >= CODE_SIZE)
+			return;
+		code_fault.host_off = (uint32_t)(pc - (uintptr_t)cb);
+		code_fault.gpr[0] = (uint64_t)uc->uc_mcontext->__ss.__rax;
+		code_fault.gpr[1] = (uint64_t)uc->uc_mcontext->__ss.__rcx;
+		code_fault.gpr[2] = (uint64_t)uc->uc_mcontext->__ss.__rdx;
+		code_fault.gpr[3] = (uint64_t)uc->uc_mcontext->__ss.__rbx;
+		code_fault.gpr[4] = (uint64_t)uc->uc_mcontext->__ss.__rsp;
+		code_fault.gpr[5] = (uint64_t)uc->uc_mcontext->__ss.__rbp;
+		code_fault.gpr[6] = (uint64_t)uc->uc_mcontext->__ss.__rsi;
+		code_fault.gpr[7] = (uint64_t)uc->uc_mcontext->__ss.__rdi;
+		code_fault.gpr[8] = (uint64_t)uc->uc_mcontext->__ss.__r8;
+		code_fault.gpr[9] = (uint64_t)uc->uc_mcontext->__ss.__r9;
+		code_fault.gpr[10] = (uint64_t)uc->uc_mcontext->__ss.__r10;
+		code_fault.gpr[11] = (uint64_t)uc->uc_mcontext->__ss.__r11;
+		code_fault.gpr[12] = (uint64_t)uc->uc_mcontext->__ss.__r12;
+		code_fault.gpr[13] = (uint64_t)uc->uc_mcontext->__ss.__r13;
+		code_fault.gpr[14] = (uint64_t)uc->uc_mcontext->__ss.__r14;
+		code_fault.gpr[15] = (uint64_t)uc->uc_mcontext->__ss.__r15;
+		code_fault.valid = 1;
+#elif defined(__APPLE__) && defined(__aarch64__)
+		if (!uc->uc_mcontext)
+			return;
+		{
+			int i;
+			pc = (uintptr_t)uc->uc_mcontext->__ss.__pc;
+			if (pc < (uintptr_t)cb || (size_t)(pc - (uintptr_t)cb) >= CODE_SIZE)
+				return;
+			code_fault.host_off = (uint32_t)(pc - (uintptr_t)cb);
+			for (i = 0; i < 29; i++)
+				code_fault.gpr[i] = (uint64_t)uc->uc_mcontext->__ss.__x[i];
+			code_fault.gpr[29] = (uint64_t)uc->uc_mcontext->__ss.__fp;
+			code_fault.gpr[30] = (uint64_t)uc->uc_mcontext->__ss.__lr;
+			code_fault.valid = 1;
+		}
+#elif defined(__FreeBSD__) && defined(__x86_64__)
+		pc = (uintptr_t)uc->uc_mcontext.mc_rip;
+		if (pc < (uintptr_t)cb || (size_t)(pc - (uintptr_t)cb) >= CODE_SIZE)
+			return;
+		code_fault.host_off = (uint32_t)(pc - (uintptr_t)cb);
+		code_fault.gpr[0] = (uint64_t)uc->uc_mcontext.mc_rax;
+		code_fault.gpr[1] = (uint64_t)uc->uc_mcontext.mc_rcx;
+		code_fault.gpr[2] = (uint64_t)uc->uc_mcontext.mc_rdx;
+		code_fault.gpr[3] = (uint64_t)uc->uc_mcontext.mc_rbx;
+		code_fault.gpr[4] = (uint64_t)uc->uc_mcontext.mc_rsp;
+		code_fault.gpr[5] = (uint64_t)uc->uc_mcontext.mc_rbp;
+		code_fault.gpr[6] = (uint64_t)uc->uc_mcontext.mc_rsi;
+		code_fault.gpr[7] = (uint64_t)uc->uc_mcontext.mc_rdi;
+		code_fault.gpr[8] = (uint64_t)uc->uc_mcontext.mc_r8;
+		code_fault.gpr[9] = (uint64_t)uc->uc_mcontext.mc_r9;
+		code_fault.gpr[10] = (uint64_t)uc->uc_mcontext.mc_r10;
+		code_fault.gpr[11] = (uint64_t)uc->uc_mcontext.mc_r11;
+		code_fault.gpr[12] = (uint64_t)uc->uc_mcontext.mc_r12;
+		code_fault.gpr[13] = (uint64_t)uc->uc_mcontext.mc_r13;
+		code_fault.gpr[14] = (uint64_t)uc->uc_mcontext.mc_r14;
+		code_fault.gpr[15] = (uint64_t)uc->uc_mcontext.mc_r15;
+		code_fault.valid = 1;
+#elif defined(__FreeBSD__) && defined(__aarch64__)
+		{
+			int i;
+			pc = (uintptr_t)uc->uc_mcontext.mc_gpregs.gp_elr;
+			if (pc < (uintptr_t)cb || (size_t)(pc - (uintptr_t)cb) >= CODE_SIZE)
+				return;
+			code_fault.host_off = (uint32_t)(pc - (uintptr_t)cb);
+			for (i = 0; i < 30; i++)
+				code_fault.gpr[i] = (uint64_t)uc->uc_mcontext.mc_gpregs.gp_x[i];
+			code_fault.gpr[30] = (uint64_t)uc->uc_mcontext.mc_gpregs.gp_lr;
+			code_fault.valid = 1;
+		}
+#else
+		(void)uc;
+		(void)pc;
+#endif
+	}
+#else
+	(void)uc_raw;
+#endif
+}
+
 /* a block: uint32_t block(state *cpu, uint8_t *mem) -> instructions run;
  * the same for every guest, whose state type its Lisp declaration gives */
 uint32_t CTIL_N(host_code_run)(uint32_t entry, void *cpu)
@@ -7802,8 +7956,10 @@ static void guard_fault(int sig, siginfo_t *si, void *uc)
 	uintptr_t fault = (uintptr_t)si->si_addr;
 	int e = errno;
 	code_chain_t chain = code_chain;
+	code_fault_t saved_fault = code_fault;
 	uint32_t resets = CTIL_N(host_code_resets)();
 	int handled = 0;
+	code_fault_capture(uc);
 	if (CTIL_N(mem)) {
 		uintptr_t off = fault - (uintptr_t)CTIL_N(mem);   /* below the base: past the top, or no memory of it */
 		if (off <= (uintptr_t)CTIL_MEM_TOP && mem_has((uint32_t)off, 1) && CTIL_N(mem_fault))
@@ -7822,10 +7978,12 @@ static void guard_fault(int sig, siginfo_t *si, void *uc)
 		if (code_inside && CTIL_N(host_code_resets)() != resets)
 			CTIL_N(trap)("the recompiled code was dropped while its block waited in the middle of an access",
 				     "the page fault");
+		code_fault = saved_fault;
 		code_chain = chain;
 		errno = e;
 		return;
 	}
+	code_fault = saved_fault;
 	code_chain = chain;
 	errno = e;
 	if (old->sa_flags & SA_SIGINFO)

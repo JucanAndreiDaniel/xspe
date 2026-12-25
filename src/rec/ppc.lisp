@@ -327,6 +327,43 @@
 
 (define-ppc-sched-step)
 
+(defmacro define-ppc-page-fault-capture ()
+  "enable block.lisp's fault-map side-table and wire LV2's PAGE-FAULT-CAPTURE-REC to resolve the
+   exact faulting instruction PC and live host-register-aliased GPRs on mid-block host page faults"
+  (let* ((ok (and (find-package :sys.ps3.lv2) (not (build-has :rec-small))
+                  (member (rec-host-key) '(:x86-64 :a64))))
+         (fn (and ok (find-symbol "PAGE-FAULT-CAPTURE-REC" :sys.ps3.lv2)))
+         (pc-arr (and ok (find-symbol "*PF-CTX-PC*" :sys.ps3.lv2)))
+         (gpr-arr (and ok (find-symbol "*PF-CTX-GPR*" :sys.ps3.lv2))))
+    (when (and fn pc-arr gpr-arr)
+      `(progn
+         (define-rec-fault-map)
+         (defun ,fn (slot)
+           (declare (type u32 slot))
+           (let ((off (host-code-fault-off)))
+             (declare (type u32 off))
+             (unless (= off +code-full+)
+               (rec-lock)
+               (let ((b (rec-fm-find off)))
+                 (declare (type u32 b))
+                 (when (< b +rec-fm-blocks+)
+                   (setf (aref ,pc-arr slot) (rec-fm-block-pc b off))
+                   (let ((aat (aref *rec-fm-aat* b))
+                         (an (aref *rec-fm-an* b))
+                         (base (* slot 32)))
+                     (declare (type u32 aat base) (type u8 an))
+                     (dotimes (k an)
+                       (let* ((pair (aref *rec-fm-alias* (+ aat k)))
+                              (g (ash pair -8))
+                              (r (logand pair #xFF)))
+                         (declare (type u16 pair) (type u32 g r))
+                         (when (< g 32)
+                           (setf (aref ,gpr-arr (+ base g)) (host-code-fault-reg r))))))))
+               (host-rec-unlock)))
+           nil)))))
+
+(define-ppc-page-fault-capture)
+
 ;; PS3 LLE's block runner (sys.ps3.hw): blocks end at 4 KiB page boundaries and are keyed in block.lisp's
 ;; table on (pc, pa) so multiple user processes sharing virtual addresses stay cached simultaneously.
 ;; Any phys-write to a marked 256-byte XDR line bumps that page's generation, clears its line marks, and

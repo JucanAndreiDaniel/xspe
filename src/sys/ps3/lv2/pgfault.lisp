@@ -28,9 +28,9 @@
 ;;;;
 ;;;; What a PS3 of 4.92 answered (tests/lv2/fault.c, 2026-12-22): the checks
 ;;;; of 327 and their order, and that the context's pc is the access itself.
-;;;; Here the registers of the context are the thread's at the start of the
-;;;; recompiled block that made the access (at the instruction itself where
-;;;; the PPU is interpreted).
+;;;; Both recompiled and interpreted PPU code capture the faulting instruction's
+;;;; exact pc and architectural registers at fault entry (via the resolute's
+;;;; host fault snapshot and rec's fault-map side-table for aliased GPRs).
 ;;;;
 ;;;; Not modelled: the faults of SPU threads and raw SPUs
 ;;;; (SYS_MEMORY_PAGE_FAULT_NOTIFICATION_SPU_ALLOW), and an access that a
@@ -45,6 +45,46 @@
 
 (define-guest-struct sys-ppu-thread-icontext
   (gpr u64 32) (cr u32) (rsv1 u32) (xer u64) (lr u64) (ctr u64) (pc u64))
+
+;; per-slot architectural register snapshot taken at page-fault entry so
+;; sys_ppu_thread_get_page_fault_context sees the faulting instruction's exact PC and
+;; GPRs without mutating (thr-cpu slot), which the thread resumes into on recovery
+(defconstant pf-ctx-gprs (* ppu-thread-max 32))
+(declaim (type (simple-array u8 (#.ppu-thread-max)) *pf-ctx-valid*)
+         (type (simple-array u32 (#.ppu-thread-max)) *pf-ctx-cr*)
+         (type (simple-array u64 (#.ppu-thread-max)) *pf-ctx-pc* *pf-ctx-xer* *pf-ctx-lr* *pf-ctx-ctr*)
+         (type (simple-array u64 (#.pf-ctx-gprs)) *pf-ctx-gpr*))
+(defparameter *pf-ctx-valid* (make-array ppu-thread-max :element-type 'u8 :initial-element 0))
+(defparameter *pf-ctx-cr* (make-array ppu-thread-max :element-type 'u32 :initial-element 0))
+(defparameter *pf-ctx-pc* (make-array ppu-thread-max :element-type 'u64 :initial-element 0))
+(defparameter *pf-ctx-xer* (make-array ppu-thread-max :element-type 'u64 :initial-element 0))
+(defparameter *pf-ctx-lr* (make-array ppu-thread-max :element-type 'u64 :initial-element 0))
+(defparameter *pf-ctx-ctr* (make-array ppu-thread-max :element-type 'u64 :initial-element 0))
+(defparameter *pf-ctx-gpr* (make-array pf-ctx-gprs :element-type 'u64 :initial-element 0))
+
+;; redefined by src/rec/ppc.lisp when the recompiler is in the build to overlay the exact
+;; faulting guest instruction PC and live host-register-aliased GPRs from the fault map
+(declaim (notinline page-fault-capture-rec))
+(defun page-fault-capture-rec (slot)
+  (declare (type (unsigned-byte 32) slot) (ignore slot))
+  nil)
+
+(defun page-fault-capture (slot)
+  "snapshot thread SLOT's architectural context at fault entry before waiting"
+  (declare (type (unsigned-byte 32) slot))
+  (let ((cpu (thr-cpu slot))
+        (base (* slot 32)))
+    (declare (type ppu cpu) (type (unsigned-byte 32) base))
+    (dotimes (i 32)
+      (setf (aref *pf-ctx-gpr* (+ base i)) (aref (ppu-gpr cpu) i)))
+    (setf (aref *pf-ctx-cr* slot) (ppu-cr cpu)
+          (aref *pf-ctx-xer* slot) (ppu-xer cpu)
+          (aref *pf-ctx-lr* slot) (ppu-lr cpu)
+          (aref *pf-ctx-ctr* slot) (ppu-ctr cpu)
+          (aref *pf-ctx-pc* slot) (ppu-pc cpu))
+    (page-fault-capture-rec slot)
+    (setf (aref *pf-ctx-valid* slot) 1))
+  nil)
 
 (defun page-fault-queue (ea)
   "the slot of the event queue that hears of an access to EA, or OBJ-MAX: something is mapped there, its area is
@@ -89,12 +129,14 @@
        (if (= q obj-max)
            (page-fault-refused ea 2)
            (progn
+             (page-fault-capture slot)
              ;; a full queue: the access again in a millisecond, its registers untouched
              (if (= (page-fault-send slot ea q) cell_ok)
                  (sched-block slot wait-page-fault ea 0)
                  (sched-block slot wait-retry 0 1000))
              ;; the run stops: the instruction has to end first, on memory that nobody sees any more
              (unless (sched-wait-inside slot) (host-mem-guard (logandc2 ea #xFFFF) #x10000 0))
+             (setf (aref *pf-ctx-valid* slot) 0)
              1))))))
 
 ;; the resolute's fault handler runs it (HOST-MEM-GUARD, src/core/mem.lisp), on the host thread of the access
@@ -107,6 +149,7 @@
       ((= (host-sched-held) 1) (page-fault-refused ea 0))
       ((>= slot ppu-thread-max) (page-fault-refused ea 1))
       (t
+       (page-fault-capture slot)
        (sched-host-relock-step slot)
        (loop
          ;; ready to go on, unless the process ended: this host thread then has nothing to return to
@@ -123,6 +166,7 @@
                  (t (return)))))
        (let ((gone (and (< (mm-area-of ea) mm-area-max) (/= (aref *mm-area-watch* (mm-area-of ea)) 0)
                         (mm-range-free-p ea 1))))
+         (setf (aref *pf-ctx-valid* slot) 0)
          (sched-host-unlock-step)
          (if gone (page-fault-refused ea 2) 1))))))
 
@@ -188,12 +232,24 @@
     (cond ((= slot ppu-thread-max) cell_esrch)
           ((not (page-faulted-p slot)) cell_einval)
           ((= ctxt 0) cell_efault)
-          (t (dotimes (i 32)
-               (mem-write 64 (+ ctxt (* 8 i)) (aref (ppu-gpr (thr-cpu slot)) i)))
-             (guest-set sys-ppu-thread-icontext cr ctxt (ppu-cr (thr-cpu slot)))
-             (guest-set sys-ppu-thread-icontext rsv1 ctxt 0)
-             (guest-set sys-ppu-thread-icontext xer ctxt (ppu-xer (thr-cpu slot)))
-             (guest-set sys-ppu-thread-icontext lr ctxt (ppu-lr (thr-cpu slot)))
-             (guest-set sys-ppu-thread-icontext ctr ctxt (ppu-ctr (thr-cpu slot)))
-             (guest-set sys-ppu-thread-icontext pc ctxt (ppu-pc (thr-cpu slot)))
+          (t (if (= (aref *pf-ctx-valid* slot) 1)
+                 (let ((base (* slot 32)))
+                   (declare (type (unsigned-byte 32) base))
+                   (dotimes (i 32)
+                     (mem-write 64 (+ ctxt (* 8 i)) (aref *pf-ctx-gpr* (+ base i))))
+                   (guest-set sys-ppu-thread-icontext cr ctxt (aref *pf-ctx-cr* slot))
+                   (guest-set sys-ppu-thread-icontext rsv1 ctxt 0)
+                   (guest-set sys-ppu-thread-icontext xer ctxt (aref *pf-ctx-xer* slot))
+                   (guest-set sys-ppu-thread-icontext lr ctxt (aref *pf-ctx-lr* slot))
+                   (guest-set sys-ppu-thread-icontext ctr ctxt (aref *pf-ctx-ctr* slot))
+                   (guest-set sys-ppu-thread-icontext pc ctxt (aref *pf-ctx-pc* slot)))
+                 (progn
+                   (dotimes (i 32)
+                     (mem-write 64 (+ ctxt (* 8 i)) (aref (ppu-gpr (thr-cpu slot)) i)))
+                   (guest-set sys-ppu-thread-icontext cr ctxt (ppu-cr (thr-cpu slot)))
+                   (guest-set sys-ppu-thread-icontext rsv1 ctxt 0)
+                   (guest-set sys-ppu-thread-icontext xer ctxt (ppu-xer (thr-cpu slot)))
+                   (guest-set sys-ppu-thread-icontext lr ctxt (ppu-lr (thr-cpu slot)))
+                   (guest-set sys-ppu-thread-icontext ctr ctxt (ppu-ctr (thr-cpu slot)))
+                   (guest-set sys-ppu-thread-icontext pc ctxt (ppu-pc (thr-cpu slot)))))
              cell_ok))))

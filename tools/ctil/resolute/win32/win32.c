@@ -5441,6 +5441,72 @@ __attribute__((weak)) uint32_t CTIL_N(wmem_fault)(uint64_t ea)
 	return 0;
 }
 
+typedef struct {
+	uint32_t valid;
+	uint32_t host_off;
+	uint64_t gpr[32];
+} code_fault_t;
+static __thread code_fault_t code_fault;
+
+uint32_t CTIL_N(host_code_fault_off)(void)
+{
+	return code_fault.valid ? code_fault.host_off : CODE_FULL;
+}
+
+uint64_t CTIL_N(host_code_fault_reg)(uint32_t r)
+{
+	return (code_fault.valid && r < 32u) ? code_fault.gpr[r] : 0u;
+}
+
+static void code_fault_capture(const CONTEXT *ctx)
+{
+	uint8_t *cb;
+	uintptr_t pc = 0;
+	code_fault.valid = 0;
+	code_fault.host_off = CODE_FULL;
+	if (!ctx)
+		return;
+	cb = __atomic_load_n(&code_base, __ATOMIC_ACQUIRE);
+	if (!cb)
+		return;
+#if defined(_M_AMD64) || defined(__x86_64__)
+	pc = (uintptr_t)ctx->Rip;
+	if (pc < (uintptr_t)cb || (size_t)(pc - (uintptr_t)cb) >= CODE_SIZE)
+		return;
+	code_fault.host_off = (uint32_t)(pc - (uintptr_t)cb);
+	code_fault.gpr[0] = (uint64_t)ctx->Rax;
+	code_fault.gpr[1] = (uint64_t)ctx->Rcx;
+	code_fault.gpr[2] = (uint64_t)ctx->Rdx;
+	code_fault.gpr[3] = (uint64_t)ctx->Rbx;
+	code_fault.gpr[4] = (uint64_t)ctx->Rsp;
+	code_fault.gpr[5] = (uint64_t)ctx->Rbp;
+	code_fault.gpr[6] = (uint64_t)ctx->Rsi;
+	code_fault.gpr[7] = (uint64_t)ctx->Rdi;
+	code_fault.gpr[8] = (uint64_t)ctx->R8;
+	code_fault.gpr[9] = (uint64_t)ctx->R9;
+	code_fault.gpr[10] = (uint64_t)ctx->R10;
+	code_fault.gpr[11] = (uint64_t)ctx->R11;
+	code_fault.gpr[12] = (uint64_t)ctx->R12;
+	code_fault.gpr[13] = (uint64_t)ctx->R13;
+	code_fault.gpr[14] = (uint64_t)ctx->R14;
+	code_fault.gpr[15] = (uint64_t)ctx->R15;
+	code_fault.valid = 1;
+#elif defined(_M_ARM64) || defined(__aarch64__)
+	{
+		int i;
+		pc = (uintptr_t)ctx->Pc;
+		if (pc < (uintptr_t)cb || (size_t)(pc - (uintptr_t)cb) >= CODE_SIZE)
+			return;
+		code_fault.host_off = (uint32_t)(pc - (uintptr_t)cb);
+		for (i = 0; i < 31; i++)
+			code_fault.gpr[i] = (uint64_t)ctx->X[i];
+		code_fault.valid = 1;
+	}
+#else
+	(void)pc;
+#endif
+}
+
 static LONG CALLBACK guard_fault(EXCEPTION_POINTERS *ep)
 {
 	DWORD last_err;
@@ -5448,6 +5514,7 @@ static LONG CALLBACK guard_fault(EXCEPTION_POINTERS *ep)
 	MEMORY_BASIC_INFORMATION mbi;
 	uint32_t resets;
 	code_chain_t chain;
+	code_fault_t saved_fault;
 	int is_flat = 0, is_wide = 0;
 	uint64_t off = 0;
 	guard_declined = 0;
@@ -5473,17 +5540,21 @@ static LONG CALLBACK guard_fault(EXCEPTION_POINTERS *ep)
 		return EXCEPTION_CONTINUE_SEARCH;
 	last_err = GetLastError();
 	chain = code_chain;
+	saved_fault = code_fault;
+	code_fault_capture(ep->ContextRecord);
 	resets = CTIL_N(host_code_resets)();
 	if ((is_flat && CTIL_N(mem_fault)((uint32_t)off)) ||
 	    (is_wide && CTIL_N(wmem_fault)(off))) {
 		if (code_inside && CTIL_N(host_code_resets)() != resets)
 			CTIL_N(trap)("the recompiled code was dropped while its block waited in the middle of an access",
 				     "the page fault");
+		code_fault = saved_fault;
 		code_chain = chain;
 		SetLastError(last_err);
 		return EXCEPTION_CONTINUE_EXECUTION;
 	}
 	guard_declined = 1;
+	code_fault = saved_fault;
 	code_chain = chain;
 	SetLastError(last_err);
 	return EXCEPTION_CONTINUE_SEARCH;

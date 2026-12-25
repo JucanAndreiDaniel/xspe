@@ -64,6 +64,13 @@
 (defhost host-code-used () u32
   *ref-code-used*)
 
+(defhost host-code-fault-off () u32
+  +code-full+)
+
+(defhost host-code-fault-reg ((r u32)) u64
+  (declare (ignore r))
+  0)
+
 (defhost host-code-commit ((buf (simple-array (unsigned-byte 8) (131072))) (len u32)) u32
   (declare (ignore buf))
   (let ((at *ref-code-used*))
