@@ -1,5 +1,0 @@
-;;;; exepath.lisp - the path of cbcaot's runtime for --exec (configured by tools/cbcaot/CMakeLists.txt).
-;;;; SPDX-License-Identifier: GPL-3.0-or-later
-(in-package :rec)
-
-(defconstant +cbcaot-exe-path+ "@cbcaot_exe_path@")

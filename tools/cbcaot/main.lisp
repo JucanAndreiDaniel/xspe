@@ -4,7 +4,7 @@
 ;;;;   cbcaot IMAGE > OBJECT                 the object, which a system linker links with libcbcaot_rt.a
 ;;;;   cbcaot [--march=NAME --features=LIST --mtune=CORE] [--runtime FILE] --exec OUT IMAGE
 ;;;;                                         the executable OUT, with no linker (src/rec/elfexe.lisp): the
-;;;;                                         runtime FILE (else cbcaot_exe of cbcaot's build, exepath.lisp)
+;;;;                                         runtime FILE (else cbcaot_exe of cbcaot's build, cbcaot_paths.c)
 ;;;;                                         with the object's sections. xcc's link (xcc -o) runs this
 ;;;;   cbcaot_a64 [--needed LIB] --shared OUT IMAGE
 ;;;;                                         the AArch64 ET_DYN shared library OUT (tools/cbcaot/elfso.lisp,
@@ -35,10 +35,24 @@
   `(and ,(if (= prefix 1) `(>= ,n ,(length text)) `(= ,n ,(length text)))
         ,@(loop for c across text for i from 0 collect `(= (mem-read 8 (+ +aot-names+ ,i)) ,(char-code c)))))
 
-;; the runtime's path of cbcaot's build (exepath.lisp's +cbcaot-exe-path+) at EA -> its length
-(defmacro aot-put-exe-path (ea)
-  `(progn ,@(loop for c across +cbcaot-exe-path+ for i from 0 collect `(mem-write 8 (+ ,ea ,i) ,(char-code c)))
-          ,(length +cbcaot-exe-path+)))
+;; build-tree default runtime path for --exec provided by tools/cbcaot/cbcaot_paths.c
+;; so cbcaot*.c hold no worktree/build paths and are identical across worktrees.
+(defhost host-cbcaot-path-byte ((k u32)) s32
+  (let ((s (build-setting "cbcaot-exe-path")))
+    (if (and s (< k (length s))) (char-code (char s k)) -1)))
+
+;; the runtime's path of cbcaot's build (cbcaot_paths.c) at EA -> its length
+(defun aot-put-exe-path (ea)
+  (declare (type u64 ea))
+  (let ((k 0))
+    (declare (type s32 k))
+    (loop
+      (when (>= k 4000) (return k))
+      (let ((c (host-cbcaot-path-byte (wrap 32 k))))
+        (declare (type s32 c))
+        (when (< c 0) (return k))
+        (mem-write 8 (+ ea k) (wrap 8 c))
+        (setq k (+ k 1))))))
 
 (defmacro aot-put-needed-default (ea)
   (let ((s "libcbcaot_lib_a64.so"))

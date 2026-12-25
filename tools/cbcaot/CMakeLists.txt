@@ -28,13 +28,19 @@ elseif(CMAKE_SYSTEM_PROCESSOR STREQUAL "riscv64")
 endif()
 set(cbcaot_gen ${CMAKE_CURRENT_BINARY_DIR})
 configure_file(model.lisp.in ${cbcaot_gen}/model.lisp @ONLY)
-# cbcaot_exe, the runtime that cbcaot --exec copies into each executable (src/rec/elfexe.lisp, src/rec/peexe.lisp)
-if(WIN32)
-    set(cbcaot_exe_path ${cbcaot_gen}/cbcaot_exe.exe)
+# cbcaot_exe, the runtime that cbcaot --exec copies into each executable (src/rec/elfexe.lisp, src/rec/peexe.lisp);
+# kept out of cbcaot*.c (cbcaot_paths.c) so the generated C and its objects are identical across worktrees
+set(cbcaot_exe_path_cbcaot ${cbcaot_gen}/cbcaot_exe${CMAKE_EXECUTABLE_SUFFIX})
+if(cbcaot_host_a64)
+    set(cbcaot_exe_path_cbcaot_a64 ${cbcaot_gen}/cbcaot_exe${CMAKE_EXECUTABLE_SUFFIX})
 else()
-    set(cbcaot_exe_path ${cbcaot_gen}/cbcaot_exe)
+    set(cbcaot_exe_path_cbcaot_a64 ${cbcaot_gen}/cbcaot_exe_a64)
 endif()
-configure_file(exepath.lisp.in ${cbcaot_gen}/exepath.lisp @ONLY)
+if(cbcaot_host_rv64)
+    set(cbcaot_exe_path_cbcaot_rv64 ${cbcaot_gen}/cbcaot_exe${CMAKE_EXECUTABLE_SUFFIX})
+else()
+    set(cbcaot_exe_path_cbcaot_rv64 ${cbcaot_gen}/cbcaot_exe_rv64)
+endif()
 set(cbcaot_base ${XSPE_CORE} ${cbcaot_gen}/model.lisp ${PROJECT_SOURCE_DIR}/src/lib/package.lisp
     ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp ${PROJECT_SOURCE_DIR}/src/run/package.lisp
     ${PROJECT_SOURCE_DIR}/src/run/hosts.lisp ${XSPE_CBC})
@@ -82,14 +88,8 @@ list(APPEND cbcaot_lisp ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/lib/uti
     ${CMAKE_CURRENT_SOURCE_DIR}/syslin.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/idiom.lisp ${CMAKE_CURRENT_SOURCE_DIR}/fpreg.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/winpass.lisp
-    ${CMAKE_CURRENT_SOURCE_DIR}/elfstandalone.lisp ${cbcaot_gen}/exepath.lisp ${CMAKE_CURRENT_SOURCE_DIR}/main.lisp)
+    ${CMAKE_CURRENT_SOURCE_DIR}/elfstandalone.lisp ${CMAKE_CURRENT_SOURCE_DIR}/main.lisp)
 # cbcaot_a64: the A64 host's layer in the x86 one's place (src/rec/files.cmake's order for XSPE_HOST=a64)
-if(cbcaot_host_a64)
-    set(cbcaot_exe_path ${cbcaot_gen}/cbcaot_exe)
-else()
-    set(cbcaot_exe_path ${cbcaot_gen}/cbcaot_exe_a64)
-endif()
-configure_file(exepath.lisp.in ${cbcaot_gen}/exepath-a64.lisp @ONLY)
 # the plans: the cbc guest layer for any host (src/isel/guest-cbc.lisp; src/rec/guest.lisp's REC-HOST-TILINGS), no pair file
 set(cbcaot_a64_lisp ${cbcaot_tool_base} ${XSPE_A64} ${XSPE_ISEL_CORE} ${XSPE_ISEL_A64} ${PROJECT_SOURCE_DIR}/src/isel/guest-cbc.lisp)
 foreach(f package regmap)
@@ -113,14 +113,8 @@ list(APPEND cbcaot_a64_lisp ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/lib
     ${CMAKE_CURRENT_SOURCE_DIR}/syslin.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/idiom.lisp ${CMAKE_CURRENT_SOURCE_DIR}/fpreg.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/winpass.lisp
-    ${CMAKE_CURRENT_SOURCE_DIR}/elfstandalone.lisp ${cbcaot_gen}/exepath-a64.lisp ${CMAKE_CURRENT_SOURCE_DIR}/main.lisp)
+    ${CMAKE_CURRENT_SOURCE_DIR}/elfstandalone.lisp ${CMAKE_CURRENT_SOURCE_DIR}/main.lisp)
 # cbcaot_rv64: the RV64G host's layer (src/rec/files.cmake's order for XSPE_HOST=rv64), zero pair file
-if(cbcaot_host_rv64)
-    set(cbcaot_exe_path ${cbcaot_gen}/cbcaot_exe)
-else()
-    set(cbcaot_exe_path ${cbcaot_gen}/cbcaot_exe_rv64)
-endif()
-configure_file(exepath.lisp.in ${cbcaot_gen}/exepath-rv64.lisp @ONLY)
 xspe_rv64_files(cbcaot_rv64_isa rv64g)
 set(cbcaot_rv64_lisp ${cbcaot_tool_base} ${cbcaot_rv64_isa} ${XSPE_ISEL_CORE} ${XSPE_ISEL_RV64}
     ${PROJECT_SOURCE_DIR}/src/isel/guest-cbc.lisp)
@@ -145,7 +139,7 @@ list(APPEND cbcaot_rv64_lisp ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/li
     ${CMAKE_CURRENT_SOURCE_DIR}/syslin.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/idiom.lisp ${CMAKE_CURRENT_SOURCE_DIR}/fpreg.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/winpass.lisp
-    ${CMAKE_CURRENT_SOURCE_DIR}/elfstandalone.lisp ${cbcaot_gen}/exepath-rv64.lisp ${CMAKE_CURRENT_SOURCE_DIR}/main.lisp)
+    ${CMAKE_CURRENT_SOURCE_DIR}/elfstandalone.lisp ${CMAKE_CURRENT_SOURCE_DIR}/main.lisp)
 set(cbcaot_lib_lisp ${cbcaot_base} ${CMAKE_CURRENT_SOURCE_DIR}/runtime.lisp)
 set(cbcaot_rt_lisp ${cbcaot_lib_lisp} ${CMAKE_CURRENT_SOURCE_DIR}/runtime-main.lisp)
 # the runtime's prefix (aot.lisp names its step aot_rec_step)
@@ -181,9 +175,41 @@ else()
     set(cbcaot_res_libs m Threads::Threads)
     set(cbcaot_exe_def)
 endif()
-add_executable(cbcaot ${cbcaot_gen}/cbcaot.c ${cbcaot_res_srcs})
-add_executable(cbcaot_a64 ${cbcaot_gen}/cbcaot_a64.c ${cbcaot_res_srcs})
-add_executable(cbcaot_rv64 ${cbcaot_gen}/cbcaot_rv64.c ${cbcaot_res_srcs})
+# through ccache (cmake/ccache.cmake), keep cbcaot*.c's include paths inside the build tree via symlinks (as
+# cmake/kit.cmake and tools/xcc/CMakeLists.txt do) so cbcaot*.c.o hit ccache across worktrees even when the
+# build directory sits outside the source tree
+set(cbcaot_rt_inc ${xspe_rt})
+set(cbcaot_paths_h ${CMAKE_CURRENT_SOURCE_DIR}/cbcaot_paths.h)
+if(xspe_ccache AND CMAKE_HOST_UNIX)
+    file(CREATE_LINK ${xspe_rt} ${cbcaot_gen}/resolute SYMBOLIC)
+    set(cbcaot_rt_inc ${cbcaot_gen}/resolute)
+    file(CREATE_LINK ${CMAKE_CURRENT_SOURCE_DIR}/cbcaot_paths.h ${cbcaot_gen}/cbcaot_paths.h SYMBOLIC)
+    set(cbcaot_paths_h ${cbcaot_gen}/cbcaot_paths.h)
+endif()
+if(WIN32)
+    set(cbcaot_objs_inc ${cbcaot_rt_inc}/common ${cbcaot_rt_inc}/win32 ${cbcaot_rt_inc}/unix ${XSPE_GEN_DIR})
+else()
+    set(cbcaot_objs_inc ${cbcaot_rt_inc}/common ${cbcaot_rt_inc}/unix ${XSPE_GEN_DIR})
+endif()
+string(TOUPPER ${XSPE_PREFIX} cbcaot_env)
+add_library(cbcaot_res_objs OBJECT ${cbcaot_res_srcs})
+target_compile_definitions(cbcaot_res_objs PRIVATE CTIL_PREFIX=${XSPE_PREFIX} "CTIL_ENV_PREFIX=\"${cbcaot_env}_\"")
+target_include_directories(cbcaot_res_objs PRIVATE ${cbcaot_objs_inc})
+target_compile_options(cbcaot_res_objs PRIVATE ${XSPE_HOST_C_FLAGS})
+foreach(t cbcaot cbcaot_a64 cbcaot_rv64)
+    string(TOUPPER ${cbcaot_prefix_${t}} env)
+    add_library(${t}_objs OBJECT ${cbcaot_gen}/${t}.c)
+    target_compile_definitions(${t}_objs PRIVATE CTIL_PREFIX=${cbcaot_prefix_${t}} "CTIL_ENV_PREFIX=\"${env}_\"")
+    target_include_directories(${t}_objs PRIVATE ${cbcaot_objs_inc})
+    target_compile_options(${t}_objs PRIVATE ${XSPE_HOST_C_FLAGS})
+    add_executable(${t} $<TARGET_OBJECTS:${t}_objs> $<TARGET_OBJECTS:cbcaot_res_objs>
+        ${CMAKE_CURRENT_SOURCE_DIR}/cbcaot_paths.c)
+    target_compile_definitions(${t} PRIVATE CTIL_PREFIX=${cbcaot_prefix_${t}} "CTIL_ENV_PREFIX=\"${env}_\""
+        "CBCAOT_EXE_PATH=\"${cbcaot_exe_path_${t}}\"")
+    target_include_directories(${t} PRIVATE ${cbcaot_res_inc})
+    target_compile_options(${t} PRIVATE ${XSPE_HOST_C_FLAGS})
+    target_link_libraries(${t} PRIVATE ${cbcaot_res_libs})
+endforeach()
 add_library(cbcaot_rt STATIC ${cbcaot_gen}/cbcaot_rt.c runtime.c ${cbcaot_res_srcs})
 add_library(cbcaot_lib STATIC ${cbcaot_gen}/cbcaot_lib.c runtime.c ${cbcaot_res_srcs})
 # The runtime of an executable that cbcaot writes (L1, X1, N4, N5): with the CBCLINK1 link table that cbcaot --exec
@@ -240,7 +266,7 @@ else()
     target_compile_options(cbcaot_exe PRIVATE ${XSPE_HOST_C_FLAGS})
     target_link_libraries(cbcaot_exe PRIVATE ${cbcaot_res_libs})
 endif()
-foreach(t cbcaot cbcaot_a64 cbcaot_rv64 cbcaot_rt cbcaot_lib)
+foreach(t cbcaot_rt cbcaot_lib)
     string(TOUPPER ${cbcaot_prefix_${t}} env)
     target_compile_definitions(${t} PRIVATE CTIL_PREFIX=${cbcaot_prefix_${t}} "CTIL_ENV_PREFIX=\"${env}_\"")
     target_include_directories(${t} PRIVATE ${cbcaot_res_inc})
@@ -263,9 +289,9 @@ if(NOT MSVC)
     target_compile_options(cbcaot_rt PRIVATE -fexceptions)
     target_compile_options(cbcaot_lib PRIVATE -fexceptions)
 endif()
-# the generated C: what it does not use is normal; the runtime's host functions declared for it
+# the generated C: what it does not use is normal; the runtime's and paths' host functions declared for it
 set_source_files_properties(${cbcaot_gen}/cbcaot.c ${cbcaot_gen}/cbcaot_a64.c ${cbcaot_gen}/cbcaot_rv64.c PROPERTIES COMPILE_OPTIONS
-    "-Wno-unused-variable;-Wno-unused-label;-Wno-unused-parameter;-Wno-unused-function;-Wno-unused-but-set-variable")
+    "-Wno-unused-variable;-Wno-unused-label;-Wno-unused-parameter;-Wno-unused-function;-Wno-unused-but-set-variable;-include;${cbcaot_paths_h}")
 set_source_files_properties(${cbcaot_gen}/cbcaot_rt.c ${cbcaot_gen}/cbcaot_lib.c PROPERTIES COMPILE_OPTIONS
     "-Wno-unused-variable;-Wno-unused-label;-Wno-unused-parameter;-Wno-unused-function;-Wno-unused-but-set-variable;-include;${CMAKE_CURRENT_SOURCE_DIR}/runtime.h")
 # cbcaot_bench (not built by default): bench/*.c by the build's C compiler at -O2, gcc at -O2 and xcc + cbcaot,
@@ -439,14 +465,17 @@ if(XSPE_XCC_A64_CC)
             ${cbcaot_gen}/xcc_a64.c ${xa_xcc}/xcc_paths.c ${xspe_rt}/unix/unix.c ${xspe_rt}/unix/media.c
             ${xspe_rt}/unix/oss.c ${xa_xcc_libs}
         COMMAND ${cbcaot_a64_cc} -DCTIL_PREFIX=${XSPE_PREFIX} "-DCTIL_ENV_PREFIX=\"${xa_env}_\"" -I${xspe_rt}/common
-            -I${xspe_rt}/unix -I${XSPE_GEN_DIR} -O2 -std=c99 -ffp-contract=off -Wno-unused-variable -Wno-unused-label
-            -Wno-unused-parameter -Wno-unused-function -Wno-unused-but-set-variable -static -o ${xa}/cbcaot_a64
-            ${cbcaot_gen}/cbcaot_a64.c ${xspe_rt}/unix/unix.c ${xspe_rt}/unix/media.c ${xspe_rt}/unix/oss.c ${xa_xcc_libs}
+            -I${xspe_rt}/unix -I${XSPE_GEN_DIR} -include ${CMAKE_CURRENT_SOURCE_DIR}/cbcaot_paths.h -O2 -std=c99
+            -ffp-contract=off -Wno-unused-variable -Wno-unused-label -Wno-unused-parameter -Wno-unused-function
+            -Wno-unused-but-set-variable -static -o ${xa}/cbcaot_a64
+            ${cbcaot_gen}/cbcaot_a64.c ${CMAKE_CURRENT_SOURCE_DIR}/cbcaot_paths.c ${xspe_rt}/unix/unix.c
+            ${xspe_rt}/unix/media.c ${xspe_rt}/unix/oss.c ${xa_xcc_libs}
         COMMAND ${CMAKE_COMMAND} -E copy ${cbcaot_gen}/cbcaot_exe_a64 ${xa}/cbcaot_exe_a64
         COMMAND ${CMAKE_COMMAND} -E copy ${cbcaot_gen}/libcbcaot_lib_a64.so ${xa}/libcbcaot_lib_a64.so
         COMMAND ${CMAKE_COMMAND} -E copy ${xa_libc} ${xa_xcc}/libc/README.md ${xa}/libc/
         DEPENDS ${cbcaot_gen}/xcc_a64.c ${xa_xcc}/xcc_paths.h ${xa_xcc}/xcc_paths.c ${xa_libc}
-            ${cbcaot_gen}/cbcaot_a64.c ${cbcaot_gen}/cbcaot_exe_a64
+            ${cbcaot_gen}/cbcaot_a64.c ${CMAKE_CURRENT_SOURCE_DIR}/cbcaot_paths.h
+            ${CMAKE_CURRENT_SOURCE_DIR}/cbcaot_paths.c ${cbcaot_gen}/cbcaot_exe_a64
             ${cbcaot_gen}/libcbcaot_lib_a64.so
         COMMENT "cbcaot: xcc-a64/, xcc for AArch64 hosts, by ${XSPE_XCC_A64_CC}"
         VERBATIM)
@@ -496,14 +525,17 @@ function(xspe_cbcaot_win_dist slug cc_str tgt_name cbcaot_src cbcaot_bin exe_bin
             ${cbcaot_gen}/xcc_${slug}.c ${wxcc}/xcc_paths.c ${xspe_rt}/win32/win32.c ${xspe_rt}/unix/media.c
             -lws2_32 -lwinmm
         COMMAND ${wcc} -DCTIL_PREFIX=${XSPE_PREFIX} "-DCTIL_ENV_PREFIX=\"${wenv}_\"" -I${xspe_rt}/common
-            -I${xspe_rt}/win32 -I${xspe_rt}/unix -I${XSPE_GEN_DIR} -O2 -std=c99 -ffp-contract=off
+            -I${xspe_rt}/win32 -I${xspe_rt}/unix -I${XSPE_GEN_DIR}
+            -include ${CMAKE_CURRENT_SOURCE_DIR}/cbcaot_paths.h -O2 -std=c99 -ffp-contract=off
             -Wno-unused-variable -Wno-unused-label -Wno-unused-parameter -Wno-unused-function
             -Wno-unused-but-set-variable -o ${wdir}/${cbcaot_bin}
-            ${cbcaot_gen}/${cbcaot_src} ${xspe_rt}/win32/win32.c ${xspe_rt}/unix/media.c -lws2_32 -lwinmm
+            ${cbcaot_gen}/${cbcaot_src} ${CMAKE_CURRENT_SOURCE_DIR}/cbcaot_paths.c
+            ${xspe_rt}/win32/win32.c ${xspe_rt}/unix/media.c -lws2_32 -lwinmm
         COMMAND ${CMAKE_COMMAND} -E copy ${cbcaot_gen}/${exe_bin} ${wdir}/${exe_bin}
         COMMAND ${CMAKE_COMMAND} -E copy ${wlibc} ${wxcc}/libc/README.md ${wdir}/libc/
         DEPENDS ${cbcaot_gen}/xcc_${slug}.c ${wxcc}/xcc_paths.h ${wxcc}/xcc_paths.c ${wlibc}
-            ${cbcaot_gen}/${cbcaot_src} ${cbcaot_gen}/${exe_bin}
+            ${cbcaot_gen}/${cbcaot_src} ${CMAKE_CURRENT_SOURCE_DIR}/cbcaot_paths.h
+            ${CMAKE_CURRENT_SOURCE_DIR}/cbcaot_paths.c ${cbcaot_gen}/${exe_bin}
         COMMENT "cbcaot: xcc-${slug}/, xcc for Windows (${slug}), by ${cc_str}"
         VERBATIM)
     add_custom_target(xcc_${slug}_dist DEPENDS ${wdir}/xcc.exe ${wdir}/${cbcaot_bin} ${wdir}/${exe_bin})

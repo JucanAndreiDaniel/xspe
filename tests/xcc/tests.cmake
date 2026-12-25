@@ -976,6 +976,23 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
             set_tests_properties(xcc_ctil_workkill PROPERTIES TIMEOUT 120)
         endif()
     endif()
+    # #4395: generated xcc.c and cbcaot*.c hold neither the source tree path nor the build folder path
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_Interpreter_FOUND)
+        set(cc_nopaths_files "${PROJECT_BINARY_DIR}/tools/xcc/xcc.c")
+        set(cc_nopaths_labels "build:xcc")
+        foreach(t cbcaot cbcaot_a64 cbcaot_rv64 cbcaot_rt cbcaot_lib)
+            if(TARGET ${t})
+                list(APPEND cc_nopaths_files "${PROJECT_BINARY_DIR}/tools/cbcaot/${t}.c")
+                list(APPEND cc_nopaths_labels "build:${t}")
+            endif()
+        endforeach()
+        add_test(NAME xcc_cbcaot_no_paths
+            COMMAND ${CMAKE_COMMAND} -DPYTHON=${Python3_EXECUTABLE}
+                -DSOURCE_DIR=${PROJECT_SOURCE_DIR} -DBUILD_DIR=${PROJECT_BINARY_DIR}
+                "-DFILES=${cc_nopaths_files}" -P ${cc_t}/nopaths.cmake)
+        set_tests_properties(xcc_cbcaot_no_paths PROPERTIES LABELS "${cc_nopaths_labels}")
+    endif()
     add_custom_target(xcc_run_images ALL DEPENDS ${cc_images})
 endif()
 # GCC's torture tests (XSPE_GCC_TORTURE)
