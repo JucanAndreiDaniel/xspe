@@ -352,25 +352,11 @@
          (type u8  *vbd0-high* *vbd0-bits*)
          (type u64 *vbd0-val*))
 
-(defparameter *vid-norm-shift*
-  (make-array 256 :element-type '(unsigned-byte 8)
-              :initial-contents
-              '(8 7 6 6 5 5 5 5 4 4 4 4 4 4 4 4
-                3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3
-                2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2
-                2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2
-                1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
-                1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
-                1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
-                1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
-                0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
-                0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
-                0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
-                0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
-                0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
-                0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
-                0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
-                0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0)))
+(defmacro make-vid-norm-shift-table ()
+  "Compile-time 8-bit leading-zero shift table: 8 - integer-length(i) for i in 0..255."
+  `(make-array 256 :element-type '(unsigned-byte 8)
+               :initial-contents ',(loop for i below 256 collect (- 8 (integer-length i)))))
+(defparameter *vid-norm-shift* (make-vid-norm-shift-table))
 
 (defparameter *vbd-pos*  (make-array 10 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *vbd-end*  (make-array 10 :element-type '(unsigned-byte 32) :initial-element 0))

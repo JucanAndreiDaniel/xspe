@@ -18,33 +18,42 @@
 
 ;;; ---- MD5-variant DXBC container checksum ([DXBCSPEC]) ----
 
-(declaim (type (simple-array (unsigned-byte 32) (64)) *dxbc-md5-k*))
-(defparameter *dxbc-md5-k*
-  (make-array 64 :element-type '(unsigned-byte 32) :initial-contents
-    '(#xD76AA478 #xE8C7B756 #x242070DB #xC1BDCEEE
-      #xF57C0FAF #x4787C62A #xA8304613 #xFD469501
-      #x698098D8 #x8B44F7AF #xFFFF5BB1 #x895CD7BE
-      #x6B901122 #xFD987193 #xA679438E #x49B40821
-      #xF61E2562 #xC040B340 #x265E5A51 #xE9B6C7AA
-      #xD62F105D #x02441453 #xD8A1E681 #xE7D3FBC8
-      #x21E1CDE6 #xC33707D6 #xF4D50D87 #x455A14ED
-      #xA9E3E905 #xFCEFA3F8 #x676F02D9 #x8D2A4C8A
-      #xFFFA3942 #x8771F681 #x6D9D6122 #xFDE5380C
-      #xA4BEEA44 #x4BDECFA9 #xF6BB4B60 #xBEBFBC70
-      #x289B7EC6 #xEAA127FA #xD4EF3085 #x04881D05
-      #xD9D4D039 #xE6DB99E5 #x1FA27CF8 #xC4AC5665
-      #xF4292244 #x432AFF97 #xAB9423A7 #xFC93A039
-      #x655B59C3 #x8F0CCC92 #xFFEFF47D #x85845DD1
-      #x6FA87E4F #xFE2CE6E0 #xA3014314 #x4E0811A1
-      #xF7537E82 #xBD3AF235 #x2AD7D2BB #xEB86D391)))
-
-(declaim (type (simple-array (unsigned-byte 8) (64)) *dxbc-md5-s*))
-(defparameter *dxbc-md5-s*
-  (make-array 64 :element-type '(unsigned-byte 8) :initial-contents
-    '(7 12 17 22  7 12 17 22  7 12 17 22  7 12 17 22
-      5  9 14 20  5  9 14 20  5  9 14 20  5  9 14 20
-      4 11 16 23  4 11 16 23  4 11 16 23  4 11 16 23
-      6 10 15 21  6 10 15 21  6 10 15 21  6 10 15 21)))
+(declaim (type (simple-array (unsigned-byte 32) (64)) *dxbc-md5-k*)
+         (type (simple-array (unsigned-byte 8) (64)) *dxbc-md5-s*))
+(defmacro define-dxbc-md5-tables ()
+  "RFC 1321 MD5 constants: floor(2^32 * |sin(i+1)|) via pure-integer fixed-point arithmetic (zero host libm) and round shifts."
+  (let* ((shift 96) (g 16) (sg (+ shift g)))
+    (labels ((atan-inv (n)
+               (let ((s 0) (term (truncate (ash 1 sg) n)) (n2 (* n n)) (k 0))
+                 (loop while (/= term 0) do
+                   (let ((add (truncate term (1+ (* 2 k)))))
+                     (setq s (if (evenp k) (+ s add) (- s add))
+                           term (truncate term n2)
+                           k (1+ k))))
+                 (ash s (- g))))
+             (fx-sin (x two-pi pi-fx)
+               (let* ((r (mod x two-pi))
+                      (a (if (> r pi-fx) (- r two-pi) r))
+                      (neg (< a 0))
+                      (xg (ash (if neg (- a) a) g))
+                      (x2 (ash (* xg xg) (- sg)))
+                      (s 0) (term xg) (k 0))
+                 (loop while (/= term 0) do
+                   (setq s (if (evenp k) (+ s term) (- s term))
+                         term (truncate (ash (* term x2) (- sg)) (* (+ (* 2 k) 2) (+ (* 2 k) 3)))
+                         k (1+ k)))
+                 (let ((res (ash s (- g))))
+                   (if neg (- res) res)))))
+      (let* ((pi-fx (- (* 16 (atan-inv 5)) (* 4 (atan-inv 239))))
+             (two-pi (ash pi-fx 1))
+             (ks (loop for i from 1 to 64
+                       collect (ash (abs (fx-sin (ash i shift) two-pi pi-fx)) (- 32 shift))))
+             (ss (loop for pat in '((7 12 17 22) (5 9 14 20) (4 11 16 23) (6 10 15 21))
+                       append (loop repeat 4 append pat))))
+        `(progn
+           (defparameter *dxbc-md5-k* (make-array 64 :element-type '(unsigned-byte 32) :initial-contents ',ks))
+           (defparameter *dxbc-md5-s* (make-array 64 :element-type '(unsigned-byte 8)  :initial-contents ',ss)))))))
+(define-dxbc-md5-tables)
 
 (defstruct (dxbc-md5-ctx (:conc-name md5-))
   (a #x67452301 :type (unsigned-byte 32))

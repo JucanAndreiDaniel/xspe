@@ -63,12 +63,11 @@
        10  12  14  16    9  11  13  15    9  11  12  14    8  10  12  14
         8   9  11  13    7   9  11  12    7   9  10  12    7   8  10  11
         6   8   9  11    6   7   9  10    6   7   8   9    2   2   2   2)))
-(defparameter *hex-cabac-mps*
-  (make-array 64 :element-type '(unsigned-byte 8) :initial-contents
-    '( 1  2  3  4  5  6  7  8  9 10 11 12 13 14 15 16
-      17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32
-      33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48
-      49 50 51 52 53 54 55 56 57 58 59 60 61 62 62 63)))
+(defmacro make-hex-cabac-mps-table ()
+  "H.264 CABAC MPS next-state table: min(s + 1, 62), with absorbing state 63 -> 63."
+  `(make-array 64 :element-type '(unsigned-byte 8)
+               :initial-contents ',(loop for s below 64 collect (if (= s 63) 63 (min (1+ s) 62)))))
+(defparameter *hex-cabac-mps* (make-hex-cabac-mps-table))
 (defparameter *hex-cabac-lps*
   (make-array 64 :element-type '(unsigned-byte 8) :initial-contents
     '( 0  0  1  2  2  4  4  5  6  7  8  9  9 11 11 12

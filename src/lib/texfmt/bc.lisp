@@ -244,9 +244,21 @@
   (make-array 8 :element-type '(unsigned-byte 32) :initial-contents
               '(#x83FF388F #x8FFFFFFF #x8F8F3F8F #x8AFFA6F3 #xA98AAF3F #x8663F8F6 #xFFFFFF3F #x8FF3FFFF)))
 
-(defcodec-table *bc-weight*
-  (make-array 7 :element-type '(unsigned-byte 32) :initial-contents
-              '(#x402B1500 #x1B120900 #x40372E25 #x0D090400 #x1E1A1511 #x2F2B2622 #x403C3733)))
+(defmacro define-bc-weight ()
+  "BPTC 2/3/4-bit interpolation weights floor((64*i + max/2) / max), packed 4 bytes per u32."
+  (let* ((bytes (loop for bits in '(2 3 4)
+                      for mx = (1- (ash 1 bits))
+                      append (loop for i below (ash 1 bits)
+                                   collect (floor (+ (* 64 i) (ash mx -1)) mx))))
+         (words (loop for k below 7
+                      for base = (* k 4)
+                      collect (logior (nth base bytes)
+                                      (ash (nth (+ base 1) bytes) 8)
+                                      (ash (nth (+ base 2) bytes) 16)
+                                      (ash (nth (+ base 3) bytes) 24)))))
+    `(defcodec-table *bc-weight*
+       (make-array 7 :element-type '(unsigned-byte 32) :initial-contents ',words))))
+(define-bc-weight)
 
 (defcodec-table *bc6-mode*
   (make-array 15 :element-type '(unsigned-byte 32) :initial-contents

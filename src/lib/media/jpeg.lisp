@@ -16,42 +16,36 @@
 
 ;; ITU-T T.81 Figure A.6 zig-zag order (raster and transposed col*8+row for 8-wide SIMD IDCT)
 (declaim (type (simple-array (unsigned-byte 8) (64)) *jpeg-zigzag* *jpeg-zigzag-tr*))
-(defparameter *jpeg-zigzag*
-  (make-array 64 :element-type '(unsigned-byte 8)
-              :initial-contents
-              '(0 1 8 16 9 2 3 10 17 24 32 25 18 11 4 5
-                12 19 26 33 40 48 41 34 27 20 13 6 7 14 21 28
-                35 42 49 56 57 50 43 36 29 22 15 23 30 37 44 51
-                58 59 52 45 38 31 39 46 53 60 61 54 47 55 62 63)))
-(defparameter *jpeg-zigzag-tr*
-  (make-array 64 :element-type '(unsigned-byte 8)
-              :initial-contents
-              '#.(let ((zz '(0 1 8 16 9 2 3 10 17 24 32 25 18 11 4 5
-                             12 19 26 33 40 48 41 34 27 20 13 6 7 14 21 28
-                             35 42 49 56 57 50 43 36 29 22 15 23 30 37 44 51
-                             58 59 52 45 38 31 39 46 53 60 61 54 47 55 62 63)))
-                   (loop for idx in zz
-                         for r = (ash idx -3)
-                         for c = (logand idx 7)
-                         collect (+ (* c 8) r)))))
+(defmacro define-jpeg-zigzag-tables ()
+  "Compile-time 8x8 ITU-T T.81 zig-zag traversal (diagonals r+c = 0..14) and its transpose."
+  (let* ((zz (loop for s below 15
+                   for lo = (max 0 (- s 7))
+                   for hi = (min 7 s)
+                   append (if (evenp s)
+                              (loop for r from hi downto lo collect (+ (* r 8) (- s r)))
+                              (loop for r from lo to hi collect (+ (* r 8) (- s r))))))
+         (zz-tr (loop for idx in zz
+                      collect (+ (* (logand idx 7) 8) (ash idx -3)))))
+    `(progn
+       (defparameter *jpeg-zigzag*    (make-array 64 :element-type '(unsigned-byte 8) :initial-contents ',zz))
+       (defparameter *jpeg-zigzag-tr* (make-array 64 :element-type '(unsigned-byte 8) :initial-contents ',zz-tr)))))
+(define-jpeg-zigzag-tables)
 
 ;; Standard ITU-T T.81 Annex K Huffman tables (fallback for MJPEG streams that omit DHT)
 (declaim (type (simple-array (unsigned-byte 8) (16)) *jpeg-std-dc-lum-bits* *jpeg-std-dc-chr-bits*
                *jpeg-std-ac-lum-bits* *jpeg-std-ac-chr-bits*)
          (type (simple-array (unsigned-byte 8) (12)) *jpeg-std-dc-lum-vals* *jpeg-std-dc-chr-vals*)
          (type (simple-array (unsigned-byte 8) (162)) *jpeg-std-ac-lum-vals* *jpeg-std-ac-chr-vals*))
+(defmacro make-jpeg-dc-vals-table ()
+  `(make-array 12 :element-type '(unsigned-byte 8) :initial-contents ',(loop for i below 12 collect i)))
 (defparameter *jpeg-std-dc-lum-bits*
   (make-array 16 :element-type '(unsigned-byte 8)
               :initial-contents '(0 1 5 1 1 1 1 1 1 0 0 0 0 0 0 0)))
-(defparameter *jpeg-std-dc-lum-vals*
-  (make-array 12 :element-type '(unsigned-byte 8)
-              :initial-contents '(0 1 2 3 4 5 6 7 8 9 10 11)))
+(defparameter *jpeg-std-dc-lum-vals* (make-jpeg-dc-vals-table))
 (defparameter *jpeg-std-dc-chr-bits*
   (make-array 16 :element-type '(unsigned-byte 8)
               :initial-contents '(0 3 1 1 1 1 1 1 1 1 1 0 0 0 0 0)))
-(defparameter *jpeg-std-dc-chr-vals*
-  (make-array 12 :element-type '(unsigned-byte 8)
-              :initial-contents '(0 1 2 3 4 5 6 7 8 9 10 11)))
+(defparameter *jpeg-std-dc-chr-vals* (make-jpeg-dc-vals-table))
 (defparameter *jpeg-std-ac-lum-bits*
   (make-array 16 :element-type '(unsigned-byte 8)
               :initial-contents '(0 2 1 3 3 2 4 3 5 5 4 4 0 0 1 125)))

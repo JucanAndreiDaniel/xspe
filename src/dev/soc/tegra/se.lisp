@@ -425,36 +425,32 @@
 
 (declaim (type (simple-array (unsigned-byte 64) (80)) *sha512-k*)
          (type (simple-array (unsigned-byte 64) (8)) *sha384-h0* *sha512-h0*))
-(defparameter *sha512-h0*
-  (make-array 8 :element-type '(unsigned-byte 64)
-              :initial-contents '(#x6A09E667F3BCC908 #xBB67AE8584CAA73B #x3C6EF372FE94F82B #xA54FF53A5F1D36F1
-                                  #x510E527FADE682D1 #x9B05688C2B3E6C1F #x1F83D9ABFB41BD6B #x5BE0CD19137E2179)))
-(defparameter *sha384-h0*
-  (make-array 8 :element-type '(unsigned-byte 64)
-              :initial-contents '(#xCBBB9D5DC1059ED8 #x629A292A367CD507 #x9159015A3070DD17 #x152FECD8F70E5939
-                                  #x67332667FFC00B31 #x8EB44A8768581511 #xDB0C2E0D64F98FA7 #x47B5481DBEFA4FA4)))
-(defparameter *sha512-k*
-  (make-array 80 :element-type '(unsigned-byte 64)
-              :initial-contents '(#x428A2F98D728AE22 #x7137449123EF65CD #xB5C0FBCFEC4D3B2F #xE9B5DBA58189DBBC
-                                  #x3956C25BF348B538 #x59F111F1B605D019 #x923F82A4AF194F9B #xAB1C5ED5DA6D8118
-                                  #xD807AA98A3030242 #x12835B0145706FBE #x243185BE4EE4B28C #x550C7DC3D5FFB4E2
-                                  #x72BE5D74F27B896F #x80DEB1FE3B1696B1 #x9BDC06A725C71235 #xC19BF174CF692694
-                                  #xE49B69C19EF14AD2 #xEFBE4786384F25E3 #x0FC19DC68B8CD5B5 #x240CA1CC77AC9C65
-                                  #x2DE92C6F592B0275 #x4A7484AA6EA6E483 #x5CB0A9DCBD41FBD4 #x76F988DA831153B5
-                                  #x983E5152EE66DFAB #xA831C66D2DB43210 #xB00327C898FB213F #xBF597FC7BEEF0EE4
-                                  #xC6E00BF33DA88FC2 #xD5A79147930AA725 #x06CA6351E003826F #x142929670A0E6E70
-                                  #x27B70A8546D22FFC #x2E1B21385C26C926 #x4D2C6DFC5AC42AED #x53380D139D95B3DF
-                                  #x650A73548BAF63DE #x766A0ABB3C77B2A8 #x81C2C92E47EDAEE6 #x92722C851482353B
-                                  #xA2BFE8A14CF10364 #xA81A664BBC423001 #xC24B8B70D0F89791 #xC76C51A30654BE30
-                                  #xD192E819D6EF5218 #xD69906245565A910 #xF40E35855771202A #x106AA07032BBD1B8
-                                  #x19A4C116B8D2D0C8 #x1E376C085141AB53 #x2748774CDF8EEB99 #x34B0BCB5E19B48A8
-                                  #x391C0CB3C5C95A63 #x4ED8AA4AE3418ACB #x5B9CCA4F7763E373 #x682E6FF3D6B2B8A3
-                                  #x748F82EE5DEFB2FC #x78A5636F43172F60 #x84C87814A1F0AB72 #x8CC702081A6439EC
-                                  #x90BEFFFA23631E28 #xA4506CEBDE82BDE9 #xBEF9A3F7B2C67915 #xC67178F2E372532B
-                                  #xCA273ECEEA26619C #xD186B8C721C0C207 #xEADA7DD6CDE0EB1E #xF57D4F7FEE6ED178
-                                  #x06F067AA72176FBA #x0A637DC5A2C898A6 #x113F9804BEF90DAE #x1B710B35131C471B
-                                  #x28DB77F523047D84 #x32CAAB7B40C72493 #x3C9EBE0A15C9BEBC #x431D67C49C100D4C
-                                  #x4CC5D4BECB3E42B6 #x597F299CFC657E2A #x5FCB6FAB3AD6FAEC #x6C44198C4A475817)))
+(defmacro define-sha512-tables ()
+  "FIPS 180-4 SHA-512/SHA-384 constants: fractional 64 bits of sqrt(p) for primes 1..16 and cbrt(p) for primes 1..80."
+  (labels ((first-primes (n)
+             (let ((ps nil) (c 2))
+               (loop while (< (length ps) n) do
+                 (when (every (lambda (p) (/= 0 (mod c p))) ps)
+                   (setq ps (nconc ps (list c))))
+                 (incf c))
+               ps))
+           (iroot (k n)
+             (let ((x (ash 1 (ceiling (integer-length n) k))))
+               (loop
+                 (let ((nx (floor (+ (* (1- k) x) (floor n (expt x (1- k)))) k)))
+                   (when (>= nx x) (return x))
+                   (setq x nx)))))
+           (frac64-root (k p)
+             (logand (iroot k (ash p (* 64 k))) #xFFFFFFFFFFFFFFFF)))
+    (let* ((ps (first-primes 80))
+           (h512 (loop for p in (subseq ps 0 8) collect (frac64-root 2 p)))
+           (h384 (loop for p in (subseq ps 8 16) collect (frac64-root 2 p)))
+           (k512 (loop for p in ps collect (frac64-root 3 p))))
+      `(progn
+         (defparameter *sha512-h0* (make-array 8 :element-type '(unsigned-byte 64) :initial-contents ',h512))
+         (defparameter *sha384-h0* (make-array 8 :element-type '(unsigned-byte 64) :initial-contents ',h384))
+         (defparameter *sha512-k*  (make-array 80 :element-type '(unsigned-byte 64) :initial-contents ',k512))))))
+(define-sha512-tables)
 
 (defmacro sha512-rotr (x k) `(wrap 64 (logior (ash ,x (- ,k)) (ash ,x (- 64 ,k)))))
 
