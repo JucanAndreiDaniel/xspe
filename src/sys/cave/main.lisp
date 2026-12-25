@@ -20,46 +20,14 @@
         *hash-every* *opt-hash*)
   nil)
 
-(defun virtual-usec () (cave-clock-usec))
 (defun machine-size () (cave-size))
-(define-machine-counters :frames *frames* :insns *insns* :clock (virtual-usec)
-                         :loaded ((apply-options) (rec-reset-if-any)))
 
-(defun machine-peek (address)
-  (declare (type u32 address))
-  (let ((a (logand address #xFFFFFE)))
-    (declare (type u32 a))
-    (logior (ash (cave-peek16 a) 16)
-            (cave-peek16 (wrap 32 (+ a 2))))))
-
-(defun machine-boot ()
-  (apply-options)
-  (let ((r (rom-load *opt-image*)))
-    (when (= r 0) (cave-power-on))
-    r))
-
-(defun machine-open ()
-  (present:present-video-mode 320 240 4 3)
-  0)
-
-(define-machine-frame cave-run *cave-stop* *frame-limit* *insn-limit*)
-
-(defun machine-status ()
-  (say 0 "ok frame " (udec *frames*) " insns " (udec *insns*)
-       " pc " (hex (m68k-pc *cpu*) 6))
-  nil)
-
-(defmacro cave-rec-summary ()
-  (when (and (find-package :rec) (find-symbol "REC-SUMMARY" :rec))
-    `(when (= *opt-interp* 0) (,(find-symbol "REC-SUMMARY" :rec)))))
-
-(defun machine-summary (real-us)
-  (declare (type u64 real-us))
-  (let ((virtual (virtual-usec)))
-    (say 0 "run: instructions " (udec *insns*) ", frames " (udec *frames*)
-         ", pc " (hex (m68k-pc *cpu*) 6))
-    (say-run-times virtual real-us *frames* *insns*)
-    (cave-rec-summary))
-  nil)
+(define-machine-shell
+  :counters (*frames* *insns* (cave-clock-usec))
+  :frame (cave-run *cave-stop* *frame-limit* *insn-limit*)
+  :boot (apply-options rom-load cave-power-on)
+  :video (present:present-video-mode 320 240 4 3)
+  :peek-be16 (cave-peek16 #xFFFFFE)
+  :pc (hex (m68k-pc *cpu*) 6))
 
 (define-machine-entry)

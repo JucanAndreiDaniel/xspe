@@ -777,6 +777,49 @@ this order, in place of STOP's code (a stop at the very instruction of --insns i
                (t +run-go+))))
      ,@(when exit-code `((defun machine-exit-status () (wrap 32 ,exit-code))))))
 
+(defmacro rec-summary-if-any ()
+  (let ((summary (and (find-package :rec) (find-symbol "REC-SUMMARY" :rec))))
+    (when summary `(when (= *opt-interp* 0) (,summary)))))
+
+(defmacro define-machine-shell (&key counters frame boot video peek-be16 pc secondary
+                                     (instruction-label "instructions"))
+  "A frame machine with a big-endian word bus. PEEK-BE16 takes a reader and an
+optional mask for the first address only. SECONDARY names another instruction
+counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments."
+  (destructuring-bind ((frames insns clock) (options load power) (read16 &optional mask) (label count))
+      (list counters boot peek-be16 (or secondary '(nil nil)))
+    `(progn
+       (define-machine-counters :frames ,frames :insns ,insns :clock ,clock
+                                :loaded ((,options) (rec-reset-if-any)))
+       (defun machine-peek (address)
+         (declare (type u32 address))
+         (let ((a ,(if mask `(logand address ,mask) 'address)))
+           (declare (type u32 a))
+           (logior (ash (,read16 a) 16) (,read16 (wrap 32 (+ a 2))))))
+       (defun machine-boot ()
+         (,options)
+         (let ((r (,load *opt-image*)))
+           (when (= r 0) (,power))
+           r))
+       (defun machine-open ()
+         ,video
+         0)
+       (define-machine-frame ,@frame)
+       (defun machine-status ()
+         (say 0 "ok frame " (udec ,frames) " insns " (udec ,insns)
+              ,@(when secondary `(,(format nil " ~A " label) (udec ,count)))
+              " pc " ,pc)
+         nil)
+       (defun machine-summary (real-us)
+         (declare (type u64 real-us))
+         (let ((virtual ,clock))
+           (say 0 ,(format nil "run: ~A " instruction-label) (udec ,insns)
+                ,@(when secondary `(,(format nil ", ~A " label) (udec ,count)))
+                ", frames " (udec ,frames) ", pc " ,pc)
+           (say-run-times virtual real-us ,frames ,insns)
+           (rec-summary-if-any))
+         nil))))
+
 ;; (define-machine-files "NAME" (EA ROOM) :before (FORM...) :image (LOAD ARG...) :streams (("--input" VAR MAX LOAD)...)
 ;;  :loaded (COUNT "words") :after (FORM...)): the MACHINE-BOOT of a machine whose program and input are files read whole.
 ;; BEFORE; IMAGE to EA (at most ROOM bytes) and (LOAD EA SIZE ARG...) -> a fmt- status; the file of each stream's option
