@@ -307,6 +307,8 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     xcc_program(cmp3way cmp3way.c)
     # SIB constant-store fusion for window st{8,16,32,64}-kv (tools/cbcaot/fpreg.lisp, #3063)
     xcc_program(sibkv sibkv.c)
+    # idiom-sym-copy signed-byte sum and narrowed 32-bit copy soundness (tools/cbcaot/idiom.lisp, #5101)
+    xcc_program(idnarrow idnarrow.c)
     # calls lowered in place (lower.c, "inlining"), each answer a call's; the listing without the call
     xcc_program(inline inline.c)
     add_test(NAME xcc_inline_listing

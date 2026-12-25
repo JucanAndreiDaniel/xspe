@@ -107,15 +107,29 @@
   nil)
 
 (defun idiom-sym-copy (rd ra wc signed-p)
-  "Symbolic zext64/zext32/zext8/sext8 value-preserving copy."
+  "Symbolic zext64/zext32/zext8/sext8 copy: keep tag 4 only through a zero-extension at least
+   as wide as the load, and track sext8 of a loaded byte as tag 18 (valid for st8 and != 0 only)."
   (declare (type u8 rd ra wc signed-p))
-  (when (and (or (/= signed-p 0) (< wc 3)) (/= (aref *id-tag* ra) 4))
-    (return-from idiom-sym-copy 0))
-  (setf (aref *id-tag* rd) (aref *id-tag* ra)
-        (aref *id-a* rd) (aref *id-a* ra)
-        (aref *id-b* rd) (aref *id-b* ra)
-        (aref *id-imm* rd) (aref *id-imm* ra)
-        (aref *id-mod* rd) 1)
+  (let ((ta (aref *id-tag* ra)))
+    (declare (type u8 ta))
+    (cond
+      ((and (= signed-p 0) (= wc 3))
+       (setf (aref *id-tag* rd) ta
+             (aref *id-a* rd) (aref *id-a* ra)
+             (aref *id-b* rd) (aref *id-b* ra)
+             (aref *id-imm* rd) (aref *id-imm* ra)))
+      ((or (= ta 4) (= ta 18))
+       (cond
+         ((and (= signed-p 0)
+               (or (and (= ta 4) (>= wc *id-ld-w*))
+                   (and (= ta 18) (= *id-ld-w* 0) (= wc 0))))
+          (setf (aref *id-tag* rd) 4 (aref *id-a* rd) 0 (aref *id-b* rd) 0 (aref *id-imm* rd) 0))
+         ((and (/= signed-p 0) (= wc 0) (= *id-ld-w* 0))
+          (setf (aref *id-tag* rd) 18 (aref *id-a* rd) 0 (aref *id-b* rd) 0 (aref *id-imm* rd) 0))
+         (t
+          (setf (aref *id-tag* rd) 8 (aref *id-a* rd) 0 (aref *id-b* rd) 0 (aref *id-imm* rd) 0))))
+      (t (return-from idiom-sym-copy 0))))
+  (setf (aref *id-mod* rd) 1)
   1)
 
 (defun idiom-sym-sext32 (rd ra)
@@ -248,12 +262,14 @@
   1)
 
 (defun idiom-sym-ne (rd ra rb)
-  "Symbolic ne32/ne64 (for loaded byte != 0)."
+  "Symbolic ne32/ne64 (for loaded byte != 0; sext8 of a byte is 0 iff the byte is 0)."
   (declare (type u8 rd ra rb))
-  (if (or (and (= (aref *id-tag* ra) 4) (= (aref *id-tag* rb) 1) (= (aref *id-imm* rb) 0))
-          (and (= (aref *id-tag* rb) 4) (= (aref *id-tag* ra) 1) (= (aref *id-imm* ra) 0)))
-      (setf (aref *id-tag* rd) 7)
-      (setf (aref *id-tag* rd) 8))
+  (let ((ta (aref *id-tag* ra)) (tb (aref *id-tag* rb)))
+    (declare (type u8 ta tb))
+    (if (or (and (or (= ta 4) (= ta 18)) (= tb 1) (= (aref *id-imm* rb) 0))
+            (and (or (= tb 4) (= tb 18)) (= ta 1) (= (aref *id-imm* ra) 0)))
+        (setf (aref *id-tag* rd) 7)
+        (setf (aref *id-tag* rd) 8)))
   (setf (aref *id-mod* rd) 1)
   1)
 
@@ -304,7 +320,7 @@
           ((and (= wc 2) (= ta 11))
            (setq *id-st-ak* 2 *id-st-a* (aref *id-a* ra) *id-st-b* (aref *id-b* ra) *id-st-off* (aref *id-imm* ra)))
           (t (return-from idiom-sym-st 0)))
-    (cond ((= tb 4) (setq *id-st-vk* 0))
+    (cond ((or (= tb 4) (and (= tb 18) (= wc 0))) (setq *id-st-vk* 0))
           ((= tb 0) (setq *id-st-vk* 1 *id-st-vr* (aref *id-a* rb)))
           ((= tb 1) (setq *id-st-vk* 2 *id-st-vi* (aref *id-imm* rb)))
           (t (return-from idiom-sym-st 0))))
