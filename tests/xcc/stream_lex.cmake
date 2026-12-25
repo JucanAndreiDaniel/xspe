@@ -218,3 +218,134 @@ endif()
 if(NOT out_rr MATCHES "^p=5 n=8 s=reclaim ok\n$")
     message(FATAL_ERROR "unexpected reclaim_big output: '${out_rr}'")
 endif()
+
+# Follow-up regression 1 (#4965): computed goto *expr; referencing static helper/global must stay live under GC.
+set(cgoto_src "${OUT}/reclaim_cgoto.c")
+set(cgoto_bin "${OUT}/reclaim_cgoto.bin")
+file(WRITE "${cgoto_src}" [=[
+#include <stdio.h>
+static int idx_helper(void) { return 1; }
+static int offset_val = 0;
+int main(void) {
+    static void * const dummy_keep = 0;
+    void *tbl[2] = { &&lbl0, &&lbl1 };
+    (void)dummy_keep;
+    goto *tbl[idx_helper() + offset_val];
+lbl0:
+    printf("cgoto=0\n");
+    return 1;
+lbl1:
+    printf("cgoto=1\n");
+    return 0;
+}
+]=])
+execute_process(
+    COMMAND "${XCC}" -o "${cgoto_bin}" "${cgoto_src}"
+    RESULT_VARIABLE rc OUTPUT_VARIABLE out_cg ERROR_VARIABLE err_cg)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "xcc -o on computed-goto reachability test failed (${rc}):\n${out_cg}\n${err_cg}")
+endif()
+execute_process(
+    COMMAND "${cgoto_bin}"
+    RESULT_VARIABLE rc OUTPUT_VARIABLE out_cgr ERROR_VARIABLE err_cgr)
+if(NOT rc EQUAL 0 OR NOT out_cgr MATCHES "^cgoto=1\n$")
+    message(FATAL_ERROR "reclaim_cgoto failed (${rc}): '${out_cgr}' '${err_cgr}'")
+endif()
+
+# Follow-up regression 2 (#4965): -Wall unused-function warning after a reclaimed redeclaration keeps its line.
+set(redecl_src "${OUT}/reclaim_redecl_warn.c")
+set(redecl_bin "${OUT}/reclaim_redecl_warn.bin")
+set(redecl_obj "${OUT}/reclaim_redecl_warn.o")
+file(WRITE "${redecl_src}" [=[
+#include <stdio.h>
+static int unused_after_redecl(void) { return 7; }
+typedef int pad_t;
+static int unused_after_redecl(void);
+int main(void) { printf("ok\n"); return 0; }
+]=])
+execute_process(
+    COMMAND "${XCC}" -Wall -c "${redecl_src}" -o "${redecl_obj}"
+    RESULT_VARIABLE rc OUTPUT_VARIABLE out_wc ERROR_VARIABLE err_wc)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "xcc -Wall -c on redecl warning test failed (${rc}):\n${out_wc}\n${err_wc}")
+endif()
+execute_process(
+    COMMAND "${XCC}" -Wall -o "${redecl_bin}" "${redecl_src}"
+    RESULT_VARIABLE rc OUTPUT_VARIABLE out_ws ERROR_VARIABLE err_ws)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "xcc -Wall -o on redecl warning test failed (${rc}):\n${out_ws}\n${err_ws}")
+endif()
+if(NOT err_ws MATCHES "reclaim_redecl_warn\\.c:4:.*unused_after_redecl")
+    message(FATAL_ERROR "streamed -Wall lost redecl warning location:\ngot: '${err_ws}'\n-c:  '${err_wc}'")
+endif()
+if(NOT err_ws STREQUAL err_wc)
+    message(FATAL_ERROR "streamed -Wall warning differs from -c:\nstreamed: '${err_ws}'\n-c:       '${err_wc}'")
+endif()
+
+# Follow-up regression 3 (#4965): tags, enumerators, and strings first seen inside sizeof, typeof,
+# bit-field width, case, and _Static_assert remain usable afterward and match -c output.
+set(guard_src "${OUT}/reclaim_guards.c")
+set(guard_bin_s "${OUT}/reclaim_guards_stream.bin")
+set(guard_obj_c "${OUT}/reclaim_guards_c.o")
+set(guard_bin_c "${OUT}/reclaim_guards_c.bin")
+file(WRITE "${guard_src}" [=[
+#include <stdio.h>
+#include <string.h>
+_Static_assert(sizeof(enum sa_e { SA_A = 3, SA_B = 5 }) == sizeof(int), "sa enum");
+struct bf_s {
+    unsigned bits : (sizeof(enum bf_e { BF_W = 4 }) == sizeof(int) ? BF_W : 1);
+};
+int main(void) {
+    int n1 = (int)sizeof(struct sz_tag { int x; int y; });
+    struct sz_tag st = { SA_A, SA_B };
+    __typeof__(struct ty_tag { int a; int b; int c; }) tv = { 1, 2, 3 };
+    struct ty_tag tv2 = tv;
+    int sw = 0;
+    switch (2) {
+    case (sizeof(enum cs_e { CS_K = 2 }) == sizeof(int) ? CS_K : 9):
+        sw = CS_K + BF_W;
+        break;
+    default:
+        sw = -1;
+        break;
+    }
+    const char *s1 = __builtin_constant_p("guard_str") ? "guard_str" : "no";
+    int n2 = (int)sizeof("sz_str");
+    printf("n1=%d st=%d,%d tv=%d sw=%d s=%s n2=%d\n",
+           n1, st.x, st.y, tv2.a + tv2.b + tv2.c, sw, s1, n2);
+    return (n1 == 8 && st.x == 3 && st.y == 5 && sw == 6 && strcmp(s1, "guard_str") == 0 && n2 == 7) ? 0 : 1;
+}
+]=])
+execute_process(
+    COMMAND "${XCC}" -o "${guard_bin_s}" "${guard_src}"
+    RESULT_VARIABLE rc OUTPUT_VARIABLE out_gs ERROR_VARIABLE err_gs)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "xcc -o on reclaim_guards failed (${rc}):\n${out_gs}\n${err_gs}")
+endif()
+execute_process(
+    COMMAND "${guard_bin_s}"
+    RESULT_VARIABLE rc OUTPUT_VARIABLE out_gsr ERROR_VARIABLE err_gsr)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "reclaim_guards streamed binary exited ${rc}:\n${out_gsr}\n${err_gsr}")
+endif()
+execute_process(
+    COMMAND "${XCC}" -c "${guard_src}" -o "${guard_obj_c}"
+    RESULT_VARIABLE rc OUTPUT_VARIABLE out_gc ERROR_VARIABLE err_gc)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "xcc -c on reclaim_guards failed (${rc}):\n${out_gc}\n${err_gc}")
+endif()
+execute_process(
+    COMMAND "${XCC}" -o "${guard_bin_c}" "${guard_obj_c}"
+    RESULT_VARIABLE rc OUTPUT_VARIABLE out_gl ERROR_VARIABLE err_gl)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "xcc link -c object on reclaim_guards failed (${rc}):\n${out_gl}\n${err_gl}")
+endif()
+execute_process(
+    COMMAND "${guard_bin_c}"
+    RESULT_VARIABLE rc OUTPUT_VARIABLE out_gcr ERROR_VARIABLE err_gcr)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "reclaim_guards -c binary exited ${rc}:\n${out_gcr}\n${err_gcr}")
+endif()
+if(NOT out_gsr STREQUAL out_gcr)
+    message(FATAL_ERROR "reclaim_guards streamed vs -c mismatch:\nstreamed: '${out_gsr}'\n-c:       '${out_gcr}'")
+endif()

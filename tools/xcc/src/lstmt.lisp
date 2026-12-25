@@ -809,7 +809,7 @@
     (cond
       ((or (= k +ca-num+) (= k +ca-fnum+) (= k +ca-charlit+) (= k +ca-str+)
            (= k +ca-sizeof-e+) (= k +ca-sizeof-t+) (= k +ca-break+) (= k +ca-continue+)
-           (= k +ca-goto+) (= k +ca-empty+) (= k +ca-typedef+) (= k +ca-asm+)
+           (= k +ca-empty+) (= k +ca-typedef+) (= k +ca-asm+)
            (= k +ca-labaddr+) (= k +ca-desig+))
        0)
       ((= k +ca-id+)
@@ -999,7 +999,7 @@
     (cond
       ((or (= k +ca-num+) (= k +ca-fnum+) (= k +ca-charlit+) (= k +ca-str+)
            (= k +ca-sizeof-e+) (= k +ca-sizeof-t+) (= k +ca-break+) (= k +ca-continue+)
-           (= k +ca-goto+) (= k +ca-empty+) (= k +ca-typedef+) (= k +ca-asm+)
+           (= k +ca-empty+) (= k +ca-typedef+) (= k +ca-asm+)
            (= k +ca-labaddr+) (= k +ca-desig+))
        0)
       ((= k +ca-id+)
