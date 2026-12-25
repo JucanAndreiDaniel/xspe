@@ -311,6 +311,8 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     xcc_program(idnarrow idnarrow.c)
     # AVX 2-wide packed f64 pair dataflow, vunpcklpd/vmovddup elision, and 2-wide reg RMW (fpreg.lisp, #3063)
     xcc_program(fppair fppair.c)
+    # Single-block bottom-tested (do-while) loop idioms (tools/cbcaot/idiom.lisp, #3063)
+    xcc_program(sumdw sumdw.c)
     # calls lowered in place (lower.c, "inlining"), each answer a call's; the listing without the call
     xcc_program(inline inline.c)
     add_test(NAME xcc_inline_listing
@@ -634,6 +636,10 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                 COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot> ${cc_regs_extra}
                     -DLIBC=${PROJECT_SOURCE_DIR}/tools/xcc/libc -DDRIVER=${cc_t}/driver.c -DSRC=${cc_t}/fppair.c
                     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_fppair_regs -P ${cc_t}/fppair.cmake)
+            add_test(NAME xcc_sumdw_regs
+                COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot> ${cc_regs_extra}
+                    -DLIBC=${PROJECT_SOURCE_DIR}/tools/xcc/libc -DDRIVER=${cc_t}/driver.c -DSRC=${cc_t}/sumdw.c
+                    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_sumdw_regs -P ${cc_t}/sumdw.cmake)
         endif()
         add_test(NAME xcc_opt
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCC=${CMAKE_C_COMPILER}
