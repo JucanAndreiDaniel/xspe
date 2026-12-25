@@ -728,24 +728,12 @@
            (gx-unpin-release old)))))
 
 (declaim (type (simple-array u8 (#.+gx-code-max+)) *gx-code*)
-         (type (simple-array u16 (65536)) *gx-home*)
-         (type (simple-array u8 (65536)) *gx-node-reg*)
-         (type (simple-array u32 (16)) *gx-reg-node* *gx-reg-age*)
-         (type (simple-array u8 (16)) *gx-reg-state* *gx-reg-ref*)
-         (type (simple-array u32 (768)) *gx-slot-end*)
          (type (simple-array u32 (#.+gx-pool-max+)) *gx-pool*)
          (type (simple-array u32 (#.+gx-fix-max+)) *gx-fix-at* *gx-fix-to*)
          (type (simple-array u32 (256)) *gx-resume*)
-         (type u32 *gx-pc* *gx-mode* *gx-p* *gx-age* *gx-why* *gx-npool* *gx-nfix* *gx-ncall* *gx-exec* *gx-depth*
+         (type u32 *gx-pc* *gx-mode* *gx-p* *gx-why* *gx-npool* *gx-nfix* *gx-ncall* *gx-exec* *gx-depth*
                *gx-why-kind* *gx-theta-max*))
 (defvar *gx-code* (make-array +gx-code-max+ :element-type 'u8 :initial-element 0))
-(defvar *gx-home* (make-array 65536 :element-type 'u16 :initial-element 0) "its slot, 0 none yet")
-(defvar *gx-node-reg* (make-array 65536 :element-type 'u8 :initial-element 0) "the register + 1 holding it")
-(defvar *gx-reg-node* (make-array 16 :element-type 'u32 :initial-element 0))
-(defvar *gx-reg-age* (make-array 16 :element-type 'u32 :initial-element 0))
-(defvar *gx-reg-state* (make-array 16 :element-type 'u8 :initial-element 0) "0 free, 1 a value, 2 a value not in its home, 3 a temporary")
-(defvar *gx-reg-ref* (make-array 16 :element-type 'u8 :initial-element 0) "the plan's references to it")
-(defvar *gx-slot-end* (make-array 768 :element-type 'u32 :initial-element 0) "a slot is taken to this position")
 (defvar *gx-pool* (make-array +gx-pool-max+ :element-type 'u32 :initial-element 0) "the constants after the code")
 (defvar *gx-fix-at* (make-array +gx-fix-max+ :element-type 'u32 :initial-element 0) "a RIP-relative disp32 or a rel32 to patch")
 (defvar *gx-fix-to* (make-array +gx-fix-max+ :element-type 'u32 :initial-element 0)
@@ -754,7 +742,6 @@
 (defparameter *gx-pc* 0)
 (defparameter *gx-mode* 0 "0 the walk that numbers, 1 the walk that writes")
 (defparameter *gx-p* 0)
-(defparameter *gx-age* 0)
 (defparameter *gx-why* 0 "0, or why: 1 a kind no plan or call out takes, 2 registers, 3 a size over its limit
   or the code region full, 4 the frame's slots, 5 a region too deep, 6 too many call outs, 7 the graph's capacity")
 (defparameter *gx-why-kind* 0)
@@ -836,7 +823,7 @@
   (when (and (= *gx-mode* 1) (< k +gx-fix-max+)) (setf (aref *gx-fix-to* k) *gx-pc*))
   nil)
 
-;;; ---- registers: a cache of the values, each in its slot of the frame when it must be
+;;; ---- registers: core's LRU register cache and spill-slot allocator (src/core/grvcache.lisp)
 
 (defun gx-remat-p (x)
   "1 when value X is loaded again from where it comes (a constant, an input, a parameter, a lane's id, a
@@ -849,84 +836,14 @@
             (and (= k (grv-kind "cbank")) (grv-const-p (grv-arg-of x 0))))
         1 0)))
 
-(defun gx-home-of (x)
-  "value X's slot (taken now if it has none)"
-  (declare (type u32 x))
-  (when (= (aref *gx-home* x) 0)
-    (let ((s +gx-slot-homes+) (limit (if (< *gx-theta-max* +gx-slots+) (- +gx-slots+ *gx-theta-max*) 0)))
-      (declare (type u32 s limit))
-      (loop
-        (when (>= s limit) (gx-refuse 4) (return))
-        (when (< (aref *gx-slot-end* s) *gx-p*)
-          (setf (aref *gx-slot-end* s) (max (aref *grv-p-end* x) *gx-p*) (aref *gx-home* x) s)
-          (return))
-        (setq s (+ s 1)))))
-  (max (aref *gx-home* x) +gx-slot-homes+))
-
-(defun gx-forget-reg (r)
-  (declare (type u32 r))
-  (when (or (= (aref *gx-reg-state* r) 1) (= (aref *gx-reg-state* r) 2))
-    (setf (aref *gx-node-reg* (aref *gx-reg-node* r)) 0))
-  (setf (aref *gx-reg-state* r) 0 (aref *gx-reg-ref* r) 0)
-  nil)
-
-(defun gx-spill (r)
-  "register R's value to its slot when it is not there and is read at or after *GX-P*"
-  (declare (type u32 r))
-  (when (= (aref *gx-reg-state* r) 2)
-    (let ((x (aref *gx-reg-node* r)))
-      (declare (type u32 x))
-      (when (>= (aref *grv-p-end* x) *gx-p*)
-        (gx-store-slot r (gx-home-of x)))
-      (setf (aref *gx-reg-state* r) 1)))
-  nil)
-
-(defun gx-boundary ()
-  "a place control comes to from elsewhere: every value read later in its slot, no register holds one"
-  (setq *gx-p* (+ *gx-p* 1))
-  (dotimes (r 16) (gx-spill r) (gx-forget-reg r))
-  nil)
-
-(defun gx-alloc ()
-  "a register: a free one, else the value read least lately and not in use (to its slot first)"
-  (let ((best +grv-none+))
-    (declare (type u32 best))
-    (dotimes (r 16)
-      (when (and (= best +grv-none+) (= (aref *gx-reg-state* r) 0)) (setq best r)))
-    (when (= best +grv-none+)
-      (dotimes (r 16)
-        (when (and (or (= (aref *gx-reg-state* r) 1) (= (aref *gx-reg-state* r) 2)) (= (aref *gx-reg-ref* r) 0)
-                   (or (= best +grv-none+) (< (aref *gx-reg-age* r) (aref *gx-reg-age* best))))
-          (setq best r)))
-      (if (= best +grv-none+)
-          (progn (gx-refuse 2) (setq best 0))
-          (progn (gx-spill best) (gx-forget-reg best))))
-    (setq *gx-age* (+ *gx-age* 1))
-    (setf (aref *gx-reg-age* best) *gx-age*)
-    best))
-
-(defun gx-temp ()
-  "a register for a plan's step, referenced once"
-  (if (= *gx-mode* 0)
-      0
-      (let ((r (gx-alloc)))
-        (declare (type u32 r))
-        (setf (aref *gx-reg-state* r) 3 (aref *gx-reg-ref* r) 1)
-        r)))
-
-(defun gx-ref (r)
-  "register R referenced once more"
-  (declare (type u32 r))
-  (when (= *gx-mode* 1) (setf (aref *gx-reg-ref* r) (+ (aref *gx-reg-ref* r) 1)))
-  r)
-
-(defun gx-unpin-release (r)
-  "a reference to R is done: a temporary no one references is free"
-  (declare (type u32 r))
-  (when (= *gx-mode* 1)
-    (when (> (aref *gx-reg-ref* r) 0) (setf (aref *gx-reg-ref* r) (- (aref *gx-reg-ref* r) 1)))
-    (when (and (= (aref *gx-reg-ref* r) 0) (= (aref *gx-reg-state* r) 3)) (setf (aref *gx-reg-state* r) 0)))
-  nil)
+(core:define-grv-ra-cache gx
+  :regs 16 :slots 768 :home-lo +gx-slot-homes+
+  :home-limit (if (< *gx-theta-max* +gx-slots+) (- +gx-slots+ *gx-theta-max*) 0)
+  :mode *gx-mode* :pos *gx-p*
+  :load ((r y) (gx-load r y))
+  :store ((r s) (gx-store-slot r s))
+  :refuse-reg (() (gx-refuse 2))
+  :refuse-slot (() (gx-refuse 4)))
 
 (defun gx-copy (d s)
   (declare (type u32 d s))
@@ -943,12 +860,6 @@
         (declare (type u32 i))
         (gx-bcast r +gx-rip+ 0 (gx-fix (logior #x80000000 i)))))
     r))
-
-(defun gx-use (y)
-  "value Y read here (walk 0)"
-  (declare (type u32 y))
-  (when (= *gx-mode* 0) (grv-p-use-pos y *gx-p*))
-  nil)
 
 (defun gx-load (r y)
   "register R := value Y from where it is"
@@ -971,60 +882,6 @@
           ((and (= k (grv-kind "cbank")) (grv-const-p (grv-arg-of y 0)))
            (gx-bcast r +gx-rsi+ (* 4 (+ (* +gf-bank+ (logand imm 1)) (logand (grv-imm-of (grv-arg-of y 0)) (- +gf-bank+ 1))))))
           (t (gx-load-slot r (gx-home-of y)))))
-  nil)
-
-(defun gx-value (y0)
-  "a register holding value Y0 (a θ's argument: its θ's OUT node), referenced once"
-  (declare (type u32 y0))
-  (let ((y (aref *grv-p-alias* y0)))
-    (declare (type u32 y))
-    (gx-value-of y)))
-
-(defun gx-value-of (y)
-  (declare (type u32 y))
-  (gx-use y)
-  (if (= *gx-mode* 0)
-      0
-      (if (/= (aref *gx-node-reg* y) 0)
-          (let ((r (- (aref *gx-node-reg* y) 1)))
-            (declare (type u32 r))
-            (setq *gx-age* (+ *gx-age* 1))
-            (setf (aref *gx-reg-age* r) *gx-age* (aref *gx-reg-ref* r) (+ (aref *gx-reg-ref* r) 1))
-            r)
-          (let ((r (gx-alloc)))
-            (declare (type u32 r))
-            (gx-load r y)
-            (setf (aref *gx-reg-state* r) 1 (aref *gx-reg-node* r) y (aref *gx-node-reg* y) (+ r 1)
-                  (aref *gx-reg-ref* r) 1)
-            r))))
-
-(defun gx-arg (x k)
-  "operand K of node X in a register (a θ's argument is its θ's OUT node), referenced once"
-  (declare (type u32 x k))
-  (gx-value (grv-arg-of x k)))
-
-(defun gx-def (x r)
-  "node X's value is the temporary R (walk 1); its position (walk 0)"
-  (declare (type u32 x r))
-  (if (= *gx-mode* 0)
-      (grv-p-def-pos x *gx-p*)
-      (progn
-        (when (/= (aref *gx-node-reg* x) 0) (gx-forget-reg (- (aref *gx-node-reg* x) 1)))
-        (setf (aref *gx-reg-state* r) 2 (aref *gx-reg-node* r) x (aref *gx-node-reg* x) (+ r 1) (aref *gx-reg-ref* r) 0)))
-  nil)
-
-(defun gx-def-pos (x)
-  "node X is made here, its value to be written in its slot (a γ's or θ's output)"
-  (declare (type u32 x))
-  (when (= *gx-mode* 0) (grv-p-def-pos x *gx-p*))
-  nil)
-
-(defun gx-store-value (r x)
-  "register R to value X's slot; no register holds X"
-  (declare (type u32 r x))
-  (when (= *gx-mode* 1)
-    (when (/= (aref *gx-node-reg* x) 0) (gx-forget-reg (- (aref *gx-node-reg* x) 1)))
-    (gx-store-slot r (gx-home-of x)))
   nil)
 
 (defun gx-mask (s)
@@ -1345,11 +1202,9 @@
   nil)
 
 (defun gx-walk (mode)
-  (setq *gx-mode* mode *gx-p* 0 *gx-pc* 0 *gx-ncall* 0 *gx-exec* +gx-slot-exec+ *gx-depth* 0 *gx-age* 0
+  (setq *gx-mode* mode *gx-p* 0 *gx-pc* 0 *gx-ncall* 0 *gx-exec* +gx-slot-exec+ *gx-depth* 0
         *gx-npool* 0 *gx-nfix* 0)
-  (dotimes (r 16) (setf (aref *gx-reg-state* r) 0 (aref *gx-reg-ref* r) 0))
-  (dotimes (x *grv-n*) (setf (aref *gx-node-reg* x) 0 (aref *gx-home* x) 0))
-  (dotimes (s +gx-slots+) (setf (aref *gx-slot-end* s) 0))
+  (gx-ra-reset)
   ;; a 128-bit class: r8 the frame at the group's lanes (+GF-CTL+ 10, a byte offset)
   (gx-group-base)
   ;; MXCSR saved, its reset value loaded; a call out's return goes on through the dispatch at the end
