@@ -6,4 +6,4 @@
   (:export
     #:+gic-ids+ #:+gic-cpus+ #:gic #:make-gic #:gic-reset
     #:gic-dist-read #:gic-dist-write #:gic-cpu-read #:gic-cpu-write
-    #:gic-ppi #:gic-spi #:gic-irq #:gic-fiq #:gic-update))
+    #:gic-ppi #:gic-spi #:gic-irq #:gic-fiq #:gic-irq-out #:gic-fiq-out #:gic-update))

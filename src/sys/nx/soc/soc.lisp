@@ -143,7 +143,8 @@
                *soc-pmc-reset-req* *soc-pmc-reset-src*)
          (type u32 *rtc-sec-off* *rtc-shadow-sec* *rtc-sec-alarm0* *rtc-alarm1* *rtc-ms-alarm0*
                *rtc-armed* *rtc-intr-mask* *rtc-intr-status* *soc-rtc-line*)
-         (type u64 *ctr-base* *ctr-us* *ctr-soc-us* *ctr-ticks-soc* *ctr-ticks-us* *soc-ctr-gen*)
+         (type u64 *ctr-base* *ctr-us* *ctr-soc-us* *ctr-ticks-soc* *ctr-ticks-us* *soc-ctr-gen*
+               *soc-touch-gen*)
          (type u64 *soc-us* *soc-next-frame* *dram-size*) (type u32 *soc-unmapped*))
 (defparameter *mc* (make-tegra-mc))
 (defparameter *apbdma* (make-tegra-apbdma))
@@ -240,6 +241,7 @@
 (defparameter *ctr-ticks-soc* 0)        ; CTR-TICKS of *SOC-US*, kept as time advances
 (defparameter *ctr-ticks-us* 0)         ; CTR-TICKS of *CTR-US*
 (defparameter *soc-ctr-gen* 0)          ; changes whenever soc-counter may change
+(defparameter *soc-touch-gen* 0)         ; changes when a device register or SoC control changes
 ;; the keys a TSEC keygen firmware leaves in the SE (an HLE answer, an open issue: dev/soc/tegra/tsec.lisp):
 ;; words 0-3 the TSEC key (slot 12), 4-7 the TSEC root key (slot 13), from --keys (soc/boot.lisp); words
 ;; 8-11 the secure boot key (the fuses' SBK, which the boot ROM leaves in slot 14: SOC-SBK)
@@ -453,6 +455,7 @@
           (aref *media-dmactl* i) 0 (aref *media-mailbox0* i) 0
           (aref *media-mailbox1* i) 0 (aref *media-scratch* i) 0))
   (dotimes (i 6144) (setf (aref *soc-pages-said* i) 0))
+  (setq *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1)))
   nil)
 
 (defun soc-reset ()
@@ -1167,7 +1170,8 @@
                      (let ((wfi-bmp (ldb (byte 4 8) csr)))
                        (or (= wfi-bmp 0) (logbitp n wfi-bmp))))
             (setq *flow-cpu-pwrgated* (logior *flow-cpu-pwrgated* bit)
-                  *flow-cpu-halted* (logior *flow-cpu-halted* bit))
+                  *flow-cpu-halted* (logior *flow-cpu-halted* bit)
+                  *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1)))
             (dev-clear-bits *pmc* #x38 (ash 1 ce)))
           ;; Wakeup when halted or powergated
           (when (or (logbitp n *flow-cpu-halted*) (logbitp n *flow-cpu-pwrgated*))
@@ -1191,7 +1195,8 @@
                 (when pwrgated
                   (dev-set-bits *pmc* #x38 (ash 1 ce))
                   (setq *flow-cpu-pwrgated* (logand *flow-cpu-pwrgated* (lognot bit))
-                        woken 1)))))
+                        woken 1))
+                (setq *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1))))))
           woken))))
 
 ;; The UARTs (dev/soc/tegra/uart.lisp) and what is on their lines: the debug consoles, said a line at a time, and
@@ -2238,6 +2243,7 @@
   "the byte lanes MASK selects of V to the aligned word at physical PA"
   (declare (type u64 pa) (type u32 v mask))
   (soc-note pa v 1)
+  (setq *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1)))
   (soc-bus-write32 pa v mask)
   nil)
 
