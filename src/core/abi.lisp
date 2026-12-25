@@ -20,6 +20,20 @@
 ;;;;                             convention passes it (o32: 32, a 64-bit value in a pair)
 ;;;;     :float-bits N           the width of a float argument or result register, where it is not
 ;;;;                             :word-bits's (AAPCS32's singles, o32's 32-bit FPRs: a double in a pair)
+;;;;     :u64-arg-align T|NIL    whether a 64-bit argument in a 32-bit convention aligns to an even
+;;;;                             register pair and an 8-byte stack slot
+;;;;     :hook-layout PLIST      calling-convention placement shape read by HOOK-LAYOUT and
+;;;;                             HOOK-RET-PLACE (src/core/hook.lisp):
+;;;;                               :int-tag KEYWORD        single integer register place tag (default :r)
+;;;;                               :pair-tag KEYWORD       64-bit integer pair place tag on 32-bit ABIs (default :rr)
+;;;;                               :float-tag KEYWORD      float register place tag (default :f)
+;;;;                               :double-tag KEYWORD     paired double register place tag (nil: use :float-tag)
+;;;;                               :float-mode KEYWORD     :independent (default), :paired (back-filled single/double
+;;;;                                                       pool), or :unsupported (refuse float arguments)
+;;;;                               :slots KEYWORD          :independent (default) or :unified (shared positional
+;;;;                                                       register/stack slots, home space included)
+;;;;                               :stack-unit KEYWORD     :bytes (default) or :slots (word/eightbyte indices)
+;;;;                               :variadic-soft-float T  variadic calls pass and return floats via integer rules
 ;;;;     :sp REG                 the stack pointer
 ;;;;     :grows :down            which way frames are made
 ;;;;     :align N                the stack pointer's alignment at a call, bytes
@@ -452,6 +466,7 @@
   ;; for the bitcode's frames, not .eh_frame and LSDAs (tools/xcc/ir.md)
   :unwind :tables
   :frame (:linkage 0 :param-save 0)
+  :hook-layout (:int-tag :gpr :float-tag :xmm :stack-unit :slots)
   :word-bits 64
   :sp "RSP" :grows :down :align 16 :red-zone 128
   :fp "RBP" :fp-optional t :link :stack
@@ -489,6 +504,7 @@
 (defabi win64 :isa x86-64 :ref "[MSX64ABI] \"x64 calling convention\" *(unverified: from memory)*"
   :unwind :flag
   :frame (:linkage 32 :param-save 0)
+  :hook-layout (:int-tag :gpr :float-tag :xmm :slots :unified :stack-unit :slots)
   :word-bits 64
   :sp "RSP" :grows :down :align 16 :red-zone 0
   :fp "RBP" :fp-optional t :link :stack
@@ -524,6 +540,7 @@
   :unwind :flag
   :host t
   :frame (:linkage 0 :param-save 0)
+  :hook-layout (:int-tag :gpr :float-tag :st)
   :word-bits 32
   :sp "ESP" :grows :down :align 16 :red-zone 0
   :fp "EBP" :fp-optional t :link :stack
@@ -568,6 +585,7 @@
   :host t
   :frame (:linkage 8 :param-save 0 :lr-caller-off 4)
   :u64-arg-align t
+  :hook-layout (:int-tag :r :float-tag :f)
   :word-bits 32
   :sp "R1" :grows :down :align 8 :red-zone 0
   :fp "R31" :fp-optional t :link :lr
@@ -591,6 +609,7 @@
   :host t
   :frame (:linkage 0 :param-save 0)
   :u64-arg-align nil
+  :hook-layout (:int-tag :r :float-tag :s :double-tag :d :float-mode :paired)
   :word-bits 32
   :float-bits 32
   :sp "R15" :grows :down :align 4 :red-zone 0
@@ -608,6 +627,7 @@
   :unwind :flag
   :host t
   :frame (:linkage 0 :param-save 0 :fp-pair t)
+  :hook-layout (:int-tag :x :float-tag :v)
   :word-bits 64
   :sp "SP" :grows :down :align 16 :red-zone 0
   :fp "X29" :fp-optional t :link "X30"
@@ -650,6 +670,7 @@
   :host t
   :frame (:linkage 0 :param-save 16)
   :u64-arg-align t
+  :hook-layout (:int-tag :r :slots :unified :float-mode :unsupported)
   :word-bits 32
   :sp "R29" :grows :down :align 8 :red-zone 0
   :fp "R30" :fp-optional t :link "R31"
@@ -671,6 +692,8 @@
 ;; F0 results, 16-byte stack alignment ([PSPSDK])
 (defabi mips-eabi32 :isa mips :ref "[PSPSDK] *(unverified: from memory)*"
   :unwind :flag
+  :u64-arg-align t
+  :hook-layout (:int-tag :r :float-tag :s)
   :word-bits 32
   :float-bits 32
   :sp "R29" :grows :down :align 16 :red-zone 0
@@ -688,6 +711,7 @@
 ;; (R5900 COP1 is single-precision only), v0/v1 (R2/R3) and F0/F1 results, 16-byte stack alignment ([EEUM]; [PS2SDK])
 (defabi mips-eabi64 :isa mips :ref "[PS2SDK] *(unverified: from memory)*"
   :unwind :flag
+  :hook-layout (:int-tag :r :float-tag :s)
   :word-bits 64
   :float-bits 32
   :sp "R29" :grows :down :align 16 :red-zone 0
@@ -729,6 +753,7 @@
   :unwind :flag
   :host t :host-call (:toc-save 40 :descriptor (:entry 0 :toc 8))
   :frame (:linkage 48 :param-save 64 :lr-caller-off 16 :toc-save 40)
+  :hook-layout (:int-tag :r :float-tag :f)
   :word-bits 64
   :sp "R1" :grows :down :align 16 :red-zone 288
   :fp "R31" :fp-optional t :link :lr
@@ -776,6 +801,7 @@
   :host t
   :frame (:linkage 0 :param-save 0)
   :u64-arg-align t
+  :hook-layout (:int-tag :r :float-tag :s :double-tag :d :float-mode :paired :variadic-soft-float t)
   :word-bits 32
   :sp "R13" :grows :down :align 8 :red-zone 0
   :fp nil :link "R14"

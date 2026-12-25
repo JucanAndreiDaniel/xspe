@@ -33,19 +33,15 @@
 ;;;;
 ;;;; A candidate costs its lateness times the wait's :late-weight plus the CPU
 ;;;; time it keeps busy, in nanoseconds (a strong wait's weight makes lateness
-;;;; dearer than any CPU). The turns are the host cost model's (classes :pause,
-;;;; :rdtsc, :lfence and :mwaitx, or the generic model's kinds) at the core's
-;;;; clock, *WAIT-CLOCK-MHZ*; a model with no declared clock prices no spin.
+;;;; dearer than any CPU). The turns are the host cost model's (core's generic
+;;;; kinds :pause, :timestamp, :fence and :timedwait, resolved through
+;;;; DEFCOSTKINDS and :kinds) at the model's declared clock (:wait-clock-mhz
+;;;; or :clock-mhz); a model with no declared clock prices no spin.
 
 (in-package :core)
 
 (defvar *ctil-waits* nil
   "The waits: ((name :clock f :strength k :late-weight w) ...).")
-
-;; The host core's clock in MHz, which also counts the time-stamp counter on
-;; these cores, until the cost models declare it themselves (xspe#247): the
-;; Ryzen 5 7500F's measured TSC for Zen 4. A model not listed prices no spin.
-(defparameter *wait-clock-mhz* '(("ZNVER4" . 5240)))
 
 (defconstant wait-way-sleep 1)          ; the OS's sleep
 (defconstant wait-way-spin-pause 2)     ; a loop of lfence, rdtsc, pause
@@ -63,25 +59,48 @@
   (defun wait-weak-p (name form)
     (eq (getf (cdr (find-wait name form)) :strength) :weak))
 
-  (defun wait-turn-cycles (classes)
-    "the cycles of one turn made of CLASSES in the host's model (their
-     reciprocal throughputs; a class it lacks is its generic kind), or nil"
+  (defun wait-clock-mhz (model)
+    "the clock in MHz of CPU cost model MODEL from its declarative properties
+     (:wait-clock-mhz or :clock-mhz), or nil when the model declares neither"
+    (let ((v (and model (or (cost-model-prop model :wait-clock-mhz nil)
+                            (cost-model-prop model :clock-mhz nil)))))
+      (and (numberp v) (> v 0) (round v))))
+
+  (defun wait-kind-entry (model kind)
+    "the cost entry of wait operation KIND (:fence, :timestamp, :pause,
+     :timedwait, or a direct class) in MODEL, resolving through DEFCOSTKINDS
+     and :kinds"
+    (when model
+      (or (cost-class-entry model kind)
+          (let* ((map (cdr (assoc (costm-isa model) *cost-kinds*)))
+                 (row (and map (assoc kind (getf map :rows)))))
+            (and row (cost-class-entry model (second row))))
+          (let* ((kinds (or (getf (costm-props model) :kinds)
+                            (let ((g (find-cost-model 'generic-cpu nil)))
+                              (and g (getf (costm-props g) :kinds)))))
+                 (row (and kinds (assoc kind kinds))))
+            (loop for c in (cdr row)
+                  for e = (cost-class-entry model c)
+                  when e return e)))))
+
+  (defun wait-turn-cycles (kinds)
+    "the cycles of one turn made of KINDS in the host's model (their
+     reciprocal throughputs), or nil"
     (let ((model (and *cost-cpu* (find-cost-model *cost-cpu* nil))) (sum 0))
-      (dolist (c classes sum)
-        (let ((e (and model (or (cost-class-entry model c)
-                                (cost-class-entry model (case c ((:rdtsc :rdtscp) :timestamp) (:lfence :fence)
-                                                          (:mwaitx :timedwait) (t c)))))))
+      (dolist (k kinds sum)
+        (let ((e (wait-kind-entry model k)))
           (unless e (return nil))
           (setq sum (+ sum (cost-rtp e)))))))
 
   (defun wait-prices ()
     "-> (pause-ns mwaitx-ns mwaitx-busy-permille mhz) for the host's model: a
      turn of each spin in nanoseconds (0: that spin is not priced) and the
-     share of a mwaitx turn the core is busy"
-    (let* ((mhz (and *cost-cpu* (cdr (assoc (cost-key *cost-cpu*) *wait-clock-mhz* :test #'string=))))
-           (read (wait-turn-cycles '(:lfence :rdtsc)))
-           (pause (wait-turn-cycles '(:lfence :rdtsc :pause)))
-           (mwaitx (wait-turn-cycles '(:lfence :rdtsc :mwaitx))))
+     share of a timed-wait turn the core is busy"
+    (let* ((model (and *cost-cpu* (find-cost-model *cost-cpu* nil)))
+           (mhz (wait-clock-mhz model))
+           (read (wait-turn-cycles '(:fence :timestamp)))
+           (pause (wait-turn-cycles '(:fence :timestamp :pause)))
+           (mwaitx (wait-turn-cycles '(:fence :timestamp :timedwait))))
       (if (and mhz read)
           (list (if pause (ceiling (* 1000 pause) mhz) 0)
                 (if mwaitx (ceiling (* 1000 mwaitx) mhz) 0)

@@ -248,8 +248,13 @@
     "the (guest host units) of the pairs that can take a device access as a host fault (DEFBUS-FAULT-HOST)")
 
   (defun bus-build-host ()
-    "the build's CPU host (its build model's :rec-host), :x86 when no build is loaded"
-    (getf (find-model 'build nil) :rec-host :x86))
+    "the build's CPU host (its build model's :rec-host), else the active CPU cost
+     model's ISA or the first registered host ABI when no build model is loaded"
+    (or (getf (find-model 'build nil) :rec-host)
+        (and *cost-cpu*
+             (let ((m (find-cost-model *cost-cpu* nil)))
+               (and m (not (eq (costm-isa m) :generic)) (costm-isa m))))
+        (and (fboundp 'abi-hosts) (first (abi-hosts)))))
 
   (defun bus-cost-model (&optional model)
     "the CPU cost model used to price bus dispatch: MODEL, the build's *COST-CPU*, or GENERIC-CPU"

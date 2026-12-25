@@ -730,11 +730,34 @@
   `(eval-when (:compile-toplevel :load-toplevel :execute)
      (register-cost-kinds ,isa ',widths ',rows ',vector-files ',profiles)))
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defvar *arch-cost-models* (make-hash-table :test 'eq)
+    "ISA keyword -> default registered architecture cost model symbol (from DEFARCHCOST)")
+
+  (defun register-arch-cost-model (name isa unit doc props rows &optional (default t))
+    "Register an architecture CPU cost model NAME for ISA without clobbering *COST-CPU* or *COST-GPU*.
+     When DEFAULT is true (the default), records NAME as (ARCH-COST-MODEL ISA)."
+    (let ((cpu *cost-cpu*) (gpu *cost-gpu*))
+      (register-cost-model name isa :cpu unit doc props rows)
+      (setq *cost-cpu* cpu *cost-gpu* gpu)
+      (when default (setf (gethash isa *arch-cost-models*) name))
+      name))
+
+  (defun arch-cost-model (isa &optional (fallback 'generic-cpu))
+    "The default registered architecture cost model symbol for ISA keyword, or FALLBACK."
+    (or (gethash isa *arch-cost-models*) fallback)))
+
 (defmacro defcostmodel (name &key isa role unit doc props rows)
   "Define cost model NAME of host ISA (a keyword); ROLE :cpu makes it the
    build's *COST-CPU*, :gpu its *COST-GPU*. See the file's header for ROWS."
   `(eval-when (:compile-toplevel :load-toplevel :execute)
      (register-cost-model ',name ,isa ,role ,unit ,doc ',props ',rows)
+     ',name))
+
+(defmacro defarchcost (name &key isa (unit :cycle) doc props rows (default t))
+  "Define architecture cost model NAME for ISA without overwriting the build's *COST-CPU*."
+  `(eval-when (:compile-toplevel :load-toplevel :execute)
+     (register-arch-cost-model ',name ,isa ,unit ,doc ',props ',rows ,default)
      ',name))
 
 ;;;; Vulkan commands. A GPU model can also price the Vulkan commands that

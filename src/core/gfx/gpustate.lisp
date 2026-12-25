@@ -45,8 +45,238 @@
   (defvar *gpu-meta-profiles* nil
     "((name . plist) ...): declarative hardware fast-clear & compression metadata profiles")
 
+  (defun gpustate-lookup-pass-host (key)
+    "Return registered DEFINE-PASS-HOST plist matching KEY, or NIL."
+    (when (and key (boundp '*passplan-hosts*))
+      (cdr (assoc key *passplan-hosts*))))
+
+  (defun gpustate-lookup-model-props (key)
+    "Return registered DEFMODEL plist matching KEY (by model name or family), or NIL."
+    (when (and key (fboundp 'find-model))
+      (or (funcall 'find-model key nil)
+          (when (fboundp 'family-models)
+            (let ((fms (or (funcall 'family-models key :gpu)
+                           (funcall 'family-models key))))
+              (and fms (funcall 'find-model (car fms) nil)))))))
+
+  (defun gpustate-lookup-cost-props (key)
+    "Return registered DEFCOSTMODEL plist matching KEY (by model name or GPU :isa), or NIL."
+    (when (and key (boundp '*cost-models*))
+      (let ((m (or (and (fboundp 'find-cost-model) (funcall 'find-cost-model key nil))
+                   (find-if (lambda (cm)
+                              (and (eq (funcall 'costm-role cm) :gpu)
+                                   (eq (funcall 'costm-isa cm) key)))
+                            *cost-models*))))
+        (and m (funcall 'costm-props m)))))
+
+  (defun gpustate-barrier-cost (pass-host domain fallback)
+    "Lowest registered barrier cost covering DOMAIN in PASS-HOST, or FALLBACK."
+    (let ((best nil))
+      (when pass-host
+        (dolist (b (getf pass-host :barriers))
+          (let ((doms (getf (cdr b) :domains))
+                (cost (getf (cdr b) :cost)))
+            (when (and (integerp cost) (>= cost 0) (member domain doms))
+              (when (or (null best) (< cost best))
+                (setq best cost))))))
+      (or best fallback)))
+
+  (defun gpustate-gfx-switch-cost (pass-host fallback)
+    "Switch cost of the first pass-capable or graphics engine in PASS-HOST, or FALLBACK."
+    (let ((eng (and pass-host
+                    (or (find-if (lambda (e) (getf (cdr e) :pass-capable)) (getf pass-host :engines))
+                        (assoc :graphics (getf pass-host :engines))
+                        (first (getf pass-host :engines))))))
+      (or (and eng (integerp (getf (cdr eng) :switch-cost)) (getf (cdr eng) :switch-cost))
+          fallback)))
+
+  (defun derive-gpu-state-profile (name &key host model cost-model overrides (register t))
+    "Derive a declarative GPU state-shadow profile for keyword NAME from registered
+     DEFINE-PASS-HOST, DEFMODEL, and DEFCOSTMODEL declarations without naming any ISA.
+     Honors an explicit :gpu-state-profile plist on any of those declarations when present.
+     When REGISTER is true, stores the derived profile in *GPU-STATE-PROFILES*."
+    (let* ((ph (gpustate-lookup-pass-host (or host name)))
+           (mp (gpustate-lookup-model-props (or model name)))
+           (cp (gpustate-lookup-cost-props (or cost-model name)))
+           (explicit (or (getf cp :gpu-state-profile)
+                         (getf mp :gpu-state-profile)
+                         (getf ph :gpu-state-profile))))
+      (unless (or ph mp cp explicit overrides)
+        (return-from derive-gpu-state-profile nil))
+      (let ((props
+              (if (and explicit (null overrides))
+                  explicit
+                  (let* ((raw-arch (or (getf overrides :architecture)
+                                       (and explicit (getf explicit :architecture))
+                                       (let ((a (and ph (getf ph :architecture))))
+                                         (and (member a *gpustate-architectures*) a))
+                                       (if (or (getf mp :tile-color-bytes) (getf mp :gmem-size)
+                                               (getf cp :gmem-bytes))
+                                           :tbdr
+                                           :imr)))
+                         (tbdr-p (eq raw-arch :tbdr))
+                         (roll-depth (or (getf overrides :context-roll-depth)
+                                         (and explicit (getf explicit :context-roll-depth))
+                                         (getf cp :context-roll-depth)
+                                         (getf mp :context-roll-depth)
+                                         (if tbdr-p 0 4)))
+                         (pc (and ph (getf ph :pass-cost)))
+                         (sw-cost (gpustate-gfx-switch-cost ph (if tbdr-p 20 24)))
+                         (rt-stall (max 1 (min 120 (or (and pc (getf pc :begin))
+                                                       (gpustate-barrier-cost ph :color (+ sw-cost 12))))))
+                         (ds-stall (if tbdr-p 0 (max 1 (min 100 (gpustate-barrier-cost ph :depth sw-cost)))))
+                         (bl-stall (if tbdr-p 0 (max 1 (min 80 (gpustate-barrier-cost ph :color sw-cost)))))
+                         (ra-stall (if tbdr-p 0 (max 1 (min 80 sw-cost))))
+                         (vp-stall (if tbdr-p 0 (max 0 (floor ra-stall 2))))
+                         (sc-stall (if tbdr-p 0 (max 0 (floor vp-stall 2))))
+                         (batch-rules
+                           (or (getf overrides :batch-rules)
+                               (and explicit (getf explicit :batch-rules))
+                               (list :max-ib-dwords (or (getf cp :max-ib-dwords) (getf mp :max-ib-dwords) 16384)
+                                     :coalesce-contiguous-regs
+                                     (if (member :coalesce-contiguous-regs cp)
+                                         (getf cp :coalesce-contiguous-regs)
+                                         (not tbdr-p))
+                                     :max-draws-per-flush
+                                     (or (getf cp :max-draws-per-flush) (getf mp :max-draws-per-flush)
+                                         (if tbdr-p 512 256))
+                                     :prefer-inline-constants-max-bytes
+                                     (or (getf cp :prefer-inline-constants-max-bytes) (if tbdr-p 128 64))
+                                     :reorder-window (or (getf cp :reorder-window) 16)
+                                     :preserve-draw-order-on-hazard t)))
+                         (groups
+                           (or (getf overrides :groups)
+                               (and explicit (getf explicit :groups))
+                               (list
+                                 (list :render-target :id 0 :slots 8 :class (if tbdr-p :tile-pass :context-reg)
+                                       :rolls-context t :stall-cost rt-stall :write-cost 4 :reg-base 0
+                                       :doc "Derived render-target state group")
+                                 (list :depth-stencil :id 1 :slots 6 :class (if tbdr-p :draw-desc :context-reg)
+                                       :rolls-context (not tbdr-p) :stall-cost ds-stall :write-cost (if tbdr-p 2 4)
+                                       :reg-base 0 :doc "Derived depth-stencil state group")
+                                 (list :blend         :id 2 :slots 4 :class (if tbdr-p :draw-desc :context-reg)
+                                       :rolls-context (not tbdr-p) :stall-cost bl-stall :write-cost (if tbdr-p 2 3)
+                                       :reg-base 0 :doc "Derived blend state group")
+                                 (list :raster        :id 3 :slots 4 :class (if tbdr-p :draw-desc :context-reg)
+                                       :rolls-context (not tbdr-p) :stall-cost ra-stall :write-cost (if tbdr-p 2 3)
+                                       :reg-base 0 :doc "Derived rasterizer state group")
+                                 (list :viewport      :id 4 :slots 6 :class (if tbdr-p :draw-desc :context-reg)
+                                       :rolls-context (and (not tbdr-p) (> vp-stall 0))
+                                       :stall-cost vp-stall :write-cost (if tbdr-p 2 3)
+                                       :reg-base 0 :doc "Derived viewport state group")
+                                 (list :scissor       :id 5 :slots 2 :class (if tbdr-p :draw-desc :context-reg)
+                                       :rolls-context (and (not tbdr-p) (> sc-stall 0))
+                                       :stall-cost sc-stall :write-cost (if tbdr-p 1 3)
+                                       :reg-base 0 :doc "Derived scissor state group")
+                                 (list :pipeline-vs   :id 6 :slots 4 :class :shader-reg
+                                       :rolls-context nil :stall-cost 0 :write-cost 2 :reg-base 0
+                                       :doc "Derived vertex-stage pipeline state")
+                                 (list :pipeline-ps   :id 7 :slots 4 :class :shader-reg
+                                       :rolls-context nil :stall-cost 0 :write-cost 2 :reg-base 0
+                                       :doc "Derived fragment-stage pipeline state")
+                                 (list :sh-constants  :id 8 :slots 8 :class :push-const
+                                       :rolls-context nil :stall-cost 0 :write-cost 2 :reg-base 0
+                                       :doc "Derived inline shader constants")
+                                 (list :bindings      :id 9 :slots 8 :class :descriptor
+                                       :rolls-context nil :stall-cost 0 :write-cost 2 :reg-base 0
+                                       :doc "Derived resource/descriptor bindings")))))
+                    (list :architecture raw-arch
+                          :context-roll-depth roll-depth
+                          :batch-rules batch-rules
+                          :groups groups)))))
+        (if register
+            (progn (register-gpu-state-profile name props)
+                   (cdr (assoc name *gpu-state-profiles*)))
+            props))))
+
+  (defun derive-gpu-meta-profile (name &key host model cost-model overrides (register t))
+    "Derive a declarative GPU fast-clear/compression metadata profile for keyword NAME from
+     registered DEFINE-PASS-HOST, DEFMODEL, and DEFCOSTMODEL declarations without naming any ISA.
+     Honors an explicit :gpu-meta-profile plist when present; otherwise derives sound defaults
+     from pass-cost and model capability properties."
+    (let* ((ph (gpustate-lookup-pass-host (or host name)))
+           (mp (gpustate-lookup-model-props (or model name)))
+           (cp (gpustate-lookup-cost-props (or cost-model name)))
+           (explicit (or (getf cp :gpu-meta-profile)
+                         (getf mp :gpu-meta-profile)
+                         (getf ph :gpu-meta-profile))))
+      (unless (or ph mp cp explicit overrides)
+        (return-from derive-gpu-meta-profile nil))
+      (let ((props
+              (if (and explicit (null overrides))
+                  explicit
+                  (let* ((tbdr-p (or (eq (and ph (getf ph :architecture)) :tbdr)
+                                     (not (null (or (getf mp :tile-color-bytes) (getf mp :gmem-size)
+                                                    (getf cp :gmem-bytes))))))
+                         (pc (and ph (getf ph :pass-cost)))
+                         (zbc (or (getf overrides :zbc-slots) (getf cp :zbc-slots) (getf mp :zbc-slots) 0))
+                         (fast-c (max 4 (or (and pc (getf pc :load-clear)) 10)))
+                         (full-c (max (* fast-c 10)
+                                      (or (and pc (getf pc :store-ram) (+ (getf pc :store-ram) 120)) 300)))
+                         (pres-c (max 20 (floor full-c 5)))
+                         (fres-c (max 60 (floor full-c 2)))
+                         (decomp-c (max fres-c (floor (* full-c 2) 3)))
+                         (cc-mode (or (getf overrides :clear-color-mode)
+                                      (cond ((> zbc 0) :zbc-table)
+                                            (tbdr-p :tile-clear)
+                                            (t :arbitrary))))
+                         (dc-mode (or (getf overrides :clear-depth-mode)
+                                      (cond ((> zbc 0) :zbc-table)
+                                            (tbdr-p :tile-clear)
+                                            (t :arbitrary))))
+                         (samp-comp (or (getf cp :sample-compressed) (getf mp :sample-compressed) tbdr-p))
+                         (scan-comp (or (getf cp :scanout-compressed) (getf mp :scanout-compressed) tbdr-p))
+                         (color-meta
+                           (or (getf overrides :color-meta)
+                               (and explicit (getf explicit :color-meta))
+                               (list :scheme (or (getf cp :color-scheme) (getf mp :color-scheme)
+                                                 (if tbdr-p :tile-comp :compressed))
+                                     :fast-clear t
+                                     :clear-color-mode cc-mode
+                                     :zbc-slots zbc
+                                     :sample-compressed samp-comp
+                                     :sample-fast-clear (if samp-comp :direct :full-resolve)
+                                     :compute-read-mode (if samp-comp :direct :full-resolve)
+                                     :compute-write-mode :decompress
+                                     :scanout-compressed scan-comp
+                                     :scanout-fast-clear (if scan-comp :direct :full-resolve)
+                                     :copy-src-mode (if samp-comp :direct :full-resolve)
+                                     :cpu-readback-mode :decompress
+                                     :fast-clear-cost fast-c
+                                     :full-clear-cost full-c
+                                     :partial-resolve-cost pres-c
+                                     :full-resolve-cost fres-c
+                                     :decompress-cost decomp-c)))
+                         (depth-meta
+                           (or (getf overrides :depth-meta)
+                               (and explicit (getf explicit :depth-meta))
+                               (list :scheme (or (getf cp :depth-scheme) (getf mp :depth-scheme)
+                                                 (if tbdr-p :tile-depth :hier-depth))
+                                     :fast-clear t
+                                     :clear-depth-mode dc-mode
+                                     :zbc-slots zbc
+                                     :sample-compressed nil
+                                     :sample-fast-clear :full-resolve
+                                     :compute-read-mode :full-resolve
+                                     :compute-write-mode :decompress
+                                     :copy-src-mode :full-resolve
+                                     :cpu-readback-mode :decompress
+                                     :fast-clear-cost fast-c
+                                     :full-clear-cost (max (* fast-c 8) (floor (* full-c 9) 10))
+                                     :partial-resolve-cost pres-c
+                                     :full-resolve-cost fres-c
+                                     :decompress-cost decomp-c))))
+                    (list :doc (or (getf overrides :doc) (format nil "Derived metadata profile for ~(~A~)" name))
+                          :color-meta color-meta
+                          :depth-meta depth-meta)))))
+        (if register
+            (progn (register-gpu-meta-profile name props)
+                   (cdr (assoc name *gpu-meta-profiles*)))
+            props))))
+
   (defun gpu-state-profile (name)
     (or (cdr (assoc name *gpu-state-profiles*))
+        (and (keywordp name) (derive-gpu-state-profile name :register t))
         (error "gpustate: unknown state profile ~S (define-gpu-state-profile)" name)))
 
   (defun gpu-state-profiles ()
@@ -54,6 +284,7 @@
 
   (defun gpu-meta-profile (name)
     (or (cdr (assoc name *gpu-meta-profiles*))
+        (and (keywordp name) (derive-gpu-meta-profile name :register t))
         (error "gpustate: unknown metadata profile ~S (define-gpu-meta-profile)" name)))
 
   (defun gpu-meta-profiles ()

@@ -53,7 +53,8 @@
   (export '(define-step define-kernel find-step if-step
             with-step-words with-step-side
             step-name step-width step-params step-widths step-groups step-body step-insn-name step-lanes step-lane
-            *steps* *step-plans* *step-floor* *step-sides* *kernels*))
+            *steps* *step-plans* *step-floor* *step-sides* *kernels*
+            *step-probe-encoders* register-step-probe-encoder step-encode-probe))
 
   (defstruct (step-info (:conc-name step-)) name width params widths groups body)
 
@@ -75,6 +76,44 @@
     "((step with-plans with-floor) ...): how many of a step this build's host has under way at once (STEP-SIDES)")
 
   (defvar *kernels* nil "((name params . body) ...): the kernels' texts, for whoever compiles one with other plans")
+
+  (defvar *step-probe-encoders*
+    '((:cpuid . (:code 1 :args 4))
+      (:a64   . (:code 2 :args 1)))
+    "Alist mapping a probe kind keyword to either a descriptor plist (:code N :args K) or
+     a function (lambda (at) -> (how leaf sub reg bit)) for HOST-STEP-HAS (step.h).
+     New host probe kinds register via REGISTER-STEP-PROBE-ENCODER.")
+
+  (defun register-step-probe-encoder (kind encoder)
+    "Register ENCODER for step feature probe KIND (a keyword).
+     ENCODER is either a plist (:code N :args K) (padded on the left with zeros to 4 arguments
+     after N for HOST-STEP-HAS) or a function taking the probe's payload list and returning
+     the 5-element argument list (how leaf sub reg bit)."
+    (setq *step-probe-encoders*
+          (cons (cons kind encoder)
+                (remove kind *step-probe-encoders* :key #'car)))
+    kind)
+
+  (defun step-encode-probe (probe)
+    "Encode PROBE ((kind . args) or (code . args)) into the 5-element argument list
+     (how leaf sub reg bit) for HOST-STEP-HAS."
+    (let* ((how (car probe))
+           (at (cdr probe))
+           (enc (if (integerp how)
+                    (list :code how :args (length at))
+                    (cdr (assoc how *step-probe-encoders*)))))
+      (unless enc
+        (error "step: unknown feature probe kind ~S (register with REGISTER-STEP-PROBE-ENCODER)" how))
+      (cond ((functionp enc)
+             (funcall enc at))
+            ((listp enc)
+             (let ((code (getf enc :code))
+                   (arity (or (getf enc :args) (length at))))
+               (unless (and (integerp code) (= (length at) arity) (<= arity 4))
+                 (error "step: malformed probe ~S for descriptor ~S" probe enc))
+               (append (list code) (make-list (- 4 arity) :initial-element 0) at)))
+            (t
+             (error "step: invalid probe encoder ~S for ~S" enc how)))))
 
   (defun find-step (name)
     (or (find name *steps* :key #'step-name) (error "no step ~S" name)))
@@ -297,10 +336,8 @@
                        (defvar ,asked 0)
                        ,(way `(when (= ,asked 0)
                                 (setq ,asked (cond ((= (host-step-asm) 0) 3)
-                                                   ((and ,@(loop for (how . at) in probes
-                                                                 collect `(= 1 (host-step-has ,@(ecase how
-                                                                                                  (:cpuid `(1 ,@at))
-                                                                                                  (:a64 `(2 0 0 0 ,@at)))))))
+                                                   ((and ,@(loop for probe in probes
+                                                                 collect `(= 1 (host-step-has ,@(step-encode-probe probe)))))
                                                     1)
                                                    (t ,(if floor 2 3)))))
                              asked))))

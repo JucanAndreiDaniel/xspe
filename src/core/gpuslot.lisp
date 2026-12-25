@@ -69,6 +69,86 @@
           (or (getf (gpu-slot-cluster slot) :cost) *cost-cpu*)
           c)))
 
+  (defvar *gpu-slot-hosts* nil
+    "Declarative GPU slot host capability registry:
+     ((host :role (:cpu|:gpu) :affinity KIND :affinity-doc STR :shared BOOL
+            :cover-dispatch BOOL :default-discovered BOOL) ...).
+     Hosts register capabilities via REGISTER-GPU-SLOT-HOST.")
+
+  (defun register-gpu-slot-host (host &rest props)
+    "Declaratively register slot host HOST and its capability plist PROPS."
+    (setq *gpu-slot-hosts*
+          (cons (cons host props)
+                (remove host *gpu-slot-hosts* :key #'car)))
+    host)
+
+  (defun gpu-slot-host-info (host)
+    "Return the capability plist registered for GPU slot HOST, or nil."
+    (cdr (assoc host *gpu-slot-hosts*)))
+
+  (defun gpu-slot-cpu-p (slot)
+    "T when SLOT runs on the host CPU (software slot)."
+    (let* ((h (getf slot :host))
+           (info (gpu-slot-host-info h)))
+      (or (eq h :sw)
+          (eq (getf info :role) :cpu))))
+
+  (defun gpu-slot-shared-p (slot)
+    "T when SLOT shares the CPU's memory directly."
+    (or (gpu-slot-cpu-p slot)
+        (eq (getf slot :memory) :shared)
+        (let ((info (gpu-slot-host-info (getf slot :host))))
+          (and info (getf info :shared)))))
+
+  (defun gpu-slot-cover-dispatch-p (slot)
+    "T when SLOT can execute compiled compute cover batches via %GPU-DISPATCH."
+    (and slot
+         (not (gpu-slot-cpu-p slot))
+         (let ((info (gpu-slot-host-info (getf slot :host))))
+           (if (and info (member :cover-dispatch info))
+               (not (null (getf info :cover-dispatch)))
+               t))))
+
+  (defun gpu-default-discovered-host ()
+    "Default host keyword for a discovered GPU slot omitting :host, derived from
+     *GPU-SLOT-HOSTS* (:default-discovered), the build model's :gpu-host, the
+     active GPU cost model's ISA, or :gpu."
+    (or (car (find-if (lambda (e) (getf (cdr e) :default-discovered)) *gpu-slot-hosts*))
+        (and (fboundp 'find-model) (getf (find-model 'build nil) :gpu-host))
+        (and *cost-gpu*
+             (let ((m (find-cost-model *cost-gpu* nil)))
+               (and m (costm-isa m))))
+        :gpu))
+
+  ;; Built-in host descriptors: software CPU workers and CU-mask compute hosts.
+  ;; GPU API hosts without sub-device affinity default cleanly to nil (whole device)
+  ;; and may register additional capabilities via REGISTER-GPU-SLOT-HOST.
+  (register-gpu-slot-host :sw
+                          :role :cpu
+                          :affinity :threads
+                          :affinity-doc "the CPU's: each worker pinned to its cluster's cores (host-sched-affinity)"
+                          :shared t
+                          :cover-dispatch nil)
+  (register-gpu-slot-host :rocm
+                          :role :gpu
+                          :affinity :cu-mask
+                          :affinity-doc "a stream on a set of compute units (HIP's hipExtStreamCreateWithCUMask, (unverified))")
+
+  (defun gpu-slot-affinity (slot)
+    "the affinity SLOT's host gives inside its device, and why: checks SLOT's own
+     :affinity, its registered *GPU-SLOT-HOSTS* entry, and its cost model's :affinity"
+    (let* ((info (gpu-slot-host-info (getf slot :host)))
+           (model (gpu-slot-model slot))
+           (m (and model (find-cost-model model nil)))
+           (aff (or (getf slot :affinity)
+                    (getf info :affinity)
+                    (and m (getf (costm-props m) :affinity))))
+           (doc (or (getf slot :affinity-doc)
+                    (getf info :affinity-doc)
+                    (and m (getf (costm-props m) :affinity-doc))
+                    "not described: the device as a whole")))
+      (values aff doc)))
+
   (defun gpu-unit-fs (model slot)
     "the time of one unit of MODEL on SLOT in femtoseconds, and nil with why when neither gives it:
      :fadd   the model's :fadd-fs (the whole device)
@@ -252,7 +332,7 @@
                                r)
                              (or (getf work :readback-bytes) 0)))
                    (total-xfer (+ up-b rb-b))
-                   (shared (or (eq (getf slot :host) :sw) (eq (getf slot :memory) :shared)))
+                   (shared (gpu-slot-shared-p slot))
                    (mbps (or (let ((v (getf slot :link-mbps))) (and (integerp v) (> v 0) v))
                              (let ((v (getf slot :copy-mbps))) (and (integerp v) (> v 0) v))
                              (and m (not shared) (gpu-model-copy-mbps m))))
@@ -267,24 +347,6 @@
               (when (and (> total-xfer 0) (not shared) (null mbps))
                 (push (format nil "slot ~D: no link to the CPU's memory is known, its bytes priced 0" index) notes))
               (values launch (+ (max 1 (round (* per fs))) move) (nreverse notes)))))))))
-
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defparameter *gpu-host-affinity*
-    '((:sw :threads "the CPU's: each worker pinned to its cluster's cores (host-sched-affinity)")
-      (:rocm :cu-mask "a stream on a set of compute units (HIP's hipExtStreamCreateWithCUMask, (unverified))")
-      (:vk-rocm :cu-mask "its ROCm compute as :rocm's; its Vulkan as :vk's")
-      (:amdgpu nil "a DRM context takes a priority, not a set of units: the CU mask is KFD's, which kmd.lisp does not open (unverified)")
-      (:vk nil "Vulkan chooses a device and a queue family, not the units under them")
-      (:mtl nil "Metal chooses a device and a queue")
-      (:dx12 nil "Direct3D 12 chooses an adapter and a queue")
-      (:voodoo nil "one pipeline: an SLI pair splits scanlines in its own hardware"))
-    "what a slot's host gives the placement inside a device: :threads (the CPU's cores), :cu-mask (a set of compute
-     units), nil (the device as a whole: the slot is the placement's unit). A host not listed is nil")
-
-  (defun gpu-slot-affinity (slot)
-    "the affinity SLOT's host gives inside its device, and why"
-    (let ((e (assoc (getf slot :host) *gpu-host-affinity*)))
-      (values (second e) (or (third e) "not described: the device as a whole")))))
 
 (defvar *gpu-split-order* (make-array 8 :element-type 'u32 :initial-element 0)
   "GPU-SPLIT's slots in the order of their launch: its scratch, so that a split allocates nothing")
@@ -568,7 +630,7 @@
 
   (defun gpu-discovered-slot->spec (disc)
     "Convert a discovered GPU slot plist (e.g. from %GPU-SLOTS) into a DEFGPUSLOT-style spec plist."
-    (let ((sp (list :host (or (getf disc :host) :vk)
+    (let ((sp (list :host (or (getf disc :host) (gpu-default-discovered-host))
                     :cost 'generic-gpu
                     :dynamic t
                     :memory (if (getf disc :uma) :shared :local)
@@ -735,21 +797,21 @@
         (declare (ignore gprobes))
         (let* ((*gpu-slots* (or *gpu-slots* slots))
                (cpu-per (and cprobe (getf cprobe :ok) (getf cprobe :item-fs)))
-               (has-cpu (some (lambda (s) (eq (getf (cdr s) :host) :sw)) *gpu-slots*)))
+               (has-cpu (some (lambda (s) (gpu-slot-cpu-p (cdr s))) *gpu-slots*)))
           (multiple-value-bind (winner end-fs notes)
               (gpu-cover-pick-slot n bytes-per :work-item work-item :cpu-per-fs cpu-per :measured-rt-fs rt)
             (let* ((spec (cdr (assoc winner *gpu-slots*)))
-                   (is-vk (and spec has-cpu (eq (getf spec :host) :vk)))
+                   (is-gpu (and has-cpu (gpu-slot-cover-dispatch-p spec)))
                    (gpu-idx (or (and spec (getf spec :probe-index))
                                 (and spec (getf spec :index))
                                 winner)))
-              (when (and is-vk (> n 0) spv-words (> spv-n 0) (fboundp '%gpu-dispatch)
+              (when (and is-gpu (> n 0) spv-words (> spv-n 0) (fboundp '%gpu-dispatch)
                          (funcall '%gpu-dispatch gpu-idx spv-words spv-n
                                   params (length params) mem words (max 1 (ceiling n 64))))
                 (return-from gpu-dispatch-cover (values :gpu winner end-fs notes)))
               (when cpu-fn
                 (funcall cpu-fn mem params))
-              (values :cpu (if is-vk 0 winner) end-fs notes))))))))
+              (values :cpu (if is-gpu 0 winner) end-fs notes))))))))
 
 (defmacro defgpuslot (index &rest props)
   "GPU slot INDEX of the build: :host (an XSPE_GPU host), :model (its ISA's model), :cost (its cost model),

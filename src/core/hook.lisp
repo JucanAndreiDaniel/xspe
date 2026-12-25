@@ -35,58 +35,11 @@
 ;;;; The ABI: each platform names its calling convention by its DEFABI name
 ;;;; (src/core/abi.lisp, a keyword), and HOOK-LAYOUT gives each argument's
 ;;;; place in it, HOOK-RET-PLACE the result's; the platform turns a place
-;;;; into a read of its CPU's state. The registers (how many of each class
-;;;; take arguments) are DEFABI's; the placement rules are here:
-;;;;
-;;;;   :aapcs64       (:x N) the Nth integer argument register, (:v N) the Nth
-;;;;                  float one, (:stack OFFSET) ([AAPCS64] 6.8.2; the Switch,
-;;;;                  the Ounce)
-;;;;   :sysv-x86-64   (:gpr N) the Nth integer argument register (RDI RSI ...),
-;;;;                  (:xmm N) the Nth float one, (:stack N) the Nth eightbyte
-;;;;                  above the return address ([X8664ABI] 3.2.3; the PS4, the PS5)
-;;;;   :aapcs32       (:r N), (:rr N) (RN and RN+1, low first), (:s N), (:d N),
-;;;;                  (:stack OFFSET) ([AAPCS32] 6.1.2, the VFP variant,
-;;;;                  back-filled singles; a variadic call passes floats as
-;;;;                  integers; the Vita)
-;;;;   :mips-o32      (:r N) the Nth word register (a0-a3), (:rr N) an even
-;;;;                  pair, (:stack OFFSET) the word at OFFSET above the stack
-;;;;                  pointer (home area included); integers only ([SYSVMIPS];
-;;;;                  the PS1 BIOS, the N64's libultra, the PS2 IOP kernel)
-;;;;   :mips-eabi32   (:r N) the Nth of a0-a3, t0-t3 (R4-R11), (:rr N) an even
-;;;;                  pair, (:s N) the Nth of F12-F19, (:stack OFFSET) 4-byte
-;;;;                  aligned stack offset; result in R2 (:r 0), R2:R3 (:rr 0),
-;;;;                  or F0 (:s 0) ([PSPSDK]; PSP)
-;;;;   :mips-eabi64   (:r N) the Nth 64-bit register of a0-a3, t0-t3 (R4-R11),
-;;;;                  (:s N) the Nth of F12-F19, (:stack OFFSET) 8-byte aligned
-;;;;                  stack offset; result in R2 (:r 0) or F0 (:s 0) ([PS2SDK];
-;;;;                  PS2 EE)
-;;;;   :win64         (:gpr N) the Nth of RCX RDX R8 R9, (:xmm N) XMM0-XMM3, (:stack
-;;;;                  N) the Nth eightbyte above the return address: one slot for
-;;;;                  each position, whichever its class, so argument I (from 0) is
-;;;;                  (:gpr I) or (:xmm I) for I < 4, else (:stack I), the 32-byte
-;;;;                  home (shadow) space the caller leaves holding slots 0-3; the
-;;;;                  result in RAX (:gpr 0) or XMM0 ([MSX64ABI]; the Xbox Series
-;;;;                  X|S). A struct of 1, 2, 4 or 8 bytes goes by value in its
-;;;;                  slot as an integer of its size, a larger one by its address
-;;;;                  (:addr); a variadic call's float also goes in the integer
-;;;;                  register of its slot, which the hook does not read yet
-;;;;   :sysv-i386     (:stack OFFSET) byte offset above the return address (ESP+4),
-;;;;                  4-byte aligned (4 bytes for 32-bit/pointer/f32, 8 bytes for
-;;;;                  u64/i64/f64); result in EAX (:gpr 0), EDX:EAX (:rr 0), or
-;;;;                  ST(0) (:st 0) ([I386PSABI]; cdecl / Xbox / IA-32)
-;;;;   :ppc32-eabi    (:r N) the Nth of R3-R10, (:rr N) an even pair (R3:R4 .. R9:R10),
-;;;;                  (:f N) the Nth of F1-F8, (:stack OFFSET) byte offset above
-;;;;                  the 8-byte linkage area (R1+8; 8-byte aligned for 64-bit);
-;;;;                  result in R3 (:r 0), R3:R4 (:rr 0), or F1 (:f 0) ([PPC32PEM];
-;;;;                  GameCube, Wii, Wii U)
-;;;;   :ppc64-elf     (:r N) the Nth of R3-R10, (:f N) the Nth of F1-F13, (:stack OFFSET)
-;;;;                  8-byte aligned parameter save area offset; result in R3 (:r 0) or
-;;;;                  F1 (:f 0) ([PPC64ELF]; PS3 PPU, Xbox 360 Xenon)
-;;;;   :sh-elf        (:r N) the Nth of R4-R7, (:rr N) a consecutive pair, (:s N)
-;;;;                  the Nth of FR4-FR11, (:d N) an even pair (DR4..DR10), (:stack
-;;;;                  OFFSET) byte offset above R15 (4-byte aligned); result in R0
-;;;;                  (:r 0), R0:R1 (:rr 0), FR0 (:s 0), or DR0 (:d 0) ([SH4SM];
-;;;;                  Saturn, Dreamcast)
+;;;; into a read of its CPU's state. Both functions derive all placement
+;;;; rules generically from each ABI's DEFABI properties (:word-bits, :args,
+;;;; :u64-arg-align and :hook-layout in src/core/abi.lisp), producing places
+;;;; such as (<int-tag> N), (<pair-tag> N), (<float-tag> N), (<double-tag> N),
+;;;; or (:stack OFFSET-OR-SLOT). Any DEFABI with :word-bits works automatically.
 ;;;;
 ;;;; A typed argument is read as its type says (HOOK-NARROW): a uN
 ;;;; zero-extended from its N bits, an iN sign-extended, a bool 0 or 1.
@@ -497,232 +450,146 @@
     "how many registers ABI (DEFABI's) passes arguments of CLASS (:int :float) in"
     (length (abi-args abi class)))
 
-  (defun hook-layout-aapcs64 (args)
-    (let ((ngrn 0) (nsrn 0) (nsaa 0) (ni (hook-abi-count 'aapcs64 :int)) (nf (hook-abi-count 'aapcs64 :float)))
-      (mapcar (lambda (a)
-                (let ((ty (second a)))
-                  (cond ((and (hook-float-p ty) (< nsrn nf)) (prog1 (list :v nsrn) (incf nsrn)))
-                        ((and (not (hook-float-p ty)) (< ngrn ni)) (prog1 (list :x ngrn) (incf ngrn)))
-                        (t (prog1 (list :stack nsaa) (incf nsaa 8))))))
-              args)))
+  (defun hook-layout-unified (abi args wb u64-align int-tag pair-tag float-tag double-tag
+                              float-mode stack-unit variadic variadic-soft)
+    "Place ARGS in an ABI whose argument registers and stack share one positional slot sequence."
+    (let* ((word-bytes (ash wb -3))
+           (n (hook-abi-count abi :int))
+           (stride (if (eq stack-unit :slots) 1 word-bytes))
+           (slot 0))
+      (mapcar
+       (lambda (a)
+         (let* ((ty (second a))
+                (flt (hook-float-p ty))
+                (use-float (and flt (not (and variadic variadic-soft)))))
+           (when (and use-float (eq float-mode :unsupported))
+             (error "hook-layout: ~S's float arguments are not placed yet" abi))
+           (cond
+             ((= wb 64)
+              (prog1 (cond ((>= slot n) (list :stack (* slot stride)))
+                           (use-float (list float-tag slot))
+                           (t (list int-tag slot)))
+                (incf slot)))
+             (t
+              (let ((wide (member ty '(:u64 :i64 :f64))))
+                (when (and wide u64-align)
+                  (setq slot (logand (+ slot 1) (lognot 1))))
+                (if wide
+                    (prog1 (cond ((> (+ slot 2) n) (list :stack (* slot stride)))
+                                 ((and use-float double-tag) (list double-tag (floor slot 2)))
+                                 (use-float (list float-tag slot))
+                                 (t (list pair-tag slot)))
+                      (incf slot 2))
+                    (prog1 (cond ((>= slot n) (list :stack (* slot stride)))
+                                 (use-float (list float-tag slot))
+                                 (t (list int-tag slot)))
+                      (incf slot))))))))
+       args)))
 
-  (defun hook-layout-sysv64 (args)
-    (let ((ni 0) (nf 0) (ns 0) (maxi (hook-abi-count 'sysv-x86-64 :int)) (maxf (hook-abi-count 'sysv-x86-64 :float)))
-      (mapcar (lambda (a)
-                (let ((ty (second a)))
-                  (cond ((and (hook-float-p ty) (< nf maxf)) (prog1 (list :xmm nf) (incf nf)))
-                        ((and (not (hook-float-p ty)) (< ni maxi)) (prog1 (list :gpr ni) (incf ni)))
-                        (t (prog1 (list :stack ns) (incf ns))))))
-              args)))
-
-  (defun hook-layout-aapcs32 (args variadic)
-    ;; an address, a size_t and an ssize_t are 4 bytes here; NCRN the next core register, NSAA the next stacked argument's offset, the singles that are free
-    ;; (back-filling: a single may take the free half of a pair a double skipped)
-    (let* ((ncore (hook-abi-count 'aapcs32 :int)) (nsingle (hook-abi-count 'aapcs32 :float))
-           (ncrn 0) (nsaa 0) (vfp-on-stack nil) (free (make-list nsingle :initial-element t)))
-      (flet ((wide (ty) (member ty '(:u64 :i64 :f64)))
-             (on-stack (ty)
-               (when (member ty '(:u64 :i64 :f64)) (setq nsaa (logand (+ nsaa 7) (lognot 7))))
-               (prog1 (list :stack nsaa) (incf nsaa (if (member ty '(:u64 :i64 :f64)) 8 4)))))
+  (defun hook-layout-independent (abi args wb u64-align int-tag pair-tag float-tag double-tag
+                                  float-mode stack-unit variadic variadic-soft)
+    "Place ARGS in an ABI with separate integer and floating-point register pools."
+    (let* ((word-bytes (ash wb -3))
+           (ni 0) (nf 0) (nsaa 0)
+           (maxi (hook-abi-count abi :int))
+           (maxf (hook-abi-count abi :float))
+           (paired-fp (eq float-mode :paired))
+           (free (when paired-fp (make-list maxf :initial-element t)))
+           (flt-on-stack nil)
+           (wide-bytes 8)
+           (slot-step (if (eq stack-unit :slots) 1 word-bytes)))
+      (flet ((on-stack (ty)
+               (if (= wb 64)
+                   (prog1 (list :stack nsaa) (incf nsaa slot-step))
+                   (let ((wide (member ty '(:u64 :i64 :f64))))
+                     (when (and wide u64-align)
+                       (setq nsaa (logand (+ nsaa (1- wide-bytes)) (lognot (1- wide-bytes)))))
+                     (prog1 (list :stack nsaa)
+                       (incf nsaa (if wide (if (eq stack-unit :slots) 2 wide-bytes) slot-step)))))))
         (mapcar
          (lambda (a)
-           (let ((ty (second a)))
-             (cond ((and (hook-float-p ty) (not variadic) (not vfp-on-stack))
-                    (let ((found (if (eq ty :f32)
-                                     (position t free)
-                                     (loop for k from 0 below nsingle by 2
-                                           when (and (nth k free) (nth (1+ k) free)) return k))))
-                      (cond ((and found (eq ty :f32)) (setf (nth found free) nil) (list :s found))
-                            (found (setf (nth found free) nil (nth (1+ found) free) nil) (list :d (floor found 2)))
-                            (t (setq free (make-list nsingle :initial-element nil) vfp-on-stack t)
-                               (on-stack ty)))))
-                   ((and (hook-float-p ty) (not variadic)) (on-stack ty))
-                   ((wide ty)
-                    (setq ncrn (logand (+ ncrn 1) (lognot 1)))
-                    (if (<= (+ ncrn 2) ncore)
-                        (prog1 (list :rr ncrn) (incf ncrn 2))
-                        (progn (setq ncrn ncore) (on-stack ty))))
-                   ((< ncrn ncore) (prog1 (list :r ncrn) (incf ncrn)))
-                   (t (on-stack ty)))))
+           (let* ((ty (second a))
+                  (flt (hook-float-p ty))
+                  (use-float (and flt (not (and variadic variadic-soft)))))
+             (cond
+               ((and use-float (eq float-mode :unsupported))
+                (error "hook-layout: ~S's float arguments are not placed yet" abi))
+               ((and use-float paired-fp (not flt-on-stack))
+                (let ((found (if (eq ty :f32)
+                                 (position t free)
+                                 (loop for k from 0 below maxf by 2
+                                       when (and (nth k free) (nth (1+ k) free)) return k))))
+                  (cond ((and found (eq ty :f32))
+                         (setf (nth found free) nil)
+                         (list float-tag found))
+                        (found
+                         (setf (nth found free) nil (nth (1+ found) free) nil)
+                         (list (or double-tag float-tag) (floor found 2)))
+                        (t (setq free (make-list maxf :initial-element nil) flt-on-stack t)
+                           (on-stack ty)))))
+               ((and use-float paired-fp)
+                (on-stack ty))
+               (use-float
+                (if (< nf maxf)
+                    (prog1 (list float-tag nf) (incf nf))
+                    (on-stack ty)))
+               ((and (= wb 32) (member ty '(:u64 :i64 :f64)))
+                (when u64-align
+                  (setq ni (logand (+ ni 1) (lognot 1))))
+                (if (<= (+ ni 2) maxi)
+                    (prog1 (list pair-tag ni) (incf ni 2))
+                    (progn (setq ni maxi) (on-stack ty))))
+               ((< ni maxi)
+                (prog1 (list int-tag ni) (incf ni)))
+               (t (on-stack ty)))))
          args))))
 
-  (defun hook-layout-win64 (args)
-    ;; one slot for each position: the first four in registers of their class, the rest above the home space
-    (loop for a in args for i from 0
-          collect (cond ((>= i (hook-abi-count 'win64 :int)) (list :stack i))
-                        ((hook-float-p (second a)) (list :xmm i))
-                        (t (list :gpr i)))))
-
-  (defun hook-layout-o32 (args)
-    ;; the integer arguments in words: the first four in a0-a3 (the ABI's), a 64-bit one in an even pair, the
-    ;; rest on the stack at their word's offset (the caller's 16-byte home area holds the first four)
-    ;; ([SYSVMIPS] 3, "Function Calling Sequence"); a float argument is not placed yet
-    (let ((w 0) (n (hook-abi-count 'mips-o32 :int)))
-      (mapcar (lambda (a)
-                (let ((ty (second a)))
-                  (when (hook-float-p ty) (error "hook-layout: :mips-o32's float arguments are not placed yet"))
-                  (if (member ty '(:u64 :i64))
-                      (progn (setq w (* 2 (ceiling w 2)))
-                             (prog1 (if (< w n) (list :rr w) (list :stack (* 4 w))) (incf w 2)))
-                      (prog1 (if (< w n) (list :r w) (list :stack (* 4 w))) (incf w)))))
-              args)))
-
-  (defun hook-layout-mips-eabi32 (args)
-    ;; MIPS EABI32 (PSP Allegrex): R4-R11 (:r 0..7) for ints, even pairs (:rr 0/2/4/6) for u64/i64,
-    ;; F12-F19 (:s 0..7) for floats, overflow to stack (4-byte aligned, 8-byte for 64-bit)
-    (let ((ni 0) (nf 0) (nsaa 0)
-          (maxi (hook-abi-count 'mips-eabi32 :int))
-          (maxf (hook-abi-count 'mips-eabi32 :float)))
-      (flet ((on-stack (ty)
-               (let ((wide (member ty '(:u64 :i64 :f64))))
-                 (when wide (setq nsaa (logand (+ nsaa 7) (lognot 7))))
-                 (prog1 (list :stack nsaa) (incf nsaa (if wide 8 4))))))
-        (mapcar (lambda (a)
-                  (let ((ty (second a)))
-                    (cond ((hook-float-p ty)
-                           (if (< nf maxf)
-                               (prog1 (list :s nf) (incf nf))
-                               (on-stack ty)))
-                          ((member ty '(:u64 :i64))
-                           (setq ni (logand (+ ni 1) (lognot 1)))
-                           (if (<= (+ ni 2) maxi)
-                               (prog1 (list :rr ni) (incf ni 2))
-                               (progn (setq ni maxi) (on-stack ty))))
-                          ((< ni maxi) (prog1 (list :r ni) (incf ni)))
-                          (t (on-stack ty)))))
-                args))))
-
-  (defun hook-layout-sysv32 (args)
-    ;; cdecl / System V i386: all arguments on the stack above the return address (ESP+4), 4-byte aligned
-    ;; (u64/i64/f64 occupy 8 bytes, all other types including pointers occupy 4 bytes) ([I386PSABI])
-    (let ((off 0))
-      (mapcar (lambda (a)
-                (let ((ty (second a)))
-                  (prog1 (list :stack off)
-                    (incf off (if (member ty '(:u64 :i64 :f64)) 8 4)))))
-              args)))
-
-  (defun hook-layout-ppc32-eabi (args)
-    ;; 32-bit PowerPC EABI / SVR4: R3-R10 (:r 0..7) for ints, even pairs (:rr 0/2/4/6) for u64/i64,
-    ;; F1-F8 (:f 0..7) for f32/f64, overflow to stack above the 8-byte linkage area (8-byte aligned for 64-bit)
-    (let ((ni 0) (nf 0) (nsaa 0)
-          (maxi (hook-abi-count 'ppc32-eabi :int))
-          (maxf (hook-abi-count 'ppc32-eabi :float)))
-      (flet ((on-stack (ty)
-               (let ((wide (member ty '(:u64 :i64 :f64))))
-                 (when wide (setq nsaa (logand (+ nsaa 7) (lognot 7))))
-                 (prog1 (list :stack nsaa) (incf nsaa (if wide 8 4))))))
-        (mapcar (lambda (a)
-                  (let ((ty (second a)))
-                    (cond ((hook-float-p ty)
-                           (if (< nf maxf)
-                               (prog1 (list :f nf) (incf nf))
-                               (on-stack ty)))
-                          ((member ty '(:u64 :i64))
-                           (setq ni (logand (+ ni 1) (lognot 1)))
-                           (if (<= (+ ni 2) maxi)
-                               (prog1 (list :rr ni) (incf ni 2))
-                               (progn (setq ni maxi) (on-stack ty))))
-                          ((< ni maxi) (prog1 (list :r ni) (incf ni)))
-                          (t (on-stack ty)))))
-                args))))
-
-  (defun hook-layout-sh-elf (args)
-    ;; SuperH ELF (GCC / Renesas): R4-R7 (:r 0..3) for ints, consecutive pairs (:rr n) for u64/i64,
-    ;; FR4-FR11 (:s 0..7) for f32 and even pairs DR4..DR10 (:d 0..3) for f64, overflow to 4-byte aligned stack
-    (let ((ni 0) (nsaa 0)
-          (maxi (hook-abi-count 'sh-elf :int))
-          (maxf (hook-abi-count 'sh-elf :float))
-          (free (make-list (hook-abi-count 'sh-elf :float) :initial-element t))
-          (flt-on-stack nil))
-      (flet ((on-stack (ty)
-               (prog1 (list :stack nsaa)
-                 (incf nsaa (if (member ty '(:u64 :i64 :f64)) 8 4)))))
-        (mapcar (lambda (a)
-                  (let ((ty (second a)))
-                    (cond ((and (hook-float-p ty) (not flt-on-stack))
-                           (let ((found (if (eq ty :f32)
-                                            (position t free)
-                                            (loop for k from 0 below maxf by 2
-                                                  when (and (nth k free) (nth (1+ k) free)) return k))))
-                             (cond ((and found (eq ty :f32))
-                                    (setf (nth found free) nil) (list :s found))
-                                   (found
-                                    (setf (nth found free) nil (nth (1+ found) free) nil)
-                                    (list :d (floor found 2)))
-                                   (t (setq free (make-list maxf :initial-element nil) flt-on-stack t)
-                                      (on-stack ty)))))
-                          ((hook-float-p ty) (on-stack ty))
-                          ((member ty '(:u64 :i64))
-                           (if (<= (+ ni 2) maxi)
-                               (prog1 (list :rr ni) (incf ni 2))
-                               (progn (setq ni maxi) (on-stack ty))))
-                          ((< ni maxi) (prog1 (list :r ni) (incf ni)))
-                          (t (on-stack ty)))))
-                args))))
-
-  (defun hook-layout-fixed64 (abi float-tag args)
-    "Place ARGS in ABI with 64-bit GPR slots (:r 0..) and FLOAT-TAG float slots, overflowing to 8-byte stack slots."
-    (let ((ni 0) (nf 0) (nsaa 0)
-          (maxi (hook-abi-count abi :int))
-          (maxf (hook-abi-count abi :float)))
-      (mapcar (lambda (a)
-                (let ((ty (second a)))
-                  (cond ((and (hook-float-p ty) (< nf maxf)) (prog1 (list float-tag nf) (incf nf)))
-                        ((and (not (hook-float-p ty)) (< ni maxi)) (prog1 (list :r ni) (incf ni)))
-                        (t (prog1 (list :stack nsaa) (incf nsaa 8))))))
-              args)))
-
-  (defun hook-layout-mips-eabi64 (args)
-    ;; MIPS EABI64 (PS2 EE R5900): 64-bit GPRs R4-R11 (:r 0..7) for ints,
-    ;; F12-F19 (:s 0..7) for floats, overflow to 8-byte aligned stack slots (:stack OFFSET)
-    (hook-layout-fixed64 'mips-eabi64 :s args))
-
-  (defun hook-layout-ppc64-elf (args)
-    ;; 64-bit PowerPC ELF: R3-R10 (:r 0..7) for ints (all 64-bit words), F1-F13 (:f 0..12) for f32/f64,
-    ;; overflow to 8-byte aligned parameter save area slots (:stack OFFSET)
-    (hook-layout-fixed64 'ppc64-elf :f args))
-
   (defun hook-layout (abi args &optional variadic)
-    "the place of each of ARGS ((NAME TYPE) ...) in ABI's call (ABI a DEFABI name, a keyword)"
-    (ecase abi
-      (:aapcs64 (hook-layout-aapcs64 args))
-      (:sysv-x86-64 (hook-layout-sysv64 args))
-      (:sysv-i386 (hook-layout-sysv32 args))
-      (:win64 (hook-layout-win64 args))
-      (:aapcs32 (hook-layout-aapcs32 args variadic))
-      (:mips-o32 (hook-layout-o32 args))
-      (:mips-eabi32 (hook-layout-mips-eabi32 args))
-      (:mips-eabi64 (hook-layout-mips-eabi64 args))
-      (:ppc32-eabi (hook-layout-ppc32-eabi args))
-      (:ppc64-elf (hook-layout-ppc64-elf args))
-      (:sh-elf (hook-layout-sh-elf args))))
+    "the place of each of ARGS ((NAME TYPE) ...) in ABI's call (ABI a DEFABI name, a keyword),
+     derived from DEFABI's :word-bits, :args, :u64-arg-align and :hook-layout facts"
+    (let* ((wb (abi abi :word-bits))
+           (hl (abi abi :hook-layout))
+           (u64-align (abi abi :u64-arg-align))
+           (int-tag (or (getf hl :int-tag) :r))
+           (pair-tag (or (getf hl :pair-tag) :rr))
+           (float-tag (or (getf hl :float-tag) :f))
+           (double-tag (getf hl :double-tag))
+           (float-mode (or (getf hl :float-mode) :independent))
+           (slots (or (getf hl :slots) :independent))
+           (stack-unit (or (getf hl :stack-unit) :bytes))
+           (variadic-soft (getf hl :variadic-soft-float)))
+      (unless wb
+        (error "hook-layout: ABI ~S gives no :word-bits" abi))
+      (ecase slots
+        (:unified
+         (hook-layout-unified abi args wb u64-align int-tag pair-tag float-tag double-tag
+                              float-mode stack-unit variadic variadic-soft))
+        (:independent
+         (hook-layout-independent abi args wb u64-align int-tag pair-tag float-tag double-tag
+                                  float-mode stack-unit variadic variadic-soft)))))
 
   (defun hook-ret-place (abi ret &optional variadic)
-    "the place of a result of type RET in ABI's call, NIL for :void"
+    "the place of a result of type RET in ABI's call, NIL for :void,
+     derived from DEFABI's :word-bits and :hook-layout facts"
     (cond ((eq ret :void) nil)
-          ((eq abi :aapcs64) (if (hook-float-p ret) '(:v 0) '(:x 0)))
-          ((member abi '(:sysv-x86-64 :win64)) (if (hook-float-p ret) '(:xmm 0) '(:gpr 0)))
-          ((eq abi :sysv-i386) (cond ((hook-float-p ret) '(:st 0))
-                                     ((member ret '(:u64 :i64)) '(:rr 0))
-                                     (t '(:gpr 0))))
-          ((eq abi :aapcs32) (cond ((and (hook-float-p ret) (not variadic)) (if (eq ret :f32) '(:s 0) '(:d 0)))
-                                   ((member ret '(:u64 :i64)) '(:rr 0))
-                                   (t '(:r 0))))
-          ((eq abi :mips-o32) (if (member ret '(:u64 :i64)) '(:rr 0) '(:r 0)))
-          ((eq abi :mips-eabi32) (cond ((hook-float-p ret) '(:s 0))
-                                       ((member ret '(:u64 :i64)) '(:rr 0))
-                                       (t '(:r 0))))
-          ((eq abi :mips-eabi64) (if (hook-float-p ret) '(:s 0) '(:r 0)))
-          ((eq abi :ppc32-eabi) (cond ((hook-float-p ret) '(:f 0))
-                                      ((member ret '(:u64 :i64)) '(:rr 0))
-                                      (t '(:r 0))))
-          ((eq abi :ppc64-elf) (if (hook-float-p ret) '(:f 0) '(:r 0)))
-          ((eq abi :sh-elf) (cond ((eq ret :f32) '(:s 0))
-                                  ((eq ret :f64) '(:d 0))
-                                  ((member ret '(:u64 :i64)) '(:rr 0))
-                                  (t '(:r 0))))
-          (t (error "hook-ret-place: no ABI ~S" abi))))
+          (t
+           (let* ((wb (abi abi :word-bits))
+                  (hl (abi abi :hook-layout))
+                  (int-tag (or (getf hl :int-tag) :r))
+                  (pair-tag (or (getf hl :pair-tag) :rr))
+                  (float-tag (or (getf hl :float-tag) :f))
+                  (double-tag (getf hl :double-tag))
+                  (float-mode (or (getf hl :float-mode) :independent))
+                  (variadic-soft (getf hl :variadic-soft-float))
+                  (use-float (and (hook-float-p ret)
+                                  (not (eq float-mode :unsupported))
+                                  (not (and variadic variadic-soft)))))
+             (unless wb
+               (error "hook-ret-place: ABI ~S gives no :word-bits" abi))
+             (cond ((and use-float (eq ret :f64) double-tag) (list double-tag 0))
+                   (use-float (list float-tag 0))
+                   ((and (= wb 32) (member ret '(:u64 :i64))) (list pair-tag 0))
+                   (t (list int-tag 0)))))))
 
   ;; ---- shared SWI/SVC/syscall declarative hook helpers
 

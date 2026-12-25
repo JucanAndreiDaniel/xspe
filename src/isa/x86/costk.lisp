@@ -79,7 +79,7 @@
            :prefetch-patterns (:unit-stream :const-stride :spatial-region) :prefetch-page-stop-p t
            :dram-channels 2 :dram-subchannels 2 :dram-bank-groups 8 :dram-channel-stride 256 :dram-row-bytes 8192
            :dram-trefi-ns 3900 :dram-trfc-ns 350 :dram-trcd-rp-ns 28 :dram-tccd-s-cyc 4 :dram-tccd-l-cyc 8
-           :dram-base-lat-cyc 420 :cpu-ghz-tenths 52 :tlb-l1-entries 72 :tlb-l2-entries 3072 :tlb-miss-walk-cyc 26
+           :dram-base-lat-cyc 420 :cpu-ghz-tenths 52 :clock-mhz 5240 :tlb-l1-entries 72 :tlb-l2-entries 3072 :tlb-miss-walk-cyc 26
            :pipe-width 6 :pipe-queue 32 :macro-fusion t :vector-regs 32 :gpr-regs 16
            :port-classes ((:alu 1 0.25 1 ("ALU0" "ALU1" "ALU2" "ALU3"))
                           (:cmp 1 0.25 1 ("ALU0" "ALU1" "ALU2" "ALU3") :fusible :branch)
