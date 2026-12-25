@@ -2,20 +2,20 @@ prog 0: state 6D4706A04C76D11D, pc 8001005C, insns 72614, now 196614: same, ente
 prog 1: state 1C12416DC329E8A0, pc 80010014, insns 76450, now 196608: same, entered 16386 times, 2181 through links
 prog 2: state 65155391A6A24479, pc 80000088, insns 35701, now 196608: same, entered 4897 times, 974 through links
 prog 3: state 514FE295DFFA9358, pc 800100A4, insns 103448, now 196608: same, entered 20692 times, 4429 through links
-prog 4: state A6449BA8E4A179C8, pc 80000084, insns 104152, now 196608: same, entered 22439 times, 3196 through links
-prog 5: state 05DD08D3683646EC, pc A0010048, insns 35323, now 196611: same, entered 7338 times, 1993 through links
+prog 4: state A6449BA8E4A179C8, pc 80000084, insns 104152, now 196608: same, entered 22972 times, 2663 through links
+prog 5: state 05DD08D3683646EC, pc A0010048, insns 35323, now 196611: same, entered 6009 times, 1994 through links
 prog 6: state 0F970C66FCBF25EE, pc 80000080, insns 71687, now 196615: same, entered 4648 times, 0 through links
 prog 7: state 556501DB2DDDE5E6, pc 80010008, insns 90218, now 196608: same, entered 20408 times, 1073 through links
 prog 8: state 36E4210E8F6FB640, pc A0010068, insns 35918, now 196614: same, entered 6623 times, 1415 through links
 prog 9: state 5B735E982C9DD284, pc 80000090, insns 121988, now 196608: same, entered 23044 times, 4060 through links
-prog 10: state 3C95BC7A7B60744B, pc 80010004, insns 78145, now 196608: same, entered 13438 times, 3657 through links
+prog 10: state 3C95BC7A7B60744B, pc 80010004, insns 78145, now 196608: same, entered 12220 times, 3657 through links
 prog 11: state 30C41B639B447E85, pc 80000080, insns 60384, now 196610: same, entered 15441 times, 1811 through links
 prog 12: state 92147D469842C066, pc 80000084, insns 62198, now 196609: same, entered 10759 times, 3064 through links
 prog 13: state 44FC41CA66CD3A7D, pc 80010050, insns 76652, now 196608: same, entered 12375 times, 4937 through links
 prog 14: state 1D565600DF85476F, pc A0010000, insns 47989, now 196611: same, entered 11355 times, 1029 through links
 prog 15: state 683DE2E73A7D3085, pc 80010004, insns 113205, now 196608: same, entered 23641 times, 4967 through links
 prog 16: state 91D0F865AAF7A66D, pc 80000080, insns 62304, now 196611: same, entered 11082 times, 4150 through links
-prog 17: state E2F72C0E4B707268, pc A0010070, insns 32583, now 196627: same, entered 6866 times, 1141 through links
+prog 17: state E2F72C0E4B707268, pc A0010070, insns 32583, now 196627: same, entered 6295 times, 1712 through links
 prog 18: state 54B4B6213F889AFA, pc 8000008C, insns 84236, now 196608: same, entered 19027 times, 2712 through links
 prog 19: state 227F79CF93F90BE4, pc 800100B0, insns 98864, now 196608: same, entered 20013 times, 4699 through links
 prog 20: state 5A2FD19075463976, pc A0010034, insns 36812, now 196610: same, entered 7110 times, 832 through links
@@ -31,7 +31,7 @@ interrupts: state 9A937363F4D6177D, pc A001C0B0, insns 6060, now 49608: same, en
 loads after a DMA burst: state E8C3399354C5D8D9, pc 8001E030, insns 21072, now 196663: same, entered 2342 times, 2338 through links
 the ends of the plain memory: state 94D0231FB0684B04, pc 8002008C, insns 95763, now 196609: same, entered 20154 times, 1676 through links
 blocks 87378
-instructions native 511223
-instructions fallback 2344
-branches 86611 (native slots 86300); device exits 14114, lines dropped 49708, stepped for an event 1280, cells emptied for a dropped block 55587
+instructions native 511286
+instructions fallback 2281
+branches 86611 (native slots 86363); device exits 14114, lines dropped 49708, stepped for an event 1280, cells emptied for a dropped block 55587
 through sp: loads 8122, stores 9993 direct, 15949 generic; sp ranges changed 1

@@ -178,14 +178,16 @@
                (want (logand (ash (- (ash 1 k) 1) w) #xF)))
           (declare (type u32 w k idx line e want))
           (cond
+            ((= (logand e (logior #xFFFFFFF0 want)) (logior line want))
+             (if (= left k)
+                 (return (logior (ash total 9) (if (= clean 1) 256 0) 1))
+                 (setq last-f 1)))
             ((= (logand e #xFFFFFFF0) line)
-             (if (= (logand e want) want)
-                 (setq last-f 1)
-                 (let ((prev (logand want (lognot (ash 1 (+ w k -1))))))
-                   (declare (type u32 prev))
-                   (setf (aref *itag* idx) (logior line #xF))
-                   (setq total (+ total 4) clean 0
-                         last-f (if (= (logand e prev) prev) 5 1)))))
+             (let ((prev (logand want (lognot (ash 1 (+ w k -1))))))
+               (declare (type u32 prev))
+               (setf (aref *itag* idx) (logior line #xF))
+               (setq total (+ total 4) clean 0
+                     last-f (if (= (logand e prev) prev) 5 1))))
             ((and (= w 0) (= two 1))
              (setq clean 0)
              (if (<= k 2)

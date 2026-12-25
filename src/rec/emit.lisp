@@ -525,6 +525,11 @@
   "1: the variant an emitter's count pass chose writes npc (a branch: its
    block ends there)")
 (defparameter *rec-npc-set* 0 "1: an instruction of the block set npc natively")
+(declaim (notinline rec-emit-slot-state))
+(defun rec-emit-slot-state ()
+  "emit delay-slot architectural state before a trapping delay-slot fallback (redefined by MIPS block glue)"
+  nil)
+
 (declaim (type u8 *rec-no-sync* *rec-slot-exit*))
 (defparameter *rec-no-sync* 0
   "1: the next interpreter call's npc and nnpc are already the guest's (a
@@ -1529,16 +1534,19 @@
         (setq *rec-aot-in-frame-store* 0)
         (rec-fp-restore-chain)
         (,skip)
-        (let ((done *rec-pos*))
-          (declare (type u32 done))
+        (let ((done *rec-pos*) (kept *rec-br-kept*))
+          (declare (type u32 done) (type u8 kept))
           (rec-patch-rel32 slow)
           (setq *rec-fp-cur-word* *rec-fp-chain-word*)
-          (when (= *rec-slot-exit* 1) (setq *rec-no-sync* 1))
+          (when (= *rec-slot-exit* 1)
+            (rec-emit-slot-state)
+            (setq *rec-no-sync* 1))
           (rec-emit-fallback *rec-insn-pc* *rec-insn-index* insn)
           (when (= *rec-slot-exit* 1)
             (when (= *rec-chain* 1)
               (rec-emit-chain-add-native *rec-native-before*))
-            (rec-exit-with (+ *rec-insn-index* 1)))
+            (rec-exit-with (+ *rec-insn-index* 1))
+            (setq *rec-br-kept* kept))
           (rec-fp-restore-chain)
           (rec-patch-rel32 done))
         nil))))

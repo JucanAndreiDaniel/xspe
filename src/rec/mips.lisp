@@ -827,8 +827,7 @@
          (declare (type u32 insn))
          (case (,(mips-decoder isa) insn) (,outside t) (t nil)))
        (defun ,(mips-rec-name prefix "TWO-WAYS-P") (insn)
-         "has INSN's native code a way through the interpreter (a trap condition's: REC-TRAP-JOIN)? Such an
-          instruction is not native in a delay slot, whose interpreter's way needs the slot's state"
+         "has INSN's native code a way through the interpreter (a trap condition's: REC-TRAP-JOIN)?"
          (declare (type u32 insn))
          (case (,(mips-decoder isa) insn) (,twoways t) (t nil)))
        ,@(branch-defs isa prefix key mask)
@@ -1417,23 +1416,31 @@
                (setq native
                      (cond
                        ((= *rec-br* 1)
-                        ;; the delay slot
+                        ;; the delay slot: trapping two-way ALU instructions (ADD/ADDI/SUB/DADD/DADDI/DSUB) run
+                        ;; natively on the hot path and emit delay-slot state only on their slow trap path
+                        ;; (REC-SEED-JOIN with *REC-SLOT-EXIT* = 1)
                         (setq *rec-br* 2)
-                        (if (and (not (,two-ways insn)) (,native insn t))
-                            (progn ,@(funcall land 'prev)
-                                   (setq *rec-br-slot* 1 ,slots (+ ,slots 1)) t)
-                            ,(if cpu
-                                 `(if (,access-p insn)
-                                      ;; a load or store with a native way: its slow way is the interpreter's
-                                      ;; slot (REC-ACCESS-FALLBACK)
-                                      (progn (,emit-access at i insn prev)
-                                             (setq *rec-br-slot* 1 ,slots (+ ,slots 1)) t)
-                                      (progn (,slot-state)
+                        (let ((tw ,(if cpu `(,two-ways insn) nil))
+                              (saved-tcold *rec-tcold-on*))
+                          (declare (type u8 saved-tcold))
+                          (when tw (setq *rec-tcold-on* 0 *rec-slot-exit* 1))
+                          (let ((ok ,(if cpu `(,native insn t) `(and (not (,two-ways insn)) (,native insn t)))))
+                            (when tw (setq *rec-tcold-on* saved-tcold *rec-slot-exit* 0 *rec-no-sync* 0))
+                            (if ok
+                                (progn ,@(funcall land 'prev)
+                                       (setq *rec-br-slot* 1 ,slots (+ ,slots 1)) t)
+                                ,(if cpu
+                                     `(if (,access-p insn)
+                                          ;; a load or store with a native way: its slow way is the interpreter's
+                                          ;; slot (REC-ACCESS-FALLBACK)
+                                          (progn (,emit-access at i insn prev)
+                                                 (setq *rec-br-slot* 1 ,slots (+ ,slots 1)) t)
+                                          (progn (,slot-state)
+                                                 (rec-emit-fallback at i insn (,step-address insn))
+                                                 nil))
+                                     `(progn (,slot-state)
                                              (rec-emit-fallback at i insn (,step-address insn))
-                                             nil))
-                                 `(progn (,slot-state)
-                                         (rec-emit-fallback at i insn (,step-address insn))
-                                         nil))))
+                                             nil))))))
                        ((/= (,kind insn) 0) (,emit-branch at i insn prev))
                        ((,access-p insn) (,emit-access at i insn prev))
                        ((,native insn t) ,@(funcall land 'prev) t)
@@ -1808,21 +1815,26 @@
   (defun ram-step-forms (who steps)
     "the code of the memory map's STEPS (above) for WHO (a macro's name, for its errors): K1 the offset in guest
      memory of the address in K0, else a jump out (REC-RECORD-OUT); a store's steps (WHO DEFINE-REC-RAM-WRITE) send
-     every address no window holds out"
+     every address no window holds out. When (:window ...) appears after (:clear ...), RAM is checked first on the
+     hot path and the window is tested only when (:clear ...) fails."
     (let* ((io-step (find-if (lambda (st) (and (consp st) (eq (car st) :io))) steps))
            (steps (remove io-step steps))
            (window-p (find-if (lambda (st) (and (consp st) (eq (car st) :window))) steps))
            (store-p (eq who 'define-rec-ram-write))
            (win-mask (and window-p (integerp (fourth window-p)) (fourth window-p)))
-           (win-zero (and window-p (member :zero-wait window-p)))
-           (win-flat (and window-p (cadr (member :flat window-p)))))
+           (win-zero (and window-p (second (member :zero-wait window-p))))
+           (win-flat (and window-p (cadr (member :flat window-p))))
+           (win-pos (and window-p (position window-p steps :test #'eq)))
+           (clear-pos (position-if (lambda (st) (and (consp st) (eq (car st) :clear))) steps))
+           (ram-first-win (and win-pos clear-pos (> win-pos clear-pos)))
+           (non-win-steps (remove window-p steps :test #'eq)))
       (when (> (count-if (lambda (st) (and (consp st) (eq (car st) :window))) steps) 1)
         (error "~(~A~): one (:window B S) step at most" who))
       (when (and store-p win-zero)
         (error "~(~A~): :zero-wait is a load window's option: ~S" who window-p))
       ;; a store's steps past its windows reach a memory that may hold code: they end with the code lines' test
       (when (and store-p (find-if-not (lambda (st) (or (eq st :align) (and (consp st) (eq (car st) :window)))) steps)
-                 (not (and (consp (car (last steps))) (eq (car (car (last steps))) :code))))
+                 (not (and (consp (car (last non-win-steps))) (eq (car (car (last non-win-steps))) :code))))
         (error "~(~A~): a store into a memory that may hold code ends with (:code M): ~S" who steps))
       (flet ((rec-miss (branch)
                (if io-step
@@ -1830,11 +1842,13 @@
                    `(rec-record-out ,branch))))
       `(,@(loop for st in steps
                 append (cond ((and (consp st) (eq (car st) :window))
-                              ;; k1 = (k0 [& M]) - B; below S: the window, its offset in guest memory k0 [& M] or FLAT + k1
-                              (if win-mask
-                                  `((rec-emit-mask-u32 k1 k0 ,win-mask)
-                                    (setq windows (rec-emit-window-guard k1 k1 ,(second st) ,(third st))))
-                                  `((setq windows (rec-emit-window-guard k1 k0 ,(second st) ,(third st))))))
+                              (if ram-first-win
+                                  nil
+                                  ;; k1 = (k0 [& M]) - B; below S: the window, its offset in guest memory k0 [& M] or FLAT + k1
+                                  (if win-mask
+                                      `((rec-emit-mask-u32 k1 k0 ,win-mask)
+                                        (setq windows (rec-emit-window-guard k1 k1 ,(second st) ,(third st))))
+                                      `((setq windows (rec-emit-window-guard k1 k0 ,(second st) ,(third st)))))))
                              ((eq st :sext32)
                               `(,(rec-miss '(rec-emit-sext32-guard k0 k1))))
                              ((and (consp st) (eq (car st) :range))
@@ -1845,8 +1859,8 @@
                               `((when (> n 8)
                                   (rec-record-out (rec-emit-cmp-u32-branch k0 (- ,(third st) (ash n -3)) 2)))))
                              ((and (eq st :bswap)
-                                   (or (and (not store-p) (eq st (car (last steps))))
-                                       (and store-p (let ((rest (cdr (member :bswap steps))))
+                                   (or (and (not store-p) (eq st (car (last non-win-steps))))
+                                       (and store-p (let ((rest (cdr (member :bswap non-win-steps))))
                                                       (and (= (length rest) 1) (consp (car rest))
                                                            (eq (caar rest) :code))))))
                               nil)
@@ -1860,7 +1874,9 @@
                              ((eq (car st) :below)
                               `(,(rec-miss `(rec-emit-cmp-u32-branch k0 ,(second st) 1))))
                              ((eq (car st) :clear)
-                              `(,(rec-miss `(rec-emit-test-u32-nz k0 ,(second st)))))
+                              (if ram-first-win
+                                  `((setq windows (rec-emit-test-u32-nz k0 ,(second st))))
+                                  `(,(rec-miss `(rec-emit-test-u32-nz k0 ,(second st))))))
                              ((eq (car st) :mask)
                               `((rec-emit-mask-u32 k1 k0 ,(second st))))
                              ((eq (car st) :in)
@@ -1872,7 +1888,16 @@
                                 (win-mask
                                  `(rec-emit-mask-u32 k1 k0 ,win-mask))
                                 (t '(rec-mov-u32 k1 k0)))))
-            (cond ((and store-p (not (find-if (lambda (st) (and (consp st) (eq (car st) :code))) steps)))
+            (cond (ram-first-win
+                   `((setq past (rec-emit-skip))
+                     (rec-patch-rel32 windows)
+                     ,(rec-miss `(rec-emit-range-guard k1 k0 ,(or win-mask #xFFFFFFFF) ,(second window-p) ,(third window-p) 0))
+                     ,win-addr
+                     ,@(when win-zero
+                         '((when (= *rec-chain* 1)
+                             (rec-emit-zero-wait-note (host-rec-u32-at *rec-zero-wait*) *rec-acc-insn-i* k0))))
+                     (rec-patch-rel32 past)))
+                  ((and store-p (not (find-if (lambda (st) (and (consp st) (eq (car st) :code))) steps)))
                    ;; past the window (or with none), the interpreter's way
                    `((rec-record-out (rec-emit-skip))
                      ,@(when window-p
@@ -2080,6 +2105,10 @@
 
 (define-mips-cpu-parts define-mips-block-glue :step-address rec-step-address :cpu t
   :access-p rec-native-access-p :count-access rec-access-count :emit-access rec-emit-access)
+
+(defun rec-emit-slot-state ()
+  "emit MIPS delay-slot architectural state before a trapping delay-slot fallback (rec-seed-join)"
+  (rec-slot-state))
 
 ;; the summary's MIPS part (block.lisp's REC-SAY-BLOCKS before it): the code lines dropped (DEFINE-REC-CODE-CHECK)
 ;; and the branches in blocks (DEFINE-MIPS-BLOCK-GLUE's counts)

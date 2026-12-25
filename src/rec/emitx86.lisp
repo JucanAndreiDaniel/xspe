@@ -1178,7 +1178,8 @@
              (rec-x86-at (rec-form mov.r32.r/m32) tmp +x86-sp+ (rec-chain-arg) 0)
              (rec-x86-at (rec-form mov.r32.r/m32) tmp tmp 0 0)
              (rec-x86 (rec-form add.r/m32.imm32) 0 tmp 0 (+ pos 1))
-             (rec-x86-at (rec-form mov.r/m32.r32) tmp scratch 4 0))))
+             (rec-x86-at (rec-form mov.r/m32.r32) tmp scratch 4 0)))
+    (rec-temp-free tmp scratch))
   nil)
 
 (defun rec-emit-pops ()

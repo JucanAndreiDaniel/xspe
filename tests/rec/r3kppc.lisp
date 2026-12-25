@@ -243,17 +243,88 @@
   (isa.mips::sub   :rd 25 :rs 15 :rt 16)       ; OVERFLOW -> trap!
   (isa.mips::ori   :rt 26 :rs 0  :imm #xBEEF))
 
+;; Program 14: non-overflowing ADDI/ADD in taken, not-taken, JAL, and JR delay slots
+(def-r3k-prog *r3k-delay-addi-taken*
+  (isa.mips::addu  :rd 10 :rs 1 :rt 2)
+  (isa.mips::beq   :rs 4 :rt 4 :offset 3)
+  (isa.mips::addi  :rt 11 :rs 10 :imm 7))
+
+(def-r3k-prog *r3k-delay-addi-nottaken*
+  (isa.mips::addu  :rd 10 :rs 1 :rt 2)
+  (isa.mips::beq   :rs 1 :rt 2 :offset 3)
+  (isa.mips::addi  :rt 11 :rs 10 :imm 9))
+
+(def-r3k-prog *r3k-delay-add-jal*
+  (isa.mips::addu  :rd 10 :rs 1 :rt 2)
+  (isa.mips::jal   :target #x00000200)
+  (isa.mips::add   :rd 11 :rs 1 :rt 4))
+
+(def-r3k-prog *r3k-delay-addi-jr-sp*
+  (isa.mips::addiu :rt 29 :rs 0 :imm #x1000)
+  (isa.mips::jr    :rs 6)
+  (isa.mips::addi  :rt 29 :rs 29 :imm 16))
+
+;; Program 15: overflowing ADDI / ADD / SUB in taken, not-taken, JAL, and JR branch delay slots
+(def-r3k-prog *r3k-delay-addi-ovf-taken*
+  (isa.mips::beq   :rs 4 :rt 4 :offset 3)
+  (isa.mips::addi  :rt 11 :rs 9 :imm 1))
+
+(def-r3k-prog *r3k-delay-addi-ovf-nottaken*
+  (isa.mips::beq   :rs 1 :rt 2 :offset 3)
+  (isa.mips::addi  :rt 11 :rs 9 :imm 1))
+
+(def-r3k-prog *r3k-delay-addi-ovf-jal*
+  (isa.mips::jal   :target #x00000200)
+  (isa.mips::addi  :rt 11 :rs 9 :imm 1))
+
+(def-r3k-prog *r3k-delay-addi-ovf-jr*
+  (isa.mips::jr    :rs 6)
+  (isa.mips::addi  :rt 11 :rs 9 :imm 1))
+
+(def-r3k-prog *r3k-delay-add-ovf-taken*
+  (isa.mips::beq   :rs 4 :rt 4 :offset 3)
+  (isa.mips::add   :rd 11 :rs 9 :rt 4))
+
+(def-r3k-prog *r3k-delay-add-ovf-nottaken*
+  (isa.mips::beq   :rs 1 :rt 2 :offset 3)
+  (isa.mips::add   :rd 11 :rs 9 :rt 4))
+
+(def-r3k-prog *r3k-delay-add-ovf-jal*
+  (isa.mips::jal   :target #x00000200)
+  (isa.mips::add   :rd 11 :rs 9 :rt 4))
+
+(def-r3k-prog *r3k-delay-add-ovf-jr*
+  (isa.mips::jr    :rs 6)
+  (isa.mips::add   :rd 11 :rs 9 :rt 4))
+
+(def-r3k-prog *r3k-delay-sub-ovf-taken*
+  (isa.mips::beq   :rs 4 :rt 4 :offset 3)
+  (isa.mips::sub   :rd 11 :rs 8 :rt 4))
+
+(def-r3k-prog *r3k-delay-sub-ovf-nottaken*
+  (isa.mips::beq   :rs 1 :rt 2 :offset 3)
+  (isa.mips::sub   :rd 11 :rs 8 :rt 4))
+
+(def-r3k-prog *r3k-delay-sub-ovf-jal*
+  (isa.mips::jal   :target #x00000200)
+  (isa.mips::sub   :rd 11 :rs 8 :rt 4))
+
+(def-r3k-prog *r3k-delay-sub-ovf-jr*
+  (isa.mips::jr    :rs 6)
+  (isa.mips::sub   :rd 11 :rs 8 :rt 4))
+
 ;;; ---- Runtime PPC64 execution harness (big-endian isa.ppc:ppu-run) ------------------------------
 
 (declaim (type isa.ppc::ppu *ppu-cpu*)
          (type isa.mips::mips *mips-ref* *mips-trap*)
          (type (simple-array u64 (18)) *ppc-saved*)
-         (type u32 *ppc-trap-calls*))
+         (type u32 *ppc-trap-calls* *ppc-trap-ret*))
 (defparameter *ppu-cpu* (isa.ppc::make-ppu))
 (defparameter *mips-ref* (isa.mips::make-mips))
 (defparameter *mips-trap* (isa.mips::make-mips))
 (defparameter *ppc-saved* (make-array 18 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *ppc-trap-calls* 0)
+(defparameter *ppc-trap-ret* 1)
 
 (defun ppc-verify-decode (label entry code-len)
   (declare (type string label) (type u32 entry code-len))
@@ -399,8 +470,8 @@
                    (when (/= (isa.mips::mips-exc *mips-trap*) 0)
                      (isa.mips::r3000a-take-exception *mips-trap*))
                    (mips-sync-to-ppc *mips-trap* ctx-base)
-                   ;; Nonzero C bool return tells cold stub to leave block with (i + 1) run
-                   (setf (aref (isa.ppc::ppu-gpr ppu) 3) 1
+                   ;; Return *ppc-trap-ret* (default 1; 0 tests rec-seed-join *rec-slot-exit* fallthrough exit)
+                   (setf (aref (isa.ppc::ppu-gpr ppu) 3) *ppc-trap-ret*
                          (isa.ppc::ppu-pc ppu) (wrap 64 (+ pc (if (= w #xE80C0000) 16 8)))))
                   (t
                    (isa.ppc::ppu-step ppu)
@@ -450,10 +521,10 @@
                 :initial-contents '(#x89ABCDEF #x12345678 #xDEADBEEF #xFEDCBA98
                                     #x01234567 #x89ABCDEF #x55AA33CC #x77665544)))
 
-(defun r3k-diff-block (label words n)
+(defun r3k-diff-block-quiet (label words n)
   (declare (type string label) (type (simple-array u32 (32)) words) (type u32 n))
-  (let* ((pc #x80000400) (phys #x400) (cpu *mips-ref*) (fails-before *fail-count*))
-    (declare (type u32 pc phys fails-before))
+  (let* ((pc #x80000400) (phys #x400) (cpu *mips-ref*))
+    (declare (type u32 pc phys))
     ;; Install program in PS1 RAM (little-endian bytes) and terminate block with two back-to-back JR $ra
     ;; (branch-in-delay-slot makes rec-slot-ok nil, cleanly ending the block at exact length n)
     (dotimes (i n)
@@ -509,7 +580,14 @@
         (unless (= got-ldv want-ldv) (fail-hex label "LDV mismatch" got-ldv want-ldv)))
       (let ((got-lfv (mem-read 64 (+ +ppc-ctx-base+ (slot-offset isa.mips::mips lfv))))
             (want-lfv (isa.mips::mips-lfv cpu)))
-        (unless (= got-lfv want-lfv) (fail-hex label "LFV mismatch" got-lfv want-lfv))))
+        (unless (= got-lfv want-lfv) (fail-hex label "LFV mismatch" got-lfv want-lfv)))))
+  nil)
+
+(defun r3k-diff-block (label words n)
+  (declare (type string label) (type (simple-array u32 (32)) words) (type u32 n))
+  (let ((fails-before *fail-count*))
+    (declare (type u32 fails-before))
+    (r3k-diff-block-quiet label words n)
     (when (= *fail-count* fails-before)
       (setq *pass-count* (+ *pass-count* 1))
       (host-write-string "ok r3000a ") (host-write-string label) (host-newline)))
@@ -843,6 +921,7 @@
       (r3k-init-state cpu pc)
       (setf (aref (isa.mips::mips-gpr cpu) 25) sentinel)
       (mips-sync-to-ppc cpu +ppc-ctx-base+)
+      (setq *ppc-trap-ret* 1)
       (let* ((trap-word (aref words trap-idx))
              (step-addr (rec-step-address trap-word))
              (ran (ppc-exec-block-trapping label entry *rec-pos* +ppc-ctx-base+ +ppc-mem-base+ step-addr trap-word)))
@@ -888,6 +967,207 @@
       (host-write-string "ok r3000a ") (host-write-string label) (host-newline)))
   nil)
 
+(defun r3k-check-delay-ovf-exec (label prog step-ret)
+  "Compile a 2-instruction MIPS block (branch + native overflowing ADD/ADDI/SUB delay slot) through
+   real rec-translate-key -> rec-native -> rec-seed-join (*rec-slot-exit* = 1), execute the real
+   emitted PPC64 machine code through the overflow slow path into r3000a-step + r3000a-take-exception,
+   and assert full bit-exact guest state parity (all 32 GPRs, untouched r11, PC/NPC/NNPC, BD/BT/JMP/EXC,
+   COP0.TAR/SR/Cause/EPC) against the interpreter."
+  (declare (type string label) (type (simple-array u32 (32)) prog) (type u32 step-ret))
+  (let ((pc #x80000400) (phys #x400) (ref *mips-ref*) (got *mips-trap*))
+    (declare (type u32 pc phys))
+    (dotimes (i 2)
+      (mem-write 32 (+ phys (* 4 i)) (bswap 32 (aref prog i))))
+    (mem-write 32 (+ phys 8) (bswap 32 #x03E00008))
+    (mem-write 32 (+ phys 12) (bswap 32 #x03E00008))
+    (rec-reset)
+    (let* ((fb0 *rec-fallback*) (sn0 *rec-slots-native*)
+           (slot (rec-translate-key pc pc 0))
+           (entry (aref *rec-entry* slot))
+           (len (aref *rec-len* slot)))
+      (declare (type u32 slot entry len) (type u64 fb0 sn0))
+      (unless (= len 2) (fail-hex label "delay-ovf len" len 2))
+      (unless (= *rec-fallback* fb0) (fail-hex label "delay-ovf unexpected fallback" (- *rec-fallback* fb0) 0))
+      (unless (= *rec-slots-native* (+ sn0 1)) (fail-hex label "delay-ovf slot not native" (- *rec-slots-native* sn0) 1))
+      ;; Seed overflowing operands: r9 = INT32_MAX (ADDI +1 / ADD +5), r8 = INT32_MIN (SUB -5),
+      ;; r11 = 0xBEEF sentinel (must remain untouched), r31 = 0xCAFE sentinel (link reg)
+      (r3k-init-state ref pc)
+      (setf (aref (isa.mips::mips-gpr ref) 8) #x80000000
+            (aref (isa.mips::mips-gpr ref) 9) #x7FFFFFFF
+            (aref (isa.mips::mips-gpr ref) 11) #x0000BEEF
+            (aref (isa.mips::mips-gpr ref) 31) #x0000CAFE)
+      (mips-sync-to-ppc ref +ppc-ctx-base+)
+      (setq *ppc-trap-ret* step-ret)
+      (let* ((trap-word (aref prog 1))
+             (step-addr (rec-step-address trap-word))
+             (ran (ppc-exec-block-trapping label entry *rec-pos* +ppc-ctx-base+ +ppc-mem-base+ step-addr trap-word)))
+        (declare (type u32 trap-word ran) (type u64 step-addr))
+        (unless (= ran 2) (fail-hex label "delay-ovf ran" ran 2))
+        (unless (= *ppc-trap-calls* 1) (fail-hex label "delay-ovf fallback calls" *ppc-trap-calls* 1)))
+      (setq *ppc-trap-ret* 1)
+      ;; Reference interpreter: step branch, then overflowing delay slot + take exception
+      (isa.mips::r3000a-step ref)
+      (isa.mips::r3000a-step ref)
+      (isa.mips::r3000a-take-exception ref)
+      ;; Compare full architectural state
+      (mips-sync-from-ppc got +ppc-ctx-base+)
+      (dotimes (g 32)
+        (let ((gv (aref (isa.mips::mips-gpr got) g))
+              (wv (aref (isa.mips::mips-gpr ref) g)))
+          (unless (= gv wv) (fail-hex label "delay-ovf GPR mismatch" gv wv))))
+      (unless (= (aref (isa.mips::mips-gpr got) 11) #x0000BEEF)
+        (fail-hex label "delay-ovf dst r11 modified" (aref (isa.mips::mips-gpr got) 11) #x0000BEEF))
+      (unless (= (isa.mips::mips-pc got) (isa.mips::mips-pc ref))
+        (fail-hex label "delay-ovf pc" (isa.mips::mips-pc got) (isa.mips::mips-pc ref)))
+      (unless (= (isa.mips::mips-npc got) (isa.mips::mips-npc ref))
+        (fail-hex label "delay-ovf npc" (isa.mips::mips-npc got) (isa.mips::mips-npc ref)))
+      (unless (= (isa.mips::mips-nnpc got) (isa.mips::mips-nnpc ref))
+        (fail-hex label "delay-ovf nnpc" (isa.mips::mips-nnpc got) (isa.mips::mips-nnpc ref)))
+      (unless (= (isa.mips::mips-bd got) (isa.mips::mips-bd ref))
+        (fail-hex label "delay-ovf bd" (isa.mips::mips-bd got) (isa.mips::mips-bd ref)))
+      (unless (= (isa.mips::mips-bt got) (isa.mips::mips-bt ref))
+        (fail-hex label "delay-ovf bt" (isa.mips::mips-bt got) (isa.mips::mips-bt ref)))
+      (unless (= (isa.mips::mips-jmp got) (isa.mips::mips-jmp ref))
+        (fail-hex label "delay-ovf jmp" (isa.mips::mips-jmp got) (isa.mips::mips-jmp ref)))
+      (unless (= (isa.mips::mips-exc got) (isa.mips::mips-exc ref))
+        (fail-hex label "delay-ovf exc" (isa.mips::mips-exc got) (isa.mips::mips-exc ref)))
+      (let ((got-tar (aref (isa.mips::mips-cop0 got) 6))
+            (want-tar (aref (isa.mips::mips-cop0 ref) 6))
+            (got-sr (aref (isa.mips::mips-cop0 got) 12))
+            (want-sr (aref (isa.mips::mips-cop0 ref) 12))
+            (got-cause (aref (isa.mips::mips-cop0 got) 13))
+            (want-cause (aref (isa.mips::mips-cop0 ref) 13))
+            (got-epc (aref (isa.mips::mips-cop0 got) 14))
+            (want-epc (aref (isa.mips::mips-cop0 ref) 14)))
+        (unless (= got-tar want-tar) (fail-hex label "delay-ovf COP0.TAR" got-tar want-tar))
+        (unless (= got-sr want-sr) (fail-hex label "delay-ovf COP0.SR" got-sr want-sr))
+        (unless (= got-cause want-cause) (fail-hex label "delay-ovf COP0.Cause" got-cause want-cause))
+        (unless (= got-epc want-epc) (fail-hex label "delay-ovf COP0.EPC" got-epc want-epc))
+        (unless (= (logand got-cause #x8000007C) #x80000030)
+          (fail-hex label "delay-ovf Cause BD/ExcCode" got-cause #x80000030))
+        (unless (= got-epc pc) (fail-hex label "delay-ovf EPC != branch pc" got-epc pc)))))
+  nil)
+
+(defun r3k-check-delay-br-kept (label)
+  "Verify *rec-br-kept* = 1 survives real rec-emit-one of native ADDI in a conditional delay slot
+   (rec-seed-join saves/restores *rec-br-kept* across its slow path) and hot-path execution lands
+   at the exact branch target with 0 fallback calls."
+  (declare (type string label))
+  (let ((pc #x80000400) (phys #x400))
+    (declare (type u32 pc phys))
+    (dotimes (i 2)
+      (mem-write 32 (+ phys (* 4 i)) (bswap 32 (aref *r3k-delay-addi-ovf-taken* i))))
+    (mem-write 32 (+ phys 8) (bswap 32 #x03E00008))
+    (mem-write 32 (+ phys 12) (bswap 32 #x03E00008))
+    (rec-reset)
+    (rec-block-begin pc)
+    (let ((entry (rec-emit-prologue)))
+      (declare (type u32 entry))
+      (setq *rec-insn-pc* pc *rec-insn-index* 0)
+      (rec-emit-one pc 0 (aref *r3k-delay-addi-ovf-taken* 0))
+      (unless (= *rec-br-kept* 1) (fail-hex label "pre-slot *rec-br-kept*" *rec-br-kept* 1))
+      (setq *rec-insn-pc* (+ pc 4) *rec-insn-index* 1)
+      (unless (rec-emit-one (+ pc 4) 1 (aref *r3k-delay-addi-ovf-taken* 1))
+        (fail-msg label "ADDI delay slot did not compile natively"))
+      (unless (= *rec-br-kept* 1) (fail-hex label "post-slot *rec-br-kept* clobbered" *rec-br-kept* 1))
+      (rec-block-end-pc pc)
+      (rec-mov-imm +ppc-a0+ 2)
+      (rec-emit-epilogue)
+      (let ((ref *mips-ref*)
+            (trap-word (aref *r3k-delay-addi-ovf-taken* 1)))
+        (declare (type u32 trap-word))
+        (r3k-init-state ref pc)
+        (setf (aref (isa.mips::mips-gpr ref) 9) 10)
+        (mips-sync-to-ppc ref +ppc-ctx-base+)
+        (let ((ran (ppc-exec-block-trapping label entry *rec-pos* +ppc-ctx-base+ +ppc-mem-base+
+                                            (rec-step-address trap-word) trap-word)))
+          (declare (type u32 ran))
+          (unless (= ran 2) (fail-hex label "br-kept hot ran" ran 2))
+          (unless (= *ppc-trap-calls* 0) (fail-hex label "br-kept unexpected fallback" *ppc-trap-calls* 0)))
+        (let ((got-pc (mem-read 32 (+ +ppc-ctx-base+ (slot-offset isa.mips::mips pc))))
+              (got-r11 (mem-read 64 (+ +ppc-ctx-base+ (slot-offset isa.mips::mips gpr) (* 8 11)))))
+          (unless (= got-pc #x80000410) (fail-hex label "br-kept hot pc" got-pc #x80000410))
+          (unless (= got-r11 11) (fail-hex label "br-kept hot r11" got-r11 11))))))
+  nil)
+
+(defun r3k-test-delay-twoways-ovf (label)
+  "End-to-end PPC64 execution test of real generated native ADD/ADDI/SUB inside taken conditional,
+   not-taken conditional, JAL, and JR delay slots through rec-seed-join (*rec-slot-exit* = 1) into
+   r3000a-step + r3000a-take-exception, plus step()-returns-0 fallthrough exit and *rec-br-kept*."
+  (declare (type string label))
+  (let ((fails-before *fail-count*))
+    (declare (type u32 fails-before))
+    ;; 1. Non-overflowing hot-path bit-exact execution + *rec-br-kept* preservation across rec-seed-join
+    (r3k-diff-block-quiet "delay-addi-taken" *r3k-delay-addi-taken* 3)
+    (r3k-diff-block-quiet "delay-addi-nottaken" *r3k-delay-addi-nottaken* 3)
+    (r3k-diff-block-quiet "delay-addi-jr-sp" *r3k-delay-addi-jr-sp* 3)
+    (r3k-diff-block-quiet "delay-add-jal" *r3k-delay-add-jal* 3)
+    (r3k-check-delay-br-kept "delay-br-kept")
+    ;; 2. Real compiled overflowing ADDI / ADD / SUB across all 4 branch kinds (step returns 1 -> exception exit)
+    (r3k-check-delay-ovf-exec "ovf-addi-taken"    *r3k-delay-addi-ovf-taken* 1)
+    (r3k-check-delay-ovf-exec "ovf-addi-nottaken" *r3k-delay-addi-ovf-nottaken* 1)
+    (r3k-check-delay-ovf-exec "ovf-addi-jal"      *r3k-delay-addi-ovf-jal* 1)
+    (r3k-check-delay-ovf-exec "ovf-addi-jr"       *r3k-delay-addi-ovf-jr* 1)
+    (r3k-check-delay-ovf-exec "ovf-add-taken"     *r3k-delay-add-ovf-taken* 1)
+    (r3k-check-delay-ovf-exec "ovf-add-nottaken"  *r3k-delay-add-ovf-nottaken* 1)
+    (r3k-check-delay-ovf-exec "ovf-add-jal"       *r3k-delay-add-ovf-jal* 1)
+    (r3k-check-delay-ovf-exec "ovf-add-jr"        *r3k-delay-add-ovf-jr* 1)
+    (r3k-check-delay-ovf-exec "ovf-sub-taken"     *r3k-delay-sub-ovf-taken* 1)
+    (r3k-check-delay-ovf-exec "ovf-sub-nottaken"  *r3k-delay-sub-ovf-nottaken* 1)
+    (r3k-check-delay-ovf-exec "ovf-sub-jal"       *r3k-delay-sub-ovf-jal* 1)
+    (r3k-check-delay-ovf-exec "ovf-sub-jr"        *r3k-delay-sub-ovf-jr* 1)
+    ;; 3. step()-returns-0 fallthrough exit check across all 4 branch kinds (must still exit cleanly, ran=2)
+    (r3k-check-delay-ovf-exec "ovf-ret0-taken"    *r3k-delay-addi-ovf-taken* 0)
+    (r3k-check-delay-ovf-exec "ovf-ret0-nottaken" *r3k-delay-add-ovf-nottaken* 0)
+    (r3k-check-delay-ovf-exec "ovf-ret0-jal"      *r3k-delay-sub-ovf-jal* 0)
+    (r3k-check-delay-ovf-exec "ovf-ret0-jr"       *r3k-delay-addi-ovf-jr* 0)
+    (when (= *fail-count* fails-before)
+      (setq *pass-count* (+ *pass-count* 1))
+      (host-write-string "ok r3000a ") (host-write-string label) (host-newline)))
+  nil)
+
+(defun r3k-test-account-subrange (label)
+  "Verify rec-account handles split sub-ranges ([0..3) + mid-block step + [4..8)) with RAM + zero-wait scratchpad
+   loads identically to exact cycle totals (0 drift in *now* and *data-cycles*)"
+  (declare (type string label))
+  (let ((fails-before *fail-count*)
+        (pc #x80000400) (phys #x400)
+        (saved-cpi sys.ps1::*cpi*))
+    (declare (type u32 fails-before pc phys saved-cpi))
+    ;; Put 8 NOP words at 0x80000400, set loads bitmask = bits 1, 2, 5, 7 (4 loads total, load 2 & 7 are scratchpad!)
+    (dotimes (i 8) (mem-write 32 (+ phys (* 4 i)) 0))
+    (rec-reset)
+    (let ((slot (rec-slot pc)))
+      (declare (type u32 slot))
+      (setf (aref *rec-tag* slot) (+ pc 1)
+            (aref *rec-len* slot) 8
+            (aref *rec-loads* slot) #b10100110
+            (aref *rec-load-cycles* slot) (* 6 4)
+            (aref *rec-cell* slot) +code-full+)
+      (setq sys.ps1::*cpi* 0 sys.ps1::*now* 100 sys.ps1::*fetch-cycles* 0 sys.ps1::*data-cycles* 99
+            *rec-acc* 0)
+      (rec-acc-block slot 0)
+      ;; Prefix [0..3): 3 fetches (3) + 2 loads in mask (bits 1, 2 -> 12) - 1 zero-wait at pos 2 (zlast = 3 == upto)
+      ;; Expected: now += 3 + 12 - 6 = 9 -> 109, *data-cycles* = 0 (since last insn pos 2 was zero-wait!)
+      (setf (aref *rec-zero-wait* 0) 1 (aref *rec-zero-wait* 1) 3)
+      (rec-account 3)
+      (unless (= sys.ps1::*now* 109) (fail-hex label "prefix now" sys.ps1::*now* 109))
+      (unless (= sys.ps1::*data-cycles* 0) (fail-hex label "prefix data-cycles" sys.ps1::*data-cycles* 0))
+      (unless (= (aref *rec-zero-wait* 0) 0) (fail-hex label "prefix zero-wait cleared" (aref *rec-zero-wait* 0) 0))
+      ;; Mid-block step consumes insn 3 (*rec-acc* advances to 4)
+      (setq *rec-acc* 4)
+      ;; Suffix [4..8): 4 fetches (4) + 2 loads in mask (bits 5, 7 -> 12) - 1 zero-wait at pos 5 (zlast = 6 /= 8)
+      ;; Expected: now += 4 + 12 - 6 = 10 -> 119, *data-cycles* = 6 (since last insn pos 7 was a RAM load!)
+      (setf (aref *rec-zero-wait* 0) 1 (aref *rec-zero-wait* 1) 6)
+      (rec-account 8)
+      (unless (= sys.ps1::*now* 119) (fail-hex label "suffix now" sys.ps1::*now* 119))
+      (unless (= sys.ps1::*data-cycles* 6) (fail-hex label "suffix data-cycles" sys.ps1::*data-cycles* 6)))
+    (setq sys.ps1::*cpi* saved-cpi)
+    (when (= *fail-count* fails-before)
+      (setq *pass-count* (+ *pass-count* 1))
+      (host-write-string "ok r3000a ") (host-write-string label) (host-newline)))
+  nil)
+
 (define-entry main "main" ()
   (r3k-diff-block "alu" *r3k-alu* 21)
   (r3k-diff-block "br-taken" *r3k-br-taken* 3)
@@ -911,6 +1191,8 @@
   (r3k-diff-trap-block "addi-ov-neg" *r3k-addi-ov-neg* 3 1)
   (r3k-diff-trap-block "sub-ov-neg" *r3k-sub-ov-neg* 4 2)
   (r3k-diff-trap-block "sub-ov-pos" *r3k-sub-ov-pos* 5 3)
+  (r3k-test-delay-twoways-ovf "delay-addi-ovf")
+  (r3k-test-account-subrange "account-subrange")
   (host-write-string "rec_r3000a_ppc: ") (host-write-udec *pass-count*)
   (host-write-string " passed, ") (host-write-udec *fail-count*)
   (host-write-string " failed") (host-newline)

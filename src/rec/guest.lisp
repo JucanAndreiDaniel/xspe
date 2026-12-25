@@ -2901,31 +2901,38 @@
                                            (declare (type u32 nxt))
                                            (cond
                                              ((= nxt slot)
-                                              (let ((reps (floor (- upto acc) k)))
-                                                (declare (type u32 reps))
-                                                (when (> reps 0)
-                                                  (let ((skip (* reps k)))
-                                                    (declare (type u32 skip))
-                                                    (setq now (wrap 64 (+ now (* (the u64 reps) (the u64 bcost))))
-                                                          acc (+ acc skip) bbase (+ bbase skip) bend (+ bend skip)
-                                                          cfast (wrap 64 (+ cfast skip)))))))
+                                              (when (>= (- upto acc) k)
+                                                (let* ((reps (floor (- upto acc) k))
+                                                       (skip (* reps k)))
+                                                  (declare (type u32 reps skip))
+                                                  (setq now (wrap 64 (+ now (* (the u64 reps) (the u64 bcost))))
+                                                        acc (+ acc skip) bbase (+ bbase skip) bend (+ bend skip)
+                                                        cfast (wrap 64 (+ cfast skip)))))
+                                              (when (< acc upto)
+                                                (setq bbase bend bend (+ bend k))))
                                              ((= nxt anchor)
                                               (let ((cins (- acc anchor-acc)))
                                                 (declare (type u32 cins))
                                                 (when (and (> cins 0) (>= (- upto acc) cins))
-                                                  (let ((reps (floor (- upto acc) cins))
-                                                        (ccyc (wrap 64 (- now anchor-now))))
-                                                    (declare (type u32 reps) (type u64 ccyc))
-                                                    (let ((skip (* reps cins)))
-                                                      (declare (type u32 skip))
-                                                      (setq now (wrap 64 (+ now (* (the u64 reps) ccyc)))
-                                                            acc (+ acc skip) bbase (+ bbase skip) bend (+ bend skip)
-                                                            cfast (wrap 64 (+ cfast skip))))))))
+                                                  (let* ((reps (floor (- upto acc) cins))
+                                                         (ccyc (wrap 64 (- now anchor-now)))
+                                                         (skip (* reps cins)))
+                                                    (declare (type u32 reps skip) (type u64 ccyc))
+                                                    (setq now (wrap 64 (+ now (* (the u64 reps) ccyc)))
+                                                          acc (+ acc skip) bbase (+ bbase skip) bend (+ bend skip)
+                                                          cfast (wrap 64 (+ cfast skip))))))
+                                              (when (< acc upto)
+                                                (setq slot nxt bbase bend bend (+ bend (aref *rec-len* nxt))
+                                                      bpc (wrap 32 (- (aref *rec-tag* nxt) 1))
+                                                      bloads (aref *rec-loads* nxt) blcyc (aref *rec-load-cycles* nxt))))
                                              (t
                                               (setq steps (+ steps 1))
                                               (when (= steps lim)
                                                 (setq anchor nxt anchor-acc acc anchor-now now steps 0)
-                                                (when (< lim #x40000000) (setq lim (ash lim 1))))))))))
+                                                (when (< lim #x40000000) (setq lim (ash lim 1))))
+                                              (setq slot nxt bbase bend bend (+ bend (aref *rec-len* nxt))
+                                                    bpc (wrap 32 (- (aref *rec-tag* nxt) 1))
+                                                    bloads (aref *rec-loads* nxt) blcyc (aref *rec-load-cycles* nxt))))))))
                                    (setq anchor #xFFFFFFFF steps 0 lim 1)))
                              (setq anchor #xFFFFFFFF steps 0 lim 1
                                    i ii a addr
@@ -2934,62 +2941,78 @@
                                    now (wrap 64 (+ now ,(unless-each '(+ f d))))
                                    acc (+ acc 1)
                                    cslow (wrap 64 (+ cslow 1)))))
-                      `(progn
-                         (setq i (- acc bbase) n (- bend acc)
-                               c (if (and (= i 0) (>= upto bend))
-                                     (,run-fetch bpc ,(physical 'bpc) n)
-                                     0))
-                         (if (/= c 0)
-                             ;; the whole block at once: each fetch takes C and changes no icache tag
-                             (let ((bcost ,(if each `(if (= ,each 0) (+ (* c n) blcyc) (* ,each n)) `(+ (* c n) blcyc))))
-                               (declare (type u32 bcost))
-                               (setq i (- n 1)
-                                     a (wrap 32 (+ bpc (* ,ib i)))
-                                     f c
-                                     d (if (logbitp i bloads) ,load 0)
+                      `(let* ((ii (- acc bbase))
+                              (k (min (- bend acc) (- upto acc)))
+                              (addr (wrap 32 (+ bpc (* ,ib ii))))
+                              (cc (,run-fetch addr ,(physical 'addr) k)))
+                         (declare (type u32 ii k addr cc))
+                         (if (/= cc 0)
+                             ;; the sub-range [ii .. ii+k) at once: each fetch takes CC and changes no icache tag
+                             (let* ((full (and (= ii 0) (= k (- bend bbase))))
+                                    (lcyc (if full
+                                              blcyc
+                                              (* ,load (logcount (let ((m (ash bloads (- ii))))
+                                                                   (declare (type u64 m))
+                                                                   (if (>= k 64) m (logand m (- (ash 1 k) 1))))))))
+                                    (bcost ,(if each `(if (= ,each 0) (+ (* cc k) lcyc) (* ,each k)) `(+ (* cc k) lcyc)))
+                                    (last-i (+ ii k -1)))
+                               (declare (type u32 lcyc bcost last-i))
+                               (setq i last-i
+                                     a (wrap 32 (+ bpc (* ,ib last-i)))
+                                     f cc
+                                     d (if (logbitp last-i bloads) ,load 0)
                                      now (wrap 64 (+ now bcost))
-                                     acc bend
-                                     cfast (wrap 64 (+ cfast n)))
-                               ;; O(1) cycle fast-forwarding: since every block in a clean cycle hit without changing
-                               ;; icache tags, all remaining full iterations of a self-loop or multi-block cycle are identical
-                               (when (< acc upto)
-                                 (let* ((cell (aref *rec-cell* slot))
-                                        (to (if (= cell +code-full+) 0 (aref *rec-cell-to* cell))))
-                                   (declare (type u32 cell to))
-                                   (unless (= to 0)
-                                     (let ((nxt (- to 1)))
-                                       (declare (type u32 nxt))
-                                       (cond
-                                         ((= nxt slot)
-                                          (let ((reps (floor (- upto acc) n)))
-                                            (declare (type u32 reps))
-                                            (when (> reps 0)
-                                              (let ((skip (* reps n)))
-                                                (declare (type u32 skip))
-                                                (setq now (wrap 64 (+ now (* (the u64 reps) (the u64 bcost))))
-                                                      acc (+ acc skip) bbase (+ bbase skip) bend (+ bend skip)
-                                                      cfast (wrap 64 (+ cfast skip)))))))
-                                         ((= nxt anchor)
-                                          (let ((cins (- acc anchor-acc)))
-                                            (declare (type u32 cins))
-                                            (when (and (> cins 0) (>= (- upto acc) cins))
-                                              (let ((reps (floor (- upto acc) cins))
-                                                    (ccyc (wrap 64 (- now anchor-now))))
-                                                (declare (type u32 reps) (type u64 ccyc))
-                                                (let ((skip (* reps cins)))
-                                                  (declare (type u32 skip))
-                                                  (setq now (wrap 64 (+ now (* (the u64 reps) ccyc)))
+                                     acc (+ acc k)
+                                     cfast (wrap 64 (+ cfast k)))
+                               (if full
+                                   ;; O(1) cycle fast-forwarding: since every block in a clean cycle hit without changing
+                                   ;; icache tags, all remaining full iterations of a self-loop or multi-block cycle are identical
+                                   (when (< acc upto)
+                                     (let* ((cell (aref *rec-cell* slot))
+                                            (to (if (= cell +code-full+) 0 (aref *rec-cell-to* cell))))
+                                       (declare (type u32 cell to))
+                                       (unless (= to 0)
+                                         (let ((nxt (- to 1)))
+                                           (declare (type u32 nxt))
+                                           (cond
+                                             ((= nxt slot)
+                                              (when (>= (- upto acc) k)
+                                                (let* ((reps (floor (- upto acc) k))
+                                                       (skip (* reps k)))
+                                                  (declare (type u32 reps skip))
+                                                  (setq now (wrap 64 (+ now (* (the u64 reps) (the u64 bcost))))
                                                         acc (+ acc skip) bbase (+ bbase skip) bend (+ bend skip)
-                                                        cfast (wrap 64 (+ cfast skip))))))))
-                                         (t
-                                          (setq steps (+ steps 1))
-                                          (when (= steps lim)
-                                            (setq anchor nxt anchor-acc acc anchor-now now steps 0)
-                                            (when (< lim #x40000000) (setq lim (ash lim 1)))))))))))
+                                                        cfast (wrap 64 (+ cfast skip)))))
+                                              (when (< acc upto)
+                                                (setq bbase bend bend (+ bend k))))
+                                             ((= nxt anchor)
+                                              (let ((cins (- acc anchor-acc)))
+                                                (declare (type u32 cins))
+                                                (when (and (> cins 0) (>= (- upto acc) cins))
+                                                  (let* ((reps (floor (- upto acc) cins))
+                                                         (ccyc (wrap 64 (- now anchor-now)))
+                                                         (skip (* reps cins)))
+                                                    (declare (type u32 reps skip) (type u64 ccyc))
+                                                    (setq now (wrap 64 (+ now (* (the u64 reps) ccyc)))
+                                                          acc (+ acc skip) bbase (+ bbase skip) bend (+ bend skip)
+                                                          cfast (wrap 64 (+ cfast skip))))))
+                                              (when (< acc upto)
+                                                (setq slot nxt bbase bend bend (+ bend (aref *rec-len* nxt))
+                                                      bpc (wrap 32 (- (aref *rec-tag* nxt) 1))
+                                                      bloads (aref *rec-loads* nxt) blcyc (aref *rec-load-cycles* nxt))))
+                                             (t
+                                              (setq steps (+ steps 1))
+                                              (when (= steps lim)
+                                                (setq anchor nxt anchor-acc acc anchor-now now steps 0)
+                                                (when (< lim #x40000000) (setq lim (ash lim 1))))
+                                              (setq slot nxt bbase bend bend (+ bend (aref *rec-len* nxt))
+                                                    bpc (wrap 32 (- (aref *rec-tag* nxt) 1))
+                                                    bloads (aref *rec-loads* nxt) blcyc (aref *rec-load-cycles* nxt))))))))
+                                   (setq anchor #xFFFFFFFF steps 0 lim 1)))
                              (setq anchor #xFFFFFFFF steps 0 lim 1
-                                   a (wrap 32 (+ bpc (* ,ib i)))
+                                   i ii a addr
                                    f (,one-fetch a ,(physical 'a))
-                                   d (if (logbitp i bloads) ,load 0)
+                                   d (if (logbitp ii bloads) ,load 0)
                                    now (wrap 64 (+ now ,(unless-each '(+ f d))))
                                    acc (+ acc 1)
                                    cslow (wrap 64 (+ cslow 1)))))))
@@ -3137,10 +3160,12 @@
 
 ;;; (define-rec-stack-ram MACHINE ISA), in a build whose guest keeps its stack in RAM (:stack-ram, machine.cmake's
 ;;; XSPE_MACHINE_STACK_RAM; mips.lisp, "The direct guest stack"): the run loop's side of the facts. Blocks translated
-;;; while *REC-SP-DIRECT* is 1 take the stack pointer to be in the RAM range *REC-SP-BASE*, aligned. Before a run the
-;;; pointer is tested (REC-SP-MODE); where it left the range, every block is dropped and the range it is in now (or
-;;; none: the generic way) given to the next ones, at most +REC-SP-MODES+ times, then the generic way for good. A store
-;;; through it into a line of code goes the interpreter's way, which drops the blocks (REC-STACK-STORE-CHECK).
+;;; while *REC-SP-DIRECT* is 1 take the stack pointer to be in the active RAM range *REC-SP-BASE*..+size (or another
+;;; same-size mirror of it), aligned. Before a run the pointer is tested (REC-SP-MODE): when it temporarily leaves RAM
+;;; (e.g., scratchpad or unaligned), coexisting generic-stack blocks (+REC-SP-GENERIC-KEY+) run without resetting the
+;;; cache; only a switch to a different-size RAM range drops the blocks, at most +REC-SP-MODES+ times, then the generic
+;;; way for good. A store through sp into a line of code goes the interpreter's way, which drops both block kinds
+;;; (REC-STACK-STORE-CHECK).
 
 (defmacro define-rec-stack-ram (machine isa)
   (let* ((state (isa-state (find-isa isa))) (w (rec-code-watch-of machine "define-rec-stack-ram"))

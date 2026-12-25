@@ -20,4 +20,6 @@ ok r3000a addi-ov-pos
 ok r3000a addi-ov-neg
 ok r3000a sub-ov-neg
 ok r3000a sub-ov-pos
-rec_r3000a_ppc: 22 passed, 0 failed
+ok r3000a delay-addi-ovf
+ok r3000a account-subrange
+rec_r3000a_ppc: 24 passed, 0 failed
