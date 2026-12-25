@@ -34,9 +34,4 @@
   (declare (type (unsigned-byte 4) mode reg))
   (logior (ash mode 4) reg))
 
-(defun vax-emit8 (code pos byte)
-  "write BYTE at POS of CODE; -> POS + 1"
-  (declare (type (simple-array (unsigned-byte 8) (16384)) code)
-           (type (unsigned-byte 32) pos) (type (unsigned-byte 8) byte))
-  (setf (aref code pos) byte)
-  (+ pos 1))
+(define-isa-emit vax-emit8 :width 8)

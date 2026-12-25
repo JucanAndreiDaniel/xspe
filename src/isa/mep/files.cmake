@@ -2,6 +2,7 @@
 # Toshiba MeP (src/isa/mep/README.md, package ISA.MEP):
 # 16/32-bit little-endian guest and host roles (exec, asm, enc, cost).
 
+include(${CMAKE_CURRENT_LIST_DIR}/../../core/isaframe.cmake)
 file(GLOB xspe_mep_models RELATIVE ${CMAKE_CURRENT_LIST_DIR}/model ${CMAKE_CURRENT_LIST_DIR}/model/*.lisp)
 list(TRANSFORM xspe_mep_models REPLACE "\\.lisp$" "")
 set(XSPE_MEP_MODEL mepc4 CACHE STRING "Toshiba MeP model: src/isa/mep/model/<model>.lisp")
@@ -13,6 +14,7 @@ endif()
 function(xspe_mep_files var model)
     set(d ${CMAKE_CURRENT_FUNCTION_LIST_DIR})
     set(${var}
+        ${XSPE_CORE_ISAFRAME}
         ${d}/package.lisp
         ${d}/model/${model}.lisp
         ${d}/state.lisp
@@ -30,3 +32,4 @@ endfunction()
 
 xspe_mep_files(xspe_mep_model_files ${XSPE_MEP_MODEL})
 list(APPEND XSPE_LISP ${xspe_mep_model_files})
+list(REMOVE_DUPLICATES XSPE_LISP)

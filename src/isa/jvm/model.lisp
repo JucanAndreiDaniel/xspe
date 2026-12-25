@@ -40,30 +40,7 @@
 (in-package :isa.jvm)
 
 ;; the build's models of the family (src/core/model.lisp, cmake/models.cmake); each names its own ISA
-(define-model-family jvm)
-
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun jvm-models ()
-    "the build's models of the family, as keywords, in load order"
-    (mapcar (lambda (m) (intern (symbol-name m) :keyword)) (family-models 'jvm :cpu)))
-
-  (defun jvm-model-isa (m)
-    "the ISA symbol of model M (:se21 -> SE21), as DEFISA names it"
-    (model-isa-of m (intern (symbol-name m) :isa.jvm)))
-
-  (defun jvm-model-prop (m key &optional (default nil defaultp))
-    "model M's property KEY (DEFAULT, or an error, when it has none)"
-    (let ((v (getf (find-model m) key :none)))
-      (cond ((not (eq v :none)) v)
-            (defaultp default)
-            (t (error "the JVM model ~(~A~) has no ~S" m key)))))
-
-  (defun jvm-model-has (m feature)
-    (and (member feature (model-features m)) t)))
-
-(defmacro with-jvm-model ((m) &body body)
-  "BODY with model M's ISA (M a keyword) in scope"
-  `(with-isa (,(jvm-model-isa m)) ,@body))
+(define-isa-model-accessors jvm :role :cpu :sym-prefix :none :prop t :has t)
 
 ;; a model's ISA: its DEFMODEL and its DEFISA in one form (model/<name>.lisp).
 ;; The instruction word is 48 bits: the opcode and five bytes (optab.lisp).

@@ -36,14 +36,7 @@
                   (setf (ip2k-stop cpu) 2))))
         0)))
 
-(defun ip2k-run (cpu n)
-  "Run up to N steps on CPU, returning steps taken."
-  (declare (type ip2k cpu) (type (unsigned-byte 32) n))
-  (let ((k 0))
-    (declare (type (unsigned-byte 32) k))
-    (loop while (and (< k n) (= (ip2k-stop cpu) 0))
-          do (ip2k-step cpu) (setq k (+ k 1)))
-    k))
+(define-isa-run-loop ip2k-run :state ip2k :step ip2k-step :while (= (ip2k-stop cpu) 0))
 
 (defun ip2k-start (cpu &optional (pc 0))
   "Clear CPU state and start execution at word address PC."

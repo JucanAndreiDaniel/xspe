@@ -107,14 +107,4 @@
       (t (setf (arc-pc cpu) (arc-npc cpu))))
     nil))
 
-(defun arc-run (cpu limit)
-  "Execute up to LIMIT instructions, stopping on any pending exception or halt (STATUS32.H)."
-  (declare (type arc cpu) (type (unsigned-byte 32) limit))
-  (let ((n 0))
-    (declare (type (unsigned-byte 32) n))
-    (loop while (and (< n limit)
-                     (= (arc-exc cpu) +exc-none+)
-                     (= (bit-at (arc-status cpu) 0) 0))
-          do (arc-step cpu)
-             (setf n (+ n 1)))
-    n))
+(define-isa-run-loop arc-run :state arc :step arc-step :while (and (= (arc-exc cpu) +exc-none+) (= (bit-at (arc-status cpu) 0) 0)))

@@ -77,14 +77,7 @@
                       (logand (ceva-npc cpu) #x3FFFF))))
         0)))
 
-(defun ceva-run (cpu n)
-  "Run up to N steps on CPU, returning steps taken."
-  (declare (type ceva cpu) (type (unsigned-byte 32) n))
-  (let ((k 0))
-    (declare (type (unsigned-byte 32) k))
-    (loop while (and (< k n) (= (ceva-stop cpu) 0))
-          do (ceva-step cpu) (setq k (+ k 1)))
-    k))
+(define-isa-run-loop ceva-run :state ceva :step ceva-step :while (= (ceva-stop cpu) 0))
 
 (defun ceva-start (cpu &optional (pc 0))
   "Initialize CPU state and begin execution at word address PC."

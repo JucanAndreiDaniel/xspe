@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # ActionScript 3 (AVM2, src/isa/avm2/README.md): guest bytecode of ABC v46.16 / SWF 9+.
+include(${CMAKE_CURRENT_LIST_DIR}/../../core/isaframe.cmake)
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/optab.lisp

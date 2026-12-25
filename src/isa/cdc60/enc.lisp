@@ -14,25 +14,7 @@
 
 (defconstant +enc-refused+ #xFFFFFFFF)
 
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun cdc60-encoder-name (model insn-name)
-    (intern (concatenate 'string (symbol-name model) "-ENC/" (symbol-name insn-name)) :isa.cdc60)))
-
-(defmacro define-cdc60-encoders ()
-  `(progn
-     ,@(loop for m in (cdc60-models)
-             append (loop for i in (isa-insn-list (cdc60-model-isa m))
-                          collect `(defun ,(cdc60-encoder-name m (insn-name i)) ,(mapcar #'first (insn-fields i))
-                                     (declare ,@(mapcar (lambda (f) `(type (unsigned-byte 32) ,(first f))) (insn-fields i)))
-                                     (the (unsigned-byte 32)
-                                          (if (or nil ,@(mapcar (lambda (f) `(> ,(first f) ,(1- (ash 1 (third f)))))
-                                                                (insn-fields i)))
-                                              +enc-refused+
-                                              (logior ,(insn-match i)
-                                                      ,@(mapcar (lambda (f) `(ash ,(first f) ,(second f)))
-                                                                (insn-fields i))))))))))
-
-(define-cdc60-encoders)
+(define-isa-encoders nil :family cdc60 :per-model t :name-fn cdc60-encoder-name :type (unsigned-byte 32) :result-type (unsigned-byte 32) :refuse +enc-refused+)
 
 (defun cdc60-emit (code pos insn parcels)
   "INSN's PARCELS (1 or 2) at parcel POS of CODE (8-byte big-endian words); -> the next parcel position"

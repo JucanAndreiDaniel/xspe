@@ -459,10 +459,4 @@
   (m6800-execute cpu (m6800-fetch8 cpu))
   nil)
 
-(defun m6800-run (cpu n)
-  "execute up to N instructions or until an exception stops the CPU"
-  (declare (type m6800 cpu) (type u32 n))
-  (dotimes (i n)
-    (when (/= (m6800-exc cpu) 0) (return))
-    (m6800-step cpu))
-  nil)
+(define-isa-run-loop m6800-run :state m6800 :step m6800-step :max-type u32 :until (/= (m6800-exc cpu) 0) :return :nil)

@@ -3,6 +3,7 @@
 # GNU binutils opcodes/m32r-{opc.h,opc.c,desc.c} (gen/, tools/isagen/m32r.lisp),
 # complete semantics across m32r2, m32rx and m32r models, parallel 16+16 packet
 # executor, encoders, assembler and generic CPU cost model.
+include(${CMAKE_CURRENT_LIST_DIR}/../../core/isaframe.cmake)
 file(GLOB xspe_m32r_models RELATIVE ${CMAKE_CURRENT_LIST_DIR}/model ${CMAKE_CURRENT_LIST_DIR}/model/*.lisp)
 list(TRANSFORM xspe_m32r_models REPLACE "\\.lisp$" "")
 set(XSPE_M32R_MODEL m32r2 CACHE STRING "M32R model: src/isa/m32r/model/<model>.lisp")
@@ -13,6 +14,7 @@ endif()
 function(xspe_m32r_files var model)
     set(d ${CMAKE_CURRENT_FUNCTION_LIST_DIR})
     set(${var}
+        ${XSPE_CORE_ISAFRAME}
         ${d}/package.lisp
         ${d}/model/${model}.lisp
         ${d}/state.lisp
@@ -30,3 +32,4 @@ function(xspe_m32r_files var model)
 endfunction()
 xspe_m32r_files(xspe_m32r_model_files ${XSPE_M32R_MODEL})
 list(APPEND XSPE_LISP ${xspe_m32r_model_files})
+list(REMOVE_DUPLICATES XSPE_LISP)

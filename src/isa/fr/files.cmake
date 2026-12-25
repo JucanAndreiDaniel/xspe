@@ -2,6 +2,7 @@
 # Fujitsu FR / F2MC (src/isa/fr/README.md, package ISA.FR):
 # 32-bit big-endian RISC guest ISA (16-bit primary words, optional 16/32-bit immediates).
 
+include(${CMAKE_CURRENT_LIST_DIR}/../../core/isaframe.cmake)
 file(GLOB xspe_fr_models RELATIVE ${CMAKE_CURRENT_LIST_DIR}/model ${CMAKE_CURRENT_LIST_DIR}/model/*.lisp)
 list(TRANSFORM xspe_fr_models REPLACE "\\.lisp$" "")
 set(XSPE_FR_MODEL fr60 CACHE STRING "Fujitsu FR model: src/isa/fr/model/<model>.lisp")
@@ -13,6 +14,7 @@ endif()
 function(xspe_fr_files var model)
     set(d ${CMAKE_CURRENT_FUNCTION_LIST_DIR})
     set(${var}
+        ${XSPE_CORE_ISAFRAME}
         ${d}/package.lisp
         ${d}/model/${model}.lisp
         ${d}/state.lisp
@@ -28,3 +30,4 @@ endfunction()
 
 xspe_fr_files(xspe_fr_model_files ${XSPE_FR_MODEL})
 list(APPEND XSPE_LISP ${xspe_fr_model_files})
+list(REMOVE_DUPLICATES XSPE_LISP)

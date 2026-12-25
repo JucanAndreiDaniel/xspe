@@ -584,14 +584,7 @@
           (setf (vc4-cpu-pc cpu) (vc4-cpu-npc cpu)))
         0)))
 
-(defun vc4-run (cpu n)
-  "Run up to N scalar instructions on CPU, returning steps executed."
-  (declare (type vc4-cpu cpu) (type u32 n))
-  (let ((k 0))
-    (declare (type u32 k))
-    (loop while (and (< k n) (= (vc4-cpu-stop cpu) 0))
-          do (vc4-step cpu) (setq k (1+ k)))
-    k))
+(define-isa-run-loop vc4-run :state vc4-cpu :step vc4-step :max-type u32 :while (= (vc4-cpu-stop cpu) 0))
 
 (defun vc4-start (cpu &optional (pc 0))
   "Reset CPU state and begin execution at PC."

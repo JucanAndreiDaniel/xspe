@@ -9,22 +9,7 @@
 
 (in-package :isa.cdc48)
 
-(define-model-family cdc48)
-
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun cdc48-models ()
-    (mapcar (lambda (m) (intern (symbol-name m) :keyword)) (family-models 'cdc48 :cpu)))
-  (defun cdc48-model-isa (m) (model-isa-of m (intern (symbol-name m) :isa.cdc48)))
-  (defun cdc48-model-prop (m key &optional (default nil defaultp))
-    (let ((v (getf (find-model m) key :none)))
-      (cond ((not (eq v :none)) v)
-            (defaultp default)
-            (t (error "the CDC 48-bit model ~(~A~) has no ~S" m key)))))
-  (defun cdc48-sym (m suffix)
-    (intern (concatenate 'string (symbol-name m) "-" (string suffix)) :isa.cdc48)))
-
-(defmacro with-cdc48-model ((m) &body body)
-  `(with-isa (,(cdc48-model-isa m)) ,@body))
+(define-isa-model-accessors cdc48 :role :cpu :prop t)
 
 ;; a model's ISA: the 24-bit instruction, the upper or the lower half of the word at P
 (defmacro defcdc48 (name &rest props)

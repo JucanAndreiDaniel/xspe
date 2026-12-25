@@ -19,22 +19,7 @@
 
 (in-package :isa.u1219)
 
-(define-model-family u1219)
-
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun u1219-models ()
-    "the build's models, as keywords, in load order"
-    (mapcar (lambda (m) (intern (symbol-name m) :keyword)) (family-models 'u1219 :cpu)))
-
-  (defun u1219-model-isa (m)
-    (model-isa-of m (intern (symbol-name m) :isa.u1219)))
-
-  (defun u1219-model-prop (m key)
-    (let ((v (getf (find-model m) key :none)))
-      (if (eq v :none) (error "the UNIVAC 1219 model ~(~A~) has no ~S" m key) v)))
-
-  (defun u1219-sym (m suffix)
-    (intern (concatenate 'string (symbol-name m) "-" (string suffix)) :isa.u1219)))
+(define-isa-model-accessors u1219 :role :cpu :with-model nil :prop t)
 
 ;; a model's ISA: its DEFMODEL and its DEFISA. The instruction is the 18-bit word at P.
 (defmacro defu1219 (name &rest props)

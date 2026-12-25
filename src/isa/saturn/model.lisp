@@ -27,24 +27,7 @@
 
 (in-package :isa.saturn)
 
-(define-model-family saturn)
-
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun saturn-models ()
-    "the build's Saturn models, as keywords, in load order"
-    (mapcar (lambda (m) (intern (symbol-name m) :keyword)) (family-models 'saturn)))
-
-  (defun saturn-model-isa (m)
-    "the ISA symbol of model M (:lr2 -> LR2)"
-    (model-isa-of m (intern (symbol-name m) :isa.saturn)))
-
-  (defun saturn-sym (m suffix)
-    "the symbol M-SUFFIX in ISA.SATURN: a model's own function (lr2-step)"
-    (intern (concatenate 'string (symbol-name m) "-" (symbol-name suffix)) :isa.saturn)))
-
-(defmacro with-saturn-model ((m) &body body)
-  "BODY with model M's ISA (M a keyword) in scope"
-  `(with-isa (,(saturn-model-isa m)) ,@body))
+(define-isa-model-accessors saturn)
 
 ;; (define-saturn-model name :features (...) :doc "..."): the model and its ISA, whose word is the first 8
 ;; nibbles at the pc, the nibble at the pc lowest (sem.lisp)

@@ -53,12 +53,4 @@
       (when (= (frv-exc cpu) 0)
         (setf (frv-pc cpu) (frv-npc cpu))))))
 
-(defun frv-run (cpu stop max)
-  "Step VLIW packets until pc = STOP, an exception is pending, or MAX packets ran; -> packets run."
-  (declare (type frv cpu) (type (unsigned-byte 32) stop max))
-  (let ((n 0))
-    (declare (type (unsigned-byte 32) n))
-    (loop
-      (when (or (= (frv-pc cpu) stop) (/= (frv-exc cpu) 0) (>= n max)) (return n))
-      (frv-step cpu)
-      (setq n (+ n 1)))))
+(define-isa-run-loop frv-run :state frv :step frv-step :stop-pc (frv-pc cpu) :until (/= (frv-exc cpu) 0))

@@ -35,12 +35,4 @@
         (setf (or1k-ppc cpu) (or1k-pc cpu))
         (step-end)))))
 
-(defun or1k-run (cpu stop max)
-  "Step until pc = STOP, an exception is pending, or MAX steps ran; -> steps run."
-  (declare (type or1k cpu) (type (unsigned-byte 32) stop max))
-  (let ((n 0))
-    (declare (type (unsigned-byte 32) n))
-    (loop
-      (when (or (= (or1k-pc cpu) stop) (/= (or1k-exc cpu) 0) (>= n max)) (return n))
-      (or1k-step cpu)
-      (setq n (+ n 1)))))
+(define-isa-run-loop or1k-run :state or1k :step or1k-step :stop-pc (or1k-pc cpu) :until (/= (or1k-exc cpu) 0))

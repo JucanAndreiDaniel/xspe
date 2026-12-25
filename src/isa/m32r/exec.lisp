@@ -109,12 +109,4 @@
       (setf (m32r-pc cpu) (m32r-npc cpu))))
   nil)
 
-(defun m32r-run (cpu stop max)
-  "Step until pc = STOP, an exception is pending, or MAX steps ran; -> steps run."
-  (declare (type m32r cpu) (type (unsigned-byte 32) stop max))
-  (let ((n 0))
-    (declare (type (unsigned-byte 32) n))
-    (loop
-      (when (or (= (m32r-pc cpu) stop) (/= (m32r-exc cpu) 0) (>= n max)) (return n))
-      (m32r-step cpu)
-      (setq n (+ n 1)))))
+(define-isa-run-loop m32r-run :state m32r :step m32r-step :stop-pc (m32r-pc cpu) :until (/= (m32r-exc cpu) 0))

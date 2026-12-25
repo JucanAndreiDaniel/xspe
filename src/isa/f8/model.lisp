@@ -25,24 +25,7 @@
 
 (in-package :isa.f8)
 
-(define-model-family f8)
-
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun f8-models ()
-    "the build's F8 models, as keywords, in load order"
-    (mapcar (lambda (m) (intern (symbol-name m) :keyword)) (family-models 'f8)))
-
-  (defun f8-model-isa (m)
-    "the ISA symbol of model M (:f3851 -> F3851), as DEFISA names it"
-    (model-isa-of m (intern (symbol-name m) :isa.f8)))
-
-  (defun f8-sym (m suffix)
-    "the symbol M-SUFFIX in ISA.F8: a model's own function (f3853-step)"
-    (intern (concatenate 'string (symbol-name m) "-" (string suffix)) :isa.f8)))
-
-(defmacro with-f8-model ((m) &body body)
-  "BODY with model M's ISA (M a keyword) in scope"
-  `(with-isa (,(f8-model-isa m)) ,@body))
+(define-isa-model-accessors f8)
 
 ;; (define-f8-model name :features (...) :doc "..."): the model and its ISA. The
 ;; instruction word is 24 bits: the opcode byte in bits 23-16, then the bytes

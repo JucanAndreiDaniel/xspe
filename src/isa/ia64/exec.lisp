@@ -124,14 +124,7 @@
             (t (setf (ia64-ri cpu) k))))))
     0))
 
-(defun ia64-run (cpu n)
-  "up to N bundles, until an interruption is pending or the CPU stops; -> the bundles run"
-  (declare (type ia64 cpu) (type (unsigned-byte 32) n))
-  (let ((k 0))
-    (declare (type (unsigned-byte 32) k))
-    (loop while (and (< k n) (< (ia64-stop cpu) 2) (= (ia64-exc cpu) 0))
-          do (ia64-step cpu) (setq k (+ k 1)))
-    k))
+(define-isa-run-loop ia64-run :state ia64 :step ia64-step :while (and (< (ia64-stop cpu) 2) (= (ia64-exc cpu) 0)))
 
 (defun ia64-resume-next (cpu)
   "the pending interruption answered (a break's system call): on from the next slot; 0"

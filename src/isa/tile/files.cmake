@@ -5,6 +5,7 @@
 # across tilegx (313 instructions, 549 pipe encodings) and tilepro (208
 # instructions, 403 pipe encodings), parallel 64-bit bundle executor, encoders,
 # assembler and generic CPU cost model.
+include(${CMAKE_CURRENT_LIST_DIR}/../../core/isaframe.cmake)
 file(GLOB xspe_tile_models RELATIVE ${CMAKE_CURRENT_LIST_DIR}/model ${CMAKE_CURRENT_LIST_DIR}/model/*.lisp)
 list(TRANSFORM xspe_tile_models REPLACE "\\.lisp$" "")
 set(XSPE_TILE_MODEL tilegx CACHE STRING "Tilera model: src/isa/tile/model/<model>.lisp")
@@ -15,6 +16,7 @@ endif()
 function(xspe_tile_files var model)
     set(d ${CMAKE_CURRENT_FUNCTION_LIST_DIR})
     set(${var}
+        ${XSPE_CORE_ISAFRAME}
         ${d}/package.lisp
         ${d}/model/${model}.lisp
         ${d}/state.lisp
@@ -35,3 +37,4 @@ function(xspe_tile_files var model)
 endfunction()
 xspe_tile_files(xspe_tile_model_files ${XSPE_TILE_MODEL})
 list(APPEND XSPE_LISP ${xspe_tile_model_files})
+list(REMOVE_DUPLICATES XSPE_LISP)

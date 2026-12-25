@@ -45,12 +45,4 @@
     (setf (nds32-pc cpu) (nds32-npc cpu))
     nil))
 
-(defun nds-run (cpu limit)
-  "Execute at most LIMIT instructions, stopping on any pending exception."
-  (declare (type nds32 cpu) (type (unsigned-byte 32) limit))
-  (let ((n 0))
-    (declare (type (unsigned-byte 32) n))
-    (loop while (and (< n limit) (= (nds32-exc cpu) +exc-none+))
-          do (nds-step cpu)
-             (setf n (+ n 1)))
-    n))
+(define-isa-run-loop nds-run :state nds32 :step nds-step :while (= (nds32-exc cpu) +exc-none+))

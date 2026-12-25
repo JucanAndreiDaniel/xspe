@@ -15,27 +15,7 @@
 
 (defconstant +enc-refused+ #xFFFFFFFFF)
 
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun saturn-encoder-name (model insn-name)
-    "the encoder of INSN-NAME in MODEL (a keyword): MODEL-ENC/INSN-NAME"
-    (intern (concatenate 'string (symbol-name model) "-ENC/" (symbol-name insn-name)) :isa.saturn)))
-
-(defmacro define-saturn-encoders ()
-  `(progn
-     ,@(loop for m in (saturn-models)
-             append (loop for i in (isa-insn-list (saturn-model-isa m))
-                          collect `(defun ,(saturn-encoder-name m (insn-name i)) ,(mapcar #'first (insn-fields i))
-                                     (declare ,@(mapcar (lambda (f) `(type (unsigned-byte 32) ,(first f)))
-                                                        (insn-fields i)))
-                                     (the (unsigned-byte 64)
-                                          (if (or nil ,@(mapcar (lambda (f) `(> ,(first f) ,(1- (ash 1 (third f)))))
-                                                                (insn-fields i)))
-                                              +enc-refused+
-                                              (logior ,(insn-match i)
-                                                      ,@(mapcar (lambda (f) `(ash ,(first f) ,(second f)))
-                                                                (insn-fields i))))))))))
-
-(define-saturn-encoders)
+(define-isa-encoders nil :family saturn :per-model t :name-fn saturn-encoder-name :type (unsigned-byte 32) :result-type (unsigned-byte 64) :refuse +enc-refused+)
 
 (defun saturn-emit (cpu a word n)
   "the first N nibbles of WORD from nibble address A; -> the next address, or A for a refused word"

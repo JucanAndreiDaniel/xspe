@@ -12,25 +12,7 @@
 
 (defconstant +enc-refused+ #xFFFFFFFFFFFFFFFF)
 
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun cdc16-encoder-name (model insn-name)
-    (intern (concatenate 'string (symbol-name model) "-ENC/" (symbol-name insn-name)) :isa.cdc16)))
-
-(defmacro define-cdc16-encoders ()
-  `(progn
-     ,@(loop for m in (cdc16-models)
-             append (loop for i in (isa-insn-list (cdc16-model-isa m))
-                          collect `(defun ,(cdc16-encoder-name m (insn-name i)) ,(mapcar #'first (insn-fields i))
-                                     (declare ,@(mapcar (lambda (f) `(type (unsigned-byte 32) ,(first f))) (insn-fields i)))
-                                     (the (unsigned-byte 64)
-                                          (if (or nil ,@(mapcar (lambda (f) `(> ,(first f) ,(1- (ash 1 (third f)))))
-                                                                (insn-fields i)))
-                                              +enc-refused+
-                                              (logior ,(insn-match i)
-                                                      ,@(mapcar (lambda (f) `(ash (the (unsigned-byte 64) ,(first f)) ,(second f)))
-                                                                (insn-fields i))))))))))
-
-(define-cdc16-encoders)
+(define-isa-encoders nil :family cdc16 :per-model t :name-fn cdc16-encoder-name :type (unsigned-byte 32) :result-type (unsigned-byte 64) :refuse +enc-refused+)
 
 (defun cdc16-emit (code pos insn)
   "INSN's words at word POS of CODE (16-bit big-endian words) -> the next position"

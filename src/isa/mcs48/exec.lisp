@@ -790,10 +790,4 @@
     (setf (mcs48-npc cpu) (mcs48-pc cpu)))
   nil)
 
-(defun mcs48-run (cpu n)
-  "execute up to N MCS-48 instructions, stopping on refusal"
-  (declare (type mcs48 cpu) (type u32 n))
-  (dotimes (i n)
-    (when (/= (mcs48-exc cpu) 0) (return))
-    (mcs48-step cpu))
-  nil)
+(define-isa-run-loop mcs48-run :state mcs48 :step mcs48-step :max-type u32 :until (/= (mcs48-exc cpu) 0) :return :nil)

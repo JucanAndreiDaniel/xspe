@@ -38,14 +38,7 @@
                   (setf (pic-stop cpu) 2))))
         0)))
 
-(defun pic-run (cpu n)
-  "Run up to N steps on CPU, returning steps executed."
-  (declare (type pic cpu) (type (unsigned-byte 32) n))
-  (let ((k 0))
-    (declare (type (unsigned-byte 32) k))
-    (loop while (and (< k n) (= (pic-stop cpu) 0))
-          do (pic-step cpu) (setq k (+ k 1)))
-    k))
+(define-isa-run-loop pic-run :state pic :step pic-step :while (= (pic-stop cpu) 0))
 
 (defun pic-start (cpu &optional (pc 0))
   "Reset CPU state and start at word address PC."

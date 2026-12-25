@@ -30,21 +30,7 @@
             (setf (i4004-pc cpu) (logand (i4004-npc cpu) #xFFF)))
         0)))
 
-(defun i4004-run (cpu halt-pc max-steps)
-  "Run CPU until PC = HALT-PC, exception/stop, or MAX-STEPS reached; return steps executed."
-  (declare (type i4004 cpu)
-           (type (unsigned-byte 16) halt-pc)
-           (type (unsigned-byte 64) max-steps))
-  (let ((n 0)
-        (target (logand halt-pc #xFFF)))
-    (declare (type (unsigned-byte 64) n)
-             (type (unsigned-byte 16) target))
-    (loop while (and (< n max-steps)
-                     (= (i4004-stop cpu) 0)
-                     (= (i4004-exc cpu) +exc-none+)
-                     (/= (logand (i4004-pc cpu) #xFFF) target))
-          do (i4004-step cpu) (setq n (+ n 1)))
-    n))
+(define-isa-run-loop i4004-run :state i4004 :step i4004-step :stop-pc (logand (i4004-pc cpu) #xFFF) :stop-type (unsigned-byte 16) :mask-stop (logand stop #xFFF) :max-type (unsigned-byte 64) :while (and (= (i4004-stop cpu) 0) (= (i4004-exc cpu) +exc-none+)))
 
 (defun i4004-reset (cpu &optional (pc 0))
   "Reset all Intel 4004 architectural registers, stack, and MCS-4 RAM/ports."

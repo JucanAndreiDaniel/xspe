@@ -11,31 +11,7 @@
 
 (in-package :isa.bfin)
 
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defvar *bfin-encodings* nil "((name encoding width opc mask) ...), last defined first")
-
-  (defun bfin-encoding-entry (name)
-    (or (assoc name *bfin-encodings*)
-        (error "no Blackfin encoding ~S in src/isa/bfin/gen/opcodes.lisp" name)))
-
-  (defun bfin-encoding (name)
-    "the encoding string of Blackfin instruction format NAME (from gen/opcodes.lisp)"
-    (second (bfin-encoding-entry name)))
-
-  (defun bfin-encoding-width (name)
-    "bit width (16 or 32) of Blackfin instruction format NAME"
-    (third (bfin-encoding-entry name)))
-
-  (defun bfin-encodings ()
-    "every generated encoding: ((name encoding width opc mask) ...) in order"
-    (reverse *bfin-encodings*)))
-
-(defmacro defbfinenc (name encoding &key (width 16) (opc 0) (mask 0))
-  `(eval-when (:compile-toplevel :load-toplevel :execute)
-     (setq *bfin-encodings*
-           (cons (list ',name ,encoding ,width ,opc ,mask)
-                 (remove ',name *bfin-encodings* :key #'first)))
-     ',name))
+(define-isa-encoding-table bfin :fields ((width :default 16) (opc :default 0) (mask :default 0)) :accessors ((bfin-encoding-width width)) :doc-name "Blackfin")
 
 (defmacro defbfin16 (name &rest options-and-body)
   `(definsn bfin16 ,name ,(bfin-encoding name) (:feature :bfin) ,@options-and-body))

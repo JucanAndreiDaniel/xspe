@@ -41,14 +41,7 @@
         (step-end))))
   nil)
 
-(defun prop1-run (cpu stop max)
-  (declare (type prop1 cpu) (type (unsigned-byte 32) stop) (type (unsigned-byte 64) max))
-  (let ((k 0))
-    (declare (type (unsigned-byte 64) k))
-    (loop
-      (when (or (= (prop1-pc cpu) stop) (/= (prop1-exc cpu) +exc-none+) (>= k max)) (return k))
-      (prop1-step cpu)
-      (when (= (prop1-exc cpu) +exc-none+) (setq k (+ k 1))))))
+(define-isa-run-loop prop1-run :state prop1 :step prop1-step :stop-pc (prop1-pc cpu) :max-type (unsigned-byte 64) :until (/= (prop1-exc cpu) +exc-none+) :count-when (= (prop1-exc cpu) +exc-none+))
 
 (defun prop1-boot (cpu addr par)
   (declare (type prop1 cpu) (type (unsigned-byte 32) addr par))

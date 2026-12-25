@@ -7,28 +7,4 @@
 
 (in-package :isa.cris)
 
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defvar *cris-encodings* nil "((name encoding ext args imm delayed also) ...), last defined first")
-
-  (defun cris-encoding-entry (name)
-    (or (assoc name *cris-encodings*)
-        (error "no CRIS encoding ~S in src/isa/cris/gen/opcodes.lisp" name)))
-
-  (defun cris-encoding (name)
-    (second (cris-encoding-entry name)))
-
-  (defun cris-feature (name)
-    (third (cris-encoding-entry name)))
-
-  (defun cris-encodings ()
-    (reverse *cris-encodings*)))
-
-(defmacro defcrisenc (name encoding &key ext args (imm :none) delayed also)
-  `(eval-when (:compile-toplevel :load-toplevel :execute)
-     (setq *cris-encodings*
-           (cons (list ',name ,encoding ,ext ,args ,imm ,delayed ',also)
-                 (remove ',name *cris-encodings* :key #'first)))
-     ',name))
-
-(defmacro defcris (name &rest options-and-body)
-  `(definsn cris ,name ,(cris-encoding name) (:feature ,(cris-feature name)) ,@options-and-body))
+(define-isa-encoding-table cris :fields (ext args (imm :default :none) delayed (also :quote t)) :feature ext :definer defcris :doc-name "CRIS")

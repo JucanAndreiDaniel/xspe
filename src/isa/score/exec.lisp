@@ -86,15 +86,4 @@
                            (if (/= (score-branch-taken cpu) 0) (score-npc cpu) (wrap 32 (+ pc 2))))))))))
       (score-pc cpu))))
 
-(defun score-run (cpu stop-pc limit)
-  "Execute up to LIMIT instructions until PC = STOP-PC, exception, or sleep."
-  (declare (type (unsigned-byte 32) stop-pc limit))
-  (let ((n 0))
-    (declare (type (unsigned-byte 32) n))
-    (loop while (and (< n limit)
-                     (/= (score-pc cpu) stop-pc)
-                     (= (score-exc cpu) 0)
-                     (= (score-halted cpu) 0))
-          do (score-step cpu)
-             (setq n (+ n 1)))
-    n))
+(define-isa-run-loop score-run :step score-step :stop-pc (score-pc cpu) :while (and (= (score-exc cpu) 0) (= (score-halted cpu) 0)))

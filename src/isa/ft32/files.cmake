@@ -2,6 +2,7 @@
 # FTDI FT32 (src/isa/ft32/README.md, package ISA.FT32):
 # 32-bit fixed-width little-endian guest and host roles (exec, asm, enc, cost).
 
+include(${CMAKE_CURRENT_LIST_DIR}/../../core/isaframe.cmake)
 file(GLOB xspe_ft32_models RELATIVE ${CMAKE_CURRENT_LIST_DIR}/model ${CMAKE_CURRENT_LIST_DIR}/model/*.lisp)
 list(TRANSFORM xspe_ft32_models REPLACE "\\.lisp$" "")
 set(XSPE_FT32_MODEL ft32a CACHE STRING "FTDI FT32 model: src/isa/ft32/model/<model>.lisp")
@@ -13,6 +14,7 @@ endif()
 function(xspe_ft32_files var model)
     set(d ${CMAKE_CURRENT_FUNCTION_LIST_DIR})
     set(${var}
+        ${XSPE_CORE_ISAFRAME}
         ${d}/package.lisp
         ${d}/model/${model}.lisp
         ${d}/state.lisp
@@ -29,3 +31,4 @@ endfunction()
 
 xspe_ft32_files(xspe_ft32_model_files ${XSPE_FT32_MODEL})
 list(APPEND XSPE_LISP ${xspe_ft32_model_files})
+list(REMOVE_DUPLICATES XSPE_LISP)

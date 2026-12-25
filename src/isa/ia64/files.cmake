@@ -5,6 +5,7 @@
 #
 # XSPE_IA64_MODEL: the model the build loads (model/<name>.lisp, a core defmodel): itanium (Merced),
 # itanium2 (McKinley/Madison, the default), montecito (9000/9100), tukwila (9300) or poulson (9500).
+include(${CMAKE_CURRENT_LIST_DIR}/../../core/isaframe.cmake)
 file(GLOB xspe_ia64_models RELATIVE ${CMAKE_CURRENT_LIST_DIR}/model ${CMAKE_CURRENT_LIST_DIR}/model/*.lisp)
 list(TRANSFORM xspe_ia64_models REPLACE "\\.lisp$" "")
 set(XSPE_IA64_MODEL itanium2 CACHE STRING "IA-64 CPU model: src/isa/ia64/model/<model>.lisp")
@@ -53,10 +54,11 @@ function(xspe_ia64_files var model)
     if(ARGC GREATER 2)
         set(opt ${ARGV2})
     endif()
-    set(${var} ${d}/package.lisp ${d}/model/${model}.lisp ${opt} ${d}/state.lisp ${d}/defia64.lisp
+    set(${var} ${XSPE_CORE_ISAFRAME} ${d}/package.lisp ${d}/model/${model}.lisp ${opt} ${d}/state.lisp ${d}/defia64.lisp
         ${d}/gen/opcodes.lisp ${d}/frame.lisp ${d}/int.lisp ${d}/mm.lisp ${d}/mem.lisp ${d}/fp.lisp ${d}/fpp.lisp
         ${d}/sys.lisp
         ${d}/branch.lisp ${d}/exec.lisp ${d}/enc.lisp PARENT_SCOPE)
 endfunction()
 xspe_ia64_files(xspe_ia64_l ${XSPE_IA64_MODEL})
 list(APPEND XSPE_LISP ${xspe_ia64_l})
+list(REMOVE_DUPLICATES XSPE_LISP)

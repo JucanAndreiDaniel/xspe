@@ -34,11 +34,4 @@
             (dex-execute cpu word)
             (when (= (dex-exc cpu) 0) (setf (dex-pc cpu) (dex-npc cpu))))))))
 
-(defun dex-run (cpu budget)
-  (declare (type dex cpu) (type u32 budget))
-  (let ((n 0))
-    (declare (type u32 n))
-    (loop while (and (< n budget) (= (dex-exc cpu) 0)) do
-      (dex-step cpu)
-      (setq n (wrap 32 (1+ n))))
-    n))
+(define-isa-run-loop dex-run :state dex :step dex-step :max-type u32 :while (= (dex-exc cpu) 0))

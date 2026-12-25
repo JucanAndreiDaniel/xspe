@@ -2,6 +2,7 @@
 # Vitesse IQ2000/IQ10 (src/isa/iq2000/README.md, package ISA.IQ2000):
 # 32-bit big-endian RISC guest and host roles (exec, asm, enc, cost).
 
+include(${CMAKE_CURRENT_LIST_DIR}/../../core/isaframe.cmake)
 file(GLOB xspe_iq2000_models RELATIVE ${CMAKE_CURRENT_LIST_DIR}/model ${CMAKE_CURRENT_LIST_DIR}/model/*.lisp)
 list(TRANSFORM xspe_iq2000_models REPLACE "\\.lisp$" "")
 set(XSPE_IQ2000_MODEL iq2000 CACHE STRING "IQ2000 model: src/isa/iq2000/model/<model>.lisp")
@@ -13,6 +14,7 @@ endif()
 function(xspe_iq2000_files var model)
     set(d ${CMAKE_CURRENT_FUNCTION_LIST_DIR})
     set(${var}
+        ${XSPE_CORE_ISAFRAME}
         ${d}/package.lisp
         ${d}/model/${model}.lisp
         ${d}/state.lisp
@@ -30,3 +32,4 @@ endfunction()
 
 xspe_iq2000_files(xspe_iq2000_model_files ${XSPE_IQ2000_MODEL})
 list(APPEND XSPE_LISP ${xspe_iq2000_model_files})
+list(REMOVE_DUPLICATES XSPE_LISP)

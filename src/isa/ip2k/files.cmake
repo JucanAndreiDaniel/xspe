@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Ubicom IP2K (src/isa/ip2k/README.md, package ISA.IP2K):
 # 16-bit instruction guest and host roles (exec, asm, enc, cost).
+include(${CMAKE_CURRENT_LIST_DIR}/../../core/isaframe.cmake)
 set(XSPE_ISEL_FAMILY_ip2k acc)
 
 file(GLOB xspe_ip2k_models RELATIVE ${CMAKE_CURRENT_LIST_DIR}/model ${CMAKE_CURRENT_LIST_DIR}/model/*.lisp)
@@ -14,6 +15,7 @@ endif()
 function(xspe_ip2k_files var model)
     set(d ${CMAKE_CURRENT_FUNCTION_LIST_DIR})
     set(${var}
+        ${XSPE_CORE_ISAFRAME}
         ${d}/package.lisp
         ${d}/model/${model}.lisp
         ${d}/state.lisp
@@ -30,3 +32,4 @@ endfunction()
 
 xspe_ip2k_files(xspe_ip2k_model_files ${XSPE_IP2K_MODEL})
 list(APPEND XSPE_LISP ${xspe_ip2k_model_files})
+list(REMOVE_DUPLICATES XSPE_LISP)

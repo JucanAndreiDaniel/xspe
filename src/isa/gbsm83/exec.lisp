@@ -84,14 +84,7 @@
             (2 (setf (gbsm83-eidelay cpu) 0 (gbsm83-ime cpu) 1)))))
       0)))
 
-(defun gbsm83-run (cpu max)
-  "step until MAX steps, locked or refused -> the steps made"
-  (declare (type gbsm83 cpu) (type (unsigned-byte 32) max))
-  (let ((n 0))
-    (declare (type (unsigned-byte 32) n))
-    (loop while (and (< n max) (= (gbsm83-locked cpu) 0) (= (gbsm83-exc cpu) 0))
-          do (gbsm83-step cpu) (setq n (+ n 1)))
-    n))
+(define-isa-run-loop gbsm83-run :state gbsm83 :step gbsm83-step :while (and (= (gbsm83-locked cpu) 0) (= (gbsm83-exc cpu) 0)))
 
 (defun gbsm83-reset (cpu pc)
   "start at PC with nothing pending, halted or locked (the boot ROM sets the registers it sets)"

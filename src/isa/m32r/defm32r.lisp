@@ -11,39 +11,4 @@
 
 (in-package :isa.m32r)
 
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defvar *m32r-encodings* nil "((name encoding bits ext pipe also) ...), last defined first")
-
-  (defun m32r-encoding-entry (name)
-    (or (assoc name *m32r-encodings*)
-        (error "no M32R encoding ~S in src/isa/m32r/gen/opcodes.lisp" name)))
-
-  (defun m32r-encoding (name)
-    "the 32-bit encoding string of M32R instruction NAME (from gen/opcodes.lisp)"
-    (second (m32r-encoding-entry name)))
-
-  (defun m32r-bits (name)
-    "native instruction bit width (16 or 32) of M32R instruction NAME"
-    (third (m32r-encoding-entry name)))
-
-  (defun m32r-feature (name)
-    "the model feature keyword gating M32R instruction NAME"
-    (fourth (m32r-encoding-entry name)))
-
-  (defun m32r-pipe (name)
-    "pipeline class (:none, :o, :s, :os, :o-os) of M32R instruction NAME"
-    (fifth (m32r-encoding-entry name)))
-
-  (defun m32r-encodings ()
-    "every generated encoding: ((name encoding bits ext pipe also) ...) in order"
-    (reverse *m32r-encodings*)))
-
-(defmacro defm32renc (name encoding &key (bits 16) ext pipe also)
-  `(eval-when (:compile-toplevel :load-toplevel :execute)
-     (setq *m32r-encodings*
-           (cons (list ',name ,encoding ,bits ,ext ,pipe ',also)
-                 (remove ',name *m32r-encodings* :key #'first)))
-     ',name))
-
-(defmacro defm32r (name &rest options-and-body)
-  `(definsn m32r ,name ,(m32r-encoding name) (:feature ,(m32r-feature name)) ,@options-and-body))
+(define-isa-encoding-table m32r :fields ((bits :default 16) ext pipe (also :quote t)) :feature ext :accessors ((m32r-bits bits) (m32r-pipe pipe)) :definer defm32r :doc-name "M32R")

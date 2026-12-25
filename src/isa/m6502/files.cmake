@@ -5,6 +5,7 @@
 # list (the C64: mos6510) and sets XSPE_M6502_BUS for its memory map
 # (bus.lisp). The guest role (exec, asm) and the host role (enc, cost).
 # the build's models of the family (cmake/models.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/../../core/isaframe.cmake)
 xspe_isa_models(m6502 ${CMAKE_CURRENT_LIST_DIR} mos6502)
 # its isel files are src/isel/m65.lisp (the host layer) and m65<host>.lisp,
 # <guest>m65.lisp (pairs): the name "m6502" would be cut by the 8-char rule
@@ -16,7 +17,7 @@ set(XSPE_ISEL_FAMILY_m6502 acc)
 function(xspe_m6502_files var models bus)
     set(d ${CMAKE_CURRENT_FUNCTION_LIST_DIR})
     xspe_isa_model_files(model_files m6502 ${d} "${models}")
-    set(l ${d}/package.lisp ${d}/model.lisp ${model_files})
+    set(l ${XSPE_CORE_ISAFRAME} ${d}/package.lisp ${d}/model.lisp ${model_files})
     list(APPEND l ${d}/state.lisp)
     if(bus)
         list(APPEND l ${d}/bus.lisp)
@@ -27,3 +28,4 @@ function(xspe_m6502_files var models bus)
 endfunction()
 xspe_m6502_files(xspe_m6502_l "${XSPE_M6502_MODELS}" "${XSPE_M6502_BUS}")
 list(APPEND XSPE_LISP ${xspe_m6502_l})
+list(REMOVE_DUPLICATES XSPE_LISP)

@@ -66,11 +66,4 @@
                 (avm2-deliver cpu))))))
   nil)
 
-(defun avm2-run (cpu max)
-  (declare (type avm2 cpu) (type (unsigned-byte 32) max))
-  (let ((n 0))
-    (declare (type (unsigned-byte 32) n))
-    (loop
-      (when (or (/= (avm2-halt cpu) +halt-run+) (/= (avm2-exc cpu) 0) (>= n max)) (return n))
-      (avm2-step cpu)
-      (setq n (+ n 1)))))
+(define-isa-run-loop avm2-run :state avm2 :step avm2-step :until (or (/= (avm2-halt cpu) +halt-run+) (/= (avm2-exc cpu) 0)))

@@ -37,30 +37,7 @@
 
 (in-package :isa.cdc60)
 
-(define-model-family cdc60)
-
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun cdc60-models ()
-    "the build's models, as keywords, in load order"
-    (mapcar (lambda (m) (intern (symbol-name m) :keyword)) (family-models 'cdc60 :cpu)))
-
-  (defun cdc60-model-isa (m)
-    (model-isa-of m (intern (symbol-name m) :isa.cdc60)))
-
-  (defun cdc60-model-prop (m key &optional (default nil defaultp))
-    (let ((v (getf (find-model m) key :none)))
-      (cond ((not (eq v :none)) v)
-            (defaultp default)
-            (t (error "the CDC 60-bit model ~(~A~) has no ~S" m key)))))
-
-  (defun cdc60-model-has (m feature)
-    (and (member feature (model-features m)) t))
-
-  (defun cdc60-sym (m suffix)
-    (intern (concatenate 'string (symbol-name m) "-" (string suffix)) :isa.cdc60)))
-
-(defmacro with-cdc60-model ((m) &body body)
-  `(with-isa (,(cdc60-model-isa m)) ,@body))
+(define-isa-model-accessors cdc60 :role :cpu :prop t :has t)
 
 ;; a model's ISA. The instruction is 30 bits: the parcel at P and the next
 ;; one of the same word (a 15-bit instruction leaves the low 15 bits

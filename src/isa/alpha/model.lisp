@@ -35,21 +35,4 @@
 (in-package :isa.alpha)
 
 ;; the build's models of the family (src/core/model.lisp, cmake/models.cmake); each names its own ISA
-(define-model-family alpha)
-
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun alpha-models ()
-    "the build's Alpha models, as keywords, in load order"
-    (mapcar (lambda (m) (intern (symbol-name m) :keyword)) (family-models 'alpha)))
-
-  (defun alpha-model-isa (m)
-    "the ISA symbol of model M (:ev6 -> EV6), as DEFISA names it"
-    (model-isa-of m (intern (symbol-name m) :isa.alpha)))
-
-  (defun alpha-sym (m suffix)
-    "the symbol M-SUFFIX in ISA.ALPHA: a model's own function (ev6-step)"
-    (intern (concatenate 'string (symbol-name m) "-" (symbol-name suffix)) :isa.alpha)))
-
-(defmacro with-alpha-model ((m) &body body)
-  "BODY with model M's ISA (M a keyword) in scope"
-  `(with-isa (,(alpha-model-isa m)) ,@body))
+(define-isa-model-accessors alpha)

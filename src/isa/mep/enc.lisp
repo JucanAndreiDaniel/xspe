@@ -5,35 +5,7 @@
 
 (defconstant +enc-refused+ #xFFFFFFFF)
 
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun mep-encoder-name (insn-name)
-    "Return an interned, exported symbol MEP-ENC/<INSN-NAME> in :isa.mep."
-    (let ((sym (intern (format nil "MEP-ENC/~A" insn-name) :isa.mep)))
-      (export sym :isa.mep)
-      sym)))
-
-(defmacro define-mep-encoders ()
-  "Generate host encoder MEP-ENC/<INSN> for every instruction of ISA MEP."
-  `(progn
-     ,@(loop for insn in (isa-insn-list 'mep)
-             for fn = (mep-encoder-name (insn-name insn))
-             for fields = (insn-fields insn)
-             for pnames = (mapcar #'first fields)
-             for ppos = (mapcar #'second fields)
-             for pwidths = (mapcar #'third fields)
-             collect
-             `(defun ,fn (,@pnames)
-                ,@(when pnames `((declare (type (unsigned-byte 32) ,@pnames))))
-                ,(if pnames
-                     `(if (or ,@(loop for p in pnames for w in pwidths
-                                      collect `(>= ,p ,(ash 1 w))))
-                          +enc-refused+
-                          (logior ,(insn-match insn)
-                                  ,@(loop for p in pnames for pos in ppos
-                                          collect `(ash ,p ,pos))))
-                     (insn-match insn))))))
-
-(define-mep-encoders)
+(define-isa-encoders mep :prefix "MEP-ENC/" :name-fn mep-encoder-name :type (unsigned-byte 32) :refuse +enc-refused+ :export t)
 
 (defun mep-emit16 (code pos word)
   "Write 16-bit LE MeP halfword (high 16 bits of unified WORD) at byte POS; return (+ pos 2)."

@@ -12,36 +12,11 @@
 
 (in-package :isa.pdp11)
 
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun pdp11-encoder-name (insn-name)
-    "the encoder of instruction INSN-NAME"
-    (intern (concatenate 'string "PDP11-ENC/" (symbol-name insn-name)) :isa.pdp11)))
-
-(defmacro define-pdp11-encoders ()
-  (let ((done nil) (out nil))
-    (dolist (m (pdp11-models))
-      (dolist (i (isa-insn-list (pdp11-model-isa m)))
-        (unless (member (insn-name i) done)
-          (push (insn-name i) done)
-          (push `(defun ,(pdp11-encoder-name (insn-name i)) ,(mapcar #'first (insn-fields i))
-                   (declare ,@(mapcar (lambda (f) `(type (unsigned-byte 32) ,(first f))) (insn-fields i)))
-                   (logior ,(insn-match i)
-                           ,@(mapcar (lambda (f) `(ash (ldb (byte ,(third f) 0) ,(first f)) ,(second f)))
-                                     (insn-fields i))))
-                out))))
-    `(progn ,@(nreverse out))))
-
-(define-pdp11-encoders)
+(define-isa-encoders nil :family pdp11 :prefix "PDP11-ENC/" :name-fn pdp11-encoder-name :type (unsigned-byte 32))
 
 (defun pdp11-enc-spec (mode reg)
   "an operand field: MODE (0-7) in bits 5-3, register REG in bits 2-0"
   (declare (type (unsigned-byte 3) mode reg))
   (logior (ash mode 3) reg))
 
-(defun pdp11-emit16 (code pos word)
-  "write WORD at POS of CODE, little-endian; -> POS + 2"
-  (declare (type (simple-array (unsigned-byte 8) (16384)) code)
-           (type (unsigned-byte 32) pos) (type (unsigned-byte 16) word))
-  (setf (aref code pos) (ldb (byte 8 0) word)
-        (aref code (+ pos 1)) (ldb (byte 8 8) word))
-  (+ pos 2))
+(define-isa-emit pdp11-emit16 :width 16 :endian :little)

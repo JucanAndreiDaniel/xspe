@@ -83,14 +83,7 @@
               (setf (crx-cpu-stop cpu) 2)))
         0)))
 
-(defun crx-run (cpu n)
-  "Execute up to N CRX instructions on CPU, returning steps taken."
-  (declare (type crx-cpu cpu) (type u32 n))
-  (let ((k 0))
-    (declare (type u32 k))
-    (loop while (and (< k n) (= (crx-cpu-stop cpu) 0) (= (crx-cpu-exc cpu) 0))
-          do (crx-step cpu) (setq k (+ k 1)))
-    k))
+(define-isa-run-loop crx-run :state crx-cpu :step crx-step :max-type u32 :while (and (= (crx-cpu-stop cpu) 0) (= (crx-cpu-exc cpu) 0)))
 
 (defun crx-start (cpu pc sp)
   "Clear CRX CPU state and start at byte PC with stack pointer SP (r15)."

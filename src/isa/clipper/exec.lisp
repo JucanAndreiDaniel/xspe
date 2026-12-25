@@ -41,14 +41,7 @@
         (setf (clipper-steps cpu) (+ (clipper-steps cpu) 1)))))
   nil)
 
-(defun clipper-run (cpu stop max)
-  (declare (type clipper cpu) (type (unsigned-byte 32) stop) (type (unsigned-byte 64) max))
-  (let ((k 0))
-    (declare (type (unsigned-byte 64) k))
-    (loop
-      (when (or (= (clipper-pc cpu) stop) (/= (clipper-exc cpu) +exc-none+) (>= k max)) (return k))
-      (clipper-step cpu)
-      (when (= (clipper-exc cpu) +exc-none+) (setq k (+ k 1))))))
+(define-isa-run-loop clipper-run :state clipper :step clipper-step :stop-pc (clipper-pc cpu) :max-type (unsigned-byte 64) :until (/= (clipper-exc cpu) +exc-none+) :count-when (= (clipper-exc cpu) +exc-none+))
 
 (defun clipper-intrap (cpu vector pc cts)
   (declare (type clipper cpu) (type (unsigned-byte 32) vector pc) (type (unsigned-byte 8) cts))

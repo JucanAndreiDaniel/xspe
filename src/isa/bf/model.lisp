@@ -30,28 +30,7 @@
 
 (in-package :isa.bf)
 
-(define-model-family bf)
-
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun bf-models ()
-    "the build's brainfuck models, as keywords, in load order"
-    (mapcar (lambda (m) (intern (symbol-name m) :keyword)) (family-models 'bf)))
-
-  (defun bf-model-isa (m)
-    "the ISA symbol of model M (:mul93 -> MUL93)"
-    (model-isa-of m (intern (symbol-name m) :isa.bf)))
-
-  (defun bf-sym (m suffix)
-    "the symbol M-SUFFIX in ISA.BF: a model's own function (mul93-step)"
-    (intern (concatenate 'string (symbol-name m) "-" (symbol-name suffix)) :isa.bf))
-
-  (defun bf-model-value (m key)
-    "model M's property KEY, at transpile time"
-    (model-prop (bf-model-isa m) key)))
-
-(defmacro with-bf-model ((m) &body body)
-  "BODY with model M's ISA (M a keyword) in scope"
-  `(with-isa (,(bf-model-isa m)) ,@body))
+(define-isa-model-accessors bf :model-value t)
 
 ;; (define-bf-model name :cell w :cells n :eof :keep|:zero|:minus-one :doc "..."): the model and its ISA,
 ;; whose word is the byte at the pc (sem.lisp)

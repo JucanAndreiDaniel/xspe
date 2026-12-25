@@ -5,6 +5,7 @@
 # halfword/word indexed loads/stores, branches, exchange) and 64-bit descriptor-driven
 # memory-to-memory vector instructions with control-vector bit-masking, gather/scatter,
 # and sparse compress in strict sequential element order ([C205HR]).
+include(${CMAKE_CURRENT_LIST_DIR}/../../core/isaframe.cmake)
 file(GLOB xspe_cy200_models RELATIVE ${CMAKE_CURRENT_LIST_DIR}/model ${CMAKE_CURRENT_LIST_DIR}/model/*.lisp)
 list(TRANSFORM xspe_cy200_models REPLACE "\\.lisp$" "")
 if(NOT DEFINED XSPE_CY200_MODEL)
@@ -21,6 +22,7 @@ function(xspe_cy200_files var model)
         set(use_bus "${ARGV2}")
     endif()
     set(l
+        ${XSPE_CORE_ISAFRAME}
         ${d}/package.lisp
         ${d}/model/${model}.lisp
         ${d}/state.lisp)
@@ -38,3 +40,4 @@ function(xspe_cy200_files var model)
 endfunction()
 xspe_cy200_files(xspe_cy200_model_files ${XSPE_CY200_MODEL} "${XSPE_CY200_BUS}")
 list(APPEND XSPE_LISP ${xspe_cy200_model_files})
+list(REMOVE_DUPLICATES XSPE_LISP)

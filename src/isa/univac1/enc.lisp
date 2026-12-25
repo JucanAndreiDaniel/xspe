@@ -24,10 +24,6 @@
 
 (defconstant +enc-refused+ #xFFFFFFFFFFFF)
 
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun univac1-encoder-name (insn-name)
-    (intern (concatenate 'string "UNIVAC1-ENC/" (symbol-name insn-name)) :isa.univac1)))
-
 (defun univac1-addr-field (a)
   "the three digit codes of address A (0 to 999) as the 18-bit field m; a larger A gives a value that no
    field holds, so that the encoder refuses it"
@@ -36,19 +32,7 @@
       (the (unsigned-byte 32) #x40000)
       (the (unsigned-byte 32) (+ (* 4096 (+ 3 (floor a 100))) (* 64 (+ 3 (mod (floor a 10) 10))) (+ 3 (mod a 10))))))
 
-(defmacro define-univac1-encoders ()
-  `(progn
-     ,@(loop for i in (isa-insn-list 'univac1)
-             collect `(defun ,(univac1-encoder-name (insn-name i)) ,(mapcar #'first (insn-fields i))
-                        (declare ,@(mapcar (lambda (f) `(type (unsigned-byte 32) ,(first f))) (insn-fields i)))
-                        (the (unsigned-byte 64)
-                             (if (or nil ,@(mapcar (lambda (f) `(> ,(first f) ,(1- (ash 1 (third f))))) (insn-fields i)))
-                                 +enc-refused+
-                                 ;; the third character, which the machine ignores, as 0: its usual value
-                                 (logior ,(insn-match i) ,(ash 3 18)
-                                         ,@(mapcar (lambda (f) `(ash ,(first f) ,(second f))) (insn-fields i)))))))))
-
-(define-univac1-encoders)
+(define-isa-encoders univac1 :prefix "UNIVAC1-ENC/" :name-fn univac1-encoder-name :type (unsigned-byte 32) :result-type (unsigned-byte 64) :refuse +enc-refused+ :extra-bits #.(ash 3 18))
 
 (defun univac1-emit-pair (cpu w left right)
   "the instructions LEFT and RIGHT (36-bit words) as word W; -> 1, or 0 and nothing stored for a refused one"

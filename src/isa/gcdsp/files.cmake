@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # The GameCube DSP (also the Wii's and the Wii U's), package ISA.GCDSP: its encodings from Duddie's
 # manual (gen/, tools/isagen/gcdsp.lisp, facts only), the semantics, the extended opcodes, the guest role.
+include(${CMAKE_CURRENT_LIST_DIR}/../../core/isaframe.cmake)
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/state.lisp

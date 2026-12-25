@@ -43,15 +43,4 @@
             (t nil))))))
   nil)
 
-(defun cris-run (cpu stop max)
-  "Step until pc = STOP (outside delay slot), an exception is pending, or MAX steps ran; -> steps run."
-  (declare (type cris cpu) (type (unsigned-byte 32) stop max))
-  (let ((n 0))
-    (declare (type (unsigned-byte 32) n))
-    (loop
-      (when (or (and (= (cris-pc cpu) stop) (= (cris-delay-active cpu) 0))
-                (/= (cris-exc cpu) 0)
-                (>= n max))
-        (return n))
-      (cris-step cpu)
-      (setq n (+ n 1)))))
+(define-isa-run-loop cris-run :state cris :step cris-step :stop-pc (cris-pc cpu) :stop-guard (= (cris-delay-active cpu) 0) :until (/= (cris-exc cpu) 0))

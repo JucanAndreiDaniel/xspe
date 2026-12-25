@@ -75,14 +75,4 @@
             (2 (setf (ez80-eidelay cpu) 0 (ez80-iff1 cpu) 1 (ez80-iff2 cpu) 1)))))))
   nil)
 
-(defun ez80-run (cpu stop max)
-  "Step until PC = STOP, HALT/SLP, exception, or MAX steps ran; -> steps run."
-  (declare (type ez80 cpu) (type (unsigned-byte 32) stop max))
-  (let ((n 0))
-    (declare (type (unsigned-byte 32) n))
-    (loop
-      (when (or (= (ez80-pc cpu) stop) (/= (ez80-halt cpu) 0)
-                (/= (ez80-exc cpu) 0) (>= n max))
-        (return n))
-      (ez80-step cpu)
-      (setq n (+ n 1)))))
+(define-isa-run-loop ez80-run :state ez80 :step ez80-step :stop-pc (ez80-pc cpu) :until (or (/= (ez80-halt cpu) 0) (/= (ez80-exc cpu) 0)))

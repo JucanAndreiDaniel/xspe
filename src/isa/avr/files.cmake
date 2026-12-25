@@ -3,6 +3,7 @@
 # binutils include/opcode/avr.h (gen/, tools/isagen/avr.lisp), complete
 # semantics across avrxmegau, avr5 and avrtiny models, guest executor,
 # encoders, assembler and generic CPU cost model.
+include(${CMAKE_CURRENT_LIST_DIR}/../../core/isaframe.cmake)
 file(GLOB xspe_avr_models RELATIVE ${CMAKE_CURRENT_LIST_DIR}/model ${CMAKE_CURRENT_LIST_DIR}/model/*.lisp)
 list(TRANSFORM xspe_avr_models REPLACE "\\.lisp$" "")
 set(XSPE_AVR_MODEL avrxmegau CACHE STRING "AVR model: src/isa/avr/model/<model>.lisp")
@@ -13,6 +14,7 @@ endif()
 function(xspe_avr_files var model)
     set(d ${CMAKE_CURRENT_FUNCTION_LIST_DIR})
     set(${var}
+        ${XSPE_CORE_ISAFRAME}
         ${d}/package.lisp
         ${d}/model/${model}.lisp
         ${d}/state.lisp
@@ -30,3 +32,4 @@ function(xspe_avr_files var model)
 endfunction()
 xspe_avr_files(xspe_avr_model_files ${XSPE_AVR_MODEL})
 list(APPEND XSPE_LISP ${xspe_avr_model_files})
+list(REMOVE_DUPLICATES XSPE_LISP)

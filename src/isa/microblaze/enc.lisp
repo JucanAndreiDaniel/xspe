@@ -3,21 +3,7 @@
 
 (in-package :isa.microblaze)
 
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun mb-encoder-name (insn-name)
-    (intern (concatenate 'string "MB-ENC/" (symbol-name insn-name)) :isa.microblaze)))
-
-(defmacro define-mb-encoders ()
-  `(progn
-     ,@(loop for i in (isa-insn-list 'microblaze)
-             collect `(defun ,(mb-encoder-name (insn-name i)) ,(mapcar #'first (insn-fields i))
-                        (declare ,@(mapcar (lambda (f) `(type (unsigned-byte 32) ,(first f))) (insn-fields i)))
-                        (logior ,(insn-match i)
-                                ,@(mapcar (lambda (f)
-                                            `(ash (ldb (byte ,(third f) 0) ,(first f)) ,(second f)))
-                                          (insn-fields i)))))))
-
-(define-mb-encoders)
+(define-isa-encoders microblaze :prefix "MB-ENC/" :name-fn mb-encoder-name :type (unsigned-byte 32))
 
 (defun mb-emit32 (code pos word)
   "Write 32-bit instruction WORD at byte offset POS of CODE in model byte order; -> POS + 4."

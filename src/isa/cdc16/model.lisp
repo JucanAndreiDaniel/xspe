@@ -8,22 +8,7 @@
 
 (in-package :isa.cdc16)
 
-(define-model-family cdc16)
-
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun cdc16-models ()
-    (mapcar (lambda (m) (intern (symbol-name m) :keyword)) (family-models 'cdc16 :cpu)))
-  (defun cdc16-model-isa (m) (model-isa-of m (intern (symbol-name m) :isa.cdc16)))
-  (defun cdc16-model-prop (m key &optional (default nil defaultp))
-    (let ((v (getf (find-model m) key :none)))
-      (cond ((not (eq v :none)) v)
-            (defaultp default)
-            (t (error "the CDC 16-bit model ~(~A~) has no ~S" m key)))))
-  (defun cdc16-sym (m suffix)
-    (intern (concatenate 'string (symbol-name m) "-" (string suffix)) :isa.cdc16)))
-
-(defmacro with-cdc16-model ((m) &body body)
-  `(with-isa (,(cdc16-model-isa m)) ,@body))
+(define-isa-model-accessors cdc16 :role :cpu :prop t)
 
 ;; a model's ISA: the words at P, P + 1 and P + 2 as one 48-bit instruction
 ;; word, P's in bits 47-32 (exec.lisp)

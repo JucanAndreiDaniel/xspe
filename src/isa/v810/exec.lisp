@@ -72,12 +72,4 @@ Returns 1 if accepted (PC vectors to FFFFFE00h + LEVEL*16), 0 if masked by PSW."
       (when (= (v810-exc cpu) 0)
         (step-end)))))
 
-(defun v810-run (cpu stop max)
-  "Step until pc = STOP, an exception is pending, or MAX steps ran; -> steps run."
-  (declare (type v810 cpu) (type (unsigned-byte 32) stop max))
-  (let ((n 0) (st (logand stop #xFFFFFFFE)))
-    (declare (type (unsigned-byte 32) n st))
-    (loop
-      (when (or (= (v810-pc cpu) st) (/= (v810-exc cpu) 0) (>= n max)) (return n))
-      (v810-step cpu)
-      (setq n (+ n 1)))))
+(define-isa-run-loop v810-run :state v810 :step v810-step :stop-pc (v810-pc cpu) :mask-stop (logand stop #xFFFFFFFE) :until (/= (v810-exc cpu) 0))

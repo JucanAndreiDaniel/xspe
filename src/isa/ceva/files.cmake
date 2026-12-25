@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # CEVA XpertTeak DSP (src/isa/ceva/README.md, package ISA.CEVA):
 # 16-bit/32-bit DSP guest and host roles (exec, asm, enc, cost).
+include(${CMAKE_CURRENT_LIST_DIR}/../../core/isaframe.cmake)
 set(XSPE_ISEL_FAMILY_ceva acc)
 
 file(GLOB xspe_ceva_models RELATIVE ${CMAKE_CURRENT_LIST_DIR}/model ${CMAKE_CURRENT_LIST_DIR}/model/*.lisp)
@@ -30,6 +31,7 @@ function(xspe_ceva_files var model)
             PARENT_SCOPE)
     else()
         set(${var}
+            ${XSPE_CORE_ISAFRAME}
             ${d}/package.lisp
             ${d}/model/${model}.lisp
             ${d}/state.lisp
@@ -49,3 +51,4 @@ endfunction()
 
 xspe_ceva_files(xspe_ceva_model_files ${XSPE_CEVA_MODEL})
 list(APPEND XSPE_LISP ${xspe_ceva_model_files})
+list(REMOVE_DUPLICATES XSPE_LISP)

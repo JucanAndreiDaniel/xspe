@@ -10,23 +10,7 @@
 
 (in-package :isa.csky)
 
-(define-model-family csky)
-
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun csky-models ()
-    "The build's C-SKY models, as keywords, in load order."
-    (mapcar (lambda (m) (intern (symbol-name m) :keyword)) (family-models 'csky)))
-
-  (defun csky-model-isa (m)
-    "The ISA symbol of model M (:ck810 -> CK810), as DEFISA names it."
-    (model-isa-of m (intern (symbol-name m) :isa.csky)))
-
-  (defun csky-sym (m suffix)
-    "The symbol M-SUFFIX in ISA.CSKY (e.g. CK810-STEP)."
-    (intern (concatenate 'string (symbol-name m) "-" (symbol-name suffix)) :isa.csky)))
-
-(defmacro with-csky-model ((m) &body body)
-  `(with-isa (,(csky-model-isa m)) ,@body))
+(define-isa-model-accessors csky)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defvar *csky-fn-types* (make-hash-table :test #'equal)

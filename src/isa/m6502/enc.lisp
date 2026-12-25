@@ -15,24 +15,7 @@
 
 (in-package :isa.m6502)
 
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun m6502-encoder-name (model insn-name)
-    "the encoder of INSN-NAME in MODEL (a keyword): MODEL-ENC/INSN-NAME"
-    (intern (concatenate 'string (symbol-name model) "-ENC/" (symbol-name insn-name)) :isa.m6502)))
-
-(defmacro define-m6502-encoders ()
-  `(progn
-     ,@(loop for m in (m6502-models)
-             append (loop for i in (isa-insn-list (m6502-model-isa m))
-                          collect `(defun ,(m6502-encoder-name m (insn-name i)) ,(mapcar #'first (insn-fields i))
-                                     (declare ,@(mapcar (lambda (f) `(type (unsigned-byte 32) ,(first f)))
-                                                        (insn-fields i)))
-                                     (logior ,(insn-match i)
-                                             ,@(mapcar (lambda (f)
-                                                         `(ash (ldb (byte ,(third f) 0) ,(first f)) ,(second f)))
-                                                       (insn-fields i))))))))
-
-(define-m6502-encoders)
+(define-isa-encoders nil :family m6502 :per-model t :name-fn m6502-encoder-name :type (unsigned-byte 32))
 
 (defun m6502-emit (code pos word n)
   "write the low N bytes of WORD at POS of CODE, little-endian; -> POS + N"

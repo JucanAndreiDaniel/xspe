@@ -73,24 +73,7 @@
 (in-package :isa.pdp11)
 
 ;; the build's models of the family (src/core/model.lisp, cmake/models.cmake); each names its own ISA
-(define-model-family pdp11)
-
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun pdp11-models ()
-    "the build's PDP-11 models, as keywords, in load order"
-    (mapcar (lambda (m) (intern (symbol-name m) :keyword)) (family-models 'pdp11)))
-
-  (defun pdp11-model-isa (m)
-    "the ISA symbol of model M (:j11 -> J11), as DEFISA names it"
-    (model-isa-of m (intern (symbol-name m) :isa.pdp11)))
-
-  (defun pdp11-sym (m suffix)
-    "the symbol M-SUFFIX in ISA.PDP11: a model's own function (j11-step)"
-    (intern (concatenate 'string (symbol-name m) "-" (symbol-name suffix)) :isa.pdp11)))
-
-(defmacro with-pdp11-model ((m) &body body)
-  "BODY with model M's ISA (M a keyword) in scope"
-  `(with-isa (,(pdp11-model-isa m)) ,@body))
+(define-isa-model-accessors pdp11)
 
 ;;; A model's own functions. A helper that needs the model (its MMU, its
 ;;; modes) and is too large to be a macro is a function per model:

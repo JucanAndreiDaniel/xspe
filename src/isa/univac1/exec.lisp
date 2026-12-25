@@ -49,11 +49,4 @@
                    (setf (univac-ovf cpu) 0 (univac-ovfetch cpu) 1))))))
   nil)
 
-(defun univac1-run (cpu max)
-  (declare (type univac cpu) (type (unsigned-byte 64) max))
-  (let ((n 0))
-    (declare (type (unsigned-byte 64) n))
-    (loop
-      (when (or (/= (univac-exc cpu) +exc-none+) (>= n max)) (return n))
-      (univac1-step cpu)
-      (when (= (univac-exc cpu) +exc-none+) (setq n (+ n 1))))))
+(define-isa-run-loop univac1-run :state univac :step univac1-step :max-type (unsigned-byte 64) :until (/= (univac-exc cpu) +exc-none+) :count-when (= (univac-exc cpu) +exc-none+))

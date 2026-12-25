@@ -3,6 +3,7 @@
 # encodings (424 on score7, 387 on score3) generated from GNU binutils 2.44
 # opcodes/score7-dis.c and opcodes/score-dis.c (gen/, tools/isagen/score.lisp),
 # P-bit 16/32/PCE/48 stream executor, encoders, assembler and generic CPU cost model.
+include(${CMAKE_CURRENT_LIST_DIR}/../../core/isaframe.cmake)
 file(GLOB xspe_score_models RELATIVE ${CMAKE_CURRENT_LIST_DIR}/model ${CMAKE_CURRENT_LIST_DIR}/model/*.lisp)
 list(TRANSFORM xspe_score_models REPLACE "\\.lisp$" "")
 set(XSPE_SCORE_MODEL score7 CACHE STRING "S+core model: src/isa/score/model/<model>.lisp")
@@ -13,6 +14,7 @@ endif()
 function(xspe_score_files var model)
     set(d ${CMAKE_CURRENT_FUNCTION_LIST_DIR})
     set(${var}
+        ${XSPE_CORE_ISAFRAME}
         ${d}/package.lisp
         ${d}/model/${model}.lisp
         ${d}/state.lisp
@@ -30,3 +32,4 @@ function(xspe_score_files var model)
 endfunction()
 xspe_score_files(xspe_score_model_files ${XSPE_SCORE_MODEL})
 list(APPEND XSPE_LISP ${xspe_score_model_files})
+list(REMOVE_DUPLICATES XSPE_LISP)

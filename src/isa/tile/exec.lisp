@@ -95,12 +95,4 @@
         (setf (tile-cycles cpu) (wrap 64 (+ (tile-cycles cpu) 1)))
         (setf (tile-pc cpu) (tile-npc cpu))))))
 
-(defun tile-run (cpu stop max)
-  "Step 64-bit VLIW bundles until pc = STOP, an exception is pending, or MAX bundles ran."
-  (declare (type tile cpu) (type (unsigned-byte 64) stop) (type (unsigned-byte 32) max))
-  (let ((n 0))
-    (declare (type (unsigned-byte 32) n))
-    (loop
-      (when (or (= (tile-pc cpu) stop) (/= (tile-exc cpu) 0) (>= n max)) (return n))
-      (tile-step cpu)
-      (setq n (+ n 1)))))
+(define-isa-run-loop tile-run :state tile :step tile-step :stop-pc (tile-pc cpu) :stop-type (unsigned-byte 64) :until (/= (tile-exc cpu) 0))

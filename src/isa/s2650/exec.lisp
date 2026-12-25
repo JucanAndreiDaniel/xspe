@@ -618,14 +618,4 @@
           (s2650-cycles cpu) (wrap 64 (+ (s2650-cycles cpu) cyc)))
     cyc))
 
-(defun s2650-run (cpu max-insns)
-  "run up to MAX-INSNS instructions (stopping early on exc or halt)"
-  (declare (type s2650 cpu) (type u32 max-insns))
-  (let ((n 0))
-    (declare (type u32 n))
-    (loop while (and (< n max-insns)
-                     (= (s2650-exc cpu) 0)
-                     (= (s2650-halt cpu) 0)) do
-      (s2650-step cpu)
-      (setq n (+ n 1)))
-    n))
+(define-isa-run-loop s2650-run :state s2650 :step s2650-step :max-type u32 :while (and (= (s2650-exc cpu) 0) (= (s2650-halt cpu) 0)))

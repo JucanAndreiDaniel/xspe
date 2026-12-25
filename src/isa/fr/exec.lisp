@@ -36,16 +36,7 @@
                       (logand (fr-npc cpu) #xFFFFFFFE))))
         0)))
 
-(defun fr-run (cpu max-steps)
-  "Run up to MAX-STEPS on CPU while stop=0 and exc=0, returning steps executed."
-  (declare (type fr cpu) (type (unsigned-byte 64) max-steps))
-  (let ((n 0))
-    (declare (type (unsigned-byte 64) n))
-    (loop while (and (< n max-steps)
-                     (= (fr-stop cpu) 0)
-                     (= (fr-exc cpu) +exc-none+))
-          do (fr-step cpu) (setq n (+ n 1)))
-    n))
+(define-isa-run-loop fr-run :state fr :step fr-step :max-type (unsigned-byte 64) :while (and (= (fr-stop cpu) 0) (= (fr-exc cpu) +exc-none+)))
 
 (defun fr-reset (cpu &optional (pc 0))
   "Reset all FR architectural registers to hardware defaults and start at PC."

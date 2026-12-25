@@ -48,14 +48,7 @@
         (step-end))))
   nil)
 
-(defun uxn-run (cpu max)
-  (declare (type uxn cpu) (type (unsigned-byte 64) max))
-  (let ((n 0))
-    (declare (type (unsigned-byte 64) n))
-    (loop
-      (when (or (/= (uxn-exc cpu) +exc-none+) (>= n max)) (return n))
-      (uxn-step cpu)
-      (setq n (+ n 1)))))
+(define-isa-run-loop uxn-run :state uxn :step uxn-step :max-type (unsigned-byte 64) :until (/= (uxn-exc cpu) +exc-none+))
 
 (defun uxn-eval (cpu vector max)
   (declare (type uxn cpu) (type (unsigned-byte 16) vector) (type (unsigned-byte 64) max))

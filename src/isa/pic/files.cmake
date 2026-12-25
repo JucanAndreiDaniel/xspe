@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Microchip PIC 14-bit Mid-Range + Enhanced Mid-Range (src/isa/pic/README.md, package ISA.PIC).
+include(${CMAKE_CURRENT_LIST_DIR}/../../core/isaframe.cmake)
 file(GLOB xspe_pic_models RELATIVE ${CMAKE_CURRENT_LIST_DIR}/model ${CMAKE_CURRENT_LIST_DIR}/model/*.lisp)
 list(TRANSFORM xspe_pic_models REPLACE "\\.lisp$" "")
 set(XSPE_PIC_MODEL pic16 CACHE STRING "PIC configuration: src/isa/pic/model/<model>.lisp")
@@ -10,6 +11,7 @@ endif()
 function(xspe_pic_files var model)
     set(d ${CMAKE_CURRENT_FUNCTION_LIST_DIR})
     set(${var}
+        ${XSPE_CORE_ISAFRAME}
         ${d}/package.lisp
         ${d}/model/${model}.lisp
         ${d}/state.lisp
@@ -23,3 +25,4 @@ function(xspe_pic_files var model)
 endfunction()
 xspe_pic_files(xspe_pic_model_files ${XSPE_PIC_MODEL})
 list(APPEND XSPE_LISP ${xspe_pic_model_files})
+list(REMOVE_DUPLICATES XSPE_LISP)

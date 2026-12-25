@@ -11,25 +11,7 @@
 
 (defconstant +enc-refused+ #xFFFFFFFF)
 
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun cdc48-encoder-name (model insn-name)
-    (intern (concatenate 'string (symbol-name model) "-ENC/" (symbol-name insn-name)) :isa.cdc48)))
-
-(defmacro define-cdc48-encoders ()
-  `(progn
-     ,@(loop for m in (cdc48-models)
-             append (loop for i in (isa-insn-list (cdc48-model-isa m))
-                          collect `(defun ,(cdc48-encoder-name m (insn-name i)) ,(mapcar #'first (insn-fields i))
-                                     (declare ,@(mapcar (lambda (f) `(type (unsigned-byte 32) ,(first f))) (insn-fields i)))
-                                     (the (unsigned-byte 32)
-                                          (if (or nil ,@(mapcar (lambda (f) `(> ,(first f) ,(1- (ash 1 (third f)))))
-                                                                (insn-fields i)))
-                                              +enc-refused+
-                                              (logior ,(insn-match i)
-                                                      ,@(mapcar (lambda (f) `(ash ,(first f) ,(second f)))
-                                                                (insn-fields i))))))))))
-
-(define-cdc48-encoders)
+(define-isa-encoders nil :family cdc48 :per-model t :name-fn cdc48-encoder-name :type (unsigned-byte 32) :result-type (unsigned-byte 32) :refuse +enc-refused+)
 
 (defun cdc48-emit (code pos insn)
   "INSN at half-step POS of CODE (8-byte big-endian words, the 48 bits low) -> the next position"
@@ -42,4 +24,3 @@
         (setq w (logior (logand w (lognot (ash #xFFFFFF sh))) (ash insn sh)))
         (dotimes (k 8) (setf (aref code (+ wa k)) (ldb (byte 8 (* 8 (- 7 k))) w)))
         (+ pos 1))))
-

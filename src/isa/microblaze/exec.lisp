@@ -40,12 +40,4 @@
           (setf (mb-imm-valid cpu) 0))
         (step-end)))))
 
-(defun mb-run (cpu stop max)
-  "Step until pc = STOP, an exception is pending, or MAX steps ran; -> steps run."
-  (declare (type microblaze cpu) (type (unsigned-byte 32) stop max))
-  (let ((n 0))
-    (declare (type (unsigned-byte 32) n))
-    (loop
-      (when (or (= (mb-pc cpu) stop) (/= (mb-exc cpu) 0) (>= n max)) (return n))
-      (mb-step cpu)
-      (setq n (+ n 1)))))
+(define-isa-run-loop mb-run :state microblaze :step mb-step :stop-pc (mb-pc cpu) :until (/= (mb-exc cpu) 0))

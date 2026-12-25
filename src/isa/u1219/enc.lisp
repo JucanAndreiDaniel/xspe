@@ -13,26 +13,7 @@
 
 (defconstant +enc-refused+ #xFFFFFFFF)
 
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun u1219-encoder-name (m insn-name)
-    (u1219-sym m (concatenate 'string "ENC/" (symbol-name insn-name)))))
-
-(defmacro define-u1219-encoders ()
-  `(progn
-     ,@(loop for m in (u1219-models)
-             for isa = (u1219-model-isa m)
-             append (loop for i in (isa-insn-list isa)
-                          collect `(defun ,(u1219-encoder-name isa (insn-name i)) ,(mapcar #'first (insn-fields i))
-                                     (declare ,@(mapcar (lambda (f) `(type (unsigned-byte 32) ,(first f))) (insn-fields i)))
-                                     (the (unsigned-byte 32)
-                                          (if (or nil ,@(mapcar (lambda (f) `(> ,(first f) ,(1- (ash 1 (third f)))))
-                                                                (insn-fields i)))
-                                              +enc-refused+
-                                              (logior ,(insn-match i)
-                                                      ,@(mapcar (lambda (f) `(ash ,(first f) ,(second f)))
-                                                                (insn-fields i))))))))))
-
-(define-u1219-encoders)
+(define-isa-encoders nil :family u1219 :per-model t :name-fn u1219-encoder-name :type (unsigned-byte 32) :result-type (unsigned-byte 32) :refuse +enc-refused+)
 
 (defun u1219-emit (cpu a word)
   (declare (type u1219 cpu) (type (unsigned-byte 32) a word))

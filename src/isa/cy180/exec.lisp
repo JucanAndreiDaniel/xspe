@@ -63,16 +63,4 @@
                 (step-end))))))))
   nil)
 
-(defun cy180-run (cpu stop-pva max-steps)
-  "Step until P = STOP-PVA, an exception is raised, or MAX-STEPS executed; -> steps run."
-  (declare (type cy180 cpu) (type (unsigned-byte 64) stop-pva) (type (unsigned-byte 32) max-steps))
-  (let ((n 0)
-        (st (logand stop-pva #xFFFFFFFFFFFE)))
-    (declare (type (unsigned-byte 32) n) (type (unsigned-byte 64) st))
-    (loop
-      (when (or (= (cy180-p cpu) st)
-                (/= (cy180-exc cpu) 0)
-                (>= n max-steps))
-        (return n))
-      (cy180-step cpu)
-      (setq n (+ n 1)))))
+(define-isa-run-loop cy180-run :state cy180 :step cy180-step :stop-pc (cy180-p cpu) :stop-type (unsigned-byte 64) :mask-stop (logand stop #xFFFFFFFFFFFE) :until (/= (cy180-exc cpu) 0))

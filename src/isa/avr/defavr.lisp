@@ -11,35 +11,4 @@
 
 (in-package :isa.avr)
 
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defvar *avr-encodings* nil "((name encoding nwords ext constr also) ...), last defined first")
-
-  (defun avr-encoding-entry (name)
-    (or (assoc name *avr-encodings*)
-        (error "no AVR encoding ~S in src/isa/avr/gen/opcodes.lisp" name)))
-
-  (defun avr-encoding (name)
-    "the encoding string of AVR instruction NAME (from gen/opcodes.lisp)"
-    (second (avr-encoding-entry name)))
-
-  (defun avr-nwords (name)
-    "word count (1 or 2) of AVR instruction NAME"
-    (third (avr-encoding-entry name)))
-
-  (defun avr-feature (name)
-    "the model feature keyword gating AVR instruction NAME"
-    (fourth (avr-encoding-entry name)))
-
-  (defun avr-encodings ()
-    "every generated encoding: ((name encoding nwords ext constr also) ...) in order"
-    (reverse *avr-encodings*)))
-
-(defmacro defavrenc (name encoding &key (nwords 1) ext constr also)
-  `(eval-when (:compile-toplevel :load-toplevel :execute)
-     (setq *avr-encodings*
-           (cons (list ',name ,encoding ,nwords ,ext ,constr ',also)
-                 (remove ',name *avr-encodings* :key #'first)))
-     ',name))
-
-(defmacro defavr (name &rest options-and-body)
-  `(definsn avr ,name ,(avr-encoding name) (:feature ,(avr-feature name)) ,@options-and-body))
+(define-isa-encoding-table avr :fields ((nwords :default 1) ext constr (also :quote t)) :feature ext :accessors ((avr-nwords nwords)) :definer defavr :doc-name "AVR")

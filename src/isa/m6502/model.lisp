@@ -45,30 +45,7 @@
 (in-package :isa.m6502)
 
 ;; the build's models of the family (src/core/model.lisp, cmake/models.cmake); each names its own ISA
-(define-model-family m6502)
-
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun m6502-models ()
-    "the build's models of the family, as keywords, in load order"
-    (mapcar (lambda (m) (intern (symbol-name m) :keyword)) (family-models 'm6502 :cpu)))
-
-  (defun m6502-model-isa (m)
-    "the ISA symbol of model M (:mos6510 -> MOS6510), as DEFISA names it"
-    (model-isa-of m (intern (symbol-name m) :isa.m6502)))
-
-  (defun m6502-model-prop (m key &optional (default nil defaultp))
-    "model M's property KEY (DEFAULT, or an error, when it has none)"
-    (let ((v (getf (find-model m) key :none)))
-      (cond ((not (eq v :none)) v)
-            (defaultp default)
-            (t (error "the 6502 model ~(~A~) has no ~S" m key)))))
-
-  (defun m6502-model-has (m feature)
-    (and (member feature (model-features m)) t)))
-
-(defmacro with-m6502-model ((m) &body body)
-  "BODY with model M's ISA (M a keyword) in scope"
-  `(with-isa (,(m6502-model-isa m)) ,@body))
+(define-isa-model-accessors m6502 :role :cpu :sym-prefix :none :prop t :has t)
 
 ;; a model's ISA: its DEFMODEL and its DEFISA in one form (model/<name>.lisp)
 (defmacro defm6502 (name &rest props)

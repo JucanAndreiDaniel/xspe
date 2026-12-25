@@ -41,12 +41,4 @@
                 (sparc-npc cpu) (wrap 32 (sparc-npc cpu))
                 (sparc-nnpc cpu) (wrap 32 (sparc-nnpc cpu))))))))
 
-(defun sparc-run (cpu stop max)
-  "Step until pc = STOP, an exception is pending, or MAX steps ran; -> steps run."
-  (declare (type sparc cpu) (type (unsigned-byte 64) stop) (type (unsigned-byte 32) max))
-  (let ((n 0) (st (sparc-mask-addr stop)))
-    (declare (type (unsigned-byte 32) n) (type (unsigned-byte 64) st))
-    (loop
-      (when (or (= (sparc-pc cpu) st) (/= (sparc-exc cpu) 0) (>= n max)) (return n))
-      (sparc-step cpu)
-      (setq n (+ n 1)))))
+(define-isa-run-loop sparc-run :state sparc :step sparc-step :stop-pc (sparc-pc cpu) :stop-type (unsigned-byte 64) :mask-stop (sparc-mask-addr stop) :until (/= (sparc-exc cpu) 0))

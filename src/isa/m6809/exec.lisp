@@ -760,15 +760,7 @@
   (setf (m6809-npc cpu) (m6809-pc cpu))
   nil)
 
-(defun m6809-run (cpu n)
-  "execute up to N instructions, stopping early on exception"
-  (declare (type m6809 cpu) (type u32 n))
-  (let ((i 0))
-    (declare (type u32 i))
-    (loop while (and (< i n) (= (m6809-exc cpu) 0)) do
-      (m6809-step cpu)
-      (setq i (+ i 1)))
-    i))
+(define-isa-run-loop m6809-run :state m6809 :step m6809-step :max-type u32 :while (= (m6809-exc cpu) 0))
 
 (defun m6809-step-dt (cpu)
   "execute one MC6809 step and return elapsed cycles (u32)"

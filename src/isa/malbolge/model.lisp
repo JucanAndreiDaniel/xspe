@@ -36,28 +36,7 @@
 (in-package :isa.malbolge)
 
 ;; the build's models of the family (src/core/model.lisp, cmake/models.cmake); each names its own ISA
-(define-model-family malbolge)
-
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun malbolge-models ()
-    "the build's Malbolge models, as keywords, in load order"
-    (mapcar (lambda (m) (intern (symbol-name m) :keyword)) (family-models 'malbolge)))
-
-  (defun malbolge-model-isa (m)
-    "the ISA symbol of model M (:classic -> CLASSIC), as DEFISA names it"
-    (model-isa-of m (intern (symbol-name m) :isa.malbolge)))
-
-  (defun malbolge-sym (m suffix)
-    "the symbol M-SUFFIX in ISA.MALBOLGE: a model's own function (classic-step)"
-    (intern (concatenate 'string (symbol-name m) "-" (symbol-name suffix)) :isa.malbolge))
-
-  (defun malbolge-model-value (m key)
-    "model M's property KEY (a keyword), at transpile time"
-    (model-prop (malbolge-model-isa m) key)))
-
-(defmacro with-malbolge-model ((m) &body body)
-  "BODY with model M's ISA (M a keyword) in scope"
-  `(with-isa (,(malbolge-model-isa m)) ,@body))
+(define-isa-model-accessors malbolge :model-value t)
 
 ;; (define-malbolge-model name :trits n :rot-init w :max-code k :whitespace (codes) :doc "..."): the model and
 ;; its ISA. The ISA's word is the operation's code, (value + class of C) mod 94, in 8 bits (sem.lisp)

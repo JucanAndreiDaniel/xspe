@@ -23,13 +23,4 @@
       (setf (loongarch-timer cpu) (wrap 64 (+ (loongarch-timer cpu) 1)))
       nil)))
 
-(defun la-run (cpu limit)
-  "Execute at most LIMIT instructions, stopping on any pending exception.
-   Returns the number of instructions executed."
-  (declare (type loongarch cpu) (type (unsigned-byte 32) limit))
-  (let ((n 0))
-    (declare (type (unsigned-byte 32) n))
-    (loop while (and (< n limit) (= (loongarch-exc cpu) +exc-none+))
-          do (la-step cpu)
-             (setf n (+ n 1)))
-    n))
+(define-isa-run-loop la-run :state loongarch :step la-step :while (= (loongarch-exc cpu) +exc-none+))

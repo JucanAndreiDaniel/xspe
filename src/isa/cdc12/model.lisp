@@ -47,34 +47,7 @@
 
 (in-package :isa.cdc12)
 
-(define-model-family cdc12)
-
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun cdc12-models ()
-    "the build's models of the line, as keywords, in load order"
-    (mapcar (lambda (m) (intern (symbol-name m) :keyword)) (family-models 'cdc12 :cpu)))
-
-  (defun cdc12-model-isa (m)
-    "the ISA symbol of model M (:pp6000 -> PP6000), as DEFISA names it"
-    (model-isa-of m (intern (symbol-name m) :isa.cdc12)))
-
-  (defun cdc12-model-prop (m key &optional (default nil defaultp))
-    "model M's property KEY (DEFAULT, or an error, when it has none)"
-    (let ((v (getf (find-model m) key :none)))
-      (cond ((not (eq v :none)) v)
-            (defaultp default)
-            (t (error "the CDC 12-bit model ~(~A~) has no ~S" m key)))))
-
-  (defun cdc12-model-has (m feature)
-    (and (member feature (model-features m)) t))
-
-  (defun cdc12-sym (m suffix)
-    "the symbol M-SUFFIX in ISA.CDC12: a model's own function (pp6000-step)"
-    (intern (concatenate 'string (symbol-name m) "-" (string suffix)) :isa.cdc12)))
-
-(defmacro with-cdc12-model ((m) &body body)
-  "BODY with model M's ISA (M a keyword) in scope"
-  `(with-isa (,(cdc12-model-isa m)) ,@body))
+(define-isa-model-accessors cdc12 :role :cpu :prop t :has t)
 
 ;; a model's ISA: its DEFMODEL and its DEFISA in one form (model/<name>.lisp).
 ;; The instruction word is 24 bits: the word at P in bits 23-12, the word

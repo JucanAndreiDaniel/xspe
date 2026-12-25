@@ -33,12 +33,4 @@
         (setf (aref (lm32-csr cpu) +csr-cc+) (wrap 32 (+ (aref (lm32-csr cpu) +csr-cc+) 1)))
         (step-end)))))
 
-(defun lm32-run (cpu stop max)
-  "Step until pc = STOP, an exception is pending, or MAX steps ran; -> steps run."
-  (declare (type lm32 cpu) (type (unsigned-byte 32) stop max))
-  (let ((n 0))
-    (declare (type (unsigned-byte 32) n))
-    (loop
-      (when (or (= (lm32-pc cpu) stop) (/= (lm32-exc cpu) 0) (>= n max)) (return n))
-      (lm32-step cpu)
-      (setq n (+ n 1)))))
+(define-isa-run-loop lm32-run :state lm32 :step lm32-step :stop-pc (lm32-pc cpu) :until (/= (lm32-exc cpu) 0))

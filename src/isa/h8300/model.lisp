@@ -15,25 +15,10 @@
 
 (in-package :isa.h8300)
 
-(define-model-family h8300)
+(define-isa-model-accessors h8300 :sym-prefix h8)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun h8300-models ()
-    "the build's H8/300 models, as keywords, in load order"
-    (mapcar (lambda (m) (intern (symbol-name m) :keyword)) (family-models 'h8300)))
-
-  (defun h8300-model-isa (m)
-    "the ISA symbol of model M (:h8s -> H8S)"
-    (model-isa-of m (intern (symbol-name m) :isa.h8300)))
-
-  (defun h8-sym (m suffix)
-    "the symbol M-SUFFIX in ISA.H8300: e.g. h8s-step"
-    (intern (concatenate 'string (symbol-name m) "-" (symbol-name suffix)) :isa.h8300))
-
   (defvar *h8-fn-types* (make-hash-table :test #'equal) "model function result type by name"))
-
-(defmacro with-h8300-model ((m) &body body)
-  `(with-isa (,(h8300-model-isa m)) ,@body))
 
 (defmacro defh8fn (name-spec args &body body)
   (let ((decls (loop while (and (consp (car body)) (eq (caar body) 'declare)) collect (pop body)))

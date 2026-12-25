@@ -7,37 +7,8 @@
 
 (in-package :isa.m32r)
 
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun m32r-encoder-name (insn-name)
-    (intern (concatenate 'string "M32R-ENC/" (symbol-name insn-name)) :isa.m32r)))
+(define-isa-encoders m32r :prefix "M32R-ENC/" :name-fn m32r-encoder-name :type (unsigned-byte 32))
 
-(defmacro define-m32r-encoders ()
-  `(progn
-     ,@(loop for i in (isa-insn-list 'm32r)
-             collect `(defun ,(m32r-encoder-name (insn-name i)) ,(mapcar #'first (insn-fields i))
-                        (declare ,@(mapcar (lambda (f) `(type (unsigned-byte 32) ,(first f))) (insn-fields i)))
-                        (logior ,(insn-match i)
-                                ,@(mapcar (lambda (f)
-                                            `(ash (ldb (byte ,(third f) 0) ,(first f)) ,(second f)))
-                                          (insn-fields i)))))))
+(define-isa-emit m32r-emit16 :width 16 :endian :big)
 
-(define-m32r-encoders)
-
-(defun m32r-emit16 (code pos hw)
-  "Write 16-bit big-endian halfword HW at byte offset POS of CODE; -> POS + 2."
-  (declare (type (simple-array (unsigned-byte 8) (16384)) code)
-           (type (unsigned-byte 32) pos)
-           (type (unsigned-byte 16) hw))
-  (setf (aref code pos) (ldb (byte 8 8) hw))
-  (setf (aref code (+ pos 1)) (ldb (byte 8 0) hw))
-  (+ pos 2))
-
-(defun m32r-emit32 (code pos word)
-  "Write 32-bit big-endian word WORD at byte offset POS of CODE; -> POS + 4."
-  (declare (type (simple-array (unsigned-byte 8) (16384)) code)
-           (type (unsigned-byte 32) pos word))
-  (setf (aref code pos) (ldb (byte 8 24) word))
-  (setf (aref code (+ pos 1)) (ldb (byte 8 16) word))
-  (setf (aref code (+ pos 2)) (ldb (byte 8 8) word))
-  (setf (aref code (+ pos 3)) (ldb (byte 8 0) word))
-  (+ pos 4))
+(define-isa-emit m32r-emit32 :width 32 :endian :big)

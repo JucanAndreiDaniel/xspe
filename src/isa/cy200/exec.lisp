@@ -59,16 +59,4 @@
                 (step-end))))))))
   nil)
 
-(defun cy200-run (cpu stop-bit-pc max-steps)
-  "Step until P = STOP-BIT-PC, an exception is raised, or MAX-STEPS executed; -> steps run."
-  (declare (type cy200 cpu) (type (unsigned-byte 64) stop-bit-pc) (type (unsigned-byte 32) max-steps))
-  (let ((n 0)
-        (st (logand stop-bit-pc #xFFFFFFFFFFE0)))
-    (declare (type (unsigned-byte 32) n) (type (unsigned-byte 64) st))
-    (loop
-      (when (or (= (cy200-p cpu) st)
-                (/= (cy200-exc cpu) 0)
-                (>= n max-steps))
-        (return n))
-      (cy200-step cpu)
-      (setq n (+ n 1)))))
+(define-isa-run-loop cy200-run :state cy200 :step cy200-step :stop-pc (cy200-p cpu) :stop-type (unsigned-byte 64) :mask-stop (logand stop #xFFFFFFFFFFE0) :until (/= (cy200-exc cpu) 0))

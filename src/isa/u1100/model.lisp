@@ -17,21 +17,7 @@
 
 (in-package :isa.u1100)
 
-(define-model-family u1100)
-
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun u1100-models ()
-    (mapcar (lambda (m) (intern (symbol-name m) :keyword)) (family-models 'u1100)))
-
-  (defun u1100-model-isa (m)
-    (model-isa-of m (intern (symbol-name m) :isa.u1100)))
-
-  (defun u1100-model-prop (m key)
-    (let ((v (getf (find-model m) key :none)))
-      (if (eq v :none) (error "UNIVAC 1100 model ~(~A~) has no ~S" m key) v)))
-
-  (defun u1100-sym (m suffix)
-    (intern (concatenate 'string (symbol-name m) "-" (string suffix)) :isa.u1100)))
+(define-isa-model-accessors u1100 :with-model nil :prop t)
 
 ;; a model's ISA: its DEFMODEL and its DEFISA. The instruction word is the 36-bit word at P.
 (defmacro defu1100 (name &rest props)

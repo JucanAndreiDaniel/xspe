@@ -89,12 +89,4 @@
                  (setf (bfin-npc cpu) (bfin-lt0 cpu)))))))
         (step-end)))))
 
-(defun bfin-run (cpu stop max)
-  "Step until pc = STOP, an exception is pending, or MAX steps ran; -> steps run."
-  (declare (type bfin cpu) (type (unsigned-byte 32) stop max))
-  (let ((n 0))
-    (declare (type (unsigned-byte 32) n))
-    (loop
-      (when (or (= (bfin-pc cpu) stop) (/= (bfin-exc cpu) 0) (>= n max)) (return n))
-      (bfin-step cpu)
-      (setq n (+ n 1)))))
+(define-isa-run-loop bfin-run :state bfin :step bfin-step :stop-pc (bfin-pc cpu) :until (/= (bfin-exc cpu) 0))

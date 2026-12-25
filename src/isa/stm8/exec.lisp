@@ -586,14 +586,7 @@
           (stm8-cpu-cycles cpu) (+ (stm8-cpu-cycles cpu) 1)))
   0)
 
-(defun stm8-run (cpu n)
-  "Execute up to N STM8 instructions on CPU, returning steps executed."
-  (declare (type stm8-cpu cpu) (type u32 n))
-  (let ((k 0))
-    (declare (type u32 k))
-    (loop while (and (< k n) (= (stm8-cpu-stop cpu) 0) (= (stm8-cpu-exc cpu) 0))
-          do (stm8-step cpu) (setq k (+ k 1)))
-    k))
+(define-isa-run-loop stm8-run :state stm8-cpu :step stm8-step :max-type u32 :while (and (= (stm8-cpu-stop cpu) 0) (= (stm8-cpu-exc cpu) 0)))
 
 (defun stm8-start (cpu pc sp)
   "Clear STM8 CPU state and start at 24-bit PC with 16-bit SP."

@@ -49,12 +49,4 @@
           (setf (msp430-pc cpu) final-pc
                 (aref (msp430-r cpu) 0) final-pc))))))
 
-(defun msp430-run (cpu stop max)
-  "Step until pc = STOP, an exception is pending, or MAX steps ran; -> steps run."
-  (declare (type msp430 cpu) (type (unsigned-byte 32) stop max))
-  (let ((n 0) (st (msp430-addr-mask stop)))
-    (declare (type (unsigned-byte 32) n st))
-    (loop
-      (when (or (= (msp430-pc cpu) st) (/= (msp430-exc cpu) 0) (>= n max)) (return n))
-      (msp430-step cpu)
-      (setq n (+ n 1)))))
+(define-isa-run-loop msp430-run :state msp430 :step msp430-step :stop-pc (msp430-pc cpu) :mask-stop (msp430-addr-mask stop) :until (/= (msp430-exc cpu) 0))

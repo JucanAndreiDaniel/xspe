@@ -959,14 +959,4 @@
           (tms9900-cycles cpu) (wrap 64 (+ (tms9900-cycles cpu) cyc)))
     cyc))
 
-(defun tms9900-run (cpu max-insns)
-  "run up to MAX-INSNS instructions (stopping early on exc or idle)"
-  (declare (type tms9900 cpu) (type u32 max-insns))
-  (let ((n 0))
-    (declare (type u32 n))
-    (loop while (and (< n max-insns)
-                     (= (tms9900-exc cpu) 0)
-                     (= (tms9900-idle cpu) 0)) do
-      (tms9900-step cpu)
-      (setq n (+ n 1)))
-    n))
+(define-isa-run-loop tms9900-run :state tms9900 :step tms9900-step :max-type u32 :while (and (= (tms9900-exc cpu) 0) (= (tms9900-idle cpu) 0)))

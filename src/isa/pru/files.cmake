@@ -2,6 +2,7 @@
 # TI PRU (src/isa/pru/README.md, package ISA.PRU):
 # 32-bit fixed-width little-endian guest and host roles (exec, asm, enc, cost).
 
+include(${CMAKE_CURRENT_LIST_DIR}/../../core/isaframe.cmake)
 file(GLOB xspe_pru_models RELATIVE ${CMAKE_CURRENT_LIST_DIR}/model ${CMAKE_CURRENT_LIST_DIR}/model/*.lisp)
 list(TRANSFORM xspe_pru_models REPLACE "\\.lisp$" "")
 set(XSPE_PRU_MODEL pruv3 CACHE STRING "TI PRU model: src/isa/pru/model/<model>.lisp")
@@ -13,6 +14,7 @@ endif()
 function(xspe_pru_files var model)
     set(d ${CMAKE_CURRENT_FUNCTION_LIST_DIR})
     set(${var}
+        ${XSPE_CORE_ISAFRAME}
         ${d}/package.lisp
         ${d}/model/${model}.lisp
         ${d}/state.lisp
@@ -29,3 +31,4 @@ endfunction()
 
 xspe_pru_files(xspe_pru_model_files ${XSPE_PRU_MODEL})
 list(APPEND XSPE_LISP ${xspe_pru_model_files})
+list(REMOVE_DUPLICATES XSPE_LISP)

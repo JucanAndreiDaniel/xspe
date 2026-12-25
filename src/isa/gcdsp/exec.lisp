@@ -125,11 +125,4 @@
           (gcdsp-loop-end cpu)))
       0)))
 
-(defun gcdsp-run (cpu max)
-  "step until halted, refused or MAX steps -> the steps made"
-  (declare (type gcdsp cpu) (type (unsigned-byte 32) max))
-  (let ((n 0))
-    (declare (type (unsigned-byte 32) n))
-    (loop while (and (< n max) (= (gcdsp-halt cpu) 0) (= (gcdsp-exc cpu) 0))
-          do (gcdsp-step cpu) (setq n (+ n 1)))
-    n))
+(define-isa-run-loop gcdsp-run :state gcdsp :step gcdsp-step :while (and (= (gcdsp-halt cpu) 0) (= (gcdsp-exc cpu) 0)))

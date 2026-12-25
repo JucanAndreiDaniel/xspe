@@ -3,23 +3,7 @@
 
 (in-package :isa.c6x)
 
-(define-model-family c6x)
-
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun c6x-models ()
-    "The build's TI C6x models, as keywords, in load order."
-    (mapcar (lambda (m) (intern (symbol-name m) :keyword)) (family-models 'c6x)))
-
-  (defun c6x-model-isa (m)
-    "The ISA symbol of model M (:c64xp -> C64XP), as DEFISA names it."
-    (model-isa-of m (intern (symbol-name m) :isa.c6x)))
-
-  (defun c6x-sym (m suffix)
-    "The symbol M-SUFFIX in ISA.C6X (e.g. C64XP-STEP)."
-    (intern (concatenate 'string (symbol-name m) "-" (symbol-name suffix)) :isa.c6x)))
-
-(defmacro with-c6x-model ((m) &body body)
-  `(with-isa (,(c6x-model-isa m)) ,@body))
+(define-isa-model-accessors c6x)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defvar *c6x-fn-types* (make-hash-table :test #'equal)

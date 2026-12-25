@@ -570,10 +570,4 @@
   (setf (spc700-npc cpu) (spc700-pc cpu))
   nil)
 
-(defun spc700-run (cpu n)
-  "execute up to N Sony SPC700 instructions, stopping on refusal or STOP/SLEEP"
-  (declare (type spc700 cpu) (type u32 n))
-  (dotimes (i n)
-    (when (or (/= (spc700-exc cpu) 0) (/= (spc700-stopped cpu) 0)) (return))
-    (spc700-step cpu))
-  nil)
+(define-isa-run-loop spc700-run :state spc700 :step spc700-step :max-type u32 :until (or (/= (spc700-exc cpu) 0) (/= (spc700-stopped cpu) 0)) :return :nil)

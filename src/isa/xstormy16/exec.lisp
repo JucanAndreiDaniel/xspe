@@ -55,14 +55,7 @@
               (setf (xstormy16-stop cpu) 2)))
         0)))
 
-(defun xstormy16-run (cpu n)
-  "Execute up to N Xstormy16 instructions on CPU, returning steps taken."
-  (declare (type xstormy16 cpu) (type (unsigned-byte 32) n))
-  (let ((k 0))
-    (declare (type (unsigned-byte 32) k))
-    (loop while (and (< k n) (= (xstormy16-stop cpu) 0))
-          do (xstormy16-step cpu) (setq k (+ k 1)))
-    k))
+(define-isa-run-loop xstormy16-run :state xstormy16 :step xstormy16-step :while (= (xstormy16-stop cpu) 0))
 
 (defun xstormy16-start (cpu pc sp)
   "Clear Xstormy16 CPU state and start at byte PC with stack pointer SP."

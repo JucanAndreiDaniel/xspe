@@ -41,14 +41,7 @@
             (agc-raw cpu) 1)))
   nil)
 
-(defun agc-run (cpu stop max)
-  (declare (type agc cpu) (type (unsigned-byte 16) stop) (type (unsigned-byte 64) max))
-  (let ((k 0))
-    (declare (type (unsigned-byte 64) k))
-    (loop
-      (when (or (= (agc-s cpu) stop) (/= (agc-exc cpu) +exc-none+) (>= k max)) (return k))
-      (agc-step cpu)
-      (when (= (agc-exc cpu) +exc-none+) (setq k (+ k 1))))))
+(define-isa-run-loop agc-run :state agc :step agc-step :stop-pc (agc-s cpu) :stop-type (unsigned-byte 16) :max-type (unsigned-byte 64) :until (/= (agc-exc cpu) +exc-none+) :count-when (= (agc-exc cpu) +exc-none+))
 
 (defun agc-reset (cpu)
   (declare (type agc cpu))

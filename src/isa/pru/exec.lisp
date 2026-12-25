@@ -41,14 +41,7 @@
                 (step-end)))
           0))))
 
-(defun pru-run (cpu n)
-  "Run up to N steps on CPU until stopped or exception raised, returning steps executed."
-  (declare (type pru cpu) (type (unsigned-byte 32) n))
-  (let ((k 0))
-    (declare (type (unsigned-byte 32) k))
-    (loop while (and (< k n) (= (pru-stop cpu) 0) (= (pru-exc cpu) 0))
-          do (pru-step cpu) (setq k (+ k 1)))
-    k))
+(define-isa-run-loop pru-run :state pru :step pru-step :while (and (= (pru-stop cpu) 0) (= (pru-exc cpu) 0)))
 
 (defun pru-start (cpu &optional (pc 0))
   "Clear CPU state and start execution at 4-byte aligned byte address PC."

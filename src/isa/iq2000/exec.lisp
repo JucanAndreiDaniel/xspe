@@ -45,14 +45,7 @@
                   (setf (iq2000-stop cpu) 2))
               0)))))
 
-(defun iq2000-run (cpu n)
-  "Run up to N steps on CPU, returning steps taken."
-  (declare (type iq2000 cpu) (type (unsigned-byte 32) n))
-  (let ((k 0))
-    (declare (type (unsigned-byte 32) k))
-    (loop while (and (< k n) (= (iq2000-stop cpu) 0))
-          do (iq2000-step cpu) (setq k (+ k 1)))
-    k))
+(define-isa-run-loop iq2000-run :state iq2000 :step iq2000-step :while (= (iq2000-stop cpu) 0))
 
 (defun iq2000-start (cpu &optional (pc 0))
   "Clear CPU state and start execution at PC."

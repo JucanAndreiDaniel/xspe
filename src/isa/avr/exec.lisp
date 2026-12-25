@@ -30,12 +30,4 @@
       (when (= (avr-exc cpu) 0)
         (step-end)))))
 
-(defun avr-run (cpu stop max)
-  "Step until pc = STOP (word address), an exception is pending, or MAX steps ran; -> steps run."
-  (declare (type avr cpu) (type (unsigned-byte 32) stop max))
-  (let ((n 0))
-    (declare (type (unsigned-byte 32) n))
-    (loop
-      (when (or (= (avr-pc cpu) stop) (/= (avr-exc cpu) 0) (>= n max)) (return n))
-      (avr-step cpu)
-      (setq n (+ n 1)))))
+(define-isa-run-loop avr-run :state avr :step avr-step :stop-pc (avr-pc cpu) :until (/= (avr-exc cpu) 0))

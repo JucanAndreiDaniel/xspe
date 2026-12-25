@@ -3,6 +3,7 @@
 # binutils include/opcode/cris.h and opcodes/cris-opc.c (gen/,
 # tools/isagen/cris.lisp), complete semantics across crisv32 and crisv10
 # models, delay-slot and v10 prefix executor, encoders, assembler and cost model.
+include(${CMAKE_CURRENT_LIST_DIR}/../../core/isaframe.cmake)
 file(GLOB xspe_cris_models RELATIVE ${CMAKE_CURRENT_LIST_DIR}/model ${CMAKE_CURRENT_LIST_DIR}/model/*.lisp)
 list(TRANSFORM xspe_cris_models REPLACE "\\.lisp$" "")
 set(XSPE_CRIS_MODEL crisv32 CACHE STRING "CRIS model: src/isa/cris/model/<model>.lisp")
@@ -13,6 +14,7 @@ endif()
 function(xspe_cris_files var model)
     set(d ${CMAKE_CURRENT_FUNCTION_LIST_DIR})
     set(${var}
+        ${XSPE_CORE_ISAFRAME}
         ${d}/package.lisp
         ${d}/model/${model}.lisp
         ${d}/state.lisp
@@ -29,3 +31,4 @@ function(xspe_cris_files var model)
 endfunction()
 xspe_cris_files(xspe_cris_model_files ${XSPE_CRIS_MODEL})
 list(APPEND XSPE_LISP ${xspe_cris_model_files})
+list(REMOVE_DUPLICATES XSPE_LISP)

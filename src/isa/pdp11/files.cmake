@@ -4,6 +4,7 @@
 # (model/<name>.lisp), all of them by default. Encodings from binutils
 # (gen/, tools/isagen/pdp11.lisp); the guest role (exec, exc, asm).
 # the name of the ISA in isel's file names (src/isel/p11.lisp)
+include(${CMAKE_CURRENT_LIST_DIR}/../../core/isaframe.cmake)
 set(XSPE_PAIR_NAME_pdp11 p11)
 # the build's models of the family (cmake/models.cmake)
 xspe_isa_models(pdp11 ${CMAKE_CURRENT_LIST_DIR} lsi11 lsi11kev pdp1134 pdp1134f pdp1144c pdp1145 pdp1145f pdp1160 pdp1170 pdp1170f j11)
@@ -12,7 +13,7 @@ xspe_isa_models(pdp11 ${CMAKE_CURRENT_LIST_DIR} lsi11 lsi11kev pdp1134 pdp1134f 
 function(xspe_pdp11_files var models)
     set(d ${CMAKE_CURRENT_FUNCTION_LIST_DIR})
     xspe_isa_model_files(model_files pdp11 ${d} "${models}")
-    set(l ${d}/package.lisp ${d}/model.lisp ${model_files})
+    set(l ${XSPE_CORE_ISAFRAME} ${d}/package.lisp ${d}/model.lisp ${model_files})
     list(APPEND l ${d}/state.lisp ${d}/defpdp11.lisp ${d}/gen/opcodes.lisp ${d}/mmu.lisp ${d}/ea.lisp
         ${d}/alu.lisp ${d}/eis.lisp ${d}/flow.lisp ${d}/fpp.lisp ${d}/cis.lisp ${d}/exc.lisp ${d}/exec.lisp
         ${d}/asm.lisp ${d}/enc.lisp ${d}/cost.lisp)
@@ -20,3 +21,4 @@ function(xspe_pdp11_files var models)
 endfunction()
 xspe_pdp11_files(xspe_pdp11_l "${XSPE_PDP11_MODELS}")
 list(APPEND XSPE_LISP ${xspe_pdp11_l})
+list(REMOVE_DUPLICATES XSPE_LISP)

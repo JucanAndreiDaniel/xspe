@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Broadcom VideoCore IV scalar ISA (src/isa/videocore/README.md, package ISA.VIDEOCORE).
+include(${CMAKE_CURRENT_LIST_DIR}/../../core/isaframe.cmake)
 file(GLOB xspe_videocore_models RELATIVE ${CMAKE_CURRENT_LIST_DIR}/model ${CMAKE_CURRENT_LIST_DIR}/model/*.lisp)
 list(TRANSFORM xspe_videocore_models REPLACE "\\.lisp$" "")
 set(XSPE_VIDEOCORE_MODEL vc4 CACHE STRING "VideoCore IV configuration: src/isa/videocore/model/<model>.lisp")
@@ -10,6 +11,7 @@ endif()
 function(xspe_videocore_files var model)
     set(d ${CMAKE_CURRENT_FUNCTION_LIST_DIR})
     set(${var}
+        ${XSPE_CORE_ISAFRAME}
         ${d}/package.lisp
         ${d}/model/${model}.lisp
         ${d}/state.lisp
@@ -20,3 +22,4 @@ function(xspe_videocore_files var model)
 endfunction()
 xspe_videocore_files(xspe_videocore_model_files ${XSPE_VIDEOCORE_MODEL})
 list(APPEND XSPE_LISP ${xspe_videocore_model_files})
+list(REMOVE_DUPLICATES XSPE_LISP)

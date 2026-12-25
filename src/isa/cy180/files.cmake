@@ -4,6 +4,7 @@
 # registers, 48-bit Process Virtual Address (PVA: 4-bit ring, 12-bit segment, 32-bit
 # byte offset), 16-bit and 32-bit instruction encodings, IEEE/Cyber-180 64-bit
 # floating-point, and exchange/trap mechanisms ([C180VS]).
+include(${CMAKE_CURRENT_LIST_DIR}/../../core/isaframe.cmake)
 file(GLOB xspe_cy180_models RELATIVE ${CMAKE_CURRENT_LIST_DIR}/model ${CMAKE_CURRENT_LIST_DIR}/model/*.lisp)
 list(TRANSFORM xspe_cy180_models REPLACE "\\.lisp$" "")
 if(NOT DEFINED XSPE_CY180_MODEL)
@@ -20,6 +21,7 @@ function(xspe_cy180_files var model)
         set(use_bus "${ARGV2}")
     endif()
     set(l
+        ${XSPE_CORE_ISAFRAME}
         ${d}/package.lisp
         ${d}/model/${model}.lisp
         ${d}/state.lisp)
@@ -36,3 +38,4 @@ function(xspe_cy180_files var model)
 endfunction()
 xspe_cy180_files(xspe_cy180_model_files ${XSPE_CY180_MODEL} "${XSPE_CY180_BUS}")
 list(APPEND XSPE_LISP ${xspe_cy180_model_files})
+list(REMOVE_DUPLICATES XSPE_LISP)

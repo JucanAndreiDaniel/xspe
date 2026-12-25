@@ -61,14 +61,7 @@
                 (step-end)))
           0))))
 
-(defun mep-run (cpu n)
-  "Run up to N steps on CPU until stopped or exception raised, returning steps executed."
-  (declare (type mep cpu) (type (unsigned-byte 32) n))
-  (let ((k 0))
-    (declare (type (unsigned-byte 32) k))
-    (loop while (and (< k n) (= (mep-stop cpu) 0) (= (mep-exc cpu) 0))
-          do (mep-step cpu) (setq k (+ k 1)))
-    k))
+(define-isa-run-loop mep-run :state mep :step mep-step :while (and (= (mep-stop cpu) 0) (= (mep-exc cpu) 0)))
 
 (defun mep-start (cpu &optional (pc 0))
   "Clear CPU state and start execution at byte address PC (halfword-aligned)."

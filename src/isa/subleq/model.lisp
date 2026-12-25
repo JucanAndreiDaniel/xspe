@@ -64,28 +64,7 @@
 (in-package :isa.subleq)
 
 ;; the build's models of the family (src/core/model.lisp, cmake/models.cmake); each names its own ISA
-(define-model-family subleq)
-
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun subleq-models ()
-    "the build's SUBLEQ models, as keywords, in load order"
-    (mapcar (lambda (m) (intern (symbol-name m) :keyword)) (family-models 'subleq)))
-
-  (defun subleq-model-isa (m)
-    "the ISA symbol of model M (:sq32 -> SQ32), as DEFISA names it"
-    (model-isa-of m (intern (symbol-name m) :isa.subleq)))
-
-  (defun subleq-sym (m suffix)
-    "the symbol M-SUFFIX in ISA.SUBLEQ: a model's own function (sq32-step)"
-    (intern (concatenate 'string (symbol-name m) "-" (symbol-name suffix)) :isa.subleq))
-
-  (defun subleq-model-value (m key)
-    "model M's property KEY (a keyword), at transpile time"
-    (model-prop (subleq-model-isa m) key)))
-
-(defmacro with-subleq-model ((m) &body body)
-  "BODY with model M's ISA (M a keyword) in scope"
-  `(with-isa (,(subleq-model-isa m)) ,@body))
+(define-isa-model-accessors subleq :model-value t)
 
 ;; (define-subleq-model name :word w :mem-words n :io :mk|:eso :branch :leq|:lt :doc "..."): the model and
 ;; its ISA. The ISA's instruction word is A and B, two cells (sem.lisp), so its width is two words
