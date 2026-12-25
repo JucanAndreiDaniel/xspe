@@ -35,8 +35,10 @@ iadd3-r [26061] (:GPR ISA.NVSASS::RD): 809 steps when 6 guards verified 8/8
 iadd3-r [186948] (:SLOT CC 4): 8427 steps (:GPR ISA.NVSASS::RD): 647 steps when 6 guards verified 8/8
 iadd3-r [0] when 2 guards verified 8/8
 iadd3-r [28157] (:GPR ISA.NVSASS::RD): 890 steps when 6 guards verified 8/8
+iadd3-r [27132] (:GPR ISA.NVSASS::RD): 863 steps when 6 guards verified 8/8
 iadd3-r [26107] (:GPR ISA.NVSASS::RD): 836 steps when 6 guards verified 8/8
 iadd3-r [163916] (:SLOT CC 4): 8427 steps when 6 guards verified 8/8
+iadd3-r [29182] (:GPR ISA.NVSASS::RD): 971 steps when 6 guards verified 8/8
 iadd3-c [2050] (:GPR ISA.NVSASS::RD): 2 steps when 6 guards verified 8/8
 iadd3-c [3075] (:GPR ISA.NVSASS::RD): 3 steps when 6 guards verified 8/8
 iadd3-c [3075] (:GPR ISA.NVSASS::RD): 3 steps when 6 guards verified 8/8
@@ -46,7 +48,9 @@ iadd3-c [36066] (:SLOT CC 4): 26 steps (:GPR ISA.NVSASS::RD): 2 steps when 6 gua
 iadd3-c [0] when 2 guards verified 8/8
 iadd3-c [4100] (:GPR ISA.NVSASS::RD): 4 steps when 6 guards verified 8/8
 iadd3-c [4100] (:GPR ISA.NVSASS::RD): 4 steps when 6 guards verified 8/8
+iadd3-c [4100] (:GPR ISA.NVSASS::RD): 4 steps when 6 guards verified 8/8
 iadd3-c [34016] (:SLOT CC 4): 26 steps when 6 guards verified 8/8
+iadd3-c [5125] (:GPR ISA.NVSASS::RD): 5 steps when 6 guards verified 8/8
 iadd3-i [2050] (:GPR ISA.NVSASS::RD): 2 steps when 6 guards verified 8/8
 iadd3-i [3075] (:GPR ISA.NVSASS::RD): 3 steps when 6 guards verified 8/8
 iadd3-i [2050] (:GPR ISA.NVSASS::RD): 2 steps when 6 guards verified 8/8
@@ -55,8 +59,10 @@ iadd3-i [5079] (:GPR ISA.NVSASS::RD): 4 steps when 6 guards verified 8/8
 iadd3-i [36066] (:SLOT CC 4): 26 steps (:GPR ISA.NVSASS::RD): 2 steps when 6 guards verified 8/8
 iadd3-i [0] when 2 guards verified 8/8
 iadd3-i [3075] (:GPR ISA.NVSASS::RD): 3 steps when 6 guards verified 8/8
+iadd3-i [4100] (:GPR ISA.NVSASS::RD): 4 steps when 6 guards verified 8/8
 iadd3-i [3075] (:GPR ISA.NVSASS::RD): 3 steps when 6 guards verified 8/8
 iadd3-i [34016] (:SLOT CC 4): 26 steps when 6 guards verified 8/8
+iadd3-i [4100] (:GPR ISA.NVSASS::RD): 4 steps when 6 guards verified 8/8
 lop-r [6929] (:GPR ISA.NVSASS::RD): 6 steps (:SLOT PR 8): 44 steps when 4 guards verified 8/8
 lop-r [17866] (:GPR ISA.NVSASS::RD): 6 steps (:SLOT CC 4): 29 steps (:SLOT PR 8): 44 steps when 5 guards verified 8/8
 lop-r [8929] (:GPR ISA.NVSASS::RD): 10 steps (:SLOT PR 8): 52 steps when 4 guards verified 8/8
@@ -516,6 +522,8 @@ iadd3-r/7: proved
 iadd3-r/8: proved
 iadd3-r/9: proved
 iadd3-r/10: proved
+iadd3-r/11: proved
+iadd3-r/12: proved
 iadd3-c: proved
 iadd3-c/2: proved
 iadd3-c/3: proved
@@ -526,6 +534,8 @@ iadd3-c/7: proved
 iadd3-c/8: proved
 iadd3-c/9: proved
 iadd3-c/10: proved
+iadd3-c/11: proved
+iadd3-c/12: proved
 iadd3-i: proved
 iadd3-i/2: proved
 iadd3-i/3: proved
@@ -536,6 +546,8 @@ iadd3-i/7: proved
 iadd3-i/8: proved
 iadd3-i/9: proved
 iadd3-i/10: proved
+iadd3-i/11: proved
+iadd3-i/12: proved
 lop-r: proved
 lop-r/2: proved
 lop-r/3: proved
@@ -969,12 +981,12 @@ r2p-c: proved
 r2p-c/2: proved
 r2p-i: proved
 r2p-i/2: proved
-sm53 on spv: 479 coverings, proved 479
+sm53 on spv: 485 coverings, proved 485
 covered: 95 bfe-c bfe-i bfe-r bfi-cr bfi-i bfi-r bfi-rc cset csetp flo-c flo-i flo-r i2i-c i2i-i i2i-r iadd-c iadd-i iadd-r iadd3-c iadd3-i iadd3-r iadd32i icmp-cr icmp-i icmp-r icmp-rc imad-cr imad-i imad-r imad-rc imad32i imnmx-c imnmx-i imnmx-r imul-c imul-i imul-r imul32i iscadd-c iscadd-i iscadd-r iscadd32i iset-c iset-i iset-r isetp-c isetp-i isetp-r ldg lea-hc lea-hr lea-lc lea-li lea-lr lop-c lop-i lop-r lop3-c lop3-i lop3-r lop32i mov-c mov-i mov-r mov32i p2r-c p2r-i p2r-r popc-c popc-i popc-r prmt-i pset psetp r2p-c r2p-i r2p-r sel-c sel-i sel-r shf-li shf-lr shf-ri shf-rr shl-c shl-i shl-r shr-c shr-i shr-r stg xmad-cr xmad-i xmad-r xmad-rc
 no-write: 3 prmt-cr prmt-r prmt-rc
 front-fails: 0
 no-cover: 0
-shf-li's plan as shf-ri: refuted
+shf-li's plan as shf-ri: unsupported
 popc-r's plan as flo-r: refuted
 == :spv-float
 fadd-r: 33 plans, verified 264/264
