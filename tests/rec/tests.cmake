@@ -1037,7 +1037,7 @@ foreach(_ppcwalk_model broadway cell cellhv espresso xenon)
         ${rec_core}/block.lisp ${rec_core}/lcode.lisp
         ${PROJECT_SOURCE_DIR}/src/isel/liveness.lisp
         ${rec_core}/guest.lisp ${rec_core}/devirt.lisp ${rec_core}/idiom.lisp
-        ${rec_core}/emitx86idiom.lisp ${rec_core}/emitidiom.lisp ${rec_core}/place.lisp
+        ${rec_core}/emitidiom.lisp ${rec_core}/place.lisp
         ${rec_core}/ppc.lisp ${rec_t}/ppcwalk.lisp)
 endforeach()
 # PS3 (PPU + SPU) on A64: full recompiler stack (src/rec/files.cmake with XSPE_HOST=a64),
