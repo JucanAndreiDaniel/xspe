@@ -146,12 +146,77 @@
             *gpu-work-seen* w)))
   nil)
 
+;; the binary defines it again (show.lisp) to land GPU-owned VRAM before CPU reads or RMW transfers
+(declaim (notinline ps1-vram-readback))
+(defun ps1-vram-readback (x y w h)
+  "ensure VRAM rectangle (X, Y, W, H) is CPU-readable before GP0(C0h)/GP0(80h)/masked-GP0(A0h); nothing without a presenter"
+  (declare (type u32 x y w h) (ignore x y w h))
+  nil)
+
+(declaim (type u32 *ps1-rd-x* *ps1-rd-y* *ps1-rd-w* *ps1-rd-h*))
+(defparameter *ps1-rd-x* 0)
+(defparameter *ps1-rd-y* 0)
+(defparameter *ps1-rd-w* 0)
+(defparameter *ps1-rd-h* 0)
+
+(defun ps1-gp0-write (w)
+  "GP0 command/data word (1F801810h or DMA channel 2): land GPU-owned VRAM before GP0(80h) copy
+   and mask-checked GP0(A0h) upload, and record the GP0(C0h) readback rectangle for ps1-gpu-read"
+  (declare (type u32 w))
+  (when (= (gpu-mode *gpu*) 0)
+    (let ((cnt (gpu-count *gpu*)))
+      (declare (type u32 cnt))
+      (when (> cnt 0)
+        (let ((op (ash (aref (gpu-fifo *gpu*) 0) -29)))
+          (declare (type u32 op))
+          (cond
+            ;; GP0(80h) MoveImage (4th word): land source rect (and dest rect when mask-bit test is on)
+            ((and (= op 4) (= cnt 3))
+             (let* ((w1 (aref (gpu-fifo *gpu*) 1))
+                    (w2 (aref (gpu-fifo *gpu*) 2))
+                    (sx (ldb (byte 10 0) w1)) (sy (ldb (byte 9 16) w1))
+                    (dx (ldb (byte 10 0) w2)) (dy (ldb (byte 9 16) w2))
+                    (ww (+ (logand (- (ldb (byte 16 0) w) 1) #x3FF) 1))
+                    (hh (+ (logand (- (ldb (byte 16 16) w) 1) #x1FF) 1))
+                    (gfx (gpu-gfx *gpu*)))
+               (declare (type u32 w1 w2 sx sy dx dy ww hh))
+               (ps1-vram-readback sx sy ww hh)
+               (when (= (gs mask-bit test) 1)
+                 (ps1-vram-readback dx dy ww hh))))
+            ;; GP0(A0h) LoadImage (3rd word): when mask-bit test is on, land dest rect for STP check
+            ((and (= op 5) (= cnt 2))
+             (let ((gfx (gpu-gfx *gpu*)))
+               (when (= (gs mask-bit test) 1)
+                 (let* ((w1 (aref (gpu-fifo *gpu*) 1))
+                        (dx (ldb (byte 10 0) w1)) (dy (ldb (byte 9 16) w1))
+                        (ww (+ (logand (- (ldb (byte 16 0) w) 1) #x3FF) 1))
+                        (hh (+ (logand (- (ldb (byte 16 16) w) 1) #x1FF) 1)))
+                   (declare (type u32 w1 dx dy ww hh))
+                   (ps1-vram-readback dx dy ww hh)))))
+            ;; GP0(C0h) StoreImage (3rd word): record download rect for ps1-gpu-read
+            ((and (= op 6) (= cnt 2))
+             (let* ((w1 (aref (gpu-fifo *gpu*) 1))
+                    (rx (ldb (byte 10 0) w1)) (ry (ldb (byte 9 16) w1))
+                    (ww (+ (logand (- (ldb (byte 16 0) w) 1) #x3FF) 1))
+                    (hh (+ (logand (- (ldb (byte 16 16) w) 1) #x1FF) 1)))
+               (declare (type u32 w1 rx ry ww hh))
+               (setq *ps1-rd-x* rx *ps1-rd-y* ry *ps1-rd-w* ww *ps1-rd-h* hh))))))))
+  (gp0-write *gpu* w)
+  nil)
+
+(defun ps1-gpu-read ()
+  "GPUREAD (1F801810h or DMA channel 2): land any GPU-owned VRAM overlapping an active GP0(C0h)
+   download (including after an intervening GP0 draw), then read"
+  (when (and (logbitp 27 (gpu-status *gpu*)) (> *ps1-rd-w* 0) (> *ps1-rd-h* 0))
+    (ps1-vram-readback *ps1-rd-x* *ps1-rd-y* *ps1-rd-w* *ps1-rd-h*))
+  (gpu-read *gpu*))
+
 (defun dma-device-write (ch w)
   "word W from RAM to channel CH's device"
   (declare (type u8 ch) (type u32 w))
   (case ch
     (0 (mdec-dma-write w))
-    (2 (host-ps1-gpu-record 0 w) (gp0-write *gpu* w) (gpu-drawing-time))
+    (2 (host-ps1-gpu-record 0 w) (ps1-gp0-write w) (gpu-drawing-time))
     (4 (spu-dma-write w))
     (t nil))
   nil)
@@ -161,7 +226,7 @@
   (declare (type u8 ch))
   (case ch
     (1 (mdec-dma-read))
-    (2 (gpu-read *gpu*))
+    (2 (ps1-gpu-read))
     (3 (cdrom-dma-read))
     (4 (spu-dma-read))
     (t 0)))

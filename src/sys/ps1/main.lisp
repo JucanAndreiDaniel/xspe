@@ -138,7 +138,11 @@
   (ps1-run)
   (if (= *ps1-stop* 2) +run-exit+ +run-go+))
 
-(defun machine-before-save () (sys.ps1::cards-note) nil)
+(defun machine-before-save ()
+  (sys.ps1::cards-note)
+  (when (= sys.ps1::*vk-raster* 1)
+    (sys.ps1::ps1-vram-readback 0 0 1024 512))
+  nil)
 
 (defun machine-loaded ()
   "a state was loaded: the options again; the presenter's VRAM from the machine's, the mode told to it again; the
@@ -151,6 +155,7 @@
       (sys.ps1::card-changed p)
       (sys.ps1.bios::bu-changed p)))
   (when (= sys.ps1::*vk-raster* 1)
+    (sys.ps1::ps1-vram-own-reset)
     (sys.ps1::raster-upload 0 0 1024 512))
   nil)
 

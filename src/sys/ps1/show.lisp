@@ -8,11 +8,15 @@
 ;;;; drawn there from the GPU's own rules (src/isa/psxgpu/prim.lisp and
 ;;;; pixel.lisp, by src/present/pixeldraws.lisp), and what VRAM gets
 ;;;; otherwise (fills, copies, transfers from the CPU) is uploaded from the
-;;;; machine's VRAM; the display area is shown from that copy. The
-;;;; processor draws every primitive as well (src/isa/psxgpu/draw.lisp):
-;;;; the machine's VRAM is what the CPU reads and what the frame hashes are
-;;;; made of. --raster-check N compares
-;;;; the two every N frames.
+;;;; machine's VRAM; the display area is shown from that copy. Ownership of
+;;;; 2D rectangles inside the 1024x512 halfword VRAM (2048-byte pitch) is
+;;;; tracked by src/core/gfx/gpuown.lisp (*GPUOWN*, configured with
+;;;; page-size = 0 for transfer-command VRAM): GPU draws arm 2D ownership,
+;;;; CPU/DMA uploads and fills touch and upload, and GP0(C0h) readbacks
+;;;; land only overlapping GPU-owned rectangles. The processor draws every
+;;;; primitive as well (src/isa/psxgpu/draw.lisp): the machine's VRAM is
+;;;; what the frame hashes are made of. --raster-check N compares the two
+;;;; every N frames.
 ;;;;
 ;;;; In a build whose GPU host is the Voodoo (src/present/vdraster.lisp) the
 ;;;; copy is the card's back buffer: a primitive the card does not draw comes
@@ -33,12 +37,90 @@
 
 (in-package :sys.ps1)
 
-(declaim (type u8 *vk-raster* *video-aspect* *video-told*) (type u64 *raster-check* *raster-check-draws*))
+(defconstant +ps1-vram-pitch+ 2048)     ; 1024 halfwords per scanline
+(defconstant +ps1-vram-bytes+ 1048576)  ; 1024 x 512 x 2 bytes
+(defconstant +ps1-vram-res+ 1)          ; presenter VRAM surface resource id
+
+(declaim (type u8 *vk-raster* *video-aspect* *video-told*)
+         (type u64 *raster-check* *raster-check-draws* *ps1-vram-gen*))
 (defparameter *vk-raster* 0)
 (defparameter *raster-check* 0)
 (defparameter *raster-check-draws* 0)   ; --raster-check-draws: the differing draws still to name
 (defparameter *video-aspect* 0)         ; --video-aspect: 0 4:3, 1 16:9, 2 stretch
 (defparameter *video-told* 0)           ; the mode last told to the presenter: 0 none, 1 NTSC, 2 PAL
+(defparameter *ps1-vram-gen* 1)         ; monotonic generation for core:*gpuown* entries
+(define-run-variables *ps1-vram-gen*)
+
+(defun ps1-vram-off (x y)
+  "byte offset of VRAM pixel (X, Y) in the 1024x512 halfword surface (2048-byte pitch)"
+  (declare (type u32 x y))
+  (+ (* (the u64 y) +ps1-vram-pitch+) (* (the u64 x) 2)))
+
+(defmacro do-ps1-vram-rect ((rx ry rw rh) x y w h &body body)
+  "split wrapped PS1 VRAM rectangle (X, Y, W, H) into up to four non-wrapping pieces inside 1024x512"
+  (let ((x0 (gensym "X0")) (y0 (gensym "Y0"))
+        (wv (gensym "WV")) (hv (gensym "HV"))
+        (w0 (gensym "W0")) (h0 (gensym "H0"))
+        (w1 (gensym "W1")) (h1 (gensym "H1")))
+    `(let* ((,x0 (logand ,x 1023)) (,y0 (logand ,y 511))
+            (,wv ,w) (,hv ,h)
+            (,w0 (min ,wv (- 1024 ,x0))) (,h0 (min ,hv (- 512 ,y0)))
+            (,w1 (- (min ,wv 1024) ,w0)) (,h1 (- (min ,hv 512) ,h0)))
+       (declare (type u32 ,x0 ,y0 ,wv ,hv ,w0 ,h0 ,w1 ,h1))
+       (let ((,rx ,x0) (,ry ,y0) (,rw ,w0) (,rh ,h0))
+         (declare (type u32 ,rx ,ry ,rw ,rh))
+         (when (and (> ,rw 0) (> ,rh 0)) ,@body))
+       (when (> ,w1 0)
+         (let ((,rx 0) (,ry ,y0) (,rw ,w1) (,rh ,h0))
+           (declare (type u32 ,rx ,ry ,rw ,rh))
+           (when (> ,rh 0) ,@body)))
+       (when (> ,h1 0)
+         (let ((,rx ,x0) (,ry 0) (,rw ,w0) (,rh ,h1))
+           (declare (type u32 ,rx ,ry ,rw ,rh))
+           (when (> ,rw 0) ,@body)))
+       (when (and (> ,w1 0) (> ,h1 0))
+         (let ((,rx 0) (,ry 0) (,rw ,w1) (,rh ,h1))
+           (declare (type u32 ,rx ,ry ,rw ,rh))
+           ,@body)))))
+
+(defun ps1-vram-own-reset ()
+  "configure and reset core:*gpuown* for PS1 1024x512 transfer-command VRAM (page-size = 0)"
+  (gpuown-configure *gpuown* 11 1200 120 0)
+  (gpuown-reset *gpuown*)
+  (setq *ps1-vram-gen* 1)
+  nil)
+
+(defun ps1-vram-gpu-begin (x y w h tag)
+  "record that the host GPU owns VRAM rectangle (X, Y, W, H) in core:*gpuown*"
+  (declare (type u32 x y w h tag))
+  (when (and (> w 0) (> h 0))
+    (do-ps1-vram-rect (rx ry rw rh) x y w h
+      (setq *ps1-vram-gen* (+ *ps1-vram-gen* 1))
+      (when (= (gpuown-begin-rect *gpuown* (ps1-vram-off rx ry) +ps1-vram-pitch+
+                                  (* 2 rw) rh +ps1-vram-res+ tag *ps1-vram-gen*) 0)
+        ;; 512 active owners saturated: collapse conservatively into a single full-VRAM owner
+        ;; (presenter VRAM already holds all 512 prior GPU rects plus every uploaded CPU write)
+        (gpuown-invalidate *gpuown* 0 +ps1-vram-bytes+)
+        (gpuown-begin-rect *gpuown* 0 +ps1-vram-pitch+
+                           +ps1-vram-pitch+ 512 +ps1-vram-res+ tag *ps1-vram-gen*))))
+  nil)
+
+(defun ps1-vram-gpu-draw-rows (gpu from to)
+  "mark the current drawing area (gfx scissor 0) intersected with rows [FROM, TO) as GPU-owned in core:*gpuown*"
+  (declare (type gpu gpu) (type s32 from to))
+  (let* ((gfx (gpu-gfx gpu))
+         (sx (gs scissor 0 x)) (sy (gs scissor 0 y))
+         (sw (gs scissor 0 width)) (sh (gs scissor 0 height)))
+    (declare (type u32 sx sy sw sh))
+    (when (and (> sw 0) (> sh 0) (< from to))
+      (let* ((y0 (max (the s32 sy) (max 0 from)))
+             (y1 (min (the s32 (+ sy sh)) (min 512 to)))
+             (x0 (min sx 1023))
+             (x1 (min (+ sx sw) 1024)))
+        (declare (type s32 y0 y1) (type u32 x0 x1))
+        (when (and (< x0 x1) (< y0 y1))
+          (ps1-vram-gpu-begin x0 (wrap 32 y0) (- x1 x0) (wrap 32 (- y1 y0)) 1)))))
+  nil)
 
 (defun ps1-video-mode ()
   "the console's output mode to the presenter, when it is not the one told last"
@@ -54,10 +136,11 @@
   (let ((r (present:present-raster-open 1024 512)))
     (if (/= r 0)
         (setq *vk-raster* 0)
-        (progn (setq *vk-raster* 1) (raster-upload 0 0 1024 512)))
+        (progn (setq *vk-raster* 1)
+               (ps1-vram-own-reset)
+               (raster-upload 0 0 1024 512)))
     r))
 
-;;; BY HAND (#4247): who has a part of VRAM, the CPU or the card. Wanted: src/core/gfx/gpuown.lisp.
 (defun raster-upload (x y w h)
   "VRAM's rectangle (in VRAM) to the presenter's copy"
   (declare (type u32 x y w h))
@@ -68,6 +151,52 @@
         (present:present-raster-put16 (+ at o) (vram-ref *gpu* (+ x i) (+ y j)))
         (setq o (+ o 2))))
     (present:present-raster-upload x y w h at))
+  nil)
+
+(defun ps1-raster-land-rect (x y w h)
+  "read back a GPU-owned VRAM rectangle (X, Y, W, H) from the presenter into CPU VRAM.
+   Approximate backends (Voodoo, PICA200) keep CPU VRAM authoritative (bit 15 / STP and exact raster)."
+  (declare (type u32 x y w h))
+  (build-case
+    ((:gpu-voodoo :gpu-pica) nil)
+    (t (when (and (= *raster-check* 0) (= *raster-check-draws* 0)
+                  (> w 0) (> h 0) (<= (+ x w) 1024) (<= (+ y h) 512)
+                  (= (present:present-raster-read x y w h) 0))
+         (dotimes (j h)
+           (dotimes (i w)
+             (vram-set *gpu* (+ x i) (+ y j)
+                       (present:present-raster-get (* 2 (+ i (* j w))) 2)))))))
+  nil)
+
+(defun ps1-vram-land-from-gpuown (lc rx ry rw rh)
+  "land every GPU-owned entry recorded in go-land-*[0 .. LC - 1] into CPU VRAM"
+  (declare (type u32 lc rx ry rw rh))
+  (dotimes (k lc)
+    (when (= (aref (go-land-kind *gpuown*) k) +gpuown-kind-owner+)
+      (let* ((lb (aref (go-land-base *gpuown*) k))
+             (lp (aref (go-land-pitch *gpuown*) k))
+             (lrw (aref (go-land-row-bytes *gpuown*) k))
+             (lrh (aref (go-land-rows *gpuown*) k)))
+        (declare (type u64 lb) (type u32 lp lrw lrh))
+        (if (and (= lp +ps1-vram-pitch+) (> lrw 0) (> lrh 0))
+            (let* ((ly (wrap 32 (floor lb +ps1-vram-pitch+)))
+                   (lx (ash (wrap 32 (mod lb +ps1-vram-pitch+)) -1))
+                   (lw (ash lrw -1)))
+              (declare (type u32 ly lx lw))
+              (ps1-raster-land-rect lx ly lw lrh))
+            (ps1-raster-land-rect rx ry rw rh)))))
+  nil)
+
+(defun ps1-vram-readback (x y w h)
+  "before a GP0(C0h) VRAM-to-CPU download, GP0(80h) copy, masked GP0(A0h), or state save:
+   touch core:*gpuown* only if overlapping GPU owners exist, and land them into CPU VRAM"
+  (declare (type u32 x y w h))
+  (when (and (= *vk-raster* 1) (> w 0) (> h 0) (> (go-owners-active *gpuown*) 0))
+    (do-ps1-vram-rect (rx ry rw rh) x y w h
+      (when (< (gpuown-lookup-rect *gpuown* (ps1-vram-off rx ry) +ps1-vram-pitch+ (* 2 rw) rh) +gpuown-max+)
+        (let ((lc (gpuown-touch-rect *gpuown* (ps1-vram-off rx ry) +ps1-vram-pitch+ (* 2 rw) rh 0)))
+          (declare (type u32 lc))
+          (ps1-vram-land-from-gpuown lc rx ry rw rh)))))
   nil)
 
 (defun ps1-draw-check (gpu)
@@ -132,23 +261,32 @@
          (if (= r 2)
              (gpu-written gpu (present:present-raster-want-x) (present:present-raster-want-y)
                           (present:present-raster-want-w) (present:present-raster-want-h))
-             (when (and (= r 1) (> *raster-check-draws* 0))
-               (ps1-draw-check gpu)))))
-      (t (do-px-draws (gpu command from to) (px-card gpu command from to)
+             (when (= r 1)
+               (ps1-vram-gpu-begin (present:present-raster-want-x) (present:present-raster-want-y)
+                                   (present:present-raster-want-w) (present:present-raster-want-h) 1)
+               (when (> *raster-check-draws* 0)
+                 (ps1-draw-check gpu))))))
+      (t (do-px-draws (gpu command from to)
+           (let ((r (px-card gpu command from to)))
+             (declare (type u8 r))
+             (when (= r 1)
+               (ps1-vram-gpu-draw-rows gpu from to))
+             r)
            (gpu-written gpu 0 (wrap 32 from) 1024 (wrap 32 (max 0 (- to from))))))))
   nil)
 
 (defun gpu-written (gpu x y w h)
-  "the rectangle, wrapped at VRAM's edges: up to four pieces"
+  "CPU/DMA VRAM write of (X, Y, W, H), wrapped at VRAM's edges: upload the newly written pixels
+   to the presenter, then subtract the overwritten rectangle from core:*gpuown* (preserving
+   unwritten 2D strips of enclosing GPU targets; landing any displaced owners on 512-slot overflow)"
   (declare (type u32 x y w h) (ignorable gpu))
   (when (and (= *vk-raster* 1) (> w 0) (> h 0))
-    (let* ((x0 (logand x 1023)) (y0 (logand y 511))
-           (w0 (min w (- 1024 x0))) (h0 (min h (- 512 y0)))
-           (w1 (- (min w 1024) w0)) (h1 (- (min h 512) h0)))
-      (raster-upload x0 y0 w0 h0)
-      (when (> w1 0) (raster-upload 0 y0 w1 h0))
-      (when (> h1 0) (raster-upload x0 0 w0 h1))
-      (when (and (> w1 0) (> h1 0)) (raster-upload 0 0 w1 h1))))
+    (do-ps1-vram-rect (rx ry rw rh) x y w h
+      (raster-upload rx ry rw rh)
+      (let ((lc (gpuown-subtract-rect *gpuown* (ps1-vram-off rx ry) +ps1-vram-pitch+ (* 2 rw) rh 1)))
+        (declare (type u32 lc))
+        (when (> lc 0)
+          (ps1-vram-land-from-gpuown lc rx ry rw rh)))))
   nil)
 
 (defun ps1-raster-check ()
@@ -176,6 +314,8 @@
 (defun ps1-show ()
   "show the display area (all of VRAM with *SHOW-VRAM*), or black with the display off"
   (ps1-video-mode)
+  (when (= *vk-raster* 1)
+    (gpuown-advance-present *gpuown*))
   (when (and (/= *raster-check* 0) (= *vk-raster* 1) (= (mod *frames* *raster-check*) 0))
     (ps1-raster-check))
   (let* ((s (if (= *show-vram* 1) (+ 1024 (* 65536 512)) (display-size))) (w (logand s #xFFFF)) (h (ash s -16)))

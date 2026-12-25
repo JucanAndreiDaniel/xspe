@@ -124,7 +124,175 @@
     (gpuown-chk "full-512-owners-active" (= (go-owners-active o) +gpuown-max+))
     (gpuown-chk "full-512-begin-refuses" (= (gpuown-begin o #x9000000 #x1000 999 1 999) 0))
     (gpuown-chk "full-512-still-512" (= (go-owners-active o) +gpuown-max+))
-    (gpuown-chk "full-512-first-owner-intact" (< (gpuown-lookup o #x200000 #x1000) +gpuown-max+)))
+    (gpuown-chk "full-512-first-owner-intact" (< (gpuown-lookup o #x200000 #x1000) +gpuown-max+))
+
+    ;; 11. 2D pitched rectangles (PS1 1024x512 halfwords, 2048B pitch): side-by-side targets never alias
+    (gpuown-configure o 11 1200 120 0)
+    (gpuown-reset o)
+    (let ((b1 (gpuown-begin-rect o 0 2048 640 240 11 1 500))
+          (b2 (gpuown-begin-rect o 640 2048 640 240 12 2 501)))
+      (declare (type u32 b1 b2))
+      (gpuown-chk "rect-side-by-side-b1" (= b1 1))
+      (gpuown-chk "rect-side-by-side-b2" (= b2 1))
+      (gpuown-chk "rect-side-by-side-2-owners" (= (go-owners-active o) 2))
+      (gpuown-chk "rect-side-by-side-bytes-saved" (= (go-bytes-saved o) (* 2 640 240)))
+      (let ((s1 (gpuown-lookup-rect o (+ (* 100 2048) 100) 2048 32 16))
+            (s2 (gpuown-lookup-rect o (+ (* 100 2048) 700) 2048 32 16))
+            (s3 (gpuown-lookup-rect o (+ (* 100 2048) 1400) 2048 32 16)))
+        (declare (type u32 s1 s2 s3))
+        (gpuown-chk "rect-lookup-left" (and (< s1 +gpuown-max+) (= (aref (go-resource o) s1) 11)))
+        (gpuown-chk "rect-lookup-right" (and (< s2 +gpuown-max+) (= (aref (go-resource o) s2) 12)))
+        (gpuown-chk "rect-lookup-empty" (= s3 +gpuown-max+)))
+      ;; Touching Target B lands ONLY Target B, leaving Target A intact and out of cooldown
+      (let ((lc (gpuown-touch-rect o (+ (* 10 2048) 700) 2048 64 32 0)))
+        (declare (type u32 lc))
+        (gpuown-chk "rect-touch-right-only" (= lc 1))
+        (gpuown-chk "rect-touch-right-res" (= (aref (go-land-resource o) 0) 12))
+        (gpuown-chk "rect-touch-right-pitch" (= (aref (go-land-pitch o) 0) 2048))
+        (gpuown-chk "rect-touch-right-row-bytes" (= (aref (go-land-row-bytes o) 0) 640))
+        (gpuown-chk "rect-touch-right-rows" (= (aref (go-land-rows o) 0) 240))
+        (gpuown-chk "rect-touch-bytes-landed" (= (go-bytes-landed o) (* 640 240)))
+        (gpuown-chk "rect-left-still-owned" (< (gpuown-lookup-rect o 0 2048 640 240) +gpuown-max+))
+        (gpuown-chk "rect-right-cleared" (= (gpuown-lookup-rect o 640 2048 640 240) +gpuown-max+))
+        (gpuown-chk "rect-left-not-cooled" (= (gpuown-rect-cooldown-p o 0 2048 640 240) 0))
+        (gpuown-chk "rect-right-cooled" (= (gpuown-rect-cooldown-p o 640 2048 640 240) 1))))
+
+    ;; 12. 2D box subtraction: inner rectangle splits outer owner into 4 disjoint strips + inner = 5 owners
+    (gpuown-reset o)
+    (gpuown-begin-rect o 0 2048 640 240 21 1 600)
+    (let ((saved0 (go-bytes-saved o)))
+      (declare (type u64 saved0))
+      (gpuown-chk "rect-split-inner" (= (gpuown-begin-rect o (+ (* 50 2048) 200) 2048 240 80 22 2 601) 1))
+      (gpuown-chk "rect-split-5-owners" (= (go-owners-active o) 5))
+      (gpuown-chk "rect-split-no-double-count" (= (go-bytes-saved o) (+ saved0 (* 240 80))))
+      ;; Top, bottom, left, right strips belong to 21; center belongs to 22
+      (let ((st (gpuown-lookup-rect o (+ (* 10 2048) 300) 2048 16 10))
+            (sb (gpuown-lookup-rect o (+ (* 200 2048) 300) 2048 16 10))
+            (sl (gpuown-lookup-rect o (+ (* 80 2048) 10) 2048 16 10))
+            (sr (gpuown-lookup-rect o (+ (* 80 2048) 500) 2048 16 10))
+            (sc (gpuown-lookup-rect o (+ (* 80 2048) 300) 2048 16 10)))
+        (declare (type u32 st sb sl sr sc))
+        (gpuown-chk "rect-split-top" (and (< st +gpuown-max+) (= (aref (go-resource o) st) 21)))
+        (gpuown-chk "rect-split-bot" (and (< sb +gpuown-max+) (= (aref (go-resource o) sb) 21)))
+        (gpuown-chk "rect-split-left" (and (< sl +gpuown-max+) (= (aref (go-resource o) sl) 21)))
+        (gpuown-chk "rect-split-right" (and (< sr +gpuown-max+) (= (aref (go-resource o) sr) 21)))
+        (gpuown-chk "rect-split-center" (and (< sc +gpuown-max+) (= (aref (go-resource o) sc) 22))))
+      ;; Touching center lands only 22, keeping all 4 strips of 21 intact
+      (gpuown-chk "rect-split-touch-center" (= (gpuown-touch-rect o (+ (* 80 2048) 300) 2048 16 10 0) 1))
+      (gpuown-chk "rect-split-4-left" (= (go-owners-active o) 4)))
+
+    ;; 13. Page-aligned go-lower-trap on gpuown-release and gpuown-invalidate (#4247)
+    (gpuown-configure o 16 1200 120 4096)
+    (gpuown-reset o)
+    (gpuown-begin o #x300000 #x800 31 1 700)
+    (gpuown-begin o #x300800 #x800 32 1 701)
+    (gpuown-chk "shared-page-release-keeps-trap"
+                (and (= (gpuown-release o 31) 1) (= (go-lower-trap o) 0)))
+    (gpuown-begin o #x300000 #x800 31 1 702)
+    (gpuown-chk "shared-page-invalidate-keeps-trap"
+                (and (= (gpuown-invalidate o #x300000 #x800) 1) (= (go-lower-trap o) 0)))
+    (gpuown-chk "shared-page-release-last-lowers"
+                (and (= (gpuown-release o 32) 1) (= (go-lower-trap o) 1)))
+
+    ;; 14. Large cooldown span > 1536 granules retains beginning and end (#4247: 8 MiB / 4 KiB = 2048)
+    (gpuown-configure o 12 1200 120 4096)
+    (gpuown-reset o)
+    (gpuown-touch o #x400000 #x800000 0)
+    (gpuown-chk "large-cool-start" (= (gpuown-granule-cooldown-p o #x400000 #x1000) 1))
+    (gpuown-chk "large-cool-end" (= (gpuown-granule-cooldown-p o #xBFF000 #x1000) 1))
+
+    ;; 15. Multi-page owner sharing only its tail page sets go-lower-trap = 1 on release & invalidate (#4247)
+    (gpuown-configure o 16 1200 120 4096)
+    (gpuown-reset o)
+    (gpuown-begin o #x10000 #x1800 41 1 800)  ; pages 0x10000 & 0x11000
+    (gpuown-begin o #x11800 #x800 42 1 801)   ; shares tail page 0x11000 only
+    (gpuown-chk "multipage-shared-tail-release"
+                (and (= (gpuown-release o 41) 1)
+                     (= (go-lower-trap o) 1)
+                     (= (gpuown-trapped-p o #x10000 #x1000) 0)
+                     (= (gpuown-trapped-p o #x11000 #x1000) 1)))
+    (gpuown-begin o #x10000 #x1800 41 1 802)
+    (gpuown-chk "multipage-shared-tail-invalidate"
+                (and (= (gpuown-invalidate o #x10000 #x1800) 1)
+                     (= (go-lower-trap o) 1)
+                     (= (gpuown-trapped-p o #x10000 #x1000) 0)
+                     (= (gpuown-trapped-p o #x11000 #x1000) 1)))
+
+    ;; 16. 2D gpuown-subtract-rect trims into 4 strips without landing, and falls back to landing on 512 overflow
+    (gpuown-configure o 11 1200 120 0)
+    (gpuown-reset o)
+    (gpuown-begin-rect o 0 2048 640 240 51 1 900)
+    (gpuown-chk "subtract-2d-no-land" (= (gpuown-subtract-rect o (+ (* 50 2048) 200) 2048 32 8 1) 0))
+    (gpuown-chk "subtract-2d-4-strips" (= (go-owners-active o) 4))
+    (gpuown-chk "subtract-2d-hole-clear" (= (gpuown-lookup-rect o (+ (* 50 2048) 200) 2048 32 8) +gpuown-max+))
+    (gpuown-chk "subtract-2d-unwritten-kept" (< (gpuown-lookup-rect o (+ (* 10 2048) 20) 2048 16 4) +gpuown-max+))
+    ;; Overflow fallback: fill 512 distinct owners, subtract interior of owner 0 (+3 strips -> 515 > 512) -> lands it
+    (gpuown-reset o)
+    (gpuown-begin-rect o 0 2048 64 16 100 1 910)
+    (let ((r 1))
+      (declare (type u32 r))
+      (loop while (< r 512) do
+        (let ((col (mod r 16))
+              (row (+ 16 (* (floor r 16) 4))))
+          (declare (type u32 col row))
+          (gpuown-begin-rect o (+ (* row 2048) (* col 64)) 2048 32 2 (+ 100 r) 1 (+ 910 r)))
+        (setq r (+ r 1))))
+    (gpuown-chk "subtract-overflow-512" (= (go-owners-active o) 512))
+    (let ((lc (gpuown-subtract-rect o (+ (* 4 2048) 16) 2048 16 4 1)))
+      (declare (type u32 lc))
+      (gpuown-chk "subtract-overflow-falls-back-land"
+                  (and (= lc 1) (= (aref (go-land-resource o) 0) 100) (= (go-owners-active o) 511))))
+
+    ;; 17. Watch splits never crowd out owner splits in go-split-*
+    (gpuown-configure o 16 1200 120 0)
+    (gpuown-reset o)
+    ;; Arm 400 non-overlapping watches across [0x100000, 0x290000) and 1 owner at [0x100000, 0x300000)
+    (dotimes (wi 400)
+      (gpuown-watch o (+ #x100000 (* (the u64 wi) #x1000)) #x800 1))
+    (gpuown-begin o #x300000 #x40000 61 1 950)
+    ;; Add 400 watches inside [0x400000, 0x590000) and owner 62 spanning [0x380000, 0x600000) -> split by [0x400000, 0x590000)
+    (gpuown-reset o)
+    (dotimes (wi 300)
+      (gpuown-watch o (+ #x400000 (* (the u64 wi) #x2000)) #x1000 1))
+    (gpuown-begin o #x3F0000 #x10000 62 1 951)
+    (gpuown-begin o #x700000 #x10000 63 1 952)
+    ;; New owner over [0x3F8000, 0x708000) overlaps 300 watches + both owners 62 & 63
+    (gpuown-chk "watch-never-crowds-owner" (= (gpuown-begin o #x3F8000 #x310000 64 1 953) 1))
+    (gpuown-chk "watch-crowd-owner62-kept" (< (gpuown-lookup o #x3F0000 #x1000) +gpuown-max+))
+    (gpuown-chk "watch-crowd-owner63-kept" (< (gpuown-lookup o #x70C000 #x1000) +gpuown-max+))
+
+    ;; 18. Mixed 1D/2D overlap preserves geometry (never widens 2D to 1D or drops 1D outside 2D cols)
+    (gpuown-configure o 11 1200 120 0)
+    (gpuown-reset o)
+    ;; 2D Target A: (0,0) 640B x 10 rows at pitch 2048; Target B side-by-side at (640,0) 640B x 10 rows
+    (gpuown-begin-rect o 0 2048 640 10 71 1 960)
+    ;; 1D owner covering full row 4..5 [4*2048, 6*2048) trims Target A into 2D top (rows 0..3) and bottom (rows 6..9)
+    (gpuown-begin o (* 4 2048) (* 2 2048) 72 1 961)
+    (gpuown-chk "mixed-1d-over-2d-gap-unowned" (= (gpuown-lookup-rect o 640 2048 640 4) +gpuown-max+))
+    (gpuown-chk "mixed-1d-over-2d-top-kept" (< (gpuown-lookup-rect o 0 2048 640 4) +gpuown-max+))
+    (gpuown-chk "mixed-1d-over-2d-bot-kept" (< (gpuown-lookup-rect o (* 6 2048) 2048 640 4) +gpuown-max+))
+    ;; 2D owner over 1D owner leaves 1D bytes outside the 2D columns intact
+    (gpuown-reset o)
+    (gpuown-begin o 0 (* 8 2048) 73 1 962)
+    (gpuown-begin-rect o (* 2 2048) 2048 640 4 74 1 963)
+    (gpuown-chk "mixed-2d-over-1d-gap-kept" (< (gpuown-lookup o (+ (* 3 2048) 1000) 64) +gpuown-max+))
+
+    ;; 19. 2D touch-rect, release, and invalidate-rect honour go-page-size > 0 on shared host pages
+    (gpuown-configure o 16 1200 120 4096)
+    (gpuown-reset o)
+    ;; Two 2D rects on the same 4 KiB host page 0x20000: row 0 bytes [0..512) and [512..1024)
+    (gpuown-begin-rect o #x20000 2048 512 1 81 1 970)
+    (gpuown-begin-rect o #x20200 2048 512 1 82 1 971)
+    (gpuown-chk "2d-shared-page-release-keeps-trap"
+                (and (= (gpuown-release o 81) 1) (= (go-lower-trap o) 0)))
+    (gpuown-begin-rect o #x20000 2048 512 1 81 1 972)
+    (gpuown-chk "2d-shared-page-touch-keeps-trap"
+                (and (= (gpuown-touch-rect o #x20000 2048 512 1 0) 1) (= (go-lower-trap o) 0)))
+    (gpuown-begin-rect o #x20000 2048 512 1 81 1 973)
+    (gpuown-chk "2d-shared-page-invalidate-keeps-trap"
+                (and (= (gpuown-invalidate-rect o #x20000 2048 512 1) 1) (= (go-lower-trap o) 0)))
+    (gpuown-chk "2d-shared-page-release-last-lowers"
+                (and (= (gpuown-release o 82) 1) (= (go-lower-trap o) 1))))
 
   (host-write-string "core_gfx_gpuown: ok")
   (host-newline)

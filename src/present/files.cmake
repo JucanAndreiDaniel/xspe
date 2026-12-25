@@ -64,6 +64,7 @@ set(XSPE_PRESENT_VK
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/replay.lisp)
 set(XSPE_PRESENT_VD
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/rtcache.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/gpuown.lisp
     ${CMAKE_CURRENT_LIST_DIR}/vdpkg.lisp
     ${CMAKE_CURRENT_LIST_DIR}/vdhosts.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/bake.lisp
@@ -75,6 +76,7 @@ set(XSPE_PRESENT_VD
 # defhosts are vdhosts.lisp's, the baking of planned state bake.lisp's
 set(XSPE_PRESENT_PC
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/rtcache.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/gpuown.lisp
     ${CMAKE_CURRENT_LIST_DIR}/pcpkg.lisp
     ${CMAKE_CURRENT_LIST_DIR}/vdhosts.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/bake.lisp
@@ -106,6 +108,7 @@ set(XSPE_PRESENT_DX12_GRV ${CMAKE_CURRENT_LIST_DIR}/dx12grv.lisp)
 # shared 4 KiB page/range tracker and N-in-flight ring (../core/gfx/gputrack.lisp), pictures to the platform's screen
 # (vdhosts.lisp's); SX's forms built as grv graphs (sxgrv.lisp: the build's choice of sink, SPIR-V's sx.lisp on Vulkan)
 set(XSPE_PRESENT_I9
+    ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/gpuown.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/bufplan.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/gputrack.lisp
     ${CMAKE_CURRENT_LIST_DIR}/i9pkg.lisp
@@ -124,6 +127,7 @@ set(XSPE_PRESENT_AMPKG ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/gpucard.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../hostisa/amdgpu/package.lisp ${CMAKE_CURRENT_LIST_DIR}/../hostisa/amdgpu/card.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ampkg.lisp)
 set(XSPE_PRESENT_AM
+    ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/gpuown.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/bufplan.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/gputrack.lisp
     ${XSPE_PRESENT_AMPKG}
@@ -137,6 +141,7 @@ set(XSPE_PRESENT_AM
 # them (a8raster.lisp), shared 4 KiB page/range tracker and N-in-flight ring (../core/gfx/gputrack.lisp), the pictures shown
 # through KGSL by the 2D engine into the window's scanout buffers (a8hosts.lisp in vdhosts.lisp's place)
 set(XSPE_PRESENT_A8
+    ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/gpuown.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/bufplan.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/gputrack.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swpkg.lisp
@@ -151,6 +156,7 @@ set(XSPE_PRESENT_A8
 # tracker and N-in-flight ring (../core/gfx/gputrack.lisp), the machine's programs on core's shading machine (swshade.lisp),
 # block-compressed texels by core's decoders (lib/texfmt/bc.lisp), pictures to the platform's screen (vdhosts.lisp's)
 set(XSPE_PRESENT_SW
+    ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/gpuown.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/gputrack.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swpkg.lisp
     ${CMAKE_CURRENT_LIST_DIR}/vdhosts.lisp
@@ -170,6 +176,7 @@ set(XSPE_PRESENT_SWLANES ${CMAKE_CURRENT_LIST_DIR}/swlanes.lisp)
 # on Metal 4 (XSPE_GPU=mtl): Metal presenter over mtl/air and tools/ctil/resolute/metal, sharing ../core/gfx/common.lisp
 set(XSPE_PRESENT_MTL
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/rtcache.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/gpuown.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/bufplan.lisp
     ${CMAKE_CURRENT_LIST_DIR}/mtlpkg.lisp
     ${CMAKE_CURRENT_LIST_DIR}/mtlhosts.lisp
@@ -184,6 +191,7 @@ set(XSPE_PRESENT_MTL
 # and src/hostisa/d3dkmt/{wddm,nv}.lisp, pictures shown on the platform's screen (vdhosts.lisp). The machine's draws are
 # the software rasterizer's, on the CPU, as on nvrm (nvsw.lisp)
 set(XSPE_PRESENT_D3DKMT_NV
+    ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/gpuown.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/gpucard.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../hostisa/d3dkmt/card.lisp
     ${CMAKE_CURRENT_LIST_DIR}/d3dkmtpkg.lisp
@@ -203,6 +211,7 @@ set(XSPE_PRESENT_D3DKMT_GRV ${CMAKE_CURRENT_LIST_DIR}/nvgrv.lisp)
 # are the software rasterizer's (lib/texfmt/bc.lisp, swshade.lisp, swraster.lisp), all on the CPU (nvsw.lisp); the card
 # runs the compute programs (nvgrv.lisp)
 set(XSPE_PRESENT_NVRM
+    ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/gpuown.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/gpucard.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../hostisa/nvrm/card.lisp
     ${CMAKE_CURRENT_LIST_DIR}/nvrmpkg.lisp

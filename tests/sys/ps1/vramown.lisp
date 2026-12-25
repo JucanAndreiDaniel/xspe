@@ -1,0 +1,239 @@
+;;;; vramown.lisp - PS1 VRAM ownership transition tests driven through src/sys/ps1/show.lisp + core:*gpuown*.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :sys.ps1)
+
+(defun vown-chk (name ok)
+  (declare (type string name))
+  (unless ok
+    (host-write-string "FAIL: ")
+    (host-write-string name)
+    (host-newline))
+  nil)
+
+(defun vown-gp0 (w)
+  (declare (type u32 w))
+  (io-write32 #x1F801810 w)
+  nil)
+
+(defun vown-gp0-area (x1 y1 x2 y2)
+  (declare (type u32 x1 y1 x2 y2))
+  (vown-gp0 (logior #xE3000000 (ash (logand y1 #x1FF) 10) (logand x1 #x3FF)))
+  (vown-gp0 (logior #xE4000000 (ash (logand y2 #x1FF) 10) (logand x2 #x3FF)))
+  nil)
+
+(defun vown-gp0-mask (force test)
+  (declare (type u32 force test))
+  (vown-gp0 (logior #xE6000000 (logand force 1) (ash (logand test 1) 1)))
+  nil)
+
+(defun vown-gp0-rect (x y w h color)
+  (declare (type u32 x y w h color))
+  (vown-gp0 (logior #x60000000 (logand color #xFFFFFF)))
+  (vown-gp0 (logior (ash (logand y #x7FF) 16) (logand x #x7FF)))
+  (vown-gp0 (logior (ash (logand h #x1FF) 16) (logand w #x3FF)))
+  nil)
+
+(defun vown-gp0-fill (x y w h color)
+  (declare (type u32 x y w h color))
+  (vown-gp0 (logior #x02000000 (logand color #xFFFFFF)))
+  (vown-gp0 (logior (ash (logand y #x1FF) 16) (logand x #x3FF)))
+  (vown-gp0 (logior (ash (logand h #x1FF) 16) (logand w #x3FF)))
+  nil)
+
+(defun vown-gp0-copy (sx sy dx dy w h)
+  (declare (type u32 sx sy dx dy w h))
+  (vown-gp0 #x80000000)
+  (vown-gp0 (logior (ash (logand sy #x1FF) 16) (logand sx #x3FF)))
+  (vown-gp0 (logior (ash (logand dy #x1FF) 16) (logand dx #x3FF)))
+  (vown-gp0 (logior (ash (logand h #x1FF) 16) (logand w #x3FF)))
+  nil)
+
+(defun vown-gp0-upload (x y w h pix)
+  (declare (type u32 x y w h) (type u16 pix))
+  (vown-gp0 #xA0000000)
+  (vown-gp0 (logior (ash (logand y #x1FF) 16) (logand x #x3FF)))
+  (vown-gp0 (logior (ash (logand h #x1FF) 16) (logand w #x3FF)))
+  (let ((n (ash (+ (* w h) 1) -1))
+        (word (logior (the u32 pix) (ash (the u32 pix) 16))))
+    (declare (type u32 n word))
+    (dotimes (i n)
+      (vown-gp0 word)))
+  nil)
+
+(defun vown-gp0-download-start (x y w h)
+  (declare (type u32 x y w h))
+  (vown-gp0 #xC0000000)
+  (vown-gp0 (logior (ash (logand y #x1FF) 16) (logand x #x3FF)))
+  (vown-gp0 (logior (ash (logand h #x1FF) 16) (logand w #x3FF)))
+  nil)
+
+(defun test-ps1-vramown ()
+  (ps1-reset)
+  (ps1-raster-open)
+  (vown-chk "open-vk-raster" (= *vk-raster* 1))
+  (vown-chk "open-page-size-0" (= (go-page-size *gpuown*) 0))
+  (vown-chk "open-owners-0" (= (go-owners-active *gpuown*) 0))
+  (vown-chk "open-uploaded-once" (= present::*mock-uploads* 1))
+
+  ;; 1. Side-by-side GPU draws: Target A (0,0 320x240) and Target B (320,0 320x240)
+  (vown-gp0-area 0 0 319 239)
+  (setq present::*mock-draw-fill* #x1234)
+  (vown-gp0-rect 0 0 320 240 #x102030)
+  (vown-gp0-area 320 0 639 239)
+  (setq present::*mock-draw-fill* #x5678)
+  (vown-gp0-rect 320 0 320 240 #x405060)
+  (vown-chk "two-targets-active" (= (go-owners-active *gpuown*) 2))
+  (vown-chk "target-a-gpu-owned" (< (gpuown-lookup-rect *gpuown* (ps1-vram-off 0 0) +ps1-vram-pitch+ 640 240) +gpuown-max+))
+  (vown-chk "target-b-gpu-owned" (< (gpuown-lookup-rect *gpuown* (ps1-vram-off 320 0) +ps1-vram-pitch+ 640 240) +gpuown-max+))
+
+  ;; 2. GP0(C0h) readback of Target B via io-read32 GPUREAD (#x1F801810) lands ONLY Target B
+  (let ((reads0 present::*mock-reads*))
+    (declare (type u32 reads0))
+    (vown-gp0-download-start 340 20 8 4)
+    (let ((w (io-read32 #x1F801810)))
+      (declare (type u32 w))
+      (vown-chk "download-b-io-lands-gpu-pixels" (= w #x56785678))
+      (vown-chk "download-b-read-called-once" (= present::*mock-reads* (+ reads0 1)))
+      (vown-chk "download-b-leaves-a-owned" (= (go-owners-active *gpuown*) 1))
+      (vown-chk "download-b-a-still-lookup" (< (gpuown-lookup-rect *gpuown* (ps1-vram-off 0 0) +ps1-vram-pitch+ 640 240) +gpuown-max+))
+      (vown-chk "download-b-cleared" (= (gpuown-lookup-rect *gpuown* (ps1-vram-off 320 0) +ps1-vram-pitch+ 640 240) +gpuown-max+))))
+
+  ;; 3. Second readback of Target B via DMA channel 2 triggers ZERO GPU reads (already CPU-owned)
+  (let ((reads1 present::*mock-reads*))
+    (declare (type u32 reads1))
+    (vown-gp0-download-start 340 20 8 4)
+    (io-write32 #x1F8010F0 #x00000800)  ; DPCR: enable DMA2
+    (io-write32 #x1F8010A0 #x00001000)  ; D2_MADR = 0x1000
+    (io-write32 #x1F8010A4 #x00010004)  ; D2_BCR = 4 words x 1 block
+    (io-write32 #x1F8010A8 #x01000200)  ; D2_CHCR = from GPU, sync=1, start
+    (vown-chk "dma2-download-b-word" (= (ram-read32 #x1000) #x56785678))
+    (vown-chk "dma2-download-b-zero-gpu-reads" (= present::*mock-reads* reads1)))
+
+  ;; 4. Mid-GP0(C0h) intervening GP0 draw lands newly drawn GPU pixels on the next GPUREAD word
+  (vown-gp0-area 320 0 639 239)
+  (setq present::*mock-draw-fill* #x2222)
+  (vown-gp0-rect 320 0 320 240 #x112233)
+  (vown-gp0-download-start 340 20 8 4)
+  (let ((w0 (io-read32 #x1F801810)))
+    (declare (type u32 w0))
+    (vown-chk "mid-c0-first-word" (= w0 #x22222222))
+    (setq present::*mock-draw-fill* #x4321)
+    (vown-gp0-rect 320 0 320 240 #x332211)
+    (let ((w1 (io-read32 #x1F801810)))
+      (declare (type u32 w1))
+      (vown-chk "mid-c0-second-word-lands-intervening-draw" (= w1 #x43214321))))
+
+  ;; 5. Partial GP0(A0h) upload inside Target A preserves the 4 unwritten GPU-owned strips!
+  (let ((ups0 present::*mock-uploads*))
+    (declare (type u32 ups0))
+    (vown-gp0-upload 100 50 16 8 #x7ABC)
+    (vown-chk "partial-upload-a-keeps-4-strips" (= (go-owners-active *gpuown*) 4))
+    (vown-chk "partial-upload-a-hole-cpu-owned" (= (gpuown-lookup-rect *gpuown* (ps1-vram-off 100 50) +ps1-vram-pitch+ 32 8) +gpuown-max+))
+    (vown-chk "partial-upload-a-uploaded-to-gpu" (= present::*mock-uploads* (+ ups0 1)))
+    (vown-chk "partial-upload-a-gpu-vram-matches" (= (aref present::*mock-gpu-vram* (+ 100 (* 1024 50))) #x7ABC))
+    ;; Reading the uploaded hole triggers ZERO GPU reads and returns uploaded #x7ABC
+    (let ((r0 present::*mock-reads*))
+      (declare (type u32 r0))
+      (vown-gp0-download-start 100 50 8 4)
+      (vown-chk "partial-upload-hole-value" (= (io-read32 #x1F801810) #x7ABC7ABC))
+      (vown-chk "partial-upload-hole-zero-reads" (= present::*mock-reads* r0)))
+    ;; Reading an unwritten pixel of Target A STILL lands GPU-rendered #x1234!
+    (let ((r1 present::*mock-reads*))
+      (declare (type u32 r1))
+      (vown-gp0-download-start 10 10 8 4)
+      (vown-chk "partial-upload-unwritten-lands-gpu" (= (io-read32 #x1F801810) #x12341234))
+      (vown-chk "partial-upload-unwritten-did-read" (= present::*mock-reads* (+ r1 1)))))
+
+  ;; 6. Partial GP0(02h) FillRect inside a GPU-owned target preserves unwritten strips
+  (ps1-vram-own-reset)
+  (vown-gp0-area 0 0 319 239)
+  (setq present::*mock-draw-fill* #x1357)
+  (vown-gp0-rect 0 0 320 240 #x101010)
+  (vown-gp0-fill 64 32 32 16 #x00FF00)
+  (vown-chk "partial-fill-keeps-4-strips" (= (go-owners-active *gpuown*) 4))
+  (vown-gp0-download-start 8 8 4 2)
+  (vown-chk "partial-fill-unwritten-lands-gpu" (= (io-read32 #x1F801810) #x13571357))
+
+  ;; 7. GP0(80h) MoveImage from a GPU-owned source lands source before copying
+  (ps1-vram-own-reset)
+  (vown-gp0-area 0 0 63 63)
+  (setq present::*mock-draw-fill* #x6789)
+  (vown-gp0-rect 0 0 64 64 #x202020)
+  (vown-gp0-copy 0 0 400 100 16 8)
+  (vown-chk "copy-from-gpu-source-cpu-dst" (= (vram-ref *gpu* 400 100) #x6789))
+  (vown-chk "copy-from-gpu-source-gpu-dst" (= (aref present::*mock-gpu-vram* (+ 400 (* 1024 100))) #x6789))
+
+  ;; 8. Mask-checked GP0(A0h) (GP0(E6h) test=1) lands GPU STP bit 15 so masked pixels are NOT overwritten
+  (ps1-vram-own-reset)
+  (vown-gp0-area 0 0 31 31)
+  (setq present::*mock-draw-fill* #x8123) ; bit 15 (STP) set on GPU only
+  (vown-gp0-rect 0 0 32 32 #x010101)
+  (vown-gp0-mask 0 1)
+  (vown-gp0-upload 0 0 8 4 #x0456)
+  (vown-gp0-mask 0 0)
+  (vown-chk "masked-upload-preserves-gpu-stp" (= (vram-ref *gpu* 0 0) #x8123))
+
+  ;; 9. Empty/clipped primitive (px-card returns 0) MUST NOT arm GPU ownership
+  (ps1-vram-own-reset)
+  (setq present::*mock-draw-rc* 0)
+  (vown-gp0-area 0 0 127 63)
+  (vown-gp0-rect 0 0 128 64 #x102030)
+  (setq present::*mock-draw-rc* 1)
+  (vown-chk "empty-draw-does-not-arm" (= (go-owners-active *gpuown*) 0))
+
+  ;; 10. Wrapped VRAM write across (1024, 512) edges uploads all four pieces cleanly
+  (let ((ups1 present::*mock-uploads*))
+    (declare (type u32 ups1))
+    (vown-gp0-upload 1016 508 16 8 #x3456)
+    (vown-chk "wrap-upload-4-pieces" (= present::*mock-uploads* (+ ups1 4)))
+    (vown-chk "wrap-corner-br" (= (aref present::*mock-gpu-vram* (+ 1023 (* 1024 511))) #x3456))
+    (vown-chk "wrap-corner-tl" (= (aref present::*mock-gpu-vram* 0) #x3456)))
+
+  ;; 11. 512-owner saturation collapses conservatively to full-VRAM owner (prior GPU pixels NOT dropped!)
+  (ps1-vram-own-reset)
+  (vown-gp0-area 0 0 15 15)
+  (setq present::*mock-draw-fill* #x3333)
+  (vown-gp0-rect 0 0 16 16 #x050505)
+  (let ((r 1))
+    (declare (type u32 r))
+    (loop while (< r 512) do
+      (let ((cx (* (mod r 32) 32))
+            (cy (+ 16 (* (floor r 32) 16))))
+        (declare (type u32 cx cy))
+        (ps1-vram-gpu-begin cx cy 16 8 1))
+      (setq r (+ r 1))))
+  (vown-chk "sat-512-full" (= (go-owners-active *gpuown*) 512))
+  (ps1-vram-gpu-begin 900 400 16 8 1)
+  (vown-chk "sat-collapsed-to-1" (= (go-owners-active *gpuown*) 1))
+  (vown-chk "sat-prior-rect0-still-owned" (< (gpuown-lookup-rect *gpuown* (ps1-vram-off 0 0) +ps1-vram-pitch+ 32 16) +gpuown-max+))
+  (vown-gp0-download-start 0 0 4 2)
+  (vown-chk "sat-prior-rect0-lands-gpu" (= (io-read32 #x1F801810) #x33333333))
+
+  ;; 12. Save/load lifecycle: pre-save lands all GPU owners; load resets ownership & re-uploads full VRAM; ps1-show advances present
+  (ps1-vram-own-reset)
+  (vown-gp0-area 0 0 63 31)
+  (setq present::*mock-draw-fill* #x2468)
+  (vown-gp0-rect 0 0 64 32 #x204060)
+  (vown-chk "pre-save-owned" (= (go-owners-active *gpuown*) 1))
+  (ps1-vram-readback 0 0 1024 512)      ; matches machine-before-save
+  (vown-chk "pre-save-landed-vram" (= (vram-ref *gpu* 0 0) #x2468))
+  (vown-chk "pre-save-cleared-owners" (= (go-owners-active *gpuown*) 0))
+  (let ((ups2 present::*mock-uploads*)
+        (seq0 (go-present-seq *gpuown*)))
+    (declare (type u32 ups2 seq0))
+    (ps1-show)
+    (vown-chk "show-advances-present" (= (go-present-seq *gpuown*) (+ seq0 1)))
+    (ps1-vram-own-reset)                ; matches machine-loaded
+    (raster-upload 0 0 1024 512)
+    (vown-chk "load-resets-owners" (= (go-owners-active *gpuown*) 0))
+    (vown-chk "load-uploads-full-vram" (= present::*mock-uploads* (+ ups2 1))))
+
+  (host-write-string "ps1_vramown: ok")
+  (host-newline)
+  nil)
+
+(define-entry main "main" ()
+  (test-ps1-vramown))
+
+(main)

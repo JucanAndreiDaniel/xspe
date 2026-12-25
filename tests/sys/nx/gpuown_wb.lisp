@@ -296,6 +296,22 @@
         (format t "sync-batched f0=(~D own1=~D own3=~D mask=#x~X) f1=(~D enq=~D sibmask=#x~X owners=~D)~%"
                 n0 own1-after-f0 own3-after-f0 mask0
                 n1 *test-batch-enq* *test-single-mask*
-                (core:go-owners-active core:*gpuown*))))))
+                (core:go-owners-active core:*gpuown*)))))
+
+  ;; 14. Multi-page owner sharing only its tail page: release sets go-lower-trap=1 so unshared head page unguards
+  (gmmu-reset)
+  (gmmu-map #x10000000 #x100010000 #x10000 0)
+  (core:gpuown-reset core:*gpuown*)
+  (core:gpuown-begin core:*gpuown* #x100010000 #x1800 26 0 40)
+  (setf (aref *mx-gpuown-gva* 26) #x10000000 (aref *mx-gpuown-span* 26) #x1800 (aref *mx-gpuown-pa* 26) #x100010000)
+  (core:gpuown-begin core:*gpuown* #x100011800 #x800 27 0 41)
+  (setf (aref *mx-gpuown-gva* 27) #x10001800 (aref *mx-gpuown-span* 27) #x800 (aref *mx-gpuown-pa* 27) #x100011800)
+  (mx-gpuown-release-slot 26)
+  (format t "multipage-tail lower=~D head-trap=~D tail-trap=~D own27=~D~%"
+          (core:go-lower-trap core:*gpuown*)
+          (core:gpuown-trapped-p core:*gpuown* #x100010000 #x1000)
+          (core:gpuown-trapped-p core:*gpuown* #x100011000 #x1000)
+          (mx-gpuown-owned-p 27 #x10001800))
+  (mx-gpuown-release-slot 27))
 
 (test-gpuown-wb)

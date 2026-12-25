@@ -72,6 +72,14 @@ if(XSPE_MACHINE STREQUAL "ps1")
     xspe_eval_test(ps1_dmawait ${ps1_lisp} ${ps1_t}/dmawait.lisp)
     # PS1 disc reader over a multi-track MAME CHD v5 (cdzl + cdfl, ISO 9660 and CD-DA byte swap)
     xspe_eval_test(ps1_chd ${ps1_lisp} ${ps1_t}/chd.lisp)
+    # PS1 2D VRAM ownership transitions through core:gpuown and show.lisp
+    set(ps1_vramown_lisp ${ps1_lisp}
+        ${PROJECT_SOURCE_DIR}/src/core/gfx/gpuown.lisp
+        ${ps1_t}/vramown_mock.lisp
+        ${PROJECT_SOURCE_DIR}/src/sys/ps1/show.lisp
+        ${ps1_t}/vramown.lisp)
+    xspe_eval_test(ps1_vramown ${ps1_vramown_lisp})
+    xspe_lower_run(lower_ps1_vramown ps1_vramown ${ps1_vramown_lisp})
 
     include(${PROJECT_SOURCE_DIR}/tests/input.cmake)
     xspe_test_input(XSPE_TEST_PS1_CUE FILEPATH "a PS1 disc's CUE sheet for the game runs gamerun_ps1_disc, gamerun_ps1_game, gamerun_ps1_game_raster and gamerun_ps1_audio_* (their hashes: Vib-Ribbon (Europe)'s frames and sound)" gamerun_ps1_disc gamerun_ps1_game gamerun_ps1_game_raster gamerun_ps1_audio_48k gamerun_ps1_audio_44k gamerun_ps1_audio_sinc)

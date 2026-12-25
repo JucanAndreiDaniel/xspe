@@ -180,8 +180,8 @@
   nil)
 
 (defdevice gpu-port :size 8 :width 32)
-(defdevreg gpu-port gp0     0 :access :wo :write ((host-ps1-gpu-record 0 v) (gp0-write *gpu* v) (gpu-drawing-time)))
-(defdevreg gpu-port gpuread 0 :access :ro :read (gpu-read *gpu*) :read-acts t)
+(defdevreg gpu-port gp0     0 :access :wo :write ((host-ps1-gpu-record 0 v) (ps1-gp0-write v) (gpu-drawing-time)))
+(defdevreg gpu-port gpuread 0 :access :ro :read (ps1-gpu-read) :read-acts t)
 (defdevreg gpu-port gp1     4 :access :wo :write ((gp1-command v)))
 (defdevreg gpu-port gpustat 4 :access :ro :read (gpu-stat-read) :moves t)
 (define-device-access gpu-port)
