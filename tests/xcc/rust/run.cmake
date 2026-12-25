@@ -20,7 +20,7 @@ endforeach()
 string(REPEAT "// padding for streamed .rs source test\n" 1800 streamed_pad)
 file(WRITE ${OUT}/streamed.rs
     "${streamed_pad}unsafe extern \"C\" { fn putchar(c: i32) -> i32; }\nfn main() { unsafe { putchar(83); putchar(10); } }\n")
-execute_process(COMMAND ${XCC} -o ${OUT}/streamed ${OUT}/streamed.rs RESULT_VARIABLE built
+execute_process(COMMAND ${XCC} --cbcaot ${CBCAOT} -o ${OUT}/streamed ${OUT}/streamed.rs RESULT_VARIABLE built
     OUTPUT_VARIABLE msg ERROR_VARIABLE msg)
 if(built STREQUAL "0")
     execute_process(COMMAND ${OUT}/streamed RESULT_VARIABLE status OUTPUT_VARIABLE out TIMEOUT 60)

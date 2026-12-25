@@ -96,6 +96,9 @@
   "at a pass's start, after the C functions have their labels: main's label, which the C start calls -> 1,
    or 0 after saying why"
   (when (= *cx-file* 0) (return-from cx-link 1))
+  (when (/= (tg-size-ptr (lw tg)) 8)
+    (lerr-lit "not lowered: a C++ file on a target whose pointers are not 8 bytes")
+    (return-from cx-link 0))
   (let ((lab (xcc.cxx::cx-pass-begin)))
     (declare (type (unsigned-byte 32) lab))
     (when (= lab 0)

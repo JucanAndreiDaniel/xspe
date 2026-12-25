@@ -27,6 +27,10 @@ foreach(name basics classes refret defarr valinit deadstat enumbool flt undef ba
         string(APPEND said "${name}: xcc ${built}\n${msg}")
     endif()
 endforeach()
+# a 32-bit target is refused
+execute_process(COMMAND ${XCC} -t i386-sysv --bitcode ${SRC}/basics.cpp RESULT_VARIABLE built
+    OUTPUT_VARIABLE msg ERROR_VARIABLE msg)
+string(APPEND said "target32: xcc ${built}\n${msg}")
 file(WRITE ${OUT}/said "${said}")
 execute_process(COMMAND ${CMAKE_COMMAND} -E compare_files ${OUT}/said ${GOLDEN} RESULT_VARIABLE differs)
 if(differs)
