@@ -103,7 +103,9 @@
 
   (defun passplan-engine-cpu-p (ename &optional ep)
     "T when engine ENAME (with optional spec plist EP) is a CPU/host-memory execution domain,
-     derived generically from :role/:domain, registered cost models, or registered host ABIs"
+     derived generically from :role/:domain, registered CPU cost models (DEFCOSTMODEL :isa
+     key namespace), or registered host ABIs from ABI-HOSTS (DEFABI :host-key namespace,
+     which may differ from a cost model's :isa key)"
     (or (member ename '(:cpu :sw))
         (eq (getf ep :role) :cpu)
         (eq (getf ep :domain) :host)

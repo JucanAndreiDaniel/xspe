@@ -249,7 +249,9 @@
 
   (defun bus-build-host ()
     "the build's CPU host (its build model's :rec-host), else the active CPU cost
-     model's ISA or the first registered host ABI when no build model is loaded"
+     model's :isa (cost-model key namespace), or the first registered host ABI key
+     from ABI-HOSTS (recompiler :host-key namespace, which may differ from a cost
+     model's :isa key) when no build model or non-generic CPU cost model is loaded"
     (or (getf (find-model 'build nil) :rec-host)
         (and *cost-cpu*
              (let ((m (find-cost-model *cost-cpu* nil)))

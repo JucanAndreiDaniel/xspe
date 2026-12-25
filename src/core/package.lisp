@@ -63,8 +63,10 @@
     #:gfx-detile-region-slice-fits-p
     ;; cost models (cost.lisp): one per host ISA, chosen at build time
     #:defcostmodel #:defarchcost #:register-arch-cost-model #:arch-cost-model
-    #:register-pool-cost #:defpoolcost #:*gpu-slot-hosts* #:register-gpu-slot-host #:gpu-slot-host-info
-    #:derive-gpu-state-profile #:derive-gpu-meta-profile #:solver-infer-cost-facts
+    ;; worker pool cost table (cost/pool.lisp)
+    #:register-pool-cost #:defpoolcost
+    ;; multi-GPU slot host capability registry (gpuslot.lisp)
+    #:*gpu-slot-hosts* #:register-gpu-slot-host #:gpu-slot-host-info
     #:cost-entry #:make-cost-entry #:cost-entry-p #:cost-lat #:cost-rtp #:cost-uops
     #:cost-ports #:cost-src #:cost-model #:cost-model-p #:costm-name #:costm-isa #:costm-role #:costm-unit
     #:costm-doc #:costm-props #:*cost-models* #:*cost-cpu* #:*cost-gpu* #:*cost-gpu-device* #:find-cost-model
@@ -521,6 +523,7 @@
     #:sx-pass-elide-syncs #:sx-pass-hoist-bubbles #:sx-pass-multiplex #:sx-plan-stream
     #:sx-stream->streamplan-ops #:sx-result->streamplan-plan #:sx-verify-live-plan
     ;; declarative raw GPU state-shadow, context-roll elimination, batching & fast-clear metadata (gpustate.lisp)
+    #:derive-gpu-state-profile #:derive-gpu-meta-profile
     #:define-gpu-state-profile #:*gpu-state-profiles* #:gpu-state-profile #:gpu-state-profiles
     #:gpu-state-group-index #:gpu-state-group-slot-base #:gpu-state-group-slot-count #:gpu-state-batch-rules
     #:gpu-state-diff #:gpu-state-batch-plan #:gpu-state-reorder-draws #:gpu-state-verify-reorder #:gpu-state-report
@@ -614,5 +617,5 @@
     ;; ahead-of-time contextual facts (ISA semantics, ABI, OS) for generalized solvers (context.lisp)
     #:*os-fact-extractors* #:register-os-fact-extractor
     #:solver-infer-number-rep #:solver-infer-isa-facts #:solver-infer-abi-facts
-    #:solver-infer-tls-facts #:solver-infer-os-facts
+    #:solver-infer-tls-facts #:solver-infer-os-facts #:solver-infer-cost-facts
     #:derive-solver-context #:solver-context-fact #:solver-context-numeric-features))

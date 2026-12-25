@@ -831,6 +831,15 @@ xspe_eval_test(core_cost ${XSPE_CORE} ${xspe_tests}/core/cost.lisp)
 # DEFINSN-derived GPU host cost classification and pricing (src/core/cost/gpuderive.lisp)
 xspe_eval_test(core_gpuderive ${XSPE_CORE} ${xspe_tests}/core/gpuderive.lisp)
 xspe_eval_test(core_cost_derive ${XSPE_CORE} ${xspe_tests}/core/cost_derive.lisp)
+# generic declarative derivation in src/core/ (context, defarchcost, gpustate, defpoolcost, gpuslot, step, hook)
+set(xspe_core_derive_in ${XSPE_CORE})
+list(REMOVE_ITEM xspe_core_derive_in ${PROJECT_SOURCE_DIR}/src/core/gpuslot.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/cputopo.lisp ${PROJECT_SOURCE_DIR}/src/core/contend.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/cost/pool.lisp ${PROJECT_SOURCE_DIR}/src/core/step.lisp)
+xspe_eval_test(core_derive ${xspe_core_derive_in} ${PROJECT_SOURCE_DIR}/src/core/cost/pool.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/step.lisp ${PROJECT_SOURCE_DIR}/src/core/cputopo.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/contend.lisp ${PROJECT_SOURCE_DIR}/src/core/gpuslot.lisp
+    ${xspe_tests}/core/derive.lisp)
 # the GPU slots of a build of more than one device (src/core/gpuslot.lisp, docs/multigpu.md): the split of a
 # dispatch among two AMD GPUs, the CPU and two GPUs, an Intel and an AMD GPU, Metal, the dynamic model and four
 # Voodoo2s, priced by the committed models

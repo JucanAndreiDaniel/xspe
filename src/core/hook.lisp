@@ -497,15 +497,16 @@
            (free (when paired-fp (make-list maxf :initial-element t)))
            (flt-on-stack nil)
            (wide-bytes 8)
-           (slot-step (if (eq stack-unit :slots) 1 word-bytes)))
+           (slot-step (if (eq stack-unit :slots) 1 word-bytes))
+           (wide-step (if (eq stack-unit :slots) 2 wide-bytes)))
       (flet ((on-stack (ty)
                (if (= wb 64)
                    (prog1 (list :stack nsaa) (incf nsaa slot-step))
                    (let ((wide (member ty '(:u64 :i64 :f64))))
                      (when (and wide u64-align)
-                       (setq nsaa (logand (+ nsaa (1- wide-bytes)) (lognot (1- wide-bytes)))))
+                       (setq nsaa (logand (+ nsaa (1- wide-step)) (lognot (1- wide-step)))))
                      (prog1 (list :stack nsaa)
-                       (incf nsaa (if wide (if (eq stack-unit :slots) 2 wide-bytes) slot-step)))))))
+                       (incf nsaa (if wide wide-step slot-step)))))))
         (mapcar
          (lambda (a)
            (let* ((ty (second a))
@@ -588,7 +589,7 @@
                (error "hook-ret-place: ABI ~S gives no :word-bits" abi))
              (cond ((and use-float (eq ret :f64) double-tag) (list double-tag 0))
                    (use-float (list float-tag 0))
-                   ((and (= wb 32) (member ret '(:u64 :i64))) (list pair-tag 0))
+                   ((and (= wb 32) (member ret '(:u64 :i64 :f64))) (list pair-tag 0))
                    (t (list int-tag 0)))))))
 
   ;; ---- shared SWI/SVC/syscall declarative hook helpers

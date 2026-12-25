@@ -8908,7 +8908,7 @@ static void wait_check_tsc(void)
 	wait_tsc_mhz = wait_declared;
 	if (mhz * 50 < (uint64_t)wait_declared * 49 || mhz * 50 > (uint64_t)wait_declared * 51) {
 		fprintf(stderr, CTIL_NAME ": the time-stamp counter runs at %llu MHz here, the build declared %u "
-		        "(src/core/wait.lisp, *wait-clock-mhz*, xspe#247): the spins count %llu\n",
+		        "(src/core/wait.lisp, :wait-clock-mhz/:clock-mhz, xspe#247): the spins count %llu\n",
 		        (unsigned long long)mhz, (unsigned)wait_declared, (unsigned long long)mhz);
 		wait_tsc_mhz = (uint32_t)mhz;
 	}

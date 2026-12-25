@@ -133,6 +133,10 @@
                           :role :gpu
                           :affinity :cu-mask
                           :affinity-doc "a stream on a set of compute units (HIP's hipExtStreamCreateWithCUMask, (unverified))")
+  (register-gpu-slot-host :vk-rocm
+                          :role :gpu
+                          :affinity :cu-mask
+                          :affinity-doc "its ROCm compute as :rocm's; its Vulkan as :vk's")
 
   (defun gpu-slot-affinity (slot)
     "the affinity SLOT's host gives inside its device, and why: checks SLOT's own
@@ -452,7 +456,7 @@
       (dolist (s *gpu-slots*)
         (let* ((idx (car s))
                (spec (cdr s))
-               (is-sw (eq (getf spec :host) :sw)))
+               (is-sw (gpu-slot-cpu-p spec)))
           (when (< idx +gpu-slots-max+)
             (when is-sw
               (setq cpu-slot idx))
@@ -483,7 +487,7 @@
     (setq *gpu-slots*
           (mapcar (lambda (s)
                     (let ((k (getf (cdr s) :cluster)))
-                      (if (and (eq (getf (cdr s) :host) :sw) k)
+                      (if (and (gpu-slot-cpu-p (cdr s)) k)
                           (let ((n 0))
                             (dolist (p placement)
                               (when (and (eq (first p) work) (eql (second p) k))
@@ -683,7 +687,7 @@
          (dolist (entry *gpu-slots*)
            (let* ((idx (car entry))
                   (sp (cdr entry))
-                  (is-sw (eq (getf sp :host) :sw)))
+                  (is-sw (gpu-slot-cpu-p sp)))
              (cond
                (is-sw
                 (push (cons idx (if (getf sp :dynamic) (gpu-apply-cpu-probe sp cprobe) sp)) new-slots))
@@ -751,7 +755,7 @@
       (dolist (s *gpu-slots*)
         (let* ((idx (car s))
                (spec (cdr s))
-               (is-sw (eq (getf spec :host) :sw)))
+               (is-sw (gpu-slot-cpu-p spec)))
           (when (< idx +gpu-slots-max+)
             (when (and is-sw (null cpu-slot))
               (setq cpu-slot idx))
