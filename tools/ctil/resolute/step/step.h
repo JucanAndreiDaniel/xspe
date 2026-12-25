@@ -23,19 +23,30 @@ typedef uint64_t CTIL_N(stepv64) __attribute__((vector_size(16)));
 CTIL_INLINE CTIL_N(stepv) CTIL_N(step_in)(CTIL_N(u128) a) { return (CTIL_N(stepv)){ a.lo, a.hi }; }
 CTIL_INLINE CTIL_N(u128) CTIL_N(step_out)(CTIL_N(stepv) a) { return CTIL_N(mk128)(a[1], a[0]); }
 
-/* 256 and 512 bits, where the build found instructions for them */
+/* 256 and 512 bits, where the target has registers for them: without, GCC warns of the calling convention even for a
+ * function that is always inlined (-Wpsabi, no pragma keeps it off), and the build found no instructions for them */
+#if !defined(__x86_64__) || defined(__AVX__)
+#define CTIL_STEP_VEC256 1
+#endif
+#if !defined(__x86_64__) || defined(__AVX512F__)
+#define CTIL_STEP_VEC512 1
+#endif
 #define CTIL_STEP_WIDE(w, ...)                                                                                        \
 	typedef uint64_t CTIL_N(stepv##w) __attribute__((vector_size(w / 8)));                                        \
 	CTIL_INLINE CTIL_N(stepv##w) CTIL_N(step_in##w)(CTIL_N(u##w) a) { return (CTIL_N(stepv##w)){ __VA_ARGS__ }; }
+#ifdef CTIL_STEP_VEC256
 CTIL_STEP_WIDE(256, a.lo.lo, a.lo.hi, a.hi.lo, a.hi.hi)
-CTIL_STEP_WIDE(512, a.lo.lo.lo, a.lo.lo.hi, a.lo.hi.lo, a.lo.hi.hi, a.hi.lo.lo, a.hi.lo.hi, a.hi.hi.lo, a.hi.hi.hi)
 CTIL_INLINE CTIL_N(u256) CTIL_N(step_out256)(CTIL_N(stepv256) a) { return CTIL_N(mk256)(a[3], a[2], a[1], a[0]); }
+typedef uint32_t CTIL_N(stepw256) __attribute__((vector_size(32)));
+#endif
+#ifdef CTIL_STEP_VEC512
+CTIL_STEP_WIDE(512, a.lo.lo.lo, a.lo.lo.hi, a.lo.hi.lo, a.lo.hi.hi, a.hi.lo.lo, a.hi.lo.hi, a.hi.hi.lo, a.hi.hi.hi)
 CTIL_INLINE CTIL_N(u512) CTIL_N(step_out512)(CTIL_N(stepv512) a)
 {
 	return CTIL_N(mk512)(a[7], a[6], a[5], a[4], a[3], a[2], a[1], a[0]);
 }
-typedef uint32_t CTIL_N(stepw256) __attribute__((vector_size(32)));
 typedef uint32_t CTIL_N(stepw512) __attribute__((vector_size(64)));
+#endif
 
 /* the C compiler's letter for a register of 128 bits (256 too; for 512 the one that has all 32), and how a word of code that
  * it names registers in is written: %N prints vK or xK, whose number the assembler looks up */
@@ -108,17 +119,23 @@ CTIL_INLINE const uint8_t *CTIL_N(step_span)(uint32_t ea, uint32_t n, uint64_t *
 	memcpy(&v, CTIL_N(step_span)(ea, n, words), n);                                                               \
 	return CTIL_N(out)(v)
 CTIL_INLINE CTIL_N(u128) CTIL_N(host_step_read)(uint32_t ea) { CTIL_STEP_READ(16, stepv, step_out); }
-CTIL_INLINE CTIL_N(u256) CTIL_N(host_step_read2)(uint32_t ea) { CTIL_STEP_READ(32, stepv256, step_out256); }
-CTIL_INLINE CTIL_N(u512) CTIL_N(host_step_read4)(uint32_t ea) { CTIL_STEP_READ(64, stepv512, step_out512); }
 #else
 CTIL_INLINE CTIL_N(u128) CTIL_N(host_step_read)(uint32_t ea)
 {
 	return CTIL_N(mk128)(__builtin_bswap64(CTIL_N(host_mem_read64)((uint32_t)(ea + 8))), __builtin_bswap64(CTIL_N(host_mem_read64)(ea)));
 }
+#endif
+#ifdef CTIL_STEP_VEC256
+CTIL_INLINE CTIL_N(u256) CTIL_N(host_step_read2)(uint32_t ea) { CTIL_STEP_READ(32, stepv256, step_out256); }
+#else
 CTIL_INLINE CTIL_N(u256) CTIL_N(host_step_read2)(uint32_t ea)
 {
 	return CTIL_N(mk256h)(CTIL_N(host_step_read)((uint32_t)(ea + 16)), CTIL_N(host_step_read)(ea));
 }
+#endif
+#ifdef CTIL_STEP_VEC512
+CTIL_INLINE CTIL_N(u512) CTIL_N(host_step_read4)(uint32_t ea) { CTIL_STEP_READ(64, stepv512, step_out512); }
+#else
 CTIL_INLINE CTIL_N(u512) CTIL_N(host_step_read4)(uint32_t ea)
 {
 	return CTIL_N(mk512h)(CTIL_N(host_step_read2)((uint32_t)(ea + 32)), CTIL_N(host_step_read2)(ea));
@@ -138,12 +155,10 @@ CTIL_INLINE CTIL_N(u128) CTIL_N(host_step_part4)(CTIL_N(u512) v, uint32_t i)
 }
 
 /* words of 32 bits into 256 or 512 bits and out of them: as elements of the whole vector, which a loop then keeps whole */
-#if CTIL_STEP_ASM
-#define CTIL_STEP_LANES32(bits, half, ...)                                                                            \
+#define CTIL_STEP_LANES32_VEC(bits, half, ...)                                                                        \
 	return CTIL_N(step_out##bits)((CTIL_N(stepv##bits))(CTIL_N(stepw##bits)){ __VA_ARGS__ })
-#define CTIL_STEP_LANE32(bits, half) return ((CTIL_N(stepw##bits))CTIL_N(step_in##bits)(v))[i]
-#else
-#define CTIL_STEP_LANES32(bits, half, ...)                                                                            \
+#define CTIL_STEP_LANE32_VEC(bits, half) return ((CTIL_N(stepw##bits))CTIL_N(step_in##bits)(v))[i]
+#define CTIL_STEP_LANES32_PART(bits, half, ...)                                                                       \
 	const uint32_t l[bits / 32] = { __VA_ARGS__ };                                                                \
 	CTIL_N(u128) v[bits / 128];                                                                                   \
 	uint32_t i;                                                                                                   \
@@ -152,20 +167,33 @@ CTIL_INLINE CTIL_N(u128) CTIL_N(host_step_part4)(CTIL_N(u512) v, uint32_t i)
 	return CTIL_N(host_step_join##half)(CTIL_STEP_PARTS##half)
 #define CTIL_STEP_PARTS2 v[0], v[1]
 #define CTIL_STEP_PARTS4 v[0], v[1], v[2], v[3]
-#define CTIL_STEP_LANE32(bits, half) return CTIL_N(host_step_lane32)(CTIL_N(host_step_part##half)(v, i / 4), i % 4)
+#define CTIL_STEP_LANE32_PART(bits, half) return CTIL_N(host_step_lane32)(CTIL_N(host_step_part##half)(v, i / 4), i % 4)
+#ifdef CTIL_STEP_VEC256
+#define CTIL_STEP_LANES256 CTIL_STEP_LANES32_VEC
+#define CTIL_STEP_LANE256 CTIL_STEP_LANE32_VEC
+#else
+#define CTIL_STEP_LANES256 CTIL_STEP_LANES32_PART
+#define CTIL_STEP_LANE256 CTIL_STEP_LANE32_PART
+#endif
+#ifdef CTIL_STEP_VEC512
+#define CTIL_STEP_LANES512 CTIL_STEP_LANES32_VEC
+#define CTIL_STEP_LANE512 CTIL_STEP_LANE32_VEC
+#else
+#define CTIL_STEP_LANES512 CTIL_STEP_LANES32_PART
+#define CTIL_STEP_LANE512 CTIL_STEP_LANE32_PART
 #endif
 CTIL_INLINE CTIL_N(u256) CTIL_N(host_step_lanes32x2)(uint32_t a, uint32_t b, uint32_t c, uint32_t d, uint32_t e, uint32_t f,
 	uint32_t g, uint32_t h)
 {
-	CTIL_STEP_LANES32(256, 2, a, b, c, d, e, f, g, h);
+	CTIL_STEP_LANES256(256, 2, a, b, c, d, e, f, g, h);
 }
 CTIL_INLINE CTIL_N(u512) CTIL_N(host_step_lanes32x4)(uint32_t a, uint32_t b, uint32_t c, uint32_t d, uint32_t e, uint32_t f,
 	uint32_t g, uint32_t h, uint32_t i0, uint32_t j, uint32_t k, uint32_t l0, uint32_t m, uint32_t n0, uint32_t o, uint32_t p)
 {
-	CTIL_STEP_LANES32(512, 4, a, b, c, d, e, f, g, h, i0, j, k, l0, m, n0, o, p);
+	CTIL_STEP_LANES512(512, 4, a, b, c, d, e, f, g, h, i0, j, k, l0, m, n0, o, p);
 }
-CTIL_INLINE uint32_t CTIL_N(host_step_lane32x2)(CTIL_N(u256) v, uint32_t i) { CTIL_STEP_LANE32(256, 2); }
-CTIL_INLINE uint32_t CTIL_N(host_step_lane32x4)(CTIL_N(u512) v, uint32_t i) { CTIL_STEP_LANE32(512, 4); }
+CTIL_INLINE uint32_t CTIL_N(host_step_lane32x2)(CTIL_N(u256) v, uint32_t i) { CTIL_STEP_LANE256(256, 2); }
+CTIL_INLINE uint32_t CTIL_N(host_step_lane32x4)(CTIL_N(u512) v, uint32_t i) { CTIL_STEP_LANE512(512, 4); }
 
 #include "stepgen.h"
 
