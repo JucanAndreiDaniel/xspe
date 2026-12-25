@@ -62,6 +62,9 @@ xspe_eval_test(present_fit ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT}
 xspe_eval_test(present_conc ${XSPE_CORE} ${present_t}/concfacts.lisp
     ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp ${PROJECT_SOURCE_DIR}/src/present/conc.lisp
     ${present_t}/conc.lisp)
+xspe_eval_test(present_conc_onethread ${XSPE_CORE} ${present_t}/concfacts_lv2.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp ${PROJECT_SOURCE_DIR}/src/present/conc.lisp
+    ${present_t}/conc_onethread.lisp)
 xspe_lower_test(present_conc ${XSPE_CORE} ${present_t}/concfacts.lisp
     ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp ${PROJECT_SOURCE_DIR}/src/present/conc.lisp
     ${PROJECT_SOURCE_DIR}/tests/lower/present_conc.lisp)

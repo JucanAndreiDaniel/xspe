@@ -138,6 +138,14 @@
 
 (declaim (notinline gputrack-wait-fence gputrack-hash-chunk gputrack-slot-hash-rgb gputrack-observe-wait))
 
+(defmacro gputrack-host-threads-p ()
+  "Compile-time T when the host platform supports OS threads (inverse of CTIL_ONE_THREAD)."
+  (let ((plat (build-value :platform :unix)))
+    (and (not (member plat '(:dos :lv2)))
+         (or (not (eq plat :horizon))
+             (build-has :threads-host))
+         t)))
+
 (defun gputrack-observe-wait (wait-ns)
   "backend hook: observe a GPU fence wait duration in nanoseconds (wired to pconc when loaded)"
   (declare (type u64 wait-ns) (ignore wait-ns))
@@ -1002,7 +1010,7 @@
     (setf (gt-wait-skips tr) (+ (gt-wait-skips tr) 1))
     (return-from gputrack-wait-for-fence 1))
   (setf (gt-waits tr) (+ (gt-waits tr) 1))
-  (if (build-has :threads-host)
+  (if (gputrack-host-threads-p)
       (let ((t0 (host-dev-now-ns)))
         (declare (type u64 t0))
         (when (= (gputrack-wait-fence fence) 0)

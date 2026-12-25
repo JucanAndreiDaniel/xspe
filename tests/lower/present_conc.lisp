@@ -24,10 +24,12 @@
   (let ((fails 0))
     (declare (type u32 fails))
 
-    ;; 1. Desktop 8-core policy
+    ;; 1. Desktop 4-core policy on :platform :unix WITHOUT :threads-host (GC/PS1/PS2/GBA on PC)
+    (setq fails (+ fails (check-u32 "no-guest-th" (if (build-has :threads-host) 1 0) 0)))
+    (setq fails (+ fails (check-u32 "host-th" (if (pconc:pconc-host-threads-p) 1 0) 1)))
     (pconc:pconc-init 0)
     (setf (ccrt-nclusters pconc:*pconc-table*) 1
-          (ccrt-total-cores pconc:*pconc-table*) 8
+          (ccrt-total-cores pconc:*pconc-table*) 4
           (ccrt-handoff-ns pconc:*pconc-table*) 2700
           (ccrt-handoff-p99-ns pconc:*pconc-table*) 6500
           (ccrt-kernel-wait-ns pconc:*pconc-table*) 1400

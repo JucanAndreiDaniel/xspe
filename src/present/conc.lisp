@@ -36,6 +36,7 @@
     #:*pconc-submit-cluster* #:*pconc-pso-cluster* #:*pconc-sw-cluster*
     #:*pconc-sync-lw* #:*pconc-sync-waits* #:*pconc-sync-wait-ns* #:*pconc-sync-last-mode*
     ;; lifecycle, policy & adaptive wait API
+    #:pconc-host-threads-p
     #:pconc-reset #:pconc-recompute #:pconc-init #:pconc-mode-flags
     #:pconc-want-submit-thread-p #:pconc-want-pso-thread-p #:pconc-sw-workers
     #:pconc-observe-wait #:pconc-spin-budget #:pconc-sync-mode
@@ -266,9 +267,19 @@
   (pconc-recompute)
   nil)
 
+(defmacro pconc-host-threads-p ()
+  "Compile-time T when the build's host platform supports OS threads (inverse of CTIL_ONE_THREAD):
+   true on unix/win32/android/etc. regardless of whether the guest uses :threads-host; false on
+   :dos, :lv2, or :horizon without :threads-host."
+  (let ((plat (build-value :platform :unix)))
+    (and (not (member plat '(:dos :lv2)))
+         (or (not (eq plat :horizon))
+             (build-has :threads-host))
+         t)))
+
 (defun pconc-want-submit-thread-p ()
   "1 when core:concplan approves an off-thread GPU submission worker, 0 to stay inline."
-  (if (not (build-has :threads-host))
+  (if (not (pconc-host-threads-p))
       0
       (if (and (= *pconc-deterministic* 0)
                (/= (cc-rt-exec-mode *pconc-submit-exec*) +cc-exec-fiber+))
@@ -277,7 +288,7 @@
 
 (defun pconc-want-pso-thread-p ()
   "1 when core:concplan approves an off-thread cold shader/PSO compilation worker, 0 to stay inline."
-  (if (not (build-has :threads-host))
+  (if (not (pconc-host-threads-p))
       0
       (if (and (= *pconc-deterministic* 0)
                (/= (cc-rt-exec-mode *pconc-pso-exec*) +cc-exec-fiber+))
@@ -285,8 +296,8 @@
           0)))
 
 (defun pconc-sw-workers ()
-  "Planned worker count for parallel software rasterization (>= 1; constant 1 without :threads-host)."
-  (if (not (build-has :threads-host))
+  "Planned worker count for parallel software rasterization (>= 1; constant 1 on CTIL_ONE_THREAD hosts)."
+  (if (not (pconc-host-threads-p))
       1
       (if (or (/= *pconc-deterministic* 0)
               (= (cc-rt-exec-mode *pconc-sw-exec*) +cc-exec-fiber+))
@@ -304,9 +315,9 @@
 
 (defun pconc-observe-wait (slot wait-ns)
   "Feed observed GPU/presenter wait WAIT-NS into core:concplan slot SLOT -> chosen +CC-SYNC-*+ mode.
-   Zero-cost no-op returning +CC-SYNC-FUTEX+ on single-thread builds without :threads-host."
+   Zero-cost no-op returning +CC-SYNC-FUTEX+ on single-thread (CTIL_ONE_THREAD) hosts."
   (declare (type u32 slot) (type u64 wait-ns) (ignorable slot wait-ns))
-  (if (not (build-has :threads-host))
+  (if (not (pconc-host-threads-p))
       +cc-sync-futex+
       (let ((s (if (< slot +pconc-sync-count+) slot 0)))
         (declare (type u32 s))
@@ -320,9 +331,9 @@
 
 (defun pconc-spin-budget (slot)
   "Adaptive spin budget (ns) before blocking on presenter syncpoint SLOT (0 in deterministic or
-   single-thread builds, bounded by +PCONC-MAX-SPIN-NS+)."
+   single-thread hosts, bounded by +PCONC-MAX-SPIN-NS+)."
   (declare (type u32 slot) (ignorable slot))
-  (if (not (build-has :threads-host))
+  (if (not (pconc-host-threads-p))
       0
       (if (/= *pconc-deterministic* 0)
           0

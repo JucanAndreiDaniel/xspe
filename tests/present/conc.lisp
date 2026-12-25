@@ -95,15 +95,22 @@
         (check "mob-pso-perf"   (eql cl-pso 1) pl)))
     (format t "concplan-solve-verify: ok~%")
 
-    ;; 2. Runtime pconc-mode-flags & task decisions across desktop, deterministic, 1-core, high-handoff
+    ;; 2. Runtime pconc-mode-flags & task decisions on :platform :unix WITHOUT :threads-host (4 cores & 8 cores)
+    (check "no-guest-threads-host" (not (build-has :threads-host)))
+    (check "unix-host-threads"     (eq (pconc:pconc-host-threads-p) t))
     (pconc:pconc-init 0)
     (setf (ccrt-nclusters pconc:*pconc-table*) 1
-          (ccrt-total-cores pconc:*pconc-table*) 8
+          (ccrt-total-cores pconc:*pconc-table*) 4
           (ccrt-handoff-ns pconc:*pconc-table*) 2700
           (ccrt-handoff-p99-ns pconc:*pconc-table*) 6500
           (ccrt-kernel-wait-ns pconc:*pconc-table*) 1400
           (ccrt-spin-turn-ns pconc:*pconc-table*) 12
           (ccrt-oversub-penalty-ns pconc:*pconc-table*) 15000)
+    (pconc:pconc-recompute)
+    (check "desk4-submit-on" (= (pconc:pconc-want-submit-thread-p) 1))
+    (check "desk4-pso-on"    (= (pconc:pconc-want-pso-thread-p) 1))
+    (check "desk4-sw-gt1"    (> (pconc:pconc-sw-workers) 1) (pconc:pconc-sw-workers))
+    (setf (ccrt-total-cores pconc:*pconc-table*) 8)
     (pconc:pconc-recompute)
     (check "desk-submit-on"  (= (pconc:pconc-want-submit-thread-p) 1))
     (check "desk-pso-on"     (= (pconc:pconc-want-pso-thread-p) 1))
