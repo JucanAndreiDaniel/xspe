@@ -37,6 +37,9 @@ def main():
             is_so('four at once', side.runs(jobs, 60), [False, True, True, False])
             out, why, code = side.run('(format t "in f~%") (finish-output) (loop)', tmp / 'a.lisp', 2)
             is_so('one without an end', (out, why.startswith(sweep_side.HANGS), code != 0), ('in f\n', True, True))
+            out, why, code = side.run('(format t "in f 0~%") (finish-output) (loop (format t "noise~%") (finish-output))',
+                                      tmp / 'a.lisp', 2, progress=b'in ')
+            is_so('one that prints without new setting', (why.startswith(sweep_side.STALLS), code != 0), (True, True))
             is_so('one without an end beside another', side.runs([('(loop)', tmp / 'b.lisp'), (READS, tmp / 'c.lisp')], 2), [False, True])
             is_so('loads until here', side.loads, 1)
             side.process.kill()

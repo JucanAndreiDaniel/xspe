@@ -23,6 +23,7 @@ import time
 from pathlib import Path
 
 HANGS = 'it writes nothing for'
+STALLS = 'reaches no new setting in'
 IDLE = 600  # seconds that a loaded side waits for the next program; it is loaded again after that
 SERVE = """(in-package :cl-user)
 (defun sweep-serve (folder)
@@ -56,7 +57,7 @@ class Side:
     """FILES loaded by the evaluator CTIL, that programs run on. A load that writes nothing for TIMEOUT seconds hangs"""
     def __init__(self, ctil, prelude, files, folder: Path, timeout):
         self.command, self.folder, self.timeout = [str(ctil), '--eval', '-P', str(prelude), *files], Path(folder), timeout
-        self.lock, self.process, self.loads, self.seconds = threading.Lock(), None, 0, []
+        self.lock, self.process, self.loads, self.seconds, self.rounds = threading.Lock(), None, 0, [], []
 
     def start(self):
         """None, or (output, error, exit code) of a side that does not load"""
@@ -100,21 +101,19 @@ class Side:
             self.process.wait()
             self.process = None
 
-    def run(self, text, path, timeout):
-        """(output, error, exit code) of the program TEXT, written to PATH. One that writes nothing for TIMEOUT seconds is ended, and its
-        error is HANGS"""
+    def run(self, text, path, timeout, progress=None):
+        """(output, error, exit code) of the program TEXT, written to PATH. One that writes nothing (or, with PROGRESS,
+        writes no line matching it) for TIMEOUT seconds is ended, and its error starts with HANGS or STALLS"""
         with self.lock:
-            return self.asked([(text, path)], timeout)[0]
+            return self.asked([(text, path)], timeout, progress)[0]
 
-    def runs(self, jobs, timeout):
+    def runs(self, jobs, timeout, progress=None):
         """does it run to its end, of each of JOBS, (text of a program, path to write it to)"""
         with self.lock:
-            answers = self.asked(jobs, timeout)
-            if len(jobs) > 1 and any(why.startswith(HANGS) for _, why, _ in answers):  # which of them did not go on? each alone says it
-                answers = [self.asked([job], timeout)[0] if a[1].startswith(HANGS) else a for a, job in zip(answers, jobs)]
+            answers = self.asked(jobs, timeout, progress)
         return [not code for _, _, code in answers]
 
-    def asked(self, jobs, timeout):
+    def asked(self, jobs, timeout, progress=None):
         """(output, error, exit code) of each of JOBS; the output of several is one, mixed"""
         if self.process and self.process.poll() is not None:  # it waited too long
             self.close()
@@ -126,30 +125,50 @@ class Side:
         os.mkfifo(self.here / f'go-{self.k + 1}')
         go = os.open(self.here / f'go-{self.k}', os.O_RDONLY | os.O_NONBLOCK)
         self.k += 1
-        said, codes, hangs, start = [], {}, False, time.monotonic()
+        said, codes, hangs, stalled, start = [], {}, False, False, time.monotonic()
+        last_progress, wrote_since, round_start, kept_bytes = start, False, None, 0
         try:
             while True:
+                wait = timeout if hangs or progress is None else max(0.0, last_progress + timeout - time.monotonic())
                 try:
-                    line = self.lines.get(timeout=timeout)
+                    if not hangs and progress is not None and wait <= 0.0:
+                        raise queue.Empty
+                    line = self.lines.get(timeout=wait)
                 except queue.Empty:
-                    hangs = True
+                    if not hangs:
+                        hangs, stalled = True, wrote_since
                     self.stop_copies()
                     continue
                 if line is None:
                     return [self.end(b''.join(said))] * len(jobs)
                 if line == b'; ready\n':
+                    if not hangs and round_start is not None:
+                        self.rounds.append(time.monotonic() - round_start)
                     break
                 if line.startswith(b'; copy '):
                     codes[int(line.split()[2])] = int(line.split()[3])
                     continue
                 if not said:
                     self.seconds.append(time.monotonic() - start)
-                said.append(line)
+                if progress is None or (progress(line) if callable(progress) else line.startswith(progress)):
+                    now = time.monotonic()
+                    if round_start is not None:
+                        self.rounds.append(now - round_start)
+                    round_start, last_progress, wrote_since = now, now, False
+                    said.append(line)
+                    kept_bytes += len(line)
+                else:
+                    wrote_since = True
+                    # bound memory if a rogue access writes gigabytes before timeout
+                    if kept_bytes < 32 * 1024 * 1024:
+                        said.append(line)
+                        kept_bytes += len(line)
         finally:
             os.close(go)
         out = b''.join(said).decode('utf-8', 'replace').removesuffix('\n')  # SERVE's own, before the first "; copy"
         whys = [Path(f'{p}.why').read_text(encoding='utf-8', errors='replace').strip() for _, p in jobs]
-        return [(out, f'{HANGS} {timeout:.0f} s' if hangs and codes[n] < 0 else why and f'ctil: {why}', codes[n]) for n, why in enumerate(whys)]
+        why_hang = f'{STALLS if stalled else HANGS} {timeout:.0f} s'
+        return [(out, why_hang if hangs and codes[n] < 0 else why and f'ctil: {why}', codes[n]) for n, why in enumerate(whys)]
 
     def stop_copies(self):
         """end the copies that run now: the evaluator's children"""
@@ -178,6 +197,10 @@ class Sides:
     def slowest(self, default):
         """the most seconds after which a program wrote its first line"""
         return max((s for side in self.sides.values() for s in side.seconds), default=default)
+
+    def slowest_round(self, default):
+        """the most seconds that a completed setting/round took"""
+        return max((s for side in self.sides.values() for s in side.rounds), default=default)
 
     def close(self):
         for side in self.sides.values():

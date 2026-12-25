@@ -115,7 +115,9 @@ TRIES = 40  # so many limits are looked for
 REFUSED = re.compile(r'(\d+),? (?:is )?not of (?:declared )?type (?:U|\(UNSIGNED-BYTE )(\d+)|index (\d+) out of range for vector of length (\d+)')
 BASELINE = 'src/dev/dev/dev.lisp'
 ACCESS = re.compile(r'read|write|peek|poke|fetch|code-p|rom-p|load|store|-(?:in|out)(?:8|16|32)?$', re.I)
-DEFUN = re.compile(r'^\s*\(defun\s+([^\s()]+)\s+\(([^()]*(?:\([^()]*\)[^()]*)*)\)', re.M)
+DEFUN = re.compile(r'^\s*\(defun\s+([^\s()]+)\s+\(([^()]*(?:\([^()]*\)[^()]*)*)\)', re.M | re.I)
+PLACE_RE = r'\((?:[^()]|\([^()]*\))*\)'
+VAR_RE = re.compile(r'(?<![\w.:-])(?:[\w.-]+::?)?\*[^\s()\'`,"]+\*')
 VALUE_NAMES = {'v', 'val', 'value', 'data', 'x', 'w', 'b', 'byte', 'lines'}
 ADDRESS_NAMES = {'a', 'addr', 'address', 'ea', 'pa', 'va', 'off', 'offset', 'o', 'port', 'p', 'reg', 'r'}
 SIZE_NAMES = {'bytes', 'size', 'n', 'len', 'width', 'bits'}  # in bytes, or in bits (IN_BITS)
@@ -218,8 +220,8 @@ def watches(texts):
 def other_state(old, new):
     """the lines of an access on both sides, of the state only what differs"""
     (a, state_a), (b, state_b) = (line.split(' state ', 1) for line in (old, new))
-    # name and value: a slot's name is (accessor *global*)
-    pairs = [re.findall(r'(\(.*?\)|\S+) (\S+)', s) for s in (state_a, state_b)]
+    # name and value: a slot's name is (accessor *global*) or (dev::dev-irq (slot *global*))
+    pairs = [re.findall(r'(' + PLACE_RE + r'|\S+) (\S+)', s) for s in (state_a, state_b)]
     if len(pairs[0]) != len(pairs[1]):
         return old, new
     apart = [k for k, (x, y) in enumerate(zip(*pairs)) if x != y]
@@ -228,7 +230,7 @@ def other_state(old, new):
 
 def other_element(old, new, told):
     """the first element that differs in the lines of an array on both sides, and not one of TOLD again; it joins them"""
-    (name, *a), (other, *b) = (re.findall(r'\(.*?\)|\S+', line)[1:] for line in (old, new))
+    (name, *a), (other, *b) = (re.findall(PLACE_RE + r'|\S+', line)[1:] for line in (old, new))
     k = next((k for k, (x, y) in enumerate(zip(a, b)) if x != y and (name, k) not in told), None)
     if name != other or len(a) != len(b) or k is None:
         return None
@@ -384,8 +386,17 @@ class Readers:
         elif element_bits(kind):
             arrays[place] = element_bits(kind)
         elif bare(kind) in self.structs and deep:
+            is_dev = 'dev' in self.above(bare(kind))
             for more, out in zip(self.places(bare(kind), place, wanted, deep - 1), (scalars, arrays)):
-                out.update((p, b) for p, b in more.items() if bare(p[1:].split()[0]) in wanted)
+                out.update((p, b) for p, b in more.items() if is_dev or bare(p[1:].split()[0]) in wanted)
+
+    def has_dev(self, name, seen=()):
+        """whether the structure NAME includes DEV or holds one in a slot"""
+        if not name or name in seen or name not in self.structs:
+            return False
+        if 'dev' in self.above(name):
+            return True
+        return any(self.has_dev(bare(kind), (*seen, name)) for of in self.above(name) for _, kind in self.structs[of][4])
 
     def answers(self, name, types, elements, seen=()):
         """the bits of the number that the function NAME answers, as the place or the form that its last form is says it; 0 where nothing does"""
@@ -487,6 +498,261 @@ def definitions(text):
         elif isinstance(form[1], str):  # not (defun (setf NAME))
             functions[bare(form[1])] = form
     return functions, tables
+
+
+def condition_words(text, names, slots):
+    """state words (variables and slot accesses) read by conditions (:when, if, when, unless, cond, case, ecase)
+    reachable from the functions NAMES (and tables) in TEXT"""
+    vars_found, slots_found = set(), set()
+    forms, tables = definitions(text)
+    seen = set(map(bare, names))
+    todo = [forms[n] for n in seen if n in forms] + list(tables)
+
+    def collect(form):
+        if isinstance(form, str):
+            if re.fullmatch(r'(?:[\w.-]+::?)?\*[^\s()\'`,"]+\*', form) and len(bare(form)) > 2:
+                vars_found.add((bare(form), form.lower()))
+            return
+        if not isinstance(form, list) or not form:
+            return
+        head = form[0].lower() if isinstance(form[0], str) else None
+        if head in ('declare', 'quote'):
+            return
+        if head and bare(head) in slots and len(form) == 2 and isinstance(form[1], str):
+            of = form[1].lower()
+            if re.fullmatch(r'(?:[\w.-]+::?)?\*.+\*', of):
+                slots_found.add((bare(head), f'({form[0].lower()} {of})'))
+        for x in form:
+            collect(x)
+
+    def walk(form):
+        if not isinstance(form, list) or not form:
+            return
+        head = form[0].lower() if isinstance(form[0], str) else None
+        if head in ('declare', 'quote'):
+            return
+        if head in ('if', 'when', 'unless', 'case', 'ecase') and len(form) > 1:
+            collect(form[1])
+        elif head == 'cond':
+            for clause in form[1:]:
+                if isinstance(clause, list) and clause:
+                    collect(clause[0])
+        for i, x in enumerate(form):
+            if isinstance(x, str):
+                if x.lower() == ':when' and i + 1 < len(form):
+                    collect(form[i + 1])
+                elif bare(x) in forms and bare(x) not in seen:
+                    seen.add(bare(x))
+                    todo.append(forms[bare(x)])
+            walk(x)
+
+    while todo:
+        walk(todo.pop()[2:])
+    return vars_found, slots_found
+
+
+def raised_counters(text, names):
+    """quantities in NAMES that TEXT increments monotonically without wrapping, e.g. (setq *c* (+ *c* 1)) or (setf (slot x) (+ (slot x) 1))"""
+    known = set(names)
+    found = set()
+
+    def place_q(form):
+        if isinstance(form, str) and re.fullmatch(r'(?:[\w.-]+::?)?\*.+\*', form):
+            return bare(form)
+        if isinstance(form, list) and len(form) == 2 and isinstance(form[0], str):
+            return bare(form[0])
+        return None
+
+    def same_place(a, b):
+        return as_text(a).lower() == as_text(b).lower()
+
+    def walk(form):
+        if not isinstance(form, list) or not form:
+            return
+        head = bare(form[0]) if isinstance(form[0], str) else ''
+        if head in ('incf',):
+            q = place_q(form[1]) if len(form) > 1 else None
+            if q in known:
+                found.add(q)
+        elif head in ('setq', 'setf'):
+            for i in range(1, len(form) - 1, 2):
+                lhs, rhs = form[i], form[i + 1]
+                q = place_q(lhs)
+                if q in known and isinstance(rhs, list) and len(rhs) >= 2 and isinstance(rhs[0], str):
+                    rh = bare(rhs[0])
+                    if (rh == '1+' and same_place(lhs, rhs[1])) or (rh == '+' and any(same_place(lhs, arg) for arg in rhs[1:])):
+                        found.add(q)
+        for x in form:
+            walk(x)
+
+    at, n = 0, len(text)
+    while at < n:
+        form, nxt = read_form(text, at)
+        if form is None or nxt <= at:
+            break
+        walk(form)
+        at = nxt
+    return found
+
+
+def addr_beyond_size(fn, text, limit, wide, own_forms):
+    """address constants >= LIMIT and < (1 << WIDE) compared with FN's address parameter in TEXT / OWN_FORMS"""
+    if fn.at is None or limit >= (1 << wide):
+        return []
+    param = fn.params[fn.at][0]
+    found, seen = set(), set()
+
+    def walk(form, addr_names):
+        if not isinstance(form, list) or not form:
+            return
+        head = bare(form[0]) if isinstance(form[0], str) else ''
+        if head in ('declare', 'quote'):
+            return
+        if head in ('=', '/=', '<', '>', '<=', '>=', 'eql', '-'):
+            if any(isinstance(x, str) and x.lower() in addr_names for x in form[1:]):
+                for x in form[1:]:
+                    if isinstance(x, str):
+                        found.update(n for n in numbers(f' {x} ') if limit <= n < (1 << wide))
+        elif head in ('case', 'ecase') and len(form) > 1 and isinstance(form[1], str) and form[1].lower() in addr_names:
+            for c in form[2:]:
+                if isinstance(c, list) and c:
+                    for x in (c[0] if isinstance(c[0], list) else [c[0]]):
+                        if isinstance(x, str):
+                            found.update(n for n in numbers(f' {x} ') if limit <= n < (1 << wide))
+        elif head in ('defbusmap', 'defdevreg'):
+            for x in form[1:]:
+                if isinstance(x, str):
+                    found.update(n for n in numbers(f' {x} ') if limit <= n < (1 << wide))
+        elif head in own_forms and head not in seen:
+            seen.add(head)
+            if any(isinstance(x, str) and x.lower() in addr_names for x in form[1:]):
+                walk(own_forms[head][2:], addr_names | ADDRESS_NAMES)
+        for x in form:
+            walk(x, addr_names)
+
+    form = own_forms.get(bare(fn.name))
+    if form:
+        walk(form[2:], {param})
+    # also check device register :place forms in TEXT when FN calls the device
+    for m in re.finditer(r'\(defdevreg\b', text, re.I):
+        dform = read_form(text, m.start())[0]
+        if isinstance(dform, list) and ':place' in [x.lower() for x in dform if isinstance(x, str)]:
+            idx = [x.lower() if isinstance(x, str) else '' for x in dform].index(':place')
+            if idx + 1 < len(dform):
+                found.update(n for n in numbers(as_text(dform[idx + 1])) if limit <= n < (1 << wide))
+    return sorted(found)
+
+
+def top_level_forms(raw: str):
+    """yield each top-level '(...)' slice of RAW, skipping comments and strings"""
+    i, n = 0, len(raw)
+    while i < n:
+        c = raw[i]
+        if c in ' \t\r\n':
+            i += 1
+        elif c == ';':
+            i = raw.find('\n', i)
+            if i < 0:
+                break
+        elif c == '#' and i + 1 < n and raw[i + 1] == '|':
+            depth, i = 1, i + 2
+            while i < n and depth:
+                if raw[i:i + 2] == '#|':
+                    depth, i = depth + 1, i + 2
+                elif raw[i:i + 2] == '|#':
+                    depth, i = depth - 1, i + 2
+                else:
+                    i += 1
+        elif c == '(':
+            start, depth, i = i, 1, i + 1
+            while i < n and depth:
+                ch = raw[i]
+                if ch == ';':
+                    j = raw.find('\n', i)
+                    i = n if j < 0 else j + 1
+                elif ch == '#' and i + 1 < n and raw[i + 1] == '|':
+                    d2, i = 1, i + 2
+                    while i < n and d2:
+                        if raw[i:i + 2] == '#|':
+                            d2, i = d2 + 1, i + 2
+                        elif raw[i:i + 2] == '|#':
+                            d2, i = d2 - 1, i + 2
+                        else:
+                            i += 1
+                elif ch == '"':
+                    i += 1
+                    while i < n:
+                        if raw[i] == '\\':
+                            i += 2
+                        elif raw[i] == '"':
+                            i += 1
+                            break
+                        else:
+                            i += 1
+                elif ch == '#' and i + 1 < n and raw[i + 1] == '\\':
+                    i += 3
+                elif ch == '(':
+                    depth, i = depth + 1, i + 1
+                elif ch == ')':
+                    depth, i = depth - 1, i + 1
+                else:
+                    i += 1
+            yield raw[start:i]
+        else:
+            i += 1
+
+
+PLAIN_TOP = {'in-package', 'defpackage', 'defun', 'defmacro', 'defvar', 'defparameter', 'defconstant',
+             'declaim', 'defstruct', 'deftype', 'defdevice', 'defdevreg', 'defhid-pad', 'defreg',
+             'define-q35-ports', 'define-q35-reset', 'define-q35-mmio', 'define-q35-pci', 'define-q35-timer'}
+
+
+def has_top_macros(text):
+    """whether TEXT has any top-level form that could expand into DEFUNs (defbusmap, define-device-access, user macros)"""
+    at, n = 0, len(text)
+    while at < n:
+        form, nxt = read_form(text, at)
+        if form is None or nxt <= at:
+            break
+        if isinstance(form, list) and form and isinstance(form[0], str) and bare(form[0]) not in PLAIN_TOP:
+            return True
+        at = nxt
+    return False
+
+
+def expand_file_defuns(side, paths, work, tag, timeout):
+    """expand top-level macro forms of PATHS inside the loaded SIDE -> text of generated (defun ...) forms"""
+    stmts = []
+    for p in paths:
+        raw = Path(p).read_text(encoding='utf-8')
+        for form_str in top_level_forms(raw):
+            m = re.match(r'\(\s*([^\s()]+)', form_str)
+            if not m:
+                continue
+            head = bare(m.group(1))
+            if head == 'in-package':
+                stmts.append(form_str)
+            elif head not in PLAIN_TOP:
+                stmts.append(f"(cl-user::sweep-expand-defuns '{form_str})")
+    if not stmts:
+        return '', '', 0
+    prog = """(in-package :cl-user)
+(defun sweep-expand-defuns (form)
+  (when (consp form)
+    (let ((h (car form)))
+      (cond ((eq h 'defun) (format t "~S~%" form))
+            ((eq h 'progn) (dolist (x (cdr form)) (sweep-expand-defuns x)))
+            ((eq h 'eval-when) (dolist (x (cddr form)) (sweep-expand-defuns x)))
+            ((and (symbolp h) (macro-function h)
+                  (not (member h '(defun defmacro defvar defparameter defconstant declaim defstruct deftype in-package defpackage defdevice defdevreg))))
+             (sweep-expand-defuns (macroexpand-1 form)))))))
+""" + '\n'.join(stmts) + '\n'
+    out, why, code = side.run(prog, work / f'{tag}-expand.lisp', timeout)
+    if code:
+        return None, why, code
+    # normalize symbol case to lowercase (outside string literals) so DEFUN/Function/regexes match hand-written Lisp
+    lowered = re.sub(r'"(?:[^"\\]|\\.)*"|[^"]+', lambda m: m.group(0) if m.group(0).startswith('"') else m.group(0).lower(), out)
+    return lowered, '', 0
 
 
 def asked_by(text, names, slots):
@@ -671,15 +937,56 @@ LISP = sweep_hash.LISP + r"""
       (sweep-event (sweep-mix (sweep-mix memory at) b))))
   nil)
 (defparameter *sweep-turn* 0) ; the setting: a device answers something else in each, all ones in one of four
+(defparameter *sweep-calls* nil) ; ((call-key . count) ...) within one access: repeated identical calls answer nothing after a few
+(defparameter *sweep-text-gap* nil) ; T after host-write-string until a number, byte text or newline: rewording keeps the same hash
+(defparameter *sweep-strings* nil) ; distinct strings printed during the current function (capped at 64)
 (defun sweep-sized (n in-bits other)
   (case (if (integerp n) (if in-bits n (* 8 n)) 0) (8 #xFF) (16 #xFFFF) (32 #xFFFFFFFF) (64 #xFFFFFFFFFFFFFFFF) (t other)))
+(defun sweep-note-string (s)
+  (unless *sweep-text-gap*
+    (setq *sweep-text-gap* t)
+    (sweep-event (sweep-mix 81 1)))
+  (when (and (stringp s) (< (length *sweep-strings*) 64) (not (member s *sweep-strings* :test #'string=)))
+    (push s *sweep-strings*))
+  nil)
+(defun sweep-out (tag &rest args)
+  (setq *sweep-text-gap* nil)
+  (let ((h tag))
+    (dolist (a args) (setq h (sweep-mix h (sweep-num a))))
+    (when *sweep-show* (push (cons (case tag (82 "write-dec") (83 "write-udec") (84 "write-hex")
+                                         (85 "write-bytes") (86 "write-char") (87 "newline") (t "fresh-line"))
+                                   (mapcar #'sweep-said args)) *sweep-events*))
+    (sweep-event h))
+  nil)
+(dolist (pkg '(:core :lib))
+  (when (find-package pkg)
+    (flet ((hook (name fn)
+             (let ((sym (find-symbol name pkg)))
+               (when (and sym (fboundp sym)) (setf (symbol-function sym) fn)))))
+      (hook "HOST-WRITE-STRING" (lambda (s) (sweep-note-string s)))
+      (hook "HOST-WRITE-BUF" (lambda (s n) (sweep-note-string (if (and (stringp s) (integerp n)) (subseq s 0 (min n (length s))) s))))
+      (hook "HOST-WRITE-DEC" (lambda (x) (sweep-out 82 x)))
+      (hook "HOST-WRITE-UDEC" (lambda (x) (sweep-out 83 x)))
+      (hook "HOST-WRITE-HEX" (lambda (x d) (sweep-out 84 x d)))
+      (hook "HOST-WRITE-BYTES" (lambda (ea len) (sweep-out 85 ea len)))
+      (hook "HOST-WRITE-CHAR" (lambda (c) (sweep-out 86 c)))
+      (hook "HOST-NEWLINE" (lambda () (sweep-out 87)))
+      (hook "HOST-FRESH-LINE" (lambda () (sweep-out 88))))))
 (defun sweep-call (index name args answer)
   ;; the event, and an answer made of the arguments and the setting. In the two settings of a condition's number that number, half of the time
-  ;; and always; in the last settings half of the time what a variable is now, or a number of a condition: (>= (chip-place) *border*)
+  ;; and always; in the last settings half of the time what a variable is now, or a number of a condition: (>= (chip-place) *border*).
+  ;; Repeated calls with identical arguments within one access answer 0/nil after 3 times so polling loops terminate on both sides alike
   (let ((h index) (g *sweep-turn*))
     (dolist (a args) (setq h (sweep-mix h (sweep-num a))))
     (when *sweep-show* (push (cons name (mapcar #'sweep-said args)) *sweep-events*))
     (sweep-event h)
+    (let ((seen (assoc h *sweep-calls*)))
+      (if seen (setf (cdr seen) (1+ (cdr seen))) (push (setq seen (cons h 1)) *sweep-calls*))
+      (when (> (cdr seen) 3)
+        (return-from sweep-call
+          (cond ((<= (cdr seen) 5) (if (eq answer :truth) nil 0))
+                ((= (cdr seen) 6) (if (eq answer :truth) t (min 1 answer)))
+                (t (if (eq answer :truth) t answer))))))
     (unless (= g 0) (setq h (sweep-mix h g)))
     (cond ((eq answer :truth) (logbitp 7 h))
           ((and (logbitp 60 h) (>= *sweep-setting* *sweep-walks*)) (sweep-walk-number (sweep-mix h 3) (integer-length answer)))
@@ -850,19 +1157,31 @@ LISP = sweep_hash.LISP + r"""
 (defun sweep-tried (args)
   (when (eql *sweep-try* *sweep-setting*) (format t "try~{ ~A~}~%" (mapcar #'sweep-said args)) (finish-output))
   args)
+(defparameter *sweep-cfirst* nil)
+(defparameter *sweep-cmoved* nil)
+(defun sweep-note-cond (vals)
+  (when (> (length vals) 0)
+    (if (null *sweep-cfirst*)
+        (setq *sweep-cfirst* (copy-seq vals) *sweep-cmoved* (make-array (length vals) :initial-element nil))
+        (dotimes (i (length vals))
+          (unless (or (aref *sweep-cmoved* i) (eql (aref vals i) (aref *sweep-cfirst* i)))
+            (setf (aref *sweep-cmoved* i) t))))))
 (defun sweep-run (name fn setting set state arrays count at)
   ;; AT gives the arguments of access I. STATE and ARRAYS say what is not as it was, 0 for nothing: most accesses change nothing. What
   ;; became of the variables is put back before the next access
   (funcall set)
   (sweep-fill setting)
+  (sweep-note-cond (sweep-cond-vals))
   (sweep-kept name)
   (let ((h (if (= setting 0) (sweep-mix (funcall arrays :small :whole) (funcall arrays nil :whole)) 0)) (o 0) (block 0) (first nil))
     (setq h (sweep-mix h (funcall state :whole)) *sweep-stored* nil)
     (funcall arrays :small :hold)
     (funcall arrays nil :hold)
     (dotimes (i count)
-      (when (>= setting *sweep-walks*) (sweep-walk (sweep-mix (- setting) i)))
-      (setq *sweep-sum* 0 *sweep-order* 0 *sweep-events* nil *sweep-odd* nil)
+      (when (>= setting *sweep-walks*)
+        (sweep-walk (sweep-mix (- setting) i))
+        (sweep-note-cond (sweep-cond-vals)))
+      (setq *sweep-sum* 0 *sweep-order* 0 *sweep-events* nil *sweep-odd* nil *sweep-calls* nil *sweep-text-gap* nil)
       (let* ((args (sweep-tried (funcall at i))) (result (apply fn args)) (r (sweep-num result)) (odd *sweep-odd*)
              (s (progn (sweep-queue name) (funcall state))) (c (funcall arrays :small)) (all r))
         (when (and odd (not (member name *sweep-odds* :test #'string=)))
@@ -1021,7 +1340,12 @@ def said(q, given):
 
 def quantity(v):
     """the name of a variable, of a slot (accessor instance) or of an array as a quantity"""
-    return bare(v[1:].split()[0] if v[0] == '(' else v)
+    if not v.startswith('('):
+        return bare(v)
+    parts = v[1:].split()
+    if len(parts) >= 2 and parts[1].startswith('('):
+        return f'{bare(parts[1][1:].rstrip(")"))}.{bare(parts[0])}'
+    return bare(parts[0])
 
 
 def elements_given(q, given):
@@ -1039,8 +1363,8 @@ def made(instances):
     return [f"(defparameter {v} (if (fboundp '{make}) ({make})))" for v, make in instances.items()]
 
 
-def program(package, functions, lists, settings, variables, places, arrays, stubs, watched, given, only, constants, against, asks,
-            aligned, instances, together, bits_of, holders, until=None, alone=False):
+def program(package, functions, lists, settings, variables, places, arrays, stubs, watched, given, checked, only, constants, against, asks,
+            aligned, instances, together, bits_of, holders, cond_places, until=None, alone=False):
     """what each side runs. UNTIL: of the one function in FUNCTIONS the settings up to this one, or this one ALONE"""
     walks = len(settings) - WALKS
     lines = [f'(in-package {package})', *made(instances), f'(defparameter *sweep-numbers* #({" ".join(map(str, constants))}))',
@@ -1056,14 +1380,17 @@ def program(package, functions, lists, settings, variables, places, arrays, stub
     for i, (where, names) in enumerate(watched):
         lines.append(f"(sweep-watch {i} :{where} '({' '.join(chr(34) + n + chr(34) for n in names[:4])}) {names[4]})")
     single = {a: elements_given(quantity(a), given) for a, _ in arrays}
+    single_checked = {a: elements_given(quantity(a), checked) for a, _ in arrays}
 
     def mend(a):
         return ' (lambda (x) ' + ' '.join(f'(setf (aref x {i}) {limited(f"(aref x {i})", g)})' for i, g in single[a].items()) + ')' if single[a] else ''
 
-    def element(a, k, whole, one):
+    def element(a, k, whole, one, src=None, singles=None):
         """a form for the element K of A: WHOLE for what is known of all of them, or by its index ONE for what is known of it alone"""
-        rest = whole(given[quantity(a)]) if quantity(a) in given else whole(None)
-        return f'(case {k} {" ".join(f"({i} {one(g)})" for i, g in single[a].items())} (t {rest}))' if single[a] else rest
+        src = given if src is None else src
+        singles = single if singles is None else singles
+        rest = whole(src[quantity(a)]) if quantity(a) in src else whole(None)
+        return f'(case {k} {" ".join(f"({i} {one(g)})" for i, g in singles[a].items())} (t {rest}))' if singles[a] else rest
     # each function begins with the same arrays, whatever the one before it stored: one side may lack that one
     lines.append(f"(dolist (k '({' '.join(map(str, sorted({0, until % 8}) if alone else range(8)))})) " + ' '.join(
         f'(sweep-pattern k {a} {zlib.crc32(a.encode())} (lambda (v) {limited(fitted(f"(ldb (byte {int(b)} 0) v)", b), given.get(quantity(a)))}){mend(a)})'
@@ -1087,13 +1414,16 @@ def program(package, functions, lists, settings, variables, places, arrays, stub
         part = [f'(setf {n} (or (and (integerp (aref *sweep-first* {lo + j})) (aref *sweep-set* {lo + j})) (aref *sweep-first* {lo + j})))'
                 for j, n in enumerate(names[lo:lo + 12])]
         lines.append(f'(defun sweep-put-{lo // 12} () {" ".join(part)} nil)')
+    # "not so" checks ONLY limits given by the user (CHECKED = stored), never limits inferred by the tool
     lines.append('(defun sweep-outside (&optional large) (append ' + ' '.join(
-        f'(when (and (integerp {v}) {outside(v, given[quantity(v)])}) (list "{quantity(v)}"))' for v in names if quantity(v) in given)
+        f'(when (and (integerp {v}) {outside(v, checked[quantity(v)])}) (list "{quantity(v)}"))' for v in names if quantity(v) in checked)
         + ' ' + ' '.join(
         f'(when (and (arrayp {a}) (or large (<= (length {a}) 64)) (let ((k -1)) (some (lambda (v) (setq k (+ k 1)) '
-        + element(a, 'k', lambda g: outside('v', g), lambda g: 'nil') + f') {a}))) (list "{quantity(a)}"))'
-        for a, _ in arrays if quantity(a) in given) + ' ' + ' '.join(
-        f'(when (and (arrayp {a}) {outside(f"(aref {a} {i})", g)}) (list "{quantity(a)}[{i:x}]"))' for a in single for i, g in single[a].items()) + '))')
+        + element(a, 'k', lambda g: outside('v', g), lambda g: 'nil', checked, single_checked) + f') {a}))) (list "{quantity(a)}"))'
+        for a, _ in arrays if quantity(a) in checked) + ' ' + ' '.join(
+        f'(when (and (arrayp {a}) {outside(f"(aref {a} {i})", g)}) (list "{quantity(a)}[{i:x}]"))' for a in single_checked for i, g in single_checked[a].items()) + '))')
+    cond_exprs = [f"(if (boundp '{expr}) {expr} :unbound)" if not expr.startswith('(') else expr for _, expr in cond_places]
+    lines.append(f'(defun sweep-cond-vals () (vector {" ".join(cond_exprs)}))')
     parts = range((len(names) + 11) // 12)
     lines.append(f'(defun sweep-put () {" ".join(f"(sweep-put-{p})" for p in parts)} nil)')
     # what they are now, what is not as it was when the setting began, all of it, and in words
@@ -1158,7 +1488,7 @@ def program(package, functions, lists, settings, variables, places, arrays, stub
         args = f.arguments('(aref at i)', int(m.group(1)) if m else None, aligned, given)
         lines.append(f"""(when (fboundp '{f.name})
   (sweep-fill 0)
-  (setq *sweep-same* t *sweep-filled* (sweep-arrays t :whole)))
+  (setq *sweep-same* t *sweep-filled* (sweep-arrays t :whole) *sweep-strings* nil))
 (if (fboundp '{f.name})
   (dolist (setting '({' '.join(map(str, [until] if alone else range(len(settings) if until is None else until + 1)))}))
     (when (or (null *sweep-show*) (and (string= (first *sweep-show*) "{f.name}") (= (second *sweep-show*) setting)))
@@ -1172,8 +1502,16 @@ def program(package, functions, lists, settings, variables, places, arrays, stub
                    (length at) (lambda (i) {args}))))
     (when (and (null *sweep-show*) (= setting {len(settings) - 1}))
       (format t "h {f.name} ~D large ~X 0~%" setting (sweep-arrays t :whole))
+      (dolist (s (reverse *sweep-strings*)) (format t "msg {f.name} ~S~%" s))
       (when (and *sweep-same* (= *sweep-filled* (sweep-arrays t :whole))) (format t "same {f.name}~%"))))
   (format t "gone {f.name}~%"))""")
+    if until is None and cond_places:
+        labels = ' '.join(f'"{lbl}"' for lbl, _ in cond_places)
+        lines.append(f"""(when (and (null *sweep-show*) *sweep-cfirst*)
+  (let ((labels #({labels})))
+    (dotimes (i (length labels))
+      (unless (or (aref *sweep-cmoved* i) (eq (aref *sweep-cfirst* i) :unbound))
+        (format t "const ~A ~A~%" (aref labels i) (sweep-said (aref *sweep-cfirst* i)))))))""")
     return '\n'.join(lines) + '\n'
 
 
@@ -1255,49 +1593,130 @@ def main() -> int:
         machine_texts = {f: without_comments(Path(p).read_text(encoding='utf-8'))
                          for f, p in inside.items() if not f.startswith(('src/core/', 'src/lib/'))}
 
-        readers = Readers([*olds, *machine_texts.values()])  # a DEFDEVICE makes the structure that the old text has
-        functions, left = [], []
-        for m in DEFUN.finditer(old):
-            f = Function(m.group(1), m.group(2), old[m.end():].split('\n(', 1)[0], readers.structs)
-            if args.fn:
-                if f.name in args.fn:
-                    functions.append(f)
-            elif ACCESS.search(f.name) and f.params:
-                (left if f.guessed and not f.instances else functions).append(f)
+        new_files = [str(f) for f in files]
+        old_files = machine_files(root, args.machine, args.mode, work / 'base-list', tree) if tree else []
+        old_decoded_paths = []
+        for f in () if tree else files:
+            rel = str(Path(f).relative_to(root)) if Path(f).is_relative_to(root) else None
+            if rel in old_text:
+                p = work / 'old' / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(old_text[rel], encoding='utf-8')
+                old_files.append(str(p))
+                if rel in decoded:
+                    old_decoded_paths.append(str(p))
+            else:
+                old_files.append(str(f))
+        if tree:
+            old_decoded_paths = [str(tree / f) for f in decoded]
+        new_decoded_paths = [inside[f] for f in decoded]
+
+        def loaded(files):
+            """the side of FILES, which its programs run on"""
+            return sides.of(files, work)
+
+        def both(files, program_text, tag, progress=None):
+            with concurrent.futures.ThreadPoolExecutor(2) as pool:
+                a, b = (pool.submit(loaded(side).run, program_text, work / f'{tag}-{which}.lisp', args.timeout, progress)
+                        for side, which in zip(files, ('old', 'new')))
+                return a.result(), b.result()
+
+        # expand top-level macro forms (defbusmap, define-device-access, user macros) so --fn and own-function
+        # detection see every function the swept file defines
+        old_exp, new_exp = '', ''
+        want_exp_old, want_exp_new = has_top_macros(old), has_top_macros(new)
+        if want_exp_old or want_exp_new:
+            with concurrent.futures.ThreadPoolExecutor(2) as pool:
+                fo = pool.submit(expand_file_defuns, loaded(old_files), old_decoded_paths, work, 'old', args.timeout) if want_exp_old else None
+                fn_exp = pool.submit(expand_file_defuns, loaded(new_files), new_decoded_paths, work, 'new', args.timeout) if want_exp_new else None
+                if fo:
+                    res, why, ec = fo.result()
+                    if ec:
+                        if undef := re.search(r'undefined function\s+([^\s:()]+)', why, re.I):
+                            print(f'access-sweep: the old side does not define {undef.group(1)}\n{why[-600:]}', file=sys.stderr)
+                        else:
+                            print(f'access-sweep: the old files do not load:\n{why[-2000:]}', file=sys.stderr)
+                        return 2
+                    old_exp = res or ''
+                if fn_exp:
+                    res, why, ec = fn_exp.result()
+                    if ec:
+                        print(f'access-sweep: the new files do not load:\n{why[-2000:]}', file=sys.stderr)
+                        return 2
+                    new_exp = res or ''
+        old_with_exp = old + ('\n' + old_exp if old_exp else '')
+        new_with_exp = new + ('\n' + new_exp if new_exp else '')
+
+        readers = Readers([*olds, *([old_exp] if old_exp else []), *machine_texts.values()])  # a DEFDEVICE makes the structure that the old text has
+        functions, left, seen_fn = [], [], set()
+        fn_wanted = {x.lower() for x in args.fn}
+        fn_wanted_bare = {bare(x) for x in args.fn}
+        for src_text in (old, old_exp):
+            for m in DEFUN.finditer(src_text):
+                name = m.group(1)
+                if bare(name) in seen_fn:
+                    continue
+                seen_fn.add(bare(name))
+                body_end = read_form(src_text, src_text.lower().index('(defun', m.start()))[1]
+                f = Function(name, m.group(2), src_text[m.end():body_end], readers.structs)
+                if args.fn:
+                    if f.name.lower() in fn_wanted or bare(f.name) in fn_wanted_bare:
+                        functions.append(f)
+                elif ACCESS.search(f.name) and f.params:
+                    (left if f.guessed and not f.instances else functions).append(f)
         functions = functions or left  # a guess at what the address is, where there is nothing else
         if not functions:
+            all_names = list(dict.fromkeys(m.group(1) for t in (old, old_exp) for m in DEFUN.finditer(t)))
             print(f'access-sweep: no access function in {" ".join(decoded)}, --fn NAME takes any: '
-                  + ' '.join(m.group(1) for m in DEFUN.finditer(old)), file=sys.stderr)
+                  + ' '.join(all_names), file=sys.stderr)
             return 2
 
         # what the old text calls and another file of the machine defines answers from the call itself
-        own, own_new = ({bare(m.group(1)): ' '.join(t[m.end():read_form(t, t.index('(defun', m.start()))[1]].split()) for m in DEFUN.finditer(t)}
-                        for t in (old, new))
-        elsewhere, macros, templates = {}, {}, {}
+        pkg_clean = package.lstrip(':#').lower()
+        def fn_pkg(name):
+            return name.split(':', 1)[0].lower() if ':' in name else pkg_clean
+        def norm_body(s):
+            seen_g = {}
+            return re.sub(r'#:[A-Za-z0-9_+-]+', lambda m: seen_g.setdefault(m.group(0), f'#:G{len(seen_g)}'), ' '.join(s.split()))
+        own, own_new = ({bare(m.group(1)): norm_body(t[m.end():read_form(t, t.lower().index('(defun', m.start()))[1]]) for m in DEFUN.finditer(t)}
+                        for t in (old_with_exp, new_with_exp))
+        own_pkgs = {(fn_pkg(m.group(1)), bare(m.group(1))) for t in (old_with_exp, new_with_exp) for m in DEFUN.finditer(t)}
+        elsewhere, elsewhere_pkgs, macros, templates = {}, set(), {}, {}
         for f, t in [*((f, without_comments(t)) for f, t in old_text.items() if not f.startswith('src/core/')), *machine_texts.items()]:
             if f not in decoded:
-                elsewhere.update((bare(m.group(1)), t[m.end():].split('\n(', 1)[0]) for m in DEFUN.finditer(t))
+                mp = re.search(r'\(in-package\s+[:#]*([^\s()]+)\)', t, re.I)
+                fpkg = mp.group(1).lower() if mp else 'cl-user'
+                for m in DEFUN.finditer(t):
+                    b = bare(m.group(1))
+                    elsewhere[b] = t[m.end():].split('\n(', 1)[0]
+                    elsewhere_pkgs.add((m.group(1).split(':', 1)[0].lower() if ':' in m.group(1) else fpkg, b))
                 macros.update((bare(m.group(1)), t[m.end():].split('\n(', 1)[0])
                               for m in re.finditer(r'^[ \t]*\(defmacro\s+([^\s()]+)', t, re.M))
                 for name, part in macro_templates(t):
                     templates.setdefault(name, []).append(part)
-        both_texts = old + '\n' + new
+        both_texts = old_with_exp + '\n' + new_with_exp
         for f in functions:
             f.eights = f.has_eights([both_texts, *machine_texts.values()])
         elements = {}
-        types = declared_types(list(machine_texts.values()) + olds + news, elements)
-        named = {v.lower(): v for v in sorted(set(re.findall(r'(?<![\w:])\*[^\s()\'`,"]+\*', both_texts)))}
+        lib_texts = [without_comments(Path(p).read_text(encoding='utf-8')) for f, p in inside.items() if f.startswith('src/lib/')]
+        types = declared_types(list(machine_texts.values()) + lib_texts + olds + news, elements)
+        local_defs = {bare(v) for v in re.findall(r'\(def(?:parameter|var|global)\s+(\*[^\s()]+\*)', both_texts, re.I)}
+        named = {}
+        for v in sorted(set(VAR_RE.findall(both_texts))):
+            k = bare(v)
+            if k not in named or (':' not in v and k in local_defs):
+                named[k] = v.lower() if ':' not in v else v
         places = {}
-        for acc, g in re.findall(r'\(([^\s()]+)\s+(\*[^\s()]+\*)\)', both_texts):
-            if bare(acc) in elsewhere or bare(acc) in own or f'*{bare(acc)}*' == g.lower():  # (let ((cpu *cpu*)) is no field
+        for acc, g in re.findall(r'\(([^\s()]+)\s+((?:[\w.-]+::?)?\*[^\s()]+\*)\)', both_texts):
+            if bare(acc) in elsewhere or bare(acc) in own or f'*{bare(acc)}*' == bare(g):  # (let ((cpu *cpu*)) is no field
                 continue
-            if g.lower() == '*cpu*':
+            if bare(g) == '*cpu*':
                 places[f'({acc} {g})'] = None
             elif (readers.slots.get(bare(acc)) or (0, 0))[1]:
                 places[f'({acc} {g})'] = readers.slots[bare(acc)][1]
         fixed = set()
         (slots_old, asked_old, against_old), (slots_new, asked_new, against_new) = (
-            asked_by(t, [f.name for f in functions], readers.slots) for t in (old, new))
+            asked_by(t, [f.name for f in functions], readers.slots) for t in (old_with_exp, new_with_exp))
         for acc, g in sorted(slots_old | slots_new, key=str):
             slot_bits = readers.slots[bare(acc)][1]
             if not g or not slot_bits:
@@ -1317,7 +1736,7 @@ def main() -> int:
                 within += [x for x in dict.fromkeys(more) if x in macros and x not in within]
                 heads.update((x, None) for x in more if x in elsewhere and x not in map(bare, list(heads)))
             return heads, within
-        (heads, within_macros), (heads_new, within_new) = called(old), called(new)
+        (heads, within_macros), (heads_new, within_new) = called(old_with_exp), called(new_with_exp)
         # what a macro of another file names in the code that it leaves is the text's own: (d-chcr 3) is an element of *IO*
         in_macros = set()
         for package_of, template in (part for h in dict.fromkeys(within_macros + within_new) for part in templates.get(h, ())):
@@ -1331,14 +1750,16 @@ def main() -> int:
         # the functions of the baseline device (DEV-STORE and its like) touch their device alone, which is compared: they run as they are
         makers = {bare(v): bare(s) for t in [both_texts, *machine_texts.values()]
                   for v, s in re.findall(r'\(def(?:parameter|var|global)\s+(\*[^\s()]+\*)\s+\((?:[^\s()]*:)?make-([^\s()]+)', t)}
-        for acc, g in re.findall(r'\(([^\s()]+)\s+(\*[^\s()]+\*)\)', both_texts):  # a slot that no text has: it keeps its first value
+        for acc, g in re.findall(r'\(([^\s()]+)\s+((?:[\w.-]+::?)?\*[^\s()]+\*)\)', both_texts):  # a slot that no text has: it keeps its first value
             of = readers.structs.get(makers.get(bare(g), ''))
             if of and of[1] and bare(acc).startswith(of[1].lower()) and not any(bare(acc) in d for d in (readers.slots, elsewhere, own, macros)):
                 fixed.add(bare(acc))
-        devices = [v for k, v in named.items() if 'dev' in readers.above(makers.get(bare(k), ''))]
+        devices = [v for k, v in named.items() if readers.has_dev(makers.get(bare(k), ''))]
         baseline = {bare(m.group(1)) for f, t in machine_texts.items() if f == BASELINE for m in DEFUN.finditer(t)
-                    if (devices or any('dev' in readers.above(s) for f in functions for s in f.instances.values()))
-                    and re.search(r'\(type\s+dev\s', t[m.end():].split('\n(', 1)[0])} - {bare(m.group(1)) for m in DEFUN.finditer(old)}
+                    if (devices or any(readers.has_dev(s) for f in functions for s in f.instances.values()))
+                    and re.search(r'\(type\s+dev\s', t[m.end():].split('\n(', 1)[0])} - set(own)
+        redefined = sorted({b for p, b in own_pkgs & elsewhere_pkgs
+                            if b in map(bare, heads) or b in map(bare, heads_new) or b in {bare(f.name) for f in functions}})
         stubs, live, seen = [], [], set()
 
         def answer_of(b):
@@ -1416,14 +1837,28 @@ def main() -> int:
         # an array; a table that the text writes out and nobody stores into is what it is
         arrays = [(v, elements.get(k)) for k, v in named.items() if k in types and types[k] is None
                   and not constant_table(v, [both_texts, *machine_texts.values()])]
-        for v in devices:  # the storage of a device in a variable
-            package_of, prefix, _, _, own_slots = readers.structs['dev']
-            for slot, kind in own_slots:
-                if element_bits(kind):
-                    arrays.append((f'({package_of}::{prefix}{slot} {v})', element_bits(kind)))
-                elif type_bits(kind):
-                    places.setdefault(f'({package_of}::{prefix}{slot} {v})', type_bits(kind))
-                fixed.discard(bare(prefix + slot))
+        for v in devices:  # the storage of a device in a variable, or a struct holding dev slots
+            s = makers.get(bare(v), '')
+            if 'dev' in readers.above(s):
+                package_of, prefix, _, _, own_slots = readers.structs['dev']
+                for slot, kind in own_slots:
+                    if element_bits(kind):
+                        arrays.append((f'({package_of}::{prefix}{slot} {v})', element_bits(kind)))
+                    elif type_bits(kind):
+                        places.setdefault(f'({package_of}::{prefix}{slot} {v})', type_bits(kind))
+                    fixed.discard(bare(prefix + slot))
+            elif s in readers.structs:
+                scalars, of_arrays = readers.places(s, v, {bare(w) for w in re.findall(r'\(([^\s()\'`,#"]+)', both_texts)})
+                for p, b in scalars.items():
+                    places.setdefault(p, b)
+                for p, b in of_arrays.items():
+                    if all(a != p for a, _ in arrays):
+                        arrays.append((p, b))
+                for p in [*scalars, *of_arrays]:
+                    parts = p[1:].split()
+                    fixed.discard(bare(parts[0]))
+                    if len(parts) >= 2 and parts[1].startswith('('):
+                        fixed.discard(bare(parts[1][1:]))
         # the structures that the functions take, one of each: its slots are varied, its arrays filled
         instances = {}
         words = {bare(w) for w in re.findall(r'\(([^\s()\'`,#"]+)', both_texts)}
@@ -1433,6 +1868,7 @@ def main() -> int:
             places.update(scalars)
             arrays += of_arrays.items()
             done = {bare(p[1:].split()[0]) for p in [*scalars, *of_arrays]}
+            done |= {bare(p[1:].split()[1][1:]) for p in [*scalars, *of_arrays] if len(p[1:].split()) >= 2 and p[1:].split()[1].startswith('(')}
             own_name = readers.structs[s][1]  # a slot of an included structure goes by either's accessor
             fixed -= done | {bare(readers.structs[a][1] + slot) for a in readers.above(s) for slot, _ in readers.structs[a][4]
                              if bare(own_name + slot) in done}
@@ -1458,8 +1894,23 @@ def main() -> int:
             key = (min(wide, args.bits or widths.get(stem, bits)), wide)
             if key not in known:
                 known[key] = len(lists)
-                lists.append([sorted({*addrs, *(a for a in windows if a < 1 << key[1])}) for addrs in addresses(*key, old, new, rnd)])
+                lists.append([sorted({*addrs, *(a for a in windows if a < 1 << key[1])}) for addrs in addresses(*key, old_with_exp, new_with_exp, rnd)])
             f.addresses = known[key]
+        # without a map, detect functions whose address comparisons reach beyond :size
+        beyond_size = {}
+        if not widths and not args.bits and sizes:
+            own_forms = {**definitions(old_with_exp)[0], **definitions(new_with_exp)[0]}
+            win_set = set(windows)
+            for f in functions:
+                wide = (f.params[f.at][1] or 32) if f.at is not None else 8
+                lim = 1 << min(wide, bits)
+                if lim < (1 << wide):
+                    extra = [a for a in addr_beyond_size(f, both_texts, lim, wide, own_forms) if a not in win_set]
+                    if extra:
+                        lo = min(extra) & ~0xFF
+                        hi = max(extra)
+                        span = max(0x100, ((hi - lo) + 0x100) & ~0xFF)
+                        beyond_size[f.name] = (max(sizes), hi, wide, lo, span)
         stored = {bare(v): ('bits', int(m, 16)) for v, m in (x.split('=', 1) for x in args.stored)}
         together = {}
         for names, m in (x.split('=', 1) for x in args.among):
@@ -1486,6 +1937,17 @@ def main() -> int:
         only = {f.lower(): p for f, p in (x.split('=', 1) for x in args.only)}
         known = {*map(quantity, [*variables, *places, *(a for a, _ in arrays)]), *(f'{bare(token)}()' for token, _ in stubs),
                  *(f'{bare(f.name)}.{p}' for f in functions for p, _ in f.params)}
+        # --fixed holds a variable, slot, array or device answer at its first value
+        fixed_by_user = set()
+        for v in args.fixed:
+            q = bare(v)
+            if q in known and q not in stored:
+                stored[q] = FIRST
+                fixed_by_user.add(q)
+            for k in known:
+                if k.startswith(q + '.') and k not in stored:
+                    stored[k] = FIRST
+                    fixed_by_user.add(k)
         for x in [x.split('=', 1)[0] for x in GIVEN.get(args.machine, [])[1::2]]:  # the machine's, of whatever file
             if x not in known:
                 stored.pop(x, None)
@@ -1510,34 +1972,20 @@ def main() -> int:
                 below[v.lower()] = min(length, below.get(v.lower(), length))
         constants = sorted(n for n in numbers(both_texts) if n < 1 << 64) or [0]
 
-        new_files = [str(f) for f in files]
-        old_files = machine_files(root, args.machine, args.mode, work / 'base-list', tree) if tree else []
-        for f in () if tree else files:
-            rel = str(Path(f).relative_to(root)) if Path(f).is_relative_to(root) else None
-            if rel in old_text:
-                p = work / 'old' / rel
-                p.parent.mkdir(parents=True, exist_ok=True)
-                p.write_text(old_text[rel], encoding='utf-8')
-                old_files.append(str(p))
-            else:
-                old_files.append(str(f))
-
-        def both(files, program_text, tag):
-            with concurrent.futures.ThreadPoolExecutor(2) as pool:
-                a, b = (pool.submit(loaded(side).run, program_text, work / f'{tag}-{which}.lisp', args.timeout)
-                        for side, which in zip(files, ('old', 'new')))
-                return a.result(), b.result()
-
-        def loaded(files):
-            """the side of FILES, which its programs run on"""
-            return sides.of(files, work)
+        def has_check(v):
+            if not v.startswith('('):
+                return f"(boundp '{v})"
+            parts = v[1:].split()
+            if len(parts) >= 2 and parts[1].startswith('('):
+                return f"(and (fboundp '{parts[0]}) (fboundp '{parts[1][1:].rstrip(')')}))"
+            return f"(fboundp '{parts[0]})"
 
         # what only one side has (a register that DEFDEVICE makes, a slot that is two now) can be neither varied nor compared there
         kept = [set(map(str.lower, re.findall(r'\(def(?:parameter|var|global)\s+(\*[^\s()]+\*)', x))) for x in (old, new)]
         if '(defdevice' in new or instances or kept[0] != kept[1] or (tree and set(changed) & set(inside) - set(decoded)):
             names = [*variables, *places, *(v for v, _ in arrays)]
             questions = [f"(in-package {package})", *made(instances)] + [
-                f"(format t \"has {k} ~A~%\" ({'fboundp' if v[0] == '(' else 'boundp'} '{v[1:].split()[0] if v[0] == '(' else v}))"
+                f'(format t "has {k} ~A~%" {has_check(v)})'
                 for k, v in enumerate(names)]
             has = both((old_files, new_files), '\n'.join(questions) + '\n', 'has')
             if any(h[2] for h in has):
@@ -1546,10 +1994,34 @@ def main() -> int:
                 return 2
             got = [{names[int(line.split()[1])] for line in h[0].splitlines() if line.startswith('has ') and line.endswith(' T')} for h in has]
             both_have = got[0] & got[1]
-            fixed |= {bare(v[1:].split()[0] if v[0] == '(' else v) for v in got[0] ^ got[1]}
+            fixed |= {quantity(v) for v in got[0] ^ got[1]}
             place_bits = [b for p, b in zip(places, place_bits) if p in both_have]
             places, variables = [p for p in places if p in both_have], [v for v in variables if v in both_have]
             arrays = [(v, b) for v, b in arrays if v in both_have]
+
+        # counters monotonically incremented by the swept text keep headroom below their type's max so they
+        # neither overflow on all-ones nor get a spurious limit from the tool
+        counters = raised_counters(both_texts, [quantity(v) for v in [*variables, *places]])
+        def sweep_bits_of(name, b):
+            q = quantity(name)
+            if q in counters and b and not isinstance(b, Range) and int(b) >= 16 and q not in stored:
+                return Range(0, (1 << int(b)) - 1025)
+            return b
+
+        # state words read in conditions (:when, if, when, unless, cond, case): track any that stays constant
+        c_vars1, c_slots1 = condition_words(old_with_exp, [f.name for f in functions], readers.slots)
+        c_vars2, c_slots2 = condition_words(new_with_exp, [f.name for f in functions], readers.slots)
+        c_vars, c_slots = c_vars1 | c_vars2, c_slots1 | c_slots2
+        cond_places, cond_seen = [], set()
+        for expr in [*variables, *places]:
+            q = quantity(expr)
+            if (q in {b for b, _ in c_vars} or q in {b for b, _ in c_slots}) and q not in cond_seen:
+                cond_seen.add(q)
+                cond_places.append((q, expr))
+        for b, expr in sorted(c_vars):
+            if b not in cond_seen and b not in structures and b != '*cpu*' and not any(b in w[:4] for _, w in watched):
+                cond_seen.add(b)
+                cond_places.append((b, expr))
 
         # a condition's own numbers: random ones do not meet (= port #x5A)
         against = set(against_old | against_new)
@@ -1557,11 +2029,11 @@ def main() -> int:
             against |= asked_by(text, live, readers.slots)[2] if live else set()
         against = sorted(against - {0, 1})
         # the variables that may hold a structure or an array: one is known by them
-        holders = sorted({v for v in named.values() if ':' not in v or v in old and v in new} | set(instances))
+        holders = sorted({v for v in named.values() if ':' not in v or v in old_with_exp and v in new_with_exp} | set(instances))
         # what each function asks for itself, by the names of QUANTITY, and the numbers that it compares with: a walk changes these most
         asked_for = {}
         for f in functions:
-            found = [asked_by(t, [f.name], readers.slots) for t in (old, new)]
+            found = [asked_by(t, [f.name], readers.slots) for t in (old_with_exp, new_with_exp)]
             asked_for[f.name] = ({bare(acc) for slots, _, _ in found for acc, _ in slots}.union(*(v for _, v, _ in found)),
                                  sorted(set().union(*(n for _, _, n in found))))
 
@@ -1571,31 +2043,39 @@ def main() -> int:
             aligned, given = limits[0], {**stored, **limits[1]}
             rnd = random.Random(zlib.crc32(args.machine.encode()) + 1)
             settings, names = [None], [quantity(v) for v in [*variables, *places]]
+            v_bits = [sweep_bits_of(v, types[bare(v)]) for v in variables]
+            p_bits = [sweep_bits_of(p, b) for p, b in zip(places, place_bits)]
 
             def fitting(values):
                 by_name = dict(zip(names, values))
                 return [within(by_name.get(together.get(q), x), given.get(q)) for q, x in zip(names, values)]
             for k in range(args.settings - 1):
-                settings.append(fitting([setting_value(rnd, types[bare(v)], k + 1) for v in variables]
-                                        + [setting_value(rnd, b, k + 1) if b else 0 if k % 4 else rnd.randrange(2) for b in place_bits]))
+                settings.append(fitting([setting_value(rnd, b, k + 1) for b in v_bits]
+                                        + [setting_value(rnd, b, k + 1) if b else 0 if k % 4 else rnd.randrange(2) for b in p_bits]))
             for n in against:  # all of them that number, then half of them
                 for often in (1, 2):
                     def value(b):
-                        return n if b and n < 1 << b and not rnd.randrange(often) else setting_value(rnd, b, FULL + 9) if b else rnd.randrange(2)
-                    settings.append(fitting([value(types[bare(v)]) for v in variables] + [value(b) for b in place_bits]))
+                        if b and not rnd.randrange(often) and (b.lo <= n <= b.hi if isinstance(b, Range) else n < 1 << b):
+                            return n
+                        return setting_value(rnd, b, FULL + 9) if b else rnd.randrange(2)
+                    settings.append(fitting([value(b) for b in v_bits] + [value(b) for b in p_bits]))
             settings += [None] * WALKS
             if row is not None:
                 settings[until] = row
-            return settings, program(package, [one] if one else functions, lists, settings, variables, places, arrays, stubs, watched, given, only,
+            return settings, program(package, [one] if one else functions, lists, settings, variables, places, arrays, stubs, watched, given, stored, only,
                                      constants, against, asked_for, aligned, instances, together,
-                                     dict(zip([*variables, *places], [*(types[bare(v)] for v in variables), *(b or 1 for b in place_bits)])),
-                                     holders, until, alone)
+                                     dict(zip([*variables, *places], [*v_bits, *(b or 1 for b in p_bits)])),
+                                     holders, cond_places, until, alone)
 
         dropped, because, told, told_odd, stops = {}, {}, set(), set(), []
 
         def silence():
-            """so long may one trial write nothing: a machine with much to do takes its time"""
-            return min(args.timeout, max(20, 4 * sides.slowest(args.timeout)))
+            """so long may one trial run without a new setting: as long as a round needs that ends, not the whole --timeout"""
+            r = sides.slowest_round(None)
+            if r is not None:
+                return min(args.timeout, max(3, 4 * r))
+            s = sides.slowest(None)
+            return min(args.timeout, max(3, 4 * s) if s is not None else min(args.timeout, 10))
 
         def stop_at(files, tag, limits, out):
             """the access at which a side whose output is OUT stopped"""
@@ -1604,33 +2084,40 @@ def main() -> int:
                 return 'before the first access'
             f, k = next(f for f in functions if f.name == where[-1][0]), int(where[-1][1])
             text = make(limits, f, None, k)[1].replace('(defparameter *sweep-try* nil)', f'(defparameter *sweep-try* {k})')
-            tried = re.findall(r'^try(.*)$', loaded(files).run(text, work / f'{tag}-stop.lisp', silence())[0], re.M)
+            tried = re.findall(r'^try(.*)$', loaded(files).run(text, work / f'{tag}-stop.lisp', silence(), progress=(b'in ', b'try'))[0], re.M)
             return f'{f.name}, setting {k}, arguments{tried[-1] if tried else " unknown"}'
 
         def until_it_runs(files, tag, limits, result):
             """the limits with which the old side runs to its end: aligned accesses, the lengths of arrays, then what is found by trying. A
             function for which nothing helps leaves FUNCTIONS"""
             out, why, code = result
-            hangs = why.startswith(sweep_side.HANGS)
-            for more in dict.fromkeys(((True, False), (False, True), (True, True))) if limits == (args.aligned, {}) and not hangs else ():
+            hangs = why.startswith((sweep_side.HANGS, sweep_side.STALLS))
+            quick = ((False, True),) if hangs else ((True, False), (False, True), (True, True))
+            tried = None
+            for more in dict.fromkeys(quick) if limits == (args.aligned, {}) else ():
                 if (more[0] and args.aligned) or (more[1] and not below):
                     continue
                 tried = (more[0] or args.aligned, {v: ('below', n) for v, n in below.items()} if more[1] else {})
-                result = loaded(files).run(make(tried)[1], work / f'{tag}-old.lisp', args.timeout)
+                result = loaded(files).run(make(tried)[1], work / f'{tag}-old.lisp', args.timeout, progress=b'in ')
                 if not result[2]:
                     return tried
-            if limits == (args.aligned, {}) and not hangs and (below or not args.aligned):  # the last try is the widest
+            if tried is not None:  # the last try is the widest
                 limits, (out, why, code) = tried, result
-            for _ in range(TRIES):
+            for attempt in range(TRIES):
+                if code and (undef := re.search(r'undefined function\s+([^\s:()]+)', why, re.I)):
+                    dropped['<undefined>'] = f'undefined function {undef.group(1)}'
+                    return limits
                 where = re.findall(r'^in (\S+) (\d+)$', out, re.M)
                 if not code and limits[0] and not args.aligned:  # was it the aligned accesses at all?
                     loose = (False, limits[1])
-                    return limits if loaded(files).run(make(loose)[1], work / f'{tag}-old.lisp', args.timeout)[2] else loose
+                    return limits if loaded(files).run(make(loose)[1], work / f'{tag}-old.lisp', args.timeout, progress=b'in ')[2] else loose
                 if not code or not where:
                     return limits
-                f = next(f for f in functions if f.name == where[-1][0])
-                found = culprit(files, tag, limits, f, int(where[-1][1]), out, why)
+                f, k = next(f for f in functions if f.name == where[-1][0]), int(where[-1][1])
+                print(f'access-sweep: limit search ({TRIES - attempt} tries left): {f.name}, setting {k}', file=sys.stderr, flush=True)
+                found = culprit(files, tag, limits, f, k, out, why)
                 if found:
+                    print(f'access-sweep: limit found: {said(found[0], found[1])}', file=sys.stderr, flush=True)
                     because[found[0]] = re.sub(r'\S*/', '', why.strip().splitlines()[-1])[-170:] if why.strip() else f'exit code {code}'
                     limits = (limits[0], {**limits[1], found[0]: found[1]})
                 else:
@@ -1641,7 +2128,7 @@ def main() -> int:
                     functions.remove(f)
                     if not functions:
                         return limits
-                out, why, code = loaded(files).run(make(limits)[1], work / f'{tag}-old.lisp', args.timeout)
+                out, why, code = loaded(files).run(make(limits)[1], work / f'{tag}-old.lisp', args.timeout, progress=b'in ')
             return limits
 
         def culprit(files, tag, limits, f, k, out, why):
@@ -1661,16 +2148,21 @@ def main() -> int:
                 all_bits[quantity(a)] = b
             for token, answer in stubs:
                 all_bits[f'{bare(token)}()'] = 1 if answer == ':truth' else 64 if answer[0] == '(' else int(answer[2:], 16).bit_length()
+            param_qs = set()
             for j, (p, b) in enumerate(f.params):
                 if j not in f.instances and j != f.at and p not in SIZE_NAMES:
-                    all_bits[f'{bare(f.name)}.{p}'] = b or 32
+                    q = f'{bare(f.name)}.{p}'
+                    all_bits[q] = b or 32
+                    param_qs.add(q)
             if f.at is not None:
-                all_bits[f'{bare(f.name)}.{f.params[f.at][0]}'] = f.params[f.at][1] or 32
+                q = f'{bare(f.name)}.{f.params[f.at][0]}'
+                all_bits[q] = f.params[f.at][1] or 32
+                param_qs.add(q)
             reasons += [('all', q) for q, b in all_bits.items() if b and given.get(q) != FIRST]
 
             def do(trials):
                 """does F run, of each of TRIALS: ((settings, program), ...)?"""
-                return loaded(files).runs([(text, work / f'{tag}-try-{n}.lisp') for n, (_, text) in enumerate(trials)], silence())
+                return loaded(files).runs([(text, work / f'{tag}-try-{n}.lisp') for n, (_, text) in enumerate(trials)], silence(), progress=b'in ')
 
             def trial(first, reason=None, limit=None):
                 """F with the first value of each of the reasons FIRST, and REASON within LIMIT"""
@@ -1697,7 +2189,7 @@ def main() -> int:
                     low = max([low, *(n for n in tried if n < high)])
                 return high
 
-            alone = False
+            alone = True
             alone = not runs(())  # most stop without the settings before: that is asked faster
             m = REFUSED.search(why)
             if m:  # the error names the limit where an argument or a variable is itself the number that it refuses
@@ -1735,7 +2227,7 @@ def main() -> int:
                 return name, FIRST
             top = (1 << bits - 1) if bits > 9 else least(1 << bits - 1, 1 << bits, lambda n: trial(rest, reason, ('below', n)), False) - 1
             # an argument for which all above it run too: one value that the old side cannot take, and no limit
-            if '.' in name and bits <= 9 and top + 1 < 1 << wide <= 1 << 62 and runs(rest, reason, ('range', range(top + 1, 1 << wide))):
+            if name in param_qs and bits <= 9 and top + 1 < 1 << wide <= 1 << 62 and runs(rest, reason, ('range', range(top + 1, 1 << wide))):
                 return None
             return name, ('below', top)
 
@@ -1750,14 +2242,21 @@ def main() -> int:
         def compare(files, tag, limits):
             """both sides of FILES run and compared, what differs printed: (exit code, the limits that the old side needed)"""
             settings, text = make(limits)
-            (o, oe, oc), (n, ne, nc) = both(files, text, tag)
+            (o, oe, oc), (n, ne, nc) = both(files, text, tag, progress=b'in ')
+            if oc and (undef := re.search(r'undefined function\s+([^\s:()]+)', oe, re.I)):
+                print(f'access-sweep: the old side does not define {undef.group(1)} '
+                      f'(moved from another file? --was makes only the named file old)\n{oe[-600:]}', file=sys.stderr)
+                return 2, limits
             if oc:
                 limits = until_it_runs(files[0], tag, limits, (o, oe, oc))
+                if '<undefined>' in dropped:
+                    print(f'access-sweep: the old side does not run: {dropped["<undefined>"]}', file=sys.stderr)
+                    return 2, limits
                 if not functions:
                     print('access-sweep: the old side does not run: ' + '\n'.join(dropped.values()), file=sys.stderr)
                     return 2, limits
                 settings, text = make(limits)
-                (o, oe, oc), (n, ne, nc) = both(files, text, tag)
+                (o, oe, oc), (n, ne, nc) = both(files, text, tag, progress=b'in ')
             while nc and not oc:  # it stops where the old side runs: a difference, and the other functions are compared
                 stopped = re.findall(r'^in (\S+) (\d+)$', n, re.M)
                 if not stopped:
@@ -1769,7 +2268,7 @@ def main() -> int:
                 if not functions:
                     return 1, limits
                 settings, text = make(limits)
-                (o, oe, oc), (n, ne, nc) = both(files, text, tag)
+                (o, oe, oc), (n, ne, nc) = both(files, text, tag, progress=b'in ')
             if oc or nc:
                 print(f'access-sweep: the {"old" if oc else "new"} side does not run: {stop_at(files[0 if oc else 1], tag, limits, o if oc else n)}\n'
                       f'{(oe if oc else ne)[-2000:]}' + (f'\nlimits found until here, {len(limits[1])} of {TRIES} at most; with those that are so '
@@ -1813,6 +2312,28 @@ def main() -> int:
                              if line.startswith('broken ')})
             for side, f, v in broken:
                 print(f'  not so: {f} ({side}) leaves another value in {v}')
+            # list differing message strings (rewordings do not fail the conversion)
+            msgs_o, msgs_n = {}, {}
+            for dst, out in ((msgs_o, o), (msgs_n, n)):
+                for line in out.splitlines():
+                    if line.startswith('msg '):
+                        parts = line.split(' ', 2)
+                        if len(parts) == 3 and parts[1] not in gone:
+                            dst.setdefault(parts[1], []).append(parts[2])
+            for fn_name in sorted(set(msgs_o) | set(msgs_n)):
+                if msgs_o.get(fn_name) != msgs_n.get(fn_name):
+                    print(f'  strings differ in {fn_name}:')
+                    for s in [x for x in msgs_o.get(fn_name, []) if x not in msgs_n.get(fn_name, [])][:6]:
+                        print(f'    old: {s}')
+                    for s in [x for x in msgs_n.get(fn_name, []) if x not in msgs_o.get(fn_name, [])][:6]:
+                        print(f'    new: {s}')
+            # state words read by conditions that kept a single value through the whole run
+            consts = dict.fromkeys(line[6:] for line in n.splitlines() if line.startswith('const '))
+            for item in consts:
+                lbl, _, val = item.partition(' ')
+                if ('const', lbl) not in told:
+                    print(f'  taken as given: {lbl} kept the single value {val} through the whole run')
+                    told.add(('const', lbl))
             if len(lines_o) != len(lines_n) or not lines_o:
                 print(f'access-sweep: {len(lines_o)} blocks of the old side, {len(lines_n)} of the new', file=sys.stderr)
                 return 2, limits
@@ -1852,12 +2373,18 @@ def main() -> int:
         code, limits = compare((old_files, new_files), 'sweep', (args.aligned, {}))
         if code == 2:
             return 2
+        if beyond_size:
+            for fn_name, (sz, hi, wide, lo, span) in sorted(beyond_size.items()):
+                print(f'  NO PASS: {fn_name} takes addresses beyond :size (#x{sz:X}), up to #x{hi:X} '
+                      f'(--bits {wide} --window {lo:X}:{span:X})')
         if left and functions != left:
             print(f'  not called by themselves, their first argument is no address (--fn NAME does): {" ".join(f.name for f in left)}')
         called = {f.name for f in functions} | set(dropped) | {bare(f) for f in stops}
         uncompared = [n for n in own if n in own_new and own[n] != own_new[n] and n not in map(bare, called)]
         if uncompared:
             print(f'  changed, and compared only where a function above calls it (--fn NAME sweeps it): {" ".join(uncompared)}')
+        if redefined:
+            print(f'  defined here as well as elsewhere, run as it is: {" ".join(redefined)}')
         if live:
             print(f'  run as they are, what they read varied: {" ".join(live)}')
         if places:
@@ -1870,7 +2397,8 @@ def main() -> int:
         if any(bare(f.name) in REC_FETCH for f in functions):
             print("  z80-rec-code-p and z80-rec-peek8 are compared by what the recompiler makes of them (REC-FETCH, src/rec/z80.lisp)")
         for v, m in stored.items():
-            print(f'  taken as given: {said(v, m)}')
+            if v not in fixed_by_user:
+                print(f'  taken as given: {said(v, m)}')
         swept, others = other_modes(root, args.machine, args.mode)
         if others and not args.lisp:
             builds = set(re.findall(r'\(build-(?:case|has|when|if)\s+\(?\s*(:[\w-]+)', both_texts, re.I)) - {':interp'}
@@ -1890,7 +2418,7 @@ def main() -> int:
                 print('  NO PASS: a side does not run so')
             code = max(code, min(again, 1))
         kept = {q for q, m in limits[1].items() if m == FIRST} | {f.lower() for f in dropped}
-        return 1 if fixed or stops or kept - {v.lower() for v in args.fixed} else code
+        return 1 if fixed or stops or beyond_size or kept - {v.lower() for v in args.fixed} else code
 
 
 if __name__ == '__main__':

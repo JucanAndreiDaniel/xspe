@@ -15,7 +15,9 @@ sys.dont_write_bytecode = True  # the source tree stays as it is
 HERE = Path(__file__).resolve().parent
 PRELUDE = HERE.parents[1] / 'tools/ctil/lisp/prelude.lisp'
 
-CORE = """(defpackage :core (:use :cl) (:export #:u8 #:u16 #:u32 #:mem-read #:mem-write #:wmem-read #:wmem-write #:build-case #:defbusmap))
+CORE = """(defpackage :core (:use :cl) (:export #:u8 #:u16 #:u32 #:mem-read #:mem-write #:wmem-read #:wmem-write #:build-case #:defbusmap
+                                          #:host-write-string #:host-write-buf #:host-write-dec #:host-write-udec #:host-write-hex
+                                          #:host-write-bytes #:host-write-char #:host-newline #:host-fresh-line))
 (in-package :core)
 (deftype u8 () '(unsigned-byte 8))
 (deftype u16 () '(unsigned-byte 16))
@@ -29,6 +31,15 @@ CORE = """(defpackage :core (:use :cl) (:export #:u8 #:u16 #:u32 #:mem-read #:me
 (defun host-wmem-write8 (a v) (list a v))
 (defun wmem-read (n a) (when (= n 8) (host-wmem-read8 a)))
 (defun wmem-write (n a v) (when (= n 8) (host-wmem-write8 a v)))
+(defun host-write-string (s) (princ s) nil)
+(defun host-write-buf (s n) (princ (subseq s 0 (min n (length s)))) nil)
+(defun host-write-dec (x) (princ x) nil)
+(defun host-write-udec (x) (princ x) nil)
+(defun host-write-hex (x d) (princ (list x d)) nil)
+(defun host-write-bytes (ea len) (dotimes (i len) (princ (host-mem-read8 (+ ea i)))) nil)
+(defun host-write-char (c) (princ c) nil)
+(defun host-newline () (terpri) nil)
+(defun host-fresh-line () (fresh-line) nil)
 (defparameter *features* '(:hle :interp))
 (defmacro defbusmap (&rest lines) (list 'quote (length lines)))
 (defmacro build-case (&rest clauses)
@@ -81,6 +92,11 @@ DEV = """(defpackage :dev (:use :cl :core) (:export #:dev #:dev-regs #:dev-store
   (setf (aref (dev-regs d) (logand (ash off -2) 63)) v)
   nil)
 """
+OTHER_PKG = """(defpackage :other (:use :cl :core))
+(in-package :other)
+(declaim (type u32 *gate*))
+(defparameter *gate* #x20)
+"""
 CHIP = """(defpackage :toy (:use :cl :core))
 (in-package :toy)
 (defstruct (chip (:conc-name chip-))
@@ -93,7 +109,9 @@ CHIP = """(defpackage :toy (:use :cl :core))
 (defun chip-out (c) (chip-port c))
 (defun chip-read (c r) (setf (chip-flags c) 0) r)
 (defun chip-kick (c) (setf (chip-flags c) 0) nil)
+(defun chip-poll (c) (chip-kick c) 1)
 (defun chip-busy-p (r) (chip-kick *chip*) (= r 1))
+(declaim (notinline chip-place))
 (defun chip-place (r) (logand r 3))
 (declaim (type (simple-array u8 (1)) *pair*))
 (defparameter *pair* (make-array 1 :element-type 'u8 :initial-element 5))
@@ -278,6 +296,28 @@ TO_TICK = """(defun toy-tick ()
 TO_TABLE = """(declaim (type (simple-array u8 (4)) *toy-place*))
 (defparameter *toy-place* (make-array 4 :element-type 'u8 :initial-contents '(3 1 0 2)))
 (defun toy-table-read (r) (declare (type u16 r)) (aref *keys* (aref *toy-place* (logand r 3))))
+"""
+TO_SAY = """(declaim (type u32 *debug-n* *sent*))
+(defparameter *debug-n* 0)
+(defparameter *sent* 0)
+(defparameter *const-flag* 7)
+"""
+TO_WRAP = """(defstruct (toy-wrap (:conc-name tw-)) (d (dev::make-dev) :type dev::dev) (mode 0 :type u8))
+(defun toy-wrap-write (w off v)
+  (declare (type toy-wrap w) (type u16 off) (type u32 v))
+  (dev::dev-store (tw-d w) off v)
+  nil)
+"""
+TO_WRAP_REGS = '(setf (aref (dev::dev-regs (tw-d w)) (logand (ash off -2) 63)) (logand v MASK))'
+TO_MACRO = """(defmacro define-toy-gen (name mask)
+  `(defun ,name (a) (declare (type u16 a)) (logand a ,mask)))
+(define-toy-gen toy-gen-read #xFF)
+"""
+TO_BEYOND = """(defmacro defdevice (&rest forms) (list 'quote (length forms)))
+(defdevice toy-small :size #x100)
+(defun toy-beyond-read (a) (declare (type u32 a)) (if (= a #x10004) 7 (logand a #xFF)))
+"""
+TO_REDEF = """(defun chip-place (r) (declare (type u16 r)) (logand r #xF))
 """
 
 # name, what is replaced in the old text, in the new text, options, exit code, a piece of the output
@@ -474,6 +514,62 @@ CASES = [
     ("the high half of a call's 64 bits", [('(when (= v 2) (chip-kick *chip*))', '(chip-read *chip* (ash v 40))')],
      [('(when (= v 2) (chip-kick *chip*))', '(chip-read *chip* (ash v 41))')], [], 1, 'in toy-write8'),
     ('a function called in one place alone', [], [('(t *latch*)', '(t 0)')], ['--only', 'toy-read8=toy::toy-low-p'], 0, 'no difference'),
+    ('a lost message', [('(when (= v 2) (chip-kick *chip*))',
+                         '(when (= v 2) (host-write-string "toy: ") (host-write-dec *column*) (host-newline) (chip-kick *chip*))')],
+     [], [], 1, 'in toy-write8'),
+    ('a wrong number in a message', [('(when (= v 2) (chip-kick *chip*))',
+                                      '(when (= v 2) (host-write-string "toy: ") (host-write-dec *column*) (host-newline) (chip-kick *chip*))')],
+     [('(when (= v 2) (chip-kick *chip*))',
+       '(when (= v 2) (host-write-string "toy: ") (host-write-dec *latch*) (host-newline) (chip-kick *chip*))')], [], 1, 'in toy-write8'),
+    ('a reworded message', [('(when (= v 2) (chip-kick *chip*))',
+                             '(when (= v 2) (host-write-string "old: ") (host-write-dec *column*) (host-newline) (chip-kick *chip*))')],
+     [('(when (= v 2) (chip-kick *chip*))',
+       '(when (= v 2) (host-write-string "new: ") (host-write-dec *column*) (host-newline) (chip-kick *chip*))')], [], 0, 'strings differ in toy-write8'),
+    ('a text of a swept length', [('(defun toy-write8', TO_SAY + '(defun toy-write8'),
+                                  ('(when (= v 2) (chip-kick *chip*))', '(when (= v 2) (host-write-bytes a *debug-n*) (chip-kick *chip*))')],
+     [('(defun toy-write8', TO_SAY + '(defun toy-write8'),
+      ('(when (= v 2) (chip-kick *chip*))', '(when (= v 2) (host-write-bytes a *debug-n*) (chip-kick *chip*))')], [], 0, 'no difference'),
+    ('a text of a swept length, differing', [('(defun toy-write8', TO_SAY + '(defun toy-write8'),
+                                             ('(when (= v 2) (chip-kick *chip*))', '(when (= v 2) (host-write-bytes a *debug-n*) (chip-kick *chip*))')],
+     [('(defun toy-write8', TO_SAY + '(defun toy-write8'),
+      ('(when (= v 2) (chip-kick *chip*))', '(when (= v 2) (host-write-bytes a (logand (+ *debug-n* 1) #xFFFFFFFF)) (chip-kick *chip*))')],
+     [], 1, 'in toy-write8'),
+    ('a noisy hang', [('(when (= v #x39) (chip-kick *chip*))',
+                       '(when (= v #x39) (loop (princ "stuck") (terpri) (finish-output)))')],
+     [], ['--timeout', '6'], 1, 'arguments 500 39: reaches no new setting in 6 s'),
+    ('addresses beyond :size without a map', [('(defun toy-write8', TO_BEYOND + '(defun toy-write8')],
+     [('(defun toy-write8', TO_BEYOND + '(defun toy-write8')], ['--no-bits', '--fn', 'toy-beyond-read'], 1,
+     'NO PASS: toy-beyond-read takes addresses beyond :size (#x100)'),
+    ('an undefined function on the old side', [('(t *latch*)', '(t (no-such-helper a))')], [], [], 2, 'the old side does not define'),
+    ('a counter raised monotonically', [('(defun toy-write8', TO_SAY + '(defun toy-write8'),
+                                        ('(when (= v 2) (chip-kick *chip*))', '(when (= v 2) (setq *sent* (+ *sent* 1)) (chip-kick *chip*))')],
+     [('(defun toy-write8', TO_SAY + '(defun toy-write8'),
+      ('(when (= v 2) (chip-kick *chip*))', '(when (= v 2) (setq *sent* (+ *sent* 1)) (chip-kick *chip*))')], [], 0, 'no difference'),
+    ('a dev in a slot, its store matches', [('(defun toy-write8', TO_WRAP + '(defun toy-write8')],
+     [('(defun toy-write8', TO_WRAP.replace('(dev::dev-store (tw-d w) off v)', TO_WRAP_REGS.replace('MASK', '#xFFFFFFFF')) + '(defun toy-write8')],
+     ['--fn', 'toy-wrap-write'], 0, 'no difference'),
+    ('a dev in a slot, its register lacks a bit', [('(defun toy-write8', TO_WRAP + '(defun toy-write8')],
+     [('(defun toy-write8', TO_WRAP.replace('(dev::dev-store (tw-d w) off v)', TO_WRAP_REGS.replace('MASK', '#x7FFFFFFF')) + '(defun toy-write8')],
+     ['--fn', 'toy-wrap-write'], 1, 'in toy-wrap-write'),
+    ('a polling loop over a repeated device call', [('(when (= v 2) (chip-kick *chip*))',
+                                                     '(when (= v 2) (loop (when (= (chip-poll *chip*) 0) (return))) (chip-kick *chip*))')],
+     [('(when (= v 2) (chip-kick *chip*))',
+       '(when (= v 2) (loop (when (= (chip-poll *chip*) 0) (return))) (chip-kick *chip*))')], [], 0, 'no difference'),
+    ('--fn finds a macro-generated function', [('(defun toy-write8', TO_MACRO + '(defun toy-write8')],
+     [('(defun toy-write8', TO_MACRO.replace('#xFF)', '#x7F)') + '(defun toy-write8')], ['--fn', 'toy-gen-read'], 1, 'in toy-gen-read'),
+    ('a function defined here as well as elsewhere', [('(defun toy-write8', TO_REDEF + '(defun toy-write8'),
+                                                      ('(chip-read *chip* (logand a 3))', '(chip-read *chip* (chip-place a))')],
+     [('(defun toy-write8', TO_REDEF.replace('#xF', '#x7') + '(defun toy-write8'),
+      ('(chip-read *chip* (logand a 3))', '(chip-read *chip* (chip-place a))')], [], 1,
+     'defined here as well as elsewhere, run as it is: chip-place'),
+    ('--fixed holds the value', [('(t *latch*)', '(t (if (= *latch* 0) 1 2))')], [('(t *latch*)', '(t 1)')],
+     ['--fixed', '*latch*'], 0, 'no difference'),
+    ('a condition word with a bit set at start', [('(t *latch*)', '(t (if (logbitp 5 other::*gate*) 1 2))')],
+     [('(t *latch*)', '(t 1)')], [], 1, 'in toy-read8'),
+    ('a condition word that keeps one value is named', [('(defun toy-write8', TO_SAY + '(defun toy-write8'),
+                                                        ('(t *latch*)', '(t (if (= *const-flag* 7) *latch* 0))')],
+     [('(defun toy-write8', TO_SAY + '(defun toy-write8'),
+      ('(t *latch*)', '(t (if (= *const-flag* 7) *latch* 0))')], ['--fixed', '*const-flag*'], 0, 'taken as given: *const-flag* kept the single value 7'),
 ]
 
 
@@ -490,13 +586,15 @@ def sweep(ctil, case):
     with tempfile.TemporaryDirectory(prefix='test-access-sweep-') as tmp:
         root = Path(tmp).resolve()
         files = {'src/core/core.lisp': CORE, 'gen/build.lisp': BUILD, 'src/dev/dev/dev.lisp': DEV,
-                 'src/toy/chip.lisp': CHIP, 'src/toy/watch.lisp': WATCH,
+                 'src/toy/other.lisp': OTHER_PKG, 'src/toy/chip.lisp': CHIP, 'src/toy/watch.lisp': WATCH,
                  'src/toy/bus.lisp': changed(BUS, after, name)}
         for f, text in {**files, 'was.lisp': changed(BUS, before, name), 'tools/ctil/lisp/prelude.lisp': PRELUDE.read_text(encoding='utf-8')}.items():
             (root / f).parent.mkdir(parents=True, exist_ok=True)
             (root / f).write_text(text, encoding='utf-8')
-        r = subprocess.run([sys.executable, str(HERE / 'access-sweep.py'), 'toy', f'--ctil={ctil}', '--root', str(root), '--bits', '12',
-                            '--file', 'src/toy/bus.lisp', '--was', str(root / 'was.lisp'), *options, '--lisp', *files],  # from the root
+        opts = [o for o in options if o != '--no-bits']
+        bits_arg = [] if '--no-bits' in options else ['--bits', '12']
+        r = subprocess.run([sys.executable, str(HERE / 'access-sweep.py'), 'toy', f'--ctil={ctil}', '--root', str(root), *bits_arg,
+                            '--file', 'src/toy/bus.lisp', '--was', str(root / 'was.lisp'), *opts, '--lisp', *files],  # from the root
                            capture_output=True, text=True)
     if r.returncode != code or piece not in r.stdout + r.stderr:
         return f'{name}: exit {r.returncode}, wanted {code} and "{piece}":\n{r.stdout[:1500]}{r.stderr[-1500:]}'
