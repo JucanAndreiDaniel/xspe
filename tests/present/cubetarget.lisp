@@ -124,7 +124,7 @@
 (define-words *fragment-programs* (loop for w in (append (mapcar #'cube-fp-words *directions*) (list (two-fp-words)))
                                         append (append w (loop repeat (- 64 (length w)) collect 0))))
 (define-words *positions* (mapcar #'f32-bits '(-1.0 -1.0 0.5 1.0  1.0 -1.0 0.5 1.0  1.0 1.0 0.5 1.0  -1.0 1.0 0.5 1.0)))
-(define-words *steps* (let ((labels (rsx-assemble-labels #x1000 *cube-source*)))
+(define-words *cube-steps* (let ((labels (rsx-assemble-labels #x1000 *cube-source*)))
                         (loop for k from 1 to 12
                               collect (cdr (assoc (format nil "STEP-~D" k) labels :key #'symbol-name :test #'string=)))))
 
@@ -140,7 +140,7 @@
   (declare (type (unsigned-byte 32) k))
   (let* ((r *rsx*) (flips (rsx-flips r)) (copies (present::vgx-cube-copies present::*vkgfx*)))
     (declare (type (unsigned-byte 32) flips copies))
-    (mem-write 32 +control+ (aref *steps* (- k 1)))
+    (mem-write 32 +control+ (aref *cube-steps* (- k 1)))
     (rsx-run r 1000)
     (host-write-string label)
     (unless (= (rsx-status r) +rsx-idle+)

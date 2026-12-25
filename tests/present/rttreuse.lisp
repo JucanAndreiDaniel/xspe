@@ -160,7 +160,7 @@
 (define-words *stream* (rsx-assemble #x1000 *reuse-source*))
 (define-words *fragment-programs* (reuse-fp-words))
 (define-words *positions* (mapcar #'f32-bits '(-1.0 -1.0 0.5 1.0  1.0 -1.0 0.5 1.0  1.0 1.0 0.5 1.0  -1.0 1.0 0.5 1.0)))
-(define-words *steps* (let ((labels (rsx-assemble-labels #x1000 *reuse-source*)))
+(define-words *reuse-steps* (let ((labels (rsx-assemble-labels #x1000 *reuse-source*)))
                         (loop for k from 1 to 12
                               collect (cdr (assoc (format nil "STEP-~D" k) labels :key #'symbol-name :test #'string=)))))
 
@@ -180,7 +180,7 @@
   "run to the end of step K (1 the first)"
   (declare (type (unsigned-byte 32) k))
   (let ((r *rsx*))
-    (mem-write 32 +control+ (aref *steps* (- k 1)))
+    (mem-write 32 +control+ (aref *reuse-steps* (- k 1)))
     (rsx-run r 1000)
     (unless (= (rsx-status r) +rsx-idle+)
       (host-write-string "status ") (host-write-udec (rsx-status r)) (host-newline)))

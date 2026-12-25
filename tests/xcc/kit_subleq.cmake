@@ -92,6 +92,7 @@ set(incs
     -I${SRC}/tools/ctil/resolute/unix
     -I${SRC}/tools/ctil/resolute/screen
     -I${SRC}/tools/ctil/resolute/window
+    -I${SRC}/tools/ctil/resolute/step
     -I${OUT}/cfg/gen)
 set(objs)
 foreach(src
@@ -151,6 +152,7 @@ string(JOIN "|" aot_incs
     ${SRC}/tools/ctil/resolute/unix
     ${SRC}/tools/ctil/resolute/screen
     ${SRC}/tools/ctil/resolute/window
+    ${SRC}/tools/ctil/resolute/step
     ${OUT}/cfg/gen)
 execute_process(COMMAND ${CMAKE_COMMAND}
     -DXCC=${XCC} -DCBCAOT=${CBCAOT} -DKITC=${OUT}/cfg/kit.c

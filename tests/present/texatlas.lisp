@@ -81,7 +81,7 @@
 (define-words *stream* (rsx-assemble #x1000 *atlas-source*))
 (define-words *fragment-program* (atlas-fp-words))
 (define-words *positions* (mapcar #'f32-bits '(-1.0 -1.0 0.5 1.0  1.0 -1.0 0.5 1.0  1.0 1.0 0.5 1.0  -1.0 1.0 0.5 1.0)))
-(define-words *steps* (let ((labels (rsx-assemble-labels #x1000 *atlas-source*)))
+(define-words *atlas-steps* (let ((labels (rsx-assemble-labels #x1000 *atlas-source*)))
                         (loop for k from 1 to 9
                               collect (cdr (assoc (format nil "STEP-~D" k) labels :key #'symbol-name :test #'string=)))))
 
@@ -97,7 +97,7 @@
   (declare (type (unsigned-byte 32) k y))
   (let* ((r *rsx*) (pc (present-replay-pc)) (uploads (pc-tex-uploads pc)) (flips (rsx-flips r)))
     (declare (type (unsigned-byte 32) uploads flips))
-    (mem-write 32 +control+ (aref *steps* (- k 1)))
+    (mem-write 32 +control+ (aref *atlas-steps* (- k 1)))
     (rsx-run r 1000)
     (host-write-string label)
     (unless (= (rsx-status r) +rsx-idle+)

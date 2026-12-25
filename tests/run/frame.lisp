@@ -14,8 +14,8 @@
 (defparameter *halt* 0)
 (defparameter *exc* 0)
 (defparameter *status* 0)               ; what the image's loader answers
-(defparameter *steps* nil)              ; what was called, in order
-(defun note (&rest what) (push what *steps*) 0)
+(defparameter *called* nil)              ; what was called, in order
+(defun note (&rest what) (push what *called*) 0)
 (defun bytes-at (ea n) (loop for i below n collect (mem-read 8 (+ ea i))))
 
 (define-machine-counters :frames *slices* :insns *insns*)
@@ -43,10 +43,10 @@
 (defun boot (status image &optional tape deck)
   "a boot with the files named, NIL for an option not given"
   (setq lib::*ref-host-args* (list image (or tape "") (or deck "")) *opt-image* 0 *opt-tape* (if tape 1 arg-none)
-        *opt-deck* (if deck 2 arg-none) *status* status *steps* nil)
+        *opt-deck* (if deck 2 arg-none) *status* status *called* nil)
   (stage-reset)
   (let ((r (machine-boot)))
-    (format t "boot ~S ~S ~S: ~D ~S, open ~D~%" image tape deck r (reverse *steps*)
+    (format t "boot ~S ~S ~S: ~D ~S, open ~D~%" image tape deck r (reverse *called*)
             (count-if #'identity lib::*ref-host-handles*))))
 
 (boot 0 "eight")
@@ -61,10 +61,10 @@
 (boot 0 "")
 
 (defun run-once (halt exc insns)
-  (setq *halt* halt *exc* exc *opt-insns* insns *steps* nil)
+  (setq *halt* halt *exc* exc *opt-insns* insns *called* nil)
   (let ((r (machine-run 0)))
     (format t "run ~D ~D: ~A ~S slices ~D~%" halt exc
-            (cond ((= r +run-go+) "go") ((= r +run-exit+) "exit") ((= r +run-fault+) "fault")) (reverse *steps*) *slices*)))
+            (cond ((= r +run-go+) "go") ((= r +run-exit+) "exit") ((= r +run-fault+) "fault")) (reverse *called*) *slices*)))
 (run-once 0 0 0)
 (run-once 0 0 50)
 (run-once 0 9 0)
