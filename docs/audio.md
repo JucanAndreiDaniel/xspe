@@ -244,9 +244,11 @@ table says the platforms each value builds on.
 
 | `XSPE_AUDIO_HOST` | Platforms | The host |
 |---|---|---|
-| `auto` (the default) | all | raw/lightweight first on native builds (FreeBSD/DragonFly `oss`, NetBSD `oss`, Linux `pipewire`/`alsa`/`tinyalsa`/`pulse`/`oss`/`sdl3`, Windows `sdl3`/`wasapi`/`asio`, macOS `sdl3`, DOS `pcm`, Android `aaudio`/`opensles`/`tinyalsa`), widest coverage on non-native/CI builds (`oss` on FreeBSD/DragonFly, `sdl3` first on Linux/Windows/macOS/NetBSD/OpenBSD), always falling back cleanly to `none` |
+| `auto` (the default) | all | raw/lightweight first on native builds (FreeBSD/DragonFly `oss`, NetBSD `audio4`, OpenBSD `sndio`, Linux `pipewire`/`alsa`/`tinyalsa`/`pulse`/`oss`/`sdl3`, Windows `sdl3`/`wasapi`/`asio`, macOS `sdl3`, DOS `pcm`, Android `aaudio`/`opensles`/`tinyalsa`), widest coverage on non-native/CI builds (`oss` on FreeBSD/DragonFly, `sdl3` first on Linux/Windows/macOS), always falling back cleanly to `none` |
 | `pcm` | all | alias for the platform's PCM hosts (on DOS, runtime-detected Sound Blaster or GUS) |
 | `sdl3` | unix | SDL 3's stream (`sdl3.c`): its queue, its resampler, behind the OS mixer; does not pace |
+| `audio4` | NetBSD | native audio(4) playback on `/dev/audio` |
+| `sndio` | OpenBSD, FreeBSD, NetBSD, Linux | libsndio playback through the server or a raw device |
 | `oss` | FreeBSD, DragonFly, Linux, NetBSD | an OSS device (`oss.c`), its buffer the ring |
 | `alsa` | Linux, FreeBSD, DragonFly | an ALSA PCM (`alsa.c`), mmap'd; its buffer the ring, kept by the host |
 | `pulse` | Linux, the BSDs | a PulseAudio stream (`pulse.c`), the asynchronous API; the stream's buffer the ring, kept by the host |
@@ -281,12 +283,12 @@ machine's library. The `audio_<host>_*` tests are built only for a host
 that is available so. At run time `--audio none` turns the sound off,
 `--audio-out` writes a file instead of playing, and `--audio` naming the
 build's host plays and writes the file both (a check); `--audio-dev`
-names the host's device. The switches `audio-sdl3`, `audio-oss`,
+names the host's device. The switches `audio-sdl3`, `audio-audio4`, `audio-sndio`, `audio-oss`,
 `audio-alsa`, `audio-pulse`, `audio-pipewire`, `audio-wasapi`,
 `audio-wasapi-low`, `audio-wasapi-excl`, `audio-ks-raw`, `audio-waveout`,
 `audio-asio` and `audio-none` tell the
 builds apart in `gen/build.lisp`; `audio-store` is on for the hosts that
-keep the ring (alsa, pulse, pipewire, wasapi_low, wasapi_excl, ks_raw,
+keep the ring (audio4, sndio, alsa, pulse, pipewire, wasapi_low, wasapi_excl, ks_raw,
 waveout, asio, lv2_audio), and `audio-free` in a build
 with no wait ([Pacing](#pacing)).
 
@@ -339,6 +341,19 @@ same answers to the same calls, so the resolute's audio code is one.
   streams, and an OS stream does both with no device memory to manage, on
   every platform SDL runs on. A GPU mix would add a round trip for a
   stage that is a few operations a frame.
+* **BSD streams** use the same defaults for native and cross builds.
+  OpenBSD tries `sndio` first. The default follows `SIO_DEVANY`. Select
+  `--audio-dev snd/0` for the server or `--audio-dev rsnd/0` for direct
+  access when permitted. Movement callbacks report frames played.
+  Older libraries without `sio_onxrun` can only estimate underruns
+  from an empty queue. NetBSD tries `audio4` first. It opens
+  `/dev/audio` or the path given by `--audio-dev`, negotiates a stereo
+  track with `AUDIO_SETINFO` and reads transferred bytes and drops with
+  `AUDIO_GETOOFFS` and `AUDIO_PERROR`. Both hosts keep one staging
+  period across short writes. The mixer stores into it directly.
+  Delay includes its unwritten tail and bytes still on the device.
+  `wait_fds` exposes playback descriptors for a multiplexed wait.
+  Neither host requires SDL or an OSS compatibility library.
 * **OSS** (`XSPE_AUDIO_HOST=oss`, the unix resolute's `oss.c`, where
   `<sys/soundcard.h>` is: FreeBSD's sound(4) [FBSD-SOUND]): the ring IS the
   device's buffer. At the first `host-audio-info` the resolute opens

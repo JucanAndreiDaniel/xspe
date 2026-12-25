@@ -345,13 +345,13 @@
   :when (:os :unix))
 (define-host-setting "AUDIO_MIX" "os"
   "os: the ring at the machine's own rate, the host's mixer resamples it (default ref: the reference resamples)"
-  :when (:all (:os :unix) (:any :audio-sdl3 :audio-oss :audio-alsa :audio-pulse :audio-pipewire :audio-tinyalsa :audio-aaudio :audio-opensles)))
+  :when (:all (:os :unix) (:any :audio-sdl3 :audio-audio4 :audio-sndio :audio-oss :audio-alsa :audio-pulse :audio-pipewire :audio-tinyalsa :audio-aaudio :audio-opensles)))
 (define-host-setting "AUDIO" "HOST"
   "none or the build's host by name (XSPE_AUDIO_HOST; docs/audio.md): none, no audio; the host, played through it even when --audio-out is given, and in a build with no wait (XSPE_AUDIO_PACE=free) only then (default: the build's host, or the file alone when --audio-out is given)"
   :when (:not (:os :dos)))
 (define-host-setting "AUDIO_DEV" "NAME"
   "the device of the build's host: OSS's device (default /dev/dsp), an ALSA PCM (default: default), or the server's sink (default: the server's)"
-  :when (:any :audio-oss :audio-alsa :audio-pulse :audio-pipewire :audio-tinyalsa :audio-aaudio :audio-opensles :audio-wasapi-low :audio-wasapi-excl :audio-ks-raw :audio-waveout))
+  :when (:any :audio-audio4 :audio-sndio :audio-oss :audio-alsa :audio-pulse :audio-pipewire :audio-tinyalsa :audio-aaudio :audio-opensles :audio-wasapi-low :audio-wasapi-excl :audio-ks-raw :audio-waveout))
 (define-host-setting "ASIO_DRIVER" "NAME"
   "the ASIO driver, by its name under HKEY_LOCAL_MACHINE\\SOFTWARE\\ASIO (default: the first there); one not there is refused with the names there are"
   :when :audio-asio)
@@ -360,4 +360,4 @@
   :when :audio-sdl3)
 (define-host-setting "AUDIO_STRETCH" "MODE"
   "pitch-preserving WSOLA time-stretching on live playback when slower than real time: auto, on or off (default auto)"
-  :when (:all (:os :unix) (:any :audio-sdl3 :audio-oss :audio-alsa :audio-pulse :audio-pipewire :audio-tinyalsa :audio-aaudio :audio-opensles)))
+  :when (:all (:os :unix) (:any :audio-sdl3 :audio-audio4 :audio-sndio :audio-oss :audio-alsa :audio-pulse :audio-pipewire :audio-tinyalsa :audio-aaudio :audio-opensles)))

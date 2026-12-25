@@ -758,7 +758,7 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
     else()
         set(xspe_os_rt ${xspe_rt}/unix/unix.c ${xspe_rt}/unix/media.c)
         # the audio host's one file (XSPE_AUDIO_HOST, cmake/switch.cmake): oss.c, alsa.c, pulse.c or pipewire.c
-        if(XSPE_AUDIO_HOST_IS MATCHES "^(oss|alsa|pulse|pipewire|tinyalsa)$")
+        if(XSPE_AUDIO_HOST_IS MATCHES "^(audio4|sndio|oss|alsa|pulse|pipewire|tinyalsa)$")
             list(APPEND xspe_os_rt ${xspe_rt}/unix/${XSPE_AUDIO_HOST_IS}.c)
         elseif(XSPE_AUDIO_HOST_IS MATCHES "^(aaudio|opensles)$")
             list(APPEND xspe_os_rt ${xspe_rt}/android/${XSPE_AUDIO_HOST_IS}.c)
@@ -1084,6 +1084,11 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
     if(XSPE_AUDIO_HOST_IS STREQUAL "sdl3" AND NOT xspe_sdl3 AND NOT WIN32)
         message(FATAL_ERROR "XSPE_AUDIO_HOST=sdl3: this build has no SDL 3 (XSPE_WITH_SDL3, SDL3/SDL.h): another host "
             "(oss, alsa, pulse, pipewire) or none")
+    elseif(XSPE_AUDIO_HOST_IS STREQUAL "sndio")
+        target_link_libraries(${XSPE_PREFIX} PRIVATE ${xspe_sndio_lib})
+        if(XSPE_HAVE_SIO_ONXRUN)
+            target_compile_definitions(${XSPE_PREFIX} PRIVATE CTIL_HAVE_SIO_ONXRUN)
+        endif()
     elseif(XSPE_AUDIO_HOST_IS STREQUAL "oss")
         if(NOT XSPE_HAVE_OSS)
             message(FATAL_ERROR "XSPE_AUDIO_HOST=oss: <sys/soundcard.h> is not here")

@@ -5665,6 +5665,12 @@ and 10 to 13 (1.0 to 1.3). Read for facts, nothing copied.
   each open). `fs/devfs/devfs_vnops.c` (`73f7d1c7aacc63c3a16290ac77a430512fcbf6acec567fb27209ec8307a46f09`): devfs_mmap_f
   refuses PROT_READ on a descriptor opened write-only (EACCES), so the
   buffer is mapped PROT_WRITE only.
+- **[SNDIO]** OpenBSD 7.8 [sio_open(3)](https://man.openbsd.org/OpenBSD-7.8/sio_open.3)
+  and [sndio(7)](https://man.openbsd.org/OpenBSD-7.8/sndio.7),
+  playback negotiation, device names, movement callbacks and polling.
+- **[AUDIO4]** NetBSD 10.1 [audio(4)](https://man.netbsd.org/NetBSD-10.1/audio.4)
+  and [audioio.h](https://github.com/NetBSD/src/blob/netbsd-10-1-RELEASE/sys/sys/audioio.h),
+  playback formats, track offsets and underruns.
 - **[ALSA-PCM]** alsa-lib 1.2.16.1 (FreeBSD's alsa-lib-1.2.16.1 package),
   LGPL-2.1-or-later: the PCM interface's reference (alsa-project.org,
   "alsa-lib: PCM Interface", the Doxygen of that release) and its header

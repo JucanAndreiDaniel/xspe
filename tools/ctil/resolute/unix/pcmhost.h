@@ -46,7 +46,19 @@
 #ifndef XSPE_PCMHOST_H
 #define XSPE_PCMHOST_H
 
-#if defined(CTIL_AUDIO_OSS)
+#if defined(CTIL_AUDIO_SNDIO) || defined(CTIL_AUDIO_AUDIO4)
+#include "bsdpcm.h"
+#define PCM(f) bsd_##f
+#ifdef CTIL_AUDIO_SNDIO
+#define PCM_HOST "sndio"
+#else
+#define PCM_HOST "audio4"
+#endif
+#define PCM_WRITTEN_INTO "the playback stream"
+#define PCM_STORE 1
+#define PCM_DELAY_HOLDS_RING 1
+typedef struct bsd_out pcm_out;
+#elif defined(CTIL_AUDIO_OSS)
 #include "oss.h"
 #define PCM(f) oss_##f
 #define PCM_HOST "oss"
