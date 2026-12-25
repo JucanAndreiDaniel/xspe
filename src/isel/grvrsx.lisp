@@ -22,9 +22,10 @@
 ;;;;                                                                and flags; the unit's state says the rest of the texture
 ;;;;
 ;;;; Not written here: which instruction serves a node (grvrules.lisp's plans on rsxfp.lisp's tiles, from the DEFINSNs), the
-;;;; registers (core's grvalloc.lisp), a word's fields (core's ISA-WORD-PUT, from the encoding), where a result goes and how
-;;;; many registers there are (src/isa/rsx/vp.lisp, fp.lisp). What the descriptions would have to state for more of this to
-;;;; go (issue #3988):
+;;;; registers (core's grvalloc.lisp), instruction templates, word buffers, and field writes (core's grvenc.lisp:
+;;;; GRV-ENC-TEMPLATE, GRV-ENC-MULTI-TEMPLATE, GRV-ENC-PUT, GRV-ENC-SET, DEFINE-GRV-ENC-WRITER, all from the encodings),
+;;;; where a result goes and how many registers there are (src/isa/rsx/vp.lisp, fp.lisp). What remains RSX's own and what
+;;;; the descriptions would have to state for more of this to go (issue #3988):
 ;;;;   - a vertex program's word names one input and one constant register for its three sources: that an operand reads the
 ;;;;     field ISRC or CSRC is said in VP-OPERAND's code alone; as a fact of the operand it is a rule for any host's words;
 ;;;;     the same for the fragment program's ATTR;
@@ -45,7 +46,7 @@
 
 (in-package :isel)
 
-(defconstant +grx-max-insns+ (floor (isa.rsx::rsx-program-words) 4))
+(defconstant +grx-max-insns+ (floor (isa.rsx::rsx-program-words) (grv-enc-word-count 'isa.rsx::rsx-vpv)))
 (defconstant +grx-consts+ (floor (isa.rsx::rsx-constant-words) 4))
 (defconstant +grx-bank+ 2048 "a constant bank's")
 (defconstant +grx-scratch+ 2 "a word's second and third constant or input are moved to two components of a register")
@@ -170,21 +171,27 @@
     (cond ((atom x) nil)
           ((some (lambda (h) (rsxgrv-head-p x h)) '("FP-SRCX" "VP-SRCX")) t)
           (t (some #'grx-scalar-src-p x))))
-  (defun grx-unread (insn bits)
-    "an assembler's sources of INSN: 0 for one it reads, BITS for another"
-    (loop for key in '(:src0 :src1 :src2) for k from 0 append (list key (if (grx-reads-p (insn-body insn) k) 0 bits))))
+  (defun grx-unread (insn keys bits)
+    "field plist for INSN's three source fields KEYS: 0 for one it reads, BITS for another"
+    (loop for key in keys for k from 0 append (list key (if (grx-reads-p (insn-body insn) k) 0 bits))))
 
   (defun grx-template (prog name)
     "-> the four words of PROG's instruction NAME with no result, 0 for each source that it reads, and whether it is of the
-     scalar slot"
+     scalar slot; derived from DEFINSN encodings via core's shared GRV-ENC-TEMPLATE / GRV-ENC-MULTI-TEMPLATE"
     (let ((sym (intern name :isa.rsx)))
       (if (eq prog :rsx-fp)
-          (let ((w (apply #'isa.rsx::fp-assemble sym :mask "" (grx-unread (find-insn 'isa.rsx::rsx-fp sym) isa.rsx::*fp-unread-source*))))
-            (values (loop for at in '(96 64 32 0) collect (ldb (byte 32 at) w)) 0))
-          (let ((vec (find sym (isa-insn-list 'isa.rsx::rsx-vpv) :key #'insn-name)))
-            (values (isa.rsx::vp-encode-words
-                     (apply #'isa.rsx::vp-assemble (if vec :vec :sca) sym :vmask "" :smask ""
-                            (grx-unread (find sym (rsxfp-insns prog) :key #'insn-name) isa.rsx::*vp-unread-source*)))
+          (let ((insn (find-insn 'isa.rsx::rsx-fp sym)))
+            (values (apply #'grv-enc-template 'isa.rsx::rsx-fp sym
+                           (append (rsxfp-of :rsx-fp :word) (grx-unread insn '(:s0 :s1 :s2) isa.rsx::*fp-unread-source*)))
+                    0))
+          (let* ((vec (find sym (isa-insn-list 'isa.rsx::rsx-vpv) :key #'insn-name))
+                 (insn (or vec (find-insn 'isa.rsx::rsx-vps sym)))
+                 (none (loop for f in '(:dtmp :stmp :dst)
+                             append (list f (grv-enc-field-mask 'isa.rsx::rsx-vpv 'isa.rsx::vnop f)))))
+            (values (apply #'grv-enc-multi-template
+                           (list (list 'isa.rsx::rsx-vpv (if vec sym 'isa.rsx::vnop))
+                                 (list 'isa.rsx::rsx-vps (if vec 'isa.rsx::snop sym)))
+                           (append (rsxfp-of :rsx-vp :word) none (grx-unread insn '(:src0 :src1 :src2) isa.rsx::*vp-unread-source*)))
                     (if vec 0 1))))))
 
   (defun grx-source-form (j spec bind args)
@@ -238,11 +245,11 @@
 ;; a field by its name in the vertex program and in the fragment program, nil where one has none.
 ;; (The vertex program's two slots are one word, whose fields each instruction has: VNOP's)
 (defmacro grx-put (name v &optional (fragment name))
-  `(grx-by ,(and name `(isa-word-put *grx-w* isa.rsx::rsx-vpv isa.rsx::vnop ,name ,v))
-           ,(and fragment `(isa-word-put *grx-w* isa.rsx::rsx-fp isa.rsx::nop ,fragment ,v))))
+  `(grx-by ,(and name `(grv-enc-put *grx-w* isa.rsx::rsx-vpv isa.rsx::vnop ,name ,v))
+           ,(and fragment `(grv-enc-put *grx-w* isa.rsx::rsx-fp isa.rsx::nop ,fragment ,v))))
 (defmacro grx-set (name v &optional (fragment name))
-  `(grx-by ,(and name `(isa-word-set *grx-w* isa.rsx::rsx-vpv isa.rsx::vnop ,name ,v))
-           ,(and fragment `(isa-word-set *grx-w* isa.rsx::rsx-fp isa.rsx::nop ,fragment ,v))))
+  `(grx-by ,(and name `(grv-enc-set *grx-w* isa.rsx::rsx-vpv isa.rsx::vnop ,name ,v))
+           ,(and fragment `(grv-enc-set *grx-w* isa.rsx::rsx-fp isa.rsx::nop ,fragment ,v))))
 
 (defmacro grx-type (type) (ecase type (:temp 1) (:input 2) (:const 3)))
 
@@ -253,18 +260,8 @@
   (when (= *grx-why* 0) (setq *grx-why* why *grx-why-kind* kind))
   nil)
 
-(defun grx-begin (w0 w1 w2 w3)
-  (declare (type u32 w0 w1 w2 w3))
-  (setf (aref *grx-w* 0) w0 (aref *grx-w* 1) w1 (aref *grx-w* 2) w2 (aref *grx-w* 3) w3)
-  nil)
-
-(defun grx-end ()
-  "the word made is the next instruction"
-  (if (>= *grx-n* +grx-max-insns+)
-      (grx-refuse 3 0)
-      (progn (dotimes (i 4) (setf (aref *grx-code* (+ (* 4 *grx-n*) i)) (aref *grx-w* i)))
-             (setq *grx-last* *grx-n* *grx-n* (+ *grx-n* 1))))
-  nil)
+(define-grv-enc-writer grx :isa isa.rsx::rsx-vpv :max-insns +grx-max-insns+
+  :code *grx-code* :count *grx-n* :last *grx-last* :work *grx-w* :on-overflow (grx-refuse 3 0))
 
 (defun grx-finish ()
   "the word made is the next instruction, a fragment program's literals behind it"
@@ -311,32 +308,6 @@
                              (otherwise ,(+ (* 4 (first depth)) (second depth)))))))
     (the u32 (places))))
 
-(defun grx-put-place (sca kind reg)
-  "where the result goes: KIND 0 temporary REG's component, 1 output's, 2 CC0"
-  (declare (type u32 sca kind reg))
-  (let ((r (grx-by (if (= kind 0) (+ (ash reg -2) 1) 0)
-                   (case kind (0 (+ (ash reg -2) 1)) (1 (+ (ash (grx-colour-place reg) -2) 1)) (otherwise 0)))))
-    (declare (type u32 r))
-    (when (> r *grx-registers*) (setq *grx-registers* r)))
-  (macrolet ((slot (isa)
-               (destructuring-bind (&key temp out mask) (rest (assoc isa isa.rsx::*vp-results*))
-                 `(progn (case kind
-                           (0 (grx-set ,temp (ash reg -2) nil))
-                           (1 (grx-set isa.rsx::dst (ash reg -2) nil) ,@(mapcar (lambda (f) `(grx-put ,f 1 nil)) out))
-                           (otherwise nil))
-                         (case (logand reg 3) ,@(loop for f in mask for c from 0 collect `(,(if (= c 3) 'otherwise c) (grx-put ,f 1 nil))))))))
-    (grx-by (if (= sca 1) (slot isa.rsx::rsx-vps) (slot isa.rsx::rsx-vpv))
-            (macrolet ((result ()
-                         (destructuring-bind (&key temp mask none cc &allow-other-keys) isa.rsx::*fp-results*
-                           `(let ((r (if (= kind 1) (grx-colour-place reg) reg)))
-                              (declare (type u32 r))
-                              (if (= kind 2)
-                                  (progn (grx-put nil 1 ,none) (grx-put nil 1 ,cc))
-                                  (grx-put nil (ash r -2) ,temp))
-                              (case (logand r 3) ,@(loop for f in mask for c from 0 collect `(,(if (= c 3) 'otherwise c) (grx-put nil 1 ,f))))))))
-              (result))))
-  nil)
-
 (defun grx-put-place-mask (sca kind vreg mask)
   "where a vector result goes: KIND 0 temporary VREG, 1 output VREG, 2 CC0; MASK bits 0..3 name components xyzw"
   (declare (type u32 sca kind vreg mask))
@@ -361,6 +332,16 @@
                                   (grx-put nil rr ,temp))
                               ,@(loop for f in mask for c from 0 collect `(when (logbitp ,c mask) (grx-put nil 1 ,f)))))))
               (result))))
+  nil)
+
+(defun grx-put-place (sca kind reg)
+  "where the result goes: KIND 0 temporary REG's component, 1 output's, 2 CC0"
+  (declare (type u32 sca kind reg))
+  (if (and (= *grx-prog* 1) (= kind 1))
+      (let ((r (grx-colour-place reg)))
+        (declare (type u32 r))
+        (grx-put-place-mask sca 0 (ash r -2) (ash 1 (logand r 3))))
+      (grx-put-place-mask sca kind (ash reg -2) (ash 1 (logand reg 3))))
   nil)
 
 ;;; ---- operands
@@ -476,6 +457,26 @@
                (setf (aref *grx-st* j) (grx-type :temp) (aref *grx-si* j) *grx-move-reg* (aref *grx-sc* j) (- j 1)))))))
   nil)
 
+(defun grx-put-src-slot (j bits abs)
+  (declare (type u32 j bits abs))
+  (case j (0 (grx-put "SRC0" bits "S0")) (1 (grx-put "SRC1" bits "S1")) (otherwise (grx-put "SRC2" bits "S2")))
+  (when (= abs 1) (case j (0 (grx-put "ABS0" 1)) (1 (grx-put "ABS1" 1)) (otherwise (grx-put "ABS2" 1))))
+  nil)
+
+(defun grx-put-shared-regs (st si)
+  "write the word's shared input/constant index fields from source tables ST and SI"
+  (declare (type (simple-array u32 (3)) st si))
+  (let ((in 0) (co 0))
+    (declare (type u32 in co))
+    (dotimes (j 3)
+      (when (= (aref st j) (grx-type :input))
+        (setq in (aref si j))
+        (grx-set nil isa.rsx::+fp-areg-input+ "AREG"))
+      (when (= (aref st j) (grx-type :const)) (setq co (aref si j))))
+    (grx-put "ISRC" in "ATTR")
+    (grx-put "CSRC" co nil))
+  nil)
+
 (defun grx-put-sources ()
   (dotimes (j 3)
     (let ((type (aref *grx-st* j)))
@@ -486,18 +487,8 @@
                (bits (grx-src type (if own (aref *grx-si* j) 0) (aref *grx-sc* j) (aref *grx-sn* j))))
           (declare (type u32 bits))
           (when (= j 0) (setq bits (wrap 32 (+ bits *grx-lanes*)) *grx-lanes* 0))
-          (case j (0 (grx-put "SRC0" bits "S0")) (1 (grx-put "SRC1" bits "S1")) (otherwise (grx-put "SRC2" bits "S2")))
-          (when (= (aref *grx-sa* j) 1) (case j (0 (grx-put "ABS0" 1)) (1 (grx-put "ABS1" 1)) (otherwise (grx-put "ABS2" 1))))))))
-  ;; (once each: GRX-PUT adds bits to a field of 0)
-  (let ((in 0) (co 0))
-    (declare (type u32 in co))
-    (dotimes (j 3)
-      (when (= (aref *grx-st* j) (grx-type :input))
-        (setq in (aref *grx-si* j))
-        (grx-set nil isa.rsx::+fp-areg-input+ "AREG"))
-      (when (= (aref *grx-st* j) (grx-type :const)) (setq co (aref *grx-si* j))))
-    (grx-put "ISRC" in "ATTR")
-    (grx-put "CSRC" co nil))
+          (grx-put-src-slot j bits (aref *grx-sa* j))))))
+  (grx-put-shared-regs *grx-st* *grx-si*)
   nil)
 
 ;;; ---- instructions
@@ -593,17 +584,8 @@
                  (s3 (if (logbitp 3 mask) (aref *grx-vsc* (+ base 3)) defc))
                  (bits (grx-src-vec type (if own (aref *grx-vsi* j) 0) s0 s1 s2 s3 (aref *grx-vsn* j))))
             (declare (type u32 base defc s0 s1 s2 s3 bits))
-            (case j (0 (grx-put "SRC0" bits "S0")) (1 (grx-put "SRC1" bits "S1")) (otherwise (grx-put "SRC2" bits "S2")))
-            (when (= (aref *grx-vsa* j) 1) (case j (0 (grx-put "ABS0" 1)) (1 (grx-put "ABS1" 1)) (otherwise (grx-put "ABS2" 1))))))))
-    (let ((in 0) (co 0))
-      (declare (type u32 in co))
-      (dotimes (j 3)
-        (when (= (aref *grx-vst* j) (grx-type :input))
-          (setq in (aref *grx-vsi* j))
-          (grx-set nil isa.rsx::+fp-areg-input+ "AREG"))
-        (when (= (aref *grx-vst* j) (grx-type :const)) (setq co (aref *grx-vsi* j))))
-      (grx-put "ISRC" in "ATTR")
-      (grx-put "CSRC" co nil))
+            (grx-put-src-slot j bits (aref *grx-vsa* j))))))
+    (grx-put-shared-regs *grx-vst* *grx-vsi*)
     (grx-put-place-mask *grx-vsca* *grx-vkind* *grx-vreg* mask)
     (grx-finish))
   nil)
@@ -633,10 +615,10 @@
 (defun grx-under (code)
   "the word made is done where CC0.x compares as CODE (1 less, 2 equal, 4 greater than 0)"
   (declare (type u32 code))
-  (grx-put "CCT" 1 nil)
-  (grx-set "CCND" code nil)
-  (grx-set nil (ldb (byte 1 0) code) "ELT") (grx-set nil (ldb (byte 1 1) code) "EEQ") (grx-set nil (ldb (byte 1 2) code) "EGT")
-  (grx-set "CSWY" 0) (grx-set "CSWZ" 0) (grx-set "CSWW" 0)
+  (grx-by (grv-enc-set-many *grx-w* isa.rsx::rsx-vpv isa.rsx::vnop "CCT" 1 "CCND" code "CSWY" 0 "CSWZ" 0 "CSWW" 0)
+          (grv-enc-set-many *grx-w* isa.rsx::rsx-fp isa.rsx::nop
+                            "ELT" (ldb (byte 1 0) code) "EEQ" (ldb (byte 1 1) code) "EGT" (ldb (byte 1 2) code)
+                            "CSWY" 0 "CSWZ" 0 "CSWW" 0))
   nil)
 
 (defun grx-test (p)
@@ -932,11 +914,9 @@
   (macrolet ((nothing (prog) `(grx-begin ,@(if (eq prog :rsx-fp) (grx-template prog "NOP")
                                                (grx-template prog "VNOP")))))
     (when (= *grx-n* 0) (grx-by (nothing :rsx-vp) (nothing :rsx-fp)) (grx-end)))
-  (let ((at (* 4 *grx-last*)))
-    (declare (type u32 at))
-    (dotimes (i 4) (setf (aref *grx-w* i) (aref *grx-code* (+ at i))))
-    (grx-put "END" 1)
-    (dotimes (i 4) (setf (aref *grx-code* (+ at i)) (aref *grx-w* i))))
+  (grx-load-slot *grx-last*)
+  (grx-put "END" 1)
+  (grx-store-slot *grx-last*)
   *grx-n*)
 
 (defun grvrsx-vp-compile (lit-base outs)
