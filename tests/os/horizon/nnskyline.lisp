@@ -90,8 +90,10 @@
         (format t "t2 inv2=~D p=~S ns=~D tramp-pc=~X~%"
                 (aref *hook-site-invalid* s2) p2 ns2 (aref *hook-site-tramp-pc* s2)))
 
-      ;; Execute attached trampoline t1 on guest A64 CPU -> native IsSdCardInserted returns X0=1 at ret sentinel
-      (ww32 +ret-addr+ (enc-svc 7))
+      ;; Execute attached trampoline t1 on guest A64 CPU -> native IsSdCardInserted returns X0=1 at ret sentinel.
+      ;; The sentinel keeps it in x19: svcExitProcess clears x0..x7, as every SVC does with those it returns nothing in
+      (ww32 +ret-addr+ #xAA0003F3) ; mov x19, x0
+      (ww32 (+ +ret-addr+ 4) (enc-svc 7))
       (kernel-boot +tramp1+ 0 +sky-base+ 44 0)
       (let* ((slot *thr-current*)
              (cpu (aref *k-cpu* slot)))
@@ -100,4 +102,4 @@
               (aref (a64-x cpu) 30) +ret-addr+
               (aref (a64-x cpu) 0) 99)
         (kernel-run 1000)
-        (format t "run t1 stop=~D x0=~D~%" *sched-stop* (aref (a64-x cpu) 0))))))
+        (format t "run t1 stop=~D x0=~D~%" *sched-stop* (aref (a64-x cpu) 19))))))
