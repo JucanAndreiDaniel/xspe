@@ -890,7 +890,7 @@ static void request(uint32_t id, uint32_t op, const uint32_t *p, uint32_t words)
 					q[2] = (uint32_t)(t % 1000000000u);
 					q[3] = 16666666;
 					q[4] = 0;
-					q[5] = 1000 + s_pictures[i];   /* each window's own sequence, as an output's */
+					q[5] = 1000 + s_pictures[i] + s_gpu_pics + s_guest_pics;   /* each window's own sequence, as an output's */
 					type[s_feedback[i]] = 0;
 					ev(1, 1, 1)[0] = s_feedback[i];
 					s_feedback[i] = 0;
@@ -981,6 +981,20 @@ static void ways_check(void)
 		if (s_has & H_DMA ? dma && (s_dma_pics != 1 || s_shm_pics) : s_nwin != 0)
 			SFAIL("the baked build: windows %u, pictures by dma-buf %u, by wl_shm %u", s_nwin, s_dma_pics,
 			      s_shm_pics);
+	} else if (s_case == 12) {
+		/* Vulkan zero-copy dma-buf path (CTIL_WIN_OPEN_VULKAN): no picture probe, no wl_shm/dma pictures,
+		   four GPU dma-buf commits cycling 3 slots with syncobj acquire/release points */
+		if (s_probe_created || s_probe_failed || s_shm_pics || s_dma_pics)
+			SFAIL("vk zero-copy: probes %u/%u, shm %u, dma pics %u: all 0 wanted", s_probe_created,
+			      s_probe_failed, s_shm_pics, s_dma_pics);
+		if (gpu && (s_gpu_pics != 4 || s_latched != 4))
+			SFAIL("vk zero-copy: GPU dma-bufs shown %u, syncobj latched %u: 4 and 4 wanted", s_gpu_pics,
+			      s_latched);
+	} else if (s_case == 13) {
+		/* CTIL_WIN_OPEN_VULKAN on a compositor without linux-dmabuf: dma-buf import refused, lazy picture
+		   fallback allocates on win_pic_begin and shows 1 wl_shm picture */
+		if (s_shm_pics != 1 || s_gpu_pics || s_dma_pics)
+			SFAIL("vk fallback: shm %u, gpu %u, dma %u: 1, 0, 0 wanted", s_shm_pics, s_gpu_pics, s_dma_pics);
 	}
 }
 
@@ -1299,6 +1313,62 @@ static int ways_case(int cs, int has)
 		failed = 0;
 		if (cs == 5 && !(has & H_DMA)) {
 			CHECK(CTIL_N(win_available)() == 0, "a build that baked dma-buf pictures took a compositor without it");
+		} else if (cs == 14) {
+			/* Vulkan zero-copy dma-buf + syncobj presentation across 3 slots and 4 frames */
+			if (CTIL_N(win_available)() && CTIL_N(win_open)(0, 320, 240, CTIL_WIN_OPEN_VULKAN) == 0) {
+#if T_LINUX
+				int d[3] = { -1, -1, -1 }, f0 = signalled_fence(), k, r;
+				int ok = f0 >= 0;
+				if (f0 >= 0)
+					close(f0);
+				for (k = 0; k < 3 && ok; k++) {
+					d[k] = gpu_dmabuf();
+					ok = d[k] >= 0;
+				}
+				if (ok) {
+					for (k = 0; k < 3; k++)
+						CHECK(CTIL_N(win_dmabuf_import)(0, (uint32_t)k, d[k], 64, 64, 256, 0, XR24, 0) == 0,
+						      "vk zero-copy: import slot %d failed", k);
+					for (k = 0; k < 4; k++) {
+						uint32_t slot = (uint32_t)(k % 3);
+						uint64_t msc0 = CTIL_N(win).vsync_msc[0];
+						int f = signalled_fence();
+						CHECK(f >= 0, "vk zero-copy: fence %d", k);
+						for (r = 0; r < 200 && !CTIL_N(win_dmabuf_idle)(0, slot); r++) {
+							CTIL_N(host_win_pump)();
+							sleep_ms(2);
+						}
+						CHECK(CTIL_N(win_dmabuf_idle)(0, slot), "vk zero-copy: slot %u not idle before frame %d", slot, k);
+						CHECK(CTIL_N(win_dmabuf_show)(0, slot, f) == 0, "vk zero-copy: show frame %d failed", k);
+						for (r = 0; r < 200 && (CTIL_N(win).vsync_msc[0] == msc0 || !CTIL_N(win_dmabuf_idle)(0, slot)); r++) {
+							CTIL_N(host_win_pump)();
+							sleep_ms(2);
+						}
+						CHECK(CTIL_N(win).vsync_msc[0] > msc0, "vk zero-copy: frame %d got no vsync stamp", k);
+						CHECK(CTIL_N(win_dmabuf_idle)(0, slot), "vk zero-copy: slot %u not released by syncobj", slot);
+					}
+					printf("client: vk zero-copy: 4 frames across 3 dma-buf slots latched & released via syncobj\n");
+				} else {
+					printf("client: vk zero-copy: skipped (no udmabuf or render node)\n");
+				}
+				for (k = 0; k < 3; k++)
+					if (d[k] >= 0)
+						close(d[k]);
+#endif
+				CTIL_N(win_close)(0);
+			} else {
+				CHECK(0, "case 14: no window");
+			}
+		} else if (cs == 13) {
+			/* Vulkan open on a compositor without linux-dmabuf: dma-buf import refused, lazy win_pic fallback works */
+			if (CTIL_N(win_available)() && CTIL_N(win_open)(0, 320, 240, CTIL_WIN_OPEN_VULKAN) == 0) {
+				CHECK(CTIL_N(win_dmabuf_import)(0, 0, -1, 64, 64, 256, 0, XR24, 0) == -1,
+				      "vk fallback: dmabuf import accepted without linux-dmabuf");
+				shown(320, 240, 0);
+				CTIL_N(win_close)(0);
+			} else {
+				CHECK(0, "case 13: no window");
+			}
 		} else if (CTIL_N(win_available)() && CTIL_N(win_open)(0, 320, 240, 0) == 0) {
 			shown(320, 240, 0);
 			if (cs == 2) {
@@ -1732,6 +1802,10 @@ int main(int argc, char **argv)
 	CHECK(st == 0, "the direct ways: exit %d", st);
 	st = ways_case(3, H_DMA);
 	CHECK(st == 0, "the implicit latch: exit %d", st);
+	st = ways_case(14, H_DMA | H_TEAR | H_FIFO | H_TIME | H_SYNC);
+	CHECK(st == 0, "vk zero-copy dma-buf + syncobj: exit %d", st);
+	st = ways_case(13, 0);
+	CHECK(st == 0, "vk lazy picture fallback: exit %d", st);
 #elif WL_TEST_MODE == 1
 	st = ways_case(4, H_DMA | H_TEAR | H_FIFO | H_TIME | H_SYNC);
 	CHECK(st == 0, "the floor's build: exit %d", st);

@@ -408,7 +408,7 @@ XSPE_VULKAN_INCLUDE:PATH
 XSPE_VULKAN_LIB:FILEPATH
 // the run loop's deadline wait (the default: auto, the platform's best): kevent, epoll, io_uring, poll, select, port, devpoll, pollset, native, nt_raw, auto
 XSPE_WAIT_HOST:STRING
-// the window host (the default: auto, raw/lightweight first on native builds, widest coverage on CI/non-native): auto, sdl3, x11_xcb, x11_xlib, x11_raw, x11_raw_iouring, wayland_raw, wayland_raw_iouring, wayland_lease, win_raw, win_gdi, android_sc, android_ndk, android_kms, android_fbdev, lv2_rsx, none, sdl, x11, wayland, win, android
+// the window host (the default: auto, raw/lightweight first on native builds, widest coverage on CI/non-native): auto, sdl3, x11_xcb, x11_xlib, x11_raw, x11_raw_iouring, wayland_raw, wayland_raw_iouring, wayland_lease, linux_kms, win_raw, win_gdi, android_sc, android_ndk, android_kms, android_fbdev, lv2_rsx, none, sdl, x11, wayland, win, android
 XSPE_WINDOW_HOST:STRING
 // the window system's facts: native (probe at configure time) or dynamic (asked at run time)
 XSPE_WINDOW_MODEL:STRING

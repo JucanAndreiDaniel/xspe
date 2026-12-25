@@ -73,7 +73,8 @@
  * Refused, each said once (docs/window.md, "wayland_raw"):
  *   scanout  win_scanout_show must give the release fence of the buffer before it, which the compositor has not
  *            given yet at the show: the GPU host's dma-bufs go through win_dmabuf_* (an idle query, no fence)
- *   Vulkan   no WSI: VK_KHR_wayland_surface wants libwayland-client's wl_display
+ *   Vulkan WSI  no WSI: VK_KHR_wayland_surface wants libwayland-client's wl_display; Vulkan presents zero-copy
+ *            exported dma-bufs through win_dmabuf_* (zwp_linux_dmabuf_v1 + wp_linux_drm_syncobj_v1) instead
  *   the cursor  without CTIL_WLRAW_INPUT, no wl_seat is bound (no cursor to hide or capture); with
  *               CTIL_WLRAW_INPUT, wl_seat / wl_keyboard / wl_pointer bind on the wire socket and cursor hide
  *               uses wl_pointer.set_cursor(NULL) while capture stays refused (no pointer-constraints)
@@ -1179,7 +1180,11 @@ int CTIL_N(win_open)(uint32_t w, uint32_t width, uint32_t height, uint32_t flags
 		width = 640;
 		height = 480;
 	}
-	if (pics_make(i))
+	pic_fd[i] = pic_dma[i] = -1;
+	pic_mem[i] = NULL;
+	slot_bytes[i] = cap_w[i] = cap_h[i] = 0;
+	/* Vulkan opens for zero-copy dma-bufs (win_dmabuf_*): defer picture memfd/udmabuf until win_pic_begin */
+	if (!(flags & CTIL_WIN_OPEN_VULKAN) && pics_make(i))
 		return -1;
 	surface[i] = wl_next_id();
 	wl_req(g_compositor, WL_COMPOSITOR_CREATE_SURFACE, 1)[0] = surface[i];
@@ -1630,6 +1635,8 @@ uint32_t *CTIL_N(win_pic_begin)(uint32_t w, uint32_t width, uint32_t height)
 	uint32_t i = CTIL_WIN_I(w), k, n;
 	if (!toplevel[i] || !configured[i] || width == 0 || height == 0)
 		return NULL;
+	if (!pic_mem[i] && pics_make(i))
+		return NULL;
 	if (width > cap_w[i] || height > cap_h[i] || (size_t)width * height * 4 > slot_bytes[i]) {
 		n_big++;
 		if (!(said & SAID_BIG)) {
@@ -1715,7 +1722,8 @@ int CTIL_N(win_vk_surface)(uint32_t w, VkInstance instance, VkSurfaceKHR *surfac
 	(void)instance;
 	(void)surface_out;
 	fprintf(stderr, "window: " WLRAW_NAME " has no Vulkan surface (no WSI: VK_KHR_wayland_surface wants "
-		"libwayland-client)\n");
+		"libwayland-client); the GPU host's images are shown as dma-bufs "
+		"(zwp_linux_dmabuf_v1 + wp_linux_drm_syncobj_v1, win_dmabuf_import)\n");
 	return -1;
 }
 #endif

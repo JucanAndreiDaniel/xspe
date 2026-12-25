@@ -116,10 +116,10 @@ check_hosts(fbsd-native
     "-DTEST_SYS=FreeBSD;-DTEST_CPU=x86;-DTEST_GPU=amdgpu;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${yes_sdl};${yes_wl}"
     "HOSTS: win=x11_raw in=x11_raw_xi2 aud=oss med=lisp net=sockets file=mmap wait=kevent")
 
-# FreeBSD native with Vulkan: prefers WSI-capable X11 host (x11_xcb/x11_xlib/sdl3) over no-WSI x11_raw
+# FreeBSD native with Vulkan: raw wire protocol (x11_raw, zero-copy dma-buf without WSI) ahead of x11_xcb/x11_xlib/sdl3
 check_hosts(fbsd-native-vk
     "-DTEST_SYS=FreeBSD;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${yes_sdl}"
-    "HOSTS: win=(x11_xcb|x11_xlib|sdl3) in=(x11_xinput|x11_core|sdl3) aud=oss med=lisp net=sockets file=mmap wait=kevent")
+    "HOSTS: win=x11_raw in=x11_raw_xi2 aud=oss med=lisp net=sockets file=mmap wait=kevent")
 
 # FreeBSD CI (dynamic): sdl3 window+input when SDL3 exists, oss audio (universal on FreeBSD)
 check_hosts(fbsd-ci-sdl
@@ -141,20 +141,62 @@ check_hosts(linux-native-i915
     "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=i915;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${yes_sdl};${no_wl}"
     "HOSTS: win=x11_raw in=x11_raw_hidraw aud=(pipewire|alsa|tinyalsa) med=i915 net=(io_uring_raw|sockets) file=(io_uring_raw|mmap) wait=(io_uring|epoll)")
 
-# Linux native with Vulkan: prefers WSI-capable X11 host (x11_xcb/x11_xlib/sdl3) so present.c has a surface
+# Linux native with Vulkan and Wayland present: puts wayland_raw ahead of x11_raw and sdl3 (zero-copy dma-buf, no WSI)
 check_hosts(linux-native-vk
-    "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${yes_sdl}"
-    "HOSTS: win=(x11_xcb|x11_xlib|sdl3) in=(x11_xinput|x11_core|sdl3) aud=(pipewire|alsa|tinyalsa) med=lisp net=(io_uring_raw|sockets) file=(io_uring_raw|mmap) wait=(io_uring|epoll)")
+    "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${yes_sdl};${yes_wl}"
+    "HOSTS: win=wayland_raw in=(wayland_raw_hidraw|wayland_raw_evdev|wayland_raw|hidraw|evdev|none) aud=(pipewire|alsa|tinyalsa) med=lisp net=(io_uring_raw|sockets) file=(io_uring_raw|mmap) wait=(io_uring|epoll)")
+
+# Linux native with Vulkan without Wayland: puts x11_raw ahead of x11_xcb/x11_xlib/sdl3 (zero-copy dma-buf, no WSI)
+check_hosts(linux-native-vk-nowayland
+    "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${yes_sdl};${no_wl}"
+    "HOSTS: win=x11_raw in=(x11_raw_hidraw|x11_raw_evdev|x11_raw_xi2|x11_raw) aud=(pipewire|alsa|tinyalsa) med=lisp net=(io_uring_raw|sockets) file=(io_uring_raw|mmap) wait=(io_uring|epoll)")
+
+# Linux in a pure X11 session (DISPLAY set, WAYLAND_DISPLAY unset, libwayland-client installed):
+# must pick x11_raw rather than wayland_raw so auto builds work on X11 desktops (contrasts linux-ci-nosdl-wl)
+set(_x11s_dir ${OUT}/linux-vk-x11-session)
+file(REMOVE_RECURSE ${_x11s_dir})
+file(MAKE_DIRECTORY ${_x11s_dir})
+execute_process(COMMAND ${CMAKE_COMMAND} -E env DISPLAY=:0 --unset=WAYLAND_DISPLAY
+        ${CMAKE_COMMAND} -S ${proj} -B ${_x11s_dir} -DXSPE_SRC=${SRC}
+        -DTEST_SYS=Linux -DTEST_CPU=x86 -DTEST_GPU=vk -DTEST_MODEL=dynamic -DTEST_WIN_MODEL=dynamic ${no_sdl} ${yes_wl}
+    OUTPUT_VARIABLE _x11s_out ERROR_VARIABLE _x11s_err RESULT_VARIABLE _x11s_rc)
+if(NOT _x11s_rc EQUAL 0 OR NOT "${_x11s_out}${_x11s_err}" MATCHES "HOSTS: win=x11_raw ")
+    string(APPEND failed "\n  linux-vk-x11-session: expected win=x11_raw (${_x11s_rc}):\n${_x11s_out}${_x11s_err}")
+endif()
 
 # Linux CI (dynamic) with SDL3: widest coverage (sdl3 window/input/audio, sockets, mmap, poll; never ffmpeg by default)
 check_hosts(linux-ci-sdl
     "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=dynamic;-DTEST_WIN_MODEL=dynamic;${yes_sdl}"
     "HOSTS: win=sdl3 in=sdl3 aud=sdl3 med=lisp net=sockets file=mmap wait=poll")
 
-# Linux CI (dynamic) without SDL3: falls back cleanly to WSI-capable X11 (or x11_raw if no XCB/Xlib) and never fails
+# Linux CI (dynamic) without SDL3: falls back cleanly to raw Wayland/X11 hosts ahead of x11_xcb/x11_xlib
 check_hosts(linux-ci-nosdl
-    "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=dynamic;-DTEST_WIN_MODEL=dynamic;${no_sdl}"
-    "HOSTS: win=(x11_xcb|x11_xlib|x11_raw) in=(x11_xinput|x11_core|x11_raw_hidraw|x11_raw_evdev|x11_raw) aud=(pipewire|pulse|alsa|tinyalsa|none) med=lisp net=sockets file=mmap wait=poll")
+    "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=dynamic;-DTEST_WIN_MODEL=dynamic;${no_sdl};${no_wl}"
+    "HOSTS: win=x11_raw in=(x11_raw_hidraw|x11_raw_evdev|x11_raw) aud=(pipewire|pulse|alsa|tinyalsa|none) med=lisp net=sockets file=mmap wait=poll")
+
+# Linux CI (dynamic) without SDL3 with Wayland present: falls back cleanly to wayland_raw
+check_hosts(linux-ci-nosdl-wl
+    "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=dynamic;-DTEST_WIN_MODEL=dynamic;${no_sdl};${yes_wl}"
+    "HOSTS: win=wayland_raw in=(wayland_raw_hidraw|wayland_raw_evdev|wayland_raw|hidraw|evdev|none) aud=(pipewire|pulse|alsa|tinyalsa|none) med=lisp net=sockets file=mmap wait=poll")
+
+# Explicit linux_kms with Vulkan on Linux: pairs with evdev/hidraw/none, refused on non-Linux and with sdl3 input
+set(_kms_dir ${OUT}/linux-kms-vk)
+file(REMOVE_RECURSE ${_kms_dir})
+file(MAKE_DIRECTORY ${_kms_dir})
+execute_process(COMMAND ${CMAKE_COMMAND} -E env --unset=DISPLAY --unset=WAYLAND_DISPLAY
+        ${CMAKE_COMMAND} -S ${proj} -B ${_kms_dir} -DXSPE_SRC=${SRC}
+        -DTEST_SYS=Linux -DTEST_CPU=x86 -DTEST_GPU=vk -DTEST_MODEL=dynamic -DTEST_WIN_MODEL=dynamic
+        -DXSPE_WINDOW_HOST=linux_kms ${no_sdl}
+    OUTPUT_VARIABLE _kms_out ERROR_VARIABLE _kms_err RESULT_VARIABLE _kms_rc)
+if(NOT _kms_rc EQUAL 0 OR NOT "${_kms_out}${_kms_err}" MATCHES "HOSTS: win=linux_kms in=(evdev|hidraw|none)")
+    string(APPEND failed "\n  linux-kms-vk: unexpected result (${_kms_rc}):\n${_kms_out}${_kms_err}")
+endif()
+check_refused(linux-kms-fbsd
+    "-DTEST_SYS=FreeBSD;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=dynamic;-DTEST_WIN_MODEL=dynamic;-DXSPE_WINDOW_HOST=linux_kms;${no_sdl}"
+    "XSPE_WINDOW_HOST=linux_kms does not build here")
+check_refused(linux-kms-sdl-in
+    "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=dynamic;-DTEST_WIN_MODEL=dynamic;-DXSPE_WINDOW_HOST=linux_kms;-DXSPE_INPUT_HOST=sdl3;${yes_sdl}"
+    "XSPE_INPUT_HOST=sdl3 with XSPE_WINDOW_HOST=linux_kms")
 
 # Windows native (dx12) default (XSPE_WITH_SDL3 defaults to OFF on Windows): raw Win32 window + rawinput_hid_xinput + wasapi + iocp + wsapoll
 check_hosts(win-native-dx12

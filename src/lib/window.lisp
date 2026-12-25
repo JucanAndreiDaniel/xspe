@@ -95,6 +95,7 @@
 (defconstant win-host-wayland 5)
 (defconstant win-host-lv2 6)
 (defconstant win-host-cocoa 7)
+(defconstant win-host-kms 8)
 
 ;;; ---- the reference state: a window system that obeys at once, as window.c's none back end ----------
 ;;; Two windows (a multiplexing build's most, XSPE_WINDOW_MUX): each with its slot, the ring theirs together.
@@ -489,7 +490,7 @@
   :when :window-wayland-lease)
 (define-host-setting "DRM_DEV" "FILE"
   "the DRM card driven (default /dev/dri/card0)"
-  :when :window-android-kms)
+  :when (:any :window-android-kms :window-linux-kms))
 (define-host-setting "FB_DEV" "FILE"
   "the framebuffer (default /dev/graphics/fb0, else /dev/fb0)"
   :when :window-android-fbdev)

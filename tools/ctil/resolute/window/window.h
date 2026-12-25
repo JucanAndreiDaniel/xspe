@@ -65,7 +65,8 @@ enum {
 
 	/* the back ends, host-win-get 10 */
 	CTIL_WIN_HOST_NONE = 0, CTIL_WIN_HOST_SDL = 1, CTIL_WIN_HOST_X11 = 2, CTIL_WIN_HOST_WIN = 3,
-	CTIL_WIN_HOST_ANDROID = 4, CTIL_WIN_HOST_WAYLAND = 5, CTIL_WIN_HOST_LV2 = 6, CTIL_WIN_HOST_COCOA = 7
+	CTIL_WIN_HOST_ANDROID = 4, CTIL_WIN_HOST_WAYLAND = 5, CTIL_WIN_HOST_LV2 = 6, CTIL_WIN_HOST_COCOA = 7,
+	CTIL_WIN_HOST_KMS = 8
 };
 
 /* the X11 family (CTIL_WINDOW_X11): x11_xcb (winx11.c, CTIL_WINDOW_X11_XCB), x11_xlib (winxlib.c, which is winx11.c on
@@ -85,12 +86,14 @@ enum {
 #define CTIL_WIN_HOST CTIL_WIN_HOST_WAYLAND
 #elif defined(CTIL_WINDOW_LV2)
 #define CTIL_WIN_HOST CTIL_WIN_HOST_LV2
+#elif defined(CTIL_WINDOW_KMS)
+#define CTIL_WIN_HOST CTIL_WIN_HOST_KMS
 #else
 #define CTIL_WIN_HOST CTIL_WIN_HOST_NONE
 #endif
 /* 1 in a build with a window system, for the preprocessor (CTIL_WIN_HOST names an enumerator, which #if reads as 0) */
 #if defined(CTIL_WINDOW_SDL) || defined(CTIL_WINDOW_X11) || defined(CTIL_WINDOW_WIN) || defined(CTIL_WINDOW_ANDROID) || \
-    defined(CTIL_WINDOW_WAYLAND) || defined(CTIL_WINDOW_LV2) || defined(CTIL_WINDOW_COCOA)
+    defined(CTIL_WINDOW_WAYLAND) || defined(CTIL_WINDOW_LV2) || defined(CTIL_WINDOW_COCOA) || defined(CTIL_WINDOW_KMS)
 #define CTIL_WIN_SYSTEM 1
 #else
 #define CTIL_WIN_SYSTEM 0
@@ -98,10 +101,11 @@ enum {
 
 /* A picture in memory (the screen resolute's, a GPU host with no window of its own: XSPE_GPU=sw ...) is stored in
  * the back end's own memory in the back end's pixel order, fixed at build time: B G R X bytes (X11's 24-bit
- * TrueColor, a Win32 DIB and Wayland's wl_shm XRGB8888 on a little-endian host) or R G B A (SDL's RGBA32 texture, the none back end's, read
- * back for a shot). CTIL_WIN_PIC_BGRX says which; CTIL_WIN_PIC(c) turns the description's R-low pixel into it,
- * one shuffle at the store, no pass of its own. */
-#if defined(CTIL_WINDOW_X11) || defined(CTIL_WINDOW_WIN) || defined(CTIL_WINDOW_WAYLAND) || defined(CTIL_WINDOW_LV2) || defined(CTIL_WINDOW_COCOA)
+ * TrueColor, a Win32 DIB, Wayland's wl_shm XRGB8888, Cocoa IOSurface and Linux KMS XR24 on a little-endian host) or
+ * R G B A (SDL's RGBA32 texture, Android's, the none back end's, read back for a shot). CTIL_WIN_PIC_BGRX says which;
+ * CTIL_WIN_PIC(c) turns the description's R-low pixel into it, one shuffle at the store, no pass of its own. */
+#if defined(CTIL_WINDOW_X11) || defined(CTIL_WINDOW_WIN) || defined(CTIL_WINDOW_WAYLAND) || defined(CTIL_WINDOW_LV2) || \
+    defined(CTIL_WINDOW_COCOA) || defined(CTIL_WINDOW_KMS)
 #define CTIL_WIN_PIC_BGRX 1
 #define CTIL_WIN_PIC(c) (((c) & 0xFF00FF00u) | ((c) & 0xFFu) << 16 | ((c) >> 16 & 0xFFu))
 #else
@@ -311,8 +315,9 @@ static inline uint32_t CTIL_N(win_pixels_of)(uint32_t logical, uint32_t q16)
 
 /* the usable area of the display a window opens on, logical w | h << 16 (0 unknown), noted in the state's DISPLAY
  * too; it may connect to the window system, and is asked before the first window opens (its layout: win_layout_pick).
- * The Android back ends and wayland_raw (its output's current mode) keep it in the state alone */
-#if defined(CTIL_WINDOW_ANDROID) || defined(CTIL_WINDOW_WAYLAND)
+ * The Android back ends, wayland_raw (its output's current mode) and linux_kms (the connector's mode) keep it in the
+ * state alone */
+#if defined(CTIL_WINDOW_ANDROID) || defined(CTIL_WINDOW_WAYLAND) || defined(CTIL_WINDOW_KMS)
 static inline uint32_t CTIL_N(win_display_now)(void) { return CTIL_N(win).display; }
 #else
 uint32_t CTIL_N(win_display)(void);
@@ -440,14 +445,16 @@ int CTIL_N(win_scanout_get)(uint32_t w, uint32_t i, uint32_t width, uint32_t hei
 int CTIL_N(win_scanout_show)(uint32_t w, uint32_t i, int acquire_fence_fd);
 int CTIL_N(win_scanout_release)(uint32_t w, uint32_t i);
 
-/* A GPU host's own dma-bufs shown with no WSI (x11_raw: DRI3 PixmapFromBuffers + Present; docs/window.md, "Vulkan on
- * x11_raw"): buffer I (0 .. 2) of window W imported from FD (the caller's: not closed by the back end, which sends
- * a dup) of WIDTH x HEIGHT, plane 0 at OFFSET with STRIDE, FOURCC (DRM's) and the DRM format MODIFIER -> 0, or -1
- * said; again when the buffer changes. Then shown: ACQUIRE_FENCE_FD (a sync file, the back end's to close; -1 for
- * none) waited for (a wait :on :fence where the server takes no syncobj), the buffer presented at the next vblank
- * -> 0, or -1. The buffer is the window system's until its IdleNotify: win_dmabuf_show of a buffer still held
- * waits for it (:on the server), and win_dmabuf_idle says without waiting -> 1 free, 0 held. Refused by every
- * back end but x11_raw. */
+/* A GPU host's own dma-bufs shown with no WSI (x11_raw and x11_raw_iouring: DRI3 PixmapFromBuffers + Present;
+ * wayland_raw and wayland_raw_iouring: zwp_linux_dmabuf_v1 + wp_linux_drm_syncobj_v1; linux_kms and atomic KMS:
+ * PRIME_FD_TO_HANDLE + ADDFB2 + DRM_IOCTL_MODE_ATOMIC with IN_FENCE_FD; docs/window.md, "Vulkan without WSI"):
+ * buffer I (0 .. 2, or 0 .. 7 on Wayland and KMS) of window W imported from FD (the caller's: not closed by the
+ * back end, which takes a dup or kernel handle) of WIDTH x HEIGHT, plane 0 at OFFSET with STRIDE, FOURCC (DRM's)
+ * and the DRM format MODIFIER -> 0, or -1 said; again when the buffer changes. Then shown: ACQUIRE_FENCE_FD (a sync
+ * file, the back end's to close; -1 for none) latched into the compositor/display (syncobj acquire point, dma-buf
+ * sync import or atomic IN_FENCE_FD; waited for only on X11 without syncobj), the buffer presented at the next
+ * vblank -> 0, or -1. The buffer stays held until release (IdleNotify, syncobj release point / wl_buffer.release,
+ * or flip complete): win_dmabuf_idle says without waiting -> 1 free, 0 held. Refused by WSI-only back ends. */
 int CTIL_N(win_dmabuf_import)(uint32_t w, uint32_t i, int fd, uint32_t width, uint32_t height, uint32_t stride,
 			      uint32_t offset, uint32_t fourcc, uint64_t modifier);
 int CTIL_N(win_dmabuf_show)(uint32_t w, uint32_t i, int acquire_fence_fd);

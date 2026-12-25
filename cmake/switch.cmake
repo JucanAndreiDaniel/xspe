@@ -1208,33 +1208,39 @@ elseif(NOT xspe_net_uring_kernel)
     set(XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_wayland_raw_iouring OFF)
     set(XSPE_HOST_WHY_XSPE_WINDOW_HOST_wayland_raw_iouring "a kernel that allows io_uring (kernel.io_uring_disabled is ${xspe_uring_off})")
 endif()
-# wayland_lease: the same socket, and the kernel's DRM ioctls for the leased connector (Linux's)
+# wayland_lease and linux_kms: Linux's DRM/KMS ioctls (<drm/drm.h>, <drm/drm_mode.h>, no libdrm)
 if(xspe_have_xraw AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set(XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_wayland_lease ON)
+    set(XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_linux_kms ON)
 else()
     set(XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_wayland_lease OFF)
+    set(XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_linux_kms OFF)
 endif()
 if(CMAKE_C_COMPILER_ID STREQUAL "XCC")
-    foreach(xspe_wh wayland_raw wayland_raw_iouring wayland_lease)
+    foreach(xspe_wh wayland_raw wayland_raw_iouring wayland_lease linux_kms)
         set(XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_${xspe_wh} OFF)
         set(XSPE_HOST_WHY_XSPE_WINDOW_HOST_${xspe_wh} "<drm/drm.h>, which xcc does not have (use x11_raw, x11_raw_iouring or none)")
     endforeach()
 endif()
 # auto (the default): raw/lightweight first on native builds, widest coverage (SDL 3) on CI/non-native Unix builds,
-# win_raw first on all Windows builds, respecting the GPU host's window compatibility (Metal requires cocoa or sdl3; wayland_raw requires a raw/sw GPU; dx12 requires win_raw).
+# win_raw first on all Windows builds, respecting the GPU host's window compatibility (Metal requires cocoa or sdl3;
+# wayland_raw/x11_raw support raw/sw and zero-copy Vulkan dma-bufs without WSI; dx12 requires win_raw).
 set(xspe_gpu_wayland_ok OFF)
-if(XSPE_GPU MATCHES "^(voodoo|sgx|pica|i915|amdgpu|nvrm|sw)$")
+if(XSPE_GPU MATCHES "^(voodoo|sgx|pica|i915|amdgpu|nvrm|sw|vk|vk-cuda|vk-cuda-rop|vk-rocm|cuda|rocm)$")
     set(xspe_gpu_wayland_ok ON)
 endif()
-# On Linux, probe whether Wayland is installed (libwayland-client, never linked since wayland_raw speaks the wire
-# protocol directly) or active in the session so XSPE_WINDOW_HOST=auto prioritizes wayland_raw over X11 on Linux only.
+# On Linux, prefer wayland_raw when WAYLAND_DISPLAY is active, or (when no session env is set) when
+# libwayland-client is installed (never linked since wayland_raw speaks the wire protocol directly).
+# In a pure X11 session (DISPLAY set, WAYLAND_DISPLAY empty), prefer x11_raw even if libwayland-client exists.
 set(xspe_linux_prefer_wayland OFF)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND xspe_gpu_wayland_ok)
     if(NOT DEFINED XSPE_WAYLAND_CLIENT_LIB)
         find_library(XSPE_WAYLAND_CLIENT_LIB NAMES wayland-client)
         mark_as_advanced(XSPE_WAYLAND_CLIENT_LIB)
     endif()
-    if(XSPE_WAYLAND_CLIENT_LIB OR NOT "$ENV{WAYLAND_DISPLAY}" STREQUAL "")
+    if(NOT "$ENV{WAYLAND_DISPLAY}" STREQUAL "")
+        set(xspe_linux_prefer_wayland ON)
+    elseif("$ENV{DISPLAY}" STREQUAL "" AND XSPE_WAYLAND_CLIENT_LIB)
         set(xspe_linux_prefer_wayland ON)
     endif()
 endif()
@@ -1256,16 +1262,14 @@ elseif(XSPE_PLATFORM STREQUAL "horizon")
 elseif(WIN32)
     set(xspe_window_auto =win_raw,sdl3,none)
 elseif(xspe_win_native)
-    # Native Unix (Linux, FreeBSD, ...): raw wire protocol first (zero Xlib/XCB/SDL3 overhead);
-    # on Linux with a compatible raw/sw GPU and Wayland present (or any pure Wayland session), wayland_raw first.
+    # Native Unix (Linux, FreeBSD, ...): raw wire protocol first (zero Xlib/XCB/SDL3/libwayland overhead, for both
+    # raw/sw GPUs and Vulkan via zero-copy dma-bufs); on Linux with Wayland present, wayland_raw ahead of x11_raw.
     if(xspe_linux_prefer_wayland
             OR (xspe_gpu_wayland_ok AND NOT "$ENV{WAYLAND_DISPLAY}" STREQUAL "" AND "$ENV{DISPLAY}" STREQUAL ""))
         set(xspe_window_auto =wayland_raw,x11_raw,x11_xcb,x11_xlib,sdl3,none)
     elseif(xspe_gpu_wayland_ok)
         set(xspe_window_auto =x11_raw,x11_xcb,x11_xlib,wayland_raw,sdl3,none)
     else()
-        # Vulkan presenter (present.c) currently creates a WSI swapchain (win_vk_surface): prefer WSI-capable X11 hosts
-        # (x11_xcb, x11_xlib, sdl3) ahead of x11_raw (which has no WSI surface yet).
         set(xspe_window_auto =x11_xcb,x11_xlib,sdl3,x11_raw,none)
     endif()
 else()
@@ -1288,9 +1292,10 @@ xspe_host_option(XSPE_WINDOW_HOST auto
     "x11_xlib|unix|an X11 window on Xlib's connection, XCB's paths through XGetXCBConnection: VK_KHR_xlib_surface, MIT-SHM and Present as x11_xcb (window/winxlib.c)"
     "x11_raw|unix|an X11 window, the wire protocol spoken by us (no Xlib, no XCB): our own request ring and receive buffer, MIT-SHM + Present, DRI3 for a GPU host's dma-bufs (no WSI) (window/winxraw.c)"
     "x11_raw_iouring|unix:Linux|an X11 window, the wire protocol spoken by us on io_uring by raw Linux system calls (no liburing, no Xlib, no XCB): our own request ring and receive buffer, MIT-SHM + Present, DRI3 for a GPU host's dma-bufs (no WSI) (window/winxraw.c, unix/uring.h)"
-    "wayland_raw|unix|a Wayland xdg_toplevel, the wire protocol spoken by us (no libwayland): wl_shm buffers for a picture in memory, wp_viewporter to scale, wp_presentation's stamps, no dma-buf yet, no WSI (window/winwlraw.c)"
-    "wayland_raw_iouring|unix:Linux|a Wayland xdg_toplevel, the wire protocol spoken by us on io_uring by raw Linux system calls (no liburing, no libwayland): wl_shm/dmabuf pictures, wp_viewporter, wp_presentation, syncobj eventfd on the ring, no WSI (window/winwlraw.c, unix/uring.h)"
+    "wayland_raw|unix|a Wayland xdg_toplevel, the wire protocol spoken by us (no libwayland): zwp_linux_dmabuf_v1 + wp_linux_drm_syncobj_v1 for zero-copy Vulkan/GPU dma-bufs (no WSI), udmabuf/wl_shm pictures, wp_viewporter, wp_presentation (window/winwlraw.c)"
+    "wayland_raw_iouring|unix:Linux|a Wayland xdg_toplevel, the wire protocol spoken by us on io_uring by raw Linux system calls (no liburing, no libwayland): zwp_linux_dmabuf_v1 + wp_linux_drm_syncobj_v1 for zero-copy Vulkan/GPU dma-bufs (no WSI), syncobj eventfd on the ring, udmabuf/wl_shm pictures, wp_viewporter, wp_presentation (window/winwlraw.c, unix/uring.h)"
     "wayland_lease|unix|a connector that the Wayland compositor leases to us (wp_drm_lease_device_v1: one it does not show its desktop on), full screen through atomic KMS on the lease's fd, as android_kms: dumb buffers as pictures and scanout buffers, the flip event read in the pump, never a card opened, nothing of the session's outputs touched (window/winlease.c)"
+    "linux_kms|unix:Linux|a Linux display driven directly through atomic KMS on /dev/dri/card0 (--drm-dev), no compositor and no libdrm: dumb buffers as pictures and scanout buffers, PRIME dma-bufs (ADDFB2 + IN_FENCE_FD) for zero-copy Vulkan without WSI, non-blocking commits, the flip event read in the pump (window/winkms.c, window/kmsat.c)"
     "win_raw|unix:Windows|a Win32 window on a pump thread of its own: VK_KHR_win32_surface, a DIB section for a picture in memory (window/winwin.c)"
     "win_gdi|unix:Windows,win32|a Win32 window drawn by the GDI alone, Windows 95's calls: a DIB section for a picture in memory, StretchBlt, no Vulkan, no compositor's wait (window/winwin.c, CTIL_WINDOW_GDI)"
     "android_sc|android>=29+app|the app's window with a child ASurfaceControl: AHardwareBuffers as scanout buffers (a raw GPU's dma-bufs), each show a transaction paced by AChoreographer (window/winand.c)"
@@ -1308,17 +1313,16 @@ if(XSPE_WINDOW_HOST_IS MATCHES "^(x11_|win_)" AND XSPE_GPU STREQUAL "mtl")
     message(FATAL_ERROR "XSPE_WINDOW_HOST=${XSPE_WINDOW_HOST} with XSPE_GPU=mtl: Metal needs a CAMetalLayer "
         "(-DXSPE_WINDOW_HOST=cocoa or sdl3)")
 endif()
-# wayland_raw shows a picture in memory alone: no WSI (VK_KHR_wayland_surface wants libwayland-client's objects),
-# no linux-dmabuf yet (docs/window.md, "wayland_raw"). The raw GPU hosts and sw store their picture in its buffer
 # wayland_lease is a display of our own, as android_kms: a picture, or a raw GPU host's scanout buffers; no WSI
 if(XSPE_WINDOW_HOST_IS STREQUAL "wayland_lease" AND NOT XSPE_GPU MATCHES "^(voodoo|sgx|pica|i915|amdgpu|nvrm|sw)$")
     message(FATAL_ERROR "XSPE_WINDOW_HOST=wayland_lease with XSPE_GPU=${XSPE_GPU}: a leased connector has no Vulkan "
         "surface (it is driven by atomic KMS): a raw GPU host (-DXSPE_GPU=amdgpu, i915, nvrm, sw), or another window host")
 endif()
-if(XSPE_WINDOW_HOST_IS MATCHES "^wayland_raw(_iouring)?$" AND NOT XSPE_GPU MATCHES "^(voodoo|sgx|pica|i915|amdgpu|nvrm|sw)$")
-    message(FATAL_ERROR "XSPE_WINDOW_HOST=${XSPE_WINDOW_HOST_IS} with XSPE_GPU=${XSPE_GPU}: ${XSPE_WINDOW_HOST_IS} has no Vulkan surface "
-        "(no libwayland-client) and shows no dma-buf yet, only a picture in memory: a raw GPU host "
-        "(-DXSPE_GPU=amdgpu, i915, nvrm, sw), or another window host")
+# wayland_raw, wayland_raw_iouring and linux_kms present raw/sw pictures or zero-copy Vulkan dma-bufs (no WSI)
+if(XSPE_WINDOW_HOST_IS MATCHES "^(wayland_raw|wayland_raw_iouring|linux_kms)$" AND NOT XSPE_GPU MATCHES "^(voodoo|sgx|pica|i915|amdgpu|nvrm|sw|vk|vk-cuda|vk-cuda-rop|vk-rocm|cuda|rocm)$")
+    message(FATAL_ERROR "XSPE_WINDOW_HOST=${XSPE_WINDOW_HOST_IS} with XSPE_GPU=${XSPE_GPU}: ${XSPE_WINDOW_HOST_IS} presents "
+        "raw/sw pictures or zero-copy Vulkan dma-bufs (no WSI): a compatible GPU host (-DXSPE_GPU=vk, amdgpu, i915, nvrm, sw), "
+        "or another window host")
 endif()
 foreach(xspe_wh ${XSPE_WINDOW_HOST_NAMES})
     string(TOUPPER ${xspe_wh} xspe_wh_u)
@@ -1360,6 +1364,7 @@ xspe_switch(window-x11-raw-iouring VAR XSPE_WINDOW_X11_RAW_IOURING DOC "the wind
 xspe_switch(window-wayland-raw VAR XSPE_WINDOW_WAYLAND_RAW DOC "the window host is Wayland's wire protocol, spoken by us (XSPE_WINDOW_HOST=wayland_raw, or wayland)")
 xspe_switch(window-wayland-raw-iouring VAR XSPE_WINDOW_WAYLAND_RAW_IOURING DOC "the window host is Wayland's wire protocol on io_uring by raw Linux system calls (XSPE_WINDOW_HOST=wayland_raw_iouring)")
 xspe_switch(window-wayland-lease VAR XSPE_WINDOW_WAYLAND_LEASE DOC "the window host is a connector leased from the Wayland compositor, through atomic KMS (XSPE_WINDOW_HOST=wayland_lease)")
+xspe_switch(window-linux-kms VAR XSPE_WINDOW_LINUX_KMS DOC "the window host is a Linux display driven directly through atomic KMS on /dev/dri/card* (XSPE_WINDOW_HOST=linux_kms)")
 xspe_switch(window-win-raw VAR XSPE_WINDOW_WIN_RAW DOC "the window host is raw Win32 (XSPE_WINDOW_HOST=win_raw, or win)")
 xspe_switch(window-win-gdi VAR XSPE_WINDOW_WIN_GDI DOC "the window host is Win32 drawn by the GDI alone (XSPE_WINDOW_HOST=win_gdi, or win on Windows 98)")
 xspe_switch(window-android-sc VAR XSPE_WINDOW_ANDROID_SC DOC "the window host is the app's window with an ASurfaceControl (XSPE_WINDOW_HOST=android_sc, or android in an app from API 29)")
@@ -1509,6 +1514,8 @@ elseif(XSPE_WINDOW_HOST_IS STREQUAL "win_gdi")
     set(xspe_input_auto =winmm,none)
 elseif(XSPE_WINDOW_HOST_IS MATCHES "^wayland_(raw|raw_iouring|lease)$")
     set(xspe_input_auto =wayland_raw_hidraw,wayland_raw_evdev,wayland_raw,hidraw,evdev,none)
+elseif(XSPE_WINDOW_HOST_IS STREQUAL "linux_kms")
+    set(xspe_input_auto =evdev,hidraw,none)
 elseif(XSPE_WINDOW_HOST_IS STREQUAL "sdl3")
     set(xspe_input_auto =sdl3,none)
 elseif(XSPE_PLATFORM STREQUAL "dos")
@@ -1581,6 +1588,10 @@ endif()
 if(XSPE_INPUT_HOST_IS MATCHES "^wayland_raw" AND NOT XSPE_WINDOW_HOST_IS MATCHES "^wayland_(raw|raw_iouring|lease)$")
     message(FATAL_ERROR "XSPE_INPUT_HOST=${XSPE_INPUT_HOST} reads the wayland_raw window's wl_seat, and the window host is "
         "${XSPE_WINDOW_HOST_IS}: -DXSPE_WINDOW_HOST=wayland_raw (or wayland_raw_iouring / wayland_lease), or another input host")
+endif()
+if(XSPE_WINDOW_HOST_IS STREQUAL "linux_kms" AND NOT XSPE_INPUT_HOST_IS MATCHES "^(none|evdev|hidraw)$")
+    message(FATAL_ERROR "XSPE_INPUT_HOST=${XSPE_INPUT_HOST} with XSPE_WINDOW_HOST=linux_kms: atomic KMS has no window "
+        "input events, and ${XSPE_INPUT_HOST_IS} reads another window's events: -DXSPE_INPUT_HOST=evdev, hidraw or none")
 endif()
 xspe_switch(input-sdl3 VAR XSPE_INPUT_SDL3 DOC "the input host is SDL 3 (XSPE_INPUT_HOST=sdl3)")
 xspe_switch(input-dos VAR XSPE_INPUT_DOS DOC "the input host is the PC's keyboard and gameport (XSPE_INPUT_HOST=dos)")

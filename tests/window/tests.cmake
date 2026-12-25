@@ -208,6 +208,24 @@ foreach(h x11_raw x11_raw_iouring)
         set_tests_properties(window_${h}_dmabuf PROPERTIES SKIP_REGULAR_EXPRESSION "skipped" RUN_SERIAL TRUE)
     endif()
 endforeach()
+# linux_kms (winkms.c + kmsat.c): self-hosted atomic KMS + PRIME dma-buf test without a compositor or real card
+if(XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_linux_kms)
+    add_test(NAME window_linux_kms
+        COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DT=${window_t}
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/window -DVKINC=${XSPE_VULKAN_INCLUDE} -P ${window_t}/linuxkms.cmake)
+endif()
+# Vulkan without WSI (present.c + vkdmabuf.c) on wayland_raw, wayland_raw_iouring and linux_kms: zero
+# libwayland-client and zero SDL 3 dependencies, self-hosted Wayland socketpair server on lavapipe
+foreach(h wayland_raw wayland_raw_iouring linux_kms)
+    if(XSPE_HOST_AVAIL_XSPE_WINDOW_HOST_${h} AND XSPE_VULKAN_INCLUDE AND XSPE_VULKAN_LIB)
+        add_test(NAME window_${h}_vkdmabuf
+            COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DPREFIX=${XSPE_PREFIX} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute
+                -DGEN=${XSPE_GEN_DIR} -DT=${window_t} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/window -DHOST=${h}
+                -DVKINC=${XSPE_VULKAN_INCLUDE} -DVKLIB=${XSPE_VULKAN_LIB} -DLVP=${XSPE_LVP_ICD}
+                -P ${window_t}/vkpresent.cmake)
+        set_tests_properties(window_${h}_vkdmabuf PROPERTIES SKIP_REGULAR_EXPRESSION "skipped:")
+    endif()
+endforeach()
 # x11_raw_iouring refusal under seccomp EPERM (runs on Linux whenever <linux/io_uring.h> is present, even when
 # kernel.io_uring_disabled is non-zero)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND xspe_have_uring_hdr)

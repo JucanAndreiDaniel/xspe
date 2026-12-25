@@ -1,30 +1,31 @@
-/* winkms.c - the window back ends of a rooted Android device, the display itself (XSPE_WINDOW_HOST=android_kms,
- * android_fbdev; docs/window.md, docs/android.md "Window"): no SurfaceFlinger (stop it first: adb shell stop), the
- * kernel's display device as window 0, full screen.
+/* winkms.c - the direct-display window back ends (XSPE_WINDOW_HOST=linux_kms, android_kms, android_fbdev, and
+ * wayland_lease's leased connector; docs/window.md, docs/android.md "Window"): no compositor (on Android, stop
+ * SurfaceFlinger first: adb shell stop), the kernel's display device as window 0, full screen.
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * android_kms (API 21 and later, a kernel with atomic KMS): /dev/dri/card0 (--drm-dev) through the DRM ioctls,
- * no libdrm [LINUX-KMS], by kmsat.c's core (shared with wayland_lease's leased connector). The first connected connector, its preferred mode, its CRTC and that CRTC's primary plane.
- * Three dumb buffers in XB24 (R G B X bytes, the pictures' order: window.h's CTIL_WIN_PIC) are the pictures and the
- * scanout buffers both: win_scanout_get exports buffer I as a dma-buf (PRIME), which a raw GPU host imports; a show
- * is one atomic commit of the plane's FB_ID, DRM_MODE_ATOMIC_NONBLOCK | DRM_MODE_PAGE_FLIP_EVENT, with the GPU's
- * acquire fence as the plane's IN_FENCE_FD and the CRTC's OUT_FENCE_PTR as the release fence of the buffer it
- * replaces.
+ * linux_kms and android_kms (a kernel with atomic KMS): /dev/dri/card0 (--drm-dev) through the DRM ioctls, no libdrm
+ * [LINUX-KMS], by kmsat.c's core (shared with wayland_lease's leased connector). The first connected connector, its
+ * preferred mode, its CRTC and that CRTC's primary plane.
+ * Three dumb buffers in the host's pixel order (XR24 for linux_kms and wayland_lease, XB24 for android_kms:
+ * window.h's CTIL_WIN_PIC) serve pictures in memory and raw-GPU scanout (win_scanout_get exports buffer I via PRIME).
+ * A Vulkan GPU host exports its own dma-bufs (vkdmabuf.c) and imports them once via PRIME_FD_TO_HANDLE + ADDFB2
+ * (win_dmabuf_import); win_dmabuf_show commits FB_ID with DRM_MODE_ATOMIC_NONBLOCK | DRM_MODE_PAGE_FLIP_EVENT and
+ * latches the GPU's acquire sync file on the plane's IN_FENCE_FD (zero copies, zero CPU wait).
  *
- * The command ISA (docs/hostisa.md): issue = the atomic commit (no wait), poll = the flip event read from the DRM
- * fd in the pump (its time the vsync stamp), wait = none here: a commit while one is pending is refused by the
- * kernel (EBUSY), and the show then waits for the flip event (poll on the fd, a frame at most), its one blocking
- * point.
+ * The command ISA (docs/hostisa.md, src/hostisa/window/linux_kms.lisp): issue = the atomic commit (no wait),
+ * poll = the flip event read from the DRM fd in the pump (its time the vsync stamp), wait = none here: a commit
+ * while one is pending is refused by the kernel (EBUSY), and the show then waits for the flip event (poll on the fd,
+ * a frame at most), its one blocking point.
  *
  * android_fbdev (every level): /dev/graphics/fb0 (--fb-dev, else /dev/fb0) mapped; its virtual height twice the
  * visible one where the driver gives it, the pictures then the two halves, shown by FBIOPAN_DISPLAY (which waits
  * for the vsync on most drivers: the blocking point); else one buffer written in place. No scanout buffers.
  *
- * wayland_lease (winlease.c, which includes this file with WK_LEASE): the KMS path of android_kms on the fd of a
- * connector leased from the Wayland compositor, not on a card that we open.
+ * wayland_lease (winlease.c, which includes this file with WK_LEASE): the KMS path on the fd of a connector leased
+ * from the Wayland compositor, not on a card that we open.
  *
- * Built only with XSPE_WINDOW_HOST=android_kms or android_fbdev (CTIL_WINDOW_ANDROID, and CTIL_WINDOW_ANDROID_KMS
- * or CTIL_WINDOW_ANDROID_FBDEV), or wayland_lease.
+ * Built only with XSPE_WINDOW_HOST=linux_kms (CTIL_WINDOW_KMS, CTIL_WINDOW_LINUX_KMS), android_kms or android_fbdev
+ * (CTIL_WINDOW_ANDROID, CTIL_WINDOW_ANDROID_KMS / _FBDEV), or wayland_lease.
  */
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
@@ -32,17 +33,28 @@
 #include "window.h"
 #include "../common/setting.h" /* --drm-dev, --fb-dev: the platform's store */
 
-/* WK_KMS: the display through atomic KMS (android_kms, or a leased connector) */
-#if defined(CTIL_WINDOW_ANDROID_KMS) || defined(WK_LEASE)
-#define WK_KMS 1
-#define WK_WHO (WK_LEASE_ON ? "wayland_lease" : "android_kms")
-#else
-#define WK_KMS 0
-#endif
 #ifdef WK_LEASE
 #define WK_LEASE_ON 1
 #else
 #define WK_LEASE_ON 0
+#endif
+#ifdef CTIL_WINDOW_LINUX_KMS
+#define WK_LINUX_ON 1
+#else
+#define WK_LINUX_ON 0
+#endif
+/* WK_KMS: the display through atomic KMS (linux_kms, android_kms, or a leased connector) */
+#if defined(CTIL_WINDOW_ANDROID_KMS) || defined(CTIL_WINDOW_LINUX_KMS) || defined(WK_LEASE)
+#define WK_KMS 1
+#define WK_WHO (WK_LEASE_ON ? "wayland_lease" : WK_LINUX_ON ? "linux_kms" : "android_kms")
+#else
+#define WK_KMS 0
+#endif
+#ifndef KMS_OPEN
+#define KMS_OPEN open
+#endif
+#ifndef KMS_ACCESS
+#define KMS_ACCESS access
 #endif
 
 #include <errno.h>
@@ -109,14 +121,33 @@ static const char *wk_dev(void)
 
 int CTIL_N(win_available)(void)
 {
-	return access(wk_dev(), R_OK | W_OK) == 0;
+	return KMS_ACCESS(wk_dev(), R_OK | W_OK) == 0;
+}
+#endif
+
+#if WK_KMS
+/* dumb buffers for pictures in memory or raw-GPU scanout: allocated at open for picture/scanout, or lazily if a
+   Vulkan build falls back from zero-copy dma-bufs to pictures */
+static int wk_ensure_dumb(void)
+{
+	uint32_t k;
+	if (wk.km.nbufs >= WK_BUFS)
+		return 0;
+	if (kms_buffers(&wk.km, WK_BUFS) != 0)
+		return -1;
+	wk.pitch = wk.km.pitch;
+	for (k = 0; k < WK_BUFS; k++) {
+		wk.map[k] = wk.km.map[k];
+		wk.size[k] = wk.km.size[k];
+	}
+	return 0;
 }
 #endif
 
 int CTIL_N(win_open)(uint32_t w, uint32_t width, uint32_t height, uint32_t flags)
 {
 	uint64_t ns = CTIL_N(win_now_ns)();
-	(void)width, (void)height, (void)flags;
+	(void)width, (void)height;
 	if (CTIL_WIN_I(w) != 0) {
 		fprintf(stderr, "window: the display is one window\n");
 		return -1;
@@ -133,7 +164,7 @@ int CTIL_N(win_open)(uint32_t w, uint32_t width, uint32_t height, uint32_t flags
 		memset(&wk.km, 0, sizeof wk.km);
 		wk.km.fd = wk.fd;
 		wk.km.who = WK_WHO;
-		if (kms_find(&wk.km, conn) != 0 || kms_buffers(&wk.km, WK_BUFS) != 0) {
+		if (kms_find(&wk.km, conn) != 0 || (!(flags & CTIL_WIN_OPEN_VULKAN) && wk_ensure_dumb() != 0)) {
 			kms_free(&wk.km);
 			wle_end();
 			wk.fd = -1;
@@ -143,9 +174,13 @@ int CTIL_N(win_open)(uint32_t w, uint32_t width, uint32_t height, uint32_t flags
 			wk.km.height, wk.km.refresh_mhz / 1000, wk.km.refresh_mhz % 1000);
 	}
 #else
-	if ((wk.fd = open(wk_dev(), O_RDWR | O_CLOEXEC)) < 0) {
-		fprintf(stderr, "window: %s: %s (root, and SurfaceFlinger stopped: adb shell stop)\n", wk_dev(),
-			strerror(errno));
+	if ((wk.fd = KMS_OPEN(wk_dev(), O_RDWR | O_CLOEXEC)) < 0) {
+		if (WK_LINUX_ON)
+			fprintf(stderr, "window: linux_kms: %s: %s (needs DRM master on a VT or --drm-dev)\n",
+				wk_dev(), strerror(errno));
+		else
+			fprintf(stderr, "window: %s: %s (root, and SurfaceFlinger stopped: adb shell stop)\n",
+				wk_dev(), strerror(errno));
 		return -1;
 	}
 #endif
@@ -154,22 +189,19 @@ int CTIL_N(win_open)(uint32_t w, uint32_t width, uint32_t height, uint32_t flags
 	memset(&wk.km, 0, sizeof wk.km);
 	wk.km.fd = wk.fd;
 	wk.km.who = WK_WHO;
-	if (kms_find(&wk.km, 0) != 0 || kms_buffers(&wk.km, WK_BUFS) != 0) {
+	if (kms_find(&wk.km, 0) != 0 || (!(flags & CTIL_WIN_OPEN_VULKAN) && wk_ensure_dumb() != 0)) {
 		kms_free(&wk.km);
 		wk.fd = -1;
 		return -1;
 	}
 #endif
-	{
-		uint32_t k;
-		wk.width = wk.km.width;
-		wk.height = wk.km.height;
-		wk.refresh_mhz = wk.km.refresh_mhz;
-		wk.pitch = wk.km.pitch;
-		for (k = 0; k < WK_BUFS; k++)
-			wk.map[k] = wk.km.map[k];
-	}
+	wk.width = wk.km.width;
+	wk.height = wk.km.height;
+	wk.refresh_mhz = wk.km.refresh_mhz;
+	wk.pitch = wk.km.pitch;
+	CTIL_N(win).display = (wk.width & 0xFFFF) | wk.height << 16;
 #else
+	(void)flags;
 	{
 		struct fb_fix_screeninfo fix;
 		if (ioctl(wk.fd, FBIOGET_VSCREENINFO, &wk.var) != 0 || ioctl(wk.fd, FBIOGET_FSCREENINFO, &fix) != 0) {
@@ -275,6 +307,10 @@ uint32_t CTIL_N(win_pump)(void)
 uint32_t *CTIL_N(win_pic_begin)(uint32_t w, uint32_t width, uint32_t height)
 {
 	(void)w;
+#if WK_KMS
+	if (!wk.opened || wk_ensure_dumb() != 0)
+		return NULL;
+#endif
 	/* the pictures are the display's size: the screen resolute scales into them */
 	if (!wk.opened || width != wk.width || height != wk.height || wk.pitch != width * 4)
 		return NULL;
@@ -292,8 +328,9 @@ int CTIL_N(win_pic_show)(uint32_t w, uint32_t width, uint32_t height)
 	if (!wk.opened)
 		return -1;
 #if WK_KMS
-	if (kms_commit(&wk.km, k, -1, NULL) != 0)
+	if (wk.km.nbufs <= k || kms_commit(&wk.km, k, -1, NULL) != 0)
 		return -1;
+	wk.km.n_pic_shown++;
 	wk.next = (k + 1) % WK_BUFS;
 	return 0;
 #else
@@ -310,7 +347,13 @@ int CTIL_N(win_pic_show)(uint32_t w, uint32_t width, uint32_t height)
 
 void *CTIL_N(win_native)(uint32_t w, uint32_t what)
 {
-	(void)w, (void)what;
+	(void)w;
+#if WK_KMS
+	if (what == CTIL_WIN_NATIVE_FD && wk.opened && wk.fd >= 0)
+		return (void *)(intptr_t)(wk.fd + 1);
+#else
+	(void)what;
+#endif
 	return NULL;
 }
 
@@ -324,7 +367,12 @@ const char *const *CTIL_N(win_vk_extensions)(uint32_t *count)
 int CTIL_N(win_vk_surface)(uint32_t w, VkInstance instance, VkSurfaceKHR *surface)
 {
 	(void)w, (void)instance, (void)surface;
-	fprintf(stderr, "window: the display's own back ends have no Vulkan surface (a raw GPU, or the picture)\n");
+#if WK_KMS
+	fprintf(stderr, "window: %s has no Vulkan surface (no WSI): the GPU host's images are shown as dma-bufs "
+		"(PRIME + atomic KMS, win_dmabuf_import)\n", WK_WHO);
+#else
+	fprintf(stderr, "window: android_fbdev has no Vulkan surface (no WSI)\n");
+#endif
 	return -1;
 }
 #endif
@@ -353,7 +401,8 @@ int CTIL_N(win_scanout_get)(uint32_t w, uint32_t i, uint32_t width, uint32_t hei
 {
 	(void)w;
 #if WK_KMS
-	if (!wk.opened || i >= WK_BUFS || width != wk.width || height != wk.height || fourcc != KMS_FOURCC) {
+	if (!wk.opened || wk_ensure_dumb() != 0 || i >= WK_BUFS || width != wk.width || height != wk.height ||
+	    fourcc != KMS_FOURCC) {
 		fprintf(stderr, "window: %s: buffer %u is the display's size (%ux%u) in %s only\n", WK_WHO, i, wk.width,
 			wk.height, KMS_FOURCC == 0x34325258u ? "XR24" : "XB24");
 		return -1;
@@ -365,8 +414,8 @@ int CTIL_N(win_scanout_get)(uint32_t w, uint32_t i, uint32_t width, uint32_t hei
 		wk.km.prime[i] = ph.fd;
 	}
 	if (*modifier != 0)
-		fprintf(stderr, "window: android_kms: buffer %u asked in layout %016llx, a dumb buffer is linear (0)\n",
-			i, (unsigned long long)*modifier);
+		fprintf(stderr, "window: %s: buffer %u asked in layout %016llx, a dumb buffer is linear (0)\n",
+			WK_WHO, i, (unsigned long long)*modifier);
 	*fd = wk.km.prime[i];
 	*stride = wk.pitch;
 	*offset = 0;
@@ -387,8 +436,12 @@ int CTIL_N(win_scanout_show)(uint32_t w, uint32_t i, int acquire_fence_fd)
 #if WK_KMS
 	{
 		int release = -1;
-		if (!wk.opened || i >= WK_BUFS || kms_commit(&wk.km, i, acquire_fence_fd, wk.km.c_out_fence ? &release : NULL) != 0)
+		if (!wk.opened || i >= WK_BUFS || wk.km.nbufs <= i ||
+		    kms_commit(&wk.km, i, acquire_fence_fd, wk.km.c_out_fence ? &release : NULL) != 0) {
+			if (acquire_fence_fd >= 0 && (!wk.opened || i >= WK_BUFS || wk.km.nbufs <= i))
+				close(acquire_fence_fd);
 			return -1;
+		}
 		return release;
 	}
 #else
@@ -405,25 +458,52 @@ int CTIL_N(win_scanout_release)(uint32_t w, uint32_t i)
 	return -1;
 }
 
-/* a GPU host's own dma-bufs shown with no WSI are x11_raw's (DRI3 + Present): the display's buffers are the scanout buffers (win_scanout_get) */
+/* A GPU host's own dma-bufs shown with no WSI (linux_kms, android_kms, wayland_lease: PRIME_FD_TO_HANDLE + ADDFB2 +
+ * atomic commit with IN_FENCE_FD; zero copies, zero CPU wait) */
 int CTIL_N(win_dmabuf_import)(uint32_t w, uint32_t i, int fd, uint32_t width, uint32_t height, uint32_t stride,
 			      uint32_t offset, uint32_t fourcc, uint64_t modifier)
 {
-	(void)w, (void)i, (void)fd, (void)width, (void)height, (void)stride, (void)offset, (void)fourcc, (void)modifier;
-	fprintf(stderr, "window: the display's buffers are the scanout buffers (win_scanout_get)\n");
+	(void)w;
+#if WK_KMS
+	if (!wk.opened) {
+		fprintf(stderr, "window: %s: dma-buf import with no display opened\n", WK_WHO);
+		return -1;
+	}
+	return kms_dmabuf_import(&wk.km, i, fd, width, height, stride, offset, fourcc, modifier);
+#else
+	(void)i, (void)fd, (void)width, (void)height, (void)stride, (void)offset, (void)fourcc, (void)modifier;
+	fprintf(stderr, "window: android_fbdev shows no dma-bufs (linux_kms and android_kms do)\n");
 	return -1;
+#endif
 }
 
 int CTIL_N(win_dmabuf_show)(uint32_t w, uint32_t i, int acquire_fence_fd)
 {
-	(void)w, (void)i;
+	(void)w;
+#if WK_KMS
+	if (!wk.opened) {
+		if (acquire_fence_fd >= 0)
+			close(acquire_fence_fd);
+		return -1;
+	}
+	return kms_dmabuf_show(&wk.km, i, acquire_fence_fd);
+#else
+	(void)i;
 	if (acquire_fence_fd >= 0)
 		close(acquire_fence_fd);  /* the back end's to close, refused or not (window.h) */
 	return -1;
+#endif
 }
 
 int CTIL_N(win_dmabuf_idle)(uint32_t w, uint32_t i)
 {
-	(void)w, (void)i;
+	(void)w;
+#if WK_KMS
+	if (!wk.opened)
+		return 1;
+	return kms_dmabuf_idle(&wk.km, i);
+#else
+	(void)i;
 	return 1;
+#endif
 }

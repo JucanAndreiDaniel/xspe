@@ -113,11 +113,26 @@
 #define PRESENT_FMA 0
 #endif
 
-/* the build's window host (XSPE_WINDOW_HOST, docs/window.md): a window, unless it is none */
-#if defined(CTIL_WINDOW_COCOA) || defined(CTIL_WINDOW_SDL) || defined(CTIL_WINDOW_X11) || defined(CTIL_WINDOW_WIN)
+/* the build's window host (XSPE_WINDOW_HOST, docs/window.md): a window, unless it is none.
+ * PRESENT_DMABUF: non-WSI zero-copy dma-buf presentation (x11_raw, x11_raw_iouring, wayland_raw, wayland_raw_iouring,
+ * linux_kms) through window.h's win_dmabuf_import / _show / _idle and vkdmabuf.c, with no WSI surface or swapchain. */
+#if defined(CTIL_WINDOW_X11_RAW) || defined(CTIL_WINDOW_X11_RAW_IOURING) || \
+    defined(CTIL_WINDOW_WAYLAND) || defined(CTIL_WINDOW_KMS)
 #define PRESENT_WINDOW 1
+#define PRESENT_DMABUF 1
+#elif defined(CTIL_WINDOW_COCOA) || defined(CTIL_WINDOW_SDL) || defined(CTIL_WINDOW_X11) || defined(CTIL_WINDOW_WIN)
+#define PRESENT_WINDOW 1
+#define PRESENT_DMABUF 0
+#else
+#define PRESENT_DMABUF 0
+#endif
+
+#ifdef PRESENT_WINDOW
 #include "../window/window.h"
 #include "hostframe.h"      /* the frame's deadline wait: its stamps, the way it shows (docs/hostisa.md) */
+#if PRESENT_DMABUF
+#include "vkdmabuf.c"
+#endif
 #ifdef CTIL_HOSTISA_TABLE
 /* the build's table, its constants only (its rows are framewait.h's): the present path it priced for MAILBOX and
    IMMEDIATE (HOSTISA_VULKAN_PATH, src/hostisa/gpu/vk.lisp :paths) */
@@ -196,17 +211,43 @@ static pthread_mutex_t queue_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static VkResult queue_submit(const VkSubmitInfo *si, VkFence fence);
 static void device_wait_idle(void);
-#ifdef PRESENT_WINDOW
+#if defined(PRESENT_WINDOW) && !PRESENT_DMABUF
 static int show_start(void);
 static uint64_t hf_ns(void);
 static void show_stop(void);
 static void show_mark_stale(uint32_t w);
 static int show_stale(void);
 static void show_remake(void);
+#elif PRESENT_DMABUF
+enum { DMABUF_SLOTS = 3 };
+static int dmabuf_setup_all(void);
+static void dmabuf_destroy_all(void);
+static VkResult frame_present_dmabuf(VkCommandBuffer cb, struct target *src, uint32_t s, VkSubmitInfo *si,
+				     uint64_t t_end);
 #endif
 
-/* a window's presentation (one a window: the multiplexer's windows, CTIL_WIN_N, each its own surface and swapchain;
-   docs/window.md, "Several screens") */
+/* a window's presentation (one a window: the multiplexer's windows, CTIL_WIN_N; docs/window.md, "Several screens") */
+#if PRESENT_DMABUF
+struct swin {
+	uint32_t width, height;
+	uint32_t asked;                        /* present mode last applied */
+	uint32_t bank;                         /* 0 or 3 on Wayland (GBUFS=8) so resize never overwrites a held slot */
+	struct vkdb_buf db[DMABUF_SLOTS];      /* exported linear XR24 dma-bufs (zero-copy path) */
+	struct vkdb_buf old_db[DMABUF_SLOTS];  /* previous bank waiting for compositor release after resize */
+	uint32_t old_bank;
+	int old_active;
+	VkSemaphore db_sem[DMABUF_SLOTS];      /* exportable SYNC_FD semaphore per slot */
+	uint32_t db_next;
+	int dmabuf_ready;                      /* 1: zero-copy dma-bufs imported; 0: counted picture fallback */
+	/* counted fallback path (lavapipe without dma-buf export, Xvfb without DRI3, Wayland without linux-dmabuf):
+	   1 extra GPU copy (image -> host-visible buffer) + 1 CPU copy (buffer -> win_pic_begin) */
+	struct target pic_img;
+	VkBuffer pic_buf;
+	VkDeviceMemory pic_mem;
+	uint8_t *pic_ptr;
+	uint32_t pic_w, pic_h;
+};
+#else
 struct swin {
 	VkSurfaceKHR surface;
 	VkSwapchainKHR swapchain;
@@ -221,6 +262,7 @@ struct swin {
 	struct target show;            /* copied: SHOW, the picture the display's thread copies to the image */
 	int stale;                     /* the display's thread found the swapchain out of date (under queue_lock) */
 };
+#endif
 
 static struct {
 	int open, window;
@@ -293,6 +335,14 @@ static struct {
 	   sum, the most), and the frames a direct window skipped (no image free) */
 	int timing;
 	uint64_t t_end, t_n, t_sum, t_max, skipped;
+#if PRESENT_DMABUF
+	int dmabuf_dev_ok, dmabuf_foreign, dmabuf_fallback_said;
+	char dmabuf_missing[256];
+	uint64_t dmabuf_shown;       /* frames presented zero-copy via dma-buf (0 CPU copies, 0 extra GPU copies) */
+	uint64_t dmabuf_pic_shown;   /* frames presented via counted picture fallback */
+	uint64_t dmabuf_gpu_copies;  /* extra GPU copies (beyond the frame's own blit) */
+	uint64_t dmabuf_cpu_copies;  /* CPU copies (readback buffer -> window picture memory) */
+#endif
 	/* the frame's table (docs/hostisa.md), one copied window: SCHED, the frame's end shows SHOW on the machine's
 	   thread (show_try: acquire with timeout 0 and window 0's fence ACQUIRED polled, an image not free yet retried
 	   at the deadline wait's wakes); PENDING, SHOW holds a frame not shown yet; ACQ_PENDING, an image acquired
@@ -877,7 +927,7 @@ static void barrier(VkCommandBuffer cb, VkImage image, uint32_t format, VkImageL
 	vkCmdPipelineBarrier(cb, src_stage, dst_stage, 0, 0, NULL, 0, NULL, 1, &b);
 }
 
-#ifdef PRESENT_WINDOW
+#if defined(PRESENT_WINDOW) && !PRESENT_DMABUF
 /* direct present: the acquire semaphore wait is at TRANSFER_BIT, so chain UNDEFINED -> TRANSFER_DST on TRANSFER_BIT */
 static void barrier_swapchain_acquire(VkCommandBuffer cb, VkImage image, uint32_t format)
 {
@@ -1671,7 +1721,7 @@ static int make_device(void)
 	VkPhysicalDeviceHostImageCopyFeaturesEXT hic_f;
 #endif
 	VkPhysicalDeviceDepthClipControlFeaturesEXT dcc;
-#ifdef PRESENT_WINDOW
+#if defined(PRESENT_WINDOW) && !PRESENT_DMABUF
 	VkPhysicalDevicePresentIdFeaturesKHR pid_f;
 	VkPhysicalDevicePresentWaitFeaturesKHR pw_f;
 #endif
@@ -1695,11 +1745,13 @@ static int make_device(void)
 	P.family = nq;
 	for (i = 0; i < nq; i++) {
 		VkBool32 ok = VK_TRUE;
+#if defined(PRESENT_WINDOW) && !PRESENT_DMABUF
 		uint32_t w;
 		/* a family that presents to every window's surface */
 		for (w = 0; w < CTIL_WIN_N && ok; w++)
 			if (P.win[w].surface)
 				vkGetPhysicalDeviceSurfaceSupportKHR(P.pd, i, P.win[w].surface, &ok);
+#endif
 		if ((qf[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) && ok) {
 			P.family = i;
 			break;
@@ -1802,8 +1854,25 @@ static int make_device(void)
 	P.color_write = has_cw.colorWriteEnable && want_extension(ext, next_n, "VK_EXT_color_write_enable", names, &next);
 	if (!want_extension(ext, next_n, "VK_KHR_line_rasterization", names, &next))
 		want_extension(ext, next_n, "VK_EXT_line_rasterization", names, &next);
+#if PRESENT_DMABUF
+	if (P.window) {
+		uint32_t dn = 0, dk;
+		const char *const *de = vkdb_device_extensions(&dn);
+		P.dmabuf_dev_ok = vkdb_supported(P.pd, P.dmabuf_missing, sizeof P.dmabuf_missing);
+		if (P.dmabuf_dev_ok) {
+			for (dk = 0; dk < dn; dk++)
+				if (!want_extension(ext, next_n, de[dk], names, &next))
+					P.dmabuf_dev_ok = 0;
+#ifdef VK_EXT_QUEUE_FAMILY_FOREIGN_EXTENSION_NAME
+			P.dmabuf_foreign = want_extension(ext, next_n, VK_EXT_QUEUE_FAMILY_FOREIGN_EXTENSION_NAME,
+							  names, &next);
+#endif
+		}
+	}
+#else
 	if (P.window)
 		want_extension(ext, next_n, "VK_KHR_swapchain", names, &next);
+#endif
 	/* textures: pushed descriptors (the planner's other plan: a set of tex_pool), custom border colours
 	   (build-time: vklimits.h) */
 	P.push_descriptor = !key_off("vkCmdPushDescriptorSet") &&
@@ -1996,7 +2065,7 @@ static int make_device(void)
 		f2.pNext = &lr_f;
 	}
 #endif
-#ifdef PRESENT_WINDOW
+#if defined(PRESENT_WINDOW) && !PRESENT_DMABUF
 	/* VK_KHR_present_id and VK_KHR_present_wait, where the device has both: the vblank each frame was shown at,
 	   the frame schedule's stamp (docs/hostisa.md) */
 	P.present_wait = 0;
@@ -2060,7 +2129,7 @@ static int make_device(void)
 			P.host_image_copy = 0;
 	}
 #endif
-#ifdef PRESENT_WINDOW
+#if defined(PRESENT_WINDOW) && !PRESENT_DMABUF
 	if (P.present_wait) {
 		P.wait_present = (PFN_vkWaitForPresentKHR)vkGetDeviceProcAddr(P.dev, "vkWaitForPresentKHR");
 		if (!P.wait_present)
@@ -2091,7 +2160,7 @@ static int make_device(void)
 	return 0;
 }
 
-#ifdef PRESENT_WINDOW
+#if defined(PRESENT_WINDOW) && !PRESENT_DMABUF
 /* window W's swapchain at the surface's size now; a second call (the window's size changed, or the swapchain is
  * out of date) makes the new one from the old, which then goes */
 static int make_swapchain(uint32_t w)
@@ -2499,8 +2568,11 @@ int32_t CTIL_N(host_vkp_open)(uint32_t width, uint32_t height, uint32_t mode)
 	P.up_want_local = (mode & 16) != 0;
 #ifdef PRESENT_WINDOW
 	if (kind == 1 || (kind == 0 && CTIL_N(win_available)())) {
-		uint32_t n = 0, i, w;
+		uint32_t w;
+#if !PRESENT_DMABUF
+		uint32_t n = 0, i;
 		const char *const *se;
+#endif
 #if CTIL_SCREENS > 1
 		{
 			/* the screens' layout for the display (docs/window.md, "Layout"): the multiplexer's windows placed
@@ -2526,9 +2598,11 @@ int32_t CTIL_N(host_vkp_open)(uint32_t width, uint32_t height, uint32_t mode)
 				return -2;
 			}
 		}
+#if !PRESENT_DMABUF
 		se = CTIL_N(win_vk_extensions)(&n);
 		for (i = 0; i < n && next < 8; i++)
 			exts[next++] = se[i];
+#endif
 		P.window = 1;
 		{
 			const char *dump = CTIL_N(setting)("PRESENT_DUMP");
@@ -2558,21 +2632,21 @@ int32_t CTIL_N(host_vkp_open)(uint32_t width, uint32_t height, uint32_t mode)
 	r = vkCreateInstance(&ii, NULL, &P.inst);
 	if (r != VK_SUCCESS) {
 		fail("vkCreateInstance", r);
-		return -1;
+		goto open_fail_1;
 	}
 	if (pick_device())
-		return -1;
-#ifdef PRESENT_WINDOW
+		goto open_fail_1;
+#if defined(PRESENT_WINDOW) && !PRESENT_DMABUF
 	if (P.window) {
 		uint32_t w;
 		for (w = 0; w < CTIL_WIN_N; w++)
 			if (CTIL_N(win_vk_surface)(w, P.inst, &P.win[w].surface))
-				return -2;
+				goto open_fail_2;
 	}
 #endif
 	CTIL_N(vk_record_start)(CTIL_N(setting)("VK_PIPELINE_RECORDS"));
 	if (make_device())
-		return -1;
+		goto open_fail_1;
 	memset(&pi, 0, sizeof pi);
 	pi.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
 	pi.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
@@ -2604,27 +2678,27 @@ int32_t CTIL_N(host_vkp_open)(uint32_t width, uint32_t height, uint32_t mode)
 		vkCreateFence(P.dev, &fi, NULL, &P.one_shot_fence);
 	}
 	if (make_upload())
-		return -1;
+		goto open_fail_1;
 	{
 		VkDescriptorSetLayout sets[2];
 		memset(&li, 0, sizeof li);
 		li.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
 		if (make_texture_set_layout()) {
 			fail("the texture set layout", VK_ERROR_INITIALIZATION_FAILED);
-			return -1;
+			goto open_fail_1;
 		}
 		sets[0] = P.tex_layout;             /* set 0: textures (src/isel/rsxvktx.lisp) */
 		if (make_program_set())
-			return -1;
+			goto open_fail_1;
 		sets[1] = P.prog_layout;            /* set 1: the programs' constants (src/present/program.lisp) */
 		li.setLayoutCount = 2;
 		li.pSetLayouts = sets;
 		if (vkCreatePipelineLayout(P.dev, &li, NULL, &P.layout) != VK_SUCCESS)
-			return -1;
+			goto open_fail_1;
 		CTIL_N(vk_record_pipeline_layout)(P.layout, &li);
 	}
 	if (make_buffer(WRITEBACK_SIZE, VK_BUFFER_USAGE_TRANSFER_DST_BIT, &P.wb_buf, &P.wb_mem, &P.wb_ptr))
-		return -1;
+		goto open_fail_1;
 #ifdef PRESENT_WINDOW
 	if (P.window) {
 		const char *mode = CTIL_N(setting)("PRESENT_MODE");
@@ -2637,17 +2711,23 @@ int32_t CTIL_N(host_vkp_open)(uint32_t width, uint32_t height, uint32_t mode)
 			for (k = 0; k < CTIL_WIN_N; k++)
 				CTIL_N(win).want[CTIL_WIN_WANT_PRESENT][k] = m;
 		}
+#if PRESENT_DMABUF
+		CTIL_N(win_pump)();
+		if (dmabuf_setup_all())
+			goto open_fail_1;
+#else
 		if (make_swapchains() || show_start())
-			return -1;
+			goto open_fail_1;
+#endif
 	} else
 #endif
 	{
 		if (make_image(&P.out, width, height, VK_FORMAT_R8G8B8A8_UNORM,
 			    VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT))
-			return -1;
+			goto open_fail_1;
 		if (make_buffer((VkDeviceSize)width * height * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT, &P.read_buf,
 			    &P.read_mem, &P.read_ptr))
-			return -1;
+			goto open_fail_1;
 		memset(P.read_ptr, 0, (size_t)width * height * 4);
 		P.out.layout = VK_IMAGE_LAYOUT_UNDEFINED;
 		P.frame_dump = CTIL_N(setting)("PRESENT_DUMP") != NULL ? 1u : 0u;
@@ -2661,6 +2741,46 @@ int32_t CTIL_N(host_vkp_open)(uint32_t width, uint32_t height, uint32_t mode)
 		P.sync_wb = (wb && strcmp(wb, "0") != 0) ? 1u : 0u;
 	}
 	return 0;
+#if defined(PRESENT_WINDOW) && !PRESENT_DMABUF
+open_fail_2:
+	if (P.window) {
+		uint32_t w;
+		for (w = 0; w < CTIL_WIN_N; w++) {
+			if (P.inst && P.win[w].surface) {
+				vkDestroySurfaceKHR(P.inst, P.win[w].surface, NULL);
+				P.win[w].surface = VK_NULL_HANDLE;
+			}
+			CTIL_N(win_close)(w);
+		}
+		P.window = 0;
+	}
+	if (P.inst) {
+		vkDestroyInstance(P.inst, NULL);
+		P.inst = VK_NULL_HANDLE;
+	}
+	return -2;
+#endif
+open_fail_1:
+#ifdef PRESENT_WINDOW
+	if (P.window) {
+		uint32_t w;
+		for (w = 0; w < CTIL_WIN_N; w++) {
+#if !PRESENT_DMABUF
+			if (P.inst && P.win[w].surface) {
+				vkDestroySurfaceKHR(P.inst, P.win[w].surface, NULL);
+				P.win[w].surface = VK_NULL_HANDLE;
+			}
+#endif
+			CTIL_N(win_close)(w);
+		}
+		P.window = 0;
+	}
+#endif
+	if (P.inst && !P.dev) {
+		vkDestroyInstance(P.inst, NULL);
+		P.inst = VK_NULL_HANDLE;
+	}
+	return -1;
 }
 
 void CTIL_N(host_vkp_close)(void)
@@ -2671,7 +2791,7 @@ void CTIL_N(host_vkp_close)(void)
 	if (P.no_format > 1)
 		fprintf(stderr, "present: %u render targets of format 0 asked for in all, none made\n",
 			(unsigned)P.no_format);
-#ifdef PRESENT_WINDOW
+#if defined(PRESENT_WINDOW) && !PRESENT_DMABUF
 	show_stop();
 #endif
 	device_wait_idle();
@@ -2762,7 +2882,7 @@ void CTIL_N(host_vkp_close)(void)
 	if (P.one_shot_fence)
 		vkDestroyFence(P.dev, P.one_shot_fence, NULL);
 	vkDestroyCommandPool(P.dev, P.pool, NULL);
-#ifdef PRESENT_WINDOW
+#if defined(PRESENT_WINDOW) && !PRESENT_DMABUF
 	if (P.window) {
 		uint32_t w, k;
 		if (P.timing && P.t_n)
@@ -2790,6 +2910,20 @@ void CTIL_N(host_vkp_close)(void)
 			vkDestroySwapchainKHR(P.dev, sw->swapchain, NULL);
 		}
 	}
+#elif PRESENT_DMABUF
+	if (P.window) {
+		if (P.dmabuf_shown || P.dmabuf_pic_shown || P.skipped)
+			fprintf(stderr, "present: dmabuf (" CTIL_WINDOW_HOST "): %llu frames zero-copy (0 CPU copies, "
+				"0 extra GPU copies), %llu frames copied fallback (%llu extra GPU copies, %llu CPU copies), "
+				"%llu skipped\n", (unsigned long long)P.dmabuf_shown, (unsigned long long)P.dmabuf_pic_shown,
+				(unsigned long long)P.dmabuf_gpu_copies, (unsigned long long)P.dmabuf_cpu_copies,
+				(unsigned long long)P.skipped);
+		if (P.timing && P.t_n)
+			fprintf(stderr, "present: dmabuf timing: %llu frames, %llu us average, %llu us max\n",
+				(unsigned long long)P.t_n, (unsigned long long)(P.t_sum / P.t_n),
+				(unsigned long long)P.t_max);
+		dmabuf_destroy_all();
+	}
 #endif
 	pipe_cache_close();
 	vkDestroyDevice(P.dev, NULL);
@@ -2799,7 +2933,9 @@ void CTIL_N(host_vkp_close)(void)
 	if (P.window) {
 		uint32_t w;
 		for (w = 0; w < CTIL_WIN_N; w++) {
+#if !PRESENT_DMABUF
 			vkDestroySurfaceKHR(P.inst, P.win[w].surface, NULL);
+#endif
 			CTIL_N(win_close)(w);
 		}
 	}
@@ -3705,7 +3841,7 @@ static void clear_black(VkCommandBuffer cb, VkImage dst)
 
 /* ---- the windows' presentation ---------------------------------------------------------------- */
 
-#ifdef PRESENT_WINDOW
+#if defined(PRESENT_WINDOW) && !PRESENT_DMABUF
 /* --frame-stats 2: each present call's CPU time, its median and 99th percentile at the exit (the lavapipe cost
    model's numbers, src/isa/spirv/cost/mesa/lavapipe.lisp) */
 enum { CS_ACQUIRE, CS_FENCE, CS_SUBMIT, CS_PRESENT, CS_N };
@@ -4368,6 +4504,351 @@ static VkResult frame_present_direct(VkCommandBuffer cb, struct target *src, uin
 		timing_note(t_end);
 	return r;
 }
+#elif PRESENT_DMABUF
+/* ---- non-WSI zero-copy dma-buf presentation (x11_raw, x11_raw_iouring, wayland_raw, wayland_raw_iouring, linux_kms) ---- */
+
+static void timing_note(uint64_t t_end)
+{
+	uint64_t d = CTIL_N(host_real_usec)() - t_end;
+	P.t_n++;
+	P.t_sum += d;
+	if (d > P.t_max)
+		P.t_max = d;
+}
+
+static void dmabuf_free_bank(struct vkdb_buf *bank)
+{
+	uint32_t k;
+	for (k = 0; k < DMABUF_SLOTS; k++)
+		if (bank[k].image || bank[k].mem || bank[k].fd >= 0)
+			vkdb_free(P.dev, &bank[k]);
+}
+
+static void dmabuf_reap_old(uint32_t w)
+{
+	struct swin *sw = &P.win[w];
+	uint32_t k;
+	if (!sw->old_active)
+		return;
+	CTIL_N(win_pump)();
+	for (k = 0; k < DMABUF_SLOTS; k++)
+		if (!CTIL_N(win_dmabuf_idle)(w, sw->old_bank + k))
+			return;
+	dmabuf_free_bank(sw->old_db);
+	sw->old_active = 0;
+}
+
+static void dmabuf_free_pic(struct swin *sw)
+{
+	destroy_image(&sw->pic_img);
+	if (sw->pic_buf) {
+		vkDestroyBuffer(P.dev, sw->pic_buf, NULL);
+		vkFreeMemory(P.dev, sw->pic_mem, NULL);
+		sw->pic_buf = VK_NULL_HANDLE;
+		sw->pic_mem = VK_NULL_HANDLE;
+		sw->pic_ptr = NULL;
+	}
+	sw->pic_w = sw->pic_h = 0;
+}
+
+/* counted picture fallback storage when zero-copy dma-buf export or window import is unavailable */
+static int dmabuf_make_pic(struct swin *sw, uint32_t pw, uint32_t ph)
+{
+	VkFormat fmt = CTIL_WIN_PIC_BGRX ? VK_FORMAT_B8G8R8A8_UNORM : VK_FORMAT_R8G8B8A8_UNORM;
+	dmabuf_free_pic(sw);
+	if (make_image(&sw->pic_img, pw, ph, fmt, VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT))
+		return -1;
+	if (make_buffer((VkDeviceSize)pw * ph * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT, &sw->pic_buf, &sw->pic_mem,
+			&sw->pic_ptr)) {
+		destroy_image(&sw->pic_img);
+		return -1;
+	}
+	sw->pic_img.layout = VK_IMAGE_LAYOUT_UNDEFINED;
+	sw->pic_w = pw;
+	sw->pic_h = ph;
+	return 0;
+}
+
+static int dmabuf_setup(uint32_t w)
+{
+	struct swin *sw = &P.win[w];
+	uint32_t pw = P.width, ph = P.height, k;
+	int ok = P.dmabuf_dev_ok;
+	const char *why = P.dmabuf_dev_ok ? NULL : (P.dmabuf_missing[0] ? P.dmabuf_missing : "device lacks dma-buf export");
+	win_pixel_size(w, &pw, &ph);
+	if (!pw)
+		pw = P.width ? P.width : 640;
+	if (!ph)
+		ph = P.height ? P.height : 480;
+	sw->width = pw;
+	sw->height = ph;
+	sw->asked = CTIL_N(win).want[CTIL_WIN_WANT_PRESENT][CTIL_WIN_I(w)];
+	for (k = 0; k < DMABUF_SLOTS; k++)
+		sw->db[k].fd = -1;
+	if (ok) {
+		VkExportSemaphoreCreateInfo xs;
+		VkSemaphoreCreateInfo si;
+		memset(&xs, 0, sizeof xs);
+		xs.sType = VK_STRUCTURE_TYPE_EXPORT_SEMAPHORE_CREATE_INFO;
+		xs.handleTypes = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT;
+		memset(&si, 0, sizeof si);
+		si.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+		si.pNext = &xs;
+		for (k = 0; k < DMABUF_SLOTS; k++) {
+			if (vkdb_make(P.pd, P.dev, pw, ph, &sw->db[k])) {
+				why = "vkdb_make failed";
+				ok = 0;
+				break;
+			}
+			if (CTIL_N(win_dmabuf_import)(w, sw->bank + k, sw->db[k].fd, pw, ph, sw->db[k].stride,
+						      sw->db[k].offset, sw->db[k].fourcc, sw->db[k].modifier)) {
+				why = "window refused win_dmabuf_import";
+				ok = 0;
+				break;
+			}
+			if (!sw->db_sem[k] && vkCreateSemaphore(P.dev, &si, NULL, &sw->db_sem[k]) != VK_SUCCESS) {
+				why = "exportable SYNC_FD semaphore failed";
+				ok = 0;
+				break;
+			}
+		}
+	}
+	if (ok) {
+		sw->dmabuf_ready = 1;
+		sw->db_next = 0;
+		dmabuf_free_pic(sw);
+		return 0;
+	}
+	dmabuf_free_bank(sw->db);
+	sw->dmabuf_ready = 0;
+	if (!P.dmabuf_fallback_said) {
+		P.dmabuf_fallback_said = 1;
+		fprintf(stderr, "present: zero-copy dma-buf unavailable on " CTIL_WINDOW_HOST " (%s); falling back to "
+			"win_pic_begin/show (1 extra GPU copy + 1 CPU copy per frame, counted)\n",
+			why ? why : "unsupported");
+	}
+	return dmabuf_make_pic(sw, pw, ph);
+}
+
+static int dmabuf_setup_all(void)
+{
+	uint32_t w;
+	P.direct = 1;
+	for (w = 0; w < CTIL_WIN_N; w++) {
+		uint32_t k;
+		for (k = 0; k < DMABUF_SLOTS; k++) {
+			P.win[w].db[k].fd = -1;
+			P.win[w].old_db[k].fd = -1;
+		}
+		if (dmabuf_setup(w))
+			return -1;
+		if (!P.win[w].dmabuf_ready)
+			P.direct = 0;
+	}
+	P.use_direct = (uint32_t)P.direct;
+	return 0;
+}
+
+static int dmabuf_resize(uint32_t w, uint32_t pw, uint32_t ph)
+{
+	struct swin *sw = &P.win[w];
+	(void)pw;
+	(void)ph;
+	device_wait_idle();
+	dmabuf_reap_old(w);
+#if defined(CTIL_WINDOW_WAYLAND)
+	/* Wayland compositor may hold the currently displayed slot until the next commit replaces it: retire into
+	   old_db on the alternate bank (0..2 <-> 3..5) and free once win_dmabuf_idle reports free. On a back-to-back
+	   configure while old_active is still 1, reuse sw->bank only if all its slots are idle; otherwise defer one
+	   frame so win_dmabuf_import never hits a busy slot and demotes dmabuf_ready. */
+	if (sw->dmabuf_ready && !sw->old_active) {
+		uint32_t k;
+		for (k = 0; k < DMABUF_SLOTS; k++) {
+			sw->old_db[k] = sw->db[k];
+			memset(&sw->db[k], 0, sizeof sw->db[k]);
+			sw->db[k].fd = -1;
+		}
+		sw->old_bank = sw->bank;
+		sw->old_active = 1;
+		sw->bank = sw->bank ? 0 : DMABUF_SLOTS;
+	} else if (sw->dmabuf_ready && sw->old_active) {
+		uint32_t k;
+		for (k = 0; k < DMABUF_SLOTS; k++)
+			if (!CTIL_N(win_dmabuf_idle)(w, sw->bank + k))
+				return 1;
+		dmabuf_free_bank(sw->db);
+	} else {
+		dmabuf_free_bank(sw->db);
+	}
+#else
+	dmabuf_free_bank(sw->db);
+#endif
+	dmabuf_setup(w);
+	return 0;
+}
+
+static void dmabuf_destroy_all(void)
+{
+	uint32_t w, k;
+	for (w = 0; w < CTIL_WIN_N; w++) {
+		struct swin *sw = &P.win[w];
+		dmabuf_free_bank(sw->db);
+		if (sw->old_active) {
+			dmabuf_free_bank(sw->old_db);
+			sw->old_active = 0;
+		}
+		for (k = 0; k < DMABUF_SLOTS; k++)
+			if (sw->db_sem[k]) {
+				vkDestroySemaphore(P.dev, sw->db_sem[k], NULL);
+				sw->db_sem[k] = VK_NULL_HANDLE;
+			}
+		dmabuf_free_pic(sw);
+	}
+}
+
+/* zero-copy dma-buf presentation (0 CPU copies, 0 extra GPU copies past show_into) or counted readback fallback */
+static VkResult frame_present_dmabuf(VkCommandBuffer cb, struct target *src, uint32_t s, VkSubmitInfo *si,
+				     uint64_t t_end)
+{
+	VkSemaphore sigs[CTIL_WIN_N];
+	uint32_t show_w[CTIL_WIN_N], show_k[CTIL_WIN_N], nshow = 0, w;
+	int any_pic = 0;
+	VkResult r;
+	for (w = 0; w < CTIL_WIN_N; w++) {
+		struct swin *sw = &P.win[w];
+		uint32_t pw = sw->width, ph = sw->height;
+		uint32_t m = CTIL_N(win).want[CTIL_WIN_WANT_PRESENT][CTIL_WIN_I(w)];
+		dmabuf_reap_old(w);
+		if (m != sw->asked) {
+			sw->asked = m;
+			CTIL_N(win_pump)();
+		}
+		win_pixel_size(w, &pw, &ph);
+		if (pw > 0 && ph > 0 && (pw != sw->width || ph != sw->height)) {
+			if (dmabuf_resize(w, pw, ph)) {
+				P.skipped++;
+				continue;
+			}
+		}
+		if (sw->dmabuf_ready) {
+			uint32_t n, k = sw->db_next;
+			int found = 0;
+			for (n = 0; n < DMABUF_SLOTS; n++) {
+				if (CTIL_N(win_dmabuf_idle)(w, sw->bank + k)) {
+					found = 1;
+					break;
+				}
+				k = (k + 1) % DMABUF_SLOTS;
+			}
+			if (!found) {
+				CTIL_N(win_pump)();
+				k = sw->db_next;
+				for (n = 0; n < DMABUF_SLOTS; n++) {
+					if (CTIL_N(win_dmabuf_idle)(w, sw->bank + k)) {
+						found = 1;
+						break;
+					}
+					k = (k + 1) % DMABUF_SLOTS;
+				}
+			}
+			if (!found) {
+				P.skipped++;
+				continue;
+			}
+			barrier(cb, sw->db[k].image, VK_FORMAT_B8G8R8A8_UNORM, VK_IMAGE_LAYOUT_UNDEFINED,
+				VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+			show_into(cb, src, w, sw->db[k].image, sw->width, sw->height);
+			/* release ownership to foreign queue (compositor / X server / KMS display) [VK-DMABUF] */
+			{
+				VkImageMemoryBarrier ib;
+				memset(&ib, 0, sizeof ib);
+				ib.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+				ib.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+				ib.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+				ib.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+				ib.dstAccessMask = 0;
+				ib.srcQueueFamilyIndex = P.family;
+#ifdef VK_QUEUE_FAMILY_FOREIGN_EXT
+				ib.dstQueueFamilyIndex = P.dmabuf_foreign ? VK_QUEUE_FAMILY_FOREIGN_EXT
+									  : VK_QUEUE_FAMILY_EXTERNAL;
+#else
+				ib.dstQueueFamilyIndex = VK_QUEUE_FAMILY_EXTERNAL;
+#endif
+				ib.image = sw->db[k].image;
+				ib.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+				ib.subresourceRange.levelCount = 1;
+				ib.subresourceRange.layerCount = 1;
+				flush_img_barriers(cb);
+				vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT,
+						     VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, NULL, 0, NULL, 1, &ib);
+			}
+			sigs[nshow] = sw->db_sem[k];
+			show_w[nshow] = w;
+			show_k[nshow] = k;
+			nshow++;
+		} else if (sw->pic_img.image && sw->pic_buf) {
+			VkBufferImageCopy c;
+			barrier(cb, sw->pic_img.image, sw->pic_img.format, sw->pic_img.layout,
+				VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+			show_into(cb, src, w, sw->pic_img.image, sw->pic_w, sw->pic_h);
+			barrier(cb, sw->pic_img.image, sw->pic_img.format, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+				VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+			memset(&c, 0, sizeof c);
+			c.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+			c.imageSubresource.layerCount = 1;
+			c.imageExtent.width = sw->pic_w;
+			c.imageExtent.height = sw->pic_h;
+			c.imageExtent.depth = 1;
+			flush_img_barriers(cb);
+			vkCmdCopyImageToBuffer(cb, sw->pic_img.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+					       sw->pic_buf, 1, &c);
+			sw->pic_img.layout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+			any_pic = 1;
+		}
+	}
+	flush_img_barriers(cb);
+	vkEndCommandBuffer(cb);
+	si->signalSemaphoreCount = nshow;
+	si->pSignalSemaphores = nshow ? sigs : NULL;
+	r = queue_submit(si, P.fence[s]);
+	if (r != VK_SUCCESS)
+		return r;
+	for (w = 0; w < nshow; w++) {
+		uint32_t wi = show_w[w], k = show_k[w];
+		struct swin *sw = &P.win[wi];
+		int sfd = -1;
+		if (vkdb_sync_fd(P.dev, sw->db_sem[k], &sfd))
+			sfd = -1;
+		if (CTIL_N(win_dmabuf_show)(wi, sw->bank + k, sfd) == 0) {
+			P.dmabuf_shown++;
+			sw->db_next = (k + 1) % DMABUF_SLOTS;
+		}
+	}
+	if (any_pic) {
+		vkWaitForFences(P.dev, 1, &P.fence[s], VK_TRUE, UINT64_MAX);
+		for (w = 0; w < CTIL_WIN_N; w++) {
+			struct swin *sw = &P.win[w];
+			uint32_t *dst;
+			if (sw->dmabuf_ready || !sw->pic_ptr)
+				continue;
+			dst = CTIL_N(win_pic_begin)(w, sw->pic_w, sw->pic_h);
+			if (dst) {
+				memcpy(dst, sw->pic_ptr, (size_t)sw->pic_w * sw->pic_h * 4);
+				if (CTIL_N(win_pic_show)(w, sw->pic_w, sw->pic_h) == 0) {
+					P.dmabuf_pic_shown++;
+					P.dmabuf_gpu_copies++;
+					P.dmabuf_cpu_copies++;
+				}
+			} else {
+				P.skipped++;
+			}
+		}
+	}
+	CTIL_N(frame_shown)();
+	if (P.timing)
+		timing_note(t_end);
+	return r;
+}
 #endif
 
 static int32_t vkp_dump_host(const char *path);
@@ -4452,6 +4933,9 @@ int32_t CTIL_N(host_vkp_frame_end)(uint32_t image)
 #ifdef PRESENT_WINDOW
 		if (P.window) {
 			uint64_t t_end = P.timing ? CTIL_N(host_real_usec)() : 0;
+#if PRESENT_DMABUF
+			r = frame_present_dmabuf(cb, src, s, &si, t_end);
+#else
 			uint32_t w;
 			int remake = show_stale();
 			/* a window's size changed (the console's mode, the user, full screen), its present mode is not the one
@@ -4494,6 +4978,7 @@ int32_t CTIL_N(host_vkp_frame_end)(uint32_t image)
 					show_try();
 				}
 			}
+#endif
 			P.recording = 0;
 			P.submitted[s] = (r == VK_SUCCESS);
 			if (r == VK_SUCCESS)

@@ -10291,9 +10291,11 @@ code is never translated or copied. Cite the file and the commit.
   `Logical Maximum`, `Report Size`, `Report ID`, `Report Count`, `Push`, `Pop`), Local items (`Usage`,
   `Usage Minimum`, `Usage Maximum`), and little-endian bit-field packing in input reports. Used by
   `tools/ctil/resolute/unix/hidraw.c`.
-- [LINUX-KMS] Linux `include/uapi/drm/drm.h` and `drm_mode.h` as r30's sysroot has them: the atomic ioctl,
-  DRM_MODE_ATOMIC_NONBLOCK, DRM_MODE_PAGE_FLIP_EVENT, the dumb buffers, PRIME; IN_FENCE_FD and OUT_FENCE_PTR from
-  Linux 4.10.
+- [LINUX-KMS] Linux `include/uapi/drm/drm.h` and `drm_mode.h` as r30's sysroot and Linux 7.1 (`linux-api-headers`)
+  have them: the atomic ioctl, `DRM_MODE_ATOMIC_NONBLOCK`, `DRM_MODE_PAGE_FLIP_EVENT`, the dumb buffers, PRIME
+  (`DRM_IOCTL_PRIME_FD_TO_HANDLE`, `DRM_IOCTL_PRIME_HANDLE_TO_FD`), `DRM_IOCTL_MODE_ADDFB2` with
+  `DRM_CAP_ADDFB2_MODIFIERS` / `DRM_MODE_FB_MODIFIERS`, `DRM_IOCTL_GEM_CLOSE`, and `IN_FENCE_FD` / `OUT_FENCE_PTR`
+  from Linux 4.10 (`window/kmsat.c`, `window/winkms.c`, `src/hostisa/window/linux_kms.lisp`).
 - [QCKGSL-IMPORT] [QCKGSL] msm_kgsl.h as Mesa 26.3.1 keeps it (src/freedreno/vulkan/msm_kgsl.h):
   IOCTL_KGSL_GPUOBJ_IMPORT (09h, 48h), IOCTL_KGSL_GPUOBJ_INFO (09h, 47h), IOCTL_KGSL_TIMESTAMP_EVENT (09h, 33h,
   _IOWR), KGSL_USER_MEM_TYPE_DMABUF 3, KGSL_TIMESTAMP_EVENT_FENCE 2; turnip's tu_knl_kgsl.cc takes the same steps.

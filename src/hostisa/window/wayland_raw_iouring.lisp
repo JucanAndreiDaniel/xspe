@@ -2,8 +2,10 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; docs/window.md, docs/hostisa.md. window/winwlraw.c on wlraw.c + unix/uring.h: inherits wayland_raw's commands,
-;;;; sources, scanout and choices (wayland_raw.lisp) with every socket operation, wait and optional syncobj
-;;;; release eventfd read executed on a dedicated io_uring opened via raw io_uring_setup / io_uring_enter syscalls.
+;;;; sources, scanout and choices (wayland_raw.lisp), including zero-copy Vulkan dma-buf presentation
+;;;; (zwp_linux_dmabuf_v1 + wp_linux_drm_syncobj_v1, no WSI), with every socket operation, wait and optional
+;;;; syncobj release eventfd read executed on a dedicated io_uring opened via raw io_uring_setup / io_uring_enter
+;;;; syscalls.
 
 (in-package :isel)
 

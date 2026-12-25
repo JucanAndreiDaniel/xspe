@@ -965,10 +965,8 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
     endif()
     set(xspe_want_sdl3 ${XSPE_WITH_SDL3})
     if(NOT XSPE_WINDOW_HOST_IS STREQUAL "sdl3" AND NOT XSPE_INPUT_HOST_IS STREQUAL "sdl3" AND NOT XSPE_AUDIO_HOST_IS STREQUAL "sdl3")
-        if(NOT XSPE_SDL3_INCLUDE OR NOT XSPE_SDL3_LIBRARY)
-            # native/raw window, input and audio hosts need no SDL 3: avoid a misleading "no window, input or audio" warning
-            set(xspe_want_sdl3 OFF)
-        endif()
+        # native/raw window, input and audio hosts need no SDL 3: never compile sdl3.c or link libSDL3
+        set(xspe_want_sdl3 OFF)
     endif()
     xspe_window_check(xspe_sdl3 xspe_icon xspe_window_warnings "${xspe_want_sdl3}" "${XSPE_SDL3_INCLUDE}"
         "${XSPE_SDL3_LIBRARY}" "${XSPE_RSVG_CONVERT}")
@@ -1070,8 +1068,8 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         endif()
     endif()
     # the window host (XSPE_WINDOW_HOST, cmake/switch.cmake; docs/window.md): window.c, and the back end's one file
-    # with its CTIL_WINDOW_<HOST> and its family's (CTIL_WINDOW_SDL, _X11, _WIN), its libraries linked; a host that
-    # cannot be built here is refused, never swapped
+    # with its CTIL_WINDOW_<HOST> and its family's (CTIL_WINDOW_SDL, _X11, _WAYLAND, _KMS, _WIN), its libraries
+    # linked; a host that cannot be built here is refused, never swapped
     xspe_window_target(${XSPE_PREFIX} ${xspe_rt} ${xspe_rt_inc} "${xspe_sdl3}")
     # the audio host (XSPE_AUDIO_HOST, cmake/switch.cmake; docs/audio.md, "Hosts"): CTIL_AUDIO_HOST and its own
     # CTIL_AUDIO_<HOST>, its library linked; a host that cannot be built here is refused, never swapped

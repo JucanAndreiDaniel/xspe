@@ -1,14 +1,17 @@
-;;;; wayland_raw.lisp - the wayland_raw window back end (XSPE_WINDOW_HOST=wayland_raw) as a command ISA: wl_shm pictures, commits, presentation feedback.
+;;;; wayland_raw.lisp - the wayland_raw window back end (XSPE_WINDOW_HOST=wayland_raw) as a command ISA: zwp_linux_dmabuf_v1, wp_linux_drm_syncobj_v1, wl_shm pictures and presentation feedback.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; docs/hostisa.md. window/winwlraw.c on the wire protocol of wlraw.c. Every request is an issue (sent with the
-;;;; next wl_flush, no reply waited for): a picture is wl_surface.attach, damage_buffer, a
+;;;; docs/hostisa.md, docs/window.md. window/winwlraw.c on the wire protocol of wlraw.c (zero libwayland-client,
+;;;; zero SDL 3). Every request is an issue (sent with the next wl_flush, no reply waited for): a picture or an
+;;;; exported Vulkan/GPU dma-buf (zwp_linux_dmabuf_v1 [LINUXDMABUF], latched via wp_linux_drm_syncobj_v1 [WLSYNCOBJ]
+;;;; with zero copies past the frame's own and zero CPU waits) is wl_surface.attach, damage_buffer, a
 ;;;; wp_presentation.feedback and wl_surface.commit [WAYLAND] [PRESTIME]. The compositor shows the commit at a
 ;;;; vblank of its choice, or at the target time a wp_commit_timer_v1 gives it; a commit replaces the one not yet
-;;;; shown (mailbox) unless wp_fifo_v1's barriers queue it (the choices below). The feedback's presented event is the vblank's stamp (CLOCK_MONOTONIC, from
-;;;; wp_presentation.clock_id) and its sequence; wl_buffer.release gives the picture back. Events come on the
-;;;; connection's fd. Declared, not measured: the compositor's latch (the time before the vblank at which a commit
-;;;; must be in for that vblank) is its own repaint scheduling; 1 ms here, unverified, as android's.
+;;;; shown (mailbox) unless wp_fifo_v1's barriers queue it (the choices below). The feedback's presented event is
+;;;; the vblank's stamp (CLOCK_MONOTONIC, from wp_presentation.clock_id) and its sequence; syncobj release points
+;;;; (or wl_buffer.release) give the buffer back. Events come on the connection's fd (or epoll with the release
+;;;; eventfd). Declared, not measured: the compositor's latch (the time before the vblank at which a commit must
+;;;; be in for that vblank) is its own repaint scheduling; 1 ms here, unverified, as android's.
 
 (in-package :isel)
 
@@ -52,6 +55,10 @@
 
 (defhostcmd wayland-raw attach-damage
   :kind :issue :operands ((pic :slot)) :reads (pic) :writes (conn surface))
+(defhostcmd wayland-raw dmabuf-import
+  :kind :issue :operands ((pic :slot) (dmabuf :fd)) :writes (conn pic))
+(defhostcmd wayland-raw syncobj-latch
+  :kind :issue :operands ((pic :slot) (acquire-fence :fd)) :reads (pic) :writes (conn surface))
 (defhostcmd wayland-raw commit
   :kind :issue :writes (conn surface) :gives presented :holds (pic :until released))
 (defhostcmd wayland-raw wait-presented :kind :wait :takes presented :on :vblank :fd t)
