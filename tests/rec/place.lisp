@@ -86,6 +86,10 @@
 ;; (without altering the golden output above)
 (let* ((base (place-derive-params :gpu-model 'isa.spirv::gp108))
        (uma  (place-derive-params :gpu-model 'isa.spirv::gp108 :cpu-mhz 5000 :memory :shared))
+       (uma-prb (place-derive-params
+                 :gpu-model 'isa.spirv::gp108
+                 :cpu-probe '(:ok t :cycle-fs 200000)
+                 :gpu-probe '(:ok t :uma t :launch-fs 22000000000 :op-fs 200 :copy-mbps 0)))
        (prb  (place-derive-params
               :gpu-model 'isa.spirv::gp108
               :cpu-probe '(:ok t :cycle-fs 200000)
@@ -96,13 +100,18 @@
   (assert (eq (getf base :k-source) :baseline))
   (assert (eq (getf uma :window-source) :uma))
   (assert (= (getf uma :window-units) 0))
+  ;; UMA with live gpu-probe must keep window-units = 0 (no per-instance dispatch double-count)
+  (assert (eq (getf uma-prb :window-source) :uma))
+  (assert (= (getf uma-prb :window-units) 0))
+  (assert (= (getf uma-prb :dispatch-units) 110000000))
+  ;; Discrete probe window-units is pure 256 KiB round-trip transfer cost (no dispatch double-count)
   (assert (eq (getf prb :k-source) :probe))
   (assert (eq (getf prb :dispatch-source) :probe))
   (assert (eq (getf prb :window-source) :probe))
   (assert (= (getf prb :cpu-mhz) 5000))
   (assert (= (getf prb :k-ppm) (round (* 5000 32 120) 1000)))
   (assert (= (getf prb :dispatch-units) 200000000))
-  (assert (< (getf prb :window-units) +place-window-units+))
+  (assert (= (getf prb :window-units) (round (* (/ (* 2.0d0 +place-window-bytes+ 1000.0d0) 24000) 5000))))
   (let ((ok *place-k-ppm*) (od *place-dispatch-units*) (ow *place-window-units*))
     (place-recalibrate (getf prb :k-ppm) (getf prb :dispatch-units) (getf prb :window-units))
     (assert (= *place-k-ppm* (getf prb :k-ppm)))
@@ -110,3 +119,22 @@
     (assert (= *place-window-units* (getf prb :window-units)))
     (assert (= *place-calibrated* 1))
     (setq *place-k-ppm* ok *place-dispatch-units* od *place-window-units* ow *place-calibrated* 0)))
+
+;; Verify place-active-gpu-slot picks the matching GPU slot and forwards :memory / :link-mbps
+(let ((had (boundp 'core::*gpu-slots*))
+      (old (and (boundp 'core::*gpu-slots*) (symbol-value 'core::*gpu-slots*))))
+  (unwind-protect
+      (progn
+        (setf (symbol-value 'core::*gpu-slots*)
+              '((0 :host :sw :cost :cpu :memory :shared)
+                (1 :host :vk :cost isa.spirv::gp108 :memory :shared)))
+        (let* ((slot (place-active-gpu-slot 'isa.spirv::gp108))
+               (p (place-derive-params :gpu-model 'isa.spirv::gp108
+                                       :memory (and slot (getf slot :memory))
+                                       :link-mbps (and slot (getf slot :link-mbps)))))
+          (assert (eq (getf slot :memory) :shared))
+          (assert (eq (getf p :window-source) :uma))
+          (assert (= (getf p :window-units) 0))))
+    (if had
+        (setf (symbol-value 'core::*gpu-slots*) old)
+        (makunbound 'core::*gpu-slots*))))

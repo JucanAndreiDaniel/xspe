@@ -453,7 +453,7 @@
          (cp-ok (and cpu-probe (getf cpu-probe :ok)))
          (shared-p (or (eq memory :shared)
                        (and gp-ok (getf gpu-probe :uma))))
-         (arch (or architecture (if shared-p :imr :imr)))
+         (arch (or architecture (getf gprops :architecture) :imr))
          (gpu-mem (if shared-p :host :device))
          ;; CPU physical timing (ps)
          (mhz (vk-pass-cpu-mhz cpu-model cpu-mhz cpu-probe))

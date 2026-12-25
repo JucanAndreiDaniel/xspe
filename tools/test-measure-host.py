@@ -232,27 +232,74 @@ class MeasureHostTests(unittest.TestCase):
         self.assertIn("unknown step", p.stderr)
 
     def test_parse_and_format_placecal(self):
-        sample = (
-            "device: AMD Radeon RX 6700 XT (RADV NAVI22) (vendor 0x1002, device 0x73df), timestamp period 10.000 ns\n"
-            "D: empty dispatch round trip, 2000 runs: median 64.0 us, p10 58.1 us, p90 71.2 us\n"
-            "a 256 KiB window there and back, 500 runs: median 1266.3 us (per instance)\n"
-            "F_gpu: 524288 invocations x 8 chains x 8192 fadds in 5.341 ms (best of 7): 2.01e+11 warp-fadds/s (warp 32)\n"
-            "f_cpu: one core, dependent ADDs: 5.168 GHz (best of 5)\n"
-            "K = f_cpu / F_gpu = 0.02568 CPU units per GPU unit: +place-k-ppm+ 25683\n"
-            "D = 64.0 us x f_cpu: +place-dispatch-units+ 330637929\n"
-            "the window = 1266.3 us x f_cpu: +place-window-units+ 6544755200\n"
-        )
-        parsed = MH.parse_placecal_output(sample)
+        sample_json = """{
+  "schema": "xspe-silicon-cal-v1",
+  "host_slug": "rx6700xt",
+  "mock": false,
+  "cpu": {"isa": "x86_64", "boost_ghz": 5.1680, "dram_gb_s": 42.5},
+  "gpu": {
+    "present": true,
+    "name": "AMD Radeon RX 6700 XT (RADV NAVI22)",
+    "vendor_id": "0x1002",
+    "device_id": "0x73df",
+    "topology": "discrete",
+    "dispatch_us": 64.0,
+    "warp_fadds_per_s": 2.01e11,
+    "transfer_sweep": [{"kib": 256, "h2d_us": 42.0, "d2h_us": 44.0, "rt_us": 1266.3}],
+    "legacy_place": {"k_ppm": 25683, "dispatch_units": 330637929, "window_units": 6544755200}
+  }
+}"""
+        parsed = MH.parse_placecal_output(sample_json)
+        self.assertTrue(parsed["gpu_present"])
         self.assertEqual(parsed["k_ppm"], 25683)
         self.assertEqual(parsed["dispatch_units"], 330637929)
         self.assertEqual(parsed["window_units"], 6544755200)
         self.assertAlmostEqual(parsed["fcpu_ghz"], 5.168)
         self.assertAlmostEqual(parsed["dispatch_us"], 64.0)
+        self.assertAlmostEqual(parsed["window_us"], 1266.3)
         sexp = MH.format_placecal_sexp(parsed, SAMPLE_HOST)
         self.assertIn("(place-recalibrate 25683 330637929 6544755200)", sexp)
+
+        # CPU-only JSON must degrade cleanly without raising ValueError
+        cpu_only_json = '{"schema":"xspe-silicon-cal-v1","cpu":{"isa":"x86_64","boost_ghz":4.5},"gpu":{"present":false}}'
+        parsed_cpu = MH.parse_placecal_output(cpu_only_json)
+        self.assertFalse(parsed_cpu["gpu_present"])
+        self.assertAlmostEqual(parsed_cpu["fcpu_ghz"], 4.5)
+        self.assertIn("CPU-only calibration", MH.format_placecal_sexp(parsed_cpu, SAMPLE_HOST))
+
+        # Current #4873 emit_text format (GPU-present and CPU-only)
+        sample_text = (
+            "=== xspe host-silicon calibration (rx6700xt) ===\n"
+            "CPU: isa=x86_64 boost=5.168 GHz scalar=10.34 GFLOPS simd=82.69 GFLOPS dram=42.50 GB/s\n"
+            "GPU: AMD Radeon RX 6700 XT (RADV NAVI22) (0x1002:0x73df, discrete, ts=10.000 ns)\n"
+            "  dispatch D:   median 64.00 us (p10 58.10, p90 71.20)\n"
+            "  compute F:    12864.00 GFLOPS (2.010e+11 warp-fadds/s, W=32)\n"
+            "Legacy place.lisp: +place-k-ppm+ 25683, +place-dispatch-units+ 330637929, +place-window-units+ 6544755200\n"
+        )
+        parsed_txt = MH.parse_placecal_output(sample_text)
+        self.assertEqual(parsed_txt["k_ppm"], 25683)
+        self.assertAlmostEqual(parsed_txt["dispatch_us"], 64.0)
+        parsed_txt_cpu = MH.parse_placecal_output(
+            "CPU: isa=x86_64 boost=4.200 GHz scalar=8.40 GFLOPS\nGPU: none (CPU-only calibration)\n"
+        )
+        self.assertFalse(parsed_txt_cpu["gpu_present"])
+
         self.assertEqual(MH.select_steps(SAMPLE_HOST, "placecal", None), ["placecal"])
         with self.assertRaises(ValueError):
-            MH.parse_placecal_output("device: mock\n")
+            MH.parse_placecal_output("GPU: incomplete\n")
+        with self.assertRaises(ValueError):
+            MH.parse_placecal_output('{"cpu":{}}')
+
+        # Dry-run placecal uses --format json with no external glslc/-lvulkan dependency
+        with tempfile.TemporaryDirectory() as tmp:
+            p = subprocess.run(
+                [sys.executable, str(SCRIPT), "--dry-run", "--out", str(Path(tmp) / "out"), "--only", "placecal"],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(p.returncode, 0, msg=p.stderr + p.stdout)
+            self.assertIn("--format json", p.stdout)
+            self.assertNotIn("glslangValidator", p.stdout)
+            self.assertNotIn("-lvulkan", p.stdout)
 
 
 class FindCCompilerTests(unittest.TestCase):

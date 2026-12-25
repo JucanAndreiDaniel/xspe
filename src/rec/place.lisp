@@ -213,31 +213,27 @@
                                                       :metric :gpu)))
            (window-source
              (cond
-               (shared-p
-                (cond (gp-launch-fs :uma-probe)
-                      ((and (numberp vk-rt-ns) (> vk-rt-ns 0)) :uma-vkcost)
-                      (t :uma)))
+               (shared-p :uma)
                (gp-mbps :probe)
                ((and (integerp link-mbps) (> link-mbps 0)) :link)
                ((and (numberp vk-copy-ns) (> vk-copy-ns 0)) :vkcost)
                (t :baseline)))
+           ;; Per-instance 256 KiB transfer cost only (dispatch round-trip D is already
+           ;; charged once per dispatch in PLACE-GPU-UNITS; UMA pays 0 transfer bytes).
            (window-units
              (case window-source
-               (:uma-probe dispatch-units)
-               (:uma-vkcost (max 1 (round (* vk-rt-ns mhz))))
                (:uma 0)
                (:probe
                 (let ((xfer-ns (/ (* 2.0d0 +place-window-bytes+ 1000.0d0) gp-mbps)))
-                  (+ dispatch-units (max 1 (round (* xfer-ns mhz))))))
+                  (max 1 (round (* xfer-ns mhz)))))
                (:link
                 (let ((xfer-ns (/ (* 2.0d0 +place-window-bytes+ 1000.0d0) link-mbps)))
-                  (+ dispatch-units (max 1 (round (* xfer-ns mhz))))))
+                  (max 1 (round (* xfer-ns mhz)))))
                (:vkcost
-                (let ((base-rt (if (and (numberp vk-rt-ns) (> vk-rt-ns 0)) vk-rt-ns 0.0d0)))
-                  (max 1 (round (* (+ base-rt (* 2.0d0 vk-copy-ns)) mhz)))))
+                (max 1 (round (* 2.0d0 vk-copy-ns mhz))))
                (t +place-window-units+)))
            (any-probe (or (eq k-source :probe) (eq dispatch-source :probe)
-                          (member window-source '(:probe :uma-probe))))
+                          (eq window-source :probe)))
            (all-baseline (and (eq k-source :baseline)
                               (eq dispatch-source :baseline)
                               (eq window-source :baseline)))
@@ -256,7 +252,24 @@
             :source source
             :k-source k-source
             :dispatch-source dispatch-source
-            :window-source window-source))))
+            :window-source window-source)))
+
+  (defun place-active-gpu-slot (&optional (gpu-model *cost-gpu*))
+    "Return the active non-CPU slot plist from core:*gpu-slots* matching GPU-MODEL
+     (or the first non-:sw slot), or nil when core:*gpu-slots* is unbound/empty."
+    (when (and (boundp 'core::*gpu-slots*) (symbol-value 'core::*gpu-slots*))
+      (let* ((slots (symbol-value 'core::*gpu-slots*))
+             (gm (and gpu-model (core::find-cost-model gpu-model nil)))
+             (gname (and gm (core::costm-name gm)))
+             (first-gpu nil))
+        (dolist (entry slots first-gpu)
+          (let ((sp (cdr entry)))
+            (unless (eq (getf sp :host) :sw)
+              (unless first-gpu (setq first-gpu sp))
+              (let* ((sc (getf sp :cost))
+                     (sm (and sc (not (eq sc :cpu)) (core::find-cost-model sc nil))))
+                (when (and gname sm (string-equal (string (core::costm-name sm)) (string gname)))
+                  (return sp))))))))))
 
 (defmacro define-placement (isa &key decode)
   "the run-time pricing of a program of ISA (its decoder DECODE: word ->
@@ -265,7 +278,10 @@
   (let* ((warp (getf (core::costm-props (core::find-cost-model *cost-gpu*)) :warp))
          (ninst (symbol-value '+lcode-instances+)) (nslots (symbol-value '+lcode-slots+))
          (insns (isa-insn-list isa))
-         (params (place-derive-params :gpu-model *cost-gpu* :cpu-model *cost-cpu*))
+         (gslot (place-active-gpu-slot *cost-gpu*))
+         (params (place-derive-params :gpu-model *cost-gpu* :cpu-model *cost-cpu*
+                                      :memory (and gslot (getf gslot :memory))
+                                      :link-mbps (and gslot (getf gslot :link-mbps))))
          (k-ppm (getf params :k-ppm))
          (disp-u (getf params :dispatch-units))
          (win-u (getf params :window-units))

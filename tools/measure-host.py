@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import json
 import os
 import platform
 import re
@@ -670,25 +671,78 @@ def run_step_isameas(repo_root: Path, out_dir: Path, host: dict[str, Any], args:
 
 
 def parse_placecal_output(text: str) -> dict[str, Any]:
-    """Parse stdout of tools/placecal/placecal.c."""
-    out: dict[str, Any] = {}
-    m = re.search(r"^device:\s+(.+?)\s+\(vendor\s+(0x[0-9a-fA-F]+),\s+device\s+(0x[0-9a-fA-F]+)\)", text, re.M)
+    """Parse --format json (xspe-silicon-cal-v1) or --format text stdout of tools/placecal/placecal.c."""
+    stripped = text.lstrip()
+    if stripped.startswith("{"):
+        try:
+            data = json.loads(stripped)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"placecal JSON parse error: {exc}") from exc
+        if not isinstance(data, dict) or not isinstance(data.get("cpu"), dict) or not isinstance(data.get("gpu"), dict):
+            raise ValueError("placecal JSON missing required 'cpu' or 'gpu' sections")
+        cpu = data["cpu"]
+        gpu = data["gpu"]
+        out: dict[str, Any] = {
+            "schema": data.get("schema"),
+            "host_slug": data.get("host_slug"),
+            "gpu_present": bool(gpu.get("present")),
+        }
+        if isinstance(cpu.get("isa"), str):
+            out["cpu_isa"] = cpu["isa"]
+        if isinstance(cpu.get("boost_ghz"), (int, float)):
+            out["fcpu_ghz"] = float(cpu["boost_ghz"])
+        if isinstance(cpu.get("dram_gb_s"), (int, float)):
+            out["cpu_dram_gb_s"] = float(cpu["dram_gb_s"])
+        if not out["gpu_present"]:
+            return out
+        if isinstance(gpu.get("name"), str):
+            out["device"] = gpu["name"]
+        if isinstance(gpu.get("vendor_id"), str):
+            out["vendor"] = gpu["vendor_id"].lower()
+        if isinstance(gpu.get("device_id"), str):
+            out["device_id"] = gpu["device_id"].lower()
+        if isinstance(gpu.get("topology"), str):
+            out["topology"] = gpu["topology"]
+        if isinstance(gpu.get("dispatch_us"), (int, float)):
+            out["dispatch_us"] = float(gpu["dispatch_us"])
+        if isinstance(gpu.get("warp_fadds_per_s"), (int, float)):
+            out["fgpu_warp_fadds_s"] = float(gpu["warp_fadds_per_s"])
+        for row in gpu.get("transfer_sweep") or []:
+            if isinstance(row, dict) and row.get("kib") == 256 and isinstance(row.get("rt_us"), (int, float)):
+                out["window_us"] = float(row["rt_us"])
+                break
+        lp = gpu.get("legacy_place")
+        if not isinstance(lp, dict):
+            raise ValueError("placecal JSON missing gpu.legacy_place")
+        for key in ("k_ppm", "dispatch_units", "window_units"):
+            val = lp.get(key)
+            if not isinstance(val, int) or isinstance(val, bool):
+                raise ValueError(f"placecal JSON missing gpu.legacy_place.{key}")
+            out[key] = val
+        return out
+
+    # Plain-text fallback (--format text from tools/placecal/placecal.c)
+    out = {}
+    m = re.search(r"^CPU:\s+isa=(\S+)\s+boost=([0-9.]+)\s+GHz", text, re.M)
     if m:
+        out["cpu_isa"] = m.group(1)
+        out["fcpu_ghz"] = float(m.group(2))
+    if re.search(r"^GPU:\s+none\b", text, re.M):
+        out["gpu_present"] = False
+        return out
+    m = re.search(r"^GPU:\s+(.+?)\s+\((0x[0-9a-fA-F]+):(0x[0-9a-fA-F]+),\s*(uma|discrete)", text, re.M)
+    if m:
+        out["gpu_present"] = True
         out["device"] = m.group(1).strip()
         out["vendor"] = m.group(2).lower()
         out["device_id"] = m.group(3).lower()
-    m = re.search(r"^D:.*?median\s+([0-9.]+)\s+us", text, re.M)
+        out["topology"] = m.group(4)
+    m = re.search(r"dispatch D:\s+median\s+([0-9.]+)\s+us", text)
     if m:
         out["dispatch_us"] = float(m.group(1))
-    m = re.search(r"^a 256 KiB window.*?median\s+([0-9.]+)\s+us", text, re.M)
-    if m:
-        out["window_us"] = float(m.group(1))
-    m = re.search(r"^F_gpu:.*?:\s+([0-9.eE+-]+)\s+warp-fadds/s", text, re.M)
+    m = re.search(r"compute F:.*?\(([0-9.eE+-]+)\s+warp-fadds/s", text)
     if m:
         out["fgpu_warp_fadds_s"] = float(m.group(1))
-    m = re.search(r"^f_cpu:.*?:\s+([0-9.]+)\s+GHz", text, re.M)
-    if m:
-        out["fcpu_ghz"] = float(m.group(1))
     m = re.search(r"\+place-k-ppm\+\s+(\d+)", text)
     if m:
         out["k_ppm"] = int(m.group(1))
@@ -702,16 +756,26 @@ def parse_placecal_output(text: str) -> dict[str, Any]:
     missing = [k for k in required if k not in out]
     if missing:
         raise ValueError(f"placecal output missing fields: {', '.join(missing)}")
+    out.setdefault("gpu_present", True)
     return out
 
 
 def format_placecal_sexp(parsed: dict[str, Any], host: dict[str, Any]) -> str:
-    """Format a ready-to-use PLACE-RECALIBRATE call and measured comment from tools/placecal."""
-    dev = parsed.get("device") or (host["gpus"][0].get("deviceName", "unknown GPU") if host.get("gpus") else "unknown GPU")
+    """Format a ready-to-use PLACE-RECALIBRATE call (or CPU-only note) from tools/placecal."""
     fcpu = parsed.get("fcpu_ghz")
+    if not parsed.get("gpu_present", True):
+        fcpu_s = f", f_cpu {fcpu:.3f} GHz" if fcpu is not None else ""
+        return (
+            f";; CPU-only calibration ({host['cpu_brand']}, {host['os_label']}, tools/placecal {host['date']}{fcpu_s})\n"
+            ";; No Vulkan GPU detected; GPU placement constants unchanged."
+        )
+    dev = parsed.get("device") or (host["gpus"][0].get("deviceName", "unknown GPU") if host.get("gpus") else "unknown GPU")
     disp_us = parsed.get("dispatch_us")
     win_us = parsed.get("window_us")
+    topo = parsed.get("topology")
     detail = []
+    if topo:
+        detail.append(topo)
     if fcpu is not None:
         detail.append(f"f_cpu {fcpu:.3f} GHz")
     if disp_us is not None:
@@ -726,46 +790,33 @@ def format_placecal_sexp(parsed: dict[str, Any], host: dict[str, Any]) -> str:
 
 
 def run_step_placecal(repo_root: Path, out_dir: Path, host: dict[str, Any], args: argparse.Namespace) -> dict[str, Any]:
-    if host["os_kind"] != "linux":
-        return {
-            "status": "unsupported",
-            "reason": f"tools/placecal/placecal.c targets Linux/POSIX Vulkan hosts (detected {host['os_kind']})",
-            "commands": [],
-        }
     cc = host["cc"]
-    if not cc or is_msvc_cl(cc):
-        return {"status": "failed", "reason": "no POSIX C compiler found (pass --cc)", "commands": []}
-    pc_dir = repo_root / "tools" / "placecal"
-    src = pc_dir / "placecal.c"
-    spv_dir = out_dir / "placecal"
-    bin_path = out_dir / "bin" / "placecal"
-    glsl = shutil.which("glslangValidator") or shutil.which("glslc")
-    cmds: list[list[str]] = []
-    if glsl and Path(glsl).name == "glslangValidator":
-        cmds.append([glsl, "-V", str(pc_dir / "fadd.comp"), "-o", str(spv_dir / "fadd.spv")])
-        cmds.append([glsl, "-V", str(pc_dir / "empty.comp"), "-o", str(spv_dir / "empty.spv")])
-    elif glsl:
-        cmds.append([glsl, str(pc_dir / "fadd.comp"), "-o", str(spv_dir / "fadd.spv")])
-        cmds.append([glsl, str(pc_dir / "empty.comp"), "-o", str(spv_dir / "empty.spv")])
+    if not cc:
+        return {"status": "failed", "reason": "no C compiler found (pass --cc)", "commands": []}
+    src = repo_root / "tools" / "placecal" / "placecal.c"
+    pc_out = out_dir / "placecal"
+    exe_suffix = ".exe" if host["os_kind"] == "windows" else ""
+    bin_path = out_dir / "bin" / f"placecal{exe_suffix}"
+    lisp_out = pc_out / "placecal.lisp"
+    if is_msvc_cl(cc):
+        compile_cmd = [cc, "/O2", "/W4", str(src), f"/Fe:{bin_path}"]
+    elif host["os_kind"] == "windows":
+        compile_cmd = [cc, "-std=c99", "-O2", str(src), "-o", str(bin_path), "-lm"]
+    elif host["os_kind"] == "linux":
+        compile_cmd = [cc, "-std=c99", "-O2", str(src), "-o", str(bin_path), "-ldl", "-lm"]
     else:
-        return {
-            "status": "skipped",
-            "reason": "neither glslangValidator nor glslc found in PATH (needed for fadd.comp / empty.comp)",
-            "commands": [],
-        }
-    compile_cmd = [cc, "-std=c99", "-D_POSIX_C_SOURCE=200809L", "-O2", str(src), "-o", str(bin_path), "-lvulkan"]
-    run_cmd_line = [str(bin_path), str(spv_dir)]
-    cmds.extend([compile_cmd, run_cmd_line])
+        compile_cmd = [cc, "-std=c99", "-O2", str(src), "-o", str(bin_path), "-lm"]
+    run_cmd_line = [str(bin_path), "--format", "json", "--out-lisp", str(lisp_out)]
+    cmds = [compile_cmd, run_cmd_line]
 
     if args.dry_run:
         return {"status": "dry-run", "commands": [fmt_cmd(c) for c in cmds]}
 
     bin_path.parent.mkdir(parents=True, exist_ok=True)
-    spv_dir.mkdir(parents=True, exist_ok=True)
-    for c in cmds[:-1]:
-        run_cmd(c, cwd=repo_root)
+    pc_out.mkdir(parents=True, exist_ok=True)
+    run_cmd(compile_cmd, cwd=repo_root)
     p = run_cmd(run_cmd_line, cwd=repo_root, capture=True)
-    raw_path = spv_dir / "placecal.txt"
+    raw_path = pc_out / "placecal.json"
     raw_path.write_text(p.stdout, encoding="utf-8")
     parsed = parse_placecal_output(p.stdout)
     sexp = format_placecal_sexp(parsed, host)
@@ -775,6 +826,7 @@ def run_step_placecal(repo_root: Path, out_dir: Path, host: dict[str, Any], args
         "parsed": parsed,
         "sexp": sexp,
         "raw_path": str(raw_path),
+        "lisp_out": str(lisp_out),
     }
 
 
