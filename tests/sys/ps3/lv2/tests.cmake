@@ -17,7 +17,7 @@ endif()
 if(XSPE_MODE STREQUAL "lle")
     return()
 endif()
-foreach(t nid calls libs trap audio game sync2 csync save gcm sysdev pngdec jpgdec mmap rtc net nodevice np osk spurs spurswkl codec flash statecheck lsnotify liblv2 rec vsh)
+foreach(t nid calls libs trap audio game sync2 csync save gcm sysdev pngdec jpgdec match mmap rtc net nodevice np osk spurs spurswkl codec flash statecheck lsnotify liblv2 rec vsh)
     xspe_eval_test(hle_${t} ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2} ${hle_tests}/check.lisp ${hle_tests}/${t}.lisp)
 endforeach()
 

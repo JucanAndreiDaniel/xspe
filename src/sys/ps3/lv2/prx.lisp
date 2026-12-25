@@ -191,6 +191,7 @@
            (base (aref *prx-seg* k))
            (size (aref *prx-seg-size* k)))
       (when (/= base 0)
+        (hle-match-unmap base size)
         (os-code-gone base size)
         (arena-free *prx-arena* base))
       (setf (aref *prx-seg* k) 0 (aref *prx-seg-size* k) 0

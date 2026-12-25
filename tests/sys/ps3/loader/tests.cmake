@@ -6,7 +6,7 @@
 set(ldr_tests ${CMAKE_CURRENT_LIST_DIR})
 # They load LV2's libraries and the loader's, which an lle build does not have (src/sys/ps3/machine.cmake).
 if(NOT XSPE_MODE STREQUAL "lle")
-    foreach(t crypto elf self iso prx mle edat pup pkg rtti)
+    foreach(t crypto elf self iso prx mle edat pup pkg rtti match)
         xspe_eval_test(loader_${t} ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2} ${XSPE_LOADER}
             ${ldr_tests}/check.lisp ${ldr_tests}/mkelf.lisp ${ldr_tests}/${t}.lisp)
     endforeach()

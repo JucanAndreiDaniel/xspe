@@ -1,0 +1,36 @@
+ok ps3 vias
+ok ps3 installs
+ok decl ppu_bzero abi/via/install
+ok decl ppu_memset abi/via/install
+ok decl ppu_memcpy abi/via/install
+ok decl ppu_strlen abi/via/install
+ok sigmatch mode 0 hits
+ok sigmatch mode 1 hits
+ok sigmatch mode 2 hits
+ok hle-match-scan installs 4
+ok hle-match-scan idempotent
+ok decoy 1 untouched
+ok decoy 2 untouched
+ok trapped 40030
+ok trapped 4005C
+ok trapped 40090
+ok trapped 400B4
+ok memset ret/steps
+ok memset bytes
+ok memcpy ret/steps
+ok memcpy bytes
+ok bzero steps
+ok bzero bytes
+ok strlen ret/steps
+ok matched call count
+ok rejected count before overwrite
+ok overwritten site falls back to guest
+ok overwritten site ran restored+patched words
+ok rejected count incremented
+ok matched call count unchanged
+ok entry word restored (not a trap)
+ok unmapped memset entry restored
+ok unmapped memset runs guest loop
+ok unmapped memset bytes
+ok matched call count still 4
+[exit 0]

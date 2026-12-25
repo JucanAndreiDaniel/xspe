@@ -56,6 +56,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/spurswkl.lisp
     ${CMAKE_CURRENT_LIST_DIR}/spursjob.lisp
     ${CMAKE_CURRENT_LIST_DIR}/csync.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/match.lisp
     ${CMAKE_CURRENT_LIST_DIR}/prx.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sputhr.lisp
     ${CMAKE_CURRENT_LIST_DIR}/linelog.lisp

@@ -155,10 +155,13 @@
          "the name of CALL (a thread's last, *thr-last-call*): an HLE function (bit 31 and its index) or a syscall"
          (declare (type (unsigned-byte 32) call))
          (if (logbitp 31 call)
-             (case (logand call #x7FFFFFFF)
-               ,@(mapcar (lambda (f) `(,(hfn-index f) (host-write-string ,(format nil "~A::~A" (hfn-module f) (hfn-name f)))))
-                         fns)
-               (otherwise (host-write-string "HLE function ") (host-write-udec (logand call #x7FFFFFFF))))
+             (let ((idx (logand call #x7FFFFFFF)))
+               (if (>= idx +hle-match-trap-base+)
+                   (hle-match-write-name (- idx +hle-match-trap-base+))
+                   (case idx
+                     ,@(mapcar (lambda (f) `(,(hfn-index f) (host-write-string ,(format nil "~A::~A" (hfn-module f) (hfn-name f)))))
+                               fns)
+                     (otherwise (host-write-string "HLE function ") (host-write-udec idx)))))
              (case call
                ,@(mapcar (lambda (s) `(,(lv2-number s) (host-write-string ,(format nil "syscall ~D ~A" (lv2-number s) (lv2-name s)))))
                          (lv2-list))
@@ -172,11 +175,15 @@
          (case index
            ,@(mapcar (lambda (f) `(,(hfn-index f) ,(hle-leaf f))) fns)
            (otherwise
-            (let ((j (- index hle-function-count)))
-              (if (and (>= index hle-function-count) (< j *hle-unbound-count*))
-                  (hle-call cpu (aref *hle-unbound-module* j) (aref *hle-unbound-nid* j))
-                  (let ((nid index))
-                    ,(hle-unknown-form "?")))))))
+            (cond ((>= index +hle-match-trap-base+)
+                   (hle-match-call cpu (- index +hle-match-trap-base+)))
+                  ((and (>= index hle-function-count)
+                        (< (- index hle-function-count) *hle-unbound-count*))
+                   (let ((j (- index hle-function-count)))
+                     (hle-call cpu (aref *hle-unbound-module* j) (aref *hle-unbound-nid* j))))
+                  (t
+                   (let ((nid index))
+                     ,(hle-unknown-form "?")))))))
 
        (defun hle-resolve (module nid)
          (declare (type (unsigned-byte 32) module nid))
@@ -211,6 +218,7 @@
               (setf (aref (ppu-gpr cpu) 3) (wrap 64 (sext 32 cell_enosys)))
               2)))))))
 
+(define-ps3-match-dispatch)
 (define-hle-dispatch)
 
 ;; A state's guest memory holds the thunks and import stubs of the build that saved it, each trap index the
@@ -228,6 +236,15 @@
 (defmacro define-lv2-state (&key variables)
   `(define-machine-state :packages (:sys.ps3.lv2) :variables ,variables
                          :except (*hle-calls* *lv2-calls* *hle-weak-calls* *hle-weak-locked* *hle-table-kept*
+                                  *hle-match-calls* *hle-match-rejected* *hle-match-check-addr* *hle-match-check-orig*
+                                  +ps3-match-pat-fn+
+                                  *ps3-sigmatch-hits* *ps3-sigmatch-hit-pat* *ps3-sigmatch-hit-addr*
+                                  +ps3-sigmatch-node-off+ +ps3-sigmatch-node-mask+ +ps3-sigmatch-node-edge+
+                                  +ps3-sigmatch-node-nedge+ +ps3-sigmatch-node-default+ +ps3-sigmatch-node-leaf+
+                                  +ps3-sigmatch-node-nleaf+ +ps3-sigmatch-edge-key+ +ps3-sigmatch-edge-to+
+                                  +ps3-sigmatch-leaf-pat+ +ps3-sigmatch-pat-first+ +ps3-sigmatch-pat-len+
+                                  +ps3-sigmatch-word-value+ +ps3-sigmatch-word-mask+ +ps3-sigmatch-word-insn+
+                                  +ps3-sigmatch-shift-key+ +ps3-sigmatch-shift-by+
                                   *spu-line-watch* *spu-line-watching* *spu-line-wakes*
                                   *codec-handle* *codec-said* *codec-next*
                                   *line-log* *ll-line* *ll-next* *ll-gets* *ll-get-usec* *ll-get-pc*
@@ -348,6 +365,7 @@
   (spurs-reset)
   (spurs-ef-reset)
   (prx-reset)
+  (hle-match-reset)
   (sputhr-reset)
   (jc-reset)
   (csync-reset)
@@ -374,6 +392,9 @@
   (declare (type (unsigned-byte 32) insn))
   (let ((k (hle-trap-index insn)))
     (cond ((< k 0) (host-write-string "insn ") (host-write-hex insn 8))
+          ((>= k +hle-match-trap-base+)
+           (host-write-string "call ")
+           (hle-match-write-name (- k +hle-match-trap-base+)))
           ((< k hle-function-count)
            (host-write-string "call ")
            (hle-write-call-name (logior #x80000000 k)))

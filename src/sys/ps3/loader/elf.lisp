@@ -210,6 +210,19 @@
         (when (and (= (guest-ref elf64-phdr type ph) pt-load) (/= memsz 0))
           (setq total (+ total (ash (ash (+ (logand vaddr #xFFFF) memsz #xFFFF) -16) 16))))))))
 
+(defun elf-scan-matches (elf)
+  "scan every executable PT_LOAD segment of ELF for statically-linked PPU routines (:via :match)"
+  (declare (type u32 elf))
+  (dotimes (i (guest-ref elf64-ehdr phnum elf) nil)
+    (let* ((ph (elf-phdr elf i))
+           (vaddr (wrap 32 (guest-ref elf64-phdr vaddr ph)))
+           (filesz (wrap 32 (guest-ref elf64-phdr filesz ph)))
+           (flags (guest-ref elf64-phdr flags ph)))
+      (when (and (= (guest-ref elf64-phdr type ph) pt-load)
+                 (/= filesz 0)
+                 (logbitp 0 flags))
+        (sys.ps3.lv2::hle-match-scan vaddr filesz)))))
+
 (defun ldr-load-elf (elf size)
   "load the executable of SIZE bytes at ELF and bind its imports -> 0 or an error"
   (declare (type u32 elf size))
@@ -244,6 +257,8 @@
        " toc " (hex (mem-read 32 (+ *elf-entry* 4)) 8))
   (say 1 "elf: " (dec *elf-imports*) " imports from " (dec *elf-libs*) " libraries, "
        (dec *elf-unknown*) " not in the HLE")
+  ;; scan executable segments for statically-linked PPU routines (:via :match)
+  (elf-scan-matches elf)
   ;; the RTTI reader's ranges and vtable symbols (rtti.lisp)
   (ldr-rtti-elf elf size)
   ldr-ok)
