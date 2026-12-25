@@ -1183,7 +1183,8 @@
 (defparameter *rec-br-reg* 0 "1: the block's branch is a register jump: its target, not its condition, in nnpc")
 (defparameter *rec-br-exit* 0
   "exit classification for a MIPS branch+delay slot: 0 indirect (jr/jalr), 1 direct jump to *rec-br-target*,
-   2 conditional direct branch (*rec-br-target* or past), 3 inlined call plan continuing to past")
+   2 conditional direct branch (*rec-br-target* or past), 3 a call with its plan: past where the plan's guards
+   hold, *rec-br-target* where one fails")
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun mips-rec-context (map mask)
@@ -1345,11 +1346,11 @@
                       (setq *rec-br-capture* #xFFFFFFFF))
                      ((= (logand kind 3) 2)
                       ;; an unconditional jump: its target is static (*rec-br-exit* 1), so no round-trip through
-                      ;; [ctx + nnpc] is needed. A call with its plan (3): not taken for the slot, and after it
-                      ;; the plan's code writes nnpc, for only the run knows whether its guards hold
-                      ;; (REC-EMIT-CALL-PLAN)
+                      ;; [ctx + nnpc] is needed. A call with its plan (3): taken for the slot, so that the call
+                      ;; is made if the block is left there. After it the plan's code writes nnpc, for only the
+                      ;; run knows whether its guards hold (REC-EMIT-CALL-PLAN)
                       ,(if cpu
-                           '(when (= *rec-br-exit* 3) (rec-store-state-imm (rec-nnpc-off) 32 0))
+                           '(when (= *rec-br-exit* 3) (rec-store-state-imm (rec-nnpc-off) 32 1))
                            nil))
                      (t (setq *rec-br-capture* (rec-nnpc-off))
                         (,bcond insn t)
@@ -1466,9 +1467,9 @@
                  (rec-store-next-pc r)
                  (rec-state-out (rec-nnpc-off) 32 r))
                (setq *rec-br-kept* 0)
+               ;; one next pc needs no check in the block's link, two do: a call with its plan has two
                (cond ((= *rec-br-exit* 1) (rec-note-exit-1 *rec-br-target*))
-                     ((= *rec-br-exit* 3) (rec-note-exit-1 ,(cut `(+ *rec-br-pc* ,past))))
-                     ((= *rec-br-exit* 2) (rec-note-exit-2 *rec-br-target* ,(cut `(+ *rec-br-pc* ,past)))))
+                     ((/= *rec-br-exit* 0) (rec-note-exit-2 *rec-br-target* ,(cut `(+ *rec-br-pc* ,past)))))
                t)))))))
 
 ;;; ---- the direct guest stack ---------------------------------------------------------------------------

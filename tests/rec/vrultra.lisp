@@ -17,8 +17,11 @@
 ;;;; recompiled (REP STOSB, REP MOVSB in the block, no HLE call); the bzero whose size is loaded from
 ;;;; memory stays a call (its site's HLE); a bcopy of known size whose destination is inside its source
 ;;;; (the plan's guard fails at run time) is the call too (its site's HLE, which copies backwards).
-;;;; Interpreted: 6 HLE calls; recompiled: 4 call sites with their plan, 3 calls (osGetCount and the
-;;;; unknown bzero inline, the overlapping bcopy a thunk).
+;;;; A bcopy in a loop has its guard hold five times and fail the sixth: the block's exit is linked by
+;;;; then, and the link must not go past the call.
+;;;; The instruction after the loop's call counts, so one that runs twice is seen as well.
+;;;; Interpreted: 12 HLE calls; recompiled: 6 plans (the loop's site lies in two blocks), 4 calls
+;;;; (osGetCount and the unknown bzero inline, the two overlapping bcopys a thunk).
 (in-package :rec)
 
 (defconstant +u-data+ #x40000)
@@ -34,6 +37,11 @@
                      (lui 8 #x8004) (lw 5 #x300 8) (lui 4 #x8004) (jal #x80002000) (ori 4 4 #x280)
                      ;; a known size whose plan's guard fails (the destination inside the source): the call
                      (lui 4 #x8004) (ori 4 4 #x380) (lui 5 #x8004) (ori 5 5 #x384) (jal #x80002100) (addiu 6 0 16)
+                     ;; one site six times, its addresses loaded from the pairs at 403C0h: five that a forward copy
+                     ;; gets right, then one whose guard fails, when the block's exit has long been linked
+                     (lui 17 #x8004) (addiu 18 0 6)
+                     again (lw 4 #x3C0 17) (lw 5 #x3C4 17) (jal #x80002100) (addiu 6 0 16)
+                     (addiu 18 18 -1) (bne 18 0 again) (addiu 17 17 8)
                      done (beq 0 0 done) (sll 0 0 0))
                    #x80001000))
   (defparameter *u-bzero*
@@ -68,6 +76,10 @@
   (u-put #x1000 *u-main*) (u-put #x2000 *u-bzero*) (u-put #x2100 *u-bcopy*) (u-put #x2200 *u-getcount*)
   (dotimes (i 256) (isa.mips::mips-bus-write32 (+ +u-data+ (* 4 i)) (wrap 32 (* (+ i 1) #x9E3779B9))))
   (isa.mips::mips-bus-write32 (+ +u-data+ #x300) 16)
+  ;; the loop's pairs, source and destination
+  (dotimes (i 6)
+    (isa.mips::mips-bus-write32 (+ +u-data+ #x3C0 (* 8 i)) (if (= i 5) #x80040320 #x80040340))
+    (isa.mips::mips-bus-write32 (+ +u-data+ #x3C4 (* 8 i)) (if (= i 5) #x80040324 #x80040360)))
   (isa.mips::mips-reset *u* #x80001000)
   (setf (aref (isa.mips::mips-cop0 *u*) 12) 0)
   (setf (isa.mips::mips-cycles *u*) #x2468)             ; Count 1234h (half the cycles)
@@ -118,6 +130,15 @@
                    (ldb (byte 8 (* 8 (- 3 (mod i 4)))) (wrap 32 (* (+ (floor (+ #x380 i) 4) 1) #x9E3779B9))))
           (setq ok 0)))
       (host-write-string (if (= ok 1) ", bcopy's bytes" ", bcopy's bytes WRONG")))
+    ;; the loop's: 16 bytes from 40340h to 40360h, and from 40320h to 40324h backwards
+    (let ((ok 1))
+      (declare (type u32 ok))
+      (dotimes (i 16)
+        (unless (and (= (u-byte (+ +u-data+ #x360 i)) (u-byte (+ +u-data+ #x340 i)))
+                     (= (u-byte (+ +u-data+ #x324 i))
+                        (ldb (byte 8 (* 8 (- 3 (mod i 4)))) (wrap 32 (* (+ (floor (+ #x320 i) 4) 1) #x9E3779B9)))))
+          (setq ok 0)))
+      (host-write-string (if (= ok 1) ", the loop's bytes" ", the loop's bytes WRONG")))
     (host-write-string ", s0 ") (host-write-hex (aref (isa.mips::mips-gpr *u*) 16) 16)
     (host-newline)
     n))

@@ -52,7 +52,7 @@
 ;;; bytes are in RDRAM, a move's destination not inside its source past its start (the guest's
 ;;; bcopy then copies backwards), else the call (nnpc 1: the jump taken). Then REP STOSB or REP MOVSB
 ;;; on the host's copy of RDRAM ([membase + physical], the guest's byte order), and the interpreter's
-;;; entry with a word naming what was written (REC-STEP): the code lines in it, and the block left
+;;; entry for what was written (REC-PLAN-WROTE): the code lines in it, and the block left
 ;;; if there were any. The call's state otherwise: the link written (the JAL's), pc past the slot.
 (defun rec-call-site-plan (target)
   (declare (type u32 target))
@@ -101,10 +101,8 @@
         (unless (= ov 0)
           (setf (aref *rec-plan-fails* *rec-plan-nfails*) ov)
           (setq *rec-plan-nfails* (+ *rec-plan-nfails* 1))))
-      ;; what it wrote: the code lines (REC-STEP), the block left past the slot when it held code
-      ;; This word describes the write. It is not the instruction at RA.
-      (rec-emit-fallback ra *rec-insn-index* (logior #x0000000C (ash (logior #x80000 (ash dst 14) n) 6))
-                         (entry-address rec-step))
+      ;; what it wrote: the code lines (REC-PLAN-WROTE), the block left past the slot when it held code
+      (rec-emit-fallback ra *rec-insn-index* (logior (ash dst 14) n) (entry-address rec-plan-wrote))
       (rec-store-state-imm (rec-nnpc-off) 32 0)
       (let ((done (rec-emit-skip)))
         (declare (type u32 done))
@@ -182,15 +180,6 @@
                      (or (/= (isa.mips::mips-exc cpu) 0) (/= (isa.mips::mips-pc cpu) (wrap 32 (+ pc 4)))
                          (/= sys.n64::*code-ndirty* 0) (/= sys.n64::*code-overflow* 0)
                          (isa.mips::vr4300-interrupt-p cpu))))))
-       ;; after a call's plan wrote RDRAM (REC-EMIT-CALL-PLAN): its lines that hold code marked written, the
-       ;; block left when there are any (the next instruction may be new)
-       ((= (logand insn #xFFF8003F) (logior #x0000000C (ash #x80000 6)))
-        (let* ((code (ldb (byte 20 6) insn)) (g (ldb (byte 5 14) code)) (n (ldb (byte 14 0) code))
-               (p (logand (wrap 32 (aref (isa.mips::mips-gpr cpu) g)) #x1FFFFFFF)))
-          (declare (type u32 code g n p))
-          (loop for a of-type u32 from (logand p #xFFFFFF00) below (+ p n) by 256
-                do (sys.n64::code-line-check a))
-          (or (/= sys.n64::*code-ndirty* 0) (/= sys.n64::*code-overflow* 0))))
        ((rec-io-p insn cpu)
         (setq *rec-unrun* 1 *rec-io-exits* (+ *rec-io-exits* 1))
         t)
@@ -207,6 +196,19 @@
   (rec-step-body (isa.mips::vr4300-step cpu)))
 
 (define-mips-rec-steps :vr4300 rec-step rec-step-body :pos nil :fetch t)
+
+;; after a call's plan wrote RDRAM (REC-EMIT-CALL-PLAN): the lines of WHAT that hold code marked written, the
+;; block left when there are any (the next instruction may be new). WHAT: the destination's GPR in bits 14-18,
+;; the size in bits 0-13. An entry of its own, for any word that REC-STEP could be given is an instruction of
+;; the guest's too, and what REC-STEP does not know it runs
+(define-entry rec-plan-wrote "rec_plan_wrote" (cpu what)
+  (declare (type isa.mips::mips cpu) (type u32 what))
+  (let* ((n (ldb (byte 14 0) what))
+         (p (logand (wrap 32 (aref (isa.mips::mips-gpr cpu) (ldb (byte 5 14) what))) #x1FFFFFFF)))
+    (declare (type u32 n p))
+    (loop for a of-type u32 from (logand p #xFFFFFF00) below (+ p n) by 256
+          do (sys.n64::code-line-check a))
+    (or (/= sys.n64::*code-ndirty* 0) (/= sys.n64::*code-overflow* 0))))
 
 ;; a block of VR4300 code: uint32_t (*)(mips *cpu, uint8_t *mem) -> the
 ;; instructions run. A Lisp runs no machine code: the reference interprets
