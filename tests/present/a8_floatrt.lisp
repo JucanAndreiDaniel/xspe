@@ -216,4 +216,52 @@
                 "HDR clear quad must emit FMT6_16_16_16_16_FLOAT"))
   (format t "hdr-clear-pm4: f16=OK~%"))
 
+;;; 4. Regression: 32-bit float texture cache key distinguishes LINEAR (4 B/px RGBA8) vs NEAREST (16 B/px RGBA32F)
+(let* ((f32-code (tf-code (texfmt-find 'isa.rsx::rsx-tex-w32-z32-y32-x32-float)))
+       (at #x30000))
+  ;; Write 4x4 texels (16 bytes each = 256 bytes, big-endian IEEE f32) into guest memory
+  (dotimes (i 64)
+    (let ((w (f32-bits (case (logand i 3) (0 0.75) (1 0.5) (2 0.25) (t 1.0)))))
+      (mem-write 8 (+ at (* 4 i)) (ldb (byte 8 24) w))
+      (mem-write 8 (+ at (* 4 i) 1) (ldb (byte 8 16) w))
+      (mem-write 8 (+ at (* 4 i) 2) (ldb (byte 8 8) w))
+      (mem-write 8 (+ at (* 4 i) 3) (ldb (byte 8 0) w))))
+  (a8r-tc-clear)
+  (setq *a8r-tc-hits* 0 *a8r-tc-misses* 0)
+  (dotimes (u 8) (setf (aref *sw-tx-on* u) 0))
+  (setf (aref *sw-tx-on* 0) 1
+        (aref *sw-tx-kind* 0) (gfx-code shade-dim dim-2d)
+        (aref *sw-tx-unnorm* 0) 0
+        (aref *sw-tx-format* 0) f32-code
+        (aref *sw-tx-address* 0) at
+        (aref *sw-tx-layout* 0) (gfx-code texture-layout linear)
+        (aref *sw-tx-width* 0) 4 (aref *sw-tx-height* 0) 4 (aref *sw-tx-depth* 0) 1
+        (aref *sw-tx-pitch* 0) 64 (aref *sw-tx-levels* 0) 1
+        (aref *sw-tx-codec* 0) 0 (aref *sw-tx-bytes* 0) 16
+        (aref *sw-tx-edge* 0) 0 (aref *sw-tx-border* 0) 0
+        (aref *sw-tx-swizzle* 0) #o3210
+        (aref *sw-tx-addr-u* 0) 0 (aref *sw-tx-addr-v* 0) 0
+        (aref *sw-tx-hash* 0) 0)
+  ;; 1) LINEAR -> decoded RGBA8 slice (miss #1)
+  (setf (aref *sw-tx-mag* 0) (gfx-code filter linear))
+  (flt-assert (= (a8r-textures 0) 1) "LINEAR 32F upload must succeed")
+  (flt-assert (and (= *a8r-tc-n* 1) (= *a8r-tc-misses* 1) (= *a8r-tc-hits* 0))
+              "LINEAR 32F must create cache entry 0")
+  (let ((off-lin (aref *a8r-tc-off* 0)))
+    ;; 2) NEAREST on exact same texture -> raw RGBA32F slice (must NOT hit LINEAR entry!)
+    (setf (aref *sw-tx-mag* 0) (gfx-code filter nearest))
+    (flt-assert (= (a8r-textures 0) 1) "NEAREST 32F upload must succeed")
+    (flt-assert (and (= *a8r-tc-n* 2) (= *a8r-tc-misses* 2) (= *a8r-tc-hits* 0))
+                "NEAREST 32F must create distinct cache entry 1, got n=~D hits=~D" *a8r-tc-n* *a8r-tc-hits*)
+    (let ((off-near (aref *a8r-tc-off* 1)))
+      (flt-assert (/= off-near off-lin) "NEAREST and LINEAR 32F slices must not alias BO 6 offset ~D" off-lin)
+      ;; 3) Repeat NEAREST -> cache hit on entry 1
+      (flt-assert (= (a8r-textures 0) 1) "second NEAREST 32F must succeed")
+      (flt-assert (and (= *a8r-tc-n* 2) (= *a8r-tc-hits* 1)) "second NEAREST 32F must hit")
+      ;; 4) Switch back to LINEAR -> cache hit on entry 0 (zero cross-aliasing either way)
+      (setf (aref *sw-tx-mag* 0) (gfx-code filter linear))
+      (flt-assert (= (a8r-textures 0) 1) "return to LINEAR 32F must succeed")
+      (flt-assert (and (= *a8r-tc-n* 2) (= *a8r-tc-hits* 2)) "return to LINEAR 32F must hit entry 0"))))
+(format t "tex32f-cache-key: linear-nearest-distinct=OK~%")
+
 (format t "a8_floatrt: PASS (chip A~DXX)~%" (isa.adreno:adreno-chip))
