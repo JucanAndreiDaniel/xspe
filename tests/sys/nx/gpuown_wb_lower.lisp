@@ -60,14 +60,17 @@
 
 (defun low-wmem-r32 (pa)
   (declare (type (unsigned-byte 64) pa))
+  ;; External host calls act as C compiler barriers: -O2 reloads globals mutated by VEH/SIGSEGV after the access, and
+  ;; does not move the caller's reads of them past it.
+  (core:host-page-size)
   (let ((v (core:wmem-read 32 pa)))
     (declare (type (unsigned-byte 32) v))
-    ;; External host call acts as a C compiler barrier so -O2 reloads globals mutated by VEH/SIGSEGV.
     (core:host-page-size)
     v))
 
 (defun low-wmem-w32 (pa val)
   (declare (type (unsigned-byte 64) pa) (type (unsigned-byte 32) val))
+  (core:host-page-size)
   (core:wmem-write 32 pa val)
   (core:host-page-size)
   nil)
