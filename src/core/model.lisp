@@ -465,20 +465,35 @@
         0)))
 
 (defmacro set-active-model-index (family idx-form)
-  "Select active model of FAMILY from a runtime u8 index IDX-FORM (clamped to 0 if out of range).
-   Returns constant 0 with no runtime write when <= 1 model is subscribed."
+  "Select active model of FAMILY from a runtime u8 index IDX-FORM.
+   Clamps out-of-range indices to 0 and reports the given and used values.
+   Constant-folds to 0 with no runtime code when <= 1 model is subscribed and IDX-FORM is 0."
   (let ((n (length (subscribed-family-models family))))
-    (if (> n 1)
-        (let ((v (gensym "IDX")))
-          `(let ((,v ,idx-form))
-             (declare (type u8 ,v))
-             (set-model-select-id ,(model-family-id family) (if (< ,v ,n) ,v 0))))
-        (if (integerp idx-form)
-            0
-            (let ((v (gensym "IDX")))
-              `(let ((,v ,idx-form))
-                 (declare (type u8 ,v) (ignore ,v))
-                 0))))))
+    (cond
+      ((> n 1)
+       (let ((v (gensym "IDX")))
+         `(let ((,v ,idx-form))
+            (declare (type u8 ,v))
+            (if (< ,v ,n)
+                (set-model-select-id ,(model-family-id family) ,v)
+                (progn
+                  (host-write-string ,(format nil "model: ~(~A~) index " family))
+                  (host-write-udec ,v)
+                  (host-write-string ,(format nil " out of range (0..~D), using 0" (1- n)))
+                  (host-newline)
+                  (set-model-select-id ,(model-family-id family) 0))))))
+      ((eql idx-form 0)
+       0)
+      (t
+       (let ((v (gensym "IDX")))
+         `(let ((,v ,idx-form))
+            (declare (type u8 ,v))
+            (when (/= ,v 0)
+              (host-write-string ,(format nil "model: ~(~A~) index " family))
+              (host-write-udec ,v)
+              (host-write-string " out of range (0..0), using 0")
+              (host-newline))
+            0))))))
 
 ;; ---- the build (cmake/switch.cmake, <build>/gen/build.lisp) ----
 

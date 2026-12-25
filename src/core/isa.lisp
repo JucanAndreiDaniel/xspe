@@ -442,7 +442,9 @@
 (defmacro with-isa ((isa) &body body)
   "BODY with ISA (a DEFISA name, or a state type) in scope for the core
    forms that depend on it"
-  `(macrolet ((%isa () '',isa)) ,@body))
+  `(macrolet ((%isa () '',isa)
+              (%machine-model () ''nil))
+     ,@body))
 
 ;; an instruction made at run time, in the 32-bit words of its encoding, the most significant first: a word's fields
 ;; come from the ISA's own encoding when this is built, for every ISA alike

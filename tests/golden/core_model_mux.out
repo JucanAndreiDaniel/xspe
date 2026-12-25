@@ -1,5 +1,7 @@
+model: nx-solo index 7 out of range (0..0), using 0
 single-model-zero-cost: ok
 multi-model-partial-eval: ok
+model: nx-mux index 99 out of range (0..1), using 0
 multi-model-runtime-dispatch: ok
 isa-and-nested-scope: ok
 three-way-grouping: ok

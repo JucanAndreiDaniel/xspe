@@ -1,4 +1,4 @@
-;;;; erista.lisp - Nintendo Switch Erista (HAC-001, Tegra X1 T210) hardware revision model.
+;;;; erista.lisp - Switch Erista (HAC-001, Tegra X1 T210) hardware revision model.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Original 2017 Switch hardware revision ("Erista" / Icosa, Tegra X1 T210).
@@ -9,7 +9,7 @@
 (in-package :sys.nx)
 
 (defmodel erista :family nx :role :machine
-  :doc "Nintendo Switch Erista (HAC-001): Tegra X1 T210, 4 GiB LPDDR4"
+  :doc "Switch Erista (HAC-001): Tegra X1 T210, 4 GiB LPDDR4"
   :soc :t210
   :features (:tegra-x1 :t210 :rcm-bug :lpddr4)
   :dram-mib 4096
