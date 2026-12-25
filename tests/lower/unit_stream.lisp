@@ -11,14 +11,25 @@
 
 (in-package :sched)
 
-(declaim (type (unsigned-byte 64) *work-hash* *work-count* *work-leaves* *work-self-syncs* *work-chain*)
-         (type (simple-array (unsigned-byte 8) (4)) *work-tags*))
+(declaim (type (unsigned-byte 64) *work-hash* *work-count* *work-leaves* *work-self-syncs* *work-chain*
+                                  *work-sum* *work-want-n* *work-want-sum* *work-overlap* *work-worldbad*)
+         (type (unsigned-byte 32) *work-in-body* *work-guests-done*)
+         (type (simple-array (unsigned-byte 8) (4)) *work-tags*)
+         (type (simple-array (unsigned-byte 32) (4)) *work-gi*))
 (defparameter *work-hash* 0)
 (defparameter *work-count* 0)
 (defparameter *work-leaves* 0)
 (defparameter *work-self-syncs* 0)
 (defparameter *work-chain* 0)
+(defparameter *work-sum* 0)
+(defparameter *work-want-n* 0)
+(defparameter *work-want-sum* 0)
+(defparameter *work-overlap* 0)
+(defparameter *work-worldbad* 0)
+(defparameter *work-in-body* 0)
+(defparameter *work-guests-done* 0)
 (defparameter *work-tags* (make-array 4 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *work-gi* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
 
 (defunit work
   :body work-item :items 32 :batch 8 :arity 2
@@ -53,6 +64,19 @@
      (setq *work-count* (+ *work-count* 1))
      (work-tag 0 (logand a0 #xFF))
      (work-flag))
+    ((= a1 777777)
+     ;; Multi-guest + world-stop + stop/resume mutual exclusion check
+     (unless (= *work-in-body* 0) (setq *work-overlap* (+ *work-overlap* 1)))
+     (setq *work-in-body* 1)
+     (when (= (logand a0 63) 5)
+       (let ((t0 (host-sched-usec)))
+         (declare (type (unsigned-byte 64) t0))
+         (loop (when (>= (- (host-sched-usec) t0) 15) (return)))))
+     (setq *work-count* (+ *work-count* 1)
+           *work-sum* (wrap 64 (+ *work-sum* (wrap 64 (* (+ a0 1) 7)))))
+     (work-tag (logand a0 3) (+ 1 (logand a0 127)))
+     (when (= (logand a0 15) 15) (work-flag))
+     (setq *work-in-body* 0))
     (t
      ;; Brief deterministic delay on final burst item so WORK-SYNC observes a real wait sample
      (when (= a0 255)
@@ -65,6 +89,48 @@
   nil)
 
 (define-unit-runs)
+
+;; Guest thread hooks for test 2d (4 concurrent guest host threads + world-stop + stop/resume)
+(defun os-call-p (slot)
+  (declare (type (unsigned-byte 32) slot))
+  (and (< slot 4) (>= (aref *work-gi* slot) 600)))
+
+(defun os-call (slot)
+  (declare (type (unsigned-byte 32) slot))
+  (setf (aref *thr-state* slot) thread-zombie)
+  (setq *work-guests-done* (+ *work-guests-done* 1))
+  (sched-lock-broadcast)
+  0)
+
+(defun os-step (slot max)
+  (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) max) (ignore max))
+  (let ((i (aref *work-gi* slot))
+        (n 0)
+        (sum 0))
+    (declare (type (unsigned-byte 64) i n sum))
+    (let ((lim (min (+ i 5) 600)))
+      (declare (type (unsigned-byte 64) lim))
+      (loop while (< i lim) do
+        (let ((val (+ (* i 4) slot)))
+          (declare (type (unsigned-byte 64) val))
+          (work-push val 777777)
+          (setq n (+ n 1)
+                sum (wrap 64 (+ sum (wrap 64 (* (+ val 1) 7))))))
+        (when (= (mod i 7) slot) (work-sync))
+        (when (and (= slot 3) (= (mod i 25) 0))
+          (sched-stop-world)
+          (units-rest)
+          (unless (and (= *work-in-body* 0) (= *work-q-count* 0) (= *work-busy* 0))
+            (setq *work-worldbad* (+ *work-worldbad* 1)))
+          (sched-resume-world))
+        (setq i (+ i 1))))
+    (setf (aref *work-gi* slot) (wrap 32 i))
+    (when (= i 600) (work-sync))
+    (sched-lock-enter +sched-lc-loop+)
+    (setq *work-want-n* (+ *work-want-n* n)
+          *work-want-sum* (wrap 64 (+ *work-want-sum* sum)))
+    (sched-lock-leave))
+  1)
 
 (defun us-ref-hash (n)
   (declare (type (unsigned-byte 64) n))
@@ -207,6 +273,54 @@
   (us-check (= *work-taking* 0) 210)
   (us-check (= *work-in-flight* 0) 211)
   (us-check (= *work-busy* 0) 212)
+
+  ;; 2d. 4 guest host threads + world-stop + continuous stop/resume: 0 overlapping bodies, 0 lost items
+  (setq *work-count* 0 *work-sum* 0 *work-want-n* 0 *work-want-sum* 0
+        *work-overlap* 0 *work-worldbad* 0 *work-in-body* 0 *work-guests-done* 0)
+  (dotimes (s 4) (setf (aref *work-gi* s) 0))
+  (work-stream-reset)
+  (sched-host-set 1)
+  (sched-lock-enter +sched-lc-loop+)
+  (setq *sched-stop* sched-stop-running)
+  (sched-lock-broadcast)
+  (dotimes (s 4)
+    (setf (aref *thr-state* s) thread-ready
+          (aref *thr-prio* s) 10
+          (aref *thr-mask* s) #xFF
+          (aref *thr-core* s) 0
+          (aref *thr-held-core* s) -1
+          (aref *thr-deadline* s) no-deadline
+          (aref *thr-fresh* s) 0
+          (aref *thr-host* s) 1)
+    (host-sched-start s))
+  (sched-lock-leave)
+  (let ((fin 0) (stop 0))
+    (declare (type (unsigned-byte 32) fin stop))
+    (loop while (< fin 4) do
+      (let ((t0 (host-sched-usec))
+            (dur (if (= stop 1) 50 200)))
+        (declare (type (unsigned-byte 64) t0 dur))
+        (loop (when (>= (- (host-sched-usec) t0) dur) (return))))
+      (sched-lock-enter +sched-lc-loop+)
+      (setq stop (- 1 stop))
+      (setq *sched-stop* (if (= stop 1) sched-stop-exit sched-stop-running))
+      (sched-lock-broadcast)
+      (setq fin *work-guests-done*)
+      (sched-lock-leave)))
+  (sched-lock-enter +sched-lc-loop+)
+  (setq *sched-stop* sched-stop-running)
+  (sched-lock-broadcast)
+  (sched-lock-leave)
+  (work-sync)
+  ;; Re-clear *sched-host* back to 0 for tests 3 & 4
+  (sched-host-set 0)
+  (us-check (= *work-overlap* 0) 220)
+  (us-check (= *work-worldbad* 0) 221)
+  (us-check (= *work-count* 2400) 222)
+  (us-check (= *work-count* *work-want-n*) 223)
+  (us-check (= *work-sum* *work-want-sum*) 224)
+  (us-check (= *work-in-flight* 0) 225)
+  (us-check (= *work-busy* 0) 226)
 
   ;; 3. Deterministic override with host=1 -> concplan selects inline, and sched-conc-reset preserves it
   (sched-conc-set-deterministic 1)
