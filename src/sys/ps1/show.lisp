@@ -41,7 +41,8 @@
 (defconstant +ps1-vram-bytes+ 1048576)  ; 1024 x 512 x 2 bytes
 (defconstant +ps1-vram-res+ 1)          ; presenter VRAM surface resource id
 
-(declaim (type u8 *vk-raster* *video-aspect* *video-told*)
+(declaim (type u8 *vk-raster* *video-aspect* *video-told* *ps1-own-valid*)
+         (type u32 *ps1-own-sx* *ps1-own-sy* *ps1-own-sw* *ps1-own-sh*)
          (type u64 *raster-check* *raster-check-draws* *ps1-vram-gen*))
 (defparameter *vk-raster* 0)
 (defparameter *raster-check* 0)
@@ -49,7 +50,12 @@
 (defparameter *video-aspect* 0)         ; --video-aspect: 0 4:3, 1 16:9, 2 stretch
 (defparameter *video-told* 0)           ; the mode last told to the presenter: 0 none, 1 NTSC, 2 PAL
 (defparameter *ps1-vram-gen* 1)         ; monotonic generation for core:*gpuown* entries
-(define-run-variables *ps1-vram-gen*)
+(defparameter *ps1-own-valid* 0)        ; 1 when last RSX scissor rect is already armed in *gpuown*
+(defparameter *ps1-own-sx* 0)
+(defparameter *ps1-own-sy* 0)
+(defparameter *ps1-own-sw* 0)
+(defparameter *ps1-own-sh* 0)
+(define-run-variables *ps1-vram-gen* *ps1-own-valid* *ps1-own-sx* *ps1-own-sy* *ps1-own-sw* *ps1-own-sh*)
 
 (defun ps1-vram-off (x y)
   "byte offset of VRAM pixel (X, Y) in the 1024x512 halfword surface (2048-byte pitch)"
@@ -87,7 +93,7 @@
   "configure and reset core:*gpuown* for PS1 1024x512 transfer-command VRAM (page-size = 0)"
   (gpuown-configure *gpuown* 11 1200 120 0)
   (gpuown-reset *gpuown*)
-  (setq *ps1-vram-gen* 1)
+  (setq *ps1-vram-gen* 1 *ps1-own-valid* 0)
   nil)
 
 (defun ps1-vram-gpu-begin (x y w h tag)
@@ -169,22 +175,32 @@
   nil)
 
 (defun ps1-vram-land-from-gpuown (lc rx ry rw rh)
-  "land every GPU-owned entry recorded in go-land-*[0 .. LC - 1] into CPU VRAM"
+  "land the union bounding box of all GPU-owned entries in go-land-*[0 .. LC - 1] into CPU VRAM in one readback"
   (declare (type u32 lc rx ry rw rh))
-  (dotimes (k lc)
-    (when (= (aref (go-land-kind *gpuown*) k) +gpuown-kind-owner+)
-      (let* ((lb (aref (go-land-base *gpuown*) k))
-             (lp (aref (go-land-pitch *gpuown*) k))
-             (lrw (aref (go-land-row-bytes *gpuown*) k))
-             (lrh (aref (go-land-rows *gpuown*) k)))
-        (declare (type u64 lb) (type u32 lp lrw lrh))
-        (if (and (= lp +ps1-vram-pitch+) (> lrw 0) (> lrh 0))
-            (let* ((ly (wrap 32 (floor lb +ps1-vram-pitch+)))
-                   (lx (ash (wrap 32 (mod lb +ps1-vram-pitch+)) -1))
-                   (lw (ash lrw -1)))
-              (declare (type u32 ly lx lw))
-              (ps1-raster-land-rect lx ly lw lrh))
-            (ps1-raster-land-rect rx ry rw rh)))))
+  (let ((ux0 1024) (uy0 512) (ux1 0) (uy1 0))
+    (declare (type u32 ux0 uy0 ux1 uy1))
+    (dotimes (k lc)
+      (when (= (aref (go-land-kind *gpuown*) k) +gpuown-kind-owner+)
+        (let* ((lb (aref (go-land-base *gpuown*) k))
+               (lp (aref (go-land-pitch *gpuown*) k))
+               (lrw (aref (go-land-row-bytes *gpuown*) k))
+               (lrh (aref (go-land-rows *gpuown*) k)))
+          (declare (type u64 lb) (type u32 lp lrw lrh))
+          (if (and (= lp +ps1-vram-pitch+) (> lrw 0) (> lrh 0))
+              (let* ((ly (wrap 32 (floor lb +ps1-vram-pitch+)))
+                     (lx (ash (wrap 32 (mod lb +ps1-vram-pitch+)) -1))
+                     (lw (ash lrw -1)))
+                (declare (type u32 ly lx lw))
+                (setq ux0 (min ux0 lx)
+                      uy0 (min uy0 ly)
+                      ux1 (max ux1 (min 1024 (+ lx lw)))
+                      uy1 (max uy1 (min 512 (+ ly lrh)))))
+              (setq ux0 (min ux0 rx)
+                    uy0 (min uy0 ry)
+                    ux1 (max ux1 (min 1024 (+ rx rw)))
+                    uy1 (max uy1 (min 512 (+ ry rh))))))))
+    (when (and (< ux0 ux1) (< uy0 uy1))
+      (ps1-raster-land-rect ux0 uy0 (- ux1 ux0) (- uy1 uy0))))
   nil)
 
 (defun ps1-vram-readback (x y w h)
@@ -194,6 +210,7 @@
   (when (and (= *vk-raster* 1) (> w 0) (> h 0) (> (go-owners-active *gpuown*) 0))
     (do-ps1-vram-rect (rx ry rw rh) x y w h
       (when (< (gpuown-lookup-rect *gpuown* (ps1-vram-off rx ry) +ps1-vram-pitch+ (* 2 rw) rh) +gpuown-max+)
+        (setq *ps1-own-valid* 0)
         (let ((lc (gpuown-touch-rect *gpuown* (ps1-vram-off rx ry) +ps1-vram-pitch+ (* 2 rw) rh 0)))
           (declare (type u32 lc))
           (ps1-vram-land-from-gpuown lc rx ry rw rh)))))
@@ -304,6 +321,23 @@
                (ps1-vram-readback cx cy cn 1))))))
      nil)
 
+   (defun ps1-rsx-own-scissor (p)
+     "arm GPU ownership at clipped drawing-area (scissor 0) granularity on RSX, cached in O(1) across draws"
+     (declare (type gpu p))
+     (let* ((gfx (gpu-gfx p))
+            (sx (min (gs scissor 0 x) 1023))
+            (sy (min (gs scissor 0 y) 511))
+            (sw (min (gs scissor 0 width) (- 1024 sx)))
+            (sh (min (gs scissor 0 height) (- 512 sy))))
+       (declare (type u32 sx sy sw sh))
+       (when (and (> sw 0) (> sh 0)
+                  (not (and (= *ps1-own-valid* 1)
+                            (= sx *ps1-own-sx*) (= sy *ps1-own-sy*)
+                            (= sw *ps1-own-sw*) (= sh *ps1-own-sh*))))
+         (ps1-vram-gpu-begin sx sy sw sh 1)
+         (setq *ps1-own-sx* sx *ps1-own-sy* sy *ps1-own-sw* sw *ps1-own-sh* sh *ps1-own-valid* 1)))
+     nil)
+
    (defun isa.psxgpu:gpu-draw (p command first more)
      "on RSX with --raster 1 (and no --raster-check*), rasterize directly on the RSX hardware and skip
       CPU software pixel loops; fall back to CPU px-draw only when RSX refuses a primitive"
@@ -315,13 +349,11 @@
           (declare (type u8 r))
           (cond
             ((= r 1)
-             (let ((wx (present:present-raster-want-x))
-                   (wy (present:present-raster-want-y))
-                   (ww (present:present-raster-want-w))
+             (let ((ww (present:present-raster-want-w))
                    (wh (present:present-raster-want-h)))
-               (declare (type u32 wx wy ww wh))
+               (declare (type u32 ww wh))
                (when (and (> ww 0) (> wh 0))
-                 (ps1-vram-gpu-begin wx wy ww wh 1)
+                 (ps1-rsx-own-scissor p)
                  (let ((parts (if (and (= (bit-field command 29 3) 1) (logbitp 27 command)) 2 1))
                        (pix (if (= (bit-field command 29 3) 3) (* ww wh) (ash (* ww wh) -1))))
                    (declare (type u32 parts pix))
@@ -357,6 +389,7 @@
    unwritten 2D strips of enclosing GPU targets; landing any displaced owners on 512-slot overflow)"
   (declare (type u32 x y w h) (ignorable gpu))
   (when (and (= *vk-raster* 1) (> w 0) (> h 0))
+    (setq *ps1-own-valid* 0)
     (do-ps1-vram-rect (rx ry rw rh) x y w h
       (raster-upload rx ry rw rh)
       (let ((lc (gpuown-subtract-rect *gpuown* (ps1-vram-off rx ry) +ps1-vram-pitch+ (* 2 rw) rh 1)))

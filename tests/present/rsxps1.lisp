@@ -311,6 +311,19 @@
   (check-cond "present-raster-show 15-bit -> 0" (= (present-raster-show 0 0 64 64 0) 0))
   (check-cond "present-raster-show 24-bit -> 1" (= (present-raster-show 0 0 64 64 1) 1))
 
+  ;; 19. Disjoint upload coalescing: upload outside pending draw/tex/CLUT does not flush FIFO,
+  ;;     while upload overlapping pending draw write bbox or sampled texpage flushes cleanly
+  (gp0 #xE1000000 #xE3000000 (logior #xE4000000 511 (ash 255 10)))
+  (gp0 #x60204080 (xy 260 208) (xy 16 16)) ; pending draw in (260,208)-(276,224)
+  (let ((s0 *rsxr-pr-submits*))
+    ;; Disjoint upload far away at (768, 300): zero FIFO flush
+    (upload-vram-halfwords 768 300 16 8 (lambda (i j) (rgb15 (mod i 31) (mod j 31) 15 0)))
+    (check-cond "disjoint upload skips FIFO submit" (= *rsxr-pr-submits* s0))
+    ;; Overlapping upload at (264, 212): flushes pending draw first so upload wins
+    (upload-vram-halfwords 264 212 8 8 (lambda (i j) (declare (ignore i j)) (rgb15 31 0 0 0)))
+    (check-cond "overlapping write upload flushes FIFO" (= *rsxr-pr-submits* (+ s0 1))))
+  (compare-box "disjoint+overlapping upload ordering" 260 208 16 16)
+
   (present-sw-raster-close)
   (when (/= *bad* 0)
     (format t "FAILED bad=~D~%" *bad*)

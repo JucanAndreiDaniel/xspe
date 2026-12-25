@@ -76,7 +76,7 @@ static int host_timed_out;
 static struct { uint32_t address, offset, bytes; } area[AREAS];
 static uint32_t areas, used;            /* the bytes of the last area that are given out */
 static struct { uint32_t offset, pitch; } buffer[BUFFERS];
-static struct { uint32_t from, w, h, rect[4]; } copy;   /* the next flip's; W 0: none */
+static struct { uint32_t from, mem, pitch, in_x, in_w, w, h, rect[4]; } copy; /* the next flip's; W 0: none */
 
 static uint32_t word(uint32_t at) { return *(const volatile uint32_t *)(uintptr_t)at; }
 static int lv2rsx_wait_idle(void);
@@ -180,10 +180,40 @@ void lv2win_scale(uint32_t picture, uint32_t w, uint32_t h, const uint32_t rect[
 	for (i = 0; i < areas; i++)
 		if (picture - area[i].address < area[i].bytes)
 			copy.from = area[i].offset + (picture - area[i].address);
+	copy.mem = MAIN_MEMORY;
+	copy.pitch = w * 4u;
+	copy.in_x = 0;
+	copy.in_w = w;
 	copy.w = w;
 	copy.h = h;
 	for (i = 0; i < 4; i++)
 		copy.rect[i] = rect[i];
+}
+
+int lv2win_scale_local(uint32_t vram_off, uint32_t pitch, uint32_t src_x, uint32_t src_y,
+		       uint32_t w, uint32_t h, const uint32_t rect[4])
+{
+	uint32_t i, base, in_x;
+	if (!local_base || w == 0 || h == 0 || pitch == 0 ||
+	    (vram_off & 63u) != 0 || (pitch & 63u) != 0 ||
+	    (uint64_t)(src_x + w) * 4u > pitch ||
+	    (uint64_t)vram_off + (uint64_t)(src_y + h) * pitch > LOCAL_BYTES)
+		return -1;
+	/* Keep NV3089_IMAGE_IN_OFFSET strictly 64-byte aligned; feed 0..15 pixel remainder into NV3089_IMAGE_IN. */
+	in_x = src_x & 15u;
+	base = vram_off + src_y * pitch + ((src_x * 4u) & ~63u);
+	if ((base & 63u) != 0)
+		return -1;
+	copy.from = base;
+	copy.mem = LOCAL_MEMORY;
+	copy.pitch = pitch;
+	copy.in_x = in_x;
+	copy.in_w = in_x + w;
+	copy.w = w;
+	copy.h = h;
+	for (i = 0; i < 4; i++)
+		copy.rect[i] = rect[i];
+	return 0;
 }
 
 static volatile uint32_t *put(volatile uint32_t *to, const uint32_t *words, uint32_t n)
@@ -207,10 +237,10 @@ static volatile uint32_t *put_copy(volatile uint32_t *to, uint32_t k)
 		COMMAND(SURFACE_CLASS), SURFACE_2D,
 		COMMAND_N(SURFACE_MEMORIES, 2), LOCAL_MEMORY, LOCAL_MEMORY,
 		COMMAND_N(SURFACE, 4), A8R8G8B8_SURFACE, buffer[k].pitch << 16 | SOURCE_PITCH, 0, buffer[k].offset,
-		COMMAND(SCALE_CLASS), SCALED_IMAGE, COMMAND(SCALE_MEMORY), MAIN_MEMORY, COMMAND(SCALE_SURFACE), SURFACE_2D,
+		COMMAND(SCALE_CLASS), SCALED_IMAGE, COMMAND(SCALE_MEMORY), copy.mem, COMMAND(SCALE_SURFACE), SURFACE_2D,
 		COMMAND_N(SCALE, 9), TRUNCATE, A8R8G8B8_IMAGE, COPY, at, size, at, size,
 		step(copy.w, copy.rect[2]), step(copy.h, copy.rect[3]),
-		COMMAND_N(SCALE_FROM, 4), copy.h << 16 | copy.w, FROM_CORNER | copy.w * 4, copy.from, 0,
+		COMMAND_N(SCALE_FROM, 4), copy.h << 16 | copy.in_w, FROM_CORNER | copy.pitch, copy.from, copy.in_x << 4,
 	};
 	return PUT(to, words);
 }

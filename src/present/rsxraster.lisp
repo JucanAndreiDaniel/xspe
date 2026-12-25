@@ -35,6 +35,7 @@
 (defhost host-rsx-io-write32 ((off u32) (val u32)) nil nil)
 (defhost host-rsx-io-read32 ((off u32)) u32 0)
 (defhost host-rsx-submit ((io-off u32) (count u32)) s32 -1)
+(defhost host-rsx-present ((vram-off u32) (pitch u32) (src-x u32) (src-y u32) (w u32) (h u32)) s32 -1)
 (defhost host-rsx-flip-gen () u32 0)
 (defhost host-rsx-close () nil nil)
 
@@ -1568,6 +1569,8 @@
                *rsxr-pr-b-fp* *rsxr-pr-b-sx* *rsxr-pr-b-sy* *rsxr-pr-b-sw* *rsxr-pr-b-sh*
                *rsxr-pr-b-ben* *rsxr-pr-b-bsf* *rsxr-pr-b-bdf* *rsxr-pr-b-beq*
                *rsxr-pr-bx0* *rsxr-pr-by0* *rsxr-pr-bx1* *rsxr-pr-by1*
+               *rsxr-pr-fx0* *rsxr-pr-fy0* *rsxr-pr-fx1* *rsxr-pr-fy1*
+               *rsxr-pr-ftex-pages* *rsxr-pr-fclut-x0* *rsxr-pr-fclut-y0* *rsxr-pr-fclut-x1* *rsxr-pr-fclut-y1*
                *rsxr-pr-rdx0* *rsxr-pr-rdy0* *rsxr-pr-rdx1* *rsxr-pr-rdy1*
                *rsxr-pr-nfp* *rsxr-pr-draws* *rsxr-pr-batches* *rsxr-pr-submits*
                *rsxr-pr-refused* *rsxr-pr-uploads* *rsxr-pr-reads* *rsxr-pr-approx-lines*)
@@ -1601,6 +1604,15 @@
 (defparameter *rsxr-pr-by0* 512)
 (defparameter *rsxr-pr-bx1* 0)
 (defparameter *rsxr-pr-by1* 0)
+(defparameter *rsxr-pr-fx0* 1024)
+(defparameter *rsxr-pr-fy0* 512)
+(defparameter *rsxr-pr-fx1* 0)
+(defparameter *rsxr-pr-fy1* 0)
+(defparameter *rsxr-pr-ftex-pages* 0)
+(defparameter *rsxr-pr-fclut-x0* 1024)
+(defparameter *rsxr-pr-fclut-y0* 512)
+(defparameter *rsxr-pr-fclut-x1* 0)
+(defparameter *rsxr-pr-fclut-y1* 0)
 (defparameter *rsxr-pr-raw-dirty* 0)
 (defparameter *rsxr-pr-rdx0* 1024)
 (defparameter *rsxr-pr-rdy0* 512)
@@ -1937,7 +1949,10 @@
     (incf *rsxr-pr-submits*)
     (setq *rsxr-pr-fifo-pos* 0
           *rsxr-pr-vtx-pos* +rsxr-vtx-io+
-          *rsxr-pr-batch-voff* +rsxr-vtx-io+)
+          *rsxr-pr-batch-voff* +rsxr-vtx-io+
+          *rsxr-pr-fx0* 1024 *rsxr-pr-fy0* 512 *rsxr-pr-fx1* 0 *rsxr-pr-fy1* 0
+          *rsxr-pr-ftex-pages* 0
+          *rsxr-pr-fclut-x0* 1024 *rsxr-pr-fclut-y0* 512 *rsxr-pr-fclut-x1* 0 *rsxr-pr-fclut-y1* 0)
     (when (/= rc 0)
       (rsxr-why +rsxr-r-submit+)
       (setq *rsxr-inited* 0 *rsxr-pr-open* 0)
@@ -2056,6 +2071,9 @@
         *rsxr-pr-vtx-pos* +rsxr-vtx-io+ *rsxr-pr-batch-voff* +rsxr-vtx-io+
         *rsxr-pr-batch-n* 0 *rsxr-pr-fifo-pos* 0 *rsxr-pr-b-fp* #xFFFFFFFF
         *rsxr-pr-bx0* 1024 *rsxr-pr-by0* 512 *rsxr-pr-bx1* 0 *rsxr-pr-by1* 0
+        *rsxr-pr-fx0* 1024 *rsxr-pr-fy0* 512 *rsxr-pr-fx1* 0 *rsxr-pr-fy1* 0
+        *rsxr-pr-ftex-pages* 0
+        *rsxr-pr-fclut-x0* 1024 *rsxr-pr-fclut-y0* 512 *rsxr-pr-fclut-x1* 0 *rsxr-pr-fclut-y1* 0
         *rsxr-pr-raw-dirty* 0 *rsxr-pr-rdx0* 1024 *rsxr-pr-rdy0* 512 *rsxr-pr-rdx1* 0 *rsxr-pr-rdy1* 0
         *rsxr-pr-nfp* 0 *rsxr-pr-draws* 0 *rsxr-pr-batches* 0 *rsxr-pr-submits* 0
         *rsxr-pr-refused* 0 *rsxr-pr-uploads* 0 *rsxr-pr-reads* 0 *rsxr-pr-approx-lines* 0)
@@ -2072,11 +2090,51 @@
   "Store 16-bit pixel V at byte offset AT of the upload staging array."
   `(setf (aref *rsxr-pr-stage* (logand (ash ,at -1) 524287)) (logand ,v #xFFFF)))
 
+(defun rsxr-pr-page-mask (x y w h)
+  "32-bit mask of 64x256 PS1 texture pages overlapped by VRAM rect (X, Y, W, H), handling 1024x512 wrap."
+  (declare (type u32 x y w h))
+  (when (or (= w 0) (= h 0)) (return-from rsxr-pr-page-mask 0))
+  (let* ((x0 (logand x 1023))
+         (y0 (logand y 511))
+         (cw (min w 1024))
+         (ch (min h 512))
+         (top (or (< y0 256) (> (+ y0 ch) 512)))
+         (bot (> (+ y0 ch) 256))
+         (xmask 0))
+    (declare (type u32 x0 y0 cw ch xmask))
+    (if (>= cw 1024)
+        (setq xmask #xFFFF)
+        (let ((c (ash x0 -6))
+              (cend (ash (+ x0 cw -1) -6)))
+          (declare (type u32 c cend))
+          (loop while (<= c cend) do
+            (setq xmask (logior xmask (ash 1 (logand c 15)))
+                  c (+ c 1)))))
+    (logior (if top xmask 0) (if bot (ash xmask 16) 0))))
+
 (defun present-raster-upload (x y w h at)
-  "Upload staged 16-bit A1B5G5R5 pixels at AT into RSX color VRAM and raw byte VRAM."
+  "Upload staged 16-bit A1B5G5R5 pixels at AT into RSX color VRAM and raw byte VRAM.
+   Flushes buffered RSX draws only when (X, Y, W, H) overlaps pending write targets, texture pages, or CLUTs."
   (declare (type u32 x y w h at))
   (when (or (= *rsxr-pr-open* 0) (= w 0) (= h 0)) (return-from present-raster-upload nil))
-  (rsxr-pr-submit-fifo)
+  (when (or (> *rsxr-pr-batch-n* 0) (> *rsxr-pr-fifo-pos* 0))
+    (let* ((ux0 (the s32 (logand x 1023)))
+           (uy0 (the s32 (logand y 511)))
+           (ux1 (+ ux0 (the s32 (min w 1024))))
+           (uy1 (+ uy0 (the s32 (min h 512))))
+           (write-hit (and (< *rsxr-pr-fx0* *rsxr-pr-fx1*)
+                           (= (rsxr-pr-rect-overlaps-p (the s32 *rsxr-pr-fx0*) (the s32 *rsxr-pr-fy0*)
+                                                       (the s32 *rsxr-pr-fx1*) (the s32 *rsxr-pr-fy1*)
+                                                       ux0 uy0 ux1 uy1) 1)))
+           (tex-hit (and (/= *rsxr-pr-ftex-pages* 0)
+                         (/= (logand *rsxr-pr-ftex-pages* (rsxr-pr-page-mask x y w h)) 0)))
+           (clut-hit (and (< *rsxr-pr-fclut-x0* *rsxr-pr-fclut-x1*)
+                          (= (rsxr-pr-rect-overlaps-p (the s32 *rsxr-pr-fclut-x0*) (the s32 *rsxr-pr-fclut-y0*)
+                                                      (the s32 *rsxr-pr-fclut-x1*) (the s32 *rsxr-pr-fclut-y1*)
+                                                      ux0 uy0 ux1 uy1) 1))))
+      (declare (type s32 ux0 uy0 ux1 uy1))
+      (when (or write-hit tex-hit clut-hit)
+        (rsxr-pr-submit-fifo))))
   (let ((base (ash at -1)))
     (declare (type u32 base))
     (dotimes (j h)
@@ -2142,8 +2200,25 @@
   (declare (type u32 x y w h wide))
   (when (or (= *rsxr-pr-open* 0) (= wide 1) (= w 0) (= h 0))
     (return-from present-raster-show 1))
+  ;; Flush any buffered 3D draws first: lv2rsx_host_submit appends NV4097_BACK_END_WRITE_SEMAPHORE_RELEASE
+  ;; (flushing :rop-color/:rop-depth to GDDR3 VRAM) and waits for completion before NV3089 reads color VRAM.
   (when (/= (rsxr-pr-submit-fifo) 0)
     (return-from present-raster-show 1))
+  ;; Direct LV2 local-VRAM scanout: scale 64-byte-aligned GDDR3 color VRAM straight into the display buffer via
+  ;; NV3089 SCALED_IMAGE on flip (zero M2MF readback, zero PPU pixel loop, zero main-RAM picture copy).
+  (when (and (= *rsxr-hw* 1) (= *sw-open* 1) (= *sw-screen* 1)
+             (<= (+ x w) 1024) (<= (+ y h) 512))
+    (let ((rc -1))
+      (declare (type s32 rc))
+      (maybe-prof-phase-void 2
+        (maybe-prof-finish-void 3
+          (setq rc (host-rsx-present (wrap 32 (+ *rsxr-vram-base* +rsxr-pr-col-off+))
+                                     4096 x y w h))))
+      (when (= rc 0)
+        (setq *sw-shown-w* w *sw-shown-h* h *sw-frames* (+ *sw-frames* 1))
+        (setf (pr-frames *present*) *sw-frames*)
+        (maybe-prof-present 0)
+        (return-from present-raster-show 0))))
   (when (= (present-picture w h) 0)
     (return-from present-raster-show 1))
   (if (and (= *rsxr-hw* 1) (<= (+ x w) 1024) (<= (+ y h) 512))
@@ -2405,10 +2480,12 @@
              (raw 0)
              (win 0)
              (tmask 0)
+             (draw-tex-pages 0)
+             (draw-cx0 1024) (draw-cy0 512) (draw-cx1 0) (draw-cy1 0)
              (page-x 0.0) (page-y 0.0) (clut-x 0.0) (clut-y 0.0)
              (u-off 0.0) (v-off 0.0) (u-per 256.0) (u-inv (/ 1.0 256.0))
              (v-per 256.0) (v-inv (/ 1.0 256.0)))
-        (declare (type u32 tex-en tex-mode raw win tmask)
+        (declare (type u32 tex-en tex-mode raw win tmask draw-tex-pages draw-cx0 draw-cy0 draw-cx1 draw-cy1)
                  (type single-float page-x page-y clut-x clut-y u-off v-off u-per u-inv v-per v-inv))
         (when (= tex-en 1)
           (let* ((fmt (gfx-ref g texture 0 format))
@@ -2443,7 +2520,8 @@
             (setq tmask (if (= tex-mode 1) 1 3))
             ;; Page origin in texture coordinates: 15-bit in 1024x512 color VRAM, 4/8-bit in 2048x512 raw VRAM
             (setq page-x (float (if (= tex-mode 1) px (* 2 px)) 1.0)
-                  page-y (float py 1.0))
+                  page-y (float py 1.0)
+                  draw-tex-pages (rsxr-pr-page-mask px py pw 256))
             (let ((cx 0) (cy 0) (cn 0))
               (declare (type u32 cx cy cn))
               (when (>= tex-mode 2)
@@ -2453,7 +2531,9 @@
                         cy (ash caddr -11)
                         cn (if (= tex-mode 3) 16 256)
                         clut-x (float cx 1.0)
-                        clut-y (float cy 1.0)))
+                        clut-y (float cy 1.0)
+                        draw-cx0 cx draw-cy0 cy
+                        draw-cx1 (min 1024 (+ cx cn)) draw-cy1 (min 512 (+ cy 1))))
                 ;; Refuse CLUT self-overlap (PS1 snapshots CLUT before drawing, while RSX samples live color VRAM)
                 (when (= (rsxr-pr-rect-overlaps-p x0 y0 x1 y1 cx cy (+ cx cn) (+ cy 1)) 1)
                   (return-from present-raster-draw (rsxr-pr-refuse)))
@@ -2545,16 +2625,26 @@
                                    (wrap 32 scx) (wrap 32 scy) (wrap 32 scw) (wrap 32 sch)
                                    ben bsf bdf beq
                                    flat force-f page-x page-y clut-x clut-y u-off v-off u-per u-inv v-per v-inv)))
-          ;; Expand active-batch write bbox and raw-VRAM dirty bounding box
+          ;; Expand active-batch write bbox, unsubmitted-FIFO hazard boxes/page-mask, and raw-VRAM dirty bbox
           (setq *rsxr-pr-bx0* (min *rsxr-pr-bx0* (wrap 32 x0))
                 *rsxr-pr-by0* (min *rsxr-pr-by0* (wrap 32 y0))
                 *rsxr-pr-bx1* (max *rsxr-pr-bx1* (wrap 32 x1))
                 *rsxr-pr-by1* (max *rsxr-pr-by1* (wrap 32 y1))
+                *rsxr-pr-fx0* (min *rsxr-pr-fx0* (wrap 32 x0))
+                *rsxr-pr-fy0* (min *rsxr-pr-fy0* (wrap 32 y0))
+                *rsxr-pr-fx1* (max *rsxr-pr-fx1* (wrap 32 x1))
+                *rsxr-pr-fy1* (max *rsxr-pr-fy1* (wrap 32 y1))
+                *rsxr-pr-ftex-pages* (logior *rsxr-pr-ftex-pages* draw-tex-pages)
                 *rsxr-pr-raw-dirty* 1
                 *rsxr-pr-rdx0* (min *rsxr-pr-rdx0* (wrap 32 x0))
                 *rsxr-pr-rdy0* (min *rsxr-pr-rdy0* (wrap 32 y0))
                 *rsxr-pr-rdx1* (max *rsxr-pr-rdx1* (wrap 32 x1))
                 *rsxr-pr-rdy1* (max *rsxr-pr-rdy1* (wrap 32 y1)))
+          (when (< draw-cx0 draw-cx1)
+            (setq *rsxr-pr-fclut-x0* (min *rsxr-pr-fclut-x0* draw-cx0)
+                  *rsxr-pr-fclut-y0* (min *rsxr-pr-fclut-y0* draw-cy0)
+                  *rsxr-pr-fclut-x1* (max *rsxr-pr-fclut-x1* draw-cx1)
+                  *rsxr-pr-fclut-y1* (max *rsxr-pr-fclut-y1* draw-cy1)))
           (incf *rsxr-pr-draws*)
           (if (= *rsxr-pr-open* 1) 1 0))))))
 

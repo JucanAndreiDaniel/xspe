@@ -23,6 +23,14 @@ uint32_t lv2win_picture(uint32_t bytes);
  * memory) into the rectangle X Y WIDTH HEIGHT of the buffer flipped to, each pixel the nearest one. The RSX has read
  * them when the flip is done */
 void lv2win_scale(uint32_t picture, uint32_t w, uint32_t h, const uint32_t rect[4]);
+/* the same, reading A8R8G8B8 pixels directly from 64-byte-aligned local RSX VRAM at VRAM_OFF (stride PITCH bytes,
+ * 64-byte aligned) starting at (SRC_X, SRC_Y) -> 0, or -1 if unaligned or out of range */
+int lv2win_scale_local(uint32_t vram_off, uint32_t pitch, uint32_t src_x, uint32_t src_y,
+		       uint32_t w, uint32_t h, const uint32_t rect[4]);
+/* present W x H A8R8G8B8 pixels directly from 64-byte-aligned local RSX VRAM into the next display buffer and flip
+ * (zero PPU readback) -> 0, or -1 if closed, unaligned, or out of range */
+int32_t lv2win_present_local(uint32_t vram_off, uint32_t pitch, uint32_t src_x, uint32_t src_y,
+			     uint32_t width, uint32_t height);
 /* 1 once the flip asked last is done */
 int lv2win_flipped(void);
 /* bounded wait (~1 s) for RSX FIFO PUT == GET and any queued flip -> 0 idle, -1 timed out */
