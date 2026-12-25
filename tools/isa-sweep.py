@@ -727,6 +727,7 @@ class FileListResolver:
         probe = self.tmpdir / "resolve-all.cmake"
         probe.write_text(
             f"""\
+cmake_minimum_required(VERSION 3.28)
 set(PROJECT_SOURCE_DIR "{repo_posix}")
 set(PROJECT_BINARY_DIR "{tmp_posix}")
 set(CMAKE_BINARY_DIR "{tmp_posix}")
