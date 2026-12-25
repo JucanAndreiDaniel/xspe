@@ -10,7 +10,7 @@
 # same with the primitives drawn on Vulkan too, VRAM compared.
 if(XSPE_MACHINE STREQUAL "ps1")
     set(ps1_t ${CMAKE_CURRENT_LIST_DIR})
-    set(ps1_lisp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_MIPS} ${XSPE_PSXGPU} ${XSPE_RCNT} ${XSPE_DEV_AUDIO_SPU} ${XSPE_PS1})
+    set(ps1_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_MIPS} ${XSPE_PSXGPU} ${XSPE_RCNT} ${XSPE_DEV_AUDIO_SPU} ${XSPE_PS1})
     xspe_eval_test(ps1_dev ${ps1_lisp} ${ps1_t}/dev.lisp)
     # the pad's solve onto the abstract HID state, its transform proved (hidpad.lisp)
     xspe_eval_test(ps1_hidpad ${ps1_lisp} ${XSPE_HID_PROVE} ${ps1_t}/hidpad.lisp)
@@ -94,6 +94,9 @@ if(XSPE_MACHINE STREQUAL "ps1")
     xspe_eval_test(ps1_dmawait ${ps1_lisp} ${ps1_t}/dmawait.lisp)
     # PS1 disc reader over a multi-track MAME CHD v5 (cdzl + cdfl, ISO 9660 and CD-DA byte swap)
     xspe_eval_test(ps1_chd ${ps1_lisp} ${ps1_t}/chd.lisp)
+    # PS1 :STREAM units (PS1-GPU & PS1-SPU) via CORE:CONCPLAN: bit-exact parity across inline, threaded, apart=0, and 1-core
+    xspe_eval_test(ps1_units ${ps1_lisp} ${ps1_t}/units.lisp)
+    xspe_lower_run(lower_ps1_units ps1_units ${ps1_lisp} ${ps1_t}/units.lisp)
     # PS1 2D VRAM ownership transitions through core:gpuown and show.lisp
     set(ps1_vramown_lisp ${ps1_lisp}
         ${PROJECT_SOURCE_DIR}/src/core/gfx/gpuown.lisp

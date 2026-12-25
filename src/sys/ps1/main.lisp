@@ -67,6 +67,9 @@
         *gp0-trace* (if (>= *opt-log* 5) 1 0) sys.ps1::*raster-check* *opt-raster-check*
         sys.ps1::*raster-check-draws* *opt-raster-check-draws*
         sys.ps1::*video-aspect* (wrap 8 *opt-video-aspect*) sys.ps1::*cd-read-speed* (wrap 8 *opt-cd-read-speed*))
+  (build-case (:threads-host
+               (sched:sched-conc-set-deterministic (if (= *opt-deterministic* 1) 1 0))
+               (sched:sched-host-set (if (= *opt-deterministic* 1) 0 1))))
   (unless (= *opt-cd-read-speed* 0)
     (if (= *opt-cd-read-speed* 4)
         (say 1 "run: --cd-read-speed max, not the console's 1: a program that consumes its data a frame at a time can stop (docs/run.md)")
@@ -121,6 +124,9 @@
     (when (and (= r 0) (= *opt-cards* 1))
       (setq r (card-open 0))
       (when (= r 0) (setq r (card-open 1))))
+    (when (= r 0)
+      (setq sys.ps1::*ps1-gpu-apart* 1)
+      (sys.ps1::ps1-units-start))
     r))
 
 (defun machine-open ()
@@ -129,6 +135,8 @@
     (let ((v (sys.ps1::ps1-raster-open)))
       (unless (= v 0)
         (say 0 "run: no rasterizer on the GPU host (" (dec v) "): VRAM is drawn in software only"))))
+  (setq sys.ps1::*ps1-gpu-apart* (if (= sys.ps1::*vk-raster* 1) 0 1))
+  (sys.ps1::ps1-gpu-thread-start)
   0)
 
 (defun machine-run (until)
@@ -141,6 +149,7 @@
 (defun machine-before-save ()
   (sys.ps1::video-sync)
   (sys.ps1::spu-event)
+  (units-rest)
   (sys.ps1::cards-note)
   (when (= sys.ps1::*vk-raster* 1)
     (sys.ps1::ps1-vram-readback 0 0 1024 512))
@@ -149,6 +158,7 @@
 (defun machine-loaded ()
   "a state was loaded: the options again; the presenter's VRAM from the machine's, the mode told to it again; the
    recompiler's blocks dropped"
+  (units-rest)
   (apply-options)
   (rec-reset-if-any)
   (setq sys.ps1::*video-told* 0)
@@ -159,6 +169,8 @@
   (when (= sys.ps1::*vk-raster* 1)
     (sys.ps1::ps1-vram-own-reset)
     (sys.ps1::raster-upload 0 0 1024 512))
+  (setq sys.ps1::*ps1-gpu-apart* (if (= sys.ps1::*vk-raster* 1) 0 1))
+  (sys.ps1::ps1-units-start)
   nil)
 
 (defun machine-status ()
@@ -172,6 +184,7 @@
 
 (defun machine-summary (real-us)
   (declare (type u64 real-us))
+  (units-rest)
   (save-files-last (card-flush))
   (let ((virtual (virtual-usec)))
     (say 0 "run: instructions " (udec *insns*) ", frames " (udec *frames*) ", draws " (udec (gpu-draws *gpu*))

@@ -22,6 +22,9 @@ set(XSPE_MACHINE_MODES hle)
 set(XSPE_MACHINE_CPU r3000a)
 # switches: the CPU's accesses through the memory map
 set(XSPE_MIPS_BUS ON)
+# GPU GP0 rasterization and SPU mixing run as :stream units planned by CORE:CONCPLAN
+# (ps1unit.lisp, src/core/sched/unit.lisp); automatically off on LV2/DOS
+set(XSPE_THREADS_HOST ON)
 # the root counters, a bank of the shared description (src/dev/timer/rcnt); the
 # SPU's voices, a bank of the sound chips' (src/dev/audio/spu)
 set(XSPE_MACHINE_BASE dev/timer/rcnt dev/audio/spu)

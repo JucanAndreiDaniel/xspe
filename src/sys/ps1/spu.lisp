@@ -180,12 +180,14 @@
   "register at O, once the samples due before it are made"
   (declare (type u32 o))
   (when (<= *spu-next* *now*) (spu-event))
+  (ps1-spu-sync)
   (spu-registers-read o))
 
 (defun spu-write16 (o h)
   "H to the register at O, once the samples due before it are made"
   (declare (type u32 o) (type u16 h))
   (when (<= *spu-next* *now*) (spu-event))
+  (ps1-spu-sync)
   (spu-registers-write o h)
   (spu-schedule))
 
@@ -199,6 +201,7 @@
   nil)
 
 (defun spu-reset ()
+  (ps1-spu-sync)
   (dotimes (i 512) (setf (aref *spu-reg* i) 0))
   (spuv-reset *spu-voices*)
   (setq *spu-tsa* 0 *spu-stat-irq* 0 *cd-wr* 0 *cd-rd* 0)
@@ -956,17 +959,38 @@
           (spu-batch-finish-norev attr))))
   nil)
 
+(defun spu-ensure-out ()
+  "open host audio output once on the main thread before pushing SPU batches to a worker"
+  (when (= *spu-out* 0)
+    (setq *spu-out* (if (and (= *audio-on* 1) (= (aout-start 44100) 1)) 1 2))
+    (when (= *spu-out* 1) (aud-rs-set *spu-rs* 44100 (aout-rate) (aout-rule 0))))
+  nil)
+
+(defun ps1-spu-step (batches)
+  "PS1-SPU :STREAM unit item body: synthesize BATCHES 32-sample batches on the unit's thread"
+  (declare (type u64 batches))
+  (let ((n (wrap 32 batches)))
+    (declare (type u32 n))
+    (if (spu-idle-p)
+        (dotimes (k n) (spu-idle-batch))
+        (dotimes (k n) (spu-batch-run))))
+  nil)
+
 (defun spu-event ()
   "the samples due"
   (with-time-bucket-void (:audio)
     (when (<= *spu-next* *now*)
-      (if (spu-idle-p)
-          (loop while (<= *spu-next* *now*) do
-            (spu-idle-batch)
-            (setq *spu-next* (+ *spu-next* (* spu-cycles spu-batch))))
-          (loop while (<= *spu-next* *now*) do
-            (spu-batch-run)
-            (setq *spu-next* (+ *spu-next* (* spu-cycles spu-batch))))))
+      (let* ((step (* spu-cycles spu-batch))
+             (batches (+ (floor (- *now* *spu-next*) step) 1)))
+        (declare (type u64 step batches))
+        (setq *spu-next* (+ *spu-next* (* batches step)))
+        (if (and (ps1-spu-threaded-p) (not (spu-irq-armed-p)))
+            (progn
+              (spu-ensure-out)
+              (ps1-spu-push batches))
+            (progn
+              (ps1-spu-sync)
+              (ps1-spu-step batches)))))
     (spu-schedule)))
 
 ;;; ---- what the registers do ------------------------------------------------------------------
@@ -1003,11 +1027,13 @@
 (defun spu-dma-write (w)
   (declare (type u32 w))
   (when (<= *spu-next* *now*) (spu-event))
+  (ps1-spu-sync)
   (spu-ram-write (logand w #xFFFF))
   (spu-ram-write (ash w -16)))
 
 (defun spu-dma-read ()
   (when (<= *spu-next* *now*) (spu-event))
+  (ps1-spu-sync)
   (logior (spu-ram-read) (ash (spu-ram-read) 16)))
 
 (defun spu-dma-irq-range (tsa words)
@@ -1032,6 +1058,7 @@
   (declare (type u32 addr words) (type s32 step) (type u8 contig))
   (when (= words 0) (return-from spu-dma-write-block nil))
   (when (<= *spu-next* *now*) (spu-event))
+  (ps1-spu-sync)
   (let ((ram *spu-ram*)
         (tsa *spu-tsa*))
     (declare (type u32 tsa))
@@ -1067,6 +1094,7 @@
   (declare (type u32 addr words) (type s32 step) (type u8 contig))
   (when (= words 0) (return-from spu-dma-read-block nil))
   (when (<= *spu-next* *now*) (spu-event))
+  (ps1-spu-sync)
   (let ((ram *spu-ram*)
         (tsa *spu-tsa*))
     (declare (type u32 tsa))
@@ -1112,6 +1140,7 @@
   (declare (type u32 ea))
   (with-time-bucket-void (:audio)
     (when (<= *spu-next* *now*) (spu-event))
+    (ps1-spu-sync)
     (dotimes (i 588)
       (let ((l (sext 16 (logior (mem-read 8 (+ ea (* 4 i))) (ash (mem-read 8 (+ ea (* 4 i) 1)) 8))))
             (r (sext 16 (logior (mem-read 8 (+ ea (* 4 i) 2)) (ash (mem-read 8 (+ ea (* 4 i) 3)) 8)))))
@@ -1178,6 +1207,7 @@
   (declare (type u32 ea))
   (with-time-bucket-void (:audio)
     (when (<= *spu-next* *now*) (spu-event))
+    (ps1-spu-sync)
     (let* ((ci (mem-read 8 (+ ea 19))) (stereo (logbitp 0 ci)) (half (logbitp 2 ci)) (bits8 (logbitp 4 ci))
            (nl 0) (nr 0))
       (declare (type u32 nl nr))

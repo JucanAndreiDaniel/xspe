@@ -218,12 +218,14 @@
 (defun gpu-stat-read ()
   "GPUSTAT with the beam's bits: 31 the odd line, 13 the interlace field; 26 low while the GPU draws (dma.lisp)"
   (video-sync)
+  (ps1-gpu-sync)
   (logior (logand (gpu-status *gpu*) (if (< *now* *gpu-busy-until*) #x7BFFDFFF #x7FFFDFFF))
           (ash *odd-line* 31) (ash *field* 13)))
 
 (defun gp1-command (v)
   "GP1's command V: a reset ends the drawing, and a new display mode moves the beam's clock"
   (declare (type u32 v))
+  (ps1-gpu-sync)
   (let ((command (logand (ash v -24) #x3F)))
     (host-ps1-gpu-record 1 v)
     (when (< command 2) (setq *gpu-busy-until* (min *gpu-busy-until* *now*)))
@@ -389,6 +391,7 @@
 
 (defun ps1-reset ()
   "power on: the CPU at the reset vector, the devices in their reset state"
+  (units-rest)
   (r3000a-reset *cpu*)
   (r3k-icache-flush *itag*)
   (gpu-reset *gpu*)

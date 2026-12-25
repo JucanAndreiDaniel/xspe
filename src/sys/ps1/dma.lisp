@@ -157,12 +157,13 @@
 (defparameter *gpu-work-seen* 0)        ; GPU-WORK when it was last added
 
 (defun gpu-drawing-time ()
-  "the drawing time the GPU's last words took, added to its busy time"
-  (let ((w (gpu-work *gpu*)))
-    (declare (type u64 w))
-    (unless (= w *gpu-work-seen*)
-      (setq *gpu-busy-until* (+ (max *now* *gpu-busy-until*) (ash (+ (- w *gpu-work-seen*) 1) -1))
-            *gpu-work-seen* w)))
+  "the drawing time the GPU's last words took, added to its busy time (handled on worker when PS1-GPU is threaded)"
+  (unless (ps1-gpu-threaded-p)
+    (let ((w (gpu-work *gpu*)))
+      (declare (type u64 w))
+      (unless (= w *gpu-work-seen*)
+        (setq *gpu-busy-until* (+ (max *now* *gpu-busy-until*) (ash (+ (- w *gpu-work-seen*) 1) -1))
+              *gpu-work-seen* w))))
   nil)
 
 ;; the binary defines it again (show.lisp) to land GPU-owned VRAM before CPU reads or RMW transfers
@@ -178,8 +179,8 @@
 (defparameter *ps1-rd-w* 0)
 (defparameter *ps1-rd-h* 0)
 
-(defun ps1-gp0-write (w)
-  "GP0 command/data word (1F801810h or DMA channel 2): land GPU-owned VRAM before GP0(80h) copy
+(defun ps1-gp0-write-direct (w)
+  "GP0 command/data word executed directly on *GPU*: land GPU-owned VRAM before GP0(80h) copy
    and mask-checked GP0(A0h) upload, and record the GP0(C0h) readback rectangle for ps1-gpu-read"
   (declare (type u32 w))
   (when (= (gpu-mode *gpu*) 0)
@@ -223,9 +224,31 @@
   (gp0-write *gpu* w)
   nil)
 
+(defun ps1-gpu-step (w now)
+  "PS1-GPU :STREAM unit item body: execute GP0 word W at guest cycle NOW and advance GPU busy time"
+  (declare (type u64 w now))
+  (let ((w32 (wrap 32 w)))
+    (declare (type u32 w32))
+    (ps1-gp0-write-direct w32)
+    (let ((gw (gpu-work *gpu*)))
+      (declare (type u64 gw))
+      (unless (= gw *gpu-work-seen*)
+        (setq *gpu-busy-until* (+ (max now *gpu-busy-until*) (ash (+ (- gw *gpu-work-seen*) 1) -1))
+              *gpu-work-seen* gw))))
+  nil)
+
+(defun ps1-gp0-write (w)
+  "GP0 command/data word (1F801810h or DMA channel 2): stream to PS1-GPU worker when threaded, else execute directly"
+  (declare (type u32 w))
+  (if (ps1-gpu-threaded-p)
+      (ps1-gpu-push w *now*)
+      (ps1-gp0-write-direct w))
+  nil)
+
 (defun ps1-gpu-read ()
-  "GPUREAD (1F801810h or DMA channel 2): land any GPU-owned VRAM overlapping an active GP0(C0h)
-   download (including after an intervening GP0 draw), then read"
+  "GPUREAD (1F801810h or DMA channel 2): drain pending PS1-GPU stream, land any GPU-owned VRAM
+   overlapping an active GP0(C0h) download, then read"
+  (ps1-gpu-sync)
   (when (and (logbitp 27 (gpu-status *gpu*)) (> *ps1-rd-w* 0) (> *ps1-rd-h* 0))
     (ps1-vram-readback *ps1-rd-x* *ps1-rd-y* *ps1-rd-w* *ps1-rd-h*))
   (gpu-read *gpu*))
@@ -429,8 +452,48 @@
              ,wseen gw))))
 
 (defun dma-run-gp0-list (addr)
-  "DMA2 SyncMode 2 (GP0 linked list): fast-skips empty OT nodes and batches complete GP0 commands -> words moved"
+  "DMA2 SyncMode 2 (GP0 linked list): streams words to PS1-GPU worker when threaded, else fast-skips
+   empty OT nodes and batches complete GP0 commands -> words moved"
   (declare (type u32 addr))
+  (when (ps1-gpu-threaded-p)
+    (let ((now *now*) (moved 0) (guard 0))
+      (declare (type u64 now) (type u32 moved guard))
+      (setq addr (logand addr #x1FFFFC))
+      (loop
+        (let ((hdr (ram-read32 addr)))
+          (declare (type u32 hdr))
+          (when (and (< hdr #x800000) (< guard #x100000))
+            (let ((g0 guard))
+              (declare (type u32 g0))
+              (loop while (and (< hdr #x800000) (< guard #x100000)) do
+                (setq guard (+ guard 1)
+                      addr (logand hdr #x1FFFFC)
+                      hdr (ram-read32 addr)))
+              (setq moved (+ moved (- guard g0)))))
+          (let ((n (ash hdr -24)))
+            (declare (type u32 n))
+            (when (> n 0)
+              (let ((p0 (logand (+ addr 4) #x1FFFFC)))
+                (declare (type u32 p0))
+                (if (<= (+ p0 (ash n 2)) #x200000)
+                    (let ((p p0) (k 0))
+                      (declare (type u32 p k))
+                      (loop while (< k n) do
+                        (let ((w (ram-read32 p)))
+                          (declare (type u32 w))
+                          (dma-gp0-record w)
+                          (ps1-gpu-push w now))
+                        (setq p (+ p 4) k (+ k 1))))
+                    (dotimes (k n)
+                      (let ((w (ram-word (+ addr 4 (ash k 2)))))
+                        (declare (type u32 w))
+                        (dma-gp0-record w)
+                        (ps1-gpu-push w now))))))
+            (setq moved (+ moved n 1) guard (+ guard 1)))
+          (when (or (logbitp 23 hdr) (> guard #x100000))
+            (setf (aref *dma-madr* 2) (logand hdr #xFFFFFF))
+            (return-from dma-run-gp0-list moved))
+          (setq addr (logand hdr #x1FFFFC))))))
   (let* ((gpu *gpu*)
          (fifo (gpu-fifo gpu))
          (now *now*)
@@ -530,8 +593,33 @@
           (setq addr (logand hdr #x1FFFFC)))))))
 
 (defun dma-run-gp0-block (addr step words)
-  "DMA2 RAM->GPU SyncMode 0/1 transfer: fast bulk path for LoadImage data and complete GP0 commands -> final 24-bit ADDR"
+  "DMA2 RAM->GPU SyncMode 0/1 transfer: streams words to PS1-GPU worker when threaded, else fast bulk path
+   for LoadImage data and complete GP0 commands -> final 24-bit ADDR"
   (declare (type u32 addr words) (type s32 step))
+  (when (ps1-gpu-threaded-p)
+    (let ((now *now*))
+      (declare (type u64 now))
+      (let* ((p0 (logand addr #x1FFFFC))
+             (contig (and (= step 4) (< words #x80000) (<= (+ p0 (ash words 2)) #x200000))))
+        (declare (type u32 p0))
+        (if contig
+            (let ((p p0) (k 0))
+              (declare (type u32 p k))
+              (loop while (< k words) do
+                (let ((w (ram-read32 p)))
+                  (declare (type u32 w))
+                  (dma-gp0-record w)
+                  (ps1-gpu-push w now))
+                (setq p (+ p 4) k (+ k 1)))
+              (return-from dma-run-gp0-block (wrap 24 (+ addr (ash words 2)))))
+            (progn
+              (dotimes (k words)
+                (let ((w (ram-word addr)))
+                  (declare (type u32 w))
+                  (dma-gp0-record w)
+                  (ps1-gpu-push w now))
+                (setq addr (wrap 24 (+ addr step))))
+              (return-from dma-run-gp0-block addr))))))
   (let* ((gpu *gpu*)
          (fifo (gpu-fifo gpu))
          (now *now*)
@@ -668,8 +756,10 @@
   "DMA device->RAM transfer for channel CH (1 MDEC, 2 GPU, 3 CD-ROM, 4 SPU) with batched code-range check -> final 24-bit ADDR"
   (declare (type u8 ch) (type u32 addr words) (type s32 step))
   (when (= words 0) (return-from dma-run-to-ram addr))
-  (when (and (= ch 2) (logbitp 27 (gpu-status *gpu*)) (> *ps1-rd-w* 0) (> *ps1-rd-h* 0))
-    (ps1-vram-readback *ps1-rd-x* *ps1-rd-y* *ps1-rd-w* *ps1-rd-h*))
+  (when (= ch 2)
+    (ps1-gpu-sync)
+    (when (and (logbitp 27 (gpu-status *gpu*)) (> *ps1-rd-w* 0) (> *ps1-rd-h* 0))
+      (ps1-vram-readback *ps1-rd-x* *ps1-rd-y* *ps1-rd-w* *ps1-rd-h*)))
   (let* ((p0 (logand addr #x1FFFFC))
          (bytes (ash words 2))
          (contig (if (and (< words #x80000)

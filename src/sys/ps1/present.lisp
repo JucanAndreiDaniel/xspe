@@ -40,6 +40,7 @@
   "a frame: changed cards written, picture shown and hashed when asked"
   (setq *frames* (+ *frames* 1))
   (card-flush)
+  (ps1-gpu-sync)
   (host-ps1-gpu-record 2 *frames*)
   (when (= (mod *frames* *present-every*) 0)
     (ps1-show))
