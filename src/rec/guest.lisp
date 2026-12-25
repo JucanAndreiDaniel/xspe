@@ -2667,6 +2667,10 @@
   "does the instruction word W (a variable) of ISA read memory (its semantics say)?"
   (rec-word-of-form w (remove-if-not (lambda (i) (rec-reads-memory-p (isel::insn-canon i))) (isa-insn-list isa))))
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defconstant +rec-sp-generic-key+ (ash 1 33)
+    "block-table key bit for generic-stack blocks coexisting with direct-stack blocks (:stack-ram)"))
+
 (defmacro define-rec-costed-step (name machine isa &key one insns now next-event fetch load waits each record charge takes)
   "NAME, a machine's step through blocks whose instructions each have their own time (above)"
   (let* ((state (isa-state (find-isa isa)))
@@ -2747,6 +2751,7 @@
                        (host-write-hex (wrap 32 (- (aref *rec-tag* slot) 1)) 8)
                        (host-write-string " (") (host-write-udec (aref *rec-len* slot))
                        (host-write-string " instructions), whose cell names no block") (host-newline)
+                       (setf (aref *rec-zero-wait* 0) 0 (aref *rec-zero-wait* 1) 0)
                        (setq *rec-acc* upto *rec-acc-slot* slot *rec-acc-base* bbase *rec-acc-end* bend
                              *rec-acc-pc* bpc *rec-acc-loads* bloads *rec-acc-lcyc* blcyc ,now now
                              *rec-acc-fast* (wrap 64 (+ *rec-acc-fast* cfast))
@@ -2888,6 +2893,18 @@
                                    now (wrap 64 (+ now ,(unless-each '(+ f d))))
                                    acc (+ acc 1)
                                    cslow (wrap 64 (+ cslow 1)))))))
+               (let ((zcnt (aref *rec-zero-wait* 0))
+                     (zlast (aref *rec-zero-wait* 1)))
+                 (declare (type u32 zcnt zlast))
+                 (when (/= zcnt 0)
+                   (setf (aref *rec-zero-wait* 0) 0
+                         (aref *rec-zero-wait* 1) 0)
+                   ,@(if each
+                         `((when (= ,each 0)
+                             (setq now (wrap 64 (- now (* (the u64 ,load) (the u64 zcnt)))))))
+                         `((setq now (wrap 64 (- now (* (the u64 ,load) (the u64 zcnt)))))))
+                   (when (= zlast upto)
+                     (setq d 0))))
                (setq *rec-acc* acc *rec-acc-slot* slot *rec-acc-base* bbase *rec-acc-end* bend
                      *rec-acc-pc* bpc *rec-acc-loads* bloads *rec-acc-lcyc* blcyc ,now now
                      *rec-acc-fast* (wrap 64 (+ *rec-acc-fast* cfast))
@@ -2935,8 +2952,16 @@
              (declare (type ,state cpu))
              (rec-code-check)
              ,@(when (getf (find-model 'build nil) :stack-ram) '((rec-sp-mode cpu)))
-             (let* ((pc ,pc) (made *rec-blocks*) (slot (rec-lookup pc)) (len (aref *rec-len* slot)))
-               (declare (type u32 pc slot len) (type u64 made))
+             (let* ((pc ,pc)
+                    (key ,(if (getf (find-model 'build nil) :stack-ram)
+                              '(rec-stack-if (if (= *rec-sp-direct* 1) pc (logior +rec-sp-generic-key+ pc)) pc)
+                              'pc))
+                    (made *rec-blocks*)
+                    (slot ,(if (getf (find-model 'build nil) :stack-ram)
+                               '(rec-lookup-key pc key)
+                               '(rec-lookup pc)))
+                    (len (aref *rec-len* slot)))
+               (declare (type u32 pc slot len) (type u64 key made) (ignorable key))
                (unless (= made *rec-blocks*)
                  ;; translated now: its loads and its worst costs
                  (let ((loads (rec-block-loads pc len)))
@@ -2945,7 +2970,7 @@
                          (aref *rec-load-cycles* slot) (* ,load (logcount loads))
                          (aref *rec-worst* slot) (rec-worst pc len)
                          (aref *rec-worst-all* slot) (rec-worst pc (+ len 1)))))
-               (rec-link-after pc slot (aref *rec-worst-all* slot))
+               (rec-link-after pc slot (aref *rec-worst-all* slot) key)
                (cond
                  ;; an instruction no block holds at the pc
                  ((= len 0) (,one cpu))
@@ -2953,6 +2978,7 @@
                   (setq *rec-worst-steps* (+ *rec-worst-steps* 1))
                   (,one cpu))
                  (t
+                  (setf (aref *rec-zero-wait* 0) 0 (aref *rec-zero-wait* 1) 0)
                   (setq *rec-acc* 0 *rec-entered* (+ *rec-entered* 1) *rec-until* ,next-event)
                   (rec-acc-block slot 0)
                   ;; the run's cycles: those before the next event less one (every instruction of a linked block starts
@@ -2966,7 +2992,10 @@
                       ;; it left before its last instruction, a device's access
                       (setq *rec-unrun* 0 n (- n 1) *rec-step-next* 1))
                     (rec-account n)
-                    (rec-count-chain len n ,pc)
+                    (rec-count-chain len n
+                                     ,(if (getf (find-model 'build nil) :stack-ram)
+                                          `(rec-stack-if (if (= *rec-sp-direct* 1) ,pc (logior +rec-sp-generic-key+ ,pc)) ,pc)
+                                          pc))
                     (setq ,insns (+ ,insns n))
                     ,@(when takes `((unless (= ,exc 0) (,takes cpu))))))))
              nil)
@@ -3039,24 +3068,38 @@
          (= (logand (wrap 32 (- sp base)) (logior (wrap 32 (lognot (- size 1))) (- (rec-sp-align) 1))) 0))
 
        (defun rec-sp-mode (cpu)
-         "before a run: the facts' range still holds the stack pointer, or the blocks are dropped and the range changed"
+         "before a run: keep direct-stack blocks when SP is in the active RAM range, run coexisting generic-stack
+          blocks (+REC-SP-GENERIC-KEY+, no cache reset) when SP is temporarily outside RAM (e.g., scratchpad), and
+          only reset when SP moves to a different RAM range (at most +REC-SP-MODES+ times)"
          (declare (type ,state cpu) (ignorable cpu))
          (rec-stack-if
           (let ((sp (wrap 32 (aref (,gprs cpu) (rec-sp-reg)))))
             (declare (type u32 sp))
-            (unless (and (= *rec-sp-direct* 1) (rec-sp-in sp *rec-sp-base* *rec-sp-size*))
-              (let ((base 0) (size 0))
-                (declare (type u32 base size))
-                (cond ,@(loop for (b . n) in (getf (find-model 'build nil) :stack-ram)
-                              collect `((rec-sp-in sp ,b ,n) (setq base ,b size ,n))))
-                (when (and (< *rec-sp-switches* +rec-sp-modes+)
-                           (or (= *rec-sp-direct* 1) (/= size 0)))
-                  (setq *rec-sp-switches* (+ *rec-sp-switches* 1))
-                  (rec-reset)
-                  (if (= size 0)
-                      (setq *rec-sp-direct* 0)
-                      (setq *rec-sp-direct* 1 *rec-sp-base* base *rec-sp-size* size))
-                  (when (= *rec-sp-switches* +rec-sp-modes+) (setq *rec-sp-direct* 0))))))
+            (cond
+              ((and (/= *rec-sp-size* 0) (rec-sp-in sp *rec-sp-base* *rec-sp-size*))
+               (setq *rec-sp-direct* 1))
+              (t
+               (let ((base 0) (size 0))
+                 (declare (type u32 base size))
+                 (cond ,@(loop for (b . n) in (getf (find-model 'build nil) :stack-ram)
+                               collect `((rec-sp-in sp ,b ,n) (setq base ,b size ,n))))
+                 (cond
+                   ((= size 0)
+                    (setq *rec-sp-direct* 0))
+                   ;; Another mirror of the same RAM size uses the same H = membase + (sp & (size - 1)): reuse direct blocks
+                   ((= size *rec-sp-size*)
+                    (setq *rec-sp-direct* 1))
+                   ((and (= *rec-sp-size* 0) (< *rec-sp-switches* +rec-sp-modes+))
+                    (setq *rec-sp-switches* (+ *rec-sp-switches* 1)
+                          *rec-sp-direct* 1 *rec-sp-base* base *rec-sp-size* size))
+                   ((< *rec-sp-switches* +rec-sp-modes+)
+                    (setq *rec-sp-switches* (+ *rec-sp-switches* 1))
+                    (rec-reset)
+                    (if (= *rec-sp-switches* +rec-sp-modes+)
+                        (setq *rec-sp-direct* 0 *rec-sp-base* 0 *rec-sp-size* 0)
+                        (setq *rec-sp-direct* 1 *rec-sp-base* base *rec-sp-size* size)))
+                   (t
+                    (setq *rec-sp-direct* 0)))))))
           nil)
          nil))))
 
@@ -3327,7 +3370,10 @@
                ,@(when (and costs (or load stack)) (rec-link-guard-forms state load stack))))
          (define-rec-reference-links ,state ,pc (,step-name cpu (,fetch ,pc) ,@(when pos '(n)))
            ,@(cond (second `(nil k ,(rec-guest-name second "REFERENCE-LINKS") (logior ,key ,pc)))
-                   (costs '((= *rec-unrun* 1) (aref *rec-worst-all* slot)))))
+                   (costs (if (and stack (regmap-opt :stack-host))
+                              `((= *rec-unrun* 1) (aref *rec-worst-all* slot) rec-reference-links
+                                (if (= *rec-sp-direct* 1) ,pc (logior +rec-sp-generic-key+ ,pc)))
+                              '((= *rec-unrun* 1) (aref *rec-worst-all* slot))))))
          ,@(cond ((or hooks second) nil)
                  ((eval (getf clock :links t))
                   `((defhost host-code-run-chain ((entry u32) (cpu ,state) (left u32)) u32
@@ -3340,7 +3386,10 @@
                  (clock `((define-rec-timed-step ,steps ,state :insns ,insns :takes ,takes ,@clock)))
                  (costs `((define-rec-costed-step ,steps ,machine ,isa :insns ,insns :takes ,takes ,@costs)))
                  (t `((define-rec-slice-steps ,steps ,state :run ,run :step ,step ,@(when retired `(:retired ,retired))))))
-         (define-rec-code-check ,machine ,state :prefix ,q :at ,at :key ,key)
+         (define-rec-code-check ,machine ,state :prefix ,q :at ,at
+           ,@(if (and stack (regmap-opt :stack-host))
+                 `(:keys ((,key ,ib) (,(logior key +rec-sp-generic-key+) ,ib)))
+                 `(:key ,key)))
          (defun ,(rec-guest-name q "MAY-RUN-P") (cpu)
            "may a block run at the pc (above)?"
            (declare (type ,state cpu))

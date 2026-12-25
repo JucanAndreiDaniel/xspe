@@ -487,6 +487,20 @@
 (define-rec-scalar-calls +rv64-a0+ +rv64-a1+ +rv64-a2+ +rv64-ret0+ rec-rv64-save-args rec-rv64-restore-args rec-rv64-step-continues rec-rv64-mask-clear
   :fallback-chain t :call-chain t :chain-pos rec-rv64-chain-pos)
 
+(defun rec-emit-zero-wait-note (addr pos scratch)
+  "record a zero-wait load at block index POS in the u32[2] at ADDR: z[0] += 1, z[1] = chain->total + POS + 1
+   (clobbers SCRATCH, +rv64-ip0+, +rv64-ip1+)"
+  (declare (type u64 addr) (type u32 pos) (type u8 scratch))
+  (rec-mov-imm scratch addr)
+  (rec-rv64 (rv64w lwu :rd +rv64-ip0+ :rs1 scratch :imm12 0))
+  (rec-rv64 (rv64w addiw :rd +rv64-ip0+ :rs1 +rv64-ip0+ :imm12 1))
+  (rec-rv64 (rv64-store sw +rv64-ip0+ scratch 0))
+  (rec-rv64 (rv64w ld :rd +rv64-ip1+ :rs1 +rv64-sp+ :imm12 +rv64-chain-slot+))
+  (rec-rv64 (rv64w lwu :rd +rv64-ip1+ :rs1 +rv64-ip1+ :imm12 0))
+  (rec-rv64 (rv64w addiw :rd +rv64-ip1+ :rs1 +rv64-ip1+ :imm12 (+ pos 1)))
+  (rec-rv64 (rv64-store sw +rv64-ip1+ scratch 4))
+  nil)
+
 ;;; ---- ahead-of-time host hooks (aot.lisp) ------------------------------------------------------------
 
 (defun rec-rv64-aot-addr (r sym)

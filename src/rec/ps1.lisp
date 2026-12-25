@@ -9,9 +9,10 @@
 ;;;;  - Code. A block runs from RAM's first 2 MiB through KUSEG (00000000h), KSEG0 (80000000h) or KSEG1 (A0000000h). A
 ;;;;    write to a line that a block was made from (any RAM-WRITE: the CPU, DMA, the HLE BIOS) drops it before the next
 ;;;;    block runs, and a store that a block makes into one leaves it.
-;;;;  - Loads. A load whose address is in RAM (any mirror and segment but KSEG2) reads it natively (REC-MEM-READ); one of
-;;;;    the scratchpad is the interpreter's, inside the block. Before any other (a port, the ROM, the expansion regions,
-;;;;    KSEG2) the block is left: the run loop brings time and the events up to it and steps it.
+;;;;  - Loads. A load whose address is in RAM (any mirror and segment but KSEG2) or KUSEG/KSEG0 scratchpad reads it
+;;;;    natively (REC-MEM-READ), with scratchpad loads recording zero waitstates for cycle-exact accounting. Before any
+;;;;    other (a port, the ROM, the expansion regions, KSEG2) the block is left: the run loop brings time and the events
+;;;;    up to it and steps it.
 ;;;;  - The stack. The PS1's programs keep their stack in RAM (its ABI's sp, machine.cmake's XSPE_MACHINE_STACK_RAM): a
 ;;;;    load or store at a static offset from sp is one host access (mips.lisp, "The direct guest stack").
 ;;;;  - Time. A fetch goes through the instruction cache (FETCH-CYCLES), 7 cycles at the most, an uncached word of RAM; a
@@ -24,10 +25,11 @@
 
 ;; A load or store through the machine's map (src/sys/ps1/bus.lisp): an address below C0000000h whose physical one
 ;; (AND 1FFFFFFFh) is below 800000h is RAM, mirrored every 2 MiB: guest memory's host address + (address AND 1FFFFFh),
-;; its bytes in the guest's order, which is the host's (little-endian). Stores to KUSEG/KSEG0 scratchpad
-;; (1F800000h/9F800000h + 0..3FFh, excluding KSEG1 BF800000h) write directly with zero waitstates; stores to RAM
-;; check the code-line watch table first and fall back to the interpreter when a line holds translated code.
-(define-rec-ram-read (:below #xC0000000) (:clear #x1F800000) :align (:mask #x1FFFFF))
+;; its bytes in the guest's order, which is the host's (little-endian). Loads and stores to KUSEG/KSEG0 scratchpad
+;; (1F800000h/9F800000h + 0..3FFh, excluding KSEG1 BF800000h) access directly with zero waitstates (loads record their
+;; zero-wait count and last dynamic position so REC-ACCOUNT stays cycle-exact); stores to RAM check the code-line watch
+;; table first and fall back to the interpreter when a line holds translated code.
+(define-rec-ram-read :align (:window #x1F800000 #x400 #x7FFFFFFF :zero-wait t) (:below #xC0000000) (:clear #x1F800000) (:mask #x1FFFFF))
 (define-rec-ram-write :align (:window #x1F800000 #x400 #x7FFFFFFF) (:below #xC0000000) (:clear #x1F800000) (:mask #x1FFFFF) (:code :sys.ps1))
 
 (defun ps1-rec-step (cpu)

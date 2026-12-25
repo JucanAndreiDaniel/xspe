@@ -937,6 +937,20 @@
 (define-rec-scalar-calls +ppc-a0+ +ppc-a1+ +ppc-a2+ +ppc-ret0+ rec-ppc-save-args rec-ppc-restore-args rec-ppc-step-continues rec-ppc-mask-clear
   :fallback-chain t :call-chain t :chain-pos rec-ppc-chain-pos)
 
+(defun rec-emit-zero-wait-note (addr pos scratch)
+  "record a zero-wait load at block index POS in the u32[2] at ADDR: z[0] += 1, z[1] = chain->total + POS + 1
+   (clobbers SCRATCH, +ppc-ip0+, +ppc-ip1+)"
+  (declare (type u64 addr) (type u32 pos) (type u8 scratch))
+  (rec-mov-imm scratch addr)
+  (rec-ppc (ppcw ld :rt +ppc-ip1+ :ra +ppc-sp+ :ds (ash +ppc-chain-slot+ -2)))
+  (rec-ppc (ppcw lwz :rt +ppc-ip0+ :ra scratch :d 0))
+  (rec-ppc (ppcw lwz :rt +ppc-ip1+ :ra +ppc-ip1+ :d 0))
+  (rec-ppc (ppcw addi :rt +ppc-ip0+ :ra +ppc-ip0+ :si 1))
+  (rec-ppc (ppcw addi :rt +ppc-ip1+ :ra +ppc-ip1+ :si (+ pos 1)))
+  (rec-ppc (ppcw stw :rs +ppc-ip0+ :ra scratch :d 0))
+  (rec-ppc (ppcw stw :rs +ppc-ip1+ :ra scratch :d 4))
+  nil)
+
 ;;; ---- ahead-of-time host hooks (aot.lisp) ------------------------------------------------------------
 
 ;; rec-aot-patch-branch is derived above by DEFINE-REC-RELOC-PATCHER from DEFABI-RELOCS + DEFINSN.

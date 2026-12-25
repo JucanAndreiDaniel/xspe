@@ -50,40 +50,39 @@
   (ps1-cpu-step cpu)
   nil)
 
-;; Map KUSEG/KSEG0/KSEG1 RAM reads/fetches to flat guest memory [0..2 MiB) in PS1 little-endian order
-(defun isa.mips:mips-bus-read8 (a)
-  (declare (type u32 a))
-  (mem-read 8 (logand a #x1FFFFF)))
-
-(defun isa.mips:mips-bus-read16 (a)
-  (declare (type u32 a))
-  (bswap 16 (mem-read 16 (logand a #x1FFFFE))))
-
-(defun isa.mips:mips-bus-read32 (a)
-  (declare (type u32 a))
-  (bswap 32 (mem-read 32 (logand a #x1FFFFC))))
-
-(defun stub-store-off (a)
-  "Map KUSEG/KSEG0 scratchpad (1F800000h/9F800000h) to test guest memory #x2000..#x23FF, else RAM [0..2 MiB)"
+;; Map KUSEG/KSEG0 scratchpad (1F800000h/9F800000h) to test guest memory #x2000..#x23FF, else RAM [0..2 MiB)
+(defun stub-addr-off (a)
   (declare (type u32 a))
   (let ((sp (wrap 32 (- (logand a #x7FFFFFFF) #x1F800000))))
     (declare (type u32 sp))
     (if (< sp #x400) (+ #x2000 sp) (logand a #x1FFFFF))))
 
+(defun isa.mips:mips-bus-read8 (a)
+  (declare (type u32 a))
+  (mem-read 8 (stub-addr-off a)))
+
+(defun isa.mips:mips-bus-read16 (a)
+  (declare (type u32 a))
+  (bswap 16 (mem-read 16 (logand (stub-addr-off a) #xFFFFFFFE))))
+
+(defun isa.mips:mips-bus-read32 (a)
+  (declare (type u32 a))
+  (bswap 32 (mem-read 32 (logand (stub-addr-off a) #xFFFFFFFC))))
+
 (defun isa.mips:mips-bus-write8 (a v)
   (declare (type u32 a v))
-  (mem-write 8 (stub-store-off a) (logand (ash v (- (* 8 (logand a 3)))) #xFF))
+  (mem-write 8 (stub-addr-off a) (logand (ash v (- (* 8 (logand a 3)))) #xFF))
   nil)
 
 (defun isa.mips:mips-bus-write16 (a v)
   (declare (type u32 a v))
-  (mem-write 16 (logand (stub-store-off a) #xFFFFFFFE)
+  (mem-write 16 (logand (stub-addr-off a) #xFFFFFFFE)
              (bswap 16 (logand (ash v (- (* 8 (logand a 2)))) #xFFFF)))
   nil)
 
 (defun isa.mips:mips-bus-write32 (a v)
   (declare (type u32 a v))
-  (mem-write 32 (logand (stub-store-off a) #xFFFFFFFC) (bswap 32 v))
+  (mem-write 32 (logand (stub-addr-off a) #xFFFFFFFC) (bswap 32 v))
   nil)
 
 (defun isa.mips:mips-bus-fetch32 (a)

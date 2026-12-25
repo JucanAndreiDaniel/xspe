@@ -1798,10 +1798,14 @@
     "the code of the memory map's STEPS (above) for WHO (a macro's name, for its errors): K1 the offset in guest
      memory of the address in K0, else a jump out (REC-RECORD-OUT); a store's steps (WHO DEFINE-REC-RAM-WRITE) send
      every address no window holds out"
-    (let ((window-p (find-if (lambda (st) (and (consp st) (eq (car st) :window))) steps))
-          (store-p (eq who 'define-rec-ram-write)))
+    (let* ((window-p (find-if (lambda (st) (and (consp st) (eq (car st) :window))) steps))
+           (store-p (eq who 'define-rec-ram-write))
+           (win-mask (and window-p (integerp (fourth window-p)) (fourth window-p)))
+           (win-zero (and window-p (member :zero-wait window-p))))
       (when (> (count-if (lambda (st) (and (consp st) (eq (car st) :window))) steps) 1)
         (error "~(~A~): one (:window B S) step at most" who))
+      (when (and store-p win-zero)
+        (error "~(~A~): :zero-wait is a load window's option: ~S" who window-p))
       ;; a store's steps past its windows reach a memory that may hold code: they end with the code lines' test
       (when (and store-p (find-if-not (lambda (st) (or (eq st :align) (and (consp st) (eq (car st) :window)))) steps)
                  (not (and (consp (car (last steps))) (eq (car (car (last steps))) :code))))
@@ -1809,8 +1813,8 @@
       `(,@(loop for st in steps
                 append (cond ((and (consp st) (eq (car st) :window))
                               ;; k1 = (k0 [& M]) - B; below S: the window, its offset in guest memory k0 [& M]
-                              (if (fourth st)
-                                  `((rec-emit-mask-u32 k1 k0 ,(fourth st))
+                              (if win-mask
+                                  `((rec-emit-mask-u32 k1 k0 ,win-mask)
                                     (setq windows (rec-emit-window-guard k1 k1 ,(second st) ,(third st))))
                                   `((setq windows (rec-emit-window-guard k1 k0 ,(second st) ,(third st))))))
                              ((eq st :sext32)
@@ -1845,8 +1849,8 @@
                               `((rec-record-out (rec-emit-cmp-u32-branch k1 ,(second st) 0))
                                 (rec-record-out (rec-emit-cmp-u32-branch k1 ,(third st) 1))))
                              (t (error "~(~A~): no step ~S" who st))))
-        ,@(let ((win-addr (if (and window-p (fourth window-p))
-                              `(rec-emit-mask-u32 k1 k0 ,(fourth window-p))
+        ,@(let ((win-addr (if win-mask
+                              `(rec-emit-mask-u32 k1 k0 ,win-mask)
                               '(rec-mov-u32 k1 k0))))
             (cond ((and store-p (not (find-if (lambda (st) (and (consp st) (eq (car st) :code))) steps)))
                    ;; past the window (or with none), the interpreter's way
@@ -1858,6 +1862,9 @@
                    `((setq past (rec-emit-skip))
                      (rec-patch-rel32 windows)
                      ,win-addr
+                     ,@(when win-zero
+                         '((when (= *rec-chain* 1)
+                             (rec-emit-zero-wait-note (host-rec-u32-at *rec-zero-wait*) *rec-acc-insn-i* k0))))
                      (rec-patch-rel32 past)))))))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
@@ -1959,6 +1966,7 @@
     (setq *rec-reserved* 0 *rec-nouts* 0)
     (rec-begin-insn)
     (rec-load-addr insn t)
+    (setq *rec-acc-insn-i* i)
     (rec-mem-read n (rec-load-high insn))
     ;; the value's plans
     (setf (aref *rec-loaded* 0) (aref *rec-kept* 0))

@@ -1149,6 +1149,29 @@
   (rec-x86-at (rec-form mov.r64.r/m64) 1 +x86-sp+ (rec-chain-arg) 0)
   (rec-x86-at (rec-form add.r/m32.imm32) 0 1 16 delta))
 
+(defun rec-emit-zero-wait-note (addr pos scratch)
+  "record a zero-wait load at block index POS in the u32[2] at ADDR: z[0] += 1, z[1] = chain->total + POS + 1
+   (clobbers SCRATCH and one temporary)"
+  (declare (type u64 addr) (type u32 pos) (type u8 scratch))
+  (let ((tmp (rec-temp)))
+    (declare (type u8 tmp))
+    (rec-host-case
+      :x86-64 ((rec-x86 (rec-form mov.r64.imm64) 0 scratch 0 addr)
+               (rec-bytes-address 8)
+               (rec-x86-at (rec-form add.r/m32.imm32) 0 scratch 0 1)
+               (rec-x86-at (rec-form mov.r64.r/m64) tmp +x86-sp+ (rec-chain-arg) 0)
+               (rec-x86-at (rec-form mov.r32.r/m32) tmp tmp 0 0)
+               (rec-x86 (rec-form add.r/m32.imm32) 0 tmp 0 (+ pos 1))
+               (rec-x86-at (rec-form mov.r/m32.r32) tmp scratch 4 0))
+      :i386 ((rec-x86 (rec-form mov.r32.imm32) 0 scratch 0 (wrap 32 addr))
+             (rec-bytes-address 4)
+             (rec-x86-at (rec-form add.r/m32.imm32) 0 scratch 0 1)
+             (rec-x86-at (rec-form mov.r32.r/m32) tmp +x86-sp+ (rec-chain-arg) 0)
+             (rec-x86-at (rec-form mov.r32.r/m32) tmp tmp 0 0)
+             (rec-x86 (rec-form add.r/m32.imm32) 0 tmp 0 (+ pos 1))
+             (rec-x86-at (rec-form mov.r/m32.r32) tmp scratch 4 0))))
+  nil)
+
 (defun rec-emit-pops ()
   "undo the entry's pushes and alignment"
   ;; a linked block's frame holds the chain record's address on x86-64, a block with prefix exits the

@@ -847,6 +847,20 @@
 (define-rec-scalar-calls +a64-a0+ +a64-a1+ +a64-a2+ +a64-ret0+ rec-a64-save-args rec-a64-restore-args rec-a64-step-continues rec-a64-mask-clear
   :chain-pos rec-a64-chain-pos)
 
+(defun rec-emit-zero-wait-note (addr pos scratch)
+  "record a zero-wait load at block index POS in the u32[2] at ADDR: z[0] += 1, z[1] = chain->total + POS + 1
+   (clobbers SCRATCH, +a64-ip0+, +a64-ip1+)"
+  (declare (type u64 addr) (type u32 pos) (type u8 scratch))
+  (rec-mov-imm scratch addr)
+  (rec-a64 (a64w ldr-32-uimm :rt +a64-ip0+ :rn scratch :imm12 0))
+  (rec-a64 (a64-add-word 32 +a64-ip0+ +a64-ip0+ 1))
+  (rec-a64 (a64w str-32-uimm :rt +a64-ip0+ :rn scratch :imm12 0))
+  (rec-a64 (a64w ldr-64-uimm :rt +a64-ip1+ :rn +a64-zr+ :imm12 +a64-chain-slot-idx+))
+  (rec-a64 (a64w ldr-32-uimm :rt +a64-ip1+ :rn +a64-ip1+ :imm12 0))
+  (rec-a64 (a64-add-word 32 +a64-ip1+ +a64-ip1+ (+ pos 1)))
+  (rec-a64 (a64w str-32-uimm :rt +a64-ip1+ :rn scratch :imm12 1))
+  nil)
+
 ;;; ---- scheduled-frame blocks (state X19 + base cycle X20 + 32-byte scratch [sp + 0..31]) ---------------
 
 (defmacro rec-sched-state-reg () 19)

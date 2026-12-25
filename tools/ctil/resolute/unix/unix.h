@@ -305,6 +305,7 @@ static inline uint64_t CTIL_N(host_rec_also_lines_at)(const uint8_t *lines) { re
 /* the host addresses of block.lisp's table, which a linked exit's table probe reads (src/rec/hosts.lisp) */
 static inline uint64_t CTIL_N(host_rec_tags_at)(const uint64_t *tags) { return (uint64_t)(uintptr_t)tags; }
 static inline uint64_t CTIL_N(host_rec_entries_at)(const uint32_t *e) { return (uint64_t)(uintptr_t)e; }
+static inline uint64_t CTIL_N(host_rec_u32_at)(const uint32_t *p) { return (uint64_t)(uintptr_t)p; }
 static inline uint64_t CTIL_N(host_rec_bytes_at)(const uint8_t *b) { return (uint64_t)(uintptr_t)b; }
 /* the host addresses of a local code table, which a linked exit's fast-table probe reads (src/rec/lcode.lisp) */
 static inline uint64_t CTIL_N(host_lcode_fast_u32_at)(const uint32_t *a) { return (uint64_t)(uintptr_t)a; }

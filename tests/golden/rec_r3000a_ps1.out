@@ -1,37 +1,37 @@
-prog 0: state D6E709AC0DC9FB2E, pc 80000080, insns 6139, now 16686: same, entered 1223 times, 95 through links
-prog 1: state A132812A20A7A844, pc 80010078, insns 6490, now 16698: same, entered 1405 times, 160 through links
-prog 2: state 097EA12BF1467B1A, pc 80000080, insns 6158, now 33912: same, entered 873 times, 137 through links
-prog 3: state BBD6CFD82B4909D5, pc 80000080, insns 6486, now 12380: same, entered 1284 times, 250 through links
-prog 4: state 8A6910CF70FD0094, pc 80000088, insns 6527, now 12380: same, entered 1395 times, 156 through links
-prog 5: state E56948F294A6ED51, pc A00100A0, insns 6090, now 33910: same, entered 1302 times, 279 through links
-prog 6: state E3A3603AB3E1DB09, pc 80015D54, insns 6023, now 15071: same, entered 86 times, 0 through links
-prog 7: state 48487243EE91E2DD, pc 80010024, insns 6644, now 14535: same, entered 1498 times, 74 through links
-prog 8: state F51EF69A9361E841, pc A0010058, insns 6193, now 33913: same, entered 1171 times, 230 through links
-prog 9: state 54ED677E7921EB5B, pc 80010018, insns 6306, now 10228: same, entered 1199 times, 178 through links
-prog 10: state 9B44637109EE5624, pc 80010070, insns 6638, now 16685: same, entered 1179 times, 268 through links
-prog 11: state 938F75DBE5CCA138, pc A001005C, insns 6446, now 20992: same, entered 1587 times, 159 through links
-prog 12: state 2A84201B981F1C06, pc 80000090, insns 6131, now 19376: same, entered 1107 times, 237 through links
-prog 13: state 42C2270814CA2706, pc 80000090, insns 6492, now 16685: same, entered 1103 times, 374 through links
-prog 14: state B1C0D49CB29C0EAD, pc A0010050, insns 6012, now 24578: same, entered 1398 times, 118 through links
-prog 15: state B15A16EFD0AAF79C, pc 80000090, insns 6174, now 10765: same, entered 1293 times, 225 through links
-prog 16: state F0FC0843E4FB05FE, pc 8001004C, insns 6136, now 19377: same, entered 1128 times, 370 through links
-prog 17: state 9FE98ACECBB39F91, pc 80000080, insns 6068, now 36608: same, entered 1310 times, 199 through links
-prog 18: state 58FC009ECDF3C5EB, pc 8001008C, insns 6205, now 14535: same, entered 1421 times, 173 through links
-prog 19: state D4ABEE6459AD3381, pc 8000008C, insns 6203, now 12380: same, entered 1263 times, 242 through links
-prog 20: state 9E8E3E4E0A182EB0, pc 80000080, insns 6051, now 32298: same, entered 1070 times, 81 through links
-prog 21: state 4964234FFF8B4544, pc 80000084, insns 6044, now 10765: same, entered 1407 times, 198 through links
-prog 22: state 80C17D14D8DE4EBB, pc 80010030, insns 6583, now 12409: same, entered 1384 times, 124 through links
-prog 23: state 7C664D87B1491543, pc 80000080, insns 6241, now 29604: same, entered 1286 times, 171 through links
-self-modifying loop: state 1C77A105BA5802CD, pc 80012020, insns 6441, now 6459: same, entered 1815 times, 0 through links
-a loop rewritten from another line: state 2628F2BF31EA1972, pc 80014104, insns 6439, now 6459: same, entered 1908 times, 0 through links
-the stack: state 8E4CA30381E935D4, pc 8001602C, insns 6025, now 12918: same, entered 647 times, 0 through links
-both sides of a branch: state 57273D9133DCBDBA, pc 80018020, insns 6599, now 14537: same, entered 907 times, 834 through links
-the cache isolated: state 32F138437695BD87, pc 8001A054, insns 6070, now 15074: same, entered 298 times, 248 through links
-interrupts: state DAC13AF14919B2BD, pc A001C0A4, insns 6008, now 49157: same, entered 362 times, 81 through links
-loads after a DMA burst: state CD2B589AC0A5B775, pc 8001E024, insns 6003, now 55975: same, entered 695 times, 600 through links
-the ends of the plain memory: state F6D93F2115BF7536, pc 8002004C, insns 6014, now 12390: same, entered 1198 times, 74 through links
-blocks 6627
-instructions native 164430
-instructions fallback 1953
-branches 4544 (native slots 4181); device exits 1278, lines dropped 1738, stepped for an event 9550, cells emptied for a dropped block 2042
-through sp: loads 442, stores 462 direct, 5317 generic; sp ranges changed 16
+prog 0: state 6D4706A04C76D11D, pc 8001005C, insns 72614, now 196614: same, entered 14997 times, 1574 through links
+prog 1: state 1C12416DC329E8A0, pc 80010014, insns 76450, now 196608: same, entered 16386 times, 2181 through links
+prog 2: state 65155391A6A24479, pc 80000088, insns 35701, now 196608: same, entered 4897 times, 974 through links
+prog 3: state 514FE295DFFA9358, pc 800100A4, insns 103448, now 196608: same, entered 20692 times, 4429 through links
+prog 4: state A6449BA8E4A179C8, pc 80000084, insns 104152, now 196608: same, entered 22439 times, 3196 through links
+prog 5: state 05DD08D3683646EC, pc A0010048, insns 35323, now 196611: same, entered 7338 times, 1993 through links
+prog 6: state 0F970C66FCBF25EE, pc 80000080, insns 71687, now 196615: same, entered 4648 times, 0 through links
+prog 7: state 556501DB2DDDE5E6, pc 80010008, insns 90218, now 196608: same, entered 20408 times, 1073 through links
+prog 8: state 36E4210E8F6FB640, pc A0010068, insns 35918, now 196614: same, entered 6623 times, 1415 through links
+prog 9: state 5B735E982C9DD284, pc 80000090, insns 121988, now 196608: same, entered 23044 times, 4060 through links
+prog 10: state 3C95BC7A7B60744B, pc 80010004, insns 78145, now 196608: same, entered 13438 times, 3657 through links
+prog 11: state 30C41B639B447E85, pc 80000080, insns 60384, now 196610: same, entered 15441 times, 1811 through links
+prog 12: state 92147D469842C066, pc 80000084, insns 62198, now 196609: same, entered 10759 times, 3064 through links
+prog 13: state 44FC41CA66CD3A7D, pc 80010050, insns 76652, now 196608: same, entered 12375 times, 4937 through links
+prog 14: state 1D565600DF85476F, pc A0010000, insns 47989, now 196611: same, entered 11355 times, 1029 through links
+prog 15: state 683DE2E73A7D3085, pc 80010004, insns 113205, now 196608: same, entered 23641 times, 4967 through links
+prog 16: state 91D0F865AAF7A66D, pc 80000080, insns 62304, now 196611: same, entered 11082 times, 4150 through links
+prog 17: state E2F72C0E4B707268, pc A0010070, insns 32583, now 196627: same, entered 6866 times, 1141 through links
+prog 18: state 54B4B6213F889AFA, pc 8000008C, insns 84236, now 196608: same, entered 19027 times, 2712 through links
+prog 19: state 227F79CF93F90BE4, pc 800100B0, insns 98864, now 196608: same, entered 20013 times, 4699 through links
+prog 20: state 5A2FD19075463976, pc A0010034, insns 36812, now 196610: same, entered 7110 times, 832 through links
+prog 21: state 62075C0D62139819, pc 8000008C, insns 111357, now 196609: same, entered 26206 times, 4359 through links
+prog 22: state 0D63011F0B42A6DF, pc 8001002C, insns 104907, now 196608: same, entered 23187 times, 2205 through links
+prog 23: state 169D17F32C0C1255, pc A0010008, insns 41540, now 196609: same, entered 8698 times, 1444 through links
+self-modifying loop: state EA4B5213CD49DC3F, pc 80012024, insns 196590, now 196608: same, entered 56163 times, 0 through links
+a loop rewritten from another line: state F2C082785C3DE51C, pc 80014100, insns 196588, now 196608: same, entered 58971 times, 0 through links
+the stack: state B4FFEC6C9A6B1DA4, pc 80016038, insns 92311, now 196608: same, entered 9990 times, 0 through links
+both sides of a branch: state FA4F241A8D3F4763, pc 8001800C, insns 89358, now 196608: same, entered 11918 times, 11909 through links
+the cache isolated: state E90F1E0C15BDE21D, pc 8001A040, insns 79320, now 196608: same, entered 3453 times, 3446 through links
+interrupts: state 9A937363F4D6177D, pc A001C0B0, insns 6060, now 49608: same, entered 333 times, 92 through links
+loads after a DMA burst: state E8C3399354C5D8D9, pc 8001E030, insns 21072, now 196663: same, entered 2342 times, 2338 through links
+the ends of the plain memory: state 94D0231FB0684B04, pc 8002008C, insns 95763, now 196609: same, entered 20154 times, 1676 through links
+blocks 87378
+instructions native 511223
+instructions fallback 2344
+branches 86611 (native slots 86300); device exits 14114, lines dropped 49708, stepped for an event 1280, cells emptied for a dropped block 55587
+through sp: loads 8122, stores 9993 direct, 15949 generic; sp ranges changed 1

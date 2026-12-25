@@ -270,6 +270,10 @@
         (aref *ref-link-epoch* cell) epoch (aref *ref-link-pages* cell) pages)
   nil)
 
+(defhost host-rec-u32-at ((p (simple-array u32 (2)))) u64
+  (declare (ignore p))
+  0)
+
 (defhost host-code-chain-native () u32
   *ref-chain-native*)
 

@@ -82,6 +82,12 @@
 
 (define-rec-context)
 
+(declaim (type (simple-array u32 (2)) *rec-zero-wait*)
+         (type u32 *rec-acc-insn-i*))
+(defparameter *rec-zero-wait* (make-array 2 :element-type '(unsigned-byte 32) :initial-element 0)
+  "zero-wait native loads since last rec-account: [0] count, [1] dynamic instruction index + 1 of last one")
+(defparameter *rec-acc-insn-i* 0 "block index of the memory access currently being emitted")
+
 (declaim (type (simple-array (unsigned-byte 8) (131072)) *rec-code*)
          (type u32 *rec-pos* *rec-exit*)
          (type u64 *rec-dirty*)
@@ -101,7 +107,7 @@
             *rec-exit-varies* *rec-exit-probes* *rec-cell-per-inst* *rec-step-pos*
             *rec-exit-ntargets* *rec-exit-target0* *rec-exit-target1*
             *rec-native-before* *rec-prefix-exit* *rec-prefix-n*
-            *rec-writes-npc* *rec-npc-set* *rec-no-sync* *rec-insn-pc* *rec-pc-exact* *rec-pc-preloaded*
+            *rec-writes-npc* *rec-npc-set* *rec-no-sync* *rec-insn-pc* *rec-pc-exact* *rec-pc-preloaded* *rec-acc-insn-i*
             *rec-br-capture* *rec-br-kept*
             *rec-track-off* *rec-track-mask* *rec-noted-writes* *rec-noted-read* *rec-dead-fields*
             *rec-tfree* *rec-reserved* *rec-kept* *rec-loaded* *rec-pinned* *rec-vpinned*
