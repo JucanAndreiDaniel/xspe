@@ -29,7 +29,7 @@ CC_OVERRIDE = None
 def find_compiler():
     if CC_OVERRIDE:
         return CC_OVERRIDE
-    for cand in (os.environ.get("CC"), "clang", "gcc", "cc"):
+    for cand in ("clang", "gcc", "cc"):
         if cand and shutil.which(cand):
             return cand
     return None

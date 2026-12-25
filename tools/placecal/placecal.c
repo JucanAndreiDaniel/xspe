@@ -444,9 +444,47 @@ static void bench_cpu_idiv(double ghz, int quick, cpu_op_t *out)
 	out->rtp_cyc = best_tp * ghz;
 }
 
+#if (defined(__GNUC__) || defined(__clang__)) && \
+    (defined(__x86_64__) || (defined(__i386__) && defined(__SSE__)))
+#define PLACECAL_FP_CLOBBER1(v) __asm__ volatile("" : "+x"(v))
+#define PLACECAL_FP_CLOBBER8(v0, v1, v2, v3, v4, v5, v6, v7) \
+	__asm__ volatile("" : "+x"(v0), "+x"(v1), "+x"(v2), "+x"(v3), \
+	                      "+x"(v4), "+x"(v5), "+x"(v6), "+x"(v7))
+#elif (defined(__GNUC__) || defined(__clang__)) && defined(__aarch64__)
+#define PLACECAL_FP_CLOBBER1(v) __asm__ volatile("" : "+w"(v))
+#define PLACECAL_FP_CLOBBER8(v0, v1, v2, v3, v4, v5, v6, v7) \
+	__asm__ volatile("" : "+w"(v0), "+w"(v1), "+w"(v2), "+w"(v3), \
+	                      "+w"(v4), "+w"(v5), "+w"(v6), "+w"(v7))
+#elif (defined(__GNUC__) || defined(__clang__)) && defined(__riscv) && defined(__riscv_flen)
+#define PLACECAL_FP_CLOBBER1(v) __asm__ volatile("" : "+f"(v))
+#define PLACECAL_FP_CLOBBER8(v0, v1, v2, v3, v4, v5, v6, v7) \
+	__asm__ volatile("" : "+f"(v0), "+f"(v1), "+f"(v2), "+f"(v3), \
+	                      "+f"(v4), "+f"(v5), "+f"(v6), "+f"(v7))
+#elif defined(__GNUC__) || defined(__clang__)
+#define PLACECAL_FP_CLOBBER1(v) __asm__ volatile("" : "+m"(v))
+#define PLACECAL_FP_CLOBBER8(v0, v1, v2, v3, v4, v5, v6, v7) \
+	__asm__ volatile("" : "+m"(v0), "+m"(v1), "+m"(v2), "+m"(v3), \
+	                      "+m"(v4), "+m"(v5), "+m"(v6), "+m"(v7))
+#else
+#define PLACECAL_FP_CLOBBER1(v) ((void)(v))
+#define PLACECAL_FP_CLOBBER8(v0, v1, v2, v3, v4, v5, v6, v7) \
+	do { (void)(v0); (void)(v1); (void)(v2); (void)(v3); \
+	     (void)(v4); (void)(v5); (void)(v6); (void)(v7); } while (0)
+#endif
+
+/* Use hardware fmaf() when the target has single-instruction FMA; on baseline
+ * non-FMA builds (e.g. x86-64 without -mfma) avoid libm fmaf() call overhead
+ * and fall back to unfused multiply-add (which measures fmul + fadd). */
+#if defined(FP_FAST_FMAF) || defined(__FMA__) || defined(__aarch64__) || \
+    (defined(__riscv) && defined(__riscv_flen))
+#define PLACECAL_FMAF(x, m, a) fmaf((x), (m), (a))
+#else
+#define PLACECAL_FMAF(x, m, a) ((x) * (m) + (a))
+#endif
+
 static void bench_cpu_fp(double ghz, int quick, int kind, cpu_op_t *out)
 {
-	/* kind: 0 = fp-add, 1 = fp-mul, 2 = fp-fma */
+	/* kind: 0 = fp-add, 1 = fp-mul, 2 = fp-fma (unfused fmul+fadd on non-FMA builds) */
 	uint64_t n = quick ? 20000000ull : 80000000ull;
 	volatile float va = 1e-6f, vm = 1.0000001f;
 	float a = va, m = vm;
@@ -462,12 +500,12 @@ static void bench_cpu_fp(double ghz, int quick, int kind, cpu_op_t *out)
 				x *= m; x *= m; x *= m; x *= m;
 				x *= m; x *= m; x *= m; x *= m;
 			} else {
-				x = x * m + a; x = x * m + a; x = x * m + a; x = x * m + a;
-				x = x * m + a; x = x * m + a; x = x * m + a; x = x * m + a;
+				x = PLACECAL_FMAF(x, m, a); x = PLACECAL_FMAF(x, m, a);
+				x = PLACECAL_FMAF(x, m, a); x = PLACECAL_FMAF(x, m, a);
+				x = PLACECAL_FMAF(x, m, a); x = PLACECAL_FMAF(x, m, a);
+				x = PLACECAL_FMAF(x, m, a); x = PLACECAL_FMAF(x, m, a);
 			}
-#if defined(__GNUC__) || defined(__clang__)
-			__asm__ volatile("" : "+x"(x));
-#endif
+			PLACECAL_FP_CLOBBER1(x);
 		}
 		double ns = (now_sec() - t0) * 1e9 / (double)n;
 		g_f32_sink += x;
@@ -486,13 +524,12 @@ static void bench_cpu_fp(double ghz, int quick, int kind, cpu_op_t *out)
 				x0 *= m; x1 *= m; x2 *= m; x3 *= m;
 				x4 *= m; x5 *= m; x6 *= m; x7 *= m;
 			} else {
-				x0 = x0 * m + a; x1 = x1 * m + a; x2 = x2 * m + a; x3 = x3 * m + a;
-				x4 = x4 * m + a; x5 = x5 * m + a; x6 = x6 * m + a; x7 = x7 * m + a;
+				x0 = PLACECAL_FMAF(x0, m, a); x1 = PLACECAL_FMAF(x1, m, a);
+				x2 = PLACECAL_FMAF(x2, m, a); x3 = PLACECAL_FMAF(x3, m, a);
+				x4 = PLACECAL_FMAF(x4, m, a); x5 = PLACECAL_FMAF(x5, m, a);
+				x6 = PLACECAL_FMAF(x6, m, a); x7 = PLACECAL_FMAF(x7, m, a);
 			}
-#if defined(__GNUC__) || defined(__clang__)
-			__asm__ volatile("" : "+x"(x0), "+x"(x1), "+x"(x2), "+x"(x3),
-			                      "+x"(x4), "+x"(x5), "+x"(x6), "+x"(x7));
-#endif
+			PLACECAL_FP_CLOBBER8(x0, x1, x2, x3, x4, x5, x6, x7);
 		}
 		double ns = (now_sec() - t0) * 1e9 / (double)n;
 		g_f32_sink += x0 + x1 + x2 + x3 + x4 + x5 + x6 + x7;
@@ -505,6 +542,12 @@ static void bench_cpu_fp(double ghz, int quick, int kind, cpu_op_t *out)
 	out->lat_cyc = best_lat * ghz;
 	out->rtp_cyc = best_tp * ghz;
 }
+
+#ifdef _MSC_VER
+#define PLACECAL_RESTRICT __restrict
+#else
+#define PLACECAL_RESTRICT restrict
+#endif
 
 static void bench_cpu_simd_fadd(double ghz, int quick, cpu_op_t *out, double *out_gflops)
 {
@@ -519,7 +562,7 @@ static void bench_cpu_simd_fadd(double ghz, int quick, cpu_op_t *out, double *ou
 	for (int r = 0; r < 3; r++) {
 		double t0 = now_sec();
 		for (uint64_t p = 0; p < passes; p++) {
-			float * restrict dst = buf;
+			float * PLACECAL_RESTRICT dst = buf;
 			for (int i = 0; i < LEN; i++)
 				dst[i] = dst[i] + a;
 #if defined(__GNUC__) || defined(__clang__)
@@ -1407,6 +1450,9 @@ static int probe_vulkan_gpu(cal_result_t *res, const char *spv_dir, const char *
 
 	vk_buf_t out_buf;
 	vk_pipe_t p_empty, p_fadd;
+	memset(&out_buf, 0, sizeof(out_buf));
+	memset(&p_empty, 0, sizeof(p_empty));
+	memset(&p_fadd, 0, sizeof(p_fadd));
 	int ok = vk_mkbuf(&v, (VkDeviceSize)lanes * 4u, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
 	                  VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &out_buf) &&
 	         vk_mkpipe(&v, empty_code, empty_n, 0, out_buf.b, &p_empty) &&
@@ -1436,36 +1482,50 @@ static int probe_vulkan_gpu(cal_result_t *res, const char *spv_dir, const char *
 	}
 
 	VkCommandBufferBeginInfo bi = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
+	int probe_ok = 1;
 
 	/* 1. D: empty dispatch submit-to-fence round-trip */
-	VkCommandBuffer cb_empty = VK_NULL_HANDLE;
-	vk_alloc_cb(&v, &cb_empty);
-	v.p_BeginCommandBuffer(cb_empty, &bi);
-	v.p_CmdBindPipeline(cb_empty, VK_PIPELINE_BIND_POINT_COMPUTE, p_empty.pipe);
-	v.p_CmdBindDescriptorSets(cb_empty, VK_PIPELINE_BIND_POINT_COMPUTE, p_empty.pl, 0, 1, &p_empty.ds, 0, NULL);
-	v.p_CmdDispatch(cb_empty, 1, 1, 1);
-	v.p_EndCommandBuffer(cb_empty);
+	{
+		VkCommandBuffer cb_empty = VK_NULL_HANDLE;
+		int n_disp = quick ? 200 : 1000;
+		int n_warm = quick ? 20 : 80;
+		double *samples = NULL;
+		if (!vk_alloc_cb(&v, &cb_empty)) {
+			probe_ok = 0;
+			goto vk_cleanup;
+		}
+		samples = (double *)malloc((size_t)n_disp * sizeof(double));
+		if (!samples) {
+			probe_ok = 0;
+			goto vk_cleanup;
+		}
+		v.p_BeginCommandBuffer(cb_empty, &bi);
+		v.p_CmdBindPipeline(cb_empty, VK_PIPELINE_BIND_POINT_COMPUTE, p_empty.pipe);
+		v.p_CmdBindDescriptorSets(cb_empty, VK_PIPELINE_BIND_POINT_COMPUTE, p_empty.pl, 0, 1, &p_empty.ds, 0, NULL);
+		v.p_CmdDispatch(cb_empty, 1, 1, 1);
+		v.p_EndCommandBuffer(cb_empty);
 
-	int n_disp = quick ? 200 : 1000;
-	int n_warm = quick ? 20 : 80;
-	double *samples = (double *)malloc((size_t)n_disp * sizeof(double));
-	for (int i = 0; i < n_warm; i++)
-		vk_run_cb(&v, cb_empty);
-	for (int i = 0; i < n_disp; i++) {
-		double t0 = now_sec();
-		vk_run_cb(&v, cb_empty);
-		samples[i] = (now_sec() - t0) * 1e6;
+		for (int i = 0; i < n_warm; i++)
+			vk_run_cb(&v, cb_empty);
+		for (int i = 0; i < n_disp; i++) {
+			double t0 = now_sec();
+			vk_run_cb(&v, cb_empty);
+			samples[i] = (now_sec() - t0) * 1e6;
+		}
+		res->gpu_dispatch_us = percentile(samples, (size_t)n_disp, 0.50);
+		res->gpu_dispatch_p10_us = percentile(samples, (size_t)n_disp, 0.10);
+		res->gpu_dispatch_p90_us = percentile(samples, (size_t)n_disp, 0.90);
+		free(samples);
 	}
-	res->gpu_dispatch_us = percentile(samples, (size_t)n_disp, 0.50);
-	res->gpu_dispatch_p10_us = percentile(samples, (size_t)n_disp, 0.10);
-	res->gpu_dispatch_p90_us = percentile(samples, (size_t)n_disp, 0.90);
-	free(samples);
 
 	/* 2. B: compute->compute pipeline barrier incremental cost (64 dispatches + 63 barriers) */
 	{
 		enum { B_STEPS = 64 };
 		VkCommandBuffer cb_bar = VK_NULL_HANDLE;
-		vk_alloc_cb(&v, &cb_bar);
+		if (!vk_alloc_cb(&v, &cb_bar)) {
+			probe_ok = 0;
+			goto vk_cleanup;
+		}
 		v.p_BeginCommandBuffer(cb_bar, &bi);
 		if (qp)
 			v.p_CmdResetQueryPool(cb_bar, qp, 0, 2);
@@ -1517,7 +1577,10 @@ static int probe_vulkan_gpu(cal_result_t *res, const char *spv_dir, const char *
 	/* 3. F_gpu: saturated compute FP32 FADD throughput */
 	{
 		VkCommandBuffer cb_fadd = VK_NULL_HANDLE;
-		vk_alloc_cb(&v, &cb_fadd);
+		if (!vk_alloc_cb(&v, &cb_fadd)) {
+			probe_ok = 0;
+			goto vk_cleanup;
+		}
 		struct { float a, b; uint32_t iter; } pcv = { 1e-7f, 2e-7f, iter };
 		v.p_BeginCommandBuffer(cb_fadd, &bi);
 		if (qp)
@@ -1582,7 +1645,10 @@ static int probe_vulkan_gpu(cal_result_t *res, const char *spv_dir, const char *
 			memset(cpu_mem, 0x5a, (size_t)max_sz);
 			int reps = quick ? 15 : 41;
 			double *ts = (double *)malloc((size_t)reps * sizeof(double));
-			for (int s = 0; s < PLACECAL_SWEEP_N; s++) {
+			if (!ts) {
+				probe_ok = 0;
+			}
+			for (int s = 0; ts && s < PLACECAL_SWEEP_N; s++) {
 				VkDeviceSize sz = (VkDeviceSize)SWEEP_KIB[s] * 1024u;
 				VkBufferCopy cp = { .size = sz };
 				VkMemoryBarrier mb = {
@@ -1590,18 +1656,23 @@ static int probe_vulkan_gpu(cal_result_t *res, const char *spv_dir, const char *
 					.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
 					.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT
 				};
-				VkCommandBuffer cb_h2d, cb_d2h, cb_rt;
-				vk_alloc_cb(&v, &cb_h2d);
+				VkCommandBuffer cb_h2d = VK_NULL_HANDLE;
+				VkCommandBuffer cb_d2h = VK_NULL_HANDLE;
+				VkCommandBuffer cb_rt = VK_NULL_HANDLE;
+				if (!vk_alloc_cb(&v, &cb_h2d) ||
+				    !vk_alloc_cb(&v, &cb_d2h) ||
+				    !vk_alloc_cb(&v, &cb_rt)) {
+					probe_ok = 0;
+					break;
+				}
 				v.p_BeginCommandBuffer(cb_h2d, &bi);
 				v.p_CmdCopyBuffer(cb_h2d, b_up.b, b_dev.b, 1, &cp);
 				v.p_EndCommandBuffer(cb_h2d);
 
-				vk_alloc_cb(&v, &cb_d2h);
 				v.p_BeginCommandBuffer(cb_d2h, &bi);
 				v.p_CmdCopyBuffer(cb_d2h, b_dev.b, b_rb.b, 1, &cp);
 				v.p_EndCommandBuffer(cb_d2h);
 
-				vk_alloc_cb(&v, &cb_rt);
 				v.p_BeginCommandBuffer(cb_rt, &bi);
 				v.p_CmdCopyBuffer(cb_rt, b_up.b, b_dev.b, 1, &cp);
 				v.p_CmdPipelineBarrier(cb_rt, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
@@ -1659,6 +1730,7 @@ static int probe_vulkan_gpu(cal_result_t *res, const char *spv_dir, const char *
 		vk_freebuf(&v, &b_up);
 	}
 
+vk_cleanup:
 	v.p_DeviceWaitIdle(v.dev);
 	if (qp) v.p_DestroyQueryPool(v.dev, qp, NULL);
 	vk_freepipe(&v, &p_fadd);
@@ -1668,6 +1740,8 @@ static int probe_vulkan_gpu(cal_result_t *res, const char *spv_dir, const char *
 	v.p_DestroyCommandPool(v.dev, v.cpool, NULL);
 	v.p_DestroyDevice(v.dev, NULL);
 	v.p_DestroyInstance(v.inst, NULL);
+	if (!probe_ok)
+		return 0;
 	res->gpu_present = 1;
 	return 1;
 }

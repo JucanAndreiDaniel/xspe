@@ -18,7 +18,7 @@ exports canonical declarative `xspe` Lisp cost overlays plus zero-PII structured
    - Compute-to-compute `vkCmdPipelineBarrier` incremental overhead `B`.
    - Saturated compute FP32 throughput `F_gpu` (using device `timestampPeriod`).
    - Asymmetric Host-to-Device (`H2D`), Device-to-Host (`D2H`), and round-trip transfer
-     sweeps (`4 KiB`..`4 MiB`) with OLS linear fits `(launch_us, per_kib_us, GB/s)`.
+     sweeps (`4 KiB`..`4 MiB`) with Theil-Sen median-slope fits `(launch_us, per_kib_us, GB/s)`.
    - Exact CPU-vs-GPU crossover item counts (`N*` in 64-FLOP work-items) at `0` (resident),
      `4`, `16`, `64`, `256`, and `1024 KiB` payloads.
 
