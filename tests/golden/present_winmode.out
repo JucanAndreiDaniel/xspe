@@ -1,0 +1,7 @@
+ok presenter aspect recorded
+ok window enlarged to 960x720
+ok user size kept on same shape
+ok different shape resizes to 1280x720
+ok follow=0 keeps window size
+ok multi-screen leaves window alone
+[exit 0]

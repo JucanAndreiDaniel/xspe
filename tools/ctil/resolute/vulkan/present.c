@@ -267,8 +267,8 @@ static struct {
 	} lazy_wb;
 	/* the picture's place in the shown image (host_vkp_show_rect): 0 wide, all of it */
 	uint32_t show_x, show_y, show_w, show_h;
-	/* window: full screen, and whether its size follows the console's mode (not when the user gave one) */
-	int fullscreen, follow;
+	/* window: full screen */
+	int fullscreen;
 	/* the windows. Two ways to a swapchain's image (docs/window.md, "Present paths"):
 	   - copied (FIFO on a window, where an acquire waits for a vertical blank): the frame's end only blits the
 	     picture into each window's SHOW and says so (HAND); the display's thread (show_thread) waits for the
@@ -2496,7 +2496,6 @@ int32_t CTIL_N(host_vkp_open)(uint32_t width, uint32_t height, uint32_t mode)
 	P.width = width;
 	P.height = height;
 	P.fullscreen = (mode & 4) != 0;
-	P.follow = (mode & 8) == 0;
 	P.up_want_local = (mode & 16) != 0;
 #ifdef PRESENT_WINDOW
 	if (kind == 1 || (kind == 0 && CTIL_N(win_available)())) {
@@ -2850,18 +2849,12 @@ void CTIL_N(host_vkp_title)(uint32_t c)
 #endif
 }
 
-/* the console's output mode is WIDTH x HEIGHT: a window whose size follows it (no --width/--height, not full
- * screen) takes that size, or the largest of its shape that fits its display's usable area */
+/* window sizing for the console's output mode lives once above all presenters (src/lib/window.lisp,
+ * src/present/winmode.lisp); keep this host hook for reference trace parity */
 void CTIL_N(host_vkp_video_mode)(uint32_t width, uint32_t height)
 {
-#ifdef PRESENT_WINDOW
-	/* a machine of several screens keeps its windows' layout: their sizes are the screens', not the mode's */
-	if (CTIL_SCREENS == 1 && P.window && P.follow && !P.fullscreen && width > 0 && height > 0)
-		CTIL_N(host_win_want)(0, CTIL_WIN_WANT_FIT, (width & 0xFFFF) | (height & 0xFFFF) << 16);
-#else
 	(void)width;
 	(void)height;
-#endif
 }
 
 /* the shown image's size now, width + 65536 * height: the window's in pixels, or the offscreen image's */

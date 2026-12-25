@@ -1,0 +1,36 @@
+ok win-display default 0
+ok win-screens default 1
+ok 240p 4:3 on 1080p -> 960x720 (3x)
+ok 240p 4:3 on 1080p Win10 work area -> 960x720 (3x)
+ok 240p 4:3 on 1080p Win11 work area -> 960x720 (3x)
+ok 256x240 128:105 on 1080p -> 878x720 (3x)
+ok 256x240 PAL on 1080p -> 1065x720 (3x)
+ok 160x144 10:9 on 1080p -> 800x720 (5x)
+ok 240x160 240:160 on 1080p -> 960x640 (4x)
+ok 320x224 4:3 on 1080p -> 896x672 (3x)
+ok 224x256 3:4 on 1080p -> 384x512 (2x)
+ok 240p 4:3 on 4K -> 1920x1440 (6x)
+ok 240p 4:3 on portrait 1080x1920 -> 960x720 (width-capped 3x)
+ok 640x480 4:3 on 1080p stays 640x480
+ok 1280x720 16:9 on 1080p stays 1280x720
+ok 1920x1080 16:9 on 1080p stays 1920x1080
+ok 1920x1080 16:9 on 1920x1040 clamps to 1849x1040
+ok 1920x1080 16:9 on 1366x768 clamps to 1365x768
+ok 1920x1080 16:9 on 1280x1024 clamps to 1280x720
+ok unknown display keeps 1x aspect 320x240
+ok zero aspect uses picture shape
+ok degenerate 0 height -> 0
+ok first mode asks 960x720
+ok pre-pump mode change not misread as user pull
+ok pump applied 960x720
+ok fullscreen suppresses resize
+ok windowed restored to 960x720
+ok 1px rounding jitter still follows mode to 640x480
+ok user pulled: same-shape 320x240 4:3 leaves size alone
+ok user pulled: same-shape 768x576 4:3 leaves size alone
+ok window stayed at 1200x900
+ok user pulled: different shape 1280x720 16:9 resizes
+ok window resized to 1280x720
+ok offscreen (win-open=0) never resizes
+ok follow=0 never resizes
+[exit 0]

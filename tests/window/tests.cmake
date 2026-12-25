@@ -5,6 +5,9 @@ set(window_rt ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/window)
 # its transitions: one script evaluated on the reference bodies and lowered onto window.c's none back end, one golden
 xspe_eval_test(window_state ${XSPE_CORE} ${XSPE_LIB} ${window_t}/state.lisp ${window_t}/run.lisp)
 xspe_lower_test(window_state ${XSPE_CORE} ${XSPE_LIB} ${window_t}/state.lisp)
+# mode-following window sizing (enlarge small modes in aspect, preserve user drag on same shape, respect overrides)
+xspe_eval_test(window_mode ${XSPE_CORE} ${XSPE_LIB} ${window_t}/winmode.lisp ${window_t}/run.lisp)
+xspe_lower_test(window_mode ${XSPE_CORE} ${XSPE_LIB} ${window_t}/winmode.lisp)
 # the picture in its aspect (winfit.h: android's window back end's buffer and its composer's geometry), on the host
 add_executable(window_winfit ${window_t}/winfit.c)
 target_include_directories(window_winfit PRIVATE ${window_rt})

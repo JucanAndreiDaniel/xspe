@@ -384,7 +384,7 @@
   (present-upload-room p (min (* 32 1024 1024) (floor (pr-upload-chunk p) 4)))
   nil)
 
-(defun present-video-mode (width height aspect-w aspect-h)
+(defun present-mode-apply (width height aspect-w aspect-h)
   (declare (type u32 width height aspect-w aspect-h))
   (let ((p *present*))
     (setf (pr-aspect-w p) aspect-w (pr-aspect-h p) aspect-h)

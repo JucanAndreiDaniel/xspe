@@ -441,11 +441,9 @@
         (pr-mod-retired-count p) (+ (pr-mod-retired-count p) 1))
   nil)
 
-(defun present-video-mode (width height aspect-w aspect-h)
-  "the console's output mode, as the machine sets it (the game's choice, or the console's own): a window
-   whose size follows the mode takes WIDTH x HEIGHT (or the largest of that shape its display takes, the
-   device layer's), and every frame is shown at ASPECT-W:ASPECT-H, centred, black around it; 0 0: the picture
-   fills the shown image"
+(defun present-mode-apply (width height aspect-w aspect-h)
+  "record display aspect for PRESENT-PLACE and trace the mode to the Vulkan device layer; window
+   sizing is handled once above all presenters in winmode.lisp / src/lib/window.lisp"
   (declare (type u32 width height aspect-w aspect-h))
   (let ((p *present*))
     (setf (pr-aspect-w p) aspect-w (pr-aspect-h p) aspect-h)

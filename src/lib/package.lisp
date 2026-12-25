@@ -293,8 +293,9 @@
     #:win-scanout-modifier #:win-scanout-size #:win-mod-linear #:win-mod-qcom-compressed
     #:host-win-pump #:host-win-now #:host-win-inject #:host-win-get #:host-win-stamp #:host-win-ring-kind #:host-win-ring-arg
     #:host-win-ring-ns #:host-win-want #:host-win-title
-    #:*ref-wins* #:*ref-win-clock* #:*ref-win-titles* #:ref-win-reset #:win-get-windows
+    #:*ref-wins* #:*ref-win-clock* #:*ref-win-titles* #:ref-win-reset #:win-get-windows #:win-display #:win-screens
     #:*win-seen* #:*win-lost* #:*win-close-ns* #:*win-resize-ns* #:window-events
+    #:window-mode-size #:window-follow-init #:window-follow-step #:window-video-mode
     ;; the text an on-screen keyboard answers in the player's place (swkbd.lisp)
     #:*ref-swkbd-text* #:host-swkbd-text #:utf16-put #:utf8-units #:utf16-cut
     ;; shared raw-presented mobile touch controller overlay (touch.lisp)

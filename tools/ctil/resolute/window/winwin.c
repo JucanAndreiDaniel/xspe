@@ -781,13 +781,23 @@ static LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 	return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
-/* window I at W x H of client area, or the largest of its shape the work area takes */
+/* window I at W x H of client area, or the largest of its shape its monitor's work area takes */
 static void fit(uint32_t i, uint32_t width, uint32_t height)
 {
+	MONITORINFO mi;
 	RECT wa, r;
 	uint64_t w = width, h = height;
 	DWORD style = (DWORD)GetWindowLongPtrW(window[i], GWL_STYLE);
-	if (SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0) && wa.right > wa.left && wa.bottom > wa.top) {
+	int have_wa = 0;
+	mi.cbSize = sizeof mi;
+	if (GetMonitorInfoW(MonitorFromWindow(window[i], MONITOR_DEFAULTTONEAREST), &mi) &&
+	    mi.rcWork.right > mi.rcWork.left && mi.rcWork.bottom > mi.rcWork.top) {
+		wa = mi.rcWork;
+		have_wa = 1;
+	} else if (SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0) && wa.right > wa.left && wa.bottom > wa.top) {
+		have_wa = 1;
+	}
+	if (have_wa) {
 		uint64_t aw = (uint64_t)(wa.right - wa.left), ah = (uint64_t)(wa.bottom - wa.top);
 		if (w > aw || h > ah) {
 			if (w * ah > h * aw) {
@@ -904,6 +914,16 @@ static void make_window(void)
 		return;
 	}
 	CTIL_N(win_reset)(i);
+	{
+		MONITORINFO mi;
+		mi.cbSize = sizeof mi;
+		if (GetMonitorInfoW(MonitorFromWindow(window[i], MONITOR_DEFAULTTONEAREST), &mi) &&
+		    mi.rcWork.right > mi.rcWork.left && mi.rcWork.bottom > mi.rcWork.top)
+			CTIL_N(win).display = (uint32_t)((mi.rcWork.right - mi.rcWork.left) & 0xFFFF) |
+					      (uint32_t)((mi.rcWork.bottom - mi.rcWork.top) & 0xFFFF) << 16;
+		else if (!CTIL_N(win).display)
+			CTIL_N(win_display)();
+	}
 	note(i, CTIL_WIN_EV_SCALE, scale_q16(window[i]));
 	note(i, CTIL_WIN_EV_REFRESH, refresh_mhz(window[i]));
 	ShowWindow(window[i], SW_SHOWNORMAL);

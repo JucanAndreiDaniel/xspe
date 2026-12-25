@@ -901,7 +901,7 @@ Blackwell, which runs neither's words."
   "What a machine's pair says when the presenter closes: it defines this again."
   nil)
 
-(defun present-video-mode (width height aspect-w aspect-h)
+(defun present-mode-apply (width height aspect-w aspect-h)
   "Record active video mode dimensions and display aspect ratio."
   (declare (type u32 width height aspect-w aspect-h))
   (setq *nv-video-w* width

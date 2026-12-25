@@ -249,7 +249,6 @@ static struct {
 	/* Windowed DXGI swapchain state (DX12P_WINDOW) */
 	int window;
 	int fullscreen;
-	int follow;
 	IDXGISwapChain3 *swapchain;
 	ID3D12DescriptorHeap *sc_rtv_heap;
 	ID3D12Resource *sc_buf[DX12P_SWAPCHAIN_BUFFERS];
@@ -1104,7 +1103,6 @@ int32_t CTIL_N(host_dx12p_open)(uint32_t width, uint32_t height, uint32_t mode)
 	P.width = width;
 	P.height = height;
 	P.fullscreen = (mode & 4u) != 0;
-	P.follow = (mode & 8u) == 0;
 	P.up_want_local = (mode & 16u) != 0u;
 	P.srv_root_slot = 2u;
 	P.smp_root_slot = 3u;
@@ -1497,13 +1495,8 @@ void CTIL_N(host_dx12p_title_fact)(uint32_t which)
 
 void CTIL_N(host_dx12p_video_mode)(uint32_t width, uint32_t height)
 {
-#if DX12P_WINDOW
-	if (P.window && P.follow && !P.fullscreen && width > 0 && height > 0)
-		CTIL_N(host_win_want)(0, CTIL_WIN_WANT_FIT, (width & 0xFFFFu) | ((height & 0xFFFFu) << 16));
-#else
 	(void)width;
 	(void)height;
-#endif
 }
 
 uint32_t CTIL_N(host_dx12p_surface_size)(void)

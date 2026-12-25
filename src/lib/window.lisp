@@ -99,10 +99,12 @@
 ;;; Two windows (a multiplexing build's most, XSPE_WINDOW_MUX): each with its slot, the ring theirs together.
 
 (defconstant win-get-windows 11 "HOST-WIN-GET: the build's windows (1, or the machine's screens with XSPE_WINDOW_MUX)")
+(defconstant win-display 12 "HOST-WIN-GET: the display's usable area w | h << 16 (0 unknown)")
+(defconstant win-screens 13 "HOST-WIN-GET: the machine's screens (CTIL_SCREENS)")
 
 (defun ref-win-slot ()
-  (let ((a (make-array 12 :initial-element 0)))
-    (setf (aref a win-scale) 65536 (aref a win-dpi) 96 (aref a win-get-windows) 2)
+  (let ((a (make-array 14 :initial-element 0)))
+    (setf (aref a win-scale) 65536 (aref a win-dpi) 96 (aref a win-get-windows) 2 (aref a win-screens) 1)
     a))
 
 (defvar *ref-wins* (vector (ref-win-slot) (ref-win-slot)) "Reference only: each window's HOST-WIN-GET values")
@@ -234,10 +236,10 @@
   (push (list kind arg ns) *ref-win-injected*)
   nil)
 
-;; window W's WHAT (WIN-FLAGS ... WIN-HOST, WIN-GET-WINDOWS); WIN-HEAD is the windows' one
+;; window W's WHAT (WIN-FLAGS ... WIN-HOST, WIN-GET-WINDOWS, WIN-DISPLAY, WIN-SCREENS); WIN-HEAD is the windows' one
 (defhost host-win-get ((w u32) (what u32)) u32
   (cond ((= what win-head) *ref-win-head*)
-        ((< what 12) (aref (aref *ref-wins* (ref-win-i w)) what))
+        ((< what 14) (aref (aref *ref-wins* (ref-win-i w)) what))
         (t 0)))
 
 ;; the stamp of window W's last close, resize or focus change, or its vsync stamp and MSC (WIN-STAMP-*),
@@ -344,6 +346,140 @@
              (setq *win-seen* (wrap 32 (+ *win-seen* 1))))
     (kit-touch-poll)
     closed))
+
+;;; ---- sizing a window that follows the console's output mode ----------------------------------------
+;;; One rule above every presenter (src/present/winmode.lisp): a small mode opens in its display aspect,
+;;; enlarged by the largest whole multiple of its lines up to about two thirds of the display's usable
+;;; height (7/10, keeping 3x on a 1080-line display even with a taskbar); a mode that is large already
+;;; stays at 1x or clamps to the largest of its shape that fits. Once the user has resized the window,
+;;; a new mode of the same shape leaves its size alone.
+
+(declaim (type u32 *win-mode-follow* *win-mode-aw* *win-mode-ah*
+               *win-mode-asked-w* *win-mode-asked-h* *win-mode-resizes* *win-mode-pulled*))
+(defparameter *win-mode-follow* 0 "1 when host window 0 follows the console's video mode")
+(defparameter *win-mode-aw* 0 "last video mode's aspect width (or the opened window's width)")
+(defparameter *win-mode-ah* 0 "last video mode's aspect height (or the opened window's height)")
+(defparameter *win-mode-asked-w* 0 "logical width last asked of window 0")
+(defparameter *win-mode-asked-h* 0 "logical height last asked of window 0")
+(defparameter *win-mode-resizes* 0 "window 0's resize count when the size was last asked")
+(defparameter *win-mode-pulled* 0 "1 once the user has resized window 0 away from the asked size")
+
+(defun window-aspect-width (h aw ah)
+  "width for height H in aspect AW:AH, rounded to the nearest pixel (at least 1)"
+  (declare (type u64 h aw ah))
+  (let ((w (floor (+ (* h aw) (floor ah 2)) ah)))
+    (declare (type u64 w))
+    (if (> w 0) w 1)))
+
+(defun window-mode-size (width height aspect-w aspect-h disp-w disp-h)
+  "the logical window size w | h << 16 for a mode of WIDTH x HEIGHT and aspect ASPECT-W:ASPECT-H on a
+   display of usable area DISP-W x DISP-H (0 unknown); 0 when WIDTH or HEIGHT is 0"
+  (declare (type u32 width height aspect-w aspect-h disp-w disp-h))
+  (when (or (= width 0) (= height 0))
+    (return-from window-mode-size 0))
+  (let* ((has-asp (and (> aspect-w 0) (> aspect-h 0)))
+         (aw (if has-asp aspect-w width))
+         (ah (if has-asp aspect-h height))
+         (h0 height)
+         (dw disp-w)
+         (dh disp-h)
+         (k 1))
+    (declare (type u64 aw ah h0 dw dh k))
+    (when (and (> dw 0) (> dh 0))
+      (let ((target-h (floor (* dh 7) 10)))
+        (declare (type u64 target-h))
+        (when (> target-h h0)
+          (setq k (floor target-h h0))
+          (when (and (> k 1) (> (window-aspect-width (* k h0) aw ah) dw))
+            (let* ((denom (* h0 aw))
+                   (kw (if (> denom 0) (floor (* dw ah) denom) 1)))
+              (declare (type u64 denom kw))
+              (setq k (if (< kw k) kw k))
+              (when (< k 1) (setq k 1))
+              (when (and (> k 1) (> (window-aspect-width (* k h0) aw ah) dw))
+                (setq k (- k 1))))))))
+    (let* ((th (* k h0))
+           (tw (window-aspect-width th aw ah)))
+      (declare (type u64 th tw))
+      (when (and (> dw 0) (> dh 0) (or (> tw dw) (> th dh)))
+        (if (> (* dw ah) (* dh aw))
+            (progn
+              (setq th dh
+                    tw (window-aspect-width dh aw ah))
+              (when (> tw dw) (setq tw dw)))
+            (progn
+              (setq tw dw
+                    th (floor (+ (* dw ah) (floor aw 2)) aw))
+              (when (= th 0) (setq th 1))
+              (when (> th dh) (setq th dh)))))
+      (when (> tw 65535) (setq tw 65535))
+      (when (> th 65535) (setq th 65535))
+      (logior (ldb (byte 16 0) tw) (ash (ldb (byte 16 0) th) 16)))))
+
+(defun window-follow-init (follow)
+  "arm (FOLLOW 1) or disarm (0) mode-following on window 0 after the presenter opens"
+  (declare (type u32 follow))
+  (let* ((sz (host-win-get 0 win-size))
+         (cw (ldb (byte 16 0) sz))
+         (ch (ldb (byte 16 16) sz)))
+    (declare (type u32 sz cw ch))
+    (setq *win-mode-follow* (if (/= follow 0) 1 0)
+          *win-mode-aw* cw
+          *win-mode-ah* ch
+          *win-mode-asked-w* cw
+          *win-mode-asked-h* ch
+          *win-mode-resizes* (host-win-get 0 win-resizes)
+          *win-mode-pulled* 0))
+  nil)
+
+(defun window-follow-step (width height aspect-w aspect-h disp-w disp-h cur-size resizes wmode flags)
+  "decide window 0's next logical size (w | h << 16, or 0 to leave it alone) for a mode change"
+  (declare (type u32 width height aspect-w aspect-h disp-w disp-h cur-size resizes wmode flags))
+  (when (or (= *win-mode-follow* 0) (= width 0) (= height 0)
+            (= (logand flags win-open) 0) (/= wmode win-windowed))
+    (return-from window-follow-step 0))
+  (let* ((has-asp (and (> aspect-w 0) (> aspect-h 0)))
+         (ew (if has-asp aspect-w width))
+         (eh (if has-asp aspect-h height))
+         (cw (ldb (byte 16 0) cur-size))
+         (ch (ldb (byte 16 16) cur-size))
+         (dw (if (>= cw *win-mode-asked-w*) (- cw *win-mode-asked-w*) (- *win-mode-asked-w* cw)))
+         (dh (if (>= ch *win-mode-asked-h*) (- ch *win-mode-asked-h*) (- *win-mode-asked-h* ch))))
+    (declare (type u32 ew eh cw ch dw dh))
+    (when (and (= *win-mode-pulled* 0) (= (logand flags win-minimised) 0)
+               (> cw 0) (> ch 0) (> *win-mode-asked-w* 0) (> *win-mode-asked-h* 0)
+               (/= resizes *win-mode-resizes*) (or (> dw 1) (> dh 1)))
+      (setq *win-mode-pulled* 1))
+    (let* ((ew64 ew) (eh64 eh) (law *win-mode-aw*) (lah *win-mode-ah*)
+           (same-shape (and (> law 0) (> lah 0) (= (* ew64 lah) (* eh64 law)))))
+      (declare (type u64 ew64 eh64 law lah))
+      (when (and (= *win-mode-pulled* 1) same-shape)
+        (return-from window-follow-step 0))
+      (let* ((sz (window-mode-size width height ew eh disp-w disp-h))
+             (tw (ldb (byte 16 0) sz))
+             (th (ldb (byte 16 16) sz)))
+        (declare (type u32 sz tw th))
+        (setq *win-mode-aw* ew
+              *win-mode-ah* eh
+              *win-mode-pulled* 0
+              *win-mode-asked-w* tw
+              *win-mode-asked-h* th
+              *win-mode-resizes* resizes)
+        (if (and (= tw cw) (= th ch)) 0 sz)))))
+
+(defun window-video-mode (width height aspect-w aspect-h)
+  "size window 0 for the console's output mode when it follows the mode and has one screen"
+  (declare (type u32 width height aspect-w aspect-h))
+  (when (and (= *win-mode-follow* 1) (= (host-win-get 0 win-screens) 1))
+    (let* ((disp (host-win-get 0 win-display))
+           (sz (window-follow-step width height aspect-w aspect-h
+                                   (ldb (byte 16 0) disp) (ldb (byte 16 16) disp)
+                                   (host-win-get 0 win-size) (host-win-get 0 win-resizes)
+                                   (host-win-get 0 win-mode) (host-win-get 0 win-flags))))
+      (declare (type u32 disp sz))
+      (when (/= sz 0)
+        (host-win-want 0 win-want-fit sz))))
+  nil)
 
 ;;; ---- host settings of the window back ends ---------------------------------------------------------
 

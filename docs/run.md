@@ -929,12 +929,18 @@ host's screen: a run with the same options is the same on every machine.
 | PS2 | a console with an HDTV's component cable: the OSD configuration says the video output is component (Y Cb/Cr) and the screen 4:3; the kernel takes the mode the game gives `SetGsCrt` (a PAL mode's 50 Hz; the window the size of a DTV mode's picture) | `--video-aspect`, `--osd-video`, `--console-region` |
 | PS1 | nothing to offer: the game sets its GPU's mode, and the console has no video setting it reads | `--video-aspect` (the window only) |
 
-The window follows the mode the game chose: its size is the mode's TV
-picture (1920 x 1080 for the PS3's 1080, 768 x 576 for a PAL picture), or
-the largest of that shape the display's usable area takes, unless `--width`
-or `--height` gave one; `--fullscreen` fills the screen. Each frame is shown
+The window follows the mode the game chose: a small picture opens in the
+mode's aspect, enlarged by the largest whole multiple of its lines that takes
+no more than about two thirds of the display's usable height (so a 240-line
+4:3 picture opens at 960 x 720 on a 1080-line display); a large mode stays at
+its TV picture (1920 x 1080 for the PS3's 1080, 768 x 576 for a PAL picture),
+or the largest of that shape the display's usable area takes. Once the user
+resizes the window, a later mode of the same shape leaves its size alone.
+`--width`, `--height`, `--fullscreen`, `--headless` and `--deterministic` do
+not enlarge the window (`--fullscreen` fills the screen). Each frame is shown
 in the mode's aspect, centred, black around it (`present-video-mode`,
-`src/present/frame.lisp`); a resized window gets a swapchain of its size.
+`src/present/winmode.lisp` and `src/lib/window.lisp`); a resized window gets a
+swapchain of its size.
 
 ## Network
 

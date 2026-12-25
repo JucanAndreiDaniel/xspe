@@ -372,7 +372,7 @@
 (defun present-poll ()
   (host-dx12p-poll))
 
-(defun present-video-mode (width height aw ah)
+(defun present-mode-apply (width height aw ah)
   (declare (type u32 width height aw ah))
   (let ((p *present*))
     (when (= (pr-open p) 1)
@@ -389,8 +389,8 @@
         (if (= rect 0)
             (host-dx12p-show-rect 0 0 w h)
             (host-dx12p-show-rect (ldb (byte 16 0) rect) (ldb (byte 16 16) rect)
-                                  (ldb (byte 16 32) rect) (ldb (byte 16 48) rect)))))
-    0))
+                                  (ldb (byte 16 32) rect) (ldb (byte 16 48) rect))))))
+  nil)
 
 ;;; BY HAND (docs/plan.md, "Presenters"): the profiling macros. Wanted: one set in src/core/gfx/common.lisp.
 (defmacro maybe-prof-phase (phase-id &body body)

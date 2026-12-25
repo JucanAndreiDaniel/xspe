@@ -233,6 +233,11 @@ int CTIL_N(win_open)(uint32_t w, uint32_t width, uint32_t height, uint32_t flags
 		SDL_SetRenderVSync(renderer[i], 1);
 	}
 	CTIL_N(win_reset)(i);
+	{
+		SDL_Rect r;
+		if (SDL_GetDisplayUsableBounds(SDL_GetDisplayForWindow(window[i]), &r) && r.w > 0 && r.h > 0)
+			CTIL_N(win).display = (uint32_t)(r.w & 0xFFFF) | (uint32_t)(r.h & 0xFFFF) << 16;
+	}
 	ns = SDL_GetTicksNS();
 	CTIL_N(win_note)(i, CTIL_WIN_EV_SCALE, scale_now(i), ns);
 	CTIL_N(win_note)(i, CTIL_WIN_EV_RESIZE, pixels_now(i), ns);

@@ -80,7 +80,6 @@ static struct {
 	uint32_t width;
 	uint32_t height;
 	int fullscreen;
-	int follow;
 	int window;
 	id<MTLDevice> dev;
 	id<MTL4Compiler> comp;   /* the Metal 4 compiler, made with the first compute pipeline */
@@ -254,7 +253,6 @@ int32_t CTIL_N(host_mtlp_open)(uint32_t width, uint32_t height, uint32_t mode)
 	P.width = width;
 	P.height = height;
 	P.fullscreen = (mode & 4u) != 0;
-	P.follow = (mode & 8u) == 0;
 
 	P.dev = CTIL_N(mtl_select_device)();
 	if (!P.dev)
@@ -522,12 +520,8 @@ void CTIL_N(host_mtlp_title_fact)(uint32_t which)
 
 void CTIL_N(host_mtlp_video_mode)(uint32_t width, uint32_t height)
 {
-	if (width == 0 || height == 0)
-		return;
-#ifdef PRESENT_WINDOW
-	if (P.window && !P.fullscreen && P.follow)
-		CTIL_N(host_win_want)(0, CTIL_WIN_WANT_FIT, (width & 0xFFFF) | (height & 0xFFFF) << 16);
-#endif
+	(void)width;
+	(void)height;
 }
 
 uint32_t CTIL_N(host_mtlp_surface_size)(void)

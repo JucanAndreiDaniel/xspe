@@ -56,11 +56,6 @@
   (host-newline)
   0)
 
-(defun present-video-mode (width height aspect-w aspect-h)
-  "the console's output mode: the screen keeps its size"
-  (declare (type u32 width height aspect-w aspect-h) (ignore width height aspect-w aspect-h))
-  nil)
-
 (defun present-poll ()
   "1 once the window was asked to close"
   (if (= *pc-screen* 1) (if (= (host-scr-poll) 1) 1 0) 0))
