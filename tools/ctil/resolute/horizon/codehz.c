@@ -36,6 +36,7 @@ HZ_CONST(memory-info-state-at);
 HZ_CONST(ms-free);
 HZ_CONST(perm-rx);
 HZ_CONST(+pseudo-process+);
+HZ_CONST(+tls-cache-flag+);
 
 enum {
 	CON_CODE_BYTES = CTIL_HZ_CODE_MIB << 20, /* the Lisp's +code-size+ */
@@ -139,20 +140,34 @@ static void lines(uint64_t *d, uint64_t *i)
 	*i = 4u << (ctr & 15);
 }
 
+/* TLS + 0x104: Horizon 14.0.0+ checks this byte on preemption and issues dsb sy if a thread is moved to another core
+ * mid-maintenance (libnx source/arm/cache.s, [SWITCHBREW] "Thread Local Storage") */
+static inline volatile uint8_t *tls_cache_flag(void)
+{
+	uint8_t *tls;
+	__asm__ __volatile__("mrs %0, tpidrro_el0" : "=r"(tls));
+	return (volatile uint8_t *)(tls + HZ_TLS_CACHE_FLAG);
+}
+
 static void con_code_put(uint32_t at, const uint8_t *buf, uint32_t n)
 {
 	uint32_t first = at / CHUNK, last = (at + (n ? n : 1) - 1) / CHUNK, c, rc;
 	uint64_t d, i, p, end;
+	volatile uint8_t *cflag;
 	code_init();
 	lines(&d, &i);
+	cflag = tls_cache_flag();
 	for (c = first; c <= last; c++)
 		if (mapped[c] && (rc = chunk_unmap(c)) != 0)
 			code_fatal("UnmapProcessCodeMemory", rc);
 	memcpy(source + at, buf, n);
+	*cflag = 1;
+	__asm__ __volatile__("" : : : "memory");
 	end = (uintptr_t)source + at + n;
 	for (p = ((uintptr_t)source + at) & ~(d - 1); p < end; p += d)
 		__asm__ __volatile__("dc cvau, %0" : : "r"(p) : "memory");
 	__asm__ __volatile__("dsb ish" : : : "memory");
+	*cflag = 0;
 	for (c = first; c <= last; c++) {
 		uint64_t to = (uintptr_t)place + c * (uint64_t)CHUNK;
 		rc = hz_svc_MapProcessCodeMemory(hz_process_handle, to, (uintptr_t)source + c * (uint64_t)CHUNK,
@@ -164,10 +179,13 @@ static void con_code_put(uint32_t at, const uint8_t *buf, uint32_t n)
 		if (rc)
 			code_fatal("SetProcessMemoryPermission", rc);
 	}
+	*cflag = 1;
+	__asm__ __volatile__("" : : : "memory");
 	end = (uintptr_t)place + at + n;
 	for (p = ((uintptr_t)place + at) & ~(i - 1); p < end; p += i)
 		__asm__ __volatile__("ic ivau, %0" : : "r"(p) : "memory");
 	__asm__ __volatile__("dsb ish\n\tisb" : : : "memory");
+	*cflag = 0;
 }
 
 static uint8_t *con_code_base(void)

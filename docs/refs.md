@@ -2592,7 +2592,9 @@ they belong to.
   a host (docs/nx-host.md, tools/ctil/resolute/horizon), read 2026-12-24:
   "Homebrew ABI" (the entry registers, the config's keys, the mandatory flag
   and its result, ProcessHandle as key 10), "SVC" (SetHeapSize's 2 MiB units,
-  what SetProcessMemoryPermission refuses), libnx's jit.c (the order of the
+  what SetProcessMemoryPermission refuses), "Thread Local Storage" and libnx's
+  cache.s (the cache-maintenance-in-progress byte at TLS + 0x104, Horizon 14.0.0+),
+  libnx's jit.c (the order of the
   calls of both JIT ways) and result.h (InvalidCmifOutHeader), and nx-hbloader's
   main.c (the entries that it gives: OverrideHeap alone is mandatory; the bss is
   a part of its heap that it does not zero). Facts only, no code. That applet mode's memory is small is from memory
@@ -8535,8 +8537,10 @@ code is never translated or copied. Cite the file and the commit.
   argument registers that the SVC answers nothing in, but keeps those of R4 to
   R7 that it does not take): src/os/horizon/kernel/thread.lisp. And source/arch/arm64/
   kern_exception_handlers.cpp with libvapours' svc_types_common.hpp
-  (ExceptionInfo's fields, the handler's X0 and X1, its SP in the process's
-  local region, and that the result NotHandled ends the process):
+  (ExceptionInfo's fields, EsrEc_Unknown and EsrEc_BrkInstruction as
+  ExceptionType_InstructionAbort 0x100, the handler's X0 and X1 at
+  ProcessLocalRegion + 0x148, its SP at ProcessLocalRegion + 0x140, and that
+  the result NotHandled ends the process):
   src/os/horizon/kernel/thread.lisp, tools/ctil/resolute/horizon/start.c.
 
 - **[HEKATE]** CTCaer and contributors. hekate, the Nintendo Switch

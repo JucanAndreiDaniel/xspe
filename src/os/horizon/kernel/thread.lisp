@@ -70,6 +70,9 @@
 ;; kthread_set_own_handle): InternalCriticalSection::IsLockedByCurrentThread compares against it, so leaving it
 ;; 0 matches every unlocked mutex word
 (defconstant +tls-own-handle+ #x110)
+;; HOS 14.0.0+: cache-maintenance-in-progress byte at TLS + 0x104 ([SWITCHBREW] "Thread Local Storage",
+;; libnx source/arm/cache.s): userland sets it around dc/ic loops so the kernel issues dsb sy on migration
+(defconstant +tls-cache-flag+ #x104)
 
 (defun prio-ok (prio)
   (declare (type (signed-byte 32) prio))
@@ -883,8 +886,14 @@
   (declare (type (unsigned-byte 64) a size) (ignorable a size))
   nil)
 
-;; what the kernel keeps of a 64-bit program at an exception, by offset (the frame, x1 of its handler): x0 to x8 from
-;; 0 on, then these, 32 bits each from pstate to esr [AMS]. A kit on Horizon reads them (tools/ctil/resolute/horizon)
+;; what the kernel keeps of a 64-bit program at an exception, in ProcessLocalRegion.exception_info
+;; ([AMS] libvapours svc_types_common.hpp: data[0x148], exception_info at +0x148..+0x1BF;
+;; libmesosphere kern_exception_handlers.cpp: EsrEc_Unknown and EsrEc_BrkInstruction give
+;; ExceptionType_InstructionAbort 0x100, x1 = local_region + 0x148, sp = local_region + 0x140).
+;; A kit on Horizon reads the frame offsets (tools/ctil/resolute/horizon)
+(defconstant exc-type-instruction-abort #x100)
+(defconstant exc-local-sp #x140)
+(defconstant exc-local-info #x148)
 (defconstant exc-frame-lr #x48)
 (defconstant exc-frame-sp #x50)
 (defconstant exc-frame-pc #x58)
@@ -894,17 +903,14 @@
 (defconstant exc-frame-esr #x6C)
 (defconstant exc-frame-far #x70)
 
-;; UNVERIFIED: Horizon userland exception delivery on guest stack + ReturnFromException restore
-;; (verified against [SWITCHBREW] "SVC" ("Exception handling"), libnx __libnx_exception_entry, and Horizon
-;; ExceptionType; +exc-illegal+ -> #x101, +exc-breakpoint+ (BRK) -> #x105 ExceptionInstruction instead of
-;; #x301 BadSVC; ScarletNX's rt_brk/svc_ReturnFromException terminate instead; not tested on retail HW).
 (defun horizon-guest-fault-p (e)
   "true when A64 exception code E is a real guest fault deliverable to Horizon userland"
   (declare (type (unsigned-byte 8) e))
   (or (= e +exc-illegal+) (= e +exc-breakpoint+)))
 
 (defun horizon-deliver-exception (slot cpu)
-  "deliver a real A64 guest fault on SLOT/CPU to the process entry point with ExceptionContext at [SP - 0x80] -> 1 or 0"
+  "deliver a real A64 guest fault on SLOT/CPU to the process entry point with ExceptionInfo in the
+   process local region ([AMS] kern_exception_handlers.cpp) -> 1 or 0"
   (declare (type (unsigned-byte 32) slot) (type a64 cpu))
   (let ((entry (aref *k-entry* 0))
         (orig-sp (aref (a64-x cpu) 31))
@@ -912,35 +918,30 @@
     (declare (type (unsigned-byte 64) entry orig-sp) (type (unsigned-byte 8) e))
     (if (and (horizon-guest-fault-p e)
              (= (aref *k-in-exc* slot) 0)
-             (/= entry 0)
-             (>= orig-sp #x200))
-        (let ((ctx (logand (- orig-sp #x80) #xFFFFFFFFFFFFFFF0))
-              (exc-type (cond ((= e +exc-illegal+) #x101)
-                              ((= e +exc-breakpoint+) #x105)
-                              (t 0))))
-          (declare (type (unsigned-byte 64) ctx) (type (unsigned-byte 32) exc-type))
-          (if (or (= exc-type 0) (/= (vm-readable-len (- ctx #x180) #x200) #x200))
-              0
-              (let ((pc (a64-pc cpu)))
-                (declare (type (unsigned-byte 64) pc))
-                (dotimes (i 9) (ww64 (+ ctx (* 8 i)) (aref (a64-x cpu) i)))
-                (ww64 (+ ctx exc-frame-lr) (aref (a64-x cpu) 30))
-                (ww64 (+ ctx exc-frame-sp) orig-sp)
-                (ww64 (+ ctx exc-frame-pc) pc)
-                (ww32 (+ ctx exc-frame-pstate) (ash (a64-nzcv cpu) 28))
-                (ww32 (+ ctx exc-frame-afsr0) 0)
-                (ww32 (+ ctx exc-frame-afsr1) 0)
-                (ww32 (+ ctx exc-frame-esr) 0)
-                (ww64 (+ ctx exc-frame-far) pc)
-                (setf (aref *k-in-exc* slot) 1
-                      (aref *k-exc-ctx* slot) ctx
-                      (aref (a64-x cpu) 0) exc-type
-                      (aref (a64-x cpu) 1) ctx
-                      (aref (a64-x cpu) 31) ctx
-                      (a64-pc cpu) entry
-                      (a64-npc cpu) entry
-                      (a64-exc cpu) 0)
-                1)))
+             (/= entry 0))
+        (let* ((plr (info-local-region))
+               (ctx (+ plr exc-local-info))
+               (exc-sp (+ plr exc-local-sp))
+               (pc (a64-pc cpu)))
+          (declare (type (unsigned-byte 64) plr ctx exc-sp pc))
+          (dotimes (i 9) (ww64 (+ ctx (* 8 i)) (aref (a64-x cpu) i)))
+          (ww64 (+ ctx exc-frame-lr) (aref (a64-x cpu) 30))
+          (ww64 (+ ctx exc-frame-sp) orig-sp)
+          (ww64 (+ ctx exc-frame-pc) pc)
+          (ww32 (+ ctx exc-frame-pstate) (ash (a64-nzcv cpu) 28))
+          (ww32 (+ ctx exc-frame-afsr0) 0)
+          (ww32 (+ ctx exc-frame-afsr1) 0)
+          (ww32 (+ ctx exc-frame-esr) 0)
+          (ww64 (+ ctx exc-frame-far) pc)
+          (setf (aref *k-in-exc* slot) 1
+                (aref *k-exc-ctx* slot) ctx
+                (aref (a64-x cpu) 0) exc-type-instruction-abort
+                (aref (a64-x cpu) 1) ctx
+                (aref (a64-x cpu) 31) exc-sp
+                (a64-pc cpu) entry
+                (a64-npc cpu) entry
+                (a64-exc cpu) 0)
+          1)
         0)))
 
 (defun os-step (slot max)

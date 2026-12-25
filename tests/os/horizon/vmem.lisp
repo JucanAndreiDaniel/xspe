@@ -516,11 +516,12 @@
          (list (call #'svc-get-info 0 24 +t-self+ 0) (x 1)) '(0 0))
   (mapc #'handle-close hs)
   (handle-close (aref *k-handle* me)))
-;; Exception delivery and svcReturnFromException(0) context restoration (UNVERIFIED)
+;; Exception delivery into ProcessLocalRegion and svcReturnFromException(0) context restoration ([AMS])
 (setf (aref *k-entry* 0) +code-base+)
 (let* ((c (cpu0))
        (sp0 #x07FF1008)
-       (ctx #x07FF0F80))
+       (ctx (+ +local-region+ exc-local-info))
+       (exc-sp (+ +local-region+ exc-local-sp)))
   (setf (aref (a64-x c) 0) #x11 (aref (a64-x c) 8) #x88
         (aref (a64-x c) 30) #x08001234 (aref (a64-x c) 31) sp0
         (a64-pc c) #x08000400 (a64-npc c) #x08000404
@@ -529,7 +530,7 @@
     (check "exception delivery returns 1" ok 1)
     (check "exception delivery state"
            (list (a64-exc c) (x 0) (x 1) (x 31) (a64-pc c) (aref *k-in-exc* 0))
-           (list 0 #x101 ctx ctx +code-base+ 1))
+           (list 0 #x100 ctx exc-sp +code-base+ 1))
     (check "exception context slots"
            (list (wr64 ctx) (wr64 (+ ctx #x40)) (wr64 (+ ctx #x48))
                  (wr64 (+ ctx #x50)) (wr64 (+ ctx #x58)) (wr32 (+ ctx #x60)))
@@ -554,17 +555,24 @@
   (check "os-step preserves emulator refusal as fault"
          (list (a64-exc c) (os-fault-p 0) (a64-pc c) (x 31) (aref *k-in-exc* 0))
          (list +exc-refused+ t #x08000408 sp0 0))
-  ;; BRK #0 executes as +exc-breakpoint+ and delivers ExceptionInstruction (#x105), not BadSVC (#x301)
+  ;; BRK #0 executes as +exc-breakpoint+ and delivers InstructionAbort (#x100) into ProcessLocalRegion ([AMS])
   (ww32 #x08000410 #xD4200000)
   (setf (aref (a64-x c) 0) #x33 (a64-pc c) #x08000410 (a64-npc c) #x08000414 (a64-exc c) 0)
   (os-step 0 1)
   (check "BRK exception delivery via os-step"
          (list (a64-exc c) (os-fault-p 0) (x 0) (x 1) (x 31) (a64-pc c) (aref *k-in-exc* 0) (wr64 (+ ctx #x58)))
-         (list 0 nil #x105 ctx ctx +code-base+ 1 #x08000410))
+         (list 0 nil #x100 ctx exc-sp +code-base+ 1 #x08000410))
   (call #'svc-return-from-exception 0)
   (check "ReturnFromException(0) restores after BRK"
          (list (x 0) (x 31) (a64-pc c) (aref *k-in-exc* 0) *k-exit*)
-         (list #x33 sp0 #x08000410 0 0)))
+         (list #x33 sp0 #x08000410 0 0))
+  ;; Delivery succeeds even when the faulting thread's SP is 0 (frame lives in ProcessLocalRegion, not on guest stack)
+  (setf (aref (a64-x c) 31) 0 (a64-pc c) #x08000414 (a64-npc c) #x08000418 (a64-exc c) +exc-illegal+)
+  (check "exception delivery with SP=0 uses local region"
+         (list (horizon-deliver-exception 0 c) (x 0) (x 1) (x 31) (wr64 (+ ctx #x50)))
+         (list 1 #x100 ctx exc-sp 0))
+  (call #'svc-return-from-exception 0)
+  (setf (aref (a64-x c) 31) sp0))
 (let* ((rcp (call #'svc-create-io-pool 0 0))
        (ph (wrap 32 (x 1)))
        (rcw (call #'svc-create-io-region 0 ph #xFFFFFFFFFFFFF000 #x2000 0 perm-rw)))

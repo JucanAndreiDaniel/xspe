@@ -61,8 +61,8 @@ SECTIONS
 		__rela_start = .;
 		*(.rela.*)
 		__rela_end = .;
-		. = ALIGN(0x1000);
 	} :rodata
+	. = ALIGN(0x1000);
 	__nro_ro_end = .;
 
 	.data.rel.ro : { *(.data.rel.ro .data.rel.ro.*) } :data

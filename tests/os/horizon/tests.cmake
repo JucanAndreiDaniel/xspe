@@ -58,11 +58,12 @@ endif()
 # GNU cc registers neither this test nor those of a Switch kit that runs the NRO (docs/nx-host.md, "Tests").
 # (-DRUN_CACHE=OFF: ctil only writes hzsys.h, a second's work, as in a kit's build)
 find_program(XSPE_LLVM_OBJCOPY_T NAMES llvm-objcopy llvm-objcopy-23)
+find_program(XSPE_LLVM_OBJDUMP_T NAMES llvm-objdump llvm-objdump-23)
 if(XSPE_LD_LLD AND XSPE_LLVM_OBJCOPY_T AND CMAKE_C_COMPILER_ID STREQUAL "Clang")
     set(hz_host ${CMAKE_CURRENT_BINARY_DIR}/hzhost)
     add_test(NAME horizon_host_nro
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DRUN_CACHE=OFF -DCC=${CMAKE_C_COMPILER} -DLD=${XSPE_LD_LLD}
-            -DOBJCOPY=${XSPE_LLVM_OBJCOPY_T} -DTOP=${PROJECT_SOURCE_DIR} -DOUT=${hz_host}
+            -DOBJCOPY=${XSPE_LLVM_OBJCOPY_T} -DOBJDUMP=${XSPE_LLVM_OBJDUMP_T} -DTOP=${PROJECT_SOURCE_DIR} -DOUT=${hz_host}
             -P ${hz_t}/hzhost/build.cmake)
     set_tests_properties(horizon_host_nro PROPERTIES FIXTURES_SETUP horizon_host TIMEOUT 300)
     if(TARGET ${XSPE_PREFIX} AND XSPE_MACHINE STREQUAL "nx" AND XSPE_SERVICES AND NOT XSPE_BOOT_DIRECT)
@@ -77,7 +78,7 @@ if(XSPE_LD_LLD AND XSPE_LLVM_OBJCOPY_T AND CMAKE_C_COMPILER_ID STREQUAL "Clang")
             if(d STREQUAL "trap")
                 set(hz_says "trap:.*stopped as asked at fstest.c.*exit status 70.*nx: the process exited")
             elseif(d STREQUAL "exception")
-                set(hz_says "the processor stopped the program: exception 0101 at .*exit status 70.*nx: unhandled exception at pc ")
+                set(hz_says "the processor stopped the program: exception 0100 at .*exit status 70.*nx: unhandled exception at pc ")
             endif()
             set_tests_properties(${t} PROPERTIES FIXTURES_REQUIRED horizon_host TIMEOUT 300
                 PASS_REGULAR_EXPRESSION "${hz_says}" FAIL_REGULAR_EXPRESSION "returned to its loader with [0-9]+ handles")
