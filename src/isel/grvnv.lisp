@@ -408,8 +408,8 @@
                         (progn (sass-isetp +sass-p0+ 5 0 5 +sass-rz+) +sass-p0+)
                         (nvg-as-pred pv +sass-p0+))))
         (declare (type u32 bar pcond))
-        (sass-loop-close (aref *nvg-th-open* bar) top pcond bar (sass-flush))))
-    (when (> *nvg-bar-depth* 0) (decf *nvg-bar-depth*))))
+        (sass-loop-close (aref *nvg-th-open* bar) top pcond bar (sass-flush))
+        (decf *nvg-bar-depth*)))))
 
 (defun nvg-emit-node (x)
   (declare (type u32 x))
@@ -451,6 +451,7 @@
       (let ((base (aref *grv-ra-bind-reg* b)))
         (sass-mov-c base 0 (* 8 b))
         (sass-mov-c (+ base 1) 0 (+ (* 8 b) 4)))))
+  (dotimes (x *grv-n*) (setf (aref *grv-p-absorbed* x) 0))
   (grv-ra-pm-reset)
   (nvg-region 0 (aref *grv-rg-first* 0) *grv-n*)
   (when (/= *grv-ra-pm-full* 0) (sass-refuse 4))

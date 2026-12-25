@@ -26,6 +26,8 @@
      (STORE (r s) ...)       store register R into spill slot S
      (REFUSE-REG () ...)     called when no unpinned register is available
      (REFUSE-SLOT () ...)    called when no spill slot is available below HOME-LIMIT."
+  (unless (and (integerp regs) (<= 1 regs 255))
+    (error "define-grv-ra-cache: :regs ~S must be in 1..255 (node-reg is u8 storing r+1)" regs))
   (labels ((sym (&rest parts) (intern (format nil "~{~A~}" parts) (symbol-package prefix)))
            (var (s) (sym "*" prefix "-" s "*"))
            (fun (s) (sym prefix "-" s))
