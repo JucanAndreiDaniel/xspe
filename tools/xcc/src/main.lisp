@@ -133,10 +133,24 @@
   (write-msg)
   2)
 
-(defmacro st-setting (name)
-  "build setting xcc-NAME as a string handle, or 0 when unset or empty"
-  (let ((s (build-setting (format nil "xcc-~A" name))))
-    (if (and s (> (length s) 0)) `(st-lit ,s) 0)))
+;; build-tree default paths provided by tools/xcc/xcc_paths.c (0: libc-dir, 1: cbcaot, 2: cbcaot-a64)
+;; so xcc.c holds no worktree/build paths and is shared across worktrees and with xcc_nodirs.
+(defhost host-xcc-path-byte ((which u32) (k u32)) s32
+  (let ((s (build-setting (case which (0 "xcc-libc-dir") (1 "xcc-cbcaot") (2 "xcc-cbcaot-a64") (t "")))))
+    (if (and s (< k (length s))) (char-code (char s k)) -1)))
+
+(defun st-build-path (which)
+  "build-tree default path WHICH (0: libc-dir, 1: cbcaot, 2: cbcaot-a64) as a string handle, or 0 when empty"
+  (declare (type (unsigned-byte 32) which))
+  (let ((c (host-xcc-path-byte which 0)))
+    (declare (type (signed-byte 32) c))
+    (when (< c 0) (return-from st-build-path 0))
+    (let ((b (st-begin)) (k 0))
+      (declare (type (unsigned-byte 32) b k))
+      (loop while (>= c 0) do
+        (st-byte (wrap 32 c))
+        (setq k (+ k 1) c (host-xcc-path-byte which k)))
+      (st-end b))))
 
 (defun say-full ()
   (msg-lit "xcc: a capacity is full (")
@@ -1399,7 +1413,7 @@
   "the directory of xcc's C library (main.c's cc_libc_dir) -> a string handle, or 0"
   (when (> (st-length (mn libc-given)) 0)
     (return-from cc-libc-dir (mn libc-given)))
-  (let ((d (st-setting "libc-dir")))
+  (let ((d (st-build-path 0)))
     (declare (type (unsigned-byte 32) d))
     (when (and (/= d 0) (st-exists-p (st-join-slash d "start.c")))
       (return-from cc-libc-dir d)))
@@ -1427,7 +1441,7 @@
          (rt 0))
     (declare (type (unsigned-byte 32) cb darwin pe-out rt))
     (when (= (st-length cb) 0)
-      (let ((d (if (= a64 1) (st-setting "cbcaot-a64") (st-setting "cbcaot"))))
+      (let ((d (st-build-path (if (= a64 1) 2 1))))
         (declare (type (unsigned-byte 32) d))
         (when (and (/= d 0) (st-exec-ok-p d)) (setq cb d))))
     (when (= (st-length cb) 0)

@@ -1102,8 +1102,9 @@ after a call that can refuse (with `-k`, `guarded` takes the item's words away a
 parts of `xcc-out` bytes, as a program's listing is larger than one buffer.
 
 The link uses four host interfaces in `src/lib/hosts.lisp` (`host-self-dir`, `host-file-exec-p`, `host-exec-run`,
-`host-file-chmod-exec`) and build-time settings (`--set xcc-libc-dir=...`, `--set xcc-cbcaot=...`,
-`--set xcc-cbcaot-a64=...`), with automatic dist discovery beside the running binary when those settings are omitted.
+`host-file-chmod-exec`) and build-tree default paths provided separately in `tools/xcc/xcc_paths.c` (`host-xcc-path-byte`:
+`XCC_LIBC_DIR`, `XCC_CBCAOT`, `XCC_CBCAOT_A64`), with automatic dist discovery beside the running binary when those paths
+are empty.
 
 Not done yet: moving the parser onto the `ebnf/` grammar generator. All runtime modes of `xcc` (`-E`, `-c`,
 `--tree`, `--bitcode`, `--lisp`, `--image`, `--exe`, and the link) run in Lisp (`tools/xcc/src/`).

@@ -258,7 +258,7 @@ endforeach()
 set(ctil_solver_c ${CMAKE_CURRENT_BINARY_DIR}/satcore-serial.c)
 set(ctil_solver_id ${CMAKE_CURRENT_BINARY_DIR}/solverid.h)
 add_custom_command(OUTPUT ${ctil_solver_id}
-    COMMAND ctil1 --emit ${ctil_solver_c} --engine satcore --prefix satc --recognise --independent serial ${ctil_engine_lisp_satcore}
+    COMMAND ctil1 --emit ${ctil_solver_c} ${xspe_ctil_cache_args} --engine satcore --prefix satc --recognise --independent serial ${ctil_engine_lisp_satcore}
     COMMAND ${CMAKE_COMMAND} -DENGINE=${ctil_solver_c} -DOUT=${ctil_solver_id} -P ${PROJECT_SOURCE_DIR}/cmake/ctilid.cmake
     DEPENDS ctil1 ${ctil_engine_lisp_satcore} ${CMAKE_CURRENT_SOURCE_DIR}/lisp/prelude.lisp
         ${CMAKE_CURRENT_SOURCE_DIR}/lisp/clsyms.lisp ${PROJECT_SOURCE_DIR}/cmake/ctilid.cmake
@@ -299,8 +299,9 @@ function(ctil_stage n lowerer table)
     foreach(engine ${ctil_engines})
         set(c ${CMAKE_CURRENT_BINARY_DIR}/engine-${engine}-${n}.c)
         add_custom_command(OUTPUT ${c}
-            COMMAND $<TARGET_FILE:${lowerer}> --emit ${c} --engine ${engine} --prefix ${ctil_engine_prefix_${engine}}
-                --recognise ${st_OPTS} ${ctil_engine_opts_${engine}} ${ctil_engine_lisp_${engine}}
+            COMMAND $<TARGET_FILE:${lowerer}> --emit ${c} ${xspe_ctil_cache_args} --engine ${engine}
+                --prefix ${ctil_engine_prefix_${engine}} --recognise ${st_OPTS} ${ctil_engine_opts_${engine}}
+                ${ctil_engine_lisp_${engine}}
             DEPENDS ${lowerer} ${ctil_engine_lisp_${engine}} ${CMAKE_CURRENT_SOURCE_DIR}/lisp/prelude.lisp
                 ${CMAKE_CURRENT_SOURCE_DIR}/lisp/clsyms.lisp ${st_DEPS}
             COMMENT "ctil: engine ${engine} lowered by ${lowerer}, for stage ${n}"
@@ -636,7 +637,7 @@ set(kernplan_rsp ${CMAKE_CURRENT_BINARY_DIR}/kernplan.rsp)
 xspe_write_rsp(${kernplan_rsp} ${ctil_engine_lisp_kernplan})
 set(kernplan_c ${CMAKE_CURRENT_BINARY_DIR}/engine-kernplan-3.c)
 add_custom_command(OUTPUT ${kernplan_c}
-    COMMAND $<TARGET_FILE:ctil2> --emit ${kernplan_c} --engine kernplan --prefix krnp @${kernplan_rsp}
+    COMMAND $<TARGET_FILE:ctil2> --emit ${kernplan_c} ${xspe_ctil_cache_args} --engine kernplan --prefix krnp @${kernplan_rsp}
     DEPENDS ctil2 ${kernplan_rsp} ${ctil_engine_lisp_kernplan}
         ${CMAKE_CURRENT_SOURCE_DIR}/lisp/prelude.lisp ${CMAKE_CURRENT_SOURCE_DIR}/lisp/clsyms.lisp
     COMMENT "ctil: engine kernplan lowered by ctil2, for stage 3"
@@ -668,7 +669,7 @@ set(kerngfx9_rsp ${CMAKE_CURRENT_BINARY_DIR}/kerngfx9.rsp)
 xspe_write_rsp(${kerngfx9_rsp} ${ctil_engine_lisp_kerngfx9})
 set(kerngfx9_c ${CMAKE_CURRENT_BINARY_DIR}/engine-kerngfx9-3.c)
 add_custom_command(OUTPUT ${kerngfx9_c}
-    COMMAND $<TARGET_FILE:ctil2> --emit ${kerngfx9_c} --engine kerngfx9 --prefix krng9 @${kerngfx9_rsp}
+    COMMAND $<TARGET_FILE:ctil2> --emit ${kerngfx9_c} ${xspe_ctil_cache_args} --engine kerngfx9 --prefix krng9 @${kerngfx9_rsp}
     DEPENDS ctil2 ${kerngfx9_rsp} ${ctil_engine_lisp_kerngfx9}
         ${CMAKE_CURRENT_SOURCE_DIR}/lisp/prelude.lisp ${CMAKE_CURRENT_SOURCE_DIR}/lisp/clsyms.lisp
     COMMENT "ctil: engine kerngfx9 lowered by ctil2, for stage 3"

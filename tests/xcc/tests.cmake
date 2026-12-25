@@ -733,27 +733,15 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                 -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_rv64_obj
                 -P ${cc_t}/rv64obj.cmake)
     endif()
-    # xcc with no system C compiler (nocc.cmake): a dist's xcc (no xcc-libc-dir, no xcc-cbcaot) links with the
-    # library and cbcaot beside it, and answers cmake/hostcpu.cmake as hostcpu.c does
+    # xcc with no system C compiler (nocc.cmake): a dist's xcc (no XCC_LIBC_DIR, no XCC_CBCAOT) shares xcc_objs
+    # with xcc, links xcc_paths.c with empty paths, links with the library and cbcaot beside it, and answers
+    # cmake/hostcpu.cmake as hostcpu.c does
     if(TARGET cbcaot AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
-        set(cc_nodirs_rt ${PROJECT_SOURCE_DIR}/tools/ctil/resolute)
-        if(XSPE_TOOLS_CC STREQUAL "xcc")
-            set(cc_nodirs_ctil ctil2)
-        else()
-            set(cc_nodirs_ctil ctil)
-        endif()
-        add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/xcc_nodirs.c
-            COMMAND $<TARGET_FILE:${cc_nodirs_ctil}> --set xcc-host-target=${XCC_HOST_TARGET_INDEX}
-                --set xcc-host-linux=1 --emit ${CMAKE_CURRENT_BINARY_DIR}/xcc_nodirs.c --prefix xcc ${XCC_LISP_SRCS}
-            DEPENDS ${cc_nodirs_ctil} ${XCC_LISP_SRCS}
-            COMMENT "ctil: xcc_nodirs (Lisp, no build-tree paths) to C"
-            VERBATIM)
-        add_executable(xcc_nodirs ${CMAKE_CURRENT_BINARY_DIR}/xcc_nodirs.c ${cc_nodirs_rt}/unix/unix.c
-            ${cc_nodirs_rt}/unix/media.c ${cc_nodirs_rt}/unix/oss.c)
+        add_executable(xcc_nodirs $<TARGET_OBJECTS:xcc_objs> ${PROJECT_SOURCE_DIR}/tools/xcc/xcc_paths.c)
         set_target_properties(xcc_nodirs PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
-        target_compile_options(xcc_nodirs PRIVATE -ffp-contract=off -w)
+        target_compile_options(xcc_nodirs PRIVATE -Wall -Wextra)
         target_compile_definitions(xcc_nodirs PRIVATE CTIL_PREFIX=xcc "CTIL_ENV_PREFIX=\"XCC_\"")
-        target_include_directories(xcc_nodirs PRIVATE ${cc_nodirs_rt}/common ${cc_nodirs_rt}/unix)
+        target_include_directories(xcc_nodirs PRIVATE ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common)
         target_link_libraries(xcc_nodirs PRIVATE m Threads::Threads)
         add_test(NAME xcc_nocc
             COMMAND ${CMAKE_COMMAND} -DNODIRS=$<TARGET_FILE:xcc_nodirs> -DCBCAOT=$<TARGET_FILE:cbcaot>

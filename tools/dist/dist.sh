@@ -502,7 +502,7 @@ xcc_lisp_srcs=$(cat "$work/xccgen/srcs.txt")
 	echo "cc $cc $xcc_flags $xcc_extra_flags $xcc_ctil_set"
 	$cc --version 2>/dev/null | head -n 1
 	# shellcheck disable=SC2086
-	cmake -E sha256sum $xcc_lisp_srcs
+	cmake -E sha256sum $xcc_lisp_srcs "$tree/tools/xcc/xcc_paths.h" "$tree/tools/xcc/xcc_paths.c"
 } >"$xcc_stamp"
 if [ -n "$xccdir" ] && [ -f "$xccdir/$xcc_name" ] && cmp -s "$xcc_stamp" "$xccdir/xcc.stamp"; then
 	echo "dist.sh: xcc: the same sources, compiler and flags as $xccdir/$xcc_name: not built again"
@@ -538,7 +538,8 @@ else
 	# shellcheck disable=SC2086
 	$cc -std=c99 -ffp-contract=off -w $xcc_extra_flags $xcc_flags \
 		-DCTIL_PREFIX=xcc '-DCTIL_ENV_PREFIX="XCC_"' $xcc_rt_inc \
-		-o "$stage/$xcc_name" "$work/xccgen/xcc.c" $xcc_rt_srcs $xcc_rt_libs
+		-include "$tree/tools/xcc/xcc_paths.h" \
+		-o "$stage/$xcc_name" "$work/xccgen/xcc.c" "$tree/tools/xcc/xcc_paths.c" $xcc_rt_srcs $xcc_rt_libs
 	if [ -n "$xccdir" ]; then
 		mkdir -p "$xccdir"
 		cp "$stage/$xcc_name" "$xccdir/$xcc_name"

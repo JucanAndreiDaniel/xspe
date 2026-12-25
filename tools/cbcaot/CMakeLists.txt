@@ -405,15 +405,16 @@ if(XSPE_XCC_A64_CC)
     string(TOUPPER ${XSPE_PREFIX} xa_env)
     add_custom_command(OUTPUT ${cbcaot_gen}/xcc_a64.c
         COMMAND $<TARGET_FILE:${cbcaot_ctil}> --set xcc-host-target-name=aarch64-aapcs --set xcc-host-linux=1
-            --set xcc-text=134217728 --emit ${cbcaot_gen}/xcc_a64.c --prefix xcc ${XCC_LISP_SRCS}
+            --set xcc-text=134217728 --emit ${cbcaot_gen}/xcc_a64.c ${xspe_ctil_cache_args} --prefix xcc ${XCC_LISP_SRCS}
         DEPENDS ${cbcaot_ctil} ${XCC_LISP_SRCS}
         COMMENT "ctil: xcc for AArch64 hosts to C"
         VERBATIM)
     add_custom_command(OUTPUT ${xa}/xcc ${xa}/cbcaot_a64 ${xa}/cbcaot_exe_a64 ${xa}/libcbcaot_lib_a64.so
         COMMAND ${CMAKE_COMMAND} -E make_directory ${xa}/libc
         COMMAND ${cbcaot_a64_cc} -DCTIL_PREFIX=xcc "-DCTIL_ENV_PREFIX=\"XCC_\"" -I${xspe_rt}/common
-            -I${xspe_rt}/unix -O2 -std=c99 -ffp-contract=off -w -static -o ${xa}/xcc
-            ${cbcaot_gen}/xcc_a64.c ${xspe_rt}/unix/unix.c ${xspe_rt}/unix/media.c ${xspe_rt}/unix/oss.c ${xa_xcc_libs}
+            -I${xspe_rt}/unix -include ${xa_xcc}/xcc_paths.h -O2 -std=c99 -ffp-contract=off -w -static -o ${xa}/xcc
+            ${cbcaot_gen}/xcc_a64.c ${xa_xcc}/xcc_paths.c ${xspe_rt}/unix/unix.c ${xspe_rt}/unix/media.c
+            ${xspe_rt}/unix/oss.c ${xa_xcc_libs}
         COMMAND ${cbcaot_a64_cc} -DCTIL_PREFIX=${XSPE_PREFIX} "-DCTIL_ENV_PREFIX=\"${xa_env}_\"" -I${xspe_rt}/common
             -I${xspe_rt}/unix -I${XSPE_GEN_DIR} -O2 -std=c99 -ffp-contract=off -Wno-unused-variable -Wno-unused-label
             -Wno-unused-parameter -Wno-unused-function -Wno-unused-but-set-variable -static -o ${xa}/cbcaot_a64
@@ -421,7 +422,8 @@ if(XSPE_XCC_A64_CC)
         COMMAND ${CMAKE_COMMAND} -E copy ${cbcaot_gen}/cbcaot_exe_a64 ${xa}/cbcaot_exe_a64
         COMMAND ${CMAKE_COMMAND} -E copy ${cbcaot_gen}/libcbcaot_lib_a64.so ${xa}/libcbcaot_lib_a64.so
         COMMAND ${CMAKE_COMMAND} -E copy ${xa_libc} ${xa_xcc}/libc/README.md ${xa}/libc/
-        DEPENDS ${cbcaot_gen}/xcc_a64.c ${xa_libc} ${cbcaot_gen}/cbcaot_a64.c ${cbcaot_gen}/cbcaot_exe_a64
+        DEPENDS ${cbcaot_gen}/xcc_a64.c ${xa_xcc}/xcc_paths.h ${xa_xcc}/xcc_paths.c ${xa_libc}
+            ${cbcaot_gen}/cbcaot_a64.c ${cbcaot_gen}/cbcaot_exe_a64
             ${cbcaot_gen}/libcbcaot_lib_a64.so
         COMMENT "cbcaot: xcc-a64/, xcc for AArch64 hosts, by ${XSPE_XCC_A64_CC}"
         VERBATIM)
@@ -460,15 +462,16 @@ function(xspe_cbcaot_win_dist slug cc_str tgt_name cbcaot_src cbcaot_bin exe_bin
     add_custom_target(cbcaot_${slug}_runtime DEPENDS ${cbcaot_gen}/${exe_bin})
     add_custom_command(OUTPUT ${cbcaot_gen}/xcc_${slug}.c
         COMMAND $<TARGET_FILE:${cbcaot_ctil}> --set xcc-host-target-name=${tgt_name} --set xcc-host-win32=1
-            --set xcc-text=134217728 --emit ${cbcaot_gen}/xcc_${slug}.c --prefix xcc ${XCC_LISP_SRCS}
+            --set xcc-text=134217728 --emit ${cbcaot_gen}/xcc_${slug}.c ${xspe_ctil_cache_args} --prefix xcc ${XCC_LISP_SRCS}
         DEPENDS ${cbcaot_ctil} ${XCC_LISP_SRCS}
         COMMENT "ctil: xcc for Windows (${slug}) to C"
         VERBATIM)
     add_custom_command(OUTPUT ${wdir}/xcc.exe ${wdir}/${cbcaot_bin} ${wdir}/${exe_bin}
         COMMAND ${CMAKE_COMMAND} -E make_directory ${wdir}/libc
         COMMAND ${wcc} -DCTIL_PREFIX=xcc "-DCTIL_ENV_PREFIX=\"XCC_\"" -I${xspe_rt}/common -I${xspe_rt}/win32
-            -I${xspe_rt}/unix -O2 -std=c99 -ffp-contract=off -w -o ${wdir}/xcc.exe
-            ${cbcaot_gen}/xcc_${slug}.c ${xspe_rt}/win32/win32.c ${xspe_rt}/unix/media.c -lws2_32 -lwinmm
+            -I${xspe_rt}/unix -include ${wxcc}/xcc_paths.h -O2 -std=c99 -ffp-contract=off -w -o ${wdir}/xcc.exe
+            ${cbcaot_gen}/xcc_${slug}.c ${wxcc}/xcc_paths.c ${xspe_rt}/win32/win32.c ${xspe_rt}/unix/media.c
+            -lws2_32 -lwinmm
         COMMAND ${wcc} -DCTIL_PREFIX=${XSPE_PREFIX} "-DCTIL_ENV_PREFIX=\"${wenv}_\"" -I${xspe_rt}/common
             -I${xspe_rt}/win32 -I${xspe_rt}/unix -I${XSPE_GEN_DIR} -O2 -std=c99 -ffp-contract=off
             -Wno-unused-variable -Wno-unused-label -Wno-unused-parameter -Wno-unused-function
@@ -476,7 +479,8 @@ function(xspe_cbcaot_win_dist slug cc_str tgt_name cbcaot_src cbcaot_bin exe_bin
             ${cbcaot_gen}/${cbcaot_src} ${xspe_rt}/win32/win32.c ${xspe_rt}/unix/media.c -lws2_32 -lwinmm
         COMMAND ${CMAKE_COMMAND} -E copy ${cbcaot_gen}/${exe_bin} ${wdir}/${exe_bin}
         COMMAND ${CMAKE_COMMAND} -E copy ${wlibc} ${wxcc}/libc/README.md ${wdir}/libc/
-        DEPENDS ${cbcaot_gen}/xcc_${slug}.c ${wlibc} ${cbcaot_gen}/${cbcaot_src} ${cbcaot_gen}/${exe_bin}
+        DEPENDS ${cbcaot_gen}/xcc_${slug}.c ${wxcc}/xcc_paths.h ${wxcc}/xcc_paths.c ${wlibc}
+            ${cbcaot_gen}/${cbcaot_src} ${cbcaot_gen}/${exe_bin}
         COMMENT "cbcaot: xcc-${slug}/, xcc for Windows (${slug}), by ${cc_str}"
         VERBATIM)
     add_custom_target(xcc_${slug}_dist DEPENDS ${wdir}/xcc.exe ${wdir}/${cbcaot_bin} ${wdir}/${exe_bin})
