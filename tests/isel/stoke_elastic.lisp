@@ -25,10 +25,31 @@
       (format t "loop ~A: domains=~D kinds=~S step=~D ok~%" fn (length doms) kinds (getf p :step)))))
 
 ;; 2. Unpinned ISEL-STOKE-CHAINS scales monotonically with effort-spent (not stuck at default 8!)
-(let ((prev 0)
-      (counts nil))
-  (dolist (steps '(1 100 1000 10000 100000 500000))
-    (with-effort (10000000)
+;; Derive the upper effort step count from STKC-SEARCH's live loop price table so the test reaches
+;; +stk-chains+ on every host CPU model and core count (not only fast/high-core CPUs where 500k steps
+;; already exceed 256 worker chains).
+(let* ((prices (%loop-prices "STKC-SEARCH"))
+       (step (max 1 (getf prices :step)))
+       (hi-steps
+         (multiple-value-bind (n-max d-max max-price)
+             (passplan-prices-within prices (ash 1 60) 1 +stk-chains+)
+           (declare (ignore d-max))
+           (unless (and (= n-max +stk-chains+) max-price)
+             (error "stoke_elastic: STKC-SEARCH cannot price +stk-chains+ (~D): n=~D price=~S"
+                    +stk-chains+ n-max max-price))
+           (+ (floor max-price step) 2)))
+       (ladder (list 1
+                     (max 1 (floor hi-steps 1000))
+                     (max 1 (floor hi-steps 100))
+                     (max 1 (floor hi-steps 10))
+                     (max 1 (floor hi-steps 4))
+                     (max 1 (floor hi-steps 2))
+                     hi-steps))
+       (effort-cap (+ hi-steps 1000000))
+       (prev 0)
+       (counts nil))
+  (dolist (steps ladder)
+    (with-effort (effort-cap)
       (dotimes (i steps) (effort-check))
       (multiple-value-bind (n why) (isel-stoke-chains)
         (when (< n prev)
@@ -41,9 +62,9 @@
     (unless (< lo hi)
       (error "stoke_elastic: chain count did not scale with effort: ~S" counts))
     (unless (= hi +stk-chains+)
-      (error "stoke_elastic: expected high-effort budget to reach +stk-chains+ (~D), got ~D (~S)"
-             +stk-chains+ hi counts))
-    (format t "elastic scaling verified: lo=~D hi=~D counts=~S~%" lo hi counts)))
+      (error "stoke_elastic: expected high-effort budget (~D steps) to reach +stk-chains+ (~D), got ~D (~S)"
+             hi-steps +stk-chains+ hi counts))
+    (format t "elastic scaling verified: lo=~D hi=~D hi-steps=~D counts=~S~%" lo hi hi-steps counts)))
 
 ;; 3. Outside WITH-EFFORT, unpinned falls back cleanly to *isel-stoke-nchains* (8)
 (multiple-value-bind (n why) (isel-stoke-chains)
