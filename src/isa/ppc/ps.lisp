@@ -56,14 +56,14 @@
     `(definsn ppu ,name ,(second e) (:asm ,(string-downcase (symbol-name name)) ,@(third e))
        (:feature :paired-singles)
        ,@options
-       (if (= (ldb (byte 1 29) (aref (ppu-spr cpu) 920)) 0) (raise :illegal) (progn ,@guarded)))))
+       (if (= (reg-field hid2 pse) 0) (raise :illegal) (progn ,@guarded)))))
 
 ;;; the halves
 
-(defmacro ps1 (n) `(aref (ppu-ps1 cpu) ,n))
+(defmacro ps1 (n) `(reg ps1 ,n))
 (defmacro set-ps (n v0 v1)
   (let ((a (gensym "PS0")) (b (gensym "PS1")))
-    `(let ((,a ,v0) (,b ,v1)) (set-reg fpr ,n ,a) (setf (ps1 ,n) ,b))))
+    `(let ((,a ,v0) (,b ,v1)) (set-reg fpr ,n ,a) (set-reg ps1 ,n ,b))))
 
 ;; the C operand of a single-precision multiply: its mantissa rounded at
 ;; bit 27, half up, a denormal's at the bit that place has once it is
@@ -339,7 +339,7 @@
 
 ;; HID2[LSQE] (bit 0, MSB-0) clear: the D forms are no instruction ([DOLPHIN] psq_l)
 (defmacro lsqe-only (&body body)
-  `(if (= (ldb (byte 1 31) (aref (ppu-spr cpu) 920)) 0) (raise :illegal) (progn ,@body)))
+  `(if (= (reg-field hid2 lsqe) 0) (raise :illegal) (progn ,@body)))
 
 (defps psq_l (:doc "Paired Single Quantized Load")
   (lsqe-only (psq-load (ea (+ (reg0 gpr ra) (sext 12 d))) w i)))
@@ -366,7 +366,7 @@
   (let ((e (ppc-encoding 'dcbz_l)))
     `(definsn ppu dcbz_l ,(second e) (:asm "dcbz_l" ,@(third e)) (:feature :paired-singles)
        (:doc "Data Cache Block set to Zero Locked")
-       (cond ((= (ldb (byte 1 28) (aref (ppu-spr cpu) 920)) 0) (raise :illegal))
+       (cond ((= (reg-field hid2 lce) 0) (raise :illegal))
              ((= (ldb (byte 1 14) (aref (ppu-spr cpu) 1008)) 0) (raise :alignment))
              (t (let ((base (logand (ea-x ra rb) #xFFFFFFE0)))
                   (dotimes (k 4) (set-mem 64 (+ base (* 8 k)) 0))))))))

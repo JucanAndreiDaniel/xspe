@@ -52,7 +52,7 @@
     (dotimes (i (length *prog*))
       (with-isa (ppu) (set-mem 32 (+ +org+ (* 4 i)) (aref *prog* i))))
     (setf (ppu-pc cpu) +org+ (ppu-msr cpu) #x2000
-          (aref (ppu-spr cpu) 920) #xF0000000
+          (ppu-hid2 cpu) #xF0000000
           (aref (ppu-spr cpu) 913) #x08070206 (aref (ppu-spr cpu) 914) #x3F040005
           (aref (ppu-spr cpu) 915) #x04050004 (aref (ppu-spr cpu) 916) #x00060107)
     (let ((n (ppu-run cpu (+ +org+ (* 4 (length *prog*))) 100)))

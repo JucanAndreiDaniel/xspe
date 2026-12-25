@@ -37,7 +37,7 @@
 (defun run-ps (program &optional init)
   (let ((cpu (make-ppu)) (end (ppu-load-program program *org*)))
     (setf (ppu-pc cpu) *org* (ppu-msr cpu) #x2000
-          (aref (ppu-spr cpu) 920) #xF0000000 (aref (ppu-spr cpu) 1008) #x4000)
+          (ppu-hid2 cpu) #xF0000000 (aref (ppu-spr cpu) 1008) #x4000)
     (when init (funcall init cpu))
     (let ((n (ppu-run cpu end 500)))
       (unless (= (ppu-pc cpu) end)
@@ -160,19 +160,19 @@
 ;; HID2 with LSQE alone (PSE clear): ps_add and psq_lx are illegal instructions ([750CL] table
 ;; 2-7), each stopped at its own address with :illegal
 (format t "HID2[PSE] clear~%")
-(run-ps '((ps_add 1 2 3)) (lambda (cpu) (setf (aref (ppu-spr cpu) 920) #x80000000)))
-(run-ps '((lis 3 2) (psq_lx 1 3 0 0 0)) (lambda (cpu) (setf (aref (ppu-spr cpu) 920) #x80000000)))
+(run-ps '((ps_add 1 2 3)) (lambda (cpu) (setf (ppu-hid2 cpu) #x80000000)))
+(run-ps '((lis 3 2) (psq_lx 1 3 0 0 0)) (lambda (cpu) (setf (ppu-hid2 cpu) #x80000000)))
 
 (format t "a reserved type, HID2[LSQE] clear, dcbz_l's checks~%")
 (let ((cpu (run-ps '((lis 3 2) (psq_l 1 0 3 0 3)) (lambda (cpu) (setf (aref (ppu-spr cpu) 915) #x00010000)))))
   (declare (ignore cpu)))
-(let ((cpu (run-ps '((lis 3 2) (psq_l 1 0 3 0 0)) (lambda (cpu) (setf (aref (ppu-spr cpu) 920) #x60000000)))))
+(let ((cpu (run-ps '((lis 3 2) (psq_l 1 0 3 0 0)) (lambda (cpu) (setf (ppu-hid2 cpu) #x60000000)))))
   (declare (ignore cpu)))
-(let ((cpu (run-ps '((lis 3 2) (psq_lx 1 3 0 0 0)) (lambda (cpu) (setf (aref (ppu-spr cpu) 920) #x60000000)))))
+(let ((cpu (run-ps '((lis 3 2) (psq_lx 1 3 0 0 0)) (lambda (cpu) (setf (ppu-hid2 cpu) #x60000000)))))
   (format t " psq_lx with LSQE clear: f1 ps1 ~X~%" (aref (ppu-ps1 cpu) 1)))
 (let ((cpu (run-ps '((lis 3 2) (li 4 -1) (stw 4 36 3) (li 5 32) (dcbz_l 3 5) (lwz 6 36 3)))))
   (show-gprs cpu 6))
-(let ((cpu (run-ps '((lis 3 2) (li 5 32) (dcbz_l 3 5)) (lambda (cpu) (setf (aref (ppu-spr cpu) 920) #xE0000000)))))
+(let ((cpu (run-ps '((lis 3 2) (li 5 32) (dcbz_l 3 5)) (lambda (cpu) (setf (ppu-hid2 cpu) #xE0000000)))))
   (declare (ignore cpu)))
 (let ((cpu (run-ps '((lis 3 2) (li 5 32) (dcbz_l 3 5)) (lambda (cpu) (setf (aref (ppu-spr cpu) 1008) 0)))))
   (declare (ignore cpu)))

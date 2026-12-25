@@ -253,7 +253,7 @@
          (let ((r ,expr))
            (fp-commit ,sgl r)
            (set-reg fpr frt r)
-           (when (= ,sgl 1) (setf (aref (ppu-ps1 cpu) frt) r))
+           (when (= ,sgl 1) (set-reg ps1 frt r))
            (rc-cr1)))
       `(let ((fpx 0))
          (declare (ignorable fpx))

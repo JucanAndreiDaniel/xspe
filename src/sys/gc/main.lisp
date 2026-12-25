@@ -48,9 +48,9 @@
 ;; addresses of the disc's reader with the memory they are of, and where the stage ended.
 ;; Version 3 has the Wii's other CPU, Starlet, in the lle kit (no other build has that package), and what it leaves Broadway;
 ;; version 4 which flash it was made with; version 5 has no key of a disc, nor of the console's one-time memory; version 6
-;; no lines of code of a recompiler (DEFINE-CODE-WATCH).
+;; no lines of code of a recompiler (DEFINE-CODE-WATCH); version 7 holds HID2 in its own CPU state slot.
 (define-state :packages (:sys.gc :sys.wii.lle) :variables (*state-version*))
-(defconstant gc-state-version 6)
+(defconstant gc-state-version 7)
 
 (defun apply-options ()
   "the options that set the machine's globals (again after a state is loaded)"

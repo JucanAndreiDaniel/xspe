@@ -36,8 +36,8 @@
   (dotimes (i 1024) (setf (aref (ppu-spr cpu) i) 0))
   (dotimes (i 16) (setf (aref (ppu-sr cpu) i) 0))
   (setf (ppu-cr cpu) 0 (ppu-lr cpu) 0 (ppu-ctr cpu) 0 (ppu-xer cpu) 0 (ppu-fpscr cpu) 0 (ppu-pc cpu) 0
-        (ppu-npc cpu) 0 (ppu-reserve-valid cpu) 0 (ppu-exc cpu) 0 (ppu-msr cpu) 0 (ppu-tbo cpu) 0
-        (ppu-dec-tb cpu) 0)
+        (ppu-npc cpu) 0 (ppu-reserve-valid cpu) 0 (ppu-exc cpu) 0 (ppu-msr cpu) 0 (ppu-hid2 cpu) 0
+        (ppu-tbo cpu) 0 (ppu-dec-tb cpu) 0)
   nil)
 
 (defun gc-reset ()

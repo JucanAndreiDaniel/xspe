@@ -1,0 +1,5 @@
+single: checks=1 join=1 patches=0
+same-dword: checks=1 join=1 patches=0
+multi-slot: checks=3 join=0 patches=4
+multi-dword: checks=2 join=0 patches=3
+[exit 0]

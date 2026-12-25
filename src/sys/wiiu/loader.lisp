@@ -277,7 +277,7 @@
         (ppu-xer cpu) 0 (ppu-fpscr cpu) 0 (ppu-pc cpu) *wiiu-entry* (ppu-npc cpu) *wiiu-entry*
         (ppu-reserve-valid cpu) 0 (ppu-exc cpu) 0
         ;; MSR: FP=1 (bit 13), ME=1 (bit 12), EE=1 (bit 15); real mode for Cafe OS HLE
-        (ppu-msr cpu) #x0000B000
+        (ppu-msr cpu) #x0000B000 (ppu-hid2 cpu) 0
         (ppu-tbo cpu) 0 (ppu-dec-tb cpu) 0
         (aref (ppu-spr cpu) +spr-pir+) pir
         (aref (ppu-spr cpu) +spr-upir+) pir

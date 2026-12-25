@@ -1,0 +1,47 @@
+seeds: ((FPSCR 0 2 0) (HID2 29 1 1) (MSR 13 1 1))
+proved: 44 / 44
+  rlwinm: 2
+  srawi: 2
+  cntlzw: 2
+  mulhwu: 2
+  divwu: 2
+  slw: 2
+  fmr: 2
+  fabs: 2
+  fneg: 2
+  fnabs: 2
+  fsel: 2
+  fadd: 2
+  fadds: 2
+  fsub: 2
+  fsubs: 2
+  fmul: 2
+  fdiv: 2
+  fdivs: 2
+  fmadd: 2
+  fmsub: 2
+  fnmadd: 2
+  fnmsub: 2
+  frsp: 2
+  fctiwz: 2
+  fcmpu: 1
+  fcmpo: 1
+  ps_mr: 2
+  ps_neg: 2
+  ps_abs: 2
+  ps_nabs: 2
+  ps_merge00: 2
+  ps_merge01: 2
+  ps_merge10: 2
+  ps_merge11: 2
+  ps_sel: 2
+  ps_add: 2
+  ps_sub: 2
+  ps_div: 2
+  ps_sum0: 2
+  ps_sum1: 2
+  ps_cmpu0: 1
+  ps_cmpo0: 1
+  ps_cmpu1: 1
+  ps_cmpo1: 1
+[exit 0]

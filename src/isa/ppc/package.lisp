@@ -10,7 +10,7 @@
     #:ppu-step #:ppu-run #:ppu-assemble #:ppu-load-program
     #:host-timebase #:ppu-timebase #:+ppu-timebase-hz+
     ;; a model with :oea (oea.lisp): its state, exceptions, translation, the machine's hooks
-    #:ppu-msr #:ppu-spr #:ppu-sr #:ppu-tbo #:ppu-dec-tb #:ppc-take-exception #:ppc-interrupt
+    #:ppu-msr #:ppu-hid2 #:ppu-spr #:ppu-sr #:ppu-tbo #:ppu-dec-tb #:ppc-take-exception #:ppc-interrupt
     #:ppc-deliver #:ppc-translate #:+ppc-no-bat+ #:ppu-dec-written #:ppu-locked-dma
     #:+spr-ibat4u+ #:+spr-dbat4u+ #:+spr-hid4+ #:+spr-hid5+ #:+spr-pir+ #:+spr-upir+
     ;; a model with :oea64 (oea64.lisp, slb.lisp): its state, the exceptions, the translation, the hooks

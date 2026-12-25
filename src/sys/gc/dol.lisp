@@ -402,7 +402,7 @@
     (setf (ppu-msr cpu) (if (< 0 *dol-entry* #x80000000) 0 #x2032) ; else, and with no program loaded, FP IR DR RI
           (aref (ppu-spr cpu) 1008) #x0011C464            ; HID0 (DCFI reads 0)
           (aref (ppu-spr cpu) 1009) #x80000000            ; HID1
-          (aref (ppu-spr cpu) 920) #xE0000000             ; HID2: LSQE WPE PSE
+          (ppu-hid2 cpu) #xE0000000                      ; HID2: LSQE WPE PSE
           (aref (ppu-spr cpu) 528) #x80001FFF (aref (ppu-spr cpu) 529) #x00000002
           (aref (ppu-spr cpu) 536) #x80001FFF (aref (ppu-spr cpu) 537) #x00000002
           (aref (ppu-spr cpu) 538) #xC0001FFF (aref (ppu-spr cpu) 539) #x0000002A

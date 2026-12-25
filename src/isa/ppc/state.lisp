@@ -28,6 +28,7 @@
   ;; segment registers, the time base's offset and the decrementer's start
   (defun oea-slots ()
     '((msr 0 :type (unsigned-byte 32))
+      (hid2 0 :type (unsigned-byte 32))
       (spr (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0)
        :type (simple-array (unsigned-byte 32) (1024)))
       (sr (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)
@@ -110,8 +111,13 @@
 (defmacro define-ppu-regs (&rest regs)
   `(defregs ppu
      ,@regs
+     ,@(when (ppu-model-has :oea)
+         '((msr :width 32 :fields ((ee 15) (pr 14) (fp 13) (ir 5) (dr 4)))
+           (hid2 :width 32 :fields ((lsqe 31) (wpe 30) (pse 29) (lce 28)))))
      ,@(when (ppu-model-has :oea64)
-         '((msr :width 64 :fields ((sf 63) (hv 60) (vec 25) (ee 15) (pr 14) (fp 13) (ir 5) (dr 4)))))))
+         '((msr :width 64 :fields ((sf 63) (hv 60) (vec 25) (ee 15) (pr 14) (fp 13) (ir 5) (dr 4)))))
+     ,@(when (ppu-model-has :paired-singles)
+         '((ps1 :count 32 :width 64)))))
 
 (define-ppu-regs
   (gpr :count 32 :width 64 :role :gpr)
@@ -130,8 +136,11 @@
   (tb-scale :width 64)
   (tb-offset :width 64))
 
-;; PowerPC instruction encodings address all 32 GPRs, FPRs and VRs with 5-bit register fields.
-(defreach ppu (gpr :base 5) (fpr :base 5) (vr :base 5))
+;; PowerPC instruction encodings address all 32 GPRs, FPRs and VRs (and PS1 on :paired-singles) with 5-bit fields.
+(defmacro define-ppu-reach ()
+  `(defreach ppu (gpr :base 5) (fpr :base 5) (vr :base 5)
+     ,@(when (ppu-model-has :paired-singles) '((ps1 :base 5)))))
+(define-ppu-reach)
 
 ;; The PPU's sc instruction calls (lv2-syscall cpu), which src/sys/ps3/lv2 defines:
 ;; it reads the syscall number from r11 and arguments from r3..r10, and

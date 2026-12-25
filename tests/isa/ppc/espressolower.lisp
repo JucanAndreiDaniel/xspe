@@ -33,7 +33,7 @@
       (with-isa (ppu) (set-mem 32 (+ +org+ (* 4 i)) (aref *prog* i))))
     (setf (ppu-pc cpu) +org+ (ppu-msr cpu) #x2000
           (aref (ppu-spr cpu) +spr-pir+) 2
-          (aref (ppu-spr cpu) +spr-hid2+) #xF0000000
+          (ppu-hid2 cpu) #xF0000000
           (aref (ppu-spr cpu) 913) #x08070807)
     (let ((n (ppu-run cpu (+ +org+ (* 4 (length *prog*))) 100)))
       (host-write-string "ran ")

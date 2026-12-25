@@ -336,7 +336,7 @@
       ;; both halves, as the Gekko loads a single ([DOLPHIN] lfs: Fill)
       `(let ((v (single->double (mem 32 ,ea))))
          (set-reg fpr ,frt v)
-         (setf (aref (ppu-ps1 cpu) ,frt) v))
+         (set-reg ps1 ,frt v))
       `(ppu-commit (set-reg fpr ,frt (single->double (mem 32 ,ea))))))
 
 (defmacro def-fp-ldst ((d du x xu) dop xop doc load-p width)

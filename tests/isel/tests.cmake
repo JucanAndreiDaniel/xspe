@@ -48,6 +48,12 @@ set_tests_properties(isel_verify_call_regs PROPERTIES PASS_REGULAR_EXPRESSION "P
 xspe_eval_test(isel_ppu_floats ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/../isa/spu/hlebuild.lisp ${XSPE_PPC} ${XSPE_SPU}
     ${XSPE_SPIRV} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_X86} ${isel_x86_tiles}
     ${isel_ppu_start} ${XSPE_ISEL_PPCX86} ${CMAKE_CURRENT_LIST_DIR}/ppufloats.lisp)
+# GameCube/Wii gekko (32-bit OEA + paired singles) with gc start state (MSR[FP], HID2[PSE]):
+# derived seeds, #699 integer forms, scalar FP and paired-single plans proved on x86-64
+xspe_ppc_files(isel_gekko_ppc gekko ON)
+xspe_eval_test(isel_gekko_ps ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/../isa/spu/hlebuild.lisp
+    ${PROJECT_SOURCE_DIR}/src/sys/gc/start.lisp ${isel_gekko_ppc} ${XSPE_X86}
+    ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${isel_x86_tiles} ${CMAKE_CURRENT_LIST_DIR}/gekkops.lisp)
 xspe_eval_test(isel_ppu ${XSPE_CORE} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_SPIRV} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_X86} ${isel_x86_tiles} ${isel_ppu_start} ${XSPE_ISEL_PPCX86} ${isel_ppu_plans} ${CMAKE_CURRENT_LIST_DIR}/ppu.lisp)
 set_property(TEST isel_ppu APPEND PROPERTY FIXTURES_REQUIRED isel_ppu_plans_fix)
 find_program(XSPE_SPIRV_VAL spirv-val)

@@ -8,6 +8,7 @@ if(NOT XSPE_GC_MODEL)
     set(XSPE_GC_MODEL ${CMAKE_CURRENT_LIST_DIR}/model.lisp)
 endif()
 list(APPEND XSPE_LISP
+    ${CMAKE_CURRENT_LIST_DIR}/start.lisp
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${XSPE_GC_MODEL}
     ${XSPE_CORE_GUESTPROF}

@@ -16,8 +16,8 @@
 (format t "stores:~{ ~A~}~%" (set-difference (only-memory-names 'isa.ppc::ppu nil t) (only-memory-names 'isa.ppc::ppu nil nil)))
 (when (isa.ppc::ppu-model-has :ppc64)
   (format t "hw-loads:~{ ~A~}~%" (only-memory-names 'isa.ppc::ppu '(isa.ppc::fpr isa.ppc::vr) nil)))
-;; the FPU's loads read MSR by a function that is no reader of the state (GUEST-READERS), DCBZ is a function of the
-;; machine's, LWARX and STWCX. have the reservation, the last ones no access at all
+;; LFD and STFD only read MSR (a declared register) and access memory; PSQ_L also reads GQR from ppu-spr,
+;; DCBZ is a function of the machine's, LWARX and STWCX. have the reservation, the last ones no access at all
 (dolist (n '("LFD" "PSQ_L" "STFD" "DCBZ" "DCBI" "ICBI" "SYNC" "LWARX" "STWCX." "MTMSR" "ADD" "B"))
   (let ((i (find n (isa-insn-list 'isa.ppc::ppu) :key (lambda (i) (symbol-name (insn-name i))) :test #'string=)))
     (format t "~A: ~A~%" n (if i (rec-only-memory-p i 'isa.ppc::ppu '(fpr ppu-ps1) :stores t) "no such instruction"))))

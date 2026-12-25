@@ -154,6 +154,7 @@
          ((= (msr-bit +msr-pr+) 1) (raise :privileged))
          ((= n +spr-dec+) (set-reg gpr rt (oea-dec)))
          ((= n +spr-pvr+) (set-reg gpr rt (model-value :pvr)))
+         ((= n +spr-hid2+) (set-reg gpr rt (reg hid2)))
          (t (set-reg gpr rt (spr-ref n)))))
 
 ;; HID1 keeps its writable bits 0-4 (MSB-0) and HID2 its lower half but
@@ -180,7 +181,7 @@
          ,@(when (ppu-model-has :espresso)
              '(((= n +spr-pir+) nil)))
          ((= n +spr-hid1+) (setf (spr-ref n) (logand v #xF8000000)))
-         ((= n +spr-hid2+) (setf (spr-ref n) (logior (logand v #xF0FF0000) (logand (spr-ref n) #x0F000000))))
+         ((= n +spr-hid2+) (set-reg hid2 (logior (logand v #xF0FF0000) (logand (reg hid2) #x0F000000))))
          ((= n +spr-dmal+)
           (setf (spr-ref n) (wrap 32 v))
           (when (= (ldb (byte 1 1) v) 1)

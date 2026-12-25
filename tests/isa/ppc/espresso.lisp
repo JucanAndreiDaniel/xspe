@@ -70,7 +70,7 @@
                     nil
                     (lambda (cpu)
                       (setf (aref (ppu-spr cpu) +spr-hid0+) #x00004000
-                            (aref (ppu-spr cpu) +spr-hid2+) #xF0000000
+                            (ppu-hid2 cpu) #xF0000000
                             (aref (ppu-spr cpu) 913) #x08070807)))))
   (format t " f3=(~16,'0X,~16,'0X)~%" (fpr 3) (aref (ppu-ps1 cpu) 3))
   (show-gprs cpu 5 8))

@@ -3030,25 +3030,55 @@
 
   (defun seeded-emit (seeds emit)
     "EMIT, a seeded variant's forms, behind the test of its seeds (emit.lisp,
-     REC-SEED-CHECK and REC-SEED-JOIN): one or more fields within one dword
-     of one slot, tested as ((dword & mask) == expect)"
-    (let ((sds (mapcar #'cdr seeds)))
+     REC-SEED-CHECK and REC-SEED-JOIN): each (slot, dword) group tested as
+     ((dword & mask) == expect), sharing one interpreter fallback"
+    (let ((sds (mapcar #'cdr seeds)) (groups nil))
       (dolist (sd sds)
         (destructuring-bind (slot pos width value) sd
-          (declare (ignore slot value))
           (unless (<= (+ (mod pos 32) width) 32)
             (error "the seed ~S: its bits ~D to ~D cross a dword, which one check does not read"
-                   sd pos (+ pos width -1)))))
-      (let ((slot (first (first sds))) (dword (floor (second (first sds)) 32)))
-        (unless (every (lambda (sd) (and (eq (first sd) slot) (= (floor (second sd) 32) dword))) sds)
-          (error "the seeds ~S: the emitter tests one dword of one slot" sds))
-        (let ((slow (gensym "SLOW"))
-              (mask (reduce #'logior (mapcar (lambda (sd) (ash (- (ash 1 (third sd)) 1) (mod (second sd) 32))) sds)))
-              (expect (reduce #'logior (mapcar (lambda (sd) (ash (fourth sd) (mod (second sd) 32))) sds))))
-          `((let ((,slow (rec-seed-check (+ (rec-state-off ,slot) ,(* 4 dword)) ,mask ,expect)))
-              (declare (type u32 ,slow))
-              ,@emit
-              (rec-seed-join ,slow insn)))))))
+                   sd pos (+ pos width -1)))
+          (let* ((dword (floor pos 32))
+                 (bit (mod pos 32))
+                 (m (ash (- (ash 1 width) 1) bit))
+                 (e (ash value bit))
+                 (key (cons slot dword))
+                 (g (assoc key groups :test #'equal)))
+            (if g
+                (setf (second g) (logior (second g) m)
+                      (third g) (logior (third g) e))
+                (push (list key m e) groups)))))
+      (setq groups (nreverse groups))
+      (if (= (length groups) 1)
+          (destructuring-bind ((slot . dword) mask expect) (first groups)
+            (let ((slow (gensym "SLOW")))
+              `((let ((,slow (rec-seed-check (+ (rec-state-off ,slot) ,(* 4 dword)) ,mask ,expect)))
+                  (declare (type u32 ,slow))
+                  ,@emit
+                  (rec-seed-join ,slow insn)))))
+          (let ((slows (loop repeat (length groups) collect (gensym "SLOW")))
+                (done (gensym "DONE")))
+            `((let ,(loop for s in slows
+                          for ((slot . dword) mask expect) in groups
+                          collect `(,s (rec-seed-check (+ (rec-state-off ,slot) ,(* 4 dword)) ,mask ,expect)))
+                (declare (type u32 ,@slows))
+                ,@emit
+                (setq *rec-aot-in-frame-store* 1)
+                (rec-flush-dirty)
+                (setq *rec-aot-in-frame-store* 0)
+                (rec-fp-restore-chain)
+                (let ((,done (rec-emit-skip)))
+                  (declare (type u32 ,done))
+                  ,@(loop for s in slows collect `(rec-patch-rel32 ,s))
+                  (setq *rec-fp-cur-word* *rec-fp-chain-word*)
+                  (when (= *rec-slot-exit* 1) (setq *rec-no-sync* 1))
+                  (rec-emit-fallback *rec-insn-pc* *rec-insn-index* insn)
+                  (when (= *rec-slot-exit* 1)
+                    (when (= *rec-chain* 1)
+                      (rec-emit-chain-add-native *rec-native-before*))
+                    (rec-exit-with (+ *rec-insn-index* 1)))
+                  (rec-fp-restore-chain)
+                  (rec-patch-rel32 ,done))))))))
 
   (defun host-mode-guard-p (g)
     "is G a (host-mode SPEC) guard?"

@@ -73,7 +73,7 @@
                     nil
                     (lambda (cpu)
                       (setf (aref (ppu-spr cpu) +spr-hid0+) #x00004000     ; DCE
-                            (aref (ppu-spr cpu) +spr-hid2+) #xF0000000     ; LSQE WPE PSE LCE
+                            (ppu-hid2 cpu) #xF0000000                      ; LSQE WPE PSE LCE
                             (aref (ppu-spr cpu) 913) #x08070807)))))       ; GQR1: s16 scale 8
   (format t " f1=(~16,'0X,~16,'0X) f2=(~16,'0X,~16,'0X)~%"
           (fpr 1) (aref (ppu-ps1 cpu) 1) (fpr 2) (aref (ppu-ps1 cpu) 2))

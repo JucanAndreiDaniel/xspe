@@ -61,7 +61,7 @@
         (let ((options (loop while (and (consp (car options-and-body)) (keywordp (caar options-and-body)))
                              collect (pop options-and-body))))
           (append options
-                  (list `(if (= (ldb (byte 1 13) (ppu-msr cpu)) 0) (raise :cop-unusable) (progn ,@options-and-body)))))
+                  (list `(if (= (reg-field msr fp) 0) (raise :cop-unusable) (progn ,@options-and-body)))))
         options-and-body)))
 (defmacro deffp (name pieces &rest options-and-body)
   (let ((enc (ppu-enc pieces)))
