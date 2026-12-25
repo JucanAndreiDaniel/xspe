@@ -11,7 +11,7 @@
 (defun screen-pixel (x y)
   "the screen's pixel at X, Y as #x00RRGGBB"
   (declare (type u32 x y))
-  (mem-read 32 (+ +screen+ (* 4 (+ x (* +screen-w+ y)))) :le))
+  (dafb-rows-pixel x y))
 
 (define-picture-hash q8-frame-hash (q8-size) (x y) (screen-pixel x y))
 

@@ -9,7 +9,7 @@
 # - threedo_pfkit: --portfolio on our own programs and Opera volumes (pfprog.s, pfgen.py).
 if(XSPE_MACHINE STREQUAL "threedo")
     set(td_t ${CMAKE_CURRENT_LIST_DIR})
-    set(td_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_PORTFOLIO} ${XSPE_THREEDO})
+    set(td_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_VDLVID} ${XSPE_PORTFOLIO} ${XSPE_THREEDO})
     xspe_eval_test(threedo_dev ${td_lisp} ${td_t}/dev.lisp)
     xspe_eval_test(threedo_low ${td_lisp} ${td_t}/low.lisp ${td_t}/run.lisp)
     xspe_lower_test(threedo_low ${td_lisp} ${td_t}/low.lisp)

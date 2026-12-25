@@ -8,11 +8,12 @@
 set(XSPE_MACHINE_NAME "Macintosh Quadra 800")
 set(XSPE_MACHINE_MAKER "Apple")
 set(XSPE_MACHINE_KIND computer)
-set(XSPE_GUESTS m68k)
+set(XSPE_GUESTS m68k dafbvid)
 xspe_machine_models(m68k m68040 REQUIRE m68040)
 set(XSPE_M68K_BUS ON)
 set(XSPE_MACHINE_MODES hle)
 set(XSPE_MACHINE_CPU m68040)
+set(XSPE_MACHINE_PIXELS dafbvid:screen)
 set(XSPE_MACHINE_GPUS vk sw)
 set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/show.lisp ${CMAKE_CURRENT_LIST_DIR}/main.lisp)
 # its programs follow no host calling convention (68040 assembly / ROM): src/core/abi.lisp's none

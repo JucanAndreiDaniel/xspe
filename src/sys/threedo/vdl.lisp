@@ -15,29 +15,83 @@
 
 (in-package :sys.threedo)
 
-(declaim (type (simple-array u8 (32)) *vdl-clut-r* *vdl-clut-g* *vdl-clut-b*)
-         (type u32 *vdl-bg-rgb*))
+(declaim (type (simple-array u32 (32)) *vdl-clut*)
+         (type (simple-array u8 (1)) *vdl-clut-marks*)
+         (type u32 *vdl-bg-rgb* *vdl-line-mode* *vdl-line-src* *vdl-line-bg*
+               *vdl-line-bottom* *vdl-page-lo* *vdl-page-hi*))
 
-(defparameter *vdl-clut-r* (make-array 32 :element-type 'u8 :initial-element 0))
-(defparameter *vdl-clut-g* (make-array 32 :element-type 'u8 :initial-element 0))
-(defparameter *vdl-clut-b* (make-array 32 :element-type 'u8 :initial-element 0))
+(defparameter *vdl-clut* (make-array 32 :element-type 'u32 :initial-element 0))
+(defparameter *vdl-clut-marks* (make-array 1 :element-type 'u8 :initial-element 1))
 (defparameter *vdl-bg-rgb* 0)
+(defparameter *vdl-line-mode* 0)
+(defparameter *vdl-line-src* 0)
+(defparameter *vdl-line-bg* 0)
+(defparameter *vdl-line-bottom* 0)
+(defparameter *vdl-page-lo* 768)
+(defparameter *vdl-page-hi* 0)
+(define-run-variables *vdl-clut-marks* *vdl-line-mode* *vdl-line-src* *vdl-line-bg*
+  *vdl-line-bottom* *vdl-page-lo* *vdl-page-hi*)
+
+(defun vdl-mem-word (i)
+  "big-endian 32-bit word I of the 3 MiB DRAM+VRAM space"
+  (declare (type u32 i))
+  (if (< i 524288)
+      (mem-read 32 (+ +dram+ (ash i 2)) :be)
+      (mem-read 32 (+ +vram+ (ash (- i 524288) 2)) :be)))
+
+(define-picture-rows vdl-rows
+  :isa isa.vdlvid:screen :step isa.vdlvid:screen-step :state (isa.vdlvid:make-screen)
+  :size (+screen-w+ +screen-h+)
+  :x isa.vdlvid::x :y isa.vdlvid::y :colour isa.vdlvid::rgb
+  :program (1 k *vdl-line-mode*)
+  :values ((isa.vdlvid::src *vdl-line-src*)
+           (isa.vdlvid::bg *vdl-line-bg*)
+           (isa.vdlvid::bottom *vdl-line-bottom*))
+  :memories ((isa.vdlvid::mem 786432 i (vdl-mem-word i)
+                              :page 1024 :copies 768
+                              :seen (p (and (>= p *vdl-page-lo*) (<= p *vdl-page-hi*))))
+             (isa.vdlvid::clut 32 i (aref *vdl-clut* i)
+                               :page 32 :marks *vdl-clut-marks* :copies 64)))
+
+(defun vdl-latch-line (y mode src bg bottom)
+  "latch scanline Y for CPU and GPU presentation"
+  (declare (type u32 y mode src bg bottom))
+  (let ((clamped (if (< src #x00300000) src #x00300000)))
+    (declare (type u32 clamped))
+    (setq *vdl-line-mode* mode
+          *vdl-line-src* clamped
+          *vdl-line-bg* (logand bg #xFFFFFF)
+          *vdl-line-bottom* (logand bottom 1))
+    (cond
+      ((or (= mode isa.vdlvid:+mode-fill+) (>= clamped #x00300000))
+       (setq *vdl-page-lo* 768 *vdl-page-hi* 0))
+      ((= mode isa.vdlvid:+mode-linear+)
+       (let ((a0 (logand clamped #xFFFFFFFE)))
+         (declare (type u32 a0))
+         (setq *vdl-page-lo* (ash a0 -12)
+               *vdl-page-hi* (ash (+ a0 638) -12))))
+      (t
+       (let ((a0 (logand clamped #xFFFFFFFC)))
+         (declare (type u32 a0))
+         (setq *vdl-page-lo* (ash a0 -12)
+               *vdl-page-hi* (ash (+ a0 1276) -12)))))
+    (vdl-rows-line y))
+  nil)
 
 (defun vdl-reset-clut ()
   "load linear 5-bit-to-8-bit identity ramp into VDL CLUT"
   (dotimes (i 32)
     (let ((v (logior (ash i 3) (ash i -2))))
       (declare (type u8 v))
-      (setf (aref *vdl-clut-r* i) v
-            (aref *vdl-clut-g* i) v
-            (aref *vdl-clut-b* i) v)))
+      (setf (aref *vdl-clut* i) (logior (ash v 16) (ash v 8) v))))
+  (setf (aref *vdl-clut-marks* 0) 1)
   (setq *vdl-bg-rgb* 0)
   nil)
 
 (defun vdl-power-on ()
   (vdl-reset-clut)
-  (dotimes (i (* +screen-w+ +screen-h+))
-    (mem-write 32 (+ +screen+ (* 4 i)) 0 :le))
+  (dotimes (y +screen-h+)
+    (vdl-latch-line y isa.vdlvid:+mode-fill+ 0 0 0))
   nil)
 
 (defun vdl-rgb555 (p)
@@ -46,22 +100,11 @@
   (let* ((ri (logand (ash p -10) 31))
          (gi (logand (ash p -5) 31))
          (bi (logand p 31))
-         (r (aref *vdl-clut-r* ri))
-         (g (aref *vdl-clut-g* gi))
-         (b (aref *vdl-clut-b* bi)))
+         (r (logand (ash (aref *vdl-clut* ri) -16) #xFF))
+         (g (logand (ash (aref *vdl-clut* gi) -8) #xFF))
+         (b (logand (aref *vdl-clut* bi) #xFF)))
     (declare (type u8 ri gi bi r g b))
     (logior (ash r 16) (ash g 8) b)))
-
-(defun vdl-mem-read16 (addr)
-  "DMA 16-bit big-endian read from DRAM ($00000000) or VRAM ($00200000)"
-  (declare (type u32 addr))
-  (let ((a (logand addr #xFFFFFFFE)))
-    (declare (type u32 a))
-    (cond
-      ((< (+ a 1) +dram-size+) (mem-read 16 (+ +dram+ a) :be))
-      ((and (>= a #x00200000) (< (+ a 1) #x00300000))
-       (mem-read 16 (+ +vram+ (- a #x00200000)) :be))
-      (t 0))))
 
 (defun vdl-mem-read32 (addr)
   "DMA 32-bit big-endian read from DRAM or VRAM"
@@ -74,40 +117,10 @@
        (mem-read 32 (+ +vram+ (- a #x00200000)) :be))
       (t 0))))
 
-(defun vdl-put-pixel (x y rgb)
-  (declare (type u32 x y rgb))
-  (mem-write 32 (+ +screen+ (* 4 (+ x (* +screen-w+ y)))) rgb :le)
-  nil)
-
-(defun vdl-render-linear-row (y src-addr)
-  "render 320 linear RGB555 pixels at row Y from SRC-ADDR"
-  (declare (type u32 y src-addr))
-  (dotimes (x +screen-w+)
-    (let ((p (vdl-mem-read16 (+ src-addr (* x 2)))))
-      (declare (type u16 p))
-      (vdl-put-pixel x y (vdl-rgb555 p))))
-  nil)
-
-(defun vdl-render-lrform-row (y src-addr bottom-p)
-  "render one row of 3DO LRFORM two-row interleaved RGB555 (stride 1280B per pair)"
-  (declare (type u32 y src-addr) (type u8 bottom-p))
-  (dotimes (x +screen-w+)
-    (let* ((w (vdl-mem-read32 (+ src-addr (* x 4))))
-           (p (if (= bottom-p 0) (logand (ash w -16) #xFFFF) (logand w #xFFFF))))
-      (declare (type u32 w) (type u16 p))
-      (vdl-put-pixel x y (vdl-rgb555 p))))
-  nil)
-
-(defun vdl-render-fill-row (y rgb)
-  (declare (type u32 y rgb))
-  (dotimes (x +screen-w+)
-    (vdl-put-pixel x y rgb))
-  nil)
-
 (defun vdl-render-frame ()
-  "scan out the 320x240 frame from VDL chain or direct VRAM framebuffer"
+  "latch the 320x240 frame from VDL chain or direct VRAM framebuffer"
   (if (= (logand *clio-dispctl* 1) 0)
-      (dotimes (y +screen-h+) (vdl-render-fill-row y 0))
+      (dotimes (y +screen-h+) (vdl-latch-line y isa.vdlvid:+mode-fill+ 0 0 0))
       (let ((head (if (/= *clio-vdlptr* 0) *clio-vdlptr* *vdl-head*))
             (vdl-on (or (/= (logand *clio-dispctl* 2) 0)
                         (/= (logand *madam-mctl* #x20) 0))))
@@ -135,9 +148,8 @@
                         ((= (logand (ash cmd -31) 1) 0)
                          (let ((idx (logand (ash cmd -24) 31)))
                            (declare (type u8 idx))
-                           (setf (aref *vdl-clut-r* idx) (logand (ash cmd -16) #xFF)
-                                 (aref *vdl-clut-g* idx) (logand (ash cmd -8) #xFF)
-                                 (aref *vdl-clut-b* idx) (logand cmd #xFF))))
+                           (setf (aref *vdl-clut* idx) (logand cmd #xFFFFFF)
+                                 (aref *vdl-clut-marks* 0) 1)))
                         ((= (logand (ash cmd -29) 7) 6)
                          (setq *vdl-bg-rgb* (logand cmd #xFFFFFF))))))
                   (when (= lines 0) (setq lines (- +screen-h+ y)))
@@ -146,17 +158,27 @@
                     (loop while (and (< row lines) (< y +screen-h+)) do
                       (if (= use-fb 1)
                           (if (= lrform 1)
-                              (vdl-render-lrform-row y (+ cur-fb (* (ash row -1) 1280)) (logand row 1))
-                              (vdl-render-linear-row y (+ cur-fb (* row 640))))
-                          (vdl-render-fill-row y *vdl-bg-rgb*))
+                              (vdl-latch-line y isa.vdlvid:+mode-lrform+
+                                              (if (< cur-fb #x00300000)
+                                                  (+ cur-fb (* (ash row -1) 1280))
+                                                  #x00300000)
+                                              *vdl-bg-rgb* (logand row 1))
+                              (vdl-latch-line y isa.vdlvid:+mode-linear+
+                                              (if (< cur-fb #x00300000)
+                                                  (+ cur-fb (* row 640))
+                                                  #x00300000)
+                                              *vdl-bg-rgb* 0))
+                          (vdl-latch-line y isa.vdlvid:+mode-fill+ 0 *vdl-bg-rgb* 0))
                       (setq row (+ row 1) y (+ y 1))))
                   (setq ptr next-vdl)))
               (loop while (< y +screen-h+) do
-                (vdl-render-fill-row y *vdl-bg-rgb*)
+                (vdl-latch-line y isa.vdlvid:+mode-fill+ 0 *vdl-bg-rgb* 0)
                 (setq y (+ y 1))))
             ;; Direct linear 320x240 RGB555 scan-out from HEAD (or VRAM $00200000)
             (let ((fb (if (/= head 0) head #x00200000)))
               (declare (type u32 fb))
               (dotimes (y +screen-h+)
-                (vdl-render-linear-row y (+ fb (* y 640))))))))
+                (vdl-latch-line y isa.vdlvid:+mode-linear+
+                                (if (< fb #x00300000) (+ fb (* y 640)) #x00300000)
+                                *vdl-bg-rgb* 0))))))
   nil)

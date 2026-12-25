@@ -8,7 +8,7 @@
 # - mac_kit: runs a generated 68040 binary through the quadra800 binary and checks --peek and --frame-hash.
 if(XSPE_MACHINE_PATH STREQUAL "mac/quadra800")
     set(mac_t ${CMAKE_CURRENT_LIST_DIR})
-    set(mac_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M68K} ${XSPE_QUADRA800})
+    set(mac_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M68K} ${XSPE_DAFBVID} ${XSPE_QUADRA800})
     xspe_eval_test(mac_dev ${mac_lisp} ${mac_t}/dev.lisp)
     xspe_eval_test(mac_low ${mac_lisp} ${mac_t}/low.lisp ${mac_t}/run.lisp)
     xspe_lower_test(mac_low ${mac_lisp} ${mac_t}/low.lisp)
