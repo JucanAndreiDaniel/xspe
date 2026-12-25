@@ -902,6 +902,14 @@ syncpoint waits, and frame waits, plus `NtAlertThreadByThreadId` /
 `NtWaitForAlertByThreadId` helpers in `tools/ctil/resolute/win32/nt_raw.h`),
 loading `src/hostisa/wait/nt_raw.lisp` and falling back cleanly to
 `CONDITION_VARIABLE` if `NtWaitForMultipleObjects` is unavailable or fails.
+On macOS (`unix:Darwin`), `auto` selects `ulock` when `XSPE_THREADS_HOST` is on
+(`-DXSPE_SYNC_HOST=ulock`, build switch `:sync-ulock`, `CTIL_SYNC_ULOCK`,
+`src/hostisa/wait/ulock.lisp`): scheduler thread parking, CBC futex wait/wake,
+and multi-object syncpoint waits (`WAIT_ANY` / atomic `WAIT_ALL`) run on XNU
+`__ulock_wait` / `__ulock_wake` (`tools/ctil/resolute/unix/darwinw.h`), and
+Darwin `kevent` frame waits combine one-shot `NOTE_NSECONDS | NOTE_CRITICAL`
+timers with `EVFILT_USER` (`frame_wake_user`), falling back to `mach_wait_until`
+if no kqueue descriptor is open.
 
 ## Measured in kits (tests/hostisa/kitrun.sh)
 

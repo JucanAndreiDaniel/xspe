@@ -25,18 +25,29 @@
 
 /* ---- 1. Mach absolute time & mach_wait_until [MACH-TIME] ---- */
 
+static inline uint64_t ctil_darwin_mono_ns(void)
+{
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+}
+
 static inline void ctil_mach_timebase(uint32_t *numer, uint32_t *denom)
 {
-	static mach_timebase_info_data_t tb;
-	static uint32_t ready;
-	if (!__atomic_load_n(&ready, __ATOMIC_ACQUIRE)) {
-		mach_timebase_info(&tb);
-		if (tb.numer == 0u) tb.numer = 1u;
-		if (tb.denom == 0u) tb.denom = 1u;
-		__atomic_store_n(&ready, 1u, __ATOMIC_RELEASE);
+	static uint64_t packed;
+	uint64_t v = __atomic_load_n(&packed, __ATOMIC_ACQUIRE);
+	if (v == 0u) {
+		mach_timebase_info_data_t tmp;
+		tmp.numer = 1u;
+		tmp.denom = 1u;
+		mach_timebase_info(&tmp);
+		if (tmp.numer == 0u) tmp.numer = 1u;
+		if (tmp.denom == 0u) tmp.denom = 1u;
+		v = ((uint64_t)tmp.numer << 32) | (uint64_t)tmp.denom;
+		__atomic_store_n(&packed, v, __ATOMIC_RELEASE);
 	}
-	*numer = tb.numer;
-	*denom = tb.denom;
+	*numer = (uint32_t)(v >> 32);
+	*denom = (uint32_t)v;
 }
 
 static inline uint64_t ctil_mach_ns_to_abs(uint64_t ns)
@@ -79,7 +90,7 @@ static inline void ctil_mach_sleep_ns(uint64_t ns)
 
 static inline void ctil_mach_wait_until_mono_ns(uint64_t deadline_mono_ns)
 {
-	uint64_t now = clock_gettime_nsec_np(CLOCK_MONOTONIC);
+	uint64_t now = ctil_darwin_mono_ns();
 	if (deadline_mono_ns > now)
 		ctil_mach_sleep_ns(deadline_mono_ns - now);
 }
@@ -94,8 +105,9 @@ static inline void ctil_mach_wait_until_mono_ns(uint64_t deadline_mono_ns)
 extern int __ulock_wait(uint32_t operation, void *addr, uint64_t value, uint32_t timeout_us);
 extern int __ulock_wake(uint32_t operation, void *addr, uint64_t wake_value);
 
-/* Returns 0 on wake (or EAGAIN if *addr != expected), -ETIMEDOUT on timeout, -EINTR on interrupt,
- * or negative errno. With ULF_NO_ERRNO, __ulock_wait returns -errno directly on failure. */
+/* Returns 0 on wake or value mismatch (__ulock_wait returns >= 0 both on wake and when *addr != expected),
+ * -ETIMEDOUT on timeout, -EINTR on interrupt, or negative errno. With ULF_NO_ERRNO, __ulock_wait returns
+ * -errno directly on failure. */
 static inline int ctil_ulock_wait32(uint32_t *addr, uint32_t expected, uint32_t timeout_us)
 {
 	int r = __ulock_wait(CTIL_UL_COMPARE_AND_WAIT | CTIL_ULF_NO_ERRNO, addr, (uint64_t)expected, timeout_us);
@@ -115,7 +127,7 @@ static inline int ctil_ulock_wake32(uint32_t *addr, int wake_all)
 
 /* ---- 3. Multi-object syncpoints backed by __ulock_wait / __ulock_wake (XSPE_SYNC_HOST=ulock) ---- */
 
-#ifdef CTIL_SYNC_ULOCK
+#if defined(CTIL_SYNC_ULOCK) && defined(CTIL_DARWINW_USYNC_IMPL)
 
 enum {
 	CTIL_USYNC_SLOTS = 256,
@@ -127,6 +139,8 @@ enum {
 struct ctil_usync_obj {
 	uint8_t kind;
 	uint8_t manual;
+	uint8_t closing;
+	uint32_t refs;
 	uint32_t count;
 	uint32_t max_count;
 };
@@ -140,14 +154,45 @@ struct ctil_usync_state {
 
 static struct ctil_usync_state ctil_usync = { .mu = PTHREAD_MUTEX_INITIALIZER };
 
+static inline void ctil_usync_notify_locked(void)
+{
+	__atomic_add_fetch(&ctil_usync.seq, 1u, __ATOMIC_RELEASE);
+	if (ctil_usync.waiters > 0u)
+		(void)ctil_ulock_wake32(&ctil_usync.seq, 1);
+}
+
+static inline int ctil_usync_valid_locked(int32_t h)
+{
+	return h >= 0 && h < CTIL_USYNC_SLOTS &&
+	       ctil_usync.obj[h].kind != CTIL_USYNC_KIND_FREE && !ctil_usync.obj[h].closing;
+}
+
+static inline void ctil_usync_release_refs_locked(const int32_t *hs, uint32_t count)
+{
+	uint32_t i;
+	for (i = 0; i < count; i++) {
+		int32_t h = hs[i];
+		if (h >= 0 && h < CTIL_USYNC_SLOTS && ctil_usync.obj[h].refs > 0u) {
+			ctil_usync.obj[h].refs--;
+			if (ctil_usync.obj[h].refs == 0u && ctil_usync.obj[h].closing) {
+				ctil_usync.obj[h].kind = CTIL_USYNC_KIND_FREE;
+				ctil_usync.obj[h].count = 0u;
+				ctil_usync.obj[h].closing = 0u;
+			}
+		}
+	}
+}
+
 static inline int32_t ctil_usync_create_event(uint8_t manual, uint8_t signaled)
 {
 	int32_t i, out = -1;
 	pthread_mutex_lock(&ctil_usync.mu);
 	for (i = 0; i < CTIL_USYNC_SLOTS; i++) {
-		if (ctil_usync.obj[i].kind == CTIL_USYNC_KIND_FREE) {
+		if (ctil_usync.obj[i].kind == CTIL_USYNC_KIND_FREE && ctil_usync.obj[i].refs == 0u) {
 			ctil_usync.obj[i].kind = CTIL_USYNC_KIND_EVENT;
 			ctil_usync.obj[i].manual = manual ? 1u : 0u;
+			ctil_usync.obj[i].closing = 0u;
+			ctil_usync.obj[i].refs = 0u;
 			ctil_usync.obj[i].count = signaled ? 1u : 0u;
 			ctil_usync.obj[i].max_count = 1u;
 			out = i;
@@ -165,9 +210,11 @@ static inline int32_t ctil_usync_create_sem(uint32_t count, uint32_t max_count)
 		return -1;
 	pthread_mutex_lock(&ctil_usync.mu);
 	for (i = 0; i < CTIL_USYNC_SLOTS; i++) {
-		if (ctil_usync.obj[i].kind == CTIL_USYNC_KIND_FREE) {
+		if (ctil_usync.obj[i].kind == CTIL_USYNC_KIND_FREE && ctil_usync.obj[i].refs == 0u) {
 			ctil_usync.obj[i].kind = CTIL_USYNC_KIND_SEM;
 			ctil_usync.obj[i].manual = 0u;
+			ctil_usync.obj[i].closing = 0u;
+			ctil_usync.obj[i].refs = 0u;
 			ctil_usync.obj[i].count = count;
 			ctil_usync.obj[i].max_count = max_count;
 			out = i;
@@ -184,20 +231,19 @@ static inline int32_t ctil_usync_close(int32_t h)
 	if (h < 0 || h >= CTIL_USYNC_SLOTS)
 		return -1;
 	pthread_mutex_lock(&ctil_usync.mu);
-	if (ctil_usync.obj[h].kind != CTIL_USYNC_KIND_FREE) {
-		ctil_usync.obj[h].kind = CTIL_USYNC_KIND_FREE;
-		ctil_usync.obj[h].count = 0u;
+	if (ctil_usync_valid_locked(h)) {
+		if (ctil_usync.obj[h].refs == 0u) {
+			ctil_usync.obj[h].kind = CTIL_USYNC_KIND_FREE;
+			ctil_usync.obj[h].count = 0u;
+		} else {
+			/* Defer freeing until active waiters release their refs; wake them now. */
+			ctil_usync.obj[h].closing = 1u;
+			ctil_usync_notify_locked();
+		}
 		r = 0;
 	}
 	pthread_mutex_unlock(&ctil_usync.mu);
 	return r;
-}
-
-static inline void ctil_usync_notify_locked(void)
-{
-	__atomic_add_fetch(&ctil_usync.seq, 1u, __ATOMIC_RELEASE);
-	if (ctil_usync.waiters > 0u)
-		(void)ctil_ulock_wake32(&ctil_usync.seq, 1);
 }
 
 static inline int32_t ctil_usync_event_set(int32_t h)
@@ -206,7 +252,7 @@ static inline int32_t ctil_usync_event_set(int32_t h)
 	if (h < 0 || h >= CTIL_USYNC_SLOTS)
 		return -1;
 	pthread_mutex_lock(&ctil_usync.mu);
-	if (ctil_usync.obj[h].kind == CTIL_USYNC_KIND_EVENT) {
+	if (ctil_usync_valid_locked(h) && ctil_usync.obj[h].kind == CTIL_USYNC_KIND_EVENT) {
 		ctil_usync.obj[h].count = 1u;
 		ctil_usync_notify_locked();
 		r = 0;
@@ -221,7 +267,7 @@ static inline int32_t ctil_usync_event_reset(int32_t h)
 	if (h < 0 || h >= CTIL_USYNC_SLOTS)
 		return -1;
 	pthread_mutex_lock(&ctil_usync.mu);
-	if (ctil_usync.obj[h].kind == CTIL_USYNC_KIND_EVENT) {
+	if (ctil_usync_valid_locked(h) && ctil_usync.obj[h].kind == CTIL_USYNC_KIND_EVENT) {
 		ctil_usync.obj[h].count = 0u;
 		r = 0;
 	}
@@ -235,7 +281,7 @@ static inline int32_t ctil_usync_sem_release(int32_t h, uint32_t count)
 	if (h < 0 || h >= CTIL_USYNC_SLOTS || count == 0u)
 		return -1;
 	pthread_mutex_lock(&ctil_usync.mu);
-	if (ctil_usync.obj[h].kind == CTIL_USYNC_KIND_SEM) {
+	if (ctil_usync_valid_locked(h) && ctil_usync.obj[h].kind == CTIL_USYNC_KIND_SEM) {
 		if (ctil_usync.obj[h].max_count - ctil_usync.obj[h].count >= count) {
 			ctil_usync.obj[h].count += count;
 			ctil_usync_notify_locked();
@@ -248,7 +294,7 @@ static inline int32_t ctil_usync_sem_release(int32_t h, uint32_t count)
 
 static inline int ctil_usync_ready_locked(const struct ctil_usync_obj *o)
 {
-	return o->kind != CTIL_USYNC_KIND_FREE && o->count > 0u;
+	return o->kind != CTIL_USYNC_KIND_FREE && !o->closing && o->count > 0u;
 }
 
 static inline void ctil_usync_consume_locked(struct ctil_usync_obj *o)
@@ -261,24 +307,41 @@ static inline void ctil_usync_consume_locked(struct ctil_usync_obj *o)
 	}
 }
 
-/* Returns ready index 0..count-1 (0 for wait_all), -1 on timeout, -2 on invalid handles. */
+/* Returns ready index 0..count-1 (0 for wait_all), -1 on timeout, -2 on invalid/closed handles or wait error. */
 static inline int32_t ctil_usync_wait(uint8_t wait_all, const int32_t *hs, uint32_t count, uint64_t timeout_us)
 {
 	uint64_t deadline_ns = 0u;
 	int has_deadline = (timeout_us != 0u && timeout_us != UINT64_MAX);
-	if (count == 0u || count > 4u)
+	uint32_t i;
+	if (!hs || count == 0u || count > 4u)
 		return -2;
+	if (wait_all) {
+		uint32_t j;
+		for (i = 0; i < count; i++)
+			for (j = i + 1u; j < count; j++)
+				if (hs[i] == hs[j])
+					return -2;
+	}
 	if (has_deadline) {
-		uint64_t now = clock_gettime_nsec_np(CLOCK_MONOTONIC);
+		uint64_t now = ctil_darwin_mono_ns();
 		uint64_t add = timeout_us > (UINT64_MAX / 1000u) ? (UINT64_MAX - now) : timeout_us * 1000u;
 		deadline_ns = (add > UINT64_MAX - now) ? UINT64_MAX : now + add;
 	}
+	pthread_mutex_lock(&ctil_usync.mu);
+	for (i = 0; i < count; i++) {
+		if (!ctil_usync_valid_locked(hs[i])) {
+			pthread_mutex_unlock(&ctil_usync.mu);
+			return -2;
+		}
+	}
+	for (i = 0; i < count; i++)
+		ctil_usync.obj[hs[i]].refs++;
+
 	for (;;) {
-		uint32_t i, seq;
-		pthread_mutex_lock(&ctil_usync.mu);
+		uint32_t seq;
 		for (i = 0; i < count; i++) {
-			if (hs[i] < 0 || hs[i] >= CTIL_USYNC_SLOTS ||
-			    ctil_usync.obj[hs[i]].kind == CTIL_USYNC_KIND_FREE) {
+			if (!ctil_usync_valid_locked(hs[i])) {
+				ctil_usync_release_refs_locked(hs, count);
 				pthread_mutex_unlock(&ctil_usync.mu);
 				return -2;
 			}
@@ -294,6 +357,7 @@ static inline int32_t ctil_usync_wait(uint8_t wait_all, const int32_t *hs, uint3
 			if (all_ok) {
 				for (i = 0; i < count; i++)
 					ctil_usync_consume_locked(&ctil_usync.obj[hs[i]]);
+				ctil_usync_release_refs_locked(hs, count);
 				pthread_mutex_unlock(&ctil_usync.mu);
 				return 0;
 			}
@@ -301,12 +365,14 @@ static inline int32_t ctil_usync_wait(uint8_t wait_all, const int32_t *hs, uint3
 			for (i = 0; i < count; i++) {
 				if (ctil_usync_ready_locked(&ctil_usync.obj[hs[i]])) {
 					ctil_usync_consume_locked(&ctil_usync.obj[hs[i]]);
+					ctil_usync_release_refs_locked(hs, count);
 					pthread_mutex_unlock(&ctil_usync.mu);
 					return (int32_t)i;
 				}
 			}
 		}
 		if (timeout_us == 0u) {
+			ctil_usync_release_refs_locked(hs, count);
 			pthread_mutex_unlock(&ctil_usync.mu);
 			return -1;
 		}
@@ -318,11 +384,12 @@ static inline int32_t ctil_usync_wait(uint8_t wait_all, const int32_t *hs, uint3
 			uint32_t wait_us = 0u;
 			int r;
 			if (has_deadline) {
-				uint64_t now = clock_gettime_nsec_np(CLOCK_MONOTONIC);
+				uint64_t now = ctil_darwin_mono_ns();
 				uint64_t rem_us;
 				if (now >= deadline_ns) {
 					pthread_mutex_lock(&ctil_usync.mu);
 					ctil_usync.waiters--;
+					ctil_usync_release_refs_locked(hs, count);
 					pthread_mutex_unlock(&ctil_usync.mu);
 					return -1;
 				}
@@ -334,14 +401,20 @@ static inline int32_t ctil_usync_wait(uint8_t wait_all, const int32_t *hs, uint3
 			r = ctil_ulock_wait32(&ctil_usync.seq, seq, wait_us);
 			pthread_mutex_lock(&ctil_usync.mu);
 			ctil_usync.waiters--;
-			pthread_mutex_unlock(&ctil_usync.mu);
-			if (r == -ETIMEDOUT && has_deadline &&
-			    clock_gettime_nsec_np(CLOCK_MONOTONIC) >= deadline_ns)
+			if (r < 0 && r != -EINTR && r != -ETIMEDOUT) {
+				ctil_usync_release_refs_locked(hs, count);
+				pthread_mutex_unlock(&ctil_usync.mu);
+				return -2;
+			}
+			if (r == -ETIMEDOUT && has_deadline && ctil_darwin_mono_ns() >= deadline_ns) {
+				ctil_usync_release_refs_locked(hs, count);
+				pthread_mutex_unlock(&ctil_usync.mu);
 				return -1;
+			}
 		}
 	}
 }
-#endif /* CTIL_SYNC_ULOCK */
+#endif /* CTIL_SYNC_ULOCK && CTIL_DARWINW_USYNC_IMPL */
 #endif /* __APPLE__ */
 
 #endif /* CTIL_UNIX_DARWINW_H */

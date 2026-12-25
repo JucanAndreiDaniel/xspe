@@ -53,7 +53,9 @@ static struct {
 
 static uint64_t iok_clock_ns(void)
 {
-	return clock_gettime_nsec_np(CLOCK_MONOTONIC);
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
 }
 
 static uint32_t iok_prop_u32(IOHIDDeviceRef dev, CFStringRef key)
@@ -69,12 +71,13 @@ static CFDictionaryRef iok_match_dict(uint32_t page, uint32_t usage)
 {
 	CFStringRef keys[2] = { CFSTR(kIOHIDDeviceUsagePageKey), CFSTR(kIOHIDDeviceUsageKey) };
 	CFNumberRef vals[2];
-	CFDictionaryRef dict;
+	CFDictionaryRef dict = NULL;
 	int32_t p = (int32_t)page, u = (int32_t)usage;
 	vals[0] = CFNumberCreate(kCFAllocatorDefault, kCFNumberSInt32Type, &p);
 	vals[1] = CFNumberCreate(kCFAllocatorDefault, kCFNumberSInt32Type, &u);
-	dict = CFDictionaryCreate(kCFAllocatorDefault, (const void **)keys, (const void **)vals, 2,
-				  &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+	if (vals[0] && vals[1])
+		dict = CFDictionaryCreate(kCFAllocatorDefault, (const void **)keys, (const void **)vals, 2,
+					  &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
 	if (vals[0]) CFRelease(vals[0]);
 	if (vals[1]) CFRelease(vals[1]);
 	return dict;
@@ -109,8 +112,12 @@ static void iok_inspect_axes(struct iok_dev *d, IOHIDDeviceRef dev)
 	n = CFArrayGetCount(elems);
 	for (i = 0; i < n; i++) {
 		IOHIDElementRef el = (IOHIDElementRef)CFArrayGetValueAtIndex(elems, i);
-		uint32_t page = IOHIDElementGetUsagePage(el);
-		uint32_t usage = IOHIDElementGetUsage(el);
+		IOHIDElementType type = IOHIDElementGetType(el);
+		uint32_t page, usage;
+		if (type != kIOHIDElementTypeInput_Misc && type != kIOHIDElementTypeInput_Axis)
+			continue;
+		page = IOHIDElementGetUsagePage(el);
+		usage = IOHIDElementGetUsage(el);
 		if (page == 0x01u) {
 			if (usage == 0x32u) d->has_z = 1;
 			else if (usage == 0x33u) d->has_rx = 1;
@@ -122,9 +129,12 @@ static void iok_inspect_axes(struct iok_dev *d, IOHIDDeviceRef dev)
 	d->sony_layout = (d->vid == 0x054Cu || (d->has_z && d->has_rz && d->has_rx && d->has_ry)) ? 1u : 0u;
 }
 
+#ifndef CTIL_IOKIT_PADS_ONLY
+static void iok_key_change(uint32_t u, int down, uint64_t ns);
+#endif
+
 static void iok_on_match(void *ctx, IOReturn result, void *sender, IOHIDDeviceRef dev)
 {
-	uint32_t page, usage;
 	int idx;
 	struct iok_dev *d;
 	(void)ctx;
@@ -146,17 +156,19 @@ static void iok_on_match(void *ctx, IOReturn result, void *sender, IOHIDDeviceRe
 	d->slot = -1;
 	d->vid = (uint16_t)iok_prop_u32(dev, CFSTR(kIOHIDVendorIDKey));
 	d->pid = (uint16_t)iok_prop_u32(dev, CFSTR(kIOHIDProductIDKey));
-	page = iok_prop_u32(dev, CFSTR(kIOHIDPrimaryUsagePageKey));
-	usage = iok_prop_u32(dev, CFSTR(kIOHIDPrimaryUsageKey));
-	if (page == 0x01u && (usage == 0x04u || usage == 0x05u || usage == 0x08u)) {
+	if (IOHIDDeviceConformsTo(dev, kHIDPage_GenericDesktop, kHIDUsage_GD_Joystick) ||
+	    IOHIDDeviceConformsTo(dev, kHIDPage_GenericDesktop, kHIDUsage_GD_GamePad) ||
+	    IOHIDDeviceConformsTo(dev, kHIDPage_GenericDesktop, kHIDUsage_GD_MultiAxisController)) {
 		d->kind |= IOK_KIND_PAD;
 		d->slot = iok_alloc_slot();
 		iok_inspect_axes(d, dev);
 	}
 #ifndef CTIL_IOKIT_PADS_ONLY
-	if (page == 0x01u && usage == 0x06u)
+	if (IOHIDDeviceConformsTo(dev, kHIDPage_GenericDesktop, kHIDUsage_GD_Keyboard))
 		d->kind |= IOK_KIND_KBD;
 #endif
+	if (d->kind == 0)
+		d->ref = NULL;
 }
 
 static void iok_on_remove(void *ctx, IOReturn result, void *sender, IOHIDDeviceRef dev)
@@ -176,6 +188,15 @@ static void iok_on_remove(void *ctx, IOReturn result, void *sender, IOHIDDeviceR
 		for (k = 0; k < 6; k++)
 			iok.axis[d->slot][k] = 0;
 	}
+#ifndef CTIL_IOKIT_PADS_ONLY
+	if (d->kind & IOK_KIND_KBD) {
+		uint64_t ns = iok_clock_ns();
+		uint32_t u;
+		for (u = 4u; u < CTIL_HID_KEYS; u++)
+			if (iok.down[u])
+				iok_key_change(u, 0, ns);
+	}
+#endif
 	memset(d, 0, sizeof *d);
 	d->slot = -1;
 }
@@ -329,17 +350,34 @@ static void iok_open(void)
 	if (!iok.mgr)
 		return;
 	iok.mode = CFSTR("xspe.iokit.hid");
-	match[nmatch++] = iok_match_dict(kHIDPage_GenericDesktop, kHIDUsage_GD_Joystick);
-	match[nmatch++] = iok_match_dict(kHIDPage_GenericDesktop, kHIDUsage_GD_GamePad);
-	match[nmatch++] = iok_match_dict(kHIDPage_GenericDesktop, kHIDUsage_GD_MultiAxisController);
-#ifndef CTIL_IOKIT_PADS_ONLY
-	match[nmatch++] = iok_match_dict(kHIDPage_GenericDesktop, kHIDUsage_GD_Keyboard);
+	{
+		static const uint32_t usages[4] = {
+			kHIDUsage_GD_Joystick, kHIDUsage_GD_GamePad,
+			kHIDUsage_GD_MultiAxisController, kHIDUsage_GD_Keyboard
+		};
+		CFIndex want =
+#ifdef CTIL_IOKIT_PADS_ONLY
+			3;
+#else
+			4;
 #endif
-	arr = CFArrayCreate(kCFAllocatorDefault, (const void **)match, nmatch, &kCFTypeArrayCallBacks);
-	IOHIDManagerSetDeviceMatchingMultiple(iok.mgr, arr);
-	if (arr) CFRelease(arr);
+		CFIndex j;
+		for (j = 0; j < want; j++) {
+			CFDictionaryRef m = iok_match_dict(kHIDPage_GenericDesktop, usages[j]);
+			if (m)
+				match[nmatch++] = m;
+		}
+	}
+	arr = nmatch > 0 ? CFArrayCreate(kCFAllocatorDefault, (const void **)match, nmatch, &kCFTypeArrayCallBacks) : NULL;
 	while (nmatch-- > 0)
-		if (match[nmatch]) CFRelease(match[nmatch]);
+		CFRelease(match[nmatch]);
+	if (!arr) {
+		CFRelease(iok.mgr);
+		iok.mgr = NULL;
+		return;
+	}
+	IOHIDManagerSetDeviceMatchingMultiple(iok.mgr, arr);
+	CFRelease(arr);
 
 	IOHIDManagerRegisterDeviceMatchingCallback(iok.mgr, iok_on_match, NULL);
 	IOHIDManagerRegisterDeviceRemovalCallback(iok.mgr, iok_on_remove, NULL);
@@ -354,11 +392,12 @@ static void iok_open(void)
 
 static void iok_pump_internal(void)
 {
+	int budget = 64;
 	iok_open();
 	if (!iok.mgr)
 		return;
-	/* Drain all queued HID reports without blocking. */
-	while (CFRunLoopRunInMode(iok.mode, 0.0, true) == kCFRunLoopRunHandledSource)
+	/* Drain queued HID reports without blocking or starving the frame loop. */
+	while (budget-- > 0 && CFRunLoopRunInMode(iok.mode, 0.0, true) == kCFRunLoopRunHandledSource)
 		;
 }
 

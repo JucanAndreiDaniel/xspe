@@ -966,7 +966,6 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         target_link_libraries(${XSPE_PREFIX} PRIVATE "-framework IOKit" "-framework CoreFoundation")
     elseif(XSPE_INPUT_HOST_IS MATCHES "^cocoa")
         target_sources(${XSPE_PREFIX} PRIVATE ${xspe_rt}/hid/hidcoc.c)
-        target_compile_definitions(${XSPE_PREFIX} PRIVATE CTIL_COCOA_INPUT)
         if(XSPE_INPUT_HOST_IS STREQUAL "cocoa_iokit")
             target_sources(${XSPE_PREFIX} PRIVATE ${xspe_rt}/unix/iokit.c)
             target_compile_definitions(${XSPE_PREFIX} PRIVATE CTIL_IOKIT_PADS_ONLY)

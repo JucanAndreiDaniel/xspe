@@ -134,6 +134,7 @@ static int ca_find_device(struct ca_out *o, const char *dev, AudioDeviceID *out_
 			snprintf(o->why, sizeof o->why, "CoreAudio device query failed");
 			return -1;
 		}
+		count = size / sizeof(AudioDeviceID);
 		for (i = 0; i < count; i++) {
 			char uid[128], name[128];
 			if (!ca_device_has_output(ids[i]))
@@ -191,7 +192,8 @@ static void ca_query_hw_latency(struct ca_out *o)
 	if (AudioObjectGetPropertyDataSize(o->dev_id, &addr, 0, NULL, &size) == noErr && size >= sizeof(AudioStreamID)) {
 		AudioStreamID *streams = malloc(size);
 		if (streams) {
-			if (AudioObjectGetPropertyData(o->dev_id, &addr, 0, NULL, &size, streams) == noErr)
+			if (AudioObjectGetPropertyData(o->dev_id, &addr, 0, NULL, &size, streams) == noErr &&
+			    size >= sizeof(AudioStreamID))
 				st_lat = ca_query_u32(streams[0], kAudioStreamPropertyLatency,
 						      kAudioObjectPropertyScopeGlobal);
 			free(streams);
@@ -241,10 +243,10 @@ static OSStatus ca_render(void *inRefCon, AudioUnitRenderActionFlags *ioActionFl
 				int16_t *out16 = (int16_t *)(void *)(dst + (done_in * 2u));
 				if (o->fmt == CA_FMT_S8) {
 					for (k = 0; k < take; k++)
-						out16[k] = (int16_t)((int8_t)src[k] << 8);
+						out16[k] = (int16_t)((int)(int8_t)src[k] * 256);
 				} else {
 					for (k = 0; k < take; k++)
-						out16[k] = (int16_t)(((int)src[k] - 128) << 8);
+						out16[k] = (int16_t)(((int)src[k] - 128) * 256);
 				}
 			}
 			off += take;

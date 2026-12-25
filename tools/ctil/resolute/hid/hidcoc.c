@@ -52,28 +52,37 @@ void CTIL_N(cocoa_input_key)(uint16_t keycode, int down, uint64_t ns)
 		coc_usage(u, down, ns);
 }
 
-/* NSEventModifierFlag constants (AppKit NSEvent.h [COCOA]):
- *   CapsLock 1<<16, Shift 1<<17, Control 1<<18, Option 1<<19, Command 1<<20. */
+/* NSEventModifierFlag constants (AppKit NSEvent.h [COCOA]) and IOKit per-side device-dependent masks
+ * in the low 16 bits (IOKit/hidsystem/IOLLEvent.h):
+ *   Aggregate: CapsLock 1<<16, Shift 1<<17, Control 1<<18, Option 1<<19, Command 1<<20.
+ *   Per-side:  LCtrl 0x0001, LShift 0x0002, RShift 0x0004, LCmd 0x0008, RCmd 0x0010,
+ *              LAlt 0x0020, RAlt 0x0040, RCtrl 0x2000. */
 void CTIL_N(cocoa_input_flags)(uint64_t flags, uint16_t keycode, uint64_t ns)
 {
 	uint32_t u = keycode < 128u ? ctil_usage_of_mackey[keycode] : 0u;
-	int down = 0;
+	uint64_t agg_mask = 0, side_mask = 0, pair_mask = 0;
+	int down;
 	switch (u) {
-	case 0x39u: down = (flags & (1ull << 16)) != 0; break; /* CapsLock */
-	case 0xE1u: /* LShift */
-	case 0xE5u: down = (flags & (1ull << 17)) != 0; break; /* RShift */
-	case 0xE0u: /* LCtrl */
-	case 0xE4u: down = (flags & (1ull << 18)) != 0; break; /* RCtrl */
-	case 0xE2u: /* LAlt */
-	case 0xE6u: down = (flags & (1ull << 19)) != 0; break; /* RAlt */
-	case 0xE3u: /* LGUI */
-	case 0xE7u: down = (flags & (1ull << 20)) != 0; break; /* RGUI */
+	case 0x39u: coc_usage(u, (flags & (1ull << 16)) != 0, ns); return; /* CapsLock */
+	case 0xE1u: agg_mask = 1ull << 17; side_mask = 0x0002u; pair_mask = 0x0006u; break; /* LShift */
+	case 0xE5u: agg_mask = 1ull << 17; side_mask = 0x0004u; pair_mask = 0x0006u; break; /* RShift */
+	case 0xE0u: agg_mask = 1ull << 18; side_mask = 0x0001u; pair_mask = 0x2001u; break; /* LCtrl */
+	case 0xE4u: agg_mask = 1ull << 18; side_mask = 0x2000u; pair_mask = 0x2001u; break; /* RCtrl */
+	case 0xE2u: agg_mask = 1ull << 19; side_mask = 0x0020u; pair_mask = 0x0060u; break; /* LAlt */
+	case 0xE6u: agg_mask = 1ull << 19; side_mask = 0x0040u; pair_mask = 0x0060u; break; /* RAlt */
+	case 0xE3u: agg_mask = 1ull << 20; side_mask = 0x0008u; pair_mask = 0x0018u; break; /* LGUI */
+	case 0xE7u: agg_mask = 1ull << 20; side_mask = 0x0010u; pair_mask = 0x0018u; break; /* RGUI */
 	default: return;
 	}
-	/* If both left and right of a modifier pair were held and one releases while the aggregate flag stays set,
-	 * toggle that specific side off; otherwise match the aggregate flag. */
-	if (down && coc_keys[u])
-		down = 0;
+	if ((flags & pair_mask) != 0) {
+		down = (flags & side_mask) != 0;
+	} else {
+		down = (flags & agg_mask) != 0;
+		/* Synthetic events without per-side device bits: if one side releases while the other holds agg_mask,
+		 * toggle that side off; otherwise match the aggregate flag. */
+		if (down && coc_keys[u])
+			down = 0;
+	}
 	coc_usage(u, down, ns);
 }
 

@@ -72,6 +72,7 @@
 #include "cputoport.h" /* host_cputopo_* runtime sysfs cluster probe */
 #include "unix.h"
 #include "ntsync.h"    /* host_ntsync_* /dev/ntsync multi-object syncpoint wait */
+#define CTIL_DARWINW_USYNC_IMPL 1
 #include "darwinw.h"   /* Darwin Mach waits & XNU __ulock_wait/__ulock_wake syncpoints */
 #include "setting.h" /* the settings the run was given: CTIL_N(setting)("FS_ROOT") */
 #include "blobcache.h" /* host_blobcache_* shared persistent blob cache */
@@ -1840,26 +1841,40 @@ static int64_t cbc_sys_mt_sock(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2
 			if (__atomic_load_n(uaddr, __ATOMIC_SEQ_CST) != (uint32_t)a1)
 				return cbc_err(EAGAIN);
 			if (tsp) {
-				int64_t rem_ns;
+				uint64_t sec_diff;
+				int64_t nsec_diff;
 				if (a3 == 0) {
-					rem_ns = (int64_t)ts.tv_sec * 1000000000LL + (int64_t)ts.tv_nsec;
+					if (ts.tv_sec == 0 && ts.tv_nsec == 0)
+						return cbc_err(ETIMEDOUT);
+					sec_diff = (uint64_t)ts.tv_sec;
+					nsec_diff = (int64_t)ts.tv_nsec;
 				} else if (a3 == 1 || a3 == 2) {
 					struct timespec now;
 					clock_gettime(a3 == 2 ? CLOCK_MONOTONIC : CLOCK_REALTIME, &now);
-					rem_ns = ((int64_t)ts.tv_sec - (int64_t)now.tv_sec) * 1000000000LL +
-						 ((int64_t)ts.tv_nsec - (int64_t)now.tv_nsec);
+					if ((int64_t)ts.tv_sec < (int64_t)now.tv_sec ||
+					    ((int64_t)ts.tv_sec == (int64_t)now.tv_sec &&
+					     (int64_t)ts.tv_nsec <= (int64_t)now.tv_nsec))
+						return cbc_err(ETIMEDOUT);
+					sec_diff = (uint64_t)(int64_t)ts.tv_sec - (uint64_t)(int64_t)now.tv_sec;
+					nsec_diff = (int64_t)ts.tv_nsec - (int64_t)now.tv_nsec;
+					if (nsec_diff < 0) {
+						sec_diff--;
+						nsec_diff += 1000000000LL;
+					}
 				} else {
 					return cbc_err(EINVAL);
 				}
-				if (rem_ns <= 0)
-					return cbc_err(ETIMEDOUT);
-				{
-					uint64_t rem_us = ((uint64_t)rem_ns + 999ull) / 1000ull;
+				if (sec_diff > (uint64_t)(UINT32_MAX / 1000000u)) {
+					timeout_us = UINT32_MAX;
+				} else {
+					uint64_t rem_us = sec_diff * 1000000ull + ((uint64_t)nsec_diff + 999ull) / 1000ull;
 					timeout_us = rem_us > UINT32_MAX ? UINT32_MAX : (uint32_t)rem_us;
 					if (timeout_us == 0u)
 						timeout_us = 1u;
 				}
 			}
+			/* __ulock_wait returns >= 0 both on wake and on *uaddr != a1 mismatch; returning 0 on a
+			 * concurrent value race between the check above and the syscall is a benign spurious wake. */
 			r = ctil_ulock_wait32(uaddr, (uint32_t)a1, timeout_us);
 			return r < 0 ? cbc_err(-r) : 0;
 		}
@@ -1919,8 +1934,12 @@ static int64_t cbc_sys_mt_sock(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2
 
 		return sr < 0 ? cbc_err(errno) : (int64_t)sr;
 #elif defined(__APPLE__)
-		int r = ctil_ulock_wake32((uint32_t *)(uintptr_t)a0, a1 > 1);
-		return r < 0 ? cbc_err(-r) : (int64_t)a1;
+		if ((int32_t)a1 <= 0)
+			return 0;
+		{
+			int r = ctil_ulock_wake32((uint32_t *)(uintptr_t)a0, (int32_t)a1 > 1);
+			return r < 0 ? cbc_err(-r) : (int64_t)(int32_t)a1;
+		}
 #else
 		uint32_t b = cbc_futex_hash(a0);
 

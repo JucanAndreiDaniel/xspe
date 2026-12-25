@@ -388,6 +388,8 @@ static void cursor(void)
 #ifdef CTIL_COCOA_INPUT
 static int cocoa_event_slot(NSWindow *win)
 {
+	if (!win)
+		return -1;
 	for (uint32_t i = 0; i < CTIL_WIN_N; i++)
 		if (windows[i] == win)
 			return (int)i;
@@ -436,10 +438,14 @@ static BOOL cocoa_dispatch_input(NSEvent *event)
 	case NSEventTypeOtherMouseDown:
 	case NSEventTypeOtherMouseUp: {
 		int slot = cocoa_event_slot(event.window);
-		uint32_t btn = (type == NSEventTypeLeftMouseDown || type == NSEventTypeLeftMouseUp) ? 0u
-			     : (type == NSEventTypeRightMouseDown || type == NSEventTypeRightMouseUp) ? 1u : 2u;
+		int is_other = (type == NSEventTypeOtherMouseDown || type == NSEventTypeOtherMouseUp);
+		uint32_t btn;
 		int down = (type == NSEventTypeLeftMouseDown || type == NSEventTypeRightMouseDown ||
 			    type == NSEventTypeOtherMouseDown);
+		if (is_other && event.buttonNumber != 2)
+			return NO;
+		btn = (type == NSEventTypeLeftMouseDown || type == NSEventTypeLeftMouseUp) ? 0u
+		    : (type == NSEventTypeRightMouseDown || type == NSEventTypeRightMouseUp) ? 1u : 2u;
 		if (slot >= 0) {
 			cocoa_event_pointer(event.window, (uint32_t)slot, event, ns);
 			CTIL_N(cocoa_input_ptr_button)(btn, down, ns);

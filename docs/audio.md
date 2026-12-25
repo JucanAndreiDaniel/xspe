@@ -244,9 +244,10 @@ table says the platforms each value builds on.
 
 | `XSPE_AUDIO_HOST` | Platforms | The host |
 |---|---|---|
-| `auto` (the default) | all | raw/lightweight first on native builds (FreeBSD/DragonFly `oss`, NetBSD `audio4`, OpenBSD `sndio`, Linux `pipewire`/`alsa`/`tinyalsa`/`pulse`/`oss`/`sdl3`, Windows `sdl3`/`wasapi`/`asio`, macOS `sdl3`, DOS `pcm`, Android `aaudio`/`opensles`/`tinyalsa`), widest coverage on non-native/CI builds (`oss` on FreeBSD/DragonFly, `sdl3` first on Linux/Windows/macOS), always falling back cleanly to `none` |
+| `auto` (the default) | all | raw/lightweight first on native builds (FreeBSD/DragonFly `oss`, NetBSD `audio4`, OpenBSD `sndio`, Linux `pipewire`/`alsa`/`tinyalsa`/`pulse`/`oss`/`sdl3`, Windows `sdl3`/`wasapi`/`asio`, macOS `coreaudio`/`sdl3`, DOS `pcm`, Android `aaudio`/`opensles`/`tinyalsa`), widest coverage on non-native/CI builds (`oss` on FreeBSD/DragonFly, `coreaudio` on macOS, `sdl3` first on Linux/Windows), always falling back cleanly to `none` |
 | `pcm` | all | alias for the platform's PCM hosts (on DOS, runtime-detected Sound Blaster or GUS) |
 | `sdl3` | unix | SDL 3's stream (`sdl3.c`): its queue, its resampler, behind the OS mixer; does not pace |
+| `coreaudio` | macOS | native CoreAudio HAL AudioUnit (`unix/coreaud.c`): lock-free SPSC ring stored in place by the mixer and drained directly by the real-time render callback (`s16le`, `s16be`, plus inline `s8`/`u8` widening), zero SDL ([COREAUDIO]) |
 | `audio4` | NetBSD | native audio(4) playback on `/dev/audio` |
 | `sndio` | OpenBSD, FreeBSD, NetBSD, Linux | libsndio playback through the server or a raw device |
 | `oss` | FreeBSD, DragonFly, Linux, NetBSD | an OSS device (`oss.c`), its buffer the ring |
@@ -283,12 +284,12 @@ machine's library. The `audio_<host>_*` tests are built only for a host
 that is available so. At run time `--audio none` turns the sound off,
 `--audio-out` writes a file instead of playing, and `--audio` naming the
 build's host plays and writes the file both (a check); `--audio-dev`
-names the host's device. The switches `audio-sdl3`, `audio-audio4`, `audio-sndio`, `audio-oss`,
+names the host's device. The switches `audio-sdl3`, `audio-coreaudio`, `audio-audio4`, `audio-sndio`, `audio-oss`,
 `audio-alsa`, `audio-pulse`, `audio-pipewire`, `audio-wasapi`,
 `audio-wasapi-low`, `audio-wasapi-excl`, `audio-ks-raw`, `audio-waveout`,
 `audio-asio` and `audio-none` tell the
 builds apart in `gen/build.lisp`; `audio-store` is on for the hosts that
-keep the ring (audio4, sndio, alsa, pulse, pipewire, wasapi_low, wasapi_excl, ks_raw,
+keep the ring (coreaudio, audio4, sndio, alsa, pulse, pipewire, wasapi_low, wasapi_excl, ks_raw,
 waveout, asio, lv2_audio), and `audio-free` in a build
 with no wait ([Pacing](#pacing)).
 

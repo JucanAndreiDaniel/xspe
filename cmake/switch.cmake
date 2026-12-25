@@ -1616,6 +1616,11 @@ if(XSPE_WINDOW_HOST_IS STREQUAL "linux_kms" AND NOT XSPE_INPUT_HOST_IS MATCHES "
     message(FATAL_ERROR "XSPE_INPUT_HOST=${XSPE_INPUT_HOST} with XSPE_WINDOW_HOST=linux_kms: atomic KMS has no window "
         "input events, and ${XSPE_INPUT_HOST_IS} reads another window's events: -DXSPE_INPUT_HOST=evdev, hidraw or none")
 endif()
+if(XSPE_WINDOW_HOST_IS STREQUAL "cocoa" AND NOT XSPE_INPUT_HOST_IS MATCHES "^(none|cocoa|cocoa_iokit|iokit)$")
+    message(FATAL_ERROR "XSPE_INPUT_HOST=${XSPE_INPUT_HOST} with XSPE_WINDOW_HOST=cocoa: "
+        "${XSPE_INPUT_HOST_IS} contends with NSApp's event queue or reads another window's events: "
+        "-DXSPE_INPUT_HOST=cocoa_iokit, cocoa, iokit or none")
+endif()
 if(XSPE_INPUT_HOST_IS MATCHES "^cocoa" AND NOT XSPE_WINDOW_HOST_IS STREQUAL "cocoa")
     message(FATAL_ERROR "XSPE_INPUT_HOST=${XSPE_INPUT_HOST} reads AppKit NSEvent input from the cocoa window host, not "
         "${XSPE_WINDOW_HOST_IS}: -DXSPE_WINDOW_HOST=cocoa, or -DXSPE_INPUT_HOST=iokit")

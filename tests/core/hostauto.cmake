@@ -236,14 +236,18 @@ check_refused(mac-xcc-cocoa
     "-DTEST_SYS=Darwin;-DTEST_CPU=a64;-DTEST_GPU=sw;-DTEST_CC_ID=XCC;-DXSPE_WINDOW_HOST=cocoa;${no_sdl}"
     "XSPE_WINDOW_HOST=cocoa needs a system window library")
 
-# AppKit is independent of the SDL probe. iOS has no AppKit.
+check_refused(mac-cocoa-sdl-in
+    "-DTEST_SYS=Darwin;-DTEST_CPU=a64;-DTEST_GPU=mtl;-DXSPE_WITH_SDL3=ON;-DXSPE_WINDOW_HOST=cocoa;-DXSPE_INPUT_HOST=sdl3;${yes_sdl}"
+    "XSPE_INPUT_HOST=sdl3 with XSPE_WINDOW_HOST=cocoa")
+
+# Native macOS defaults prefer Cocoa + cocoa_iokit + CoreAudio ahead of SDL 3; iOS has no AppKit.
 check_hosts(mac-native-mtl
     "-DTEST_SYS=Darwin;-DTEST_CPU=a64;-DTEST_GPU=mtl;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${yes_sdl}"
-    "HOSTS: win=sdl3 in=sdl3 aud=sdl3 med=lisp net=sockets file=mmap wait=kevent")
+    "HOSTS: win=cocoa in=cocoa_iokit aud=coreaudio med=lisp net=sockets file=mmap wait=kevent")
 foreach(gpu mtl vk sw)
     check_hosts(mac-${gpu}-nosdl
         "-DTEST_SYS=Darwin;-DTEST_CPU=a64;-DTEST_GPU=${gpu};-DTEST_MODEL=native;-DTEST_WIN_MODEL=dynamic;${no_sdl}"
-        "HOSTS: win=cocoa in=none aud=none med=lisp net=sockets file=mmap wait=kevent")
+        "HOSTS: win=cocoa in=cocoa_iokit aud=coreaudio med=lisp net=sockets file=mmap wait=kevent")
 endforeach()
 check_hosts(ios-nosdl
     "-DTEST_SYS=iOS;-DTEST_CPU=a64;-DTEST_GPU=sw;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${no_sdl}"

@@ -448,6 +448,26 @@ if(WIN32)
     target_link_libraries(hid_win32_xinput_dll PRIVATE user32)
     add_test(NAME hid_win32_xinput_dll COMMAND hid_win32_xinput_dll)
 endif()
+# the macOS Cocoa input back end (tools/ctil/resolute/hid/hidcoc.c, hidmac.h, hidpad.h):
+# pure C99 unit tests runnable on every host (keyboard, per-side modifiers, focus loss, pointer, and iokit pad composition)
+if(NOT XSPE_PLATFORM STREQUAL "dos" AND NOT XSPE_PLATFORM STREQUAL "lv2" AND NOT XSPE_PLATFORM STREQUAL "horizon")
+    set(hid_cocoa_inc ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/hid ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/window)
+
+    add_executable(hid_cocoa ${CMAKE_CURRENT_LIST_DIR}/hidcoc.c
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/hid/hidcoc.c)
+    target_include_directories(hid_cocoa PRIVATE ${hid_cocoa_inc})
+    target_compile_definitions(hid_cocoa PRIVATE CTIL_COCOA_INPUT)
+    target_compile_options(hid_cocoa PRIVATE -std=c99 -O2 -Wall -Wextra -Werror)
+    add_test(NAME hid_cocoa COMMAND hid_cocoa)
+
+    add_executable(hid_cocoa_iokit ${CMAKE_CURRENT_LIST_DIR}/hidcoc.c
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/hid/hidcoc.c)
+    target_include_directories(hid_cocoa_iokit PRIVATE ${hid_cocoa_inc})
+    target_compile_definitions(hid_cocoa_iokit PRIVATE CTIL_COCOA_INPUT CTIL_IOKIT_PADS_ONLY)
+    target_compile_options(hid_cocoa_iokit PRIVATE -std=c99 -O2 -Wall -Wextra -Werror)
+    add_test(NAME hid_cocoa_iokit COMMAND hid_cocoa_iokit)
+endif()
 # the Linux hidraw back end (tools/ctil/resolute/unix/hidraw.c): HIDIOCGRDESC report-descriptor parsing,
 # DualSense / Switch Pro / boot keyboard reports, epoll and io_uring watches, and pads-only composition
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND XSPE_HAVE_HIDRAW)

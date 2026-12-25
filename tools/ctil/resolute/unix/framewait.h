@@ -520,31 +520,30 @@ static void hf_wait_until(uint64_t deadline)
 #if HF_KQUEUE
 		{
 #if defined(__APPLE__)
-			int has_fd = 0;
 			(void)d;
-			for (int k = 0; k < HF.nfd; k++)
-				if (HF.fd[k] >= 0) {
-					has_fd = 1;
-					break;
-				}
-			if (!has_fd) {
-				/* No watched fds: sleep directly with Mach absolute-time precision (mach_wait_until). */
-				ctil_mach_wait_until_mono_ns(deadline);
-				n = 0;
-			} else if (HF.q >= 0) {
+			if (HF.q >= 0) {
 				struct kevent chg, ev[HF_FDS + 2];
 				uint64_t rem = deadline > now ? deadline - now : 1ull;
-				int fd_woke = 0, timer_fired = 0;
+				intptr_t rem_ns = rem > (uint64_t)INTPTR_MAX ? INTPTR_MAX : (intptr_t)rem;
+				int fd_woke = 0, timer_fired = 0, err_seen = 0, saved_errno = 0;
 #ifdef NOTE_CRITICAL
 				unsigned int tflags = NOTE_NSECONDS | NOTE_CRITICAL;
 #else
 				unsigned int tflags = NOTE_NSECONDS;
 #endif
-				/* Use one-shot nanosecond EVFILT_TIMER (critical/uncoalesced) together with EVFILT_READ/USER. */
-				EV_SET(&chg, HF_DARWIN_TIMER_IDENT, EVFILT_TIMER, EV_ADD | EV_ONESHOT, tflags, (intptr_t)rem, 0);
+				/* Use one-shot nanosecond EVFILT_TIMER (critical/uncoalesced) together with
+				 * EVFILT_READ/EVFILT_USER so frame_wake_user() always wakes the wait even without fds. */
+				EV_SET(&chg, HF_DARWIN_TIMER_IDENT, EVFILT_TIMER, EV_ADD | EV_ONESHOT, tflags, rem_ns, 0);
 				n = kevent(HF.q, &chg, 1, ev, HF_FDS + 2, NULL);
+				if (n < 0)
+					saved_errno = errno;
 				for (int k = 0; k < n; k++) {
-					if (ev[k].filter == EVFILT_READ) {
+					if (ev[k].flags & EV_ERROR) {
+						if (ev[k].data != 0) {
+							saved_errno = (int)ev[k].data;
+							err_seen = 1;
+						}
+					} else if (ev[k].filter == EVFILT_READ) {
 						hf_woke((int)ev[k].ident);
 						fd_woke++;
 					} else if (ev[k].filter == EVFILT_USER) {
@@ -557,7 +556,14 @@ static void hf_wait_until(uint64_t deadline)
 					EV_SET(&chg, HF_DARWIN_TIMER_IDENT, EVFILT_TIMER, EV_DELETE, 0, 0, 0);
 					(void)kevent(HF.q, &chg, 1, NULL, 0, NULL);
 				}
-				n = fd_woke;
+				if (n < 0) {
+					errno = saved_errno;
+				} else if (err_seen) {
+					n = -1;
+					errno = saved_errno;
+				} else {
+					n = fd_woke;
+				}
 			} else {
 				ctil_mach_wait_until_mono_ns(deadline);
 				n = 0;
