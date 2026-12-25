@@ -280,7 +280,7 @@
         (ret (deref this)))
       (:method "emplace" ((args (:pack (:rref Args)))) "iterator" (:template ((:pack Args)))
         (ret (mcall this "emplace_equal" (expand (tcall "forward" (Args) args)))))
-      ;; a hint changes only the time taken, and is not used
+      ;; the element goes as near before POSITION as the order allows
       (:method "emplace_hint" ((position "const_iterator") (args (:pack (:rref Args)))) "iterator"
         (:template ((:pack Args)))
         (ret (mcall this "emplace_before" position (expand (tcall "forward" (Args) args)))))
@@ -310,7 +310,7 @@
       (:method "insert" ((position "const_iterator") (nh (:rref "node_type"))) "iterator" ()
         (if (mcall nh "empty")
             (ret (mcall this "end"))
-            (ret (mcall this "insert_node_equal" (mcall nh "release")))))
+            (ret (mcall this "insert_node_before" (field position "at_") (mcall nh "release")))))
       (:method "merge" ((source (:ref ("std::__tree" Key "value_type" C2 Allocator)))) :void (:template ((:type C2)))
         (let ((i (mcall source "begin")))
           (declare (type :auto i))

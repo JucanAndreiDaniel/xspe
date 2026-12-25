@@ -1039,7 +1039,7 @@
       (:method "insert" ((position "const_iterator") (nh (:rref "node_type"))) "iterator" ()
         (if (mcall nh "empty")
             (ret (mcall this "end"))
-            (ret (mcall this "insert_node_equal" (mcall nh "release")))))
+            (ret (mcall this "insert_node_before" (field position "at_") (mcall nh "release")))))
       (:method "merge" ((source (:ref ("std::__tree" Key "value_type" C2 Allocator)))) :void (:template ((:type C2)))
         (let ((i (mcall source "begin")))
           (declare (type :auto i))

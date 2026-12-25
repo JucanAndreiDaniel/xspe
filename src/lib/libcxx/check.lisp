@@ -323,7 +323,7 @@
   (let ((inner vars))
     (dolist (p (second x))
       (cxx-type (second p) vars)
-      (setq inner (cons (cons (first p) :var) inner)))
+      (setq inner (cxx-bind (first p) :var inner)))
     (dolist (r (cddr x))
       (case (and (consp r) (first r))
         (:expr (cxx-expr (second r) inner)
