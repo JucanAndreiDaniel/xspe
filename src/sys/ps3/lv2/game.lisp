@@ -268,6 +268,7 @@
 
 (defhle "cellGame" "cellGameCreateGameData" ((init u32) (tmp-content-info-path u32) (tmp-usrdir-path u32))
   (when (= init 0) (return-from hle cell_game_error_param))
+  (fs-write-wait-idle)
   (when (or (= *game-mode* game-mode-none) (= *game-dir-len* 0)) (return-from hle cell_game_error_failure))
   (when (= *game-can-create* 0) (return-from hle cell_game_error_notsupported))
   (when (or (= *game-exists* 1) (= *game-temp* 1)) (return-from hle cell_game_error_exist))
@@ -289,6 +290,7 @@
   "write the temporary directory's PARAM.SFO and make it the game data's
    directory -> CELL_OK, or CELL_GAME_ERROR_ACCESS_ERROR (said) when the
    host refuses"
+  (fs-write-wait-idle)
   (let* ((s (+ (fs-scratch) #x800))
          (len (game-temp-path s))
          (cat (+ (fs-scratch) #xC00))
@@ -314,6 +316,7 @@
 
 (defhle "cellGame" "cellGameContentPermit" ((content-info-path u32) (usrdir-path u32))
   (when (or (= content-info-path 0) (= usrdir-path 0)) (return-from hle cell_game_error_param))
+  (when (= *game-temp* 1) (fs-write-wait-idle))
   (when (= *game-mode* game-mode-none) (return-from hle cell_game_error_failure))
   (let ((exists *game-exists*) (temp *game-temp*))
     (setq *game-mode* game-mode-none *game-exists* 0 *game-temp* 0 *game-can-create* 0)
@@ -507,6 +510,7 @@
       ((< res 0) (gd-finish cpu cell_gamedata_error_cbresult))
       ((= res cell_gamedata_cbresult_ok_cancel) (gd-finish cpu cell_gamedata_ret_ok))
       (t
+       (fs-write-wait-idle)
        (let* ((s (+ (fs-scratch) #x800))
               (dlen (gd-dir-path s)))
          (host-fs-mkdir s 14)

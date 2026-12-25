@@ -252,7 +252,7 @@
                                   *ll-usec* *ll-who* *ll-pc* *ll-word* *ll-op*
                                   *thr-woke-deadline*
                                   *fs-fd-busy* *fs-fd-closing* *fs-fd-last-n*
-                                  *fs-disc-busy* *fs-write-busy* *fs-waiters*
+                                  *fs-disc-busy* *fs-write-busy* *fs-keep-lock* *fs-waiters*
                                   *fs-dir-busy* *fs-dir-closing*)))
 
 (defun hle-state-before-load ()

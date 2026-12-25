@@ -370,32 +370,34 @@
 (defun trophy-install (cpu context)
   "install CONTEXT's trophy set (the header) -> CELL_OK, or the error the registration answers, said"
   (declare (type ppu cpu) (type (unsigned-byte 32) context))
-  (let ((w (+ (fs-scratch) #xBE0)) (path (+ (fs-scratch) #xC00)) (len 0) (e 1))
-    (declare (type (unsigned-byte 32) w path len e))
-    (when (/= *boot-dir-len* 0)
-      (setq len (trophy-trp-path path context 0)
-            e (call-lv2 "sys_fs_open" cpu path cell_fs_o_rdonly w 0 0 0)))
-    (when (/= e cell_ok)
-      (setq len (trophy-trp-path path context 1)
-            e (call-lv2 "sys_fs_open" cpu path cell_fs_o_rdonly w 0 0 0)))
-    (cond
-      ((/= e cell_ok)
-       (lib:say 1 "trophy: no TROPHY.TRP in the game's folder or on the disc (" (text path len) ": "
-                (hex e 8) "): SCE_NP_TROPHY_ERROR_CONF_DOES_NOT_EXIST")
-       sce_np_trophy_error_conf_does_not_exist)
-      (t
-       (when (= *trophy-sfm* 0) (setq *trophy-sfm* (hle-alloc trophy-sfm-max 16)))
-       (let ((fd (mem-read 32 w)))
-         (declare (type (unsigned-byte 32) fd))
-         (if (= *trophy-sfm* 0)
-             (progn (call-lv2 "sys_fs_close" cpu fd)
-                    (lib:say 1 "trophy: no room in HLE memory for the " (udec trophy-sfm-max)
-                             " bytes of a trophy set: SCE_NP_TROPHY_ERROR_ILLEGAL_UPDATE")
-                    sce_np_trophy_error_illegal_update)
-             (let ((r (trophy-load cpu fd w path len)))
-               (declare (type (unsigned-byte 32) r))
-               (call-lv2 "sys_fs_close" cpu fd)
-               r)))))))
+  (fs-disc-wait-idle)
+  (fs-with-lock-kept
+    (let ((w (+ (fs-scratch) #xBE0)) (path (+ (fs-scratch) #xC00)) (len 0) (e 1))
+      (declare (type (unsigned-byte 32) w path len e))
+      (when (/= *boot-dir-len* 0)
+        (setq len (trophy-trp-path path context 0)
+              e (call-lv2 "sys_fs_open" cpu path cell_fs_o_rdonly w 0 0 0)))
+      (when (/= e cell_ok)
+        (setq len (trophy-trp-path path context 1)
+              e (call-lv2 "sys_fs_open" cpu path cell_fs_o_rdonly w 0 0 0)))
+      (cond
+        ((/= e cell_ok)
+         (lib:say 1 "trophy: no TROPHY.TRP in the game's folder or on the disc (" (text path len) ": "
+                  (hex e 8) "): SCE_NP_TROPHY_ERROR_CONF_DOES_NOT_EXIST")
+         sce_np_trophy_error_conf_does_not_exist)
+        (t
+         (when (= *trophy-sfm* 0) (setq *trophy-sfm* (hle-alloc trophy-sfm-max 16)))
+         (let ((fd (mem-read 32 w)))
+           (declare (type (unsigned-byte 32) fd))
+           (if (= *trophy-sfm* 0)
+               (progn (call-lv2 "sys_fs_close" cpu fd)
+                      (lib:say 1 "trophy: no room in HLE memory for the " (udec trophy-sfm-max)
+                               " bytes of a trophy set: SCE_NP_TROPHY_ERROR_ILLEGAL_UPDATE")
+                      sce_np_trophy_error_illegal_update)
+               (let ((r (trophy-load cpu fd w path len)))
+                 (declare (type (unsigned-byte 32) r))
+                 (call-lv2 "sys_fs_close" cpu fd)
+                 r))))))))
 
 ;;; ---- registering: the installation's steps ---------------------------------------------------
 
@@ -453,18 +455,22 @@
        (when (= *trophy-step* 0)
          (setf (ppu-npc cpu) *trophy-ret-lr*)))
       (t
-       (setq code (trophy-check context handle))
-       (cond
-         ((/= code cell_ok) nil)
-         ((= status-cb 0) (setq code sce_np_trophy_error_invalid_argument))
-         ((> options 1) (setq code sce_np_trophy_error_not_supported))
-         (t
-          (setq code (trophy-install cpu context))
-          (when (= code cell_ok)
-            (setq *trophy-step* 1 *trophy-reg-context* context *trophy-cb* status-cb
-                  *trophy-cb-arg* arg *trophy-ret-lr* (ppu-lr cpu))
-            (trophy-call-step cpu thunk 0)
-            (return-from hle nil))))))
+       (fs-disc-wait-idle)
+       (if (/= *trophy-step* 0)
+           (setq code sce_np_trophy_error_busy)
+           (progn
+             (setq code (trophy-check context handle))
+             (cond
+               ((/= code cell_ok) nil)
+               ((= status-cb 0) (setq code sce_np_trophy_error_invalid_argument))
+               ((> options 1) (setq code sce_np_trophy_error_not_supported))
+               (t
+                (setq code (trophy-install cpu context))
+                (when (= code cell_ok)
+                  (setq *trophy-step* 1 *trophy-reg-context* context *trophy-cb* status-cb
+                        *trophy-cb-arg* arg *trophy-ret-lr* (ppu-lr cpu))
+                  (trophy-call-step cpu thunk 0)
+                  (return-from hle nil))))))))
     (setf (hle-gpr cpu 3) (wrap 64 (sext 32 code)))))
 
 (defhle "sceNpTrophy" "sceNpTrophyGetRequiredDiskSpace"

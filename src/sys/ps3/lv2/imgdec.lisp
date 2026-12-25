@@ -181,7 +181,7 @@
             in HLE memory for stream J -> CELL_OK, or an error after printing it"
            (declare (type ppu cpu) (type u8 j) (type u32 name size) (type (signed-byte 64) offset))
            (let ((len (guest-strnlen name cell_fs_max_fs_path_length))
-                 (st (imgdec-read-file cpu (,words-fn) name offset size)))
+                 (st (fs-with-lock-kept (imgdec-read-file cpu (,words-fn) name offset size))))
              (case st
                (0 (setf (aref ,src-arr j) *imgdec-file-copy*
                         (aref ,size-arr j) *imgdec-file-size*
@@ -244,6 +244,7 @@
                    cell_ok))))
 
          (defhle ,module ,open-name ((main u32) (sub u32) (src u32) (info u32))
+           (fs-disc-wait-idle)
            (let ((d (,dec-slot-fn main)) (j imgdec-stream-max))
              (declare (type u8 j))
              (dotimes (i imgdec-stream-max)

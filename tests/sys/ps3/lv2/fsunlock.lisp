@@ -11,6 +11,11 @@
 (defvar *test-on-read* nil)
 (defvar *test-on-dirent* nil)
 (defvar *test-force-read-err* nil)
+(defvar *test-world-waits* 0)
+(defvar *test-disc-waits* 0)
+(defvar *test-edat-scratch-seen* 0)
+(defvar *test-prx-loaded* nil)
+(defvar *test-on-wait* nil)
 
 (defun record-cb (tag)
   (push (list tag *test-sched-held* sched::*sched-unlocked* *fs-disc-busy* *fs-write-busy*)
@@ -33,6 +38,32 @@
           nil))
   (setf (symbol-function 'sched:host-sched-held)
         (lambda () *test-sched-held*))
+  (setf (symbol-function 'sched:host-sched-wait)
+        (lambda (who usec)
+          (declare (ignore who usec))
+          (cond (*test-on-wait*
+                 (let ((fn *test-on-wait*))
+                   (setq *test-on-wait* nil)
+                   (funcall fn)))
+                ((/= *sched-world-stop* 0)
+                 (setq *test-world-waits* (+ *test-world-waits* 1)
+                       *sched-world-stop* 0
+                       *thr-current* 13))
+                ((/= *fs-disc-busy* 0)
+                 (setq *test-disc-waits* (+ *test-disc-waits* 1)
+                       *fs-disc-busy* 0)))
+          nil))
+  (setf (symbol-function 'prx-load-image)
+        (lambda (image size slot)
+          (setq *test-prx-loaded* (list (peek-string image size) size slot *test-sched-held* *fs-keep-lock*))
+          cell_ok))
+  (setf (symbol-function 'edat-read)
+        (lambda (slot pos n ea)
+          (declare (ignore slot pos))
+          (setq *test-edat-scratch-seen* *edat-scratch*)
+          (record-cb :edat-read)
+          (dotimes (j n) (mem-write 8 (+ ea j) (+ 97 (mod j 26))))
+          n))
 
   (setf (symbol-function 'host-fs-read)
         (lambda (h ea n)
@@ -75,7 +106,15 @@
           (record-cb :disc-read)
           (dotimes (j n)
             (mem-write 8 (+ ea j) (+ 65 (mod (+ off j) 26))))
-          n)))
+          n))
+
+  (setf (symbol-function 'disc-dirent)
+        (lambda (lba size index name max)
+          (declare (ignore lba size max))
+          (record-cb :disc-dirent)
+          (if (= index 0)
+              (progn (poke-string name "DISC.BIN") 8)
+              -1))))
 
 (hle-reset)
 (ref-fs-reset)
@@ -217,7 +256,134 @@
     (check "deferred closedir" (list cdir-res cdir2-res (aref *fs-dir-open* 0) (aref *fs-dir-busy* 0) (aref *fs-dir-closing* 0))
            (list cell_ok cell_ebadf 0 0 0)))
 
-  ;; 7. Deterministic mode does NOT touch sched_lock
+  ;; 7. World-stop guard: fs-with-sched-unlocked parks while *sched-world-stop* == 1 and restores *thr-current*
+  (poke-string path "/dev_hdd0/stream.bin")
+  (call cpu fs (nid "cellFsOpen") path cell_fs_o_rdonly fdp 0 0)
+  (let ((fd (mem-read 32 fdp)))
+    (setq *test-seen-unlocked* nil *test-world-waits* 0 *sched-world-stop* 1 *thr-current* 7)
+    (call cpu fs (nid "cellFsRead") fd buf 4 n)
+    (check "world-stop waited before unlock"
+           (list (r3 cpu) *test-world-waits* *sched-world-stop* *thr-current* (first *test-seen-unlocked*))
+           (list cell_ok 1 0 7 '(:read 0 1 0 0)))
+    (call cpu fs (nid "cellFsClose") fd))
+
+  ;; 8. EDAT read pre-allocates *edat-scratch* under sched_lock before unlocking
+  (setq *edat-scratch* 0 *test-edat-scratch-seen* 0 *test-seen-unlocked* nil)
+  (setf (aref *fs-fd-host* 4) 99
+        (aref *fs-fd-disc* 4) fs-fd-edata
+        (aref *fs-fd-size* 4) 16
+        (aref *fs-fd-pos* 4) 0
+        (aref *fs-fd-closing* 4) 0)
+  (call cpu fs (nid "cellFsRead") (+ fs-fd-base 4) buf 4 n)
+  (check "edat pre-allocated scratch before unlock"
+         (list (r3 cpu) (mem-read 64 n) (peek-string buf 4) (/= *test-edat-scratch-seen* 0) (first *test-seen-unlocked*))
+         (list cell_ok 4 "abcd" t '(:edat-read 0 1 1 0)))
+  (setf (aref *fs-fd-host* 4) -1 (aref *fs-fd-disc* 4) 0)
+
+  ;; 9. prx-load-module waits on *fs-disc-busy* upfront and keeps sched_lock held across prx-read-file
+  (ref-fs-put "/dev_hdd0/mod.sprx" "PRXMODULEBYTES16")
+  (poke-string path "/dev_hdd0/mod.sprx")
+  (let ((u0 *test-unlock-count*) (r0 *test-relock-count*))
+    (setq *test-seen-unlocked* nil *test-disc-waits* 0 *fs-disc-busy* 1 *test-prx-loaded* nil)
+    (let ((id (prx-load-module cpu path 0)))
+      (check "prx waited disc and stayed locked"
+             (list (/= id 0) *test-disc-waits* (- *test-unlock-count* u0) (- *test-relock-count* r0)
+                   (first *test-seen-unlocked*) *test-prx-loaded* *fs-keep-lock*)
+             (list t 1 0 0 '(:read 1 0 0 0) (list "PRXMODULEBYTES16" 16 (prx-slot id) 1 0) 0))
+      (prx-free-slot (prx-slot id))))
+
+  ;; 10. disc-dirent waits on *fs-disc-busy* and keeps sched_lock held (uses *stage-top* via iso-dirent)
+  (let ((u0 *test-unlock-count*) (r0 *test-relock-count*))
+    (setq *test-seen-unlocked* nil *test-disc-waits* 0 *fs-disc-busy* 1)
+    (setf (aref *fs-dir-open* 1) 1
+          (aref *fs-dir-disc* 1) 1
+          (aref *fs-dir-lba* 1) 10
+          (aref *fs-dir-size* 1) 2048
+          (aref *fs-dir-next* 1) 2
+          (aref *fs-dir-busy* 1) 0
+          (aref *fs-dir-closing* 1) 0)
+    (call cpu fs (nid "cellFsReaddir") (+ fs-dir-base 1) de n)
+    (check "disc readdir waited disc and stayed locked"
+           (list (r3 cpu) *test-disc-waits* (- *test-unlock-count* u0) (- *test-relock-count* r0)
+                 (first *test-seen-unlocked*) (mem-read 64 n))
+           (list cell_ok 1 0 0 '(:disc-dirent 1 0 0 0) (guest-sizeof cell-fs-dirent)))
+    (setf (aref *fs-dir-open* 1) 0 (aref *fs-dir-disc* 1) 0))
+
+  ;; 11. fs-wait-turn parks on *sched-world-stop* if a world stop starts while waiting
+  (setq *test-world-waits* 0 *sched-world-stop* 0 *thr-current* 9
+        *test-on-wait* (lambda () (setq *sched-world-stop* 1 *thr-current* 21)))
+  (fs-wait-turn)
+  (check "fs-wait-turn waited world-stop"
+         (list *test-world-waits* *sched-world-stop* *thr-current*)
+         (list 1 0 9))
+
+  ;; 12. Concurrent cellFsReadWithOffset on two distinct fds does not clobber shared scratch
+  (poke-string path "/dev_hdd0/stream.bin")
+  (poke-string path2 "/dev_hdd0/other.bin")
+  (call cpu fs (nid "cellFsOpen") path cell_fs_o_rdonly fdp 0 0)
+  (call cpu fs (nid "cellFsOpen") path2 cell_fs_o_rdonly fdp2 0 0)
+  (let ((fd1 (mem-read 32 fdp)) (fd2 (mem-read 32 fdp2))
+        (buf2 (+ buf #x80)) (n2 (+ n #x10)) (inner-res 0))
+    (setq *test-on-read*
+          (lambda (h)
+            (declare (ignore h))
+            (setq *test-sched-held* 1)
+            (call cpu fs (nid "cellFsReadWithOffset") fd2 0 buf2 3 n2)
+            (setq inner-res (r3 cpu) *test-sched-held* 0)))
+    (call cpu fs (nid "cellFsReadWithOffset") fd1 4 buf 4 n)
+    (check "concurrent ReadWithOffset isolated"
+           (list (r3 cpu) (mem-read 64 n) (peek-string buf 4)
+                 inner-res (mem-read 64 n2) (peek-string buf2 3))
+           (list cell_ok 4 "4567" cell_ok 3 "XYZ"))
+    (call cpu fs (nid "cellFsClose") fd1)
+    (call cpu fs (nid "cellFsClose") fd2))
+
+  ;; 13. fs-aio-io unlocks host read and returns CELL_EFAULT on null buffer with non-zero length
+  (poke-string path "/dev_hdd0/stream.bin")
+  (call cpu fs (nid "cellFsOpen") path cell_fs_o_rdonly fdp 0 0)
+  (let ((fd (mem-read 32 fdp)) (aio (+ m #x1400)))
+    (mem-write 32 aio fd)
+    (mem-write 64 (+ aio 8) 2)
+    (mem-write 32 (+ aio 16) buf)
+    (mem-write 64 (+ aio 24) 4)
+    (setq *test-seen-unlocked* nil)
+    (let ((ok-r (fs-aio-io cpu aio 1))
+          (ok-sz *fs-aio-size*)
+          (ok-cb (first *test-seen-unlocked*)))
+      (mem-write 32 (+ aio 16) 0)
+      (mem-write 64 (+ aio 24) 4)
+      (let ((bad-r (fs-aio-io cpu aio 1)))
+        (check "fs-aio-io unlocked and null-buf guard"
+               (list ok-r ok-sz (peek-string buf 4) ok-cb bad-r *fs-aio-size*)
+               (list cell_ok 4 "2345" '(:read 0 1 0 0) cell_efault 0))))
+    (call cpu fs (nid "cellFsClose") fd))
+
+  ;; 14. cellFsGetDirectoryEntries unlocks host-fs-dirent cleanly
+  (poke-string path "/dev_hdd0")
+  (call cpu fs (nid "cellFsOpendir") path fdp)
+  (let ((dfd (mem-read 32 fdp)) (entries (+ m #x1600)) (cnt (+ m #x1500)))
+    (setq *test-seen-unlocked* nil)
+    (call cpu fs (nid "cellFsGetDirectoryEntries") dfd entries (* 4 (guest-sizeof cell-fs-dir-entry)) cnt)
+    (check "get-dir-entries unlocked"
+           (list (r3 cpu) (> (mem-read 32 cnt) 2) (first *test-seen-unlocked*))
+           (list cell_ok t '(:dirent 0 1 0 0)))
+    (call cpu fs (nid "cellFsClosedir") dfd))
+
+  ;; 15. process-object-count excludes deferred-close fd and dir slots
+  (poke-string path "/dev_hdd0/stream.bin")
+  (call cpu fs (nid "cellFsOpen") path cell_fs_o_rdonly fdp 0 0)
+  (let* ((fd (mem-read 32 fdp))
+         (slot (- fd fs-fd-base))
+         (before (process-object-count sys_fs_fd_object)))
+    (setf (aref *fs-fd-closing* slot) 1)
+    (let ((during (process-object-count sys_fs_fd_object)))
+      (setf (aref *fs-fd-closing* slot) 0)
+      (call cpu fs (nid "cellFsClose") fd)
+      (check "process-object-count skips closing"
+             (list before during (process-object-count sys_fs_fd_object))
+             (list 1 0 0))))
+
+  ;; 16. Deterministic mode does NOT touch sched_lock
   (sched-host-set 0)
   (let ((u0 *test-unlock-count*) (r0 *test-relock-count*))
     (poke-string path "/dev_hdd0/stream.bin")

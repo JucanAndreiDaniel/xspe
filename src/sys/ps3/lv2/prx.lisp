@@ -564,6 +564,9 @@
     (lib:say 1 "prx: _sys_prx_load_module of " (text path (guest-strnlen path 1024)) " with flags "
              (hex flags 16) ": only flags 0 are modelled, refused")
     (return-from prx-load-module cell_einval))
+  ;; Wait for any unlocked disc/EDAT crypto read to finish BEFORE touching slot, *stage-top*, or prx-scratch,
+  ;; and keep sched_lock held across prx-read-file + prx-load-image so module loading stays atomic.
+  (fs-disc-wait-idle)
   (let ((slot prx-max) (len (guest-strnlen path 1024)))
     (declare (type (unsigned-byte 32) slot len))
     (dotimes (i prx-max)
@@ -574,7 +577,7 @@
     (when (and (prx-mle-p) (prx-host-module-p path len))
       (return-from prx-load-module (prx-take-host-module path len slot)))
     (let* ((mark lib::*stage-top*)
-           (image (prx-read-file cpu path))
+           (image (fs-with-lock-kept (prx-read-file cpu path)))
            (r (if (= image 0)
                   (mem-read 32 (prx-scratch))
                   (prx-load-image image (mem-read 32 (+ (prx-scratch) 8)) slot))))

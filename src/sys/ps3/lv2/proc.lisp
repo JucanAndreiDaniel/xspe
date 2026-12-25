@@ -36,8 +36,10 @@
   (cond
     ((= type sys_fs_fd_object)
      (let ((n 0))
-       (dotimes (i fs-fd-max) (when (>= (aref *fs-fd-host* i) 0) (setq n (+ n 1))))
-       (dotimes (i fs-dir-max) (when (/= (aref *fs-dir-open* i) 0) (setq n (+ n 1))))
+       (dotimes (i fs-fd-max)
+         (when (and (>= (aref *fs-fd-host* i) 0) (= (aref *fs-fd-closing* i) 0)) (setq n (+ n 1))))
+       (dotimes (i fs-dir-max)
+         (when (and (/= (aref *fs-dir-open* i) 0) (= (aref *fs-dir-closing* i) 0)) (setq n (+ n 1))))
        n))
     ((= type sys_prx_object) (prx-count))
     ((or (= type sys_intr_tag_object) (= type sys_intr_service_handle_object)

@@ -21,5 +21,15 @@ ok ftruncate unlocked
 ok disc-read unlocked
 ok readdir unlocked
 ok deferred closedir
+ok world-stop waited before unlock
+ok edat pre-allocated scratch before unlock
+prx: /dev_hdd0/mod.sprx is module 23000001 at 00000000
+ok prx waited disc and stayed locked
+ok disc readdir waited disc and stayed locked
+ok fs-wait-turn waited world-stop
+ok concurrent ReadWithOffset isolated
+ok fs-aio-io unlocked and null-buf guard
+ok get-dir-entries unlocked
+ok process-object-count skips closing
 ok deterministic no unlock
 [exit 0]

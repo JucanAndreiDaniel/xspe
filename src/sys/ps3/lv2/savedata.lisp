@@ -246,6 +246,7 @@
 
 (defun sd-make-dirs ()
   "create the directories down to the chosen save's -> 0 or a host error"
+  (fs-write-wait-idle)
   (let* ((p (sd sd-dir-path))
          (r 0))
     (declare (type (signed-byte 32) r))
@@ -266,6 +267,7 @@
   "write PARAM.SFO of the chosen save from the CellSaveDataSystemFileParam at
    PARAM -> 0 or a host error"
   (declare (type (unsigned-byte 32) param))
+  (fs-write-wait-idle)
   (let* ((cat (sd sd-name))
          (size (progn
                  (guest-write-literal cat "SD")
@@ -671,6 +673,7 @@
                         (guest-set sd-file-get exc-size fg (wrap 32 (max 0 n)))
                         cell_ok))))))
         ((1 3) ; write, write without truncating
+         (fs-write-wait-idle)
          (let ((h (host-fs-open path plen (logior cell_fs_o_wronly cell_fs_o_creat))))
            (when (< h 0) (return-from sd-file-op cell_savedata_error_access_error))
            (host-fs-seek h off 0)
@@ -682,6 +685,7 @@
              (guest-set sd-file-get exc-size fg (wrap 32 (max 0 n)))
              cell_ok)))
         (2 ; delete
+         (fs-write-wait-idle)
          (guest-set sd-file-get exc-size fg 0)
          (if (< (host-fs-unlink path plen) 0) cell_savedata_error_failure cell_ok))
         (otherwise (sd-param *sd-op* "fileSet's fileOperation " (udec op) " is none of 0 to 3"))))))
@@ -701,6 +705,7 @@
 
 (defun sd-delete-chosen ()
   "delete the chosen save's files and directory; fill doneGet"
+  (fs-write-wait-idle)
   (let* ((dg (sd sd-done-get)) (dir (sd sd-dir-path)) (dlen (sd-save-path dir (sd sd-dirname)))
          (name (sd sd-name)) (bytes 0))
     (declare (type (unsigned-byte 64) bytes))

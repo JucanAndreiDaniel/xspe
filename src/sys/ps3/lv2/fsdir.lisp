@@ -360,14 +360,10 @@
                        (idx (- i 2))
                        (r (if (= (aref *fs-dir-disc* us) 1)
                               (progn
-                                (fs-disc-acquire)
-                                (let* ((lba (aref *fs-dir-lba* us))
-                                       (sz (aref *fs-dir-size* us))
-                                       (dr (fs-with-sched-unlocked
-                                             (disc-dirent lba sz idx name-ea cell_fs_max_fs_file_name_length))))
-                                  (declare (type (unsigned-byte 32) lba sz) (type (signed-byte 32) dr))
-                                  (fs-disc-release)
-                                  dr))
+                                ;; disc-dirent uses lib:*stage-top* via iso-dirent: keep sched_lock held after waiting for unlocked disc I/O.
+                                (fs-disc-wait-idle)
+                                (disc-dirent (aref *fs-dir-lba* us) (aref *fs-dir-size* us)
+                                             idx name-ea cell_fs_max_fs_file_name_length))
                               (let ((dp (aref *fs-dir-path* us))
                                     (dl (aref *fs-dir-len* us)))
                                 (declare (type (unsigned-byte 32) dp dl))
@@ -471,14 +467,10 @@
                            (idx (- i 2))
                            (r (if (= disc 1)
                                   (progn
-                                    (fs-disc-acquire)
-                                    (let* ((lba (aref *fs-dir-lba* us))
-                                           (sz (aref *fs-dir-size* us))
-                                           (dr (fs-with-sched-unlocked
-                                                 (disc-dirent lba sz idx name-ea cell_fs_max_fs_file_name_length))))
-                                      (declare (type (unsigned-byte 32) lba sz) (type (signed-byte 32) dr))
-                                      (fs-disc-release)
-                                      dr))
+                                    ;; disc-dirent uses lib:*stage-top* via iso-dirent: keep sched_lock held after waiting for unlocked disc I/O.
+                                    (fs-disc-wait-idle)
+                                    (disc-dirent (aref *fs-dir-lba* us) (aref *fs-dir-size* us)
+                                                 idx name-ea cell_fs_max_fs_file_name_length))
                                   (fs-with-sched-unlocked
                                     (host-fs-dirent dpath dlen idx name-ea cell_fs_max_fs_file_name_length)))))
                       (declare (type (unsigned-byte 32) name-ea idx) (type (signed-byte 32) r))
@@ -490,6 +482,7 @@
                         (guest-set cell-fs-dir-entry d-type ea
                                    (if (= is-dir 1) cell_fs_type_directory cell_fs_type_regular))
                         (guest-set cell-fs-dir-entry d-namlen ea nlen)
+                        (when (= disc 1) (fs-disc-wait-idle))
                         (let ((pos 0))
                           (declare (type (unsigned-byte 32) pos))
                           (guest-copy child dpath dlen)
@@ -501,7 +494,6 @@
                             (guest-copy (+ child pos) name-ea nlen)
                             (setq pos (+ pos nlen))
                             (mem-write 8 (+ child pos) 0)
-                            (when (= disc 1) (fs-disc-wait-idle))
                             (fs-dir-fill-entry-stat ea child pos is-dir disc)))
                         (setf (aref *fs-dir-next* us) (+ i 1))
                         (setq got (+ got 1))))))))
