@@ -26,34 +26,34 @@
          (res (wrap 32 (- a b))))
     (v810-set-zsoc cpu res (sub-overflow 32 a b 0) (borrow-out 32 a b 0))))
 
-(defun v810-do-shl (cpu r2 cnt)
-  (declare (type v810 cpu) (type (unsigned-byte 8) r2 cnt))
-  (let* ((a (aref (v810-r cpu) r2))
+(defsemantics v810 v810-do-shl ((r2 (unsigned-byte 8)) (cnt (unsigned-byte 8)))
+  "Shift GPR R2 left logical by CNT (low 5 bits) and update PSW Z/S/OV/CY."
+  (let* ((a (reg gpr r2))
          (k (logand cnt 31))
          (cy (if (= k 0) 0 (bit-at a (- 32 k))))
          (res (wrap 32 (ash a k))))
     (v810-set-zsoc cpu res 0 cy)
-    (when (/= r2 0) (setf (aref (v810-r cpu) r2) res)))
+    (set-reg gpr r2 res))
   nil)
 
-(defun v810-do-shr (cpu r2 cnt)
-  (declare (type v810 cpu) (type (unsigned-byte 8) r2 cnt))
-  (let* ((a (aref (v810-r cpu) r2))
+(defsemantics v810 v810-do-shr ((r2 (unsigned-byte 8)) (cnt (unsigned-byte 8)))
+  "Shift GPR R2 right logical by CNT (low 5 bits) and update PSW Z/S/OV/CY."
+  (let* ((a (reg gpr r2))
          (k (logand cnt 31))
          (cy (if (= k 0) 0 (bit-at a (- k 1))))
          (res (ash a (- k))))
     (v810-set-zsoc cpu res 0 cy)
-    (when (/= r2 0) (setf (aref (v810-r cpu) r2) res)))
+    (set-reg gpr r2 res))
   nil)
 
-(defun v810-do-sar (cpu r2 cnt)
-  (declare (type v810 cpu) (type (unsigned-byte 8) r2 cnt))
-  (let* ((a (aref (v810-r cpu) r2))
+(defsemantics v810 v810-do-sar ((r2 (unsigned-byte 8)) (cnt (unsigned-byte 8)))
+  "Shift GPR R2 right arithmetic by CNT (low 5 bits) and update PSW Z/S/OV/CY."
+  (let* ((a (reg gpr r2))
          (k (logand cnt 31))
          (cy (if (= k 0) 0 (bit-at a (- k 1))))
          (res (wrap 32 (ash (sext 32 a) (- k)))))
     (v810-set-zsoc cpu res 0 cy)
-    (when (/= r2 0) (setf (aref (v810-r cpu) r2) res)))
+    (set-reg gpr r2 res))
   nil)
 
 (defv810 shl (:asm "shl" r1 r2) (:doc "Shift Left Logical by Register")
@@ -207,12 +207,14 @@
 ;;; ---- Bit-String Instructions (0x1F, 12 ops) --------------------------------
 ;;; Implicit registers: r26=dst bit off, r27=src bit off, r28=bit count, r29=dst addr, r30=src addr
 
-(defun v810-bit-read (word-addr bit-off)
+(defun-in-place v810-bit-read (word-addr bit-off)
+  "Read bit BIT-OFF of the aligned 32-bit word at WORD-ADDR."
   (declare (type (unsigned-byte 32) word-addr) (type (unsigned-byte 8) bit-off))
   (let ((w (v810-load 32 (logand word-addr #xFFFFFFFC))))
     (bit-at w (logand bit-off 31))))
 
-(defun v810-bit-write (word-addr bit-off bit-val)
+(defun-in-place v810-bit-write (word-addr bit-off bit-val)
+  "Write BIT-VAL into bit BIT-OFF of the aligned 32-bit word at WORD-ADDR."
   (declare (type (unsigned-byte 32) word-addr) (type (unsigned-byte 8) bit-off bit-val))
   (let* ((a (logand word-addr #xFFFFFFFC))
          (b (logand bit-off 31))
@@ -222,14 +224,12 @@
     (v810-store 32 a nw))
   nil)
 
-;;; BY HAND (#4508): a loop on a register's count
-(defun v810-do-bsearch (cpu target-bit dir-down)
+(defsemantics v810 v810-do-bsearch ((target-bit (unsigned-byte 8)) (dir-down (unsigned-byte 8)))
   "Bit-string search (SCH{0,1}BS{U,D}): search r28 bits from (r30,r27) for TARGET-BIT.
 Stores offset in r29; PSW.Z = 1 if not found, 0 if found."
-  (declare (type v810 cpu) (type (unsigned-byte 8) target-bit dir-down))
-  (let ((sbit (logand (aref (v810-r cpu) 27) 31))
-        (cnt (aref (v810-r cpu) 28))
-        (saddr (logand (aref (v810-r cpu) 30) #xFFFFFFFC))
+  (let ((sbit (logand (reg gpr 27) 31))
+        (cnt (reg gpr 28))
+        (saddr (logand (reg gpr 30) #xFFFFFFFC))
         (steps 0)
         (found 0))
     (declare (type (unsigned-byte 8) sbit found) (type (unsigned-byte 32) cnt saddr steps))
@@ -247,24 +247,22 @@ Stores offset in r29; PSW.Z = 1 if not found, 0 if found."
                          (if (= sbit 31)
                              (setq sbit 0 saddr (wrap 32 (+ saddr 4)))
                              (setq sbit (+ sbit 1))))))))
-    (setf (aref (v810-r cpu) 27) sbit
-          (aref (v810-r cpu) 28) cnt
-          (aref (v810-r cpu) 29) steps
-          (aref (v810-r cpu) 30) saddr)
-    (let ((psw (v810-psw cpu)))
-      (setf (aref (v810-sr cpu) +sr-psw+)
-            (if (/= found 0) (logand psw #xFFFFFFFE) (logior psw +psw-z+)))))
+    (set-reg gpr 27 sbit)
+    (set-reg gpr 28 cnt)
+    (set-reg gpr 29 steps)
+    (set-reg gpr 30 saddr)
+    (let ((psw (reg sr +sr-psw+)))
+      (set-reg sr +sr-psw+
+               (if (/= found 0) (logand psw #xFFFFFFFE) (logior psw +psw-z+)))))
   nil)
 
-;;; BY HAND (#4508): a loop on a register's count
-(defun v810-do-btransfer (cpu op)
+(defsemantics v810 v810-do-btransfer ((op (unsigned-byte 8)))
   "Bit-string upward boolean transfer (0=or 1=and 2=xor 3=mov 4=orn 5=andn 6=xorn 7=not)."
-  (declare (type v810 cpu) (type (unsigned-byte 8) op))
-  (let ((dbit (logand (aref (v810-r cpu) 26) 31))
-        (sbit (logand (aref (v810-r cpu) 27) 31))
-        (cnt (aref (v810-r cpu) 28))
-        (daddr (logand (aref (v810-r cpu) 29) #xFFFFFFFC))
-        (saddr (logand (aref (v810-r cpu) 30) #xFFFFFFFC)))
+  (let ((dbit (logand (reg gpr 26) 31))
+        (sbit (logand (reg gpr 27) 31))
+        (cnt (reg gpr 28))
+        (daddr (logand (reg gpr 29) #xFFFFFFFC))
+        (saddr (logand (reg gpr 30) #xFFFFFFFC)))
     (declare (type (unsigned-byte 8) dbit sbit) (type (unsigned-byte 32) cnt daddr saddr))
     (loop while (> cnt 0)
           do (let* ((sb (v810-bit-read saddr sbit))
@@ -287,11 +285,11 @@ Stores offset in r29; PSW.Z = 1 if not found, 0 if found."
                (if (= sbit 31)
                    (setq sbit 0 saddr (wrap 32 (+ saddr 4)))
                    (setq sbit (+ sbit 1)))))
-    (setf (aref (v810-r cpu) 26) dbit
-          (aref (v810-r cpu) 27) sbit
-          (aref (v810-r cpu) 28) 0
-          (aref (v810-r cpu) 29) daddr
-          (aref (v810-r cpu) 30) saddr))
+    (set-reg gpr 26 dbit)
+    (set-reg gpr 27 sbit)
+    (set-reg gpr 28 0)
+    (set-reg gpr 29 daddr)
+    (set-reg gpr 30 saddr))
   nil)
 
 (defv810 sch0bsu (:asm "sch0bsu") (:doc "Search 0 Bit String Upward")    (v810-do-bsearch cpu 0 0))

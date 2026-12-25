@@ -73,7 +73,7 @@
   (check "caxi-old" (aref (v810-r cpu) 7) #x1111)
   (check "caxi+jal" (aref (v810-r cpu) 8) #x2223))
 
-;; 3. Bit-string operations (MOVBSU, XORBSU, SCH1BSU)
+;; 3. Bit-string operations: all 12 ops (SCH{0,1}BS{U,D}, {OR,AND,XOR,MOV,ORN,ANDN,XORN,NOT}BSU) + multi-word boundary
 (let ((cpu (make-v810)))
   (v810-store 32 #x3000 #x00000A50)     ; src bits
   (v810-store 32 #x3010 #x00000000)     ; dst bits
@@ -91,7 +91,90 @@
       (sch1bsu)))                       ; r29 = 4, PSW.Z = 0
   (check "movbsu" (v810-load 32 #x3010) #x00000A50)
   (check "sch1bsu-pos" (aref (v810-r cpu) 29) 4)
-  (check "sch1bsu-found" (logand (aref (v810-sr cpu) +sr-psw+) +psw-z+) 0))
+  (check "sch1bsu-found" (logand (aref (v810-sr cpu) +sr-psw+) +psw-z+) 0)
+
+  ;; All 8 boolean bit-string transfers across a 32-bit word boundary (bit 28..35)
+  (dolist (spec '((orbsu   #x3 #x5 #x7)
+                  (andbsu  #x3 #x5 #x1)
+                  (xorbsu  #x3 #x5 #x6)
+                  (movbsu  #x3 #x5 #x3)
+                  (ornbsu  #x3 #x5 #xD)
+                  (andnbsu #x3 #x5 #x4)
+                  (xornbsu #x3 #x5 #x9)
+                  (notbsu  #x3 #x5 #xC)))
+    (destructuring-bind (op src-nib dst-nib want-nib) spec
+      (v810-store 32 #x3100 (ash (logand src-nib #x3) 30))
+      (v810-store 32 #x3104 (ash src-nib -2))
+      (v810-store 32 #x3110 (ash (logand dst-nib #x3) 30))
+      (v810-store 32 #x3114 (ash dst-nib -2))
+      (run-prog cpu
+        `((movea 30 0 26)
+          (movea 30 0 27)
+          (movea 4 0 28)
+          (movea #x3110 0 29)
+          (movea #x3100 0 30)
+          (,op)))
+      (let ((got (logior (ash (v810-load 32 #x3110) -30)
+                         (ash (logand (v810-load 32 #x3114) #x3) 2))))
+        (check (format nil "btransfer-~A" op) got want-nib)
+        (check (format nil "btransfer-~A-r26" op) (aref (v810-r cpu) 26) 2)
+        (check (format nil "btransfer-~A-r28" op) (aref (v810-r cpu) 28) 0)
+        (check (format nil "btransfer-~A-r29" op) (aref (v810-r cpu) 29) #x3114))))
+
+  ;; SCH0BSU / SCH0BSD / SCH1BSD across word boundary + not-found Z=1
+  (v810-store 32 #x3200 #xFFFFFFFF)
+  (v810-store 32 #x3204 #xFFFFFFFB)     ; bit 2 of word +4 is 0 (5 steps from bit 30 of #x3200)
+  (run-prog cpu
+    '((movea 30 0 27) (movea 8 0 28) (movea #x3200 0 30) (sch0bsu)))
+  (check "sch0bsu-wrap-steps" (aref (v810-r cpu) 29) 4)
+  (check "sch0bsu-wrap-addr" (aref (v810-r cpu) 30) #x3204)
+  (check "sch0bsu-wrap-z" (logand (aref (v810-sr cpu) +sr-psw+) +psw-z+) 0)
+
+  ;; SCH0BSD downward across word boundary from (#x3204, bit 1) -> #x3200 bit 30
+  (v810-store 32 #x3200 #xBFFFFFFF)     ; bit 30 = 0
+  (v810-store 32 #x3204 #xFFFFFFFF)
+  (run-prog cpu
+    '((movea 1 0 27) (movea 8 0 28) (movea #x3204 0 30) (sch0bsd)))
+  (check "sch0bsd-wrap-steps" (aref (v810-r cpu) 29) 3)
+  (check "sch0bsd-wrap-addr" (aref (v810-r cpu) 30) #x3200)
+  (check "sch0bsd-wrap-z" (logand (aref (v810-sr cpu) +sr-psw+) +psw-z+) 0)
+
+  ;; SCH1BSD not-found sets PSW.Z = 1
+  (v810-store 32 #x3200 0)
+  (run-prog cpu
+    '((movea 5 0 27) (movea 4 0 28) (movea #x3200 0 30) (sch1bsd)))
+  (check "sch1bsd-notfound-steps" (aref (v810-r cpu) 29) 4)
+  (check "sch1bsd-notfound-z" (logand (aref (v810-sr cpu) +sr-psw+) +psw-z+) +psw-z+))
+
+;; 5. Every V810 DEFINSN body expands completely via DEFSEMANTICS (:expansion) and DEFUN-IN-PLACE (:in-place)
+(labels ((expand-v810 (form)
+           (cond ((atom form) form)
+                 ((eq (car form) 'quote) form)
+                 ((and (symbolp (car form)) (get (car form) :expansion))
+                  (expand-v810 (macroexpand-1 (cons (get (car form) :expansion) (cddr form)))))
+                 ((and (symbolp (car form)) (get (car form) :in-place))
+                  (expand-v810 (macroexpand-1 (cons (get (car form) :in-place) (cdr form)))))
+                 (t (cons (expand-v810 (car form)) (expand-v810 (cdr form))))))
+         (opaque-v810-calls (form)
+           (let ((bad nil))
+             (labels ((walk (x)
+                        (when (and (consp x) (not (eq (car x) 'quote)))
+                          (let ((h (car x)))
+                            (when (and (symbolp h)
+                                       (let ((s (symbol-name h)))
+                                         (and (>= (length s) 5)
+                                              (string= s "V810-" :end1 5)
+                                              (not (member h '(v810-load v810-store v810-io-load v810-io-store
+                                                               v810-sr v810-npc v810-trap-vec))))))
+                              (pushnew h bad)))
+                          (walk (car x))
+                          (walk (cdr x)))))
+               (walk form)
+               (nreverse bad)))))
+  (dolist (insn (isa-insn-list 'v810))
+    (let ((bad (opaque-v810-calls (expand-v810 (insn-body insn)))))
+      (unless (null bad)
+        (error "v810: unexpanded calls in ~S: ~S" (insn-name insn) bad)))))
 
 ;; 4. System registers (DI/EI, STSR PIR, TRAP)
 (let ((cpu (make-v810)))

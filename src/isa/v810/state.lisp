@@ -86,29 +86,29 @@
 
 ;;; ---- System register & PSW helpers -----------------------------------------
 
-(defun v810-sr-read (cpu regid)
-  (declare (type v810 cpu) (type (unsigned-byte 8) regid))
+(defsemantics v810 v810-sr-read ((regid (unsigned-byte 8)))
+  "Read V810 system register REGID (PIR and TKCW return fixed values)."
   (let ((i (logand regid 31)))
     (case i
       (6 #x00005346) ; PIR (V810 processor ID)
       (7 #x000000E0) ; TKCW
-      (t (aref (v810-sr cpu) i)))))
+      (t (reg sr i)))))
 
-(defun v810-sr-write (cpu regid val)
-  (declare (type v810 cpu) (type (unsigned-byte 8) regid) (type (unsigned-byte 32) val))
+(defsemantics v810 v810-sr-write ((regid (unsigned-byte 8)) (val (unsigned-byte 32)))
+  "Write V810 system register REGID (ECR, PIR, TKCW read-only; PSW masked)."
   (let ((i (logand regid 31))
         (v (wrap 32 val)))
     (case i
       (4 nil) ; ECR read-only
       (6 nil) ; PIR read-only
       (7 nil) ; TKCW read-only
-      (5 (setf (aref (v810-sr cpu) 5) (logand v #x000FF3FF)))
-      (t (setf (aref (v810-sr cpu) i) v))))
+      (5 (set-reg sr 5 (logand v #x000FF3FF)))
+      (t (set-reg sr i v))))
   nil)
 
-(defun v810-psw (cpu)
-  (declare (type v810 cpu))
-  (aref (v810-sr cpu) +sr-psw+))
+(defsemantics v810 v810-psw ()
+  "Read V810 PSW (system register 5)."
+  (reg sr +sr-psw+))
 
 (defsemantics v810 v810-set-zso ((res (unsigned-byte 32)) (ov (unsigned-byte 1)))
   "Update PSW Z, S, OV while preserving CY and upper bits."
@@ -149,13 +149,12 @@
                 (t (logior sxov z))))) ; LE / GT
     (if (logbitp 3 cond4) (logxor 1 low) low)))
 
-(defun v810-fp-accrue (cpu cflags)
+(defsemantics v810 v810-fp-accrue ((cflags (unsigned-byte 8)))
   "Accrue core IEEE float flags (NV=1 DZ=2 OF=4 UF=8 NX=16) into PSW[8:4]."
-  (declare (type v810 cpu) (type (unsigned-byte 8) cflags))
   (let ((bits (logior (if (/= (logand cflags 16) 0) +psw-fpr+ 0)
                       (if (/= (logand cflags 8)  0) +psw-fud+ 0)
                       (if (/= (logand cflags 4)  0) +psw-fov+ 0)
                       (if (/= (logand cflags 2)  0) +psw-fzd+ 0)
                       (if (/= (logand cflags 1)  0) +psw-fiv+ 0))))
-    (setf (aref (v810-sr cpu) +sr-psw+) (logior (v810-psw cpu) bits)))
+    (set-reg sr +sr-psw+ (logior (reg sr +sr-psw+) bits)))
   nil)

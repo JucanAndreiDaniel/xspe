@@ -5,9 +5,8 @@
 
 ;;; ---- Standard NEC V810 Format VII IEEE 754 Single-Precision FPU ------------
 
-(defun v810-fp-set-cc (cpu res)
+(defsemantics v810 v810-fp-set-cc ((res (unsigned-byte 32)))
   "Update PSW Z/S/OV/CY for V810 FP arithmetic result RES (Z=zero, S=sign, OV=0, CY=sign)."
-  (declare (type v810 cpu) (type (unsigned-byte 32) res))
   (let ((z (b2i (= (logand res #x7FFFFFFF) 0)))
         (s (bit-at res 31)))
     (v810-set-zsoc cpu (if (/= z 0) 0 (logior (ash s 31) 1)) 0 s)))
@@ -91,7 +90,8 @@
     (set-reg gpr r2 (logior (ash (bit-field v 0 16) 16)
                             (bit-field v 16 16)))))
 
-(defun v810-bitrev32 (x)
+(defun-in-place v810-bitrev32 (x)
+  "Bit-reverse 32-bit unsigned word X."
   (declare (type (unsigned-byte 32) x))
   (let ((r 0))
     (declare (type (unsigned-byte 32) r))
