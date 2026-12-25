@@ -94,7 +94,7 @@ if(XSPE_AESCTR_PLANS)
         list(INSERT lib_aesctr_hw_dyn_files ${_aes_at} ${XSPE_AESCTR_PLANS_DYN})
     endif()
     xspe_lower_run(lower_lib_aesctr_hw lib_aesctr_hw NO_ECL ${lib_aesctr_hw_files} ${CMAKE_CURRENT_LIST_DIR}/aesctr_hw_run.lisp)
-    xspe_lower_run(lower_lib_aesctr_dyn lib_aesctr_hw GOLDEN ${XSPE_GOLDEN_DIR}/lower_lib_aesctr_hw.out NO_ECL ${lib_aesctr_hw_dyn_files} ${CMAKE_CURRENT_LIST_DIR}/aesctr_hw_run.lisp)
+    xspe_lower_run(lower_lib_aesctr_dyn lib_aesctr_dyn GOLDEN ${XSPE_GOLDEN_DIR}/lower_lib_aesctr_hw.out NO_ECL ${lib_aesctr_hw_dyn_files} ${CMAKE_CURRENT_LIST_DIR}/aesctr_hw_run.lisp)
 endif()
 # Lowered native stitched single-pass AES-GCM execution (core:aes-gcm-plan -> <build>/gen/aesgcmpl.lisp):
 # runs the emitted host DEFINSN stitched kernels and verifies bit-exactness against NIST SP 800-38D vectors
