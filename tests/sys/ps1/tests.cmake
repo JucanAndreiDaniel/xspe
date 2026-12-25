@@ -53,6 +53,8 @@ if(XSPE_MACHINE STREQUAL "ps1")
             -DOUT=${CMAKE_CURRENT_BINARY_DIR} -P ${PROJECT_SOURCE_DIR}/tests/os/orbis/hookdecl.cmake)
     set_tests_properties(ps1_hookdecl PROPERTIES PASS_REGULAR_EXPRESSION "PASS")
 
+    # the MDEC: declarative DEFCOMMANDS/DEFUN-IN-PLACE expansion, quant/scale loads, macroblock decode & status
+    xspe_eval_test(ps1_mdec ${ps1_lisp} ${ps1_t}/mdec.lisp)
     # the MDEC against xps1emu's mdec.c (random colour macroblocks; mdecdiff.c)
     if(EXISTS ${XSPE_XPS1EMU_DIR}/mdec.c)
         set(cases ${CMAKE_CURRENT_BINARY_DIR}/ps1/mdeccases.lisp)

@@ -1,0 +1,18 @@
+expand decode: bad=NIL
+expand quant: bad=NIL
+expand scale: bad=NIL
+takes: quant0=16 quant1=32 scale=32 decode12=12
+status: idle=8000FFFF start=B000000F last=B0000000 done=8000FFFF iq0=04 iq63=05
+mono4-u: st=2800FFFF words=16 hash=82181AC5 first=88888888 last=88888888 cycles=64
+mono4-s: st=2900FFFF words=16 hash=DFDE6AC5 first=00000000 last=00000000 cycles=64
+mono8-u: st=2A00FFFF words=32 hash=6887EB65 first=82828282 last=83838383 cycles=32
+mono8-s: st=2B00FFFF words=32 hash=26F47C65 first=02020202 last=03030303 cycles=32
+rgb24-u: st=2C00FFFF words=192 hash=2C519936 first=FFFF3CFF last=FF4DFFFF cycles=16
+rgb24-s: st=2D00FFFF words=192 hash=1A706E36 first=7F7FBC7F last=7FCD7F7F cycles=16
+rgb15-u-b0: st=2E00FFFF words=128 hash=7B8A46FD first=7C1F7CFF last=7D3F7C1F cycles=24
+rgb15-u-b1: st=2E80FFFF words=128 hash=5FB050FD first=FC1FFCFF last=FD3FFC1F cycles=24
+rgb15-s-b1: st=2F80FFFF words=128 hash=69C69E61 first=BE0FBEEF last=BF2FBE0F cycles=24
+eof-trunc: out=0 empty=1
+after-reset: st=8000FFFF ctrl=20000000 out=0 need=0
+in-place-eval: depths=4 mismatches=0
+[exit 0]
