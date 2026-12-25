@@ -1,0 +1,6 @@
+canon: ok
+recovery: ok
+pareto: ok
+rt-eval: ok
+core_symreg failures: 0
+[exit 0]

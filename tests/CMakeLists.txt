@@ -555,6 +555,10 @@ set_tests_properties(core_unsourced PROPERTIES
 xspe_eval_test(core_rview ${XSPE_CORE} ${xspe_tests}/core/rview.lisp ${xspe_tests}/core/rviewt.lisp)
 # algebraic polynomial normal forms, Diophantine interpolation synthesis, and IEEE 754 float bit-hacks (src/core/dioph.lisp)
 xspe_eval_test(core_dioph ${XSPE_CORE} ${xspe_tests}/core/dioph.lisp)
+# general AdamW optimizer, Muon Newton-Schulz matrix optimizer, and symbolic regression engine (src/core/{adamw,muon,symreg}.lisp)
+xspe_eval_test(core_adamw ${XSPE_CORE} ${xspe_tests}/core/adamw.lisp)
+xspe_eval_test(core_muon ${XSPE_CORE} ${xspe_tests}/core/muon.lisp)
+xspe_eval_test(core_symreg ${XSPE_CORE} ${xspe_tests}/core/symreg.lisp)
 # live core:rules integration of dioph (float bit-hacks, poly/Diophantine) and lperm (shuffle-chain fusion)
 xspe_eval_test(core_rules_cas ${XSPE_CORE} ${xspe_tests}/core/rules_cas.lisp)
 xspe_eval_test(core_trust ${XSPE_CORE} ${xspe_tests}/core/trust.lisp)
@@ -1638,6 +1642,8 @@ xspe_lower_test(passplan_hybrid ${XSPE_CORE} ${XSPE_VOODOO} ${XSPE_TPU}
     ${CMAKE_CURRENT_SOURCE_DIR}/lower/passplan_hybrid.lisp)
 # zero-allocation Data-Oriented concurrency, fibering & syncpoint diversification runtime (src/core/concplan.lisp), lowered to C99
 xspe_lower_test(concplan ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/concplan.lisp)
+# zero-allocation runtime fitting & symbolic evaluator kernels (src/core/{adamw,muon,symreg}.lisp), lowered to C99
+xspe_lower_test(fitrt ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/fitrt.lisp)
 # live core:concplan wiring inside src/core/sched (build-time spin prices, EWMA syncpoint observation,
 # adaptive weak-CAS vs strong-futex lock switching & recovery, M:N hybrid & big.LITTLE cluster placement)
 xspe_eval_test(core_sched_bits ${XSPE_CORE} ${XSPE_LIB}

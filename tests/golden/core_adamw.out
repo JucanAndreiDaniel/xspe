@@ -1,0 +1,7 @@
+step-and-sched: ok
+linear-huber-wd: ok
+poly: ok
+nonlinear: ok
+bridge-and-rt: ok
+core_adamw failures: 0
+[exit 0]

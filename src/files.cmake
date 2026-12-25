@@ -233,6 +233,9 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/core/cost.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/cost/generic.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/cost/gpuderive.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/adamw.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/muon.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/symreg.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/portcost.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/lperm.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/uarch.lisp
