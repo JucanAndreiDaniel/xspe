@@ -14,7 +14,7 @@
     #:tms9900-mapper-en #:tms9900-map-regs
     #:+st-lgt+ #:+st-agt+ #:+st-eq+ #:+st-c+ #:+st-ov+ #:+st-op+ #:+st-x+
     #:+st-p+ #:+st-m+ #:+st-w+ #:+st-ovie+ #:+st-im-mask+
-    #:tms9900 #:tms9995 #:tms99000
+    #:tms9995 #:tms99000
     #:+trap-none+ #:+trap-mid+ #:+trap-priv+ #:+trap-ovf+ #:+trap-map+
     #:+map-wp+ #:+map-valid+ #:+exc-refused+ #:+exc-priv+ #:+exc-map+ #:+exc-mid+
     ;; bus, Macrostore & CRU callbacks (bus.lisp), redefined by machines
