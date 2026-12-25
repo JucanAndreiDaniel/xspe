@@ -158,6 +158,9 @@
               (unless (or (null usable-cap) (and (integerp usable-cap) (> usable-cap 0)))
                 (error "define-pass-host ~S: engine ~S :usable-capacity must be nil or positive integer, got ~S"
                        host ename usable-cap))
+              (when (and cap usable-cap (> usable-cap cap))
+                (error "define-pass-host ~S: engine ~S :usable-capacity (~D) exceeds :local-capacity (~D)"
+                       host ename usable-cap cap))
               (unless (and (integerp dma-chunk) (>= dma-chunk 0))
                 (error "define-pass-host ~S: engine ~S :dma-chunk-bytes must be non-negative integer, got ~S"
                        host ename dma-chunk))
@@ -775,13 +778,15 @@
   (defun passplan-tile-cap (host engine &key (double-buffer-p t) (max-tile-bytes nil))
     "Derive the per-tile scratchpad capacity in bytes for ENGINE on HOST from its declared
      :usable-capacity, :dma-chunk-bytes, and double-buffering mode (nil when capacity is unbounded)."
+    (when (and max-tile-bytes (not (and (integerp max-tile-bytes) (> max-tile-bytes 0))))
+      (error "passplan-tile-cap: :max-tile-bytes must be nil or positive integer, got ~S" max-tile-bytes))
     (let* ((usable (passplan-engine-usable-capacity host engine))
            (chunk (passplan-engine-dma-chunk-bytes host engine)))
       (if (null usable)
           max-tile-bytes
           (let* ((raw-cap (if double-buffer-p (floor usable 2) usable))
-                 (default-cap (if (> chunk 0)
-                                  (max chunk (* chunk (floor raw-cap chunk)))
+                 (default-cap (if (and (> chunk 0) (>= raw-cap chunk))
+                                  (* chunk (floor raw-cap chunk))
                                   (max 1 raw-cap))))
             (if max-tile-bytes (min max-tile-bytes default-cap) default-cap)))))
 
@@ -794,7 +799,7 @@
     (let ((tile-cap (passplan-tile-cap host engine
                                        :double-buffer-p double-buffer-p
                                        :max-tile-bytes max-tile-bytes)))
-      (when (and tile-cap (> total-bytes tile-cap))
+      (when (and tile-cap (> tile-cap 0) (> total-bytes tile-cap))
         (let* ((ntiles (ceiling total-bytes tile-cap))
                (max-w (passplan-engine-cores host engine))
                (nworkers (min (max 1 (if workers (min max-w workers) max-w)) ntiles))
@@ -2437,9 +2442,9 @@
   (declare (type u64 bytes chunk-bytes))
   (cond ((= bytes 0) 0)
         ((= chunk-bytes 0) 1)
-        (t (let ((c (floor (+ bytes (- chunk-bytes 1)) chunk-bytes)))
+        (t (let ((c (+ (floor (- bytes 1) chunk-bytes) 1)))
              (declare (type u64 c))
-             (logand c #xFFFFFFFF)))))
+             (if (> c #xFFFFFFFF) #xFFFFFFFF (logand c #xFFFFFFFF))))))
 
 (defun pp-rt-scratch-tiles (bytes usable-cap double-buffer-p)
   "number of scratchpad-resident tiles for BYTES within USABLE-CAP bytes (halved when DOUBLE-BUFFER-P /= 0)"
@@ -2450,9 +2455,11 @@
                       (ash usable-cap -1)
                       usable-cap))
              (eff (if (> cap 0) cap 1))
-             (tcnt (floor (+ bytes (- eff 1)) eff)))
+             (tcnt (+ (floor (- bytes 1) eff) 1)))
         (declare (type u64 cap eff tcnt))
-        (if (< tcnt 2) 2 (logand tcnt #xFFFFFFFF)))))
+        (cond ((< tcnt 2) 2)
+              ((> tcnt #xFFFFFFFF) #xFFFFFFFF)
+              (t (logand tcnt #xFFFFFFFF))))))
 
 (defun pp-rt-dma-chunks (tbl dom bytes)
   "number of DMA chunks required for BYTES on domain DOM in TBL (zero allocation, C99-lowerable)"

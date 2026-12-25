@@ -742,4 +742,25 @@
     (pp-assert (every (lambda (p) (eq (getf p :engine) :scratch)) (getf plan :placement))
                "every tiled worker op must route to :scratch, got ~S" (getf plan :placement))))
 
+;; Boundary & validation checks for scratchpad tiling
+(pp-assert (null (passplan-tile-partition :scratch-tile-test :scratch 0 0 :double-buffer-p t))
+           "zero-byte workload must return nil")
+(let ((p-w0 (passplan-tile-partition :scratch-tile-test :scratch 1048576 100000 :workers 0 :double-buffer-p t))
+      (p-w9 (passplan-tile-partition :scratch-tile-test :scratch 1048576 100000 :workers 16 :double-buffer-p t)))
+  (pp-assert (= (length p-w0) 1) "workers=0 must clamp to 1 worker, got ~D" (length p-w0))
+  (pp-assert (= (length p-w9) 4) "workers>cores must clamp to declared cores (4), got ~D" (length p-w9)))
+;; raw-cap < dma-chunk-bytes must NOT over-allocate past half-scratchpad
+(define-pass-host :scratch-small-chunk-test
+  :architecture :heterogeneous
+  :engines ((:small :memory :sram :local-capacity 8192 :usable-capacity 8192
+                    :dma-chunk-bytes 16384 :cores 2 :tile-align 16 :pass-capable nil
+                    :ops (:dispatch) :base-cost 4 :launch-cost 100 :per-item-cost 2 :switch-cost 0))
+  :barriers ((:sm-all :cost 10 :domains (:all))))
+(pp-assert (= (passplan-tile-cap :scratch-small-chunk-test :small :double-buffer-p t) 4096)
+           "raw-cap < dma-chunk-bytes must not exceed half-scratchpad (expected 4096)")
+(pp-assert (= (passplan-tile-cap :scratch-small-chunk-test :small :double-buffer-p nil) 8192)
+           "single-buffered raw-cap < dma-chunk-bytes must stay 8192")
+(pp-assert (= (passplan-tile-cap :scratch-small-chunk-test :small :double-buffer-p t :max-tile-bytes 1) 1)
+           "smallest valid :max-tile-bytes (1) must return 1")
+
 (format t "ALL PASSPLAN CHECKS PASSED~%")
