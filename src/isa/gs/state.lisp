@@ -141,7 +141,16 @@
   (dst 0 :type (unsigned-byte 32)) (dbit 0 :type (unsigned-byte 32)) (fw 0 :type (unsigned-byte 32))
   (dc (gs-words 4) :type (gs-words 4)) (zd 0 :type (unsigned-byte 32))
   (keep 1 :type (unsigned-byte 32)) (wc 1 :type (unsigned-byte 32)) (wa 1 :type (unsigned-byte 32))
-  (wz 1 :type (unsigned-byte 32)) (mix 1 :type (unsigned-byte 32)))
+  (wz 1 :type (unsigned-byte 32)) (mix 1 :type (unsigned-byte 32))
+  ;; auxiliary operations (gsaux.lisp, GS-AUX): picture, CLUT load, host->local transfer, page snapshot
+  (aux-field 0 :type (unsigned-byte 32)) (aux-halves 0 :type (unsigned-byte 32))
+  (aux-row 0 :type (unsigned-byte 32)) (aux-c1 0 :type (unsigned-byte 32)) (aux-c2 0 :type (unsigned-byte 32))
+  (aux-csm 0 :type (unsigned-byte 32)) (aux-cpsm 0 :type (unsigned-byte 32)) (aux-psm 0 :type (unsigned-byte 32))
+  (aux-bp 0 :type (unsigned-byte 32)) (aux-bw 0 :type (unsigned-byte 32))
+  (aux-dx 0 :type (unsigned-byte 32)) (aux-dy 0 :type (unsigned-byte 32)) (aux-rw 0 :type (unsigned-byte 32))
+  (aux-four 0 :type (unsigned-byte 32)) (aux-base 0 :type (unsigned-byte 32))
+  (aux-i 0 :type (unsigned-byte 32)) (aux-w0 0 :type (unsigned-byte 32)) (aux-w1 0 :type (unsigned-byte 32))
+  (aux-sh 0 :type (unsigned-byte 32)))
 
 ;;; ---- the ISA and its registers ---------------------------------------------------------------------
 ;;; A write of a general register is an instruction (regs.lisp): its word is the register's address (8 bits,
@@ -159,6 +168,8 @@
 (defisa gs-row :width 8 :word 72 :endian :little :state gsm :doc "a primitive's row, once for each run of its pixels")
 (defisa gs-pixel :width 8 :word 72 :endian :little :state gsm
   :doc "the Graphics Synthesizer's pixel, [GSUM] \"Pixel Operation\"")
+(defisa gs-aux :width 8 :word 72 :endian :little :state gsm
+  :doc "the Graphics Synthesizer's display circuits, CLUT load, host-to-local transfer, and page snapshot rules")
 
 (defregs gsm
   (gen :count 128 :width 64 :slot gsm-reg :doc "the general registers by address, as last written")
@@ -229,6 +240,26 @@
   (wc :width 1 :storage 32 :doc "1: the colour may be written") (wa :width 1 :storage 32 :doc "its alpha")
   (wz :width 1 :storage 32 :doc "the depth")
   (mix :width 1 :storage 32 :doc "1: BLEND blends")
+  ;; ---- auxiliary operations (gsaux.lisp, GS-AUX)
+  (aux-field :width 1 :storage 32 :doc "interlaced field line (GS-DISPLAY-FIELD)")
+  (aux-halves :width 1 :storage 32 :doc "1 when a field row is every other frame line (GS-DISPLAY-HALVES)")
+  (aux-row :width 32 :doc "display circuit row or snapshot base row")
+  (aux-c1 :width 32 :doc "circuit 1 A8B8G8R8 pixel")
+  (aux-c2 :width 32 :doc "circuit 2 A8B8G8R8 pixel")
+  (aux-csm :width 1 :storage 32 :doc "CLUT storage mode: 0 CSM1, 1 CSM2")
+  (aux-cpsm :width 4 :storage 32 :doc "CLUT entry format: PSMCT32, PSMCT16, PSMCT16S")
+  (aux-psm :width 6 :storage 32 :doc "pixel storage mode for a transfer")
+  (aux-bp :width 14 :storage 32 :doc "buffer base block pointer")
+  (aux-bw :width 6 :storage 32 :doc "buffer width in 64-pixel units")
+  (aux-dx :width 11 :storage 32 :doc "destination or CSM2 X corner")
+  (aux-dy :width 11 :storage 32 :doc "destination or CSM2 Y corner")
+  (aux-rw :width 12 :storage 32 :doc "transfer rectangle width")
+  (aux-four :width 1 :storage 32 :doc "1: 16-entry CLUT load (4-bit texture), 0: 256-entry")
+  (aux-base :width 8 :storage 32 :doc "first CLUT entry written (CSA * 16 for 4-bit)")
+  (aux-i :width 24 :storage 32 :doc "transfer pixel index within the rectangle")
+  (aux-w0 :width 32 :doc "first 32-bit upload word of a transfer pixel")
+  (aux-w1 :width 32 :doc "second 32-bit upload word of a transfer pixel")
+  (aux-sh :width 5 :storage 32 :doc "starting bit offset within AUX-W0")
   ;; ---- the memories
   (vram :count 1048576 :width 32 :slot gsm-mem :doc "local memory, where a texel is read")
   (before :count 1048576 :width 32 :doc "the pages of OWN as they were before the primitive")

@@ -633,7 +633,7 @@
         (if (= read 1) (i915-drm-alloc-rw d size) (i915-drm-alloc d size)))))
 
 (defun present-raster-int64-p ()
-  "0: gen 9 grvi915 is 32-bit; guest-gs.lisp takes its 32-bit path"
+  "0: gen 9 grvi915 is 32-bit; gsshader.lisp takes its 32-bit path"
   0)
 
 (defun present-raster-memory (width height bits)

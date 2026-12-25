@@ -1,8 +1,8 @@
-;;;; gsgrv.lisp - the PS2 GS shaders (src/isel/guest-gs.lisp) built as grv graphs through sxgrv.lisp and run on grvrun against the CPU GS reference (no GPU hardware needed).
+;;;; gsgrv.lisp - the PS2 GS shaders (src/sys/ps2/gsshader.lisp) built as grv graphs through sxgrv.lisp and run on grvrun against the CPU GS reference (no GPU hardware needed).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Builds the GS shaders (transfer, CLUT load, picture, copy, and the two of the rules that draw) from
-;;;; src/isel/guest-gs.lisp through src/present/sxgrv.lisp, runs the first four on src/isel/grvrun.lisp (8 lanes, 64-bit
+;;;; src/sys/ps2/gsshader.lisp through src/present/sxgrv.lisp, runs the first four on src/isel/grvrun.lisp (8 lanes, 64-bit
 ;;;; i64/f64, compute bindings 0..3 and atomics; what draws is present_gsrules' matter), and checks
 ;;;; bit-exact agreement (0 words apart) with the CPU GS reference (src/isa/gs).
 
@@ -176,20 +176,16 @@
     (setf (aref *g-up* nwords32) 0 (aref *g-up* (+ nwords32 1)) 0)
     (let* ((recs (+ nwords32 2)) (rowtab (+ recs +gx-rec-words+)))
       (declare (type u32 recs rowtab))
-      (setf (aref *g-up* recs) (gs-psm-kind psm)
-            (aref *g-up* (+ recs 1)) (gs-psm-z psm)
-            (aref *g-up* (+ recs 2)) (gs-psm-s psm)
-            (aref *g-up* (+ recs 3)) (gs-psm-shift psm)
-            (aref *g-up* (+ recs 4)) (gs-psm-mask psm)
-            (aref *g-up* (+ recs 5)) bits
-            (aref *g-up* (+ recs 6)) bp
-            (aref *g-up* (+ recs 7)) bw
-            (aref *g-up* (+ recs 8)) dx
-            (aref *g-up* (+ recs 9)) dy
-            (aref *g-up* (+ recs 10)) w
-            (aref *g-up* (+ recs 11)) 0
-            (aref *g-up* (+ recs 12)) 0
-            (aref *g-up* (+ recs 13)) 0
+      (setf (aref *g-up* recs) psm
+            (aref *g-up* (+ recs 1)) bits
+            (aref *g-up* (+ recs 2)) bp
+            (aref *g-up* (+ recs 3)) bw
+            (aref *g-up* (+ recs 4)) dx
+            (aref *g-up* (+ recs 5)) dy
+            (aref *g-up* (+ recs 6)) w
+            (aref *g-up* (+ recs 7)) 0
+            (aref *g-up* (+ recs 8)) 0
+            (aref *g-up* (+ recs 9)) 0
             (aref *g-up* (+ recs +gx-n+)) npix
             (aref *g-up* (+ recs +gx-row0+)) 0)
       (dotimes (r rows) (setf (aref *g-up* (+ rowtab r)) 0))
@@ -229,7 +225,7 @@
     ;; Case A: CSM1 256-entry PSMCT32 from page 0 (bp=0, bw=1) into row 1024
     (gs-write *ref* #x06 (logior 0 (ash 1 14) (ash #x13 20) (ash 6 26) (ash 6 30) (ash 0 37) (ash 0 51) (ash 1 61)))
     (clear-params)
-    (p! :gc-csm 0) (p! :gc-kind (gs-psm-kind #x00)) (p! :gc-s 0) (p! :gc-mask (gs-psm-mask #x00))
+    (p! :gc-csm 0) (p! :gc-psm #x00)
     (p! :gc-bp 0) (p! :gc-bw 1) (p! :gc-x 0) (p! :gc-y 0) (p! :gc-four 0) (p! :gc-base 0)
     (p! :gc-row 1024) (p! :gc-prev 1024)
     (setq why (logior why (dispatch-grv 256 1)))
@@ -239,7 +235,7 @@
     ;; Case B: CSM1 16-entry PSMCT16 from page 2 (bp=64, bw=1), CSA=3 (base 48), into row 1025 preserving row 1024
     (gs-write *ref* #x06 (logior 0 (ash 1 14) (ash #x14 20) (ash 6 26) (ash 6 30) (ash 64 37) (ash 2 51) (ash 3 56) (ash 1 61)))
     (clear-params)
-    (p! :gc-csm 0) (p! :gc-kind (gs-psm-kind #x02)) (p! :gc-s 0) (p! :gc-mask (gs-psm-mask #x02))
+    (p! :gc-csm 0) (p! :gc-psm #x02)
     (p! :gc-bp 64) (p! :gc-bw 1) (p! :gc-x 0) (p! :gc-y 0) (p! :gc-four 1) (p! :gc-base 48)
     (p! :gc-row 1025) (p! :gc-prev 1024)
     (setq why (logior why (dispatch-grv 256 1)))
@@ -250,23 +246,6 @@
   nil)
 
 ;;; ---- 4. Picture shader (circuit 1, circuit 2, merged PMODE) ---------------------------------------------
-
-(defun set-circuit-params (dispfb n)
-  (declare (type u64 dispfb) (type u8 n))
-  (let* ((psm (gsf dispfb 15 5))
-         (kind (gs-psm-kind psm)) (z (gs-psm-z psm)) (s (gs-psm-s psm))
-         (shift (gs-psm-shift psm)) (mask (gs-psm-mask psm))
-         (c (case psm ((#x02 #x0A #x32 #x3A) 1) ((#x01 #x31) 2) (t 0))))
-    (if (= n 1)
-        (progn (p! :gp-bp1 (* 32 (gsf dispfb 0 9))) (p! :gp-bw1 (gsf dispfb 9 6))
-               (p! :gp-kind1 kind) (p! :gp-z1 z) (p! :gp-s1 s) (p! :gp-shift1 shift)
-               (p! :gp-mask1 mask) (p! :gp-c1 c)
-               (p! :gp-x1 (gsf dispfb 32 11)) (p! :gp-y1 (gsf dispfb 43 11)))
-        (progn (p! :gp-bp2 (* 32 (gsf dispfb 0 9))) (p! :gp-bw2 (gsf dispfb 9 6))
-               (p! :gp-kind2 kind) (p! :gp-z2 z) (p! :gp-s2 s) (p! :gp-shift2 shift)
-               (p! :gp-mask2 mask) (p! :gp-c2 c)
-               (p! :gp-x2 (gsf dispfb 32 11)) (p! :gp-y2 (gsf dispfb 43 11)))))
-  nil)
 
 (defun test-picture ()
   (gsvk-picture-shader)
@@ -280,9 +259,9 @@
           (aref (gsm-priv *ref*) 7) fb1
           (aref (gsm-priv *ref*) 9) fb2)
     (clear-params)
-    (p! :gp-en1 1) (p! :gp-en2 1) (p! :gp-mmod 0) (p! :gp-alpha #x60)
-    (set-circuit-params fb1 1)
-    (set-circuit-params fb2 2)
+    (p! :gp-pmode (ldb (byte 32 0) pmode))
+    (p! :gp-fb1-lo (ldb (byte 32 0) fb1)) (p! :gp-fb1-hi (ldb (byte 32 32) fb1))
+    (p! :gp-fb2-lo (ldb (byte 32 0) fb2)) (p! :gp-fb2-hi (ldb (byte 32 32) fb2))
     (let ((why (dispatch-grv w h)))
       (declare (type u32 why))
       (dotimes (y h)

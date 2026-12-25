@@ -34,7 +34,7 @@
 (in-package :present)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(define-pixel-picture)))
+  (export '(define-pixel-picture pixel-card-reset pixel-card-memory pixel-card-stores)))
 
 (defconstant +pixel-programs+ 32 "the programs of one picture that are kept compiled")
 (defconstant +pixel-draws+ 16 "the draws of a picture; past that the processor makes it")
@@ -76,6 +76,57 @@
     (if (= k 0) w
         (sxg-node "and" (sxg-node "shr" w (sxg-node "shl" (sxg-node "and" place (sxg-const (- (ash 1 k) 1))) (sxg-const (- 5 k))))
                   (sxg-const (- (ash 1 width) 1))))))
+
+(defun pixel-card-reset ()
+  "Reset pixel graph memory bindings and pending stores for a card-resident pixel rule shader."
+  (core:pixel-begin)
+  (dotimes (i 16)
+    (setf (aref *pixel-page* i) +pixel-no-memory+
+          (aref *pixel-memory-at* i) 0
+          (aref *pixel-band* i) 0))
+  nil)
+
+(defun pixel-card-memory (memory shift first)
+  "Bind pixel storage MEMORY as card-resident memory with 2^SHIFT words per row starting at row node FIRST (0 for row 0)."
+  (declare (type u32 memory shift first))
+  (setf (aref *pixel-page* memory) +pixel-card+
+        (aref *pixel-memory-at* memory) shift
+        (aref *pixel-band* memory) first)
+  nil)
+
+(defun pixel-card-stores (merge-atomic)
+  "Emit card memory stores recorded by core:grvpixel; MERGE-ATOMIC 1 emits sx-mem-and/or without reading old."
+  (declare (type u32 merge-atomic))
+  (dotimes (i core:*pixel-store-n*)
+    (let* ((m (aref core:*pixel-store-storage* i))
+           (shift (aref *pixel-memory-at* m))
+           (first (aref *pixel-band* m))
+           (place (aref core:*pixel-store-place* i))
+           (new (aref core:*pixel-store-value* i))
+           (keep (aref core:*pixel-store-keep* i))
+           (x (sxg-node "and" place (sxg-const (- (ash 1 shift) 1))))
+           (y0 (sxg-node "shr" place (sxg-const shift)))
+           (y (if (= first 0) y0 (sxg-node "add" y0 first)))
+           (when (sx-when-begin (sxg-node "ne" (aref core:*pixel-store-when* i) (sxg-const 0)))))
+      (declare (type u32 m shift first place new keep x y0 y when))
+      (cond ((and (isel::grv-const-p keep) (= (isel::grv-imm-of keep) 0))
+             (sx-mem-write x y new))
+            ((= merge-atomic 1)
+             (sx-mem-and x y keep)
+             (sx-mem-or x y new))
+            (t
+             (let ((whole (sxg-if-begin (sxg-node "eq" keep (sxg-const 0)))))
+               (declare (type u32 whole))
+               (sx-mem-write x y new)
+               (sxg-if-else whole 0)
+               (let ((old (sx-mem-read x y)))
+                 (declare (type u32 old))
+                 (sx-mem-and x y (sx (lognot (logand old (lognot (logior keep new))))))
+                 (sx-mem-or x y (sx (logand new (lognot old)))))
+               (sxg-if-end whole 0))))
+      (sx-when-end when)))
+  (setq core:*pixel-store-n* 0)
+  nil)
 
 (defun pixel-raster-open ()
   "has this host the compute rasterizer's calls? They want a memory of their own, a small one: no picture here reads it"

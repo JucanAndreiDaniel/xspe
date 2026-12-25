@@ -68,9 +68,9 @@ areas, before `src/isel` (whose pairs use it).
 | `rsxvkvx.lisp` | every RSX vertex array as vertex input, converted by its format's plan |
 | `rsxvksf.lisp` | write-back of display buffers, CPU-drawn display buffers |
 
-| The GS's compute rasterizer (`src/isel/guest-gs.lisp` + `src/sys/ps2/gsqueue.lisp`) | Role |
+| The GS's compute rasterizer (`src/sys/ps2/gsshader.lisp` + `src/sys/ps2/gsqueue.lisp`) | Role |
 |---|---|
-| `guest-gs.lisp` + `gsqueue.lisp` | the package `GSVK`: host-neutral PS2 GS 4 MiB local memory over `present-raster-*` (32 bits wide), gs-swizzle layouts as `sx` forms, what draws by the GS's own rules (`gs-batch`, `pixelbatch.lisp`), transfer/batch/CLUT queues and display-circuit picture (`gsvk-open`, `gsvk-xfer-*`, `gsvk-upload-pages`, `gsvk-draw`, `gsvk-picture`, `gsvk-read`) |
+| `gsshader.lisp` + `gsqueue.lisp` | the package `GSVK`: host-neutral PS2 GS 4 MiB local memory over `present-raster-*` (32 bits wide), all GS shaders derived from `src/isa/gs/` `DEFINSN`s (`gs-batch` from `gs-row`/`gs-pixel`, plus transfer/picture/CLUT/copy from `gs-aux`), transfer/batch/CLUT queues and display-circuit picture (`gsvk-open`, `gsvk-xfer-*`, `gsvk-upload-pages`, `gsvk-draw`, `gsvk-picture`, `gsvk-read`) |
 
 | Guest-agnostic DX12 replay (`src/present/dx12gfx.lisp`) | Role |
 |---|---|

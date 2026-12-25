@@ -3,7 +3,7 @@
 ;;; BY HAND (#4247): who has a page of the GS's memory, the CPU or the card. Wanted: src/core/gfx/gpuown.lisp.
 ;;;;
 ;;;; Runs identically on every compute-raster host (Vulkan, amdgpu, sw, adreno, i915) through
-;;;; present:present-raster-* and src/isel/guest-gs.lisp's shaders, using src/isa/gs/page.lisp
+;;;; present:present-raster-* and src/sys/ps2/gsshader.lisp's shaders, using src/isa/gs/page.lisp
 ;;;; for pure GS local-memory page geometry and texel bounds. Zero host-API coupling.
 ;;;;
 ;;;; A primitive is set up here by the GS's own rules (GS-SETUP), and its rows and pixels are drawn there by them (GS-BATCH): its
@@ -297,11 +297,10 @@
       (flet ((put-r (i val)
                (declare (type u32 i val))
                (if in-place (present-raster-put32 (+ ra (* 4 i)) val) (setf (aref rc (+ w i)) val))))
-        (put-r 0 (gs-psm-kind psm)) (put-r 1 (gs-psm-z psm)) (put-r 2 (gs-psm-s psm))
-        (put-r 3 (gs-psm-shift psm)) (put-r 4 (gs-psm-mask psm)) (put-r 5 (gv-bits v))
-        (put-r 6 (gs-field BITBLTBUF dbp bb)) (put-r 7 (gs-field BITBLTBUF dbw bb)) (put-r 8 (gs-field TRXPOS dsax pos))
-        (put-r 9 (gs-field TRXPOS dsay pos)) (put-r 10 (gs-field TRXREG rrw (gv-reg v))) (put-r 11 (gv-p0 v))
-        (put-r 12 (gv-sbit v)) (put-r 13 (* 2 (gv-hs v))) (put-r +gx-n+ n) (put-r +gx-row0+ r0))
+        (put-r 0 psm) (put-r 1 (gv-bits v))
+        (put-r 2 (gs-field BITBLTBUF dbp bb)) (put-r 3 (gs-field BITBLTBUF dbw bb)) (put-r 4 (gs-field TRXPOS dsax pos))
+        (put-r 5 (gs-field TRXPOS dsay pos)) (put-r 6 (gs-field TRXREG rrw (gv-reg v))) (put-r 7 (gv-p0 v))
+        (put-r 8 (gv-sbit v)) (put-r 9 (* 2 (gv-hs v))) (put-r +gx-n+ n) (put-r +gx-row0+ r0))
       (if in-place
           (dotimes (r rows) (present-raster-put32 (+ wa (* 4 r)) k))
           (dotimes (r rows) (setf (aref xr (+ r0 r)) k)))
@@ -380,17 +379,6 @@
 
 ;;; ---- picture and readback ---------------------------------------------------------------------------
 
-(defun gsq-circuit-params (at dispfb n)
-  (declare (type u32 at) (type u64 dispfb) (type u8 n))
-  (let* ((psm (gs-field DISPFB1 psm dispfb)) (c (case psm ((#x02 #x0A #x32 #x3A) 1) ((#x01 #x31) 2) (t 0))))
-    (macrolet ((cp (k1 k2 val) `(present-raster-put32 (+ at (* 4 (if (= n 1) (sx-param-index ,k1) (sx-param-index ,k2)))) (wrap 32 ,val))))
-      (cp :gp-bp1 :gp-bp2 (* 32 (gs-field DISPFB1 fbp dispfb))) (cp :gp-bw1 :gp-bw2 (gs-field DISPFB1 fbw dispfb))
-      (cp :gp-kind1 :gp-kind2 (gs-psm-kind psm)) (cp :gp-z1 :gp-z2 (gs-psm-z psm))
-      (cp :gp-s1 :gp-s2 (gs-psm-s psm)) (cp :gp-shift1 :gp-shift2 (gs-psm-shift psm))
-      (cp :gp-mask1 :gp-mask2 (gs-psm-mask psm)) (cp :gp-c1 :gp-c2 c)
-      (cp :gp-x1 :gp-x2 (gs-field DISPFB1 dbx dispfb)) (cp :gp-y1 :gp-y2 (gs-field DISPFB1 dby dispfb))))
-  nil)
-
 (defun gsvk-picture (g w h)
   (declare (type gsm g) (type u32 w h))
   (let ((v *gv*))
@@ -399,12 +387,12 @@
         (let ((image (present-raster-output w h)))
           (unless (= image 0)
             (gsvk-xfer-flush) (gsvk-flush)
-            (let ((at (present-raster-block)) (pmode (aref (gsm-priv g) 0)))
-              (gsq-bps! at :gp-en1 (gs-field PMODE en1 pmode) :gp-en2 (gs-field PMODE en2 pmode)
-                        :gp-mmod (gs-field PMODE mmod pmode) :gp-alpha (gs-field PMODE alp pmode)
+            (let ((at (present-raster-block)) (pmode (aref (gsm-priv g) 0))
+                  (fb1 (aref (gsm-priv g) 7)) (fb2 (aref (gsm-priv g) 9)))
+              (gsq-bps! at :gp-pmode (ldb (byte 32 0) pmode)
+                        :gp-fb1-lo (ldb (byte 32 0) fb1) :gp-fb1-hi (ldb (byte 32 32) fb1)
+                        :gp-fb2-lo (ldb (byte 32 0) fb2) :gp-fb2-hi (ldb (byte 32 32) fb2)
                         :gp-field (gs-display-field g) :gp-halves (gs-display-halves g))
-              (gsq-circuit-params at (aref (gsm-priv g) 7) 1)
-              (gsq-circuit-params at (aref (gsm-priv g) 9) 2)
               (present-raster-dispatch (gv-picture v) at w h)
               (setf (gv-dispatches v) (+ (gv-dispatches v) 1))))
           image))))
@@ -1019,7 +1007,7 @@
           (let ((at (present-raster-block-data 0)))
             (if (= at #xFFFFFFFF) 0
                 (progn
-                  (gsq-bps! at :gc-csm csm :gc-kind (gs-psm-kind psm) :gc-s (gs-psm-s psm) :gc-mask (gs-psm-mask psm)
+                  (gsq-bps! at :gc-csm csm :gc-psm psm
                             :gc-bp bp :gc-bw bw :gc-x x :gc-y y :gc-four four :gc-base base
                             :gc-prev (gv-crow v) :gc-row (+ +clut-row+ next))
                   (present-raster-dispatch (gv-clut v) at 256 1)

@@ -147,7 +147,7 @@
                    (sxg-node "local-id" :imm 1)))
         (t (sxg-node "group-id" :imm k))))
 
-;; SX's own names, for the forms all GPU backends share (detilebody.lisp, sxspr.lisp, guest-gs.lisp)
+;; SX's own names, for the forms all GPU backends share (detilebody.lisp, sxspr.lisp, gsshader.lisp)
 (defun sx-begin ()
   (setq *sx-wrote-mem* 0 *sx-wrote-out* 0)
   (when (= *sx-vk-raster* 1)

@@ -1328,7 +1328,7 @@ add_custom_command(OUTPUT ${xspe_gs_nodes}
     VERBATIM)
 add_custom_target(xspe_gs_nodes ALL DEPENDS ${xspe_gs_nodes})
 set(xspe_gs_shaders ${XSPE_CORE_GRVPIXEL} ${PROJECT_SOURCE_DIR}/src/present/pixelpicture.lisp
-    ${PROJECT_SOURCE_DIR}/src/present/pixelbatch.lisp ${xspe_gs_nodes} ${PROJECT_SOURCE_DIR}/src/isel/guest-gs.lisp)
+    ${PROJECT_SOURCE_DIR}/src/present/pixelbatch.lisp ${xspe_gs_nodes} ${PROJECT_SOURCE_DIR}/src/sys/ps2/gsshader.lisp)
 set(xspe_gs_card ${xspe_gs_shaders} ${PROJECT_SOURCE_DIR}/src/sys/ps2/gsqueue.lisp)
 set(xspe_test_areas)
 foreach(isa ${XSPE_ISAS})

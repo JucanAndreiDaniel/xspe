@@ -1,7 +1,7 @@
-compile xfer: 1539 dwords, 37 vgprs, 55 sgprs, why 0, decode bad 0
-compile clut: 700 dwords, 34 vgprs, 56 sgprs, why 0, decode bad 0
-compile picture: 4229 dwords, 34 vgprs, 57 sgprs, why 0, decode bad 0
-compile copy: 77 dwords, 17 vgprs, 55 sgprs, why 0, decode bad 0
+compile xfer: 1633 dwords, 42 vgprs, 64 sgprs, why 0, decode bad 0
+compile clut: 496 dwords, 36 vgprs, 56 sgprs, why 0, decode bad 0
+compile picture: 4210 dwords, 42 vgprs, 58 sgprs, why 0, decode bad 0
+compile copy: 106 dwords, 19 vgprs, 55 sgprs, why 0, decode bad 0
 compile batch: 8784 dwords, 130 vgprs, 76 sgprs, why 0, decode bad 0
 compile batch-walk: 8796 dwords, 133 vgprs, 76 sgprs, why 0, decode bad 0
 check xfer (9 formats): why 0, words apart 0

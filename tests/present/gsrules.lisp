@@ -1,4 +1,4 @@
-;;;; gsrules.lisp - random primitives of the GS by its own rules as one shader (GS-BATCH, src/isel/guest-gs.lisp), against the processor.
+;;;; gsrules.lisp - random primitives of the GS by its own rules as one shader (GS-BATCH, src/sys/ps2/gsshader.lisp), against the processor.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; On a host that runs without a card (loaded before this), through the whole queue (src/sys/ps2/gsqueue.lisp). Local memory is

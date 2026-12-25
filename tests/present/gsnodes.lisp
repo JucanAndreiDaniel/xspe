@@ -4,3 +4,4 @@
 (in-package :isel)
 (dump-pixel-nodes 'core::gs-gs-row-nodes 'isa.gs::gs-row)
 (dump-pixel-nodes 'core::gs-gs-pixel-nodes 'isa.gs::gs-pixel)
+(dump-pixel-nodes 'core::gs-gs-aux-nodes 'isa.gs::gs-aux)

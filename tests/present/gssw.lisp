@@ -1,4 +1,4 @@
-;;;; gssw.lisp - GPU-free test (present_gssw): full PS2 GS pair (src/isel/guest-gs.lisp + src/sys/ps2/gsqueue.lisp)
+;;;; gssw.lisp - GPU-free test (present_gssw): full PS2 GS pair (src/sys/ps2/gsshader.lisp + src/sys/ps2/gsqueue.lisp)
 ;;;; over sxgrv.lisp + grvrun.lisp + swgrvraster.lisp against the CPU GS reference (src/isa/gs):
 ;;;; 0 words apart and bit-equal FNV-1a RGB picture hash.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later

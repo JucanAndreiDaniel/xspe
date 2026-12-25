@@ -342,7 +342,7 @@ add_test(NAME isel_grvrdna_llvm
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/isel_grvrdna_llvm
         -P ${rdna_t}/grvllvm.cmake)
 set_tests_properties(isel_grvrdna_llvm PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
-# All PS2 GS shaders (guest-gs.lisp -> sxgrv.lisp -> grvrdna.lisp) executed on rdnaexec.lisp against CPU GS
+# All PS2 GS shaders (gsshader.lisp -> sxgrv.lisp -> grvrdna.lisp) executed on rdnaexec.lisp against CPU GS
 xspe_eval_test(grvrdna_exec ${rdna_grv_gs} ${rdna_t}/grvgs.lisp)
 # Step 5: amdgpu compute rasterizer (src/present/amraster.lisp) against reference kernel + PM4 IB execution on rdnaexec.lisp
 set(rdna_am_raster ${XSPE_CORE} ${XSPE_RDNA_GFX1036} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
