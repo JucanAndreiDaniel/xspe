@@ -237,30 +237,57 @@
           (list :op op :method nil :refused
                 (format nil "no RSX method directly invokes core:gfx op ~(~A~) with ~S" op values)))))
 
+  (defgpucostprofile :rsx-fp
+    :op-tags ((fp-sample . :tex-sample) (fp-enter-loop . :branch))
+    :class-map ((:tex-sample . :fp-tex) (:tex-fetch . :fp-tex)
+                (:fdiv . :fp-trans) (:fsqrt . :fp-trans) (:ftrans . :fp-trans) (:fpow . :fp-trans)
+                (:branch . :fp-flow)))
+
+  (defgpucostprofile :rsx-vp
+    :op-tags ((vp-jump . :branch) (vp-call . :branch) (vp-return . :branch))
+    :class-map ((:tex-sample . :vp-txl) (:tex-fetch . :vp-txl)))
+
+  (defvar *rsx-fp-class-cache* (make-hash-table :test 'eq)
+    "Memoized RSX FP INSN-INFO -> derived functional-unit cost class.")
+
+  (defvar *rsx-vp-class-cache* (make-hash-table :test 'eq)
+    "Memoized RSX VP INSN-INFO -> derived functional-unit cost class.")
+
   (defun rsx-vp-insn-cost (insn &optional (model 'rsx-nv47))
-    "-> (values cost-entry class) for a 128-bit RSX vertex program word INSN (dual-issue vec+sca)."
+    "-> (values cost-entry class) for a 128-bit RSX vertex program word INSN (dual-issue vec+sca),
+     derived from its RSX-VPV / RSX-VPS DEFINSN bodies."
     (let* ((vec (vp-insn-named 'rsx-vpv insn))
            (sca (vp-insn-named 'rsx-vps insn))
-           (cls (cond ((eq vec 'vtxl) :vp-txl)
-                      ((and vec (not (eq vec 'vnop))) :vp-vec)
-                      ((and sca (not (eq sca 'snop))) :vp-sca)
+           (vi (and vec (find-insn 'rsx-vpv vec)))
+           (si (and sca (find-insn 'rsx-vps sca)))
+           (vcls (when (and vi (insn-body vi))
+                   (or (gethash vi *rsx-vp-class-cache*)
+                       (setf (gethash vi *rsx-vp-class-cache*)
+                             (let ((raw (gpu-definsn-class vi :profile :rsx-vp)))
+                               (if (eq (gpu-resolve-class raw 1 :float 32 model :rsx-vp) :vp-txl)
+                                   :vp-txl :vp-vec))))))
+           (cls (cond ((eq vcls :vp-txl) :vp-txl)
+                      (vcls :vp-vec)
+                      ((and si (insn-body si)) :vp-sca)
                       (t :vp-vec))))
       (values (cost-class-entry model cls) cls)))
 
   (defun rsx-fp-insn-cost (insn &optional (model 'rsx-nv47))
-    "-> (values cost-entry class) for a 128-bit RSX fragment program word INSN."
+    "-> (values cost-entry class) for a 128-bit RSX fragment program word INSN,
+     derived from its RSX-FP DEFINSN body."
     (let* ((op (fp-opcode insn))
            (prec (ldb (byte 2 118) insn))
            (i (find-if (lambda (x) (= (logand insn (insn-mask x)) (insn-match x))) (isa-insn-list 'rsx-fp)))
-           (name (and i (symbol-name (insn-name i))))
+           (derived (when i
+                      (or (gethash i *rsx-fp-class-cache*)
+                          (setf (gethash i *rsx-fp-class-cache*)
+                                (let* ((raw (gpu-definsn-class i :profile :rsx-fp))
+                                       (mapped (gpu-resolve-class raw 1 :float 32 model :rsx-fp)))
+                                  (if (member mapped '(:fp-tex :fp-trans :fp-flow)) mapped :fp-alu))))))
            (cls (cond
-                  ((fp-flow-p op) :fp-flow)
-                  ((and name (member name '("TEX" "TXP" "TXD" "TXB" "TXL" "TEXBEM" "TXPBEM" "BEMLUM" "TIMESWTEX")
-                                     :test #'string=))
-                   :fp-tex)
-                  ((and name (member name '("RCP" "RSQ" "EX2" "LG2" "FSIN" "FCOS" "POW" "DIV" "DIVSQ")
-                                     :test #'string=))
-                   :fp-trans)
+                  ((or (fp-flow-p op) (eq derived :fp-flow)) :fp-flow)
+                  ((eq derived :fp-tex) :fp-tex)
+                  ((eq derived :fp-trans) :fp-trans)
                   ((= prec 1) :fp-half)
                   (t :fp-alu))))
       (values (cost-class-entry model cls) cls)))

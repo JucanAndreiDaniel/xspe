@@ -27,6 +27,37 @@
       (setq *cost-gpu* gpu *rdna-cost* name)
       name))
 
+  (defgpucostprofile :rdna
+    :op-tags ((rdna-exp2 . :ftrans) (rdna-log2 . :ftrans) (rdna-ldexp . :fma)
+              (rdna-set-pc . :branch) (rdna-wait . :barrier) (rdna-endpgm . :branch))
+    :fallbacks ((:fma . :fmul) (:brev . :bitcnt) (:bfi . :shift) (:bfe . :shift) (:mulhi . :imul)))
+
+  (defvar *rdna-definsn-class-cache* (make-hash-table :test 'equal)
+    "Memoized opcode-name -> derived canonical GPU cost class from RDNA DEFINSN / DEFRDNASEM.")
+
+  (defun rdna-definsn-cost-class (op &optional (model *cost-gpu*))
+    "Derive the GPU cost class of RDNA opcode OP directly from its DEFINSN / DEFRDNASEM body."
+    (let* ((key (string-downcase (string op)))
+           (raw (multiple-value-bind (hit ok) (gethash key *rdna-definsn-class-cache*)
+                  (if ok
+                      hit
+                      (setf (gethash key *rdna-definsn-class-cache*)
+                            (let* ((sem (and (fboundp 'find-rdna-sem) (find-rdna-sem key)))
+                                   (sym (find-symbol (string-upcase key) :isa.rdna))
+                                   (insn (and sym (find-insn 'rdna sym)))
+                                   (body (cond (sem (rdnas-body sem))
+                                               ((and insn (insn-body insn)) (insn-body insn)))))
+                              (when body
+                                (gpu-sem-classify-form (cons 'progn body) :profile :rdna))))))))
+      (when raw
+        (nth-value 0 (gpu-resolve-class raw 1 :int 32 model :rdna)))))
+
+  (defun rdna-definsn-cost (op &optional (model *cost-gpu*))
+    "-> (values cost-entry class) for RDNA opcode OP derived from its DEFINSN / DEFRDNASEM semantics."
+    (let* ((cls (rdna-definsn-cost-class op model))
+           (m (and model (find-cost-model model nil))))
+      (values (and cls m (cost-class-entry m cls)) cls)))
+
   (defun rdna-op-cost-units (op &optional (model *rdna-cost*))
     "the units (core's COST-UNITS) of opcode OP (a name) under MODEL; nil when the model has no row for it, or
      no RDNA model is loaded"
@@ -223,164 +254,80 @@
 ;;;   - :rdna-apu unified-memory APU (:memory :host): shared host RAM eliminates PCIe transfer cost so
 ;;;               smaller ops profitably offload to the GPU while tiny host ops still stay on :cpu.
 
-(define-pass-host :rdna
-  :architecture :imr
-  :engines ((:cpu      :memory :host :pass-capable nil
-                       :ops (:draw :clear :clear-masked :dispatch :copy :fill :resolve :write-back :flip :shade-vp :shade-fp)
-                       :base-cost 20 :launch-cost 0 :per-item-cost 85
-                       :op-item-cost ((:clear . 1) (:copy . 1) (:fill . 1) (:write-back . 1) (:shade-vp . 48) (:shade-fp . 85))
-                       :switch-cost 0 :async-with (:graphics :compute :copy))
-            (:graphics :memory :device :pass-capable t
-                       :ops (:draw :draw-indirect :clear :clear-masked :copy :fill :resolve :write-back :flip :shade-vp :shade-fp)
-                       :base-cost 4 :op-cost ((:copy . 12) (:fill . 8))
-                       :launch-cost 55000 :per-item-cost 1 :op-item-cost ((:clear . 0) (:fill . 0) (:shade-vp . 1) (:shade-fp . 1))
-                       :switch-cost 18 :async-with (:cpu :compute :copy))
-            (:compute  :memory :device :pass-capable nil
-                       :ops (:dispatch :dispatch-indirect :copy :fill :resolve :write-back :shade-vp :shade-fp)
-                       :base-cost 4 :op-cost ((:copy . 7) (:fill . 5))
-                       :launch-cost 55000 :per-item-cost 1 :op-item-cost ((:copy . 0) (:fill . 0) (:shade-vp . 1) (:shade-fp . 1))
-                       :switch-cost 12 :async-with (:cpu :graphics :copy))
-            (:copy     :memory :device :pass-capable nil
-                       :ops (:copy :fill :write-back)
-                       :base-cost 2 :launch-cost 30000 :per-item-cost 0
-                       :switch-cost 8 :async-with (:cpu :graphics :compute)))
-  :transfers ((:host   :device :launch 25000 :per-kib 80 :domains (:copy :host))
-              (:device :host   :launch 45000 :per-kib 90 :domains (:copy :host)))
-  :pass-cost (:begin 18 :end 18 :load-ram 20 :store-ram 20 :load-clear 4
-              :tile-read nil :pixel-interlock 10)
-  :barriers ((:rdna-acquire-gl0-tex    :cost 10  :domains (:texture))
-             (:rdna-acquire-gl0-vtx    :cost 10  :domains (:vertex))
-             (:rdna-acquire-gl0-shader :cost 12  :domains (:shader))
-             (:rdna-event-cb-flush     :cost 16  :domains (:color))
-             (:rdna-event-db-flush     :cost 16  :domains (:depth))
-             (:rdna-sdma-sync          :cost 14  :domains (:copy))
-             (:rdna-acquire-gl2        :cost 32  :domains (:color :depth :texture :shader :vertex :copy))
-             (:rdna-release-host       :cost 30  :domains (:host))
-             (:rdna-wait-for-idle      :cost 140 :domains (:all))))
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *rdna-base-barriers*
+    '((:rdna-acquire-gl0-tex    :cost 10  :domains (:texture))
+      (:rdna-acquire-gl0-vtx    :cost 10  :domains (:vertex))
+      (:rdna-acquire-gl0-shader :cost 12  :domains (:shader))
+      (:rdna-event-cb-flush     :cost 16  :domains (:color))
+      (:rdna-event-db-flush     :cost 16  :domains (:depth))
+      (:rdna-sdma-sync          :cost 14  :domains (:copy))
+      (:rdna-acquire-gl2        :cost 32  :domains (:color :depth :texture :shader :vertex :copy))
+      (:rdna-release-host       :cost 30  :domains (:host))
+      (:rdna-wait-for-idle      :cost 140 :domains (:all))))
 
-(define-pass-host :rdna-apu
-  :architecture :imr
-  :engines ((:cpu      :memory :host :pass-capable nil
-                       :ops (:draw :clear :clear-masked :dispatch :copy :fill :resolve :write-back :flip :shade-vp :shade-fp)
-                       :base-cost 20 :launch-cost 0 :per-item-cost 85
-                       :op-item-cost ((:clear . 1) (:copy . 1) (:fill . 1) (:write-back . 1) (:shade-vp . 48) (:shade-fp . 85))
-                       :switch-cost 0 :async-with (:graphics :compute :copy))
-            (:graphics :memory :host :pass-capable t
-                       :ops (:draw :draw-indirect :clear :clear-masked :copy :fill :resolve :write-back :flip :shade-vp :shade-fp)
-                       :base-cost 4 :op-cost ((:copy . 12) (:fill . 8))
-                       :launch-cost 14000 :per-item-cost 2 :op-item-cost ((:clear . 0) (:fill . 0) (:shade-vp . 2) (:shade-fp . 2))
-                       :switch-cost 18 :async-with (:cpu :compute :copy))
-            (:compute  :memory :host :pass-capable nil
-                       :ops (:dispatch :dispatch-indirect :copy :fill :resolve :write-back :shade-vp :shade-fp)
-                       :base-cost 4 :op-cost ((:copy . 7) (:fill . 5))
-                       :launch-cost 14000 :per-item-cost 2 :op-item-cost ((:copy . 0) (:fill . 0) (:shade-vp . 2) (:shade-fp . 2))
-                       :switch-cost 12 :async-with (:cpu :graphics :copy))
-            (:copy     :memory :host :pass-capable nil
-                       :ops (:copy :fill :write-back)
-                       :base-cost 2 :launch-cost 10000 :per-item-cost 0
-                       :switch-cost 8 :async-with (:cpu :graphics :compute)))
-  :pass-cost (:begin 18 :end 18 :load-ram 20 :store-ram 20 :load-clear 4
-              :tile-read nil :pixel-interlock 10)
-  :barriers ((:rdna-acquire-gl0-tex    :cost 10  :domains (:texture))
-             (:rdna-acquire-gl0-vtx    :cost 10  :domains (:vertex))
-             (:rdna-acquire-gl0-shader :cost 12  :domains (:shader))
-             (:rdna-event-cb-flush     :cost 16  :domains (:color))
-             (:rdna-event-db-flush     :cost 16  :domains (:depth))
-             (:rdna-sdma-sync          :cost 14  :domains (:copy))
-             (:rdna-acquire-gl2        :cost 32  :domains (:color :depth :texture :shader :vertex :copy))
-             (:rdna-release-host       :cost 30  :domains (:host))
-             (:rdna-wait-for-idle      :cost 140 :domains (:all))))
+  (defparameter *rdna-phoenix-barriers*
+    '((:rdna-event-cs-flush     :cost 10    :domains (:shader))
+      (:rdna-dispatch-nosync    :cost 11    :domains (:shader))
+      (:rdna-acquire-gl0-tex    :cost 12    :domains (:texture))
+      (:rdna-acquire-gl0-vtx    :cost 12    :domains (:vertex))
+      (:rdna-acquire-gl0-shader :cost 12    :domains (:shader))
+      (:rdna-event-cb-flush     :cost 16    :domains (:color))
+      (:rdna-event-db-flush     :cost 16    :domains (:depth))
+      (:rdna-acquire-gl2        :cost 25    :domains (:color :depth :texture :shader :vertex :copy))
+      (:rdna-release-host       :cost 74    :domains (:host))
+      (:rdna-copy-data-pfp-l2   :cost 48    :domains (:copy))
+      (:rdna-dma-data-4k        :cost 80    :domains (:copy))
+      (:rdna-doorbell-launch    :cost 100   :domains (:host :shader))
+      (:rdna-dual-ring-handoff  :cost 175   :domains (:host :shader))
+      (:rdna-ring-trap-gfx      :cost 309   :domains (:host :shader))
+      (:rdna-ring-trap-compute  :cost 448   :domains (:host :shader))
+      (:rdna-wait-for-idle      :cost 140   :domains (:all))))
 
-;;; Empirically calibrated AMD Radeon 780M (Phoenix, GFX1103, PCI 1002:15bf, GC 11.0, RDNA 3 APU)
-;;; pass-host models (etaniv71 docs/04-06). Scale: ~11 ns / unit (anchored to :rdna-acquire-gl0-shader
-;;; = 12 -> 135-137 ns).
-;;;   - :rdna-apu-phoenix   warm streaming AMDGPU_CS + WAIT_CS (:launch-cost 3600 = 40.0 us;
-;;;                         cold 2 ms GFXOFF wake is 12800 = 140.6 us, matching :rdna-apu's 14000).
-;;;   - :rdna-apu-doorbell  persistent PKT3_WAIT_REG_MEM userspace doorbell IB (:launch-cost 100
-;;;                         = 1.10 us via CS_PARTIAL_FLUSH + PKT3_WRITE_DATA ack, unlocking tiny
-;;;                         <100-item GPU offloads on unified-memory APUs).
-(define-pass-host :rdna-apu-phoenix
-  :architecture :imr
-  :engines ((:cpu      :memory :host :pass-capable nil
-                       :ops (:draw :clear :clear-masked :dispatch :copy :fill :resolve :write-back :flip :shade-vp :shade-fp)
-                       :base-cost 20 :launch-cost 0 :per-item-cost 85
-                       :op-item-cost ((:clear . 1) (:copy . 1) (:fill . 1) (:write-back . 1) (:shade-vp . 48) (:shade-fp . 85))
-                       :switch-cost 0 :async-with (:graphics :compute :copy))
-            (:graphics :memory :host :pass-capable t
-                       :ops (:draw :draw-indirect :clear :clear-masked :copy :fill :resolve :write-back :flip :shade-vp :shade-fp)
-                       :base-cost 4 :op-cost ((:copy . 12) (:fill . 8))
-                       :launch-cost 3600 :per-item-cost 2 :op-item-cost ((:clear . 0) (:fill . 0) (:shade-vp . 2) (:shade-fp . 2))
-                       :switch-cost 18 :async-with (:cpu :compute :copy))
-            (:compute  :memory :host :pass-capable nil
-                       :ops (:dispatch :dispatch-indirect :copy :fill :resolve :write-back :shade-vp :shade-fp)
-                       :base-cost 4 :op-cost ((:copy . 7) (:fill . 5))
-                       :launch-cost 3600 :per-item-cost 2 :op-item-cost ((:copy . 0) (:fill . 0) (:shade-vp . 2) (:shade-fp . 2))
-                       :switch-cost 12 :async-with (:cpu :graphics :copy))
-            (:copy     :memory :host :pass-capable nil
-                       :ops (:copy :fill :write-back)
-                       :base-cost 2 :launch-cost 1900 :per-item-cost 0
-                       :switch-cost 8 :async-with (:cpu :graphics :compute)))
-  :pass-cost (:begin 18 :end 18 :load-ram 20 :store-ram 20 :load-clear 4
-              :tile-read nil :pixel-interlock 10)
-  :barriers ((:rdna-event-cs-flush     :cost 10    :domains (:shader))
-             (:rdna-dispatch-nosync    :cost 11    :domains (:shader))
-             (:rdna-acquire-gl0-tex    :cost 12    :domains (:texture))
-             (:rdna-acquire-gl0-vtx    :cost 12    :domains (:vertex))
-             (:rdna-acquire-gl0-shader :cost 12    :domains (:shader))
-             (:rdna-event-cb-flush     :cost 16    :domains (:color))
-             (:rdna-event-db-flush     :cost 16    :domains (:depth))
-             (:rdna-acquire-gl2        :cost 25    :domains (:color :depth :texture :shader :vertex :copy))
-             (:rdna-release-host       :cost 74    :domains (:host))
-             (:rdna-copy-data-pfp-l2   :cost 48    :domains (:copy))
-             (:rdna-dma-data-4k        :cost 80    :domains (:copy))
-             (:rdna-doorbell-launch    :cost 100   :domains (:host :shader))
-             (:rdna-dual-ring-handoff  :cost 175   :domains (:host :shader))
-             (:rdna-ring-trap-gfx      :cost 309   :domains (:host :shader))
-             (:rdna-ring-trap-compute  :cost 448   :domains (:host :shader))
-             (:rdna-wait-for-idle      :cost 140   :domains (:all))
-             (:rdna-cs-spin-launch     :cost 1900  :domains (:host))
-             (:rdna-cs-wait-launch     :cost 3600  :domains (:host))
-             (:rdna-cs-cold-launch     :cost 12800 :domains (:host))))
+  (defun register-rdna-pass-host (name memory launch copy-launch per-item barriers &optional transfers)
+    "Register an RDNA IMR pass-host from shared engine/pass-cost template and per-profile launch/barrier params."
+    (core::register-pass-host
+     name
+     (append
+      (list :architecture :imr
+            :engines
+            (list
+             '(:cpu :memory :host :pass-capable nil
+               :ops (:draw :clear :clear-masked :dispatch :copy :fill :resolve :write-back :flip :shade-vp :shade-fp)
+               :base-cost 20 :launch-cost 0 :per-item-cost 85
+               :op-item-cost ((:clear . 1) (:copy . 1) (:fill . 1) (:write-back . 1) (:shade-vp . 48) (:shade-fp . 85))
+               :switch-cost 0 :async-with (:graphics :compute :copy))
+             (list :graphics :memory memory :pass-capable t
+                   :ops '(:draw :draw-indirect :clear :clear-masked :copy :fill :resolve :write-back :flip :shade-vp :shade-fp)
+                   :base-cost 4 :op-cost '((:copy . 12) (:fill . 8))
+                   :launch-cost launch :per-item-cost per-item
+                   :op-item-cost (list '(:clear . 0) '(:fill . 0) (cons :shade-vp per-item) (cons :shade-fp per-item))
+                   :switch-cost 18 :async-with '(:cpu :compute :copy))
+             (list :compute :memory memory :pass-capable nil
+                   :ops '(:dispatch :dispatch-indirect :copy :fill :resolve :write-back :shade-vp :shade-fp)
+                   :base-cost 4 :op-cost '((:copy . 7) (:fill . 5))
+                   :launch-cost launch :per-item-cost per-item
+                   :op-item-cost (list '(:copy . 0) '(:fill . 0) (cons :shade-vp per-item) (cons :shade-fp per-item))
+                   :switch-cost 12 :async-with '(:cpu :graphics :copy))
+             (list :copy :memory memory :pass-capable nil
+                   :ops '(:copy :fill :write-back)
+                   :base-cost 2 :launch-cost copy-launch :per-item-cost 0
+                   :switch-cost 8 :async-with '(:cpu :graphics :compute))))
+      (when transfers (list :transfers transfers))
+      (list :pass-cost '(:begin 18 :end 18 :load-ram 20 :store-ram 20 :load-clear 4
+                         :tile-read nil :pixel-interlock 10)
+            :barriers barriers))))
 
-(define-pass-host :rdna-apu-doorbell
-  :architecture :imr
-  :engines ((:cpu      :memory :host :pass-capable nil
-                       :ops (:draw :clear :clear-masked :dispatch :copy :fill :resolve :write-back :flip :shade-vp :shade-fp)
-                       :base-cost 20 :launch-cost 0 :per-item-cost 85
-                       :op-item-cost ((:clear . 1) (:copy . 1) (:fill . 1) (:write-back . 1) (:shade-vp . 48) (:shade-fp . 85))
-                       :switch-cost 0 :async-with (:graphics :compute :copy))
-            (:graphics :memory :host :pass-capable t
-                       :ops (:draw :draw-indirect :clear :clear-masked :copy :fill :resolve :write-back :flip :shade-vp :shade-fp)
-                       :base-cost 4 :op-cost ((:copy . 12) (:fill . 8))
-                       :launch-cost 100 :per-item-cost 2 :op-item-cost ((:clear . 0) (:fill . 0) (:shade-vp . 2) (:shade-fp . 2))
-                       :switch-cost 18 :async-with (:cpu :compute :copy))
-            (:compute  :memory :host :pass-capable nil
-                       :ops (:dispatch :dispatch-indirect :copy :fill :resolve :write-back :shade-vp :shade-fp)
-                       :base-cost 4 :op-cost ((:copy . 7) (:fill . 5))
-                       :launch-cost 100 :per-item-cost 2 :op-item-cost ((:copy . 0) (:fill . 0) (:shade-vp . 2) (:shade-fp . 2))
-                       :switch-cost 12 :async-with (:cpu :graphics :copy))
-            (:copy     :memory :host :pass-capable nil
-                       :ops (:copy :fill :write-back)
-                       :base-cost 2 :launch-cost 80 :per-item-cost 0
-                       :switch-cost 8 :async-with (:cpu :graphics :compute)))
-  :pass-cost (:begin 18 :end 18 :load-ram 20 :store-ram 20 :load-clear 4
-              :tile-read nil :pixel-interlock 10)
-  :barriers ((:rdna-event-cs-flush     :cost 10    :domains (:shader))
-             (:rdna-dispatch-nosync    :cost 11    :domains (:shader))
-             (:rdna-acquire-gl0-tex    :cost 12    :domains (:texture))
-             (:rdna-acquire-gl0-vtx    :cost 12    :domains (:vertex))
-             (:rdna-acquire-gl0-shader :cost 12    :domains (:shader))
-             (:rdna-event-cb-flush     :cost 16    :domains (:color))
-             (:rdna-event-db-flush     :cost 16    :domains (:depth))
-             (:rdna-acquire-gl2        :cost 25    :domains (:color :depth :texture :shader :vertex :copy))
-             (:rdna-release-host       :cost 74    :domains (:host))
-             (:rdna-copy-data-pfp-l2   :cost 48    :domains (:copy))
-             (:rdna-dma-data-4k        :cost 80    :domains (:copy))
-             (:rdna-doorbell-launch    :cost 100   :domains (:host :shader))
-             (:rdna-dual-ring-handoff  :cost 175   :domains (:host :shader))
-             (:rdna-ring-trap-gfx      :cost 309   :domains (:host :shader))
-             (:rdna-ring-trap-compute  :cost 448   :domains (:host :shader))
-             (:rdna-wait-for-idle      :cost 140   :domains (:all))))
+  (register-rdna-pass-host :rdna :device 55000 30000 1 *rdna-base-barriers*
+                           '((:host :device :launch 25000 :per-kib 80 :domains (:copy :host))
+                             (:device :host :launch 45000 :per-kib 90 :domains (:copy :host))))
+  (register-rdna-pass-host :rdna-apu :host 14000 10000 2 *rdna-base-barriers*)
+  (register-rdna-pass-host :rdna-apu-phoenix :host 3600 1900 2
+                           (append *rdna-phoenix-barriers*
+                                   '((:rdna-cs-spin-launch :cost 1900 :domains (:host))
+                                     (:rdna-cs-wait-launch :cost 3600 :domains (:host))
+                                     (:rdna-cs-cold-launch :cost 12800 :domains (:host)))))
+  (register-rdna-pass-host :rdna-apu-doorbell :host 100 80 2 *rdna-phoenix-barriers*))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *rdna-grv-own-costs*

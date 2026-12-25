@@ -372,6 +372,7 @@ set(kernplan_lisp_base
     ${PROJECT_SOURCE_DIR}/src/core/shade.lisp
     ${PROJECT_SOURCE_DIR}/src/core/cost.lisp
     ${PROJECT_SOURCE_DIR}/src/core/cost/generic.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/cost/gpuderive.lisp
     ${PROJECT_SOURCE_DIR}/src/core/passplan.lisp
     ${PROJECT_SOURCE_DIR}/src/core/gfx/gpustate.lisp
     ${PROJECT_SOURCE_DIR}/src/core/bus.lisp

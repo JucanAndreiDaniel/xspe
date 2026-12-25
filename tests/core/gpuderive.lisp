@@ -1,0 +1,166 @@
+;;;; gpuderive.lisp - DEFINSN-derived GPU host cost classification & pricing tests (core_gpuderive).
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :core)
+
+(defun check (what ok)
+  (unless ok (error "core_gpuderive FAILED: ~A" what)))
+
+;; 1. Synthetic GPU ISA with DEFINSNs covering every GPU functional-unit class
+(defisa gpu-test-isa :width 32 :endian :little :state shade)
+
+(defgpucostprofile :gpu-test
+  :op-tags ((gpu-test-read . :mem-read)
+            (gpu-test-write . :mem-write))
+  :class-map ((:identity . :bitcast))
+  :half-classes ((:fadd . :hadd) (:fmul . :hmul) (:fma . :hfma))
+  :wide-classes ((:iadd . :iadd64) (:imul . :imul64) (:shift . :shift64))
+  :fallbacks ((:fma . :fmul) (:brev . :bitcnt) (:bfi . :shift) (:bfe . :shift) (:mulhi . :imul))
+  :multi-fmul-factor 3)
+
+(defcostmodel gpu-test-basic :isa :gpu-test :role :uop :unit :fadd
+  :doc "synthetic baseline GPU cost model (no half/wide/brev/bfi/bfe/mulhi classes)"
+  :rows ((:iadd (:x 4 1.0 nil nil :test))
+         (:imul (:x 6 2.0 nil nil :test))
+         (:idiv (:x nil 24.0 nil nil :test))
+         (:idivk (:x nil 5.0 nil nil :test))
+         (:sdiv (:x nil 30.0 nil nil :test))
+         (:sdivk (:x nil 12.0 nil nil :test))
+         (:irem (:x nil 28.0 nil nil :test))
+         (:srem (:x nil 34.0 nil nil :test))
+         (:shift (:x 4 2.0 nil nil :test))
+         (:logic (:x nil 1.0 nil nil :test))
+         (:bitcnt (:x nil 3.0 nil nil :test))
+         (:cmp (:x nil 1.2 nil nil :test))
+         (:select (:x nil 1.5 nil nil :test))
+         (:minmax (:x nil 1.1 nil nil :test))
+         (:conv (:x nil 2.5 nil nil :test))
+         (:bitcast (:x nil 0.0 nil nil :test))
+         (:fadd (:x 4 1.0 nil nil :test))
+         (:fmul (:x 4 1.0 nil nil :test))
+         (:fdiv (:x nil 4.0 nil nil :test))
+         (:fsqrt (:x 12 4.0 nil nil :test))
+         (:ftrans (:x 16 4.0 nil nil :test))
+         (:fpow (:x 24 8.0 nil nil :test))
+         (:f64 (:x nil 16.0 nil nil :test))
+         (:load (:x nil 8.0 nil nil :test))
+         (:store (:x nil 16.0 nil nil :test))
+         (:atomic-global (:x nil 48.0 nil nil :test))
+         (:barrier (:x nil 10.0 nil nil :test))
+         (:branch (:x nil 6.0 nil nil :test))
+         (:tex-sample (:x nil 22.0 nil nil :test))
+         (:tex-fetch (:x nil 30.0 nil nil :test))
+         (:sg-deriv (:x nil 3.5 nil nil :test))
+         (:sg-shuffle (:x nil 5.0 nil nil :test))))
+
+(defcostmodel gpu-test-rich :isa :gpu-test :role :uop :unit :fadd
+  :doc "synthetic GPU cost model with native f16, i64, and bitmanip classes"
+  :rows ((:iadd (:x 4 1.0 nil nil :test))
+         (:iadd64 (:x 6 2.0 nil nil :test))
+         (:imul (:x 6 2.0 nil nil :test))
+         (:imul64 (:x 10 8.0 nil nil :test))
+         (:shift (:x 4 2.0 nil nil :test))
+         (:shift64 (:x 6 4.0 nil nil :test))
+         (:fadd (:x 4 1.0 nil nil :test))
+         (:hadd (:x 2 0.5 nil nil :test))
+         (:fmul (:x 4 1.0 nil nil :test))
+         (:hmul (:x 2 0.5 nil nil :test))
+         (:hfma (:x 2 0.5 nil nil :test))
+         (:brev (:x nil 1.5 nil nil :test))
+         (:bfi (:x nil 1.5 nil nil :test))
+         (:bfe (:x nil 1.5 nil nil :test))
+         (:mulhi (:x nil 3.0 nil nil :test))))
+
+(let ((idx 0))
+  (dolist (spec
+           '((gt-iadd    ((wrap 32 (+ a b)))                                            :iadd          1)
+             (gt-imul    ((wrap 32 (* a b)))                                            :imul          1)
+             (gt-mulhi   ((mulh 32 a b :unsigned))                                      :mulhi         1)
+             (gt-idiv    ((if (= b 0) (undefined-behavior) (floor a b)))                :idiv          1)
+             (gt-sdiv    ((if (= b 0) (undefined-behavior) (truncate (sext 32 a) (sext 32 b)))) :sdiv  1)
+             (gt-irem    ((if (= b 0) (undefined-behavior) (mod a b)))                  :irem          1)
+             (gt-srem    ((if (= b 0) (undefined-behavior) (rem (sext 32 a) (sext 32 b)))) :srem       1)
+             (gt-shl     ((if (>= b 32) (undefined 32) (wrap 32 (ash a b))))            :shift         1)
+             (gt-logic   ((logxor a b))                                                 :logic         1)
+             (gt-popcnt  ((popcnt 32 a))                                                :bitcnt        1)
+             (gt-brev    ((bitrev 32 a))                                                :brev          1)
+             (gt-bfi     ((dpb ins (byte count off) base))                              :bfi           1)
+             (gt-bfe     ((bit-field a off count))                                      :bfe           1)
+             (gt-icmp    ((b2i (< a b)))                                                :cmp           1)
+             (gt-sel     ((if (= cond 1) a b))                                          :select        1)
+             (gt-min     ((if (< b a) b a))                                             :minmax        1)
+             (gt-clamp   ((if (< hi x) hi (if (< x lo) lo x)))                          :minmax        2)
+             (gt-fadd    ((fadd :f32 :rne a b))                                         :fadd          1)
+             (gt-fmul    ((fmul :f32 :rne a b))                                         :fmul          1)
+             (gt-dot2    ((fadd :f32 :rne (fmul :f32 :rne ax bx) (fmul :f32 :rne ay by))) :fmul        3)
+             (gt-ffma    ((ffma :f32 :rne a b c))                                       :fma           1)
+             (gt-fdiv    ((fdiv :f32 :rne a b))                                         :fdiv          1)
+             (gt-fsqrt   ((fsqrt :f32 :rne a))                                          :fsqrt         1)
+             (gt-rsqrt   ((fdiv :f32 :rne (fconst :f32 1.0) (fsqrt :f32 :rne a)))       :ftrans        1)
+             (gt-fexp2   ((fexp2 :f32 a))                                               :ftrans        1)
+             (gt-fpow    ((fpow :f32 a b))                                              :fpow          1)
+             (gt-fract   ((fsub :f32 :rne a (fround-int :f32 :rdn a)))                  :conv          1)
+             (gt-fcvt    ((fcvt :f16 :f32 :rne a))                                      :conv          1)
+             (gt-tex     ((shade-tex-sample 0 h 1 0 0 u v 0 0 0))                       :tex-sample    1)
+             (gt-fetch   ((shade-tex-fetch 0 h 1 0 x y 0 0))                            :tex-fetch     1)
+             (gt-deriv   ((shade-derivative cpu v 0))                                   :sg-deriv      1)
+             (gt-shfl    ((shade-warp-shfl v lane))                                     :sg-shuffle    1)
+             (gt-load    ((gpu-test-read :buf 32 addr))                                 :load          1)
+             (gt-store   ((gpu-test-write :buf 32 addr val))                            :store         1)
+             (gt-atomic  ((let ((o (gpu-test-read :buf 32 addr)))
+                            (gpu-test-write :buf 32 addr (wrap 32 (+ o v))) o))         :atomic-global 1)
+             (gt-bar     ((host-barrier))                                               :barrier       1)
+             (gt-br      ((branch-to target))                                           :branch        1)))
+    (destructuring-bind (name body want-cls want-fac) spec
+      (incf idx)
+      (let* ((enc (format nil "~32,'0B" idx))
+             (insn (register-insn 'gpu-test-isa name enc nil nil body)))
+        (multiple-value-bind (got-cls got-fac) (gpu-definsn-class insn :profile :gpu-test)
+          (check (format nil "definsn ~A class (~S != ~S)" name got-cls want-cls) (eq got-cls want-cls))
+          (check (format nil "definsn ~A factor (~D != ~D)" name got-fac want-fac) (= got-fac want-fac)))))))
+
+;; 2. Identity bitcast and width-changing cast via gpu-sem-classify-form
+(check "identity -> :identity" (eq (gpu-sem-classify-form 'a :profile :gpu-test) :identity))
+(check "identity resolves -> :bitcast"
+       (eq (gpu-resolve-class :identity 1 :int 32 'gpu-test-basic :gpu-test) :bitcast))
+(check "width-vars (w rw) -> :conv"
+       (eq (gpu-sem-classify-form '(wrap rw a) :profile :gpu-test :width-vars '(w rw)) :conv))
+;; Compile-time fcvt of fconst does not mask runtime clamp/transcendental class
+(check "fcvt of fconst ignored in saturate"
+       (multiple-value-bind (c f)
+           (gpu-sem-classify-form
+            '(let ((one (fcvt :f32 :f32 :rne (fconst :f32 1.0))))
+               (cond ((= (flt :f32 one x) 1) one) ((= (flt :f32 0 x) 1) x) (t 0)))
+            :profile :gpu-test)
+         (and (eq c :minmax) (= f 2))))
+
+;; 3. Profile resolution: fallbacks, half-precision f16, wide i64
+(check "basic fallback :fma -> :fmul" (eq (gpu-resolve-class :fma 1 :float 32 'gpu-test-basic :gpu-test) :fmul))
+(check "basic fallback :brev -> :bitcnt" (eq (gpu-resolve-class :brev 1 :int 32 'gpu-test-basic :gpu-test) :bitcnt))
+(check "basic fallback :bfe -> :shift" (eq (gpu-resolve-class :bfe 1 :int 32 'gpu-test-basic :gpu-test) :shift))
+(check "basic fallback :mulhi -> :imul" (eq (gpu-resolve-class :mulhi 1 :int 32 'gpu-test-basic :gpu-test) :imul))
+(check "rich native :brev" (eq (gpu-resolve-class :brev 1 :int 32 'gpu-test-rich :gpu-test) :brev))
+(check "rich f16 :fadd -> :hadd" (eq (gpu-resolve-class :fadd 1 :float 16 'gpu-test-rich :gpu-test) :hadd))
+(check "rich f16 :fma -> :hfma" (eq (gpu-resolve-class :fma 1 :float 16 'gpu-test-rich :gpu-test) :hfma))
+(check "rich i64 :iadd -> :iadd64" (eq (gpu-resolve-class :iadd 1 :int 64 'gpu-test-rich :gpu-test) :iadd64))
+
+;; 4. Pricing: const divisor remapping, vector lane scaling, f64 multiplier
+(multiple-value-bind (e cls how) (gpu-derive-op-cost :idiv 1 :int 32 1 'gpu-test-basic :const t)
+  (check "const div class :idivk" (and (eq cls :idivk) (eq how :ucas) (= (cost-units e) 5000))))
+(multiple-value-bind (e cls how) (gpu-derive-op-cost :fadd 1 :float 32 4 'gpu-test-basic)
+  (check "v4f32 fadd scaled 4x" (and (eq cls :fadd) (eq how :ucas) (= (cost-units e) 4004))))
+(multiple-value-bind (e cls how) (gpu-derive-op-cost :fadd 1 :float 64 1 'gpu-test-basic)
+  (check "f64 fadd scaled 16x" (and (eq cls :fadd) (eq how :ucas) (= (cost-units e) 16004))))
+
+;; 5. Declarative kind-cost expansion
+(let ((kc (gpu-expand-kind-costs
+           (lambda (op) (ecase op (add 1000) (mul 2000) (sfu 4000)))
+           '((add ("add" "sub") (2 "add64"))
+             (:sum "fdiv" (sfu mul))
+             (:sum "fpow" ((2 sfu) mul))))))
+  (check "expand add=1000" (= (cdr (assoc "add" kc :test #'string=)) 1000))
+  (check "expand add64=2000" (= (cdr (assoc "add64" kc :test #'string=)) 2000))
+  (check "expand fdiv=6000" (= (cdr (assoc "fdiv" kc :test #'string=)) 6000))
+  (check "expand fpow=10000" (= (cdr (assoc "fpow" kc :test #'string=)) 10000)))
+
+(format t "core_gpuderive: all checks passed~%")
