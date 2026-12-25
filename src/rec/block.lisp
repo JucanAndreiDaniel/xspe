@@ -948,13 +948,21 @@
                                     (logand (aref *rec-mask* slot) (- (ash 1 n) 1)))))
   n)
 
+(defmacro rec-with-translate-bucket (&body body)
+  "Bill BODY to :TRANSLATE time bucket when LIB's timebuck.lisp is loaded; plain PROGN otherwise."
+  (let* ((p (find-package :lib))
+         (m (and p (find-symbol "WITH-TIME-BUCKET" p))))
+    (if (and m (macro-function m))
+        `(,m (:translate) ,@body)
+        `(progn ,@body))))
+
 (defun rec-lookup-key (pc key)
   "the slot of the block at PC in the guest's mode KEY, translated if need be"
   (declare (type u64 pc key))
   (let ((slot (rec-slot key)))
     (if (= (aref *rec-tag* slot) (wrap 64 (+ key 1)))
         slot
-        (rec-translate-key pc key))))
+        (rec-with-translate-bucket (rec-translate-key pc key)))))
 
 (declaim (notinline rec-lookup)) ; a define-rec-guest guest makes its own (ppcx86.lisp)
 (defun rec-lookup (pc)

@@ -301,8 +301,16 @@ uint64_t lv2_usec(void)
 	return t / lv2_tick_hz * 1000000u + t % lv2_tick_hz * 1000000u / lv2_tick_hz;
 }
 
-/* the clock of a device's waits: any origin */
-uint64_t CTIL_N(host_dev_now_ns)(void) { return lv2_usec() * 1000u; }
+/* the clock of a device's waits: any origin (12.5 ns resolution from mftb on PS3) */
+uint64_t CTIL_N(host_dev_now_ns)(void)
+{
+	uint64_t t = lv2_ticks();
+	if (lv2_tick_hz == 0)
+		return 0;
+	if (lv2_tick_hz <= 10000000000ull)
+		return (t / lv2_tick_hz) * 1000000000ull + ((t % lv2_tick_hz) * 1000000000ull) / lv2_tick_hz;
+	return lv2_usec() * 1000ull;
+}
 
 uint64_t CTIL_N(host_real_usec)(void) { return lv2_usec() - usec_start + 1; }
 

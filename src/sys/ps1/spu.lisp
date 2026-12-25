@@ -387,15 +387,16 @@
 
 (defun spu-event ()
   "the samples due"
-  (when (<= *spu-next* *now*)
-    (if (spu-idle-p)
-        (loop while (<= *spu-next* *now*) do
-          (spu-idle-batch)
-          (setq *spu-next* (+ *spu-next* (* spu-cycles spu-batch))))
-        (loop while (<= *spu-next* *now*) do
-          (dotimes (k spu-batch) (spu-sample))
-          (setq *spu-next* (+ *spu-next* (* spu-cycles spu-batch))))))
-  (spu-schedule))
+  (with-time-bucket-void (:audio)
+    (when (<= *spu-next* *now*)
+      (if (spu-idle-p)
+          (loop while (<= *spu-next* *now*) do
+            (spu-idle-batch)
+            (setq *spu-next* (+ *spu-next* (* spu-cycles spu-batch))))
+          (loop while (<= *spu-next* *now*) do
+            (dotimes (k spu-batch) (spu-sample))
+            (setq *spu-next* (+ *spu-next* (* spu-cycles spu-batch))))))
+    (spu-schedule)))
 
 ;;; ---- what the registers do ------------------------------------------------------------------
 

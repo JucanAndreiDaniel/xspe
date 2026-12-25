@@ -40,7 +40,8 @@
   (let ((due (if (> virtual *pace-virtual*) (- virtual *pace-virtual*) 0))
         (real (pace-real-usec)))
     (when (> due (+ real *pace-slack*))
-      (host-sleep-usec (- due real)))
+      (with-time-bucket-void (:wait)
+        (host-sleep-usec (- due real))))
     nil))
 
 ;;; The frame's table (docs/hostisa.md, "The run time"): in a build whose command-ISA table drives the run loop

@@ -167,6 +167,7 @@ static uint64_t usec_now(void)
 
 static uint64_t usec_start;
 
+uint64_t CTIL_N(host_dev_now_ns)(void) { return usec_now() * 1000u; }
 uint64_t CTIL_N(host_real_usec)(void) { return usec_now() - usec_start + 1; }
 
 void CTIL_N(host_sleep_usec)(uint64_t us)

@@ -56,6 +56,17 @@
     #:prof-record-upload #:prof-record-wait #:prof-record-phase
     #:with-prof-phase #:with-prof-phase-void
     #:prof-write-ms #:prof-report #:prof-present
+    ;; declarative opt-in subsystem time buckets (timebuck.lisp)
+    #:+tb-none+ #:+tb-count+ #:+tb-cal-pairs+
+    #:+tb-other+ #:+tb-cpu+ #:+tb-translate+ #:+tb-step+ #:+tb-dev-exit+ #:+tb-draw+ #:+tb-media+ #:+tb-audio+ #:+tb-present+ #:+tb-wait+
+    #:*tb-enabled* #:*tb-inited* #:*tb-active* #:*tb-cur*
+    #:*tb-start-ns* #:*tb-ts* #:*tb-total-ns* #:*tb-probes* #:*tb-probe-ns-x10*
+    #:*tb-ns* #:*tb-calls*
+    #:define-time-buckets #:time-bucket-id
+    #:time-buckets-clear #:time-buckets-reset #:time-buckets-enable #:time-buckets-init
+    #:time-bucket-enter #:time-bucket-leave #:time-buckets-calibrate
+    #:time-buckets-start #:time-buckets-finish #:time-buckets-probe-ns #:time-buckets-summary
+    #:with-time-bucket #:with-time-bucket-void #:with-time-bucket-id
     ;; structs in guest memory (gstruct.lisp)
     #:define-guest-struct #:guest-sizeof #:guest-offset #:guest-ref #:guest-set
     ;; host files, the console, the command line (hosts.lisp)

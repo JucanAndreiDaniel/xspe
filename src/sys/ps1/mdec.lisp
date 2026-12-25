@@ -208,7 +208,8 @@
 (define-commands mdec :takes mdec-takes :run mdec-run)
 
 (defun mdec-command-done ()
-  (mdec-run *mdec-cmd*)
+  (with-time-bucket-void (:media)
+    (mdec-run *mdec-cmd*))
   (setq *mdec-need* 0 *mdec-have* 0)
   nil)
 

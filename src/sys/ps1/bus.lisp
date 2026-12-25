@@ -272,8 +272,12 @@
   (when (> *fetch-cycles* 1) (dma-wait))
   nil)
 
-(defmacro port-read (bytes a) (list (ecase bytes (1 'io-read8) (2 'io-read16) (4 'io-read32)) a))
-(defmacro port-write (bytes a v) (list (ecase bytes (1 'io-write8) (2 'io-write16) (4 'io-write32)) a v))
+(defmacro port-read (bytes a)
+  `(with-time-bucket (:dev-exit)
+     ,(list (ecase bytes (1 'io-read8) (2 'io-read16) (4 'io-read32)) a)))
+(defmacro port-write (bytes a v)
+  `(with-time-bucket-void (:dev-exit)
+     ,(list (ecase bytes (1 'io-write8) (2 'io-write16) (4 'io-write32)) a v)))
 
 ;; What a load waits: RAM's "1 opcode cycle plus 6 waitstates" ([PSXSPX] "DMA Channels"), which no data cache serves;
 ;; nothing at the scratchpad, the data cache as fast RAM ("Memory Map"); the ROM, the expansion regions, the CD-ROM and

@@ -12,6 +12,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/sched.lisp
     ${CMAKE_CURRENT_LIST_DIR}/counter.lisp
     ${CMAKE_CURRENT_LIST_DIR}/prof.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/timebuck.lisp
     ${CMAKE_CURRENT_LIST_DIR}/picture.lisp
     ${CMAKE_CURRENT_LIST_DIR}/picrows.lisp
     ${CMAKE_CURRENT_LIST_DIR}/layerrows.lisp
