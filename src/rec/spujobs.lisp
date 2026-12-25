@@ -131,7 +131,9 @@
   (defun spu-jobs-words (jobs)
     "-> the words of the program for JOBS, for its place, where it is entered"
     (setq *spu-jobs* jobs *spu-jobs-out* nil *spu-code* nil *spu-cold* nil *spu-resident* (make-hash-table :test 'equal)
-          *spu-registers* (list* '(caller-stack . 1) '(link . 0) (loop for g in (getf jobs :given) for r from 3 collect (cons (spu-jobs-given-in g) r))))
+          *spu-registers* (append (spu-abi-entry-registers)
+                                  (loop for g in (getf jobs :given) for r in (spu-abi-arg-regs)
+                                        collect (cons (spu-jobs-given-in g) r))))
     (let ((seen (+ (getf jobs :own) 256)) (last (ash (spu-jobs-last) -2)) (bits (spu-jobs-kind-bits jobs)) (kinds (getf jobs :kinds)))
       (unless (eq (getf jobs :wait) :line) (error "jobs that wait by ~S: only :line is written yet" (getf jobs :wait)))
       ;; the addresses to the program's own, as a job's program may use every register; no job was seen

@@ -871,23 +871,23 @@ xspe_eval_test(rec_slots EXPECT_NONZERO ${XSPE_CORE} ${XSPE_X86} ${XSPE_A64_EL0}
 # a program of the SPU written by src/rec/emitspu.lisp, every instruction chosen by its DEFINSN, run in isa.spu's own
 # executor (spuloop.lisp: the loop, for the tests that run it)
 xspe_eval_test(rec_spublock ${XSPE_CORE} ${XSPE_SPU} ${XSPE_ISEL_CORE} ${XSPE_ISEL_CELLVEC}
-    ${PROJECT_SOURCE_DIR}/src/rec/package.lisp ${PROJECT_SOURCE_DIR}/src/rec/emitspu.lisp ${CMAKE_CURRENT_LIST_DIR}/spuloop.lisp ${CMAKE_CURRENT_LIST_DIR}/spublock.lisp)
+    ${PROJECT_SOURCE_DIR}/src/rec/package.lisp ${PROJECT_SOURCE_DIR}/src/isa/spu/abi.lisp ${PROJECT_SOURCE_DIR}/src/rec/emitspu.lisp ${CMAKE_CURRENT_LIST_DIR}/spuloop.lisp ${CMAKE_CURRENT_LIST_DIR}/spublock.lisp)
 # random straight pieces of the SPU's instructions, as SPU-EMIT-PLAN writes them and after SPU-TIDY, against their bodies
 xspe_eval_test(rec_sputidy ${XSPE_CORE} ${XSPE_SPU} ${XSPE_ISEL_CORE} ${XSPE_ISEL_CELLVEC}
-    ${PROJECT_SOURCE_DIR}/src/rec/package.lisp ${PROJECT_SOURCE_DIR}/src/rec/emitspu.lisp ${CMAKE_CURRENT_LIST_DIR}/sputidy.lisp)
+    ${PROJECT_SOURCE_DIR}/src/rec/package.lisp ${PROJECT_SOURCE_DIR}/src/isa/spu/abi.lisp ${PROJECT_SOURCE_DIR}/src/rec/emitspu.lisp ${CMAKE_CURRENT_LIST_DIR}/sputidy.lisp)
 # the RSP's loads and stores in its DMEM out of aligned quadwords, at each of the 4096 addresses against the RSP's own
 xspe_mips_files(rec_spumem_rsp rsp OFF)
 xspe_eval_test(rec_spumem ${XSPE_CORE} ${XSPE_SPU} ${XSPE_ISEL_CORE} ${XSPE_ISEL_CELLVEC} ${rec_spumem_rsp}
-    ${PROJECT_SOURCE_DIR}/src/rec/package.lisp ${PROJECT_SOURCE_DIR}/src/rec/emitspu.lisp ${CMAKE_CURRENT_LIST_DIR}/spumem.lisp)
+    ${PROJECT_SOURCE_DIR}/src/rec/package.lisp ${PROJECT_SOURCE_DIR}/src/isa/spu/abi.lisp ${PROJECT_SOURCE_DIR}/src/rec/emitspu.lisp ${CMAKE_CURRENT_LIST_DIR}/spumem.lisp)
 # the RSP's blocks written for the SPU by the kit's own recompiler (spukit.lisp): the bytes, and each block run against
 # the RSP's own step and against genspu.lisp's program of the same words; then the writer lowered to C, whose bytes are
 # the evaluator's
 set(rec_spukit ${XSPE_CORE} ${XSPE_CORE_DEVREG} ${XSPE_CORE_UNIT} ${XSPE_SPU} ${XSPE_ISEL_CORE} ${XSPE_ISEL_CELLVEC} ${rec_spumem_rsp}
     ${PROJECT_SOURCE_DIR}/src/isel/guest-mips.lisp ${CMAKE_CURRENT_LIST_DIR}/rspunit.lisp)
-foreach(f package emitspu spujobs spuguest genspu regmap)
+foreach(f package ../isa/spu/abi emitspu spujobs spuguest genspu regmap)
     list(APPEND rec_spukit ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
 endforeach()
-foreach(f ../isa/spu/abi spumap hosts emit spurun vec space gen spurungen)
+foreach(f spumap hosts emit spurun vec space gen spurungen)
     list(APPEND rec_spukit ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
 endforeach()
 list(APPEND rec_spukit ${CMAKE_CURRENT_LIST_DIR}/spukitplans.lisp ${PROJECT_SOURCE_DIR}/src/rec/spuunit.lisp ${CMAKE_CURRENT_LIST_DIR}/spukitword.lisp)
@@ -907,7 +907,7 @@ xspe_lower_run(rec_spuprogc rec_spuprogc NO_ECL ${rec_spukit} ${CMAKE_CURRENT_LI
 # the program that takes jobs on an SPU, written from their description (src/rec/spujobs.lisp): two devices' jobs, and the
 # RSP's programs through it as a kit runs them
 xspe_eval_test(rec_spujobs ${XSPE_CORE} ${XSPE_SPU} ${XSPE_ISEL_CORE} ${XSPE_ISEL_CELLVEC} ${PROJECT_SOURCE_DIR}/src/rec/package.lisp
-    ${PROJECT_SOURCE_DIR}/src/rec/emitspu.lisp ${PROJECT_SOURCE_DIR}/src/rec/spujobs.lisp ${CMAKE_CURRENT_LIST_DIR}/spujobs.lisp)
+    ${PROJECT_SOURCE_DIR}/src/isa/spu/abi.lisp ${PROJECT_SOURCE_DIR}/src/rec/emitspu.lisp ${PROJECT_SOURCE_DIR}/src/rec/spujobs.lisp ${CMAKE_CURRENT_LIST_DIR}/spujobs.lisp)
 xspe_eval_test(rec_spujobsrsp ${rec_spukit} ${CMAKE_CURRENT_LIST_DIR}/spukit.lisp ${rec_spukit_judge} ${CMAKE_CURRENT_LIST_DIR}/spujobsrsp.lisp)
 
 if(NOT "ppc" IN_LIST XSPE_GUESTS)

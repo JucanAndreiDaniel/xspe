@@ -1115,10 +1115,10 @@
 
   (defun spu-guest-transfer (dir names)
     "load (DIR :load) or store (DIR :store) each held guest register in NAMES between its state slot and SPU register"
-    (let ((align (spu-abi-align)))
+    (let ((quad (spu-quad-bytes)))
       (dolist (name names)
         (multiple-value-bind (at bytes) (spu-guest-place name)
-          (if (= bytes align)
+          (if (= bytes quad)
               (spu-do (if (eq dir :load) :load-abs :store-abs) name (ash at -2))
               (if (eq dir :load) (spu-fixed-load name bytes at) (spu-fixed-store name bytes at)))))))
 
@@ -1128,7 +1128,7 @@
      what it leaves to the caller ((address word reason) ...); without HINTS no branch has one, for a comparison. CELLS: *SPU-GUEST-CELLS*"
     (setq *spu-guest* isa *spu-guest-cells* cells *spu-guest-tables* nil *spu-code* nil *spu-cold* nil *spu-resident* :all *spu-slow* nil
           *spu-registers* (spu-abi-entry-registers))
-    (let ((leaders (spu-guest-leaders words entries)) (control (find-control isa)) (align (spu-abi-align)) (parts nil))
+    (let ((leaders (spu-guest-leaders words entries)) (control (find-control isa)) (quad (spu-quad-bytes)) (parts nil))
       (let ((names nil))
         (spu-guest-walk-blocks words leaders
           (lambda (at unit)
@@ -1188,12 +1188,12 @@
         (setq *spu-code* (spu-with-pool *spu-code*))
         (spu-number-registers)
         ;; the pool: each constant and address that a load names; an address stands for the guest's table there
-        (spu-append-pool (spu-pool-names (append (list (list :align align)) *spu-code* (first parts))))
+        (spu-append-pool (spu-pool-names (append (list (list :align quad)) *spu-code* (first parts))))
         (loop for table in *spu-guest-tables*
-              do (push (list :align align) *spu-code*)
+              do (push (list :align quad) *spu-code*)
                  (push (list (list :table table)) *spu-code*)
                  (push (cons :data (spu-words-of (first table) (second table))) *spu-code*)
-                 (push (list :align align) *spu-code*))
+                 (push (list :align quad) *spu-code*))
         (part)
         ;; the table in front
         (setq *spu-code* (append (first parts) (second parts)
