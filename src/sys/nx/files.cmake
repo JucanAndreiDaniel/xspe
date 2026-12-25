@@ -1,8 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # The Switch machine (README.md), after Horizon's shared area
 # (src/os/horizon). The entry (main.lisp) is XSPE_MACHINE_MAIN.
+if(NOT DEFINED XSPE_NX_MODEL_FILES)
+    xspe_machine_revisions(nx ${CMAKE_CURRENT_LIST_DIR} erista)
+endif()
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
+    ${XSPE_NX_MODEL_FILES}
     ${CMAKE_CURRENT_LIST_DIR}/shipped.lisp
     ${XSPE_NVSASS_SM53_SURF}
     ${CMAKE_CURRENT_LIST_DIR}/gpucomp.lisp

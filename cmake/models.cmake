@@ -120,3 +120,20 @@ function(xspe_isa_with_models var family dir models)
     endif()
     set(${var} ${l} PARENT_SCOPE)
 endfunction()
+
+# xspe_machine_revisions(<family> <dir> <default>...): a machine's hardware revisions (src/core/model.lisp,
+# :role :machine). Declares the cache list XSPE_<FAMILY>_MODELS defaulting to DEFAULT (1 revision = zero-cost
+# compile-time folding; a multi-entry list such as -DXSPE_<FAMILY>_MODELS="rev-a;rev-b" opts into runtime
+# multiplexing over only the subscribed revisions). Checks each name against <dir>/model/*.lisp and sets
+# XSPE_<FAMILY>_MODEL_FILES in the caller's scope in load order.
+function(xspe_machine_revisions family dir)
+    string(TOUPPER ${family} f)
+    set(XSPE_${f}_MODELS ${ARGN} CACHE STRING
+        "${family} machine revisions: ${dir}/model/<rev>.lisp, a list in load order (1 = zero-cost, >1 = opt-in runtime mux)")
+    set(models ${XSPE_${f}_MODELS})
+    if(models)
+        list(REMOVE_DUPLICATES models)
+    endif()
+    xspe_isa_model_files(files ${family} ${dir} "${models}")
+    set(XSPE_${f}_MODEL_FILES ${files} PARENT_SCOPE)
+endfunction()

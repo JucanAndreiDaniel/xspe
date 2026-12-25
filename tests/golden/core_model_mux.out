@@ -1,0 +1,7 @@
+single-model-zero-cost: ok
+multi-model-partial-eval: ok
+multi-model-runtime-dispatch: ok
+isa-and-nested-scope: ok
+three-way-grouping: ok
+core_model_mux failures: 0
+[exit 0]

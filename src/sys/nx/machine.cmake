@@ -9,6 +9,9 @@
 set(XSPE_MACHINE_NAME "Nintendo Switch")
 set(XSPE_MACHINE_MAKER "Nintendo")
 set(XSPE_MACHINE_KIND home)
+# the Switch's hardware revisions (cmake/models.cmake, src/core/model.lisp): erista by default (1 revision =
+# zero-cost compile-time folding); -DXSPE_NX_MODELS="erista;mariko" opts into runtime multiplexing
+xspe_machine_revisions(nx ${CMAKE_CURRENT_LIST_DIR} erista)
 if(NOT DEFINED CACHE{XSPE_DEV_GPU_NVGPU_MODEL})
     set(XSPE_DEV_GPU_NVGPU_MODEL gm20b CACHE STRING "NVIDIA GPU model: src/dev/gpu/nvgpu/model/<model>.lisp (gm20b, ga10f)")
 endif()

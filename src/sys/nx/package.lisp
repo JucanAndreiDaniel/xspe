@@ -9,6 +9,8 @@
 
 (in-package :sys.nx)
 
+(define-model-family nx :role :machine)
+
 (declaim (type a64 *nx-cpu*) (type u64 *nx-insns* *nx-frames*))
 (defparameter *nx-cpu* (make-a64))      ; the main thread's registers
 (defparameter *nx-insns* 0)             ; guest instructions run

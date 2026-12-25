@@ -987,6 +987,8 @@ add_test(NAME cmake_models_map COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_D
     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/modelsmap -P ${xspe_tests}/core/modelsmap.cmake)
 # two models of one family (src/core/model.lisp): their own ISAs, MODEL-ISA-OF, WITH-FAMILY-MODELS expanded once each
 xspe_eval_test(core_models ${XSPE_CORE} ${xspe_tests}/core/models.lisp)
+# machine revision models (src/core/model.lisp): zero-cost single-model folding, smart partial evaluation and opt-in runtime mux
+xspe_eval_test(core_model_mux ${XSPE_CORE} ${xspe_tests}/core/model_mux.lisp)
 # what an hle build may weaken, by name; its last line asks for a name nobody declared
 xspe_eval_test(core_weaken EXPECT_NONZERO ${XSPE_CORE} ${xspe_tests}/core/weaken.lisp)
 # thread-pool cost lookup keyed by (model, threads) with nearest-thread fallback (src/core/cost/pool.lisp)
