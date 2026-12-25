@@ -76,14 +76,26 @@
 (defdevreg sp dram-addr #x04 :keep #x00FFFFF8)
 (defdevreg sp rd-len #x08 :write ((sp-dma v 0)))
 (defdevreg sp wr-len #x0C :write ((sp-dma v 1)))
-(defdevreg sp status #x10 :reset sp-halt
-  :fields ((halt 0 1 :clear-set 0 :keep) (broke 1 1 :clear-by 2) (dma-busy 2 1 :ro) (dma-full 3 1 :ro) (io-full 4 1 :ro)
-           (clear-interrupt 3 1 :act ((unless (logbitp 4 v) (mi-clear +mi-sp+))))
-           (set-interrupt 4 1 :act ((unless (logbitp 3 v) (mi-raise +mi-sp+))))
-           (single-step 5 1 :clear-set 5 :keep) (interrupt-on-break 6 1 :clear-set 7 :keep) (signals 7 8 :clear-set 9 :keep))
-  :write ((when (and (logbitp 0 v) (not (logbitp 1 v)) (/= (logand old sp-halt) 0)) (sp-started))))
-(defdevreg sp dma-full #x14 :access :ro :read (devfield sp status dma-full))
-(defdevreg sp dma-busy #x18 :access :ro :read (devfield sp status dma-busy))
+(build-case
+  (:hle
+   (defdevreg sp status #x10 :reset sp-halt
+     :fields ((halt 0 1 :clear-set 0 :keep) (broke 1 1 :clear-by 2) (dma-busy 2 1 :ro) (dma-full 3 1 :ro) (io-full 4 1 :ro)
+              (clear-interrupt 3 1 :act ((unless (logbitp 4 v) (mi-clear +mi-sp+))))
+              (set-interrupt 4 1 :act ((unless (logbitp 3 v) (mi-raise +mi-sp+))))
+              (single-step 5 1 :clear-set 5 :keep) (interrupt-on-break 6 1 :clear-set 7 :keep) (signals 7 8 :clear-set 9 :keep))
+     :write ((when (and (logbitp 0 v) (not (logbitp 1 v)) (/= (logand old sp-halt) 0)) (sp-started))))
+   (defdevreg sp dma-full #x14 :access :ro :read (devfield sp status dma-full))
+   (defdevreg sp dma-busy #x18 :access :ro :read (devfield sp status dma-busy)))
+  (t
+   ;; LLE: SP_STATUS.DMA_BUSY/DMA_FULL move with RCP time as the 2-deep SP DMA queue drains
+   (defdevreg sp status #x10 :reset sp-halt :moves t
+     :fields ((halt 0 1 :clear-set 0 :keep) (broke 1 1 :clear-by 2) (dma-busy 2 1 :ro) (dma-full 3 1 :ro) (io-full 4 1 :ro)
+              (clear-interrupt 3 1 :act ((unless (logbitp 4 v) (mi-clear +mi-sp+))))
+              (set-interrupt 4 1 :act ((unless (logbitp 3 v) (mi-raise +mi-sp+))))
+              (single-step 5 1 :clear-set 5 :keep) (interrupt-on-break 6 1 :clear-set 7 :keep) (signals 7 8 :clear-set 9 :keep))
+     :write ((when (and (logbitp 0 v) (not (logbitp 1 v)) (/= (logand old sp-halt) 0)) (sp-started))))
+   (defdevreg sp dma-full #x14 :access :ro :moves t :read (devfield sp status dma-full))
+   (defdevreg sp dma-busy #x18 :access :ro :moves t :read (devfield sp status dma-busy))))
 (defdevreg sp semaphore #x1C :access :ro :slot t                 ; a read takes it, a write gives it back
   :read (let ((was (devreg sp semaphore))) (setf (devreg sp semaphore) 1) was) :read-acts t
   :write ((setf (devreg sp semaphore) 0)))
@@ -110,7 +122,7 @@
 (define-device-access sp-pc)
 
 (declaim (type u32 *rsp-budget* *sp-rdram-writes* *sp-dma-rem* *sp-dma-q-rem*)
-         (type u64 *rsp-insns*)
+         (type u64 *rsp-insns* *sp-dma-sched-now* *sp-dma-sched-insns*)
          (type u8 *sp-dma-depth*))
 (defparameter *rsp-budget* 0)          ; RCP cycles owed, in thirds of a PClock
 (defparameter *sp-rdram-writes* 0)     ; SP DMA writes into RDRAM (lets CPU idle skip notice RDRAM writes)
@@ -118,6 +130,8 @@
 (defparameter *sp-dma-depth* 0)        ; LLE: 0 idle, 1 active DMA (DMA_BUSY), 2 active + queued (DMA_FULL)
 (defparameter *sp-dma-rem* 0)          ; LLE: RCP cycles remaining on active SP DMA
 (defparameter *sp-dma-q-rem* 0)        ; LLE: RCP cycles of queued second SP DMA
+(defparameter *sp-dma-sched-now* 0)    ; LLE: CPU *NOW* when EV-SP-DMA was last armed/caught up
+(defparameter *sp-dma-sched-insns* 0)  ; LLE: *RSP-INSNS* when EV-SP-DMA was last armed/caught up
 (declaim (type u8 *rsp-hle* *rsp-yield-on-obs* *rsp-idle-stopped*))
 (defparameter *rsp-hle* 0)             ; 1: a task in HLE runs, the RSP's instructions wait;
                                        ; 2: rspboot runs on the RSP, RSP-HLE-BOOTED sees each step
@@ -151,6 +165,7 @@
   (build-case (:hle nil) (t (sp-pc-registers-reset)))
   (setq *rsp-budget* 0 *sp-rdram-writes* 0 *rsp-insns* 0 *rsp-hle* 0
         *sp-dma-depth* 0 *sp-dma-rem* 0 *sp-dma-q-rem* 0
+        *sp-dma-sched-now* 0 *sp-dma-sched-insns* 0
         *rsp-yield-on-obs* 0 *rsp-idle-stopped* 0 *rsp-host-until* 0)
   (guest-zero +dmem+ #x2000)
   (rsp-imem-changed 0 #x1000)
@@ -168,6 +183,8 @@
   (build-case
     (:hle nil)
     (t (when (and (> *sp-dma-depth* 0) (> *sp-dma-rem* 0))
+         (setq *sp-dma-sched-now* *now*
+               *sp-dma-sched-insns* *rsp-insns*)
          (sched-in ev-sp-dma (ceiling (* *sp-dma-rem* 3) 2)))))
   nil)
 
@@ -189,25 +206,40 @@
       (sp-dma-update-status)))
   nil)
 
-(defun sp-dma-event ()
-  "LLE: EV-SP-DMA fired on the CPU thread: finish the active SP DMA and promote any queued one"
+(defun sp-dma-catchup ()
+  "LLE (CPU thread): advance the SP DMA queue by any RCP cycles elapsed while the RSP was halted
+   since *SP-DMA-SCHED-NOW* (subtracting cycles already ticked via *RSP-INSNS*)"
   (build-case
     (:hle nil)
     (t (when (> *sp-dma-depth* 0)
-         (if (>= *sp-dma-depth* 2)
-             (progn
-               (setq *sp-dma-depth* 1 *sp-dma-rem* *sp-dma-q-rem* *sp-dma-q-rem* 0)
-               (sp-dma-update-status)
-               (sp-dma-schedule))
-             (progn
-               (setq *sp-dma-depth* 0 *sp-dma-rem* 0)
-               (sp-dma-update-status))))))
+         (let* ((dt (if (> *now* *sp-dma-sched-now*) (- *now* *sp-dma-sched-now*) 0))
+                (elapsed-rcp (wrap 32 (floor (* dt 2) 3)))
+                (ticked-rcp (if (> *rsp-insns* *sp-dma-sched-insns*)
+                                (wrap 32 (- *rsp-insns* *sp-dma-sched-insns*))
+                                0)))
+           (declare (type u64 dt) (type u32 elapsed-rcp ticked-rcp))
+           (setq *sp-dma-sched-now* *now*
+                 *sp-dma-sched-insns* *rsp-insns*)
+           (when (> elapsed-rcp ticked-rcp)
+             (sp-dma-tick (- elapsed-rcp ticked-rcp)))))))
+  nil)
+
+(defun sp-dma-event ()
+  "LLE: EV-SP-DMA fired on the CPU thread: catch up un-ticked RCP cycles and re-arm if a queued
+   or still-active SP DMA remains (prevents a stale DMA #1 timer from prematurely completing DMA #2)"
+  (build-case
+    (:hle nil)
+    (t (when (> *sp-dma-depth* 0)
+         (sp-dma-catchup)
+         (when (> *sp-dma-depth* 0)
+           (sp-dma-schedule)))))
   nil)
 
 (defun sp-dma-enqueue (total-bytes)
   "LLE: enqueue a DMA of TOTAL-BYTES into the 2-deep SP DMA queue (approximate RCP cycles
    *(unverified)*: at least 8 RCP cycles, ~3/8 RCP cycles per byte)"
   (declare (type u32 total-bytes))
+  (unless (rsp-side-p) (sp-dma-catchup))
   (let ((cycles (max 8 (floor (* total-bytes 3) 8))))
     (declare (type u32 cycles))
     (cond ((= *sp-dma-depth* 0)

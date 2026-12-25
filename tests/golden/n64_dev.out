@@ -143,6 +143,9 @@ free pages: ok
 page table backup: ok
 6105 answer: B4 8B 98 AB 7E 83 38 25 AD 29 23 AB C3 E3 8D
 the control byte cleared: ok
+RTC Feb 31 2001 clamps to 28: ok
+RTC Feb 31 2001 stays in Feb: ok
+RTC Feb 31 2004 clamps to 29: ok
 AI: playing raises the interrupt: ok
 AI busy: ok
 AI not full: ok

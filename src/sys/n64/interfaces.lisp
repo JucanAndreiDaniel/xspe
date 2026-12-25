@@ -567,11 +567,11 @@
            (let* ((sec (min 59 (unbcd-byte (mem-read 8 data))))
                   (mins (min 59 (unbcd-byte (mem-read 8 (+ data 1)))))
                   (hrs (min 23 (unbcd-byte (logand (mem-read 8 (+ data 2)) #x3F))))
-                  (day (max 1 (min 31 (unbcd-byte (mem-read 8 (+ data 3))))))
                   (month (max 1 (min 12 (unbcd-byte (mem-read 8 (+ data 5))))))
                   (yy (unbcd-byte (mem-read 8 (+ data 6))))
                   (cent (mem-read 8 (+ data 7)))
                   (year (max 2000 (+ (if (>= cent 1) 2000 1900) yy)))
+                  (day (max 1 (min (rtc-days-in-month month year) (unbcd-byte (mem-read 8 (+ data 3))))))
                   (days 0))
              (declare (type u32 sec mins hrs day month yy cent year days))
              (loop for y of-type u32 from 2000 below year do

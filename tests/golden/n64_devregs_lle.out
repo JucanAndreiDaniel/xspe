@@ -80,7 +80,7 @@ si: a DMA at 00C27AD0 outside RDRAM
 si: a 4-byte DMA at 00C27AD0 outside RDRAM
 si: a 4-byte DMA at 00C27AD0 outside RDRAM
 si: a 4-byte DMA at 00C27AD0 outside RDRAM
-500 writes #(52 68 60 65 73 62 67 53): 0CB1DD353E22DFE0
+500 writes #(52 68 60 65 73 62 67 53): 4F670BE600221E78
 si: a DMA at 00890008 outside RDRAM
 si: a 4-byte DMA at 00890008 outside RDRAM
 si: a 4-byte DMA at 00CC68E8 outside RDRAM
@@ -94,7 +94,7 @@ si: a DMA at 00EABF80 outside RDRAM
 si: a DMA at 00867F48 outside RDRAM
 si: a DMA at 00867F48 outside RDRAM
 si: a DMA at 00867F48 outside RDRAM
-1000 writes #(110 130 114 132 139 129 132 114): 41120E5C230CA4F7
+1000 writes #(110 130 114 132 139 129 132 114): 273433FAF375A15B
 si: a 4-byte DMA at 0096CFF8 outside RDRAM
 si: a 4-byte DMA at 0096CFF8 outside RDRAM
 si: a 4-byte DMA at 00838040 outside RDRAM
@@ -107,7 +107,7 @@ si: a DMA at 00838040 outside RDRAM
 si: a 4-byte DMA at 00FDF778 outside RDRAM
 si: a 4-byte DMA at 00FDF778 outside RDRAM
 si: a 4-byte DMA at 00E545B8 outside RDRAM
-1500 writes #(188 184 174 193 197 187 194 183): 6B661ABAF5D42CF1
+1500 writes #(188 184 174 193 197 187 194 183): B93445A062E2FAF6
 si: a DMA at 00F7BDC8 outside RDRAM
 si: a 4-byte DMA at 00F7BDC8 outside RDRAM
 si: a 4-byte DMA at 00F7BDC8 outside RDRAM
@@ -120,27 +120,27 @@ si: a 4-byte DMA at 00C02400 outside RDRAM
 si: a 4-byte DMA at 00F3EEB8 outside RDRAM
 si: a 4-byte DMA at 00F3EEB8 outside RDRAM
 si: a DMA at 00F3EEB8 outside RDRAM
-2000 writes #(255 250 238 251 258 242 260 246): 36829C36D78E7F6F
+2000 writes #(255 250 238 251 258 242 260 246): AC0F9F6272C28477
 si: a DMA at 00D9EEA0 outside RDRAM
 si: a DMA at 00BA9E28 outside RDRAM
-2500 writes #(311 303 301 316 324 303 323 319): FF03F7AC37D96B9A
+2500 writes #(311 303 301 316 324 303 323 319): 194676CB3F192741
 si: a 4-byte DMA at 00A00A60 outside RDRAM
 si: a DMA at 00A00A60 outside RDRAM
 si: a DMA at 00DE78F0 outside RDRAM
 si: a DMA at 00E80528 outside RDRAM
-3000 writes #(365 355 371 384 392 371 384 378): 60C8FB247CDC732E
+3000 writes #(365 355 371 384 392 371 384 378): 0641AE2875AEDAE3
 si: a 4-byte DMA at 00801EC8 outside RDRAM
 si: a DMA at 008DEA78 outside RDRAM
 si: a DMA at 008DEA78 outside RDRAM
 si: a 4-byte DMA at 008DEA78 outside RDRAM
 si: a 4-byte DMA at 008DEA78 outside RDRAM
 si: a DMA at 008DEA78 outside RDRAM
-3500 writes #(442 419 423 439 446 440 447 444): F715617D106CF0D6
+3500 writes #(442 419 423 439 446 440 447 444): 230D36E863836AF6
 si: a DMA at 008DEA78 outside RDRAM
 si: a DMA at 00840000 outside RDRAM
 si: a 4-byte DMA at 00840000 outside RDRAM
 si: a DMA at 00840000 outside RDRAM
-4000 writes #(499 489 492 502 505 502 504 507): BFAF76F15D22B26D
+4000 writes #(499 489 492 502 505 502 504 507): E8C1DA19D00ABA90
 si: a DMA at 00840000 outside RDRAM
 si: a 4-byte DMA at 00840000 outside RDRAM
 si: a 4-byte DMA at 00840000 outside RDRAM
@@ -151,9 +151,9 @@ si: a DMA at 00800020 outside RDRAM
 si: a 4-byte DMA at 00800020 outside RDRAM
 si: a 4-byte DMA at 008B8D68 outside RDRAM
 si: a 4-byte DMA at 00ACDEA8 outside RDRAM
-4500 writes #(554 560 546 562 564 569 573 572): 551D99FE35ADDBA5
+4500 writes #(554 560 546 562 564 569 573 572): F7FEEFA3E4E900E9
 si: a DMA at 0087CAE0 outside RDRAM
 si: a 4-byte DMA at 0087CAE0 outside RDRAM
-5000 writes #(613 621 609 631 627 633 643 623): 02ACAACDDAAEC487
-67 offsets stand still while no event runs; moved: NIL
+5000 writes #(613 621 609 631 627 633 643 623): C30BBDE1BF5A4996
+64 offsets stand still while no event runs; moved: NIL
 [exit 0]

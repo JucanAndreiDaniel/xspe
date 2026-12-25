@@ -1,0 +1,82 @@
+32 emitters of 377 forms: 189 steps, 253 constants, 287 tables
+words of the devices' registers: (RSP-COP0-READ (0) (1) (2) (3) (8) (9) (10) (11) (13) (14) (15))
+  (RSP-COP0-WRITE (0 8184) (1 16777208))
+a job's state, by accessor, offset, bytes, elements: 
+  (MIPS-GPR 0 8 32 :JOB)
+  (MIPS-PC 548 4 NIL :JOB)
+  (MIPS-NPC 552 4 NIL :JOB)
+  (MIPS-NNPC 556 4 NIL :NEXT)
+  (MIPS-BD 560 1 NIL :FLAG)
+  (MIPS-JMP 561 1 NIL :FLAG)
+  (MIPS-RSPVR 2480 16 32 :KEPT)
+  (MIPS-RSPACCH 2992 16 NIL :KEPT)
+  (MIPS-RSPACCM 3008 16 NIL :KEPT)
+  (MIPS-RSPACCL 3024 16 NIL :KEPT)
+  (MIPS-RSPVCO 3040 2 NIL :KEPT)
+  (MIPS-RSPVCC 3042 2 NIL :KEPT)
+  (MIPS-RSPVCE 3044 1 NIL :KEPT)
+  (MIPS-RSPDIVIN 3046 2 NIL :KEPT)
+  (MIPS-RSPDIVOUT 3048 2 NIL :KEPT)
+  (MIPS-RSPDPH 3050 1 NIL :KEPT)
+an instruction may name what stays on the page when its ((LOGAND SYS.N64::WORD 4227858432) ((1207959552 3355443200 3892314112) T) (T NIL))
+the pages: +line+ 4010000, +state+ 4011000, +again+ 4012000, +start+ 4013000, +theirs+ 4014000, +jobs+ 4015000, +tables+ 4020000, +programs+ 4040000, +room+ 2C000, +most+ 2D, +memory+ 4000000, +memory-bytes+ 1000
+refused: its :memory is 8192 bytes, and its accesses are written for one of 4096 (+SPU-WINDOW-MASK+)
+refused: its :memory is 4096 and 4096 bytes, and its accesses are written for one of 4096 (+SPU-WINDOW-MASK+)
+refused: its :code of 131072 bytes leaves less than 64 KiB of the local store for what is written of it
+refused: an SPU runs one unit of a kit's, and declared are RSP, OTHER
+and for the RSP as it is: NIL
+pages from 4010000 to 4060000 have room for 0 programs, and as they are for 45
+open: 1
+by itself: an SPU, some of 6674 instructions the SPU's; 15 windows, halted; as the RSP's own steps
+the thread ended with 102
+open with a comparison: 1
+compared: an SPU, some of 6674 instructions the SPU's; 15 windows, halted; as the RSP's own steps
+all of them compared, 0 jobs differ
+the thread ended with 102
+a program that waits: an SPU, some of 8010 instructions the SPU's; 7 windows, halted; as the RSP's own steps
+at most 20 jobs for it, 0 in which nothing ran; the PPU ran it by itself 2 times, more than a third of it
+and one that works after it: an SPU, more than 80 % of 5003 instructions the SPU's; 15 windows, halted; as the RSP's own steps
+one run of 4000 instructions in a while of 500: the rest the SPU's
+the thread ended with 102
+rsp: LV2 gives it no SPU: the PPU runs it
+LV2 refuses 169: open 0, its calls (169)
+and then: the PPU, none of 6674 instructions the SPU's; 15 windows, halted; as the RSP's own steps
+rsp: LV2 gives it no SPU: the PPU runs it
+LV2 refuses 170: open 0, its calls (169 170)
+and then: the PPU, none of 6674 instructions the SPU's; 15 windows, halted; as the RSP's own steps
+rsp: LV2 gives it no SPU: the PPU runs it
+LV2 refuses 172: open 0, its calls (169 170 172 171)
+and then: the PPU, none of 6674 instructions the SPU's; 15 windows, halted; as the RSP's own steps
+rsp: LV2 gives it no SPU: the PPU runs it
+with a comparison asked for: -1
+rsp: --rsp-spu-check 5 compares an SPU's jobs, and --no-rsp-spu gives it none
+and without an SPU by the command line: -1
+and without either: 0
+rsp: the SPU gave no answer to job 74, 00000129, in two seconds
+rsp: the job had written nothing: the PPU runs the RSP from its start on
+its calls (177 178 171), the run goes on
+an SPU that LV2 holds back from the seventh window to the tenth: the PPU, some of 6674 instructions the SPU's; 15 windows, halted; as the RSP's own steps
+rsp: the SPU gave no answer to job 74, 00000129, in two seconds
+rsp: the job was done all the same: the PPU runs the RSP from its end on
+its calls (177 178 171), the run goes on
+an SPU that LV2 holds back from the seventh window to the tenth: the PPU, some of 6674 instructions the SPU's; 15 windows, halted; as the RSP's own steps
+rsp: the SPU gave no answer to job 74, 00000129, in two seconds
+rsp: the job may have written a part of the RSP's memory: the run ends
+its calls (177 178 171), the run ends
+rsp: the SPU gave no answer to job 74, 00000129, in two seconds
+rsp: the job had written nothing: the PPU runs the RSP from its start on
+its calls (177 178 171), the run goes on
+an SPU that LV2 holds back from the seventh window to the tenth: the PPU, some of 6674 instructions the SPU's; 15 windows, halted; as the RSP's own steps
+rsp: the SPU gave no answer to job 74, 00000129, in two seconds
+rsp: and LV2 did not end its thread
+rsp: the job may have written a part of the RSP's memory: the run ends
+its calls (177), the run ends
+the thread ended with 0
+rsp: the SPU gave no answer to job 4, 00000010, in two seconds
+rsp: the job was done all the same: the PPU runs the RSP from its end on
+its calls (177 178 171), the run goes on
+an SPU that LV2 holds back in a copy: the PPU, some of 6674 instructions the SPU's; 15 windows, halted; as the RSP's own steps
+without code for an SPU: 0
+rsp: --rsp-spu-check 5: this kit has no SPU to run the RSP on
+and with a comparison asked for: -1
+[exit 0]
