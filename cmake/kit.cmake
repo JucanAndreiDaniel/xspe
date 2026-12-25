@@ -266,16 +266,10 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
     # grv's plans on the Adreno's ir3 (unsafe float model: queued after exact-float sections)
     if(XSPE_GPU STREQUAL "adreno")
         set(kit_grvadrenoplans ${XSPE_GEN_DIR}/grvadrenopl.lisp)
-        set(kit_adreno_files)
-        foreach(f ${kit_lisp})
-            if(f MATCHES "/src/isa/adreno/")
-                list(APPEND kit_adreno_files ${f})
-            endif()
-        endforeach()
         xspe_bulk_append_section(kit_bulk_manifest_unsafe kit_bulk_outs kit_bulk_deps "${kit_grvadrenoplans}"
             SCRIPT "${PROJECT_SOURCE_DIR}/cmake/grvadreno.lisp"
             RELOAD ${PROJECT_SOURCE_DIR}/src/core/fmodelunsafe.lisp
-            LOAD ${kit_adreno_files} ${XSPE_ISEL_CORE} ${PROJECT_SOURCE_DIR}/src/isel/ir3forms.lisp
+            LOAD ${XSPE_ADRENO} ${XSPE_ISEL_CORE} ${PROJECT_SOURCE_DIR}/src/isel/ir3forms.lisp
                  ${PROJECT_SOURCE_DIR}/src/isel/ir3.lisp ${XSPE_ISEL_GRV}
                  ${PROJECT_SOURCE_DIR}/src/isel/grvrules.lisp)
         list(FIND kit_lisp ${PROJECT_SOURCE_DIR}/src/isel/grvadreno.lisp at)
@@ -288,16 +282,10 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
     # grv's plans on the RSX's VP and FP (unsafe float model: queued after exact-float sections)
     if(XSPE_GPU STREQUAL "rsx")
         set(kit_grvrsxplans ${XSPE_GEN_DIR}/grvrsxpl.lisp)
-        set(kit_rsx_files)
-        foreach(f ${kit_lisp})
-            if(f MATCHES "/src/isa/rsx/")
-                list(APPEND kit_rsx_files ${f})
-            endif()
-        endforeach()
         xspe_bulk_append_section(kit_bulk_manifest_unsafe kit_bulk_outs kit_bulk_deps "${kit_grvrsxplans}"
             SCRIPT "${PROJECT_SOURCE_DIR}/cmake/grvrsx.lisp"
             RELOAD ${PROJECT_SOURCE_DIR}/src/core/fmodelunsafe.lisp
-            LOAD ${PROJECT_SOURCE_DIR}/src/core/cmdplan.lisp ${kit_rsx_files} ${XSPE_ISEL_CORE}
+            LOAD ${XSPE_RSX} ${XSPE_ISEL_CORE}
                  ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp
                  ${PROJECT_SOURCE_DIR}/src/isel/rsxfp.lisp
                  ${PROJECT_SOURCE_DIR}/src/isel/grvrules.lisp)
@@ -311,14 +299,8 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
     # grv's plans on RDNA (unsafe float model: queued after exact-float sections)
     if(XSPE_GPU STREQUAL "amdgpu")
         set(kit_grvrdnaplans ${XSPE_GEN_DIR}/grvrdnapl.lisp)
-        set(kit_rdna_files)
-        foreach(f ${kit_lisp})
-            if(f MATCHES "/src/isa/rdna/")
-                list(APPEND kit_rdna_files ${f})
-            endif()
-        endforeach()
         include(${PROJECT_SOURCE_DIR}/cmake/rdnaplans.cmake)
-        xspe_rdna_plan_files(kit_rdna_files ${kit_rdna_files})
+        xspe_rdna_plan_files(kit_rdna_files ${XSPE_RDNA})
         xspe_bulk_append_section(kit_bulk_manifest_unsafe kit_bulk_outs kit_bulk_deps "${kit_grvrdnaplans}"
             SCRIPT "${PROJECT_SOURCE_DIR}/cmake/grvrdna.lisp"
             RELOAD ${PROJECT_SOURCE_DIR}/src/core/fmodelunsafe.lisp
