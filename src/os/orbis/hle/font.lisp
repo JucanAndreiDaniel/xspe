@@ -67,6 +67,7 @@
 (defconstant +fnt-writing+ 7)
 (defconstant +fnt-words+ 8)
 ;; f32 constants
+(defconstant +f32-one+ #x3F800000)
 (defconstant +f32-4+ #x40800000)
 (defconstant +f32-8+ #x41000000)
 (defconstant +f32-16+ #x41800000)
