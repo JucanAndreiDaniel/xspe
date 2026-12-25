@@ -35,9 +35,7 @@
 ;;;;   When (BUILD-HAS :GUEST-PROFILE) is nil, every struct, global, helper and hook expands to nothing
 ;;;;   (and wrappers expand to their body), emitting zero code, zero data and zero checks.
 
-#-ctil (in-package :core)
-#+ctil (eval-when (:compile-toplevel :load-toplevel :execute)
-         (setq *package* (find-package :core)))
+(in-package :core)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(+gp-work+ +gp-ram-loop+ +gp-dev-poll+ +gp-timer-dev+ +gp-timer-poll+ +gp-halted+
