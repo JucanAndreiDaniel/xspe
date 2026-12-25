@@ -50,7 +50,13 @@
   (w32 (+ +lic1+ #x18) #x100)
   (check "ICTLR1 FIR independent from ICTLR0"
          (list (soc-read32 (+ +lic0+ #x14)) (soc-read32 (+ +lic1+ #x14)))
-         '(0 #x100)))
+         '(0 #x100))
+  ;; Reset clears pending COP lines as well as the LIC arrays
+  (w32 (+ +lic1+ #x34) #x100)
+  (check "ICTLR1 FIR and COP_IER raise VIRQ_COP" (lic-cop-irq-pending-p) 1)
+  (soc-reset)
+  (check "soc-reset clears cached COP pending lines"
+         (list (lic-cop-irq-pending-p) (lic-cop-fiq-pending-p)) '(0 0)))
 
 (defun test-lic-tmr-irq ()
   (soc-reset)

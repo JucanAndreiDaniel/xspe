@@ -94,8 +94,20 @@
     (check "core 0 stays in WFI before CNTP expires"
            (list (a64-pc c) (a64-wait c) (r32 (+ +gicc+ #x0C)))
            '(#x7C010028 1 1023))
-    ;; Advance 10 us -> 192 ticks (>= 100 for CNTP, < 500 for CNTV)
-    (soc-advance 10)
+    ;; Repeated steps with no counter advance keep the same timer lines and GIC state
+    (dotimes (i 4) (ccplex-step))
+    (check "repeated WFI steps with unchanged counter keep timer state"
+           (list (a64-pc c) (a64-wait c) (a64-timer-lines c) (r32 (+ +gicc+ #x0C)))
+           '(#x7C010028 1 0 1023))
+    ;; Advance 5 us -> 96 ticks (still below 100): counter changes, line stays low and cache refreshes
+    (soc-advance 5)
+    (check "CNTP line stays low at 5 us" (a64-timer-lines c) 0)
+    (ccplex-step)
+    (check "core 0 still waits at 5 us"
+           (list (a64-pc c) (a64-wait c) (r32 (+ +gicc+ #x0C)))
+           '(#x7C010028 1 1023))
+    ;; Advance 5 us more -> 192 ticks (>= 100 for CNTP, < 500 for CNTV)
+    (soc-advance 5)
     (check "CNTP timer line asserts at 10 us while CNTV stays low"
            (a64-timer-lines c) 2)
     (ccplex-step)
@@ -124,6 +136,50 @@
            (list (gic-irq *gic* 0) (r32 (+ +gicc+ #x0C)) (a64-pc c) *soc-unmapped*)
            '(0 1023 #x7C010038 0))))
 
+(defun test-timer-cache-sysctr-write ()
+  (soc-reset)
+  (ccplex-reset)
+  (setq *soc-cpu* 0 *soc-ns* 0)
+  (w32 +sysctr+ 1)
+  (w32 (+ +gicd+ #x000) 1)
+  (w32 (+ +gicc+ #x00) 1)
+  (w32 (+ +gicc+ #x04) #xF0)
+  (w32 (+ +gicd+ #x100) (ash 1 30))
+  (let ((prog '(#xD2800020                    ; mov x0, #1
+                #xD2807D01                    ; mov x1, #1000
+                #xD51BE201                    ; msr cntp_tval_el0, x1
+                #xD51BE220                    ; msr cntp_ctl_el0, x0
+                #xD503207F                    ; wfi
+                #xD503201F)))                 ; nop
+    (loop for insn in prog
+          for i from 0
+          do (w32 (+ +tzram+ (* i 4)) insn)))
+  (power-on-cores '(0 15 14))
+  (w32 #x60007040 1)
+  (w32 #x6000C230 +tzram+)
+  (w32 #x6000C234 0)
+  (w32 #x60006454 (logior 1 (ash 1 16) (ash 1 29)))
+  (let ((c (aref *ccplex* 0)))
+    (dotimes (i 5) (ccplex-step))
+    (check "core 0 armed CNTP and entered WFI before sysctr write"
+           (list (a64-pc c) (a64-wait c) (a64-timer-lines c))
+           '(#x7C010014 1 0))
+    ;; Jump the counter past CVAL through SysCtr0; the next ccplex step must see the change
+    (w32 (+ +sysctr+ #x08) #x2000)
+    (w32 (+ +sysctr+ #x0C) 0)
+    (ccplex-step)
+    (let ((lines (a64-timer-lines c)) (irq (gic-irq *gic* 0)) (iar (r32 (+ +gicc+ #x0C))))
+      (check "sysctr write invalidates timer cache and delivers PPI 30"
+             (list lines irq iar (a64-wait c) (a64-pc c))
+             '(2 1 30 0 #x7C010018)))
+    ;; a64-reset changes the timer registers; the timer cache must refresh
+    (a64-reset c)
+    (ccplex-step)
+    (check "a64-reset invalidates timer-line cache"
+           (list (a64-timer-lines c) (aref *ccplex-lines* 0) (a64-pc c))
+           '(0 0 #x7C010004))))
+
 (test-multicore-reset-vector)
 (test-generic-timer-ppi-delivery)
+(test-timer-cache-sysctr-write)
 (format t "nx_ccplex_timer: all passed~%")

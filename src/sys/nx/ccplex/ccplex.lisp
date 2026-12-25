@@ -50,10 +50,14 @@
 
 (declaim (type (simple-array a64 (4)) *ccplex*) (type (simple-array (unsigned-byte 64) (4)) *ccplex-insns*)
          (type (simple-array (unsigned-byte 8) (4)) *ccplex-lines*)
+         (type (simple-array (unsigned-byte 64) (4)) *ccplex-timer-soc-gen* *ccplex-timer-a64-gen*)
          (type u32 *ccplex-on* *ccplex-stopped*))
 (defparameter *ccplex* (let ((v (make-array 4))) (dotimes (i 4 v) (setf (aref v i) (make-a64)))))
 (defparameter *ccplex-insns* (make-array 4 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *ccplex-lines* (make-array 4 :element-type '(unsigned-byte 8) :initial-element 0))
+;; the SoC counter and A64 timer generations of each core's last timer sync
+(defparameter *ccplex-timer-soc-gen* (make-array 4 :element-type '(unsigned-byte 64) :initial-element #xFFFFFFFFFFFFFFFF))
+(defparameter *ccplex-timer-a64-gen* (make-array 4 :element-type '(unsigned-byte 64) :initial-element #xFFFFFFFFFFFFFFFF))
 (defparameter *ccplex-on* 0)            ; the cores running, a bit each
 (defparameter *ccplex-stopped* 0)       ; the cores stopped on a refusal, a bit each
 (declaim (type (simple-array (unsigned-byte 32) (256)) *ccplex-svcs*))
@@ -154,7 +158,9 @@
 (defun ccplex-reset ()
   "every core held, its GIC lines low"
   (setq *ccplex-on* 0 *ccplex-stopped* 0)
-  (dotimes (n +ccplex-cores+) (setf (aref *ccplex-insns* n) 0 (aref *ccplex-lines* n) 0))
+  (dotimes (n +ccplex-cores+)
+    (setf (aref *ccplex-insns* n) 0 (aref *ccplex-lines* n) 0
+          (aref *ccplex-timer-soc-gen* n) #xFFFFFFFFFFFFFFFF (aref *ccplex-timer-a64-gen* n) #xFFFFFFFFFFFFFFFF))
   (dotimes (i 256) (setf (aref *ccplex-svcs* i) 0))
   nil)
 
@@ -169,16 +175,29 @@
   nil)
 
 (defun ccplex-timer-ppis (n lines)
-  "core N's timer outputs LINES to its PPIs, where they changed"
+  "core N's timer outputs LINES to its PPIs, where they changed -> 1 if a PPI line changed"
   (declare (type u32 n lines))
   (let ((was (aref *ccplex-lines* n)))
-    (unless (= was lines)
-      (setf (aref *ccplex-lines* n) lines)
-      (unless (= (ldb (byte 1 0) was) (ldb (byte 1 0) lines)) (gic-ppi *gic* n 29 (ldb (byte 1 0) lines)))
-      (unless (= (ldb (byte 1 1) was) (ldb (byte 1 1) lines)) (gic-ppi *gic* n 30 (ldb (byte 1 1) lines)))
-      (unless (= (ldb (byte 1 2) was) (ldb (byte 1 2) lines)) (gic-ppi *gic* n 27 (ldb (byte 1 2) lines)))
-      (unless (= (ldb (byte 1 3) was) (ldb (byte 1 3) lines)) (gic-ppi *gic* n 26 (ldb (byte 1 3) lines)))))
-  nil)
+    (if (= was lines)
+        0
+        (progn
+          (setf (aref *ccplex-lines* n) lines)
+          (unless (= (ldb (byte 1 0) was) (ldb (byte 1 0) lines)) (gic-ppi *gic* n 29 (ldb (byte 1 0) lines)))
+          (unless (= (ldb (byte 1 1) was) (ldb (byte 1 1) lines)) (gic-ppi *gic* n 30 (ldb (byte 1 1) lines)))
+          (unless (= (ldb (byte 1 2) was) (ldb (byte 1 2) lines)) (gic-ppi *gic* n 27 (ldb (byte 1 2) lines)))
+          (unless (= (ldb (byte 1 3) was) (ldb (byte 1 3) lines)) (gic-ppi *gic* n 26 (ldb (byte 1 3) lines)))
+          1))))
+
+(defun ccplex-timer-sync (n c)
+  "core N's timer outputs to its PPIs when the counter or timer state changed -> 1 if a PPI line changed"
+  (declare (type u32 n) (type a64 c))
+  (let ((sg (soc-counter-gen)) (ag (a64-timer-gen)))
+    (if (and (= (aref *ccplex-timer-soc-gen* n) sg) (= (aref *ccplex-timer-a64-gen* n) ag))
+        0
+        (progn
+          (setf (aref *ccplex-timer-soc-gen* n) sg
+                (aref *ccplex-timer-a64-gen* n) ag)
+          (ccplex-timer-ppis n (a64-timer-lines c))))))
 
 (defun ccplex-say-core (n)
   (declare (type u32 n))
@@ -439,8 +458,10 @@
 (defun ccplex-step ()
   "an instruction of each core the SoC lets run; a core released starts at its reset, one held stops"
   (dotimes (n +ccplex-cores+)
-    (let ((c (aref *ccplex* n)))
-      (when (= (flow-cpu-sync n (gic-irq *gic* n) (gic-fiq *gic* n) (a64-event c) (a64-wait c)) 1)
+    (let* ((c (aref *ccplex* n))
+           (irq (gic-irq *gic* n))
+           (fiq (gic-fiq *gic* n)))
+      (when (= (flow-cpu-sync n irq fiq (a64-event c) (a64-wait c)) 1)
         (setq *ccplex-on* (logand *ccplex-on* (lognot (ash 1 n)))))
       (if (= (soc-cpu-running n) 0)
           (when (= (flow-cpu-halted-p n) 0)
@@ -451,8 +472,9 @@
               (ccplex-start n))
             (unless (logbitp n *ccplex-stopped*)
               (setq *soc-cpu* n)
-              (ccplex-timer-ppis n (a64-timer-lines c))
-              (setf (a64-irq c) (gic-irq *gic* n) (a64-fiq c) (gic-fiq *gic* n))
+              (when (= (ccplex-timer-sync n c) 1)
+                (setq irq (gic-irq *gic* n) fiq (gic-fiq *gic* n)))
+              (setf (a64-irq c) irq (a64-fiq c) fiq)
               (let ((el (a64-el c)))
                 (a64-step c)
                 (unless (= *ccplex-watch-said* *a64-watch-n*) (ccplex-say-watch n c))

@@ -4,6 +4,7 @@ ok SYSCTR0 CNTFID0 stores 19200000
 ok SYSCTR0 disabled holds count across soc-advance
 ok SYSCTR0 enabled advances monotonically at 19.2 MHz
 ok SYSCTR0 64-bit count continues advancing across multiple advances
+ok SYSCTR0 count exact over single-microsecond advances
 ok SYSCTR0 CNTCV0/1 software write carries across 32-bit boundary
 ok SYSCTR0 CNTCV0 byte-lane mask write
 ok soc-reset clears SYSCTR0 registers and counter base

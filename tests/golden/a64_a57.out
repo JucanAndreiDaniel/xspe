@@ -16,6 +16,9 @@ FIQ at EL0: to EL1 +#x500                    0000000000100500
 mrs x0, isr_el1: I, the virtual one          0000000000000080
 vIRQ (HCR_EL2.IMO, VI) at EL1: +#x280        0000000000100280
 IRQ with HCR_EL2.IMO: to EL2 +#x480          0000000000200480
+interrupt-pending: IRQ and FIQ both pending  0000000000000001
+vFIQ at EL1 beats physical IRQ: +#0x300      0000000000100300
+masked vFIQ falls back to physical IRQ: +#0x280 0000000000100280
 wfi: the core waits                          0000000000000001
   steps do nothing while it waits            0000000040001004
   an IRQ, masked, wakes it; nop runs         0000000040001008

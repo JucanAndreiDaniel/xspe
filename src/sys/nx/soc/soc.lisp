@@ -143,7 +143,7 @@
                *soc-pmc-reset-req* *soc-pmc-reset-src*)
          (type u32 *rtc-sec-off* *rtc-shadow-sec* *rtc-sec-alarm0* *rtc-alarm1* *rtc-ms-alarm0*
                *rtc-armed* *rtc-intr-mask* *rtc-intr-status* *soc-rtc-line*)
-         (type u64 *ctr-base* *ctr-us*)
+         (type u64 *ctr-base* *ctr-us* *ctr-ticks-soc* *ctr-ticks-us* *soc-ctr-gen*)
          (type u64 *soc-us* *soc-next-frame* *dram-size*) (type u32 *soc-unmapped*))
 (defparameter *mc* (make-tegra-mc))
 (defparameter *apbdma* (make-tegra-apbdma))
@@ -236,6 +236,9 @@
 (defparameter *soc-rtc-line* 0)
 (defparameter *ctr-base* 0)             ; SysCtr0's count at *CTR-US*
 (defparameter *ctr-us* 0)
+(defparameter *ctr-ticks-soc* 0)        ; CTR-TICKS of *SOC-US*, kept as time advances
+(defparameter *ctr-ticks-us* 0)         ; CTR-TICKS of *CTR-US*
+(defparameter *soc-ctr-gen* 0)          ; changes whenever soc-counter may change
 ;; the keys a TSEC keygen firmware leaves in the SE (an HLE answer, an open issue: dev/soc/tegra/tsec.lisp):
 ;; words 0-3 the TSEC key (slot 12), 4-7 the TSEC root key (slot 13), from --keys (soc/boot.lisp); words
 ;; 8-11 the secure boot key (the fuses' SBK, which the boot ROM leaves in slot 14: SOC-SBK)
@@ -275,6 +278,10 @@
 (defparameter *lic-cop-iep-class* (make-array 6 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *lic-cpu-ier* (make-array 6 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *lic-cop-ier* (make-array 6 :element-type '(unsigned-byte 32) :initial-element 0))
+;; pending VIRQ_COP/VFIQ_COP outputs, kept with the LIC registers
+(declaim (type u32 *lic-cop-irq-line* *lic-cop-fiq-line*))
+(defparameter *lic-cop-irq-line* 0)
+(defparameter *lic-cop-fiq-line* 0)
 
 ;; T210 EVP (Exception Vectors, 6000_F000h-6000_F3FFh, 256 u32 registers) + FLOW_CTLR_HALT_COP_EVENTS
 ;; (6000_7004h). Standard COP vector offsets (#x200..#x21C): RESET, UNDEF, SWI, PREFETCH_ABORT,
@@ -350,7 +357,7 @@
         *soc-pmc-reset-req* 0 *soc-pmc-reset-src* 0
         *rtc-sec-off* 0 *rtc-shadow-sec* 0 *rtc-sec-alarm0* 0 *rtc-alarm1* 0 *rtc-ms-alarm0* 0
         *rtc-armed* 0 *rtc-intr-mask* 0 *rtc-intr-status* 0 *soc-rtc-line* 0
-        *ctr-base* 0 *ctr-us* 0 *soc-lines* 0)
+        *ctr-base* 0 *ctr-us* 0 *ctr-ticks-soc* 0 *ctr-ticks-us* 0 *soc-lines* 0)
   (tsdmmc-reset *sdmmc1*) (tsdmmc-reset *sdmmc2*) (tsdmmc-reset *sdmmc3*) (tsdmmc-reset *sdmmc4*)
   (sdhci-attach *sdmmc1*) (sdhci-attach *sdmmc2*) (sdhci-attach *sdmmc3*) (sdhci-attach *sdmmc4*)
   ;; their ASID registers in the MC ([AMS] tegra_mc.hpp MC_SMMU_SDMMC1A_ASID ..)
@@ -424,6 +431,7 @@
         (dev-reg *qspi* #x010) #x00FF0000
         (dev-reg *qspi* #x014) #x00400005)
   (setf *soc-us* 0 *soc-next-frame* +frame-us+ *soc-unmapped* 0 *soc-last-unmapped* 0
+        *soc-ctr-gen* (wrap 64 (+ *soc-ctr-gen* 1))
         *tmr-irq* 0 *soc-tmr-lines* 0 *usb1-rcm-entered* 0)
   (dotimes (i 10) (setf (aref *tmr-ptv* i) 0 (aref *tmr-cnt* i) 0))
   (dotimes (i 5) (setf (aref *wdt-cfg* i) 0 (aref *wdt-status* i) 0 (aref *wdt-unlocked* i) 0))
@@ -432,6 +440,7 @@
           (aref *lic-isr* i) 0 (aref *lic-fir* i) 0 (aref *lic-ier* i) 0
           (aref *lic-iep-class* i) 0 (aref *lic-cop-iep-class* i) 0
           (aref *lic-cpu-ier* i) 0 (aref *lic-cop-ier* i) 0))
+  (setq *lic-cop-irq-line* 0 *lic-cop-fiq-line* 0)
   (dotimes (i 256) (setf (aref *evp-regs* i) 0))
   (when (= *soc-irom-loaded* 1) (soc-init-evp-defaults))
   (setq *flow-cop-halt-reg* 0 *flow-cop-halted* 0
@@ -515,6 +524,20 @@
       (tgpio-drive *gpio* +port-k+ #x10 v)))
   nil)
 
+(defun lic-cop-sync ()
+  "refresh the cached VIRQ_COP and VFIQ_COP outputs from the six controllers"
+  (let ((irq 0) (fiq 0))
+    (declare (type u32 irq fiq))
+    (dotimes (i 6)
+      (let ((pending (logior (aref *lic-isr* i) (aref *lic-fir* i)))
+            (ier (aref *lic-cop-ier* i))
+            (cls (aref *lic-cop-iep-class* i)))
+        (declare (type u32 pending ier cls))
+        (when (/= (logand pending ier (wrap 32 (lognot cls))) 0) (setq irq 1))
+        (when (/= (logand pending ier cls) 0) (setq fiq 1))))
+    (setq *lic-cop-irq-line* irq *lic-cop-fiq-line* fiq))
+  nil)
+
 (defun lic-sync-idx (idx)
   (declare (type u32 idx))
   (let ((pending (logior (aref *lic-isr* idx) (aref *lic-fir* idx)))
@@ -522,7 +545,8 @@
         (cpu-cls (aref *lic-iep-class* idx)))
     (declare (type u32 pending cpu-ier cpu-cls))
     (setf (aref *lic-virq-cpu* idx) (logand pending cpu-ier (wrap 32 (lognot cpu-cls)))
-          (aref *lic-vfiq-cpu* idx) (logand pending cpu-ier cpu-cls)))
+          (aref *lic-vfiq-cpu* idx) (logand pending cpu-ier cpu-cls))
+    (lic-cop-sync))
   nil)
 
 (defun lic-set-irq (irq level)
@@ -540,29 +564,14 @@
       (lic-sync-idx idx)))
   nil)
 
+(declaim (inline lic-cop-irq-pending-p lic-cop-fiq-pending-p))
 (defun lic-cop-irq-pending-p ()
   "1 if any T210 LIC/ICTLR controller has a pending VIRQ_COP, else 0 (UNVERIFIED live boot)"
-  (let ((any 0))
-    (declare (type u32 any))
-    (dotimes (i 6)
-      (when (/= (logand (logior (aref *lic-isr* i) (aref *lic-fir* i))
-                        (aref *lic-cop-ier* i)
-                        (wrap 32 (lognot (aref *lic-cop-iep-class* i))))
-                0)
-        (setq any 1)))
-    any))
+  *lic-cop-irq-line*)
 
 (defun lic-cop-fiq-pending-p ()
   "1 if any T210 LIC/ICTLR controller has a pending VFIQ_COP, else 0 (UNVERIFIED live boot)"
-  (let ((any 0))
-    (declare (type u32 any))
-    (dotimes (i 6)
-      (when (/= (logand (logior (aref *lic-isr* i) (aref *lic-fir* i))
-                        (aref *lic-cop-ier* i)
-                        (aref *lic-cop-iep-class* i))
-                0)
-        (setq any 1)))
-    any))
+  *lic-cop-fiq-line*)
 
 ;; the six controllers, 256 bytes each; a write anywhere in one of them makes its VIRQ_CPU and VFIQ_CPU again
 (defdevice t210-lic :size #x1000 :width 32 :lanes t :aligned t
@@ -722,7 +731,9 @@
   (soc-serial-tick us)
   (tmr-tick us)
   (soc-irqs)
-  (setq *soc-us* (+ *soc-us* us))
+  (setq *soc-us* (+ *soc-us* us)
+        *ctr-ticks-soc* (ctr-ticks *soc-us*)
+        *soc-ctr-gen* (wrap 64 (+ *soc-ctr-gen* 1)))
   (rtc-check-alarm)
   (loop while (>= *soc-us* *soc-next-frame*) do
     (soc-dc-frame *dc*)
@@ -1134,45 +1145,54 @@
   "sync FLOW_CTLR halt/powergate state for core N (0-3) with pending IRQ/FIQ/EVENT/WAIT-STATE;
    returns 1 if core N just woke from powergate, else 0"
   (declare (type u32 n irq fiq event wait-state))
-  (let* ((halt-off (flow-cpu-halt-off n))
-         (csr-off (flow-cpu-csr-off n))
-         (ce (case n (0 14) (1 9) (2 10) (t 11)))
-         (bit (ash 1 n))
-         (csr (dev-reg *flow* csr-off))
-         (woken 0))
-    ;; WFI/WFE powergate entry when CPU<n>_CSR.ENABLE (bit 0) is set
-    (when (and (/= wait-state 0)
-               (not (logbitp n *flow-cpu-pwrgated*))
-               (logbitp 0 csr)
-               (let ((wfi-bmp (ldb (byte 4 8) csr)))
-                 (or (= wfi-bmp 0) (logbitp n wfi-bmp))))
-      (setq *flow-cpu-pwrgated* (logior *flow-cpu-pwrgated* bit)
-            *flow-cpu-halted* (logior *flow-cpu-halted* bit))
-      (dev-clear-bits *pmc* #x38 (ash 1 ce)))
-    ;; Wakeup when halted or powergated
-    (when (or (logbitp n *flow-cpu-halted*) (logbitp n *flow-cpu-pwrgated*))
-      (let* ((halt-reg (dev-reg *flow* halt-off))
-             (mode (ash halt-reg -29))
-             (pwrgated (logbitp n *flow-cpu-pwrgated*))
-             (irq-wake (and (/= irq 0)
-                            (or (logbitp 10 halt-reg) (= mode 4) (= mode 5) (= mode 6) pwrgated)))
-             (fiq-wake (and (/= fiq 0)
-                            (or (logbitp 11 halt-reg) (= mode 4) (= mode 5) (= mode 6) pwrgated)))
-             (evt-wake (and (/= event 0)
-                            (or (logbitp 1 csr) (= mode 2) (= mode 3) (= mode 6)))))
-        (when (or irq-wake fiq-wake evt-wake)
-          (when (or irq-wake fiq-wake)
-            (dev-set-bits *flow* csr-off #x8000))
-          (when evt-wake
-            (dev-set-bits *flow* csr-off #x4000))
-          (setq *flow-cpu-halted* (logand *flow-cpu-halted* (lognot bit)))
-          (when (/= mode 0)
-            (dev-clear-bits *flow* halt-off #xE0000000))
-          (when pwrgated
-            (dev-set-bits *pmc* #x38 (ash 1 ce))
-            (setq *flow-cpu-pwrgated* (logand *flow-cpu-pwrgated* (lognot bit))
-                  woken 1)))))
-    woken))
+  (let* ((bit (ash 1 n))
+         (halted (logbitp n *flow-cpu-halted*))
+         (pwrgated (logbitp n *flow-cpu-pwrgated*)))
+    (if (and (not halted) (not pwrgated)
+             (or (= wait-state 0)
+                 (let ((csr (dev-reg *flow* (flow-cpu-csr-off n))))
+                   (or (not (logbitp 0 csr))
+                       (let ((wfi-bmp (ldb (byte 4 8) csr)))
+                         (and (/= wfi-bmp 0) (not (logbitp n wfi-bmp))))))))
+        0
+        (let* ((halt-off (flow-cpu-halt-off n))
+               (csr-off (flow-cpu-csr-off n))
+               (ce (case n (0 14) (1 9) (2 10) (t 11)))
+               (csr (dev-reg *flow* csr-off))
+               (woken 0))
+          ;; WFI/WFE powergate entry when CPU<n>_CSR.ENABLE (bit 0) is set
+          (when (and (/= wait-state 0)
+                     (not (logbitp n *flow-cpu-pwrgated*))
+                     (logbitp 0 csr)
+                     (let ((wfi-bmp (ldb (byte 4 8) csr)))
+                       (or (= wfi-bmp 0) (logbitp n wfi-bmp))))
+            (setq *flow-cpu-pwrgated* (logior *flow-cpu-pwrgated* bit)
+                  *flow-cpu-halted* (logior *flow-cpu-halted* bit))
+            (dev-clear-bits *pmc* #x38 (ash 1 ce)))
+          ;; Wakeup when halted or powergated
+          (when (or (logbitp n *flow-cpu-halted*) (logbitp n *flow-cpu-pwrgated*))
+            (let* ((halt-reg (dev-reg *flow* halt-off))
+                   (mode (ash halt-reg -29))
+                   (pwrgated (logbitp n *flow-cpu-pwrgated*))
+                   (irq-wake (and (/= irq 0)
+                                  (or (logbitp 10 halt-reg) (= mode 4) (= mode 5) (= mode 6) pwrgated)))
+                   (fiq-wake (and (/= fiq 0)
+                                  (or (logbitp 11 halt-reg) (= mode 4) (= mode 5) (= mode 6) pwrgated)))
+                   (evt-wake (and (/= event 0)
+                                  (or (logbitp 1 csr) (= mode 2) (= mode 3) (= mode 6)))))
+              (when (or irq-wake fiq-wake evt-wake)
+                (when (or irq-wake fiq-wake)
+                  (dev-set-bits *flow* csr-off #x8000))
+                (when evt-wake
+                  (dev-set-bits *flow* csr-off #x4000))
+                (setq *flow-cpu-halted* (logand *flow-cpu-halted* (lognot bit)))
+                (when (/= mode 0)
+                  (dev-clear-bits *flow* halt-off #xE0000000))
+                (when pwrgated
+                  (dev-set-bits *pmc* #x38 (ash 1 ce))
+                  (setq *flow-cpu-pwrgated* (logand *flow-cpu-pwrgated* (lognot bit))
+                        woken 1)))))
+          woken))))
 
 ;; The UARTs (dev/soc/tegra/uart.lisp) and what is on their lines: the debug consoles, said a line at a time, and
 ;; the Bluetooth controller, answered at each access and each tick.
@@ -1284,6 +1304,7 @@
   "the CPUs' AArch64 reset vector as SB_AA64_RESET_LOW and _HIGH hold it"
   (logior (ash (dev-reg *sb* #x234) 32) (logand (dev-reg *sb* #x230) (lognot 3))))
 
+(declaim (inline soc-cpu-running))
 (defun soc-cpu-running (n)
   "1 when core N (0-3) of the CCPLEX is out of reset, powered, and not halted by FLOW_CTLR:
    CPURESETn, CORERESETn and NONCPURESET clear; the partitions CRAIL, C0NC and the core's CEn on"
@@ -1300,11 +1321,15 @@
   (declare (type u64 us))
   (floor (* us 96) 5))
 
+(declaim (inline soc-counter soc-counter-gen))
 (defun soc-counter ()
   "SysCtr0's count now: the CPUs' generic counter"
   (if (logbitp 0 (dev-reg *sysctr* 0))
-      (wrap 64 (+ *ctr-base* (- (ctr-ticks *soc-us*) (ctr-ticks *ctr-us*))))
+      (wrap 64 (+ *ctr-base* (- *ctr-ticks-soc* *ctr-ticks-us*)))
       *ctr-base*))
+(defun soc-counter-gen ()
+  "a value that changes whenever soc-counter may change"
+  *soc-ctr-gen*)
 
 
 
@@ -1321,7 +1346,10 @@
     (if (= off #x08)
         (setq *ctr-base* (logior (logand now (ash #xFFFFFFFF 32)) (dev-merge (ldb (byte 32 0) now) v mask)))
         (setq *ctr-base* (logior (ash (dev-merge (ldb (byte 32 32) now) v mask) 32) (ldb (byte 32 0) now))))
-    (setq *ctr-us* *soc-us*))
+    (setq *ctr-us* *soc-us*
+          *ctr-ticks-soc* (ctr-ticks *soc-us*)
+          *ctr-ticks-us* *ctr-ticks-soc*
+          *soc-ctr-gen* (wrap 64 (+ *soc-ctr-gen* 1))))
   nil)
 
 (defun sysctr-control (off v mask)
@@ -1329,7 +1357,10 @@
   (declare (type u32 off v mask))
   (setq *ctr-base* (soc-counter))
   (dev-store *sysctr* off v mask)
-  (setq *ctr-us* *soc-us*)
+  (setq *ctr-us* *soc-us*
+        *ctr-ticks-soc* (ctr-ticks *soc-us*)
+        *ctr-ticks-us* *ctr-ticks-soc*
+        *soc-ctr-gen* (wrap 64 (+ *soc-ctr-gen* 1)))
   nil)
 
 (defdevice t210-sysctr :size #x1000 :width 32 :lanes t :aligned t

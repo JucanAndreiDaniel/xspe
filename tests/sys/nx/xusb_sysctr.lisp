@@ -42,6 +42,11 @@
   (check "SYSCTR0 64-bit count continues advancing across multiple advances"
          (soc-counter)
          (+ (ash 2 32) #x00001000 19200))
+  ;; Seven one-microsecond advances keep the exact 19.2 MHz count (floor of 96/5)
+  (dotimes (i 7) (soc-advance 1))
+  (check "SYSCTR0 count exact over single-microsecond advances"
+         (soc-counter)
+         (+ (ash 2 32) #x00001000 #x4B00 134))
   ;; Software write to CNTCV0/1 updates *ctr-base* and carries across 32-bit boundary
   (w32 #x700F0008 #xFFFFFF00)
   (w32 #x700F000C #x00000005)

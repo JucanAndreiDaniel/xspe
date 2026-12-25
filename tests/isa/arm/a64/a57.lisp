@@ -92,6 +92,24 @@
 (a64-step *cpu*)
 (want "IRQ with HCR_EL2.IMO: to EL2 +#x480" (pc) #x200480)
 (setf (a64-irq *cpu*) 0)
+;; InterruptPending(): any pending physical bit counts
+(at-el 1 0 #x40001000)
+(setf (a64-irq *cpu*) 1 (a64-fiq *cpu*) 1)
+(want "interrupt-pending: IRQ and FIQ both pending" (a64-interrupt-pending *cpu*) 1)
+(setf (a64-irq *cpu*) 0 (a64-fiq *cpu*) 0)
+;; TakePendingInterrupts(): virtual FIQ before physical IRQ
+(at-el 1 0 #x40001000)
+(setsr +sr-hcr-el2+ (logior (ash 1 31) (ash 1 3) (ash 1 6)))
+(setf (a64-irq *cpu*) 1)
+(a64-step *cpu*)
+(want "vFIQ at EL1 beats physical IRQ: +#0x300" (pc) #x100300)
+;; A masked virtual FIQ does not hide an unmasked physical IRQ
+(at-el 1 1 #x40001000)
+(setsr +sr-hcr-el2+ (logior (ash 1 31) (ash 1 3) (ash 1 6)))
+(setf (a64-irq *cpu*) 1)
+(a64-step *cpu*)
+(want "masked vFIQ falls back to physical IRQ: +#0x280" (pc) #x100280)
+(setf (a64-irq *cpu*) 0)
 
 ;;; ---- WFI, WFE, SEV ---------------------------------------------------------------------
 (at-el 1 #xF #x40001000)

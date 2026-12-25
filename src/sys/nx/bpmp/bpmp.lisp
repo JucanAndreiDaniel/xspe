@@ -83,15 +83,16 @@
 ;;; ---- reset and the run loop ------------------------------------------------------------------------
 
 (defun bpmp-sync-lines ()
-  "sync T210 LIC COP IRQ/FIQ lines into ARM7TDMI and wake FLOW_CTLR COP halt on pending interrupt (UNVERIFIED live boot)"
+  "sync T210 LIC COP IRQ/FIQ lines into ARM7TDMI and wake FLOW_CTLR COP halt on pending interrupt (UNVERIFIED live boot);
+   1 when the COP is still halted, else 0"
   (let ((c *bpmp*)
         (irq (lic-cop-irq-pending-p))
         (fiq (lic-cop-fiq-pending-p)))
     (setf (arm-irq-line c) irq
           (arm-fiq-line c) fiq)
-    (when (and (= (flow-cop-halted-p) 1) (/= (logior irq fiq) 0))
-      (flow-cop-wake)))
-  nil)
+    (if (and (= *flow-cop-halted* 1) (/= (logior irq fiq) 0))
+        (progn (flow-cop-wake) 0)
+        *flow-cop-halted*)))
 
 (defun bpmp-reset (pc)
   "the CPU at reset, its pc at PC"
@@ -183,8 +184,7 @@
   (declare (type u64 limit))
   (let ((c *bpmp*))
     (loop while (and (= *bpmp-stop* 0) (< *soc-us* *bpmp-next-frame*)) do
-      (bpmp-sync-lines)
-      (when (= (flow-cop-halted-p) 0)
+      (when (= (bpmp-sync-lines) 0)
         (let ((from (arm-pc c))
               (sp0 (aref (arm-r c) 13))
               (fiq-take (and (= (arm-fiq-line c) 1) (= (logand (arm-cpsr c) #x40) 0)))

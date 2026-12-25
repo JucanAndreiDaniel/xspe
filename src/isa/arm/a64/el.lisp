@@ -255,6 +255,7 @@
 ;; the virtual interrupts pending at EL0 and EL1 with EL2 enabled and TGE 0:
 ;; bits 2 SError, 1 IRQ, 0 FIQ (HCR_EL2.VSE, VI, VF or the GIC's inputs, each
 ;; where AMO, IMO, FMO routes it)
+(declaim (inline a64-virtual-pending a64-interrupt-pending))
 (defun a64-virtual-pending (cpu)
   (declare (type a64 cpu))
   (if (and (< (a64-el cpu) 2) (= (a64-el2-enabled cpu) 1) (= (bit-at (aref (a64-sr cpu) +sr-hcr-el2+) 27) 0))
@@ -268,26 +269,29 @@
 (defun a64-interrupt-pending (cpu)
   "InterruptPending(): a physical or a virtual interrupt pending, masked or not -> 1 or 0"
   (declare (type a64 cpu))
-  (if (or (= (logior (a64-irq cpu) (a64-fiq cpu) (a64-serror cpu)) 1) (/= (a64-virtual-pending cpu) 0)) 1 0))
+  (if (/= (logior (a64-irq cpu) (a64-fiq cpu) (a64-serror cpu)) 0) 1
+      (if (/= (a64-virtual-pending cpu) 0) 1 0)))
 
 ;; the physical interrupts pending and not masked: bits 2 SError, 1 IRQ, 0 FIQ
 ;; (AArch64.PendingUnmaskedPhysicalInterrupts, ARMv8.0: no NMI)
 (defun a64-physical-unmasked (cpu)
   (declare (type a64 cpu))
-  (let* ((el (a64-el cpu))
-         (pending (logior (ash (a64-serror cpu) 2) (ash (a64-irq cpu) 1) (a64-fiq cpu)))
-         (mask (bit-field (a64-pstate cpu) 6 3))     ; A I F
-         (scr (aref (a64-sr cpu) +sr-scr-el3+))
-         (route3 (logior (ash (bit-at scr 3) 2) (ash (bit-at scr 1) 1) (bit-at scr 2))))
-    (when (= (a64-el2-enabled cpu) 1)
-      (let* ((h (aref (a64-sr cpu) +sr-hcr-el2+))
-             (over (if (= (bit-at h 27) 1) 7 (logior (ash (bit-at h 5) 2) (ash (bit-at h 4) 1) (bit-at h 3)))))
-        (cond ((< el 2) (setq mask (logand mask (logxor over 7))))
-              ((and (= el 2) (= (bit-at h 27) 0)) (setq mask (logior mask (logxor over 7)))))))
-    (if (/= el 3)
-        (setq mask (logand mask (logxor route3 7)))
-        (setq mask (logior mask (logxor route3 7))))
-    (logand pending (logxor mask 7))))
+  (let ((pending (logior (ash (a64-serror cpu) 2) (ash (a64-irq cpu) 1) (a64-fiq cpu))))
+    (if (= pending 0)
+        0
+        (let* ((el (a64-el cpu))
+               (mask (bit-field (a64-pstate cpu) 6 3))     ; A I F
+               (scr (aref (a64-sr cpu) +sr-scr-el3+))
+               (route3 (logior (ash (bit-at scr 3) 2) (ash (bit-at scr 1) 1) (bit-at scr 2))))
+          (when (= (a64-el2-enabled cpu) 1)
+            (let* ((h (aref (a64-sr cpu) +sr-hcr-el2+))
+                   (over (if (= (bit-at h 27) 1) 7 (logior (ash (bit-at h 5) 2) (ash (bit-at h 4) 1) (bit-at h 3)))))
+              (cond ((< el 2) (setq mask (logand mask (logxor over 7))))
+                    ((and (= el 2) (= (bit-at h 27) 0)) (setq mask (logior mask (logxor over 7)))))))
+          (if (/= el 3)
+              (setq mask (logand mask (logxor route3 7)))
+              (setq mask (logior mask (logxor route3 7))))
+          (logand pending (logxor mask 7))))))
 
 ;; take FIQ, IRQ or SError (AArch64.TakePhysical*Exception) at offset VECT,
 ;; routed by SCR_EL3's bit S3 and HCR_EL2's bit H2
@@ -309,19 +313,23 @@
   "TakePendingInterrupts: the first of vFIQ, vIRQ, vSError, FIQ, IRQ, SError pending and
    unmasked, taken before the instruction at the pc -> 1; else 0"
   (declare (type a64 cpu))
-  (let* ((m (bit-field (a64-pstate cpu) 6 3))
-         (v (logand (a64-virtual-pending cpu) (logxor m 7)))
-         (p (a64-physical-unmasked cpu)))
-    (cond ((= (logior v p) 0) 0)
-          ((= (logand v 1) 1) (a64-take cpu 1 #x100 #xFF 0 0 0 (a64-pc cpu)) 1)
-          ((= (logand v 2) 2) (a64-take cpu 1 #x80 #xFF 0 0 0 (a64-pc cpu)) 1)
-          ((= (logand v 4) 4)
-           ;; a virtual SError is taken once: HCR_EL2.VSE clears
-           (setf (aref (a64-sr cpu) +sr-hcr-el2+) (logand (aref (a64-sr cpu) +sr-hcr-el2+) (wrap 64 (lognot #x100))))
-           (a64-take cpu 1 #x180 +ec-serror+ 0 0 0 (a64-pc cpu)) 1)
-          ((= (logand p 1) 1) (a64-take-physical cpu #x100 2 3) 1)
-          ((= (logand p 2) 2) (a64-take-physical cpu #x80 1 4) 1)
-          (t (a64-take-physical cpu #x180 3 5) 1))))
+  (let* ((vp (a64-virtual-pending cpu))
+         (v (if (/= vp 0)
+                (logand vp (logxor (bit-field (a64-pstate cpu) 6 3) 7))
+                0)))
+    (cond ((/= v 0)
+           (cond ((/= (logand v 1) 0) (a64-take cpu 1 #x100 #xFF 0 0 0 (a64-pc cpu)) 1)
+                 ((/= (logand v 2) 0) (a64-take cpu 1 #x80 #xFF 0 0 0 (a64-pc cpu)) 1)
+                 (t
+                  ;; a virtual SError is taken once: HCR_EL2.VSE clears
+                  (setf (aref (a64-sr cpu) +sr-hcr-el2+) (logand (aref (a64-sr cpu) +sr-hcr-el2+) (wrap 64 (lognot #x100))))
+                  (a64-take cpu 1 #x180 +ec-serror+ 0 0 0 (a64-pc cpu)) 1)))
+          (t
+           (let ((p (a64-physical-unmasked cpu)))
+             (cond ((= p 0) 0)
+                   ((/= (logand p 1) 0) (a64-take-physical cpu #x100 2 3) 1)
+                   ((/= (logand p 2) 0) (a64-take-physical cpu #x80 1 4) 1)
+                   (t (a64-take-physical cpu #x180 3 5) 1)))))))
 
 ;;; ---- exception return ------------------------------------------------------------------
 
@@ -411,6 +419,14 @@
   `(let ((c ,ctl))
      (logior (logand c 3) (if (and (= (logand c 1) 1) (>= ,count ,cval)) 4 0))))
 
+;; incremented when the generic timer's registers change: a timer-lines cache checks it
+(declaim (type u64 *a64-timer-gen*))
+(defparameter *a64-timer-gen* 0)
+(defun a64-timer-gen () *a64-timer-gen*)
+(defun a64-timer-changed ()
+  (setq *a64-timer-gen* (wrap 64 (+ *a64-timer-gen* 1)))
+  nil)
+
 (defun a64-timer-lines (cpu)
   "each timer's output, ENABLE and ISTATUS and not IMASK: bit 0 CNTPS (Secure physical,
    the GIC's PPI 29 on a GIC-400), 1 CNTP (EL1 physical, PPI 30), 2 CNTV (virtual, PPI 27),
@@ -439,6 +455,7 @@
     (setf (a64-exc cpu) 0 (a64-wait cpu) 0 (a64-event cpu) 0 (a64-excl-on cpu) 0 (a64-unpriv cpu) 0
           (a64-warm-req cpu) 0 (a64-refused cpu) 0 (a64-claim cpu) 0 (a64-pmcnten cpu) 0 (a64-pmovs cpu) 0 (a64-pmint cpu) 0)
     (a64-tlb-flush cpu)
+    (a64-timer-changed)
     nil))
 
 (defun a64-warm-reset (cpu)
