@@ -18,7 +18,8 @@
 
 (defmacro maybe-window-video-mode (width height aspect-w aspect-h)
   (let ((fn (and (find-package :lib) (find-symbol "WINDOW-VIDEO-MODE" :lib))))
-    (if fn
+    ;; the name is there with src/lib/package.lisp alone, the function only with window.lisp
+    (if (and fn (fboundp fn))
         `(,fn ,width ,height ,aspect-w ,aspect-h)
         nil)))
 
