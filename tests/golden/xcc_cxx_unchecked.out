@@ -100,6 +100,15 @@ ok
 == template_partial
 ok
 [exit 0]
+== template_partial_ambig
+template_partial_ambig.cpp:1:118: not checked: partial ordering of templates: f
+[exit 1]
+== requires_unchecked_refusal
+requires_unchecked_refusal.cpp:1:106: not checked: this operator overload
+[exit 1]
+== requires_float_refusal
+requires_float_refusal.cpp:1:31: not checked: this expression in a constant expression
+[exit 1]
 == template_requires
 ok
 [exit 0]

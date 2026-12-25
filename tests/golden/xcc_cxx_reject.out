@@ -430,3 +430,36 @@ template_unused_shadow.cpp:1:36: error: a redefinition: T
 == template_dep_inst_bad
 template_dep_inst_bad.cpp:1:41: error: a name that is not declared: type
 [exit 1]
+== trailing_requires_false
+trailing_requires_false.cpp:1:61: error: no matching function for this call: f
+[exit 1]
+== requires_nonconst_fail
+requires_nonconst_fail.cpp:1:39: not checked: a call in a constant expression
+[exit 1]
+== spaceship_incomparable
+spaceship_incomparable.cpp:1:52: error: no matching function for this call
+[exit 1]
+== dup_constrained_member
+dup_constrained_member.cpp:1:38: error: a redefinition: f
+[exit 1]
+== explicit_dtor_private
+explicit_dtor_private.cpp:1:37: error: a member that is not accessible here
+[exit 1]
+== explicit_dtor_mismatch
+explicit_dtor_mismatch.cpp:1:42: error: invalid operands for this operator
+[exit 1]
+== friend_wrong_scope
+friend_wrong_scope.cpp:1:105: error: a member that is not accessible here: x
+[exit 1]
+== noexcept_bad_expr
+noexcept_bad_expr.cpp:1:30: error: a name that is not declared: no_such_name
+[exit 1]
+== union_excess_init
+union_excess_init.cpp:1:34: error: too many initializers
+[exit 1]
+== union_flat_excess_init
+union_flat_excess_init.cpp:1:31: error: too many initializers
+[exit 1]
+== requires_params_false
+requires_params_false.cpp:1:76: error: a static assertion failed
+[exit 1]

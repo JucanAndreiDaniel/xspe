@@ -3,8 +3,8 @@
 ;;;;
 ;;;; Candidates are on a stack, since the conversion of an argument can resolve a constructor. A
 ;;;; candidate is a function or an instance of a function template; its sequences are consecutive in
-;;;; conv.lisp's store. Where two candidates would need partial ordering of templates, the call is
-;;;; refused.
+;;;; conv.lisp's store. Partial ordering of function templates uses [temp.func.order] two-way
+;;;; deduction, refusing incomparable pairs.
 
 (in-package :xcc.cxx)
 
@@ -26,18 +26,28 @@
 
 ;;; ---- access -------------------------------------------------------------------------------------
 
-(defconstant +fr-cap+ 4096 "recorded friend declarations (befriending class -> friend class/function sym)")
+(defconstant +fr-cap+ 4096 "recorded friend declarations (befriending class -> friend class/function sym + scope)")
 (defarray *fr-class* +fr-cap+)
 (defarray *fr-sym* +fr-cap+)
+(defarray *fr-scope* +fr-cap+)
 (defvar *nfr* 0)
 (declaim (type (unsigned-byte 32) *nfr*))
 
-(defun friend-add (cls sym)
-  "record that SYM (class or function name) is a friend of class entity CLS ([class.friend])"
-  (declare (type (unsigned-byte 32) cls sym))
-  (when (and (/= cls 0) (/= sym 0) (< *nfr* +fr-cap+))
-    (setf (aref *fr-class* *nfr*) cls (aref *fr-sym* *nfr*) sym)
-    (setq *nfr* (+ *nfr* 1))))
+(defun friend-add (cls sym &optional (fscope 0))
+  "record that SYM in FSCOPE (0 if unresolved) is a friend of class entity CLS ([class.friend])"
+  (declare (type (unsigned-byte 32) cls sym fscope))
+  (when (and (/= cls 0) (/= sym 0))
+    (if (>= *nfr* +fr-cap+)
+        (fail +r-full+ 0)
+        (progn
+          (setf (aref *fr-class* *nfr*) cls (aref *fr-sym* *nfr*) sym (aref *fr-scope* *nfr*) fscope)
+          (setq *nfr* (+ *nfr* 1))))))
+
+(defun friend-scope-match-p (fsc ent)
+  (declare (type (unsigned-byte 32) fsc ent))
+  (or (= fsc 0)
+      (= fsc (aref *en-scope* ent))
+      (= fsc (enclosing-namespace (aref *en-scope* ent)))))
 
 (defun friend-of-class-p (c)
   "true if current function or enclosing class is a declared friend of class entity C"
@@ -47,9 +57,10 @@
     (declare (type (unsigned-byte 32) fs cs))
     (dotimes (i *nfr*)
       (when (= (aref *fr-class* i) c)
-        (let ((s (aref *fr-sym* i)))
-          (declare (type (unsigned-byte 32) s))
-          (when (or (and (/= fs 0) (= s fs)) (and (/= cs 0) (= s cs)))
+        (let ((s (aref *fr-sym* i)) (fsc (aref *fr-scope* i)))
+          (declare (type (unsigned-byte 32) s fsc))
+          (when (or (and (/= fs 0) (= s fs) (friend-scope-match-p fsc *cur-fn*))
+                    (and (/= cs 0) (= s cs) (friend-scope-match-p fsc *cur-class*)))
             (return-from friend-of-class-p t))))))
   nil)
 
@@ -224,43 +235,88 @@
     (setf (aref *ic-rank* i) rank (aref *ic-flags* i) *r-flags* (aref *ic-to* i) *r-to*
           (aref *ic-depth* i) *r-depth*)))
 
-(defun param-pattern-score (n depth)
-  "structural specificity of parameter pattern AST N for [temp.func.order] partial ordering"
-  (declare (type (unsigned-byte 32) n depth))
-  (when (or (= n 0) (> depth 12)) (return-from param-pattern-score 0))
-  (let ((k (nk n)) (s 0))
-    (declare (type (unsigned-byte 32) k s))
-    (cond ((= k +n-ptr+) (setq s 10))
-          ((or (= k +n-lref+) (= k +n-rref+)) (setq s 4))
-          ((= k +n-array+) (setq s 10))
-          ((= k +n-targs+) (setq s 12))
-          ((= k +n-leaf+)
-           (let ((w (leaf-tk n)))
-             (declare (type (unsigned-byte 32) w))
-             (when (or (= w +k-const+) (= w +k-volatile+)) (setq s 2)))))
-    (dotimes (i (nn n))
-      (setq s (+ s (param-pattern-score (kid n i) (+ depth 1)))))
-    s))
-
-(defun ftmpl-specificity (f)
-  "specificity score of function template F for [temp.func.order] partial ordering"
+(defun ftmpl-has-requires-p (f)
+  "true if function template F has a template-head or trailing requires-clause"
   (declare (type (unsigned-byte 32) f))
-  (let* ((tn (aref *en-node* f)) (decl (last-kid tn)) (s 0))
-    (declare (type (unsigned-byte 32) tn decl s))
+  (let* ((tn (aref *en-node* f)) (decl (last-kid tn)))
+    (declare (type (unsigned-byte 32) tn decl))
     (dotimes (i (nn tn))
-      (when (= (nk (kid tn i)) +n-requires-clause+) (setq s (+ s 5))))
-    (when (or (= (nk decl) +n-function+) (= (nk decl) +n-simple+))
-      (dotimes (i (nn decl))
-        (let ((c (kid decl i)))
-          (declare (type (unsigned-byte 32) c))
-          (cond ((= (nk c) +n-requires-clause+) (setq s (+ s 5)))
-                ((= (nk c) +n-declarator+)
-                 (dotimes (j (nn c))
-                   (let ((p (kid c j)))
-                     (declare (type (unsigned-byte 32) p))
-                     (when (= (nk p) +n-params+)
-                       (setq s (+ s (param-pattern-score p 0)))))))))))
-    s))
+      (when (= (nk (kid tn i)) +n-requires-clause+) (return-from ftmpl-has-requires-p t)))
+    (/= (find-requires-clause decl (ftmpl-node-params tn)) 0)))
+
+(defun ftmpl-synth-params (f mode nwant)
+  "parse first NWANT formal parameter types of function template F with unique synthesized types (MODE=0)
+   or deduction placeholders +TK-TPARAM+ (MODE=1) -> *LP* index or 0 on failure/unsupported params"
+  (declare (type (unsigned-byte 32) f mode nwant))
+  (let* ((tn (aref *en-node* f)) (count (aref *en-size* f)) (pnode (ftmpl-node-params tn)))
+    (declare (type (unsigned-byte 32) tn count pnode))
+    (when (or (= pnode 0) (= nwant 0) (> count 32)) (return-from ftmpl-synth-params 0))
+    (dotimes (i count)
+      (let ((p (kid tn i)))
+        (declare (type (unsigned-byte 32) p))
+        (when (or (not (tparam-is-type-p p)) (tparam-is-pack-p p))
+          (return-from ftmpl-synth-params 0))))
+    (let ((bad0 *bad*) (bt0 *bad-tok*) (bs0 *bad-sym*) (cf0 *cfail*) (nq0 *nq*) (from *ntmp*) (got 0))
+      (declare (type (unsigned-byte 32) bad0 bt0 bs0 cf0 nq0 from got))
+      (with-saved-vars (*scope* *vis* *this* *cur-class* *cur-fn* *cur-node* *tscope* *in-template*)
+        (let* ((fsc (aref *en-scope* f))
+               (s (new-scope +s-param+ fsc 0)))
+          (declare (type (unsigned-byte 32) fsc s))
+          (dotimes (i count)
+            (let* ((p (kid tn i)) (sym (tparam-name-sym p))
+                   (ty (if (= mode 0) (mk0 +tk-enum+ (+ #x200000 i)) (mk0 +tk-tparam+ i))))
+              (declare (type (unsigned-byte 32) p sym ty))
+              (when (/= sym 0) (scope-add s (new-entity +e-alias+ sym ty p) 0))))
+          (setq *scope* s *vis* #xFFFFFFFF *this* 0 *cur-fn* 0
+                *cur-class* (if (= (sk fsc) +s-class+) (aref *s2-entity* fsc) 0)
+                *tscope* (if (= mode 1) s 0)
+                *in-template* mode)
+          (dotimes (k (nn pnode))
+            (when (and (< got nwant) (= *bad* bad0))
+              (let ((c (kid pnode k)))
+                (declare (type (unsigned-byte 32) c))
+                (when (= (nk c) +n-param+)
+                  (tmp-push (param-type-of c))
+                  (setq got (+ got 1))))))
+          0))
+      (cond ((or (/= *bad* bad0) (< got nwant))
+             (setq *bad* bad0 *bad-tok* bt0 *bad-sym* bs0 *cfail* cf0 *nq* nq0 *ntmp* from)
+             0)
+            (t (lp-take from))))))
+
+(defun ftmpl-deduce-from (fa fb nwant)
+  "true if FB's first NWANT parameters deduce from FA's uniquely synthesized parameters ([temp.deduct.partial])"
+  (declare (type (unsigned-byte 32) fa fb nwant))
+  (let ((pa (ftmpl-synth-params fa 0 nwant))
+        (pb (ftmpl-synth-params fb 1 nwant)))
+    (declare (type (unsigned-byte 32) pa pb))
+    (when (or (= pa 0) (= pb 0)) (return-from ftmpl-deduce-from nil))
+    (dotimes (i 32) (setf (aref *deduced* i) 0))
+    (dotimes (i nwant)
+      (let* ((ta-i (pl pa i)) (tb-i (pl pb i))
+             (ra (ref-p ta-i)) (rb (ref-p tb-i))
+             (a (if ra (elem ta-i) ta-i))
+             (p (if rb (elem tb-i) tb-i)))
+        (declare (type (unsigned-byte 32) ta-i tb-i a p))
+        (when (and (not ra) (not rb))
+          (setq a (unqual a) p (unqual p)))
+        ;; [temp.deduct.partial]/9.2: lvalue reference is more specialized than rvalue reference
+        (when (and (= (tkind ta-i) +tk-rref+) (= (tkind tb-i) +tk-lref+))
+          (return-from ftmpl-deduce-from nil))
+        (unless (deduce-match p a 0 1)
+          (return-from ftmpl-deduce-from nil))))
+    t))
+
+(defun ftmpl-more-specialized-p (fa fb nwant)
+  "[temp.func.order] two-way template deduction: true iff FA is strictly more specialized than FB"
+  (declare (type (unsigned-byte 32) fa fb nwant))
+  (let ((ab (ftmpl-deduce-from fa fb nwant))
+        (ba (ftmpl-deduce-from fb fa nwant)))
+    (cond ((and ab (not ba)) t)
+          ((and ab ba)
+           ;; identical parameter patterns: constrained template beats unconstrained ([temp.func.order]/2)
+           (and (ftmpl-has-requires-p fa) (not (ftmpl-has-requires-p fb))))
+          (t nil))))
 
 (defun cand-better (a b)
   "is the candidate A a better function than B ([over.match.best])"
@@ -274,7 +330,9 @@
     (cond ((= some 1) t)
           ((and (= (aref *cd-targs* a) 0) (/= (aref *cd-targs* b) 0)) t)
           ((and (/= (aref *cd-targs* a) 0) (/= (aref *cd-targs* b) 0))
-           (> (ftmpl-specificity (aref *cd-fn* a)) (ftmpl-specificity (aref *cd-fn* b))))
+           (let ((na (fn-nparams (aref *cd-type* a))) (nb (fn-nparams (aref *cd-type* b))))
+             (declare (type (unsigned-byte 32) na nb))
+             (ftmpl-more-specialized-p (aref *cd-fn* a) (aref *cd-fn* b) (if (< na nb) na nb))))
           (t nil))))
 
 (defun best-candidate (from n sym)
@@ -379,22 +437,31 @@
                           (setq e (aref *en-next* e))))
                (setq cur (class-base cur)))
       (setq *no-user* 0)
-      (let ((viable 0))
-        (declare (type (unsigned-byte 32) viable))
+      (let ((viable 0) (ambig 0))
+        (declare (type (unsigned-byte 32) viable ambig))
         (loop for i from from below *ncand*
               do (when (= (aref *cd-ok* i) 1)
                    (setq viable 1)
                    (when (or (= best +cand-cap+) (cand-better i best)) (setq best i))))
         (when (= viable 1)
-          (let* ((f (aref *cd-fn* best)) (ty (etype f)) (cls (entity-class f)) (m *ntmp*))
-            (declare (type (unsigned-byte 32) f ty cls m))
-            (when (eflag f +ef-deleted+) (fail +r-deleted+ 0))
-            (check-access f 0 *cur-node*)
-            (when (= *in-template* 0) (set-eflag f +ef-used+))
-            (tmp-push (x0 +x-func+ ty +lvalue+ f))
-            (tmp-push (to-base (if (= (xcat x) +prvalue+) (temp x) x)
-                               (add-cv (etype cls) (cv (xty x)))))
-            (setq res (result-of-call ty m 1)))))
+          (loop for i from from below *ncand*
+                do (when (and (= (aref *cd-ok* i) 1) (/= i best) (not (cand-better best i)))
+                     (setq ambig 1)
+                     (return)))
+          (cond
+            ((= ambig 1)
+             (fail-name +r-ambiguous+ *cur-node* csym)
+             (setq res (bad-x)))
+            (t
+             (let* ((f (aref *cd-fn* best)) (ty (etype f)) (cls (entity-class f)) (m *ntmp*))
+               (declare (type (unsigned-byte 32) f ty cls m))
+               (when (eflag f +ef-deleted+) (fail +r-deleted+ 0))
+               (check-access f c *cur-node*)
+               (when (= *in-template* 0) (set-eflag f +ef-used+))
+               (tmp-push (x0 +x-func+ ty +lvalue+ f))
+               (tmp-push (to-base (if (= (xcat x) +prvalue+) (temp x) x)
+                                  (add-cv (etype cls) (cv (xty x)))))
+               (setq res (result-of-call ty m 1)))))))
       (setq *ncand* from *nics* ics-from *r-flags* flags *r-depth* depth *r-to* rto)
       res)))
 

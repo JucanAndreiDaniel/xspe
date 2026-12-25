@@ -518,8 +518,16 @@
 (defun eval-const (x)
   "evaluate X; *CFAIL* is 0 on a value, +CF-DEP+ when value-dependent, else a reason"
   (declare (type (unsigned-byte 32) x))
-  (setq *cfail* 0 *ce-sp* 0 *ce-asp* 0 *ce-base* 0 *ce-flow* 0 *ce-steps* 0)
-  (ceval x 0))
+  (let ((sp0 *ce-sp*) (asp0 *ce-asp*) (base0 *ce-base*) (flow0 *ce-flow*)
+        (steps0 *ce-steps*) (ret0 *ce-ret*))
+    (declare (type (unsigned-byte 32) sp0 asp0 base0 flow0 steps0)
+             (type (unsigned-byte 64) ret0))
+    (setq *cfail* 0 *ce-base* sp0 *ce-flow* 0 *ce-steps* 0 *ce-ret* 0)
+    (let ((v (ceval x 0)))
+      (declare (type (unsigned-byte 64) v))
+      (setq *ce-sp* sp0 *ce-asp* asp0 *ce-base* base0 *ce-flow* flow0
+            *ce-steps* steps0 *ce-ret* ret0)
+      v)))
 
 (defun const-value (x n)
   "the value of X, which must be a constant"

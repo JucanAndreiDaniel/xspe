@@ -49,6 +49,7 @@
 (defconstant +ef-cname+ 262144 "a function of C language linkage")
 (defconstant +ef-depconst+ 524288 "a const or constexpr variable with a value-dependent initializer")
 (defconstant +ef-friend+ 1048576 "a friend function defined in a class")
+(defconstant +ef-constrained+ 2097152 "a member declared with a satisfied trailing requires-clause")
 
 (defconstant +cf-user-ctor+ 1 "a constructor is declared")
 (defconstant +cf-not-aggregate+ 2)
@@ -448,6 +449,9 @@
                         (if (= s 0) (lookup-name sym c) (lookup-qualified s sym c))
                         (let ((e (found-one)))
                           (declare (type (unsigned-byte 32) e))
+                          ;; [temp.local]/1: injected-class-name followed by <targs> names its class template
+                          (when (and (/= ta 0) (/= e 0) (= (ek e) +e-alias+) (/= (aref *en-link* e) 0))
+                            (setq e (aref *en-link* e)))
                           (cond
                             ((= e 0) (fail-name +r-undeclared+ c sym))
                             ((and (= (ek e) +e-alias+)

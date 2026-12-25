@@ -288,3 +288,25 @@ template <class T> void f(T) { using P = T *; typename P::type x; }
 template <class T> void f(T) { int T = 0; }
 //-- template_dep_inst_bad
 template <class T> void f(T) { typename T::type x; } struct A {}; void g() { f(A{}); }
+//-- trailing_requires_false
+template<typename T> void f(T) requires false {} void g() { f(1); }
+//-- requires_nonconst_fail
+int rt(); template<class T> void f(T) requires (rt() == 0) {} void g() { f(1); }
+//-- spaceship_incomparable
+struct NoCmp {}; void f(NoCmp a, NoCmp b) { (void)(a <=> b); }
+//-- dup_constrained_member
+struct S { void f() requires true {} void f() requires true {} };
+//-- explicit_dtor_private
+class D { ~D() {} }; void f(D *p) { p->~D(); }
+//-- explicit_dtor_mismatch
+struct A {}; struct B {}; void f(A *p) { p->~B(); }
+//-- friend_wrong_scope
+namespace N1 { class A { int x; friend void peek(A&); }; } namespace N2 { void peek(N1::A &a) { (void)a.x; } }
+//-- noexcept_bad_expr
+struct S { void f() noexcept(no_such_name) {} };
+//-- union_excess_init
+union U { int a; double b; }; U u{1, 2};
+//-- union_flat_excess_init
+union U { int a; int b; }; U u{1, 2};
+//-- requires_params_false
+template<class T> concept Addable = requires(T a) { a + a; }; struct S {}; static_assert(Addable<S>);

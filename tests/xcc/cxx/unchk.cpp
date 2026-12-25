@@ -68,6 +68,12 @@ struct A {}; template <class T> bool operator<(const T &, const T &) { return tr
 template <class... T> void f(T...) {}
 //-- template_partial
 template <class T> void f(T) {} template <class T> void f(T *) {} void g(int *p) { f(p); }
+//-- template_partial_ambig
+template <class T, class U> void f(T *, U) {} template <class T, class U> void f(T, U *) {} void g(int *p, int *q) { f(p, q); }
+//-- requires_unchecked_refusal
+struct P { int x; }; struct Sp { P *p; P *operator->() const { return p; } }; Sp sp; bool r = requires { sp->x; };
+//-- requires_float_refusal
+template <class T> void ff(T) requires (T(2.5) > 2) {} void gg() { ff(1); }
 //-- template_requires
 template <class T> requires true void f(T) {} void g() { f(1); }
 //-- template_sfinae

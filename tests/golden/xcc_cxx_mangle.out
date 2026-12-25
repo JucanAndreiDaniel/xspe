@@ -22,6 +22,8 @@ _ZNK3VecixEi
 _ZNK3VecclEii
 _ZNK3VecplERKS_
 _ZNK3VeceqERKS_
+_ZN3VecpLERKS_
+_ZN3VecrSEi
 _ZN6Widget7priv_fnEi
 _ZNK6Widget7prot_fnEi
 _ZN6Widget5s_pubE
@@ -63,6 +65,8 @@ c_api
 ??RVec@@QEBAHHH@Z
 ??HVec@@QEBA?AU0@AEBU0@@Z
 ??8Vec@@QEBA_NAEBU0@@Z
+??YVec@@QEAAAEAU0@AEBU0@@Z
+??_2Vec@@QEAAAEAU0@H@Z
 ?priv_fn@Widget@@AEAAXH@Z
 ?prot_fn@Widget@@IEBAHH@Z
 ?s_pub@Widget@@2HA
@@ -104,6 +108,8 @@ c_api
 ??RVec@@QBEHHH@Z
 ??HVec@@QBE?AU0@ABU0@@Z
 ??8Vec@@QBE_NABU0@@Z
+??YVec@@QAEAAU0@ABU0@@Z
+??_2Vec@@QAEAAU0@H@Z
 ?priv_fn@Widget@@AAEXH@Z
 ?prot_fn@Widget@@IBEHH@Z
 ?s_pub@Widget@@2HA
@@ -145,6 +151,8 @@ c_api
 @Vec@$bcall$xqii
 @Vec@$badd$xqrx3Vec
 @Vec@$beql$xqrx3Vec
+@Vec@$bapl$qrx3Vec
+@Vec@$barsh$qi
 @Widget@priv_fn$qi
 @Widget@prot_fn$xqi
 @Widget@s_pub

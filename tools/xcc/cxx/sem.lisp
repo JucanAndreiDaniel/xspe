@@ -145,6 +145,11 @@
 (defvar *bad-sym* 0 "a name that it is about, or 0")
 (declaim (type (unsigned-byte 32) *bad* *bad-tok* *bad-sym*))
 
+(defun refusal-not-sfinae-p (r)
+  "true if reason R is an unchecked refusal (class 0) rather than a C++ error or SFINAE substitution failure"
+  (declare (type (unsigned-byte 32) r))
+  (and (/= r 0) (not (reason-error-p r)) (/= r +r-substitution+)))
+
 (defvar *cur-node* 0 "the node being checked, the place of a reason with no node")
 (defvar *unevaluated* 0 "nesting depth inside unevaluated operands (decltype, sizeof, noexcept, requires)")
 (declaim (type (unsigned-byte 32) *cur-node* *unevaluated*))

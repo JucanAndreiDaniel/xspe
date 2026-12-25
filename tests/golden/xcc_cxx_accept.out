@@ -115,3 +115,72 @@ ok
 == adl_class_tmpl
 ok
 [exit 0]
+== nested_pack_expand
+ok
+[exit 0]
+== var_tmpl_nested_spec
+ok
+[exit 0]
+== requires_binary_concept
+ok
+[exit 0]
+== trailing_requires_sfinae
+ok
+[exit 0]
+== ftmpl_proto_overloads
+ok
+[exit 0]
+== constexpr_on_demand
+ok
+[exit 0]
+== spaceship_reversed
+ok
+[exit 0]
+== explicit_dtor_call
+ok
+[exit 0]
+== constrained_member_order
+ok
+[exit 0]
+== var_tmpl_qual_spec
+ok
+[exit 0]
+== tt_default_arg
+ok
+[exit 0]
+== brace_elide_union
+ok
+[exit 0]
+== delegating_ctor_qual_base
+ok
+[exit 0]
+== noexcept_complete_class
+ok
+[exit 0]
+== std_inline_ordering
+ok
+[exit 0]
+== requires_params_aogo
+ok
+[exit 0]
+== base_same_name_aogo
+ok
+[exit 0]
+== pack_partial_spec
+ok
+[exit 0]
+== pack_fn_deduce
+ok
+[exit 0]
+== constexpr_nested_eval_aogo
+ok
+[exit 0]
+== proto_ret_sfinae_aogo
+ok
+[exit 0]
+== noexcept_fwd_aogo
+ok
+[exit 0]
+== static_cast_explicit_bool
+ok
+[exit 0]

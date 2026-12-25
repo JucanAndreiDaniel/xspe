@@ -12,6 +12,7 @@
 (defarray *q-body* +q-cap+)
 (defarray *q-vis* +q-cap+)
 (defarray *q-instance* +q-cap+)
+(defarray8 *q-busy* +q-cap+)
 (defvar *nq* 0)
 (defvar *nq-done* 0)
 (declaim (type (unsigned-byte 32) *nq* *nq-done*))
@@ -23,6 +24,7 @@
       (fail +r-full+ 0)
       (progn (setf (aref *q-fn* *nq*) f (aref *q-params* *nq*) params (aref *q-body* *nq*) body
                    (aref *q-instance* *nq*) *instance*
+                   (aref *q-busy* *nq*) 0
                    ;; what is declared until the unit's or the class's end
                    (aref *q-vis* *nq*) 0)
              (setq *nq* (+ *nq* 1)))))
@@ -73,11 +75,14 @@
   (declare (type (unsigned-byte 32) f))
   (when (= (aref *en-init* f) 0)
     (loop for i from *nq-done* below *nq*
-          do (when (= (aref *q-fn* i) f)
-               (with-saved-vars (*scope* *vis* *this* *cur-class* *cur-fn* *tscope* *instance* *cur-node* *cfail*)
-                 (setq *cfail* 0)
+          do (when (and (= (aref *q-fn* i) f) (= (aref *q-busy* i) 0))
+               (setf (aref *q-busy* i) 1)
+               (with-saved-vars (*scope* *vis* *this* *cur-class* *cur-fn* *tscope* *instance*
+                                 *cur-node* *cfail* *in-template* *unevaluated*)
+                 (setq *cfail* 0 *in-template* 0 *unevaluated* 0)
                  (run-queued i)
                  0)
+               (setf (aref *q-busy* i) 0)
                (return)))))
 
 (defun check-defaulted (f)
@@ -102,7 +107,8 @@
         *cur-class* 0 *cur-fn* 0 *this* 0 *depth* 0 *nq* 0 *nq-done* 0 *instance* 0 *ncases* 0
         *no-user* 0 *found-naming* 0 *found-class* 0 *access* 0 *ret* 0 *ret-pattern* 0 *loops* 0
         *switches* 0 *inits* 0 *sub-scope* 0 *head-scope* 0 *list-auto* 0 *ndd* 0 *c-linkage* 0 *nstr* 0 *ngl* 0
-        *dep-qual* 0 *unevaluated* 0 *nfr* 0)
+        *dep-qual* 0 *unevaluated* 0 *nfr* 0 *in-var-spec* 0 *fn-constrained* 0 *elide-i* 0
+        *in-op-rewrite* 0 *nnxq* 0 *last-nxq* 0)
   (types-reset)
   (scopes-reset)
   (templates-reset)

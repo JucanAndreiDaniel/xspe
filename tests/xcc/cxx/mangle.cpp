@@ -33,6 +33,8 @@ struct Vec {
     int operator()(int a, int b) const { return x * a + y * b; }
     Vec operator+(const Vec &o) const { return Vec(x + o.x, y + o.y); }
     bool operator==(const Vec &o) const { return x == o.x && y == o.y; }
+    Vec &operator+=(const Vec &o) { x += o.x; return *this; }
+    Vec &operator>>=(int n) { x >>= n; return *this; }
 };
 
 class Widget {

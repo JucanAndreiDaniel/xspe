@@ -128,7 +128,7 @@ Checked:
   type, non-type, template-template, default and pack parameters; explicit and
   partial specializations; SFINAE-safe deduction and memoized instantiation.
 
-Refused by the checker, by name: partial ordering of function templates,
+Refused by the checker, by name: incomparable function-template partial ordering,
 floating constant expressions, block-scope linkage specifications, coroutines,
 the standard library.
 
