@@ -401,25 +401,86 @@ the space is one too: the access goes on at 0"
           when (< lo from) collect (list lo from chain)
           when (< from hi) collect (list from hi :split)))
 
-  (defun bus-weight (chain)
-    (cond ((eq chain :split) 0)
-          ((null chain) 1)
-          (t (let ((l (first chain))) (or (bl l :share) (if (bl-memory l) 100000 1000))))))
+  (defun bus-line-weight (l)
+    (or (bl l :share)
+        (if (or (bl-memory l)
+                (and (consp (bl l :value))
+                     (eq (first (bl l :value)) 'aref)
+                     (>= (- (bl-hi l) (bl-lo l)) 4096)))
+            100000
+            1000)))
+
+  (defun bus-seg-weights (segments)
+    "per-segment weights: max over each segment's chain, splitting any line's weight across its fragments
+     so a background region with MMIO holes does not outvote contiguous memory"
+    (let ((counts (make-hash-table :test 'eq)))
+      (dolist (s segments)
+        (let ((c (third s)))
+          (when (consp c)
+            (dolist (l c) (incf (gethash l counts 0))))))
+      (map 'vector
+           (lambda (s)
+             (let ((c (third s)))
+               (cond ((eq c :split) 0)
+                     ((null c) 1)
+                     (t (reduce #'max c :key (lambda (l) (max 1 (floor (bus-line-weight l) (gethash l counts 1)))))))))
+           segments)))
 
   (defun bus-tree (segments leaf)
-    "the decode: compares that halve the weight, (funcall LEAF SEGMENT) at the ends"
-    (if (null (rest segments))
-        (funcall leaf (first segments))
-        (let* ((total (reduce #'+ segments :key (lambda (s) (bus-weight (third s)))))
-               (cut (let ((best nil) (cost nil) (sum 0))
-                      (loop for i from 1 for (s) on (butlast segments)
-                            do (incf sum (bus-weight (third s)))
-                               (let ((c (max sum (- total sum))))
-                                 (when (or (null cost) (< c cost)) (setq cost c best i))))
-                      best)))
-          `(if (< a ,(first (nth cut segments)))
-               ,(bus-tree (subseq segments 0 cut) leaf)
-               ,(bus-tree (nthcdr cut segments) leaf)))))
+    "the decode: optimal weighted binary search tree minimizing sum(weight * depth),
+     breaking ties by balanced weight split; (funcall LEAF SEGMENT) at the ends"
+    (let ((m (length segments)))
+      (cond ((= m 1) (funcall leaf (first segments)))
+            ((<= m 64)
+             (let* ((segs (coerce segments 'vector))
+                    (sw (bus-seg-weights segments))
+                    (w (make-array (1+ m) :initial-element 0))
+                    (dp (make-array (* (1+ m) (1+ m)) :initial-element 0))
+                    (cut (make-array (* (1+ m) (1+ m)) :initial-element 0))
+                    (stride (1+ m)))
+               (dotimes (i m) (setf (aref w (1+ i)) (+ (aref w i) (aref sw i))))
+               (loop for len from 2 to m do
+                 (loop for i from 0 to (- m len)
+                       for j = (+ i len)
+                       for wt = (- (aref w j) (aref w i))
+                       for best-c = nil
+                       for best-imb = nil
+                       for best-k = (+ i (floor len 2))
+                       for mid = (+ i (floor len 2))
+                       do (if (= wt 0)
+                              (setf (aref dp (+ (* i stride) j)) 0
+                                    (aref cut (+ (* i stride) j)) best-k)
+                              (progn
+                                (loop for k from (1+ i) below j
+                                      for c = (+ wt (aref dp (+ (* i stride) k)) (aref dp (+ (* k stride) j)))
+                                      for lw = (- (aref w k) (aref w i))
+                                      for imb = (abs (- lw (- wt lw)))
+                                      do (when (or (null best-c) (< c best-c)
+                                                   (and (= c best-c) (< imb best-imb))
+                                                   (and (= c best-c) (= imb best-imb) (< (abs (- k mid)) (abs (- best-k mid)))))
+                                           (setq best-c c best-imb imb best-k k)))
+                                (setf (aref dp (+ (* i stride) j)) best-c
+                                      (aref cut (+ (* i stride) j)) best-k)))))
+               (labels ((emit (i j)
+                          (if (= (- j i) 1)
+                              (funcall leaf (aref segs i))
+                              (let ((k (aref cut (+ (* i stride) j))))
+                                `(if (< a ,(first (aref segs k)))
+                                     ,(emit i k)
+                                     ,(emit k j))))))
+                 (emit 0 m))))
+            (t
+             (let* ((sw (bus-seg-weights segments))
+                    (total (reduce #'+ sw))
+                    (best-i (let ((best nil) (cost nil) (sum 0))
+                              (loop for i from 1 below m
+                                    do (incf sum (aref sw (1- i)))
+                                       (let ((c (max sum (- total sum))))
+                                         (when (or (null cost) (< c cost)) (setq cost c best i))))
+                              best)))
+               `(if (< a ,(first (nth best-i segments)))
+                    ,(bus-tree (subseq segments 0 best-i) leaf)
+                    ,(bus-tree (nthcdr best-i segments) leaf)))))))
 
   (defun bus-put (form alist)
     "FORM with each symbol that has a name of ALIST replaced"
@@ -499,9 +560,18 @@ the space is one too: the access goes on at 0"
             `(setf ,wider (logior (logand ,wider (lognot ,(ash ones low))) (ash (logand ,value ,ones) ,low)))))
         `(setf ,place ,value)))
 
+  (defun bus-identity-mem-p (line)
+    "T when LINE's guest-memory address equals the bus address A directly (lo == memory base, no mirror/from/wraps/window/test/lane)."
+    (let ((mem (bl-memory line)))
+      (and mem (not (bl-test line)) (not (bl line :window)) (not (bl line :mirror))
+           (not (bl line :from)) (not (bl line :wraps)) (not (bl line :lane))
+           (or (integerp mem) (and (symbolp mem) (constantp mem)))
+           (= (eval mem) (bl-lo line)))))
+
   (defun bus-line-form (line dir n order aligned)
     "LINE's own access; memory's position is POS, bound by BUS-CHAIN-FORM"
     (let* ((word (bus-part line dir n)) (names (bus-access-names line n 'v word)) (peek (eq dir :peek)) (write (eq dir :write))
+           (id-mem (bus-identity-mem-p line))
            (shift (when word
                     ;; on an aligned bus the access is the one at a multiple of its size, whatever the address says
                     (let ((at `(logand ,(bl-off line) ,(if aligned (floor (- word n) 8) (1- (floor word 8))))))
@@ -524,7 +594,9 @@ the space is one too: the access goes on at 0"
         (if write
             `(progn ,@(around :before-write :before 'v)
                     ,(cond ((bl line :ram)
-                            (flet ((mem (name &rest value) `(,(bus-memory-name (format nil "~A~A" (if (bl line :wide) "WMEM-" "MEM-") name)) ,n (+ ,(bl line :ram) pos) ,@value ,order)))
+                            (flet ((mem (name &rest value)
+                                     `(,(bus-memory-name (format nil "~A~A" (if (bl line :wide) "WMEM-" "MEM-") name))
+                                       ,n ,(if id-mem 'a `(+ ,(bl line :ram) pos)) ,@value ,order)))
                               (mem "WRITE" (merged (mem "READ")))))
                            ((eq (bl line :write) :ignored) nil)
                            ;; the device latches the whole word that is on the data lines
@@ -537,7 +609,9 @@ the space is one too: the access goes on at 0"
                            (t (store)))
                     ,@(around :after-write :after 'v)
                     nil)
-            (let ((read (cond ((bl-memory line) `(,(bus-memory-name (if (bl line :wide) "WMEM-READ" "MEM-READ")) ,n (+ ,(bl-memory line) pos) ,order))
+            (let ((read (cond ((bl-memory line)
+                               `(,(bus-memory-name (if (bl line :wide) "WMEM-READ" "MEM-READ"))
+                                 ,n ,(if id-mem 'a `(+ ,(bl-memory line) pos)) ,order))
                               (word `(let ((shift ,shift) (word ,(device word)))
                                        (declare (type (integer 0 ,(- word n)) shift) (type ,(bus-size-type word) word))
                                        (ldb (byte ,n 0) (ash word (- shift)))))
@@ -555,16 +629,18 @@ the space is one too: the access goes on at 0"
     (if (null chain)
         miss
         (let* ((l (first chain)) (bytes (floor n 8)) (memory (bl-memory l))
+               (id-mem (and memory (bus-identity-mem-p l)))
                (mirror (bl l :mirror)) (from (bl l :from)) (wraps (bl l :wraps)) (limit (bl l :limit))
                (next (if (bl-always-p l dir) nil (bus-chain-form (rest chain) dir n order width aligned split miss)))
                (bytewise (and (bl l :lane) (> n 8)))
                (body (cond ((< (min (if (bl l :lane) 8 (or (bl l :width) n)) (or width n)) n) split)
                            ((and (eq dir :peek) (not (bus-peeks-p l n))) miss)
                            ((eq dir :rom-p) (if (bl l :map)
-                                                     (let ((fn (bus-map-answer l :rom-p '(:rom)))) (and fn `(,fn a)))
-                                                     (and (bl l :rom) t)))
+                                                (let ((fn (bus-map-answer l :rom-p '(:rom)))) (and fn `(,fn a)))
+                                                (and (bl l :rom) t)))
                            ((eq dir :there) (if (bl l :map) (bus-map-there l) t))
-                           ((eq dir :flat) (cond (memory `(+ ,memory pos))
+                           ((eq dir :flat) (cond (id-mem 'a)
+                                                 (memory `(+ ,memory pos))
                                                  ((bl l :map) (bus-map-flat l miss))
                                                  ((bl l :flat) (bus-put (bl l :flat) (bus-access-names l n 'v nil)))
                                                  (t miss)))
@@ -578,9 +654,21 @@ the space is one too: the access goes on at 0"
               (setq body `(if (> (logand ,(bl-off l) ,(1- (floor word 8))) ,(floor (- word n) 8)) ,split ,body))))
           ;; each byte of an access that a chip on one lane has a part in is decoded again, and finds its own place
           (when (and limit (not bytewise)) (setq body `(if (<= (+ pos ,bytes) ,limit) ,body ,(if (eq dir :write) `(progn ,next nil) next))))
-          (when (and memory (not bytewise))
-            (let ((pos (if from `(+ ,from ,(bl-off l)) (bl-off l))))
-              (setq body `(let ((pos ,(if wraps `(mod ,pos ,wraps) pos))) (declare (type ,(if (bl l :wide) 'u64 'u32) pos)) ,body))))
+          (when (and memory (not bytewise) (or (not id-mem) limit))
+            (let ((pos (if from `(+ ,from ,(bl-off l)) (bl-off l)))
+                  (ty (if (bl l :wide) 'u64 'u32)))
+              (setq body
+                    (cond ((not wraps)
+                           `(let ((pos ,pos)) (declare (type ,ty pos)) ,body))
+                          ((and (integerp wraps) (> wraps 0) (= (logand wraps (1- wraps)) 0))
+                           `(let ((pos (logand ,pos ,(1- wraps)))) (declare (type ,ty pos)) ,body))
+                          (t
+                           `(let* ((w ,wraps) (p ,pos)
+                                   (pos (cond ((< p w) p)
+                                              ((and (> w 0) (= (logand w (- w 1)) 0)) (logand p (- w 1)))
+                                              (t (mod p w)))))
+                              (declare (type ,ty p pos))
+                              ,body))))))
           (cond ((bl l :window)
                  ;; WIN is the place in the window, far above LEN for an address before it
                  (destructuring-bind (base len) (bl l :window)

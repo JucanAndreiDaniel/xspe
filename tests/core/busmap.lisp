@@ -58,6 +58,14 @@
   (wide #xF00000 #x000010 :read tb-dev-read :write tb-dev-write)
   (slim #xF00010 #x000010 :read tb-dev-read :write tb-dev-write :width 8 :quiet t))
 
+;; identity-mapped RAM (base == guest addr), :when overlay over RAM, and background ROM with a middle MMIO hole
+(defconstant +tb-id-ram+ #x40000)
+(defbusmap tid (:bits 24 :sizes (8 16 32) :order :le :aligned t :open 0 :flat (tid-flat #xFFFFFFFF))
+  (ov    #x040000 #x001000 :read #xAABBCCDD :when (= *tb-select* 3))
+  (idram #x040000 #x001000 :ram +tb-id-ram+)
+  (hole  #x080400 #x000100 :read (tb-dev-read off bytes) :write (tb-dev-write off bytes v))
+  (bgrom #x080000 #x001000 :rom +tb-rom+ :wraps #x0400))
+
 (defun tb-line (tag x)
   (declare (type u32 tag x))
   (host-write-udec tag)
@@ -119,4 +127,15 @@
   (tb-line 24 (tw-cpu-read32 #x001000))
   (tw-cpu-write32 #xE00000 1)
   (tb-line 25 (logior (ash (tw-peek16 #xF00000) 16) (tw-peek16 #xF00014)))
+  ;; power-of-2 runtime :wraps (both in-bounds and wrapped) and constant power-of-2 :wraps
+  (setq *tb-rom-size* #x2000 *tb-bank* 1 *tb-select* 0)
+  (tb-line 26 (logior (ash (tb-read8 #x0123) 8) (tb-read8 #x4123)))
+  ;; identity-mapped RAM (read/write/flat), :when overlay over RAM, and fragmented background ROM
+  (tid-write32 #x040010 #xDEADBEEF)
+  (tb-line 27 (tid-read32 #x040010))
+  (tb-line 28 (tid-flat #x040010))
+  (setq *tb-select* 3)
+  (tb-line 29 (tid-read32 #x040010))
+  (setq *tb-select* 0)
+  (tb-line 30 (logior (ash (tid-read8 #x080123) 16) (ash (tid-read8 #x080402) 8) (tid-read8 #x080523)))
   0)

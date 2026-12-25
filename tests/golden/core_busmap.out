@@ -23,4 +23,9 @@
 23 00000000 clocks 31 dev 27 irq 62 latch 33 watch FFFE lost 001000
 24 00000000 clocks 35 dev 27 irq 62 latch 33 watch FFFE lost 001000
 25 00551415 clocks 39 dev 29 irq 62 latch 33 watch FFFE lost E00000
+26 00002424 clocks 39 dev 29 irq 62 latch 33 watch FFFE lost E00000
+27 DEADBEEF clocks 39 dev 29 irq 62 latch 33 watch FFFE lost E00000
+28 00040010 clocks 39 dev 29 irq 62 latch 33 watch FFFE lost E00000
+29 AABBCCDD clocks 39 dev 29 irq 62 latch 33 watch FFFE lost E00000
+30 00241224 clocks 39 dev 2A irq 62 latch 33 watch FFFE lost E00000
 [exit 0]

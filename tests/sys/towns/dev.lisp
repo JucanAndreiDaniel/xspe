@@ -44,6 +44,15 @@
   (check "sram-rw" (= (phys-read (+ +sram-base+ #x20) 4) #x11223344))
   (phys-write (+ +cmos-base+ 4) 2 #xBEEF)
   (check "cmos-rw" (= (phys-read (+ +cmos-base+ 4) 2) #xBEEF))
+  ;; 32-bit VRAM/ROM/boundary-crossing accesses through multi-byte DEFBUSMAP
+  (phys-write (+ +vram-base+ #x200) 4 #x89ABCDEF)
+  (check "vram-rw32" (= (phys-read (+ +vram-base+ #x200) 4) #x89ABCDEF))
+  (setf (aref sys.towns::*font-rom* #x10) #x41 (aref sys.towns::*font-rom* #x11) #x42)
+  (phys-write (+ +font-base+ #x10) 2 #xFFFF)
+  (check "font-ro16" (= (phys-read (+ +font-base+ #x10) 2) #x4241))
+  (phys-write #x003FFFFE 4 #x12345678)
+  (check "ram-edge-cross" (and (= (phys-read #x003FFFFE 2) #x5678) (= *unmapped-writes* 2)))
+  (setq *unmapped-writes* 0)
 
   ;; 2. I/O ports: Machine ID, 1 us timer, joypads, CRTC, palette
   (check "id-port" (= (hw-port-in #x0030 16) #x0004))

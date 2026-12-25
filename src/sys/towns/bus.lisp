@@ -31,39 +31,62 @@
   (when (= *code-gen* 0) (setq *code-gen* 1))
   nil)
 
-;; bytes in Lisp arrays; a wider access is composed by PHYS-READ and PHYS-WRITE
-(defbusmap phys (:bits 32 :sizes (8)
-                 :default (:read (progn (setq *unmapped-reads* (+ *unmapped-reads* 1)) #xFF)
-                           :write (setq *unmapped-writes* (+ *unmapped-writes* 1))))
-  (ram    #x00000000 #x00400000 :value (aref *ram* off) :share 900000)
-  (vram   #x80000000 #x00080000 :value (aref *vram* off))
-  (sram   #x81000000 #x00020000 :value (aref *sram* off))
-  (font   #xC2000000 #x00040000 :value (aref *font-rom* off) :write :ignored)
-  (cmos   #xC2180000 #x00001000 :value (aref *cmos* off))
-  (wave   #xC2200000 #x00001000 :read (rf5c68-mem-read off) :write (towns-wave-write off v))
-  (wave24 #x00F80000 #x00001000 :read (rf5c68-mem-read off) :write (towns-wave-write off v))
-  (sysrom #xFFFC0000 #x00040000 :value (aref *sys-rom* off) :write :ignored))
+(defmacro towns-arr-read (arr off bytes)
+  "Little-endian BYTES (1, 2 or 4) read from byte array ARR at OFF (in-bounds by DEFBUSMAP)."
+  (if (= bytes 1)
+      `(aref ,arr ,off)
+      `(let ((o ,off))
+         (declare (type u32 o))
+         ,(if (= bytes 2)
+              `(logior (aref ,arr o) (ash (aref ,arr (+ o 1)) 8))
+              `(logior (aref ,arr o) (ash (aref ,arr (+ o 1)) 8)
+                       (ash (aref ,arr (+ o 2)) 16) (ash (aref ,arr (+ o 3)) 24))))))
+
+(defmacro towns-arr-write (arr off bytes v)
+  "Little-endian BYTES (1, 2 or 4) write of V into byte array ARR at OFF (in-bounds by DEFBUSMAP)."
+  (if (= bytes 1)
+      `(setf (aref ,arr ,off) (logand ,v #xFF))
+      `(let ((o ,off))
+         (declare (type u32 o))
+         ,(if (= bytes 2)
+              `(setf (aref ,arr o) (logand ,v #xFF)
+                     (aref ,arr (+ o 1)) (logand (ash ,v -8) #xFF))
+              `(setf (aref ,arr o) (logand ,v #xFF)
+                     (aref ,arr (+ o 1)) (logand (ash ,v -8) #xFF)
+                     (aref ,arr (+ o 2)) (logand (ash ,v -16) #xFF)
+                     (aref ,arr (+ o 3)) (logand (ash ,v -24) #xFF))))))
+
+(defun towns-unmapped-read (bytes)
+  (declare (type u8 bytes))
+  (setq *unmapped-reads* (+ *unmapped-reads* bytes))
+  (case bytes (1 #xFF) (2 #xFFFF) (t #xFFFFFFFF)))
+
+(defun towns-unmapped-write (bytes)
+  (declare (type u8 bytes))
+  (setq *unmapped-writes* (+ *unmapped-writes* bytes))
+  nil)
+
+;; bytes in Lisp arrays; DEFBUSMAP composes 16/32-bit LE reads/writes in one decode and splits crossings and 8-bit wave RAM
+(defbusmap phys (:bits 32 :sizes (8 16 32) :order :le
+                 :default (:read (towns-unmapped-read bytes) :write (towns-unmapped-write bytes)))
+  (ram    #x00000000 #x00400000 :read (towns-arr-read *ram* off bytes) :write (towns-arr-write *ram* off bytes v) :share 900000)
+  (vram   #x80000000 #x00080000 :read (towns-arr-read *vram* off bytes) :write (towns-arr-write *vram* off bytes v) :share 100000)
+  (sram   #x81000000 #x00020000 :read (towns-arr-read *sram* off bytes) :write (towns-arr-write *sram* off bytes v) :share 20000)
+  (font   #xC2000000 #x00040000 :read (towns-arr-read *font-rom* off bytes) :write :ignored)
+  (cmos   #xC2180000 #x00001000 :read (towns-arr-read *cmos* off bytes) :write (towns-arr-write *cmos* off bytes v))
+  (wave   #xC2200000 #x00001000 :width 8 :read (rf5c68-mem-read off) :write (towns-wave-write off v))
+  (wave24 #x00F80000 #x00001000 :width 8 :read (rf5c68-mem-read off) :write (towns-wave-write off v))
+  (sysrom #xFFFC0000 #x00040000 :read (towns-arr-read *sys-rom* off bytes) :write :ignored))
 
 (defun phys-read (pa size)
   "Read SIZE bytes (1, 2 or 4, little-endian) from physical address PA."
   (declare (type u32 pa) (type u8 size))
-  (cond
-    ((= size 1) (phys-read8 pa))
-    ((= size 2) (logior (phys-read8 pa) (ash (phys-read8 (wrap 32 (+ pa 1))) 8)))
-    (t (logior (phys-read8 pa)
-               (ash (phys-read8 (wrap 32 (+ pa 1))) 8)
-               (ash (phys-read8 (wrap 32 (+ pa 2))) 16)
-               (ash (phys-read8 (wrap 32 (+ pa 3))) 24)))))
+  (case size (1 (phys-read8 pa)) (2 (phys-read16 pa)) (t (phys-read32 pa))))
 
 (defun phys-write (pa size v)
   "Write SIZE bytes (1, 2 or 4, little-endian) V to physical address PA."
   (declare (type u32 pa v) (type u8 size))
-  (phys-write8 pa (logand v #xFF))
-  (when (>= size 2)
-    (phys-write8 (wrap 32 (+ pa 1)) (logand (ash v -8) #xFF)))
-  (when (= size 4)
-    (phys-write8 (wrap 32 (+ pa 2)) (logand (ash v -16) #xFF))
-    (phys-write8 (wrap 32 (+ pa 3)) (logand (ash v -24) #xFF)))
+  (case size (1 (phys-write8 pa (logand v #xFF))) (2 (phys-write16 pa (logand v #xFFFF))) (t (phys-write32 pa v)))
   nil)
 
 (defun lin-read (a size)
