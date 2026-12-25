@@ -45,7 +45,7 @@
     reason    ; non-empty string explaining why this counter exists
     cost      ; non-empty string stating what turning it on costs
     shown     ; list of output sinks displaying this counter (e.g. (:summary :stats :table))
-    when)     ; optional build-model gate (nil = always active)
+    when)     ; optional gate: nil, (:package PKG), or host-setting :when predicate
 
   (defvar *counters* nil "declared counters in declaration order (list of COUNTER-DESC)")
   (defvar *counter-raisers* (make-hash-table :test 'eq)
@@ -69,7 +69,14 @@
 
   (defun counter-active-in-build-p (c)
     (let ((w (cdesc-when c)))
-      (if (null w) t (core::host-setting-active-p w))))
+      (cond ((null w) t)
+            ((and (consp w) (eq (car w) :package))
+             (not (null (find-package (second w)))))
+            ((and (consp w) (eq (car w) :bound))
+             (let* ((pkg (find-package (second w)))
+                    (sym (and pkg (find-symbol (third w) pkg))))
+               (and sym (boundp sym) t)))
+            (t (core::host-setting-active-p w)))))
 
   (defun active-counters ()
     "declared counters active in the current build model, in declaration order"
@@ -83,7 +90,7 @@
                        ((symbolp unit) (string-downcase (symbol-name unit)))
                        (t "")))
            (existing (find key *counters* :key #'cdesc-key :test #'eq)))
-      (unless (and (keywordp group))
+      (unless (keywordp group)
         (error "defcounter ~A: :group must be a keyword, got ~S" cname group))
       (unless (plusp (length ustr))
         (error "defcounter ~A: :unit must be non-empty" cname))
@@ -116,6 +123,20 @@
     (let ((c (find-counter name t)))
       (pushnew site (gethash (cdesc-key c) *counter-raisers*) :test #'equal)
       c))
+
+  (defun scan-form-counter-raisers (form site)
+    "Walk FORM and register every literal (counter-inc/add/set NAME ...) call under SITE."
+    (when (consp form)
+      (let ((head (car form)))
+        (cond
+          ((eq head 'quote) nil)
+          ((and (symbolp head)
+                (member (symbol-name head) '("COUNTER-INC" "COUNTER-ADD" "COUNTER-SET") :test #'string=)
+                (consp (cdr form))
+                (or (keywordp (second form)) (stringp (second form))))
+           (register-counter-raiser (second form) site)
+           (dolist (sub (cddr form)) (scan-form-counter-raisers sub site)))
+          (t (dolist (sub form) (scan-form-counter-raisers sub site)))))))
 
   (defun audit-counters (&key (counters (active-counters))
                               (raisers *counter-raisers*)
@@ -170,6 +191,11 @@
   `(eval-when (:compile-toplevel :load-toplevel :execute)
      (register-counter ',name :group ',group :unit ',unit :reason ,reason :cost ,cost
                        :shown ',shown :when ',when)))
+
+(defmacro with-counter-raisers (site &body body)
+  "Record actual (counter-inc/add/set ...) forms inside BODY under SITE at load/compile time."
+  (dolist (f body) (scan-form-counter-raisers f site))
+  `(progn ,@body))
 
 (defmacro counter-add (name delta &optional (site :add))
   "Add DELTA to declared counter NAME. Records a raiser site at compile time;
@@ -261,33 +287,57 @@
              1
              0))))
 
+(defun counter-write-setting-slice (name start end)
+  "Write bytes [START, END) of host setting NAME to console output."
+  (declare (type string name) (type u32 start end))
+  (let ((k start))
+    (declare (type u32 k))
+    (loop while (< k end) do
+      (let ((b (host-setting-byte name k)))
+        (declare (type s32 b))
+        (when (< b 0) (return))
+        (host-write-char (wrap 8 b)))
+      (setq k (+ k 1))))
+  nil)
+
+(defun prof-parse-stats-setting ()
+  "Parse host setting STATS as a non-negative decimal integer (0 if unset, 0, or non-numeric)."
+  (if (= (host-setting-given "STATS") 0)
+      0
+      (let ((val 0) (k 0) (digits 0))
+        (declare (type u32 val k digits))
+        (loop
+          (let ((b (host-setting-byte "STATS" k)))
+            (declare (type s32 b))
+            (when (< b 0) (return))
+            (when (or (< b 48) (> b 57) (>= k 10))
+              (return-from prof-parse-stats-setting 0))
+            (let ((d (logand (wrap 32 (- b 48)) 15)))
+              (declare (type u32 d))
+              (setq val (wrap 32 (+ (wrap 32 (* val 10)) d))
+                    digits (wrap 32 (+ digits 1))
+                    k (wrap 32 (+ k 1))))))
+        (if (> digits 0) val 0))))
+
 ;;; ============================================================================
-;;; Initial 4 Bottleneck Counter Groups (#4376)
-;;;   1. :rec-exit  - exits from recompiled code by reason
-;;;   2. :wait      - waits by what they wait for
-;;;   3. :idle-job  - jobs that had nothing to do
-;;;   4. :gpu-bytes - bytes copied between the CPU and a card
+;;; Initial 4 Bottleneck Counter Groups (#4376) — only counters with live raisers
+;;;   1. :rec-exit  - exits from recompiled code by reason (synced from src/rec)
+;;;   2. :wait      - waits by what they wait for (GPU fence + rec lock)
+;;;   3. :idle-job  - jobs that had nothing to do (skipped GPU dispatches)
+;;;   4. :gpu-bytes - bytes copied between the CPU and a card (GPU uploads)
 ;;; ============================================================================
 
 (defcounter :rec.exit.fallback
   :group :rec-exit :unit "exits"
   :reason "block exited to interpreter for an uncovered or fallback instruction"
-  :cost "1 u64 add per fallback exit (~1 ns)")
+  :cost "1 u64 sync per report (~1 ns)"
+  :when (:bound :rec "*REC-FALLBACK*"))
 
 (defcounter :rec.exit.reset
   :group :rec-exit :unit "exits"
   :reason "code cache reset dropped compiled blocks (region, table, or local store full)"
-  :cost "1 u64 add per cache reset (~1 ns)")
-
-(defcounter :rec.exit.branch
-  :group :rec-exit :unit "exits"
-  :reason "block exited at an unlinked or indirect branch target"
-  :cost "1 u64 add per unlinked exit (~1 ns)")
-
-(defcounter :rec.exit.trap
-  :group :rec-exit :unit "exits"
-  :reason "block exited on a guest fault, syscall, or HLE hook"
-  :cost "1 u64 add per trap exit (~1 ns)")
+  :cost "1 u64 sync per report (~1 ns)"
+  :when (:bound :rec "*REC-RESETS*"))
 
 (defcounter :wait.gpu.fence
   :group :wait :unit "waits"
@@ -302,79 +352,55 @@
 (defcounter :wait.rec.lock
   :group :wait :unit "waits"
   :reason "translator waited for another thread holding the recompiler lock"
-  :cost "1 u64 add per contended translation (~1 ns)")
-
-(defcounter :wait.sync.guest
-  :group :wait :unit "waits"
-  :reason "guest thread waited on a futex, event, or reservation wake"
-  :cost "1 u64 add per guest wait (~1 ns)")
+  :cost "1 u64 sync per report (~1 ns)"
+  :when (:bound :rec "*REC-LOCK-WAITS*"))
 
 (defcounter :job.idle.dispatch
   :group :idle-job :unit "jobs"
   :reason "GPU dispatch skipped because its command or draw batch had no work"
   :cost "1 u64 add per skipped dispatch (~1 ns)")
 
-(defcounter :job.idle.worker
-  :group :idle-job :unit "jobs"
-  :reason "worker or coprocessor job woke with an empty queue"
-  :cost "1 u64 add per idle wakeup (~1 ns)")
-
 (defcounter :gpu.bytes.upload
   :group :gpu-bytes :unit "bytes"
   :reason "bytes uploaded from CPU memory to the GPU card (textures, buffers)"
   :cost "1 u64 add per upload (~1 ns)")
 
-(defcounter :gpu.bytes.readback
-  :group :gpu-bytes :unit "bytes"
-  :reason "bytes read back from the GPU card to CPU memory"
-  :cost "1 u64 add per readback (~1 ns)")
-
-(defmacro defcounter-raiser (fn-name counter-name)
-  "Define a thin static-subset C99-lowerable raiser function FN-NAME for COUNTER-NAME,
-   registering FN-NAME as a raiser site at load/compile time."
-  (register-counter-raiser counter-name fn-name)
-  `(defun ,fn-name (n)
-     (declare (type u64 n))
-     (counter-add ,counter-name n ,fn-name)
-     nil))
-
-;;; Thin static-subset raiser entry points (C99-lowerable, zero-cost when off)
-(defcounter-raiser counter-rec-exit-fallback :rec.exit.fallback)
-(defcounter-raiser counter-rec-exit-reset    :rec.exit.reset)
-(defcounter-raiser counter-rec-exit-branch   :rec.exit.branch)
-(defcounter-raiser counter-rec-exit-trap     :rec.exit.trap)
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (register-counter-raiser :wait.gpu.fence :counter-wait-gpu)
-  (register-counter-raiser :wait.gpu.fence.ns :counter-wait-gpu))
-(defun counter-wait-gpu (ns)
-  (declare (type u64 ns))
-  (counter-inc :wait.gpu.fence :counter-wait-gpu)
-  (counter-add :wait.gpu.fence.ns ns :counter-wait-gpu)
-  nil)
-(defcounter-raiser counter-wait-rec-lock     :wait.rec.lock)
-(defcounter-raiser counter-wait-sync-guest   :wait.sync.guest)
-(defcounter-raiser counter-job-idle-dispatch :job.idle.dispatch)
-(defcounter-raiser counter-job-idle-worker   :job.idle.worker)
-(defcounter-raiser counter-gpu-upload        :gpu.bytes.upload)
-(defcounter-raiser counter-gpu-readback      :gpu.bytes.readback)
-
 ;;; ============================================================================
 ;;; Declarative Code Generation: --help, Summary, --stats, Tool Table, Init
 ;;; ============================================================================
 
-;; May be regenerated by DEFINE-MACHINE-OPTIONS after machine-specific counters load.
-(declaim (notinline counter-init counter-say-summary counter-say-stats counter-say-table counter-say-help))
+;; May be regenerated by DEFINE-MACHINE-OPTIONS after machine-specific/rec counters load.
+(declaim (notinline counter-sync-hook counter-init counter-say-summary
+                    counter-say-stats counter-say-table counter-say-help))
 
 (defmacro define-counter-printers ()
-  "Generate static-subset C99-lowerable COUNTER-INIT, COUNTER-SAY-SUMMARY, COUNTER-SAY-STATS,
-   COUNTER-SAY-TABLE (one line per run), and COUNTER-SAY-HELP from all active DEFCOUNTERs."
+  "Generate static-subset C99-lowerable COUNTER-SYNC-HOOK, COUNTER-INIT, COUNTER-SAY-SUMMARY,
+   COUNTER-SAY-STATS, COUNTER-SAY-TABLE (one line per run), and COUNTER-SAY-HELP from all
+   active DEFCOUNTERs."
   (let* ((cs (active-counters))
          (groups (remove-duplicates (mapcar #'cdesc-group cs) :test #'eq :from-end t))
          (summary-cs (remove-if-not (lambda (c) (member :summary (cdesc-shown c) :test #'eq)) cs))
          (stats-cs (remove-if-not (lambda (c) (member :stats (cdesc-shown c) :test #'eq)) cs))
          (table-cs (remove-if-not (lambda (c) (member :table (cdesc-shown c) :test #'eq)) cs))
-         (help-str (counter-help-text cs)))
+         (help-str (counter-help-text cs))
+         (rec-pkg (find-package :rec))
+         (rec-fb (and rec-pkg (find-symbol "*REC-FALLBACK*" rec-pkg)))
+         (rec-rs (and rec-pkg (find-symbol "*REC-RESETS*" rec-pkg)))
+         (rec-lw (and rec-pkg (find-symbol "*REC-LOCK-WAITS*" rec-pkg)))
+         (sync-body
+           (when (and rec-fb (boundp rec-fb) rec-rs (boundp rec-rs) rec-lw (boundp rec-lw))
+             `((when (/= *counters-active* 0)
+                 (counter-set :rec.exit.fallback ,rec-fb :counter-sync-hook)
+                 (counter-set :rec.exit.reset ,rec-rs :counter-sync-hook)
+                 (counter-set :wait.rec.lock ,rec-lw :counter-sync-hook))))))
+    (when sync-body
+      (dolist (f sync-body) (scan-form-counter-raisers f :counter-sync-hook)))
     `(progn
+       (defun counter-sync-hook ()
+         "Refresh monotonic totals owned by external subsystems (e.g. src/rec) before reporting."
+         ,@sync-body
+         nil)
+
        (defun counter-say-help ()
          "Write the --help declared-counters section generated from DEFCOUNTER."
          ,@(when (plusp (length help-str))
@@ -382,7 +408,8 @@
          nil)
 
        (defun counter-init ()
-         "Read COUNTERS (--counters) and STATS (--stats) settings and enable matching slots."
+         "Read COUNTERS (--counters) and STATS (--stats) settings and enable matching slots.
+          Returns 0 on success, or -1 after refusing an unknown token in COUNTERS."
          (counter-disable-all)
          (cond
            ((/= (host-setting-given "COUNTERS") 0)
@@ -416,18 +443,25 @@
                                                       collect `(counter-enable-slot ,(cdesc-id c) 1))))
                           ,@(loop for c in cs
                                   collect `((= (counter-setting-token-eq "COUNTERS" pos end ,(cdesc-name c)) 1)
-                                            (counter-enable-slot ,(cdesc-id c) 1))))
+                                            (counter-enable-slot ,(cdesc-id c) 1)))
+                          (t
+                           (counter-disable-all)
+                           (host-console-error 1)
+                           (host-write-string "kit: --counters: unknown counter or group '")
+                           (counter-write-setting-slice "COUNTERS" pos end)
+                           (host-write-string "'; kit --help lists the declared counters")
+                           (host-newline)
+                           (host-console-error 0)
+                           (return-from counter-init -1)))
                         (setq pos end)))))))
-           ((/= (host-setting-given "STATS") 0)
-            (let ((b0 (host-setting-byte "STATS" 0)))
-              (declare (type s32 b0))
-              (when (and (>= b0 49) (<= b0 57))
-                ,@(loop for c in cs collect `(counter-enable-slot ,(cdesc-id c) 1))))))
-         nil)
+           ((> (prof-parse-stats-setting) 0)
+            ,@(loop for c in cs collect `(counter-enable-slot ,(cdesc-id c) 1))))
+         0)
 
        (defun counter-say-summary ()
          "Emit end-of-run declared counter lines (name, value, unit, reason, cost) when active."
          (when (/= *counters-active* 0)
+           (counter-sync-hook)
            ,@(loop for c in summary-cs
                    collect `(when (/= (aref *counter-on* ,(cdesc-id c)) 0)
                               (host-write-string ,(format nil "counter: ~A = " (cdesc-name c)))
@@ -440,6 +474,7 @@
        (defun counter-say-stats ()
          "Emit periodic --stats declared counter lines (name, value, unit, reason, cost) when active."
          (when (/= *counters-active* 0)
+           (counter-sync-hook)
            ,@(loop for c in stats-cs
                    collect `(when (/= (aref *counter-on* ,(cdesc-id c)) 0)
                               (host-write-string ,(format nil "stats: ~A = " (cdesc-name c)))
@@ -452,6 +487,7 @@
        (defun counter-say-table ()
          "Emit a single machine-readable line per run for tools: name=val:unit (or name=off:unit)."
          (when (/= *counters-active* 0)
+           (counter-sync-hook)
            (host-write-string "counters-table:")
            ,@(loop for c in table-cs
                    collect `(progn

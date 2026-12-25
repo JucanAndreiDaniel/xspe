@@ -267,11 +267,16 @@
 
 ;;; BY HAND (docs/plan.md, "Presenters"): the profiling macros. Wanted: one set in src/core/gfx/common.lisp.
 (defmacro maybe-prof-wait (caller &optional (form nil form-p))
-  (let ((en (and (find-package :lib) (find-symbol "*PROF-ENABLED*" :lib)))
-        (fn (and (find-package :lib) (find-symbol "PROF-RECORD-WAIT" :lib))))
+  (let* ((en (and (find-package :lib) (find-symbol "*PROF-ENABLED*" :lib)))
+         (ca (and (find-package :lib) (find-symbol "*COUNTERS-ACTIVE*" :lib)))
+         (fn (and (find-package :lib) (find-symbol "PROF-RECORD-WAIT" :lib)))
+         (active (cond ((and en ca) `(or (/= ,en 0) (/= ,ca 0)))
+                       (en `(/= ,en 0))
+                       (ca `(/= ,ca 0))
+                       (t nil))))
     (cond
-      ((and en fn form-p)
-       `(if (/= ,en 0)
+      ((and active fn form-p)
+       `(if ,active
             (let ((prof-t0 (host-dev-now-ns)))
               (declare (type u64 prof-t0))
               ,form
@@ -279,8 +284,8 @@
                 (declare (type u64 prof-t1))
                 (,fn (logand ,caller 15) (if (>= prof-t1 prof-t0) (- prof-t1 prof-t0) 0))))
             ,form))
-      ((and en fn)
-       `(when (/= ,en 0)
+      ((and active fn)
+       `(when ,active
           (,fn (logand ,caller 15) 0)))
       (form-p form)
       (t nil))))
@@ -433,10 +438,15 @@
         form)))
 
 (defmacro maybe-prof-upload (bytes)
-  (let ((en (and (find-package :lib) (find-symbol "*PROF-ENABLED*" :lib)))
-        (fn (and (find-package :lib) (find-symbol "PROF-RECORD-UPLOAD" :lib))))
-    (if (and en fn)
-        `(when (/= ,en 0)
+  (let* ((en (and (find-package :lib) (find-symbol "*PROF-ENABLED*" :lib)))
+         (ca (and (find-package :lib) (find-symbol "*COUNTERS-ACTIVE*" :lib)))
+         (fn (and (find-package :lib) (find-symbol "PROF-RECORD-UPLOAD" :lib)))
+         (active (cond ((and en ca) `(or (/= ,en 0) (/= ,ca 0)))
+                       (en `(/= ,en 0))
+                       (ca `(/= ,ca 0))
+                       (t nil))))
+    (if (and active fn)
+        `(when ,active
            (,fn ,bytes))
         nil)))
 
@@ -449,10 +459,15 @@
         nil)))
 
 (defmacro maybe-prof-dispatch-skip (reason)
-  (let ((en (and (find-package :lib) (find-symbol "*PROF-ENABLED*" :lib)))
-        (fn (and (find-package :lib) (find-symbol "PROF-RECORD-DISPATCH-SKIP" :lib))))
-    (if (and en fn)
-        `(when (/= ,en 0)
+  (let* ((en (and (find-package :lib) (find-symbol "*PROF-ENABLED*" :lib)))
+         (ca (and (find-package :lib) (find-symbol "*COUNTERS-ACTIVE*" :lib)))
+         (fn (and (find-package :lib) (find-symbol "PROF-RECORD-DISPATCH-SKIP" :lib)))
+         (active (cond ((and en ca) `(or (/= ,en 0) (/= ,ca 0)))
+                       (en `(/= ,en 0))
+                       (ca `(/= ,ca 0))
+                       (t nil))))
+    (if (and active fn)
+        `(when ,active
            (,fn (logand ,reason 7)))
         nil)))
 
