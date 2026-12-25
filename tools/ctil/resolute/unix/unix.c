@@ -2962,16 +2962,16 @@ uint64_t CTIL_N(host_stack_reserve)(uint64_t want)
 	(void)want;
 	return pthread_get_stacksize_np(pthread_self());
 #else
-	struct rlimit l;
+	struct rlimit l; /* FreeBSD's rlim_t is signed */
 	if (getrlimit(RLIMIT_STACK, &l) != 0)
 		return 0;
-	if (l.rlim_cur != RLIM_INFINITY && l.rlim_cur < want) {
+	if (l.rlim_cur != RLIM_INFINITY && (uint64_t)l.rlim_cur < want) {
 		struct rlimit up = l;
-		up.rlim_cur = l.rlim_max != RLIM_INFINITY && l.rlim_max < want ? l.rlim_max : (rlim_t)want;
+		up.rlim_cur = l.rlim_max != RLIM_INFINITY && (uint64_t)l.rlim_max < want ? l.rlim_max : (rlim_t)want;
 		if (setrlimit(RLIMIT_STACK, &up) == 0)
 			l = up;
 	}
-	return l.rlim_cur == RLIM_INFINITY || l.rlim_cur > want ? want : (uint64_t)l.rlim_cur;
+	return l.rlim_cur == RLIM_INFINITY || (uint64_t)l.rlim_cur > want ? want : (uint64_t)l.rlim_cur;
 #endif
 }
 
