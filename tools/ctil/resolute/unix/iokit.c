@@ -11,6 +11,7 @@
 #define _DARWIN_C_SOURCE
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/hid/IOHIDManager.h>
+#include <IOKit/hid/IOHIDUsageTables.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -255,6 +256,10 @@ static void iok_on_value(void *ctx, IOReturn result, void *sender, IOHIDValueRef
 		return;
 	d = &iok.dev[idx];
 	page = IOHIDElementGetUsagePage(el);
+	if (page != 0x01u && page != 0x02u && page != 0x07u && page != 0x09u && page != 0x0Cu)
+		return;
+	if (IOHIDValueGetLength(val) > (CFIndex)sizeof(CFIndex))
+		return;
 	usage = IOHIDElementGetUsage(el);
 	iv = IOHIDValueGetIntegerValue(val);
 	ns = iok_clock_ns();

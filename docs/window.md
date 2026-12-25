@@ -77,7 +77,7 @@ and no loop in the code.
 | `lv2_rsx` | a PS3 under GameOS: the video output, 720p, else 480p, else 576p, the RSX brought up by LV2's `sys_rsx_*` syscalls ([ps3-host.md](ps3-host.md)) | winlv2.c, lv2rsx.c | — | main memory, scaled by the RSX by a whole number into two display buffers in its memory |
 | `wayland_lease` | a connector leased from the Wayland compositor (wp_drm_lease_device_v1), through atomic KMS, else wayland_raw's window (Linux) | winlease.c, wllease.c, winkms.c, kmsat.c, winwlraw.c, wlraw.c | — | dumb buffers on the lease's fd, also the scanout buffers; the toplevel's, as wayland_raw |
 | `none` | no window system | window.c | — | the platform's direct display, or the screen's own buffer |
-| `auto` | default: raw/lightweight first on all Linux builds (`wayland_raw` on Wayland, else `x11_raw` — for both raw/sw GPUs and Vulkan without WSI, `XSPE_WITH_SDL3=OFF` by default), native Unix/BSD (`x11_raw`), Windows (`win_raw`, `XSPE_WITH_SDL3=OFF` by default), Windows 98 (`win_gdi`), macOS (`sdl3` then `cocoa`), iOS (`sdl3`), Android (`android`), DOS (`none`); on non-native/CI non-Linux Unix builds `sdl3` first, always falling back cleanly to `none` | | | |
+| `auto` | default: raw/lightweight first on all Linux builds (`wayland_raw` on Wayland, else `x11_raw` — for both raw/sw GPUs and Vulkan without WSI, `XSPE_WITH_SDL3=OFF` by default), native Unix/BSD (`x11_raw`), Windows (`win_raw`, `XSPE_WITH_SDL3=OFF` by default), Windows 98 (`win_gdi`), macOS (`cocoa` then `sdl3`, `XSPE_WITH_SDL3=OFF` by default), iOS (`sdl3`), Android (`android`), DOS (`none`); on non-native/CI non-Linux, non-macOS Unix builds `sdl3` first, always falling back cleanly to `none` | | | |
 | `sdl` | alias: `sdl3` | | | |
 | `x11` | alias: `x11_raw`, then `x11_xcb`, then `x11_xlib` | | | |
 | `wayland` | alias: `wayland_raw` | | | |
@@ -89,13 +89,13 @@ candidate that builds and whose library pkg-config finds, and configure prints t
 (`XSPE_WINDOW_HOST=auto resolves to wayland_raw`). A concrete name can always be given. A host that cannot build here
 is refused, never swapped. The default is `auto`: on native builds it picks the most raw and lightweight compatible
 host (`wayland_raw` on Linux with Wayland, else `x11_raw` on X11/Unix/BSD, for both raw/sw GPUs and Vulkan without WSI;
-`win_raw` on Windows, `sdl3` then `cocoa` on macOS, `sdl3` on iOS, `android` on Android, `none` on MS-DOS); on Linux and
-Windows `XSPE_WITH_SDL3` defaults to `OFF` and both native and non-native/CI builds keep raw native hosts ahead of
-`sdl3`. On non-native/CI non-Linux Unix builds (`XSPE_BUILD_MODEL` or `XSPE_WINDOW_MODEL` not `native`) it prefers
-`sdl3` for maximum runtime coverage, falling back cleanly if SDL 3 is absent. On macOS both models select `cocoa` when
-SDL is disabled or missing. With SDL installed, `auto` keeps the SDL window and input pair. Set
-`XSPE_WINDOW_HOST=cocoa` to select AppKit explicitly. When none of window, input and audio resolves to `sdl3`,
-`cmake/kit.cmake` compiles no `sdl3.c` and links no `libSDL3`.
+`win_raw` on Windows, `cocoa` then `sdl3` on macOS (for Metal, Vulkan and software alike, without needing `sdl3`),
+`sdl3` on iOS, `android` on Android, `none` on MS-DOS); on Linux, Windows and macOS `XSPE_WITH_SDL3` defaults to `OFF`
+and both native and non-native/CI builds keep raw native hosts ahead of `sdl3`. On non-native/CI non-Linux, non-macOS
+Unix builds (`XSPE_BUILD_MODEL` or `XSPE_WINDOW_MODEL` not `native`) it prefers `sdl3` for maximum runtime coverage,
+falling back cleanly if SDL 3 is absent. On macOS both models select `cocoa` ahead of `sdl3` (pairing it with
+`cocoa_iokit` input and `coreaudio`); pass `-DXSPE_WITH_SDL3=ON -DXSPE_WINDOW_HOST=sdl3` to opt into SDL 3 explicitly.
+When none of window, input and audio resolves to `sdl3`, `cmake/kit.cmake` compiles no `sdl3.c` and links no `libSDL3`.
 
 **Cocoa [COCOA].** AppKit opens and closes windows on the main thread. Its non-blocking drain
 also applies the wants and records backing pixels, scale, focus and refresh. Both fullscreen

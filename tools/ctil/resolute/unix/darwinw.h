@@ -21,6 +21,7 @@
 #include <stdint.h>
 #include <string.h>
 #include <time.h>
+#include <mach/kern_return.h>
 #include <mach/mach_time.h>
 
 /* ---- 1. Mach absolute time & mach_wait_until [MACH-TIME] ---- */
@@ -78,14 +79,16 @@ static inline uint64_t ctil_mach_abs_to_ns(uint64_t ticks)
 
 static inline void ctil_mach_sleep_ns(uint64_t ns)
 {
-	uint64_t now, ticks;
+	uint64_t now, ticks, target;
 	if (ns == 0u)
 		return;
 	now = mach_absolute_time();
 	ticks = ctil_mach_ns_to_abs(ns);
 	if (ticks == 0u)
 		ticks = 1u;
-	(void)mach_wait_until(now + ticks);
+	target = now + ticks;
+	while (mach_wait_until(target) == KERN_ABORTED)
+		;
 }
 
 static inline void ctil_mach_wait_until_mono_ns(uint64_t deadline_mono_ns)
@@ -393,7 +396,10 @@ static inline int32_t ctil_usync_wait(uint8_t wait_all, const int32_t *hs, uint3
 					pthread_mutex_unlock(&ctil_usync.mu);
 					return -1;
 				}
-				rem_us = (deadline_ns - now + 999u) / 1000u;
+				{
+					uint64_t rem_ns = deadline_ns - now;
+					rem_us = rem_ns / 1000u + (rem_ns % 1000u ? 1u : 0u);
+				}
 				wait_us = rem_us > UINT32_MAX ? UINT32_MAX : (uint32_t)rem_us;
 				if (wait_us == 0u)
 					wait_us = 1u;

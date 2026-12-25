@@ -21,6 +21,7 @@
 #include <CoreAudio/CoreAudio.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <limits.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -64,14 +65,17 @@ static int ca_device_has_output(AudioDeviceID id)
 	};
 	UInt32 size = 0;
 	AudioBufferList *abl;
-	UInt32 i, chans = 0;
-	if (AudioObjectGetPropertyDataSize(id, &addr, 0, NULL, &size) != noErr || size == 0)
+	UInt32 i, n, chans = 0;
+	const size_t hdr = offsetof(AudioBufferList, mBuffers);
+	if (AudioObjectGetPropertyDataSize(id, &addr, 0, NULL, &size) != noErr || (size_t)size < hdr)
 		return 0;
 	abl = malloc(size);
 	if (!abl)
 		return 0;
-	if (AudioObjectGetPropertyData(id, &addr, 0, NULL, &size, abl) == noErr) {
-		for (i = 0; i < abl->mNumberBuffers; i++)
+	if (AudioObjectGetPropertyData(id, &addr, 0, NULL, &size, abl) == noErr && (size_t)size >= hdr) {
+		UInt32 max_bufs = (UInt32)(((size_t)size - hdr) / sizeof(AudioBuffer));
+		n = abl->mNumberBuffers < max_bufs ? abl->mNumberBuffers : max_bufs;
+		for (i = 0; i < n; i++)
 			chans += abl->mBuffers[i].mNumberChannels;
 	}
 	free(abl);
