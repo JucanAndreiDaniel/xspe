@@ -1097,7 +1097,7 @@ xspe_eval_test(rec_regmapmix EXPECT_NONZERO ${rec_lisp_pinned_mode} ${rec_t}/reg
 # the vector scratch, all sixteen XMM registers, shared by the build's guests
 xspe_eval_test(rec_regmapvec EXPECT_NONZERO ${rec_lisp_pinned_mode} ${rec_t}/regmapvec.lisp)
 # declarative register-class, fixed-operand (CL/RAX/RDX), and least-cost register-file derivation (Refs #919)
-xspe_eval_test(rec_regclass_derive ${XSPE_CORE} ${XSPE_X86} ${XSPE_A64_EL0} ${XSPE_PPC} ${XSPE_RV64}
+xspe_eval_test(rec_regclass_derive EXPECT_NONZERO ${XSPE_CORE} ${XSPE_X86} ${XSPE_A64_EL0} ${XSPE_PPC} ${XSPE_RV64}
     ${XSPE_ISEL_CORE} ${PROJECT_SOURCE_DIR}/src/isel/regclass.lisp ${rec_core}/package.lisp
     ${rec_core}/regmap.lisp ${PROJECT_SOURCE_DIR}/src/isa/spu/abi.lisp ${rec_t}/regclassderive.lisp)
 # the register maps derived from the hosts' descriptions (regmap.lisp, REGMAP-DERIVE): each CPU host's, RV64's from
