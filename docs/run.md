@@ -101,6 +101,9 @@ The configure refuses Clang 22: LLVM 22's x86 code generator miscompiles
 vector shifts on AVX-512 targets at -O2 and above, which a build for an
 AVX-512 CPU is (`cmake/compilercheck.cmake` says how). Use Clang 23 or
 later; `-DXSPE_ALLOW_LLVM22=ON` builds with 22 anyway, with a warning.
+Builds with Clang 21 pass `-mllvm -vectorize-loops=false` automatically:
+LLVM 21's loop vectoriser drops narrow-width wrap predicates when vectorising
+wrapped row indexing, fixed in LLVM 22 (`cmake/compilercheck.cmake`).
 
 ### The binary's name
 

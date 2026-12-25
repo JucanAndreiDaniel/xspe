@@ -62,6 +62,10 @@ endif()
 # IEEE float operations stay one rounding each: never contracted into fused multiply-adds, which
 # the native ISA has (docs/float.md); the tests' own compiles of generated C say it too
 add_compile_options(-ffp-contract=off)
+xspe_compiler_flags(xspe_cc_flags "${CMAKE_C_COMPILER_ID}" "${CMAKE_C_COMPILER_VERSION}")
+if(xspe_cc_flags)
+    add_compile_options(${xspe_cc_flags})
+endif()
 
 # the C prefix of the code ctil emits (ctil --prefix; tests/prefix.cmake)
 set(XSPE_PREFIX kit CACHE STRING "the C prefix of the generated code and the resolutes")
@@ -104,6 +108,9 @@ include(cmake/hostgpu.cmake)
 # the C compiler as scripts and tests run it on generated C (-DCC=${XSPE_CC}: a list),
 # with the build's headers (<build>/gen/vklimits.h)
 set(XSPE_CC ${CMAKE_C_COMPILER} ${XSPE_NATIVE_CFLAGS} -I${XSPE_GEN_DIR})
+if(xspe_cc_flags)
+    list(APPEND XSPE_CC ${xspe_cc_flags})
+endif()
 # ... as one -DCC= argument: ${XSPE_CC_ARG} in add_test, "${XSPE_CC_ARG}" in set() of a list
 string(REPLACE ";" "\\;" xspe_cc_escaped "${XSPE_CC}")
 set(XSPE_CC_ARG "-DCC=${xspe_cc_escaped}")

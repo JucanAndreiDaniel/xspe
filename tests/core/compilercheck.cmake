@@ -34,6 +34,20 @@ foreach(c "Clang;22.1.8;OFF;refused" "Clang;22.0.0;OFF;refused" "Clang;22.1.8;ON
         endforeach()
     endif()
 endforeach()
+# id|version|expected flags (semicolon-separated list) from xspe_compiler_flags
+foreach(c "Clang|21.1.8|-mllvm;-vectorize-loops=false" "Clang|21.0.0|-mllvm;-vectorize-loops=false"
+          "Clang|21.9.9|-mllvm;-vectorize-loops=false" "Clang|20.1.8|" "Clang|22.1.8|" "Clang|23.1.6|"
+          "GNU|21.1.0|" "AppleClang|21.0.0|")
+    string(REPLACE "|" ";" parts "${c}")
+    list(GET parts 0 id)
+    list(GET parts 1 version)
+    list(SUBLIST parts 2 -1 want)
+    xspe_compiler_flags(got "${id}" "${version}")
+    message(STATUS "flags ${id} ${version}: '${got}'")
+    if(NOT "${got}" STREQUAL "${want}")
+        string(APPEND failed "\n  flags ${id} ${version}: '${got}', not '${want}'")
+    endif()
+endforeach()
 if(failed)
     message(FATAL_ERROR "compilercheck:${failed}")
 endif()
