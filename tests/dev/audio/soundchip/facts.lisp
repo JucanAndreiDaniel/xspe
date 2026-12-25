@@ -138,6 +138,26 @@
     (report (cons 'opm-operator s) (ash (* 4000 (first said)) -20) n low high
             (dev.audio.fm:fm-sin-eval 63 (* 8 (second said)) 1024))))
 
+;;; ---- the SID: :and waves and gated :sends on sid-wave (including 3OFF on direct alone)
+(defmacro sid-send-gates (index)
+  (let* ((facts (voice-facts 'dev.audio.sid::sid-wave))
+         (sends (getf facts :sends)))
+    `(let ((,(first (getf facts :index)) ,index))
+       (list ,@(mapcar (lambda (s) `(list ',(first s) (and ,@(third s)))) sends)))))
+
+(dev.audio.sid::sid-reset)
+(dolist (ctrl '(#x10 #x20 #x40 #x80))
+  (dev.audio.sid::sid-write #x12 ctrl)
+  (format t "SID CTRL ~X: ~A~%" ctrl (kind-now dev.audio.sid::sid-wave 2)))
+(dolist (cfg '((#x00 #x1F) (#x00 #x9F) (#x04 #x9F)))
+  (dev.audio.sid::sid-write #x17 (first cfg))
+  (dev.audio.sid::sid-write #x18 (second cfg))
+  (format t "SID ROUTE ~X MODE ~X: ~A~%" (first cfg) (second cfg) (sid-send-gates 2)))
+(let ((facts (voice-facts 'dev.audio.sid::sid-wave)))
+  (unless (and (null (getf facts :gates)) (null (getf facts :hidden)))
+    (setq *wrong* (+ *wrong* 1))
+    (format t "SID-WAVE unexpected gates ~S hidden ~S  WRONG~%" (getf facts :gates) (getf facts :hidden))))
+
 ;;; ---- a counter that goes through 0, which none of these chips has
 (defparameter *toy-last* 0)
 (defparameter *toy-cnt* 0)

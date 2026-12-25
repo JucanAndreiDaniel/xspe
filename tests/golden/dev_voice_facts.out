@@ -37,6 +37,13 @@ AUDC 128: NOISE
 rates (31 0 0 5 11 2): (OPM-OPERATOR 74 1 5): 31 said, 32 counted; amplitude 2656 said, level -2656 to 2656
 rates (31 0 0 5 11 2): (OPM-OPERATOR 93 3 40): 211 said, 212 counted; amplitude 128 said, level -128 to 128
 rates (31 0 0 5 11 2): (OPM-OPERATOR 80 15 12): 594 said, 595 counted; amplitude 1448 said, level -1448 to 1448
+SID CTRL 10: RAMP
+SID CTRL 20: WAVE
+SID CTRL 40: SQUARE
+SID CTRL 80: NOISE
+SID ROUTE 0 MODE 1F: ((FILTERED NIL) (DIRECT T))
+SID ROUTE 0 MODE 9F: ((FILTERED NIL) (DIRECT NIL))
+SID ROUTE 4 MODE 9F: ((FILTERED T) (DIRECT NIL))
 (TOY 0): 10 said, 10 counted; amplitude 12 said, level 0 to 12
 (TOY 1): 10 said, 10 counted; amplitude 12 said, level 0 to 12
 (TOY 6): 10 said, 10 counted; amplitude 12 said, level 0 to 12
@@ -54,6 +61,11 @@ OPM-CLOCKS hides (KINDS)
 OPM-NOISE hides nothing
 OPM-CHANNEL hides nothing
 MSM-CHANNEL hides nothing
+SID-OSC hides (KINDS)
+SID-SYNC hides (KINDS)
+SID-ENVELOPE hides (KINDS)
+SID-WAVE hides nothing
+SID-FILTER hides (AMP)
 TOY hides nothing
 0 wrong
 [exit 0]

@@ -33,7 +33,17 @@
 (progn (defvoice v () (:send mix 1)) (defvoices f (v)))
   DEFVOICE V: nothing reads the bus MIX after it, and it is no SUM of VOICES-SOUND
 (progn (defvoice v () (:let (mix s32 1)) (:send mix mix)) (defvoices f (v)))
-  DEFVOICE V: sends to the bus MIX, a name that it binds itself (a :let, a :taps, its index, a :pulse)
+  DEFVOICE V: sends to the bus MIX, a name that it binds itself (a :let, a :taps, :fm, :call, its index, a :pulse)
+(progn (defvoice v (i 2) (:send i 5)) (defvoices f (v)))
+  DEFVOICE V: sends to the bus I, a name that it binds itself (a :let, a :taps, :fm, :call, its index, a :pulse)
+(progn (defvoice v () (:pulse mix) (:send mix 1)) (defvoices f (v)))
+  DEFVOICE V: sends to the bus MIX, a name that it binds itself (a :let, a :taps, :fm, :call, its index, a :pulse)
+(progn (defvoice a () (:pulse mix)) (defvoice b () (:send mix 1)) (defvoice c () (:do (f mix))) (defvoices f (a b c)))
+  DEFVOICE B: sends to the bus MIX, a name that another voice pulses
+(progn (defvoice v () (:call mix (f 1)) (:send mix 1)) (voices-sound (v) *c*))
+  DEFVOICE V: sends to the bus MIX, a name that it binds itself (a :let, a :taps, :fm, :call, its index, a :pulse)
+(progn (defvoice s () (:send mix 1)) (defvoice r () (:level mix)) (defsoundchip c :divider 1 :step (c-step) :out ((c-out)) :voices (s r)))
+  DEFSOUNDCHIP C: R reads the bus MIX in its level; a level reads a bus only with :latch or VOICES-SOUND
 (progn (defvoice v () (:send *a* 1)) (defvoices f (v)))
   DEFVOICE V: the bus *A* is a global variable; a bus is a name of no variable, its sum 0 at each step
 (defvoice v () (:gain mul) (:gain mul))
@@ -49,7 +59,7 @@
 (defvoice v () (:gain mul) (:taps w (1 (d 0)) (2 (d 3))))
   DEFVOICE V: (:TAPS W (1 (D 0)) (2 (D 3))) has the offset 3; an s16 stands at an even byte
 (progn (defvoice v () (:gain mul) (:taps mix (1 (d 0))) (:send mix mix)) (defvoices f (v)))
-  DEFVOICE V: sends to the bus MIX, a name that it binds itself (a :let, a :taps, its index, a :pulse)
+  DEFVOICE V: sends to the bus MIX, a name that it binds itself (a :let, a :taps, :fm, :call, its index, a :pulse)
 (defvoice v () (:gain mul) (:reflect (d 0) :from (d 8) :in *a* :wall 1 :back 2))
   DEFVOICE V: (:REFLECT (D 0) :FROM (D 8) :IN *A* :WALL 1 :BACK 2) wants :IIR
 (defvoice v () (:gain mul) (:reflect (d 0) :from (d 8) :in *a* :wall 1 :iir 2))

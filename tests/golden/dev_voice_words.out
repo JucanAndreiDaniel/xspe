@@ -99,8 +99,9 @@ SENDER
   :INDEX (I 2)
   :NUM 1
   :DEN (MAX 1 (+ I 2))
-  :SENDS ((BUS (* 100 (AREF *STEPS* I))) (BUS -30) (TIGHT 90) (TIGHT 90) ((AREF *LANE* I) 5))
+  :SENDS ((BUS (* 100 (AREF *STEPS* I)) ((= I 0))) (BUS -30 ((= I 1))) (TIGHT 90 ((= I 1))) (TIGHT 90 ((= I 1))) ((AREF *LANE* I) 5 ((= I 1))))
   :CLOCK ((T 1))
+  :WITH (SEVERAL)
   :HIDDEN (:KINDS)
 FILTER
   :KINDS ((T :DAC))

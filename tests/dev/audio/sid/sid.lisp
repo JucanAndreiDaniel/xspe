@@ -61,6 +61,35 @@
         (chk "digi-vol8" (/= v8 0))
         (chk "digi-vol15" (= v15 -213))
         (chk "digi-mono" (> (abs v15) (abs v8))))))
+  ;; 3OFF (register 24 bit 7): disconnects voice 3 from the direct path alone;
+  ;; when voice 3 is routed through the filter (register 23 bit 2), it still sounds.
+  (sid-reset)
+  (sid-write #x0E #x00) (sid-write #x0F #x28) ; voice 3 freq = 0x2800
+  (sid-write #x13 #x00) (sid-write #x14 #xF0) ; A=0, D=0, S=15, R=0
+  (sid-write #x15 #x00) (sid-write #x16 #x80) ; LP cutoff
+  (sid-write #x17 #x00)                       ; voice 3 unrouted (direct path)
+  (sid-write #x18 #x9F)                       ; 3OFF=1, LP=1, vol=15
+  (sid-step)
+  (let ((base (sid-sample)))                  ; silent mixer DC baseline at vol=15
+    (sid-write #x12 #x21)                     ; voice 3 sawtooth + gate
+    (let ((min-s 32767) (max-s -32768) (moved 0))
+      (dotimes (i 2000)
+        (sid-step)
+        (let ((s (sid-sample)))
+          (when (< s min-s) (setq min-s s))
+          (when (> s max-s) (setq max-s s))
+          (when (/= s base) (setq moved (+ moved 1)))))
+      (chk "3off-direct-muted" (and (= moved 0) (= min-s base) (= max-s base))))
+    (sid-write #x17 #x04)                     ; route voice 3 through filter (bit 2)
+    (let ((min-s 32767) (max-s -32768) (moved 0))
+      (dotimes (i 2000)
+        (sid-step)
+        (let ((s (sid-sample)))
+          (when (< s min-s) (setq min-s s))
+          (when (> s max-s) (setq max-s s))
+          (when (/= s base) (setq moved (+ moved 1)))))
+      (chk "3off-filtered-active" (> moved 500))
+      (chk "3off-filtered-bipolar" (and (< (- min-s base) -200) (> (- max-s base) 200)))))
   (format t "dev-sid: ~D failures~%" *fails*)
   (if (= *fails* 0) (format t "PASS~%") (format t "FAIL~%")))
 

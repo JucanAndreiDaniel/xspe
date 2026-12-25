@@ -117,7 +117,7 @@
 ;;;;                             the square's, if it has one, and the other kinds are looked at twice as often
 ;;;;   :call CALL                of :fm and :sample; an :fm has its pitch, levels and envelopes there, not here
 ;;;;   :envelope ((N LAW COND M) ...)    its envelope's phases
-;;;;   :sends ((BUS FORM) ...)   where else it goes than into the level's sum
+;;;;   :sends ((BUS FORM GATES) ...)  where else it goes than into the level's sum, each under its GATES (COND ...)
 ;;;;   :clock ((COND DEN) ...)   the voice's clock is the chip's step / DEN; (WIRE N) for DEN: a pulse of the voice's own kind
 ;;;;   :amp (LEFT [RIGHT])       the amplitude
 ;;;;   :gates (COND ...)         it sounds, or moves, while they hold
@@ -476,35 +476,41 @@ one a sample would be half of two, and at the line's end half outside it"
   (defun voice-buses-check (voices sums)
     "refuses a bus of VOICES that would sound as silence or as something else.  SUMS: the variables that the levels of
 VOICES go into"
-    (flet ((sends-to (v bus) (assoc bus (voice-sends (voice-lines v)))))
-      (dolist (bus (remove-duplicates (loop for v in voices
-                                            append (remove-if-not #'symbolp (mapcar #'first (voice-sends (voice-lines v)))))))
-        (let ((sender (find-if (lambda (v) (sends-to v bus)) voices)) (reader nil))
-          (when (boundp bus)
-            (error "DEFVOICE ~S: the bus ~S is a global variable; a bus is a name of no variable, its sum 0 at each step"
-                   sender bus))
-          (dolist (v voices)
-            (when (and (sends-to v bus)
-                       (or (member bus (voice-wires (voice-lines v)))
-                           (eq bus (first (first (voice-of v))))
-                           (some (lambda (l) (case (first l) (:let (assoc bus (rest l))) (:taps (eq bus (second l))) (t nil)))
-                                 (voice-flat (voice-lines v)))))
-              (error "DEFVOICE ~S: sends to the bus ~S, a name that it binds itself (a :let, a :taps, its index, a :pulse)" v bus)))
-          (dolist (v voices)
-            (let ((level (find-if (lambda (l) (member (first l) *voice-levels*)) (rest (voice-of v))))
-                  (reads nil) (sends nil))
-              (dolist (l (append (voice-flat (voice-early v)) (when level (list level)) (voice-flat (voice-late v))))
-                (when (voice-has (if (eq (first l) :send) (cddr l) (rest l)) bus)
-                  (setq reads t reader (or reader v)))
-                (when (or (and (eq (first l) :send) (eq (second l) bus)) (and (eq l level) (member bus sums)))
-                  (setq sends t)
-                  (when reader
-                    (error "DEFVOICE ~S: reads the bus ~S before ~S has sent to it, so before its sum is whole"
-                           reader bus v))))
-              (when (and reads sends (first (voice-of v)))
-                (error "DEFVOICE ~S: its equal voices read the bus ~S before all of them have sent to it" v bus))))
-          (unless (or reader (member bus sums))
-            (error "DEFVOICE ~S: nothing reads the bus ~S after it, and it is no SUM of VOICES-SOUND" sender bus))))))
+    (let ((wires (remove-duplicates (loop for v in voices append (voice-wires (voice-lines v))))))
+      (flet ((sends-to (v bus) (assoc bus (voice-sends (voice-lines v)))))
+        (dolist (bus (remove-duplicates (loop for v in voices
+                                              append (remove-if-not #'symbolp (mapcar #'first (voice-sends (voice-lines v)))))))
+          (let ((sender (find-if (lambda (v) (sends-to v bus)) voices)) (reader nil))
+            (when (boundp bus)
+              (error "DEFVOICE ~S: the bus ~S is a global variable; a bus is a name of no variable, its sum 0 at each step"
+                     sender bus))
+            (dolist (v voices)
+              (when (and (sends-to v bus)
+                         (or (member bus (voice-wires (voice-lines v)))
+                             (eq bus (first (first (voice-of v))))
+                             (some (lambda (l) (case (first l)
+                                                 (:let (assoc bus (rest l)))
+                                                 ((:taps :fm :call) (eq bus (second l)))
+                                                 (t nil)))
+                                   (voice-flat (voice-lines v)))))
+                (error "DEFVOICE ~S: sends to the bus ~S, a name that it binds itself (a :let, a :taps, :fm, :call, its index, a :pulse)" v bus)))
+            (when (member bus wires)
+              (error "DEFVOICE ~S: sends to the bus ~S, a name that another voice pulses" sender bus))
+            (dolist (v voices)
+              (let ((level (find-if (lambda (l) (member (first l) *voice-levels*)) (rest (voice-of v))))
+                    (reads nil) (sends nil))
+                (dolist (l (append (voice-flat (voice-early v)) (when level (list level)) (voice-flat (voice-late v))))
+                  (when (voice-has (if (eq (first l) :send) (cddr l) (rest l)) bus)
+                    (setq reads t reader (or reader v)))
+                  (when (or (and (eq (first l) :send) (eq (second l) bus)) (and (eq l level) (member bus sums)))
+                    (setq sends t)
+                    (when reader
+                      (error "DEFVOICE ~S: reads the bus ~S before ~S has sent to it, so before its sum is whole"
+                             reader bus v))))
+                (when (and reads sends (first (voice-of v)))
+                  (error "DEFVOICE ~S: its equal voices read the bus ~S before all of them have sent to it" v bus))))
+            (unless (or reader (member bus sums))
+              (error "DEFVOICE ~S: nothing reads the bus ~S after it, and it is no SUM of VOICES-SOUND" sender bus)))))))
 
   (defun voice-wired (voices forms &optional sums)
     "FORMS inside the wires that VOICES pulse and the buses that they send to"
@@ -646,9 +652,14 @@ VOICES go into"
            (shape (voice-put lets (second level)))
            (halved (second (member :shift level)))
            (amp (mapcar (lambda (a) (if halved `(ash ,a ,halved) a)) (if (eq word :level) nil (voice-put lets (voice-amps level)))))
-           (from (find-if (lambda (m) (and (member (second m) '(:toggle :shift :add :ramp :choose :and :set :fm :sample :call))
-                                           (or (null level) (voice-has shape (first m)))))
-                          (reverse moves)))
+           (sends (loop for m in moves when (eq (second m) :send) collect m))
+           (from (or (find-if (lambda (m)
+                                (and (member (second m) '(:toggle :shift :add :ramp :choose :and :set :fm :sample :call))
+                                     (cond (level (voice-has shape (first m)))
+                                           (sends (some (lambda (s) (voice-has (second (third s)) (first m))) sends))
+                                           (t t))))
+                              (reverse moves))
+                     (when (and (null level) sends) (first sends))))
            (from-kind (second from))
            (args (third from))
            (call (find-if (lambda (m) (and from (equal (first m) (first from)) (member (second m) '(:fm :sample :call)))) moves))
@@ -690,13 +701,17 @@ VOICES go into"
               :net (let ((all (voice-flat (voice-lines name))))
                      (when (assoc :gain all)
                        (loop for l in all unless (member (first l) '(:let :do)) collect (voice-put lets l))))
-              :sends (loop for m in moves when (eq (second m) :send) collect (list (first m) (second (third m))))
+              :sends (loop for m in sends collect (list (first m) (second (third m)) (fifth m)))
               :clock (mapcar (lambda (c) (list (first c) (den (second c)))) (sixth from))
               :amp amp
               :gates (remove-if #'moving-p gates)
               :moving (remove-if-not #'moving-p gates)
               :with (remove-duplicates
-                     (loop for o in others when (or (voice-has shape (second o)) (voice-has amp (second o))) collect (first o)))
+                     (loop for o in others
+                           when (or (voice-has shape (second o))
+                                    (voice-has amp (second o))
+                                    (some (lambda (s) (voice-has (second (third s)) (second o))) sends))
+                           collect (first o)))
               :hidden (append (when (null kinds) '(:kinds))
                               (when (or (null from) (some (lambda (g) (some (lambda (w) (voice-has g w)) wires)) gates)) '(:num))
                               (when (and level (null amp)) '(:amp))))))))
@@ -789,6 +804,19 @@ VOICES go into"
              (error "DEFSOUNDCHIP ~S: the voices make the functions of :step and :out, without arguments" name))
            (unless (or (null latch) (and (listp latches) (= (length latches) (length out))))
              (error "DEFSOUNDCHIP ~S: :latch ~S is not one place for each of :out" name latch))
+           (unless latch
+             (let* ((flat (loop for v in voices append (if (consp v) (cddr v) (list v))))
+                    (buses (remove-duplicates (loop for v in flat
+                                                    append (remove-if-not #'symbolp (mapcar #'first (voice-sends (voice-lines v))))))))
+               (dolist (v flat)
+                 (let ((level (find-if (lambda (l) (member (first l) *voice-levels*)) (rest (voice-of v)))))
+                   (when level
+                     (dolist (bus buses)
+                       (when (and (voice-has (rest level) bus)
+                                  (not (some (lambda (l) (and (eq (first l) :let) (assoc bus (rest l))))
+                                             (voice-flat (voice-early v)))))
+                         (error "DEFSOUNDCHIP ~S: ~S reads the bus ~S in its level; a level reads a bus only with :latch or VOICES-SOUND"
+                                name v bus))))))))
            `(,(if latch (voices-latch (first step) voices latches gate shift clip) (voices-step (first step) voices nil))
              ,@(loop for o in out for side from 0
                      collect `(defun ,(first o) () ,(if latch (nth side latches) (voices-sum voices side gate)))))))

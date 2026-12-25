@@ -186,9 +186,10 @@
   (:branch (:while (= v 2))
            (:set *sid-osc3* (logand (ash (aref *sid-wave* v) -4) #xFF))
            (:set *sid-env3* (aref *sid-env* v)))
-  (:while (not (and (= v 2) (logbitp 7 mode))))         ; 3OFF
   (:branch (:while (logbitp v route)) (:send filtered out))
-  (:branch (:while (not (logbitp v route))) (:send direct out)))
+  (:branch (:while (not (logbitp v route)))
+           (:while (not (and (= v 2) (logbitp 7 mode))))        ; 3OFF: direct path alone (reg 24 bit 7)
+           (:send direct out)))
 
 ;; MOS 6581 mixer DC bias: -0xfff * 0xff / 18 >> 8 = -227 (reSID 0.16 filter.cc's
 ;; -0xfff * 0xff / 18 >> 7 scaled to our >> 8 voice output), so writes to D418h master
