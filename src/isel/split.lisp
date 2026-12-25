@@ -732,9 +732,9 @@
                       (append (loop for j below m
                                     collect `(,(car e) ,l ,(if (= j 0) base (w `(+ ,base ,(* j step)))) ,(fourth e)))
                               (zeros (- n m)))))))
-               (t nil))))
-        (let ((h (split x)))
-          (and h (mapcar #'zero h))))))
+               ;; a form with no case here (GATHER-BITS), as another form that a rewrite says it is
+               (t (some (lambda (r) (and (consp r) (not (eq (car r) (car e))) (split r))) (rewrites-of e))))))
+        (mapcar #'zero (split x)))))
 
   ;; ---- sign-extension proving and proof reconstruction -----------------------------
 

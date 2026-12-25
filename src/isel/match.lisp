@@ -1243,10 +1243,10 @@
                                (< subject (ash 1 (if (eq head 'sext) (1- (second pattern)) (second pattern)))))
                       (setq r (unify (third pattern) subject vars bindings))))
                    (logxor
-                    (when (integerp subject)
+                    (when (or (integerp subject) (and (consp subject) (eq (car subject) 'logxor) (static-p subject)))
                       (let ((a (second pattern)) (b (third pattern)))
-                        (cond ((and (integerp b) (symbolp a) (member a vars)) (setq r (unify a (logxor subject b) vars bindings)))
-                              ((and (integerp a) (symbolp b) (member b vars)) (setq r (unify b (logxor subject a) vars bindings)))))))
+                        (cond ((and (integerp b) (symbolp a) (member a vars)) (setq r (unify a (simp `(logxor ,subject ,b)) vars bindings)))
+                              ((and (integerp a) (symbolp b) (member b vars)) (setq r (unify b (simp `(logxor ,subject ,a)) vars bindings)))))))
                    (logand
                     (when (and (consp subject) (eq (car subject) 'wrap) (consp (cdr subject)) (consp (cddr subject))
                                (null (cdddr subject)) (symbolp (second pattern)) (member (second pattern) vars)
@@ -1298,8 +1298,8 @@
           (t t)))
 
   (defun unify-reads-through-p (p vars)
-    "does UNIFY read form P through a view when the subject differs: (sext w v), (wrap w v) and (logxor v c)
-     against a constant, (ldb (byte w 0) v) against a value in range, (sext w v) against a sum's sext"
+    "does UNIFY read form P through a view when the subject differs: (sext w v), (wrap w v) and (logxor v c) against
+     a constant, the last a static (logxor s k) too; (ldb (byte w 0) v) against a value in range, (sext w v) a sum's sext"
     (and (= (length p) 3)
          (or (and (member (car p) '(sext wrap)) (integerp (second p)) (member (third p) vars))
              (and (eq (car p) 'logxor)

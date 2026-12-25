@@ -91,7 +91,7 @@ PPC64: the glue on 64-bit words
   load cost 3 proved (:OP ISA.PPC::LDBRX :I64 (:I64 :I64) (:LEAF (:REG BASE)) (:LEAF D))
   load32 cost 3 proved (:OP ISA.PPC::LWBRX :I64 (:I64 :I64) (:LEAF (:REG BASE)) (:LEAF D))
   store cost 3 proved (:OP ISA.PPC::STDBRX :EFFECT (:I64 :I64 :I64) (:LEAF (:REG V)) (:LEAF (:REG BASE)) (:LEAF D))
-  store32 cost 4 proved (:OP ISA.PPC::STWBRX :EFFECT (:I64 :I64 :I64) (:OP (:CLRLWI 32) :I64 (:I64) (:LEAF (:REG V))) (:LEAF (:REG BASE)) (:LEAF D))
+  store32 cost 3 proved (:OP ISA.PPC::STWBRX :EFFECT (:I64 :I64 :I64) (:LEAF (:REG V)) (:LEAF (:REG BASE)) (:LEAF D))
   const cost 5 proved (:LEAF IMM)
   add-imm cost 4 proved (:OP ISA.PPC::ADD :I64 (:I64 :I64) (:LEAF (:REG A)) (:OP ISA.PPC::EXTSW :I64 (:I64) (:LEAF IMM)))
   move cost 0 proved (:LEAF (:REG A))

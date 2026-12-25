@@ -123,7 +123,7 @@
                   (*uwidth-leaf* (lambda (x) (cond ((and (consp x) (eq (car x) :reg)) w)
                                                    ((symbolp x) (cdr (assoc x fields)))
                                                    (t nil)))))
-              (multiple-value-bind (c p) (cover e (second goal) fields (make-hash-table :test 'equal))
+              (multiple-value-bind (c p) (cover (simp e) (second goal) fields (make-hash-table :test 'equal))
                 (if c (values c p nil) (values nil nil "no cover on the host's tiles")))))))))
 
   (defun glue-memory-p (goal)

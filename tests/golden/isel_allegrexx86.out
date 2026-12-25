@@ -282,6 +282,7 @@ allegrex -> x86-64: 92 of 443 instructions with a proved plan (136 variants), 0 
   4 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-VFC): bvf bvt bvfl bvtl
   4 no case: a write it cannot take: (:EFFECT ISA.MIPS::MIPS-FCCO): bc1f bc1t bc1fl bc1tl
   3 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-BUS-READ32): lwl lwr lwc1
+  2 no case: a write it cannot take: (:PLACE (ISA.MIPS:MIPS-LLBIT CPU)): ll dret
   1 no case: a write it cannot take: (:PLACE (AREF (ISA.MIPS:MIPS-VFR CPU) (ISA.MIPS::VFPU-LANE (LOGIOR ISA.MIPS:: lv.q
   1 no case: a write it cannot take: (:PLACE (AREF (ISA.MIPS:MIPS-VFR CPU) (LOGIOR ISA.MIPS::VML (ASH ISA.MIPS::V: lv.s
   1 no case: a write it cannot take: (:PLACE (AREF (ISA.MIPS:MIPS-VFR CPU) ISA.MIPS::VD)): vmfvc
@@ -289,9 +290,7 @@ allegrex -> x86-64: 92 of 443 instructions with a proved plan (136 variants), 0 
   1 no case: a write it cannot take: (:PLACE (AREF (ISA.MIPS:MIPS-VFC CPU) 1)): vpfxt
   1 no case: a write it cannot take: (:PLACE (AREF (ISA.MIPS:MIPS-VFC CPU) 0)): vpfxs
   1 no case: a write it cannot take: (:PLACE (AREF (ISA.MIPS:MIPS-DR CPU) ISA.MIPS::RD)): mtdr
-  1 no case: a next pc other than the step's: dret
   1 no case: a value symexec cannot follow: (:EFFECT ISA.MIPS:MIPS-BUS-WRITE32): sc
-  1 no case: a write it cannot take: (:PLACE (ISA.MIPS:MIPS-LLBIT CPU)): ll
   1 no case: a write it cannot take: (:PLACE (ISA.MIPS:MIPS-IC CPU)): mtic
   1 not proved: unknown: divu
   1 no case: a write it cannot take: (:EFFECT ISA.MIPS:MIPS-BUS-WRITE16): sh
