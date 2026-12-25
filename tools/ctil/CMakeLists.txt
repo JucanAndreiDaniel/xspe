@@ -18,11 +18,6 @@ if(CMAKE_CROSSCOMPILING)
     return()
 endif()
 set(btil_src ${PROJECT_SOURCE_DIR}/tools/btil/src)
-if(CMAKE_C_COMPILER_ID STREQUAL "XCC")
-    # xcc links ctil with cbcaot's runtime at 0x70000000 (tools/cbcaot/CMakeLists.txt), which the default count of
-    # conses (tools/btil/src/config.h) reaches: half of it, as xcc_ctil_aot has (tests/xcc/tests.cmake)
-    add_compile_definitions(CTIL_MAX_CONS=25165824)
-endif()
 # Every source but the one that says where the tree's Lisp files are (paths.c), compiled once: ctil is
 # these and its paths, and ctil_moved the same ctil with the Lisp files somewhere else, as another tree's
 # ctil is (eval_digest, eval_runcache: a cache serves both)

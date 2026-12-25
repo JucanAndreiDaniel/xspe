@@ -636,10 +636,12 @@ first, then R3 and B3 to B6, with ctil as the first full program.
 
 - The runtime is `cbcaot_exe` (`tools/cbcaot/CMakeLists.txt`): the
   runtime of `libcbcaot_rt.a` (`runtime.lisp`, `runtime-main.lisp`,
-  `runtime.c` and the unix resolute), linked once and static when cbcaot
-  is built, at 0x70000000 (above the images, which start at 64 KiB, and
-  below 2 GiB, where the small code model of its C must be). It has no
-  program: `runtime.c` with `CBCAOT_EXEC` reads the program's sections
+  `linux_rt.c` on Linux or `runtime.c` + the unix resolute elsewhere). On
+  Linux it is linked once as a freestanding static-PIE executable at vaddr
+  0 (`linux_rt.ld`) with `-nostdlib`, so `elfexe.lisp` slides it cleanly
+  above the image whatever the image's size (at least 0x70000000), applies
+  its `R_*_RELATIVE` relocations, and strips `PT_DYNAMIC` to emit a static
+  `ET_EXEC`. It has no program: `CBCAOT_EXEC` reads the program's sections
   through `cbc_aot_link`, a table in its `.data` whose first word is a
   magic.
 - cbcaot copies the runtime's file, adds the object's `.text` as a segment

@@ -605,6 +605,13 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                     -DCBCAOT_RT_C=${PROJECT_BINARY_DIR}/tools/cbcaot/cbcaot_rt.c
                     -DGEN=${XSPE_GEN_DIR} -DSRC=${PROJECT_SOURCE_DIR}
                     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_r2_cbcaot_lib -P ${cc_t}/r2_cbcaot_lib.cmake)
+            if(Python3_Interpreter_FOUND)
+                add_test(NAME xcc_runtime_above_image
+                    COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc>
+                        -DSRC=${cc_t}/runtime_above_image.c -DPYTHON=${Python3_EXECUTABLE}
+                        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_runtime_above_image
+                        -P ${cc_t}/runtime_above_image.cmake)
+            endif()
             add_test(NAME xcc_start_dispatch
                 COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}/start_dispatch.c
                     -DINC=${PROJECT_SOURCE_DIR}/tools/cbcaot
@@ -865,12 +872,11 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
             endif()
         endforeach()
         file(GLOB cc_ctil_aot_lib ${PROJECT_SOURCE_DIR}/tools/xcc/libc/*.c)
-        # cbcaot_exe places its runtime at 0x70000000, so the AOT ctil image must stay below ~1.72 GiB
-        # (default CTIL_MAX_CONS=(3u<<24) reaches 0x72EBA000 for nx/hle headroom under native cc's 2 GiB model)
-        # with room for the solver's tables (src/core/satfraig.lisp, 93 MB), which are in it whether a run asks it or not
+        # cbcaot slides its static-PIE runtime above the image whatever its size, so xcc_ctil_aot keeps the full
+        # default CTIL_MAX_CONS (tools/btil/src/config.h) with no reduced cons cap.
         set(cc_ctil_aot_defs "CTIL_PRELUDE=\"${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp\""
             "CTIL_CLSYMS=\"${PROJECT_SOURCE_DIR}/tools/ctil/lisp/clsyms.lisp\""
-            "CTIL_MAX_CONS=25165824" CTIL_HAVE_ID)
+            CTIL_HAVE_ID)
         # the identity of ctil's sources, the build's ctil's own: what a kit.c says of its translator has it in it
         get_target_property(cc_ctil_bin ctil_objs BINARY_DIR)
         list(APPEND cc_ctil_incs ${cc_ctil_bin})

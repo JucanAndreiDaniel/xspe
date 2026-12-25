@@ -170,12 +170,12 @@ add_executable(cbcaot_a64 ${cbcaot_gen}/cbcaot_a64.c ${cbcaot_res_srcs})
 add_executable(cbcaot_rv64 ${cbcaot_gen}/cbcaot_rv64.c ${cbcaot_res_srcs})
 add_library(cbcaot_rt STATIC ${cbcaot_gen}/cbcaot_rt.c runtime.c ${cbcaot_res_srcs})
 add_library(cbcaot_lib STATIC ${cbcaot_gen}/cbcaot_lib.c runtime.c ${cbcaot_res_srcs})
-# The runtime of an executable that cbcaot writes (L1, X1, N4, N5): linked once static at 0x70000000 (1.75 GiB:
-# above the images at 64 KiB, below 2 GiB for the small code model) with the CBCLINK1 link table that cbcaot --exec
-# fills. On Linux (x86-64, AArch64, RV64), linux_rt.c + linux_rt.ld build freestanding with -nostdlib so no
-# static system C library (libc.a) or GNU ld -Ttext-segment flag is required; Windows exports runtime symbols via
-# cbcaot_exe.def in the PE Export Directory (N4); macOS builds a dynamic Mach-O executable with -Wl,-export_dynamic
-# alongside libcbcaot_lib.dylib (N5); other Unix hosts fall back to runtime.c + unix.c.
+# The runtime of an executable that cbcaot writes (L1, X1, N4, N5): with the CBCLINK1 link table that cbcaot --exec
+# fills. On Linux (x86-64, AArch64, RV64), linux_rt.c + linux_rt.ld build a freestanding static-PIE runtime at vaddr 0
+# with -nostdlib so no static system C library (libc.a) is required and elfexe.lisp slides the runtime above the image
+# whatever its size (at least 0x70000000); Windows exports runtime symbols via cbcaot_exe.def in the PE Export
+# Directory (N4); macOS builds a dynamic Mach-O executable with -Wl,-export_dynamic alongside libcbcaot_lib.dylib
+# (N5); other Unix hosts fall back to runtime.c + unix.c at 0x70000000.
 set(cbcaot_prefix_cbcaot_exe aot)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_executable(cbcaot_exe ${cbcaot_gen}/cbcaot_rt.c linux_rt.c)
@@ -184,7 +184,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_compile_definitions(cbcaot_exe PRIVATE CTIL_PREFIX=aot "CTIL_ENV_PREFIX=\"AOT_\""
         CTIL_WMEM_NATIVE=1 CTIL_NO_STOP_GRACE CBCAOT_EXEC)
     target_include_directories(cbcaot_exe PRIVATE ${xspe_rt}/common ${xspe_rt}/unix ${XSPE_GEN_DIR} ${CMAKE_CURRENT_SOURCE_DIR})
-    target_compile_options(cbcaot_exe PRIVATE ${XSPE_HOST_C_FLAGS} -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0
+    target_compile_options(cbcaot_exe PRIVATE ${XSPE_HOST_C_FLAGS} -fPIE -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0
         -fno-stack-protector -fno-asynchronous-unwind-tables -fno-unwind-tables)
     if(cbcaot_host_a64)
         check_c_compiler_flag(-mno-outline-atomics XSPE_CC_NO_OUTLINE_ATOMICS)
@@ -193,8 +193,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         endif()
     endif()
     set_source_files_properties(linux_rt.c PROPERTIES COMPILE_OPTIONS "-fno-builtin")
-    target_link_options(cbcaot_exe PRIVATE -nostdlib -static -no-pie
-        "-Wl,-T,${CMAKE_CURRENT_SOURCE_DIR}/linux_rt.ld" -Wl,--build-id=none)
+    target_link_options(cbcaot_exe PRIVATE -nostdlib -pie -Wl,--no-dynamic-linker -Wl,-Bsymbolic
+        -Wl,-z,max-page-size=0x4000 "-Wl,-T,${CMAKE_CURRENT_SOURCE_DIR}/linux_rt.ld" -Wl,--build-id=none)
 else()
     add_executable(cbcaot_exe ${cbcaot_gen}/cbcaot_rt.c runtime.c ${cbcaot_res_srcs} ${cbcaot_exe_def})
     set_target_properties(cbcaot_exe PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${cbcaot_gen})
@@ -350,10 +350,10 @@ if(XSPE_XCC_A64_CC)
     else()
         set(xa_xcc_libs -lm -lpthread)
     endif()
-    # X1: cbcaot_exe_a64 links freestanding with linux_rt.c + linux_rt.ld (-nostdlib, no static libc.a needed)
+    # X1: cbcaot_exe_a64 links freestanding static-PIE with linux_rt.c + linux_rt.ld (-nostdlib, no static libc.a needed)
     set(cbcaot_a64_flags -DCBCAOT_EXEC -DCTIL_PREFIX=aot "-DCTIL_ENV_PREFIX=\"AOT_\"" -DCTIL_WMEM_NATIVE=1
         -DCTIL_NO_STOP_GRACE -I${xspe_rt}/common -I${xspe_rt}/unix -I${XSPE_GEN_DIR} -I${CMAKE_CURRENT_SOURCE_DIR}
-        -O2 -std=c99 -ffp-contract=off -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0
+        -O2 -std=c99 -ffp-contract=off -fPIE -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0
         -fno-stack-protector -fno-asynchronous-unwind-tables -fno-unwind-tables)
     execute_process(COMMAND ${cbcaot_a64_cc} -mno-outline-atomics -x c -c /dev/null -o /dev/null
         RESULT_VARIABLE cbcaot_a64_no_oa_rc OUTPUT_QUIET ERROR_QUIET)
@@ -366,7 +366,8 @@ if(XSPE_XCC_A64_CC)
             -c ${cbcaot_gen}/cbcaot_rt.c -o ${cbcaot_gen}/cbcaot_rt_a64.o
         COMMAND ${cbcaot_a64_cc} ${cbcaot_a64_flags} -fno-builtin
             -c ${CMAKE_CURRENT_SOURCE_DIR}/linux_rt.c -o ${cbcaot_gen}/linux_rt_a64.o
-        COMMAND ${cbcaot_a64_cc} -nostdlib -static -no-pie "-Wl,-T,${CMAKE_CURRENT_SOURCE_DIR}/linux_rt.ld"
+        COMMAND ${cbcaot_a64_cc} -nostdlib -pie -Wl,--no-dynamic-linker -Wl,-Bsymbolic
+            -Wl,-z,max-page-size=0x4000 "-Wl,-T,${CMAKE_CURRENT_SOURCE_DIR}/linux_rt.ld"
             -Wl,--build-id=none -o ${cbcaot_gen}/cbcaot_exe_a64
             ${cbcaot_gen}/cbcaot_rt_a64.o ${cbcaot_gen}/linux_rt_a64.o
         DEPENDS ${cbcaot_gen}/cbcaot_rt.c ${CMAKE_CURRENT_SOURCE_DIR}/linux_rt.c
