@@ -1,4 +1,5 @@
-;;;; grvenc.lisp - tests for src/core/grvenc.lisp across RSX (128-bit big-endian, multi-slot) and Adreno (64-bit little-endian).
+;;;; grvenc.lisp - tests for src/core/grvenc.lisp across RSX (128-bit big-endian, multi-slot),
+;;;;               Adreno (64-bit little-endian), and wide (>32-bit) cross-word fields.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :isel)
@@ -16,13 +17,25 @@
         (format t "FAIL: ~A~%" tag)))
   nil)
 
+;;; ---- synthetic wide-field ISAs (for 40-bit >32-bit cross-word coverage) ----
+
+(defisa ge-wide-le :width 64 :endian :little :state shade :doc "synthetic 64-bit LE ISA with 40-bit cross-word field")
+(definsn ge-wide-le ge-wop-le "10100101 imm40:40 dst:16" (:doc "wide LE test op") nil)
+
+(defisa ge-wide-be :width 128 :endian :big :state shade :doc "synthetic 128-bit BE ISA with 40-bit cross-word field")
+(definsn ge-wide-be ge-wop-be "11000011 pad:24 imm40:40 dst:16 tail:40" (:doc "wide BE test op") nil)
+
 ;;; ---- RSX 128-bit big-endian writer instance --------------------------------
 
-(declaim (type (simple-array u32 (4)) *ge-rsx-w*)
+(declaim (type (simple-array u32 (4)) *ge-rsx-w* *ge-wbe-w*)
          (type (simple-array u32 (16)) *ge-rsx-code*)
-         (type u32 *ge-rsx-n* *ge-rsx-last* *ge-rsx-ovf*))
+         (type (simple-array u32 (2)) *ge-ad-w* *ge-wle-w*)
+         (type (simple-array u32 (8)) *ge-ad-code*)
+         (type u32 *ge-rsx-n* *ge-rsx-last* *ge-rsx-ovf* *ge-ad-n* *ge-ad-last* *ge-ad-ovf*))
 (defvar *ge-rsx-w* (make-array 4 :element-type 'u32 :initial-element 0))
 (defvar *ge-rsx-code* (make-array 16 :element-type 'u32 :initial-element 0))
+(defvar *ge-wle-w* (make-array 2 :element-type 'u32 :initial-element 0))
+(defvar *ge-wbe-w* (make-array 4 :element-type 'u32 :initial-element 0))
 (defparameter *ge-rsx-n* 0)
 (defparameter *ge-rsx-last* 0)
 (defparameter *ge-rsx-ovf* 0)
@@ -33,9 +46,6 @@
 
 ;;; ---- Adreno 64-bit little-endian 2x32 writer instance ----------------------
 
-(declaim (type (simple-array u32 (2)) *ge-ad-w*)
-         (type (simple-array u32 (8)) *ge-ad-code*)
-         (type u32 *ge-ad-n* *ge-ad-last* *ge-ad-ovf*))
 (defvar *ge-ad-w* (make-array 2 :element-type 'u32 :initial-element 0))
 (defvar *ge-ad-code* (make-array 8 :element-type 'u32 :initial-element 0))
 (defparameter *ge-ad-n* 0)
@@ -90,7 +100,7 @@
         (setq ok 0))))
   (ge-check "rsx-fp-templates" ok))
 
-;;; ---- 4. RSX VP runtime put/set/read (including cross-word src0 & src2) -----
+;;; ---- 4. RSX VP runtime put/set/read + OOB LOAD-SLOT/STORE-SLOT guards ------
 
 (defun ge-test-rsx-vp (s0 s2 dtmp isrc csrc)
   (declare (type u32 s0 s2 dtmp isrc csrc))
@@ -118,6 +128,15 @@
   ;; Overflow test: emit 4 more slots (capacity is 4, slot 0 already used -> 1 overflow)
   (dotimes (k 4) (gersx-end))
   (ge-check "rsx-vp-writer-overflow" (if (and (= *ge-rsx-n* 4) (= *ge-rsx-ovf* 1)) 1 0))
+  ;; OOB LOAD-SLOT and STORE-SLOT guards: must fire on-overflow and zero work on OOB load
+  (gersx-load-slot 4)
+  (ge-check "rsx-vp-oob-load"
+            (if (and (= *ge-rsx-ovf* 2)
+                     (= (aref *ge-rsx-w* 0) 0) (= (aref *ge-rsx-w* 1) 0)
+                     (= (aref *ge-rsx-w* 2) 0) (= (aref *ge-rsx-w* 3) 0))
+                1 0))
+  (gersx-store-slot 4)
+  (ge-check "rsx-vp-oob-store" (if (= *ge-rsx-ovf* 3) 1 0))
   nil)
 
 (let* ((s0 (isa.rsx::vp-src-bits :input 0 :swz "zwxy" :neg t))
@@ -139,7 +158,6 @@
 (defun ge-test-adreno (dst src1n src2n rpt)
   (declare (type u32 dst src1n src2n rpt))
   (setq *ge-ad-n* 0 *ge-ad-last* 0 *ge-ad-ovf* 0)
-  ;; Path A: single u64 word builder directly from DEFINSN adreno add.f
   (let* ((w64 (grv-enc-word-u64 isa.adreno::adreno isa.adreno::add.f
                                 :full 1 :dst dst :src1_n src1n :src2_n src2n :repeat rpt))
          (ref (isa.adreno:ir3-encode "add.f" :full 1 :dst dst :src1 src1n :src2 src2n :repeat rpt)))
@@ -151,7 +169,6 @@
                        (= (grv-enc-read-u64 w64 isa.adreno::adreno isa.adreno::add.f :src2_n) src2n)
                        (= (grv-enc-read-u64 w64 isa.adreno::adreno isa.adreno::add.f :repeat) rpt))
                   1 0))
-    ;; Path B: 2x32 little-endian buffer writer + field put/set/read + slot patch
     (macrolet ((tpl () `(gead-begin ,@(grv-enc-template 'isa.adreno::adreno 'isa.adreno::add.f :full 1))))
       (tpl))
     (grv-enc-put-many *ge-ad-w* isa.adreno::adreno isa.adreno::add.f
@@ -164,7 +181,6 @@
                 (if (and (= lo (ldb (byte 32 0) ref))
                          (= hi (ldb (byte 32 32) ref)))
                     1 0)))
-    ;; Mutate repeat field in-place on slot 0 via LOAD-SLOT / SET / STORE-SLOT
     (gead-load-slot *ge-ad-last*)
     (grv-enc-set *ge-ad-w* isa.adreno::adreno isa.adreno::add.f :repeat 3)
     (gead-store-slot *ge-ad-last*)
@@ -179,6 +195,48 @@
 
 (ge-test-adreno 12 4 9 2)
 (ge-test-adreno 47 18 33 0)
+
+;;; ---- 6. Wide (>32-bit) cross-word fields on :little and :big ISAs ----------
+
+(defun ge-test-wide (v1 v2 dst)
+  (declare (type u64 v1 v2) (type u32 dst))
+  ;; 64-bit :little ISA (imm40 spans bits 16..55 across word 0 and word 1)
+  (macrolet ((init-le ()
+               (let ((ws (grv-enc-template 'ge-wide-le 'ge-wop-le)))
+                 `(setf (aref *ge-wle-w* 0) ,(nth 0 ws) (aref *ge-wle-w* 1) ,(nth 1 ws)))))
+    (init-le))
+  (grv-enc-put *ge-wle-w* ge-wide-le ge-wop-le :dst dst)
+  (grv-enc-put *ge-wle-w* ge-wide-le ge-wop-le :imm40 v1)
+  (ge-check "wide-le-put-read"
+            (if (and (= (grv-enc-read *ge-wle-w* ge-wide-le ge-wop-le :imm40) v1)
+                     (= (grv-enc-read *ge-wle-w* ge-wide-le ge-wop-le :dst) dst))
+                1 0))
+  (grv-enc-set *ge-wle-w* ge-wide-le ge-wop-le :imm40 v2)
+  (ge-check "wide-le-set-rt"
+            (if (and (= (grv-enc-read *ge-wle-w* ge-wide-le ge-wop-le :imm40) v2)
+                     (= (grv-enc-read *ge-wle-w* ge-wide-le ge-wop-le :dst) dst))
+                1 0))
+  (grv-enc-set *ge-wle-w* ge-wide-le ge-wop-le :imm40 #xC301234567)
+  (ge-check "wide-le-set-const"
+            (if (= (grv-enc-read *ge-wle-w* ge-wide-le ge-wop-le :imm40) #xC301234567) 1 0))
+  ;; 128-bit :big ISA (imm40 spans bits 56..95 across word 1 and word 2)
+  (macrolet ((init-be ()
+               (let ((ws (grv-enc-template 'ge-wide-be 'ge-wop-be)))
+                 `(setf (aref *ge-wbe-w* 0) ,(nth 0 ws) (aref *ge-wbe-w* 1) ,(nth 1 ws)
+                        (aref *ge-wbe-w* 2) ,(nth 2 ws) (aref *ge-wbe-w* 3) ,(nth 3 ws)))))
+    (init-be))
+  (grv-enc-put *ge-wbe-w* ge-wide-be ge-wop-be :dst dst)
+  (grv-enc-put *ge-wbe-w* ge-wide-be ge-wop-be :imm40 v1)
+  (ge-check "wide-be-put-read"
+            (if (and (= (grv-enc-read *ge-wbe-w* ge-wide-be ge-wop-be :imm40) v1)
+                     (= (grv-enc-read *ge-wbe-w* ge-wide-be ge-wop-be :dst) dst))
+                1 0))
+  (grv-enc-set *ge-wbe-w* ge-wide-be ge-wop-be :imm40 v2)
+  (ge-check "wide-be-set-rt"
+            (if (= (grv-enc-read *ge-wbe-w* ge-wide-be ge-wop-be :imm40) v2) 1 0))
+  nil)
+
+(ge-test-wide #xAB12345678 #x55FEDCBA98 #xBEEF)
 
 (format t "grvenc: ~D passed, ~D failed~%" *ge-pass* *ge-fail*)
 (when (/= *ge-fail* 0)

@@ -578,6 +578,8 @@ xspe_lower_run(isel_grvwhole_div isel_grvwhole_div ${XSPE_CORE} ${PROJECT_SOURCE
 # shared derived instruction-word writer (src/core/grvenc.lisp): RSX (128-bit big-endian multi-slot) and Adreno (64-bit little-endian)
 xspe_eval_test(isel_grvenc ${XSPE_CORE} ${XSPE_RSX} ${XSPE_ADRENO_A610} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV}
     ${CMAKE_CURRENT_LIST_DIR}/grvenc.lisp)
+xspe_lower_run(isel_grvenc_low isel_grvenc_low ${XSPE_CORE} ${XSPE_ADRENO_A610} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV}
+    ${CMAKE_CURRENT_LIST_DIR}/grvenclow.lisp NO_ECL)
 # RSX fragment programs as grv graphs (src/isel/rsxgrv.lisp): FP-RUN against GRVRUN bit for bit, on random and
 # structured programs; the cover's identities proved
 xspe_eval_test(isel_rsxgrv ${XSPE_CORE} ${XSPE_RSX} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV}
