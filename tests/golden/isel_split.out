@@ -35,4 +35,8 @@ vr4300 -> r3000a: 39 one-result instructions, 15 covered
 vr4300 -> r3000a: 15 of 15 plans proved
 gpr-seq guards: lane=(NIL T) cross=(((/= RT RA)) T) self=NIL
 gpr-seq writes: 4x32-add=(:GPR :GPR-SEQ :GPR-SEQ :GPR-SEQ)/((/= ISA.MIPS::RD ISA.MIPS::RT) (/= ISA.MIPS::RD ISA.MIPS::RS)) 4x32-self=NIL/NIL 4x32-sext=(:GPR :GPR-THEN :GPR-THEN :GPR-THEN)/NIL 2x32-add=(:GPR :GPR)/NIL
+by a rewrite: (head-one (:reg r)) -> ((logxor (wrap 32 (:reg r)) (wrap 32 1)) (wrap 32 (:reg (+ 32 r))))
+by a rewrite: (head-a (:reg r)) -> nil
+by a rewrite: (head-c (:reg r)) -> nil
+by a rewrite: (logxor (head-one (:reg r)) (head-one (:reg s))) -> ((logxor (logxor (wrap 32 (:reg r)) (wrap 32 1)) (logxor (wrap 32 (:reg s)) (wrap 32 1))) (logxor (wrap 32 (:reg (+ 32 r))) (wrap 32 (:reg (+ 32 s)))))
 [exit 0]

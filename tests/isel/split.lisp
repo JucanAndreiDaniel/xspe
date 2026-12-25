@@ -176,3 +176,12 @@
                     ws4-self gs4-self
                     (mapcar #'caar ws4-sext) gs4-sext
                     (mapcar #'caar ws2) gs2)))))))
+
+;; a form that the splitter has no case for is split as another form that a rewrite says it is. Two such heads that
+;; rewrite to each other, at once or below a form that has a case, end with nil and do not go round for ever
+(let ((*rewrites* (append '((one (x) (head-one x) (logxor x 1))
+                            (a-b (x) (head-a x) (head-b x)) (b-a (x) (head-b x) (head-a x))
+                            (c-d (x) (head-c x) (head-d x)) (d-c (x) (head-d x) (logxor (head-c x) 1)))
+                          *rewrites*)))
+  (dolist (x '((head-one (:reg r)) (head-a (:reg r)) (head-c (:reg r)) (logxor (head-one (:reg r)) (head-one (:reg s)))))
+    (format t "by a rewrite: ~(~S~) -> ~(~S~)~%" x (wide-split x))))

@@ -182,9 +182,7 @@
      as (funcall RF-LIMBS x limb-width limbs); without it such a leaf does
      not split. SPACE-READ, when given, splits secondary-space reads alongside
      SMEM-READ like LE-MEM."
-    (let* ((l limb-width)
-           (n limbs)
-           (w-total (* n l))
+    (let* ((l limb-width) (n limbs) (w-total (* n l)) (tried nil)
            (mask (1- (ash 1 l)))
            (sign-shift (- (1- l)))
            (pow2-l (= (logand l (1- l)) 0))
@@ -732,8 +730,9 @@
                       (append (loop for j below m
                                     collect `(,(car e) ,l ,(if (= j 0) base (w `(+ ,base ,(* j step)))) ,(fourth e)))
                               (zeros (- n m)))))))
-               ;; a form with no case here (GATHER-BITS), as another form that a rewrite says it is
-               (t (some (lambda (r) (and (consp r) (not (eq (car r) (car e))) (split r))) (rewrites-of e))))))
+               ;; no case here (GATHER-BITS): as another form that a rewrite says it is, no head TRIED twice on the way down
+               ((not (member (car e) tried)) (push (car e) tried)
+                (prog1 (some (lambda (r) (and (consp r) (not (eq (car r) (car e))) (split r))) (rewrites-of e)) (pop tried))))))
         (mapcar #'zero (split x)))))
 
   ;; ---- sign-extension proving and proof reconstruction -----------------------------
