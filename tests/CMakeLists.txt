@@ -693,6 +693,13 @@ add_test(NAME core_devregslips COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:cti
 xspe_eval_test(core_devnarrow ${XSPE_CORE} ${XSPE_CORE_DEVREG} ${xspe_tests}/core/devnarrow.lisp ${xspe_tests}/core/run.lisp)
 # registers that go by the access: ports of several sizes, rows of rows, a register in two halves
 xspe_eval_test(core_devwords ${XSPE_CORE} ${XSPE_CORE_DEVREG} ${xspe_tests}/core/devwords.lisp ${xspe_tests}/core/run.lisp)
+# declarative guest CPU profiler (src/core/guestprof.lisp): 6 classes, checksum/2-call/fetch/literal guards,
+# quiet-stretch histogram, top-10 loops, and byte-for-byte identical C when XSPE_GUEST_PROFILE=OFF
+xspe_eval_test(core_guestprof ${XSPE_CORE} ${xspe_tests}/core/gpbuild.lisp ${XSPE_CORE_GUESTPROF}
+    ${xspe_tests}/core/guestprof.lisp ${xspe_tests}/core/run.lisp)
+add_test(NAME core_guestprof_off COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
+    "-DCORE=${core_devreg_files}" -DGPROF=${XSPE_CORE_GUESTPROF}
+    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gpoff -P ${xspe_tests}/core/gpoff.cmake)
 # a chip's known faults, quirks and bans as rows of its model (src/core/errata.lisp): refusals, prices, substitutions,
 # waits, flushes, derived Markdown table, and each slip's reason
 set(core_errata_files ${XSPE_CORE} ${XSPE_CORE_ERRATA}
@@ -1065,6 +1072,9 @@ add_test(NAME cmake_weak_switch COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_
 # the direct-stack switch: on in hle, off in mle and lle, -DXSPE_DIRECT_STACK overriding either way
 add_test(NAME cmake_stack_switch COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/stackswitch -P ${xspe_tests}/core/stackswitch.cmake)
+# the guest-profile switch: off by default with zero lines in build.lisp, on with -DXSPE_GUEST_PROFILE=ON
+add_test(NAME cmake_guestprof_switch COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
+    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gpswitch -P ${xspe_tests}/core/gpswitch.cmake)
 # default XSPE_GPU=auto across platforms, native vs CI/dynamic (cmake/gpudefault.cmake)
 add_test(NAME cmake_gpu_default COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gpudefault -P ${xspe_tests}/core/gpudefault.cmake)
@@ -2051,6 +2061,7 @@ xspe_lower_test(buswide ${XSPE_CORE} ${XSPE_CORE_BUSMAP} ${xspe_tests}/core/busw
 xspe_lower_test(buslanes ${XSPE_CORE} ${XSPE_CORE_BUSMAP} ${xspe_tests}/core/buslanes.lisp)
 xspe_lower_test(devnarrow ${XSPE_CORE} ${XSPE_CORE_DEVREG} ${xspe_tests}/core/devnarrow.lisp)
 xspe_lower_test(devwords ${XSPE_CORE} ${XSPE_CORE_DEVREG} ${xspe_tests}/core/devwords.lisp)
+xspe_lower_test(guestprof ${XSPE_CORE} ${xspe_tests}/core/gpbuild.lisp ${XSPE_CORE_GUESTPROF} ${xspe_tests}/core/guestprof.lisp)
 xspe_lower_test(commands ${XSPE_CORE} ${XSPE_CORE_COMMANDS} ${xspe_tests}/core/commands.lisp)
 xspe_lower_test(sextw ${XSPE_CORE} ${xspe_tests}/core/sextw.lisp)
 xspe_lower_test(non2crt ${XSPE_CORE} ${xspe_tests}/core/non2crt.lisp)

@@ -1,0 +1,14 @@
+guestprof cpu=toy total=442 others_quiet=422 (95.4%)
+  class timer-poll=144(32.5%,q=144) timer-dev=36(8.1%,q=36) dev-poll=82(18.5%,q=82) ram-loop=110(24.8%,q=110) halted=20(4.5%,q=0) work=50(11.3%,q=50)
+  stretch max=100 b2=2/10 b3=1/10 b4=6/136 b5=3/136 b6=1/100
+  loop #1 pc=00001A00 class=timer-poll insns=100 turns=50
+  loop #2 pc=00001900 class=ram-loop insns=60 turns=30
+  loop #3 pc=00001500 class=dev-poll insns=40 turns=20
+  loop #4 pc=00001B00 class=timer-dev insns=36 turns=12
+  loop #5 pc=00001800 class=timer-poll insns=30 turns=15
+  loop #6 pc=00001700 class=dev-poll insns=26 turns=13
+  loop #7 pc=00001600 class=ram-loop insns=24 turns=12
+  loop #8 pc=00001400 class=ram-loop insns=20 turns=10
+  loop #9 pc=00001300 class=dev-poll insns=16 turns=8
+  loop #10 pc=00001200 class=timer-poll insns=10 turns=5
+core_guestprof: all assertions passed

@@ -284,6 +284,8 @@ set(XSPE_CORE_COMMANDS ${CMAKE_CURRENT_LIST_DIR}/core/commands.lisp)
 set(XSPE_CORE_ERRATA ${CMAKE_CURRENT_LIST_DIR}/core/errata.lisp)
 # a program that only waits: its turns counted, for a machine that knows who else writes what a turn reads (core/waitturn.lisp)
 set(XSPE_CORE_WAITTURN ${CMAKE_CURRENT_LIST_DIR}/core/waitturn.lisp)
+# guest CPU profiler: per-CPU instruction classes, quiet-stretch histogram and top loops (core/guestprof.lisp)
+set(XSPE_CORE_GUESTPROF ${CMAKE_CURRENT_LIST_DIR}/core/guestprof.lisp)
 # declarative command-effect solver: ordering, cache invalidation, initial context state and verification (core/cmdplan.lisp)
 set(XSPE_CORE_CMDPLAN ${CMAKE_CURRENT_LIST_DIR}/core/cmdplan.lisp)
 # Compressed texture block decoders (package CORE, not loaded into XSPE_CORE directly; XSPE_CORE_CODEC):

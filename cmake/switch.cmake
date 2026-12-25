@@ -76,7 +76,7 @@ endif()
 
 # a macro, so that the switch's variable is set in the including scope
 macro(xspe_switch name)
-    cmake_parse_arguments(xs "" "VAR;DOC;DEFAULT;HLE;MLE;LLE" "" ${ARGN})
+    cmake_parse_arguments(xs "DOC_WHEN_ON" "VAR;DOC;DEFAULT;HLE;MLE;LLE" "" ${ARGN})
     if(NOT xs_VAR OR NOT xs_DOC)
         message(FATAL_ERROR "xspe_switch(${name}): VAR and DOC are required")
     endif()
@@ -113,6 +113,7 @@ macro(xspe_switch name)
     set(XSPE_SWITCH_VAR_${name} ${xs_VAR})
     set(XSPE_SWITCH_FROM_${name} "${xs_from}")
     set(XSPE_SWITCH_DOC_${name} "${xs_DOC}")
+    set(XSPE_SWITCH_DOC_WHEN_ON_${name} ${xs_DOC_WHEN_ON})
 endmacro()
 
 # The old XSPE_THREADS, read and mapped to the threads-host switch below
@@ -2116,6 +2117,8 @@ endif()
 # the stack's RAM
 xspe_switch(direct-stack VAR XSPE_DIRECT_STACK HLE ON MLE OFF LLE OFF
     DOC "address a well-behaved guest stack directly where the machine declares one (XSPE_MACHINE_STACK_RAM)")
+xspe_switch(guest-profile VAR XSPE_GUEST_PROFILE DEFAULT OFF DOC_WHEN_ON
+    DOC "guest CPU profiler: per-CPU instruction classes, quiet-stretch histogram and top loops (src/core/guestprof.lisp)")
 set(xspe_stack_ram_lisp)
 if(NOT XSPE_DIRECT_STACK)
     set(XSPE_MACHINE_STACK_RAM)
@@ -2185,7 +2188,9 @@ foreach(s ${XSPE_SWITCHES})
     else()
         set(state off)
     endif()
-    string(APPEND xspe_doc ";;;;   ${s} (${XSPE_SWITCH_VAR_${s}}) ${state}, from ${XSPE_SWITCH_FROM_${s}}: ${XSPE_SWITCH_DOC_${s}}\n")
+    if(${XSPE_SWITCH_VAR_${s}} OR NOT XSPE_SWITCH_DOC_WHEN_ON_${s})
+        string(APPEND xspe_doc ";;;;   ${s} (${XSPE_SWITCH_VAR_${s}}) ${state}, from ${XSPE_SWITCH_FROM_${s}}: ${XSPE_SWITCH_DOC_${s}}\n")
+    endif()
 endforeach()
 list(JOIN xspe_on " " xspe_on)
 # the modes the machine has, for the kit's --help (src/run/machine.lisp)
