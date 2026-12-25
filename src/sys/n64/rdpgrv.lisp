@@ -29,7 +29,8 @@
 
 ;;; ---- constants & arena layout --------------------------------------------------------------------
 
-(defconstant +rg-surf-addr-bias+ #x40000000 "non-zero surface key offset so RDRAM address 0 is a valid target")
+(defconstant +rg-surf-addr-bias+ #x40000000 "non-zero colour surface key offset so RDRAM address 0 is a valid target")
+(defconstant +rg-depth-addr-bias+ #x48000000 "distinct depth surface key offset so depth never aliases colour in swraster")
 (defconstant +rg-tex-arena-base+ #x38000000 "scratch guest memory base for decoded RGBA8 TMEM tiles")
 (defconstant +rg-tex-arena-bytes+ 8388608 "8 MiB decoded TMEM texture arena")
 (defconstant +rg-tex-max+ 128 "decoded TMEM tile cache slots")
@@ -951,6 +952,39 @@
     (setf (aref *rg-sf-loaded* i) 1 (aref *rg-sf-sw* i) sw))
   nil)
 
+(defun rg-disarm-sw-dirty ()
+  "clear swraster's generic guest-memory writeback flag on rdpgrv's synthetic-key surfaces
+   (+RG-SURF-ADDR-BIAS+ / +RG-DEPTH-ADDR-BIAS+ are non-memory keys; rdpgrv owns RDRAM writeback)"
+  (dotimes (i present::+sw-surfaces+)
+    (when (and (= (aref present::*sw-sf-used* i) 1)
+               (= (aref present::*sw-sf-dirty* i) 1))
+      (let ((a (aref present::*sw-sf-address* i)))
+        (declare (type u64 a))
+        (when (>= a +rg-surf-addr-bias+)
+          (setf (aref present::*sw-sf-dirty* i) 0)))))
+  nil)
+
+(defun rg-sw-would-forget-p (addr w h depth)
+  "true when binding (ADDR, W, H, DEPTH) in swraster would trigger SW-SURFACES-FORGET"
+  (declare (type u32 addr w h) (type u8 depth))
+  (let* ((key (+ (if (= depth 1) +rg-depth-addr-bias+ +rg-surf-addr-bias+) addr))
+         (fmt (if (= depth 1) (texfmt-code rdp-d16) (texfmt-code rdp-abgr8))))
+    (declare (type u64 key) (type u32 fmt))
+    (when (< (present::sw-surface-find key w h fmt depth) present::+sw-surfaces+)
+      (return-from rg-sw-would-forget-p nil))
+    (let ((words (* (wrap 64 w) (wrap 64 h) (if (= depth 1) 1 4)))
+          (limit (if (= depth 1) present::+sw-depth-words+ present::+sw-color-words+))
+          (next (if (= depth 1) present::*sw-depth-next* present::*sw-color-next*)))
+      (declare (type u64 words limit next))
+      (when (<= (+ next words) limit)
+        (return-from rg-sw-would-forget-p nil))
+      (dotimes (i present::+sw-surfaces+)
+        (when (and (= (aref present::*sw-sf-used* i) 0)
+                   (= (aref present::*sw-sf-depth* i) depth)
+                   (>= (aref present::*sw-sf-cap* i) words))
+          (return-from rg-sw-would-forget-p nil)))
+      t)))
+
 (defun rg-ensure-surface (r addr w need-h depth skip-load)
   "find or create tracked surface slot for (ADDR, W, NEED-H, DEPTH) -> slot index"
   (declare (type rdp r) (type u32 addr w need-h) (type u8 depth skip-load))
@@ -961,6 +995,10 @@
         (let ((was-loaded (aref *rg-sf-loaded* i)))
           (declare (type u8 was-loaded))
           (when (and (= depth 0) (= was-loaded 0) (= skip-load 0))
+            (when (rg-sw-would-forget-p addr w (aref *rg-sf-h* i) 0)
+              (rg-flush-all r)
+              (dotimes (k +rg-surf-max+) (setf (aref *rg-sf-loaded* k) 0))
+              (rg-refresh-watch))
             (rg-load-ci-from-rdram r i))
           (when (= skip-load 1)
             (setf (aref *rg-sf-loaded* i) 1))
@@ -973,6 +1011,10 @@
     (let ((slot +rg-surf-max+)
           (h (rg-surface-height r addr w need-h)))
       (declare (type u8 slot) (type u32 h))
+      (when (rg-sw-would-forget-p addr w h depth)
+        (rg-flush-all r)
+        (dotimes (k +rg-surf-max+) (setf (aref *rg-sf-loaded* k) 0))
+        (rg-refresh-watch))
       (dotimes (k +rg-surf-max+)
         (when (and (= slot +rg-surf-max+) (= (aref *rg-sf-used* k) 0))
           (setq slot k)))
@@ -1316,7 +1358,7 @@
           (gs attachment 0 layout) (gfx-code texture-layout linear)
           (gs depth-target format) (if (or (= *rg-batch-zc* 1) (= *rg-batch-zu* 1)) (texfmt-code rdp-d16) 0)
           (gs depth-attachment address) (if (or (= *rg-batch-zc* 1) (= *rg-batch-zu* 1))
-                                            (+ +rg-surf-addr-bias+ *rg-batch-zi*) 0)
+                                            (+ +rg-depth-addr-bias+ *rg-batch-zi*) 0)
           (gs viewport count) 1
           (gs viewport 0 x) 0.0 (gs viewport 0 y) 0.0
           (gs viewport 0 width) (float *rg-batch-ciw* 1.0)
@@ -1380,7 +1422,8 @@
       (when (= (present:present-sw-draw gfx) 1)
         (if (= card present::*sw-card-draws*)
             (setq *rg-cpu* (wrap 32 (+ *rg-cpu* 1)))
-            (setq *rg-card* (wrap 32 (+ *rg-card* 1))))))
+            (setq *rg-card* (wrap 32 (+ *rg-card* 1)))))
+      (rg-disarm-sw-dirty))
     (setq *rg-batches* (wrap 32 (+ *rg-batches* 1))
           *rg-tris* (wrap 32 (+ *rg-tris* (floor *rg-nverts* 3)))))
   (setq *rg-batch-open* 0 *rg-nverts* 0)
@@ -1503,11 +1546,12 @@
             (setf (gs pass active) 1 (gs pass x) 0 (gs pass y) 0 (gs pass width) cw (gs pass height) zh
                   (gs color-target count) 0
                   (gs depth-target format) (texfmt-code rdp-d16)
-                  (gs depth-attachment address) (+ +rg-surf-addr-bias+ zi)
+                  (gs depth-attachment address) (+ +rg-depth-addr-bias+ zi)
                   (gs clear aspects) 2 (gs clear layer) 0
                   (gs clear x) 0 (gs clear y) 0 (gs clear width) cw (gs clear height) zh
                   (gs clear depth) zf (gs clear stencil) 0 (gs clear stencil-mask) 0)
             (present:present-sw-clear gfx)
+            (rg-disarm-sw-dirty)
             (setq *rg-clears* (wrap 32 (+ *rg-clears* 1)))))
         ;; Colour-image fill: full-surface -> PRESENT-SW-CLEAR (deferred clear), partial -> batched solid quad
         (let* ((need-h (max (wrap 32 sc-y1) (wrap 32 y1)))
@@ -1535,6 +1579,7 @@
                         (gs clear x) 0 (gs clear y) 0 (gs clear width) cw (gs clear height) ch
                         (gs clear r) rf (gs clear g) gf (gs clear b) bf (gs clear a) af)
                   (present:present-sw-clear gfx)
+                  (rg-disarm-sw-dirty)
                   (rg-mark-dirty cslot 0 0 cw ch)
                   (setq *rg-clears* (wrap 32 (+ *rg-clears* 1)))))
               ;; Partial colour fill-rect: render as 2-triangle solid quad so open batch does not stall
