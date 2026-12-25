@@ -1,0 +1,4 @@
+a CPU without AVX-512: the pairs kept are those worked out
+a CPU with every feature: the pairs kept are those worked out
+more pairs with AVX-512: yes
+[exit 0]

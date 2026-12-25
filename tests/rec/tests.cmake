@@ -1163,6 +1163,10 @@ if(XSPE_REC_V4)
 elseif(XSPE_HOST STREQUAL "x86")
     message(STATUS "rec_shortwords not registered: the building CPU's features (XSPE_X86_FEATURES) lack x86-64-v4's")
 endif()
+# the pairs that the search cache keeps are the asking build's own: a CPU without AVX-512 proves fewer than one with it, and
+# both keep theirs (shortkey.lisp sets the model HOST to each)
+xspe_eval_test(rec_shortkey ${XSPE_CORE} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
+    ${PROJECT_SOURCE_DIR}/src/isa/x86/shortwords.lisp ${rec_t}/shortkey.lisp)
 # host FP mode state machine, (host-mode ...) guards, :v128 traps, and cold-end exact fallback executed natively on x86-64
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
     xspe_lower_run(rec_fpmode rec_fpmode NO_ECL

@@ -132,11 +132,15 @@
               (cons (length forms)
                     (core:cached-search-eval
                      "x86-short-words"
-                     (list :v3 *x86-short-word-features*
+                     ;; a form has a tile, which its proof needs, where the build's CPU runs it and its cost model prices it
+                     ;; (X86-TILE): what one build proves is not what another does
+                     (list :v4 *x86-short-word-features*
                            (loop for f in forms for e = (isa.x86:x86f-enc f)
                                  when (or (= 1 (x86-word-field 'isa.x86::evex e)) (= 1 (x86-word-field 'isa.x86::vex e)))
                                    collect (list (isa.x86:x86f-name f) e (isa.x86:x86f-operands f)
                                                  (isa.x86:x86f-cpuid f) (isa.x86:x86f-unread f)
-                                                 (isa.x86:x86f-body f))))
+                                                 (isa.x86:x86f-body f)
+                                                 (and (isa.x86:x86-form-host-p f)
+                                                      (isa.x86::x86-form-cost-units (isa.x86:x86f-name f)) t))))
                      (lambda () (x86-short-words-1 forms))))))
       (values (second *x86-short-words*) (third *x86-short-words*)))))
