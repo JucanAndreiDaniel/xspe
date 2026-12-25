@@ -35,6 +35,8 @@ file(WRITE "${base_lisp}" [[(in-package :core)
         (aref *toy-ram* (logand (ash a -2) 15)))
       (progn
         ;;
+        ;;
+        ;;
         42)))
 (defun toy-wr (a v)
   (declare (type u32 a v))
@@ -82,6 +84,8 @@ file(WRITE "${off_lisp}" [[(in-package :core)
         (aref *toy-ram* (logand (ash a -2) 15)))
       (progn
         (toy-io-rd a)
+        (guest-prof-note-timer-read a)
+        (guest-prof-note-dev-read a *toy-q*)
         42)))
 (defun toy-wr (a v)
   (declare (type u32 a v))

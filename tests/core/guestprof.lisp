@@ -27,8 +27,8 @@
   :pc-bits 32)
 
 (define-guest-prof-reads toy-io-read (a)
-  (#x1000 4 :kind :timer)
-  (#x2000 4 :kind :dev :until *toy-dev-quiet*))
+  (#x1000 4 :count 4 :stride 4 :kind :timer)
+  (#x2000 4 :count 32 :stride 4 :kind :dev :until *toy-dev-quiet*))
 
 ;; Unified bus helper: fetches wrap this in GUEST-PROF-IN-FETCH so only data loads note RAM reads.
 (defun toy-bus-read32 (addr)
@@ -179,10 +179,10 @@
     (toy-do #x0544 0 0)
     (toy-do #x0548 0 0))
   (guest-prof-ext-change toy)
-  ;; (d) non-quiet device poll (#x2004 undeclared -> non-quiet): 12 turns x 3 = 36 -> 6 work + 30 dev-poll, 0 stretch!
+  ;; (d) non-quiet device poll (#x2100 undeclared -> non-quiet): 12 turns x 3 = 36 -> 6 work + 30 dev-poll, 0 stretch!
   (dotimes (i 12)
     (declare (ignorable i))
-    (toy-do #x0560 3 #x2004)
+    (toy-do #x0560 3 #x2100)
     (toy-do #x0564 0 0)
     (toy-do #x0568 0 0))
   ;; (e) memcpy-like RAM read+write loop: 10 turns x 3 = 30 -> 30 work
@@ -241,7 +241,66 @@
     (toy-do (+ base 4) 0 0))
   nil)
 
-(defun test-7-top-ten-and-report ()
+(defun test-7-moving-timer-dev-and-two-regs ()
+  ;; Address signature applies to EVERY waiting class, not only :ram-loop:
+  ;; (a) RAM walk with a timer check (moving RAM addr + fixed timer) -> 100% :work (80 insns)
+  (guest-prof-reset toy)
+  (setq *toy-other-quiet* 1 *toy-dev-quiet* 1)
+  (dotimes (i 20)
+    (toy-do #x0600 1 (+ #x0200 (* i 4)))        ; moving RAM read
+    (toy-do #x0604 3 #x1000)                    ; fixed timer read
+    (toy-do #x0608 0 0)
+    (toy-do #x060C 0 0))
+  (guest-prof-ext-change toy)
+  ;; (b) Scan over quiet device registers (#x2000 + 4*i) -> 100% :work (60 insns)
+  (dotimes (i 20)
+    (toy-do #x0620 3 (+ #x2000 (* i 4)))        ; moving quiet device read
+    (toy-do #x0624 0 0)
+    (toy-do #x0628 0 0))
+  (guest-prof-ext-change toy)
+  ;; (c) Scan over timer registers (#x1000 + 4*(i mod 4)) -> 100% :work (36 insns)
+  (dotimes (i 12)
+    (toy-do #x0630 3 (+ #x1000 (* (logand i 3) 4)))
+    (toy-do #x0634 0 0)
+    (toy-do #x0638 0 0))
+  (guest-prof-ext-change toy)
+  ;; (d) Poll of two fixed quiet device registers (#x2000 and #x2008) -> stays :dev-poll (8 work + 40 dev-poll)
+  (dotimes (i 12)
+    (declare (ignorable i))
+    (toy-do #x0640 3 #x2000)
+    (toy-do #x0644 3 #x2008)
+    (toy-do #x0648 0 0)
+    (toy-do #x064C 0 0))
+  (guest-prof-flush toy)
+  (gp-chk (if (= (guest-prof-insns toy :timer-poll) 0) 1 0) 701)
+  (gp-chk (if (= (guest-prof-insns toy :timer-dev) 0) 1 0) 702)
+  (gp-chk (if (= (guest-prof-insns toy :dev-poll) 40) 1 0) 703)
+  (gp-chk (if (= (guest-prof-insns toy :ram-loop) 0) 1 0) 704)
+  (gp-chk (if (= (guest-prof-insns toy :work) (+ 80 60 36 8)) 1 0) 705)
+  (gp-chk (if (= (guest-prof-stretch-max toy) 40) 1 0) 706)
+  (gp-chk (if (= (guest-prof-hist-count toy 5) 1) 1 0) 707)
+  (gp-chk (if (= (guest-prof-hist-insns toy 5) 40) 1 0) 708)
+  nil)
+
+(defun test-8-eviction-and-err-bound ()
+  ;; Fill all 64 Space-Saving slots with 64 short loops (each 3 turns x 2 insns -> 2 classified insns, err=0),
+  ;; then run loop #65 at #x3000 for 52 turns x 2 insns (100 classified insns).
+  ;; Loop #65 evicts slot 0 (min=2): insns=102, err=2, true count = insns - err = 100.
+  (guest-prof-reset toy)
+  (setq *toy-other-quiet* 1 *toy-dev-quiet* 1)
+  (dotimes (i 64)
+    (run-loop-at (+ #x2000 (* i 16)) 3 3 #x1000))
+  (gp-chk (if (= (guest-prof-loop-err toy 0) 0) 1 0) 801)
+  (run-loop-at #x3000 52 3 #x1000)
+  (guest-prof-flush toy)
+  (gp-chk (if (= (guest-prof-loop-pc toy 0) #x3000) 1 0) 802)
+  (gp-chk (if (= (guest-prof-loop-insns toy 0) 102) 1 0) 803)
+  (gp-chk (if (= (guest-prof-loop-err toy 0) 2) 1 0) 804)
+  (gp-chk (if (= (guest-prof-loop-turns toy 0) 50) 1 0) 805)
+  (guest-prof-report toy)
+  nil)
+
+(defun test-9-top-ten-and-report ()
   ;; 12 distinct loops in scrambled order -> report must print the top 10 in descending insns order,
   ;; omitting the 2 smallest (#x1000 with 4 insns and #x1100 with 6 insns).
   (guest-prof-reset toy)
@@ -278,7 +337,9 @@
   (test-4-ram-flag-and-quiet)
   (test-5-timer-and-timer-dev-and-dev)
   (test-6-halt-ext-and-skip)
-  (test-7-top-ten-and-report)
+  (test-7-moving-timer-dev-and-two-regs)
+  (test-8-eviction-and-err-bound)
+  (test-9-top-ten-and-report)
   (if (= *gp-fails* 0)
       (progn
         (host-write-string "core_guestprof: all assertions passed")

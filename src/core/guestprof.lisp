@@ -3,25 +3,33 @@
 ;;;;
 ;;;; Profiles each emulated CPU by guest activity (not host wall time):
 ;;;;   - Six mutually exclusive instruction classes per CPU, each split by whether other CPUs are quiet:
-;;;;       :timer-poll  closed read-only loop reading a timer register (and no other device)
-;;;;       :timer-dev   closed read-only loop reading both a timer register and another device
-;;;;       :dev-poll    closed read-only loop reading a non-timer device register
-;;;;       :ram-loop    closed read-only loop reading the same RAM data addresses every turn (flag poll)
+;;;;       :timer-poll  closed read-only loop reading fixed timer address(es) (and no other device)
+;;;;       :timer-dev   closed read-only loop reading fixed timer and other device address(es)
+;;;;       :dev-poll    closed read-only loop reading fixed non-timer device address(es)
+;;;;       :ram-loop    closed read-only loop reading fixed RAM data address(es) (flag poll)
 ;;;;       :halted      CPU halted / idle ticks (GUEST-PROF-HALT)
-;;;;       :work        everything else (includes writes, changing-address RAM loops such as checksums/strcmp,
-;;;;                    plain register-only countdown delay loops without memory/device reads, and the first
-;;;;                    two warm-up turns of a loop before its cycle length and address signature are established)
-;;;;   - Histogram of quiet-stretch lengths (24 log2 buckets of count and total instructions, plus max length)
+;;;;       :work        everything else: writes, loops whose read address set changes turn to turn
+;;;;                    (checksums, strcmp, RAM walks with a timer check, device-register scans),
+;;;;                    plain register-only countdown delay loops (a wait kind not separated here),
+;;;;                    and the first two warm-up turns before cycle length and address signature lock.
+;;;;   - Value-blind reads: the profiler inspects read addresses, not read values, so a read-only loop
+;;;;     that drains one fixed FIFO register and only accumulates the result classifies as :dev-poll.
+;;;;     When that register is non-quiet (the default for unannotated registers), it never forms a
+;;;;     quiet stretch.
+;;;;   - Histogram of quiet-stretch lengths (24 log2 buckets of count and total instructions, plus max)
 ;;;;     where a CPU stays in one quiet non-work class without external changes, measuring skip potential.
-;;;;   - Top 10 most frequent wait/poll loops by canonical PC (minimum PC in the cycle) with class, instruction
-;;;;     count and turn count, maintained via a 64-slot Space-Saving heavy-hitter table (zero heap allocation).
+;;;;   - Top 10 most frequent wait/poll loops by canonical PC (minimum PC in the cycle) with class,
+;;;;     instruction count and turn count, kept in a fixed 64-slot Space-Saving heavy-hitter table
+;;;;     (zero heap allocation). A loop that enters by evicting a minimum slot carries an upper error
+;;;;     bound ERR (true count lies in [insns - err, insns]), printed as err<=ERR on that row.
 ;;;;
 ;;;; Instruction fetches and PC-relative literal loads:
 ;;;;   - Note RAM reads on data loads only, never instruction fetches. On a unified fetch/data bus, wrap
-;;;;     instruction fetches in (GUEST-PROF-IN-FETCH ...) so fetches are ignored.
-;;;;   - A PC-relative literal load in a :timer-poll, :timer-dev, :dev-poll, or moving-address :work loop does
-;;;;     not change its class. In a pure countdown loop whose only data load is a literal pool in writable RAM,
-;;;;     that constant address repeats each turn (keep constants in :rom or omit ROM from RAM-read notes).
+;;;;     instruction fetches in (GUEST-PROF-IN-FETCH ...) so fetches suppress all read notes.
+;;;;   - A PC-relative literal load reads a fixed address each turn, so it never breaks the address
+;;;;     signature of :timer-poll, :timer-dev, :dev-poll, or :ram-loop, nor hides moving data loads in
+;;;;     a checksum or scan. In a pure countdown loop whose only data load is a literal pool in writable
+;;;;     RAM, that constant address repeats each turn (keep constants in :rom or omit ROM from RAM notes).
 ;;;;
 ;;;; Pay for what you use (XSPE_GUEST_PROFILE, OFF by default):
 ;;;;   When (BUILD-HAS :GUEST-PROFILE) is nil, every struct, global, helper and hook expands to nothing
@@ -39,7 +47,8 @@
             guest-prof-flush guest-prof-reset guest-prof-report
             guest-prof-insns guest-prof-insns-quiet guest-prof-stretch-max
             guest-prof-hist-count guest-prof-hist-insns
-            guest-prof-loop-pc guest-prof-loop-class guest-prof-loop-insns guest-prof-loop-turns))
+            guest-prof-loop-pc guest-prof-loop-class guest-prof-loop-insns
+            guest-prof-loop-turns guest-prof-loop-err))
 
   (defvar *gp-cpus* nil
     "Declared guest profiler CPUs: ((NAME STATE-VAR LABEL PC-BITS QUIET-FORM) ...).")
@@ -61,7 +70,15 @@
   (defun gp-body-form (body)
     (cond ((null body) '(progn))
           ((null (cdr body)) (car body))
-          (t `(progn ,@body)))))
+          (t `(progn ,@body))))
+
+  (defmacro with-gp-cpu ((st lbl bits q) name off-form &body body)
+    "Shared compile-time gate: expand BODY with CPU metadata when :guest-profile is on, else OFF-FORM."
+    `(if (build-has :guest-profile)
+         (destructuring-bind (gp-name ,st ,lbl ,bits ,q) (gp-find-cpu ,name)
+           (declare (ignorable gp-name ,st ,lbl ,bits ,q))
+           ,@body)
+         ,off-form)))
 
 (build-case
   (:guest-profile
@@ -87,13 +104,18 @@
    (defconstant +gp-f-ram-wr+ 16)
    (defconstant +gp-f-dev-wr+ 32)
 
+   ;; domain tags for read-address signature mixing (RAM, timer, other device)
+   (defconstant +gp-dom-ram+ #x9E3779B97F4A7C15)
+   (defconstant +gp-dom-timer+ #xD1B54A32D192ED03)
+   (defconstant +gp-dom-dev+ #x94D049BB133111EB)
+
    (declaim (type u8 *gp-active* *gp-in-fetch* *gp-step-flags*)
-            (type u64 *gp-step-ram-sig*))
+            (type u64 *gp-step-addr-sig*))
    (defparameter *gp-active* 0 "1 while inside a GUEST-PROF-STEP")
    (defparameter *gp-in-fetch* 0 "1 while fetching an instruction on a unified bus")
    (defparameter *gp-step-flags* 0 "bitmask of accesses observed during the current step")
-   (defparameter *gp-step-ram-sig* 0 "commutative hash sum of RAM data-load addresses in the current step")
-   (define-run-variables *gp-active* *gp-in-fetch* *gp-step-flags* *gp-step-ram-sig*)
+   (defparameter *gp-step-addr-sig* 0 "commutative hash sum of all data/device/timer read addresses in the step")
+   (define-run-variables *gp-active* *gp-in-fetch* *gp-step-flags* *gp-step-addr-sig*)
 
    (defstruct (gp-cpu (:conc-name gp-))
      (insns (make-array 6 :element-type '(unsigned-byte 64) :initial-element 0)
@@ -111,7 +133,7 @@
               :type (simple-array (unsigned-byte 64) (128)))
      (ring-fl (make-array 128 :element-type '(unsigned-byte 8) :initial-element 0)
               :type (simple-array (unsigned-byte 8) (128)))
-     (ring-rsig (make-array 128 :element-type '(unsigned-byte 64) :initial-element 0)
+     (ring-asig (make-array 128 :element-type '(unsigned-byte 64) :initial-element 0)
                 :type (simple-array (unsigned-byte 64) (128)))
      (ring-head 0 :type (unsigned-byte 32))
      (ring-len 0 :type (unsigned-byte 32))
@@ -124,12 +146,14 @@
      (lins (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
            :type (simple-array (unsigned-byte 64) (64)))
      (lturns (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
-             :type (simple-array (unsigned-byte 64) (64))))
+             :type (simple-array (unsigned-byte 64) (64)))
+     (lerr (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
+           :type (simple-array (unsigned-byte 64) (64))))
 
-   (defun gp-mix-addr (addr)
-     "cheap bijective mix of a 64-bit RAM data-load address for per-turn signature comparison"
-     (declare (type u64 addr))
-     (let* ((x (logxor addr #x9E3779B97F4A7C15))
+   (defun gp-mix-addr (addr dom)
+     "cheap bijective mix of a 64-bit read address ADDR with domain tag DOM for per-turn signature"
+     (declare (type u64 addr dom))
+     (let* ((x (logxor addr dom))
             (y (wrap 64 (* (logxor x (ash x -30)) #xBF58476D1CE4E5B9))))
        (declare (type u64 x y))
        (logxor y (ash y -27))))
@@ -182,21 +206,23 @@
      (dotimes (i +gp-ring-size+)
        (setf (aref (gp-ring-pc st) i) 0
              (aref (gp-ring-fl st) i) 0
-             (aref (gp-ring-rsig st) i) 0))
+             (aref (gp-ring-asig st) i) 0))
      (dotimes (i +gp-loop-slots+)
        (setf (aref (gp-lpc st) i) 0
              (aref (gp-lcls st) i) 0
              (aref (gp-lins st) i) 0
-             (aref (gp-lturns st) i) 0))
+             (aref (gp-lturns st) i) 0
+             (aref (gp-lerr st) i) 0))
      nil)
 
    (defun gp-loop-hit (st pc cls add-insns add-turns)
-     "Space-Saving 64-slot heavy-hitter table keyed by (PC, CLS)"
+     "Space-Saving 64-slot heavy-hitter table keyed by (PC, CLS); LERR records eviction overestimate bound"
      (declare (type gp-cpu st) (type u64 pc add-insns add-turns) (type u8 cls))
      (let ((lpc (gp-lpc st))
            (lcls (gp-lcls st))
            (lins (gp-lins st))
            (lturns (gp-lturns st))
+           (lerr (gp-lerr st))
            (empty +gp-loop-slots+)
            (min-i 0)
            (min-v #xFFFFFFFFFFFFFFFF))
@@ -216,11 +242,13 @@
            (setf (aref lpc empty) pc
                  (aref lcls empty) cls
                  (aref lins empty) add-insns
-                 (aref lturns empty) add-turns)
+                 (aref lturns empty) add-turns
+                 (aref lerr empty) 0)
            (setf (aref lpc min-i) pc
                  (aref lcls min-i) cls
                  (aref lins min-i) (+ min-v add-insns)
-                 (aref lturns min-i) add-turns)))
+                 (aref lturns min-i) add-turns
+                 (aref lerr min-i) min-v)))
      nil)
 
    (defun gp-credit-stretch (st cls n)
@@ -231,9 +259,9 @@
            (gp-stretch-cur st) (+ (gp-stretch-cur st) n))
      nil)
 
-   (defun gp-record-step (st pc flags rsig others-quiet)
-     "classify one executed instruction at PC with per-step access FLAGS and RAM-read signature RSIG"
-     (declare (type gp-cpu st) (type u64 pc rsig) (type u8 flags others-quiet))
+   (defun gp-record-step (st pc flags asig others-quiet)
+     "classify one executed instruction at PC with per-step access FLAGS and read-address signature ASIG"
+     (declare (type gp-cpu st) (type u64 pc asig) (type u8 flags others-quiet))
      ;; Any device write breaks wait/poll loops and ends the current quiet stretch.
      (when (logbitp 5 flags)
        (gp-reset-ring st)
@@ -247,7 +275,7 @@
             (lim (min rlen +gp-max-loop+))
             (rpc (gp-ring-pc st))
             (rfl (gp-ring-fl st))
-            (rrs (gp-ring-rsig st))
+            (ras (gp-ring-asig st))
             (md (gp-match-d st))
             (mrun (gp-match-run st))
             (d 0)
@@ -271,15 +299,15 @@
        ;; Classify as a loop only from the 2nd repeated turn on (MRUN > D and 2*D steps in ring).
        (when (and (> d 0) (> mrun d) (>= rlen (* 2 d)))
          (let ((cfl flags)
-               (crsig rsig)
-               (prsig 0))
-           (declare (type u8 cfl) (type u64 crsig prsig))
+               (casig asig)
+               (pasig 0))
+           (declare (type u8 cfl) (type u64 casig pasig))
            ;; Current turn: current step plus the D-1 steps before HEAD.
            (loop for k from 1 below d do
              (let ((idx (logand (+ head (- +gp-ring-size+ k)) +gp-ring-mask+)))
                (declare (type u32 idx))
                (setq cfl (logior cfl (aref rfl idx))
-                     crsig (wrap 64 (+ crsig (aref rrs idx))))
+                     casig (wrap 64 (+ casig (aref ras idx))))
                (let ((p (aref rpc idx)))
                  (declare (type u64 p))
                  (when (< p min-pc) (setq min-pc p)))))
@@ -287,13 +315,14 @@
            (loop for k from d below (* 2 d) do
              (let ((idx (logand (+ head (- +gp-ring-size+ k)) +gp-ring-mask+)))
                (declare (type u32 idx))
-               (setq prsig (wrap 64 (+ prsig (aref rrs idx))))))
+               (setq pasig (wrap 64 (+ pasig (aref ras idx))))))
            (let ((has-tmr (logbitp 0 cfl))
                  (has-dev (logbitp 1 cfl))
                  (has-nq (logbitp 2 cfl))
                  (has-ram (logbitp 3 cfl))
                  (has-rwr (logbitp 4 cfl)))
-             (cond (has-rwr
+             ;; Require both no writes and identical read-address signature across consecutive turns.
+             (cond ((or has-rwr (/= casig pasig))
                     (setq cls +gp-work+ qstretch 0))
                    ((and has-tmr has-dev)
                     (setq cls +gp-timer-dev+ qstretch (if has-nq 0 1)))
@@ -301,7 +330,7 @@
                     (setq cls +gp-timer-poll+ qstretch 1))
                    (has-dev
                     (setq cls +gp-dev-poll+ qstretch (if has-nq 0 1)))
-                   ((and has-ram (= crsig prsig))
+                   (has-ram
                     (setq cls +gp-ram-loop+ qstretch 1))
                    (t
                     (setq cls +gp-work+ qstretch 0))))))
@@ -317,7 +346,7 @@
        ;; Push current step into the 128-entry ring.
        (setf (aref rpc head) pc
              (aref rfl head) flags
-             (aref rrs head) rsig
+             (aref ras head) asig
              (gp-ring-head st) (logand (+ head 1) +gp-ring-mask+)
              (gp-ring-len st) (if (< rlen +gp-ring-size+) (+ rlen 1) rlen)))
      nil)
@@ -439,7 +468,8 @@
              (lpc (gp-lpc st))
              (lcls (gp-lcls st))
              (lins (gp-lins st))
-             (lturns (gp-lturns st)))
+             (lturns (gp-lturns st))
+             (lerr (gp-lerr st)))
          (declare (type u64 used))
          (dotimes (rank +gp-top-n+)
            (let ((best +gp-loop-slots+)
@@ -466,6 +496,11 @@
              (host-write-udec best-ins)
              (host-write-string " turns=")
              (host-write-udec (aref lturns best))
+             (let ((err (aref lerr best)))
+               (declare (type u64 err))
+               (when (> err 0)
+                 (host-write-string " err<=")
+                 (host-write-udec err)))
              (host-newline)))))
      nil))
   (t nil))
@@ -507,8 +542,8 @@
                              (unless (member kind '(:timer :dev))
                                (error "define-guest-prof-reads ~A: bad :kind ~S (want :timer or :dev)" name kind))
                              (let ((action (if (eq kind :timer)
-                                               '(guest-prof-note-timer-read)
-                                               `(guest-prof-note-dev-read (if (/= ,until 0) 1 0)))))
+                                               `(guest-prof-note-timer-read ,addr)
+                                               `(guest-prof-note-dev-read ,addr (if (/= ,until 0) 1 0)))))
                                (if (= count 1)
                                    `((< (wrap 32 (- ,addr ,base)) ,size) ,action)
                                    (progn
@@ -525,14 +560,14 @@
                                                             `(floor (wrap 32 (- ,addr ,base)) ,stride))))
                                            (declare (type u32 ,i-sym) (ignorable ,i-sym))
                                            ,action))))))))
-                   (t (guest-prof-note-dev-read 0))))
+                   (t (guest-prof-note-dev-read ,addr 0))))
            nil))
       `(defmacro ,name (,addr)
          (declare (ignore ,addr))
          '(progn))))
 
 (defmacro guest-prof-in-fetch (&body body)
-  "Mark BODY as an instruction fetch on a unified bus so RAM reads inside BODY are not counted as data loads."
+  "Mark BODY as an instruction fetch on a unified bus so reads inside BODY are ignored by the profiler."
   (if (build-has :guest-profile)
       (let ((prev (gensym "GP-IF-"))
             (res (gensym "GP-RES-")))
@@ -544,25 +579,27 @@
              ,res)))
       (gp-body-form body)))
 
-(defmacro guest-prof-note-timer-read ()
+(defmacro guest-prof-note-timer-read (addr)
   (if (build-has :guest-profile)
-      '(when (and (/= *gp-active* 0) (= *gp-in-fetch* 0))
-         (setq *gp-step-flags* (logior *gp-step-flags* +gp-f-timer-rd+)))
+      `(when (and (/= *gp-active* 0) (= *gp-in-fetch* 0))
+         (setq *gp-step-flags* (logior *gp-step-flags* +gp-f-timer-rd+)
+               *gp-step-addr-sig* (wrap 64 (+ *gp-step-addr-sig* (gp-mix-addr (wrap 64 ,addr) +gp-dom-timer+)))))
       '(progn)))
 
-(defmacro guest-prof-note-dev-read (quiet-p)
+(defmacro guest-prof-note-dev-read (addr quiet-p)
   (if (build-has :guest-profile)
       `(when (and (/= *gp-active* 0) (= *gp-in-fetch* 0))
          (setq *gp-step-flags* (logior *gp-step-flags*
                                        (if (/= ,quiet-p 0) +gp-f-dev-rd+
-                                           (logior +gp-f-dev-rd+ +gp-f-dev-nonquiet+)))))
+                                           (logior +gp-f-dev-rd+ +gp-f-dev-nonquiet+)))
+               *gp-step-addr-sig* (wrap 64 (+ *gp-step-addr-sig* (gp-mix-addr (wrap 64 ,addr) +gp-dom-dev+)))))
       '(progn)))
 
 (defmacro guest-prof-note-ram-read (addr)
   (if (build-has :guest-profile)
       `(when (and (/= *gp-active* 0) (= *gp-in-fetch* 0))
          (setq *gp-step-flags* (logior *gp-step-flags* +gp-f-ram-rd+)
-               *gp-step-ram-sig* (wrap 64 (+ *gp-step-ram-sig* (gp-mix-addr (wrap 64 ,addr))))))
+               *gp-step-addr-sig* (wrap 64 (+ *gp-step-addr-sig* (gp-mix-addr (wrap 64 ,addr) +gp-dom-ram+)))))
       '(progn)))
 
 (defmacro guest-prof-note-ram-write ()
@@ -580,140 +617,77 @@
 (defmacro guest-prof-step (name pc &body body)
   "Run one instruction step BODY for declared CPU NAME at PC and classify it.
    Expands to BODY verbatim when XSPE_GUEST_PROFILE=OFF."
-  (if (build-has :guest-profile)
-      (destructuring-bind (_ state-var _lbl _bits quiet-form) (gp-find-cpu name)
-        (declare (ignore _ _lbl _bits))
-        (let ((pc-v (gensym "GP-PC-"))
-              (pa (gensym "GP-PA-"))
-              (pf (gensym "GP-PF-"))
-              (ps (gensym "GP-PS-"))
-              (fl (gensym "GP-FL-"))
-              (sg (gensym "GP-SG-")))
-          `(let ((,pc-v (wrap 64 ,pc))
-                 (,pa *gp-active*)
-                 (,pf *gp-step-flags*)
-                 (,ps *gp-step-ram-sig*))
-             (declare (type u64 ,pc-v ,ps) (type u8 ,pa ,pf))
-             (setq *gp-active* 1 *gp-step-flags* 0 *gp-step-ram-sig* 0)
-             ,@body
-             (let ((,fl *gp-step-flags*)
-                   (,sg *gp-step-ram-sig*))
-               (declare (type u8 ,fl) (type u64 ,sg))
-               (setq *gp-active* ,pa *gp-step-flags* ,pf *gp-step-ram-sig* ,ps)
-               (gp-record-step ,state-var ,pc-v ,fl ,sg (if (/= ,quiet-form 0) 1 0)))
-             nil)))
-      (gp-body-form body)))
+  (with-gp-cpu (st lbl bits q) name (gp-body-form body)
+    (let ((pc-v (gensym "GP-PC-")) (pa (gensym "GP-PA-"))
+          (pf (gensym "GP-PF-")) (ps (gensym "GP-PS-"))
+          (fl (gensym "GP-FL-")) (sg (gensym "GP-SG-")))
+      `(let ((,pc-v (wrap 64 ,pc)) (,pa *gp-active*) (,pf *gp-step-flags*) (,ps *gp-step-addr-sig*))
+         (declare (type u64 ,pc-v ,ps) (type u8 ,pa ,pf))
+         (setq *gp-active* 1 *gp-step-flags* 0 *gp-step-addr-sig* 0)
+         ,@body
+         (let ((,fl *gp-step-flags*) (,sg *gp-step-addr-sig*))
+           (declare (type u8 ,fl) (type u64 ,sg))
+           (setq *gp-active* ,pa *gp-step-flags* ,pf *gp-step-addr-sig* ,ps)
+           (gp-record-step ,st ,pc-v ,fl ,sg (if (/= ,q 0) 1 0)))
+         nil))))
 
 (defmacro guest-prof-halt (name count)
   "Record COUNT halted/idle ticks for declared CPU NAME."
-  (if (build-has :guest-profile)
-      (destructuring-bind (_ state-var _lbl _bits quiet-form) (gp-find-cpu name)
-        (declare (ignore _ _lbl _bits))
-        `(gp-record-halt ,state-var (wrap 64 ,count) (if (/= ,quiet-form 0) 1 0)))
-      '(progn)))
+  (with-gp-cpu (st lbl bits q) name '(progn)
+    `(gp-record-halt ,st (wrap 64 ,count) (if (/= ,q 0) 1 0))))
 
 (defmacro guest-prof-skip (name pc cls count &optional (turns 1))
   "Record COUNT wait-turn skipped instructions of class CLS at PC for declared CPU NAME."
-  (if (build-has :guest-profile)
-      (destructuring-bind (_ state-var _lbl _bits quiet-form) (gp-find-cpu name)
-        (declare (ignore _ _lbl _bits))
-        `(gp-record-skip ,state-var (wrap 64 ,pc) ,(gp-class-id-form cls)
-                         (wrap 64 ,count) (wrap 64 ,turns) (if (/= ,quiet-form 0) 1 0)))
-      '(progn)))
-
-(defmacro guest-prof-ext-change (name)
-  "Signal an external event/interrupt/shared write for declared CPU NAME."
-  (if (build-has :guest-profile)
-      (destructuring-bind (_ state-var _lbl _bits _q) (gp-find-cpu name)
-        (declare (ignore _ _lbl _bits _q))
-        `(gp-record-ext-change ,state-var))
-      '(progn)))
-
-(defmacro guest-prof-flush (name)
-  (if (build-has :guest-profile)
-      (destructuring-bind (_ state-var _lbl _bits _q) (gp-find-cpu name)
-        (declare (ignore _ _lbl _bits _q))
-        `(gp-flush-state ,state-var))
-      '(progn)))
-
-(defmacro guest-prof-reset (name)
-  (if (build-has :guest-profile)
-      (destructuring-bind (_ state-var _lbl _bits _q) (gp-find-cpu name)
-        (declare (ignore _ _lbl _bits _q))
-        `(gp-reset-state ,state-var))
-      '(progn)))
+  (with-gp-cpu (st lbl bits q) name '(progn)
+    `(gp-record-skip ,st (wrap 64 ,pc) ,(gp-class-id-form cls)
+                     (wrap 64 ,count) (wrap 64 ,turns) (if (/= ,q 0) 1 0))))
 
 (defmacro guest-prof-report (name)
-  (if (build-has :guest-profile)
-      (destructuring-bind (_ state-var lbl bits _q) (gp-find-cpu name)
-        (declare (ignore _ _q))
-        `(progn
-           (gp-flush-state ,state-var)
-           (host-write-string ,(format nil "guestprof cpu=~A " lbl))
-           (gp-report-body ,state-var ,(floor bits 4))))
-      '(progn)))
+  "Flush open stretches and print summary, histogram and top 10 loops for declared CPU NAME."
+  (with-gp-cpu (st lbl bits q) name '(progn)
+    `(progn
+       (gp-flush-state ,st)
+       (host-write-string ,(format nil "guestprof cpu=~A " lbl))
+       (gp-report-body ,st ,(floor bits 4)))))
 
-;;; ---- Read-only inspection macros (for tests and machine summaries) -------------------------------
+;;; ---- Generated single-CPU action and read-only inspection macros (declared once) -----------------
 
-(defmacro guest-prof-insns (name cls)
-  (if (build-has :guest-profile)
-      (destructuring-bind (_ state-var _lbl _bits _q) (gp-find-cpu name)
-        (declare (ignore _ _lbl _bits _q))
-        `(aref (gp-insns ,state-var) ,(gp-class-id-form cls)))
-      0))
+(defmacro define-gp-cpu-ops (&rest specs)
+  "Define zero-cost-when-OFF single-CPU action macros from one table: (NAME FN)."
+  `(progn
+     ,@(loop for (name fn) in specs
+             collect `(defmacro ,name (cpu)
+                        (with-gp-cpu (st lbl bits q) cpu '(progn) `(,',fn ,st))))))
 
-(defmacro guest-prof-insns-quiet (name cls)
-  (if (build-has :guest-profile)
-      (destructuring-bind (_ state-var _lbl _bits _q) (gp-find-cpu name)
-        (declare (ignore _ _lbl _bits _q))
-        `(aref (gp-quiet ,state-var) ,(gp-class-id-form cls)))
-      0))
+(define-gp-cpu-ops
+  (guest-prof-ext-change gp-record-ext-change)
+  (guest-prof-flush      gp-flush-state)
+  (guest-prof-reset      gp-reset-state))
 
-(defmacro guest-prof-stretch-max (name)
-  (if (build-has :guest-profile)
-      (destructuring-bind (_ state-var _lbl _bits _q) (gp-find-cpu name)
-        (declare (ignore _ _lbl _bits _q))
-        `(gp-stretch-max ,state-var))
-      0))
+(defmacro define-gp-accessors (&rest specs)
+  "Define zero-cost-when-OFF read-only inspection macros from one table: (NAME SLOT [:arg :class|:index])."
+  `(progn
+     ,@(loop for (name slot . opts) in specs
+             for arg = (getf opts :arg)
+             collect
+             (cond ((eq arg :class)
+                    `(defmacro ,name (cpu cls)
+                       (with-gp-cpu (st lbl bits q) cpu 0 `(aref (,',slot ,st) ,(gp-class-id-form cls)))))
+                   ((eq arg :index)
+                    `(defmacro ,name (cpu idx)
+                       (with-gp-cpu (st lbl bits q) cpu 0 `(aref (,',slot ,st) ,idx))))
+                   (t
+                    `(defmacro ,name (cpu)
+                       (with-gp-cpu (st lbl bits q) cpu 0 `(,',slot ,st))))))))
 
-(defmacro guest-prof-hist-count (name bucket)
-  (if (build-has :guest-profile)
-      (destructuring-bind (_ state-var _lbl _bits _q) (gp-find-cpu name)
-        (declare (ignore _ _lbl _bits _q))
-        `(aref (gp-hist-cnt ,state-var) ,bucket))
-      0))
-
-(defmacro guest-prof-hist-insns (name bucket)
-  (if (build-has :guest-profile)
-      (destructuring-bind (_ state-var _lbl _bits _q) (gp-find-cpu name)
-        (declare (ignore _ _lbl _bits _q))
-        `(aref (gp-hist-insns ,state-var) ,bucket))
-      0))
-
-(defmacro guest-prof-loop-pc (name slot)
-  (if (build-has :guest-profile)
-      (destructuring-bind (_ state-var _lbl _bits _q) (gp-find-cpu name)
-        (declare (ignore _ _lbl _bits _q))
-        `(aref (gp-lpc ,state-var) ,slot))
-      0))
-
-(defmacro guest-prof-loop-class (name slot)
-  (if (build-has :guest-profile)
-      (destructuring-bind (_ state-var _lbl _bits _q) (gp-find-cpu name)
-        (declare (ignore _ _lbl _bits _q))
-        `(aref (gp-lcls ,state-var) ,slot))
-      0))
-
-(defmacro guest-prof-loop-insns (name slot)
-  (if (build-has :guest-profile)
-      (destructuring-bind (_ state-var _lbl _bits _q) (gp-find-cpu name)
-        (declare (ignore _ _lbl _bits _q))
-        `(aref (gp-lins ,state-var) ,slot))
-      0))
-
-(defmacro guest-prof-loop-turns (name slot)
-  (if (build-has :guest-profile)
-      (destructuring-bind (_ state-var _lbl _bits _q) (gp-find-cpu name)
-        (declare (ignore _ _lbl _bits _q))
-        `(aref (gp-lturns ,state-var) ,slot))
-      0))
+(define-gp-accessors
+  (guest-prof-insns       gp-insns       :arg :class)
+  (guest-prof-insns-quiet gp-quiet       :arg :class)
+  (guest-prof-stretch-max gp-stretch-max)
+  (guest-prof-hist-count  gp-hist-cnt    :arg :index)
+  (guest-prof-hist-insns  gp-hist-insns  :arg :index)
+  (guest-prof-loop-pc     gp-lpc         :arg :index)
+  (guest-prof-loop-class  gp-lcls        :arg :index)
+  (guest-prof-loop-insns  gp-lins        :arg :index)
+  (guest-prof-loop-turns  gp-lturns      :arg :index)
+  (guest-prof-loop-err    gp-lerr        :arg :index))

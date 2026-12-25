@@ -1,3 +1,16 @@
+guestprof cpu=toy total=488 others_quiet=488 (100.0%)
+  class timer-poll=228(46.7%,q=228) timer-dev=0(0.0%,q=0) dev-poll=0(0.0%,q=0) ram-loop=0(0.0%,q=0) halted=0(0.0%,q=0) work=260(53.2%,q=260)
+  stretch max=100 b1=64/128 b6=1/100
+  loop #1 pc=00003000 class=timer-poll insns=102 turns=50 err<=2
+  loop #2 pc=00002010 class=timer-poll insns=2 turns=1
+  loop #3 pc=00002020 class=timer-poll insns=2 turns=1
+  loop #4 pc=00002030 class=timer-poll insns=2 turns=1
+  loop #5 pc=00002040 class=timer-poll insns=2 turns=1
+  loop #6 pc=00002050 class=timer-poll insns=2 turns=1
+  loop #7 pc=00002060 class=timer-poll insns=2 turns=1
+  loop #8 pc=00002070 class=timer-poll insns=2 turns=1
+  loop #9 pc=00002080 class=timer-poll insns=2 turns=1
+  loop #10 pc=00002090 class=timer-poll insns=2 turns=1
 guestprof cpu=toy total=442 others_quiet=422 (95.4%)
   class timer-poll=144(32.5%,q=144) timer-dev=36(8.1%,q=36) dev-poll=82(18.5%,q=82) ram-loop=110(24.8%,q=110) halted=20(4.5%,q=0) work=50(11.3%,q=50)
   stretch max=100 b2=2/10 b3=1/10 b4=6/136 b5=3/136 b6=1/100
