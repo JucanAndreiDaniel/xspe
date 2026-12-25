@@ -19,6 +19,7 @@
     (chk "tri-array-len" (length *sw-ta*) 4096)
     (chk "vp-idx-len" (length *sw-vp-idx-buf*) 16384)
     (chk "vp-vremap-len" (length *sw-vp-vuniq*) 4096)
+    (chk "tex-stage-len" (length *sw-tex-stage*) 1)
     ;; Machine-sized 640x480 colour and depth surfaces fit; a 2048x2048 desktop target is refused
     (let ((cs (sw-surface #x100000 640 480 1 0))
           (ds (sw-surface #x200000 640 480 2 1))

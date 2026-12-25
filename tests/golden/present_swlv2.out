@@ -9,6 +9,7 @@ OK max-tri-const
 OK tri-array-len
 OK vp-idx-len
 OK vp-vremap-len
+OK tex-stage-len
 OK machine-color-fits
 OK machine-depth-fits
 OK desktop-color-refused

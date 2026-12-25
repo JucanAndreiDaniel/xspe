@@ -1317,6 +1317,8 @@ set_tests_properties(present_rsxps1 PROPERTIES LABELS "golden;build:grvrsx_plans
 xspe_eval_test(present_sw_unorm ${XSPE_CORE} ${XSPE_PRESENT_SW} ${present_t}/swunorm.lisp)
 # software rasterizer surface and vertex pools sized to the machine's picture on LV2 (#4709)
 xspe_eval_test(present_swlv2 ${XSPE_CORE} ${present_t}/swlv2b.lisp ${XSPE_PRESENT_SW} ${present_t}/swlv2.lisp)
+# picture-only / 2D-raster LV2 machines (:sw-raster 0) collapse unused 3D swraster pools to 4-element stubs
+xspe_eval_test(present_swlv2_2d ${XSPE_CORE} ${present_t}/swlv2_2db.lisp ${XSPE_PRESENT_SW} ${present_t}/swlv2_2d.lisp)
 # swgrvraster over gputrack: N=2/3 ring slot rotation, deferred FIFO RGB hashing, poll-complete, and 4 KiB dirty coalescing (no GPU needed)
 xspe_eval_test(sw_raster_ring ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
     ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${XSPE_PRESENT_SW}

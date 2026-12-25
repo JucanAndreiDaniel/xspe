@@ -63,9 +63,11 @@
 (defconstant +sw-surfaces+ 64)
 
 ;; On LV2 (213 MiB program memory budget, #4709) size the software rasterizer's surface, vertex and triangle pools
-;; to what the machine's pictures need (:picture-pixels in build.lisp): one colour target when the RSX takes draws
-;; (CPU fallback only) and two when the software rasterizer draws all frames, one depth/stencil target, and 4096
-;; vertices/triangles per draw. Other hosts keep the full desktop pools.
+;; to what the machine needs (:picture-pixels and :sw-raster in build.lisp): machines that use PRESENT-SW-DRAW/CLEAR
+;; (:sw-raster 1, e.g. N64) get one colour target when the RSX takes draws (CPU fallback only) or two when the
+;; software rasterizer draws all frames, one depth/stencil target, and 4096 vertices/triangles per draw; picture-only
+;; or 2D-raster LV2 machines (:sw-raster 0, e.g. PS1, PS2, Wii, GC) collapse these unused 3D pools to 4-element stubs
+;; (saving 10.5-13.1 MiB of static .bss per kit). Other hosts keep the full desktop pools.
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun sw-build-prop (key default)
     (let ((m (core:find-model 'core::build nil)))
@@ -74,15 +76,21 @@
     (eq (sw-build-prop :platform :unix) :lv2))
   (defun sw-lv2-rsx-p ()
     (and (sw-lv2-p) (member :gpu-rsx (sw-build-prop :features nil))))
+  (defun sw-lv2-3d-p ()
+    (and (sw-lv2-p) (/= (sw-build-prop :sw-raster 1) 0)))
   (defun sw-color-words-cap ()
-    (if (sw-lv2-p) (* (sw-build-prop :picture-pixels 307200) (if (sw-lv2-rsx-p) 4 8)) 67108864))
+    (cond ((not (sw-lv2-p)) 67108864)
+          ((sw-lv2-3d-p) (* (sw-build-prop :picture-pixels 307200) (if (sw-lv2-rsx-p) 4 8)))
+          (t 4)))
   (defun sw-depth-words-cap ()
-    (if (sw-lv2-p) (sw-build-prop :picture-pixels 307200) 8388608))
-  (defun sw-max-vert-cap () (if (sw-lv2-p) 4096 65536))
-  (defun sw-max-tri-cap () (if (sw-lv2-p) 4096 65536))
-  (defun sw-vp-max-idx-cap () (if (sw-lv2-p) 16384 262144))
-  (defun sw-vp-vremap-cap () (if (sw-lv2-p) 4096 65536))
-  (defun sw-vp-max-vuniq-cap () (if (sw-lv2-p) 3072 49152)))
+    (cond ((not (sw-lv2-p)) 8388608)
+          ((sw-lv2-3d-p) (sw-build-prop :picture-pixels 307200))
+          (t 4)))
+  (defun sw-max-vert-cap () (cond ((not (sw-lv2-p)) 65536) ((sw-lv2-3d-p) 4096) (t 4)))
+  (defun sw-max-tri-cap () (cond ((not (sw-lv2-p)) 65536) ((sw-lv2-3d-p) 4096) (t 4)))
+  (defun sw-vp-max-idx-cap () (cond ((not (sw-lv2-p)) 262144) ((sw-lv2-3d-p) 16384) (t 4)))
+  (defun sw-vp-vremap-cap () (cond ((not (sw-lv2-p)) 65536) ((sw-lv2-3d-p) 4096) (t 4)))
+  (defun sw-vp-max-vuniq-cap () (cond ((not (sw-lv2-p)) 49152) ((sw-lv2-3d-p) 3072) (t 4))))
 
 (defmacro define-sw-pool-constants ()
   `(progn

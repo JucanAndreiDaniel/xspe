@@ -1,0 +1,15 @@
+OK color-words-const
+OK color-array-len
+OK depth-words-const
+OK depth-array-len
+OK stencil-array-len
+OK max-vert-const
+OK vert-array-len
+OK max-tri-const
+OK tri-array-len
+OK vp-idx-len
+OK vp-vremap-len
+OK tex-stage-len
+OK 3d-surface-refused
+swlv2_2d: 0 fail
+[exit 0]

@@ -801,9 +801,16 @@
 
 ;;; ---- shared block-level BC1/BC2/BC3 & RGBA8 texture staging (all raw backends) -------------------
 
-(declaim (type (simple-array u32 (262144)) *sw-tex-stage*))
-(defvar *sw-tex-stage* (make-array 262144 :element-type 'u32 :initial-element 0)
-  "shared 1 MiB (256Ki u32) staging buffer for chunked parallel BC1/BC2/BC3 and RGBA8 texture decode")
+;; *SW-TEX-STAGE* is only used by raw BC1/BC2/BC3/RGBA8 texture decoders (a8raster.lisp, am3d.lisp);
+;; on LV2 (213 MiB budget) shrink to 1 word (-1.0 MiB static .bss on every LV2 kit).
+(defmacro define-sw-tex-stage ()
+  (let* ((m (core:find-model 'core::build nil))
+         (n (if (and m (eq (getf m :platform :unix) :lv2)) 1 262144)))
+    `(progn
+       (declaim (type (simple-array u32 (,n)) *sw-tex-stage*))
+       (defvar *sw-tex-stage* (make-array ,n :element-type 'u32 :initial-element 0)
+         "shared 1 MiB (256Ki u32) staging buffer for chunked parallel BC1/BC2/BC3 and RGBA8 texture decode"))))
+(define-sw-tex-stage)
 
 (defun sw-swiz-ch (v c)
   (declare (type u32 v c))

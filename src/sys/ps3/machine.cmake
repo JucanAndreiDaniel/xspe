@@ -56,6 +56,7 @@ set(XSPE_MACHINE_I386_WIN32_PLACE "0:9;C:A;D:7/27")
 # an Intel GPU through the freebsd-drm host (raster.lisp: the software rasterizer, fragment programs on gen 9's EU),
 # and direct NVIDIA Windows D3DKMT (presentgen.lisp: opens NVIDIA WDDM adapter, shows flips)
 set(XSPE_MACHINE_GPUS vk mtl i915 amdgpu d3dkmt_nv sw adreno)
+set(XSPE_MACHINE_SW_RASTER ON)
 # XSPE_GPU=auto only picks hosts with full RSX 3D lowering (explicit -DXSPE_GPU=... still enables
 # bring-up/experimental raw GPU hosts listed in XSPE_MACHINE_GPUS above)
 set(XSPE_MACHINE_AUTO_GPUS vk sw)
