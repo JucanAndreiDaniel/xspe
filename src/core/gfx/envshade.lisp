@@ -713,7 +713,9 @@
   nil)
 
 (defun env-shade-vs-graph ()
-  "build the host-neutral core:grv vertex graph (clip y/z negated, attributes 1..6 forwarded) -> 1 ok, 0 full"
+  "build the host-neutral core:grv vertex graph (clip y/z negated, attributes 1..6 forwarded) -> 1 ok, 0 full.
+   Clip z is negated because guest clip z runs in [0, -w] whereas host NDC depth runs in [0, w];
+   clip y is negated for top-down Y clip-space presenters (hosts whose clip space is Y-up flip y at backend lowering)."
   (grv-reset)
   (let ((st (grv "state0" :imm 0))
         (minus (esg-u #xBF800000)))

@@ -122,7 +122,10 @@
   ;; q=1: #xA & #x3 = #x2 (alive)
   (cov-assert (= (run-cov-resolve 1 0 0 0 1.5 0.5) 0) "q1 alive")
   ;; q=2: #xA & #x0 = 0 (killed)
-  (cov-assert (= (run-cov-resolve 1 0 0 0 0.5 1.5) 1) "q2 killed"))
+  (cov-assert (= (run-cov-resolve 1 0 0 0 0.5 1.5) 1) "q2 killed")
+  ;; q=3: #xA & #xC = #x8 (alive)
+  (cov-assert (= (run-cov-resolve 1 0 0 0 1.5 1.5) 0) "q3 alive")
+  (cov-near (out-f 0 0) 0.8 1e-5 "q3 r"))
 
 ;;; 3. Alpha-to-coverage with and without 2x2 Bayer dither
 (defun test-a2c ()
@@ -136,13 +139,27 @@
   ;; alpha = 0.0 -> am = 0 -> killed
   (set-tex-f 1 1.0 0.5 0.25 0.0)
   (cov-assert (= (run-cov-resolve 1 0 0 0 0.5 0.5) 1) "a2c 0.0 killed")
+  ;; alpha >= 1.0 -> full mask (#xF, pop=4, mf=1.0)
+  (set-tex-f 1 0.6 0.4 0.2 1.5)
+  (cov-assert (= (run-cov-resolve 1 0 0 0 0.5 0.5) 0) "a2c >=1.0 alive")
+  (cov-near (out-f 0 0) 0.6 1e-5 "a2c >=1.0 full mask r")
   ;; dither=1: flags = 1 | 2 | 8 = 11, alpha = 0.2 -> a*4 = 0.8
   ;; q=0 (off=0.125): 0.925 -> cnt=0 -> killed; q=1 (off=0.625): 1.425 -> cnt=1 -> mf=0.25
+  ;; q=2 (off=0.875): 1.675 -> cnt=1 -> mf=0.25; q=3 (off=0.375): 1.175 -> cnt=1 -> mf=0.25
   (setup-params #xF #xF #xF #xF 4 (logior 1 2 8))
   (set-tex-f 1 1.0 0.0 0.0 0.2)
   (cov-assert (= (run-cov-resolve 1 0 0 0 0.5 0.5) 1) "a2c dither q0 killed")
   (cov-assert (= (run-cov-resolve 1 0 0 0 1.5 0.5) 0) "a2c dither q1 alive")
-  (cov-near (out-f 0 0) 0.25 1e-5 "a2c dither q1 mf=0.25"))
+  (cov-near (out-f 0 0) 0.25 1e-5 "a2c dither q1 mf=0.25")
+  (cov-assert (= (run-cov-resolve 1 0 0 0 0.5 1.5) 0) "a2c dither q2 alive")
+  (cov-near (out-f 0 0) 0.25 1e-5 "a2c dither q2 mf=0.25")
+  (cov-assert (= (run-cov-resolve 1 0 0 0 1.5 1.5) 0) "a2c dither q3 alive")
+  (cov-near (out-f 0 0) 0.25 1e-5 "a2c dither q3 mf=0.25")
+  ;; alpha = 0.1 -> a*4 = 0.4: distinguishes q=2 (0.4+0.875=1.275 -> alive) from q=3 (0.4+0.375=0.775 -> killed)
+  (set-tex-f 1 1.0 0.0 0.0 0.1)
+  (cov-assert (= (run-cov-resolve 1 0 0 0 0.5 1.5) 0) "a2c dither q2(0.875) alive at a=0.1")
+  (cov-near (out-f 0 0) 0.25 1e-5 "a2c dither q2(0.875) mf=0.25")
+  (cov-assert (= (run-cov-resolve 1 0 0 0 1.5 1.5) 1) "a2c dither q3(0.375) killed at a=0.1"))
 
 ;;; 4. Linear & table modulation + alpha-to-one
 (defun test-modulation ()
@@ -155,6 +172,14 @@
   (cov-near (out-f 0 1) 0.2 1e-5 "lin mod g")
   (cov-near (out-f 0 2) 0.1 1e-5 "lin mod b")
   (cov-near (out-f 0 3) 0.5 1e-5 "a2o=1 then mod-a=0.5")
+  ;; alpha-only modulation (mod-a=1, mod-rgb=0, a2o=0 -> flags = 16)
+  (setup-params #xF #xF #xF #xF 4 16)
+  (set-tex-f 1 0.8 0.4 0.2 0.6)
+  (cov-assert (= (run-cov-resolve 1 0 0 0 0.5 0.5) 0) "mod-a only alive")
+  (cov-near (out-f 0 0) 0.8 1e-5 "mod-a only preserves r")
+  (cov-near (out-f 0 1) 0.4 1e-5 "mod-a only preserves g")
+  (cov-near (out-f 0 2) 0.2 1e-5 "mod-a only preserves b")
+  (cov-near (out-f 0 3) 0.3 1e-5 "mod-a only modulates a")
   ;; table modulation: flags = 8 | 32 = 40; pop=2, ns=4 -> tidx = (2*16)/4 - 1 = 7
   (setup-params #xF #xF #xF #xF 4 (logior 8 32))
   (setf (aref *params* (+ 6 7)) (f32-bits 0.75))

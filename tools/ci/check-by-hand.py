@@ -51,7 +51,7 @@ LEFT = {
     '#4507': 33,
     '#4605': 3,
     '#4664': 1,
-    'docs/plan.md': 29,
+    'docs/plan.md': 28,
 }
 
 # kind of an untagged place -> its issue
