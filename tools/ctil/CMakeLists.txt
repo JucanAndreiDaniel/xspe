@@ -85,6 +85,8 @@ function(ctil_program name dir engines)
             # span, and debug sections are mapped too: with them Windows refuses ctil3 as no valid program
             target_link_options(${name} PRIVATE -Wl,--stack,8388608 -Wl,--strip-debug)
         endif()
+    elseif(CMAKE_C_COMPILER_ID STREQUAL "XCC")
+        target_link_libraries(${name} PRIVATE m Threads::Threads)
     else()
         target_link_libraries(${name} PRIVATE m Threads::Threads ${CMAKE_DL_LIBS})
     endif()
@@ -771,7 +773,7 @@ if(XSPE_ENABLE_TESTING)
 
     # the back ends that may open a GPU (ctil --gpu-backends): gpudisp.c against a machine of the test's own (open, ioctl
     # and dlopen are the test's), so it needs no GPU and touches none; and an unknown name is refused, named
-    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT XSPE_TOOLS_CC STREQUAL "xcc")
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT XSPE_TOOLS_CC STREQUAL "xcc" AND NOT CMAKE_C_COMPILER_ID STREQUAL "XCC")
         add_executable(ctil_gpubackends_test tests/gpubackends_test.c)
         target_include_directories(ctil_gpubackends_test PRIVATE ${btil_src} $<TARGET_PROPERTY:ctil_objs,INCLUDE_DIRECTORIES>)
         target_compile_definitions(ctil_gpubackends_test PRIVATE $<TARGET_PROPERTY:ctil_objs,COMPILE_DEFINITIONS>)

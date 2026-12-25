@@ -16,7 +16,7 @@
 #define XCC_CBCAOT_A64 ""
 #endif
 
-int32_t CTIL_N(host_xcc_path_byte)(uint32_t which, uint32_t k)
+int CTIL_N(host_xcc_path_byte)(unsigned int which, unsigned int k)
 {
 	static const char *const paths[3] = {XCC_LIBC_DIR, XCC_CBCAOT, XCC_CBCAOT_A64};
 	const char *p;
@@ -25,5 +25,5 @@ int32_t CTIL_N(host_xcc_path_byte)(uint32_t which, uint32_t k)
 		return -1;
 	p = paths[which];
 	n = strlen(p);
-	return k < n ? (int32_t)(unsigned char)p[k] : -1;
+	return k < n ? (int)(unsigned char)p[k] : -1;
 }

@@ -155,7 +155,7 @@ xmb.exe: $(XMBDOSSRCS) ui.c *.h ui/xmbhost.h $(STATEH)
 # Windows: one code path for each system, chosen when it is compiled (proc.c, wwin.c, win/winport.c); win/ holds
 # the POSIX headers that Windows' C library has not
 WINCC = x86_64-w64-mingw32-gcc
-WINRC = x86_64-w64-mingw32-windres
+WINRC = $(patsubst %-clang,%-windres,$(patsubst %-gcc,%-windres,$(WINCC)))
 WINPKG = x86_64-w64-mingw32-pkg-config
 WINCORE = front.c build.c cmk.c proc.c sync.c mach.c rx.c sexp.c mopts.c cli.c isa.c win/winport.c ../state/state.c
 WINFLAGS = $(CFLAGS) -Iwin -DGUI_SRC=\"\" -DGUI_VERSION=\"`$(GUI_VER_SH)`\"
