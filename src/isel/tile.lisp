@@ -1371,7 +1371,18 @@
     (let ((ids (make-hash-table :test 'eq)) (interned (make-hash-table :test 'equal)) (next (list 0)))
       (dolist (p plans ids) (core:plan-node-id p ids interned next))))
 
-  (defvar *walk-shared-ids* nil "optional precomputed PLAN-ID-TABLE for WALK-SHARED")
+  (defvar *walk-shared-ids* nil
+    "a PLAN-ID-TABLE that WALK-SHARED may use for the plans that are in it, or nil")
+
+  (defun walk-ids (writes)
+    "the ID table for a walk of WRITES: *WALK-SHARED-IDS* when each of their plans is in it (its subplans then are
+     too), else one of their own. A walk may start inside another's: a price or a length asked for a plan that the
+     caller's table has never seen (PLAN-BYTES-1 under a tie while src/rec/gen.lisp has its writes' table bound)"
+    (let ((plans (mapcar #'cdr writes)))
+      (if (and *walk-shared-ids*
+               (every (lambda (p) (or (null p) (nth-value 1 (gethash p *walk-shared-ids*)))) plans))
+          *walk-shared-ids*
+          (plan-id-table plans))))
 
   (defun walk-shared (writes kind-of fn &optional start enter)
     "walk the plans of WRITES ((target . plan) ...) in the order they are computed, calling
@@ -1380,7 +1391,7 @@
      (its operands are then not walked), ARGS what FN returned for each operand. A static choice calls
      (FN node kind :static (a b)) with *WALK-STATIC* one more. START is called with each write before
      its plan, ENTER with a form and its kind before its operands. -> FN's result for each write's root"
-    (let ((seen (make-hash-table :test 'eql)) (ids (or *walk-shared-ids* (plan-id-table (mapcar #'cdr writes))))
+    (let ((seen (make-hash-table :test 'eql)) (ids (walk-ids writes))
           (trail nil) (depth 0))
       (labels ((in-branch (body)
                  (let ((mark trail))

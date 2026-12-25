@@ -1,0 +1,8 @@
+the outer plan: a b add -add neg mul, cost 32: the same inside
+a part of it: a b add, cost 12: the same inside
+another plan: v mov, cost 11: the same inside
+an equal part built anew: a b add -add sub, cost 22: the same inside
+one of each: a b add v mov, cost 23: the same inside
+no plan and another: v mov, cost 11: the same inside
+the caller's table: T, T, NIL
+[exit 0]
