@@ -1638,14 +1638,20 @@ static uint64_t errors(void)
 	errno = 0; OK(erfc(100.0) == 0.0 && errno == ERANGE);
 	errno = 0; OK(fadd(1e308, 1e308) == HUGE_VALF && errno == ERANGE);
 	errno = 0; OK(fsub(1e308, -1e308) == HUGE_VALF && errno == ERANGE);
+	errno = 0; OK(exp(-708.3) > DBL_MIN && errno == 0);
+	errno = 0; OK(isnan(compoundn(NAN, 0)) && errno == 0);
 #if __LDBL_MANT_DIG__ == 53
 	errno = 0; OK(daddl(1e308L, 1e308L) == HUGE_VAL && errno == ERANGE);
 	errno = 0; OK(dsubl(1e308L, -1e308L) == HUGE_VAL && errno == ERANGE);
 	errno = 0; OK(dmull(1e200L, 1e200L) == HUGE_VAL && errno == ERANGE);
 	errno = 0; OK(ddivl(1.0L, 0.0L) == HUGE_VAL && errno == ERANGE);
 	errno = 0; OK(ddivl(1e308L, 1e-308L) == HUGE_VAL && errno == ERANGE);
+	{
+		long double ld_i = 0.0L, ld_a = 1.0L, ld_b = 2.0L;
+		OK(modfl(3.5L, &ld_i) == 0.5L && ld_i == 3.0L && totalorderl(&ld_a, &ld_b) == 1);
+	}
 #else
-	n += 5;
+	n += 6;
 #endif
 	return bad;
 }
@@ -1666,6 +1672,7 @@ static uint64_t headers(void)
 	OK(fegetround() == FE_TONEAREST && fesetround(FE_TONEAREST) == 0 && fesetround(1) != 0 && FE_ALL_EXCEPT == 0);
 	OK(fetestexcept(FE_ALL_EXCEPT) == 0 && feclearexcept(0) == 0 && feraiseexcept(1) != 0 && fegetenv(&env) == 0 && fesetenv(FE_DFL_ENV) == 0);
 	OK(fegetexceptflag(&flags, 0) == 0 && fesetexceptflag(&flags, 0) == 0 && feholdexcept(&env) == 0 && feupdateenv(&env) == 0);
+	OK(feupdateenv(FE_DFL_ENV) == 0 && fesetmode(FE_DFL_MODE) == 0);
 	/* <tgmath.h> takes the function of the argument's type */
 	OK(sizeof(sin(1.0f)) == 4 && sizeof(sin(1.0)) == 8 && sizeof(sin(1)) == 8);
 	OK(sizeof(pow(1.0f, 2.0f)) == 4 && sizeof(pow(1.0f, 2.0)) == 8 && sizeof(pow(1.0f, 2)) == 8 && sizeof(fma(1.0f, 1.0f, 1.0f)) == 4);
@@ -1679,7 +1686,8 @@ static uint64_t headers(void)
 	OK(stdc_count_ones(0xF0F0u) == 8 && stdc_count_zeros((uint8_t)3) == 6 && stdc_count_ones(~0ull) == 64);
 	OK(stdc_has_single_bit(64u) && !stdc_has_single_bit(0u) && !stdc_has_single_bit(6u) && stdc_bit_width(5u) == 3);
 	OK(stdc_bit_floor(5u) == 4 && stdc_bit_floor(0u) == 0 && stdc_bit_ceil(5u) == 8 && stdc_bit_ceil(0u) == 1 && stdc_bit_ceil(4u) == 4);
-	OK(sizeof(stdc_bit_floor((uint8_t)5)) == 1 && stdc_leading_ones(~0ull) == 64);
+	OK(stdc_bit_ceil((1ull << 63) + 1) == 0 && stdc_bit_ceil(~0ull) == 0 && stdc_bit_ceil((uint8_t)129) == 0);
+	OK(sizeof(stdc_bit_floor((uint8_t)5)) == 1 && sizeof(stdc_bit_ceil(1ull)) == sizeof(unsigned long long) && sizeof(stdc_bit_ceil(1ul)) == sizeof(unsigned long) && stdc_leading_ones(~0ull) == 64);
 	OK(__STDC_ENDIAN_NATIVE__ == __STDC_ENDIAN_LITTLE__ || __STDC_ENDIAN_NATIVE__ == __STDC_ENDIAN_BIG__);
 	return bad;
 }

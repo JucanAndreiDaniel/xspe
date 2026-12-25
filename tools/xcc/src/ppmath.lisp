@@ -24,6 +24,7 @@
     (cond ((eq type :double) "double") ((eq type :float) "float") ((eq type :ldouble) "long double")
           ((eq type :int) "int") ((eq type :uint) "unsigned int") ((eq type :long) "long")
           ((eq type :llong) "long long") ((eq type :dplace) "double *") ((eq type :splace) "float *")
+          ((eq type :ldplace) "long double *")
           ((eq type :iplace) "int *") ((eq type :str) "const char *") ((eq type :obj) "void *")
           ((eq type :uchar) "unsigned char") ((eq type :ushort) "unsigned short")
           ((eq type :ulong) "unsigned long") ((eq type :ullong) "unsigned long long")
@@ -44,7 +45,7 @@
                (const (and (or (ph-const-p name)
                                (and (= i 1) (or (string= name "canonicalize") (string= name "canonicalizef")
                                                 (string= name "canonicalizel"))))
-                           (member (second a) '(:dplace :splace))))
+                           (member (second a) '(:dplace :splace :ldplace))))
                (text (if const (concatenate 'string "const " type) type)))
           (setq list (if (= i 0) text (concatenate 'string list ", " text))))
         (setq i (+ i 1)))
@@ -143,9 +144,12 @@
            (ph-protos "7.12")
            (ph-protos "F.10")
            (ph-lines
-            "int __xm_fpclassify(double); int __xm_fpclassifyf(float);"
-            "int __xm_signbit(double); int __xm_signbitf(float);"
-            "int __xm_issignaling(double); int __xm_issignalingf(float);"
+            "static __inline__ int __xm_fpclassify(double __x) { union { double d; unsigned long long u; } __u; unsigned long long __m; __u.d = __x; __m = __u.u & 0x7fffffffffffffffULL; if (__m > 0x7ff0000000000000ULL) return 0; if (__m == 0x7ff0000000000000ULL) return 1; if (__m == 0) return 2; if (__m < 0x0010000000000000ULL) return 3; return 4; }"
+            "static __inline__ int __xm_fpclassifyf(float __x) { union { float f; unsigned int u; } __u; unsigned int __m; __u.f = __x; __m = __u.u & 0x7fffffffU; if (__m > 0x7f800000U) return 0; if (__m == 0x7f800000U) return 1; if (__m == 0) return 2; if (__m < 0x00800000U) return 3; return 4; }"
+            "static __inline__ int __xm_signbit(double __x) { union { double d; unsigned long long u; } __u; __u.d = __x; return (int)(__u.u >> 63); }"
+            "static __inline__ int __xm_signbitf(float __x) { union { float f; unsigned int u; } __u; __u.f = __x; return (int)(__u.u >> 31); }"
+            "static __inline__ int __xm_issignaling(double __x) { union { double d; unsigned long long u; } __u; __u.d = __x; return (__u.u & 0x7fffffffffffffffULL) > 0x7ff0000000000000ULL && (__u.u & 0x0008000000000000ULL) == 0; }"
+            "static __inline__ int __xm_issignalingf(float __x) { union { float f; unsigned int u; } __u; __u.f = __x; return (__u.u & 0x7fffffffU) > 0x7f800000U && (__u.u & 0x00400000U) == 0; }"
             "#define __xm_bytype(g, x) __builtin_choose_expr(sizeof(x) == sizeof(float), g##f(x), g(x))"
             "#define fpclassify(x) __xm_bytype(__xm_fpclassify, x)"
             "#define signbit(x) __xm_bytype(__xm_signbit, x)"
@@ -224,30 +228,46 @@
             "#define __STDC_ENDIAN_NATIVE__ __BYTE_ORDER__")
            (ph-protos "7.18" '(("stdc_has_single_bit" . "_Bool")))
            (ph-lines
-            "#define __sb(f, x) __builtin_choose_expr(sizeof(x) == 1, f##_uc(x), __builtin_choose_expr(sizeof(x) == sizeof(short), f##_us(x), __builtin_choose_expr(sizeof(x) == sizeof(int), f##_ui(x), __builtin_choose_expr(sizeof(x) == sizeof(long), f##_ul(x), f##_ull(x)))))")
+            "#define __sb_t(x, T) __builtin_types_compatible_p(__typeof__(x), T)"
+            "#define __sb(f, x) __builtin_choose_expr(__sb_t(x, unsigned char), f##_uc(x), __builtin_choose_expr(__sb_t(x, unsigned short), f##_us(x), __builtin_choose_expr(__sb_t(x, unsigned int), f##_ui(x), __builtin_choose_expr(__sb_t(x, unsigned long), f##_ul(x), f##_ull(x)))))")
            (ph-cat
             (loop for n in '("leading_zeros" "leading_ones" "trailing_zeros" "trailing_ones" "first_leading_zero"
                              "first_leading_one" "first_trailing_zero" "first_trailing_one" "count_zeros"
                              "count_ones" "has_single_bit" "bit_width" "bit_floor" "bit_ceil")
-                  collect (ph-lines (format nil "#define stdc_~A(x) __sb(stdc_~A, x)" n n))))))))
+                  collect (ph-lines (format nil "#define stdc_~A(x) __sb(stdc_~A, x)" n n)))))))
 
-(defparameter *math-preludes*
-  (list (list "math.h" (ph-math-h))
-        (list "float.h" (ph-float-h))
-        (list "tgmath.h" (ph-tgmath-h))
-        (list "stdbit.h" (ph-stdbit-h))
-        (list "stdckdint.h"
-              (ph-lines "#define __STDC_VERSION_STDCKDINT_H__ 202311L"
-                        "#define ckd_add(r, a, b) __builtin_add_overflow((a), (b), (r))"
-                        "#define ckd_sub(r, a, b) __builtin_sub_overflow((a), (b), (r))"
-                        "#define ckd_mul(r, a, b) __builtin_mul_overflow((a), (b), (r))"))
-        (list "fenv.h"
-              (concatenate
-               'string
-               (ph-lines "#define __STDC_VERSION_FENV_H__ 202311L"
-                         "typedef unsigned char fenv_t; typedef unsigned char femode_t; typedef unsigned char fexcept_t;"
-                         "#define FE_TONEAREST 0"
-                         "#define FE_ALL_EXCEPT 0"
-                         "#define FE_DFL_ENV ((const fenv_t *)0)"
-                         "#define FE_DFL_MODE ((const femode_t *)0)")
-               (ph-protos "7.6")))))
+  (defun ph-fenv-h ()
+    (ph-lines
+     "#define __STDC_VERSION_FENV_H__ 202311L"
+     "typedef unsigned char fenv_t; typedef unsigned char femode_t; typedef unsigned char fexcept_t;"
+     "#define FE_TONEAREST 0"
+     "#define FE_ALL_EXCEPT 0"
+     "#define FE_DFL_ENV ((const fenv_t *)0)"
+     "#define FE_DFL_MODE ((const femode_t *)0)"
+     "int feclearexcept(int);"
+     "int fegetexceptflag(fexcept_t *, int);"
+     "int feraiseexcept(int);"
+     "int fesetexcept(int);"
+     "int fesetexceptflag(const fexcept_t *, int);"
+     "int fetestexceptflag(const fexcept_t *, int);"
+     "int fetestexcept(int);"
+     "int fegetmode(femode_t *);"
+     "int fegetround(void);"
+     "int fesetmode(const femode_t *);"
+     "int fesetround(int);"
+     "int fegetenv(fenv_t *);"
+     "int feholdexcept(fenv_t *);"
+     "int fesetenv(const fenv_t *);"
+     "int feupdateenv(const fenv_t *);"))
+
+  (defparameter *math-preludes*
+    (list (list "math.h" (ph-math-h))
+          (list "float.h" (ph-float-h))
+          (list "tgmath.h" (ph-tgmath-h))
+          (list "stdbit.h" (ph-stdbit-h))
+          (list "stdckdint.h"
+                (ph-lines "#define __STDC_VERSION_STDCKDINT_H__ 202311L"
+                          "#define ckd_add(r, a, b) __builtin_add_overflow((a), (b), (r))"
+                          "#define ckd_sub(r, a, b) __builtin_sub_overflow((a), (b), (r))"
+                          "#define ckd_mul(r, a, b) __builtin_mul_overflow((a), (b), (r))"))
+          (list "fenv.h" (ph-fenv-h)))))

@@ -35,6 +35,35 @@ scans(void)
 			all = all * 31 + (uint64_t)(r + 2) + (uint64_t)n;
 		}
 	printf("\n");
+	/* vfwscanf reads via fgetwc: byte > 127 sets EILSEQ and ferror(f) */
+	{
+#ifndef __xspe_cc__
+		const char *wpath = "xcc_wchar_eilseq_cc.tmp";
+#elif defined(__xspe_cc_native__)
+		const char *wpath = "xcc_wchar_eilseq_aot.tmp";
+#else
+		const char *wpath = "xcc_wchar_eilseq_bc.tmp";
+#endif
+		char out[8];
+		FILE *wf = fopen(wpath, "wb");
+		if (!wf)
+			return 0xDEAD1;
+		fputc(0xFF, wf);
+		fclose(wf);
+		wf = fopen(wpath, "rb");
+		if (!wf) {
+			remove(wpath);
+			return 0xDEAD2;
+		}
+		errno = 0;
+		if (fwscanf(wf, L"%7s", out) != EOF || errno != EILSEQ || !ferror(wf)) {
+			fclose(wf);
+			remove(wpath);
+			return 0xDEAD3;
+		}
+		fclose(wf);
+		remove(wpath);
+	}
 	return all;
 }
 

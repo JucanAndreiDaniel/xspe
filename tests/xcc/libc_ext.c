@@ -118,6 +118,24 @@ check(int k)
 		memset(buf, 0, sizeof buf);
 		n = fread(buf, 1, sizeof buf - 1, f);
 		r += (uint64_t)(n == 9 && strcmp(buf, "line1\nraw") == 0) * 100000;
+#ifdef __xspe_cc__
+		/* fflush(NULL) must not discard ungetc pushback on an input stream */
+		if (ungetc('Z', f) != 'Z' || fflush(NULL) != 0 || fgetc(f) != 'Z') {
+			fclose(f);
+			return 0xDEAD1;
+		}
+		/* fread / fwrite reject s * n overflow with EOVERFLOW */
+		errno = 0;
+		if (fread(buf, ((size_t)-1) / 2 + 1, 2, f) != 0 || errno != EOVERFLOW) {
+			fclose(f);
+			return 0xDEAD2;
+		}
+		errno = 0;
+		if (fwrite(buf, ((size_t)-1) / 2 + 1, 2, f) != 0 || errno != EOVERFLOW) {
+			fclose(f);
+			return 0xDEAD3;
+		}
+#endif
 		fclose(f);
 		return r;
 	}

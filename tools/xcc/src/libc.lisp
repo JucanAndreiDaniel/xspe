@@ -28,7 +28,7 @@
                              ;; libcm.lisp's, from place 7
                              :double :float :u64 :i64 :long :llong :dplace :splace :iplace :lplace :ldouble :ushort :ulong :ullong
                              ;; stdlib/time/locale types, from place 21
-                             :char :cmp :void))
+                             :char :cmp :void :ldplace))
   (defun lc-op (name)
     (or (position name *lc-ops*) (error "libc: no operation ~A" name)))
   (defun lc-type (type)
@@ -309,7 +309,7 @@
 (defvar *lc-fnsym* (make-array 2048 :element-type '(unsigned-byte 32) :initial-element 0)
   "each function's symbol in the library's unit")
 (defvar *lc-take* (make-array 2048 :element-type '(unsigned-byte 8) :initial-element 0)
-  "1: the program uses the function and defines it nowhere")
+  "1: defined here; 2: prototype only (the program defines it)")
 
 (defun lc-intern (off len)
   "the name of LEN bytes at OFF of the library's texts"
@@ -689,7 +689,10 @@
   (let* ((at (aref *lc-fns* (* 5 f))) (argc (aref *lc-code* at)) (ok 1))
     (declare (type (unsigned-byte 32) at argc ok))
     (dotimes (k (+ argc 1))
-      (when (and (= (aref *lc-code* (+ at 1 k)) +lct-ldouble+) (/= (tg-size-ldouble (ct tg)) 8)) (setq ok 0)))
+      (let ((tc (aref *lc-code* (+ at 1 k))))
+        (declare (type (unsigned-byte 32) tc))
+        (when (and (or (= tc +lct-ldouble+) (= tc +lct-ldplace+)) (/= (tg-size-ldouble (ct tg)) 8))
+          (setq ok 0))))
     ok))
 
 (defun lc-wanted ()
@@ -714,6 +717,10 @@
                                           (aref *lc-refs-tab* (+ (* 2 (+ rat k)) 1)))))
                        (declare (type (unsigned-byte 32) nm))
                        (setf (lk mark nm) (logior (lk mark nm) 2))))))))
+    ;; a library function that a taken one calls, but the program defines: prototype only
+    (dotimes (f +lc-nfn+)
+      (when (and (= (aref *lc-take* f) 0) (= (lk mark (lc-fn-name f)) 3))
+        (setf (aref *lc-take* f) 2)))
     n))
 
 (defun lc-errno-wanted ()
@@ -756,11 +763,12 @@
       (setf (aref *lc-statsym* 62) (lc-extern (lc-errno-name) (ct-ptr (ct-basic +ct-int+)) 0))))
   (setq *lc-cmp* (lc-cmp-type))
   (lcm-symbols)
-  ;; only the functions taken: what one of them calls is taken too
+  ;; the functions taken (1: defined here; 2: prototype of one the program defines)
   (dotimes (f +lc-nfn+)
-    (when (= (aref *lc-take* f) 1)
+    (when (/= (aref *lc-take* f) 0)
       (let* ((ft (lc-func-type f 0)) (s (sym-new (lc-fn-name f) ft +cs-func+ 0)))
         (declare (type (unsigned-byte 32) ft s))
+        (when (= (aref *lc-take* f) 2) (setf (sy stclass s) +st-extern+))
         (setf (aref *lc-fnsym* f) s)))))
 
 (defun lc-malloc-name ()

@@ -2262,6 +2262,7 @@
   (when (and (= (mn no-libc) 0) (or (tg-win-p (mn tg)) (= (ag nso) 0)))
     ;; the DEFCFUN unit first: what it uses of <string.h> is then seen
     (when (= (lcc-add-unit (mn native-memory)) 1) (return-from provide-libc 1))
+    (when (/= (tx full) 0) (return-from provide-libc 0))
     (lc-add-unit (mn native-memory)))
   0)
 
@@ -2353,11 +2354,14 @@
               ;; no warnings of the files the link adds: the library's and the archives'
               (when (and (= (mn link-mode) 1) (>= i (mn nuser)))
                 (setf (cw inhibit) 1))
-              (setf (pp force-builtin)
-                    (if (and (= (mn link-mode) 1) (= (mn no-libc) 0)
-                             (>= i (mn nuser)) (< i (+ (mn nuser) 12))) 1 0))
-              (setq ntok (cf-preprocess ns nl start tlen (mn tg)))
-              (setf (pp force-builtin) 0)
+              (let ((is-libc (if (and (= (mn link-mode) 1) (= (mn no-libc) 0)
+                                      (>= i (mn nuser)) (< i npath)) 1 0))
+                    (saved-ns (pp nostdinc)))
+                (declare (type (unsigned-byte 32) is-libc saved-ns))
+                (setf (pp force-builtin) is-libc)
+                (when (= is-libc 1) (setf (pp nostdinc) 0))
+                (setq ntok (cf-preprocess ns nl start tlen (mn tg)))
+                (setf (pp force-builtin) 0 (pp nostdinc) saved-ns))
               (stream-close)
               (when (/= (tx full) 0) (setf (cw inhibit) saved-inh) (return-from run (say-full)))
               (when (= ntok 0)
@@ -2400,6 +2404,7 @@
       (when (= (mn link-mode) 1)
         (when (> nmember 0) (link-select-members npath nmember))
         (when (= (provide-libc) 1) (return-from run 1))
+        (when (/= (tx full) 0) (return-from run (say-full)))
         (setf (lw eh-native) 0)
         (setf (lw tg) (mn tg) (lw base) (if (and (or (= (mn tg) +tg-x86-64-win64+) (= (mn host-os) 3)) (= (mn base) #x10000)) #x10000000 (mn base)))
         (return-from run

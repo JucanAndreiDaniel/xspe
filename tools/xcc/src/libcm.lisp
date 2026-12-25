@@ -21,6 +21,7 @@
 ;; the types: libc.lisp's *LC-TYPES*, by their places
 (defconstant +lct-double+ 7) (defconstant +lct-float+ 8) (defconstant +lct-u64+ 9) (defconstant +lct-i64+ 10)
 (defconstant +lct-long+ 11) (defconstant +lct-llong+ 12) (defconstant +lct-ldouble+ 17)
+(defconstant +lct-ldplace+ 24)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun lcm-words (op &rest parts)
@@ -115,6 +116,7 @@
     (18 (ct-basic +ct-ushort+))
     (19 (ct-basic +ct-ulong+))
     (20 (ct-basic +ct-ullong+))
+    (24 (ct-ptr (ct-basic +ct-ldouble+)))
     (t (ct-basic +ct-uchar+))))
 
 (defun lcm-name (k)

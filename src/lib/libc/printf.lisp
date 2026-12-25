@@ -332,11 +332,11 @@
     (while v
       (setf (aref s (- end 1 (post++ n))) (aref digits (mod v base)))
       (setf v (/ v base)))
-    (when (and (logand fl "__lc_alt") (= c #\o) (or (= n 0) (<= prec n)))
-      (setf prec (+ n 1)))                            ; a leading 0
     (if (< prec 0)
         (setf prec 1)
         (setf fl (logand fl (lognot "__lc_zero"))))   ; a precision takes the place of 0
+    (when (and (logand fl "__lc_alt") (= c #\o) (or (= n 0) (<= prec n)))
+      (setf prec (+ n 1)))                            ; a leading 0
     (__lc-field o fl width pre (? (> prec n) (- prec n) 0) (+ s (- end n)) (cast "size_t" n))))
 
 ;;; ---- the format ------------------------------------------------------------------------------------------------

@@ -68,12 +68,14 @@
            (when (u= x 0) (ret 0))
            (setq v (u<< 1 (- (,(call "bit_width") x) 1)))
            (ret v)))
-       ;; a result that the type cannot hold is undefined
+       ;; a result that the type cannot hold is 0 ([C23] 7.18.16p2)
        (deflibc ,(name "bit_ceil") ((x ,type)) ,type (:clause "7.18.15")
-         (vars ((u64 v) (,(intern (symbol-name type) :libc) c))
+         (vars ((u64 v) (,(intern (symbol-name type) :libc) c) (uint w))
            (when (u<= x 1) (ret 1))
            (setq c (u- x 1))
-           (setq v (u<< 1 (,(call "bit_width") c)))
+           (setq w (,(call "bit_width") c))
+           (when (= w (,bits)) (ret 0))
+           (setq v (u<< 1 w))
            (ret v))))))
 
 (stdbit "uc" :uchar uchar-bits)

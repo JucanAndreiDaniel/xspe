@@ -11,11 +11,15 @@
 ;; where the input comes from: a stream, a string or a wide string; C is the character looked ahead when HAVE;
 ;; N characters are consumed; LEFT may still be taken by the directive (its width)
 (defcdecl "__lc_in"
-  (f (* "FILE")) (s (const (* :char))) (ws (const (* "wchar_t"))) (n "size_t") (left "size_t") (c :int) (have :int))
+  (f (* "FILE")) (s (const (* :char))) (ws (const (* "wchar_t"))) (n "size_t") (left "size_t") (c :int) (have :int) (wide :int))
 
 (defcfun "__lc_peek" ((in (* (struct "__lc_in")))) :int (:static t)
   (unless (-> in have)
-    (cond ((-> in f) (setf (-> in c) (fgetc (-> in f))))
+    (cond ((-> in f)
+           (if (-> in wide)
+               (let ((wc "wint_t" (fgetwc (-> in f))))
+                 (setf (-> in c) (? (= wc "WEOF") "EOF" (cast :int wc))))
+               (setf (-> in c) (fgetc (-> in f)))))
           ((-> in s) (setf (-> in c) (? (aref (-> in s) (-> in n)) (cast :uchar (aref (-> in s) (-> in n))) "EOF")))
           (t (setf (-> in c) (? (aref (-> in ws) (-> in n)) (cast :int (aref (-> in ws) (-> in n))) "EOF"))))
     (setf (-> in have) 1))
@@ -33,7 +37,9 @@
 ;; the character looked ahead and not consumed goes back to the stream
 (defcfun "__lc_done" ((in (* (struct "__lc_in")))) :void (:static t)
   (when (and (-> in f) (-> in have) (/= (-> in c) "EOF"))
-    (ungetc (-> in c) (-> in f))))
+    (if (-> in wide)
+        (ungetwc (cast "wint_t" (-> in c)) (-> in f))
+        (ungetc (-> in c) (-> in f)))))
 
 (defcfun "__lc_space_p" ((c :int)) :int (:static t)
   (return (or (= c #\Space) (= c #\Newline) (= c #\Tab) (= c #\Page) (= c #\Return) (= c 11))))
@@ -255,14 +261,16 @@
                  (cond ((and (= c #\s) (__lc-space-p d)) (break))
                        ((and (= c #\[) (= (__lc-in-set f wf set end d) neg)) (break)))
                  ;; an encoding error: a character with no other form in the "C" locale
-                 (when (and (> d 127) (? (-> in ws) (/= len 3) (= len 3)))
+                 (when (and (> d 127) (? (-> in wide) (/= len 3) (= len 3)))
                    (setf errno "EILSEQ")
                    (setf bad 1)
                    (break))
                  (__lc-take in)
                  (cond (s (setf (aref s got) (cast :char d)))
                        (ws (setf (aref ws got) (cast "wchar_t" d))))
-                 (post++ got)))
+                 (post++ got))
+               (when (and (-> in wide) (-> in f) (= d "EOF") (ferror (-> in f)))
+                 (setf bad 1)))
              (when bad
                (setf input-failure 1)
                (break))
@@ -322,11 +330,11 @@
 ;;; ---- the functions ---------------------------------------------------------------------------------------------
 
 (defcfun "vfscanf" ((s (* "FILE")) (f (const (* :char))) (ap "va_list")) :int (:clause "7.23.6.9")
-  (let ((in (struct "__lc_in") (list s 0 0 0 0 0 0)))
+  (let ((in (struct "__lc_in") (list s 0 0 0 0 0 0 0)))
     (return (__lc-vscan (addr in) f 0 ap))))
 
 (defcfun "vsscanf" ((s (const (* :char))) (f (const (* :char))) (ap "va_list")) :int (:clause "7.23.6.14")
-  (let ((in (struct "__lc_in") (list 0 s 0 0 0 0 0)))
+  (let ((in (struct "__lc_in") (list 0 s 0 0 0 0 0 0)))
     (return (__lc-vscan (addr in) f 0 ap))))
 
 (defcfun "vscanf" ((f (const (* :char))) (ap "va_list")) :int (:clause "7.23.6.11")
@@ -354,12 +362,12 @@
     (return r)))
 
 (defcfun "vfwscanf" ((s (* "FILE")) (f (const (* "wchar_t"))) (ap "va_list")) :int (:clause "7.31.2.6")
-  (let ((in (struct "__lc_in") (list s 0 0 0 0 0 0)))
+  (let ((in (struct "__lc_in") (list s 0 0 0 0 0 0 1)))
     (fwide s 1)
     (return (__lc-vscan (addr in) 0 f ap))))
 
 (defcfun "vswscanf" ((s (const (* "wchar_t"))) (f (const (* "wchar_t"))) (ap "va_list")) :int (:clause "7.31.2.8")
-  (let ((in (struct "__lc_in") (list 0 0 s 0 0 0 0)))
+  (let ((in (struct "__lc_in") (list 0 0 s 0 0 0 0 1)))
     (return (__lc-vscan (addr in) 0 f ap))))
 
 (defcfun "vwscanf" ((f (const (* "wchar_t"))) (ap "va_list")) :int (:clause "7.31.2.10")

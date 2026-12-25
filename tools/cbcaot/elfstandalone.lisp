@@ -490,8 +490,8 @@
   (sa-align 16)
   (setq *sa-off-open* *sa-pos*)
   (x-mov-rm 2 7 8)                                     ; rdx = flags
-  ;; test rdx, ~0x643 (0xFFFFF9BC sign-extended)
-  (x-rex 1 0 0 2) (sa-b #xF7) (x-modrm 3 0 2) (sa-u32 #xFFFFF9BC)
+  ;; test rdx, ~0x6C3 (0xFFFFF93C sign-extended)
+  (x-rex 1 0 0 2) (sa-b #xF7) (x-modrm 3 0 2) (sa-u32 #xFFFFF93C)
   (let ((bad1 (x-jcc #x85)) (bad2 0))
     (declare (type u32 bad1 bad2))
     (x-mov-rr 0 2)
@@ -897,7 +897,7 @@
   ;; ---- __cbc_sys_open (x0 = cpu -> x0) ----------------------------------------------
   (setq *sa-off-open* *sa-pos*)
   (a-ldr64 2 0 8)                                      ; x2 = flags
-  (a-mov-imm64 9 #xFFFFFFFFFFFFF9BC)                   ; ~0x643
+  (a-mov-imm64 9 #xFFFFFFFFFFFFF93C)                   ; ~0x6C3
   (a-w (logior #xEA00001F (ash 9 16) (ash 2 5)))       ; tst x2, x9
   (let ((bad1 (a-bcond 1)) (bad2 0))                   ; b.ne bad
     (declare (type u32 bad1 bad2))

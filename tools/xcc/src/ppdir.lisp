@@ -456,7 +456,7 @@
                       (when (or (= (pp mmd) 0) (= (pp inc-sys) 0)) (dep-add fs pl))
                       (include-text fs pl start flen 0)))))
                ((and (< cur-dir 1000000) (/= k #xFFFFFFFF))
-                (when (= (pp known-hdr k) 0)
+                (when (or (= (pp known-hdr k) 0) (= k #.(position "assert.h" *preludes* :key #'first :test #'string=)))
                   (setf (pp known-hdr k) 1)
                   (include-builtin-text ns nl k 1)))
                (t (unless (/= (tx full) 0) (pp-error at "#include <" (:scr ns nl) ">: cannot read it")))))))))

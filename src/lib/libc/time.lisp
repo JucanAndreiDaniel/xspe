@@ -15,9 +15,9 @@
 
 ;; A divided by B (above 0), to the next integer down
 (deflibc "__lc_floordiv" ((a :llong) (b :llong)) :llong (:clause "7.29.3")
-  (if (< a 0)
-      (- (truncate (- (+ a (conv :llong 1)) b) b) (conv :llong 0))
-      (truncate a b)))
+  (let ((q (truncate a b)) (r (rem a b)))
+    (declare (type libc-llong q r))
+    (if (< r 0) (- q (conv :llong 1)) q)))
 
 (deflibc "__lc_leap" ((y :llong)) :int (:clause "7.29.3")
   (if (and (= (rem y (conv :llong 4)) 0)

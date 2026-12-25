@@ -37,8 +37,8 @@ check(int k)
 		n = printf("[%d] [%5d] [%-5d] [%05d] [%+d] [% d] [%.3d] [%i]\n", 42, -42, 42, -42, 42, 42, 7, INT_MIN);
 		n += printf("[%u] [%x] [%X] [%#x] [%o] [%#o] [%#o] [%lld] [%llu]\n", 3000000000u, 255u, 255u, 255u, 8u, 8u,
 		    0u, LLONG_MIN, ULLONG_MAX);
-		n += printf("[%hhd] [%hu] [%ld] [%zu] [%.0d] [%5.3x] [%-#8x]\n", (signed char)-1, (unsigned short)65535,
-		    -1234567890123L, (size_t)99, 0, 10u, 26u);
+		n += printf("[%hhd] [%hu] [%ld] [%zu] [%.0d] [%5.3x] [%-#8x] [%#05o] [%#05.0o] [%#05.3o]\n", (signed char)-1,
+		    (unsigned short)65535, -1234567890123L, (size_t)99, 0, 10u, 26u, 1u, 0u, 1u);
 		break;
 	case 1:
 		n = printf("[%s] [%10s] [%-10s] [%.3s] [%c] [%3c] [%%] [%*d] [%-*d] [%.*s]\n", "text", "right", "left",
