@@ -33,7 +33,7 @@ if(NOT rc EQUAL 0)
     string(APPEND bad "xcc x86_64-win64 -c winhdr.c failed (${rc}):\n${o}${e}\n")
 endif()
 
-foreach(tgt x86_64-sysv aarch64-aapcs arm-aapcs)
+foreach(tgt x86_64-sysv aarch64-aapcs arm-aapcs aarch64-darwin)
     execute_process(COMMAND ${XCC} -t ${tgt} -c ${t}/winhdr.c -o ${OUT}/winhdr_${tgt}.o
         OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 60)
     if(NOT rc EQUAL 0)
@@ -201,6 +201,56 @@ else()
     if(NOT sf_txt MATCHES "#x2A00000000000000 #x2A00000000000000")
         string(APPEND bad "_mm_sfence did not emit full fence:\n${sf_txt}\n")
     endif()
+endif()
+
+# 5j. #4560: aligned / _Alignas / __declspec(align) on any bit-field must be refused
+function(check_bf_align_refused cname tgt extra_args csrc)
+    file(WRITE ${OUT}/${cname}.c "${csrc}\n")
+    execute_process(COMMAND ${XCC} -t ${tgt} ${extra_args} -c ${OUT}/${cname}.c -o ${OUT}/${cname}.o
+        OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 60)
+    if(rc EQUAL 0 OR NOT "${o}${e}" MATCHES "bit-field")
+        set(bad "${bad}${cname} was not refused with bit-field alignment error (${rc}):\n${o}${e}\n" PARENT_SCOPE)
+    endif()
+endfunction()
+check_bf_align_refused(bf_al_post x86_64-sysv ""
+    "struct S { char a; unsigned b : 3 __attribute__((aligned(8))); char c; };")
+check_bf_align_refused(bf_al_p4 x86_64-sysv ""
+    "#pragma pack(4)\nstruct S { unsigned short a : 9; unsigned short b : 12; unsigned char c : 3 __attribute__((aligned(1))); char d; };")
+check_bf_align_refused(bf_al_alignas x86_64-sysv ""
+    "struct S { _Alignas(8) unsigned b : 3; };")
+check_bf_align_refused(bf_al_pre x86_64-sysv ""
+    "struct S { __attribute__((aligned(8))) unsigned b : 3; };")
+check_bf_align_refused(bf_al_anon x86_64-sysv ""
+    "struct S { unsigned : 3 __attribute__((aligned(8))); };")
+check_bf_align_refused(bf_al_zero x86_64-sysv ""
+    "struct S { unsigned : 0 __attribute__((aligned(8))); };")
+check_bf_align_refused(bf_al_union x86_64-sysv ""
+    "union U { unsigned b : 3 __attribute__((aligned(8))); char c; };")
+check_bf_align_refused(bf_al_declspec x86_64-win64 "--os=windows"
+    "struct S { __declspec(align(8)) unsigned b : 3; };")
+
+# 5k. #4560: exceeding the 4096 file table across multiple units must report xcc-files capacity (no unsigned trap)
+file(WRITE ${OUT}/empty_inc.h "/* empty */\n")
+set(inc_lines "")
+foreach(i RANGE 1 4090)
+    string(APPEND inc_lines "#include \"empty_inc.h\"\n")
+endforeach()
+file(WRITE ${OUT}/many_inc_a.c "${inc_lines}int main(void) { return 0; }\n")
+file(WRITE ${OUT}/many_inc_b.c "int extra_fn(void) { return 1; }\n")
+execute_process(COMMAND ${XCC} -t x86_64-sysv --bitcode ${OUT}/many_inc_a.c ${OUT}/many_inc_b.c
+    OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 60)
+if(rc EQUAL 0 OR "${o}${e}" MATCHES "trap:" OR NOT "${o}${e}" MATCHES "xcc-files")
+    string(APPEND bad "full-files multi-unit did not report xcc-files cleanly (${rc}):\n${o}${e}\n")
+endif()
+set(inc_more "${inc_lines}")
+foreach(i RANGE 1 20)
+    string(APPEND inc_more "#include \"empty_inc.h\"\n")
+endforeach()
+file(WRITE ${OUT}/many_inc_c.c "${inc_more}int ok = 1;\n")
+execute_process(COMMAND ${XCC} -t x86_64-sysv -c ${OUT}/many_inc_c.c -o ${OUT}/many_inc_c.o
+    OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 60)
+if(rc EQUAL 0 OR "${o}${e}" MATCHES "trap:" OR NOT "${o}${e}" MATCHES "xcc-files")
+    string(APPEND bad "full-files -c did not report xcc-files cleanly (${rc}):\n${o}${e}\n")
 endif()
 
 # 6. Lower winhdr.c to CBC bitcode and execute check_winhdr() in the CBC interpreter

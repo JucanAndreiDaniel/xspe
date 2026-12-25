@@ -35,6 +35,11 @@
   (declare (type (unsigned-byte 32) tg))
   (= tg +tg-x86-64-win64+))
 
+(defun tg-aapcs-p (tg)
+  "T when TG uses ARM AAPCS/AAPCS64 bit-field alignment (aarch64-aapcs, arm-aapcs)"
+  (declare (type (unsigned-byte 32) tg))
+  (or (= tg +tg-aarch64+) (= tg +tg-arm+)))
+
 (defun tg-size-wchar (tg)
   "bytes of wchar_t (2 on Windows, 4 elsewhere)"
   (declare (type (unsigned-byte 32) tg))

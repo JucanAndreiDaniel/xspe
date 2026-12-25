@@ -301,11 +301,14 @@
 (defun unit-file-add (nstart nlen start len)
   "a file of the unit, its name and text already in their pools (pp.c's add_file) -> its index in the unit"
   (declare (type (unsigned-byte 32) nstart nlen start len))
-  (let ((f (- (file-add nstart nlen start len) (pp fbase))))
-    (declare (type (unsigned-byte 32) f))
-    ;; no #line in it yet
-    (setf (pp lm-delta f) 0 (pp lm-nstart f) 0 (pp lm-nlen f) 0 (pp lm-has f) 0 (pp f-incdir f) -1)
-    f))
+  (let ((g (file-add nstart nlen start len)))
+    (declare (type (unsigned-byte 32) g))
+    (when (or (/= (tx full) 0) (< g (pp fbase))) (return-from unit-file-add 0))
+    (let ((f (- g (pp fbase))))
+      (declare (type (unsigned-byte 32) f))
+      ;; no #line in it yet
+      (setf (pp lm-delta f) 0 (pp lm-nstart f) 0 (pp lm-nlen f) 0 (pp lm-has f) 0 (pp f-incdir f) -1)
+      f)))
 
 (defun file-add-scr (off len nstart nlen)
   "a file of the unit: the scratch's LEN bytes at OFF as its text -> its index in the unit"

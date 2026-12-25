@@ -84,15 +84,19 @@
       ;; - #pragma pack(N) caps member alignment (including aligned/_Alignas) to N, matching GCC, clang, and MinGW.
       ;; - System V bit-fields pack into the storage unit of their type unless packed or under #pragma pack(N)
       ;;   (which packs directly at bitpos with no gap); :0 aligns bitpos to the natural type alignment; named
-      ;;   bit-fields raise struct alignment, unnamed ones do not.
-      ;; - Windows (Microsoft / MinGW) bit-fields allocate whole storage units of sizeof(T) bytes, sharing a unit
-      ;;   only with an immediately preceding bit-field of the same sizeof(T) that has room; both named and
-      ;;   unnamed non-zero bit-fields raise struct alignment; :0 closes an active bit-field unit and aligns to
-      ;;   natural type alignment (raising struct alignment), and is a no-op outside a bit-field run.
+      ;;   bit-fields raise struct/union alignment, unnamed ones do not. In unions a bit-field takes ceil(w/8) bytes.
+      ;; - ARM AAPCS/AAPCS64 (aarch64-aapcs, arm-aapcs) follows System V packing, except unnamed bit-fields also
+      ;;   raise struct/union alignment (and :0 raises it to the natural type alignment even under pack/packed).
+      ;; - Windows (Microsoft / llvm-mingw) struct bit-fields allocate whole storage units of sizeof(T) bytes,
+      ;;   sharing a unit only with an immediately preceding bit-field of the same sizeof(T) that has room; both
+      ;;   named and unnamed non-zero bit-fields raise struct alignment; :0 closes an active bit-field unit and
+      ;;   aligns to natural type alignment (raising struct alignment), and is a no-op outside a bit-field run.
+      ;;   In Windows unions a non-zero bit-field takes sizeof(T) bytes with alignment 1, and :0 takes at least 1 byte.
       (let ((fst (ct nfl)) (bitpos 0) (nreal 0) (win-bf (if (tg-win-p (ct tg)) 1 0))
+            (aapcs-bf (if (tg-aapcs-p (ct tg)) 1 0))
             (bf-usz 0) (bf-uoff 0) (bf-ubits 0))
         (declare (type (unsigned-byte 32) fst nreal bf-usz bf-uoff bf-ubits)
-                 (type (unsigned-byte 64) bitpos) (type (unsigned-byte 8) win-bf))
+                 (type (unsigned-byte 64) bitpos) (type (unsigned-byte 8) win-bf aapcs-bf))
         (dotimes (k nf)
           (let* ((at (+ mk (* 5 k))) (fname (ps stk at)) (fty (ps stk (+ at 1))) (fa (ps stk (+ at 2)))
                  (fw1 (ps stk (+ at 3))) (fpk (if (or (= spacked 1) (/= (ps stk (+ at 4)) 0)) 1 0))
@@ -138,15 +142,16 @@
                  (cond
                    ((= w 0)
                     (setq bitpos (* (floor (+ bitpos (* 8 nat-al) -1) (* 8 nat-al)) (* 8 nat-al))
-                          off (ldb (byte 32 0) (floor (+ bitpos 7) 8))))
-                   ((and (or (= fpk 1) (> spack 0)) (= fa 0))
+                          off (ldb (byte 32 0) (floor (+ bitpos 7) 8)))
+                    (when (and (= aapcs-bf 1) (> nat-al align)) (setq align nat-al)))
+                   ((or (= fpk 1) (> spack 0))
                     (setq u (floor bitpos 8))
                     (when (/= fname 0)
                       (let ((f (ct-field fname fty (ldb (byte 32 0) u))))
                         (declare (type (unsigned-byte 32) f))
                         (setf (ct fbits f) w (ct fbit f) (ldb (byte 8 0) (- bitpos (* 8 u))))
-                        (setq nreal (+ nreal 1))
-                        (when (> al align) (setq align al))))
+                        (setq nreal (+ nreal 1))))
+                    (when (and (or (/= fname 0) (= aapcs-bf 1)) (> al align)) (setq align al))
                     (setq bitpos (+ bitpos w) off (ldb (byte 32 0) (floor (+ bitpos 7) 8))))
                    (t
                     (setq u (* (floor bitpos (* 8 al)) al))
@@ -156,8 +161,8 @@
                       (let ((f (ct-field fname fty (ldb (byte 32 0) u))))
                         (declare (type (unsigned-byte 32) f))
                         (setf (ct fbits f) w (ct fbit f) (ldb (byte 8 0) (- bitpos (* 8 u))))
-                        (setq nreal (+ nreal 1))
-                        (when (> al align) (setq align al))))
+                        (setq nreal (+ nreal 1))))
+                    (when (and (or (/= fname 0) (= aapcs-bf 1)) (> al align)) (setq align al))
                     (setq bitpos (+ bitpos w) off (ldb (byte 32 0) (floor (+ bitpos 7) 8)))))))
               ((= kind +ct-struct+)
                (setq bf-usz 0 bf-ubits 0)
@@ -178,14 +183,32 @@
                (setq off (+ off sz) bitpos (* off 8))
                (when (> al align) (setq align al)))
               ((> fw1 0)
-               (when (and (/= fname 0) (> fw1 1))
-                 (let ((f (ct-field fname fty 0)) (w (- fw1 1)))
-                   (declare (type (unsigned-byte 32) f w))
-                   (setf (ct fbits f) w (ct fbit f) 0)
-                   (setq nreal (+ nreal 1))
-                   (when (= fpk 1) (setq sz (ash (+ w 7) -3)))
-                   (when (> sz maxsz) (setq maxsz sz))
-                   (when (> al align) (setq align al)))))
+               (let ((w (- fw1 1)))
+                 (declare (type (unsigned-byte 32) w))
+                 (cond
+                   ((= win-bf 1)
+                    (cond
+                      ((= w 0)
+                       (when (< maxsz 1) (setq maxsz 1)))
+                      (t
+                       (when (/= fname 0)
+                         (let ((f (ct-field fname fty 0)))
+                           (declare (type (unsigned-byte 32) f))
+                           (setf (ct fbits f) w (ct fbit f) 0)
+                           (setq nreal (+ nreal 1))))
+                       (when (> sz maxsz) (setq maxsz sz)))))
+                   ((= w 0)
+                    (when (and (= aapcs-bf 1) (> nat-al align)) (setq align nat-al)))
+                   (t
+                    (when (/= fname 0)
+                      (let ((f (ct-field fname fty 0)))
+                        (declare (type (unsigned-byte 32) f))
+                        (setf (ct fbits f) w (ct fbit f) 0)
+                        (setq nreal (+ nreal 1))))
+                    (let ((bsz (ash (+ w 7) -3)))
+                      (declare (type (unsigned-byte 32) bsz))
+                      (when (> bsz maxsz) (setq maxsz bsz)))
+                    (when (and (or (/= fname 0) (= aapcs-bf 1)) (> al align)) (setq align al))))))
               (t
                (if (= fname 0)
                    (let ((uq (ct uq fty)))

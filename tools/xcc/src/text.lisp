@@ -240,7 +240,7 @@
   (declare (type (unsigned-byte 32) off len))
   (let ((at (tx nfnb)))
     (declare (type (unsigned-byte 32) at))
-    (cond ((> (+ at len) +fname-bytes-cap+) (xcc-full +full-files+) 0)
+    (cond ((> (+ at len) +fname-bytes-cap+) (xcc-full-sub +full-files+ 2) 0)
           (t (dotimes (i len) (setf (tx fnb (+ at i)) (tx scr (+ off i))))
              (setf (tx nfnb) (+ at len))
              at))))

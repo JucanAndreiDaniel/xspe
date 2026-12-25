@@ -678,12 +678,29 @@
     (setf (lw nls) fr)
     0))
 
+(defun braced-string-node (t1 n)
+  "if N is a single-element braced list {\"...\"} initialising character array T1, return the string node, else 0"
+  (declare (type (unsigned-byte 32) t1 n))
+  (if (and (= (ct kind t1) +ct-array+) (= (ca kind n) +ca-init+) (= (ca b n) 1))
+      (let ((e (ca lst (ca a n))) (eb (ct-unqual (ct base t1))))
+        (declare (type (unsigned-byte 32) e eb))
+        (if (and (= (ca kind e) +ca-str+) (= (ca d e) 0)
+                 (ct-is-int eb) (/= (ct kind eb) +ct-bool+) (/= (ct kind eb) +ct-enum+)
+                 (not (ct-is-bitint eb))
+                 (= (ct size eb) (ct size (ct-unqual (ct base (ca ty e))))))
+            e
+            0))
+      0))
+
 (defun init-data (t0 n off)
   "an initialiser of an object with static storage: constants, by position"
   (declare (type (unsigned-byte 32) t0 n off))
   (let ((t1 (ct-unqual t0)) (v 0))
     (declare (type (unsigned-byte 32) t1) (type (unsigned-byte 64) v))
     (unless (lw-ok) (return-from init-data 0))
+    (let ((bs (braced-string-node t1 n)))
+      (declare (type (unsigned-byte 32) bs))
+      (when (/= bs 0) (setq n bs)))
     (when (= (ca kind n) +ca-init+)
       (return-from init-data (init-list t1 n off 0 0)))
     (when (and (= (ct kind t1) +ct-array+) (= (ca kind n) +ca-str+))

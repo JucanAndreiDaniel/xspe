@@ -161,7 +161,10 @@
   (msg-udec (tx full))
   (case (tx full)
     (#.+full-text+ (msg-lit ", xcc-text") (say-full-cap +text-cap+))
-    (#.+full-files+ (msg-lit ", xcc-files") (say-full-cap +files-cap+))
+    (#.+full-files+
+     (case (tx full-sub)
+       (2 (msg-lit ", xcc-fname-bytes") (say-full-cap +fname-bytes-cap+))
+       (t (msg-lit ", xcc-files") (say-full-cap +files-cap+))))
     (#.+full-syn+ (msg-lit ", xcc-syn") (say-full-cap +syn-cap+))
     (#.+full-names+ (msg-lit ", xcc-names") (say-full-cap +names-cap+))
     (#.+full-name-bytes+ (msg-lit ", xcc-name-bytes") (say-full-cap +name-bytes-cap+))

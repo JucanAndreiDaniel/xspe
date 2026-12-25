@@ -237,10 +237,12 @@
 (defact a-cl
   (let ((a *v*))
     (declare (type (unsigned-byte 32) a))
-    ;; (int[]){1, 2}: as many elements as the list gives
-    (when (and (= (ct kind (ct-unqual ty)) +ct-array+) (< (ct count (ct-unqual ty)) 0)
-               (= (ca kind a) +ca-init+))
-      (setq ty (ct-array (ct base (ct-unqual ty)) (ca c a))))
+    ;; (int[]){1, 2} or (char[]){"hi"}: as many elements as the list or string gives
+    (when (and (= (ct kind (ct-unqual ty)) +ct-array+) (< (ct count (ct-unqual ty)) 0))
+      (cond ((= (ca kind a) +ca-init+)
+             (setq ty (ct-array (ct base (ct-unqual ty)) (ca c a))))
+            ((= (ca kind a) +ca-str+)
+             (setq ty (ct-array (ct base (ct-unqual ty)) (ct count (ca ty a)))))))
     (setf (ca a n) a (ca ty n) ty (ca t1 n) (- (ps i) 1))
     (setq *n0* n *pt0* t0)))
 (defact a-cast
@@ -656,7 +658,10 @@
   (ast-rewind mn0 ml0 ms0))
 (defact a-m-push
   (when (/= (ps cleanup) 0) (perr "the attribute cleanup on a member, or before a structure's body"))
-  (spush name) (spush fty) (spush (max dal (ps align))) (spush fw) (spush (ps packed)))
+  (let ((mal (max dal (ps align))))
+    (declare (type (unsigned-byte 32) mal))
+    (when (and (> fw 0) (> mal 0)) (perr "an alignment attribute on a bit-field is not taken"))
+    (spush name) (spush fty) (spush mal) (spush fw) (spush (ps packed))))
 (defact a-done (setq done 1))
 
 (defact a-en-tag (setq tag (tks (- (ps i) 1))))
@@ -850,10 +855,23 @@
   (setq pos (+ pos 1))
   (when (> pos end) (setq end pos)))
 (defact a-list
-  (let ((n (node +ca-init+ t0)))
-    (declare (type (unsigned-byte 32) n))
-    (setf (ca a n) (lfinish mk) (ca b n) *lcount* (ca c n) end (ca ty n) ty)
-    (setq *v* n)))
+  (let ((st (lfinish mk)) (cnt *lcount*) (unwrapped 0))
+    (declare (type (unsigned-byte 32) st cnt unwrapped))
+    ;; C23 6.7.11p15: a character/wide-character array may be initialised by a string literal in braces
+    (when (and (= cnt 1) (= (ct kind at) +ct-array+))
+      (let ((e (ca lst st)) (eb (ct-unqual (ct base at))))
+        (declare (type (unsigned-byte 32) e eb))
+        (when (and (= (ca kind e) +ca-str+) (= (ca d e) 0)
+                   (ct-is-int eb) (/= (ct kind eb) +ct-bool+) (/= (ct kind eb) +ct-enum+)
+                   (not (ct-is-bitint eb))
+                   (= (ct size eb) (ct size (ct-unqual (ct base (ca ty e))))))
+          (setf (ca nlst) st)
+          (setq *v* e unwrapped 1))))
+    (when (= unwrapped 0)
+      (let ((n (node +ca-init+ t0)))
+        (declare (type (unsigned-byte 32) n))
+        (setf (ca a n) st (ca b n) cnt (ca c n) end (ca ty n) ty)
+        (setq *v* n)))))
 
 ;;; ---- actions: declarations ------------------------------------------------------------------------------------
 

@@ -758,7 +758,7 @@
                               (setq v (tb i s) s (+ s 1))
                               (case v
                                 (110 (setq v 10)) (116 (setq v 9)) (114 (setq v 13)) (97 (setq v 7)) (98 (setq v 8))
-                                (102 (setq v 12)) (118 (setq v 11))
+                                (102 (setq v 12)) (118 (setq v 11)) ((101 69) (setq v 27))
                                 ((92 39 34 63))
                                 ((48 49 50 51 52 53 54 55)
                                  (setq v (- v 48))
@@ -835,7 +835,7 @@
                            (setq v (tb i s) s (+ s 1))
                            (case v
                              (110 (setq v 10)) (116 (setq v 9)) (114 (setq v 13)) (97 (setq v 7)) (98 (setq v 8))
-                             (102 (setq v 12)) (118 (setq v 11))
+                             (102 (setq v 12)) (118 (setq v 11)) ((101 69) (setq v 27))
                              ((92 39 34 63))
                              ((48 49 50 51 52 53 54 55)
                               (setq v (- v 48))
@@ -909,7 +909,7 @@
             (let ((c (at s)))
               (declare (type (unsigned-byte 32) c))
               (case c
-                (110 10) (116 9) (114 13) (97 7) (98 8) (102 12) (118 11)
+                (110 10) (116 9) (114 13) (97 7) (98 8) (102 12) (118 11) ((101 69) 27)
                 ((48 49 50 51 52 53 54 55)
                  (let ((v 0) (k 0))
                    (declare (type (unsigned-byte 32) v k))

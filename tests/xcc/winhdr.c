@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Windows/MinGW-w64 header language, ABI layout, and builtin checks for xcc (#4410, #4543):
- * compiled by both the build's host C compiler and xcc (x86_64-sysv, x86_64-win64, aarch64-aapcs). */
+/* Windows/MinGW-w64 header language, ABI layout, and builtin checks for xcc (#4410, #4543, #4560):
+ * compiled by both the build's host C compiler and xcc (x86_64-sysv, x86_64-win64, aarch64-aapcs, arm-aapcs,
+ * aarch64-darwin). */
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
@@ -14,7 +15,7 @@ _Static_assert((wchar_t)-1 > 0, "win64 wchar_t unsigned");
 #ifndef __WCHAR_UNSIGNED__
 #error "win64 wchar_t must be unsigned"
 #endif
-#elif defined(__aarch64__) || defined(__arm__)
+#elif (defined(__aarch64__) || defined(__arm__)) && !defined(__APPLE__)
 _Static_assert(sizeof(wchar_t) == 4, "arm wchar_t size");
 _Static_assert(sizeof(L'a') == 4, "arm L char");
 _Static_assert(sizeof(L"hi") == 12, "arm L string");
@@ -29,6 +30,40 @@ _Static_assert(sizeof(L'a') == 4, "sysv L char");
 _Static_assert(sizeof(L"hi") == 12, "sysv L string");
 _Static_assert(__SIZEOF_WCHAR_T__ == 4, "sysv __SIZEOF_WCHAR_T__");
 #endif
+
+/* \e / \E escape sequence in preprocessor, char/wide-char constants, and strings (#4560) */
+#if '\e' != 27 || '\E' != 27
+#error "pp \\e escape"
+#endif
+_Static_assert('\e' == 27 && '\E' == 27, "char \\e escape");
+_Static_assert(L'\e' == 27 && L'\E' == 27, "wide char \\e escape");
+_Static_assert(sizeof("\e[0m") == 5, "sizeof \\e string");
+_Static_assert(sizeof("\E[0m") == 5, "sizeof \\E string");
+_Static_assert(sizeof(L"\e[0m") == 5 * sizeof(wchar_t), "sizeof wide \\e string");
+
+/* Braced string initialisers (#4560): unsized, fixed-size, trailing comma, nested, brace-elided, pointer array */
+static const char g_br_str[] = {"br"};
+static const char g_br_comma[] = {"br",};
+static const char g_br_pad[5] = {"br"};
+static const char g_br_exact[2] = {"br"};
+static const wchar_t g_br_wstr[] = {L"br"};
+static const wchar_t g_br_wpad[5] = {L"br"};
+static const char *g_br_ptr[] = {"br"};
+static const char g_br_2d[][4] = {{"hi"}, {"yo"}};
+struct BrInner { int x; char s[4]; };
+struct BrOuter { struct BrInner in; int y; };
+static const struct BrOuter g_br_outer = { 1, {"hi"}, 2 };
+static const char g_esc_str[] = "\e[0m";
+static const wchar_t g_esc_wstr[] = L"\e[0m";
+_Static_assert(sizeof(g_br_str) == 3, "braced char[] size");
+_Static_assert(sizeof(g_br_comma) == 3, "braced char[] trailing comma size");
+_Static_assert(sizeof(g_br_pad) == 5, "braced char[5] size");
+_Static_assert(sizeof(g_br_exact) == 2, "braced char[2] size");
+_Static_assert(sizeof(g_br_wstr) == 3 * sizeof(wchar_t), "braced wchar_t[] size");
+_Static_assert(sizeof(g_br_ptr) == sizeof(const char *), "braced ptr[] not unwrapped");
+_Static_assert(sizeof(g_br_2d) == 8, "braced 2D char[][4] size");
+_Static_assert(sizeof((char[]){"br"}) == 3, "compound literal braced string size");
+_Static_assert(sizeof((wchar_t[]){L"br"}) == 3 * sizeof(wchar_t), "compound literal braced wide string size");
 
 /* Wide string escape length, UTF-8 / UCN wide character constants, and static wide string data */
 _Static_assert(sizeof(L"a\n") == 3 * sizeof(wchar_t), "sizeof L escape");
@@ -125,10 +160,141 @@ struct BfZeroAfterBf {
 _Static_assert(sizeof(struct BfCrossType) == 8, "win64 BfCrossType");
 _Static_assert(sizeof(struct BfZeroAfterPlain) == 2, "win64 BfZeroAfterPlain");
 _Static_assert(sizeof(struct BfZeroAfterBf) == 8, "win64 BfZeroAfterBf");
+#elif (defined(__aarch64__) || defined(__arm__)) && !defined(__APPLE__)
+_Static_assert(sizeof(struct BfCrossType) == 4, "aapcs BfCrossType");
+_Static_assert(sizeof(struct BfZeroAfterPlain) == 8, "aapcs BfZeroAfterPlain");
+_Static_assert(_Alignof(struct BfZeroAfterPlain) == 4, "aapcs BfZeroAfterPlain align");
+_Static_assert(sizeof(struct BfZeroAfterBf) == 8, "aapcs BfZeroAfterBf");
+_Static_assert(_Alignof(struct BfZeroAfterBf) == 4, "aapcs BfZeroAfterBf align");
 #else
 _Static_assert(sizeof(struct BfCrossType) == 4, "sysv BfCrossType");
 _Static_assert(sizeof(struct BfZeroAfterPlain) == 5, "sysv BfZeroAfterPlain");
 _Static_assert(sizeof(struct BfZeroAfterBf) == 5, "sysv BfZeroAfterBf");
+#endif
+
+/* Bit-fields in unions and ARM AAPCS unnamed bit-field alignment (#4560) */
+#pragma pack(push, 2)
+union UBfPack2 {
+    unsigned a : 13;
+    char b;
+};
+union UBfAnonPack2 {
+    unsigned : 13;
+    char b;
+};
+struct SBfAnon5Pack2 {
+    char a;
+    unsigned : 5;
+    char b;
+};
+struct SBfAnon0Pack2 {
+    unsigned : 0;
+    char b;
+};
+#pragma pack(pop)
+
+#pragma pack(push, 4)
+union UBfPack4 {
+    unsigned long long a : 31;
+    char b;
+};
+#pragma pack(pop)
+
+#pragma pack(push, 1)
+union UBfAnon0Pack1 {
+    unsigned : 0;
+    char b;
+};
+struct SBfAnon0Pack1 {
+    unsigned : 0;
+    char b;
+};
+struct SBfAnon5Pack1 {
+    char a;
+    unsigned : 5;
+    char b;
+};
+#pragma pack(pop)
+
+union UBfNamed13 {
+    unsigned a : 13;
+    char b;
+};
+union UBfNamed13Short {
+    unsigned a : 13;
+    short b;
+};
+union UBfAnon30 {
+    unsigned : 30;
+    char b;
+};
+union UBfAnon13 {
+    unsigned : 13;
+    char b;
+};
+union UBfAnon0 {
+    unsigned : 0;
+    char b;
+};
+struct SBfAnon0 {
+    unsigned : 0;
+    char b;
+};
+struct SBfAnon5 {
+    char a;
+    unsigned : 5;
+    char b;
+};
+struct __attribute__((packed)) SBfAnon0Packed {
+    unsigned : 0;
+    char b;
+};
+struct __attribute__((aligned(8))) SBfStructAligned {
+    unsigned a : 3;
+};
+struct SBfStructAlignedPost {
+    unsigned a : 3;
+} __attribute__((aligned(8)));
+_Static_assert(_Alignof(struct SBfStructAligned) == 8 && sizeof(struct SBfStructAligned) == 8, "struct aligned ok");
+_Static_assert(_Alignof(struct SBfStructAlignedPost) == 8 && sizeof(struct SBfStructAlignedPost) == 8, "post aligned ok");
+
+#ifdef _WIN64
+#if defined(__clang__) || defined(__xspe_cc__)
+_Static_assert(sizeof(union UBfPack2) == 4 && _Alignof(union UBfPack2) == 1, "win64 UBfPack2");
+_Static_assert(sizeof(union UBfPack4) == 8 && _Alignof(union UBfPack4) == 1, "win64 UBfPack4");
+_Static_assert(sizeof(union UBfNamed13) == 4 && _Alignof(union UBfNamed13) == 1, "win64 UBfNamed13");
+_Static_assert(sizeof(union UBfNamed13Short) == 4 && _Alignof(union UBfNamed13Short) == 2, "win64 UBfNamed13Short");
+_Static_assert(sizeof(union UBfAnon30) == 4 && _Alignof(union UBfAnon30) == 1, "win64 UBfAnon30");
+_Static_assert(sizeof(union UBfAnon0) == 1 && _Alignof(union UBfAnon0) == 1, "win64 UBfAnon0");
+_Static_assert(sizeof(union UBfAnon0Pack1) == 1 && _Alignof(union UBfAnon0Pack1) == 1, "win64 UBfAnon0Pack1");
+#endif
+#elif (defined(__aarch64__) || defined(__arm__)) && !defined(__APPLE__)
+_Static_assert(sizeof(union UBfPack2) == 2 && _Alignof(union UBfPack2) == 2, "aapcs UBfPack2");
+_Static_assert(sizeof(union UBfAnonPack2) == 2 && _Alignof(union UBfAnonPack2) == 2, "aapcs UBfAnonPack2");
+_Static_assert(sizeof(union UBfPack4) == 4 && _Alignof(union UBfPack4) == 4, "aapcs UBfPack4");
+_Static_assert(sizeof(union UBfNamed13) == 4 && _Alignof(union UBfNamed13) == 4, "aapcs UBfNamed13");
+_Static_assert(sizeof(union UBfAnon30) == 4 && _Alignof(union UBfAnon30) == 4, "aapcs UBfAnon30");
+_Static_assert(sizeof(union UBfAnon13) == 4 && _Alignof(union UBfAnon13) == 4, "aapcs UBfAnon13");
+_Static_assert(sizeof(union UBfAnon0) == 4 && _Alignof(union UBfAnon0) == 4, "aapcs UBfAnon0");
+_Static_assert(sizeof(union UBfAnon0Pack1) == 4 && _Alignof(union UBfAnon0Pack1) == 4, "aapcs UBfAnon0Pack1");
+_Static_assert(sizeof(struct SBfAnon0) == 4 && _Alignof(struct SBfAnon0) == 4 && __builtin_offsetof(struct SBfAnon0, b) == 0, "aapcs SBfAnon0");
+_Static_assert(sizeof(struct SBfAnon0Pack1) == 4 && _Alignof(struct SBfAnon0Pack1) == 4, "aapcs SBfAnon0Pack1");
+_Static_assert(sizeof(struct SBfAnon0Pack2) == 4 && _Alignof(struct SBfAnon0Pack2) == 4, "aapcs SBfAnon0Pack2");
+_Static_assert(sizeof(struct SBfAnon0Packed) == 4 && _Alignof(struct SBfAnon0Packed) == 4, "aapcs SBfAnon0Packed");
+_Static_assert(sizeof(struct SBfAnon5) == 4 && _Alignof(struct SBfAnon5) == 4 && __builtin_offsetof(struct SBfAnon5, b) == 2, "aapcs SBfAnon5");
+_Static_assert(sizeof(struct SBfAnon5Pack2) == 4 && _Alignof(struct SBfAnon5Pack2) == 2 && __builtin_offsetof(struct SBfAnon5Pack2, b) == 2, "aapcs SBfAnon5Pack2");
+_Static_assert(sizeof(struct SBfAnon5Pack1) == 3 && _Alignof(struct SBfAnon5Pack1) == 1 && __builtin_offsetof(struct SBfAnon5Pack1, b) == 2, "aapcs SBfAnon5Pack1");
+#else
+_Static_assert(sizeof(union UBfPack2) == 2 && _Alignof(union UBfPack2) == 2, "sysv UBfPack2");
+_Static_assert(sizeof(union UBfAnonPack2) == 2 && _Alignof(union UBfAnonPack2) == 1, "sysv UBfAnonPack2");
+_Static_assert(sizeof(union UBfPack4) == 4 && _Alignof(union UBfPack4) == 4, "sysv UBfPack4");
+_Static_assert(sizeof(union UBfNamed13) == 4 && _Alignof(union UBfNamed13) == 4, "sysv UBfNamed13");
+_Static_assert(sizeof(union UBfAnon30) == 4 && _Alignof(union UBfAnon30) == 1, "sysv UBfAnon30");
+_Static_assert(sizeof(union UBfAnon13) == 2 && _Alignof(union UBfAnon13) == 1, "sysv UBfAnon13");
+_Static_assert(sizeof(union UBfAnon0) == 1 && _Alignof(union UBfAnon0) == 1, "sysv UBfAnon0");
+_Static_assert(sizeof(union UBfAnon0Pack1) == 1 && _Alignof(union UBfAnon0Pack1) == 1, "sysv UBfAnon0Pack1");
+_Static_assert(sizeof(struct SBfAnon0) == 1 && _Alignof(struct SBfAnon0) == 1 && __builtin_offsetof(struct SBfAnon0, b) == 0, "sysv SBfAnon0");
+_Static_assert(sizeof(struct SBfAnon5) == 3 && _Alignof(struct SBfAnon5) == 1 && __builtin_offsetof(struct SBfAnon5, b) == 2, "sysv SBfAnon5");
 #endif
 
 /* Tagged struct without declarator inside another struct is NOT an anonymous member (C11 6.7.2.1p13) */
@@ -342,6 +508,34 @@ int check_winhdr(void) {
     p1.c = 0x1234;
     acc = p1.a + (p1.b & 0xFF) + (p1.c & 0xFF);
     if (acc != 1 + 0x78 + 0x34) return 24;
+
+    /* #4560 runtime checks: \e escape data, braced string initialisers (static, local, compound), packed union bit-field */
+    if (g_esc_str[0] != 27 || g_esc_str[1] != '[' || g_esc_str[3] != 'm' || g_esc_str[4] != 0) return 36;
+    if (g_esc_wstr[0] != 27 || g_esc_wstr[1] != L'[' || g_esc_wstr[3] != L'm' || g_esc_wstr[4] != 0) return 37;
+    if (g_br_str[0] != 'b' || g_br_str[1] != 'r' || g_br_str[2] != 0) return 38;
+    if (g_br_comma[0] != 'b' || g_br_comma[1] != 'r' || g_br_comma[2] != 0) return 39;
+    if (g_br_pad[0] != 'b' || g_br_pad[2] != 0 || g_br_pad[4] != 0) return 40;
+    if (g_br_exact[0] != 'b' || g_br_exact[1] != 'r') return 41;
+    if (g_br_wstr[0] != L'b' || g_br_wstr[1] != L'r' || g_br_wstr[2] != 0) return 42;
+    if (g_br_wpad[0] != L'b' || g_br_wpad[2] != 0 || g_br_wpad[4] != 0) return 43;
+    if (g_br_ptr[0][0] != 'b' || g_br_ptr[0][1] != 'r') return 44;
+    if (g_br_2d[0][0] != 'h' || g_br_2d[1][0] != 'y') return 45;
+    if (g_br_outer.in.x != 1 || g_br_outer.in.s[0] != 'h' || g_br_outer.in.s[1] != 'i' || g_br_outer.y != 2) return 46;
+    {
+        char lb[] = {"br"};
+        wchar_t lw[] = {L"br"};
+        struct BrOuter lo = { 3, {"ok"}, 4 };
+        const char *lc = (const char[]){"\e!"};
+        if (sizeof(lb) != 3 || lb[0] != 'b' || lb[1] != 'r' || lb[2] != 0) return 47;
+        if (sizeof(lw) != 3 * sizeof(wchar_t) || lw[0] != L'b' || lw[1] != L'r' || lw[2] != 0) return 48;
+        if (lo.in.x != 3 || lo.in.s[0] != 'o' || lo.in.s[1] != 'k' || lo.y != 4) return 49;
+        if (lc[0] != 27 || lc[1] != '!' || lc[2] != 0) return 50;
+    }
+    {
+        union UBfPack2 ub = {0};
+        ub.a = 0x1234U;
+        if (ub.a != 0x1234U || (unsigned char)ub.b != 0x34U) return 51;
+    }
 
     return 0;
 }
