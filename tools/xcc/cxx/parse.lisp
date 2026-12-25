@@ -203,7 +203,8 @@
    xcc's text pool, for target TG: xcc's preprocessor in C++ -> the count of its tokens, 0 with a message
    in (XCC::PP XCC::PERR)"
   (declare (type (unsigned-byte 32) nstart nlen tstart tlen tg))
-  (setq *cxx-tg* tg)
+  (setq *cxx-tg* tg
+        *fold-long-bits* (* 8 (xcc::tg-size-long tg)))
   (setf (xcc::pp xcc::cxx) 1)
   ;; -D before the unit: C++26's __cplusplus and feature-test macros, and no C version
   (macrolet ((emit-predefs (text)

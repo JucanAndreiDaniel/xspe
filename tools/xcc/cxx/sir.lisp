@@ -45,6 +45,7 @@
 (defconstant +ul-spaceship+ 4)
 (defconstant +ul-delete+ 5)
 (defconstant +ul-throw+ 6)
+(defconstant +ul-dynamic-cast+ 7)
 ;; statements
 (defconstant +x-sexpr+ 40)
 (defconstant +x-decl+ 41 "A: the variable; its initializer, when it has one")

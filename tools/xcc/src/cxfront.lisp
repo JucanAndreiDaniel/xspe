@@ -66,7 +66,7 @@
           ((= ntok 0)
            (dotimes (k (pp nperr)) (msg-byte (pp perr k)))
            (say ""))
-          (t (let ((status (xcc.cxx::cxx-check ntok)))
+          (t (let ((status (xcc.cxx::cxx-check ntok 0)))
                (declare (type (unsigned-byte 32) status))
                (if (= status xcc.cxx::+ck-ok+)
                    (setq ok 1)

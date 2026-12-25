@@ -67,12 +67,12 @@
 (defun lw-ptr-width () (lw-width (lw-ptr-size)))
 
 (defun lw-unsupported-scalar-p (ty)
-  "true if TY is a 128-bit integer or long double not yet lowered by toir.lisp"
+  "true if TY is a 128-bit integer or extended floating type not yet lowered by toir.lisp"
   (declare (type (unsigned-byte 32) ty))
   (and (arith-p ty)
        (let ((a (ta ty)))
          (declare (type (unsigned-byte 32) a))
-         (or (= a +a-int128+) (= a +a-uint128+) (= a +a-ldouble+)))))
+         (or (= a +a-int128+) (= a +a-uint128+) (>= a +a-ldouble+)))))
 
 (defun lw-unlowered (x)
   "refuse an +X-UNLOWERED+ SIR node by name rather than emitting silently wrong code"
@@ -85,6 +85,7 @@
           ((= why +ul-spaceship+) (lw-no x "<=>"))
           ((= why +ul-delete+) (lw-no x "delete"))
           ((= why +ul-throw+) (lw-no x "throw"))
+          ((= why +ul-dynamic-cast+) (lw-no x "dynamic_cast"))
           (t (lw-no x "this construct")))))
 
 (defun lw-signed (ty)
@@ -852,6 +853,9 @@
   (declare (type (unsigned-byte 32) x dslot))
   (let ((ty (xty x)) (n (xn x)))
     (declare (type (unsigned-byte 32) ty n))
+    (when (and (= n 0) (/= (xa x) 0))
+      (lw-no x "a compacted braced initializer list")
+      (return-from cx-initlist nil))
     (cond
       ;; one initializer for each element of an array, evaluated for each
       ((= (xa x) 1)

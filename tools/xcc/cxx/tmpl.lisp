@@ -1079,7 +1079,7 @@
         (when (= (nk decl) +n-function+)
           (let ((b (last-kid decl)))
             (declare (type (unsigned-byte 32) b))
-            (when (= (nk b) +n-deferred+) (setq b (kid b 0)))
+            (when (and (= (nk b) +n-deferred+) (> (nn b) 0)) (setq b (kid b 0)))
             (queue-instance g (aref *sp-params* i) b spec f n)))))
     g))
 

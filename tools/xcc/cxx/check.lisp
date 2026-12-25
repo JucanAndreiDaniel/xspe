@@ -119,9 +119,10 @@
 (defvar *parse-status* 0)
 (declaim (type (unsigned-byte 32) *parse-status*))
 
-(defun cxx-check (ntok)
+(defun cxx-check (ntok &optional (prune 1))
   "parse and check the unit that CXX-PREPROCESS made -> +CK-...+"
-  (setq *prune-ast* 1 *lazy-bodies* 1 *lazy-parse-err* 0)
+  (declare (type (unsigned-byte 32) ntok prune))
+  (setq *prune-ast* prune *lazy-bodies* 1 *lazy-parse-err* 0)
   (setq *parse-status* (cxx-parse ntok))
   (cond
     ((/= *parse-status* +cxx-ok+) +ck-parse+)
