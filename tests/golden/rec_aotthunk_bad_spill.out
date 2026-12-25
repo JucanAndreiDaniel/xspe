@@ -1,0 +1,2 @@
+ctil: <src>/src/rec/aot.lisp:<line>: aot-emit-abi-bridge: SYSV-X86-64 -> WIN64 (:INT :INT :INT :INT :INT) requires unsupported transfers (float=0 cross=0 spills=1): (ERROR "aot-emit-abi-bridge: ~A -> ~A ~S requires unsupported transfers (float=~D cross=~D spills=~D)" SRC-ABI DST-ABI SIG (LENGTH (GETF PLAN :FLOAT-MOVES)) (LENGTH (GETF PLAN :CROSS-MOVES)) (LENGTH (GETF PLAN :SPILLS)))
+[exit 1]

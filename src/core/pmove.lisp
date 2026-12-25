@@ -239,6 +239,7 @@
         (let* ((is-flt (or (eq arg :float) (eq arg :double)))
                (is-i64 (eq arg :i64))
                (deref (if (and (consp arg) (eq (first arg) :deref)) (second arg) 0))
+               (nwords (if (and (= d-wb 4) (or is-i64 (eq arg :double))) 2 1))
                (src-loc
                  (cond
                    (s-pos
@@ -246,7 +247,7 @@
                         (if is-flt (list :float-reg (nth idx sf)) (list :int-reg (nth idx si)))
                         (prog1 (list :stack-in s-sp) (incf s-sp))))
                    ((and is-flt (not s-uni))
-                    (if (and (< s-nf (length sf)) (or (not s-fpi) (< s-ni (length si))))
+                    (if (< s-nf (length sf))
                         (prog1 (list :float-reg (nth s-nf sf))
                           (incf s-nf)
                           (when s-fpi (incf s-ni)))
@@ -274,13 +275,10 @@
                      (t
                       (push (list :load-int dr src-loc) cross))))
                  (progn
-                   (push (list :spill idx arg src-loc d-words 1) spills)
-                   (incf d-words))))
-            ((and is-i64 (= d-wb 4) (null di))
-             (push (list :spill idx arg src-loc d-words 2) spills)
-             (incf d-words 2))
+                   (push (list :spill idx arg src-loc d-words nwords) spills)
+                   (incf d-words nwords))))
             (is-flt
-             (if (and (< d-nf (length df)) (or (not d-fpi) (< d-ni (length di))))
+             (if (< d-nf (length df))
                  (let ((dfr (nth d-nf df)))
                    (incf d-nf)
                    (when d-fpi (incf d-ni))
@@ -288,10 +286,10 @@
                        (push (cons dfr (second src-loc)) flt-raw)
                        (push (list :load-fp arg dfr src-loc nil) cross)))
                  (progn
-                   (push (list :spill idx arg src-loc d-words 1) spills)
-                   (incf d-words))))
+                   (push (list :spill idx arg src-loc d-words nwords) spills)
+                   (incf d-words nwords))))
             (t
-             (if (< d-ni (length di))
+             (if (and (not (and is-i64 (= d-wb 4))) (< d-ni (length di)))
                  (let ((dr (nth d-ni di)))
                    (incf d-ni)
                    (cond
@@ -299,21 +297,15 @@
                      ((eq (first src-loc) :int-reg) (push (cons dr (second src-loc)) int-raw))
                      (t (push (list :load-int dr src-loc) cross))))
                  (progn
-                   (push (list :spill idx arg src-loc d-words 1) spills)
-                   (incf d-words)))))))
+                   (push (list :spill idx arg src-loc d-words nwords) spills)
+                   (incf d-words nwords)))))))
       (let* ((raw-bytes (* d-words d-wb))
              (aligned-bytes (if (> raw-bytes 0) (pmove-round-up raw-bytes d-align) 0))
-             (ret-fp (or (eq ret :float) (eq ret :double)))
-             (flt-list (nreverse flt-raw))
-             (flt-sc (or float-scratch
-                         (and (not (null scratch))
-                              (not (some (lambda (m) (or (equal (car m) scratch) (equal (cdr m) scratch)))
-                                         flt-list))
-                              scratch))))
+             (ret-fp (or (eq ret :float) (eq ret :double))))
         (list :src-abi src-abi
               :dst-abi dst-abi
               :int-moves (plan-parallel-move (nreverse int-raw) :scratch scratch :allow-swap allow-swap)
-              :float-moves (plan-parallel-move flt-list :scratch flt-sc :allow-swap allow-swap)
+              :float-moves (plan-parallel-move (nreverse flt-raw) :scratch float-scratch :allow-swap allow-swap)
               :cross-moves (nreverse cross)
               :spills spills
               :stack-words d-words

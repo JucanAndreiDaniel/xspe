@@ -30,7 +30,11 @@
                    (setv (second op) vb) (setv (third op) va))))))))
 
 ;; 1. Verify plan-abi-bridge across 6 ABI pairs (including cyclic register permutations, positional FP+shadow,
-;;    PPC64 FP-consumes-int-slot, stack spills, and 32-bit 64-bit pair spills)
+;;    PPC64 F1..F13 after 8 GPRs, 32-bit double spills, and float-cycle scratch isolation)
+(defabi fp-cyc-a :isa a64 :word-bits 64 :align 16 :sp "SP" :link "X30"
+  :args (:int ("X0") :float ("V0" "V1")) :results (:int ("X0") :float ("V0")))
+(defabi fp-cyc-b :isa a64 :word-bits 64 :align 16 :sp "SP" :link "X30"
+  :args (:int ("X0") :float ("V1" "V0")) :results (:int ("X0") :float ("V0")))
 (let* ((s2w-sc (plan-abi-bridge 'core::sysv-x86-64 'core::win64 '(:int :int :int :int :int :int) :scratch 11))
        (s2w-sw (plan-abi-bridge 'core::sysv-x86-64 'core::win64 '(:int :int :int :int :int :int) :allow-swap t))
        (w2s-sc (plan-abi-bridge 'core::win64 'core::sysv-x86-64 '(:int :int :int :int :double :double) :scratch 11))
@@ -39,7 +43,13 @@
        (x2w    (plan-abi-bridge 'core::xcc 'core::win64
                                 '(:int :double (:deref 4) :int :int :int) :scratch 11))
        (x2p    (plan-abi-bridge 'core::xcc 'core::ppc64-elfv2 '(:int :double :int) :scratch 12))
-       (x2i    (plan-abi-bridge 'core::xcc 'core::sysv-i386 '(:int :i64))))
+       (x2p8d  (plan-abi-bridge 'core::xcc 'core::ppc64-elfv2
+                                '(:int :int :int :int :int :int :int :int :double) :scratch 12))
+       (x2p9d  (plan-abi-bridge 'core::xcc 'core::ppc64-elfv2
+                                '(:double :double :double :double :double :double :double :double :double)
+                                :scratch 12))
+       (x2i    (plan-abi-bridge 'core::xcc 'core::sysv-i386 '(:int :i64)))
+       (x2id   (plan-abi-bridge 'core::xcc 'core::sysv-i386 '(:int :double))))
   ;; Simulate sysv-x86-64 -> win64 4-reg transfer (RDI=7->RCX=1, RSI=6->RDX=2, RDX=2->R8=8, RCX=1->R9=9)
   (let ((init '((7 . 100) (6 . 200) (2 . 300) (1 . 400))))
     (dolist (ops (list (getf s2w-sc :int-moves) (getf s2w-sw :int-moves)))
@@ -66,15 +76,30 @@
                (find '(:load-fp :double 1 (:int-reg 1) 2) (getf x2w :cross-moves) :test #'equal)
                (find '(:load-deref 4 8 (:int-reg 2)) (getf x2w :cross-moves) :test #'equal))
     (error "xcc->win64 mismatch: ~S" x2w))
-  ;; xcc -> ppc64-elfv2: arg0 -> R3, arg1 double -> F1 (consumes R4!), arg2 -> R5
+  ;; xcc -> ppc64-elfv2: arg0 -> R3, arg1 double -> F1 (consumes R4!), arg2 -> R5;
+  ;; 8 int + double still assigns F1 (0 spills); 9 doubles assign F1..F9 (0 spills) per [PPC64ELFV2] 2.2.3
   (unless (and (find '(:move 3 0) (getf x2p :int-moves) :test #'equal)
                (find '(:move 5 2) (getf x2p :int-moves) :test #'equal)
-               (find '(:load-fp :double 1 (:int-reg 1) nil) (getf x2p :cross-moves) :test #'equal))
-    (error "xcc->ppc64-elfv2 mismatch: ~S" x2p))
-  ;; xcc -> sysv-i386: 1 + 2 = 3 stack words (12B), 4B pad to 16B alignment
-  (unless (and (= (getf x2i :stack-words) 3) (= (getf x2i :stack-pad) 4))
-    (error "xcc->sysv-i386 mismatch: ~S" x2i))
-  (format t "plan-abi-bridge: 6 ABI pairs (sysv<->win64 cycles, xcc->a64/win64/ppc64/i386) verified~%"))
+               (find '(:load-fp :double 1 (:int-reg 1) nil) (getf x2p :cross-moves) :test #'equal)
+               (null (getf x2p8d :spills))
+               (find '(:load-fp :double 1 (:va-slot 9 0) nil) (getf x2p8d :cross-moves) :test #'equal)
+               (null (getf x2p9d :spills))
+               (= (length (getf x2p9d :cross-moves)) 9)
+               (find '(:load-fp :double 9 (:va-slot 9 0) nil) (getf x2p9d :cross-moves) :test #'equal))
+    (error "xcc->ppc64-elfv2 mismatch: ~S / ~S / ~S" x2p x2p8d x2p9d))
+  ;; xcc -> sysv-i386: 1 + 2 = 3 stack words (12B), 4B pad to 16B alignment for both :i64 and :double
+  (unless (and (= (getf x2i :stack-words) 3) (= (getf x2i :stack-pad) 4)
+               (= (getf x2id :stack-words) 3) (= (getf x2id :stack-pad) 4)
+               (= (sixth (first (getf x2id :spills))) 2))
+    (error "xcc->sysv-i386 mismatch: ~S / ~S" x2i x2id))
+  ;; Float register cycle solved cleanly with explicit :float-scratch or :allow-swap (never borrows int :scratch)
+  (let* ((fc-sc (plan-abi-bridge 'fp-cyc-a 'fp-cyc-b '(:double :double) :float-scratch 15))
+         (fc-sw (plan-abi-bridge 'fp-cyc-a 'fp-cyc-b '(:double :double) :allow-swap t)))
+    (dolist (ops (list (getf fc-sc :float-moves) (getf fc-sw :float-moves)))
+      (let ((after (thunk-sim-ops ops '((0 . 77) (1 . 88)))))
+        (unless (and (= (cdr (assoc 0 after)) 88) (= (cdr (assoc 1 after)) 77))
+          (error "fp-cyc bridge mismatch: ~S -> ~S" ops after)))))
+  (format t "plan-abi-bridge: 6 ABI pairs + PPC64 F1..F9 + i386 double + float cycle verified~%"))
 
 ;; 2. Verify DEFABI-derived thunk frames (:save-base :abi :int-stride 6 :float-stride 8 :align-stack-link t)
 (dolist (spec '((core::aapcs64     16 128 64 nil)

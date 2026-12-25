@@ -278,7 +278,7 @@
       (if (and (fboundp 'regmap-numbers) (boundp '*rec-regmap*) *rec-regmap*)
           (let* ((ctx (first (regmap-numbers :context)))
                  (mem (and has-mem (first (regmap-numbers :membase))))
-                 (moves (append (list (cons (abi-reg-number a (first args)) ctx))
+                 (moves (append (when ctx (list (cons (abi-reg-number a (first args)) ctx)))
                                 (when (and (second args) mem)
                                   (list (cons (abi-reg-number a (second args)) mem)))))
                  (used (append (mapcar #'car moves) (mapcar #'cdr moves)))
@@ -289,10 +289,17 @@
                   ,@(when (and (second args) has-mem)
                       `((rec-mov ,(abi-reg-number a (second args)) (rec-reg :membase)))))))))
 
-(defmacro aot-emit-abi-bridge (src-abi dst-abi sig &key scratch float-scratch)
-  "emit register-to-register integer argument transfers from SRC-ABI to DST-ABI for SIG via core:plan-abi-bridge"
-  (let* ((plan (plan-abi-bridge src-abi dst-abi sig :scratch scratch :float-scratch float-scratch))
+(defmacro aot-emit-abi-bridge (src-abi dst-abi sig &key scratch)
+  "emit register-to-register integer argument transfers from SRC-ABI to DST-ABI for SIG via core:plan-abi-bridge;
+   refuses signatures that require float moves, cross-class loads, or stack spills"
+  (let* ((plan (plan-abi-bridge src-abi dst-abi sig :scratch scratch))
          (ops (getf plan :int-moves)))
+    (when (or (getf plan :float-moves) (getf plan :cross-moves) (getf plan :spills))
+      (error "aot-emit-abi-bridge: ~A -> ~A ~S requires unsupported transfers (float=~D cross=~D spills=~D)"
+             src-abi dst-abi sig
+             (length (getf plan :float-moves))
+             (length (getf plan :cross-moves))
+             (length (getf plan :spills))))
     `(progn ,@(loop for op in ops collect `(rec-mov ,(second op) ,(third op))))))
 
 (defmacro aot-guest-int-arg-count ()
