@@ -606,7 +606,7 @@
         (setq *eeprom-dirty* 1)
         (mem-write 8 rx 0))))
 ;; LLE: Joybus RTC commands 06h (info), 07h (read block), 08h (write block) on channel 4
-;; ([N64BREW] "Joybus Protocol"; Doubutsu no Mori / homebrew RTC cartridges)
+;; ([N64BREW] "Joybus Protocol"; RTC-equipped cartridges)
 (definsn joybus-eeprom rtc-info "00000110"
   (build-case (:hle 0) (t (if (= *rtc-on* 0) 0 (joybus-answer 3 (rtc-info rx))))))
 (definsn joybus-eeprom rtc-read "00000111 block:8"

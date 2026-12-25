@@ -76,7 +76,7 @@
 (defparameter *cic* +cic-6102+)        ; the machine's: the cartridge's, or an override (--cic)
 (defparameter *tv* +tv-ntsc+)
 (defparameter *save-type* 0)
-(defparameter *cart-rtc* 0)            ; 1: cartridge carries a Joybus RTC (Animal Forest or ED header bit 0)
+(defparameter *cart-rtc* 0)            ; 1: cartridge carries a Joybus RTC (cartridge ID 4146h or ED header bit 0)
 
 (defun cart-detect-format (b0 b1 b3)
   "the format from the image's first bytes -> +ROM-Z64+ .. +ROM-N64+, or 0"
@@ -166,7 +166,7 @@
 
 (defun find-cart-rtc ()
   "1 when the cartridge carries a Joybus RTC: Advanced Homebrew Header (\"ED\", byte 3Fh bit 0)
-   or Doubutsu no Mori / Animal Forest (\"AF\", 4146h) ([N64BREW] \"ROM Header\")"
+   or cartridge ID \"AF\" (4146h) ([N64BREW] \"ROM Header\")"
   (let ((c0 (mem-read 8 (+ +rom-base+ #x3C))) (c1 (mem-read 8 (+ +rom-base+ #x3D))))
     (cond ((and (= c0 69) (= c1 68))
            (if (logbitp 0 (mem-read 8 (+ +rom-base+ #x3F))) 1 0))
