@@ -166,13 +166,13 @@
   (us-check (= *work-count* 40) 206)
 
   ;; 2c. Partial worker completion + stop + direct WORK-SYNC preserves :last/:once order (Phee #2/#10)
+  (setq *work-count* 0 *work-leaves* 0)
+  (setf (aref *work-tags* 0) 0)
+  (work-stream-reset)
   (sched-lock-enter +sched-lc-loop+)
   (setq *sched-stop* sched-stop-running)
   (sched-lock-broadcast)
   (sched-lock-leave)
-  (setq *work-count* 0 *work-leaves* 0)
-  (setf (aref *work-tags* 0) 0)
-  (work-stream-reset)
   ;; Queue 24 items: first 16 tag=1 (slow enough for partial worker progress), final 8 tag=2
   (let ((i 0))
     (declare (type (unsigned-byte 64) i))
@@ -180,7 +180,13 @@
       (work-push 1 888888)
       (setq i (+ i 1)))
     ;; Wait for worker to finish at least 1 batch (tag=1 in *work-tag-done*) before stopping
-    (loop while (< *work-completed* 8) do
+    (loop
+      (let ((done 0))
+        (declare (type (unsigned-byte 64) done))
+        (sched-lock-enter +sched-lc-loop+)
+        (setq done *work-completed*)
+        (sched-lock-leave)
+        (when (>= done 8) (return)))
       (let ((t0 (host-sched-usec)))
         (declare (type (unsigned-byte 64) t0))
         (loop (when (>= (- (host-sched-usec) t0) 100) (return)))))

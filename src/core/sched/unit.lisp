@@ -40,26 +40,24 @@
   (defun unit-threaded-form (name)
     "T in a run that has the unit on its own thread; nil in a build without them"
     (and (member :threads-host (core::build-features)) `(= ,(unit-symbol name "*~A-THREAD*") 1)))
-  (defun unit-side-form (name)
-    "T on that thread"
-    (let ((threaded (unit-threaded-form name))) (and threaded `(and ,threaded (= (host-sched-self) (unit-who ,(unit-number name)))))))
   (defun unit-defer-form (name)
-    "T on the unit's own worker thread or while running its body/span inline on a caller thread"
+    "T on the unit's own worker thread or while running its body/span inline on the calling thread
+     (each host thread only ever reads/writes its own slot in *NAME-INLINE*, so this is race-free)"
     (let ((threaded (unit-threaded-form name)))
       (and threaded
            `(and ,threaded
                  (or (= (host-sched-self) (unit-who ,(unit-number name)))
-                     (= ,(unit-symbol name "*~A-INLINE*") (+ (host-sched-self) 1)))))))
+                     (= (aref ,(unit-symbol name "*~A-INLINE*") (host-sched-self)) 1))))))
   (defun unit-worker-active-form ()
     "T under sched_lock when unit workers can make progress (neither stopped nor world-stopped)"
     '(and (= *sched-stop* sched-stop-running) (= *sched-world-stop* 0)))
 
-  (defun unit-wait-form (uid waiters test)
-    "Under sched_lock: wait while TEST holds on the calling host thread's own slot (working for both
-     thread-max and guest host threads), coordinating with *SCHED-UNLOCKED* / *SCHED-WORLD-STOP* when
-     a guest host thread (< thread-max) waits inside an unlocked slice, using CORE:CONCPLAN's bounded
-     spin-before-sleep budget when priced, and feeding the observed wait duration into unit UID's
-     disjoint EWMA wait-kind slot (16..31)."
+  (defun unit-wait-form (uid waiters test &optional taking)
+    "Under sched_lock: wait while TEST holds on the calling host thread's own slot (working for
+     thread-max, guest host threads, and unit worker threads), coordinating with *SCHED-UNLOCKED* /
+     *SCHED-WORLD-STOP* when a non-main thread (/= thread-max) waits inside an unlocked slice without
+     owning TAKING, using CORE:CONCPLAN's bounded spin-before-sleep budget when priced, and feeding the
+     observed wait duration into unit UID's disjoint EWMA wait-kind slot (16..31)."
     (let ((w-me (gensym "ME"))
           (w-rel (gensym "REL"))
           (w-kind (gensym "WK"))
@@ -74,11 +72,15 @@
       `(let ((,w-me (host-sched-self))
              (,w-rel 0))
          (declare (type (unsigned-byte 32) ,w-me) (type (unsigned-byte 8) ,w-rel))
-         ;; A guest host thread (< thread-max) entering from an unlocked os-step slice must mark itself
-         ;; at a safe point (*sched-unlocked* - 1) before waiting or yielding to a stop-the-world owner.
-         (when (and (< ,w-me thread-max)
+         ;; Any non-main thread (/= thread-max: guest host thread or unit worker, both counted in
+         ;; *sched-unlocked*) entering from an unlocked slice must mark itself at a safe point
+         ;; (*sched-unlocked* - 1) before waiting or yielding to a stop-the-world owner — unless it
+         ;; currently owns *NAME-TAKING* (parking while owning *NAME-TAKING* would deadlock the
+         ;; stop-the-world owner waiting in units-rest / NAME-WAIT).
+         (when (and (/= ,w-me thread-max)
                     (> *sched-unlocked* 0)
                     (not (and (= *sched-world-stop* 1) (= *sched-world-who* ,w-me)))
+                    ,@(when taking `((/= ,taking (+ ,w-me 1))))
                     (or ,test (= *sched-world-stop* 1)))
            (setq ,w-rel 1)
            (sched-host-relocked))
@@ -230,26 +232,29 @@
            (vars `((,thread ,u8 0) (,(s "*~A-TURNS*") ,u8 0) (,(s "*~A-IN-FLIGHT*") ,u8 0) (,(s "*~A-WINDOWS*") ,u64 0)
                    ;; the time up to which the unit was given its windows, and the one it runs: from when, and how much
                    (,edge ,u64 ,window) (,given ,u64 0) (,(s "*~A-FROM*") ,u64 0) (,(s "*~A-QUOTA*") ,u64 0)
-                   ;; the machinery's lock guards these: active turn, inline drainer, waiting callers, serialized :leaves take (host-sched-self + 1), pending leaves, queued windows
-                   (,(s "*~A-BUSY*") ,u8 0) (,(s "*~A-INLINE*") ,u32 0)
+                   ;; the machinery's lock guards these: active turn, per-thread inline flags, waiting callers, serialized :leaves take (host-sched-self + 1), pending leaves, queued windows
+                   (,(s "*~A-BUSY*") ,u8 0)
+                   (,(s "*~A-INLINE*") (simple-array ,u8 (,(+ thread-max 1 unit-max))) (make-array ,(+ thread-max 1 unit-max) :element-type '(unsigned-byte 8) :initial-element 0))
                    (,(s "*~A-WAITERS*") ,u32 0) (,(s "*~A-TAKING*") ,u32 0) (,(s "*~A-PENDING*") ,u8 0)
                    (,(s "*~A-Q-HEAD*") ,u8 0) (,(s "*~A-Q-TAIL*") ,u8 0) (,(s "*~A-Q-COUNT*") ,u8 0)
                    (,(s "*~A-Q-FROM*") (simple-array ,u64 (,+unit-lag+)) ,times) (,(s "*~A-Q-QUOTA*") (simple-array ,u64 (,+unit-lag+)) ,times)
                    ,@(unit-left-vars name)))
-           (threaded (unit-threaded-form name)) (side (unit-side-form name)) (defer (unit-defer-form name)))
+           (threaded (unit-threaded-form name)) (defer (unit-defer-form name)))
       `(progn
          (defconstant ,window ,(unit-get name :window))
          (declaim ,@(loop for (var type) in vars collect `(type ,type ,var)))
          ,@(loop for (var nil value) in vars collect `(defparameter ,var ,value))
          (define-run-variables ,@(mapcar #'first vars))
          (defun ,(s "~A-WINDOWS-RESET") ()
+           ,@(when threaded `((sched-lock-enter +sched-lc-unit-sync+)))
            ,@(loop for (var type value) in vars
                    unless (member var (list thread (s "*~A-TURNS*") (s "*~A-WINDOWS*")))
                      collect (if (eq (first type) 'simple-array) `(dotimes (k ,(first (third type))) (setf (aref ,var k) 0)) `(setq ,var ,value)))
+           ,@(when threaded `((sched-lock-leave)))
            nil)
          (defmacro ,(s "~A-THREADED-P") () ',threaded)
          (defmacro ,(s "~A-WINDOWED-P") () '(/= ,thread 0))
-         (defmacro ,(s "~A-SIDE-P") () ',side)
+         (defmacro ,(s "~A-SIDE-P") () ',defer)
          (defmacro ,(s "~A-NOW") () ',(if defer `(if ,defer ,(s "*~A-FROM*") ,(unit-get name :clock)) (unit-get name :clock)))
          (defmacro ,(s "~A-FROM-NOW") () '(setq ,given ,(unit-get name :clock) ,edge (+ ,(unit-get name :clock) ,window)))
          (defmacro ,(s "~A-THREAD-REST") () ',(and threaded `(when ,threaded (,(s "~A-WAIT")))))
@@ -277,7 +282,6 @@
            (arity (unit-get name :arity))
            (body (unit-get name :body))
            (threaded (unit-threaded-form name))
-           (side (unit-side-form name))
            (defer (unit-defer-form name))
            (thread (s "*~A-THREAD*")) (flying (s "*~A-IN-FLIGHT*")) (taking (s "*~A-TAKING*"))
            (submitted (s "*~A-SUBMITTED*")) (completed (s "*~A-COMPLETED*")) (syncs (s "*~A-SYNCS*"))
@@ -292,7 +296,8 @@
                                      (make-array ,batch :element-type '(unsigned-byte 64) :initial-element 0)))))
            (vars `((,thread ,u8 0) (,flying ,u8 0) (,submitted ,u64 0) (,completed ,u64 0) (,syncs ,u64 0)
                    ,@(when threaded
-                       `((,(s "*~A-BUSY*") ,u8 0) (,(s "*~A-INLINE*") ,u32 0)
+                       `((,(s "*~A-BUSY*") ,u8 0)
+                         (,(s "*~A-INLINE*") (simple-array ,u8 (,(+ thread-max 1 unit-max))) (make-array ,(+ thread-max 1 unit-max) :element-type '(unsigned-byte 8) :initial-element 0))
                          (,(s "*~A-WAITERS*") ,u32 0) (,taking ,u32 0)
                          (,(s "*~A-PENDING*") ,u8 0)
                          (,(s "*~A-Q-HEAD*") ,u32 0) (,(s "*~A-Q-TAIL*") ,u32 0) (,(s "*~A-Q-COUNT*") ,u32 0)
@@ -307,16 +312,18 @@
          (define-run-variables ,@(mapcar #'first vars))
          (defun ,(s "~A-STREAM-RESET") ()
            "the machine's reset, after NAME-SYNC"
+           ,@(when threaded `((sched-lock-enter +sched-lc-unit-sync+)))
            ,@(loop for (var type value) in vars
                    unless (eq var thread)
                      collect (if (eq (first type) 'simple-array)
                                  `(dotimes (k ,(first (third type))) (setf (aref ,var k) 0))
                                  `(setq ,var ,value)))
+           ,@(when threaded `((sched-lock-leave)))
            nil)
          (defmacro ,(s "~A-THREADED-P") () ',threaded)
-         (defmacro ,(s "~A-SIDE-P") () ',side)
-         (defmacro ,(s "~A-THREAD-REST") () ',(and threaded `(when (and ,threaded (not ,defer)) (,(s "~A-WAIT")))))
-         (defmacro ,(s "~A-SYNC") () ',(and threaded `(when (and (or (/= ,flying 0) (/= ,taking 0)) (not ,defer)) (,(s "~A-WAIT")))))
+         (defmacro ,(s "~A-SIDE-P") () ',defer)
+         (defmacro ,(s "~A-THREAD-REST") () ',(and threaded `(when ,threaded (,(s "~A-WAIT")))))
+         (defmacro ,(s "~A-SYNC") () ',(and threaded `(when ,threaded (,(s "~A-WAIT")))))
          (defmacro ,(s "~A-PUSH") ,params
            ,(if threaded
                 `(list 'if ',threaded
@@ -373,11 +380,11 @@
           (defun ,(s "~A-TAKE") () ,@(loop for l in leaves collect (unit-left-done name l)) nil)
           (defun ,(s "~A-DRAIN-INLINE-LOCKED") ()
             "the lock held, worker parked (stopped or world-stopped): wait for any active turn to end,
-             then drain queued windows inline with *NAME-BUSY*=1 and *NAME-INLINE*=me so :LEAVES stage
+             then drain queued windows inline with *NAME-BUSY*=1 and *NAME-INLINE*[tid]=1 so :LEAVES stage
              into *DONE* in FIFO order without overflowing the ring or racing with a woken worker"
-            (let ((me (+ (host-sched-self) 1)))
-              (declare (type (unsigned-byte 32) me))
-              ,(unit-wait-form uid waiters `(or (/= ,busy 0) (/= (aref *unit-running* ,uid) 0)))
+            (let ((tid (host-sched-self)))
+              (declare (type (unsigned-byte 32) tid))
+              ,(unit-wait-form uid waiters `(or (/= ,busy 0) (/= (aref *unit-running* ,uid) 0)) taking)
               (loop while (and (> ,count 0) (not ,active-w)) do
                 (let ((f (aref ,q-from ,head))
                       (q (aref ,q-quota ,head)))
@@ -386,106 +393,111 @@
                         ,count (- ,count 1)
                         ,ufrom f
                         ,uquota q
-                        ,busy 1
-                        ,inline me)
+                        ,busy 1)
+                  (setf (aref ,inline tid) 1)
                   (sched-lock-leave)
                   (,(unit-get name :span) (wrap 32 q))
                   (sched-lock-enter +sched-lc-unit-sync+)
-                  (setq ,inline 0)
+                  (setf (aref ,inline tid) 0)
                   ,@(loop for l in leaves collect (unit-left-ended name l pending))
                   (setq ,windows (+ ,windows 1)
                         ,busy 0)
                   (when (> ,waiters 0) (sched-lock-broadcast)))
-                ,(unit-wait-form uid waiters `(or (/= ,busy 0) (/= (aref *unit-running* ,uid) 0))))
+                ,(unit-wait-form uid waiters `(or (/= ,busy 0) (/= (aref *unit-running* ,uid) 0)) taking))
               (when (and (> ,count 0) ,active-w) (sched-unit-wake ,uid)))
             nil)
           (defun ,(s "~A-WAIT") ()
             "the main processor's thread: all windows end, and what they left is done (no-op from the unit's own thread)"
-            (when ,(if defer `(and (or (/= ,flying 0) (/= ,taking 0)) (not ,defer)) `(or (/= ,flying 0) (/= ,taking 0)))
+            (when ,(if defer `(not ,defer) t)
               (let ((has 0) (me (+ (host-sched-self) 1)))
                 (declare (type (unsigned-byte 8) has) (type (unsigned-byte 32) me))
                 (sched-lock-enter +sched-lc-unit-sync+)
-                (loop while (or (> ,count 0) (/= ,busy 0) (/= (aref *unit-running* ,uid) 0)
-                                (and (/= ,taking 0) (/= ,taking me))) do
-                  (if ,active-w
-                      ,(unit-wait-form uid waiters
-                         `(or (and ,active-w (or (> ,count 0) (/= ,busy 0) (/= (aref *unit-running* ,uid) 0)))
-                              (and (/= ,taking 0) (/= ,taking me))))
-                      (progn
-                        (when (or (> ,count 0) (/= ,busy 0) (/= (aref *unit-running* ,uid) 0))
-                          (,(s "~A-DRAIN-INLINE-LOCKED")))
-                        (when (and (/= ,taking 0) (/= ,taking me))
-                          ,(unit-wait-form uid waiters `(and (/= ,taking 0) (/= ,taking me)))))))
-                (if (= ,taking me)
+                (if (and (= ,flying 0) (= ,taking 0))
                     (sched-lock-leave)
                     (progn
-                      (setq has (,(s "~A-DRAIN-LOCKED")))
-                      (if (= has 1)
+                      (loop while (or (> ,count 0) (/= ,busy 0) (/= (aref *unit-running* ,uid) 0)
+                                      (and (/= ,taking 0) (/= ,taking me))) do
+                        (if ,active-w
+                            ,(unit-wait-form uid waiters
+                               `(or (and ,active-w (or (> ,count 0) (/= ,busy 0) (/= (aref *unit-running* ,uid) 0)))
+                                    (and (/= ,taking 0) (/= ,taking me)))
+                               taking)
+                            (progn
+                              (when (or (> ,count 0) (/= ,busy 0) (/= (aref *unit-running* ,uid) 0))
+                                (,(s "~A-DRAIN-INLINE-LOCKED")))
+                              (when (and (/= ,taking 0) (/= ,taking me))
+                                ,(unit-wait-form uid waiters `(and (/= ,taking 0) (/= ,taking me)) taking)))))
+                      (if (= ,taking me)
+                          (sched-lock-leave)
                           (progn
-                            (setq ,taking me)
-                            (loop while (= has 1) do
-                              (sched-lock-leave)
-                              (,(s "~A-TAKE"))
-                              (sched-lock-enter +sched-lc-unit-sync+)
-                              (setq has (,(s "~A-DRAIN-LOCKED"))))
-                            (setq ,taking 0)
-                            (when (and (= ,count 0) (= ,busy 0) (= (aref *unit-running* ,uid) 0) (= ,pending 0))
-                              (setq ,flying 0))
-                            (when (> ,waiters 0) (sched-lock-broadcast))
-                            (sched-lock-leave))
-                          (progn
-                            (when (and (= ,count 0) (= ,busy 0) (= (aref *unit-running* ,uid) 0) (= ,pending 0))
-                              (setq ,flying 0))
-                            (sched-lock-leave)))))))
+                            (setq has (,(s "~A-DRAIN-LOCKED")))
+                            (if (= has 1)
+                                (progn
+                                  (setq ,taking me)
+                                  (loop while (= has 1) do
+                                    (sched-lock-leave)
+                                    (,(s "~A-TAKE"))
+                                    (sched-lock-enter +sched-lc-unit-sync+)
+                                    (setq has (,(s "~A-DRAIN-LOCKED"))))
+                                  (setq ,taking 0)
+                                  (when (and (= ,count 0) (= ,busy 0) (= (aref *unit-running* ,uid) 0) (= ,pending 0))
+                                    (setq ,flying 0))
+                                  (when (> ,waiters 0) (sched-lock-broadcast))
+                                  (sched-lock-leave))
+                                (progn
+                                  (when (and (= ,count 0) (= ,busy 0) (= (aref *unit-running* ,uid) 0) (= ,pending 0))
+                                    (setq ,flying 0))
+                                  (sched-lock-leave)))))))))
             nil)
           (defun ,(s "~A-EDGE") ()
             "the main processor's time reached an edge: what the windows that ended left, and the next one"
-            (let* ((from ,given) (now ,clock) (has 0) (active (if (or (= now from) ,idle) 0 1)))
-              (declare (type (unsigned-byte 64) from now) (type (unsigned-byte 8) has active))
+            (let* ((from ,given) (now ,clock) (has 0) (active (if (or (= now from) ,idle) 0 1)) (me (+ (host-sched-self) 1)))
+              (declare (type (unsigned-byte 64) from now) (type (unsigned-byte 8) has active) (type (unsigned-byte 32) me))
               (setq ,given now ,edge (+ now ,window))
-              (when (or (= active 1) (/= ,flying 0) (/= ,taking 0))
-                (let ((me (+ (host-sched-self) 1)))
-                  (declare (type (unsigned-byte 32) me))
-                  (sched-lock-enter +sched-lc-unit-sync+)
-                  (loop while (or (and (= active 1) (>= ,count +unit-lag+))
-                                  (and (/= ,pending 0) (/= ,taking 0) (/= ,taking me))) do
-                    (if ,active-w
-                        ,(unit-wait-form uid waiters
-                           `(or (and (= active 1) ,active-w (>= ,count +unit-lag+))
-                                (and (/= ,pending 0) (/= ,taking 0) (/= ,taking me))))
-                        (progn
-                          (when (and (= active 1) (>= ,count +unit-lag+))
-                            (,(s "~A-DRAIN-INLINE-LOCKED")))
-                          (when (and (/= ,pending 0) (/= ,taking 0) (/= ,taking me))
-                            ,(unit-wait-form uid waiters `(and (/= ,pending 0) (/= ,taking 0) (/= ,taking me)))))))
-                  (when (= ,taking 0)
-                    (setq has (,(s "~A-DRAIN-LOCKED")))
-                    (when (= has 1) (setq ,taking me)))
-                  (if (= active 1)
-                      (let ((quota (- now from)) (last (logand (+ ,tail (- +unit-lag+ 1)) (- +unit-lag+ 1))))
-                        (declare (type (unsigned-byte 64) quota) (type (unsigned-byte 8) last))
-                        ;; the last one, when it waits behind another, grows
-                        (if (and (>= ,count 2) (<= (+ (aref ,q-quota last) quota) (* +unit-joined+ ,window)))
-                            (setf (aref ,q-quota last) (+ (aref ,q-quota last) quota))
-                            (progn
-                              (setf (aref ,q-from ,tail) from (aref ,q-quota ,tail) quota)
-                              (setq ,tail (logand (+ ,tail 1) (- +unit-lag+ 1)) ,count (+ ,count 1))
-                              (when (and (= ,count 1) ,active-w) (sched-unit-wake ,uid))))
-                        (setq ,flying 1))
-                      (when (and (= ,count 0) (= ,busy 0) (= (aref *unit-running* ,uid) 0) (= ,pending 0) (= ,taking 0))
-                        (setq ,flying 0)))
+              (sched-lock-enter +sched-lc-unit-sync+)
+              (if (and (= active 0) (= ,flying 0) (= ,taking 0))
                   (sched-lock-leave)
-                  (when (= has 1)
-                    (loop while (= has 1) do
-                      (,(s "~A-TAKE"))
-                      (sched-lock-enter +sched-lc-unit-sync+)
+                  (progn
+                    (loop while (or (and (= active 1) (>= ,count +unit-lag+))
+                                    (and (/= ,pending 0) (/= ,taking 0) (/= ,taking me))) do
+                      (if ,active-w
+                          ,(unit-wait-form uid waiters
+                             `(or (and (= active 1) ,active-w (>= ,count +unit-lag+))
+                                  (and (/= ,pending 0) (/= ,taking 0) (/= ,taking me)))
+                             taking)
+                          (progn
+                            (when (and (= active 1) (>= ,count +unit-lag+))
+                              (,(s "~A-DRAIN-INLINE-LOCKED")))
+                            (when (and (/= ,pending 0) (/= ,taking 0) (/= ,taking me))
+                              ,(unit-wait-form uid waiters `(and (/= ,pending 0) (/= ,taking 0) (/= ,taking me)) taking)))))
+                    (when (= ,taking 0)
                       (setq has (,(s "~A-DRAIN-LOCKED")))
-                      (when (= has 1) (sched-lock-leave)))
-                    (setq ,taking 0)
-                    (when (and (= ,count 0) (= ,busy 0) (= (aref *unit-running* ,uid) 0) (= ,pending 0))
-                      (setq ,flying 0))
-                    (when (> ,waiters 0) (sched-lock-broadcast))
-                    (sched-lock-leave)))))
+                      (when (= has 1) (setq ,taking me)))
+                    (if (= active 1)
+                        (let ((quota (- now from)) (last (logand (+ ,tail (- +unit-lag+ 1)) (- +unit-lag+ 1))))
+                          (declare (type (unsigned-byte 64) quota) (type (unsigned-byte 8) last))
+                          ;; the last one, when it waits behind another, grows
+                          (if (and (>= ,count 2) (<= (+ (aref ,q-quota last) quota) (* +unit-joined+ ,window)))
+                              (setf (aref ,q-quota last) (+ (aref ,q-quota last) quota))
+                              (progn
+                                (setf (aref ,q-from ,tail) from (aref ,q-quota ,tail) quota)
+                                (setq ,tail (logand (+ ,tail 1) (- +unit-lag+ 1)) ,count (+ ,count 1))
+                                (when (and (= ,count 1) ,active-w) (sched-unit-wake ,uid))))
+                          (setq ,flying 1))
+                        (when (and (= ,count 0) (= ,busy 0) (= (aref *unit-running* ,uid) 0) (= ,pending 0) (= ,taking 0))
+                          (setq ,flying 0)))
+                    (sched-lock-leave)
+                    (when (= has 1)
+                      (loop while (= has 1) do
+                        (,(s "~A-TAKE"))
+                        (sched-lock-enter +sched-lc-unit-sync+)
+                        (setq has (,(s "~A-DRAIN-LOCKED")))
+                        (when (= has 1) (sched-lock-leave)))
+                      (setq ,taking 0)
+                      (when (and (= ,count 0) (= ,busy 0) (= (aref *unit-running* ,uid) 0) (= ,pending 0))
+                        (setq ,flying 0))
+                      (when (> ,waiters 0) (sched-lock-broadcast))
+                      (sched-lock-leave)))))
             nil)
           (defun ,(s "~A-TURN") ()
             "the unit's turn on the main processor's thread: the time since its last one. None when it has had that: an event runs
@@ -551,70 +563,74 @@
               (defun ,(s "~A-TAKE") () ,@(loop for l in leaves collect (unit-left-done name l)) nil)
               (defun ,(s "~A-DRAIN-INLINE-LOCKED") ()
                 "the lock held, worker parked (stopped or world-stopped): wait for any active turn to end,
-                 then drain queued items inline under *NAME-BUSY*=1 and *NAME-INLINE*=me so :LEAVES stage
+                 then drain queued items inline under *NAME-BUSY*=1 and *NAME-INLINE*[tid]=1 so :LEAVES stage
                  into *DONE* in strict FIFO order after any prior worker :LEAVES"
-                (let ((me (+ (host-sched-self) 1)))
-                  (declare (type (unsigned-byte 32) me))
-                  ,(unit-wait-form uid waiters `(or (/= ,busy 0) (/= (aref *unit-running* ,uid) 0)))
+                (let ((tid (host-sched-self)))
+                  (declare (type (unsigned-byte 32) tid))
+                  ,(unit-wait-form uid waiters `(or (/= ,busy 0) (/= (aref *unit-running* ,uid) 0)) taking)
                   (loop while (and (> ,count 0) (not ,active-w)) do
                     (let ,(loop for p in params for k from 0
                                 collect `(,p (aref ,(s (format nil "*~~A-Q-A~D*" k)) ,head)))
                       (declare ,@(loop for p in params collect `(type (unsigned-byte 64) ,p)))
                       (setq ,head (logand (+ ,head 1) ,(- cap 1))
                             ,count (- ,count 1)
-                            ,busy 1
-                            ,inline me)
+                            ,busy 1)
+                      (setf (aref ,inline tid) 1)
                       (sched-lock-leave)
                       (,body ,@params)
                       (sched-lock-enter +sched-lc-unit-sync+)
-                      (setq ,inline 0)
+                      (setf (aref ,inline tid) 0)
                       ,@(loop for l in leaves collect (unit-left-ended name l pending))
                       (setq ,completed (+ ,completed 1)
                             ,busy 0)
                       (when (> ,waiters 0) (sched-lock-broadcast)))
-                    ,(unit-wait-form uid waiters `(or (/= ,busy 0) (/= (aref *unit-running* ,uid) 0))))
+                    ,(unit-wait-form uid waiters `(or (/= ,busy 0) (/= (aref *unit-running* ,uid) 0)) taking))
                   (when (and (> ,count 0) ,active-w) (sched-unit-wake ,uid)))
                 nil)
               (defun ,(s "~A-WAIT") ()
                 "drain all queued and in-flight stream items and apply any deferred :LEAVES on the caller thread
                  (no-op if called re-entrantly from the unit's own worker thread or inline body)"
-                (when (and (or (/= ,flying 0) (/= ,taking 0)) (not ,defer))
+                (unless ,defer
                   (let ((has 0) (me (+ (host-sched-self) 1)))
                     (declare (type (unsigned-byte 8) has) (type (unsigned-byte 32) me))
                     (sched-lock-enter +sched-lc-unit-sync+)
-                    (loop while (or (> ,count 0) (/= ,busy 0) (/= (aref *unit-running* ,uid) 0)
-                                    (and (/= ,taking 0) (/= ,taking me))) do
-                      (if ,active-w
-                          ,(unit-wait-form uid waiters
-                             `(or (and ,active-w (or (> ,count 0) (/= ,busy 0) (/= (aref *unit-running* ,uid) 0)))
-                                  (and (/= ,taking 0) (/= ,taking me))))
-                          (progn
-                            (when (or (> ,count 0) (/= ,busy 0) (/= (aref *unit-running* ,uid) 0))
-                              (,(s "~A-DRAIN-INLINE-LOCKED")))
-                            (when (and (/= ,taking 0) (/= ,taking me))
-                              ,(unit-wait-form uid waiters `(and (/= ,taking 0) (/= ,taking me)))))))
-                    (setq ,syncs (+ ,syncs 1))
-                    (if (= ,taking me)
+                    (if (and (= ,flying 0) (= ,taking 0))
                         (sched-lock-leave)
                         (progn
-                          (setq has (,(s "~A-DRAIN-LOCKED")))
-                          (if (= has 1)
+                          (loop while (or (> ,count 0) (/= ,busy 0) (/= (aref *unit-running* ,uid) 0)
+                                          (and (/= ,taking 0) (/= ,taking me))) do
+                            (if ,active-w
+                                ,(unit-wait-form uid waiters
+                                   `(or (and ,active-w (or (> ,count 0) (/= ,busy 0) (/= (aref *unit-running* ,uid) 0)))
+                                        (and (/= ,taking 0) (/= ,taking me)))
+                                   taking)
+                                (progn
+                                  (when (or (> ,count 0) (/= ,busy 0) (/= (aref *unit-running* ,uid) 0))
+                                    (,(s "~A-DRAIN-INLINE-LOCKED")))
+                                  (when (and (/= ,taking 0) (/= ,taking me))
+                                    ,(unit-wait-form uid waiters `(and (/= ,taking 0) (/= ,taking me)) taking)))))
+                          (setq ,syncs (+ ,syncs 1))
+                          (if (= ,taking me)
+                              (sched-lock-leave)
                               (progn
-                                (setq ,taking me)
-                                (loop while (= has 1) do
-                                  (sched-lock-leave)
-                                  (,(s "~A-TAKE"))
-                                  (sched-lock-enter +sched-lc-unit-sync+)
-                                  (setq has (,(s "~A-DRAIN-LOCKED"))))
-                                (setq ,taking 0)
-                                (when (and (= ,count 0) (= ,busy 0) (= (aref *unit-running* ,uid) 0) (= ,pending 0))
-                                  (setq ,flying 0))
-                                (when (> ,waiters 0) (sched-lock-broadcast))
-                                (sched-lock-leave))
-                              (progn
-                                (when (and (= ,count 0) (= ,busy 0) (= (aref *unit-running* ,uid) 0) (= ,pending 0))
-                                  (setq ,flying 0))
-                                (sched-lock-leave)))))))
+                                (setq has (,(s "~A-DRAIN-LOCKED")))
+                                (if (= has 1)
+                                    (progn
+                                      (setq ,taking me)
+                                      (loop while (= has 1) do
+                                        (sched-lock-leave)
+                                        (,(s "~A-TAKE"))
+                                        (sched-lock-enter +sched-lc-unit-sync+)
+                                        (setq has (,(s "~A-DRAIN-LOCKED"))))
+                                      (setq ,taking 0)
+                                      (when (and (= ,count 0) (= ,busy 0) (= (aref *unit-running* ,uid) 0) (= ,pending 0))
+                                        (setq ,flying 0))
+                                      (when (> ,waiters 0) (sched-lock-broadcast))
+                                      (sched-lock-leave))
+                                    (progn
+                                      (when (and (= ,count 0) (= ,busy 0) (= (aref *unit-running* ,uid) 0) (= ,pending 0))
+                                        (setq ,flying 0))
+                                      (sched-lock-leave)))))))))
                 nil)
               (defun ,(s "~A-ENQUEUE") ,params
                 "enqueue one item into the bounded DOD ring; waits under concplan sync policy only when full.
@@ -627,29 +643,30 @@
                   (sched-host-stop sched-stop-exception)
                   (sched-lock-leave)
                   (return-from ,(s "~A-ENQUEUE") nil))
-                (let ((me (+ (host-sched-self) 1)))
-                  (declare (type (unsigned-byte 32) me))
+                (let ((tid (host-sched-self)))
+                  (declare (type (unsigned-byte 32) tid))
                   (sched-lock-enter +sched-lc-unit-sync+)
                   (loop
                     (when (and ,active-w (>= ,count ,cap))
-                      ,(unit-wait-form uid waiters `(and ,active-w (>= ,count ,cap))))
+                      ,(unit-wait-form uid waiters `(and ,active-w (>= ,count ,cap)) taking))
                     (when (not ,active-w)
                       (,(s "~A-DRAIN-INLINE-LOCKED")))
                     (if (not ,active-w)
                         (progn
                           (setq ,submitted (+ ,submitted 1)
                                 ,busy 1
-                                ,inline me
                                 ,flying 1)
+                          (setf (aref ,inline tid) 1)
                           (sched-lock-leave)
                           (,body ,@params)
                           (sched-lock-enter +sched-lc-unit-sync+)
-                          (setq ,inline 0)
+                          (setf (aref ,inline tid) 0)
                           ,@(loop for l in leaves collect (unit-left-ended name l pending))
                           (setq ,completed (+ ,completed 1)
                                 ,busy 0)
                           (when (and (= ,count 0) (= (aref *unit-running* ,uid) 0) (= ,pending 0) (= ,taking 0))
                             (setq ,flying 0))
+                          (when (and (> ,count 0) ,active-w) (sched-unit-wake ,uid))
                           (when (> ,waiters 0) (sched-lock-broadcast))
                           (sched-lock-leave)
                           (return))
@@ -666,19 +683,22 @@
                 nil)
               (defun ,(s "~A-THREAD-START") ()
                 "drain any in-flight work, select execution mode via CORE:CONCPLAN, and start worker if threaded wins"
-                (when (or (/= ,flying 0) (/= ,taking 0)) (,(s "~A-WAIT")))
-                (setq ,thread 0)
-                (when (and (= (sched-conc-unit-want-thread-p ,ntasks ,work-ns ,switches 0) 1)
-                           ,(unit-get name :apart))
+                (,(s "~A-WAIT"))
+                (let ((want (if (and (= (sched-conc-unit-want-thread-p ,ntasks ,work-ns ,switches 0) 1)
+                                     ,(unit-get name :apart))
+                                1 0)))
+                  (declare (type (unsigned-byte 8) want))
                   (sched-lock-enter +sched-lc-unit-sync+)
-                  (setq *sched-stop* sched-stop-running)
-                  (setq ,thread (cond ((= (aref *unit-host* ,uid) 1)
-                                       (sched-lock-broadcast)
-                                       1)
-                                      ((>= (host-sched-start (unit-who ,uid)) 0)
-                                       (setf (aref *unit-host* ,uid) 1)
-                                       1)
-                                      (t 0)))
+                  (setq ,thread 0)
+                  (when (= want 1)
+                    (setq *sched-stop* sched-stop-running)
+                    (setq ,thread (cond ((= (aref *unit-host* ,uid) 1)
+                                         (sched-lock-broadcast)
+                                         1)
+                                        ((>= (host-sched-start (unit-who ,uid)) 0)
+                                         (setf (aref *unit-host* ,uid) 1)
+                                         1)
+                                        (t 0))))
                   (sched-lock-leave))
                 nil))))))
 

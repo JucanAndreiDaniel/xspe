@@ -29,5 +29,5 @@ host threads 1, turns 0: 1 1
 host threads 1, turns 0: 1 1
     0 taking interleave: (:LEFT 0 100) (:LINE 3 2)
 host threads 1, turns 0: 1 1
- 1200 stopped edge drain: (:LEFT 0 100) (:LEFT 100 400) (:LEFT 500 400) (:LEFT 900 300) (:LINE 0 2) (:RIGHT 0 300) (:RIGHT 300 900)
+ 3200 stopped edge drain: (:LEFT 0 100) (:LEFT 100 400) (:LEFT 500 400) (:LEFT 900 400) (:LEFT 1300 400) (:LEFT 1700 400) (:LEFT 2100 400) (:LEFT 2500 100) (:LINE 0 2) (:LEFT 2600 100) (:LEFT 2700 400) (:LEFT 3100 100) (:RIGHT 0 300) (:RIGHT 300 900) (:RIGHT 1200 900) (:RIGHT 2100 900)
 [exit 0]
