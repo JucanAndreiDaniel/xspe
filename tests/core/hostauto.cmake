@@ -186,17 +186,22 @@ check_hosts(win-ci-vk-sdl
     "-DTEST_SYS=Windows;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=dynamic;-DTEST_WIN_MODEL=dynamic;-DXSPE_WITH_SDL3=ON;${yes_sdl}"
     "HOSTS: win=win_raw in=rawinput_hid_xinput aud=wasapi med=lisp net=wsapoll file=iocp wait=native")
 
-# macOS native (mtl with SDL3)
+check_refused(linux-cocoa
+    "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=sw;-DXSPE_WINDOW_HOST=cocoa;${no_sdl}"
+    "XSPE_WINDOW_HOST=cocoa does not build here")
+
+# AppKit is independent of the SDL probe. iOS has no AppKit.
 check_hosts(mac-native-mtl
     "-DTEST_SYS=Darwin;-DTEST_CPU=a64;-DTEST_GPU=mtl;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${yes_sdl}"
     "HOSTS: win=sdl3 in=sdl3 aud=sdl3 med=lisp net=sockets file=mmap wait=kevent")
-
-# macOS and iOS without SDL3: fall back cleanly to none (never end the build); kevent waits on both
-foreach(s Darwin iOS)
-    check_hosts(apple-${s}-nosdl
-        "-DTEST_SYS=${s};-DTEST_CPU=a64;-DTEST_GPU=sw;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${no_sdl}"
-        "HOSTS: win=none in=none aud=none med=lisp net=sockets file=mmap wait=kevent")
+foreach(gpu mtl vk sw)
+    check_hosts(mac-${gpu}-nosdl
+        "-DTEST_SYS=Darwin;-DTEST_CPU=a64;-DTEST_GPU=${gpu};-DTEST_MODEL=native;-DTEST_WIN_MODEL=dynamic;${no_sdl}"
+        "HOSTS: win=cocoa in=none aud=none med=lisp net=sockets file=mmap wait=kevent")
 endforeach()
+check_hosts(ios-nosdl
+    "-DTEST_SYS=iOS;-DTEST_CPU=a64;-DTEST_GPU=sw;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${no_sdl}"
+    "HOSTS: win=none in=none aud=none med=lisp net=sockets file=mmap wait=kevent")
 
 # arm64 Apple has 16 KiB pages: no shared-memory alias by default, on iOS as on macOS
 foreach(s Darwin iOS)

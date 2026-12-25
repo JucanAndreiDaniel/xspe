@@ -839,6 +839,12 @@ they belong to.
 
 ### Host: Metal (src/isa/mtl)
 
+- **[COCOA]** macOS SDK 15.2, framework headers
+  `AppKit/{NSApplication,NSWindow,NSView,NSScreen}.h`,
+  `QuartzCore/{CAMetalLayer,CAMetalDisplayLink}.h` and
+  `IOSurface/IOSurfaceAPI.h` (SDK licence, API references only).
+  [Display link](https://developer.apple.com/documentation/quartzcore/cametaldisplaylink)
+  and [surface access](https://developer.apple.com/documentation/iosurface).
 - **[MTLSDK]** Apple Inc. *Metal.framework and QuartzCore.framework SDK
   Headers*, macOS SDK `27.2` (build `26B118`),
   `System/Library/Frameworks/Metal.framework/Headers/` and

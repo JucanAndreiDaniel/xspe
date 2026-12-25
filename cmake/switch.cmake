@@ -1242,6 +1242,9 @@ if(XSPE_PLATFORM STREQUAL "dos")
     set(xspe_window_auto =none)
 elseif(XSPE_PLATFORM STREQUAL "android")
     set(xspe_window_auto =android_sc,android_ndk,android_kms,android_fbdev,none)
+elseif(APPLE AND CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+    # Preserve the SDL window/input pair when installed. AppKit needs no SDL libraries.
+    set(xspe_window_auto =sdl3,cocoa,none)
 elseif(XSPE_GPU STREQUAL "mtl" OR APPLE)
     set(xspe_window_auto =sdl3,none)
 elseif(XSPE_PLATFORM STREQUAL "win32")
@@ -1279,6 +1282,7 @@ xspe_host_option(XSPE_WINDOW_HOST auto
     "the window host (the default: auto, raw/lightweight first on native builds, widest coverage on CI/non-native)"
     ROWS
     "auto|${xspe_window_auto}|the platform's best window host that builds for this GPU host"
+    "cocoa|unix:Darwin|AppKit window with CAMetalLayer or IOSurface (window/wincocoa.m)"
     "sdl3|unix|SDL 3's window: its Vulkan surface, a streaming texture for a picture in memory (window/winsdl.c)"
     "x11_xcb|unix|an X11 window through XCB: VK_KHR_xcb_surface, MIT-SHM for a picture in memory (window/winx11.c)"
     "x11_xlib|unix|an X11 window on Xlib's connection, XCB's paths through XGetXCBConnection: VK_KHR_xlib_surface, MIT-SHM and Present as x11_xcb (window/winxlib.c)"
@@ -1301,8 +1305,8 @@ xspe_host_option(XSPE_WINDOW_HOST auto
     "win|=win_raw,win_gdi|a Win32 window: with Vulkan, else the GDI's alone (Windows 98)"
     "android|=android_sc,android_ndk,android_kms,android_fbdev|Android's display: in an app its window (SurfaceControl from API 29), rooted the display itself (KMS, else the framebuffer)")
 if(XSPE_WINDOW_HOST_IS MATCHES "^(x11_|win_)" AND XSPE_GPU STREQUAL "mtl")
-    message(FATAL_ERROR "XSPE_WINDOW_HOST=${XSPE_WINDOW_HOST} with XSPE_GPU=mtl: Metal's layer comes from SDL 3's window "
-        "(-DXSPE_WINDOW_HOST=sdl)")
+    message(FATAL_ERROR "XSPE_WINDOW_HOST=${XSPE_WINDOW_HOST} with XSPE_GPU=mtl: Metal needs a CAMetalLayer "
+        "(-DXSPE_WINDOW_HOST=cocoa or sdl3)")
 endif()
 # wayland_raw shows a picture in memory alone: no WSI (VK_KHR_wayland_surface wants libwayland-client's objects),
 # no linux-dmabuf yet (docs/window.md, "wayland_raw"). The raw GPU hosts and sw store their picture in its buffer
@@ -1347,6 +1351,7 @@ if(XSPE_WINDOW_MUX AND XSPE_MACHINE_SCREENS GREATER 1 AND NOT XSPE_WINDOW_HOST_I
 else()
     set(XSPE_WINDOW_COUNT 1)
 endif()
+xspe_switch(window-cocoa VAR XSPE_WINDOW_COCOA DOC "the window host is AppKit (XSPE_WINDOW_HOST=cocoa)")
 xspe_switch(window-sdl3 VAR XSPE_WINDOW_SDL3 DOC "the window host is SDL 3 (XSPE_WINDOW_HOST=sdl3, or sdl)")
 xspe_switch(window-x11-xcb VAR XSPE_WINDOW_X11_XCB DOC "the window host is X11 through XCB (XSPE_WINDOW_HOST=x11_xcb, or x11 where x11_raw cannot build)")
 xspe_switch(window-x11-xlib VAR XSPE_WINDOW_X11_XLIB DOC "the window host is X11 through Xlib (XSPE_WINDOW_HOST=x11_xlib, or x11 without XCB)")

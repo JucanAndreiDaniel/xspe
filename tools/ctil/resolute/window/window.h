@@ -65,7 +65,7 @@ enum {
 
 	/* the back ends, host-win-get 10 */
 	CTIL_WIN_HOST_NONE = 0, CTIL_WIN_HOST_SDL = 1, CTIL_WIN_HOST_X11 = 2, CTIL_WIN_HOST_WIN = 3,
-	CTIL_WIN_HOST_ANDROID = 4, CTIL_WIN_HOST_WAYLAND = 5, CTIL_WIN_HOST_LV2 = 6
+	CTIL_WIN_HOST_ANDROID = 4, CTIL_WIN_HOST_WAYLAND = 5, CTIL_WIN_HOST_LV2 = 6, CTIL_WIN_HOST_COCOA = 7
 };
 
 /* the X11 family (CTIL_WINDOW_X11): x11_xcb (winx11.c, CTIL_WINDOW_X11_XCB), x11_xlib (winxlib.c, which is winx11.c on
@@ -73,6 +73,8 @@ enum {
    x11_raw_iouring (winxraw.c + unix/uring.h, the same wire protocol on io_uring, CTIL_WINDOW_X11_RAW_IOURING) */
 #if defined(CTIL_WINDOW_SDL)
 #define CTIL_WIN_HOST CTIL_WIN_HOST_SDL
+#elif defined(CTIL_WINDOW_COCOA)
+#define CTIL_WIN_HOST CTIL_WIN_HOST_COCOA
 #elif defined(CTIL_WINDOW_X11)
 #define CTIL_WIN_HOST CTIL_WIN_HOST_X11
 #elif defined(CTIL_WINDOW_WIN)
@@ -88,7 +90,7 @@ enum {
 #endif
 /* 1 in a build with a window system, for the preprocessor (CTIL_WIN_HOST names an enumerator, which #if reads as 0) */
 #if defined(CTIL_WINDOW_SDL) || defined(CTIL_WINDOW_X11) || defined(CTIL_WINDOW_WIN) || defined(CTIL_WINDOW_ANDROID) || \
-    defined(CTIL_WINDOW_WAYLAND) || defined(CTIL_WINDOW_LV2)
+    defined(CTIL_WINDOW_WAYLAND) || defined(CTIL_WINDOW_LV2) || defined(CTIL_WINDOW_COCOA)
 #define CTIL_WIN_SYSTEM 1
 #else
 #define CTIL_WIN_SYSTEM 0
@@ -99,7 +101,7 @@ enum {
  * TrueColor, a Win32 DIB and Wayland's wl_shm XRGB8888 on a little-endian host) or R G B A (SDL's RGBA32 texture, the none back end's, read
  * back for a shot). CTIL_WIN_PIC_BGRX says which; CTIL_WIN_PIC(c) turns the description's R-low pixel into it,
  * one shuffle at the store, no pass of its own. */
-#if defined(CTIL_WINDOW_X11) || defined(CTIL_WINDOW_WIN) || defined(CTIL_WINDOW_WAYLAND) || defined(CTIL_WINDOW_LV2)
+#if defined(CTIL_WINDOW_X11) || defined(CTIL_WINDOW_WIN) || defined(CTIL_WINDOW_WAYLAND) || defined(CTIL_WINDOW_LV2) || defined(CTIL_WINDOW_COCOA)
 #define CTIL_WIN_PIC_BGRX 1
 #define CTIL_WIN_PIC(c) (((c) & 0xFF00FF00u) | ((c) & 0xFFu) << 16 | ((c) >> 16 & 0xFFu))
 #else
@@ -345,7 +347,8 @@ int CTIL_N(win_pic_show)(uint32_t w, uint32_t width, uint32_t height);
 enum { CTIL_WIN_NATIVE_XCB = 1, CTIL_WIN_NATIVE_XCB_WINDOW = 2, CTIL_WIN_NATIVE_XCB_ROOT = 3,
        CTIL_WIN_NATIVE_HWND = 4, CTIL_WIN_NATIVE_HINSTANCE = 5, CTIL_WIN_NATIVE_SDL = 6,
        CTIL_WIN_NATIVE_ANATIVEWINDOW = 7, CTIL_WIN_NATIVE_ASURFACECONTROL = 8, CTIL_WIN_NATIVE_AINPUTQUEUE = 9,
-       CTIL_WIN_NATIVE_FD = 10, CTIL_WIN_NATIVE_XLIB_DISPLAY = 11 };
+       CTIL_WIN_NATIVE_FD = 10, CTIL_WIN_NATIVE_XLIB_DISPLAY = 11,
+       CTIL_WIN_NATIVE_NSWINDOW = 12, CTIL_WIN_NATIVE_NSVIEW = 13, CTIL_WIN_NATIVE_CAMETALLAYER = 14 };
 void *CTIL_N(win_native)(uint32_t w, uint32_t what);
 
 #ifdef VK_VERSION_1_0
@@ -356,7 +359,7 @@ int CTIL_N(win_vk_surface)(uint32_t w, VkInstance instance, VkSurfaceKHR *surfac
 #endif
 
 /* The other GPU hosts' hooks, declared for each back end, refused where not done (docs/window.md, "GPU hosts"):
- * a DXGI swapchain's window (dx12, XSPE_WINDOW_HOST=win), Metal's CAMetalLayer (sdl), a raw GPU's dma-buf scanned
+ * a DXGI swapchain's window (dx12, XSPE_WINDOW_HOST=win), Metal's CAMetalLayer (cocoa, sdl), a raw GPU's dma-buf scanned
  * out by the window system (i915) -> 0 with *OUT set, or -1 said */
 int CTIL_N(win_dxgi_hwnd)(uint32_t w, void **out);
 #ifdef CTIL_WINDOW_WIN
@@ -390,6 +393,9 @@ uint32_t CTIL_N(win_dxgi_present_flags)(uint32_t w, int vsync_off);
  * - win_d3dkmt_scanline: queries D3DKMTGetScanLine for window W's output -> 0 with *IN_VBLANK and *SCANLINE, or -1 */
 int CTIL_N(win_d3dkmt_wait_vblank)(uint32_t w, uint64_t *out_ns);
 int CTIL_N(win_d3dkmt_scanline)(uint32_t w, int *in_vblank, uint32_t *scanline);
+#endif
+#ifdef CTIL_WINDOW_COCOA
+void *CTIL_N(win_cocoa_drawable)(uint32_t w);
 #endif
 int CTIL_N(win_metal_layer)(uint32_t w, void **out);
 int CTIL_N(win_dmabuf_present)(uint32_t w, int fd, uint32_t width, uint32_t height, uint32_t stride, uint32_t fourcc);

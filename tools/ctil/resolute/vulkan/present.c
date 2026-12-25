@@ -114,7 +114,7 @@
 #endif
 
 /* the build's window host (XSPE_WINDOW_HOST, docs/window.md): a window, unless it is none */
-#if defined(CTIL_WINDOW_SDL) || defined(CTIL_WINDOW_X11) || defined(CTIL_WINDOW_WIN)
+#if defined(CTIL_WINDOW_COCOA) || defined(CTIL_WINDOW_SDL) || defined(CTIL_WINDOW_X11) || defined(CTIL_WINDOW_WIN)
 #define PRESENT_WINDOW 1
 #include "../window/window.h"
 #include "hostframe.h"      /* the frame's deadline wait: its stamps, the way it shows (docs/hostisa.md) */

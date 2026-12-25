@@ -59,6 +59,7 @@ and no loop in the code.
 
 | `XSPE_WINDOW_HOST` | is | file | Vulkan | picture in memory |
 |---|---|---|---|---|
+| `cocoa` | AppKit | wincocoa.m | VK_EXT_metal_surface | locked IOSurface |
 | `sdl3` | SDL 3's window | winsdl.c | SDL_Vulkan_CreateSurface | streaming texture, locked |
 | `x11_raw` | X11, the wire protocol spoken by us (no Xlib, no XCB) | winxraw.c, xraw.c | none (no WSI): exported dma-bufs, DRI3 + Present | MIT-SHM pixmaps shown by Present |
 | `x11_raw_iouring` | X11, the same wire protocol driven by Linux `io_uring` via raw syscalls (`io_uring_setup`, `io_uring_enter`, no liburing) | winxraw.c, xraw.c, unix/uring.h | none (no WSI): exported dma-bufs, DRI3 + Present | MIT-SHM pixmaps shown by Present |
@@ -75,7 +76,7 @@ and no loop in the code.
 | `lv2_rsx` | a PS3 under GameOS: the video output, 720p, else 480p, else 576p, the RSX brought up by LV2's `sys_rsx_*` syscalls ([ps3-host.md](ps3-host.md)) | winlv2.c, lv2rsx.c | — | main memory, scaled by the RSX by a whole number into two display buffers in its memory |
 | `wayland_lease` | a connector leased from the Wayland compositor (wp_drm_lease_device_v1), through atomic KMS, else wayland_raw's window (Linux) | winlease.c, wllease.c, winkms.c, kmsat.c, winwlraw.c, wlraw.c | — | dumb buffers on the lease's fd, also the scanout buffers; the toplevel's, as wayland_raw |
 | `none` | no window system | window.c | — | the platform's direct display, or the screen's own buffer |
-| `auto` | default: raw/lightweight first on native builds (`x11_raw` on Unix/BSD, `wayland_raw` on pure Wayland with a raw/sw GPU, `win_raw` on Windows, `win_gdi` on Windows 98, `sdl3` on Apple, `android` on Android, `none` on DOS); on non-native/CI builds `win_raw` ahead of `sdl3` on Windows and `sdl3` first on Unix, always falling back cleanly to `none` | | | |
+| `auto` | default: raw/lightweight first on native builds (`x11_raw` on Unix/BSD, `wayland_raw` on pure Wayland with a raw/sw GPU, `win_raw` on Windows, `win_gdi` on Windows 98, `sdl3` then `cocoa` on macOS, `sdl3` on iOS, `android` on Android, `none` on DOS); on non-native/CI builds `win_raw` ahead of `sdl3` on Windows and `sdl3` first on Unix, always falling back cleanly to `none` | | | |
 | `sdl` | alias: `sdl3` | | | |
 | `x11` | alias: `x11_raw`, then `x11_xcb`, then `x11_xlib` | | | |
 | `wayland` | alias: `wayland_raw` | | | |
@@ -87,9 +88,19 @@ candidate that builds and whose library pkg-config finds, and configure prints t
 (`XSPE_WINDOW_HOST=auto resolves to x11_raw`). A concrete name can always be given. A host that cannot build here
 is refused, never swapped. The default is `auto`: on native builds it picks the most raw and lightweight compatible
 host (`x11_raw` on Unix/BSD, `wayland_raw` on a pure Wayland session with a raw/sw GPU, `win_raw` on Windows,
-`sdl3` on Apple, `android` on Android, `none` on MS-DOS); on non-native/CI builds (`XSPE_BUILD_MODEL` or
+`sdl3` then `cocoa` on macOS, `sdl3` on iOS, `android` on Android, `none` on MS-DOS); on non-native/CI builds (`XSPE_BUILD_MODEL` or
 `XSPE_WINDOW_MODEL` not `native`) it keeps `win_raw` ahead of `sdl3` on Windows and prefers `sdl3` on Unix for
-maximum runtime coverage, falling back cleanly if SDL 3 is absent. Metal needs `sdl3`, because its layer is SDL's view.
+maximum runtime coverage, falling back cleanly if SDL 3 is absent. On macOS both models select `cocoa` when SDL is disabled or missing. With SDL installed,
+`auto` keeps the SDL window and input pair. Set `XSPE_WINDOW_HOST=cocoa` to select AppKit explicitly.
+
+**Cocoa [COCOA].** AppKit opens and closes windows on the main thread. Its non-blocking drain
+also applies the wants and records backing pixels, scale, focus and refresh. Both fullscreen
+requests use an opaque borderless frame on the current screen. WindowServer decides scanout.
+The software presenter writes packed BGRA directly into one of three IOSurfaces, with zero CPU
+copies before layer composition. Vulkan owns its surface. Metal uses one GPU blit into the drawable
+and therefore disables framebuffer-only access. On macOS 14 or later the main loop supplies the
+latest display-link drawable for synchronised Metal presents. Immediate mode and older systems
+use nextDrawable. Only completed Metal presentations supply timestamps. MSC counts those completions.
 
 x11_raw is preferred, then XCB, then Xlib:
 - x11_raw allocates nothing per event or reply (XCB mallocs each), keeps every request in our own ring with no

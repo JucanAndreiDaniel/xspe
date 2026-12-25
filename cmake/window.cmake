@@ -61,6 +61,14 @@ function(xspe_window_lv2 out rt)
     set(${out} ${rt}/window/winlv2.c ${rt}/window/${way}.c PARENT_SCOPE)
 endfunction()
 
+# The same Objective-C translation unit and frameworks in the kit and the offscreen ABI test.
+function(xspe_window_cocoa target dir)
+    target_sources(${target} PRIVATE ${dir}/wincocoa.m)
+    set_source_files_properties(${dir}/wincocoa.m PROPERTIES COMPILE_OPTIONS "-fno-objc-arc;-fblocks;-Wall;-Wextra;-Werror")
+    target_link_libraries(${target} PRIVATE "-framework AppKit" "-framework QuartzCore" "-framework IOSurface"
+        "-framework CoreGraphics" "-framework CoreFoundation")
+endfunction()
+
 # xspe_window_target(<target> <resolute dir> <its include dir> <sdl3 found>): the window resolute in <target>,
 # with the back end XSPE_WINDOW_HOST_IS (cmake/switch.cmake) and only its file
 function(xspe_window_target target rt rt_inc sdl3)
@@ -81,6 +89,8 @@ function(xspe_window_target target rt rt_inc sdl3)
         endif()
         list(APPEND srcs ${rt}/window/winsdl.c)
         list(APPEND defs CTIL_WINDOW_SDL)
+    elseif(XSPE_WINDOW_HOST_IS STREQUAL "cocoa")
+        xspe_window_cocoa(${target} ${rt}/window)
     elseif(XSPE_WINDOW_HOST_IS STREQUAL "x11_xcb" OR XSPE_WINDOW_HOST_IS STREQUAL "x11_xlib")
         # x11_xlib is winx11.c on Xlib's connection (winxlib.c includes it)
         if(XSPE_WINDOW_HOST_IS STREQUAL "x11_xlib")

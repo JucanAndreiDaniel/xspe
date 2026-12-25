@@ -576,6 +576,9 @@ void *CTIL_N(win_native)(uint32_t w, uint32_t what)
 	return 0;
 }
 
+#endif
+
+#if !CTIL_WIN_SYSTEM || defined(CTIL_WINDOW_COCOA)
 int CTIL_N(win_dxgi_hwnd)(uint32_t w, void **out)
 {
 	(void)w;
@@ -583,12 +586,15 @@ int CTIL_N(win_dxgi_hwnd)(uint32_t w, void **out)
 	return -1;
 }
 
+#ifndef CTIL_WINDOW_COCOA
 int CTIL_N(win_metal_layer)(uint32_t w, void **out)
 {
 	(void)w;
 	(void)out;
 	return -1;
 }
+
+#endif
 
 int CTIL_N(win_dmabuf_present)(uint32_t w, int fd, uint32_t width, uint32_t height, uint32_t stride, uint32_t fourcc)
 {

@@ -6,7 +6,7 @@
  * MTL4CommandQueue, per-slot MTL4CommandAllocator + MTL4CommandBuffer,
  * MTLSharedEvent + dispatch_semaphore_t triple buffering, MTLResidencySet,
  * MTLStorageModeShared upload rings, MTLStorageModePrivate render targets,
- * MTLStorageModeMemoryless transient depth/MSAA, SDL3 CAMetalLayer windowing
+ * MTLStorageModeMemoryless transient depth/MSAA, Cocoa or SDL3 CAMetalLayer windowing
  * [SDL3MTL], and MTLCaptureManager .gputrace capture [MTLSDK] [MTLTBDR]
  * [MTLVAL] [MTLPROF] [APPLEM5].
  */
@@ -18,9 +18,8 @@
 #import "metal_priv.h"
 #include "../common/setting.h" /* --mtl-capture: the platform's store */
 
-/* the window: the window state's (tools/ctil/resolute/window), its sdl3 back end's layer (XSPE_WINDOW_HOST=sdl;
-   cmake/switch.cmake refuses Metal with another) */
-#if defined(CTIL_WINDOW_SDL)
+/* The selected window host owns the CAMetalLayer. */
+#if defined(CTIL_WINDOW_COCOA) || defined(CTIL_WINDOW_SDL)
 #define PRESENT_WINDOW 1
 #include "../window/window.h"
 
@@ -278,7 +277,8 @@ int32_t CTIL_N(host_mtlp_open)(uint32_t width, uint32_t height, uint32_t mode)
 				uint32_t ph = height;
 				P.metal_layer.device = P.dev;
 				P.metal_layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
-				P.metal_layer.framebufferOnly = YES;
+				/* The final copy uses a blit destination, which requires texture access. */
+				P.metal_layer.framebufferOnly = NO;
 				win_pixel_size(&pw, &ph);
 				P.metal_layer.drawableSize = CGSizeMake((CGFloat)pw, (CGFloat)ph);
 				P.layer_w = pw;
@@ -854,7 +854,11 @@ int32_t CTIL_N(host_mtlp_frame_end)(uint32_t image)
 			P.layer_h = ph;
 		}
 #endif
+#ifdef CTIL_WINDOW_COCOA
+		drawable = (id<CAMetalDrawable>)CTIL_N(win_cocoa_drawable)(0);
+#else
 		drawable = [P.metal_layer nextDrawable];
+#endif
 		if (drawable && src && src->tex) {
 			id<MTLTexture> dst = drawable.texture;
 			NSUInteger cw = src->w < dst.width ? src->w : dst.width;

@@ -94,6 +94,7 @@
 (defconstant win-host-android 4)
 (defconstant win-host-wayland 5)
 (defconstant win-host-lv2 6)
+(defconstant win-host-cocoa 7)
 
 ;;; ---- the reference state: a window system that obeys at once, as window.c's none back end ----------
 ;;; Two windows (a multiplexing build's most, XSPE_WINDOW_MUX): each with its slot, the ring theirs together.
