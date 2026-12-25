@@ -11,12 +11,12 @@
 (check "state-version included in define-state"
        (not (null (member '*state-version* core::*ctil-state*)))
        t)
-(check "gc-state-version is 6" gc-state-version 6)
+(check "gc-state-version is 7" gc-state-version 7)
 
-;; Saving writes version 6; loading a matching version-6 state passes
+;; Saving writes version 7; loading a matching version-7 state passes
 (machine-before-save)
-(check "before-save sets *state-version* to 6" *state-version* 6)
-(check "matching version 6 state is accepted" (machine-state-check 0) 0)
+(check "before-save sets *state-version* to 7" *state-version* 7)
+(check "matching version 7 state is accepted" (machine-state-check 0) 0)
 
 ;; Loading a state from before ARAM moved (no *state-version* in file -> stays 0 after before-load) is refused by name
 (machine-before-load)

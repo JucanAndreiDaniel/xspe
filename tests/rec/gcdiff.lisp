@@ -176,7 +176,7 @@
          nil))))
 (define-programs)
 
-(define-state-mirror ppu-copy ppu-same isa.ppc::ppu)
+(define-state-mirror ppu-copy ppu-same isa.ppc::ppu :unchecked (rec-spill)) ; the recompiler's scratch, no guest state
 (defvar *fresh* (isa.ppc::make-ppu))
 (defvar *ref* (isa.ppc::make-ppu))
 (declaim (type u64 *ref-now* *ref-insns* *ref-next* *native* *entered* *dropped* *elsewhere*)
@@ -271,10 +271,10 @@
                   536 #x800001FF 537 2
                   538 #xC0001FFF 539 #x2A
                   540 #x810000FF 541 (+ #x01000000 2)
-                  920 #xA0000000                ; HID2: the paired singles, and their loads and stores
                   912 0 913 #x00040004 914 #x00050005 915 #x00060006 916 #x00070007 917 #x04060206 918 #x3F043F04 919 #x01050305))
       (setf (ppu-msr cpu) (+ msr (if (= (mod k 5) 4) 0 #x8000)) (ppu-pc cpu) (+ view off) (ppu-npc cpu) (+ view off)
-            (ppu-lr cpu) (+ view off) (ppu-ctr cpu) (draw 112))
+            (ppu-lr cpu) (+ view off) (ppu-ctr cpu) (draw 112)
+            (isa.ppc::ppu-hid2 cpu) #xA0000000)  ; HID2: the paired singles, and their loads and stores
       ;; the display interrupts, at each half-line from the first on
       (dotimes (i 4)
         (setf (aref sys.gc::*vi-regs* (+ #x18 (* 2 i))) (+ #x1000 1 (ash (+ i 1) -1))
