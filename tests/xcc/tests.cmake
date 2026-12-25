@@ -246,8 +246,10 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                     -P ${cc_t}/aot.cmake)
             set_tests_properties(xcc_${name}_aot PROPERTIES LABELS golden TIMEOUT 300)
         endmacro()
-        # a freed large block's memory goes back to the host (unmap.c reads Linux's /proc)
+        # a freed large block's memory goes back to the host (unmap.c reads Linux's /proc), and
+        # sparse_load.c checks Linux's mincore on untouched zero pages in initialized data plus fork
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            xcc_aot_only(sparse_load sparse_load.c ${PROJECT_SOURCE_DIR}/tools/xcc/libc/proc.c)
             xcc_aot_only(unmap unmap.c)
         endif()
         # middle-sized blocks taken and freed by the million within the addresses map has

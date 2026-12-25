@@ -39,6 +39,7 @@
 #define LNR_pread64           17
 #define LNR_pwrite64          18
 #define LNR_mincore           27
+#define LNR_madvise           28
 #define LNR_shmget            29
 #define LNR_shmat             30
 #define LNR_shmctl            31
@@ -177,6 +178,7 @@
 #define LNR_mmap              222
 #define LNR_mprotect          226
 #define LNR_mincore           232
+#define LNR_madvise           233
 #define LNR_wait4             260
 #define LNR_memfd_create      279
 #else
@@ -419,6 +421,7 @@ __attribute__((used)) rt_u128 __umodti3(rt_u128 n, rt_u128 d)
 #define L_MAP_ANON          0x20
 #define L_MAP_NORESERVE     0x4000
 #define L_MAP_FIXED_NOREPL  0x100000
+#define L_MADV_HUGEPAGE     14
 #define L_MFD_CLOEXEC       0x0001u
 #define L_MFD_ALLOW_SEALING 0x0002u
 #define L_MFD_EXEC          0x0010u
@@ -1031,10 +1034,78 @@ static int ways_in(uint64_t base, uint64_t after)
 	return 0;
 }
 
+typedef uint64_t __attribute__((may_alias)) rt_u64a;
+
+static int rt_bytes_nonzero(const uint8_t *p, size_t n)
+{
+	const uint8_t *end = p + n;
+
+	while (p < end && ((uintptr_t)p & 7) != 0) {
+		if (*p++ != 0)
+			return 1;
+	}
+	while (p + 8 <= end) {
+		if (*(const rt_u64a *)p != 0)
+			return 1;
+		p += 8;
+	}
+	while (p < end) {
+		if (*p++ != 0)
+			return 1;
+	}
+	return 0;
+}
+
+static int64_t image_fd_off(uint64_t base) { return (int64_t)(base & 0x1fffffu); }
+
+static int64_t rt_pwrite_all(int fd, const uint8_t *src, size_t len, int64_t off)
+{
+	while (len > 0) {
+		int64_t n = lsys4(LNR_pwrite64, fd, (long)src, (long)len, (long)off);
+		if (n == -L_EINTR)
+			continue;
+		if (n <= 0)
+			return n < 0 ? n : -L_EIO;
+		src += n;
+		len -= (size_t)n;
+		off += n;
+	}
+	return 0;
+}
+
+static int64_t load_data_pages(int fd, int64_t fd_off, uint64_t code, uint64_t img)
+{
+	uint64_t pos = code, run_start = 0;
+	int in_run = 0;
+
+	while (pos < img) {
+		uint64_t next = (pos + 4096u) & ~(uint64_t)4095u;
+		uint64_t end = next < img ? next : img;
+
+		if (rt_bytes_nonzero(cbc_aot_image + pos, (size_t)(end - pos))) {
+			if (!in_run) {
+				run_start = pos;
+				in_run = 1;
+			}
+		} else if (in_run) {
+			int64_t r = rt_pwrite_all(fd, cbc_aot_image + run_start, (size_t)(pos - run_start),
+						  fd_off + (int64_t)run_start);
+			if (r != 0)
+				return r;
+			in_run = 0;
+		}
+		pos = end;
+	}
+	if (in_run)
+		return rt_pwrite_all(fd, cbc_aot_image + run_start, (size_t)(pos - run_start),
+				     fd_off + (int64_t)run_start);
+	return 0;
+}
+
 static void load_image(void)
 {
-	uint64_t base, words, bss, size;
-	int64_t m, h;
+	uint64_t base, words, code, img, bss, size, code_pages;
+	int64_t fd_off, m, h;
 	int fd;
 
 	if (cbc_aot_desc == NULL) {
@@ -1043,10 +1114,15 @@ static void load_image(void)
 	}
 	base = cbc_aot_desc[0];
 	words = cbc_aot_desc[2];
+	code = 8 * cbc_aot_desc[3];
 	bss = cbc_aot_desc[4];
-	size = (8 * words + bss + 4095) & ~(uint64_t)4095;
+	img = 8 * words;
+	if (code > img)
+		code = img;
+	size = (img + bss + 4095) & ~(uint64_t)4095;
+	fd_off = image_fd_off(base);
 	fd = image_memfd();
-	m = fd < 0 ? fd : lsys2(LNR_ftruncate, fd, (long)size);
+	m = fd < 0 ? fd : lsys2(LNR_ftruncate, fd, (long)(fd_off + (int64_t)size));
 	if (m != 0) {
 		if (fd >= 0)
 			lsys1(LNR_close, fd);
@@ -1054,7 +1130,7 @@ static void load_image(void)
 		rt_err_no(" bytes", m);
 		return;
 	}
-	m = rt_mmap(base, size, L_PROT_READ | L_PROT_WRITE, L_MAP_SHARED | L_MAP_FIXED_NOREPL, fd, 0);
+	m = rt_mmap(base, size, L_PROT_READ | L_PROT_WRITE, L_MAP_SHARED | L_MAP_FIXED_NOREPL, fd, (long)fd_off);
 	if (rt_mmap_err(m) || (uint64_t)m != base) {
 		if (!rt_mmap_err(m))
 			lsys2(LNR_munmap, (long)m, (long)size);
@@ -1065,7 +1141,7 @@ static void load_image(void)
 		return;
 	}
 	h = rt_mmap((uint64_t)(uintptr_t)cbc_aot_home, size, L_PROT_READ | L_PROT_WRITE,
-		    L_MAP_SHARED | L_MAP_FIXED, fd, 0);
+		    L_MAP_SHARED | L_MAP_FIXED, fd, (long)fd_off);
 	image_fd = fd;
 	if (rt_mmap_err(h) || (uint64_t)h != (uint64_t)(uintptr_t)cbc_aot_home) {
 		rt_err_at("cbcaot: the image's", size);
@@ -1073,9 +1149,17 @@ static void load_image(void)
 		rt_err_no(" do not map", h);
 		return;
 	}
-	memcpy((void *)(uintptr_t)m, cbc_aot_image, (size_t)(8 * words));
+	m = load_data_pages(fd, fd_off, code, img);
+	if (m != 0) {
+		rt_err_at("cbcaot: the image's data of", img - code);
+		rt_err_no(" bytes do not copy", m);
+		return;
+	}
 	if (ways_in(base, base + size) != 0)
 		return;
+	code_pages = (code + 4095) & ~(uint64_t)4095;
+	if (size > code_pages && size - code_pages >= (2u << 20))
+		(void)lsys3(LNR_madvise, (long)(base + code_pages), (long)(size - code_pages), L_MADV_HUGEPAGE);
 	load_status = 0;
 }
 
@@ -1288,7 +1372,7 @@ static int rt_resolve_dispatch(void)
 	uint64_t base, words, ncode, bss, img_end, code_end, data_end, addr;
 	uint64_t features = rt_cpu_features;
 
-	if (!cbc_aot_desc || !cbc_aot_table || !cbc_aot_text)
+	if (!cbc_aot_desc || !cbc_aot_image || !cbc_aot_table || !cbc_aot_text)
 		return 0;
 	base = cbc_aot_desc[0];
 	words = cbc_aot_desc[2];
@@ -1300,17 +1384,19 @@ static int rt_resolve_dispatch(void)
 	if (data_end <= code_end || data_end - code_end < sizeof(struct cbc_dispatch_desc))
 		return 0;
 
+	/* Scan cbc_aot_image directly so untouched zero pages in the memfd mapping are not faulted in. */
 	for (addr = code_end; addr + sizeof(struct cbc_dispatch_desc) <= data_end; addr += 8u) {
+		const uint8_t *imgp = cbc_aot_image + (addr - base);
 		uint64_t m0, m1;
 		struct cbc_dispatch_desc *d;
 		uint64_t target_pc, resolver_pc, winner_pc = 0;
 		uint64_t tidx, widx;
 		uint32_t target_ent, winner_ent;
 
-		memcpy(&m0, (const void *)(uintptr_t)addr, 8);
+		memcpy(&m0, imgp, 8);
 		if (m0 != CBC_DISPATCH_MAGIC0)
 			continue;
-		memcpy(&m1, (const void *)(uintptr_t)(addr + 8u), 8);
+		memcpy(&m1, imgp + 8u, 8);
 		if (m1 != CBC_DISPATCH_MAGIC1)
 			continue;
 		d = (struct cbc_dispatch_desc *)(uintptr_t)addr;
@@ -1674,7 +1760,7 @@ static void fork_prepare(void)
 {
 	uint64_t base = cbc_aot_desc[0], words = cbc_aot_desc[2], bss = cbc_aot_desc[4];
 	uint64_t size = (8 * words + bss + 4095) & ~(uint64_t)4095;
-	int64_t at = 0, end;
+	int64_t fd_off = image_fd_off(base), at = fd_off, limit = fd_off + (int64_t)size, end;
 	int fd;
 
 	fork_fd = -1;
@@ -1682,28 +1768,31 @@ static void fork_prepare(void)
 	if (load_status != 0)
 		return;
 	fd = image_memfd();
-	if (fd < 0 || lsys2(LNR_ftruncate, fd, (long)size) != 0) {
+	if (fd < 0 || lsys2(LNR_ftruncate, fd, (long)limit) != 0) {
 		fork_err = 1;
 		if (fd >= 0)
 			lsys1(LNR_close, fd);
 		return;
 	}
-	while (!fork_err && (uint64_t)at < size) {
+	while (!fork_err && at < limit) {
 		at = lsys3(LNR_lseek, image_fd, (long)at, L_SEEK_DATA);
 		if (at < 0) {
 			if (at != -L_ENXIO)
 				fork_err = 1;
 			break;
 		}
+		if (at >= limit)
+			break;
 		end = lsys3(LNR_lseek, image_fd, (long)at, L_SEEK_HOLE);
 		if (end < 0) {
 			fork_err = 1;
 			break;
 		}
-		if ((uint64_t)end > size)
-			end = (int64_t)size;
+		if (end > limit)
+			end = limit;
 		while (!fork_err && at < end) {
-			int64_t n = lsys4(LNR_pwrite64, fd, (long)(base + (uint64_t)at), (long)(end - at), (long)at);
+			int64_t n = lsys4(LNR_pwrite64, fd, (long)(base + (uint64_t)(at - fd_off)), (long)(end - at),
+					  (long)at);
 			if (n == -L_EINTR)
 				continue;
 			if (n <= 0)
@@ -1731,6 +1820,7 @@ static void fork_child(uint32_t old_ktid)
 	uint64_t base = cbc_aot_desc[0], words = cbc_aot_desc[2], bss = cbc_aot_desc[4];
 	uint64_t size = (8 * words + bss + 4095) & ~(uint64_t)4095;
 	uint64_t code = (8 * cbc_aot_desc[3] + 4095) & ~(uint64_t)4095;
+	int64_t fd_off = image_fd_off(base);
 	uint32_t new_ktid = (uint32_t)lsys0(LNR_gettid);
 	uint32_t s;
 
@@ -1740,9 +1830,10 @@ static void fork_child(uint32_t old_ktid)
 		rt_err("cbcaot: fork child failed to clone image memory\n");
 		rt_exit_group(127);
 	}
-	if ((uint64_t)rt_mmap(base, size, L_PROT_READ | L_PROT_WRITE, L_MAP_SHARED | L_MAP_FIXED, fork_fd, 0) != base ||
+	if ((uint64_t)rt_mmap(base, size, L_PROT_READ | L_PROT_WRITE, L_MAP_SHARED | L_MAP_FIXED, fork_fd,
+			      (long)fd_off) != base ||
 	    (uint64_t)rt_mmap((uint64_t)(uintptr_t)cbc_aot_home, size, L_PROT_READ | L_PROT_WRITE,
-			      L_MAP_SHARED | L_MAP_FIXED, fork_fd, 0) != (uint64_t)(uintptr_t)cbc_aot_home) {
+			      L_MAP_SHARED | L_MAP_FIXED, fork_fd, (long)fd_off) != (uint64_t)(uintptr_t)cbc_aot_home) {
 		rt_err("cbcaot: fork child failed to remap image memory\n");
 		rt_exit_group(127);
 	}
@@ -1750,6 +1841,8 @@ static void fork_child(uint32_t old_ktid)
 		rt_err("cbcaot: fork child failed to re-protect code pages\n");
 		rt_exit_group(127);
 	}
+	if (size > code && size - code >= (2u << 20))
+		(void)lsys3(LNR_madvise, (long)(base + code), (long)(size - code), L_MADV_HUGEPAGE);
 	lsys1(LNR_close, image_fd);
 	image_fd = fork_fd;
 	fork_fd = -1;
