@@ -58,9 +58,9 @@
 (defconstant +cst-cap+ 524288 "direct-mapped cache for const-int (power of 2)")
 
 (defstore ca *ca*
-  (n) (kind +nodes-cap+ (unsigned-byte 8)) (ty +nodes-cap+) (a +nodes-cap+) (b +nodes-cap+) (c +nodes-cap+)
+  (n) (nmax) (kind +nodes-cap+ (unsigned-byte 8)) (ty +nodes-cap+) (a +nodes-cap+) (b +nodes-cap+) (c +nodes-cap+)
   (d +nodes-cap+) (t0 +nodes-cap+) (t1 +nodes-cap+) (iv +nodes-cap+ (signed-byte 64))
-  (nlst) (lst +lst-cap+)
+  (nlst) (nlstmax) (lst +lst-cap+)
   ;; const-int's cached answers: ckey holds (n << 2) | (1 + is_const), cval holds the value when is_const = 1
   (ckey +cst-cap+) (cval +cst-cap+ (signed-byte 64)))
 (defaccess ca *ca*)
@@ -106,6 +106,13 @@
     (setf (ca n) 1 (ca kind 0) +ca-empty+ (ca ty 0) +ct-void+ (ca nlst) 1 (ca lst 0) 0
           (sy n) 1)))
 
+(defun ca-invalidate-cst (n)
+  "clear any cached const-int entry for node N"
+  (declare (type (unsigned-byte 32) n))
+  (let ((h (logand n (- +cst-cap+ 1))))
+    (declare (type (unsigned-byte 32) h))
+    (when (= (ash (ca ckey h) -2) n) (setf (ca ckey h) 0))))
+
 (defun ca-new (kind)
   "a node of KIND, of type void, every child none (parse.c's ca_new)"
   (declare (type (unsigned-byte 32) kind))
@@ -116,6 +123,7 @@
         (when (= (ash (ca ckey h) -2) i) (setf (ca ckey h) 0))
         (setf (ca n) (+ i 1) (ca kind i) kind (ca ty i) (ct-basic +ct-void+) (ca a i) 0 (ca b i) 0 (ca c i) 0
               (ca d i) 0 (ca t0 i) 0 (ca t1 i) 0 (ca iv i) 0)
+        (when (> (ca n) (ca nmax)) (setf (ca nmax) (ca n)))
         i)))
 
 (defun sym-new (name ty kind depth)
@@ -127,7 +135,8 @@
         (declare (type (unsigned-byte 32) i))
         (setf (sy n) (+ i 1) (sy name i) name (sy cname i) name (sy ty i) ty (sy scope i) depth (sy kind i) kind (sy stclass i) 0
               (sy addr-taken i) 0 (sy assigned i) 0 (sy used i) 0 (sy attr i) 0 (sy tls i) 0 (sy ctor i) 0
-              (sy inl i) 0 (sy cleanup i) 0 (sy align i) 0 (sy val i) 0 (sy decl i) 0 (sy ntok i) 0)
+              (sy inl i) 0 (sy cleanup i) 0 (sy align i) 0 (sy val i) 0 (sy decl i) 0 (sy ntok i) 0
+              (sy wread i) 0 (sy wset i) 0)
         i)))
 
 (defun unit-use (k)

@@ -47,7 +47,7 @@
 (defconstant +tk-dump+ (+ +tk-a+ +tk-b+ +tk-m+ +tk-t+))
 
 (defstore tk *tk*
-  (atop) (btop) (mtop) (ttop) (full-region)
+  (atop) (btop) (mtop) (ttop) (tmax) (full-region)
   (kind +tk-cap+ (unsigned-byte 8)) (fl +tk-cap+ (unsigned-byte 8)) (file +tk-cap+ (unsigned-byte 16))
   (off +tk-cap+) (len +tk-cap+) (line +tk-cap+) (col +tk-cap+ (unsigned-byte 16)) (sym +tk-cap+)
   ;; macro-expansion provenance is only read while preprocessing (regions A, B, M; indices < +t0+)
@@ -66,7 +66,13 @@
              (0 (if (< (tk atop) +b0+) (prog1 (tk atop) (setf (tk atop) (+ (tk atop) 1))) +tk-dump+))
              (1 (if (< (tk btop) +m0+) (prog1 (tk btop) (setf (tk btop) (+ (tk btop) 1))) +tk-dump+))
              (2 (if (< (tk mtop) +t0+) (prog1 (tk mtop) (setf (tk mtop) (+ (tk mtop) 1))) +tk-dump+))
-             (t (if (< (tk ttop) +tk-dump+) (prog1 (tk ttop) (setf (tk ttop) (+ (tk ttop) 1))) +tk-dump+)))))
+             (t (if (< (tk ttop) +tk-dump+)
+                    (let ((p (tk ttop)))
+                      (declare (type (unsigned-byte 32) p))
+                      (setf (tk ttop) (+ p 1))
+                      (when (> (tk ttop) (tk tmax)) (setf (tk tmax) (tk ttop)))
+                      p)
+                    +tk-dump+)))))
     (declare (type (unsigned-byte 32) i))
     (when (= i +tk-dump+)
       (when (= (tx full) 0) (setf (tk full-region) reg))
@@ -114,6 +120,7 @@
 (defconstant +msav-cap+ (cap "msav" 4096) "saved macros for #pragma push_macro/pop_macro")
 (defconstant +msav-params-cap+ (* +msav-cap+ 32))
 (defconstant +known-hdr-cap+ 128 "maximum built-in prelude headers tracked per unit")
+(defconstant +inc-stk-cap+ 68 "active file stack for iterative/streaming preprocessing")
 
 (defconstant +lex-chunk-cap+ 65536 "tokens per streamed file-frame chunk in region A")
 (defconstant +lex-chunk-soft+ 49152 "soft token limit per chunk before stopping at the next logical newline")
@@ -141,6 +148,10 @@
   ;; the #if stacks
   (nconds) (live +conds-cap+ (unsigned-byte 8)) (taken +conds-cap+ (unsigned-byte 8))
   (depth)
+  ;; iterative include/process stack for streaming preprocessing (one entry per active file)
+  (ninc) (stream-mode nil (unsigned-byte 8)) (stream-eof nil (unsigned-byte 8))
+  (inc-rb +inc-stk-cap+) (inc-base +inc-stk-cap+) (inc-nc +inc-stk-cap+) (inc-amark +inc-stk-cap+)
+  (inc-dec +inc-stk-cap+ (unsigned-byte 8))
   (known-hdr +known-hdr-cap+ (unsigned-byte 8)) (known-hdr-save +known-hdr-cap+ (unsigned-byte 8))
   ;; -ffreestanding, -nostdinc: of the run, not of a unit
   (freestanding) (nostdinc)
@@ -211,6 +222,34 @@
                    (setq r (pp packh-val mid) lo (+ mid 1))
                    (setq hi mid))))
     r))
+
+(defun pp-pack-shift (decl-t1 keep-end)
+  "compact #pragma pack history after reclaiming unit-relative tokens below DECL-T1 down to KEEP-END"
+  (declare (type (unsigned-byte 32) decl-t1 keep-end))
+  (let ((base (pp packh-base)) (hi (pp npackh)) (shift (- decl-t1 keep-end))
+        (had 0) (base-val 0) (w (pp packh-base)))
+    (declare (type (unsigned-byte 32) base hi shift base-val w) (type (unsigned-byte 8) had))
+    (when (or (= base hi) (= shift 0)) (return-from pp-pack-shift 0))
+    (loop for k from base below hi
+          do (let ((pt (pp packh-tok k)) (pv (pp packh-val k)))
+               (declare (type (unsigned-byte 32) pt pv))
+               (if (< pt decl-t1)
+                   (setq had 1 base-val pv)
+                   (progn
+                     (when (= had 1)
+                       (setf (pp packh-tok w) 0 (pp packh-val w) base-val)
+                       (setq w (+ w 1) had 2))
+                     (let ((nt (- pt shift)))
+                       (declare (type (unsigned-byte 32) nt))
+                       (if (and (> w base) (= (pp packh-tok (- w 1)) nt))
+                           (setf (pp packh-val (- w 1)) pv)
+                           (progn (setf (pp packh-tok w) nt (pp packh-val w) pv)
+                                  (setq w (+ w 1)))))))))
+    (when (= had 1)
+      (setf (pp packh-tok w) 0 (pp packh-val w) base-val)
+      (setq w (+ w 1)))
+    (setf (pp npackh) w))
+  0)
 
 ;;; ---- text of tokens and files --------------------------------------------------------------------------
 

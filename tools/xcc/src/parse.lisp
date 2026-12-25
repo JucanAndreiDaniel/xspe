@@ -41,22 +41,35 @@
 
 ;;; ---- tokens -------------------------------------------------------------------------------------------
 
+(defvar *reclaim-ast* 0 "1 when non-emitting top-level declarations may reclaim AST nodes and lists")
+(defvar *fold-casts* 0 "1 when exact constant/identity casts may fold in place (off for --tree)")
+(declaim (type (unsigned-byte 32) *reclaim-ast* *fold-casts*))
+
+(defun pp-ensure (want)
+  "in streaming mode, ensure at least WANT unit-relative tokens exist in region T"
+  (declare (type (unsigned-byte 32) want))
+  (when (and (= (pp stream-mode) 1) (= (pp stream-eof) 0) (> want (ps n)))
+    (setf (ps n) (pp-fill-to want))))
+
 (defun tkk (i)
   "the kind of the unit's token I: the end after an error or past the last"
   (declare (type (unsigned-byte 32) i))
-  (if (or (/= (ps bad) 0) (>= i (ps n))) +ck-eof+ (tk kind (+ (ps tb0) i))))
+  (when (/= (ps bad) 0) (return-from tkk +ck-eof+))
+  (when (>= i (ps n)) (pp-ensure (+ i 1)))
+  (if (>= i (ps n)) +ck-eof+ (tk kind (+ (ps tb0) i))))
 
 (defun tks (i)
   "the name (interned text) of the unit's token I"
   (declare (type (unsigned-byte 32) i))
+  (when (>= i (ps n)) (pp-ensure (+ i 1)))
   (if (>= i (ps n)) 0 (tk sym (+ (ps tb0) i))))
 
 (defmacro is-at (i text)
   "is token I the word or punctuator TEXT (not a string or a character constant)"
-  (let ((v (gensym)))
-    `(let ((,v ,i))
-       (declare (type (unsigned-byte 32) ,v))
-       (and (< ,v (ps n)) (ps-ok) (/= (tkk ,v) +ck-str+) (/= (tkk ,v) +ck-char+) (name-is (tks ,v) ,text)))))
+  (let ((v (gensym)) (k (gensym)))
+    `(let* ((,v ,i) (,k (tkk ,v)))
+       (declare (type (unsigned-byte 32) ,v ,k))
+       (and (/= ,k +ck-eof+) (/= ,k +ck-str+) (/= ,k +ck-char+) (name-is (tks ,v) ,text)))))
 
 (defmacro is (text) `(is-at (ps i) ,text))
 
@@ -114,7 +127,7 @@
   (let ((v (gensym)))
     `(let ((,v ,i))
        (declare (type (unsigned-byte 32) ,v))
-       (and (< ,v (ps n)) (= *gnu89* 0) (= (tkk ,v) +ck-id+) (name-is (tks ,v) ,text) (= (sc-find (tks ,v) 0) 0)))))
+       (and (= *gnu89* 0) (= (tkk ,v) +ck-id+) (name-is (tks ,v) ,text) (= (sc-find (tks ,v) 0) 0)))))
 
 (defun unit-c23-now ()
   "the text uses C23 (cf_unit's c23)"
@@ -133,7 +146,9 @@
 
 (defun perr-head ()
   "the place of the error: the file, the line and the column of token PS.i, or of the last one"
-  (let* ((i (if (< (ps i) (ps n)) (ps i) (- (ps n) 1))) (ti (+ (ps tb0) i)) (f (tk file ti)) (s (tx nscr)))
+  (when (>= (ps i) (ps n)) (pp-ensure (+ (ps i) 1)))
+  (let* ((i (if (< (ps i) (ps n)) (ps i) (if (> (ps n) 0) (- (ps n) 1) 0)))
+         (ti (+ (ps tb0) i)) (f (tk file ti)) (s (tx nscr)))
     (declare (type (unsigned-byte 32) i ti f s))
     (setf (ps nerr) 0)
     (macrolet ((put (form) `(progn (setf (tx nscr) s) ,form
@@ -170,6 +185,7 @@
 (defun perr-tok-or-end (i)
   "token I's text, or \"end of input\" for the end"
   (declare (type (unsigned-byte 32) i))
+  (when (>= i (ps n)) (pp-ensure (+ i 1)))
   (if (or (>= i (ps n)) (= (tk kind (+ (ps tb0) i)) +ck-eof+))
       (perr-lit "end of input")
       (perr-name (tks i))))
@@ -229,7 +245,14 @@
         (progn (xcc-full-sub +full-ast+ 2) (setf (ps nlbuf) mark *lcount* 0) 0)
         (progn (dotimes (k n) (setf (ca lst (+ st k)) (ps lbuf (+ mark k))))
                (setf (ca nlst) (+ st n) (ps nlbuf) mark *lcount* n)
+               (when (> (ca nlst) (ca nlstmax)) (setf (ca nlstmax) (ca nlst)))
                st))))
+
+(defun ast-rewind (n0 lst0 sym0)
+  "reclaim parse-time expression scratch nodes and lists when no symbols were allocated"
+  (declare (type (unsigned-byte 32) n0 lst0 sym0))
+  (when (and (= (sy n) sym0) (ps-ok))
+    (setf (ca n) n0 (ca nlst) lst0)))
 
 ;;; ---- symbols and scopes -------------------------------------------------------------------------------
 
@@ -912,6 +935,18 @@
 (defun mk-cast-node (e ty t0)
   "an implicit cast of E to TY"
   (declare (type (unsigned-byte 32) e ty t0))
+  (when (and (= *fold-casts* 1) (= (ca kind e) +ca-num+)
+             (ct-is-int (ca ty e)) (ct-is-int ty) (/= (ct kind ty) +ct-bool+))
+    (let ((sc (ct-scalar ty)))
+      (declare (type (unsigned-byte 32) sc))
+      (when (/= sc 0)
+        (let* ((v (ca iv e)) (nv (int-norm sc v))
+               (ss (ct-is-signed (ca ty e))) (ds (ct-is-signed ty)))
+          (declare (type (signed-byte 64) v nv))
+          (when (and (= nv v) (or (eq ss ds) (>= v 0)))
+            (ca-invalidate-cst e)
+            (setf (ca ty e) ty (ca iv e) nv)
+            (return-from mk-cast-node e))))))
   (let ((n (node +ca-cast+ t0)))
     (declare (type (unsigned-byte 32) n))
     (setf (ca a n) e (ca ty n) ty (ca t0 n) t0 (ca t1 n) (ca t1 e) (ca iv n) 1)

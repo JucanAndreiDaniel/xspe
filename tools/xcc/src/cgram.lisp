@@ -244,11 +244,20 @@
     (setf (ca a n) a (ca ty n) ty (ca t1 n) (- (ps i) 1))
     (setq *n0* n *pt0* t0)))
 (defact a-cast
-  (let ((a *v*))
-    (declare (type (unsigned-byte 32) a))
-    (setq n (node +ca-cast+ t0))
-    (setf (ca a n) a (ca ty n) (ct-unqual ty))
-    (setq *v* n)))
+  (let ((a *v*) (u (ct-unqual ty)))
+    (declare (type (unsigned-byte 32) a u))
+    (cond
+      ((and (= *fold-casts* 1) (= (ca kind a) +ca-num+)
+            (ct-is-int (ca ty a)) (ct-is-int u) (/= (ct-scalar u) 0))
+       (ca-invalidate-cst a)
+       (setf (ca iv a) (int-norm (ct-scalar u) (ca iv a)) (ca ty a) u)
+       (setq *v* a))
+      ((and (= *fold-casts* 1) (not (is-lvalue a)) (ct-is-scalar u) (= (ct-unqual (ca ty a)) u))
+       (setq *v* a))
+      (t
+       (setq n (node +ca-cast+ t0))
+       (setf (ca a n) a (ca ty n) u)
+       (setq *v* n)))))
 
 (defact a-unop (setq op (name-byte (tks (- (ps i) 1)) 0)))
 (defact a-pre
@@ -286,8 +295,9 @@
           (wide-bf-check op a 0)
           (setf (ca ty n) (ct-promote (rty a)))))
     (setq *v* n)))
+(defact a-ast-mark (setq mn0 (ca n) ml0 (ca nlst) ms0 (sy n)))
 (defact a-type-value (setq ty *v*))
-(defact a-sizeof-expr (mark-uneval *v*) (setq ty (ca ty *v*)))
+(defact a-sizeof-expr (mark-uneval *v*) (setq ty (ca ty *v*)) (ast-rewind mn0 ml0 ms0))
 (defact a-sizeof
   (when (ct-vla-p ty) (perr "sizeof of a variable length array is not taken: its size is known only when it runs"))
   (when (and (= (ct complete ty) 0) (/= (ct kind ty) +ct-array+)) (perr "sizeof of an incomplete type"))
@@ -303,14 +313,16 @@
   (let ((e *v*))
     (declare (type (unsigned-byte 32) e))
     (mark-uneval e)
-    (let ((k (ca kind e)))
-      (declare (type (unsigned-byte 32) k))
+    (let ((k (ca kind e)) (ety (ca ty e)) (sal 0))
+      (declare (type (unsigned-byte 32) k ety sal))
       (when (or (= k +ca-member+) (= k +ca-arrow+)) (perr "__alignof__ of a member"))
-      (when (= (ct kind (ca ty e)) +ct-func+) (perr "__alignof__ of a function"))
+      (when (= (ct kind ety) +ct-func+) (perr "__alignof__ of a function"))
+      (setq sal (ct align ety))
+      (when (and (= k +ca-id+) (> (sy align (ca iv e)) sal))
+        (setq sal (sy align (ca iv e))))
+      (ast-rewind mn0 ml0 ms0)
       (setq n (node +ca-num+ t0))
-      (setf (ca iv n) (ct align (ca ty e)) (ca ty n) (ct-basic +ct-ulong+))
-      (when (and (= k +ca-id+) (> (sy align (ca iv e)) (ct align (ca ty e))))
-        (setf (ca iv n) (sy align (ca iv e))))
+      (setf (ca iv n) sal (ca ty n) (ct-basic +ct-ulong+))
       (setq *v* n))))
 (defact a-c23 (unit-c23-now))
 (defact a-postfix-of (setq *n0* *v* *pt0* t0))
@@ -326,10 +338,14 @@
     (when (= x l) (setq x 0))
     (setq len (+ len (- l 2 x)))))
 (defact a-str (setq *v* (str-literal t0 len cp)))
-(defact a-constant-p (setq *v* (builtin-constant-p *v* t0)))
+(defact a-constant-p
+  (let ((is-c (if (or (= (const-int *v*) 1) (= (ca kind *v*) +ca-str+)) 1 0)))
+    (declare (type (unsigned-byte 32) is-c))
+    (ast-rewind mn0 ml0 ms0)
+    (setq *v* (int-node is-c t0))))
 (defact a-first-type (setq n *v*))
 (defact a-compatible-p (setq *v* (builtin-compatible-p n *v* t0)))
-(defact a-choice (setq n (need-choice *v*)))
+(defact a-choice (setq n (need-choice *v*)) (ast-rewind mn0 ml0 ms0))
 (defact a-choose-first (setq pick *v*))
 (defact a-choose-second (when (= n 0) (setq pick *v*)) (setq *v* pick))
 (defact a-stmt0
@@ -459,7 +475,8 @@
   (setq *v* n))
 (defact a-case-value
   (setq c 0)
-  (if (= (const-int *v*) 1) (setq v *cv*) (perr "a case label needs an integer constant")))
+  (if (= (const-int *v*) 1) (setq v *cv*) (perr "a case label needs an integer constant"))
+  (ast-rewind mn0 ml0 ms0))
 (defact a-case-range
   ;; GNU case A ... B: the values from V, C more
   (if (= (const-int *v*) 1)
@@ -468,7 +485,8 @@
         (if (> span 4095)
             (perr "a case range of more than 4096 values (or an empty one) is not taken")
             (setq c (ldb (byte 32 0) span))))
-      (perr "a case label needs an integer constant")))
+      (perr "a case label needs an integer constant"))
+  (ast-rewind mn0 ml0 ms0))
 (defact a-case-node
   (setq n (node +ca-case+ t0))
   (setf (ca iv n) v (ca c n) c))
@@ -519,7 +537,7 @@
 (defact a-tls (setq tls 1 any 1))
 (defact a-constexpr (unit-c23-now) (setq cexpr 1 q (logior q +cq-const+) any 1))
 (defact a-al-type (setq v (ct align *v*)))
-(defact a-al-const (setq v (need-value 2 *v*)))
+(defact a-al-const (setq v (need-value 2 *v*)) (ast-rewind mn0 ml0 ms0))
 (defact a-alignas
   (let ((al (alignment-of v)))
     (declare (type (unsigned-byte 32) al))
@@ -541,13 +559,13 @@
 (defact a-unsigned (setq nunsigned 1 any 1))
 (defact a-complex (setq ncomplex 1 any 1))
 (defact a-bool23 (unit-c23-now) (setq base 6 any 1))
-(defact a-bit-value (setq bitn (bitint-checked (need-value 1 *v*)) any 1))
+(defact a-bit-value (setq bitn (bitint-checked (need-value 1 *v*)) any 1) (ast-rewind mn0 ml0 ms0))
 (defact a-int128 (setq bitn 128 any 1))
 (defact a-int32 (setq base 3 any 1))
 (defact a-int16 (setq base 2 any 1))
 (defact a-int8 (setq base 1 any 1))
 (defact a-typeof-type (setq v *v*))
-(defact a-typeof-expr (mark-uneval *v*) (setq v (ca ty *v*)))
+(defact a-typeof-expr (mark-uneval *v*) (setq v (ca ty *v*)) (ast-rewind mn0 ml0 ms0))
 (defact a-typeof (setq ty v any 1))
 (defact a-typeof-unqual (setq ty (ct-unqual v) any 1))
 (defact a-void (setq base 0 any 1))
@@ -565,8 +583,8 @@
   (spec-finish nlong nsigned nunsigned ncomplex base q any bitn ty stc reg tls inl noret cexpr align))
 
 ;; static_assert
-(defact a-sa0 (setq t0 (- (ps i) 1)))
-(defact a-sa-value (setq v (need-value 0 *v*)))
+(defact a-sa0 (setq *chain* 0 t0 (- (ps i) 1)))
+(defact a-sa-value (setq v (need-value 0 *v*)) (ast-rewind mn0 ml0 ms0))
 (defact a-sa-msg
   (when (/= (tkk (ps i)) +ck-str+) (perr "static_assert's message is a string"))
   (setq mtok (+ (ps tb0) (ps i)) mlen (min (tk len mtok) 120))
@@ -634,7 +652,8 @@
     (when (or (= okc 0) (< w 0) (not (ct-is-int fty)) (> w (* 8 (ct size fty))) (and (= w 0) (/= name 0)))
       (perr "a bad bit-field width"))
     (setq fw (if (ps-ok) (+ w 1) 1))
-    (setf (ct variadic ty0) 2)))   ; has bit-fields
+    (setf (ct variadic ty0) 2))   ; has bit-fields
+  (ast-rewind mn0 ml0 ms0))
 (defact a-m-push
   (when (/= (ps cleanup) 0) (perr "the attribute cleanup on a member, or before a structure's body"))
   (spush name) (spush fty) (spush (max dal (ps align))) (spush fw) (spush (ps packed)))
@@ -655,7 +674,8 @@
     (sc-bind tag s 1)))
 (defact a-en-name (setq name (tks (- (ps i) 1))))
 (defact a-en-value
-  (if (= (const-int *v*) 1) (setq v *cv*) (perr "an enumerator needs a constant")))
+  (if (= (const-int *v*) 1) (setq v *cv*) (perr "an enumerator needs a constant"))
+  (ast-rewind mn0 ml0 ms0))
 (defact a-en-item
   (when (< v 0) (setq neg 1))
   (when (and (/= fixed 0) (/= (int-norm (ct-scalar fixed) v) v))
@@ -703,7 +723,8 @@
 
 (defact a-arr-bound
   ;; a VLA: its size is not known here, -2 ([] is -1)
-  (setq n (if (= (const-int *v*) 1) *cv* -2)))
+  (setq n (if (= (const-int *v*) 1) *cv* -2))
+  (ast-rewind mn0 ml0 ms0))
 (defact a-sfx-next (setq *sfx-base* base *sfx-want* 0))
 (defact a-array
   ;; a type's size is 32 bits here: a larger one would wrap
@@ -799,7 +820,7 @@
 (defact a-desig-check
   (when (/= (ct kind cur) +ct-array+)
     (perr "a [designator] in the initialiser of what is not an array")))
-(defact a-desig-value (setq ix (need-value 3 *v*)))
+(defact a-desig-value (setq ix (need-value 3 *v*)) (ast-rewind mn0 ml0 ms0))
 (defact a-desig-index
   (when (or (< ix 0) (and (>= (ct count cur) 0) (>= ix (ct count cur))))
     (perr "the designator [" (:dec ix) "] is outside the array"))
@@ -837,7 +858,8 @@
 ;;; ---- actions: declarations ------------------------------------------------------------------------------------
 
 (defact a-push-top (lpush *v*))
-(defact a-external (setq *top* 1))
+(defact a-external (setq *top* 1 *chain* 0) (top-decl-begin))
+(defact a-external-done (top-decl-end))
 (defact a-d-empty (setq *v* (node +ca-empty+ t0)))
 (defact a-d-reset
   (setq *chain* 0)
@@ -973,7 +995,7 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *c-grammar* "
-translation-unit = { ~ ? q-more ? < a-external > external-declaration } ;
+translation-unit = { ~ ? q-more ? < a-external > external-declaration < a-external-done > } ;
 external-declaration = ';' | ~ declaration < a-push-top > ;
 
 (* ---- expressions, [C23] A.2.1 ---- *)
@@ -999,11 +1021,11 @@ unary-expression =
   | '*' cast-expression < a-deref >
   | ( '+' | '-' | '~' | '!' ) < a-unop > cast-expression < a-un >
   | 'sizeof' ( ? q-paren-type ? '(' type-name < a-type-value > ')'
-             | ~ < a-deeper > unary-expression < a-shallower > < a-sizeof-expr > ) < a-sizeof >
+             | ~ < a-deeper > < a-ast-mark > unary-expression < a-shallower > < a-sizeof-expr > ) < a-sizeof >
   | ( '_Alignof' | 'alignof23' < a-c23 > )
       (* GNU: an expression too *)
       ( ? q-paren-type ? '(' type-name < a-type-value > ')' < a-alignof >
-      | ~ < a-deeper > unary-expression < a-shallower > < a-alignof-expr > )
+      | ~ < a-deeper > < a-ast-mark > unary-expression < a-shallower > < a-alignof-expr > )
   | '__extension__' < a-deeper > unary-expression < a-shallower >
   (* GNU: a label's address *)
   | '&&' IDENT < a-labaddr >
@@ -1016,9 +1038,9 @@ primary-expression =
   | '(' expression ')' < a-paren >
   | IDENT < a-name >
   (* GNU's built-in forms that take a type, or choose by a constant [GCC16] *)
-  | '__builtin_constant_p' '(' assignment-expression ')' < a-constant-p >
+  | '__builtin_constant_p' '(' < a-ast-mark > assignment-expression ')' < a-constant-p >
   | '__builtin_types_compatible_p' '(' type-name < a-first-type > ',' type-name ')' < a-compatible-p >
-  | '__builtin_choose_expr' '(' conditional-expression < a-choice > ','
+  | '__builtin_choose_expr' '(' < a-ast-mark > conditional-expression < a-choice > ','
         assignment-expression < a-choose-first > ',' assignment-expression ')' < a-choose-second >
   | ~ ^ a-bad-primary ^ ;
 postfix-tail =
@@ -1049,8 +1071,8 @@ statement-in = < a-s-at > attributes < a-s0 >
   | 'continue' ';' < a-continue >
   | 'goto' ( ? q-goto-ptr ? '*' < a-goto-ptr-node > expression < a-goto-ptr > | ~ < a-goto-node > ) ';' < a-goto >
   | 'switch' '(' expression < a-s-cond > ')' statement < a-switch >
-  | 'case' conditional-expression < a-case-value >
-        [ ? q-case-range ? '...' conditional-expression < a-case-range > ]! ':' < a-case-node >
+  | 'case' < a-ast-mark > conditional-expression < a-case-value >
+        [ ? q-case-range ? '...' < a-ast-mark > conditional-expression < a-case-range > ]! ':' < a-case-node >
         ( ~ ? q-at-rbrace ? < a-empty-here > | ~ statement ) < a-labelled >
   | 'default' ':' < a-default-node > ( ~ ? q-at-rbrace ? < a-empty-here > | ~ statement ) < a-labelled >
   | 'asm' { ~ ? q-asm-qual ? < a-adv > }
@@ -1099,7 +1121,7 @@ kr-declarations =
         { ',' < a-kr-next > declarator < a-kr-declared > } ';' } ;
 static-assert-declaration =
     ( '_Static_assert' | 'static-assert23' < a-c23 > ) < a-sa0 >
-    '(' conditional-expression < a-sa-value > [ ',' < a-sa-msg > ] ')' ';' < a-sa-check > ;
+    '(' < a-ast-mark > conditional-expression < a-sa-value > [ ',' < a-sa-msg > ] ')' ';' < a-sa-check > ;
 declaration-specifiers = < a-ds0 > attributes < a-ds-dtls >
   { ~ ? q-ds-more ?
     ( '__extension__'
@@ -1107,7 +1129,7 @@ declaration-specifiers = < a-ds0 > attributes < a-ds-dtls >
     | 'thread23' < a-c23 > < a-tls >
     | 'constexpr23' < a-constexpr >
     | ( '_Alignas' | 'alignas23' < a-c23 > ) '('
-          ( ~ ? q-starts-type ? type-name < a-al-type > | ~ conditional-expression < a-al-const > ) ')' < a-alignas >
+          ( ~ ? q-starts-type ? type-name < a-al-type > | ~ < a-ast-mark > conditional-expression < a-al-const > ) ')' < a-alignas >
     | 'typedef' < a-typedef >
     | 'extern' < a-extern >
     | 'static' < a-static >
@@ -1124,15 +1146,15 @@ declaration-specifiers = < a-ds0 > attributes < a-ds-dtls >
     | 'unsigned' < a-unsigned >
     | '_Complex' < a-complex >
     | 'bool23' < a-bool23 >
-    | '_BitInt' < a-c23 > '(' conditional-expression < a-bit-value > ')'
+    | '_BitInt' < a-c23 > '(' < a-ast-mark > conditional-expression < a-bit-value > ')'
     | '__int128' < a-int128 >
     | 'int32' < a-int32 >
     | 'int16' < a-int16 >
     | 'int8' < a-int8 >
     | ( '__typeof__' | 'typeof23' < a-c23 > ) '('
-          ( ~ ? q-starts-type ? type-name < a-typeof-type > | ~ expression < a-typeof-expr > ) ')' < a-typeof >
+          ( ~ ? q-starts-type ? type-name < a-typeof-type > | ~ < a-ast-mark > expression < a-typeof-expr > ) ')' < a-typeof >
     | 'typeof-unqual23' < a-c23 > '('
-          ( ~ ? q-starts-type ? type-name < a-typeof-type > | ~ expression < a-typeof-expr > ) ')'
+          ( ~ ? q-starts-type ? type-name < a-typeof-type > | ~ < a-ast-mark > expression < a-typeof-expr > ) ')'
           < a-typeof-unqual >
     | 'void' < a-void >
     | 'char' < a-char-kw >
@@ -1156,12 +1178,12 @@ struct-declaration =
       ( ';' < a-sd-anon >
       | ~ { ~ ? q-more-members ? < a-m0 >
               ( ~ ? q-at-colon ? < a-m-unnamed > | ~ < a-m-declare > declarator < a-m-named > )
-              [ ':' conditional-expression < a-m-bits > ] attributes < a-m-push >
+              [ ':' < a-ast-mark > conditional-expression < a-m-bits > ] attributes < a-m-push >
               ( ',' | ';' < a-done > | ~ ^ a-no-semi ^ ) } ) ;
 enum-specifier = attributes [ IDENT < a-en-tag > ]! attributes
     [ ? q-enum-base ? ':' < a-c23 > declaration-specifiers < a-en-fixed > ]
     ( ? q-at-lbrace ? '{' < a-en-define >
-          { ~ ? q-not-rbrace ? ( IDENT < a-en-name > | ~ ^ a-bad-enumerator ^ ) attributes [ '=' conditional-expression < a-en-value > ]
+          { ~ ? q-not-rbrace ? ( IDENT < a-en-name > | ~ ^ a-bad-enumerator ^ ) attributes [ '=' < a-ast-mark > conditional-expression < a-en-value > ]
               < a-en-item > ( ',' | ~ < a-need-rbrace > ) }
           '}' < a-en-end >
     | ~ < a-en-forward > ) ;
@@ -1176,7 +1198,7 @@ declarator-in = attributes
 suffixes = < a-deeper > suffixes-in < a-shallower > ;
 suffixes-in =
     ? q-at-lbracket ? '[' { ~ ? q-array-qual ? < a-adv > }
-        [ ~ ? q-not-rbracket ? ( ~ ? q-star-bound ? '*' | ~ assignment-expression < a-arr-bound > ) ]
+        [ ~ ? q-not-rbracket ? ( ~ ? q-star-bound ? '*' | ~ < a-ast-mark > assignment-expression < a-arr-bound > ) ]
         ']' < a-sfx-next > suffixes < a-array >
   | '(' < a-fn > parameter-list < a-fn-ty > suffixes < a-fn-end >
   | ~ < a-sfx-base > ;
@@ -1198,7 +1220,7 @@ initializer-in =
         | ~ < a-list0 >
             { ~ ? q-in-init ? < a-item0 >
                 { ~ ? q-at-desig ? < a-desig0 >
-                    ( '[' < a-desig-check > conditional-expression < a-desig-value > ']' < a-desig-index >
+                    ( '[' < a-desig-check > < a-ast-mark > conditional-expression < a-desig-value > ']' < a-desig-index >
                     | '.' < a-desig-member > ) < a-desig-link > }
                 (* GNU's old form, name: value *)
                 [ ~ ? q-old-desig ? < a-desig0 > < a-desig-member > ':' < a-desig-link > < a-desig-colon > ]
@@ -1227,32 +1249,32 @@ initializer-in =
                  ("conditional-expression" (t0 (ps i)) (l 0) (a 0))
                  ("logical-or-expression" (t0 (ps i)) (l 0) (op 0))
                  ("cast-expression-in" (t0 (ps i)) (ty 0) (n 0))
-                 ("unary-expression" (t0 (ps i)) (ty 0) (n 0) (op 0))
-                 ("primary-expression" (t0 (ps i)) (len 0 (signed-byte 64)) (cp 0) (n 0) (pick 0))
+                 ("unary-expression" (t0 (ps i)) (ty 0) (n 0) (op 0) (mn0 0) (ml0 0) (ms0 0))
+                 ("primary-expression" (t0 (ps i)) (len 0 (signed-byte 64)) (cp 0) (n 0) (pick 0) (mn0 0) (ml0 0) (ms0 0))
                  ("postfix-tail" (n *n0*) (t0 *pt0*) (e 0) (mk 0) (ft 0) (k 0))
-                 ("statement-in" (at0 0) (t0 0) (n 0) (c 0) (a 0) (b 0) (sc 0) (v 0 (signed-byte 64)))
+                 ("statement-in" (at0 0) (t0 0) (n 0) (c 0) (a 0) (b 0) (sc 0) (v 0 (signed-byte 64)) (mn0 0) (ml0 0) (ms0 0))
                  ("compound-statement" (t0 (ps i)) (mk (lmark)) (sc 0))
                  ("gnu-attributes")
                  ("c23-attributes" (c23depth 0))
                  ("declaration-specifiers"
                   (nlong 0) (nsigned 0) (nunsigned 0) (ncomplex 0) (base -1 (signed-byte 32)) (q 0) (any 0)
                   (bitn 0 (signed-byte 64)) (ty 0) (stc 0) (reg 0) (tls 0) (inl 0) (noret 0) (cexpr 0) (align 0)
-                  (v 0 (signed-byte 64)))
-                 ("static-assert-declaration" (t0 0) (v 0 (signed-byte 64)) (mtok 0) (mlen 0))
+                  (v 0 (signed-byte 64)) (mn0 0) (ml0 0) (ms0 0))
+                 ("static-assert-declaration" (t0 0) (v 0 (signed-byte 64)) (mtok 0) (mlen 0) (mn0 0) (ml0 0) (ms0 0))
                  ("struct-specifier"
                   (kind *skind*) (tag 0) (ty 0) (s 0) (spack (pp-pack-at (ps i))) (save-al (ps align))
                   (save-pk (ps packed) (unsigned-byte 8)) (save-attr (ps attr) (unsigned-byte 8))
                   (salign (ps dalign)) (spacked 0 (unsigned-byte 8)) (mk 0))
                  ("struct-declaration" (dty 0) (dal 0) (dpk 0 (unsigned-byte 8)) (dattr 0 (unsigned-byte 8))
-                  (name 0) (fty 0) (fw 0) (done 0) (ty0 *st-ty*))
-                 ("enum-specifier" (tag 0) (ty 0) (s 0) (fixed 0) (v 0 (signed-byte 64)) (neg 0) (name 0))
+                  (name 0) (fty 0) (fw 0) (done 0) (ty0 *st-ty*) (mn0 0) (ml0 0) (ms0 0))
+                 ("enum-specifier" (tag 0) (ty 0) (s 0) (fixed 0) (v 0 (signed-byte 64)) (neg 0) (name 0) (mn0 0) (ml0 0) (ms0 0))
                  ("declarator-in" (base *d-base*) (want *d-want*) (named *d-named*) (name 0) (ntok 0) (q 0) (end 0))
-                 ("suffixes-in" (base *sfx-base*) (want *sfx-want*) (n -1 (signed-byte 64)) (ty 0))
+                 ("suffixes-in" (base *sfx-base*) (want *sfx-want*) (n -1 (signed-byte 64)) (ty 0) (mn0 0) (ml0 0) (ms0 0))
                  ("parameter-list" (ret *pl-ret*) (want *pl-want*) (saved-attr 0) (variadic 0) (np 0) (mk 0)
                   (ty 0) (pty 0) (name 0) (nt 0) (done 0))
                  ("type-name-in" (save-attr (ps attr) (unsigned-byte 8)))
                  ("initializer-in" (t0 (ps i)) (ty *init-ty*) (mk 0) (pos 0) (end 0) (at (ct-unqual *init-ty*))
-                  (et 0) (desig 0) (last 0) (cur 0) (dn 0) (ix 0 (signed-byte 64)) (colon 0))
+                  (et 0) (desig 0) (last 0) (cur 0) (dn 0) (ix 0 (signed-byte 64)) (colon 0) (mn0 0) (ml0 0) (ms0 0))
                  ("declaration" (top *top*) (t0 (ps i)) (mk (lmark)) (dty 0) (stc 0) (dreg 0) (tls 0) (dinl 0)
                   (noret 0) (cexpr 0) (spec-attr 0) (spec-align 0) (done 0) (isfn 0) (name 0) (asm-name 0)
                   (nt 0) (ty 0) (s 0) (dn 0) (np 0) (dt0 0) (isdef 0) (takes 0) (fn 0) (fsc 0) (mkp 0) (kept 0))

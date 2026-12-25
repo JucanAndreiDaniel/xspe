@@ -170,3 +170,51 @@ endif()
 if(NOT out_sr MATCHES "^sbuf v=20025 ln=40008\n$")
     message(FATAL_ERROR "unexpected sbuf_big output: '${out_sr}'")
 endif()
+
+# Regression test for per-declaration xcc-tok-t and AST reclaim (#4913):
+# 13,000 top-level _Static_assert declarations expanding via macros to >27M tokens
+# (> xcc-tok-t = 25,165,824) and >26M AST nodes (> xcc-nodes = 11,534,336), plus
+# #pragma pack transitions and string literal concatenation after reclamation.
+set(rec_src "${OUT}/reclaim_big.c")
+set(rec_bin "${OUT}/reclaim_big.bin")
+string(REPEAT "_Static_assert(E3 == 1000, \"ok\");\n" 13000 rec_asserts)
+file(WRITE "${rec_src}"
+    "#include <stdio.h>\n"
+    "#include <string.h>\n"
+    "#define E1 (1+1+1+1+1+1+1+1+1+1)\n"
+    "#define E2 (E1+E1+E1+E1+E1+E1+E1+E1+E1+E1)\n"
+    "#define E3 (E2+E2+E2+E2+E2+E2+E2+E2+E2+E2)\n"
+    "#pragma pack(push, 1)\n"
+    "${rec_asserts}"
+    "struct packed_after { char a; int b; };\n"
+    "#pragma pack(pop)\n"
+    "struct normal_after { char a; int b; };\n"
+    "static const char *greeting(void) { return \"reclaim\" \" ok\"; }\n"
+    "int main(void) {\n"
+    "    int p = (int)sizeof(struct packed_after);\n"
+    "    int n = (int)sizeof(struct normal_after);\n"
+    "    const char *s = greeting();\n"
+    "    printf(\"p=%d n=%d s=%s\\n\", p, n, s);\n"
+    "    return (p == 5 && n == 8 && strcmp(s, \"reclaim ok\") == 0) ? 0 : 1;\n"
+    "}\n")
+
+execute_process(
+    COMMAND "${XCC}" -o "${rec_bin}" "${rec_src}"
+    RESULT_VARIABLE rc
+    OUTPUT_VARIABLE out_rc
+    ERROR_VARIABLE err_rc)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "xcc -o on per-declaration reclaim test failed (${rc}):\n${out_rc}\n${err_rc}")
+endif()
+
+execute_process(
+    COMMAND "${rec_bin}"
+    RESULT_VARIABLE rc
+    OUTPUT_VARIABLE out_rr
+    ERROR_VARIABLE err_rr)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "reclaim_big binary exited ${rc}:\n${out_rr}\n${err_rr}")
+endif()
+if(NOT out_rr MATCHES "^p=5 n=8 s=reclaim ok\n$")
+    message(FATAL_ERROR "unexpected reclaim_big output: '${out_rr}'")
+endif()
