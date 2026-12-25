@@ -35,6 +35,10 @@
 ;; in loader.lisp)
 (own-memory (+stage-base+ +stage-size+))
 
+;; Watch the 32 MiB code + Cafe OS HLE thunk window (02000000h..03FFFFFFh) for src/rec/wiiu.lisp
+(define-code-watch :base #x02000000 :bytes #x02000000 :views (0))
+(defmacro code-store (pa) `(build-case (:interp nil) (t (code-line-check ,pa))))
+
 (declaim (type u64 *wiiu-unmapped*))
 (defparameter *wiiu-unmapped* 0)
 
@@ -88,9 +92,9 @@
                  :default (:read (progn (setq *wiiu-unmapped* (+ *wiiu-unmapped* 1)) 0)
                            :write (setq *wiiu-unmapped* (+ *wiiu-unmapped* (- 2 (ash bytes -2))))))
   (mem1-phys   #x00000000 #x02000000 :ram +mem1-base+)
-  (code        #x02000000 #x01F00000 :ram +code-base+)
+  (code        #x02000000 #x01F00000 :ram +code-base+ :after-write (code-store a))
   (mem0        #x08000000 #x00300000 :ram +mem0-base+)
-  (thunks      #x03F00000 #x00010000 :ram +hle-thunk-base+)
+  (thunks      #x03F00000 #x00010000 :ram +hle-thunk-base+ :after-write (code-store a))
   (mem2        #x10000000 #x40000000 :ram +mem2-base+)
   (lc          #xE0000000 #x00004000 :ram +lc-base+)
   (lc-mirror   #xFFC00000 #x00004000 :ram +lc-base+)

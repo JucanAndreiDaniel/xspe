@@ -32,7 +32,9 @@
 ;; (rec-board name): the symbol NAME of the board of the GBA and the DS (src/sys/gbads) in a build of one,
 ;; else nil: what this glue does differently there is chosen when it is translated
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun rec-board (name) (and (find-package :sys.gbads) (find-symbol name :sys.gbads))))
+  (defun rec-board (name) (and (find-package :sys.gbads) (find-symbol name :sys.gbads)))
+  (defun rec-a32-watch (name)
+    (some (lambda (p) (and (find-package p) (find-symbol name p))) '(:sys.ngage :sys.zeebo))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun rec-board-bus-counts-p ()
@@ -163,9 +165,11 @@
 (defmacro rec-code-read (bits addr)
   "BITS of code at ADDR: guest memory's, or on the board of the GBA and the DS its bus's read of them with no
    cycles counted and no device read (PEEK), its line marked (CODE-MARK)"
-  (if (rec-board "PEEK")
-      `(progn (,(rec-board "CODE-MARK") (wrap 32 ,addr)) (,(rec-board "PEEK") ,bits (wrap 32 ,addr)))
-      `(mem-read ,bits ,addr :le)))
+  (cond ((rec-board "PEEK")
+         `(progn (,(rec-board "CODE-MARK") (wrap 32 ,addr)) (,(rec-board "PEEK") ,bits (wrap 32 ,addr))))
+        ((rec-a32-watch "CODE-MARK")
+         `(progn (,(rec-a32-watch "CODE-MARK") (wrap 32 ,addr)) (mem-read ,bits ,addr :le)))
+        (t `(mem-read ,bits ,addr :le))))
 
 ;; An interpreted instruction that only loads (REC-PURE-LOAD-P) changes nothing the board's loop looks at between
 ;; instructions but the clock and what a read of a register brings (REC-BOARD-AFTER looks); any other may (a store
@@ -351,7 +355,9 @@
 (defmacro rec-board-step-before (cpu bytes)
   (if (rec-board "CPU-BLOCK") `(rec-board-before ,cpu ,bytes) nil))
 (defmacro rec-board-step-after (cpu bytes)
-  (if (rec-board "CPU-BLOCK") `(rec-board-after ,cpu ,bytes) nil))
+  (cond ((rec-board "CPU-BLOCK") `(rec-board-after ,cpu ,bytes))
+        ((rec-a32-watch "*CODE-STORED*") `(/= ,(rec-a32-watch "*CODE-STORED*") 0))
+        (t nil)))
 
 (defmacro rec-board-outside-p (insn)
   "on the board of the GBA and the DS: is INSN a word no instruction of the block's set decodes to? Its step

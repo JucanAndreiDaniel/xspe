@@ -21,7 +21,8 @@
 
 (defun virtual-usec () (zeebo-clock-usec))
 (defun machine-size () (zeebo-size))
-(define-machine-counters :frames *frames* :insns *insns* :clock (virtual-usec) :loaded ((apply-options)))
+(define-machine-counters :frames *frames* :insns *insns* :clock (virtual-usec)
+                         :loaded ((apply-options) (rec-reset-if-any)))
 
 (defun machine-peek (address)
   (declare (type u32 address))
@@ -51,7 +52,8 @@
     (say 0 "run: instructions " (udec *insns*) ", frames " (udec *frames*)
          ", brew " (udec *brew-calls*) ", exit " (udec *exit-code*)
          ", pc " (hex (arm-pc *cpu*) 8))
-    (say-run-times virtual real-us *frames* *insns*))
+    (say-run-times virtual real-us *frames* *insns*)
+    (rec-say-summary))
   nil)
 
 (define-machine-entry)

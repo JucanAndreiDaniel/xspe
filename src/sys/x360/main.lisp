@@ -22,7 +22,8 @@
 
 (defun virtual-usec () (x360-clock-usec))
 (defun machine-size () (x360-size))
-(define-machine-counters :frames *frames* :insns *insns* :clock (virtual-usec) :loaded ((apply-options)))
+(define-machine-counters :frames *frames* :insns *insns* :clock (virtual-usec)
+                         :loaded ((apply-options) (rec-reset-if-any)))
 
 (defun machine-peek (address)
   (declare (type u32 address))
@@ -62,7 +63,8 @@
     (say 0 "run: instructions " (udec *insns*) ", frames " (udec *frames*)
          ", krnl " (udec *krnl-calls*) ", swaps " (udec *vd-swap-count*)
          ", exit " (udec *exit-code*) ", pc " (hex (wrap 32 (ppu-pc (cur-cpu))) 8))
-    (say-run-times virtual real-us *frames* *insns*))
+    (say-run-times virtual real-us *frames* *insns*)
+    (rec-say-summary))
   nil)
 
 (define-machine-entry)

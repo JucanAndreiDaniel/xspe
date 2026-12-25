@@ -22,7 +22,8 @@
 
 (defun virtual-usec () (wiiu-clock-usec))
 (defun machine-size () (wiiu-size))
-(define-machine-counters :frames *frames* :insns *insns* :clock (virtual-usec) :loaded ((apply-options)))
+(define-machine-counters :frames *frames* :insns *insns* :clock (virtual-usec)
+                         :loaded ((apply-options) (rec-reset-if-any)))
 
 (defun machine-peek (address)
   (declare (type u32 address))
@@ -56,13 +57,19 @@
        " cafe " (udec *cafe-calls*))
   nil)
 
+(defmacro wiiu-rec-summary ()
+  (when (and (find-package :rec) (find-symbol "REC-SUMMARY" :rec))
+    `(when (= *opt-interp* 0) (,(find-symbol "REC-SUMMARY" :rec)))))
+
 (defun machine-summary (real-us)
   (declare (type u64 real-us))
   (let ((virtual (virtual-usec)))
     (say 0 "run: instructions " (udec *insns*) ", frames " (udec *frames*)
          ", cafe " (udec *cafe-calls*) ", exit " (udec *exit-code*)
          ", pc " (hex (wrap 32 (ppu-pc (cur-cpu))) 8))
-    (say-run-times virtual real-us *frames* *insns*))
+    (say-run-times virtual real-us *frames* *insns*)
+    (rec-say-summary)
+    (wiiu-rec-summary))
   nil)
 
 (define-machine-entry)

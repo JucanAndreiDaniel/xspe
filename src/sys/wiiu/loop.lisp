@@ -35,6 +35,14 @@
   (sched-in ev-vsync +frame-cycles+)
   nil)
 
+(defun wiiu-irq-due-p (cpu)
+  "1 when an external (Latte) or decrementer interrupt is pending and MSR[EE] is set, else 0."
+  (declare (type ppu cpu))
+  (cond ((= (ldb (byte 1 15) (ppu-msr cpu)) 0) 0)
+        ((and (/= (latte-irq-pending-p) 0) (/= (wiiu-read32 #x00000500) 0)) 1)
+        ((and (= *dec-pending* 1) (/= (wiiu-read32 #x00000900) 0)) 1)
+        (t 0)))
+
 (defun wiiu-take-interrupt (cpu)
   "Deliver pending external (Latte) or decrementer interrupt when MSR[EE] is set -> 1, else 0."
   (declare (type ppu cpu))
@@ -75,6 +83,22 @@
            (ppc-take-exception cpu))))
   nil)
 
+(defun wiiu-step-one (cpu cpi)
+  "Execute one Espresso instruction interpreted and advance its CPI cycles."
+  (declare (type ppu cpu) (type u32 cpi))
+  (ppu-step cpu)
+  (wiiu-handle-exception cpu)
+  (setq *insns* (+ *insns* 1)
+        *now* (+ *now* cpi))
+  nil)
+
+(declaim (notinline wiiu-steps))
+(defun wiiu-steps (cpu cpi)
+  "Run Espresso at pc, CPI cycles per instruction (redefined by src/rec/wiiu.lisp)."
+  (declare (type ppu cpu) (type u32 cpi))
+  (wiiu-step-one cpu cpi)
+  nil)
+
 (defun wiiu-run ()
   "Run Espresso until a frame ends, *frame-limit*, *insn-limit*, guest exit (*wiiu-stop*=2) or fault (*wiiu-stop*=3)."
   (let ((cpi *cpi*))
@@ -82,11 +106,10 @@
     (run-until-frame-end (*wiiu-stop* *frame-done* *insns* *insn-limit* *frames* *frame-limit*)
         (let ((cpu (cur-cpu)))
           (declare (type ppu cpu))
-          (when (= (wiiu-take-interrupt cpu) 0)
-            (ppu-step cpu)
-            (wiiu-handle-exception cpu))
-          (setq *insns* (+ *insns* 1)
-                *now* (+ *now* cpi))
+          (if (= (wiiu-take-interrupt cpu) 0)
+              (wiiu-steps cpu cpi)
+              (setq *insns* (+ *insns* 1)
+                    *now* (+ *now* cpi)))
           (when (and (= *wiiu-stop* 0) (>= *now* *next-event*))
             (run-events)))))
   nil)

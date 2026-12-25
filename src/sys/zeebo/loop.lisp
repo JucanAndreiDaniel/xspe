@@ -49,6 +49,13 @@
           (arm-exc *cpu*) 0))
   nil)
 
+(declaim (notinline zeebo-steps))
+(defun zeebo-steps (cpu max)
+  "Run up to MAX ARM11 instructions at pc -> how many ran (redefined by src/rec/zeebo.lisp)."
+  (declare (type arm cpu) (type u64 max) (ignore max))
+  (arm-step cpu)
+  1)
+
 (defun zeebo-step ()
   "Execute one ARM11 instruction and dispatch any BREW SWI/SVC. Returns 0=ok, 2=exit, 3=fault."
   (when (= *zeebo-stop* 0)
@@ -61,8 +68,23 @@
   *zeebo-stop*)
 
 (defun zeebo-run-frame ()
-  (run-until-frame-end (*zeebo-stop* *frame-done* *insns* *insn-limit* *frames* *frame-limit*)
-      (when (and (< (zeebo-step) 2) (>= *now* *next-event*)) (run-events)))
+  (let ((cpu *cpu*))
+    (declare (type arm cpu))
+    (run-until-frame-end (*zeebo-stop* *frame-done* *insns* *insn-limit* *frames* *frame-limit*)
+        (let* ((ev-left (if (> *next-event* *now*) (- *next-event* *now*) 1))
+               (left (if (> ev-left 0) ev-left 1))
+               (budget (if (and (> *insn-limit* 0) (> (+ *insns* left) *insn-limit*))
+                           (max 1 (- *insn-limit* *insns*))
+                           left)))
+          (declare (type u64 ev-left left budget))
+          (setf (arm-exc cpu) 0)
+          (let ((n (zeebo-steps cpu budget)))
+            (declare (type u32 n))
+            (setq *insns* (+ *insns* n) *now* (+ *now* n))
+            (arm-handle-exception cpu (:swi brew-svc :vectors nil)
+              (say 0 "zeebo: cpu exception " (udec (arm-exc cpu)) " at pc=" (hex (arm-pc cpu) 8))
+              (setq *zeebo-stop* 3))
+            (when (and (< *zeebo-stop* 2) (>= *now* *next-event*)) (run-events))))))
   *zeebo-stop*)
 
 (defun zeebo-run ()

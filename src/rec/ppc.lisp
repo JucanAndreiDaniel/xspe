@@ -15,6 +15,9 @@
 ;; (rec-hw name): the symbol NAME of the PS3 LLE hardware (src/sys/ps3/hw) in a build of it, else nil
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun rec-gc (name) (and (find-package :sys.gc) (find-symbol name :sys.gc)))
+  (defun rec-wiiu (name) (and (find-package :sys.wiiu) (find-symbol name :sys.wiiu)))
+  (defun rec-x360 (name) (and (find-package :sys.x360) (find-symbol name :sys.x360)))
+  (defun rec-ppc-declared-p () (or (rec-gc "GC-STEPS") (rec-wiiu "WIIU-STEPS")))
   (defun rec-hw (name) (and (find-package :sys.ps3.hw) (find-symbol name :sys.ps3.hw))))
 
 ;; the PS3 LLE's hooks in an interpreted instruction of a block: its block's instructions before it passed, and after
@@ -32,6 +35,11 @@
              `(or (/= ,(rec-hw "*HW-MMIO-WRITTEN*") 0)
                   (/= ,(rec-hw "*HW-CODE-DIRTY*") 0))
              t))
+        ;; Xbox 360 HLE: hletrap/sc may set *x360-stop* or *frame-done* (VdSwap/exit), so leave the block
+        ((and (rec-x360 "X360-STEPS")
+              (let ((insn (find fn (isa-insn-list 'ppu) :key #'insn-fn)))
+                (and insn (ppu-hook-p insn))))
+         t)
         ;; the PS3's HLE and MLE: icbi on a line that blocks hold leaves its block, and they are dropped before
         ;; the next run
         ((eq fn (insn-fn (find-insn 'ppu 'isa.ppc::icbi))) '(/= (isa.ppc::ppu-code-gone cpu) 0))
@@ -96,14 +104,14 @@
      register, so a plan may come to run it as native code, which leaves no
      block; its exit has no link either (REC-PPU-GUEST's :no-chain-p)"
     (and (or (ppu-hook-p insn)
-             (and (or (rec-gc "GC-STEPS") (rec-hw "HW-CPU-BLOCK")) (ppu-writes-msr-p insn))
+             (and (or (rec-ppc-declared-p) (rec-hw "HW-CPU-BLOCK")) (ppu-writes-msr-p insn))
              (ppu-writes-place-p insn 'ppu-npc))
          t)))
 
 (defmacro ppu-step-body (fn)
-  "one PPU instruction (its function FN) as ppu-step runs it, the decoding done: true when the block must be left. On the
-   GameCube as its machine declares (REC-STEP-BODY, gc.lisp)"
-  (if (rec-gc "GC-STEPS")
+  "one PPU instruction (its function FN) as ppu-step runs it, the decoding done: true when the block must be left. On
+   machines using DEFINE-REC-MACHINE (gc.lisp, wiiu.lisp) as the machine declares (REC-STEP-BODY)"
+  (if (rec-ppc-declared-p)
       `(rec-step-body (rec-insn-step ppu ,fn) ,fn)
       `(rec-step-body-of ppu ,fn :before (ppu-step-before cpu) :leave (ppu-step-leave-p cpu ,fn))))
 
@@ -111,7 +119,7 @@
 ;; when the block must be left (an exception, or the instruction went elsewhere than the next one). INSN is the word at
 ;; pc, decoded already.
 (defmacro define-ppu-step ()
-  (unless (rec-gc "GC-STEPS")
+  (unless (rec-ppc-declared-p)
     `(progn
        (defun rec-fetch (addr)
          "the instruction word at ADDR"
@@ -229,7 +237,7 @@
   "the PPU as a guest of the recompiler (guest.lisp), its plans PLANS: the PS3 HLE/MLE blocks linked (CHAIN nil:
    a host whose links are not written yet, A64's), the GameCube's linked within its event budget with inline MEM1
    accesses, and PS3 LLE keyed on (pc, pa) with a per-address-space context tag and exact step position (:step-pos t)"
-  (let ((gc (rec-gc "GC-STEPS"))
+  (let ((decl (rec-ppc-declared-p))
         (hw (rec-hw "HW-CPU-BLOCK"))
         (gc-mem (and (rec-gc "GC-STEPS") (fboundp 'rec-emit-window-access) (not (rec-i386-p)))))
     `(progn
@@ -237,17 +245,17 @@
        (define-rec-guest :ppu :isa ppu :prefix rec :decode ppu-decode :fetch rec-fetch
          :plans ,plans :ends-block-p ppu-ends-block-p :hook-p ppu-hook-p
          :step ppu-step-body :step-default rec-step
-         :chain ,(cond (gc (and chain (not (rec-i386-p))))
+         :chain ,(cond (decl (and chain (not (rec-i386-p))))
                        (hw (and chain (not (rec-i386-p))))
                        (t chain))
-         :no-chain-p ,(and (or gc hw) 'ppu-writes-msr-p)
+         :no-chain-p ,(and (or decl hw) 'ppu-writes-msr-p)
          :probe ,(and chain (not hw) (not (rec-i386-p)))
-         :stop-p ,(and (or gc hw) 'rec-stop-p)
+         :stop-p ,(and (or decl hw) 'rec-stop-p)
          :keyed ,(and hw t)
-         :step-pos ,(and (or gc hw) t)
+         :step-pos ,(and (or decl hw) t)
          :link-ctx ,(and hw 'isa.ppc::link-ctx)
          :emit-mem ,(cond (hw 'rec-hw-mem) (gc-mem 'rec-gc-mem) (t nil))
-         :prelink-attach ,(and gc t)
+         :prelink-attach ,(and decl t)
          ;; --explore's assembler (src/rec/explore.lisp): the PPU's own (src/isa/ppc/asm.lisp)
          :asm (isa.ppc::ppu-explore-asm-entries)))))
 
@@ -306,7 +314,7 @@
 
 (defmacro define-ppu-blocks ()
   "the PPU's guest and its run loops, but for a machine that has its own and makes the guest after its declaration"
-  (unless (rec-gc "GC-STEPS")
+  (unless (rec-ppc-declared-p)
     `(progn
        (rec-ppu-guest (rec-host-tilings 'isa.ppc::ppu))
        (defhost host-code-run ((entry u32) (cpu ppu)) u32
@@ -723,7 +731,7 @@
 ;; a program that writes its own code says so by icbi, a line at a time (branch.lisp, CODE-LINE-GONE)
 (defmacro define-ppc-icache ()
   ;; a machine with its bus under the fetches watches the stores to its code itself: its icbi calls nothing
-  (unless (or (rec-gc "GC-STEPS") (rec-hw "HW-CPU-BLOCK"))
+  (unless (or (rec-ppc-declared-p) (rec-hw "HW-CPU-BLOCK"))
     `(progn
        (define-rec-lines-gone ,(model-prop (isa-model 'ppu) :cache-line) 4)
        (defun isa.ppc::code-line-gone (ea)

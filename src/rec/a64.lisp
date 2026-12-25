@@ -133,25 +133,28 @@
 ;; recompiled, so that build is refused. Stale-code drops use *REC-STALE* and REC-DROP-STALE (block.lisp).
 (defmacro define-os-run ()
   (let ((name (and (find-package :os.horizon.kernel) (find-symbol "OS-RUN" :os.horizon.kernel)))
-        (gone (and (find-package :os.horizon.kernel) (find-symbol "OS-CODE-GONE" :os.horizon.kernel))))
-    (unless name
-      (error "the A64 recompiler runs Horizon's threads (OS-RUN of src/os/horizon/kernel/thread.lisp), and ~
-              this build has no kernel (the services switch is off): -DXSPE_MACHINE_INTERP=ON interprets"))
-    `(progn
-       ;; a thread's run first drops the blocks of code that went: it holds no lock of the kernel here, as a
-       ;; lookup that calls rec-room holds none
-       (defun ,name (cpu max)
-         (declare (type a64 cpu) (type u32 max))
-         (when (/= *rec-stale* 0) (rec-drop-stale))
-         (if (= *rec-enabled* 0)
-             (a64-run cpu 0 max)
-             (rec-run cpu 0 max)))
-       ;; the kernel's OS-CODE-GONE (an SVC's or a service's, with the kernel's lock held): the range's blocks
-       ;; wait for the drop before the next run; size 0 drops every block
-       ,@(when gone
-           `((defun ,gone (a size)
-               (declare (type (unsigned-byte 64) a size))
-               (unless (= *rec-enabled* 0) (rec-code-range-gone a size))
-               nil))))))
+        (gone (and (find-package :os.horizon.kernel) (find-symbol "OS-CODE-GONE" :os.horizon.kernel)))
+        (ios  (and (find-package :sys.ios) (find-symbol "IOS-STEPS" :sys.ios))))
+    (unless (or name ios)
+      (error "the A64 recompiler runs Horizon's threads (OS-RUN of src/os/horizon/kernel/thread.lisp) or a ~
+              machine step hook (src/rec/<machine>.lisp), and this build has neither (services off?): ~
+              -DXSPE_MACHINE_INTERP=ON interprets"))
+    (when name
+      `(progn
+         ;; a thread's run first drops the blocks of code that went: it holds no lock of the kernel here, as a
+         ;; lookup that calls rec-room holds none
+         (defun ,name (cpu max)
+           (declare (type a64 cpu) (type u32 max))
+           (when (/= *rec-stale* 0) (rec-drop-stale))
+           (if (= *rec-enabled* 0)
+               (a64-run cpu 0 max)
+               (rec-run cpu 0 max)))
+         ;; the kernel's OS-CODE-GONE (an SVC's or a service's, with the kernel's lock held): the range's blocks
+         ;; wait for the drop before the next run; size 0 drops every block
+         ,@(when gone
+             `((defun ,gone (a size)
+                 (declare (type (unsigned-byte 64) a size))
+                 (unless (= *rec-enabled* 0) (rec-code-range-gone a size))
+                 nil)))))))
 
 (define-os-run)
