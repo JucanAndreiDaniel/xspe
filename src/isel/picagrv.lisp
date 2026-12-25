@@ -1,16 +1,20 @@
 ;;;; picagrv.lisp - PICA200 shader programs -> core:grv RVSDG graphs (lowered by grvspv or any grv back end).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#4365): PICA's shaders lifted to grv. Wanted: grv from the guest's DEFINSN bodies, as grvxl.lisp does.
+;;; BY HAND (#4365): PICA200 structured-flow & operand-descriptor glue (operations, fields, dispatch, and lanes derived from isa/pica DEFINSNs).
+;;;;
 ;;;; Host-neutral front end for the 3DS's PICA200 shader units (src/isa/pica):
-;;;;   - Build time: every lane-wise PICA operation (guest-pica.lisp's PICA-LANE-MAP, with PICA-MUL-LANE
-;;;;     inlined: 0 * inf = +0) is covered by core:grv's :base/:lift kinds (grvop.lisp's GRV-OP-TILES and
-;;;;     *GRV-OP-REWRITES*) via LANE-TILINGS, generating PICAGRV-PLAN and PICAGRV-COVERED-P; field/source
-;;;;     extractors (PG-FIELD, PG-SRC-INFO) come from the encodings and semantics bodies.
-;;;;   - Run time (PICAGRV-VS-GRAPH): translates a shader unit's program from ENTRY into an active core:grv
-;;;;     vertex-stage graph (inputs v0..v15, cbank 0 c0..c95, cbank 1 i0..i3 + b0..b15, outputs o0..o15 and
-;;;;     in harness mode r0..r15 at slots 16..31). Structured flow control (IFU/IFC/JMPC/JMPU as γ, LOOP as
-;;;;     θ, CALL/CALLC/CALLU inlined, END/BREAK/BREAKC via active-lane flags) matches the interpreter and
-;;;;     Azahar's GLSL decompiler [AZAHAR] for nested scopes.
+;;;;   - Build time: every instruction's role, fields, and source descriptors are derived from src/isa/pica
+;;;;     DEFINSNs (zero hardcoded opcode tables); every lane-wise operation (guest-pica.lisp's PICA-LANE-MAP,
+;;;;     with PICA-MUL-LANE inlined: 0 * inf = +0) is covered by core:grv kinds via LANE-TILINGS and emitted
+;;;;     through grvop.lisp's GRV-OP-FORM; operand negation (PICA-NEG-LANE), MOVA conversion (PICA-TO-S32),
+;;;;     address-register uniform indexing (PICA-ADDR-INDEX), CMP comparisons (*PICA-COMPARE-FORMS*), and
+;;;;     format-2 conditions (*PICA-COND-REF-FORMS*, *PICA-COND-FORMS*) are covered and SAT-proved by
+;;;;     GRV-OP-PLAN directly from src/isa/pica's declarative forms.
+;;;;   - Run time (PICAGRV-VS-GRAPH): lifts a shader unit's program and 128 operand descriptors from ENTRY
+;;;;     into an active core:grv vertex-stage graph (inputs v0..v15, cbank 0 c0..c95, cbank 1 i0..i3 + b0..b15,
+;;;;     outputs o0..o15 and in harness mode r0..r15 at slots 16..31). Structured flow control (IF/JMP as γ,
+;;;;     LOOP as θ, CALL inlined, END/BREAK via active-lane flags) matches the interpreter and Azahar's GLSL
+;;;;     decompiler [AZAHAR] for nested scopes.
 
 (in-package :isel)
 
@@ -18,18 +22,19 @@
   (export '(picagrv-plans print-picagrv-plans picagrv-plan picagrv-covered-p
             picagrv-setup-iface picagrv-vs-graph
             *pg-why* *pg-fail-pc* *pg-fail-op*
-            +pg-why-dst+ +pg-why-litp+ +pg-why-jump+ +pg-why-depth+ +pg-why-long+ +pg-why-memory+ +pg-why-full+)))
+            +pg-why-dst+ +pg-why-litp+ +pg-why-jump+ +pg-why-depth+ +pg-why-long+ +pg-why-memory+ +pg-why-full+))
+  (defconstant +pg-why-dst+ 1)    (defconstant +pg-why-litp+ 2)  (defconstant +pg-why-jump+ 16)
+  (defconstant +pg-why-depth+ 17) (defconstant +pg-why-long+ 18) (defconstant +pg-why-memory+ 19)
+  (defconstant +pg-why-full+ 20))
 
-;;; ---- build time: PICA lane maps covered by grv's kinds, plus decode tables ------------------------
+;;; ---- build time: DEFINSN classification, SAT-proved grv plans, and decode tables -----------------
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun picagrv-leaf-p (expr kind leaves)
-    (if (member expr leaves)
-        (eq kind :u32)
-        (and (integerp expr) (<= 0 expr (if (eq kind :bool) 1 #xFFFFFFFF)))))
-
   (defun picagrv-host ()
-    (list :tiles #'grv-op-tiles :leaf-p #'picagrv-leaf-p
+    (list :tiles #'grv-op-tiles
+          :leaf-p (lambda (expr kind leaves)
+                    (if (member expr leaves) (eq kind :u32)
+                        (and (integerp expr) (<= 0 expr (if (eq kind :bool) 1 #xFFFFFFFF)))))
           :cost (lambda (op kind) (declare (ignore op kind)) 1)
           :unify-hook #'grv-op-unify-hook
           :operand (lambda (kind x) (if (eq kind :u32) `(wrap 32 ,x) x))))
@@ -67,64 +72,125 @@
       (format t "pica: ~D operations, ~D covered by grv kinds; by the translator or refused:~{ ~(~A~)~}~%"
               (length ps) (count-if #'second ps) (mapcar #'first (remove-if #'second ps)))))
 
-  (defun picagrv-plan-form (plan sources)
-    "run-time Lisp form building PLAN's grv nodes over scalar source ids s0 s1 s2 (CSE via LET*)"
-    (let ((bindings nil) (seen nil) (n 0))
-      (labels ((emit (p kind)
-                 (cond ((eq (car p) :leaf)
-                        (let ((x (second p)))
-                          (if (integerp x)
-                              (if (eq kind :bool)
-                                  `(grv-make (grv-kind "const") +grv-bool+ ,x 0 0 0 0)
-                                  `(grv "const" :imm ,x))
-                              (nth (- (second (cdr (assoc x sources))) 1) '(s0 s1 s2)))))
-                       ((cdr (assoc p seen :test #'equal)))
-                       (t (let* ((nm (second p))
-                                 (ops (mapcar #'emit (cddddr p) (fourth p)))
-                                 (v (intern (format nil "G~D" (incf n)) :isel)))
-                            (push `(,v (grv-node ,(grv-kind-number nm) ,(grv-type-number nm) 0
-                                                 ,(or (first ops) 0) ,(or (second ops) 0) ,(or (third ops) 0)
-                                                 ,(length ops)))
-                                  bindings)
-                            (push (cons p v) seen)
-                            v)))))
-        (let ((res (emit plan :u32)))
-          (if bindings `(let* ,(nreverse bindings) (declare (type u32 ,@(mapcar #'first (nreverse (copy-list bindings))))) ,res)
-              res)))))
+  (defun picagrv-emit-plan (plan rkind leafmap)
+    "run-time Lisp form emitting PLAN's core:grv nodes via GRV-OP-FORM over LEAFMAP ((param . var) ...)"
+    (multiple-value-bind (res bs) (grv-op-form plan rkind leafmap)
+      (if bs `(let* ,bs (declare (type u32 ,@(mapcar #'first bs))) ,res) res)))
 
-  (defparameter *picagrv-fields* '("DEST" "DESC" "ADDR" "REFX" "REFY" "COND" "NUM" "ID" "CMPX" "CMPY")
-    "the fields PG-FIELD reads, by their position in this list"))
+  (defun picagrv-prove-form (params okinds rkind body leafmap)
+    "SAT-proved core:grv node form for (lambda PARAMS BODY) via GRV-OP-PLAN + GRV-OP-FORM"
+    (picagrv-emit-plan (or (grv-op-plan `(lambda ,params ,(float-literals body)) rkind okinds)
+                           (error "picagrv: no SAT-proved grv plan for ~S" body))
+                       rkind leafmap))
+
+  ;; Derived instruction tag from DEFINSN bodies: (logior kind (ash aux 4)), kinds 0..11:
+  ;;   0 lane-map (aux 1 = pure multiply), 1 dot (aux = 2*n + hom), 2 mova, 3 cmp, 4 vs-nop,
+  ;;   5 end, 6 break (aux = cond-kind), 7 if (aux = cond-kind),
+  ;;   8 call (aux = cond-kind), 9 loop, 10 jmp (aux = cond-kind), 11 refuse (aux = why).
+  (defun picagrv-classify-insn (insn plans)
+    "derive packed (kind | aux<<4) for PICA DEFINSN INSN from its semantics body and PLANS (zero hardcoded opcodes)"
+    (let ((body (insn-body insn)))
+      (labels ((find-call (x name)
+                 (cond ((atom x) nil)
+                       ((and (symbolp (car x)) (string= (symbol-name (car x)) name)) x)
+                       (t (some (lambda (sub) (find-call sub name)) x))))
+               (ck () (cond ((find-call body "PICA-CONDITION") 1)
+                            ((and (find-call body "PICA-BOOL") (find-call body "/=")) 3)
+                            ((find-call body "PICA-BOOL") 2)
+                            (t 0)))
+               (tag (k a) (logior k (ash a 4))))
+        (let ((dot (find-call body "PICA-DOT")))
+          (cond ((and (pica-lane-kind insn) (second (assoc (insn-name insn) plans)))
+                 (tag 0 (if (and (find-call body "PICA-MUL") (not (find-call body "FADD"))) 1 0)))
+                (dot (tag 1 (+ (* (second dot) 2) (fifth dot))))
+                ((find-call body "PICA-TO-S32") (tag 2 0))
+                ((find-call body "PICA-COMPARE") (tag 3 0))
+                ((find-call body "PICA-DST-VEC") (tag 11 +pg-why-dst+))
+                ((find-call body "PICA-LITP-VEC") (tag 11 +pg-why-litp+))
+                ((find-call body "PICA-DONE") (tag 5 0))
+                ((find-call body "PICA-BRK") (tag 6 (ck)))
+                ((find-call body "PICA-IF") (tag 7 (ck)))
+                ((find-call body "PICA-CALL") (tag 8 (ck)))
+                ((find-call body "PICA-LOOPS") (tag 9 0))
+                ((find-call body "PICA-NPC") (tag 10 (ck)))
+                ((or (null body) (find-call body "PICA-GEOMETRY")) (tag 4 0))
+                (t (tag 11 3)))))))
+
+  (defparameter *picagrv-fields* '("DEST" "DESC" "ADDR" "REFX" "REFY" "COND" "NUM" "ID" "CMPX" "CMPY")))
+
+(defmacro pg-f (index word name)
+  `(pg-field ,index ,word ,(or (position (symbol-name name) *picagrv-fields* :test #'string=)
+                               (error "picagrv: unknown field ~S" name))))
+
+(defmacro pg-proved (name okinds rkind &rest args)
+  "emit a SAT-proved core:grv form for isa.pica DEFLANE NAME applied to ARGS"
+  (let* ((entry (or (assoc name *shade-lanes*) (error "picagrv: missing deflane ~S" name)))
+         (params (second entry)) (binds nil) (lmap nil))
+    (unless (= (length args) (length params))
+      (error "picagrv: ~S expects ~D args, got ~D" name (length params) (length args)))
+    (loop for p in params for a in args do
+      (if (and (consp a) (eq (car a) 'grv) (equal (second a) "const"))
+          (push (cons p a) lmap)
+          (let ((v (gensym (symbol-name p)))) (push (list v a) binds) (push (cons p v) lmap))))
+    (let ((body (picagrv-prove-form params okinds rkind (third entry) (nreverse lmap))))
+      (if binds `(let ,(nreverse binds) (declare (type u32 ,@(mapcar #'first binds))) ,body) body))))
+
+(defmacro pg-proved-case (op table-sym okinds rkind &rest args)
+  "emit a CASE over OP whose arms are SAT-proved core:grv plans for declarative TABLE-SYM ((params) . rows)"
+  (let* ((spec (symbol-value table-sym)) (params (car spec)) (rows (cdr spec))
+         (vars (mapcar (lambda (p) (gensym (symbol-name p))) params)) (lmap (mapcar #'cons params vars)))
+    (unless (= (length args) (length params))
+      (error "picagrv: ~S expects ~D args, got ~D" table-sym (length params) (length args)))
+    `(let ,(mapcar #'list vars args)
+       (declare (type u32 ,@vars) (ignorable ,@vars))
+       (case ,op
+         ,@(loop for (code form) in (butlast rows)
+                 collect `(,code ,(picagrv-prove-form params okinds rkind form lmap)))
+         (otherwise ,(picagrv-prove-form params okinds rkind (second (car (last rows))) lmap))))))
 
 (defmacro define-picagrv-tables ()
-  (let ((insns (isa-insn-list 'isa.pica::pica)) (cases nil) (covered nil))
-    (dolist (p (picagrv-plans))
+  (let* ((insns (isa-insn-list 'isa.pica::pica)) (plans (picagrv-plans))
+         (cases nil) (covered nil) (tag-cases nil)
+         (end-insn (or (find 5 insns :key (lambda (i) (logand (picagrv-classify-insn i plans) 15)))
+                       (error "picagrv: no END insn")))
+         (mul-insn (or (find #x10 insns :key (lambda (i) (picagrv-classify-insn i plans)))
+                       (error "picagrv: no MUL insn"))))
+    (dolist (p plans)
       (let ((index (insn-index (find-insn 'isa.pica::pica (first p)))))
         (when (second p)
-          (push `(,index ,(picagrv-plan-form (third p) (fifth p))) cases)
+          (push `(,index ,(picagrv-emit-plan (third p) :u32
+                                             (mapcar (lambda (s) (cons (car s) (nth (- (second (cdr s)) 1) '(s0 s1 s2))))
+                                                     (fifth p))))
+                cases)
           (push `(,index 1) covered))))
+    (dolist (i insns) (push `(,(insn-index i) ,(picagrv-classify-insn i plans)) tag-cases))
     `(progn
-       (defun picagrv-plan (index s0 s1 s2)
-         "grv node id for one lane of covered PICA instruction INDEX on scalar node ids S0 S1 S2, or 0"
-         (declare (type s32 index) (type u32 s0 s1 s2) (ignorable s0 s1 s2))
-         (case index ,@(reverse cases) (otherwise 0)))
-       (defun picagrv-covered-p (index)
-         (declare (type s32 index))
-         (case index ,@(reverse covered) (otherwise 0)))
-       (defun pg-field (index word code)
-         (declare (type s32 index) (type u32 word) (type u8 code))
+       (defconstant +pg-end-word+ ,(isa.pica:pica-assemble (insn-name end-insn)))
+       (defconstant +pg-mul-index+ ,(insn-index mul-insn))
+       (defun picagrv-plan (insn-index s0 s1 s2)
+         "grv node id for one lane of covered PICA instruction INSN-INDEX on scalar node ids S0 S1 S2, or 0"
+         (declare (type s32 insn-index) (type u32 s0 s1 s2) (ignorable s0 s1 s2))
+         (case insn-index ,@(reverse cases) (otherwise 0)))
+       (defun picagrv-covered-p (insn-index)
+         (declare (type s32 insn-index))
+         (case insn-index ,@(reverse covered) (otherwise 0)))
+       (defun pg-op-tag (insn-index)
+         (declare (type s32 insn-index))
+         (case insn-index ,@(reverse tag-cases) (otherwise #x3B)))
+       (defun pg-field (insn-index word code)
+         (declare (type s32 insn-index) (type u32 word) (type u8 code))
          (case code
            ,@(loop for name in *picagrv-fields* for code from 0
                    collect `(,code
-                             (case index
+                             (case insn-index
                                ,@(loop for i in insns
-                                       for f = (find name (insn-fields i) :key (lambda (f) (symbol-name (first f)))
-                                                                          :test #'string=)
+                                       for f = (find name (insn-fields i) :key (lambda (f) (symbol-name (first f))) :test #'string=)
                                        when f collect `(,(insn-index i) (ldb (byte ,(third f) ,(second f)) word)))
                                (otherwise 0))))
            (otherwise 0)))
-       (defun pg-src-info (index n word what)
-         (declare (type s32 index) (type (unsigned-byte 2) n what) (type u32 word))
-         (case index
+       (defun pg-src-info (insn-index n word what)
+         (declare (type s32 insn-index) (type (unsigned-byte 2) n what) (type u32 word))
+         (case insn-index
            ,@(loop for i in insns
                    for srcs = (pica-source-forms (insn-body i))
                    when srcs
@@ -140,45 +206,16 @@
 
 (define-picagrv-tables)
 
-(defmacro pica-index (name) (insn-index (find-insn 'isa.pica::pica (intern (symbol-name name) :isa.pica))))
+;;; ---- run time: Data-Oriented PICA200 -> core:grv container & structured flow (C99-lowerable) -----
 
-(defmacro pica-case (index &rest clauses)
-  `(case ,index
-     ,@(mapcar (lambda (c)
-                 (if (eq (first c) 'otherwise)
-                     c
-                     (cons (mapcar (lambda (n) (insn-index (find-insn 'isa.pica::pica (intern (symbol-name n) :isa.pica))))
-                                   (first c))
-                           (rest c))))
-               clauses)))
-
-;;; ---- run time: Data-Oriented PICA200 -> core:grv translator (C99-lowerable) -----------------------
-
-(defconstant +pg-why-dst+ 1)
-(defconstant +pg-why-litp+ 2)
-(defconstant +pg-why-jump+ 16)
-(defconstant +pg-why-depth+ 17)
-(defconstant +pg-why-long+ 18)
-(defconstant +pg-why-memory+ 19)
-(defconstant +pg-why-full+ 20)
-
-;; State vector layout (135 slots, <= 255 region result cap):
-;;   0..63: r0..r15 (u32), 64..127: o0..o15 (u32), 128: a0.x, 129: a0.y, 130: aL,
-;;   131: cc.x (bool), 132: cc.y (bool), 133: done (bool), 134: brk (bool).
-(defconstant +pg-slots+ 135)
-(defconstant +pg-a0x+ 128)
-(defconstant +pg-a0y+ 129)
-(defconstant +pg-al+ 130)
-(defconstant +pg-ccx+ 131)
-(defconstant +pg-ccy+ 132)
-(defconstant +pg-done+ 133)
-(defconstant +pg-brk+ 134)
+;; State vector (135 slots, <= 255 region cap): 0..63 r0..r15, 64..127 o0..o15,
+;; 128 a0.x, 129 a0.y, 130 aL, 131 cc.x (bool), 132 cc.y (bool), 133 done (bool), 134 brk (bool).
+(defconstant +pg-slots+ 135) (defconstant +pg-a0x+ 128) (defconstant +pg-a0y+ 129) (defconstant +pg-al+ 130)
+(defconstant +pg-ccx+ 131)   (defconstant +pg-ccy+ 132) (defconstant +pg-done+ 133) (defconstant +pg-brk+ 134)
 (defconstant +pg-max-depth+ 32)
 
-(declaim (type (simple-array u32 (4096)) *pg-code*)
-         (type (simple-array u32 (128)) *pg-opdesc*)
-         (type (simple-array u32 (135)) *pg-s*)
-         (type (simple-array u32 (4320)) *pg-save*)
+(declaim (type (simple-array u32 (4096)) *pg-code*) (type (simple-array u32 (128)) *pg-opdesc*)
+         (type (simple-array u32 (135)) *pg-s*) (type (simple-array u32 (4320)) *pg-save*)
          (type u32 *pg-sp* *pg-why* *pg-fail-pc* *pg-steps* *pg-ifs* *pg-calls* *pg-loops* *pg-loop-inc*)
          (type s32 *pg-fail-op*))
 
@@ -186,15 +223,9 @@
 (defvar *pg-opdesc* (make-array 128 :element-type 'u32 :initial-element 0))
 (defvar *pg-s* (make-array 135 :element-type 'u32 :initial-element 0))
 (defvar *pg-save* (make-array 4320 :element-type 'u32 :initial-element 0))
-(defparameter *pg-sp* 0)
-(defparameter *pg-why* 0)
-(defparameter *pg-fail-pc* 0)
-(defparameter *pg-fail-op* -1)
-(defparameter *pg-steps* 0)
-(defparameter *pg-ifs* 0)
-(defparameter *pg-calls* 0)
-(defparameter *pg-loops* 0)
-(defparameter *pg-loop-inc* 0)
+(defparameter *pg-sp* 0)   (defparameter *pg-why* 0)    (defparameter *pg-fail-pc* 0) (defparameter *pg-fail-op* -1)
+(defparameter *pg-steps* 0) (defparameter *pg-ifs* 0)   (defparameter *pg-calls* 0)
+(defparameter *pg-loops* 0) (defparameter *pg-loop-inc* 0)
 
 (defun pg-fail (why pc index)
   (declare (type u32 why pc) (type s32 index))
@@ -203,18 +234,12 @@
 
 (defun pg-slot-type (i) (declare (type u32 i)) (if (>= i +pg-ccx+) +grv-bool+ +grv-u32+))
 (defun pg-bconst (v) (declare (type u32 v)) (grv-make (grv-kind "const") +grv-bool+ v 0 0 0 0))
-
-(defun pg-active ()
-  "bool node: lane has neither executed END nor broken out of the innermost LOOP"
-  (grv "band" (grv "bnot" (aref *pg-s* +pg-done+)) (grv "bnot" (aref *pg-s* +pg-brk+))))
+(defun pg-active () (grv "band" (grv "bnot" (aref *pg-s* +pg-done+)) (grv "bnot" (aref *pg-s* +pg-brk+))))
 
 (defun pg-stopped-p ()
-  "1 when done or brk is statically true"
   (let ((d (aref *pg-s* +pg-done+)) (b (aref *pg-s* +pg-brk+)))
     (declare (type u32 d b))
-    (if (or (and (grv-const-p d) (/= (grv-imm-of d) 0))
-            (and (grv-const-p b) (/= (grv-imm-of b) 0)))
-        1 0)))
+    (if (or (and (grv-const-p d) (/= (grv-imm-of d) 0)) (and (grv-const-p b) (/= (grv-imm-of b) 0))) 1 0)))
 
 (defun pg-set-u32 (slot v)
   (declare (type u32 slot v))
@@ -225,8 +250,7 @@
   (declare (type u32 slot v))
   (let ((act (pg-active)))
     (declare (type u32 act))
-    (setf (aref *pg-s* slot)
-          (grv "bor" (grv "band" act v) (grv "band" (grv "bnot" act) (aref *pg-s* slot)))))
+    (setf (aref *pg-s* slot) (grv "bor" (grv "band" act v) (grv "band" (grv "bnot" act) (aref *pg-s* slot)))))
   nil)
 
 (defun pg-int (id c)
@@ -242,13 +266,18 @@
   (grv "ne" (grv "and" (grv "cbank" (grv "const" :imm 4) :imm 1) (grv "const" :imm (ash 1 id)))
        (grv "const" :imm 0)))
 
-(defun pg-condition (refx refy cond)
-  (declare (type u32 refx refy cond))
-  (let* ((cx (aref *pg-s* +pg-ccx+)) (cy (aref *pg-s* +pg-ccy+))
-         (bx (if (= refx 1) cx (grv "bnot" cx)))
-         (by (if (= refy 1) cy (grv "bnot" cy))))
-    (declare (type u32 cx cy bx by))
-    (case cond (0 (grv "bor" bx by)) (1 (grv "band" bx by)) (2 bx) (otherwise by))))
+(defun pg-eval-cond (ck index word)
+  "evaluate format-2 condition kind CK (1=cc, 2=bool, 3=bool xor num[0]) using SAT-proved isa.pica rules"
+  (declare (type u32 ck word) (type s32 index))
+  (case ck
+    (1 (let ((bx (pg-proved-case (pg-f index word refx) isa.pica:*pica-cond-ref-forms* (:bool) :bool (aref *pg-s* +pg-ccx+)))
+             (by (pg-proved-case (pg-f index word refy) isa.pica:*pica-cond-ref-forms* (:bool) :bool (aref *pg-s* +pg-ccy+))))
+         (declare (type u32 bx by))
+         (pg-proved-case (pg-f index word cond) isa.pica:*pica-cond-forms* (:bool :bool) :bool bx by)))
+    (2 (pg-bool (pg-f index word id)))
+    (3 (pg-proved-case (- 1 (ldb (byte 1 0) (pg-f index word num))) isa.pica:*pica-cond-ref-forms*
+                       (:bool) :bool (pg-bool (pg-f index word id))))
+    (otherwise (pg-bconst 1))))
 
 (defun pg-reg-comp (reg addr c)
   "component C (0..3) of source register REG (7-bit) with address register ADDR (0..3)"
@@ -256,34 +285,31 @@
   (cond ((< reg #x10) (grv "input" :imm (+ (* reg 4) c)))
         ((< reg #x20) (aref *pg-s* (+ (* (- reg #x10) 4) c)))
         ((= addr 0) (grv "cbank" (grv "const" :imm (+ (* (- reg #x20) 4) c)) :imm 0))
-        (t (let* ((o (aref *pg-s* (+ +pg-a0x+ (- addr 1))))
-                  (ok (grv "band" (grv "sle" (grv "const" :imm #xFFFFFF80) o)
-                           (grv "sle" o (grv "const" :imm 127))))
-                  (off (grv "select" ok o (grv "const" :imm 0)))
-                  (idx (grv "and" (grv "add" off (grv "const" :imm (- reg #x20))) (grv "const" :imm 127)))
-                  (in (grv "ult" idx (grv "const" :imm 96)))
+        (t (let* ((idx (pg-proved isa.pica:pica-addr-index (:u32 :u32 :u32 :u32) :u32
+                                  (grv "const" :imm isa.pica:+pica-addr-min+)
+                                  (grv "const" :imm isa.pica:+pica-addr-max+)
+                                  (grv "const" :imm (- reg #x20))
+                                  (aref *pg-s* (+ +pg-a0x+ (- addr 1)))))
+                  (in (grv "ult" idx (grv "const" :imm isa.pica:+pica-uniforms+)))
                   (safe (grv "select" in idx (grv "const" :imm 0)))
-                  (dw (grv "or" (grv "shl" safe (grv "const" :imm 2)) (grv "const" :imm c)))
-                  (u (grv "cbank" dw :imm 0)))
-             (declare (type u32 o ok off idx in safe dw u))
-             (grv "select" in u (grv "const" :imm #x3F800000))))))
+                  (u (grv "cbank" (grv "or" (grv "shl" safe (grv "const" :imm 2)) (grv "const" :imm c)) :imm 0)))
+             (declare (type u32 idx in safe u))
+             (grv "select" in u (grv "const" :imm (fconst :f32 1.0)))))))
 
 (defun pg-src-comp (index word n c)
   "component C of source N (1..3) through its operand descriptor (swizzle, optional x-broadcast, negate)"
   (declare (type s32 index) (type u32 word n c))
-  (let* ((pat (aref *pg-opdesc* (pg-field index word 1)))
+  (let* ((pat (aref *pg-opdesc* (pg-f index word desc)))
          (sel (isa.pica:pica-pattern-sel pat n))
          (sc (if (= (pg-src-info index n word 2) 1) (ldb (byte 2 0) sel) (ldb (byte 2 (* 2 c)) sel)))
-         (reg (pg-src-info index n word 0))
-         (addr (if (= (pg-src-info index n word 1) 1) (pg-field index word 2) 0))
-         (v (pg-reg-comp reg addr sc)))
-    (declare (type u32 pat sel sc reg addr v))
-    (if (= (isa.pica::pica-pattern-neg pat n) 1) (grv "xor" v (grv "const" :imm #x80000000)) v)))
+         (v (pg-reg-comp (pg-src-info index n word 0) (if (= (pg-src-info index n word 1) 1) (pg-f index word addr) 0) sc)))
+    (declare (type u32 pat sel sc v))
+    (if (= (isa.pica:pica-pattern-neg pat n) 1) (pg-proved isa.pica:pica-neg-lane (:u32) :u32 v) v)))
 
 (defun pg-write-vec (index word v0 v1 v2 v3)
   (declare (type s32 index) (type u32 word v0 v1 v2 v3))
-  (let* ((dest (pg-field index word 0))
-         (mask (isa.pica::pica-pattern-mask (aref *pg-opdesc* (pg-field index word 1))))
+  (let* ((dest (pg-f index word dest))
+         (mask (isa.pica:pica-pattern-mask (aref *pg-opdesc* (pg-f index word desc))))
          (base (if (< dest #x10) (+ 64 (* dest 4)) (* (- dest #x10) 4))))
     (declare (type u32 dest mask base))
     (when (/= (logand mask 1) 0) (pg-set-u32 base v0))
@@ -297,78 +323,14 @@
   (let ((s (grv "const" :imm 0)))
     (declare (type u32 s))
     (dotimes (k n)
-      (let* ((a (if (and (= k 3) (= homogeneous 1)) (grv "const" :imm #x3F800000) (pg-src-comp index word 1 k)))
-             (b (pg-src-comp index word 2 k))
-             (p (picagrv-plan (pica-index mul) a b 0)))
-        (declare (type u32 a b p))
+      (let* ((a (if (and (= k 3) (= homogeneous 1)) (grv "const" :imm (fconst :f32 1.0)) (pg-src-comp index word 1 k)))
+             (p (picagrv-plan +pg-mul-index+ a (pg-src-comp index word 2 k) 0)))
+        (declare (type u32 a p))
         (setq s (grv "fadd" s p))))
     (pg-write-vec index word s s s s))
   nil)
 
-(defun pg-to-s32 (f)
-  (declare (type u32 f))
-  (let ((in (grv "band" (grv "fle" (grv "const" :imm #xCF000000) f)
-                 (grv "flt" f (grv "const" :imm #x4F000000)))))
-    (declare (type u32 in))
-    (grv "select" in (grv "f2i" f) (grv "const" :imm #x80000000))))
-
-(defun pg-compare (op a b)
-  (declare (type u32 op a b))
-  (case op
-    (0 (grv "feq" a b))
-    (1 (grv "bnot" (grv "feq" a b)))
-    (2 (grv "flt" a b))
-    (3 (grv "fle" a b))
-    (4 (grv "flt" b a))
-    (otherwise (grv "fle" b a))))
-
-(defun pg-hand (index word)
-  (declare (type s32 index) (type u32 word))
-  (pica-case index
-    ((dp3) (pg-dot index word 3 0) 1)
-    ((dp4) (pg-dot index word 4 0) 1)
-    ((dph dphi) (pg-dot index word 4 1) 1)
-    ((mova)
-     (let ((mask (isa.pica::pica-pattern-mask (aref *pg-opdesc* (pg-field index word 1))))
-           (ax 0) (ay 0))
-       (declare (type u32 mask ax ay))
-       (when (/= (logand mask 1) 0) (setq ax (pg-to-s32 (pg-src-comp index word 1 0))))
-       (when (/= (logand mask 2) 0) (setq ay (pg-to-s32 (pg-src-comp index word 1 1))))
-       (when (/= (logand mask 1) 0) (pg-set-u32 +pg-a0x+ ax))
-       (when (/= (logand mask 2) 0) (pg-set-u32 +pg-a0y+ ay)))
-     1)
-    ((cmp)
-     (let ((opx (pg-field index word 8)) (opy (pg-field index word 9)) (cx 0) (cy 0))
-       (declare (type u32 opx opy cx cy))
-       (when (< opx 6) (setq cx (pg-compare opx (pg-src-comp index word 1 0) (pg-src-comp index word 2 0))))
-       (when (< opy 6) (setq cy (pg-compare opy (pg-src-comp index word 1 1) (pg-src-comp index word 2 1))))
-       (when (< opx 6) (pg-set-bool +pg-ccx+ cx))
-       (when (< opy 6) (pg-set-bool +pg-ccy+ cy)))
-     1)
-    ((nop emit setemit) 1)
-    (otherwise 0)))
-
-(defun pg-op (index word pc)
-  (declare (type s32 index) (type u32 word pc))
-  (cond ((< index 0) nil)
-        ((= (picagrv-covered-p index) 1)
-         (let ((mask (isa.pica::pica-pattern-mask (aref *pg-opdesc* (pg-field index word 1))))
-               (e1 (pg-src-info index 1 word 3)) (e2 (pg-src-info index 2 word 3)) (e3 (pg-src-info index 3 word 3))
-               (v0 0) (v1 0) (v2 0) (v3 0))
-           (declare (type u32 mask e1 e2 e3 v0 v1 v2 v3))
-           (dotimes (c 4)
-             (when (/= (logand mask (ash 1 c)) 0)
-               (let ((r (picagrv-plan index (if (= e1 1) (pg-src-comp index word 1 c) 0)
-                                      (if (= e2 1) (pg-src-comp index word 2 c) 0)
-                                      (if (= e3 1) (pg-src-comp index word 3 c) 0))))
-                 (declare (type u32 r))
-                 (case c (0 (setq v0 r)) (1 (setq v1 r)) (2 (setq v2 r)) (otherwise (setq v3 r))))))
-           (pg-write-vec index word v0 v1 v2 v3)))
-        ((= (pg-hand index word) 1) nil)
-        (t (pg-fail (pica-case index ((dst dsti) +pg-why-dst+) ((litp) +pg-why-litp+) (otherwise 3)) pc index)))
-  nil)
-
-;;; ---- structured flow control (γ for IF/CALLC/CALLU/JMP, θ for LOOP) ------------------------------
+;;; ---- structured flow control (γ for IF/CALL/JMP, θ for LOOP) -------------------------------------
 
 (defun pg-scope-ok (pc from to end index)
   (declare (type u32 pc from to end) (type s32 index))
@@ -378,30 +340,22 @@
 
 (defun pg-push-state (pc index)
   (declare (type u32 pc) (type s32 index))
-  (when (>= *pg-sp* +pg-max-depth+)
-    (pg-fail +pg-why-depth+ pc index)
-    (return-from pg-push-state 0))
+  (when (>= *pg-sp* +pg-max-depth+) (pg-fail +pg-why-depth+ pc index) (return-from pg-push-state 0))
   (let ((base (* *pg-sp* +pg-slots+)))
     (declare (type u32 base))
     (dotimes (i +pg-slots+) (setf (aref *pg-save* (+ base i)) (aref *pg-s* i)))
     (setq *pg-sp* (+ *pg-sp* 1))
     1))
 
-(defun pg-restore-state ()
-  (let ((base (* (- *pg-sp* 1) +pg-slots+)))
-    (declare (type u32 base))
-    (dotimes (i +pg-slots+) (setf (aref *pg-s* i) (aref *pg-save* (+ base i)))))
-  nil)
-
 (defun pg-gamma (cond t-beg t-end e-beg e-end pc index)
   (declare (type u32 cond t-beg t-end e-beg e-end pc) (type s32 index))
   (when (= (pg-push-state pc index) 0) (return-from pg-gamma nil))
-  (let ((rt (grv-region-open)))
-    (declare (type u32 rt))
+  (let ((rt (grv-region-open)) (base (* (- *pg-sp* 1) +pg-slots+)))
+    (declare (type u32 rt base))
     (pg-range t-beg t-end)
     (dotimes (i +pg-slots+) (grv-stage i (aref *pg-s* i)))
     (grv-region-close rt +pg-slots+)
-    (pg-restore-state)
+    (dotimes (i +pg-slots+) (setf (aref *pg-s* i) (aref *pg-save* (+ base i))))
     (let ((re (grv-region-open)))
       (declare (type u32 re))
       (when (< e-beg e-end) (pg-range e-beg e-end))
@@ -421,63 +375,76 @@
       (when (or (>= pc end) (/= *pg-why* 0) (/= *grv-full* 0) (= (pg-stopped-p) 1)) (return))
       (setq *pg-steps* (+ *pg-steps* 1))
       (when (> *pg-steps* 16384) (pg-fail +pg-why-long+ pc -1) (return))
-      (let* ((word (if (< pc (- isa.pica:+pica-code-words+ 1)) (aref *pg-code* pc) (ash #x22 26)))
+      (let* ((word (if (< pc (- isa.pica:+pica-code-words+ 1)) (aref *pg-code* pc) +pg-end-word+))
              (index (isa.pica:pica-decode word))
-             (dest (pg-field index word 0)) (num (pg-field index word 6))
-             (next (+ pc 1)))
-        (declare (type u32 word dest num next) (type s32 index))
-        (pica-case index
-          ((end) (setf (aref *pg-s* +pg-done+) (grv "bor" (aref *pg-s* +pg-done+) (pg-active))))
-          ((break)
+             (tag (if (< index 0) 4 (pg-op-tag index)))
+             (kind (logand tag 15)) (aux (ash tag -4))
+             (dest (pg-f index word dest)) (num (pg-f index word num)) (next (+ pc 1)))
+        (declare (type u32 word tag kind aux dest num next) (type s32 index))
+        (case kind
+          (0 ; covered lane-map instruction
+           (let ((mask (isa.pica:pica-pattern-mask (aref *pg-opdesc* (pg-f index word desc))))
+                 (e1 (pg-src-info index 1 word 3)) (e2 (pg-src-info index 2 word 3)) (e3 (pg-src-info index 3 word 3))
+                 (v0 0) (v1 0) (v2 0) (v3 0))
+             (declare (type u32 mask e1 e2 e3 v0 v1 v2 v3))
+             (dotimes (c 4)
+               (when (/= (logand mask (ash 1 c)) 0)
+                 (let ((r (picagrv-plan index (if (= e1 1) (pg-src-comp index word 1 c) 0)
+                                        (if (= e2 1) (pg-src-comp index word 2 c) 0)
+                                        (if (= e3 1) (pg-src-comp index word 3 c) 0))))
+                   (declare (type u32 r))
+                   (case c (0 (setq v0 r)) (1 (setq v1 r)) (2 (setq v2 r)) (otherwise (setq v3 r))))))
+             (pg-write-vec index word v0 v1 v2 v3)))
+          (1 (pg-dot index word (ash aux -1) (logand aux 1)))
+          (2 ; MOVA: float -> s32 into a0.x / a0.y
+           (let ((mask (isa.pica:pica-pattern-mask (aref *pg-opdesc* (pg-f index word desc)))) (ax 0) (ay 0))
+             (declare (type u32 mask ax ay))
+             (when (/= (logand mask 1) 0) (setq ax (pg-proved isa.pica:pica-to-s32 (:u32) :u32 (pg-src-comp index word 1 0))))
+             (when (/= (logand mask 2) 0) (setq ay (pg-proved isa.pica:pica-to-s32 (:u32) :u32 (pg-src-comp index word 1 1))))
+             (when (/= (logand mask 1) 0) (pg-set-u32 +pg-a0x+ ax))
+             (when (/= (logand mask 2) 0) (pg-set-u32 +pg-a0y+ ay))))
+          (3 ; CMP: update cc.x / cc.y
+           (let ((opx (pg-f index word cmpx)) (opy (pg-f index word cmpy)) (cx 0) (cy 0))
+             (declare (type u32 opx opy cx cy))
+             (when (< opx 6)
+               (setq cx (pg-proved-case opx isa.pica:*pica-compare-forms* (:u32 :u32) :bool
+                                        (pg-src-comp index word 1 0) (pg-src-comp index word 2 0))))
+             (when (< opy 6)
+               (setq cy (pg-proved-case opy isa.pica:*pica-compare-forms* (:u32 :u32) :bool
+                                        (pg-src-comp index word 1 1) (pg-src-comp index word 2 1))))
+             (when (< opx 6) (pg-set-bool +pg-ccx+ cx))
+             (when (< opy 6) (pg-set-bool +pg-ccy+ cy))))
+          (4 nil) ; vertex-stage no-op (NOP / EMIT / SETEMIT / unknown)
+          (5 (setf (aref *pg-s* +pg-done+) (grv "bor" (aref *pg-s* +pg-done+) (pg-active))))
+          (6 ; BREAK / BREAKC
            (when (> *pg-loops* 0)
-             (let ((act (pg-active)))
-               (declare (type u32 act))
-               (setf (aref *pg-s* +pg-al+) (grv "select" act (grv "add" (aref *pg-s* +pg-al+) *pg-loop-inc*)
-                                                (aref *pg-s* +pg-al+))
-                     (aref *pg-s* +pg-brk+) (grv "bor" (aref *pg-s* +pg-brk+) act)))))
-          ((breakc)
-           (when (> *pg-loops* 0)
-             (let ((fire (grv "band" (pg-active)
-                              (pg-condition (pg-field index word 3) (pg-field index word 4) (pg-field index word 5)))))
+             (let ((fire (if (= aux 0) (pg-active) (grv "band" (pg-active) (pg-eval-cond aux index word)))))
                (declare (type u32 fire))
-               (setf (aref *pg-s* +pg-al+) (grv "select" fire (grv "add" (aref *pg-s* +pg-al+) *pg-loop-inc*)
-                                                (aref *pg-s* +pg-al+))
+               (setf (aref *pg-s* +pg-al+) (grv "select" fire (grv "add" (aref *pg-s* +pg-al+) *pg-loop-inc*) (aref *pg-s* +pg-al+))
                      (aref *pg-s* +pg-brk+) (grv "bor" (aref *pg-s* +pg-brk+) fire)))))
-          ((ifu ifc)
-           (when (and (= (pg-scope-ok pc next (+ dest num) end index) 1)
-                      (= (pg-scope-ok pc next dest end index) 1))
-             (if (>= *pg-ifs* 8)
-                 (pg-fail +pg-why-depth+ pc index)
-                 (let ((c (if (= index (pica-index ifu))
-                              (pg-bool (pg-field index word 7))
-                              (pg-condition (pg-field index word 3) (pg-field index word 4) (pg-field index word 5)))))
-                   (declare (type u32 c))
-                   (setq *pg-ifs* (+ *pg-ifs* 1))
-                   (pg-gamma c next dest dest (+ dest num) pc index)
-                   (setq *pg-ifs* (- *pg-ifs* 1) next (+ dest num))))))
-          ((call callc callu)
+          (7 ; IFU / IFC
+           (when (and (= (pg-scope-ok pc next (+ dest num) end index) 1) (= (pg-scope-ok pc next dest end index) 1))
+             (if (>= *pg-ifs* 8) (pg-fail +pg-why-depth+ pc index)
+                 (progn (setq *pg-ifs* (+ *pg-ifs* 1))
+                        (pg-gamma (pg-eval-cond aux index word) next dest dest (+ dest num) pc index)
+                        (setq *pg-ifs* (- *pg-ifs* 1) next (+ dest num))))))
+          (8 ; CALL / CALLC / CALLU
            (cond ((> (+ dest num) isa.pica:+pica-code-words+) (pg-fail +pg-why-memory+ pc index))
                  ((>= *pg-calls* 4) (pg-fail +pg-why-depth+ pc index))
                  (t (setq *pg-calls* (+ *pg-calls* 1))
-                    (pica-case index
-                      ((callc) (pg-gamma (pg-condition (pg-field index word 3) (pg-field index word 4) (pg-field index word 5))
-                                         dest (+ dest num) 0 0 pc index))
-                      ((callu) (pg-gamma (pg-bool (pg-field index word 7)) dest (+ dest num) 0 0 pc index))
-                      (otherwise (pg-range dest (+ dest num))))
+                    (if (= aux 0) (pg-range dest (+ dest num))
+                        (pg-gamma (pg-eval-cond aux index word) dest (+ dest num) 0 0 pc index))
                     (setq *pg-calls* (- *pg-calls* 1)))))
-          ((loop)
+          (9 ; LOOP
            (when (= (pg-scope-ok pc next (+ dest 1) end index) 1)
-             (if (>= *pg-loops* 4)
-                 (pg-fail +pg-why-depth+ pc index)
-                 (let* ((id (pg-field index word 7))
-                        (cnt (pg-int id 0)) (start (pg-int id 1)) (inc (pg-int id 2))
+             (if (>= *pg-loops* 4) (pg-fail +pg-why-depth+ pc index)
+                 (let* ((id (pg-f index word id)) (cnt (pg-int id 0)) (start (pg-int id 1)) (inc (pg-int id 2))
                         (outer-brk (aref *pg-s* +pg-brk+)) (outer-inc *pg-loop-inc*))
                    (declare (type u32 id cnt start inc outer-brk outer-inc))
                    (pg-set-u32 +pg-al+ start)
                    (setf (aref *pg-s* +pg-brk+) (pg-bconst 0))
                    (when (= (pg-push-state pc index) 1)
-                     (let* ((r (grv-theta-open (+ +pg-slots+ 1)))
-                            (down (grv-arg r +pg-slots+ +grv-u32+)))
+                     (let* ((r (grv-theta-open (+ +pg-slots+ 1))) (down (grv-arg r +pg-slots+ +grv-u32+)))
                        (declare (type u32 r down))
                        (dotimes (i +pg-slots+) (setf (aref *pg-s* i) (grv-arg r i (pg-slot-type i))))
                        (setq *pg-loops* (+ *pg-loops* 1) *pg-loop-inc* inc)
@@ -490,30 +457,23 @@
                          (declare (type u32 still al-next down-next cont))
                          (setf (aref *pg-s* +pg-al+) al-next)
                          (dotimes (i +pg-slots+) (grv-stage i (aref *pg-s* i)))
-                         (grv-stage +pg-slots+ down-next)
-                         (grv-stage (+ +pg-slots+ 1) cont)
+                         (grv-stage +pg-slots+ down-next) (grv-stage (+ +pg-slots+ 1) cont)
                          (grv-region-close r (+ +pg-slots+ 2)))
                        (let ((base (* (- *pg-sp* 1) +pg-slots+)))
                          (declare (type u32 base))
                          (dotimes (i +pg-slots+) (grv-stage i (aref *pg-save* (+ base i)))))
-                       (grv-stage +pg-slots+ cnt)
-                       (setq *pg-sp* (- *pg-sp* 1))
+                       (grv-stage +pg-slots+ cnt) (setq *pg-sp* (- *pg-sp* 1))
                        (let ((th (grv-theta r (+ +pg-slots+ 1))))
                          (declare (type u32 th))
                          (dotimes (i +pg-slots+) (setf (aref *pg-s* i) (grv-out th i (pg-slot-type i)))))
                        (setf (aref *pg-s* +pg-brk+) outer-brk)
                        (when (> *pg-loops* 0) (pg-set-u32 +pg-al+ start))
                        (setq next (+ dest 1))))))))
-          ((jmpc jmpu)
+          (10 ; JMPC / JMPU
            (when (= (pg-scope-ok pc next dest end index) 1)
-             (let ((jump (if (= index (pica-index jmpu))
-                             (if (= (ldb (byte 1 0) num) 1) (grv "bnot" (pg-bool (pg-field index word 7)))
-                                 (pg-bool (pg-field index word 7)))
-                             (pg-condition (pg-field index word 3) (pg-field index word 4) (pg-field index word 5)))))
-               (declare (type u32 jump))
-               (pg-gamma (grv "bnot" jump) next dest 0 0 pc index)
-               (setq next dest))))
-          (otherwise (pg-op index word pc)))
+             (pg-gamma (grv "bnot" (pg-eval-cond aux index word)) next dest 0 0 pc index)
+             (setq next dest)))
+          (otherwise (pg-fail aux pc index)))
         (setq pc next))))
   nil)
 
@@ -553,7 +513,7 @@
         (let ((v (aref *pg-s* (+ 64 (* k 4) c))))
           (declare (type u32 v))
           (when (and (= harness 0) (= k position) (or (= c 1) (= c 2)))
-            (setq v (grv "xor" v (grv "const" :imm #x80000000))))
+            (setq v (pg-proved isa.pica:pica-neg-lane (:u32) :u32 v)))
           (setq st (grv "output" st v :imm (+ (* k 4) c))))))
     (when (= harness 1)
       (dotimes (k 16)

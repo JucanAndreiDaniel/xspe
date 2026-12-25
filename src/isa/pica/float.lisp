@@ -69,10 +69,9 @@
 
 (defmacro pica-mul (a b) `(pica-mul-lane ,a ,b))
 
-(defun pica-to-s32 (f)
+(deflane pica-to-s32 (f)
   "the f32 F as a signed integer, rounded toward zero, as x86 converts it: a NaN or a value out of range is
    #x80000000 (ScarletNX's to_s32, MOVA's conversion) [SCARLETNX]"
-  (declare (type u32 f))
-  (if (and (= (fle :f32 (fconst :f32 -2147483648.0) f) 1) (= (flt :f32 f (fconst :f32 2147483648.0)) 1))
+  (if (= (logand (fle :f32 (fconst :f32 -2147483648.0) f) (flt :f32 f (fconst :f32 2147483648.0))) 1)
       (wrap 32 (fcvt-to-int :f32 :rtz f -2147483648 2147483647))
       #x80000000))

@@ -20,8 +20,8 @@ marked *(unverified)*.
 | File | What |
 |---|---|
 | `state.lisp` | `defisa pica`, one shader unit: the program memory (4096 words), 128 operand descriptors, 96 float uniforms, 16 bool and 4 int uniforms, the inputs, temporaries, the two output banks, a0.x a0.y aL, the conditional codes, the IF/CALL/LOOP stacks, the emitter's fields; `defregs`, `defexceptions`, `defcontrol` |
-| `float.lisp` | float24, float16, float20, float31 to f32 (Azahar's `Float<M,E>::FromRaw`); the PICA's multiply (`pica-mul-lane`: 0 * inf = +0); MOVA's conversion |
-| `ops.lisp` | `defpica`; the operands: the registers a source field reaches, the uniforms through an address register, the operand descriptor's swizzles, negations and mask (`pica-operand-value`, a `defvec`); `pica-src`, `pica-write`; the conditions of format 2 |
+| `float.lisp` | float24, float16, float20, float31 to f32 (Azahar's `Float<M,E>::FromRaw`); the PICA's multiply (`pica-mul-lane`: 0 * inf = +0, a `deflane`); MOVA's conversion (`pica-to-s32`, a `deflane`) |
+| `ops.lisp` | `defpica`; the operands: the registers a source field reaches, the uniforms through an address register (`pica-addr-index`, a `deflane`), the operand descriptor's swizzles, negations (`pica-neg-lane`, a `deflane`) and mask (`pica-operand-value`, a `defvec`); `pica-src`, `pica-write`; format 2's conditions (`*pica-cond-ref-forms*`, `*pica-cond-forms*`) and CMP's comparisons (`*pica-compare-forms*`) as declarative forms shared by interpreter and translator |
 | `sem.lisp` | the 39 instructions of pica.decode: arithmetic (formats 1, 1i, 1c, 5, 5i) and flow control (formats 2, 3) |
 | `exec.lisp` | the decoder, the executor, `pica-step` with the scopes' closing, `pica-run` |
 | `asm.lisp` | `pica-assemble`, `pica-opdesc-word`, `pica-disassemble` |
@@ -153,16 +153,20 @@ the LOD register's levels and bias. The file's header has the full contract.
 
 The shader programs have a host-neutral `core:grv` front end lowered to SPIR-V
 via `grvspv`, not yet used by the draw (the vertex shader runs on the CPU,
-question D). `src/isel/picagrv.lisp` covers 16 of the 39 operations with
-`core:grv` node kinds at build time (including MUL, MAD and MADI with the
-PICA's multiply 0 * inf = +0 via `*grv-op-rewrites*`), and `picagrv-vs-graph`
-lifts a shader unit's program and descriptors into a structured RVSDG graph
-(IF/JMP as γ, CALL inlined, LOOP as θ, plus dot products from MUL's plan,
-MOVA and CMP), as Azahar's GLSL decompiler does [AZAHAR]. `src/isel/grvspv.lisp`
-(`grvspv-compile-vs`) lowers that graph to SPIR-V. Tests: `isel_picaspv`,
-`lower_picaspvt`, `isel_picaspvt_val`, `isel_picaspvt_gpu` (against the
-interpreter on the device; with SignedZeroInfNanPreserve, which the pinned
-limits do not declare, the 0 * inf lanes agree too).
+question D). `src/isel/picagrv.lisp` derives every instruction's role, fields,
+and source descriptors from `src/isa/pica` `DEFINSN` bodies, covers the 16
+lane-wise operations with `core:grv` node kinds at build time (including MUL,
+MAD and MADI with the PICA's multiply 0 * inf = +0 via `*grv-op-rewrites*`),
+and derives SAT-proved `core:grv` plans via `grv-op-plan` for operand negation,
+address-register indexing, `MOVA`, `CMP`, and format-2 conditions directly from
+`src/isa/pica`'s `deflane`s and declarative tables. `picagrv-vs-graph` lifts a
+shader unit's program and descriptors into a structured RVSDG graph (IF/JMP as
+γ, CALL inlined, LOOP as θ), as Azahar's GLSL decompiler does [AZAHAR].
+`src/isel/grvspv.lisp` (`grvspv-compile-vs`) lowers that graph to SPIR-V.
+Tests: `isel_picaspv`, `lower_picaspvt`, `isel_picaspvt_val`,
+`isel_picaspvt_gpu` (against the interpreter on the device; with
+SignedZeroInfNanPreserve, which the pinned limits do not declare, the 0 * inf
+lanes agree too).
 
 ## As a GPU host (`-DXSPE_GPU=pica`)
 

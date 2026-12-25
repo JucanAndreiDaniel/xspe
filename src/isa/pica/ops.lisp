@@ -52,9 +52,25 @@
   (logior (ldb (byte 1 3) pattern) (ash (ldb (byte 1 2) pattern) 1) (ash (ldb (byte 1 1) pattern) 2)
           (ash (ldb (byte 1 0) pattern) 3)))
 
+(deflane pica-neg-lane (x)
+  "negate f32 bits X"
+  (fneg :f32 x))
+
 (defvec pica-operand-value ((raw vec4) (sel (unsigned-byte 8)) (neg (unsigned-byte 1)))
   "a source's register RAW swizzled by SEL, negated (NEG)"
-  (fmap (x) (if (= neg 1) (fneg :f32 x) x) (vec4-swizzle raw sel)))
+  (fmap (x) (if (= neg 1) (pica-neg-lane x) x) (vec4-swizzle raw sel)))
+
+(defconstant +pica-addr-min+ #xFFFFFF80) ; -128 as u32
+(defconstant +pica-addr-max+ 127)
+
+(deflane pica-addr-index (lo hi base o)
+  "7-bit float-uniform index from BASE and signed 32-bit address register O (outside [LO, HI] counts as 0)"
+  (logand (wrap 32 (+ (if (= (logand (b2i (<= (sext 32 lo) (sext 32 o)))
+                                     (b2i (<= (sext 32 o) (sext 32 hi))))
+                             1)
+                          o 0)
+                      base))
+          127))
 
 (defun pica-register (cpu reg addr)
   "the value of source register REG (7 bits), a uniform offset by address register ADDR (0 none)"
@@ -62,10 +78,8 @@
   (cond ((< reg #x10) (pica-input-ref cpu reg))
         ((< reg #x20) (pica-temp-ref cpu (- reg #x10)))
         ((= addr 0) (pica-unif-ref cpu (- reg #x20)))
-        (t (let* ((o (sext 32 (aref (pica-addr cpu) (- addr 1))))
-                  (offset (if (or (< o -128) (> o 127)) 0 o))
-                  (index (ldb (byte 7 0) (+ (- reg #x20) offset))))
-             (declare (type (signed-byte 32) o offset))
+        (t (let ((index (pica-addr-index +pica-addr-min+ +pica-addr-max+ (- reg #x20) (aref (pica-addr cpu) (- addr 1)))))
+             (declare (type u32 index))
              (if (>= index +pica-uniforms+)
                  (vec4-splat (fconst :f32 1.0))
                  (pica-unif-ref cpu index))))))
@@ -92,27 +106,43 @@
 
 ;;; ---- conditions ----------------------------------------------------------------------------------
 
-(defun pica-condition (cpu refx refy cond)
-  "format 2's condition: the conditional codes against REFX and REFY; COND 0 either, 1 both, 2 x only, 3 y only"
-  (declare (type pica cpu) (type (unsigned-byte 1) refx refy) (type (unsigned-byte 2) cond))
-  (let ((x (if (= (ldb (byte 1 0) (pica-cc cpu)) refx) 1 0))
-        (y (if (= (ldb (byte 1 1) (pica-cc cpu)) refy) 1 0)))
-    (case cond (0 (logior x y)) (1 (logand x y)) (2 x) (otherwise y))))
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *pica-cond-ref-forms*
+    '((c) (0 (logxor c 1)) (1 c))
+    "(params . ((ref form) ...)): format 2's condition polarity (0 invert, 1 keep) on bool C, in core's vocabulary")
+
+  (defparameter *pica-cond-forms*
+    '((bx by) (0 (logior bx by)) (1 (logand bx by)) (2 bx) (3 by))
+    "(params . ((cond form) ...)): format 2's condition combiner (0 either, 1 both, 2 x only, 3 y only)")
+
+  (defparameter *pica-compare-forms*
+    '((a b) (0 (feq :f32 a b)) (1 (logxor (feq :f32 a b) 1)) (2 (flt :f32 a b))
+            (3 (fle :f32 a b)) (4 (flt :f32 b a)) (5 (fle :f32 b a)))
+    "(params . ((op form) ...)): CMP's comparison OP (0 ==, 1 !=, 2 <, 3 <=, 4 >, 5 >=) on f32 bits A and B"))
+
+(defmacro define-pica-cond-fns ()
+  (let ((refs (cdr *pica-cond-ref-forms*))
+        (conds (cdr *pica-cond-forms*))
+        (cmps (cdr *pica-compare-forms*)))
+    `(progn
+       (defun pica-condition (cpu refx refy cond)
+         "format 2's condition: the conditional codes against REFX and REFY; COND 0 either, 1 both, 2 x only, 3 y only"
+         (declare (type pica cpu) (type (unsigned-byte 1) refx refy) (type (unsigned-byte 2) cond))
+         (let* ((cx (ldb (byte 1 0) (pica-cc cpu)))
+                (cy (ldb (byte 1 1) (pica-cc cpu)))
+                (bx (let ((c cx)) (declare (type (unsigned-byte 1) c)) (case refx ,@refs (otherwise c))))
+                (by (let ((c cy)) (declare (type (unsigned-byte 1) c)) (case refy ,@refs (otherwise c)))))
+           (declare (type (unsigned-byte 1) cx cy bx by))
+           (case cond ,@(butlast conds) (otherwise ,(second (car (last conds)))))))
+       (defun pica-compare (op a b old)
+         "CMP's comparison OP (0 ==, 1 !=, 2 <, 3 <=, 4 >, 5 >=) of the floats A and B; 6 and 7 keep OLD [SCARLETNX].
+          != is true on a NaN (C's), the others false"
+         (declare (type (unsigned-byte 3) op) (type u32 a b) (type (unsigned-byte 1) old))
+         (case op ,@cmps (otherwise old))))))
+
+(define-pica-cond-fns)
 
 (defun pica-bool (cpu id)
   "bool uniform ID"
   (declare (type pica cpu) (type (unsigned-byte 4) id))
   (ldb (byte 1 id) (pica-bools cpu)))
-
-(defun pica-compare (op a b old)
-  "CMP's comparison OP (0 ==, 1 !=, 2 <, 3 <=, 4 >, 5 >=) of the floats A and B; 6 and 7 keep OLD [SCARLETNX].
-   != is true on a NaN (C's), the others false"
-  (declare (type (unsigned-byte 3) op) (type u32 a b) (type (unsigned-byte 1) old))
-  (case op
-    (0 (feq :f32 a b))
-    (1 (- 1 (feq :f32 a b)))
-    (2 (flt :f32 a b))
-    (3 (fle :f32 a b))
-    (4 (flt :f32 b a))
-    (5 (fle :f32 b a))
-    (otherwise old)))

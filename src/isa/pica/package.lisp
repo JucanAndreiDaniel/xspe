@@ -18,7 +18,10 @@
     #:pica-float->f32 #:pica-f24->f32 #:pica-f16->f32 #:pica-f20->f32 #:pica-f31->f32 #:pica-f32->f24
     #:pica-mul #:pica-mul-lane #:pica-to-s32
     ;; operands, encodings, semantics, the guest role (ops.lisp, sem.lisp, exec.lisp)
-    #:defpica #:pica-src #:pica-write #:pica-operand-value #:pica-pattern-sel #:pica-source #:pica-store
+    #:defpica #:pica-src #:pica-write #:pica-operand-value #:pica-pattern-sel #:pica-pattern-neg #:pica-pattern-mask
+    #:pica-neg-lane #:pica-addr-index #:+pica-addr-min+ #:+pica-addr-max+
+    #:*pica-cond-ref-forms* #:*pica-cond-forms* #:*pica-compare-forms*
+    #:pica-source #:pica-store
     #:pica-execute #:pica-decode #:pica-step #:pica-run #:pica-emit #:pica-insn-name
     ;; assembling (asm.lisp)
     #:pica-assemble #:pica-disassemble #:pica-opdesc-word
