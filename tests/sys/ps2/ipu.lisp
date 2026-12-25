@@ -571,7 +571,10 @@
                  (ipu-vlc-dc-chroma (ash 1023 22))  ; DC chroma 10-bit 1023 -> size 11
                  (ipu-vlc-b14 (ash 16 20))          ; B.14 12-bit tail: run 0, level 11
                  (ipu-vlc-b15 (ash 16 20))          ; B.15 12-bit tail: identical
-                 (ipu-vlc-b14 (ash 31 16))          ; B.14 16-bit tail: run 31, level 1
+                 (ipu-vlc-b14 (ash 16 18))          ; B.14 14-bit tail: code 16 -> run 0, level 31
+                 (ipu-vlc-b14 (ash 31 18))          ; B.14 14-bit tail: code 31 -> run 0, level 16
+                 (ipu-vlc-b14 (ash 27 16))          ; B.14 16-bit tail: code 27 -> run 31, level 1
+                 (ipu-vlc-b14 (ash 31 16))          ; B.14 16-bit tail: code 31 -> run 27, level 1
                  (ipu-vlc-b15 (ash 31 16))          ; B.15 16-bit tail: identical
                  (ipu-vlc-b14 0))                   ; miss -> 0
            (list (logior 10 (ash 16 8)) (logior 11 (ash 33 8))
@@ -579,7 +582,9 @@
                  (logior 9 (ash 0 8)) (logior 9 (ash 31 8))
                  (logior 9 (ash 11 8)) (logior 10 (ash 11 8))
                  (logior 12 (ash 11 8) (ash 0 16)) (logior 12 (ash 11 8) (ash 0 16))
-                 (logior 16 (ash 1 8) (ash 31 16)) (logior 16 (ash 1 8) (ash 31 16))
+                 (logior 14 (ash 31 8) (ash 0 16)) (logior 14 (ash 16 8) (ash 0 16))
+                 (logior 16 (ash 1 8) (ash 31 16))
+                 (logior 16 (ash 1 8) (ash 27 16)) (logior 16 (ash 1 8) (ash 27 16))
                  0))
     ;; derived tables: zigzag bijection + nonlinear qscale 4 octaves
     (check "derived zigzag (bijection) and nonlinear qscale (4 octaves)"
