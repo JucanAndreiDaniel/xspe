@@ -413,6 +413,74 @@
         (isa.psxgpu::gpu-charge p first)
         (isa.psxgpu::px-draw p command more)
         (gpu-drawn p command)))
+     nil)
+
+   (defun isa.psxgpu::gpu-block (p command one two three)
+     "on RSX with --raster 1 (and no --raster-check*), execute GP0(02h) Quick Rectangle Fill directly
+      on RSX via PRESENT-RASTER-DRAW (skipping CPU pixel loops, VRAM uploads, and FIFO flushes);
+      fall back to PX-DRAW-BLOCK for GP0(80h) copies, --raster-check*, or refusal"
+     (declare (type prim p) (type u32 command one two three))
+     (when (and (= (bit-field command 29 3) 0)
+                (= *vk-raster* 1) (= *raster-check* 0) (= *raster-check-draws* 0))
+       (let* ((x (logand one #x3F0))
+              (y (logand (ash one -16) #x1FF))
+              (w (logand (+ (logand two #x3FF) 15) #x7F0))
+              (h (logand (ash two -16) #x1FF)))
+         (declare (type u32 x y w h))
+         (when (or (= w 0) (= h 0))
+           (isa.psxgpu::gpu-charge p 46)
+           (return-from isa.psxgpu::gpu-block nil))
+         (let* ((gfx (gpu-gfx p))
+                (s-topo (gs primitive topology)) (s-cnt (gs immediate count))
+                (s-x0 (gs immediate 0 x)) (s-y0 (gs immediate 0 y)) (s-c0 (gs immediate 0 color))
+                (s-x1 (gs immediate 1 x)) (s-y1 (gs immediate 1 y))
+                (s-scx (gs scissor 0 x)) (s-scy (gs scissor 0 y))
+                (s-scw (gs scissor 0 width)) (s-sch (gs scissor 0 height))
+                (s-tex (gs texture 0 enable)) (s-comb (gs combine enable))
+                (s-shd (gs raster shade-model)) (s-dith (gs raster dither))
+                (s-mtest (gs mask-bit test)) (s-mforce (gs mask-bit force))
+                (col (logand command #xFFFFFF))
+                (ok 1) (rc 1))
+           (declare (type u32 s-topo s-cnt s-c0 s-scx s-scy s-scw s-sch
+                          s-tex s-comb s-shd s-dith s-mtest s-mforce col)
+                    (type s32 s-x0 s-y0 s-x1 s-y1) (type u8 ok rc))
+           (setf (gs primitive topology) (gfx-code topology rectangle-list)
+                 (gs immediate count) 2
+                 (gs immediate 0 color) col
+                 (gs texture 0 enable) 0
+                 (gs combine enable) 0
+                 (gs raster shade-model) (gfx-code shade-model flat)
+                 (gs raster dither) 0
+                 (gs mask-bit test) 0
+                 (gs mask-bit force) 0)
+           (do-ps1-vram-rect (rx ry rw rh) x y w h
+             (when (= ok 1)
+               (setf (gs scissor 0 x) rx (gs scissor 0 y) ry (gs scissor 0 width) rw (gs scissor 0 height) rh
+                     (gs immediate 0 x) (the s32 rx) (gs immediate 0 y) (the s32 ry)
+                     (gs immediate 1 x) (the s32 (+ rx rw)) (gs immediate 1 y) (the s32 (+ ry rh)))
+               (setq rc (present:present-raster-draw gfx))
+               (if (= rc 1)
+                   (unless (and (= *ps1-own-valid* 1)
+                                (>= rx *ps1-own-sx*) (>= ry *ps1-own-sy*)
+                                (<= (+ rx rw) (+ *ps1-own-sx* *ps1-own-sw*))
+                                (<= (+ ry rh) (+ *ps1-own-sy* *ps1-own-sh*)))
+                     (ps1-vram-gpu-begin rx ry rw rh 1))
+                   (setq ok 0))))
+           (setf (gs primitive topology) s-topo (gs immediate count) s-cnt
+                 (gs immediate 0 x) s-x0 (gs immediate 0 y) s-y0 (gs immediate 0 color) s-c0
+                 (gs immediate 1 x) s-x1 (gs immediate 1 y) s-y1
+                 (gs scissor 0 x) s-scx (gs scissor 0 y) s-scy (gs scissor 0 width) s-scw (gs scissor 0 height) s-sch
+                 (gs texture 0 enable) s-tex (gs combine enable) s-comb
+                 (gs raster shade-model) s-shd (gs raster dither) s-dith
+                 (gs mask-bit test) s-mtest (gs mask-bit force) s-mforce)
+           (when (= ok 1)
+             (isa.psxgpu::gpu-charge p (+ 46 (* h (+ (ash w -3) 9))))
+             (setf (gpu-pixels p) (wrap 64 (+ (gpu-pixels p) (* (the u64 w) (the u64 h)))))
+             (return-from isa.psxgpu::gpu-block nil))
+           (when (= rc 0)
+             (ps1-vram-readback 0 0 1024 512)
+             (setq *vk-raster* 0)))))
+     (isa.psxgpu::px-draw-block p command one two three)
      nil))
   (t nil))
 

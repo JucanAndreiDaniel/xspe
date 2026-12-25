@@ -102,6 +102,15 @@ if(XSPE_MACHINE STREQUAL "ps1")
         ${ps1_t}/vramown.lisp)
     xspe_eval_test(ps1_vramown ${ps1_vramown_lisp})
     xspe_lower_run(lower_ps1_vramown ps1_vramown ${ps1_vramown_lisp})
+    # PS1 RSX hardware GP0(02h) Quick Rectangle Fill routing through show.lisp (:gpu-rsx build)
+    set(ps1_rsxfill_lisp ${ps1_lisp}
+        ${ps1_t}/rsxfill_build.lisp
+        ${PROJECT_SOURCE_DIR}/src/core/gfx/gpuown.lisp
+        ${ps1_t}/vramown_mock.lisp
+        ${PROJECT_SOURCE_DIR}/src/sys/ps1/show.lisp
+        ${ps1_t}/rsxfill.lisp)
+    xspe_eval_test(ps1_rsxfill ${ps1_rsxfill_lisp})
+    xspe_lower_run(lower_ps1_rsxfill ps1_rsxfill ${ps1_rsxfill_lisp})
 
     include(${PROJECT_SOURCE_DIR}/tests/input.cmake)
     xspe_test_input(XSPE_TEST_PS1_CUE FILEPATH "a PS1 disc's CUE sheet for the game runs gamerun_ps1_disc, gamerun_ps1_game, gamerun_ps1_game_raster and gamerun_ps1_audio_* (their hashes: Vib-Ribbon (Europe)'s frames and sound)" gamerun_ps1_disc gamerun_ps1_game gamerun_ps1_game_raster gamerun_ps1_audio_48k gamerun_ps1_audio_44k gamerun_ps1_audio_sinc)
