@@ -63,5 +63,5 @@ a call that never returns: no way on from it:
   3F00000000000000 halt                     3F00000000000000 halt
   0130000000640064 add64 ra=100 rb=100      0130000000500050 add64 ra=80 rb=80
   3500000000FE0000 jr ra=254                3500000000FE0000 jr ra=254
-40 random functions: 40 numbered again, 13 copies emptied, 0 that read other values
+40 random functions: 40 numbered again, 24 copies emptied, 0 that read other values
 [exit 0]

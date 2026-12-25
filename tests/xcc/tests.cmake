@@ -315,6 +315,8 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     xcc_program(fppair fppair.c)
     # Single-block bottom-tested (do-while) loop idioms (tools/cbcaot/idiom.lisp, #3063)
     xcc_program(sumdw sumdw.c)
+    # 2-address RMW/copy recolour affinity (recolour.lisp) and bottom-tested loop LICM/IV (opt.lisp, #3063)
+    xcc_program(recolaff recolaff.c)
     # calls lowered in place (lower.c, "inlining"), each answer a call's; the listing without the call
     xcc_program(inline inline.c)
     add_test(NAME xcc_inline_listing
@@ -646,6 +648,10 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                 COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot> ${cc_regs_extra}
                     -DLIBC=${PROJECT_SOURCE_DIR}/tools/xcc/libc -DDRIVER=${cc_t}/driver.c -DSRC=${cc_t}/sumdw.c
                     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_sumdw_regs -P ${cc_t}/sumdw.cmake)
+            add_test(NAME xcc_recolaff_regs
+                COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot> ${cc_regs_extra}
+                    -DLIBC=${PROJECT_SOURCE_DIR}/tools/xcc/libc -DDRIVER=${cc_t}/driver.c -DSRC=${cc_t}/recolaff.c
+                    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_recolaff_regs -P ${cc_t}/recolaff.cmake)
         endif()
         add_test(NAME xcc_opt
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCC=${CMAKE_C_COMPILER}
