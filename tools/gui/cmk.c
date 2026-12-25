@@ -3310,51 +3310,62 @@ static int cm_execute_process(Cmk *m, Strs *a)
 	return ST_OK;
 }
 
-/* try_compile(<var> [<folder>] SOURCES <file> [COMPILE_DEFINITIONS <flag>...] [COPY_FILE <file>] [OUTPUT_VARIABLE <var>]):
+/* try_compile(<var> [<folder>] SOURCES <file>... [COMPILE_DEFINITIONS <flag>...] [COPY_FILE <file>] [OUTPUT_VARIABLE <var>]):
    the C compiler of the build (build.c starts none without one that works) with CMAKE_C_FLAGS. With
    CMAKE_TRY_COMPILE_TARGET_TYPE at STATIC_LIBRARY nothing is linked, and COPY_FILE gets the object, which CMake would
-   put into an archive first. What else CMake's takes is refused by name */
-static int cm_try_compile(Cmk *m, Strs *a)
+   put into an archive first. What else CMake's takes is refused by name.
+   try_run(<run var> <var> [<folder>] SOURCES ... [COMPILE_OUTPUT_VARIABLE <var>] [RUN_OUTPUT_VARIABLE <var>]) (RUN): the
+   program that came of it is run, and <run var> is its status, or FAILED_TO_RUN */
+static int cm_try(Cmk *m, Strs *a, int run)
 {
-	static const char *const kws[] = {"SOURCES", "COMPILE_DEFINITIONS", "COPY_FILE", "OUTPUT_VARIABLE", NULL};
+	enum { SOURCES, DEFS, COPY, OUT, COMPILE_OUT, RUN_OUT, NONE };
+	static const char *const kws[] = {"SOURCES", "COMPILE_DEFINITIONS", "COPY_FILE", "OUTPUT_VARIABLE",
+					  "COMPILE_OUTPUT_VARIABLE", "RUN_OUTPUT_VARIABLE", NULL};
 	const char *cc = lookup(m, "CMAKE_C_COMPILER"), *type = lookup(m, "CMAKE_TRY_COMPILE_TARGET_TYPE");
-	const char *flags = lookup(m, "CMAKE_C_FLAGS"), *one[4] = {NULL};
-	if (need(m, a, 3))
+	const char *flags = lookup(m, "CMAKE_C_FLAGS"), *one[NONE] = {NULL};
+	size_t first = run ? 2 : 1;
+	if (need(m, a, first + 2))
 		return ST_FATAL;
 	if (!cc || !*cc)
 		return fail(m, "no C compiler (CMAKE_C_COMPILER is not set)");
 	int object = type && !strcmp(type, "STATIC_LIBRARY");
 	if (type && *type && !object && strcmp(type, "EXECUTABLE"))
 		return fail(m, "CMAKE_TRY_COMPILE_TARGET_TYPE %s is not read here", type);
-	Strs argv = {0};
+	if (run && object)
+		return fail(m, "try_run needs a program, and CMAKE_TRY_COMPILE_TARGET_TYPE is STATIC_LIBRARY");
+	Strs argv = {0}, srcs = {0};
 	strs_push(&argv, "COMMAND");
 	strs_push(&argv, cc);
 	char *t = xstrdup(flags ? flags : "");
 	for (char *s = strtok(t, " \t\n"); s; s = strtok(NULL, " \t\n"))
 		strs_push(&argv, s);
 	free(t);
-	for (size_t i = 1, kw = 4; i < a->n; i++) {
+	for (size_t i = first, kw = NONE; i < a->n; i++) {
 		const char *x = a->v[i];
 		size_t k = 0;
-		while (kws[k] && strcmp(x, kws[k]))
+		while (kws[k] && (strcmp(x, kws[k]) || (!run && k > OUT)))
 			k++;
 		if (kws[k])
 			kw = k;
-		else if (kw == 1 && x[0] == '-')
+		else if (kw == SOURCES) {
+			char *src = path_join(cur_src(m), x);
+			strs_push(&srcs, src);
+			free(src);
+		} else if (kw == DEFS && x[0] == '-')
 			strs_push(&argv, x);
-		else if (kw < 4 && kw != 1 && !one[kw])
+		else if (kw < NONE && kw != DEFS && !one[kw])
 			one[kw] = x;
-		else if (kw < 4 || i > 1) { /* (the folder, the old form's, is not needed: there is no project in it) */
+		else if (kw < NONE || i > first) { /* (the folder, the old form's, is not needed: there is no project in it) */
 			strs_free(&argv);
+			strs_free(&srcs);
 			return fail(m, "%s is not read here", x);
 		}
 	}
-	if (!one[0]) {
+	if (!srcs.n) {
 		strs_free(&argv);
 		return fail(m, "no SOURCES");
 	}
-	char *src = path_join(cur_src(m), one[0]);
-	char *out = path_join(cur_bin(m), one[2] ? one[2] : "CMakeFiles/try_compile.out");
+	char *out = path_join(cur_bin(m), one[COPY] ? one[COPY] : run ? "CMakeFiles/try_run.exe" : "CMakeFiles/try_compile.out");
 	char *dir = xstrdup(out), *slash = strrchr(dir, '/');
 	if (slash && slash != dir) {
 		*slash = 0;
@@ -3363,24 +3374,59 @@ static int cm_try_compile(Cmk *m, Strs *a)
 	remove(out);
 	if (object)
 		strs_push(&argv, "-c");
-	const char *rest[] = {src, "-o", out, "RESULT_VARIABLE", "__gui_try_rc", "OUTPUT_VARIABLE", "__gui_try_out",
+	for (size_t i = 0; i < srcs.n; i++)
+		strs_push(&argv, srcs.v[i]);
+	const char *rest[] = {"-o", out, "RESULT_VARIABLE", "__gui_try_rc", "OUTPUT_VARIABLE", "__gui_try_out",
 			      "ERROR_VARIABLE", "__gui_try_out"};
 	for (size_t i = 0; i < sizeof rest / sizeof *rest; i++)
 		strs_push(&argv, rest[i]);
 	int rc = cm_execute_process(m, &argv);
 	const char *st = lookup(m, "__gui_try_rc");
-	map_put(&m->cache, a->v[0], st && !strcmp(st, "0") ? "TRUE" : "FALSE");
-	if (one[3])
-		setvar(m, one[3], lookup(m, "__gui_try_out"));
+	int built = st && !strcmp(st, "0");
+	map_put(&m->cache, a->v[first - 1], built ? "TRUE" : "FALSE");
+	Buf said = {0}; /* OUTPUT_VARIABLE of try_run: what both say */
+	const char *text = lookup(m, "__gui_try_out");
+	buf_puts(&said, text ? text : "");
+	if (one[COMPILE_OUT])
+		setvar(m, one[COMPILE_OUT], text);
+	if (run && built && rc == ST_OK) {
+		const char *go[] = {"COMMAND", out, "RESULT_VARIABLE", "__gui_try_rc", "OUTPUT_VARIABLE", "__gui_try_out",
+				    "ERROR_VARIABLE", "__gui_try_out"};
+		Strs ran = {0};
+		for (size_t i = 0; i < sizeof go / sizeof *go; i++)
+			strs_push(&ran, go[i]);
+		rc = cm_execute_process(m, &ran);
+		strs_free(&ran);
+		st = lookup(m, "__gui_try_rc");
+		text = lookup(m, "__gui_try_out");
+		map_put(&m->cache, a->v[0], st && (isdigit((unsigned char)*st) || *st == '-') ? st : "FAILED_TO_RUN");
+		buf_puts(&said, text ? text : "");
+		if (one[RUN_OUT])
+			setvar(m, one[RUN_OUT], text);
+	}
+	char *both = buf_take(&said);
+	if (one[OUT])
+		setvar(m, one[OUT], both);
+	free(both);
 	setvar(m, "__gui_try_rc", NULL);
 	setvar(m, "__gui_try_out", NULL);
-	if (!one[2])
+	if (!one[COPY])
 		remove(out);
 	strs_free(&argv);
-	free(src);
+	strs_free(&srcs);
 	free(out);
 	free(dir);
 	return rc;
+}
+
+static int cm_try_compile(Cmk *m, Strs *a)
+{
+	return cm_try(m, a, 0);
+}
+
+static int cm_try_run(Cmk *m, Strs *a)
+{
+	return cm_try(m, a, 1);
 }
 
 static int cm_cmake_parse_arguments(Cmk *m, Strs *a)
@@ -4744,6 +4790,7 @@ static const struct {
 	{"add_subdirectory", cm_add_subdirectory},
 	{"execute_process", cm_execute_process},
 	{"try_compile", cm_try_compile},
+	{"try_run", cm_try_run},
 	{"cmake_parse_arguments", cm_cmake_parse_arguments},
 	{"configure_file", cm_configure_file},
 	{"find_package", cm_find_package},
