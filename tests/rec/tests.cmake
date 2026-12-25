@@ -202,7 +202,7 @@ block(PROPAGATE rec_r59_ppc_rec)
     set(rec_r59_ppc_rec ${XSPE_LISP})
 endblock()
 set(rec_r59_ppc_lisp ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/package.lisp
-    ${PROJECT_SOURCE_DIR}/src/lib/timebuck.lisp ${CMAKE_CURRENT_LIST_DIR}/eeps2.lisp ${rec_r59_ppc_mips}
+    ${PROJECT_SOURCE_DIR}/src/lib/timebuck.lisp ${CMAKE_CURRENT_LIST_DIR}/eeps2.lisp ${XSPE_CORE_GUESTPROF} ${rec_r59_ppc_mips}
     ${CMAKE_CURRENT_LIST_DIR}/r5900ps2stub.lisp ${rec_r3k_ppc_isa} ${XSPE_ISEL_CORE} ${XSPE_ISEL_PPC}
     ${XSPE_ISEL_MIPSPPC} ${rec_r59_ppc_rec})
 xspe_lower_run(rec_r5900_ppc rec_r5900_ppc NO_ECL
