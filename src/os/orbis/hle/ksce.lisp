@@ -237,9 +237,7 @@
 
 ;;; ---- additional libkernel process, GPIO, random, SDK and event calls ------------------------------
 
-(declaim (type u32 *kernel-gpo* *kernel-gpi*) (type (simple-array u8 (32)) *proc-name*) (type u32 *proc-name-len*))
-(defparameter *kernel-gpo* 0)
-(defparameter *kernel-gpi* 0)
+(declaim (type (simple-array u8 (32)) *proc-name*) (type u32 *proc-name-len*))
 (defparameter *proc-name* (make-array 32 :element-type 'u8 :initial-element 0))
 (defparameter *proc-name-len* 0)
 
@@ -316,7 +314,12 @@
 (defhle "libkernel" "sceKernelGetThreadName" :ret :i32 :args ((id :i32) (out :addr))
   (if (= out 0)
       #x80020016
-      (let ((n (put-literal out "thread"))) (mem-write 8 (+ out n) 0) 0)))
+      (let* ((w (wrap 32 id))
+             (i (if (= w 0) *cur-thread* (- w 1))))
+        (if (or (>= i *thr-count*) (= (aref *thr-state* i) +thr-free+))
+            #x80020003
+            (progn (dotimes (k 32) (mem-write 8 (+ out k) (aref *thr-name* (+ (* i 32) k))))
+                   0)))))
 (defhle "libkernel" "sceKernelGetProcessType" :ret :i32 :args ((pid :i32))
   (if (or (= (wrap 32 pid) 0) (= (wrap 32 pid) 1) (= (wrap 32 pid) #xFFFFFFFF)) 0 #x80020003))
 ;; PS4 compiled SDK and system SW versions
@@ -335,9 +338,14 @@
              (put-literal (+ v 8) "11.000.000")
              (mem-write 32 (+ v #x24) #x11000000 :le)
              0)))
-;; CPU usage queries: zero out caller's result struct
+;; CPU usage queries: zero caller's result struct without exceeding caller's *size
 (defhle "libkernel" "sceKernelGetCpuUsage" :ret :i32 :args ((out :addr) (size :addr))
-  (if (= out 0) #x80020016 (progn (guest-zero (wrap 32 out) 32) (when (/= size 0) (mem-write 32 size 0 :le)) 0)))
+  (if (or (= out 0) (= size 0))
+      #x80020016
+      (let ((sz (min (mem-read 32 size :le) 32)))
+        (when (> sz 0) (guest-zero (wrap 32 out) (wrap 32 sz)))
+        (mem-write 32 size 0 :le)
+        0)))
 (defhle "libkernel" "sceKernelGetCpuUsageProc" :ret :i32 :args ((pid :i32) (out :addr))
   (if (= out 0) #x80020016 (progn (guest-zero (wrap 32 out) 16) 0)))
 (defhle "libkernel" "sceKernelGetCpuUsageThread" :ret :i32 :args ((out :addr))

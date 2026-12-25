@@ -116,16 +116,6 @@
           ((> lim 92) +csearch-error-limit-too-big+)
           ((or (= num-of-applications 0) (= infos 0) (= last-update-id 0)) +csearch-error-invalid-argument+)
           (t (mem-write 64 num-of-applications 0 :le) (mem-write 64 last-update-id 0 :le) 0))))
-(defhle "libSceContentSearch" "sceContentBinderInitialize" :ret :i32 :args () 0)
-(defhle "libSceContentSearch" "sceContentBinderTerminate" :ret :i32 :args () 0)
-(defhle "libSceContentSearch" "sceContentBinderStart" :ret :i32 :args () 0)
-(defhle "libSceContentSearch" "sceContentBinderEnd" :ret :i32 :args () 0)
-(defhle "libSceContentSearch" "sceContentBinderReset" :ret :i32 :args () 0)
-(defhle "libSceContentSearch" "sceContentBinderIsUpdated" :ret :i32 :args () 0)
-(defhle "libSceContentSearch" "sceContentBinderGetNumOfDifference" :ret :i32 :args () 0)
-(defhle "libSceContentSearch" "sceContentBinderSearchDifference" :ret :i32 :args () 0)
-(defhle "libSceContentSearch" "#Np8cEpyDFRE" :ret :i32 :args () 0)
-(defhle "libSceContentSearch" "#X9e+hZfue0U" :ret :i32 :args () 0)
 
 ;;; ---- export ----------------------------------------------------------------------------------------
 
@@ -252,10 +242,6 @@
   (cond ((= *cexport-init* 0) +cexport-error-not-initialized+)
         ((and (/= (wrap 32 count) 0) (= content-ids 0)) +cexport-error-invalid-argument+)
         (t 0)))
-(defhle "libSceContentExport" "sceContentExportDataProvideFunction" :ret :i32 :args () 0)
-(defhle "libSceContentExport" "sceContentExportFrom" :ret :i32 :args () 0)
-(defhle "libSceContentExport" "sceContentExportMalloc" :ret :i32 :args () 0)
-(defhle "libSceContentExport" "sceContentExportFree" :ret :i32 :args () 0)
 
 ;;; ---- delete ----------------------------------------------------------------------------------------
 
@@ -281,6 +267,25 @@
   (cond ((= *cdelete-init* 0) +cdelete-error-not-initialized+)
         ((and (/= count 0) (= content-ids 0)) +cdelete-error-invalid-argument+)
         (t 0)))
-(defhle "libSceContentDelete" "sceContentDeleteMemoryInitialize" :ret :i32 :args () 0)
-(defhle "libSceContentDelete" "sceContentDeleteMemoryTerminate" :ret :i32 :args () 0)
-(defhle "libSceContentDelete" "sceContentDeleteGlobalMstat" :ret :i32 :args () 0)
+
+;;; ---- unimplemented exports (logged once via hle-todo-call) --------------------------------------
+(defhle-todo "libSceContentSearch"
+  "sceContentBinderInitialize" :ret :i32 :args ()
+  "sceContentBinderTerminate" :ret :i32 :args ()
+  "sceContentBinderStart" :ret :i32 :args ()
+  "sceContentBinderEnd" :ret :i32 :args ()
+  "sceContentBinderReset" :ret :i32 :args ()
+  "sceContentBinderIsUpdated" :ret :i32 :args ()
+  "sceContentBinderGetNumOfDifference" :ret :i32 :args ()
+  "sceContentBinderSearchDifference" :ret :i32 :args ()
+  "#Np8cEpyDFRE" :ret :i32 :args ()
+  "#X9e+hZfue0U" :ret :i32 :args ())
+(defhle-todo "libSceContentExport"
+  "sceContentExportDataProvideFunction" :ret :i32 :args ()
+  "sceContentExportFrom" :ret :i32 :args ()
+  "sceContentExportMalloc" :ret :i32 :args ()
+  "sceContentExportFree" :ret :i32 :args ())
+(defhle-todo "libSceContentDelete"
+  "sceContentDeleteMemoryInitialize" :ret :i32 :args ()
+  "sceContentDeleteMemoryTerminate" :ret :i32 :args ()
+  "sceContentDeleteGlobalMstat" :ret :i32 :args ())

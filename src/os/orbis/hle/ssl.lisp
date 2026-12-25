@@ -202,7 +202,6 @@
 (defhle "libSceSsl" "VLONG_freeVlongQueue" :ret :i32 :args () 0)
 (defhle "libSceSsl" "CA_MGMT_extractPublicKeyInfo" :ret :i32 :args ((blob :addr) (len :u32) (out :addr))
   (if (or (= blob 0) (= (wrap 32 len) 0) (= out 0)) +ssl-error-invalid-arg+ +ssl-error-invalid-cert+))
-(defhle "libSceSsl" "CA_MGMT_freeKeyBlob" :ret :i32 :args ((blob :addr)) 0)
 (defhle "libSceSsl" "RSA_verifySignature" :ret :i32 :args ((key :addr) (sig :addr) (sig-len :u32) (hash :addr) (hash-len :u32))
   (if (or (= key 0) (= sig 0) (= hash 0)) +ssl-error-invalid-arg+ +ssl-error-invalid-cert+))
 
@@ -230,7 +229,6 @@
   (with-sslc (id) 0))
 (defhle "libSceSsl2" "sceSsl2SetAlpn" :ret :i32 :args ((id :i32) (proto :addr))
   (hle-as "sceSslSetAlpn"))
-(defhle "libSceSsl2" "sceSsl2GetAlpnSelected" :ret :addr :args ((id :i32)) 0)
 (defhle "libSceSsl2" "sceSsl2SetServerName" :ret :i32 :args ((id :i32) (host :addr))
   (hle-as "sceSslSetServerName"))
 (defhle "libSceSsl2" "sceSsl2Connect" :ret :i32 :args ((id :i32)) (with-sslc (id) (ssl-no-session c)))
@@ -251,8 +249,6 @@
   (hle-as "sceSslGetCaCerts"))
 (defhle "libSceSsl2" "sceSsl2FreeCaCerts" :ret :i32 :args ((ctx :i32) (certs :addr))
   (hle-as "sceSslFreeCaCerts"))
-(defhle "libSceSsl2" "sceSsl2GetIssuerName" :ret :addr :args ((ctx :i32) (cert :addr)) 0)
-(defhle "libSceSsl2" "sceSsl2GetSubjectName" :ret :addr :args ((ctx :i32) (cert :addr)) 0)
 (defhle "libSceSsl2" "sceSsl2GetNotBefore" :ret :i32 :args ((ctx :i32) (cert :addr) (out :addr)) (ssl-cert-time ctx cert out))
 (defhle "libSceSsl2" "sceSsl2GetNotAfter" :ret :i32 :args ((ctx :i32) (cert :addr) (out :addr)) (ssl-cert-time ctx cert out))
 (defhle "libSceSsl2" "sceSsl2GetSerialNumber" :ret :i32 :args ((ctx :i32) (cert :addr) (buf :addr) (len :addr))
@@ -265,3 +261,11 @@
   (hle-as "sceSslGetCaName"))
 (defhle "libSceSsl2" "sceSsl2FreeSslCertName" :ret :i32 :args ((ctx :i32) (name :addr))
   (if (= name 0) +ssl-error-invalid-value+ 0))
+
+;;; ---- unimplemented exports (logged once via hle-todo-call) --------------------------------------
+(defhle-todo "libSceSsl"
+  "CA_MGMT_freeKeyBlob" :ret :i32 :args ((blob :addr)))
+(defhle-todo "libSceSsl2"
+  "sceSsl2GetAlpnSelected" :ret :addr :args ((id :i32))
+  "sceSsl2GetIssuerName" :ret :addr :args ((ctx :i32) (cert :addr))
+  "sceSsl2GetSubjectName" :ret :addr :args ((ctx :i32) (cert :addr)))

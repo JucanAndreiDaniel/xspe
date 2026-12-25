@@ -270,4 +270,7 @@
         ((h2-ws-p req) 0)
         (t +http2-error-invalid-id+)))
 ;; unnamed internal libSceHttp2 export (offline no-op; *unverified*)
-(defhle "libSceHttp2" "#oyr1wD0vwLA" :ret :i32 :args () 0)
+
+;;; ---- unimplemented exports (logged once via hle-todo-call) --------------------------------------
+(defhle-todo "libSceHttp2"
+  "#oyr1wD0vwLA" :ret :i32 :args ())

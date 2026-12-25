@@ -30,7 +30,8 @@ guest address layout. Nothing here tests the machine at run time
 | `hle/libc.lisp` | the C library taking over the shipped `libc.prx`'s functions it defines: atexit and C++ guards, the heap (malloc, memalign, the mspaces, operator new), memory and string functions, formatted output |
 | `hle/math.lisp` | `<math.h>`'s functions the game imports (libc.prx computes them on the x87 stack, not modelled): the exact ones with core's IEEE primitives, the transcendental ones the host's; a float parameter or result (`:f32`, `:f64` in its prototype) is in the xmm registers |
 | `hle/libcs.lisp` | libc's bounds-checked `_s` functions (strtok_s, wcscpy_s, wcstombs_s, asctime_s, ctime_s) and their runtime-constraint handler (a guest handler called synchronously), localeconv (the console's lconv layout), mbstowcs (UTF-8), _Sinh, __udivti3; libSceAmpr's exports of the same NIDs are these |
-| `hle/services.lisp` | the system services a game initializes: UserService (user 1, its login event), AppContent, CommonDialog, Sysmodule (a game's own system modules, `sce_module/libSceNpToolkit.prx`..., load as guest code), SystemService, Ime (a keyboard that types nothing), DiscMap (no bitmap), signals and exception handlers (none delivered), Pad (HOST-HID-SAMPLE, ORBIS-PAD), Move (none), AudioOut (paces the caller, plays nothing yet), Ajm (a context) |
+| `hle/services.lisp` | the system services a game initializes: UserService (user 1, its login event), AppContent, CommonDialog, Sysmodule (a game's own system modules, `sce_module/libSceNpToolkit.prx`..., load as guest code), SystemService, Ime (a keyboard that types nothing), DiscMap (no bitmap), signals and exception handlers (none delivered), Pad (HOST-HID-SAMPLE, ORBIS-PAD), Move (none), Ajm (a context), Zlib (`lib:inflate` / `lib:deflate`) |
+| `hle/audio.lisp` | libSceAudioOut (`sceAudioOutOpen`/`SetVolume`/`Output` pacing and host PCM submission via `aout-host-output`), AudioOut2, AudioIn, Audio3d, Ajm |
 | `hle/net.lisp` | libkernel's BSD sockets (`__sys_socketex`, bind, listen, accept, connect, getsockname, sendto, recvfrom, poll; read, write and close of a socket): descriptors of kernel.lisp's table on the network state (src/lib/net.lisp, the run's `--net`, the console's loopback by default), FreeBSD's numbers and errno; a call that would block waits for a change of the state |
 | `hle/videoout.lisp` | libSceVideoOut: the main port, buffers, flips, flip and vblank events, statuses (the PS5's version 2 buffers are src/sys/ps5/hle/videoout.lisp's) |
 | `hle/npcom.lisp` | libSceNpCommon's C functions: NpId and online id comparisons, title ids, base64, hex, numbers, JSON/XML/URL escapes, UTF-8 counting, JIDs, the mutexes, conds, event flags and semaphores over thread.lisp's, the language codes, sce::np::Time and its comparisons ([ANYPS5]) |
@@ -38,7 +39,7 @@ guest address layout. Nothing here tests the machine at run time
 | `hle/npmgr.lisp` | libSceNpManager past np.lisp: its value classes (User, NpId, NpOnlineId, NpTitleToken, NpAccessToken, NpTicket), the internal (Int) getters, IdMapper, Push and Push2, in-game messages, ASM, game presence, signed out ([ANYPS5]) |
 | `hle/ces.lisp` | libSceCesCs: Windows-1252 and Shift_JIS's single bytes to and from UTF-8 (profiles, contexts, the codes of [ANYPS5]); Shift_JIS's double bytes refused (no JIS X 0208 table yet) |
 | `hle/savedata.lisp` | save data: a directory `ps4/savedata/1/<title id>/<dirName>` below --fs-root mounted at `/savedataN`; the search; the save data dialog, answered at once |
-| `hle/font.lisp` | libSceFont: memory, libraries, renderers, fonts (their scale and effects), glyphs, text sources, strings and their characters, writing and writing lines, as [KYTYPS5]; no rasterizer: KytyPS5's metrics for a font it cannot read, glyph images and outlines refused |
+| `hle/font.lisp` | libSceFont and libSceFreeType: memory, libraries, renderers, fonts (their scale and effects), glyphs, text sources, strings and their characters, writing and writing lines, as [KYTYPS5], plus FreeType version and 16.16 fixed-point multiply (`FT_MulFix`); no rasterizer (face loading and glyph rendering remain `defhle-todo`, glyph images and outlines refused) |
 | `hle/usbd.lisp` | libSceUsbd with no USB device attached: an empty device list, transfers filled as libusb fills them, events that never come ([KYTYPS5], [ANYPS5]) |
 | `hle/devsvc.lisp` | libSceBluetoothHid, the device service (libSceMbus), the input method's keyboard type and libSceKeyboard, with no device attached ([KYTYPS5], [ANYPS5]) |
 | `hle/playgo.lisp` | libScePlayGo: the game fully installed, no chunk table read (Open answers NOT_STARTED) ([KYTYPS5]) |
@@ -49,7 +50,7 @@ guest address layout. Nothing here tests the machine at run time
 | `hle/vdecsw.lisp` | libSceVdecsw: compute queues and AVC decoders made and fed, no picture (DECODE_PENDING) |
 | `hle/voice.lisp` | libSceVoice: 128 ports made, connected, muted and paused; no microphone, nothing read |
 | `hle/ult.lisp` | libSceUlt: ulthreads (threads of the scheduler, joined for their status), its mutexes, condition variables, semaphores, reader-writer locks, waiting-queue and queue-data pools and queues (the data in the pool's work area), the info calls; the objects kept by address in a table of 1024 |
-| `hle/fios2.lisp` | libSceFios2: ops (each run as it is given, its answer kept until deleted; the Sync calls make one and delete it), file handles over the kernel's descriptors, directory handles listing the host directory, path queries and operations, the op attributes, dates and path normalizing; archives, overlays, I/O filters and the debug dumps stay stubs |
+| `hle/fios2.lisp` | libSceFios2: ops (each run as it is given, its answer kept until deleted; the Sync calls make one and delete it), file handles over the kernel's descriptors, directory handles listing the host directory, path queries and operations, the op attributes, dates and path normalizing; overlays (`sceFiosResolve`) log and refuse (`+fios-unimplemented+`), and archives / I/O filters remain `defhle-todo` |
 | `boot.lisp` | a game: `eboot.bin`, then `sce_module/libc.prx` and `libSceFios2.prx` when shipped, linked; the HLE's state made fresh first (`hle-boot`: the network's) |
 
 ## Writing an HLE function
@@ -112,13 +113,16 @@ present wherever the game is, and they need nothing but the kernel's
 HLE below them; HLE'ing them would replace game code with ours. The
 system's modules are firmware, which no game carries and the kit never
 reads (docs/design.md, "Firmware"). One exception, by decision: in hle mode
-the HLE's C library (`hle/libc.lisp`) takes over the shipped `libc.prx`'s
-functions it defines (`hle-patch-module`, boot.lisp's hook: each such
-export begins with a jump to its HLE thunk, so the game's calls and
-`libc.prx`'s own reach the same heap and string functions). The rest of
-`libc.prx` (stdio over the kernel's files, the conversions, setjmp, the
-math, Dinkumware's C++ library, whose objects the game's inline code lays
-out) runs as guest code. In lle mode every shipped module loads as it is.
+the HLE's C library (`hle/libc.lisp`) takes over only the essential exports
+of the shipped `libc.prx` (`hle-patch-module` gated by `*libc-patch-nids*`:
+shared heap/mspace/new/delete allocators, C++ runtime guards/exit, console
+I/O/time, base inline memory/string ops, and base x87 math), so the game's
+calls and `libc.prx`'s own reach the same heap. All other `libc` / `libcs`
+helpers are fallback-only (used only when no loaded guest module exports
+the symbol), and the rest of `libc.prx` (stdio over the kernel's files, the
+conversions, setjmp, math, `rand`/`strtok`, Dinkumware's C++ library, whose
+objects the game's inline code lays out) runs as guest code. In lle mode
+every shipped module loads as it is.
 
 Modules start with their DT_INIT, or with none their entry
 (`libSceFios2.prx` has none; shadPS4's `Module::Start` then calls the

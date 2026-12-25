@@ -1505,5 +1505,6 @@
   (let* ((lg (wrap 32 length))
          (count (if (and (>= lg 8) (<= lg 12)) (ash 1 (- lg 2)) 0))
          (count (if (/= (logand flags 2) 0) (ash count -1) count)))
-    (cond ((or (= count 0) (= size 0)) #xFFFFFFFF)
+    (cond ((= size 0) +n2-out-address+)
+          ((= count 0) +n2-out-size+)
           (t (mem-write 64 size (+ 64 (* 32 count)) :le) 0))))

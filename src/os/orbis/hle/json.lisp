@@ -1604,4 +1604,4 @@
 ;; MemAllocator base methods
 (defhle "libSceJson2" "_ZN3sce4Json12MemAllocator11notifyErrorEimPv" :ret :void :args ((self :addr) (error :i32) (size :usize) (user-data :addr)) 0)
 (defhle "libSceJson2" "_ZN3sce4Json12MemAllocatorD1Ev" :ret :void :args ((self :addr)) 0)
-(defhle "libSceJson2" "_ZN3sce4Json12MemAllocatorD0Ev" :ret :i32 :args () 0)
+(defhle "libSceJson2" "_ZN3sce4Json12MemAllocatorD0Ev" :ret :void :args ((self :addr)) 0)

@@ -351,23 +351,16 @@
 
 ;;; ---- module lifecycle, checks, config, dictionary, VSH and keyboard helpers -----------------------
 
-(defhle "libSceIme" "InitializeImeModule" :ret :i32 :args () 0)
-(defhle "libSceIme" "FinalizeImeModule" :ret :i32 :args () 0)
 (defhle "libSceIme" "sceImeCheckFilterText" :ret :i32 :args ((text :addr) (repair :u8))
   (if (= text 0) +ime-error-invalid-address+ 0))
 (defhle "libSceIme" "sceImeCheckRemoteEventParam" :ret :i32 :args ((event :addr) (repair :u8))
   (if (= event 0) +ime-error-invalid-address+ 0))
 (defhle "libSceIme" "sceImeCheckUpdateTextInfo" :ret :i32 :args ((info :addr) (repair :u8))
   (if (= info 0) +ime-error-invalid-address+ 0))
-(defhle "libSceIme" "sceImeConfigGet" :ret :i32 :args ((unused-argument :u64) (configuration :u64) (key :u32)) 0)
-(defhle "libSceIme" "sceImeConfigSet" :ret :i32 :args ((unused-argument :u64) (configuration :u64) (key :u32) (value :u32)) 0)
 (defhle "libSceIme" "sceImeConfirmCandidate" :ret :i32 :args ((index :i32))
   (if (= *ime-open* 0) +ime-error-not-opened+ 0))
 (defhle "libSceIme" "sceImeSetCandidateIndex" :ret :i32 :args ((index :i32))
   (if (= *ime-open* 0) +ime-error-not-opened+ 0))
-(defhle "libSceIme" "sceImeDisableController" :ret :i32 :args () 0)
-(defhle "libSceIme" "sceImeSetEditEventWithRemotePlayEnabled" :ret :i32 :args ((enabled :bool)) 0)
-(defhle "libSceIme" "sceImeSetVoiceDictationEnabled" :ret :i32 :args ((enabled :bool)) 0)
 
 ;; user dictionaries: no persistent dictionary words stored
 (defhle "libSceIme" "sceImeDicAddWord" :ret :i32 :args ((user-id :i32) (dictionary :u64) (word :addr))
@@ -416,35 +409,45 @@
         0)))
 
 ;; VSH IME session helpers: accepted cleanly without VSH compositor
-(defhle "libSceIme" "sceImeVshCheckAutoReConvertingPreeditText" :ret :i32 :args ((context :addr) (text :addr)) 0)
-(defhle "libSceIme" "sceImeVshClearPreedit" :ret :i32 :args ((context :addr)) 0)
-(defhle "libSceIme" "sceImeVshClose" :ret :i32 :args ((context :addr)) 0)
-(defhle "libSceIme" "sceImeVshConfirmPreedit" :ret :i32 :args ((context :addr)) 0)
 (defhle "libSceIme" "sceImeVshGetPanelPositionAndForm" :ret :i32 :args ((context :addr) (form :addr))
   (if (= form 0) +ime-error-invalid-address+ (progn (guest-zero (wrap 32 form) 28) 0)))
-(defhle "libSceIme" "sceImeVshInformConfirmdString" :ret :i32 :args ((context :addr) (text :addr) (parameter :i32)) 0)
-(defhle "libSceIme" "sceImeVshInformConfirmdString2" :ret :i32
-  :args ((context :addr) (text :addr) (first-parameter :i32) (second-parameter :i32) (third-parameter :i32)) 0)
-(defhle "libSceIme" "sceImeVshNotifyCurrentTextInfo" :ret :i32
-  :args ((context :addr) (text :addr) (caret-index :i32) (preedit-first :i32) (preedit-second :i32) (selection-first :i32) (selection-second :i32)) 0)
-(defhle "libSceIme" "sceImeVshNotifyCurrentTextInfoForReconvertText" :ret :i32
-  :args ((context :addr) (text :addr) (caret-index :i32) (preedit-first :i32) (preedit-second :i32) (selection-first :i32) (selection-second :i32) (option :i32)) 0)
-(defhle "libSceIme" "sceImeVshNotifyDeleteText" :ret :i32 :args ((context :addr) (text :addr) (length :i32) (parameter :i32)) 0)
-(defhle "libSceIme" "sceImeVshNotifyPreeditMetaInfo" :ret :i32 :args ((context :addr) (info :addr)) 0)
-(defhle "libSceIme" "sceImeVshNotifySetText" :ret :i32 :args ((context :addr) (text :addr) (length :u32)) 0)
-(defhle "libSceIme" "sceImeVshNotifyUpdateCaretText" :ret :i32 :args ((context :addr) (text :addr) (length :i32) (parameter :i32)) 0)
-(defhle "libSceIme" "sceImeVshOpen" :ret :i32 :args ((context :addr) (parameter :addr) (text :addr)) 0)
-(defhle "libSceIme" "sceImeVshSendTextInfo" :ret :i32 :args ((context :addr) (info :addr) (size :u32)) 0)
-(defhle "libSceIme" "sceImeVshSetCaretGeometry" :ret :i32 :args ((context :addr) (geometry :addr)) 0)
-(defhle "libSceIme" "sceImeVshSetCaretIndexInPreedit" :ret :i32 :args ((context :addr) (index :i32)) 0)
-(defhle "libSceIme" "sceImeVshSetPanelPosition" :ret :i32
-  :args ((context :addr) (x :f32) (y :f32) (horizontal-alignment :i32) (vertical-alignment :i32)) 0)
-(defhle "libSceIme" "sceImeVshSetParam" :ret :i32 :args ((context :addr) (parameter :addr)) 0)
-(defhle "libSceIme" "sceImeVshSetPreeditGeometry" :ret :i32 :args ((context :addr) (geometry :addr)) 0)
-(defhle "libSceIme" "sceImeVshSetSelectGeometry" :ret :i32 :args ((context :addr) (geometry :addr)) 0)
-(defhle "libSceIme" "sceImeVshSetSelectionText" :ret :i32 :args ((context :addr) (text :addr) (length :u32)) 0)
-(defhle "libSceIme" "sceImeVshUpdate" :ret :i32 :args ((context :addr)) 0)
-(defhle "libSceIme" "sceImeVshUpdateContext" :ret :i32 :args ((context :addr) (text :addr) (caret-index :u32)) 0)
-(defhle "libSceIme" "sceImeVshUpdateContext2" :ret :i32 :args ((context :addr) (text :addr) (caret-index :u32)) 0)
-(defhle "libSceIme" "#NbbzN9GRg+c" :ret :i32 :args () 0)
-(defhle "libSceIme" "#aChMGUoc7QI" :ret :i32 :args () 0)
+
+;;; ---- unimplemented exports (logged once via hle-todo-call) --------------------------------------
+(defhle-todo "libSceIme"
+  "InitializeImeModule" :ret :i32 :args ()
+  "FinalizeImeModule" :ret :i32 :args ()
+  "sceImeConfigGet" :ret :i32 :args ((unused-argument :u64) (configuration :u64) (key :u32))
+  "sceImeConfigSet" :ret :i32 :args ((unused-argument :u64) (configuration :u64) (key :u32) (value :u32))
+  "sceImeDisableController" :ret :i32 :args ()
+  "sceImeSetEditEventWithRemotePlayEnabled" :ret :i32 :args ((enabled :bool))
+  "sceImeSetVoiceDictationEnabled" :ret :i32 :args ((enabled :bool))
+  "sceImeVshCheckAutoReConvertingPreeditText" :ret :i32 :args ((context :addr) (text :addr))
+  "sceImeVshClearPreedit" :ret :i32 :args ((context :addr))
+  "sceImeVshClose" :ret :i32 :args ((context :addr))
+  "sceImeVshConfirmPreedit" :ret :i32 :args ((context :addr))
+  "sceImeVshInformConfirmdString" :ret :i32 :args ((context :addr) (text :addr) (parameter :i32))
+  "sceImeVshInformConfirmdString2" :ret :i32
+  :args ((context :addr) (text :addr) (first-parameter :i32) (second-parameter :i32) (third-parameter :i32))
+  "sceImeVshNotifyCurrentTextInfo" :ret :i32
+  :args ((context :addr) (text :addr) (caret-index :i32) (preedit-first :i32) (preedit-second :i32) (selection-first :i32) (selection-second :i32))
+  "sceImeVshNotifyCurrentTextInfoForReconvertText" :ret :i32
+  :args ((context :addr) (text :addr) (caret-index :i32) (preedit-first :i32) (preedit-second :i32) (selection-first :i32) (selection-second :i32) (option :i32))
+  "sceImeVshNotifyDeleteText" :ret :i32 :args ((context :addr) (text :addr) (length :i32) (parameter :i32))
+  "sceImeVshNotifyPreeditMetaInfo" :ret :i32 :args ((context :addr) (info :addr))
+  "sceImeVshNotifySetText" :ret :i32 :args ((context :addr) (text :addr) (length :u32))
+  "sceImeVshNotifyUpdateCaretText" :ret :i32 :args ((context :addr) (text :addr) (length :i32) (parameter :i32))
+  "sceImeVshOpen" :ret :i32 :args ((context :addr) (parameter :addr) (text :addr))
+  "sceImeVshSendTextInfo" :ret :i32 :args ((context :addr) (info :addr) (size :u32))
+  "sceImeVshSetCaretGeometry" :ret :i32 :args ((context :addr) (geometry :addr))
+  "sceImeVshSetCaretIndexInPreedit" :ret :i32 :args ((context :addr) (index :i32))
+  "sceImeVshSetPanelPosition" :ret :i32
+  :args ((context :addr) (x :f32) (y :f32) (horizontal-alignment :i32) (vertical-alignment :i32))
+  "sceImeVshSetParam" :ret :i32 :args ((context :addr) (parameter :addr))
+  "sceImeVshSetPreeditGeometry" :ret :i32 :args ((context :addr) (geometry :addr))
+  "sceImeVshSetSelectGeometry" :ret :i32 :args ((context :addr) (geometry :addr))
+  "sceImeVshSetSelectionText" :ret :i32 :args ((context :addr) (text :addr) (length :u32))
+  "sceImeVshUpdate" :ret :i32 :args ((context :addr))
+  "sceImeVshUpdateContext" :ret :i32 :args ((context :addr) (text :addr) (caret-index :u32))
+  "sceImeVshUpdateContext2" :ret :i32 :args ((context :addr) (text :addr) (caret-index :u32))
+  "#NbbzN9GRg+c" :ret :i32 :args ()
+  "#aChMGUoc7QI" :ret :i32 :args ())

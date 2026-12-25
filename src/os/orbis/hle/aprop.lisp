@@ -459,10 +459,13 @@
 
 ;;; AudioPath / Material / Portal info queries and unnamed NIDs: no propagation
 ;;; state beyond the handle table is kept, so each returns 0 cleanly.
-(defhle "libSceAudioPropagation" "sceAudioPropagationAudioPathQueryInfo" :ret :i32 :args () 0)
-(defhle "libSceAudioPropagation" "sceAudioPropagationMaterialQueryInfo" :ret :i32 :args () 0)
-(defhle "libSceAudioPropagation" "sceAudioPropagationPortalQueryInfo" :ret :i32 :args () 0)
-(defhle "libSceAudioPropagation" "#TrQMW7ARZXY" :ret :i32 :args () 0)
-(defhle "libSceAudioPropagation" "#fOTrQvqzABM" :ret :i32 :args () 0)
-(defhle "libSceAudioPropagation" "#mdH4mANi9GI" :ret :i32 :args () 0)
-(defhle "libSceAudioPropagation" "#o0gGIp1vd6A" :ret :i32 :args () 0)
+
+;;; ---- unimplemented exports (logged once via hle-todo-call) --------------------------------------
+(defhle-todo "libSceAudioPropagation"
+  "sceAudioPropagationAudioPathQueryInfo" :ret :i32 :args ()
+  "sceAudioPropagationMaterialQueryInfo" :ret :i32 :args ()
+  "sceAudioPropagationPortalQueryInfo" :ret :i32 :args ()
+  "#TrQMW7ARZXY" :ret :i32 :args ()
+  "#fOTrQvqzABM" :ret :i32 :args ()
+  "#mdH4mANi9GI" :ret :i32 :args ()
+  "#o0gGIp1vd6A" :ret :i32 :args ())

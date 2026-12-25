@@ -539,7 +539,6 @@
     (dotimes (i +t1-max-trophies+) (when (/= (aref *t1-unlocked* i) 0) (setq n (+ n 1))))
     n))
 
-(defhle "libSceNpTrophy" "sceNpTrophyIntInitialize" :ret :i32 :args () 0)
 
 (defhle "libSceNpTrophy" "sceNpTrophyCreateHandle" :ret :i32 :args ((handle :addr))
   (if (= handle 0)
@@ -552,7 +551,6 @@
 (defhle "libSceNpTrophy" "sceNpTrophyDestroyHandle" :ret :i32 :args ((handle :i32))
   (if (or (= (wrap 32 handle) 0) (logbitp 31 handle)) +trophy1-error-invalid-argument+ 0))
 
-(defhle "libSceNpTrophy" "sceNpTrophyAbortHandle" :ret :i32 :args ((handle :i32)) 0)
 
 (defhle "libSceNpTrophy" "sceNpTrophyCreateContext" :ret :i32 :args ((context :addr) (user-id :i32) (service-label :u32) (options :u64))
   (let ((free +t1-ctx-max+) (dup 0))
@@ -738,3 +736,8 @@
       (progn (guest-zero (wrap 32 flag-array) 16) 0)))
 (defhle "libSceNpTrophy" "sceNpTrophyConfigHasGroupFeature" :ret :i32 :args ((config :addr))
   (if (= config 0) +trophy1-error-invalid-argument+ (if (> *tg-count* 1) 1 0)))
+
+;;; ---- unimplemented exports (logged once via hle-todo-call) --------------------------------------
+(defhle-todo "libSceNpTrophy"
+  "sceNpTrophyIntInitialize" :ret :i32 :args ()
+  "sceNpTrophyAbortHandle" :ret :i32 :args ((handle :i32)))

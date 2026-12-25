@@ -231,6 +231,7 @@
             (progn (mem-write 8 s 0) 0)
             (progn (mem-write 8 (+ s *lci-out*) 0) *lci-out*)))))
 
+(declaim (type u64 *lci-asc*))
 (defparameter *lci-asc* 0)
 (defun lci-asctime-buf (tm)
   "format struct tm at TM into a static 32-byte guest buffer -> its address, or 0"

@@ -173,8 +173,6 @@
   (cond ((= *webd-status* +cdlg-none+) +cdlg-error-not-initialized+)
         ((= param 0) +cdlg-error-arg-null+)
         (t 0)))
-(defhle "libSceWebBrowserDialog" "#8r4EJ3FiX4w" :ret :i32 :args ((param :addr))
-  (if (= *webd-status* +cdlg-none+) +cdlg-error-not-initialized+ 0))
 
 ;;; ---- libSceNpProfileDialog: show a PSN profile, cancelled (not signed in) ------------------------
 ;;; CommonDialog status machine. Open validates param size/mode and finishes as USER_CANCELED
@@ -527,8 +525,6 @@
   (if (= *imed-status* 0) +imed-error-not-in-use+ (progn (setq *imed-status* 2 *imed-end* 2) 0)))
 (defhle "libSceImeDialog" "sceImeDialogSetPanelPosition" :ret :i32 :args ((a0 :i32) (a1 :i32))
   (if (= *imed-status* 0) +imed-error-not-in-use+ (progn (setq *imed-x* (wrap 32 a0) *imed-y* (wrap 32 a1)) 0)))
-(defhle "libSceImeDialog" "sceImeDialogGetCurrentStarState" :ret :i32 :args ((state :i64)) 0)
-(defhle "libSceImeDialog" "sceImeDialogForTestFunction" :ret :i32 :args () 0)
 
 ;;; ---- libSceNpFriendListDialog: offline, finishes canceled cleanly --------------------------------
 
@@ -591,9 +587,6 @@
         ((/= *eulad-status* +cdlg-finished+) +cdlg-error-not-finished+)
         ((= result 0) +cdlg-error-arg-null+)
         (t (guest-zero (wrap 32 result) 40) 0)))
-(defhle "libSceNpEulaDialog" "sceNpEulaDialogCheckVersion" :ret :i32
-  :args ((user-id :i32) (value :i32) (callback :addr) (userdata :addr)) 0)
-(defhle "libSceNpEulaDialog" "sceNpEulaDialogCheckVersionAbort" :ret :i32 :args () 0)
 
 ;;; ---- libSceInvitationDialog: offline, finishes canceled cleanly -----------------------------------
 
@@ -876,3 +869,14 @@
         ((/= *vrsd-status* +cdlg-finished+) +cdlg-error-not-finished+)
         ((= result 0) +cdlg-error-arg-null+)
         (t (guest-zero (wrap 32 result) 16) (mem-write 32 result +cdlg-result-user-canceled+ :le) 0)))
+
+;;; ---- unimplemented exports (logged once via hle-todo-call) --------------------------------------
+(defhle-todo "libSceWebBrowserDialog"
+  "#8r4EJ3FiX4w" :ret :i32 :args ((param :addr)))
+(defhle-todo "libSceImeDialog"
+  "sceImeDialogGetCurrentStarState" :ret :i32 :args ((state :i64))
+  "sceImeDialogForTestFunction" :ret :i32 :args ())
+(defhle-todo "libSceNpEulaDialog"
+  "sceNpEulaDialogCheckVersion" :ret :i32
+  :args ((user-id :i32) (value :i32) (callback :addr) (userdata :addr))
+  "sceNpEulaDialogCheckVersionAbort" :ret :i32 :args ())

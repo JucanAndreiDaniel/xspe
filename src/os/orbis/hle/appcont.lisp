@@ -189,7 +189,7 @@
 (defhle "libSceAppContent" "sceAppContentRequestPatchInstall" :ret :i32 :args ((text :addr))
   (cond ((= *ac-init* 0) +ac-error-not-initialized+)
         ((= text 0) +ac-error-parameter+)
-        (t 0)))
+        (t (say 1 "hle: TODO sceAppContentRequestPatchInstall") 0)))
 (defhle "libSceAppContent" "sceAppContentDownload0Shrink" :ret :i32 :args ((size :usize))
   (cond ((= *ac-init* 0) +ac-error-not-initialized+)
         (t (when (< size (aref *ac-dl-quota* 0)) (setf (aref *ac-dl-quota* 0) size)) 0)))
@@ -201,5 +201,7 @@
         ((= size 0) +ac-error-parameter+)
         (t (when (< size (aref *ac-dl-quota* 2)) (setf (aref *ac-dl-quota* 2) size)) 0)))
 
-(defhle "libSceAppContent" "sceAppContentUnknown_SWVxsi_ZBlw" :ret :i32 :args () 0)
-(defhle "libSceAppContent" "#SWVxsi-ZBlw" :ret :i32 :args () 0)
+;;; ---- unimplemented exports (logged once via hle-todo-call) --------------------------------------
+(defhle-todo "libSceAppContent"
+  "sceAppContentUnknown_SWVxsi_ZBlw" :ret :i32 :args ()
+  "#SWVxsi-ZBlw" :ret :i32 :args ())

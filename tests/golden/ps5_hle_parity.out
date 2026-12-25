@@ -1,0 +1,57 @@
+FT_MulFix(1, -1) 0
+FT_MulFix(1, -32768) FFFFFFFFFFFFFFFF
+FT_MulFix(2^32, 2^32) 1000000000000
+no-hle rand 1
+no-hle srand 1
+no-hle strtok 1
+no-hle log2 1
+no-hle log10 1
+no-hle cbrt 1
+patch malloc 1
+patch aligned_alloc 1
+nopatch strnlen 0
+fallback strnlen 1
+nopatch wcslen 0
+nopatch abs 0
+nopatch strcat_s 0
+sched_setscheduler 0
+statfs 0
+statfs version 20030518
+openat dirfd=5 FFFFFFFFFFFFFFFF
+openat errno 9
+sceKernelGetGPO 12345678
+sceKernelGetGpo 0
+  gpo value 12345678
+sceKernelGetThreadName 0
+  name worker1
+sceKernelGetThreadName bad 80020003
+sceKernelGetCpuUsage 0
+  cpu size out 0
+  cpu byte 0 0
+  cpu byte 8 sentinel AA
+sceZlibInflate uninit 80C90002
+sceZlibWaitForDone uninit 80C90002
+sceZlibGetResult uninit 80C90002
+sceAudioOutOpen 1
+sceAudioOutSetVolume 0
+  vol ch0 4000
+  vol ch1 2000
+sceAudioOutClose 0
+  reopen vol ch0 8000
+wait-sce-barrier 1C
+sceNgs2FftQuerySize null 804A8010
+sceNgs2FftQuerySize badlen 804A8011
+sceTextToSpeechInitialize 814900FF
+sceTextToSpeechGetStatus 81490020
+libc: strcat_s: overlap
+strcat_s overlap 16
+sceKernelMapFlexibleMemoryInternal null 80020016
+sceVideoOutColorSettingsSetGamma null 80290002
+sceVideoOutColorSettingsSetGamma ok 0
+  gamma[0] 3FC00000
+  gamma[1] 40000000
+todo FT_New_Face 1
+todo scePthreadSuspend 1
+todo sceSaveDataMount5 1
+todo sceFiosIOFilterCache 1
+todo sceVideoOutAddBuffer 1

@@ -1205,9 +1205,11 @@
   (fio-overlay-resolve path result capacity))
 
 (defun fio-resolve (req res)
+  "overlay resolution op: refuse with +FIOS-UNIMPLEMENTED+ rather than silently copying without resolving overlays"
   (declare (type u64 req res))
   (cond ((or (= req 0) (= res 0)) (setq *fio-err* +fios-bad-ptr+))
-        (t (guest-move (wrap 32 res) (wrap 32 req) 24) (setq *fio-err* 0)))
+        (t (say 1 "hle: TODO libSceFios2::sceFiosResolve")
+           (setq *fio-err* +fios-unimplemented+)))
   0)
 (defhle "libSceFios2" "sceFiosResolve" :ret :i32 :args ((attr :addr) (request :addr) (result :addr))
   (fio-op (attr 0 0 0 result) (fio-resolve request result)))
@@ -1235,11 +1237,6 @@
         (progn (when (/= callback 0) (mem-write 64 callback (aref *fio-flt-cb* i) :le))
                (when (/= context 0) (mem-write 64 context (aref *fio-flt-ctx* i) :le))
                0))))
-(defhle "libSceFios2" "sceFiosIOFilterCache" :ret :i32 :args ((config :addr) (index :i32) (context :addr))
-  (if (= config 0) +fios-bad-ptr+ 0))
-(defhle "libSceFios2" "sceFiosIOFilterPsarcDearchiver" :ret :i32
-  :args ((descriptor :addr) (mode :i32) (context :addr))
-  (if (= descriptor 0) +fios-bad-ptr+ 0))
 
 ;; RAM cache file check & archive decompressor threads
 (defhle "libSceFios2" "sceFiosCacheContainsFileSync" :ret :i64 :args ((path :addr) (out-cached :addr))
@@ -1303,3 +1300,9 @@
   (fio-dump-hex buffer size (wrap 32 error)))
 (defhle "libSceFios2" "sceFiosDebugDumpDate" :ret :addr :args ((date :u64) (buffer :addr) (size :usize))
   (fio-dump-hex buffer size date))
+
+;;; ---- unimplemented exports (logged once via hle-todo-call) --------------------------------------
+(defhle-todo "libSceFios2"
+  "sceFiosIOFilterCache" :ret :i32 :args ((config :addr) (index :i32) (context :addr))
+  "sceFiosIOFilterPsarcDearchiver" :ret :i32
+  :args ((descriptor :addr) (mode :i32) (context :addr)))

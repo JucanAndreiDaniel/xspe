@@ -261,5 +261,7 @@ callback), auto start AUTO -> its handle, 0 when a function is missing"
 (defhle "libSceAvPlayer" "sceAvPlayerSetDropLevel" :ret :i32 :args ((h :addr) (level :u32))
   (if (avp-valid-p h) 0 +avp-error-invalid-params+))
 
-(defhle "libSceAvPlayer.native" "sceAvPlayerPrintf" :ret :i32 :args ((format :addr)) :variadic 1 0)
-(defhle "libSceAvPlayer.native" "sceAvPlayerVprintf" :ret :i32 :args ((format :addr) (arguments :addr)) 0)
+;;; ---- unimplemented exports (logged once via hle-todo-call) --------------------------------------
+(defhle-todo "libSceAvPlayer.native"
+  "sceAvPlayerPrintf" :ret :i32 :args ((format :addr)) :variadic 1
+  "sceAvPlayerVprintf" :ret :i32 :args ((format :addr) (arguments :addr)))

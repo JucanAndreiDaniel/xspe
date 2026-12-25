@@ -1,18 +1,17 @@
-;;;; libc.lisp - the C library as HLE: the game's libc.prx replaced.
+;;;; libc.lisp - the C library as HLE: essential libc.prx intercepts and fallback functions.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; A game ships its C library (sce_module/libc.prx): the C standard's
 ;;;; functions and Dinkumware's C++ library (strings, streams, locales),
 ;;;; whose objects the game's own inline code lays out. The module loads in
-;;;; both modes; in hle mode the functions defined here take over its
-;;;; exports of the same NIDs (hle-patch-module, boot.lisp's hook): every
-;;;; one of them begins with a jump to its HLE thunk, so the game's calls
-;;;; and libc.prx's own (its C++ library calling malloc) reach the HLE alike
-;;;; and there is one heap. What the HLE lacks (stdio over the kernel's
-;;;; files, strtod, sscanf, qsort, setjmp, the math, the wide characters,
-;;;; the C++ library, exceptions) runs as libc.prx's guest code. The
-;;;; functions are the C standard's [C11] and POSIX's, written on the
-;;;; guest's memory; their NIDs are computed from their names (nid.lisp).
+;;;; both modes; in hle mode hle-patch-module (boot.lisp's hook) patches
+;;;; only the exports HLE must intercept (the shared heap/mspace/new/delete
+;;;; allocators, C++ guards/exit, console I/O/time, base inline memory/string
+;;;; ops, and x87 math), leaving all other exports of libc.prx to run as
+;;;; guest code; newer helpers defined here or in libcs.lisp serve only as
+;;;; fallbacks when no loaded module exports the NID. The functions are the
+;;;; C standard's [C11] and POSIX's, written on the guest's memory; their
+;;;; NIDs are computed from their names (nid.lisp).
 
 (in-package :os.orbis)
 
@@ -22,6 +21,60 @@
     `(let ((,e ,ea))
        (and (= ,len ,(length lit))
             ,@(loop for c across lit for i from 0 collect `(= (mem-read 8 (+ ,e ,i)) ,(char-code c)))))))
+
+;; NIDs that hle-patch-module must take over when libc.prx is loaded: shared heap/mspace/C++
+;; allocators, process/C++ runtime guards, console I/O/time, base inline string/mem ops, base
+;; x87 math, and base libcs. Every other libc HLE stays fallback-only (used only when no loaded
+;; guest module exports the symbol).
+(defmacro define-libc-patch-table ()
+  (let* ((names
+           '("atexit" "__cxa_atexit" "__cxa_guard_acquire" "__cxa_guard_release"
+             "__cxa_guard_abort" "__cxa_finalize" "_Stoul" "abort" "exit"
+             "malloc" "free" "calloc" "realloc" "memalign" "reallocalign"
+             "posix_memalign" "aligned_alloc" "malloc_usable_size" "malloc_stats" "malloc_stats_fast"
+             "sceLibcMspaceCreate" "sceLibcMspaceDestroy" "sceLibcMspaceMalloc" "sceLibcMspaceFree"
+             "sceLibcMspaceCalloc" "sceLibcMspaceRealloc" "sceLibcMspaceMemalign"
+             "sceLibcMspaceReallocalign" "sceLibcMspacePosixMemalign"
+             "sceLibcMspaceMallocUsableSize" "sceLibcMspaceMallocStats" "sceLibcMspaceMallocStatsFast"
+             "_Znwm" "_Znam" "_ZdlPv" "_ZdaPv" "_ZdlPvm" "_ZdaPvm"
+             "_ZnwmRKSt9nothrow_t" "_ZnamRKSt9nothrow_t" "_ZdlPvRKSt9nothrow_t" "_ZdaPvRKSt9nothrow_t"
+             "_ZnwmSt11align_val_t" "_ZnamSt11align_val_t"
+             "_ZnwmSt11align_val_tRKSt9nothrow_t" "_ZnamSt11align_val_tRKSt9nothrow_t"
+             "_ZdlPvSt11align_val_t" "_ZdaPvSt11align_val_t"
+             "_ZdlPvmSt11align_val_t" "_ZdaPvmSt11align_val_t"
+             "memcpy" "memmove" "memset" "memcmp" "memchr"
+             "strlen" "strcmp" "strncmp" "strcasecmp" "strncasecmp"
+             "strcpy" "strncpy" "strcat" "strncat" "strchr" "strrchr" "strstr" "strdup" "strndup"
+             "time" "printf" "vprintf" "sprintf" "snprintf" "vsprintf" "vsnprintf" "puts" "putchar"
+             "sqrt" "sqrtf" "sin" "sinf" "cos" "cosf" "fabs" "fabsf"
+             "floor" "floorf" "ceil" "ceilf" "trunc" "truncf" "round" "roundf" "rint" "rintf"
+             "fmod" "fmodf" "ldexp" "ldexpf" "frexp" "modf" "modff"
+             "exp" "expf" "exp2f" "pow" "powf" "tan" "tanf" "atan" "atanf" "atan2" "atan2f"
+             "asin" "asinf" "acos" "acosf" "__fpclassifyd" "significand" "significandf" "_Fltrounds"
+             "set_constraint_handler_s" "ignore_handler_s" "strtok_s" "wcscpy_s" "wcstombs_s"
+             "mbstowcs" "asctime_s" "ctime_s" "localeconv" "_Sinh" "__udivti3"))
+         (nids (sort (remove-duplicates (mapcar #'compute-orbis-nid names)) #'<))
+         (n (length nids)))
+    `(progn
+       (defconstant +libc-patch-count+ ,n)
+       (declaim (type (simple-array u64 (,n)) *libc-patch-nids*))
+       (defparameter *libc-patch-nids*
+         (make-array ,n :element-type 'u64 :initial-contents ',nids)))))
+(define-libc-patch-table)
+
+(defun libc-patch-nid-p (nid)
+  "T when NID is an essential libc.prx export that hle-patch-module must intercept"
+  (declare (type u64 nid))
+  (let ((lo 0) (hi +libc-patch-count+) (hit 0))
+    (declare (type u32 lo hi) (type u8 hit))
+    (loop while (and (= hit 0) (< lo hi)) do
+      (let* ((mid (ash (+ lo hi) -1))
+             (x (aref *libc-patch-nids* mid)))
+        (declare (type u32 mid) (type u64 x))
+        (cond ((= x nid) (setq hit 1))
+              ((< x nid) (setq lo (+ mid 1)))
+              (t (setq hi mid)))))
+    (= hit 1)))
 
 (defun export-conflict-p (m s h)
   "does another exported function of module M lie at symbol S's address that the HLE takes over with
@@ -33,7 +86,8 @@
       (let* ((o (module-sym m j)) (info (guest-ref oelf-sym info o)))
         (when (and (= r 0) (/= o s) (= (guest-ref oelf-sym value o) v) (= (logand info 15) 2)
                    (or (= (ash info -4) 1) (= (ash info -4) 2))
-                   (sym-parse m (+ (aref *mod-strtab* m) (guest-ref oelf-sym name o))))
+                   (sym-parse m (+ (aref *mod-strtab* m) (guest-ref oelf-sym name o)))
+                   (libc-patch-nid-p *sym-nid*))
           (let ((g (hle-resolve (aref *lib-hash* *sym-lib*) *sym-nid*)))
             (when (and (>= g 0) (/= g h) (not (hle-todo-p (wrap 32 g))))
               (setq r 1))))))
@@ -41,11 +95,11 @@
     (= r 1)))
 
 (defun hle-patch-module (m)
-  "when module M is libc.prx: each exported function (STT_FUNC, at least 5 bytes long) the HLE
-   defines (not a TODO) begins with JMP rel32 to its thunk. One whose address another exported
-   function shares, which the HLE takes over with another function, is left as it is (a jump stands
-   for one function; a PS5 game's libc.prx can be stubs that all share one address): imports of the
-   system's C library reach the HLE without it (link.lisp, bind-symbol)"
+  "when module M is libc.prx: each essential exported function (STT_FUNC, at least 5 bytes long,
+   listed in *LIBC-PATCH-NIDS*) the HLE defines (not a TODO) begins with JMP rel32 to its thunk.
+   Non-essential libc helpers are left untouched in libc.prx and used only as fallbacks when no
+   loaded guest module exports the NID. One whose address another intercepted export shares is left
+   as it is (a PS5 game's libc.prx can be stubs that share one address)."
   (declare (type u32 m))
   (when (guest-str= (aref *mod-name* m) (aref *mod-namelen* m) "libc.prx")
     (let ((k 0) (shared 0))
@@ -54,7 +108,8 @@
         (let* ((s (module-sym m i)) (info (guest-ref oelf-sym info s)) (bind (ash info -4)))
           (when (and (/= (guest-ref oelf-sym value s) 0) (or (= bind 1) (= bind 2)) (= (logand info 15) 2)
                      (>= (guest-ref oelf-sym size s) 5)
-                     (sym-parse m (+ (aref *mod-strtab* m) (guest-ref oelf-sym name s))))
+                     (sym-parse m (+ (aref *mod-strtab* m) (guest-ref oelf-sym name s)))
+                     (libc-patch-nid-p *sym-nid*))
             (let ((h (hle-resolve (aref *lib-hash* *sym-lib*) *sym-nid*)))
               (when (and (>= h 0) (not (hle-todo-p (wrap 32 h))))
                 (if (export-conflict-p m s h)
@@ -89,7 +144,6 @@
 (defhle "libSceLibcInternalExt" "_sceLibcInternalThreadDtors" :ret :void :args () 0)
 ;; an import of libc.prx's from libSceLibcInternalExt (_sceLibcInternalForceTlsDestructor): no TLS
 ;; destructors are queued here, so forcing them succeeds immediately
-(defhle "libSceLibcInternalExt" "#tB59hFLH3SA" :ret :i32 :args ((handle :i32)) 0)
 
 ;; a variable of libSceLibcInternal's (its name not known: the NID's): a u32 that libc.prx reads as a
 ;; flag, set
@@ -733,11 +787,8 @@
   (host-write-bytes (wrap 32 +fmt-scratch+) 1)
   (logand c 255))
 
-;;; ---- additional C / POSIX string, wide-string, integer and PRNG functions ([C11] 7.22, 7.24, 7.29)
-
-(declaim (type u64 *libc-strtok-ptr* *libc-rand-seed*))
-(defparameter *libc-strtok-ptr* 0)
-(defparameter *libc-rand-seed* 1)
+;;; ---- additional C / POSIX string, wide-string and integer functions ([C11] 7.22, 7.24, 7.29)
+;;; rand, srand and strtok are left to the guest's shipped libc.prx.
 
 (defun c-strnlen (s maxlen)
   (declare (type u64 s maxlen))
@@ -794,22 +845,6 @@
     r))
 (defhle "libc" "strtok_r" :ret :addr :args ((str :addr) (delim :addr) (saveptr :addr))
   (c-strtok-r str delim saveptr))
-(defhle "libc" "strtok" :ret :addr :args ((str :addr) (delim :addr))
-  (let ((p (if (/= str 0) str *libc-strtok-ptr*)))
-    (declare (type u64 p))
-    (if (= p 0)
-        0
-        (progn
-          (loop while (and (/= (mem-read 8 p) 0) (c-in-set-p delim (mem-read 8 p))) do (setq p (+ p 1)))
-          (if (= (mem-read 8 p) 0)
-              (progn (setq *libc-strtok-ptr* 0) 0)
-              (let ((tok p))
-                (declare (type u64 tok))
-                (loop while (and (/= (mem-read 8 p) 0) (not (c-in-set-p delim (mem-read 8 p)))) do (setq p (+ p 1)))
-                (if (/= (mem-read 8 p) 0)
-                    (progn (mem-write 8 p 0) (setq *libc-strtok-ptr* (+ p 1)))
-                    (setq *libc-strtok-ptr* 0))
-                tok))))))
 (defhle "libc" "memrchr" :ret :addr :args ((s :addr) (c :i32) (n :usize))
   (let ((i n) (r 0))
     (declare (type u64 i r))
@@ -896,15 +931,14 @@
       (when (= (mem-read 16 (+ s (* 2 i)) :le) ch) (setq r (+ s (* 2 i)))))
     r))
 
-;; integer absolute values and C11 LCG rand/srand ([C11] 7.22.2, 7.22.6)
+;; integer absolute values ([C11] 7.22.6)
 (defhle "libc" "abs" :ret :i32 :args ((x :i32))
   (let ((v (sext 32 (wrap 32 x)))) (wrap 32 (if (< v 0) (- 0 v) v))))
 (defhle "libc" "labs" :ret :i64 :args ((x :i64))
   (let ((v (sext 64 x))) (wrap 64 (if (< v 0) (- 0 v) v))))
 (defhle "libc" "llabs" :ret :i64 :args ((x :i64))
   (let ((v (sext 64 x))) (wrap 64 (if (< v 0) (- 0 v) v))))
-(defhle "libc" "srand" :ret :void :args ((seed :u32))
-  (setq *libc-rand-seed* (wrap 32 seed)) 0)
-(defhle "libc" "rand" :ret :i32 :args ()
-  (setq *libc-rand-seed* (wrap 64 (+ (* *libc-rand-seed* 1103515245) 12345)))
-  (logand (ash *libc-rand-seed* -16) #x7FFF))
+
+;;; ---- unimplemented exports (logged once via hle-todo-call) --------------------------------------
+(defhle-todo "libSceLibcInternalExt"
+  "#tB59hFLH3SA" :ret :i32 :args ((handle :i32)))

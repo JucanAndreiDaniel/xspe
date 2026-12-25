@@ -1186,7 +1186,6 @@
 (defhle "libSceFont" "sceFontGlyphRenderImageVertical" :ret :i32
     :args ((glyph :addr) (style-frame :addr) (renderer :addr) (surface :addr) (x :f32) (y :f32) (metrics :addr) (output :addr))
   (fnt-glyph-render glyph surface x y metrics output))
-(defhle "libSceFont" "sceFontControl" :ret :i32 :args ((command :i32) (object :addr) (argument :u64)) 0)
 (defhle "libSceFont" "sceFontRenderSurfaceSetStyleFrame" :ret :i32 :args ((render-surface :addr) (style-frame :addr))
   (if (= render-surface 0) +font-error-invalid-parameter+ 0))
 (defhle "libSceFont" "sceFontRendererResetOutlineBuffer" :ret :i32 :args ((font-renderer :addr))
@@ -1260,31 +1259,10 @@
   (when (/= last-character 0) (mem-write 64 last-character first-character :le))
   (when (/= next-character 0) (mem-write 64 next-character (fch-next first-character) :le))
   0)
-(defhle "libSceFont" "sceFontSupportGlyphs" :ret :i32 :args ((support :addr)) 0)
 (defhle "libSceFont" "sceFontSupportSystemUpdation" :ret :i32 :args ((library :addr) (version :u32))
   (fnt-library-call library))
 
-;;; ---- libSceFreeType: FreeType C API facade without rasterizer ([SHADPS4]) ----------------------
-;;; Each FT_FaceRec block is 512 bytes: LP64 header (0..255, glyph ptr at #x98, size ptr at #xA0),
-;;; FT_GlyphSlotRec at +256, FT_SizeRec at +416.
-
-(defun ft-new-face (out)
-  (declare (type u64 out))
-  (if (= out 0)
-      1
-      (let ((f (kmem-alloc 512 16)))
-        (if (= f 0)
-            #x40
-            (progn (guest-zero (wrap 32 f) 512)
-                   (mem-write 64 (+ f 16) 256 :le)       ; num_glyphs
-                   (mem-write 16 (+ f 104) 2048 :le)     ; units_per_EM
-                   (mem-write 16 (+ f 106) 1536 :le)     ; ascender
-                   (mem-write 16 (+ f 108) #xFE00 :le)   ; descender (-512)
-                   (mem-write 16 (+ f 110) 2048 :le)     ; height
-                   (mem-write 64 (+ f #x98) (+ f 256) :le) ; glyph slot
-                   (mem-write 64 (+ f #xA0) (+ f 416) :le) ; size rec
-                   (mem-write 64 out f :le)
-                   0)))))
+;;; ---- libSceFreeType: FreeType C API math/version helpers (face/glyph rasterizer stays defhle-todo)
 
 (defhle "libSceFreeType" "FT_Init_FreeType" :ret :i32 :args ((alibrary :addr))
   (if (= alibrary 0)
@@ -1294,11 +1272,6 @@
 (defhle "libSceFreeType" "FT_Done_FreeType" :ret :i32 :args ((library :addr))
   (when (/= library 0) (kmem-free library 32 0))
   0)
-(defhle "libSceFreeType" "FT_New_Face" :ret :i32 :args ((library :addr) (pathname :addr) (face-index :i64) (aface :addr))
-  (ft-new-face aface))
-(defhle "libSceFreeType" "FT_New_Memory_Face" :ret :i32
-    :args ((library :addr) (file-base :addr) (file-size :i64) (face-index :i64) (aface :addr))
-  (ft-new-face aface))
 (defhle "libSceFreeType" "FT_Done_Face" :ret :i32 :args ((face :addr))
   (when (/= face 0) (kmem-free face 512 0))
   0)
@@ -1316,36 +1289,44 @@
   (if (= face 0) 1 0))
 (defhle "libSceFreeType" "FT_Get_Char_Index" :ret :u32 :args ((face :addr) (charcode :u64))
   (if (= face 0) 0 (wrap 32 charcode)))
-(defhle "libSceFreeType" "FT_Load_Glyph" :ret :i32 :args ((face :addr) (glyph-index :u32) (load-flags :i32))
-  (if (= face 0)
-      1
-      (let ((slot (mem-read 64 (+ face #x98) :le)))
-        (when (/= slot 0)
-          ;; FT_Glyph_Metrics at slot + #x30 (width, height, horiBearingX/Y, horiAdvance in 26.6 fixed)
-          (mem-write 64 (+ slot #x30) 512 :le)
-          (mem-write 64 (+ slot #x38) 1024 :le)
-          (mem-write 64 (+ slot #x40) 0 :le)
-          (mem-write 64 (+ slot #x48) 768 :le)
-          (mem-write 64 (+ slot #x50) 512 :le)
-          (mem-write 64 (+ slot #x80) 512 :le)  ; advance.x
-          (mem-write 64 (+ slot #x88) 0 :le))   ; advance.y
-        0)))
-(defhle "libSceFreeType" "FT_Load_Char" :ret :i32 :args ((face :addr) (char-code :u64) (load-flags :i32))
-  (if (= face 0) 1 0))
-(defhle "libSceFreeType" "FT_Render_Glyph" :ret :i32 :args ((slot :addr) (render-mode :u32))
-  (if (= slot 0) 1 0))
 (defhle "libSceFreeType" "FT_Get_Kerning" :ret :i32
     :args ((face :addr) (left-glyph :u32) (right-glyph :u32) (kern-mode :u32) (akerning :addr))
   (when (/= akerning 0) (mem-write 64 akerning 0 :le) (mem-write 64 (+ akerning 8) 0 :le))
   (if (= face 0) 1 0))
 (defhle "libSceFreeType" "FT_Select_Charmap" :ret :i32 :args ((face :addr) (encoding :u32))
   (if (= face 0) 1 0))
-(defhle "libSceFreeType" "FT_Set_Transform" :ret :void :args ((face :addr) (matrix :addr) (delta :addr)) 0)
 (defhle "libSceFreeType" "FT_Library_Version" :ret :void :args ((library :addr) (amajor :addr) (aminor :addr) (apatch :addr))
   (when (/= amajor 0) (mem-write 32 amajor 2 :le))
   (when (/= aminor 0) (mem-write 32 aminor 10 :le))
   (when (/= apatch 0) (mem-write 32 apatch 0 :le))
   0)
 (defhle "libSceFreeType" "FT_MulFix" :ret :i64 :args ((a :i64) (b :i64))
-  (let* ((sa (sext 64 a)) (sb (sext 64 b)) (p (* sa sb)))
-    (wrap 64 (ash (+ p (if (< p 0) -32768 32768)) -16))))
+  ;; Exact signed 128-bit product ((a * b) + sign * 32768) / 65536 (symmetric round half away from zero,
+  ;; avoiding 64-bit signed multiply overflow traps in the static subset).
+  (let* ((neg (logxor (ash a -63) (ash b -63)))
+         (ua (if (= (ash a -63) 1) (wrap 64 (- 0 a)) a))
+         (ub (if (= (ash b -63) 1) (wrap 64 (- 0 b)) b))
+         (al (logand ua #xFFFFFFFF)) (ah (ash ua -32))
+         (bl (logand ub #xFFFFFFFF)) (bh (ash ub -32))
+         (p0 (* al bl)) (p1 (* al bh)) (p2 (* ah bl)) (p3 (* ah bh))
+         (mid1 (+ (ash p0 -32) (logand p1 #xFFFFFFFF) (logand p2 #xFFFFFFFF)))
+         (lo (logior (logand p0 #xFFFFFFFF) (wrap 64 (ash (logand mid1 #xFFFFFFFF) 32))))
+         (hi (wrap 64 (+ p3 (ash p1 -32) (ash p2 -32) (ash mid1 -32))))
+         (lo2 (wrap 64 (+ lo 32768)))
+         (hi2 (wrap 64 (+ hi (if (< lo2 lo) 1 0))))
+         (mag (logior (ash lo2 -16) (wrap 64 (ash hi2 48)))))
+    (declare (type u64 neg ua ub al ah bl bh p0 p1 p2 p3 mid1 lo hi lo2 hi2 mag))
+    (if (= neg 1) (wrap 64 (- 0 mag)) mag)))
+
+;;; ---- unimplemented exports (logged once via hle-todo-call) --------------------------------------
+(defhle-todo "libSceFont"
+  "sceFontControl" :ret :i32 :args ((command :i32) (object :addr) (argument :u64))
+  "sceFontSupportGlyphs" :ret :i32 :args ((support :addr)))
+(defhle-todo "libSceFreeType"
+  "FT_New_Face" :ret :i32 :args ((library :addr) (pathname :addr) (face-index :i64) (aface :addr))
+  "FT_New_Memory_Face" :ret :i32
+    :args ((library :addr) (file-base :addr) (file-size :i64) (face-index :i64) (aface :addr))
+  "FT_Load_Glyph" :ret :i32 :args ((face :addr) (glyph-index :u32) (load-flags :i32))
+  "FT_Load_Char" :ret :i32 :args ((face :addr) (char-code :u64) (load-flags :i32))
+  "FT_Render_Glyph" :ret :i32 :args ((slot :addr) (render-mode :u32))
+  "FT_Set_Transform" :ret :void :args ((face :addr) (matrix :addr) (delta :addr)))

@@ -429,8 +429,6 @@ before or aborted"
              (when (/= authorization-required 0) (mem-write 8 authorization-required 0))
              (npauth-complete request-id))))
 
-(defhle "libSceNpPartnerSubscription" "sceNpPartnerSubscriptionInitialize" :ret :i32 :args () 0)
-(defhle "libSceNpPartnerSubscription" "sceNpPartnerSubscriptionTerminate" :ret :i32 :args () 0)
 
 ;;; ---- libSceNpPartner001: EA Access --------------------------------------------------------------------
 ;;; No subscription offline. Initialize and Terminate take no argument; the answers are [KYTYPS5]
@@ -584,7 +582,6 @@ before or aborted"
 (defhle "libSceNpScoreRanking" "sceNpScoreSetPlayerCharacterId" :ret :i32 :args ((ctx-id :i32) (pc-id :i32))
   (let ((c (score-ctx-of ctx-id)))
     (if (= c +score-ctx-max+) +score-error-invalid-id+ (progn (setf (aref *score-pcid* c) (wrap 32 pc-id)) 0))))
-(defhle "libSceNpScoreRanking" "sceNpScoreSetThreadParam" :ret :i32 :args ((thread-priority :i32) (cpu-affinity-mask :u64)) 0)
 (defhle "libSceNpScoreRanking" "sceNpScoreSetTimeout" :ret :i32 :args ((id :i32) (resolve-retry :i32) (resolve-timeout :i32) (conn-timeout :i32) (send-timeout :i32) (recv-timeout :i32))
   (if (and (= (score-ctx-of id) +score-ctx-max+) (= (score-req-of id) +score-req-max+)) +score-error-invalid-id+ 0))
 (defhle "libSceNpScoreRanking" "sceNpScoreChangeModeForOtherSaveDataOwners" :ret :i32 :args ((id :i32) (mode :u32))
@@ -937,3 +934,10 @@ before or aborted"
     (cond ((/= e 0) e)
           ((= out-option-value 0) +npsig-error-invalid-argument+)
           (t (mem-write 32 out-option-value (aref *npsig-opt* (npsig-ctx-of ctx-id)) :le) 0))))
+
+;;; ---- unimplemented exports (logged once via hle-todo-call) --------------------------------------
+(defhle-todo "libSceNpPartnerSubscription"
+  "sceNpPartnerSubscriptionInitialize" :ret :i32 :args ()
+  "sceNpPartnerSubscriptionTerminate" :ret :i32 :args ())
+(defhle-todo "libSceNpScoreRanking"
+  "sceNpScoreSetThreadParam" :ret :i32 :args ((thread-priority :i32) (cpu-affinity-mask :u64)))

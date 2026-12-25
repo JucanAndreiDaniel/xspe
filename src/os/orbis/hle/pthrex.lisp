@@ -207,7 +207,7 @@
 
 ;;; ---- scePthread barriers and extended calls -------------------------------------------------------
 
-(defconstant +wait-sce-barrier+ 25)
+(defconstant +wait-sce-barrier+ 28) ; unique across os/orbis, sys/ps4, sys/ps5 (25 is +wait-netsync+)
 
 (defun pthrex-obj (p) (declare (type u64 p)) (if (= p 0) 0 (mem-read 64 p :le)))
 (defun pthrex-block (p size)
@@ -317,15 +317,14 @@
           (t (unless (= addr 0) (mem-write 64 addr (if (= t1 0) +stack-base+ (aref *thr-stack* t1)) :le))
              (unless (= size 0) (mem-write 64 size (if (= t1 0) +main-stack-size+ (aref *thr-stacksize* t1)) :le))
              0))))
-(defhle "libkernel" "scePthreadSuspend" :ret :i32 :args ((h :addr))
-  (if (= (pt-thread h) +max-threads+) (pt-sce 3) 0))
-(defhle "libkernel" "scePthreadResume" :ret :i32 :args ((h :addr))
-  (if (= (pt-thread h) +max-threads+) (pt-sce 3) 0))
-(defhle "libkernel" "scePthreadSuspendAll" :ret :i32 :args () 0)
-(defhle "libkernel" "scePthreadResumeAll" :ret :i32 :args () 0)
-(defhle "libkernel" "pthread_suspend_np" :ret :i32 :args ((h :addr))
-  (if (= (pt-thread h) +max-threads+) 3 0))
-(defhle "libkernel" "pthread_resume_np" :ret :i32 :args ((h :addr))
-  (if (= (pt-thread h) +max-threads+) 3 0))
-(defhle "libkernel" "pthread_suspend_all_np" :ret :void :args () 0)
-(defhle "libkernel" "pthread_resume_all_np" :ret :void :args () 0)
+
+;;; ---- unimplemented exports (logged once via hle-todo-call) --------------------------------------
+(defhle-todo "libkernel"
+  "scePthreadSuspend" :ret :i32 :args ((h :addr))
+  "scePthreadResume" :ret :i32 :args ((h :addr))
+  "scePthreadSuspendAll" :ret :i32 :args ()
+  "scePthreadResumeAll" :ret :i32 :args ()
+  "pthread_suspend_np" :ret :i32 :args ((h :addr))
+  "pthread_resume_np" :ret :i32 :args ((h :addr))
+  "pthread_suspend_all_np" :ret :void :args ()
+  "pthread_resume_all_np" :ret :void :args ())

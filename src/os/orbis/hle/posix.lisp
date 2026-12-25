@@ -468,12 +468,12 @@
 (defparameter *proc-umask* #o022)
 
 (defun put-statfs (st)
-  "fill FreeBSD struct statfs (version #x20140518, #x1D8 bytes) at ST -> 0 or EFAULT"
+  "fill FreeBSD 9 struct statfs (version #x20030518, #x1D8 bytes) at ST -> 0 or EFAULT"
   (declare (type u64 st))
   (if (= st 0)
       (kerr -14)
       (progn (guest-zero (wrap 32 st) #x1D8)
-             (mem-write 32 st #x20140518 :le)
+             (mem-write 32 st #x20030518 :le)
              (mem-write 64 (+ st 16) #x4000 :le)
              (mem-write 64 (+ st 24) #x10000 :le)
              (mem-write 64 (+ st 32) #x100000 :le)
@@ -526,19 +526,28 @@
                             (mem-write 8 (+ p 6) (logior #x40 (logand (mem-read 8 (+ p 6)) 15)))
                             (mem-write 8 (+ p 8) (logior #x80 (logand (mem-read 8 (+ p 8)) #x3F)))))
                         0)))))
-;; *at file calls: absolute paths work directly; relative paths under AT_FDCWD (-100) fail ENOENT
+;; *at file calls: absolute paths work directly; relative paths accept AT_FDCWD (-100) and refuse non-AT_FDCWD dirfd with EBADF
+(defun at-dirfd-ok (dirfd path)
+  (declare (type u64 dirfd path))
+  (or (= (wrap 32 dirfd) (wrap 32 -100))
+      (and (/= path 0) (= (mem-read 8 path) 47))))
 (defhle "libkernel" "openat" :ret :i32 :args ((dirfd :i32) (path :addr) (flags :i32) (mode :u16))
-  (posix-ret (let ((fd (file-open path flags))) (if (< fd 0) (kerr fd) fd))))
+  (posix-ret (if (not (at-dirfd-ok dirfd path)) (kerr -9)
+                 (let ((fd (file-open path flags))) (if (< fd 0) (kerr fd) fd)))))
 (defhle "libkernel" "_openat" :ret :i32 :args ((dirfd :i32) (path :addr) (flags :i32) (mode :u16))
-  (posix-ret (let ((fd (file-open path flags))) (if (< fd 0) (kerr fd) fd))))
+  (posix-ret (if (not (at-dirfd-ok dirfd path)) (kerr -9)
+                 (let ((fd (file-open path flags))) (if (< fd 0) (kerr fd) fd)))))
 (defhle "libkernel" "fstatat" :ret :i32 :args ((dirfd :i32) (path :addr) (st :addr) (flags :i32))
-  (posix-ret (path-stat path st)))
+  (posix-ret (if (not (at-dirfd-ok dirfd path)) (kerr -9) (path-stat path st))))
 (defhle "libkernel" "mkdirat" :ret :i32 :args ((dirfd :i32) (path :addr) (mode :u16))
-  (posix-ret (path-mkdir path)))
+  (posix-ret (if (not (at-dirfd-ok dirfd path)) (kerr -9) (path-mkdir path))))
 (defhle "libkernel" "unlinkat" :ret :i32 :args ((dirfd :i32) (path :addr) (flags :i32))
-  (posix-ret (if (logbitp 9 flags) (path-rmdir path) (path-unlink path)))) ; AT_REMOVEDIR #x200
+  (posix-ret (if (not (at-dirfd-ok dirfd path)) (kerr -9)
+                 (if (logbitp 9 flags) (path-rmdir path) (path-unlink path))))) ; AT_REMOVEDIR #x200
 (defhle "libkernel" "renameat" :ret :i32 :args ((oldfd :i32) (from :addr) (newfd :i32) (to :addr))
-  (posix-ret (path-rename from to)))
+  (posix-ret (if (or (not (at-dirfd-ok oldfd from)) (not (at-dirfd-ok newfd to)))
+                 (kerr -9)
+                 (path-rename from to))))
 ;; process/session/scheduling POSIX calls not in kproc/kmisc
 (defhle "libkernel" "setsid" :ret :i32 :args () 1)
 (defhle "libkernel" "wait3" :ret :i32 :args ((status :addr) (options :i32) (rusage :addr))
@@ -554,4 +563,4 @@
 (defhle "libkernel" "sched_setscheduler" :ret :i32 :args ((pid :i32) (policy :i32) (param :addr))
   (posix-ret (cond ((not (or (= (wrap 32 pid) 0) (= (wrap 32 pid) 1))) (kerr -3))
                    ((= param 0) (kerr -14))
-                   (t 2))))                                    ; SCHED_RR
+                   (t 0))))

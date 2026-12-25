@@ -592,6 +592,9 @@
   (if (= out 0) +np-error-invalid-argument+ (progn (mem-write 32 out 0 :le) 0)))
 (defhle "libSceNpManager" "sceNpIntGetGamePresenceStatus" :ret :i32 :args ((user :i32) (out :addr))
   (if (= out 0) +np-error-invalid-argument+ (progn (mem-write 32 out 0 :le) 0)))
-(defhle "libSceNpManager" "sceNpSetAdditionalScope" :ret :i32 :args ((scope :addr)) 0)
-(defhle "libSceNpManager" "sceNpServiceClientInit" :ret :i32 :args () 0)
-(defhle "libSceNpManager" "sceNpServiceClientTerm" :ret :i32 :args () 0)
+
+;;; ---- unimplemented exports (logged once via hle-todo-call) --------------------------------------
+(defhle-todo "libSceNpManager"
+  "sceNpSetAdditionalScope" :ret :i32 :args ((scope :addr))
+  "sceNpServiceClientInit" :ret :i32 :args ()
+  "sceNpServiceClientTerm" :ret :i32 :args ())
