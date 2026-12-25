@@ -139,6 +139,8 @@
   (if (= *ps1-stop* 2) +run-exit+ +run-go+))
 
 (defun machine-before-save ()
+  (sys.ps1::video-sync)
+  (sys.ps1::spu-event)
   (sys.ps1::cards-note)
   (when (= sys.ps1::*vk-raster* 1)
     (sys.ps1::ps1-vram-readback 0 0 1024 512))

@@ -328,8 +328,9 @@ static void lw_draw(uint32_t k, uint32_t width, uint32_t height)
 	} else
 		win_fit_rect(lw.width, lw.height, width, height, r);
 	/* the processor stores whole rows of the display, so only those above and below the picture need black */
-	for (x = 0; x < lw.width; x++)
-		line[x] = 0;
+	if (!lw.rsx || (lw.clear & 1u << k))
+		for (x = 0; x < lw.width; x++)
+			line[x] = 0;
 	if (lw.clear & 1u << k) {
 		for (y = 0; y < lw.height; y++)
 			if (lw.rsx || y - r[1] >= r[3])

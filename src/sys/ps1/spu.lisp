@@ -56,7 +56,8 @@
 (in-package :sys.ps1)
 
 (defconstant spu-cycles 768)            ; 33868800 / 44100
-(defconstant spu-batch 32)              ; samples an event
+(defconstant spu-batch 32)              ; samples a batch
+(defconstant spu-sched-batches 8)       ; 256 samples (5.8 ms) between wakeups when IRQ9 cannot fire
 
 (declaim (type (simple-array (unsigned-byte 16) (512)) *spu-reg*)
          (type (simple-array (unsigned-byte 8) (524288)) *spu-ram*)
@@ -145,22 +146,43 @@
 (defdevreg spu reverb (#x1C0 :count 32) :place (sreg (+ #x1C0 (* 2 i))))   ; by name in RV-PARAM
 (defdevreg spu volxl (#x200 :count 24 :stride 4) :access :ro :read (logand (spu-volume-level (devreg spu voll i)) #xFFFF))
 (defdevreg spu volxr (#x202 :count 24 :stride 4) :access :ro :read (logand (spu-volume-level (devreg spu volr i)) #xFFFF))
-(define-device-access spu :read spu-read16 :write spu-registers-write)
+(define-device-access spu :read spu-registers-read :write spu-registers-write)
+
+(defun spu-irq-armed-p ()
+  "IRQ9 enabled on the chip and not yet flagged in STATX.6"
+  (let ((attr (devreg spu attr)))
+    (and (logbitp 15 attr) (logbitp 6 attr) (= *spu-stat-irq* 0))))
+
+(defun spu-schedule ()
+  "next SPU wakeup: 32 samples while IRQ9 can fire, else aligned to 256-sample boundaries (draining 32-sample batches on access)"
+  (if (spu-irq-armed-p)
+      (sched-at ev-spu *spu-next*)
+      (let* ((period (* spu-cycles spu-batch spu-sched-batches))
+             (r (mod *spu-next* period)))
+        (declare (type u64 period r))
+        (sched-at ev-spu (if (= r 0) *spu-next* (+ *spu-next* (- period r))))))
+  nil)
+
+(defun spu-read16 (o)
+  "register at O, once the samples due before it are made"
+  (declare (type u32 o))
+  (when (<= *spu-next* *now*) (spu-event))
+  (spu-registers-read o))
 
 (defun spu-write16 (o h)
   "H to the register at O, once the samples due before it are made"
   (declare (type u32 o) (type u16 h))
-  (spu-event)
-  (spu-registers-write o h))
+  (when (<= *spu-next* *now*) (spu-event))
+  (spu-registers-write o h)
+  (spu-schedule))
 
 (defun spu-irq-check (addr)
   "SPU RAM byte ADDR is accessed: IRQ9 when it is the IRQ address's 16-byte block"
   (declare (type u32 addr))
-  (let ((attr (devreg spu attr)))
-    (when (and (logbitp 15 attr) (logbitp 6 attr) (= *spu-stat-irq* 0)
-               (= (logand addr #x7FFF0) (logand (* 8 (devreg spu irqa)) #x7FFF0)))
-      (setq *spu-stat-irq* 1)
-      (irq-raise +irq-spu+)))
+  (when (and (spu-irq-armed-p)
+             (= (logand addr #x7FFF0) (logand (* 8 (devreg spu irqa)) #x7FFF0)))
+    (setq *spu-stat-irq* 1)
+    (irq-raise +irq-spu+))
   nil)
 
 (defun spu-reset ()
@@ -168,7 +190,7 @@
   (spuv-reset *spu-voices*)
   (setq *spu-tsa* 0 *spu-stat-irq* 0 *cd-wr* 0 *cd-rd* 0)
   (setq *spu-next* (+ *now* (* spu-cycles spu-batch)))
-  (sched-at ev-spu *spu-next*)
+  (spu-schedule)
   nil)
 
 ;;; ---- a voice's block ---------------------------------------------------------------------
@@ -180,6 +202,18 @@
     (spu-irq-check a)
     (dotimes (k 16) (setf (aref blk k) (aref *spu-ram* (+ a k))))
     (spuv-decode *spu-voices* v a))
+  nil)
+
+(defun v-decode-silent (v)
+  "silent voice V (env 0, phase 0 or 4): check IRQ and update flags/repeat without decoding ADPCM"
+  (declare (type u8 v))
+  (let* ((a (logand (aref (spuv-addr *spu-voices*) v) #x7FFF0))
+         (fl (aref *spu-ram* (+ a 1))))
+    (declare (type u32 a fl))
+    (spu-irq-check a)
+    (setf (aref (spuv-flags *spu-voices*) v) fl)
+    (when (logbitp 2 fl)
+      (setf (aref (spuv-repeat *spu-voices*) v) a)))
   nil)
 
 ;;; ---- a sample ------------------------------------------------------------------------------
@@ -197,7 +231,7 @@
   (declare (type u32 base) (type s32 v))
   (let ((a (+ base (* 2 *spu-capture*))))
     (setf (aref *spu-ram* a) (logand v #xFF) (aref *spu-ram* (+ a 1)) (logand (ash v -8) #xFF))
-    (unless (= (logand (devreg spu ram-ctrl) #xC) 0)
+    (when (and (spu-irq-armed-p) (/= (logand (devreg spu ram-ctrl) #xC) 0))
       (spu-irq-check a)))
   nil)
 
@@ -263,11 +297,12 @@
 (define-spu-voice spu1-voice (b v)
   :pitch (devreg spu pitch v) :modulated (if (and (> v 0) (logbitp v pmon)) 1 0) :noise (bit-at non v)
   :adsr1 (devreg spu adsr1 v) :adsr2 (devreg spu adsr2 v)
-  :amps ((if (= (aref (spuv-phase b) v) 0) 0 (spu-volume-level (devreg spu voll v)))
-         (if (= (aref (spuv-phase b) v) 0) 0 (spu-volume-level (devreg spu volr v)))
-         (if (or (= (aref (spuv-phase b) v) 0) (not (logbitp v eon))) 0 (spu-volume-level (devreg spu voll v)))
-         (if (or (= (aref (spuv-phase b) v) 0) (not (logbitp v eon))) 0 (spu-volume-level (devreg spu volr v))))
-  :block-step 16 :mask #x7FFFF :fetch (v-decode v))
+  :amps ((if (or (= (aref (spuv-phase b) v) 0) (= (aref (spuv-out b) v) 0)) 0 (spu-volume-level (devreg spu voll v)))
+         (if (or (= (aref (spuv-phase b) v) 0) (= (aref (spuv-out b) v) 0)) 0 (spu-volume-level (devreg spu volr v)))
+         (if (or (= (aref (spuv-phase b) v) 0) (= (aref (spuv-out b) v) 0) (not (logbitp v eon))) 0 (spu-volume-level (devreg spu voll v)))
+         (if (or (= (aref (spuv-phase b) v) 0) (= (aref (spuv-out b) v) 0) (not (logbitp v eon))) 0 (spu-volume-level (devreg spu volr v))))
+  :block-step 16 :mask #x7FFFF :fetch (v-decode v)
+  :silent (spuv-voice-silent-p b v) :fetch-silent (v-decode-silent v))
 
 ;; what stands behind the voices: a sample off the CD's ring into the capture buffers and, with ATTR.0, at AVOLL/AVOLR
 ;; into the dry mix and, with ATTR.2 too, into the reverb's input
@@ -314,12 +349,53 @@
       ;; the voices' four sides are the buses that the CD and the reverb add to
       (voices-sound (spu1-voice spu1-cd spu1-reverb spu1-main) dry-l dry-r wet-l wet-r))))
 
+(defun spu-idle-p ()
+  "true when all 24 voices are off with zero pitch and envelope, CD ring is empty, reverb is off and silent, and IRQ9 cannot fire"
+  (let ((attr (devreg spu attr)) (b *spu-voices*))
+    (when (or (/= *cd-rd* *cd-wr*) (logbitp 7 attr) (/= *rv-outl* 0) (/= *rv-outr* 0) (spu-irq-armed-p))
+      (return-from spu-idle-p nil))
+    (dotimes (v 24)
+      (when (or (/= (aref (spuv-phase b) v) 0)
+                (/= (aref (spuv-env b) v) 0)
+                (/= (devreg spu pitch v) 0))
+        (return-from spu-idle-p nil))))
+  t)
+
+(defun spu-idle-batch ()
+  "one 32-sample batch when SPU-IDLE-P holds: capture zeroed, noise stepped, silence sent to the host"
+  (let* ((attr (devreg spu attr))
+         (nshift (bit-field attr 10 4))
+         (nstep (+ 4 (bit-field attr 8 2)))
+         (b *spu-voices*)
+         (ram *spu-ram*))
+    (declare (type u32 nshift nstep))
+    (dotimes (v 24) (setf (aref (spuv-out b) v) 0))
+    (dotimes (k spu-batch)
+      (spuv-noise-step b nshift nstep)
+      (let ((a (* 2 *spu-capture*)))
+        (declare (type u32 a))
+        (setf (aref ram a) 0 (aref ram (+ a 1)) 0
+              (aref ram (+ #x400 a)) 0 (aref ram (+ #x401 a)) 0
+              (aref ram (+ #x800 a)) 0 (aref ram (+ #x801 a)) 0
+              (aref ram (+ #xC00 a)) 0 (aref ram (+ #xC01 a)) 0))
+      (setq *spu-capture* (logand (+ *spu-capture* 1) #x1FF)))
+    (setq *rv-inl* 0 *rv-inr* 0)
+    (when (= *spu-out* 0) (spu-out-frame 0 0))
+    (when (= *spu-out* 1)
+      (dotimes (k spu-batch) (spu-out-frame 0 0))))
+  nil)
+
 (defun spu-event ()
   "the samples due"
-  (loop while (<= *spu-next* *now*) do
-    (dotimes (k spu-batch) (spu-sample))
-    (setq *spu-next* (+ *spu-next* (* spu-cycles spu-batch))))
-  (sched-at ev-spu *spu-next*))
+  (when (<= *spu-next* *now*)
+    (if (spu-idle-p)
+        (loop while (<= *spu-next* *now*) do
+          (spu-idle-batch)
+          (setq *spu-next* (+ *spu-next* (* spu-cycles spu-batch))))
+        (loop while (<= *spu-next* *now*) do
+          (dotimes (k spu-batch) (spu-sample))
+          (setq *spu-next* (+ *spu-next* (* spu-cycles spu-batch))))))
+  (spu-schedule))
 
 ;;; ---- what the registers do ------------------------------------------------------------------
 
@@ -354,10 +430,12 @@
 
 (defun spu-dma-write (w)
   (declare (type u32 w))
+  (when (<= *spu-next* *now*) (spu-event))
   (spu-ram-write (logand w #xFFFF))
   (spu-ram-write (ash w -16)))
 
 (defun spu-dma-read ()
+  (when (<= *spu-next* *now*) (spu-event))
   (logior (spu-ram-read) (ash (spu-ram-read) 16)))
 
 ;;; ---- CD audio ------------------------------------------------------------------------------
@@ -372,6 +450,7 @@
 (defun cdda-sector (ea)
   "a CD-DA sector (588 stereo samples, little-endian) to the CD audio input"
   (declare (type u32 ea))
+  (when (<= *spu-next* *now*) (spu-event))
   (dotimes (i 588)
     (let ((l (sext 16 (logior (mem-read 8 (+ ea (* 4 i))) (ash (mem-read 8 (+ ea (* 4 i) 1)) 8))))
           (r (sext 16 (logior (mem-read 8 (+ ea (* 4 i) 2)) (ash (mem-read 8 (+ ea (* 4 i) 3)) 8)))))
@@ -436,6 +515,7 @@
 (defun xa-sector (ea)
   "an XA-ADPCM sector (raw, at EA) to the CD audio input"
   (declare (type u32 ea))
+  (when (<= *spu-next* *now*) (spu-event))
   (let* ((ci (mem-read 8 (+ ea 19))) (stereo (logbitp 0 ci)) (half (logbitp 2 ci)) (bits8 (logbitp 4 ci))
          (nl 0) (nr 0))
     (declare (type u32 nl nr))

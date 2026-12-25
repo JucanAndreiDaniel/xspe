@@ -28,6 +28,8 @@ if(XSPE_MACHINE STREQUAL "ps1")
     xspe_eval_test(ps1_spuvoice ${ps1_lisp} ${ps1_t}/spuvoice.lisp)
     # the declared reverb (SPU1-REVERB-NET over RV-WORK), against the formula as spu.lisp spelled it before
     xspe_eval_test(ps1_reverb ${ps1_lisp} ${ps1_t}/reverb.lisp)
+    # lazy video beam sync, hblank timer 1 scheduling, SPU silent/idle batching and 15-bit RGB555 parity
+    xspe_eval_test(ps1_schedopt ${ps1_lisp} ${ps1_t}/schedopt.lisp)
     # the CPU's instruction fetches through the memory map: the scratchpad, a port, nothing
     xspe_eval_test(ps1_fetch ${ps1_lisp} ${ps1_t}/fetch.lisp)
     # a store over code that a recompiler has read

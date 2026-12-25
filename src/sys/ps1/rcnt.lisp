@@ -76,15 +76,24 @@
   (rc-sync i)
   (rc-schedule i))
 
-(defun rcnt-hblank ()
-  (when (= (rc-source 1) 2)
-    (rcnt-advance *rc* 1 1)
+(defun rcnt-hblanks (n)
+  (declare (type u64 n))
+  (when (and (> n 0) (= (rc-source 1) 2))
+    (rcnt-advance *rc* 1 n)
     (rc-raise-fired))
   nil)
 
+(defun rcnt-hblank-to-event ()
+  "hblanks until timer 1's next interrupt when clocked by hblanks, or EV-NEVER"
+  (if (= (rc-source 1) 2)
+      (let ((ticks (rcnt-to-event *rc* 1)))
+        (declare (type u64 ticks))
+        (if (= ticks +rcnt-never+) ev-never ticks))
+      ev-never))
+
 (defun rcnt-vblank ()
   ;; timer 1, synchronisation mode 1: "Reset counter to 0000h at Vblank(s)", where the vblank starts (the video's
-  ;; line 240, sched.lisp VIDEO-EVENT), once a frame
+  ;; line 240, sched.lisp VIDEO-SYNC), once a frame
   (when (rcnt-vblank-resets-p *rc* 1)
     (rc-sync 1)
     (setf (aref (rcnt-count *rc*) 1) 0)
@@ -97,13 +106,18 @@
   (let ((i (logand (ash a -4) 3)) (r (logand a 15)))
     (if (= i 3)
         0
-        (progn (rc-sync i) (rcnt-reg-read *rc* i r)))))
+        (progn
+          (when (and (= i 1) (= (rc-source 1) 2)) (video-sync))
+          (rc-sync i)
+          (rcnt-reg-read *rc* i r)))))
 
 (defun rcnt-write (a v)
   (declare (type u32 a v))
   (let ((i (logand (ash a -4) 3)) (r (logand a 15)))
     (unless (= i 3)
+      (when (= i 1) (video-sync))
       (rc-sync i)
       (rcnt-reg-write *rc* i r v)
-      (rc-schedule i)))
+      (rc-schedule i)
+      (when (= i 1) (video-schedule))))
   nil)

@@ -154,11 +154,18 @@
 
 (defvoices spuv-noise-step (spu-noise) :args ((b spu-voices) (nshift u32) (nstep u32)))
 
+(defun spuv-voice-silent-p (b v)
+  "voice V has zero envelope and cannot become audible without key-on"
+  (declare (type spu-voices b) (type u8 v))
+  (let ((ph (aref (spuv-phase b) v)))
+    (declare (type u8 ph))
+    (and (= (aref (spuv-env b) v) 0) (or (= ph 0) (= ph 4)))))
+
 (defun spuv-step (b v pitch modulated)
   "voice V's step this sample from its PITCH register: with MODULATED 1 (never voice 0), scaled by the output of the
    voice before"
   (declare (type spu-voices b) (type u8 v) (type u16 pitch) (type u32 modulated))
-  (if (= modulated 1)
+  (if (and (= modulated 1) (/= pitch 0))
       (logand (ash (* (sext 16 pitch) (+ (aref (spuv-out b) (- v 1)) #x8000)) -15) #xFFFF)
       pitch))
 
@@ -193,10 +200,10 @@
        ;; (a :let ends at the level's line, so what the envelope and the pitch need stands after it: nothing that
        ;; they read has moved)
        (:let (pitched u32 (spuv-step ,b ,v ,pitch ,modulated))
-             (a1 u16 ,adsr1) (a2 u16 ,adsr2)
              ,@(when silent `((quiet u8 (if ,silent 1 0)))))
        (:branch
         ,@(when silent '((:while (= quiet 0))))
+        (:let (a1 u16 ,adsr1) (a2 u16 ,adsr2))
         (:envelope ,ph
           (1 (env-move ,env ,ctr (bit-at a1 15) 0 (bit-field a1 10 5) (bit-field a1 8 2))
              :until (>= ,env #x7FFF) :next 2 :clear ,ctr)
@@ -206,6 +213,7 @@
           (4 (env-move ,env ,ctr (bit-at a2 5) 1 (bit-field a2 0 5) 0)
              :until (<= ,env 0) :next 0 :clear ,env)))
        ;; the pitch counter: past sample 28 the next block (a step is at most 4000h, so once a sample)
+       (:while (/= pitched 0))
        (:every (ash 28 12) :by (min pitched #x4000) (aref (spuv-counter ,b) ,v))
        (:do (spuv-next-address ,b ,v ,block-step ,mask))
        (:do ,(if silent `(if (= quiet 1) ,fetch-silent ,fetch) fetch)))))

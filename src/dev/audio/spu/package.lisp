@@ -7,5 +7,5 @@
     #:spu-voices #:make-spu-voices #:spuv-addr #:spuv-repeat #:spuv-env #:spuv-out #:spuv-phase #:spuv-buf
     #:spuv-block #:spuv-endx #:spuv-noise #:spuv-noise-timer #:spuv-counter #:spuv-flags
     #:spuv-reset #:spuv-key-on #:spuv-key-off #:spuv-decode #:spuv-next-address
-    #:define-spu-voice #:spuv-noise-step
+    #:define-spu-voice #:spuv-noise-step #:spuv-voice-silent-p
     #:spu-volume-level #:clamp16))

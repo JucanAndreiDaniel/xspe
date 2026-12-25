@@ -162,47 +162,107 @@
 
 (defun gpu-hz () (if (ps1-pal-p) 53203425 53693175))
 
+(defun video-now-gclk ()
+  "the GPU clock at *NOW*, on the current ratio from the base"
+  (+ *video-base-gclk* (floor (* (- *now* *video-base-cycle*) (gpu-hz)) 33868800)))
+
 (defun gclk-cycle (g)
   "the CPU cycle of GPU clock G (on the current ratio, from the base)"
   (declare (type u64 g))
   (+ *video-base-cycle* (ceiling (* (- g *video-base-gclk*) 33868800) (gpu-hz))))
 
+(declaim (notinline ps1-vblank rcnt-hblanks rcnt-vblank rcnt-hblank-to-event))
+(defun ps1-vblank () nil)               ; defined again by present.lisp and the HLE
+(defun rcnt-hblanks (n) (declare (type u64 n) (ignore n)) nil)  ; rcnt.lisp
+(defun rcnt-vblank () nil)
+(defun rcnt-hblank-to-event () ev-never)
+
+(defun video-next-gclk ()
+  "the GPU clock of the next event that must run on the beam: line 240's vblank, or timer 1's next hblank IRQ"
+  (let* ((pal (ps1-pal-p))
+         (scanl (if pal 3406 3413))
+         (lines (if pal 314 263))
+         (line-end-g (if (= *in-hblank* 1) *video-gclk* (+ *video-gclk* (- scanl 2560))))
+         (lines-to-vb (cond ((< *line* 239) (- 239 *line*))
+                            ((= *line* 239) 0)
+                            ((< *line* lines) (+ (- lines 1 *line*) 240))
+                            (t 240)))
+         (vb-g (+ line-end-g (* (the u64 lines-to-vb) scanl)))
+         (t1 (rcnt-hblank-to-event)))
+    (declare (type u32 scanl lines lines-to-vb) (type u64 line-end-g vb-g t1))
+    (if (= t1 ev-never)
+        vb-g
+        (let* ((first-hb (if (= *in-hblank* 0) *video-gclk* (+ *video-gclk* 2560)))
+               (t1-g (+ first-hb (* (- t1 1) scanl))))
+          (declare (type u64 first-hb t1-g))
+          (min vb-g t1-g)))))
+
 (defun video-schedule ()
-  (sched-at ev-video (max *now* (gclk-cycle *video-gclk*))))
+  (sched-at ev-video (max *now* (gclk-cycle (video-next-gclk)))))
+
+(defun video-sync ()
+  "bring the video beam (and hblank-clocked timer 1) up to *NOW*"
+  (let* ((now-g (video-now-gclk))
+         (pal (ps1-pal-p))
+         (scanl (if pal 3406 3413))
+         (lines (if pal 314 263)))
+    (declare (type u64 now-g) (type u32 scanl lines))
+    (loop while (>= now-g *video-gclk*) do
+      (if (= *in-hblank* 1)
+          (progn
+            (setq *in-hblank* 0 *line* (+ *line* 1) *video-gclk* (+ *video-gclk* 2560))
+            (setq *odd-line* (if (and (< *line* 240) (logbitp 0 *line*)) 1 0))
+            (when (= *line* 240)
+              (setq *vblanks* (+ *vblanks* 1))
+              (cards-step)
+              (irq-raise +irq-vblank+)
+              (rcnt-vblank)
+              (ps1-vblank))
+            (when (>= *line* lines)
+              (setq *line* 0 *field* (logxor *field* 1))))
+          (let* ((rem (- now-g *video-gclk*))
+                 (pairs (floor (+ rem 2560) scanl)))
+            (declare (type u64 rem pairs))
+            (if (= pairs 0)
+                (progn
+                  (setq *in-hblank* 1 *video-gclk* (+ *video-gclk* (- scanl 2560)))
+                  (rcnt-hblanks 1))
+                (let* ((to-stop (cond ((< *line* 239) (- 239 *line*))
+                                      ((= *line* 239) 1)
+                                      ((< *line* lines) (- lines *line*))
+                                      (t 1)))
+                       (t1 (rcnt-hblank-to-event))
+                       (step (min pairs to-stop t1)))
+                  (declare (type u64 to-stop t1 step))
+                  (if (= *line* 239)
+                      (progn
+                        (setq *in-hblank* 0 *line* 240 *odd-line* 0 *video-gclk* (+ *video-gclk* scanl))
+                        (rcnt-hblanks 1)
+                        (setq *vblanks* (+ *vblanks* 1))
+                        (cards-step)
+                        (irq-raise +irq-vblank+)
+                        (rcnt-vblank)
+                        (ps1-vblank))
+                      (progn
+                        (setq *line* (+ *line* (wrap 32 step))
+                              *video-gclk* (+ *video-gclk* (* step scanl)))
+                        (when (>= *line* lines)
+                          (setq *line* 0 *field* (logxor *field* 1)))
+                        (setq *odd-line* (if (and (< *line* 240) (logbitp 0 *line*)) 1 0))
+                        (rcnt-hblanks step)))))))))
+  nil)
 
 (defun video-rebase ()
-  "before GP1(08h), which may change the GPU's clock (PAL or NTSC): the
-   base moves to now, in the clock that ran until now"
-  (setq *video-base-gclk* (min *video-gclk*
-                               (+ *video-base-gclk* (floor (* (- *now* *video-base-cycle*) (gpu-hz)) 33868800)))
+  "before GP1(08h), which may change the GPU's clock (PAL or NTSC): bring the
+   beam up to now and move the base to now, in the clock that ran until now"
+  (video-sync)
+  (setq *video-base-gclk* (min *video-gclk* (video-now-gclk))
         *video-base-cycle* *now*)
   nil)
 
-(declaim (notinline ps1-vblank rcnt-hblank rcnt-vblank))
-(defun ps1-vblank () nil)               ; defined again by present.lisp and the HLE
-(defun rcnt-hblank () nil)              ; rcnt.lisp
-(defun rcnt-vblank () nil)
-
 (defun video-event ()
-  "an hblank starts, or a line ends"
-  (let* ((pal (ps1-pal-p)) (scanl (if pal 3406 3413)) (lines (if pal 314 263)))
-    (if (= *in-hblank* 0)
-        (progn
-          (setq *in-hblank* 1)
-          (rcnt-hblank)
-          (setq *video-gclk* (+ *video-gclk* (- scanl 2560))))
-        (progn
-          (setq *in-hblank* 0 *line* (+ *line* 1))
-          (setq *odd-line* (if (and (< *line* 240) (logbitp 0 *line*)) 1 0))
-          (when (= *line* 240)
-            (setq *vblanks* (+ *vblanks* 1))
-            (cards-step)
-            (irq-raise +irq-vblank+)
-            (rcnt-vblank)
-            (ps1-vblank))
-          (when (>= *line* lines)
-            (setq *line* 0 *field* (logxor *field* 1)))
-          (setq *video-gclk* (+ *video-gclk* 2560)))))
+  "advance the video beam to *NOW* and schedule the next vblank or timer 1 hblank interrupt"
+  (video-sync)
   (video-schedule))
 
 ;;; ---- the devices' events ----------------------------------------------------------------------

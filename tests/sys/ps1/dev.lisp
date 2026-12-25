@@ -45,8 +45,8 @@
   ;; Vblank(s)"): it restarts where the vblank starts (line 240), once a frame, so at line 100 of the next frame it
   ;; holds the hblanks since: 23 of the vblank's lines and 100
   (mips-bus-write32 #x1F801114 #x103)           ; synchronisation on, mode 1, the hblank clock
-  (loop repeat 12000 until (= *line* 240) do (advance 100))
-  (loop repeat 12000 until (= *line* 100) do (advance 100))
+  (loop repeat 12000 until (progn (video-sync) (= *line* 240)) do (advance 100))
+  (loop repeat 12000 until (progn (video-sync) (= *line* 100)) do (advance 100))
   (say-hex "timer 1, synchronisation mode 1: at line 100, the hblanks since the vblank's start (7B)"
            (mips-bus-read32 #x1F801110))
   (mips-bus-write32 #x1F801114 0)

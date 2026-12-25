@@ -306,10 +306,57 @@
                  " ref " (hex (aref (gpu-vram *gpu*) first) 4)))
         n)))
 
-(define-picture-show ps1-show-pixels
-  (if (= *show-vram* 1) (+ 1024 (* 65536 512)) (display-size))
-  (x y)
-  (logior (ash (if (= *show-vram* 1) (vram-rgb (vram-ref *gpu* x y)) (display-rgb *gpu* x y)) 8) #xFF))
+(defmacro ps1-rgb555-abgr (h)
+  "15-bit PS1 VRAM pixel H to presenter RGBA bytes (#xFFBBGGRR, matching (bswap 32 (logior (ash (vram-rgb H) 8) #xFF)))"
+  (let ((v (gensym "H")))
+    `(let ((,v ,h))
+       (declare (type u32 ,v))
+       (logior #xFF000000
+               (ash (logand ,v #x001F) 3)
+               (ash (logand ,v #x03E0) 6)
+               (ash (logand ,v #x7C00) 9)))))
+
+(defun ps1-show-pixels ()
+  "upload the displayed VRAM region (or all of VRAM with *SHOW-VRAM*) to the presenter"
+  (let* ((show-all (= *show-vram* 1))
+         (s (if show-all (+ 1024 (* 65536 512)) (display-size)))
+         (w (logand s #xFFFF))
+         (h (ash s -16)))
+    (declare (type u32 s w h))
+    (if (or (= w 0) (= h 0) (/= (present:present-picture w h) 1))
+        (present:present-show-black)
+        (let ((w4 (logand w #xFFFFFFFC))
+              (row 0)
+              (gpu *gpu*))
+          (declare (type u32 w4 row))
+          (if (or show-all (not (gpu-24bit-p gpu)))
+              (let ((vram (gpu-vram gpu))
+                    (sx (if show-all 0 (gpu-disp-x gpu)))
+                    (sy (if show-all 0 (gpu-disp-y gpu))))
+                (declare (type u32 sx sy))
+                (dotimes (y h)
+                  (let ((vrow (+ sx (* 1024 (logand (+ sy y) 511))))
+                        (x 0))
+                    (declare (type u32 vrow x))
+                    (loop while (< x w4) do
+                      (present:present-picture-put (+ row x) (ps1-rgb555-abgr (aref vram (+ vrow x))))
+                      (present:present-picture-put (+ row x 1) (ps1-rgb555-abgr (aref vram (+ vrow x 1))))
+                      (present:present-picture-put (+ row x 2) (ps1-rgb555-abgr (aref vram (+ vrow x 2))))
+                      (present:present-picture-put (+ row x 3) (ps1-rgb555-abgr (aref vram (+ vrow x 3))))
+                      (setq x (+ x 4)))
+                    (loop while (< x w) do
+                      (present:present-picture-put (+ row x) (ps1-rgb555-abgr (aref vram (+ vrow x))))
+                      (setq x (+ x 1))))
+                  (setq row (+ row w))))
+              (dotimes (y h)
+                (let ((x 0))
+                  (declare (type u32 x))
+                  (loop while (< x w) do
+                    (present:present-picture-put (+ row x) (bswap 32 (logior (ash (display-rgb gpu x y) 8) #xFF)))
+                    (setq x (+ x 1))))
+                (setq row (+ row w))))
+          (present:present-show))))
+  nil)
 
 (defun ps1-show ()
   "show the display area (all of VRAM with *SHOW-VRAM*), or black with the display off"

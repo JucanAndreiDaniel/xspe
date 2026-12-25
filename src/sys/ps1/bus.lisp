@@ -165,6 +165,7 @@
 
 (defun gpu-stat-read ()
   "GPUSTAT with the beam's bits: 31 the odd line, 13 the interlace field; 26 low while the GPU draws (dma.lisp)"
+  (video-sync)
   (logior (logand (gpu-status *gpu*) (if (< *now* *gpu-busy-until*) #x7BFFDFFF #x7FFFDFFF))
           (ash *odd-line* 31) (ash *field* 13)))
 
@@ -337,8 +338,8 @@
   (gpu-reset *gpu*)
   (setq *gpu-busy-until* 0 *gpu-work-seen* (gpu-work *gpu*))
   (setq *now* 0 *insns* 0 *vblanks* 0 *frames* 0 *ps1-stop* 0 *muldiv-free* 0 *gte-free* 0 *dma-busy-until* 0
-        *i-stat* 0 *i-mask* 0 *irq-due* 0 *line* 0 *in-hblank* 0 *video-gclk* 2560 *video-base-gclk* 0
-        *video-base-cycle* 0 *dpcr* #x07654321 *dicr* 0)
+        *i-stat* 0 *i-mask* 0 *irq-due* 0 *line* 0 *in-hblank* 0 *odd-line* 0 *field* 0
+        *video-gclk* 2560 *video-base-gclk* 0 *video-base-cycle* 0 *dpcr* #x07654321 *dicr* 0)
   (sched-reset)
   (dotimes (i 7) (setf (aref *dma-done-at* i) ev-never (aref *dma-chcr* i) 0))
   (rc-reset)
