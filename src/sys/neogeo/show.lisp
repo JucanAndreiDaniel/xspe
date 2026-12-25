@@ -3,4 +3,6 @@
 
 (in-package :sys.neogeo)
 
-(define-picture-show neogeo-show (neogeo-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF))
+;; the picture of src/isa/lspc2/picture.lisp, run by the graphics chip on what each line saw (lspc.lisp)
+(define-picture-show neogeo-show (neogeo-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF)
+  :nodes core::lspc2-picture-nodes :rows lspc-rows)

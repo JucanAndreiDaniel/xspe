@@ -5,7 +5,7 @@
 # - neogeo_kit: runs a generated .neo container through the neogeo binary and checks --peek and --frame-hash.
 if(XSPE_MACHINE STREQUAL "neogeo")
     set(ng_t ${CMAKE_CURRENT_LIST_DIR})
-    set(ng_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M68K} ${XSPE_Z80} ${XSPE_AY8910} ${XSPE_YM2610} ${XSPE_NEOGEO})
+    set(ng_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M68K} ${XSPE_Z80} ${XSPE_LSPC2} ${XSPE_AY8910} ${XSPE_YM2610} ${XSPE_NEOGEO})
     xspe_eval_test(neogeo_dev ${ng_lisp} ${PROJECT_SOURCE_DIR}/tests/lib/soundcatch.lisp ${ng_t}/dev.lisp)
     xspe_eval_test(neogeo_low ${ng_lisp} ${ng_t}/low.lisp ${ng_t}/run.lisp)
     xspe_lower_test(neogeo_low ${ng_lisp} ${ng_t}/low.lisp)

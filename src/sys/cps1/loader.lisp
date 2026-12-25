@@ -41,7 +41,7 @@
               (setq *srom-size* s-len off (+ off s-len)))
             (when (<= (+ off g-len) n)
               (dotimes (i g-len) (mem-write 8 (+ +gfxrom+ i) (mem-read 8 (+ src off i))))
-              (setq *gfx-size* g-len off (+ off g-len)))
+              (setq *gfx-size* g-len *gfx-gen* (wrap 32 (+ *gfx-gen* 1)) off (+ off g-len)))
             (when (<= (+ off a-len) n)
               (dotimes (i a-len) (mem-write 8 (+ +adpcm+ i) (mem-read 8 (+ src off i))))
               (setq *adpcm-size* a-len))

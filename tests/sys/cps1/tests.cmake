@@ -7,7 +7,7 @@
 # - cps1_mkrom / cps1_kit: runs a generated .cps1 bundle in kit.cps1.m68000.hle.
 if(XSPE_MACHINE STREQUAL "cps1")
     set(cps1_t ${CMAKE_CURRENT_LIST_DIR})
-    set(cps1_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M68K} ${XSPE_Z80}
+    set(cps1_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M68K} ${XSPE_Z80} ${XSPE_CPS1PPU}
                   ${XSPE_YM2151} ${XSPE_MSM6295} ${XSPE_CPS1})
     xspe_eval_test(cps1_dev ${cps1_lisp} ${cps1_t}/dev.lisp)
     xspe_eval_test(cps1_low ${cps1_lisp} ${cps1_t}/low.lisp ${cps1_t}/run.lisp)

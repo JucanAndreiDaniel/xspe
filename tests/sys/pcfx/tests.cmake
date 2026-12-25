@@ -7,7 +7,7 @@
 # - pcfx_kit: runs a generated V810 ELF32 image through kit.pcfx.v810.lle.
 if(XSPE_MACHINE STREQUAL "pcfx")
     set(pcfx_t ${CMAKE_CURRENT_LIST_DIR})
-    set(pcfx_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_V810} ${XSPE_PCFX})
+    set(pcfx_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_V810} ${XSPE_HUC6261} ${XSPE_PCFX})
     xspe_eval_test(pcfx_dev ${pcfx_lisp} ${pcfx_t}/dev.lisp)
     xspe_eval_test(pcfx_low ${pcfx_lisp} ${pcfx_t}/low.lisp ${pcfx_t}/run.lisp)
     xspe_lower_test(pcfx_low ${pcfx_lisp} ${pcfx_t}/low.lisp)

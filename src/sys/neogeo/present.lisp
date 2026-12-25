@@ -11,7 +11,9 @@
 (defun screen-pixel (x y)
   "the screen's pixel at X, Y as #x00RRGGBB"
   (declare (type u32 x y))
-  (mem-read 32 (+ +screen+ (* 4 (+ x (* +screen-w+ y)))) :le))
+  (if (and (< x +screen-w+) (< y +screen-h+))
+      (lspc-pixel x y)
+      0))
 
 (define-picture-hash neogeo-frame-hash (neogeo-size) (x y) (screen-pixel x y))
 

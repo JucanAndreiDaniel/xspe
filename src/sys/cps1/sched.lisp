@@ -33,7 +33,7 @@
 (defvar *z80* (make-z80))
 
 (declaim (type u64 *insns* *z80-insns* *frames* *frame-limit* *insn-limit*)
-         (type u32 *prom-size* *srom-size* *gfx-size* *adpcm-size*)
+         (type u32 *prom-size* *srom-size* *gfx-size* *gfx-gen* *adpcm-size*)
          (type u16 *vline*)
          (type u8 *cps-stop* *frame-done*))
 
@@ -45,6 +45,7 @@
 (defparameter *prom-size* 0)
 (defparameter *srom-size* 0)
 (defparameter *gfx-size* 0)
+(defparameter *gfx-gen* 0)
 (defparameter *adpcm-size* 0)
 (defparameter *vline* 0)
 (defparameter *cps-stop* 0)

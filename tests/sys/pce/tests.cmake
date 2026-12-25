@@ -6,7 +6,7 @@
 # - pce_kit: runs a generated 512-byte-headered .pce HuCard ROM through kit.pce.huc6280.hle.
 if(XSPE_MACHINE STREQUAL "pce")
     set(pce_t ${CMAKE_CURRENT_LIST_DIR})
-    set(pce_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M6502} ${XSPE_PCE})
+    set(pce_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M6502} ${XSPE_HUC6270} ${XSPE_PCE})
     xspe_eval_test(pce_dev ${pce_lisp} ${pce_t}/dev.lisp)
     xspe_eval_test(pce_low ${pce_lisp} ${pce_t}/low.lisp ${pce_t}/run.lisp)
     xspe_lower_test(pce_low ${pce_lisp} ${pce_t}/low.lisp)

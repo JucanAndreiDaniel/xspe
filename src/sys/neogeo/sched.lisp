@@ -43,7 +43,7 @@
 (defvar *z80* (make-z80))
 
 (declaim (type u64 *insns* *z80-insns* *frames* *frame-limit* *insn-limit* *unmapped*)
-         (type u32 *prom-size* *bios-size* *srom-size* *crom-size* *mrom-size* *adpcma-size* *adpcmb-size* *watchdog-kicks*)
+         (type u32 *prom-size* *bios-size* *srom-size* *srom-gen* *crom-size* *mrom-size* *adpcma-size* *adpcmb-size* *watchdog-kicks*)
          (type u16 *vline*)
          (type u8 *ng-stop* *frame-done* *aes-mode*))
 
@@ -56,6 +56,7 @@
 (defparameter *prom-size* 0)
 (defparameter *bios-size* 0)
 (defparameter *srom-size* 0)
+(defparameter *srom-gen* 0)
 (defparameter *crom-size* 0)
 (defparameter *mrom-size* 0)
 (defparameter *adpcma-size* 0)
@@ -70,9 +71,10 @@
 (defconstant +ev-line+ 0)
 (defconstant +ev-timer+ 1)
 
-(declaim (notinline lspc-line-event lspc-timer-event))
+(declaim (notinline lspc-line-event lspc-timer-event neogeo-frame))
 (defun lspc-line-event () nil)
 (defun lspc-timer-event () nil)
+(defun neogeo-frame () nil)
 
 (defun ng-dispatch-event (slot)
   (declare (type u8 slot))

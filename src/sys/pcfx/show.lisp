@@ -3,4 +3,6 @@
 
 (in-package :sys.pcfx)
 
-(define-picture-show pcfx-show (pcfx-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF))
+;; the picture of src/isa/huc6261/picture.lisp, run by the graphics chip on what each line saw (vdc.lisp)
+(define-picture-show pcfx-show (pcfx-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF)
+  :nodes core::huc6261-picture-nodes :rows vce-rows)

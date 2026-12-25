@@ -47,7 +47,8 @@
               (setq *prom-size* (min p-sz +prom-max+))
               (copy-guest-bytes +prom+ (+ buf off) *prom-size*)
               (setq off (+ off p-sz))
-              (setq *srom-size* (min s-sz +srom-max+))
+              (setq *srom-size* (min s-sz +srom-max+)
+                    *srom-gen* (wrap 32 (+ *srom-gen* 1)))
               (copy-guest-bytes +srom+ (+ buf off) *srom-size*)
               (setq off (+ off s-sz))
               (setq *mrom-size* (min m-sz +mrom-max+))
@@ -93,7 +94,7 @@
 (defun srom-load (path-arg)
   (declare (type u32 path-arg))
   (arg-file-load (size path-arg +srom+ 32 +srom-max+) "neogeo" "the Fix S-ROM"
-    (setq *srom-size* size)
+    (setq *srom-size* size *srom-gen* (wrap 32 (+ *srom-gen* 1)))
     (say 1 "neogeo: S-ROM loaded (" (udec size) " bytes)")
     0))
 

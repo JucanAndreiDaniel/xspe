@@ -98,8 +98,8 @@
   (p2-cnt    #x340000 #x040000 :lane (0 2) :value *p2-cnt* :access :ro)
   (status-b  #x380000 #x020000 :lane (0 2) :read (logior *status-b* #x30) :quiet t :when (= *aes-mode* 1)) ; no memory card
   (status-bm #x380000 #x020000 :lane (0 2) :read (logior *status-b* #xB0) :quiet t) ; bit 7: an MVS
-  (noshadow  (:decode #xFE001F #x3A0001) :write (setq *shadow-mode* 0))
-  (shadow    (:decode #xFE001F #x3A0011) :write (setq *shadow-mode* 1))
+  (noshadow  (:decode #xFE001F #x3A0001) :write (lspc-set-shadow 0))
+  (shadow    (:decode #xFE001F #x3A0011) :write (lspc-set-shadow 1))
   (swpbios   (:decode #xFE001F #x3A0003) :write (setq *bios-vectors* 1 *code-overflow* 1)
              :when (and (> *bios-size* 0) (/= *bios-vectors* 1)))
   (swprom    (:decode #xFE001F #x3A0013) :write (setq *bios-vectors* 0 *code-overflow* 1) :when (/= *bios-vectors* 0))
@@ -107,8 +107,8 @@
   (crtfix    (:decode #xFE001F #x3A001B) :write (setq *use-brd-fix* 0))
   (sramlock  (:decode #xFE001F #x3A000D) :write (setq *sram-unlocked* 0))
   (sramopen  (:decode #xFE001F #x3A001D) :write (setq *sram-unlocked* 1))
-  (palbank1  (:decode #xFE001F #x3A000F) :write (setq *pal-bank* 1))
-  (palbank0  (:decode #xFE001F #x3A001F) :write (setq *pal-bank* 0))
+  (palbank1  (:decode #xFE001F #x3A000F) :write (lspc-set-pal-bank 1))
+  (palbank0  (:decode #xFE001F #x3A001F) :write (lspc-set-pal-bank 0))
   (outputs   #x340000 #x080000 :width 8 :read #xFF :quiet t :write :ignored) ; the pads' outputs, the LEDs, the clock: nothing here
   (lspc-byte #x3C0000 #x040000 :sizes (8) :write (lspc-write16 (logand off #xE) (* v #x101)))
   (lspc      #x3C0000 #x040000 :width 16 :part t :read (lspc-read16 (logand off #xE)) :write (lspc-write16 (logand off #xE) v))

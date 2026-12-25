@@ -11,7 +11,9 @@
 
 (defun screen-pixel (x y)
   (declare (type u32 x y))
-  (mem-read 32 (+ +screen+ (* 4 (+ x (* y +screen-w+)))) :le))
+  (if (and (< x +screen-w+) (< y +screen-h+))
+      (vdc-pixel x y)
+      0))
 
 (define-picture-hash pce-frame-hash (pce-size) (x y) (screen-pixel x y))
 
