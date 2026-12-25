@@ -344,8 +344,23 @@ enum { START_PRIORITY = 1001, START_STACK_1M = 0x70, LEAVE_US = 5000000 };
 
 static const char menu_name[] = "bar.self";
 
-static void (*closers[4])(void);
+static void (*closers[8])(void);
 static uint32_t closers_n;
+static uint32_t closing;
+static int step_verbose = 1;
+static volatile uint32_t leaving; /* the number of the exit/start guard that goes on, 0 for none */
+static uint32_t leave_seq;
+static int leave_dying;
+static volatile uint32_t watchdog_beat;
+static volatile uint32_t watchdog_stop_req;
+static uint32_t watchdog_secs;
+static uint64_t watchdog_id;
+static int watchdog_running;
+
+/* when lv2rsx.c is linked, non-blocking atomic RSX context release for emergency/watchdog exits */
+extern void lv2rsx_emergency_close(void) __attribute__((weak));
+
+static void leave_watch(void *start);
 
 void lv2_closer(void (*close)(void))
 {
@@ -354,16 +369,36 @@ void lv2_closer(void (*close)(void))
 		if (closers[i] == close)
 			return;
 	if (closers_n == sizeof closers / sizeof closers[0])
-		lv2_fatal("more than 4 parts of the host are to be closed", "lv2_closer");
+		lv2_fatal("more than 8 parts of the host are to be closed", "lv2_closer");
 	closers[closers_n++] = close;
 }
 
 void lv2_step(const char *what)
 {
+	if (!step_verbose)
+		return;
 	lv2_puts(CTIL_NAME ": ");
 	lv2_puts(what);
 	lv2_putc('\n');
 	log_sync();
+}
+
+void lv2_heartbeat(void)
+{
+	__atomic_fetch_add(&watchdog_beat, 1u, __ATOMIC_RELAXED);
+}
+
+static void close_all(int verbose)
+{
+	if (__atomic_exchange_n(&closing, 1u, __ATOMIC_ACQ_REL))
+		return;
+	step_verbose = verbose;
+	while (closers_n) {
+		void (*fn)(void) = closers[--closers_n];
+		fn();
+	}
+	step_verbose = 1;
+	__atomic_store_n(&closing, 0u, __ATOMIC_RELEASE);
 }
 
 /* the menu's path in BUF -> 1 when this program's end starts it again */
@@ -375,10 +410,26 @@ static int menu_again(char *buf)
 	       gfs_stat(buf, &is_dir, &size, CON_FS_ENOENT) == 0;
 }
 
-/* the end of a run that cannot go on: LV2's own exit, for liblv2's runs functions of the modules first */
+/* the end of a run that cannot go on: tear down RSX/window/audio/pads under a bounded guard before _sys_process_exit(70)
+ * so a fault never leaves the console hung with an active RSX context */
 static __attribute__((noreturn)) void die(void)
 {
-	log_end(70);
+	static uint32_t die_once;
+	__atomic_store_n(&watchdog_stop_req, 1u, __ATOMIC_RELEASE);
+	if (!__atomic_exchange_n(&die_once, 1u, __ATOMIC_ACQ_REL)) {
+		if (closers_n) {
+			uint64_t id = 0;
+			uint32_t seq = __atomic_add_fetch(&leave_seq, 1u, __ATOMIC_ACQ_REL);
+			leave_dying = 1;
+			leaving = seq;
+			lv2_thread_start(&id, leave_watch, (void *)(uintptr_t)seq, 500, 0x4000, "leave");
+			close_all(0);
+			leaving = 0;
+		}
+		log_end(70);
+	} else if (lv2rsx_emergency_close) {
+		lv2rsx_emergency_close();
+	}
 	lv2_exit(70);
 }
 
@@ -506,14 +557,75 @@ int64_t lv2_thread_join(uint64_t id)
 }
 
 /* the way out: a program that is still there LEAVE_US after it was to go ends, and the system's menu comes back */
-static volatile uint32_t leaving; /* the number of the start that goes on, 0 for none */
 static void leave_watch(void *start)
 {
 	LV2_SC(sys_timer_usleep, LEAVE_US);
 	if (leaving != (uint32_t)(uintptr_t)start)
 		return;
-	lv2_step("the next program did not come in 5 seconds: this one ends");
+	if (lv2rsx_emergency_close)
+		lv2rsx_emergency_close();
+	step_verbose = 1;
+	lv2_step(leave_dying ? "teardown did not finish in 5 seconds: this one ends"
+			     : "the next program did not come in 5 seconds: this one ends");
 	lv2_exit(70);
+}
+
+/* opt-in heartbeat/RSX watchdog (--rsx-watchdog N, default 0 = off): checks monotonic heartbeat every 50 ms at higher
+ * priority than the main thread; if stalled for N seconds, releases RSX and soft-reboots via sys_sm_shutdown (379) */
+enum { WATCHDOG_POLL_US = 50000u, LV2_SM_SOFT_REBOOT = 0x0200u };
+
+static void rsx_watchdog(void *arg)
+{
+	uint64_t limit_us = (uint64_t)watchdog_secs * 1000000ull;
+	uint32_t last_beat = __atomic_load_n(&watchdog_beat, __ATOMIC_RELAXED);
+	uint64_t last_us = lv2_usec();
+	(void)arg;
+	while (!__atomic_load_n(&watchdog_stop_req, __ATOMIC_ACQUIRE)) {
+		uint32_t now_beat;
+		uint64_t now_us;
+		LV2_SC(sys_timer_usleep, WATCHDOG_POLL_US);
+		if (__atomic_load_n(&watchdog_stop_req, __ATOMIC_ACQUIRE))
+			return;
+		now_beat = __atomic_load_n(&watchdog_beat, __ATOMIC_RELAXED);
+		now_us = lv2_usec();
+		if (now_beat != last_beat) {
+			last_beat = now_beat;
+			last_us = now_us;
+		} else if (now_us >= last_us && now_us - last_us >= limit_us) {
+			CTIL_N(host_console_error)(1);
+			CTIL_N(host_fresh_line)();
+			lv2_puts(CTIL_NAME ": RSX watchdog: no heartbeat for ");
+			put_num(watchdog_secs, 10, 1);
+			lv2_puts(" s; rebooting\n");
+			log_sync();
+			if (lv2rsx_emergency_close)
+				lv2rsx_emergency_close();
+			LV2_CALL(0, "RSX watchdog reboot", sys_sm_shutdown, LV2_SM_SOFT_REBOOT, 0, 0);
+			log_end(70);
+			lv2_exit(70);
+		}
+	}
+}
+
+static void watchdog_start(void)
+{
+	if (!watchdog_secs || watchdog_running)
+		return;
+	__atomic_store_n(&watchdog_stop_req, 0u, __ATOMIC_RELEASE);
+	lv2_puts(CTIL_NAME ": RSX watchdog armed for ");
+	put_num(watchdog_secs, 10, 1);
+	lv2_puts(" s\n");
+	if (lv2_thread_start(&watchdog_id, rsx_watchdog, NULL, 500, 0x4000, "rsxwd") == 0)
+		watchdog_running = 1;
+}
+
+static void watchdog_stop(void)
+{
+	if (!watchdog_running)
+		return;
+	__atomic_store_n(&watchdog_stop_req, 1u, __ATOMIC_RELEASE);
+	lv2_thread_join(watchdog_id);
+	watchdog_running = 0;
 }
 
 /* the program at PATH in the place of this one, with ARGV (sys_game_process_exitspawn2's); it comes back when that did
@@ -521,12 +633,14 @@ static void leave_watch(void *start)
  * the modules have open is closed first, each step with a line before it: the log's last one names what hangs */
 static void start_other(const char *path, uint32_t argv)
 {
-	static uint32_t starts;
 	uint64_t id = 0;
-	leaving = ++starts;
-	lv2_thread_start(&id, leave_watch, (void *)(uintptr_t)starts, 500, 0x4000, "leave");
-	while (closers_n)
-		closers[--closers_n]();
+	uint32_t seq;
+	watchdog_stop();
+	seq = __atomic_add_fetch(&leave_seq, 1u, __ATOMIC_ACQ_REL);
+	leave_dying = 0;
+	leaving = seq;
+	lv2_thread_start(&id, leave_watch, (void *)(uintptr_t)seq, 500, 0x4000, "leave");
+	close_all(1);
 	lv2_puts(CTIL_NAME ": starts ");
 	lv2_puts(path);
 	lv2_putc('\n');
@@ -753,6 +867,62 @@ static void mem_watch_start(uint32_t area)
 
 static const char *program = "";
 
+static int parse_u32(const char *s, uint32_t *out)
+{
+	uint64_t v = 0;
+	if (!s || !*s)
+		return -1;
+	for (; *s; s++) {
+		if (*s < '0' || *s > '9')
+			return -1;
+		v = v * 10u + (uint64_t)(*s - '0');
+		if (v > 0xFFFFFFFFu)
+			return -1;
+	}
+	*out = (uint32_t)v;
+	return 0;
+}
+
+/* consume --rsx-watchdog N / --rsx-watchdog=N from args[] (xspe.txt and argv) before the machine sees them */
+static void args_rsx_watchdog(void)
+{
+	uint32_t i = 0, out = 0;
+	while (i < args_n) {
+		const char *a = args[i], *val = NULL;
+		uint32_t take = 1;
+		if (!strcmp(a, "--")) {
+			while (i < args_n)
+				args[out++] = args[i++];
+			break;
+		}
+		if (!strcmp(a, "--rsx-watchdog")) {
+			if (i + 1 < args_n) {
+				val = args[i + 1];
+				take = 2;
+			} else {
+				lv2_puts(CTIL_NAME ": --rsx-watchdog expects seconds (0: off)\n");
+				watchdog_secs = 0;
+				i++;
+				continue;
+			}
+		} else if (!strncmp(a, "--rsx-watchdog=", 15)) {
+			val = a + 15;
+		} else {
+			args[out++] = a;
+			i++;
+			continue;
+		}
+		if (parse_u32(val, &watchdog_secs) != 0) {
+			lv2_puts(CTIL_NAME ": --rsx-watchdog expects seconds (0: off): ");
+			lv2_puts(val);
+			lv2_putc('\n');
+			watchdog_secs = 0;
+		}
+		i += take;
+	}
+	args_n = out;
+}
+
 /* a kit that recompiles (codelv2.c is in it) on a system that keeps its code from being written: it interprets, and says why */
 extern int lv2_code_kept(void) __attribute__((weak));
 static void args_interpret(void)
@@ -918,9 +1088,12 @@ int main(int argc, char **argv, char **envp)
 	args_file();
 	for (i = 1; i < argc; i++)
 		arg_add(argv[i]);
+	args_rsx_watchdog();
 	args_interpret();
 	mem_init();
+	watchdog_start();
 	CTIL_N(main)();
+	watchdog_stop();
 	lv2_flush();
 	fs_close_all();
 	/* (a run that was asked to end has the status of a signal, and nothing is wrong with it) */
@@ -932,6 +1105,7 @@ int main(int argc, char **argv, char **envp)
 		lv2_putc('\n');
 		start_other(menu, 0); /* back here, the end is the system's menu */
 	}
+	close_all(0);
 	log_end(exit_status);
 	return exit_status; /* the process's exit is liblv2's (start.c) */
 }

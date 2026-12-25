@@ -130,6 +130,7 @@ void CTIL_N(hidb_pump)(void)
 	struct pad_info info = { 0 };
 	uint32_t k;
 	uint64_t now = CTIL_N(hidb_now)();
+	lv2_heartbeat();
 	if (!P.tried) {
 		P.tried = 1;
 		P.up = LV2_PRX_CALL("the pads", cellPadInit, PORTS) == 0;

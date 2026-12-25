@@ -100,7 +100,7 @@
            (mem-write 64 a3 0)
            cell_eagain)))
 
-(deflv2 379 "sys_sm_shutdown" ((op u16) (param u32) (size u64))
+(deflv2 "sys_sm_shutdown" ; op param size
   (cond ((not (process-root-p)) cell_enosys)
         ((or (= op #x100) (= op #x1100) (= op #x200) (= op #x1200))
          (hle-process-exit 0)

@@ -62,6 +62,7 @@ enum {
 
 static struct {
 	uint32_t opened, asked;         /* ASKED: the mode is known (or that there is none: WIDTH 0) */
+	uint32_t local, local_bytes;    /* RSX local memory kept across win_close/win_open; cleared on teardown */
 	uint32_t resolution, width, height, pitch, refresh_mhz;
 	uint32_t *buffer[LW_BUFFERS];
 	uint32_t next, flipping, late_said;
@@ -187,18 +188,18 @@ LV2_OPD(lw_xmb_opd, lw_xmb);
 
 /* ---- the window ---- */
 
-/* before another program starts (lv2.c) */
+/* before another program starts or on process exit (lv2.c) */
 static void close_window(void)
 {
 	if (lw.opened)
 		lv2_step("closes the window");
 	CTIL_N(win_close)(0);
+	lw.local = 0;
+	lw.local_bytes = 0;
 }
 
 int CTIL_N(win_open)(uint32_t w, uint32_t width, uint32_t height, uint32_t flags)
 {
-	/* the RSX stays with the process when the window closes: one opened again goes on with it */
-	static uint32_t local, local_bytes;
 	uint32_t k, bytes;
 	uint64_t ns;
 	(void)width, (void)height, (void)flags;
@@ -208,16 +209,16 @@ int CTIL_N(win_open)(uint32_t w, uint32_t width, uint32_t height, uint32_t flags
 	}
 	if (lw.opened)
 		return 0;
-	if (lw_mode() != 0 || (!local && !(local = lv2win_open(&local_bytes))) || lw_configure() != 0 || lv2win_vsync() != 0)
+	if (lw_mode() != 0 || (!lw.local && !(lw.local = lv2win_open(&lw.local_bytes))) || lw_configure() != 0 || lv2win_vsync() != 0)
 		return -1;
 	bytes = (lw.pitch * lw.height + LW_LOCAL_ALIGN - 1) & ~(uint32_t)(LW_LOCAL_ALIGN - 1);
-	if (local_bytes < bytes * LW_BUFFERS) {
+	if (lw.local_bytes < bytes * LW_BUFFERS) {
 		lw_say("window: the display buffers take ", bytes * LW_BUFFERS, " bytes of the RSX's memory, and it has ",
-		       local_bytes, "");
+		       lw.local_bytes, "");
 		return -1;
 	}
 	for (k = 0; k < LW_BUFFERS; k++) {
-		lw.buffer[k] = (uint32_t *)(uintptr_t)(local + k * bytes);
+		lw.buffer[k] = (uint32_t *)(uintptr_t)(lw.local + k * bytes);
 		if (lv2win_buffer(k, k * bytes, lw.pitch, lw.width, lw.height) != 0)
 			return -1;
 	}
@@ -262,8 +263,9 @@ void CTIL_N(win_close)(uint32_t w)
 	(void)w;
 	if (!lw.opened)
 		return;
-	/* the RSX's memory and the driver's go with the process: LV2 takes them back */
+	/* wait boundedly for any queued flip and RSX FIFO work before detaching the XMB callback */
 	lw_wait();
+	lv2win_idle();
 	LV2_PRX_CALL("the XMB", cellSysutilUnregisterCallback, 0);
 	lw.opened = 0;
 }
@@ -272,6 +274,7 @@ uint32_t CTIL_N(win_pump)(void)
 {
 	struct ctil_window_state *s = &CTIL_N(win);
 	uint32_t head = s->head;
+	lv2_heartbeat();
 	CTIL_N(win_note_injected)();
 	if (lw.opened)
 		LV2_PRX_CALL("the XMB's events", cellSysutilCheckCallback);
@@ -375,6 +378,7 @@ int CTIL_N(win_pic_show)(uint32_t w, uint32_t width, uint32_t height)
 		return -1;
 	lw.flipping = 1;
 	lw.next = (k + 1) % LW_BUFFERS;
+	lv2_heartbeat();
 	return 0;
 }
 

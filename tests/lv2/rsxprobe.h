@@ -204,9 +204,11 @@ static __attribute__((unused)) int64_t each(const uint32_t *words, const struct 
 static __attribute__((unused)) void give_back(void)
 {
 	int64_t r;
+	uint32_t ctx;
 	step("THE CONTEXT GIVEN BACK TO LV2");
 	screen = 0;
-	r = LV2_SC(sys_rsx_context_free, context);
+	ctx = __atomic_exchange_n(&context, 0u, __ATOMIC_ACQ_REL);
+	r = ctx ? LV2_SC(sys_rsx_context_free, ctx) : 0;
 	done(r);
 }
 

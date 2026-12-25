@@ -224,6 +224,7 @@ void CTIL_N(host_audio_begin)(uint32_t at, uint32_t frames)
 uint64_t CTIL_N(host_audio_commit)(uint32_t ea, uint32_t frames, uint64_t end)
 {
 	(void)ea, (void)frames, (void)end;
+	lv2_heartbeat();
 	A.committed++;
 	if (CTIL_N(lv2_block) != own) {
 		/* the samples are in memory before the block counts */

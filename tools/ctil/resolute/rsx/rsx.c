@@ -68,7 +68,12 @@ int32_t CTIL_N(host_rsx_submit)(uint32_t io_off, uint32_t count)
 
 uint32_t CTIL_N(host_rsx_flip_gen)(void) { return lv2rsx_host_flip_gen(); }
 
-void CTIL_N(host_rsx_close)(void) { rsx_ready = 0; }
+void CTIL_N(host_rsx_close)(void)
+{
+	if (rsx_ready)
+		lv2win_idle();
+	rsx_ready = 0;
+}
 
 #else
 

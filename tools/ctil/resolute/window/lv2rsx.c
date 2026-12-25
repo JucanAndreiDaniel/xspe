@@ -79,6 +79,8 @@ static struct { uint32_t offset, pitch; } buffer[BUFFERS];
 static struct { uint32_t from, w, h, rect[4]; } copy;   /* the next flip's; W 0: none */
 
 static uint32_t word(uint32_t at) { return *(const volatile uint32_t *)(uintptr_t)at; }
+static int lv2rsx_wait_idle(void);
+static void lv2rsx_close(void);
 
 static int attribute(const char *what, uint32_t package, uint64_t a, uint64_t b, uint64_t c)
 {
@@ -106,6 +108,10 @@ uint32_t lv2win_open(uint32_t *bytes)
 {
 	uint64_t device = 0, unused = 0, local = 0, dma = 0, driver = 0, report = 0;
 	uint32_t memory = 0;
+	if (context && local_base) {
+		*bytes = LOCAL_BYTES;
+		return local_base;
+	}
 	/* sys_rsx_memory_allocate's 15 is libgcm_sys 4.93's; [RPCS3] notes 16 there (lv2/sys_rsx.cpp) */
 	if (LV2_CALL(0, "the RSX", sys_rsx_device_map, lv2_ptr(&device), lv2_ptr(&unused), DEVICE) != 0 ||
 	    LV2_CALL(0, "the RSX's memory", sys_rsx_memory_allocate, lv2_ptr(&memory), lv2_ptr(&local), LOCAL_BYTES, 0x80000,
@@ -117,21 +123,27 @@ uint32_t lv2win_open(uint32_t *bytes)
 	control = (uint32_t)dma + 0x40; /* put, get, the reference */
 	local_base = (uint32_t)local;
 	reports_base = (uint32_t)report;
+	lv2_closer(lv2rsx_close);
 	if (word(info + INFO_VERSION) != DRIVER_VERSION) {
 		lv2_puts("window: the RSX driver's version is ");
 		CTIL_N(host_write_udec)(word(info + INFO_VERSION));
 		lv2_puts(", and this way knows ");
 		CTIL_N(host_write_udec)(DRIVER_VERSION);
 		lv2_puts(" alone\n");
+		lv2rsx_close();
 		return 0;
 	}
 	/* no flip is owed at the start, on either head */
 	if (attribute("the first head's flip status", CONTEXT_FLIP_STATUS, 0, 0, FLIP_DONE) != 0 ||
-	    attribute("the second head's flip status", CONTEXT_FLIP_STATUS, HEAD, 0, FLIP_DONE) != 0)
+	    attribute("the second head's flip status", CONTEXT_FLIP_STATUS, HEAD, 0, FLIP_DONE) != 0) {
+		lv2rsx_close();
 		return 0;
+	}
 	if (map("the RSX's main memory", IO_BYTES) != 0 ||
-	    attribute("the command buffer", CONTEXT_FIFO, COMMANDS, COMMANDS, 0) != 0)
+	    attribute("the command buffer", CONTEXT_FIFO, COMMANDS, COMMANDS, 0) != 0) {
+		lv2rsx_close();
 		return 0;
+	}
 	io = area[0].address;
 	used = PICTURES;
 	*bytes = LOCAL_BYTES;
@@ -229,6 +241,7 @@ int lv2win_flip(uint32_t k)
 	*(volatile uint32_t *)(uintptr_t)control = next;
 	slot ^= 1;
 	flip_gen++;
+	lv2_heartbeat();
 	return 0;
 }
 
@@ -299,6 +312,44 @@ static int lv2rsx_wait_idle(void)
 	return -1;
 }
 
+int lv2win_idle(void)
+{
+	if (!context || !control || host_timed_out)
+		return 0;
+	return lv2rsx_wait_idle();
+}
+
+/* Hand the RSX context cleanly back to LV2 on process exit (normal, fatal/exit-70, or exitspawn) after a bounded
+ * FIFO/flip idle wait so the console never stays hung with a live context. */
+static void lv2rsx_close(void)
+{
+	uint32_t ctx = __atomic_exchange_n(&context, 0u, __ATOMIC_ACQ_REL);
+	if (!ctx)
+		return;
+	lv2_step("gives the RSX context back to LV2");
+	if (control && !host_timed_out)
+		lv2rsx_wait_idle();
+	LV2_SC(sys_rsx_context_free, ctx);
+	info = 0;
+	control = 0;
+	io = 0;
+	slot = 0;
+	local_base = 0;
+	reports_base = 0;
+	areas = 0;
+	used = 0;
+	host_io_idx = 0;
+	host_timed_out = 0;
+}
+
+/* Non-blocking context release for watchdog / teardown-timeout emergency exits. */
+void lv2rsx_emergency_close(void)
+{
+	uint32_t ctx = __atomic_exchange_n(&context, 0u, __ATOMIC_ACQ_REL);
+	if (ctx)
+		LV2_SC(sys_rsx_context_free, ctx);
+}
+
 uint32_t lv2rsx_host_vram(uint32_t *offset_out, uint32_t *bytes_out)
 {
 	if (!local_base || LOCAL_BYTES <= HOST_VRAM_OFF)
@@ -365,11 +416,15 @@ int32_t lv2rsx_host_submit(const uint32_t *words, uint32_t count)
 	*(volatile uint32_t *)(uintptr_t)control = next;
 	slot ^= 1;
 	for (waited = 0; waited < 256u; waited++)
-		if (*label_p == fence && word(control + 4) == next)
+		if (*label_p == fence && word(control + 4) == next) {
+			lv2_heartbeat();
 			return 0;
+		}
 	for (waited = 0; waited < 5000u; waited++) {
-		if (*label_p == fence && word(control + 4) == next)
+		if (*label_p == fence && word(control + 4) == next) {
+			lv2_heartbeat();
 			return 0;
+		}
 		LV2_SC(sys_timer_usleep, 200);
 	}
 	/* Latch the timeout so no later submit overwrites HOST_FIFO_BASE while the RSX may still read it (#4622). */

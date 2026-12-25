@@ -49,11 +49,13 @@ extern volatile int32_t lv2_stop;
 #endif
 extern int32_t lv2_second;
 
-/* CLOSE is called before another program starts in the place of this one: what the firmware's modules have open for the
- * program (the sound, the pads, the window). The last one given is the first to be called */
+/* CLOSE is called on process exit (normal, fatal/exit-70, or before another program starts): what the firmware's
+ * modules and RSX have open for the program (the sound, the pads, the window, the RSX context). LIFO order. */
 void lv2_closer(void (*close)(void));
 /* a line of the log that is on the disk when this comes back: what is about to be done */
 void lv2_step(const char *what);
+/* lock-free monotonic progress heartbeat for the opt-in --rsx-watchdog thread (0 = off) */
+void lv2_heartbeat(void);
 
 /* the time base (mftb), its ticks a second, and microseconds of it */
 uint64_t lv2_ticks(void);

@@ -48,7 +48,8 @@ if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND TARGET ${XSP
         # an mle kit runs the firmware's own liblv2
         xspe_test_input(XSPE_TEST_PS3_FLASH PATH "a PS3's dev_flash folder, of the user's own firmware" lv2_first
             lv2_memory lv2_clock lv2_math lv2_threads lv2_files lv2_args lv2_args_kept lv2_trap lv2_pads lv2_pads_lisp lv2_port lv2_sound lv2_blocks
-            lv2_ahead lv2_round lv2_rename lv2_rename_cut lv2_spus lv2_fault lv2_fault_turns lv2_newcode lv2_code lv2_rsxio lv2_show lv2_draw lv2_whole lv2_texture lv2_screen lv2_path)
+            lv2_ahead lv2_round lv2_rename lv2_rename_cut lv2_spus lv2_fault lv2_fault_turns lv2_newcode lv2_code lv2_rsxio lv2_rsxexit lv2_rsxexit_fatal
+            lv2_watchdog lv2_watchdog_fire lv2_show lv2_draw lv2_whole lv2_texture lv2_screen lv2_path)
         set(lv2_flash_given ${XSPE_TEST_PS3_FLASH_GIVEN})
     endif()
     if(lv2_flash_given)
@@ -71,7 +72,7 @@ if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND TARGET ${XSP
         set(lv2_core_args ${lv2_ctil} -DCC=${CMAKE_C_COMPILER} -DLLD=${XSPE_LLD}
             -DSRC=${PROJECT_SOURCE_DIR} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> -DFLASH=${XSPE_TEST_PS3_FLASH})
         foreach(t memory clock math round threads files args args_kept trap pads port sound blocks ahead rename rename_cut fault fault_turns
-                newcode code rsxio)
+                newcode code rsxio rsxexit rsxexit_fatal watchdog watchdog_fire)
             set(name ${t})
             set(want "${t}: PASS")
             set(status 0)
@@ -120,6 +121,28 @@ if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND TARGET ${XSP
                 set(defs -I${PROJECT_SOURCE_DIR}/tools/ctil/resolute/window)
                 set(more -DMORE=window/lv2rsx.c)
                 set(want "rsx: timeout PUT=[0-9A-F]+ GET=[0-9A-F]+ REF=[0-9A-F]+ label=00000000 want=00000003 count=6\nrsx: fifo [0-9A-F]+\\.\\.[0-9A-F]+:( [0-9A-F]+)+\nrsxio: PASS")
+            elseif(t STREQUAL "rsxexit")
+                set(defs -I${PROJECT_SOURCE_DIR}/tools/ctil/resolute/window)
+                set(more -DMORE=window/lv2rsx.c)
+                set(want "rsxexit: PASS\nrsxexit: closed ok")
+            elseif(t STREQUAL "rsxexit_fatal")
+                set(name rsxexit)
+                set(defs -I${PROJECT_SOURCE_DIR}/tools/ctil/resolute/window -DFATAL_EXIT)
+                set(more -DMORE=window/lv2rsx.c)
+                set(want "kit: simulated fatal error at rsxexit\nkit: called from( [0-9A-F]+)+\nkit: after [0-9]+ ms\nrsxexit: closed ok")
+                set(status 70)
+            elseif(t STREQUAL "watchdog")
+                set(txt "--rsx-watchdog 1\n--keep-me\n")
+                set(defs -I${PROJECT_SOURCE_DIR}/tools/ctil/resolute/window)
+                set(more -DMORE=window/lv2rsx.c)
+                set(want "kit: RSX watchdog armed for 1 s\nwatchdog: PASS")
+            elseif(t STREQUAL "watchdog_fire")
+                set(name watchdog)
+                set(txt "--rsx-watchdog=1\n")
+                set(defs -I${PROJECT_SOURCE_DIR}/tools/ctil/resolute/window -DSTALL)
+                set(more -DMORE=window/lv2rsx.c)
+                set(want "kit: RSX watchdog armed for 1 s\nkit: RSX watchdog: no heartbeat for 1 s; rebooting\nkit: sys_sm_shutdown \\(379\\) answered 80010003: RSX watchdog reboot")
+                set(status 70)
             elseif(t STREQUAL "pads")
                 set(defs -UCTIL_INPUT_NONE)
             elseif(t MATCHES "^(port|sound|blocks|ahead)$")
