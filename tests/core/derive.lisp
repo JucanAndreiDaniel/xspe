@@ -11,7 +11,7 @@
   (unless ok
     (error "core_derive FAILED ~A" label)))
 
-;;; 1. derive-solver-context on fixed-width DEFISA + DEFREGS (verifies find-regs + rf-unit-bits)
+;;; 1. derive-solver-context on fixed-width DEFISA + DEFREGS (verifies find-regs + rf-width before rf-storage)
 (defisa synth-fixed :width 32 :endian :little :state synth-fixed-state)
 (defregs synth-fixed-state
   (gpr :count 16 :width 32 :role :gpr)
@@ -46,6 +46,24 @@
   (drv-check "param-m64-word-bits" (solver-context-fact ctx-m64 :word-bits) 64)
   (drv-check "param-m64-word-mask" (solver-context-fact ctx-m64 :word-mask) #xFFFFFFFFFFFFFFFF))
 
+;;; 2b. :storage > :width must resolve architectural rf-width first (both model-parametric and fixed)
+(defisa synth-stor-param32 :width 32 :endian :little :state synth-stor-param-state)
+(defregs synth-stor-param-state
+  (gpr :count 32 :width (model-value :xlen) :storage 64 :role :gpr))
+(defmodel synth-stor-param32 :family synth-stor-param-state :role :cpu :isa synth-stor-param32 :xlen 32)
+(defisa synth-stor-w60 :width 32 :endian :big :state synth-stor-w60-state)
+(defregs synth-stor-w60-state
+  (gpr :count 8 :width 60 :storage 64 :role :gpr))
+
+(let ((ctx-p32 (derive-solver-context :isa 'synth-stor-param32))
+      (ctx-w60 (derive-solver-context :isa 'synth-stor-w60)))
+  (drv-check "stor-param32-gpr-width" (solver-context-fact ctx-p32 :gpr-width) 32)
+  (drv-check "stor-param32-word-bits" (solver-context-fact ctx-p32 :word-bits) 32)
+  (drv-check "stor-param32-word-mask" (solver-context-fact ctx-p32 :word-mask) #xFFFFFFFF)
+  (drv-check "stor-w60-gpr-width" (solver-context-fact ctx-w60 :gpr-width) 60)
+  (drv-check "stor-w60-word-bits" (solver-context-fact ctx-w60 :word-bits) 60)
+  (drv-check "stor-w60-word-mask" (solver-context-fact ctx-w60 :word-mask) #xFFFFFFFFFFFFFFF))
+
 ;;; 3. defarchcost / arch-cost-model + solver-infer-cost-facts (must not overwrite *cost-cpu*)
 (defvar *derive-saved-cost-cpu* *cost-cpu*)
 (defarchcost synth-fixed-cost :isa :synth-fixed :unit :cycle
@@ -75,6 +93,38 @@
   (drv-check-true "gpustate-tbdr-groups" (and (integerp (getf sp :ngroups)) (> (getf sp :ngroups) 0)))
   (drv-check-true "gpumeta-tbdr-color" (not (null (getf mp :color-meta))))
   (drv-check-true "gpumeta-tbdr-depth" (not (null (getf mp :depth-meta)))))
+
+;;; 4b. derive-gpu-state-profile on :imr pass-host exercises gpustate-barrier-cost on compiled :barriers plists
+(define-pass-host :synth-imr
+  :architecture :imr
+  :engines ((:graphics :ops (:draw :clear :resolve :flip) :base-cost 4 :switch-cost 18))
+  :pass-cost (:begin 20 :end 10 :load-ram 40 :store-ram 40 :load-clear 4)
+  :barriers ((:b-color :cost 14 :domains (:color))
+             (:b-depth :cost 11 :domains (:depth))
+             (:b-all   :cost 30 :domains (:all))))
+
+(let* ((sp (derive-gpu-state-profile :synth-imr))
+       (grps (getf sp :groups))
+       (rt-g (assoc :render-target grps))
+       (ds-g (assoc :depth-stencil grps))
+       (bl-g (assoc :blend grps))
+       (ra-g (assoc :raster grps)))
+  (drv-check "gpustate-imr-arch" (getf sp :architecture) :imr)
+  (drv-check "gpustate-imr-rt-stall" (getf (cdr rt-g) :stall-cost) 20)
+  (drv-check "gpustate-imr-ds-stall" (getf (cdr ds-g) :stall-cost) 11)
+  (drv-check "gpustate-imr-bl-stall" (getf (cdr bl-g) :stall-cost) 14)
+  (drv-check "gpustate-imr-ra-stall" (getf (cdr ra-g) :stall-cost) 18))
+
+(define-pass-host :synth-imr-all
+  :architecture :imr
+  :engines ((:graphics :ops (:draw :clear) :base-cost 4 :switch-cost 24))
+  :pass-cost (:begin 25 :end 10 :load-ram 40 :store-ram 40 :load-clear 4)
+  :barriers ((:b-global :cost 19 :domains (:all))))
+
+(let* ((sp (derive-gpu-state-profile :synth-imr-all))
+       (grps (getf sp :groups)))
+  (drv-check "gpustate-imr-all-ds-stall" (getf (cdr (assoc :depth-stencil grps)) :stall-cost) 19)
+  (drv-check "gpustate-imr-all-bl-stall" (getf (cdr (assoc :blend grps)) :stall-cost) 19))
 
 ;;; 5. defpoolcost / register-pool-cost / pool-costs
 (defpoolcost synth-pool-cpu :threads 4 :start 12000 :item 40 :call 5 :machine "synth-4t")

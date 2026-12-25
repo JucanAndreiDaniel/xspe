@@ -63,10 +63,6 @@
     #:gfx-detile-region-slice-fits-p
     ;; cost models (cost.lisp): one per host ISA, chosen at build time
     #:defcostmodel #:defarchcost #:register-arch-cost-model #:arch-cost-model
-    ;; worker pool cost table (cost/pool.lisp)
-    #:register-pool-cost #:defpoolcost
-    ;; multi-GPU slot host capability registry (gpuslot.lisp)
-    #:*gpu-slot-hosts* #:register-gpu-slot-host #:gpu-slot-host-info
     #:cost-entry #:make-cost-entry #:cost-entry-p #:cost-lat #:cost-rtp #:cost-uops
     #:cost-ports #:cost-src #:cost-model #:cost-model-p #:costm-name #:costm-isa #:costm-role #:costm-unit
     #:costm-doc #:costm-props #:*cost-models* #:*cost-cpu* #:*cost-gpu* #:*cost-gpu-device* #:find-cost-model
@@ -78,6 +74,10 @@
     #:departure-active-p #:find-departure #:apply-departures-to-tiles
     #:unmeasured-departures #:report-unmeasured-departures
     #:*cost-sem-kinds* #:cost-sem-kinds #:cost-sem-entry #:generic-cpu #:generic-gpu
+    ;; worker pool cost table (cost/pool.lisp)
+    #:register-pool-cost #:defpoolcost
+    ;; multi-GPU slot host capability registry (gpuslot.lisp)
+    #:*gpu-slot-hosts* #:register-gpu-slot-host #:gpu-slot-host-info
     ;; per-port pressure, macro-fusion and pipeline-interleaving cost model (portcost.lisp)
     #:model-port-caps #:model-port-op #:macro-fuse-ops #:gate-sequence-cost
     #:port-bottleneck-cycles #:expand-pipeline-lanes #:pipeline-schedule-order
