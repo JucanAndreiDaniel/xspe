@@ -5384,6 +5384,16 @@ int32_t CTIL_N(host_wmem_guard)(uint64_t ea, uint64_t size, uint8_t on)
 }
 #endif
 
+#ifndef CTIL_HOST_BODY_HOST_PAGE_SIZE
+uint64_t CTIL_N(host_page_size)(void)
+{
+	SYSTEM_INFO si;
+	GetSystemInfo(&si);
+	return (si.dwPageSize >= 4096u && (si.dwPageSize & (si.dwPageSize - 1u)) == 0u)
+		? (uint64_t)si.dwPageSize : 4096u;
+}
+#endif
+
 uint32_t CTIL_N(host_code_run_chain)(uint32_t entry, void *cpu, uint32_t left)
 {
 	return code_run_chain(entry, cpu, left, CTIL_N(mem));
