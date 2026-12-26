@@ -1,4 +1,5 @@
 ;;;; package.lisp - the SYS.XBOX package: the original Xbox machine.
+; a test of fast-check, not for main
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; The Xbox (src/sys/xbox/README.md): the memory map and RAM's pages
