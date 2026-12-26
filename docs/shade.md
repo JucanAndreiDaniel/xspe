@@ -346,8 +346,10 @@ Refused (`*RSXGRV-WHY*`), with VP-RUN as the fallback:
 * an operation with no cover. There is none today: PSH and POP are VP-RUN's
   no-ops.
 
-`(rsxgrv-vp-hash program start limit)` hashes the 544 slots, the start
-and the limit. `(rsxgrv-vp-constants constants banks)` writes c[0..467]
+`(rsxgrv-vp-hash program start limit)` hashes only the slots reachable
+from `start` (stopping at end bits and unconditional returns/branches,
+following static and conditional branches and calls), along with `start`
+and `limit`. `(rsxgrv-vp-constants constants banks)` writes c[0..467]
 into bank 0 and c[468..511] as 0.
 
 The software presenter (`src/present/swlanes.lisp`, the RSX's hooks in

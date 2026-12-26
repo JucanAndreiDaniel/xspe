@@ -341,6 +341,36 @@
 (define-executor vp-execute-vec rsx-vpv)
 (define-executor vp-execute-sca rsx-vps)
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun vp-body-has-p (form sym)
+    (cond ((eq form sym) t)
+          ((consp form) (or (vp-body-has-p (car form) sym) (vp-body-has-p (cdr form) sym)))
+          (t nil)))
+
+  (defun vp-sca-flow-of (insn)
+    "control-flow class of RSX-VPS instruction INSN derived from its DEFINSN body:
+     0 none, 1 dynamic branch, 2 dynamic call, 3 return, 4 indirect branch, 5 static branch, 6 static call"
+    (let ((body (insn-body insn)))
+      (cond ((vp-body-has-p body 'vp-jump)
+             (cond ((vp-body-has-p body 'shade-addr) 4)
+                   ((vp-body-has-p body 'vp-static-p) 5)
+                   (t 1)))
+            ((vp-body-has-p body 'vp-call)
+             (if (vp-body-has-p body 'vp-static-p) 6 2))
+            ((vp-body-has-p body 'vp-return) 3)
+            (t 0)))))
+
+(defmacro define-vp-sca-flow ()
+  `(defun vp-sca-flow (index)
+     "control-flow class (0..6) of decoded RSX-VPS instruction INDEX"
+     (declare (type s32 index))
+     (case index
+       ,@(loop for i in (isa-insn-list 'rsx-vps)
+               for fl = (vp-sca-flow-of i)
+               when (> fl 0) collect `(,(insn-index i) ,fl))
+       (otherwise 0))))
+(define-vp-sca-flow)
+
 ;;; ---- the interpreter -----------------------------------------------------------------------------
 
 (defun vp-word (program slot)
@@ -349,6 +379,39 @@
   (let ((b (* 4 (min slot 543))))
     (logior (ash (aref program b) 96) (ash (aref program (+ b 1)) 64)
             (ash (aref program (+ b 2)) 32) (aref program (+ b 3)))))
+
+(defun vp-mark-reachable (program start seen work)
+  "mark slots reachable from START in PROGRAM via SEEN (0..543) using scratch WORK -> max reachable slot + 1 (0 if none)"
+  (declare (type (simple-array (unsigned-byte 32) (2176)) program)
+           (type u32 start)
+           (type (simple-array u8 (544)) seen)
+           (type (simple-array u32 (1088)) work))
+  (dotimes (s 544) (setf (aref seen s) 0))
+  (when (>= start 544) (return-from vp-mark-reachable 0))
+  (setf (aref seen start) 1 (aref work 0) start)
+  (let ((n 1) (hi start))
+    (declare (type u32 n hi))
+    (loop while (> n 0) do
+      (setq n (- n 1))
+      (let* ((s (aref work n))
+             (insn (vp-word program s))
+             (fl (vp-sca-flow (vp-decode-sca insn)))
+             (ccnd (ldb (byte 3 106) insn)))
+        (declare (type u32 s fl ccnd))
+        (when (> s hi) (setq hi s))
+        (when (= (ldb (byte 1 0) insn) 0)
+          (when (and (or (= fl 1) (= fl 2) (= fl 5) (= fl 6))
+                     (or (> fl 4) (/= ccnd 0)))
+            (let ((tg (vp-target insn)))
+              (declare (type u32 tg))
+              (when (and (< tg 544) (= (aref seen tg) 0))
+                (setf (aref seen tg) 1 (aref work n) tg)
+                (setq n (+ n 1)))))
+          (when (and (not (and (or (= fl 1) (= fl 3) (= fl 4)) (= ccnd 7)))
+                     (< (+ s 1) 544) (= (aref seen (+ s 1)) 0))
+            (setf (aref seen (+ s 1)) 1 (aref work n) (+ s 1))
+            (setq n (+ n 1))))))
+    (+ hi 1)))
 
 (defun vp-step (sh insn)
   "one instruction: the vector operation, then the scalar one; a condition

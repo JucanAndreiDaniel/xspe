@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 COMMON_DIR = os.path.join(ROOT, "tools", "ctil", "resolute", "common")
@@ -51,11 +52,13 @@ const char *CTIL_N(setting)(const char *name)
 #define bc_put CTIL_N(host_blobcache_put)
 #define bc_get CTIL_N(host_blobcache_get)
 
+#ifndef CTIL_ONE_THREAD
 #ifdef _WIN32
 typedef HANDLE thread_t;
 #else
 #include <pthread.h>
 typedef pthread_t thread_t;
+#endif
 #endif
 
 static int file_exists(const char *path)
@@ -149,6 +152,42 @@ static void *thread_worker(void *arg)
 #endif
 }
 
+#ifndef CTIL_ONE_THREAD
+struct kit_worker_arg {
+	uint64_t kit;
+	uint64_t khi;
+	uint8_t tag;
+	int iters;
+};
+
+#ifdef _WIN32
+static DWORD WINAPI kit_stress_worker(LPVOID arg)
+#else
+static void *kit_stress_worker(void *arg)
+#endif
+{
+	struct kit_worker_arg *wa = (struct kit_worker_arg *)arg;
+	uint8_t buf[64];
+	uint8_t out[128];
+	int i;
+	fill_patterned(buf, sizeof buf, wa->tag);
+	for (i = 0; i < wa->iters; i++) {
+		uint64_t klo = ((uint64_t)wa->tag << 16) | (uint64_t)(i + 1);
+		int32_t rc = CTIL_N(host_blobcache_kit_put)(wa->kit, klo, wa->khi, buf, (uint32_t)sizeof buf);
+		assert(rc == 1);
+		rc = CTIL_N(host_blobcache_kit_get)(wa->kit, klo, wa->khi, out, (uint32_t)sizeof out);
+		if (rc > 0) {
+			assert(rc == (int32_t)sizeof buf);
+			assert(verify_patterned(out, (size_t)rc));
+		}
+	}
+#ifdef _WIN32
+	return 0;
+#else
+	return NULL;
+#endif
+}
+
 static void run_thread_stress(const char *dir)
 {
 	enum { NTHREADS = 8, NITERS = 40 };
@@ -185,6 +224,7 @@ static void run_thread_stress(const char *dir)
 	assert(rc == 64);
 	assert(verify_patterned(out, (size_t)rc));
 }
+#endif
 
 int main(int argc, char **argv)
 {
@@ -237,6 +277,64 @@ int main(int argc, char **argv)
 		printf("ok proc_verify\n");
 		return 0;
 	}
+
+	/* kit_open DIR KIT [KEY_LO]: open KIT with a read (optionally touching KEY_LO) without putting a new blob */
+	if (strcmp(mode, "kit_open") == 0) {
+		uint64_t kit = strtoull(argv[3], NULL, 16);
+		uint64_t k = argc > 4 ? strtoull(argv[4], NULL, 16) : 0ULL;
+		int32_t got;
+		host_blobcache_set_dir(argv[2]);
+		got = CTIL_N(host_blobcache_kit_get)(kit, k, khi, out, (uint32_t)sizeof out);
+		printf("opened %d\n", (int)got);
+		return 0;
+	}
+
+	/* kit_fill DIR KIT COUNT: write COUNT distinct blobs (keys 0..COUNT-1) into KIT */
+	if (strcmp(mode, "kit_fill") == 0) {
+		uint64_t kit = strtoull(argv[3], NULL, 16);
+		uint32_t count = (uint32_t)atoi(argv[4]);
+		uint32_t k;
+		host_blobcache_set_dir(argv[2]);
+		for (k = 0; k < count; k++) {
+			assert(CTIL_N(host_blobcache_kit_put)(kit, (uint64_t)k + 1u, khi, payload, (uint32_t)sizeof payload) == 1);
+		}
+		printf("filled %u\n", (unsigned)count);
+		return 0;
+	}
+
+#ifndef CTIL_ONE_THREAD
+	/* kit_stress DIR KIT: concurrent kit != 0 puts/gets exercising trim + pending_trim drain */
+	if (strcmp(mode, "kit_stress") == 0) {
+		enum { NTHREADS = 8, NITERS = 16 };
+		uint64_t kit = strtoull(argv[3], NULL, 16);
+		thread_t threads[NTHREADS];
+		struct kit_worker_arg args[NTHREADS];
+		int t;
+		host_blobcache_set_dir(dir);
+		for (t = 0; t < NTHREADS; t++) {
+			args[t].kit = kit;
+			args[t].khi = khi;
+			args[t].tag = (uint8_t)(t + 1);
+			args[t].iters = NITERS;
+#ifdef _WIN32
+			threads[t] = CreateThread(NULL, 0, kit_stress_worker, &args[t], 0, NULL);
+			assert(threads[t] != NULL);
+#else
+			assert(pthread_create(&threads[t], NULL, kit_stress_worker, &args[t]) == 0);
+#endif
+		}
+		for (t = 0; t < NTHREADS; t++) {
+#ifdef _WIN32
+			assert(WaitForSingleObject(threads[t], INFINITE) == WAIT_OBJECT_0);
+			CloseHandle(threads[t]);
+#else
+			assert(pthread_join(threads[t], NULL) == 0);
+#endif
+		}
+		printf("ok kit_stress\n");
+		return 0;
+	}
+#endif
 
 	/* kit DIR KIT: what a kit does with one shader, found or made */
 	if (strcmp(mode, "kit") == 0) {
@@ -375,8 +473,10 @@ int main(int argc, char **argv)
 	truncate_file(bin_path, 12);
 	assert(bc_get(klo, khi, out, (uint32_t)sizeof out) == 0);
 
+#ifndef CTIL_ONE_THREAD
 	/* 10. Multi-threaded concurrent puts/gets on the same key */
 	run_thread_stress(dir);
+#endif
 
 	/* 11. Disabled modes via host_blobcache_set_dir */
 	host_blobcache_set_dir("0");
@@ -596,6 +696,168 @@ def main() -> int:
         assert p.returncode == 0 and rest.strip() == "gone, kept again", rest + said
         assert "1 files of 1 older kits" in said and left() == [0x10, 0x30, 0x40], (said, left())
         assert sorted(os.listdir(folder)) == [name, "used"]
+
+        # 5b. per-kit disk cap & honest LRU enforcement:
+        #     - oversized older kit (> per-kit cap) dropped even when kits <= BLOBCACHE_KITS
+        #     - healthy sibling kits whose COMBINED total exceeds per-kit cap are BOTH preserved
+        #     - active kit exceeding BLOBCACHE_MAX_FILES (> TRIM_BATCH, heap growth) trims in one pass
+        #       to exact 75% watermark, and a hot old blob touched by kit_get survives while cold ones go
+        #     - byte-size cap trims down to exact 75% byte watermark (oldest mtime first)
+        cap_exe = os.path.join(td, f"blobcache_cap{exe_ext}")
+        run_cmd(
+            base_flags
+            + pthread_flags
+            + ["-DBLOBCACHE_MAX_FILES=12", "-DBLOBCACHE_MAX_BYTES=65536", "-DBLOBCACHE_TRIM_STEP=4",
+               "-DBLOBCACHE_TRIM_BATCH=4", "-DBLOBCACHE_TOUCH_AGE=60", harness_c, "-o", cap_exe],
+            label="compile cap harness",
+        )
+        cap_dir = os.path.join(td, "capped")
+        old_kit = os.path.join(cap_dir, f"{0x10:016x}")
+        # Create an oversized pre-existing older kit folder (15 blobs > BLOBCACHE_MAX_FILES=12)
+        os.makedirs(old_kit)
+        with open(os.path.join(old_kit, "used"), "w", encoding="utf-8") as f:
+            f.write("\n")
+        for idx in range(15):
+            p_blob = os.path.join(old_kit, f"fedcba9876543210_{idx + 1:016x}.bin")
+            with open(p_blob, "wb") as f:
+                f.write(b"X" * 128)
+        # Starting a 2nd kit (2 <= BLOBCACHE_KITS=3) immediately drops the oversized older kit folder
+        r = subprocess.run([cap_exe, "kit", cap_dir, f"{0x20:016x}"], capture_output=True, text=True)
+        assert r.returncode == 0 and r.stdout.strip() == "made", r.stdout + r.stderr
+        assert "15 files of 1 older kits removed" in r.stderr, r.stderr
+        assert not os.path.exists(old_kit), "oversized old kit folder must be removed"
+        # Two healthy sibling kits (8 blobs each: 8+8=16 > 12, each <= 12) must BOTH stay intact
+        sib_dir = os.path.join(td, "siblings")
+        r = subprocess.run([cap_exe, "kit_fill", sib_dir, f"{0x11:016x}", "8"], capture_output=True, text=True)
+        assert r.returncode == 0 and "filled 8" in r.stdout, r.stdout + r.stderr
+        r = subprocess.run([cap_exe, "kit_fill", sib_dir, f"{0x22:016x}", "8"], capture_output=True, text=True)
+        assert r.returncode == 0 and "filled 8" in r.stdout, r.stdout + r.stderr
+        assert len([f for f in os.listdir(os.path.join(sib_dir, f"{0x11:016x}")) if f.endswith(".bin")]) == 8
+        assert len([f for f in os.listdir(os.path.join(sib_dir, f"{0x22:016x}")) if f.endswith(".bin")]) == 8
+        # Active kit folder exceeding BLOBCACHE_MAX_FILES=12 (> TRIM_BATCH=4, forcing heap growth):
+        # seed 16 valid blobs via kit_fill, stagger mtimes (key 1 oldest .. key 16 newest),
+        # read key 1 via kit_open (refreshes its mtime for honest LRU!) -> trims 16 -> 9:
+        # key 1 (hot boot shader) + keys 9..16 survive; cold keys 2..8 evicted!
+        lru_dir = os.path.join(td, "lru_capped")
+        lru_kit = os.path.join(lru_dir, f"{0x20:016x}")
+        # Create 16 valid checksummed blobs using uncapped harness_exe first, then test cap_exe startup trim
+        r = subprocess.run([harness_exe, "kit_fill", lru_dir, f"{0x20:016x}", "16"], capture_output=True, text=True)
+        assert r.returncode == 0 and "filled 16" in r.stdout, r.stdout + r.stderr
+        user_note = os.path.join(lru_kit, "keep.txt")
+        with open(user_note, "w", encoding="utf-8") as f:
+            f.write("user")
+        base_t = 1700000000
+        for idx in range(16):
+            p_blob = os.path.join(lru_kit, f"fedcba9876543210_{idx + 1:016x}.bin")
+            os.utime(p_blob, (base_t + idx * 100, base_t + idx * 100))
+        # First touch key 1 using uncapped harness_exe? No, read key 1 on cap_exe directly!
+        # Wait: kit_open triggers startup drop/trim off-thread AND touches key 1 on get; to test LRU
+        # deterministically without racing startup trim, touch key 1 via harness_exe first (simulating prior hit),
+        # then reopen with cap_exe to trim!
+        r = subprocess.run([harness_exe, "kit_open", lru_dir, f"{0x20:016x}", "1"], capture_output=True, text=True)
+        assert r.returncode == 0 and "opened 64" in r.stdout, r.stdout + r.stderr
+        r = subprocess.run([cap_exe, "kit_open", lru_dir, f"{0x20:016x}", "0"], capture_output=True, text=True)
+        assert r.returncode == 0, r.stdout + r.stderr
+        bins = sorted(f for f in os.listdir(lru_kit) if f.endswith(".bin"))
+        want_surviving = sorted(
+            ["fedcba9876543210_0000000000000001.bin"]
+            + [f"fedcba9876543210_{idx + 1:016x}.bin" for idx in range(8, 16)]
+        )
+        assert bins == want_surviving, f"expected exact 75% LRU survivors {want_surviving}, got {bins}"
+        assert "7 old files trimmed" in r.stderr, r.stderr
+        assert os.path.exists(user_note) and os.path.exists(os.path.join(lru_kit, "used"))
+        # Periodic trim via kit_fill (16 puts with MAX_FILES=12, TRIM_STEP=4) stays bounded <= 12
+        r = subprocess.run([cap_exe, "kit_fill", cap_dir, f"{0x20:016x}", "16"], capture_output=True, text=True)
+        assert r.returncode == 0 and "filled 16" in r.stdout, r.stdout + r.stderr
+        bins = [f for f in os.listdir(os.path.join(cap_dir, f"{0x20:016x}")) if f.endswith(".bin")]
+        assert len(bins) <= 12, f"expected <= 12 after kit_fill, got {len(bins)}"
+        # Byte-size cap (MAX_FILES=100, MAX_BYTES=600 -> 75% watermark = 450 bytes; 10x88B=880B -> 5 newest=440B)
+        bcap_exe = os.path.join(td, f"blobcache_bcap{exe_ext}")
+        run_cmd(
+            base_flags
+            + pthread_flags
+            + ["-DBLOBCACHE_MAX_FILES=100", "-DBLOBCACHE_MAX_BYTES=600", "-DBLOBCACHE_TRIM_STEP=100",
+               harness_c, "-o", bcap_exe],
+            label="compile byte-cap harness",
+        )
+        bcap_dir = os.path.join(td, "bcapped")
+        bkit = os.path.join(bcap_dir, f"{0x30:016x}")
+        os.makedirs(bkit)
+        with open(os.path.join(bkit, "used"), "w", encoding="utf-8") as f:
+            f.write("\n")
+        for idx in range(10):
+            p_blob = os.path.join(bkit, f"fedcba9876543210_{idx + 1:016x}.bin")
+            with open(p_blob, "wb") as f:
+                f.write(b"Z" * 88)
+            os.utime(p_blob, (base_t + idx * 100, base_t + idx * 100))
+        r = subprocess.run([bcap_exe, "kit_open", bcap_dir, f"{0x30:016x}", "0"], capture_output=True, text=True)
+        assert r.returncode == 0, r.stdout + r.stderr
+        bins = sorted(f for f in os.listdir(bkit) if f.endswith(".bin"))
+        want_b = sorted(f"fedcba9876543210_{idx + 1:016x}.bin" for idx in range(5, 10))
+        assert bins == want_b, f"expected exact byte-cap newest survivors {want_b}, got {bins}"
+        assert "5 old files trimmed" in r.stderr, r.stderr
+
+        # 5c. Fresh-mtime non-touch, stale-mtime touch, and POSIX symlink non-follow on hit
+        p_fresh = os.path.join(lru_kit, "fedcba9876543210_0000000000000009.bin")
+        t_fresh = int(time.time()) - 10
+        os.utime(p_fresh, (t_fresh, t_fresh))
+        fresh_before = os.stat(p_fresh).st_mtime
+        r = subprocess.run([cap_exe, "kit_open", lru_dir, f"{0x20:016x}", "9"], capture_output=True, text=True)
+        assert r.returncode == 0 and "opened 64" in r.stdout, r.stdout + r.stderr
+        assert os.stat(p_fresh).st_mtime == fresh_before, "fresh mtime (< TOUCH_AGE) must not be touched on hit"
+        t_stale = int(time.time()) - 120
+        os.utime(p_fresh, (t_stale, t_stale))
+        stale_before = os.stat(p_fresh).st_mtime
+        r = subprocess.run([cap_exe, "kit_open", lru_dir, f"{0x20:016x}", "9"], capture_output=True, text=True)
+        assert r.returncode == 0 and "opened 64" in r.stdout, r.stdout + r.stderr
+        assert os.stat(p_fresh).st_mtime > stale_before, "stale mtime (>= TOUCH_AGE) must be refreshed on hit"
+        if sys.platform != "win32":
+            sym_target = os.path.join(td, "sym_blob_target.bin")
+            shutil.copyfile(p_fresh, sym_target)
+            os.utime(sym_target, (1000, 1000))
+            sym_link = os.path.join(lru_kit, "fedcba9876543210_0000000000000099.bin")
+            os.symlink(sym_target, sym_link)
+            r = subprocess.run([cap_exe, "kit_open", lru_dir, f"{0x20:016x}", "99"], capture_output=True, text=True)
+            assert r.returncode == 0 and "opened 64" in r.stdout, r.stdout + r.stderr
+            assert os.stat(sym_target).st_mtime == 1000, "symlink target mtime must not be touched"
+
+        # 5d. Concurrent kit != 0 trim stress (8 threads x 16 puts = 128 puts, MAX_FILES=12, TRIM_STEP=4)
+        stress_dir = os.path.join(td, "kit_stress")
+        stress_old = os.path.join(stress_dir, f"{0x10:016x}")
+        os.makedirs(stress_old)
+        with open(os.path.join(stress_old, "used"), "w", encoding="utf-8") as f:
+            f.write("\n")
+        for idx in range(14):
+            with open(os.path.join(stress_old, f"fedcba9876543210_{idx + 1:016x}.bin"), "wb") as f:
+                f.write(b"Y" * 128)
+        r = subprocess.run([cap_exe, "kit_stress", stress_dir, f"{0x20:016x}"], capture_output=True, text=True)
+        assert r.returncode == 0 and "ok kit_stress" in r.stdout, r.stdout + r.stderr
+        assert not os.path.exists(stress_old), "oversized old kit must be dropped during kit_stress"
+        stress_kit = os.path.join(stress_dir, f"{0x20:016x}")
+        assert_no_tmp_files(stress_kit, "after kit_stress")
+        stress_bins = [f for f in os.listdir(stress_kit) if f.endswith(".bin")]
+        assert 1 <= len(stress_bins) <= 12, f"expected <= 12 after kit_stress trim drain, got {len(stress_bins)}"
+
+        # 5e. CTIL_ONE_THREAD compile + synchronous maintenance path
+        one_thread_exe = os.path.join(td, f"blobcache_1t{exe_ext}")
+        run_cmd(
+            base_flags
+            + pthread_flags
+            + ["-DCTIL_ONE_THREAD", "-DBLOBCACHE_MAX_FILES=12", "-DBLOBCACHE_MAX_BYTES=65536",
+               "-DBLOBCACHE_TRIM_STEP=4", "-DBLOBCACHE_TRIM_BATCH=4", "-DBLOBCACHE_TOUCH_AGE=60",
+               harness_c, "-o", one_thread_exe],
+            label="compile CTIL_ONE_THREAD harness",
+        )
+        ot_dir = os.path.join(td, "one_thread_cache")
+        out_ot = run_cmd([one_thread_exe, "full", ot_dir], label="run CTIL_ONE_THREAD full")
+        assert "ok blobcache_all" in out_ot
+        assert_no_tmp_files(ot_dir, "after CTIL_ONE_THREAD full")
+        ot_kits = os.path.join(td, "one_thread_kits")
+        r = subprocess.run([one_thread_exe, "kit_fill", ot_kits, f"{0x77:016x}", "16"], capture_output=True, text=True)
+        assert r.returncode == 0 and "filled 16" in r.stdout, r.stdout + r.stderr
+        assert "7 old files trimmed" in r.stderr, r.stderr
+        ot_bins = [f for f in os.listdir(os.path.join(ot_kits, f"{0x77:016x}")) if f.endswith(".bin")]
+        assert len(ot_bins) == 9, f"expected exact 75% trim (9) under CTIL_ONE_THREAD, got {len(ot_bins)}"
 
         # 6. CTIL_NO_BLOBCACHE freestanding stub path
         run_cmd(base_flags + [stub_c, "-o", stub_exe], label="compile stub")
