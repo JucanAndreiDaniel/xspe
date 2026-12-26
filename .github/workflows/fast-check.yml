@@ -1,0 +1,130 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# fast-check: does a change leave a machine without a name that it loads? (tools/ci/check-changed-names.py, docs/tests.md)
+#
+# Half a minute to two minutes for most pull requests that are ready, no kit and no test. The text of the changed files points at up to three machine
+# cases, and ctil loads those. Only when it refuses one does a second job load it without the change, and only that job is ever red: refused with the
+# change, two times, and loaded without it. No answer (a timeout, a ctil that does not build) is no failure. It is advice: no landing waits for it.
+#
+# On main it keeps what the pull requests begin with (each file's names, each case's list of files, ctil). A pull request writes nothing that another
+# one or main reads: that is how GitHub keeps their caches apart.
+name: fast-check
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'src/**'
+      - 'cmake/**'
+      - 'CMakeLists.txt'
+      - 'tools/ctil/**'
+      - 'tools/btil/**'
+      - 'tools/ci/check-changed-names.py'
+      - 'tools/ci/check-machines.py'
+      - 'tools/ci/ctil-key.sh'
+      - 'tools/ci/lisp_names.py'
+      - '.github/actions/ctil/**'
+      - '.github/workflows/fast-check.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'cmake/**'
+      - 'CMakeLists.txt'
+      - 'tools/ctil/**'
+      - 'tools/btil/**'
+      - 'tools/ci/check-changed-names.py'
+      - 'tools/ci/check-machines.py'
+      - 'tools/ci/ctil-key.sh'
+      - 'tools/ci/lisp_names.py'
+      - '.github/actions/ctil/**'
+      - '.github/workflows/fast-check.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# a newer push to a pull request stops the run of the older one, so none pile up; on main the running one ends, and only the newest waits
+concurrency:
+  group: fast-check-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  keep:
+    name: main, kept for the pull requests
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      # actions/checkout v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: kept
+          key: names-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: names-
+      - name: Names and lists
+        id: main
+        run: python3 tools/ci/check-changed-names.py main --keep kept
+      - if: steps.main.outputs.changed
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: kept
+          key: names-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: ./.github/actions/ctil
+
+  change:
+    name: with the change
+    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      red: ${{ steps.head.outputs.red }}
+    steps:
+      # the pull request merged into main, whose first parent is main
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: kept
+          key: names-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: names-
+      - name: What the change may have broken
+        id: names
+        run: python3 tools/ci/check-changed-names.py names --keep kept HEAD^1 HEAD
+      - if: steps.names.outputs.ask
+        continue-on-error: true
+        uses: ./.github/actions/ctil
+      - name: ctil, with the change
+        id: head
+        if: steps.names.outputs.ask
+        run: python3 tools/ci/check-changed-names.py head --keep kept --ctil ctil-bin/ctil
+
+  base:
+    name: without the change
+    needs: change
+    if: needs.change.outputs.red
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      # the tools of the change, which its base may not have yet, beside the base
+      - name: The base
+        run: |
+          mkdir -p "$RUNNER_TEMP/ci" .tools && cp -r tools/ci/. "$RUNNER_TEMP/ci/" && cp -r .github/actions/ctil "$RUNNER_TEMP/action"
+          git checkout -q --detach HEAD^1
+          cp -r "$RUNNER_TEMP/action" .tools/ctil
+      - continue-on-error: true
+        uses: ./.tools/ctil
+        with:
+          tools: ${{ runner.temp }}/ci
+      - name: ctil, without the change
+        env:
+          RED: ${{ needs.change.outputs.red }}
+        run: python3 "$RUNNER_TEMP/ci/check-changed-names.py" base --root . --ctil ctil-bin/ctil --red "$RED"

@@ -14,6 +14,7 @@
 * [Discs: Amberlith](#discs-amberlith)
 * [Game runs](#game-runs)
 * [A round on GitHub's machines](#a-round-on-githubs-machines)
+* [The fast check of a pull request](#the-fast-check-of-a-pull-request)
 * [The suite a change calls for](#the-suite-a-change-calls-for)
 * [The tests a change reaches](#the-tests-a-change-reaches)
 * [The run cache's check](#the-run-caches-check)
@@ -447,9 +448,39 @@ names them, each with its reason, before it starts.
 
 What a tree there does not register (a missing header or program) is reported as not run, not as passed.
 
+## The fast check of a pull request
+
+`.github/workflows/fast-check.yml` asks one question of each pull request that is ready and touches a source or the
+build: does it leave a machine without a name that the machine loads? A file that one list got and two others did not
+is the usual case. It takes from half a minute to about two minutes, and more only when `ctil` has to be built.
+
+* `tools/ci/check-changed-names.py names` reads the Lisp as text (`lisp_names.py`) and compares each machine case that
+  the change reaches with its base: a name that is used and defined in none of the case's files, a name defined twice,
+  a package or a list that is not there, a file that does not read. This only points: a macro can define a name that
+  no text shows.
+* `head` has `ctil` load at most three of the cases it points at, through `check-machines.py`. With nothing pointed at,
+  which is most changes, `ctil` is not even fetched.
+* `base` loads those that `ctil` refused two times without the change. The run is red only when `ctil` loads one there.
+
+No sure answer (a timeout, a `ctil` that does not build) is called undecided and is not red: a false alarm costs more
+than a miss. The run is advice, and no landing waits for it. It does not see two changes that break only together, a
+machine that main does not have yet, or a change that is only slow; `check-machines.py` on every machine before a
+landing stays what it is.
+
+On main the workflow keeps each file's names, each case's list and `ctil`, which the pull requests begin with. By hand,
+in a tree of your own whose changes are committed (it checks other commits out):
+
+```
+tools/ci/check-changed-names.py main  --root TREE --keep DIR            # TREE at main
+tools/ci/check-changed-names.py names --root TREE --keep DIR main HEAD  # then DIR/plan.json has the cases
+```
+
+`ci_check_changed_names` tests the choices on a small tree.
+
 ## The suite a change calls for
 
-No workflow of this repository runs the tests of a pull request (`dist.yml` builds the archives). Which suite a
+No workflow of this repository runs the tests of a pull request (`dist.yml` builds the archives, `fast-check.yml` loads
+a few machines). Which suite a
 change calls for is said by `tools/ci/suite-set.py`, for whoever runs it. It configures the change's tree and its
 base's, reads from each what every test reads (the files and folders its command line names, ctil's
 sources, what the build reads to make a generated input) and what the build reads (`ninja -t inputs`, the

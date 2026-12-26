@@ -66,6 +66,7 @@ jobs:
           python3 tools/ci/test-check-placement.py
           python3 tools/ci/test-check-getenv.py
           python3 tools/ci/test-check-core-names.py
+          python3 tools/ci/test-check-changed-names.py
           python3 tools/ci/test-check-paths.py
           python3 tools/ci/test-check-tests.py
           python3 tools/ci/test-check-pr-contract.py
