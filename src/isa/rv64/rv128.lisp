@@ -13,9 +13,11 @@
   (set-reg gpr rd (mem 64 (xaddr (+ (reg gpr rs1) (i-imm))))))
 
 (defrv lq (:asm "lq" rd (simm imm12) rs1) (:doc "Load Quadword (128-bit)")
+  (:atomic :op :load :width 128 :order :relaxed :ref "[RVUNPRIV] 14.1")
   (set-reg gpr rd (mem 128 (xaddr (+ (reg gpr rs1) (i-imm))))))
 
 (defrv sq (:asm "sq" rs2 (s-off imm12hi imm12lo) rs1) (:doc "Store Quadword (128-bit)")
+  (:atomic :op :store :width 128 :order :relaxed :ref "[RVUNPRIV] 14.1")
   (set-mem 128 (xaddr (+ (reg gpr rs1) (s-imm))) (reg gpr rs2)))
 
 ;;; ---- RV128I 64-bit doubleword register-immediate & register-register ------

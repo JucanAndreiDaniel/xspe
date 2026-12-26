@@ -192,6 +192,11 @@ they belong to.
   36) and the timers (6.2 to 6.4). The RMLS value table (1.7.1) is not in this
   text: slb.lisp refuses it. The program interrupt's SRR1 bits (5.5.9) and the
   DSISR bits (5.5.3) are read from the page layout (pdftotext -layout).
+- **[PPCISA207]** IBM. *Power ISA, Version 2.07*, May 3, 2013 *(unverified:
+  read from memory; quadword load/store `lq`/`stq` and quadword reservation
+  `lqarx`/`stqcx.` encodings, Book I 3.3.2–3.3.3, Book II 1.6 single-copy
+  16-byte atomicity and Book II 1.8.2 quadword reservations in
+  src/isa/ppc/ldst.lisp for `ppc64le` `:isa207`)*.
 - **[CBEREG]** IBM, Sony, Toshiba. *Cell Broadband Engine Registers*,
   Version 1.51, September 18, 2007 (`CellBE_Registers_v1.51_18SEP2007.pdf`, PDF
   SHA-256 `d40cd73f20389384f7dd865a392612c7ba96b7f47d748f4c985201629ede216d`,

@@ -140,9 +140,9 @@ endif()
 
 # ---- the CPU family's keys ----
 # The levels of the x86-64 psABI [X86PSABI] as the x86 forms' :cpuid features (cmake/hostcpu.c's names);
-# CMPXCHG16B, LAHF/SAHF, OSXSAVE and the v1 base (CMOV, CX8, FXSR, MMX, SCE) have no form that asks for them.
+# LAHF/SAHF, OSXSAVE and the v1 base (CMOV, CX8, FXSR, MMX, SCE) have no form that asks for them.
 set(xspe_x86_level_1 sse sse2)
-set(xspe_x86_level_2 ${xspe_x86_level_1} sse3 ssse3 sse4-1 sse4-2 popcnt)
+set(xspe_x86_level_2 ${xspe_x86_level_1} sse3 ssse3 sse4-1 sse4-2 popcnt cx16)
 set(xspe_x86_level_3 ${xspe_x86_level_2} avx avx2 bmi1 bmi2 f16c fma lzcnt movbe xsave)
 set(xspe_x86_level_4 ${xspe_x86_level_3} avx512f avx512bw avx512cd avx512dq avx512vl)
 # one processor and its cost model, with what hostcpu.c reads on it (znver5: what clang's -march=znver5 has beside znver4):

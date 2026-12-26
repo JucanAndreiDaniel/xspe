@@ -25,6 +25,7 @@ The forms are not written by hand. `tools/sdmgen` (C99, run only with
 | `aes.lisp` | the AES transformations the AES-NI pages name and do not define (ShiftRows, SubBytes, MixColumns, their inverses, SubWord, RotWord), from [FIPS197]: sdmgen reads each call as its macro |
 | `pcmpstr.lisp` | Wide length variants of PCMPESTRI/M and VPCMPESTRI/M. The generated base forms share their section 4.1 semantics in `pcmpstr-ops.lisp`. |
 | `misc.lisp` | remaining user-mode instructions not read by sdmgen: MMX/SSE conversions (`CVTPI2PD`, `CVTPI2PS`, `CVTPS2PI`, `CVTTPD2PI`, `CVTTPS2PI`, `MASKMOVQ`, `PSHUFW`), `FXSAVE`/`FXRSTOR`, `XSAVE`/`XSAVEOPT`/`XSAVEC`/`XRSTOR`, `RDTSCP`/`RDPID`, `RDRAND`/`RDSEED`, `TESTUI`/`UIRET`, TSX (`XTEST`/`XABORT`/`XEND`/`XSUSLDTRK`/`XRESLDTRK`), CET user (`INCSSPD`/`INCSSPQ`/`SAVEPREVSSP`), `PTWRITE`, and `LOCK` |
+| `atomic.lisp` | architectural single-copy atomicity and locked RMW facts (`declare-insn-atomic`, `src/core/atomic.lisp`), kept outside `gen/*.lisp` so `sdmgen`'s tables stay byte-identical |
 | `gen/unread.lisp` | `*x86-unread*`: every form or row not read, with why (generated) |
 | `encfit.lisp` | `x86e` (an encoding word's field), `define-x86-mode-tables`, and `x86-unfit-p`: every value an emitter is given (here and IA-32's) against the field that holds it, a refusal said and the run stopped (IA-32 loads it too) |
 | `enc.lisp` | `x86-emit`, `x86-emit-mem` (each through `x86-check`), `x86-decode` over the encoding words |
@@ -103,7 +104,9 @@ functions (`X86/name`, `X86M/name`).
   an immediate sign extended to the operand size (Vol. 2A, 2.2.1.5). Names
   follow the SDM's: `dest`, `src` (two operands), `src1`, `src2`, `src3`.
 * **Options**: `(:asm ...)`, `(:page ...)`, `(:opsize n)`, `(:vlen n)`,
-  `(:cpuid :avx2 ...)`, `(:undefined f...)` (flags, or values, the SDM leaves
+  `(:cpuid :avx2 ...)`, `(:atomic :op ... :width ...)` (single-copy atomicity
+  and RMW facts forwarded through `defx86` into `definsn`, or declared on
+  generated forms via `declare-insn-atomic` in `atomic.lisp`), `(:undefined f...)` (flags, or values, the SDM leaves
   undefined in some case at least: the body keeps their old value),
   `(:flags-unread f...)` (flags whose Flags Affected prose isn't read: the body
   doesn't set them), `(:unread "why")` (no semantics: the Operation isn't

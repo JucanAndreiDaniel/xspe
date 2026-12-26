@@ -10,7 +10,8 @@
 ;;;; 128-byte cache line and reservation granule, a 512 MHz timebase. VMX
 ;;;; keeps the big-endian element numbering until a little-endian one is
 ;;;; written (docs/norm.md, topic 8). Its registers are 64-bit, and it has
-;;;; the 64-bit instructions, VMX and fsqrt (:xlen 64, :ppc64 :vmx :fsqrt).
+;;;; the 64-bit instructions, VMX, fsqrt and PowerISA 2.07 quadword atomics
+;;;; (:xlen 64, :ppc64 :vmx :fsqrt :isa207).
 
 (in-package :isa.ppc)
 
@@ -18,7 +19,7 @@
   :doc "a generic 64-bit little-endian PowerPC (PowerISA, POWER8 and later)"
   :endian :little
   :xlen 64
-  :features (:ppc64 :vmx :fsqrt)
+  :features (:ppc64 :vmx :fsqrt :isa207)
   :cache-line 128
   :reservation 128
   :timebase-hz 512000000)

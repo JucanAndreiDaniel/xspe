@@ -6,7 +6,7 @@
   (:export
     #:ppu #:make-ppu #:ppu-p #:copy-ppu #:ppu-gpr #:ppu-fpr #:ppu-vr #:ppu-cr #:ppu-lr #:ppu-ctr
     #:ppu-xer #:ppu-fpscr #:ppu-vscr #:ppu-pc #:ppu-npc #:ppu-reserve-addr #:ppu-reserve-valid
-    #:ppu-reserve-data #:ppu-vrsave #:ppu-exc #:ppu-fpx #:lv2-syscall #:hle-trap #:ppu-execute #:ppu-decode
+    #:ppu-reserve-data #:ppu-reserve-data-lo #:ppu-vrsave #:ppu-exc #:ppu-fpx #:lv2-syscall #:hle-trap #:ppu-execute #:ppu-decode
     #:ppu-step #:ppu-run #:ppu-assemble #:ppu-load-program
     #:host-timebase #:ppu-timebase #:+ppu-timebase-hz+
     ;; a model with :oea (oea.lisp): its state, exceptions, translation, the machine's hooks

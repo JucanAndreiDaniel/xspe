@@ -100,7 +100,7 @@ The levels of x86-64 are the psABI's microarchitecture levels [X86PSABI], cumula
 | Level | CPUID features [X86PSABI] | `-march` | x86 forms' features | Cost model |
 |---|---|---|---|---|
 | `x86-64-v1` | CMOV, CX8, FPU, FXSR, MMX, OSFXSR, SCE, SSE, SSE2 | `x86-64` | `sse sse2` | `generic` (generic-cpu) |
-| `x86-64-v2` | + CMPXCHG16B, LAHF-SAHF, POPCNT, SSE3, SSE4_1, SSE4_2, SSSE3 | `x86-64-v2` | + `sse3 ssse3 sse4-1 sse4-2 popcnt` | `x86v2` |
+| `x86-64-v2` | + CMPXCHG16B, LAHF-SAHF, POPCNT, SSE3, SSE4_1, SSE4_2, SSSE3 | `x86-64-v2` | + `sse3 ssse3 sse4-1 sse4-2 popcnt cx16` | `x86v2` |
 | `x86-64-v3` | + AVX, AVX2, BMI1, BMI2, F16C, FMA, LZCNT, MOVBE, OSXSAVE | `x86-64-v3` | + `avx avx2 bmi1 bmi2 f16c fma lzcnt movbe xsave` | `x86v3` |
 | `x86-64-v4` | + AVX512F, AVX512BW, AVX512CD, AVX512DQ, AVX512VL | `x86-64-v4` | + `avx512f avx512bw avx512cd avx512dq avx512vl` | `x86v4` |
 
@@ -108,7 +108,7 @@ The levels of x86-64 are the psABI's microarchitecture levels [X86PSABI], cumula
 there, and its own cost model. A build made on another machine then has the plans that a `native` build has on it
 ([isel.md](isel.md#plan-sets)).
 
-CMPXCHG16B, LAHF-SAHF, OSXSAVE and the base features other than SSE and SSE2 have no form that asks for them, so
+LAHF-SAHF, OSXSAVE and the base features other than SSE and SSE2 have no form that asks for them, so
 the forms' lists leave them out. `-mtune=generic` goes with each level. The `x86v2`..`x86v4` models were in the
 repo before this work: each is the worst of Skylake, Golden Cove and Zen 4 per class (`docs/cost.md`, "The generic
 models"); `x86-64-v1` has no level model, so it takes core's generic-cpu (the median of ucas's eight cores).

@@ -16,7 +16,8 @@
   (defparameter *feats*
     '(("mmx" 1 0 3 23 0 "__MMX__") ("fxsr" 1 0 3 24 0 "__FXSR__") ("sse" 1 0 3 25 0 "__SSE__")
       ("sse2" 1 0 3 26 0 "__SSE2__") ("sse3" 1 0 2 0 0 "__SSE3__") ("pclmulqdq" 1 0 2 1 0 "__PCLMUL__")
-      ("ssse3" 1 0 2 9 0 "__SSSE3__") ("fma" 1 0 2 12 1 "__FMA__") ("sse4-1" 1 0 2 19 0 "__SSE4_1__")
+      ("ssse3" 1 0 2 9 0 "__SSSE3__") ("fma" 1 0 2 12 1 "__FMA__") ("cx16" 1 0 2 13 0 "")
+      ("sse4-1" 1 0 2 19 0 "__SSE4_1__")
       ("sse4-2" 1 0 2 20 0 "__SSE4_2__ __CRC32__") ("movbe" 1 0 2 22 0 "__MOVBE__")
       ("popcnt" 1 0 2 23 0 "__POPCNT__") ("aes" 1 0 2 25 0 "__AES__") ("xsave" 1 0 2 26 0 "__XSAVE__")
       ("avx" 1 0 2 28 1 "__AVX__") ("f16c" 1 0 2 29 1 "__F16C__") ("rdrand" 1 0 2 30 0 "__RDRND__")

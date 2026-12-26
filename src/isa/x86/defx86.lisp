@@ -51,6 +51,7 @@
   (defstruct (x86-form (:conc-name x86f-))
     name opcode operands asm page (opsize 0) (vlen 0) cpuid undefined flags-unread unread float
     absent ; a form of a mode whose model hasn't its features (src/isa/i386/model.lisp): no function
+    atomic ; optional DEFINSN :atomic fact plist (src/core/atomic.lisp)
     fn (index 0) (enc 0)
     body) ; the semantics forms as written (for instruction selection)
 
@@ -251,6 +252,7 @@
                              :flags-unread (cdr (assoc :flags-unread options))
                              :unread (second (assoc :unread options))
                              :absent (second (assoc :absent options))
+                             :atomic (cdr (assoc :atomic options))
                              :float (x86-float-body-p body)
                              :fn (unless (or (assoc :unread options) (assoc :absent options)) (x86-fn-name name mode))
                              :body body)))
@@ -278,15 +280,16 @@
     (let ((isa (x86-mode-state mode)))
       (when (gethash isa *isas*)
         (register-insn isa (x86f-name f) (x86-word-encoding (x86f-enc f)) nil nil (x86f-body f) (x86f-operands f)
-                       (list :opcode (x86f-opcode f) :asm (x86f-asm f) :page (x86f-page f) :opsize (x86f-opsize f)
-                             :vlen (x86f-vlen f) :cpuid (x86f-cpuid f) :undefined (x86f-undefined f)
-                             :flags-unread (x86f-flags-unread f) :unread (x86f-unread f) :absent (x86f-absent f))))))
+                       (append (list :opcode (x86f-opcode f) :asm (x86f-asm f) :page (x86f-page f) :opsize (x86f-opsize f)
+                                     :vlen (x86f-vlen f) :cpuid (x86f-cpuid f) :undefined (x86f-undefined f)
+                                     :flags-unread (x86f-flags-unread f) :unread (x86f-unread f) :absent (x86f-absent f))
+                               (when (x86f-atomic f) (list :atomic (x86f-atomic f))))))))
 
   ;; a form as DEFINSN of its mode's ISA, and back: the generated forms are DEFINSNs (tools/sdmgen), a hand-written
   ;; DEFX86 is one (below), and the ISA's DEFINSN expands through its :definer (state.lisp) to the form's machinery.
   ;; (:props ...) are the form's options, with :opcode its opcode column; an option of several values (:cpuid
-  ;; :undefined :flags-unread) is a list
-  (defparameter *x86-list-props* '(:cpuid :undefined :flags-unread)
+  ;; :undefined :flags-unread :atomic) is a list
+  (defparameter *x86-list-props* '(:cpuid :undefined :flags-unread :atomic)
     "the options of a form that take several values: in (:props ...) a list")
 
   (defun x86-split-options (options-and-body)

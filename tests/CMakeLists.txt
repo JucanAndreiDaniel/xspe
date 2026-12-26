@@ -1422,9 +1422,10 @@ xspe_eval_test(core_sigdecode ${XSPE_CORE} ${XSPE_A64_EL0} ${xspe_tests}/core/si
 # the register families and lanes the descriptions' views give (REGS-FAMILY, REGS-LANES): where a 128-bit value
 # can live on x86-64 with AVX-512 and on A64, and which register and lane names each place
 xspe_eval_test(core_reglanes ${XSPE_CORE} ${XSPE_X86} ${XSPE_A64_EL0} ${xspe_tests}/core/reglanes.lisp)
-# DEFINSN :atomic facts and derived atomic-strategy across A64 (v8.0, LSE, LSE2), RV64G and PPC64
+# DEFINSN :atomic facts and derived atomic-strategy across x86-64, A64 (v8.0, LSE, LSE2), RV64G and PPC64 (cell, ppc64le)
 xspe_rv64_files(core_atomic_rv64 rv64g)
-xspe_eval_test(core_atomic ${XSPE_CORE} ${XSPE_PPC} ${XSPE_A64_A78C} ${core_atomic_rv64} ${xspe_tests}/core/atomic.lisp)
+xspe_ppc_files(core_atomic_ppc cell OFF ppc64le)
+xspe_eval_test(core_atomic ${XSPE_CORE} ${XSPE_X86} ${core_atomic_ppc} ${XSPE_A64_A78C} ${core_atomic_rv64} ${xspe_tests}/core/atomic.lisp)
 # ABI relocation facts and DEFINSN-derived patchers across A64, RV64, PPC64 and x86-64 ELF tables
 xspe_rv64_files(core_reloc_rv64 rv64g)
 xspe_eval_test(core_reloc ${XSPE_CORE} ${XSPE_X86} ${XSPE_PPC} ${XSPE_A64_EL0} ${core_reloc_rv64} ${xspe_tests}/core/reloc.lisp)

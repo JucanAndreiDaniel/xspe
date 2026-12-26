@@ -81,6 +81,7 @@ int main(void)
     F(BIT(l1[2], 1), "pclmulqdq");
     F(BIT(l1[2], 9), "ssse3");
     F(BIT(l1[2], 12) && ymm, "fma");
+    F(BIT(l1[2], 13), "cx16");
     F(BIT(l1[2], 19), "sse4-1");
     F(BIT(l1[2], 20), "sse4-2");
     F(BIT(l1[2], 22), "movbe");

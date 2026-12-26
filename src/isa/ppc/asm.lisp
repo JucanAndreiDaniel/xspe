@@ -10,6 +10,7 @@
 ;;;; (negative numbers in two's complement); (rel f) a branch target: a label,
 ;;;; or an integer byte displacement (absolute address when AA = 1); (spr f)
 ;;;; an SPR/TBR number, halves swapped; (ds f) a DS-form byte offset;
+;;;; (dq f) a DQ-form 16-byte-aligned byte offset;
 ;;;; (sh6 f f5) a 6-bit shift split in two fields; (md6 f) an MD-form mb/me;
 ;;;; (const f v) no operand, field f = v.
 ;;;;
@@ -90,6 +91,8 @@
             (spr (list k1 (logior (ash (logand x 31) 5) (ash x -5))))
             (ds (unless (= (logand x 3) 0) (error "ppu-assemble: DS offset ~S not a multiple of 4" x))
                 (list k1 (ash x -2)))
+            (dq (unless (= (logand x 15) 0) (error "ppu-assemble: DQ offset ~S not a multiple of 16" x))
+                (list k1 (ash x -4)))
             (sh6 (list k1 (logand x 31) (intern (symbol-name (caddr spec)) :keyword) (ash x -5)))
             (md6 (list k1 (logior (ash (logand x 31) 1) (ash x -5))))))))
 
@@ -222,7 +225,9 @@
   (defun ppu-explore-operand (name spec preset base plist)
     "the explorer's operand for SPEC of instruction NAME, its other fields PLIST and word BASE: (REL-P ALIGN FN)"
     (list (and (consp spec) (eq (car spec) 'rel) (not (eql (getf preset :aa) 1)))
-          (if (and (consp spec) (member (car spec) '(rel ds))) 2 0)
+          (if (consp spec)
+              (case (car spec) ((rel ds) 2) (dq 4) (t 0))
+              0)
           (lambda (x)
             (logxor base (apply #'isa-encode 'ppu name (append (ppu-operand-fields spec x 0 preset nil) plist))))))
 

@@ -44,12 +44,51 @@ rv64i (relaxed):
   load: 32=direct lwu 64=direct ld
   store: 32=direct sw 64=direct sd
   add: 32=none 64=none
-ppc64 (seq-cst):
-  load: 8=direct lbz fence=seq-cst 16=direct lhz fence=seq-cst 32=direct lwz fence=seq-cst 64=direct ld fence=seq-cst
-  store: 8=direct stb fence=seq-cst 16=direct sth fence=seq-cst 32=direct stw fence=seq-cst 64=direct std fence=seq-cst
-  cas: 8=subword-ll-sc 32 lwarx/stwcx. fence=both 16=subword-ll-sc 32 lwarx/stwcx. fence=both 32=ll-sc 32 lwarx/stwcx. fence=both 64=ll-sc 64 ldarx/stdcx. fence=both
-  add: 8=subword-ll-sc 32 lwarx/stwcx. fence=both 16=subword-ll-sc 32 lwarx/stwcx. fence=both 32=ll-sc 32 lwarx/stwcx. fence=both 64=ll-sc 64 ldarx/stdcx. fence=both
-  swap: 8=subword-ll-sc 32 lwarx/stwcx. fence=both 16=subword-ll-sc 32 lwarx/stwcx. fence=both 32=ll-sc 32 lwarx/stwcx. fence=both 64=ll-sc 64 ldarx/stdcx. fence=both
+ppc64-cell (seq-cst):
+  load: 8=direct lbz fence=seq-cst 16=direct lhz fence=seq-cst 32=direct lwz fence=seq-cst 64=direct ld fence=seq-cst 128=none
+  store: 8=direct stb fence=seq-cst 16=direct sth fence=seq-cst 32=direct stw fence=seq-cst 64=direct std fence=seq-cst 128=none
+  cas: 8=subword-ll-sc 32 lwarx/stwcx. fence=both 16=subword-ll-sc 32 lwarx/stwcx. fence=both 32=ll-sc 32 lwarx/stwcx. fence=both 64=ll-sc 64 ldarx/stdcx. fence=both 128=none
+  add: 8=subword-ll-sc 32 lwarx/stwcx. fence=both 16=subword-ll-sc 32 lwarx/stwcx. fence=both 32=ll-sc 32 lwarx/stwcx. fence=both 64=ll-sc 64 ldarx/stdcx. fence=both 128=none
+  swap: 8=subword-ll-sc 32 lwarx/stwcx. fence=both 16=subword-ll-sc 32 lwarx/stwcx. fence=both 32=ll-sc 32 lwarx/stwcx. fence=both 64=ll-sc 64 ldarx/stdcx. fence=both 128=none
+ppc64-isa207 (seq-cst):
+  load: 64=direct ld fence=seq-cst 128=direct lq fence=seq-cst
+  store: 64=direct std fence=seq-cst 128=direct stq fence=seq-cst
+  cas: 64=ll-sc 64 ldarx/stdcx. fence=both 128=ll-sc 128 lqarx/stqcx. fence=both
+  add: 64=ll-sc 64 ldarx/stdcx. fence=both 128=ll-sc 128 lqarx/stqcx. fence=both
+  swap: 64=ll-sc 64 ldarx/stdcx. fence=both 128=ll-sc 128 lqarx/stqcx. fence=both
+ppc64-isa207 unaligned-128 load: none
+ppc64-isa207 lqarx/stqcx.: uncontested=T lo-modified=NIL preserved=T
+x86-v1 (seq-cst):
+  load: 8=direct mov.r8.r/m8 fence=seq-cst 16=direct mov.r16.r/m16 fence=seq-cst 32=direct mov.r32.r/m32 fence=seq-cst 64=direct mov.r64.r/m64 fence=seq-cst 128=none
+  store: 8=direct mov.r/m8.r8 fence=seq-cst 16=direct mov.r/m16.r16 fence=seq-cst 32=direct mov.r/m32.r32 fence=seq-cst 64=direct mov.r/m64.r64 fence=seq-cst 128=none
+  cas: 8=direct cmpxchg.r/m8.r8 prefix=lock 16=direct cmpxchg.r/m16.r16 prefix=lock 32=direct cmpxchg.r/m32.r32 prefix=lock 64=direct cmpxchg.r/m64.r64 prefix=lock 128=none
+  add: 8=direct xadd.r/m8.r8 prefix=lock 16=direct xadd.r/m16.r16 prefix=lock 32=direct xadd.r/m32.r32 prefix=lock 64=direct xadd.r/m64.r64 prefix=lock 128=none
+  swap: 8=direct xchg.r/m8.r8 16=direct xchg.r/m16.r16 32=direct xchg.r/m32.r32 64=direct xchg.r/m64.r64 128=none
+  and: 8=cas-loop 8 cmpxchg.r/m8.r8 prefix=lock 16=cas-loop 16 cmpxchg.r/m16.r16 prefix=lock 32=cas-loop 32 cmpxchg.r/m32.r32 prefix=lock 64=cas-loop 64 cmpxchg.r/m64.r64 prefix=lock 128=none
+x86-v1 (acquire):
+  load: 8=direct mov.r8.r/m8 16=direct mov.r16.r/m16 32=direct mov.r32.r/m32 64=direct mov.r64.r/m64
+  store: 8=direct mov.r/m8.r8 fence=acquire 16=direct mov.r/m16.r16 fence=acquire 32=direct mov.r/m32.r32 fence=acquire 64=direct mov.r/m64.r64 fence=acquire
+x86-v1 (release):
+  load: 8=direct mov.r8.r/m8 fence=release 16=direct mov.r16.r/m16 fence=release 32=direct mov.r32.r/m32 fence=release 64=direct mov.r64.r/m64 fence=release
+  store: 8=direct mov.r/m8.r8 16=direct mov.r/m16.r16 32=direct mov.r/m32.r32 64=direct mov.r/m64.r64
+x86-v2 (seq-cst):
+  load: 64=direct mov.r64.r/m64 fence=seq-cst 128=cas-loop 128 cmpxchg16b.m128 prefix=lock
+  store: 64=direct mov.r/m64.r64 fence=seq-cst 128=cas-loop 128 cmpxchg16b.m128 prefix=lock
+  cas: 64=direct cmpxchg.r/m64.r64 prefix=lock 128=direct cmpxchg16b.m128 prefix=lock
+  add: 64=direct xadd.r/m64.r64 prefix=lock 128=cas-loop 128 cmpxchg16b.m128 prefix=lock
+x86-v3 (seq-cst):
+  load: 64=direct mov.r64.r/m64 fence=seq-cst 128=direct vmovdqa.xmm.xmm/m128 fence=seq-cst
+  store: 64=direct mov.r/m64.r64 fence=seq-cst 128=direct vmovdqa.xmm/m128.xmm fence=seq-cst
+  cas: 64=direct cmpxchg.r/m64.r64 prefix=lock 128=direct cmpxchg16b.m128 prefix=lock
+x86-v3 (acquire):
+  load: 128=direct vmovdqa.xmm.xmm/m128
+  store: 128=direct vmovdqa.xmm/m128.xmm fence=acquire
+x86-v3 (release):
+  load: 128=direct vmovdqa.xmm.xmm/m128 fence=release
+  store: 128=direct vmovdqa.xmm/m128.xmm
+x86-v3 unaligned-128 load: none
+x86-v4 128-bit load forms: unmasked=10 masked=6 (evex-no-mask filtered=4)
+x86 host cost 128-bit load: direct (mov<cas: T)
 cost-fn override 64-bit cas: casp-32
-cited :atomic facts across A64/RV64/PPC: 126 (0 missing :ref)
+cited :atomic facts across x86/A64/RV64/PPC64: 184 (0 missing :ref)
 [exit 0]

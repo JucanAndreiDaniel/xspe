@@ -363,7 +363,7 @@ generated code tests nothing at run time.
 of keywords (`sse2;sse4-1;avx;avx2;fma;bmi1;bmi2;movbe`), builds for another
 CPU. `XSPE_CPU_MODEL` sets it, with `-march` and the cost model, for an x86-64
 level of the psABI [X86PSABI] ([build-models.md](build-models.md), "CPU"):
-`x86-64-v2` is `sse sse2 sse3 ssse3 sse4-1 sse4-2 popcnt`, `-march=x86-64-v2`,
+`x86-64-v2` is `sse sse2 sse3 ssse3 sse4-1 sse4-2 popcnt cx16`, `-march=x86-64-v2`,
 `x86v2`.
 
 **Tests.** Golden tests that print plans or costs (`isel_*`, `rec_enc`,
