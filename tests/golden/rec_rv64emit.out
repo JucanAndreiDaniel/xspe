@@ -2,6 +2,7 @@ rec-mov-imm: 18/18 64-bit cases executed bit-exact
 branch-patch: bne/beq skip executed bit-exact (x12=0 x13=42)
 gen-plan DEFINSN tiles: add=123 mul=42 sub=42 sltu=1 (bit-exact)
 atomics-exec: fence + amoadd.d (100->107) + cas.b (#x55->#xAA, neighbors intact) bit-exact
+subword atomics live-alias preservation: 42 cases (14 live aliases incl x17) bit-exact
 prologue (jit): entry=60 bytes, total=132 bytes
 prologue (aot): entry=0 bytes, total=72 bytes
 thunk: 100 bytes, 2 relocs

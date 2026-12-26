@@ -1401,7 +1401,7 @@
     (declare (type u8 op wc))
     (cond
       ((not own) (aot-insn-temps insn))
-      ((and (aot-host-is :x86-64) (>= op #x24) (<= op #x29)) 4)
+      ((and (>= op #x24) (<= op #x29)) (if (and (aot-host-is :ppc) (= op #x24) (< wc 2)) 5 4))
       ((and (aot-host-is :x86-64) (< free 3))
        (cond
          ((and (= op #x01) (= wc 3))

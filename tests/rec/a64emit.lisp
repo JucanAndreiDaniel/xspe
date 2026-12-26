@@ -556,12 +556,14 @@
         (loop for wc from 0 to 3
               for want-words in (rest spec)
               do (setq *rec-pos* 0)
+                 (rec-begin-insn)
                  (rec-aot-emit-atomic op wc 2 0 1)
                  (unless (= *rec-pos* (* 4 want-words))
                    (error "el0 atomic op=~X wc=~D feats=~X: got ~D bytes, want ~D"
                           op wc feats *rec-pos* (* 4 want-words)))
                  (incf checked)))))
   (setq *rec-pos* 0)
+  (rec-begin-insn)
   (rec-aot-emit-atomic #x2A 0 0 0 0)
   (unless (= *rec-pos* 4) (error "el0 fence: got ~D bytes, want 4" *rec-pos*))
   (setq *rec-gpr-base* old-base *rec-gpr-stride* old-stride *rec-gpr-bytes* old-bytes

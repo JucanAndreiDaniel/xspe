@@ -1308,9 +1308,9 @@
   (a64-atomic-sc-dispatch wc rs rt rn)
   nil)
 
-(defun rec-a64-aot-again (loop)
-  (declare (type u32 loop))
-  (rec-a64 (a64w cbnz-32 :rt 12 :imm19 (ash (wrap 21 (- loop *rec-pos*)) -2)))
+(defun rec-a64-aot-again (st loop)
+  (declare (type u8 st) (type u32 loop))
+  (rec-a64 (a64w cbnz-32 :rt st :imm19 (ash (wrap 21 (- loop *rec-pos*)) -2)))
   nil)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
@@ -1336,7 +1336,7 @@
 ;; emulated machine's guest A64 model (XSPE_A64_MODEL) never enables host LSE on its own.
 (setq *rec-host-features* 0)
 
-(defmacro a64-emit-atomic-body (op-var wc-var rd-var)
+(defmacro a64-emit-atomic-body (op-var wc-var rd-var val-var tmp-var st-var)
   "expand sequentially-consistent atomic body from core:atomic-strategy on isa.a64::a64:
    when the loaded A64 model defines FEAT_LSE encodings, selects single-instruction RCsc atomics
    (CASAL/LDADDAL/LDCLRAL/LDSETAL/LDEORAL/SWPAL) if the host target enables +rec-a64-feat-lse+
@@ -1347,18 +1347,18 @@
              (let ((loop 0))
                (declare (type u32 loop))
                (cond ((= ,op-var #x24)
-                      (rec-load-gpr 10 ,rd-var)
+                      (rec-load-gpr ,tmp-var ,rd-var)
                       (case ,wc-var
-                        (0 (rec-a64 (a64w ubfm-32 :rd 10 :rn 10 :n 0 :immr 0 :imms 7)))
-                        (1 (rec-a64 (a64w ubfm-32 :rd 10 :rn 10 :n 0 :immr 0 :imms 15)))
-                        (2 (rec-a64 (a64w orr-log-shift-32 :rd 10 :rn +a64-zr+ :rm 10 :shift 0 :imm6 0))))
+                        (0 (rec-a64 (a64w ubfm-32 :rd ,tmp-var :rn ,tmp-var :n 0 :immr 0 :imms 7)))
+                        (1 (rec-a64 (a64w ubfm-32 :rd ,tmp-var :rn ,tmp-var :n 0 :immr 0 :imms 15)))
+                        (2 (rec-a64 (a64w orr-log-shift-32 :rd ,tmp-var :rn +a64-zr+ :rm ,tmp-var :shift 0 :imm6 0))))
                       (setq loop *rec-pos*)
                       (rec-a64-aot-ldaxr ,wc-var +a64-ip1+ +a64-ip0+)
-                      (rec-a64 (a64w subs-addsub-shift-64 :rd +a64-zr+ :rn +a64-ip1+ :rm 10 :shift 0 :imm6 0))
+                      (rec-a64 (a64w subs-addsub-shift-64 :rd +a64-zr+ :rn +a64-ip1+ :rm ,tmp-var :shift 0 :imm6 0))
                       (let ((differ (rec-a64-bcond 1)) (done 0))
                         (declare (type u32 differ done))
-                        (rec-a64-aot-stlxr ,wc-var 12 9 +a64-ip0+)
-                        (rec-a64-aot-again loop)
+                        (rec-a64-aot-stlxr ,wc-var ,st-var ,val-var +a64-ip0+)
+                        (rec-a64-aot-again ,st-var loop)
                         (rec-a64 (a64w b-uncond :imm26 0))
                         (setq done *rec-pos*)
                         (rec-patch-rel32 differ)
@@ -1367,18 +1367,18 @@
                      ((= ,op-var #x29)
                       (setq loop *rec-pos*)
                       (rec-a64-aot-ldaxr ,wc-var +a64-ip1+ +a64-ip0+)
-                      (rec-a64-aot-stlxr ,wc-var 12 9 +a64-ip0+)
-                      (rec-a64-aot-again loop))
+                      (rec-a64-aot-stlxr ,wc-var ,st-var ,val-var +a64-ip0+)
+                      (rec-a64-aot-again ,st-var loop))
                      (t
                       (setq loop *rec-pos*)
                       (rec-a64-aot-ldaxr ,wc-var +a64-ip1+ +a64-ip0+)
                       (rec-a64 (case ,op-var
-                                 (#x25 (a64w add-addsub-shift-64 :rd 11 :rn +a64-ip1+ :rm 9 :shift 0 :imm6 0))
-                                 (#x26 (a64w and-log-shift-64 :rd 11 :rn +a64-ip1+ :rm 9 :shift 0 :imm6 0))
-                                 (#x27 (a64w orr-log-shift-64 :rd 11 :rn +a64-ip1+ :rm 9 :shift 0 :imm6 0))
-                                 (t (a64w eor-log-shift-64 :rd 11 :rn +a64-ip1+ :rm 9 :shift 0 :imm6 0))))
-                      (rec-a64-aot-stlxr ,wc-var 12 11 +a64-ip0+)
-                      (rec-a64-aot-again loop))))
+                                 (#x25 (a64w add-addsub-shift-64 :rd ,tmp-var :rn +a64-ip1+ :rm ,val-var :shift 0 :imm6 0))
+                                 (#x26 (a64w and-log-shift-64 :rd ,tmp-var :rn +a64-ip1+ :rm ,val-var :shift 0 :imm6 0))
+                                 (#x27 (a64w orr-log-shift-64 :rd ,tmp-var :rn +a64-ip1+ :rm ,val-var :shift 0 :imm6 0))
+                                 (t (a64w eor-log-shift-64 :rd ,tmp-var :rn +a64-ip1+ :rm ,val-var :shift 0 :imm6 0))))
+                      (rec-a64-aot-stlxr ,wc-var ,st-var ,tmp-var +a64-ip0+)
+                      (rec-a64-aot-again ,st-var loop))))
              ;; the STLXR keeps what is before it, but no LDR behind it: a seq_cst load is one, its own barrier after it
              (rec-a64 (a64w dmb :crm 11)))))
     (if (not (a64-lse-insns-present-p))
@@ -1392,13 +1392,13 @@
                      (cond ((eq kw :cas)
                             `(progn
                                (rec-load-gpr +a64-ip1+ ,rd-var)
-                               (rec-a64 (a64w ,(insn-name insn) :rs +a64-ip1+ :rt 9 :rn +a64-ip0+ ,@f))))
+                               (rec-a64 (a64w ,(insn-name insn) :rs +a64-ip1+ :rt ,val-var :rn +a64-ip0+ ,@f))))
                            ((eq kind :direct-clr)
                             `(progn
-                               (rec-a64 (a64w orn-log-shift-64 :rd 11 :rn +a64-zr+ :rm 9 :shift 0 :imm6 0))
-                               (rec-a64 (a64w ,(insn-name insn) :rs 11 :rt +a64-ip1+ :rn +a64-ip0+ ,@f))))
+                               (rec-a64 (a64w orn-log-shift-64 :rd ,tmp-var :rn +a64-zr+ :rm ,val-var :shift 0 :imm6 0))
+                               (rec-a64 (a64w ,(insn-name insn) :rs ,tmp-var :rt +a64-ip1+ :rn +a64-ip0+ ,@f))))
                            (t
-                            `(rec-a64 (a64w ,(insn-name insn) :rs 9 :rt +a64-ip1+ :rn +a64-ip0+ ,@f)))))))
+                            `(rec-a64 (a64w ,(insn-name insn) :rs ,val-var :rt +a64-ip1+ :rn +a64-ip0+ ,@f)))))))
           `(if (/= (logand *rec-host-features* +rec-a64-feat-lse+) 0)
                ;; FEAT_LSE RCsc atomics derived from DEFINSN :atomic facts. No trailing DMB ISH is needed:
                ;; in Arm's formal model [range([Exp & R & A]; amo; [Exp & W & L])]; po; [Exp & M] is in
@@ -1426,12 +1426,16 @@
   (declare (type u8 op wc rd ra rb))
   (if (= op #x2A)
       (when (/= wc 3) (rec-a64 (a64w dmb :crm 11)))   ; every kind but the compiler's own
-      (progn
+      (let ((val (rec-temp)) (tmp (rec-temp)) (st (rec-temp)))
+        (declare (type u8 val tmp st))
         (rec-load-gpr +a64-ip0+ ra)
         (rec-a64 (a64w add-addsub-shift-64 :rd +a64-ip0+ :rn (rec-reg :membase) :rm +a64-ip0+ :shift 0 :imm6 0))
-        (rec-load-gpr 9 rb)
-        (a64-emit-atomic-body op wc rd)
-        (rec-store-gpr rd +a64-ip1+)))
+        (rec-load-gpr val rb)
+        (a64-emit-atomic-body op wc rd val tmp st)
+        (rec-store-gpr rd +a64-ip1+)
+        (rec-temp-free st +no-reg+)
+        (rec-temp-free tmp +no-reg+)
+        (rec-temp-free val +no-reg+)))
   nil)
 
 (defun rec-a64-aot-fp-ctx (load double v g)

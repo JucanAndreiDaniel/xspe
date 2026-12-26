@@ -942,7 +942,7 @@
     (declare (type u8 op wc))
     (cond
       ((or (and (>= op #x30) (<= op #x38)) (= op #x3F)) 2)
-      ((and (>= op #x24) (<= op #x29)) 4)
+      ((and (>= op #x24) (<= op #x29)) (if (and (aot-host-is :ppc) (= op #x24) (< wc 2)) 5 4))
       ((= op #x2A) 0)
       ((and (>= wc 2)
             (or (and (>= op #x40) (<= op #x4E))

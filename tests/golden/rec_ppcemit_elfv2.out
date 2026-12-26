@@ -10,6 +10,7 @@ ppc all-tiles: 235/235 tiles (incl. rlwimi/rldimi tied + dcbz membase) verified 
 ppc chain-exec: Way0 (A->B->C), Way1 (A->C), short-budget, miss, and r14..r31/sp/lr intact
 ppc table-probe: 9/9 cases + lwsync + exit call/hit/miss bit-exact (probed=5)
 ppc atomics-exec: sync + ldarx/stdcx. (100->107) + lwarx/stwcx. cas.b (#x55->#xAA) bit-exact
+ppc subword atomics live-alias preservation: 42 cases (14 live aliases) bit-exact
 ppc elfv2: indirect call with the entry in r12 + 24(r1) r2 save/restore bit-exact
 ppc stack-host: init + add(near/far) + LE access(8/16/32/64) + code-line check bit-exact
 order 1: 7C2004AC
