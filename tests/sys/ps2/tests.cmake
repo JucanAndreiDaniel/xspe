@@ -68,6 +68,12 @@ if(xspe_ps2_show MATCHES "/show\\.lisp$")
         ${XSPE_PRESENT} ${xspe_gs_card} ${XSPE_RCNT} ${XSPE_DEV_AUDIO_SPU} ${XSPE_SPU2} ${XSPE_DEV} ${XSPE_OHCI} ${XSPE_PS2}
         ${PROJECT_SOURCE_DIR}/src/sys/ps2/video.lisp ${PROJECT_SOURCE_DIR}/src/sys/ps2/show.lisp ${ps2_t}/gsdecline.lisp)
 endif()
+# PS2 GS local-memory page ownership transitions through core:*gpuown* and show.lisp
+set(ps2_gsown_lisp ${ps2_files} ${PROJECT_SOURCE_DIR}/src/core/gfx/gpuown.lisp
+    ${ps2_t}/gsown_mock.lisp ${PROJECT_SOURCE_DIR}/src/sys/ps2/video.lisp
+    ${PROJECT_SOURCE_DIR}/src/sys/ps2/show.lisp ${ps2_t}/gsown.lisp)
+xspe_eval_test(ps2_gsown ${ps2_gsown_lisp})
+xspe_lower_run(lower_ps2_gsown ps2_gsown ${ps2_gsown_lisp})
 xspe_eval_test(ps2_ipu ${ps2_files} ${ps2_t}/ipu.lisp)
 # a store over code that a recompiler has read, by either CPU's bus
 xspe_eval_test(ps2_codewatch ${ps2_files} ${ps2_t}/codewatch.lisp)

@@ -25,6 +25,12 @@ if(XSPE_MACHINE STREQUAL "gc")
     xspe_eval_test(gc_statever ${gc_lisp} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${XSPE_RUN}
         ${PROJECT_SOURCE_DIR}/src/sys/gc/show.lisp ${PROJECT_SOURCE_DIR}/src/sys/gc/gpugen.lisp
         ${PROJECT_SOURCE_DIR}/src/sys/gc/main.lisp ${gc_t}/statever.lisp)
+    # GameCube GX EFB and kept-copy ownership transitions through core:*gpuown* and gpupresent.lisp
+    set(gc_gpuown_lisp ${gc_lisp} ${PROJECT_SOURCE_DIR}/src/core/gfx/gpuown.lisp
+        ${gc_t}/gpuown_mock.lisp ${PROJECT_SOURCE_DIR}/src/sys/gc/show.lisp
+        ${PROJECT_SOURCE_DIR}/src/sys/gc/gpupresent.lisp ${gc_t}/gpuown.lisp)
+    xspe_eval_test(gc_gpuown ${gc_gpuown_lisp})
+    xspe_lower_run(lower_gc_gpuown gc_gpuown ${gc_gpuown_lisp})
     xspe_eval_test(gc_si_exi ${gc_lisp} ${gc_t}/si_exi.lisp)
     xspe_eval_test(gc_si_poll ${gc_lisp} ${gc_t}/si_poll.lisp)
     xspe_eval_test(gc_pi_fifo ${gc_lisp} ${gc_t}/pi_fifo.lisp)

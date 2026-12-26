@@ -1,0 +1,193 @@
+;;;; gsown.lisp - PS2 GS local-memory ownership transitions via src/sys/ps2/show.lisp + core:*gpuown*.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :sys.ps2)
+
+(declaim (type u32 *gsown-bad*))
+(defparameter *gsown-bad* 0)
+
+(defun gsown-check (label got want)
+  (declare (type string label) (type u64 got want))
+  (if (= got want)
+      (progn
+        (host-write-string "ok ")
+        (host-write-string label)
+        (host-newline))
+      (progn
+        (setq *gsown-bad* (+ *gsown-bad* 1))
+        (host-write-string "FAIL ")
+        (host-write-string label)
+        (host-write-string ": got ")
+        (host-write-udec got)
+        (host-write-string ", want ")
+        (host-write-udec want)
+        (host-newline)))
+  nil)
+
+(defun gsown-clear-mask (arr)
+  (declare (type (simple-array (unsigned-byte 8) (512)) arr))
+  (dotimes (p 512) (setf (aref arr p) 0))
+  nil)
+
+(defun gsown-set-mask (arr p0 p1)
+  (declare (type (simple-array (unsigned-byte 8) (512)) arr) (type u32 p0 p1))
+  (let ((p p0))
+    (declare (type u32 p))
+    (loop while (< p p1) do
+      (setf (aref arr p) 1)
+      (setq p (+ p 1))))
+  nil)
+
+(defun gsown-page-tag (p)
+  (declare (type u32 p))
+  (let* ((o core:*gpuown*)
+         (s (core:gpuown-lookup o (ash (wrap 64 p) +gs-page-shift+) +gs-page-bytes+)))
+    (declare (type u32 s))
+    (if (< s core:+gpuown-max+)
+        (aref (core:go-tag o) s)
+        0)))
+
+(defun test-ps2-gsown ()
+  (setq *gs-mode* 1 *gs-pulls* 0 *gs-pulls-sent* 0
+        gsvk:*mock-reads* 0 gsvk:*mock-read-rc* 0)
+  (gsown-clear-mask gsvk:*mock-xfer-mask*)
+  (setf (gsm-xfer-there *gsm*) 0 (gsm-xfer-dir *gsm*) 3)
+  (gs-own-reset)
+  (gsown-check "reset-granule" (core:go-granule-shift core:*gpuown*) 13)
+  (gsown-check "reset-page-size" (core:go-page-size core:*gpuown*) 0)
+  (gsown-check "reset-owners" (core:go-owners-active core:*gpuown*) 0)
+
+  ;; 1. GPU draw marks pages 0..15 -> 1 coalesced owner run with draw tag (1)
+  (gsown-clear-mask *gs-mark*)
+  (gsown-set-mask *gs-mark* 0 16)
+  (gs-own-begin-mask *gs-mark* +gs-own-draw+)
+  (gsown-check "draw-0-15-owners" (core:go-owners-active core:*gpuown*) 1)
+  (gsown-check "draw-page-0-tag" (gsown-page-tag 0) +gs-own-draw+)
+  (gsown-check "draw-page-15-tag" (gsown-page-tag 15) +gs-own-draw+)
+  (gsown-check "draw-page-16-free" (gsown-page-tag 16) 0)
+
+  ;; 2. GPU host-to-local transfer marks pages 4..7 -> splits into [0..4) draw, [4..8) xfer, [8..16) draw
+  (gsown-clear-mask *gs-mark*)
+  (gsown-set-mask *gs-mark* 4 8)
+  (gs-own-begin-mask *gs-mark* +gs-own-xfer+)
+  (gsown-check "xfer-split-owners" (core:go-owners-active core:*gpuown*) 3)
+  (gsown-check "xfer-page-3-draw" (gsown-page-tag 3) +gs-own-draw+)
+  (gsown-check "xfer-page-4-xfer" (gsown-page-tag 4) +gs-own-xfer+)
+  (gsown-check "xfer-page-7-xfer" (gsown-page-tag 7) +gs-own-xfer+)
+  (gsown-check "xfer-page-8-draw" (gsown-page-tag 8) +gs-own-draw+)
+
+  ;; 3. Redraw over pages 0..15 preserves xfer tag on pages 4..7 and adds no duplicate entries
+  (gsown-clear-mask *gs-mark*)
+  (gsown-set-mask *gs-mark* 0 16)
+  (let ((saved0 (core:go-bytes-saved core:*gpuown*)))
+    (declare (type u64 saved0))
+    (gs-own-begin-mask *gs-mark* +gs-own-draw+)
+    (gsown-check "redraw-preserves-owners" (core:go-owners-active core:*gpuown*) 3)
+    (gsown-check "redraw-preserves-xfer-tag" (gsown-page-tag 5) +gs-own-xfer+)
+    (gsown-check "redraw-no-resave" (core:go-bytes-saved core:*gpuown*) saved0))
+
+  ;; 4. Partial gs-pull on pages 5..9 lands ONLY pages 5..9, counts sent=1, preserves [0..4), [4..5) xfer, [10..16) draw
+  (gsown-clear-mask *gs-want*)
+  (gsown-set-mask *gs-want* 5 10)
+  (gs-pull)
+  (gsown-check "pull-5-9-calls" gsvk:*mock-reads* 1)
+  (gsown-check "pull-5-9-pulls" *gs-pulls* 1)
+  (gsown-check "pull-5-9-sent" *gs-pulls-sent* 1)
+  (gsown-check "pull-5-9-cleared-5" (gsown-page-tag 5) 0)
+  (gsown-check "pull-5-9-cleared-9" (gsown-page-tag 9) 0)
+  (gsown-check "pull-5-9-kept-3-draw" (gsown-page-tag 3) +gs-own-draw+)
+  (gsown-check "pull-5-9-kept-4-xfer" (gsown-page-tag 4) +gs-own-xfer+)
+  (gsown-check "pull-5-9-kept-10-draw" (gsown-page-tag 10) +gs-own-draw+)
+
+  ;; 5. Second gs-pull on already-pulled pages 5..9 triggers ZERO device reads
+  (gs-pull)
+  (gsown-check "pull-again-zero-reads" gsvk:*mock-reads* 1)
+
+  ;; 6. Pulling page 10 (draw tag only) increments *gs-pulls* without incrementing *gs-pulls-sent*
+  (gsown-clear-mask *gs-want*)
+  (setf (aref *gs-want* 10) 1)
+  (gs-pull)
+  (gsown-check "pull-10-calls" gsvk:*mock-reads* 2)
+  (gsown-check "pull-10-pulls" *gs-pulls* 2)
+  (gsown-check "pull-10-sent-unchanged" *gs-pulls-sent* 1)
+  (gsown-check "pull-10-cleared" (gsown-page-tag 10) 0)
+  (gsown-check "pull-10-kept-11" (gsown-page-tag 11) +gs-own-draw+)
+
+  ;; 7. gs-written on page 2 drops ONLY page 2, preserving pages 0, 1, 3 and 4
+  (gs-written *gsm* (* 2 32) 1 0 0 0 63 31)
+  (gsown-check "written-2-dropped" (gsown-page-tag 2) 0)
+  (gsown-check "written-2-kept-1" (gsown-page-tag 1) +gs-own-draw+)
+  (gsown-check "written-2-kept-3" (gsown-page-tag 3) +gs-own-draw+)
+  (gsown-check "written-2-kept-4-xfer" (gsown-page-tag 4) +gs-own-xfer+)
+  (gsown-check "written-2-marked-newer" (aref *gs-newer* 2) 1)
+
+  ;; 8. gs-loaded resets core:*gpuown* and marks all 512 pages newer on CPU
+  (gs-loaded)
+  (gsown-check "loaded-owners-zero" (core:go-owners-active core:*gpuown*) 0)
+  (gsown-check "loaded-page-0-newer" (aref *gs-newer* 0) 1)
+  (gsown-check "loaded-page-511-newer" (aref *gs-newer* 511) 1)
+
+  ;; 9. Fragmented 1-page draw runs coalesce on a wider draw; contained sub-draw does not split
+  (gs-own-reset)
+  (dotimes (k 3)
+    (gsown-clear-mask *gs-mark*)
+    (setf (aref *gs-mark* (+ 20 k)) 1)
+    (gs-own-begin-mask *gs-mark* +gs-own-draw+))
+  (gsown-check "frag-3-owners" (core:go-owners-active core:*gpuown*) 3)
+  (gsown-clear-mask *gs-mark*)
+  (gsown-set-mask *gs-mark* 20 24)
+  (gs-own-begin-mask *gs-mark* +gs-own-draw+)
+  (gsown-check "coalesce-1-owner" (core:go-owners-active core:*gpuown*) 1)
+  (gsown-check "coalesce-page-20" (gsown-page-tag 20) +gs-own-draw+)
+  (gsown-check "coalesce-page-23" (gsown-page-tag 23) +gs-own-draw+)
+  (let ((saved1 (core:go-bytes-saved core:*gpuown*)))
+    (declare (type u64 saved1))
+    (gsown-clear-mask *gs-mark*)
+    (gsown-set-mask *gs-mark* 21 23)
+    (gs-own-begin-mask *gs-mark* +gs-own-draw+)
+    (gsown-check "subdraw-still-1-owner" (core:go-owners-active core:*gpuown*) 1)
+    (gsown-check "subdraw-no-resave" (core:go-bytes-saved core:*gpuown*) saved1))
+
+  ;; 10. In-flight host-to-local transfer re-arms its target pages (+gs-own-xfer+) after gs-pull succeeds
+  (gs-own-reset)
+  (gsown-clear-mask *gs-mark*)
+  (setf (aref *gs-mark* 30) 1)
+  (gs-own-begin-mask *gs-mark* +gs-own-draw+)
+  (setf (gsm-xfer-there *gsm*) 1 (gsm-xfer-dir *gsm*) 0)
+  (gsown-clear-mask gsvk:*mock-xfer-mask*)
+  (gsown-set-mask gsvk:*mock-xfer-mask* 30 32)
+  (gsown-clear-mask *gs-want*)
+  (setf (aref *gs-want* 30) 1)
+  (gs-pull)
+  (gsown-check "inflight-rearmed-30-xfer" (gsown-page-tag 30) +gs-own-xfer+)
+  (gsown-check "inflight-rearmed-31-xfer" (gsown-page-tag 31) +gs-own-xfer+)
+  (gsown-check "inflight-owners-1" (core:go-owners-active core:*gpuown*) 1)
+  (setf (gsm-xfer-there *gsm*) 0 (gsm-xfer-dir *gsm*) 3)
+  (gsown-clear-mask gsvk:*mock-xfer-mask*)
+
+  ;; 11. Failed readback leaves card-owned pages intact and skips in-flight transfer re-arm
+  (gsown-clear-mask *gs-mark*)
+  (setf (aref *gs-mark* 40) 1)
+  (gs-own-begin-mask *gs-mark* +gs-own-draw+)
+  (setf (gsm-xfer-there *gsm*) 1 (gsm-xfer-dir *gsm*) 0)
+  (gsown-set-mask gsvk:*mock-xfer-mask* 41 42)
+  (setq gsvk:*mock-read-rc* 1)
+  (gsown-clear-mask *gs-want*)
+  (setf (aref *gs-want* 40) 1)
+  (gs-pull)
+  (gsown-check "failed-read-kept-40-draw" (gsown-page-tag 40) +gs-own-draw+)
+  (gsown-check "failed-read-no-rearm-41" (gsown-page-tag 41) 0)
+  (gsown-check "failed-read-owners-2" (core:go-owners-active core:*gpuown*) 2)
+  (setq gsvk:*mock-read-rc* 0)
+  (setf (gsm-xfer-there *gsm*) 0 (gsm-xfer-dir *gsm*) 3)
+  (gsown-clear-mask gsvk:*mock-xfer-mask*)
+
+  (when (/= *gsown-bad* 0)
+    (host-write-string "FAIL ps2_gsown")
+    (host-newline))
+  nil)
+
+(define-entry main "main" ()
+  (test-ps2-gsown))
+
+(main)

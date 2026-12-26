@@ -56,21 +56,26 @@
 
 (in-package :sys.ps2)
 
+(defconstant +gs-page-shift+ 13)          ; 8 KiB per GS local-memory page (512 pages = 4 MiB)
+(defconstant +gs-page-bytes+ 8192)
+(defconstant +gs-own-res+ 1)              ; presenter GS local-memory resource id in core:*gpuown*
+(defconstant +gs-own-draw+ 1)             ; tag 1: pages written by a GPU primitive draw
+(defconstant +gs-own-xfer+ 2)             ; tag 2: pages written by a GPU host-to-local transfer
+
 (declaim (type u8 *gs-mode* *gs-hash-stale*) (type u32 *gs-image*)
          (type u64 *gs-checks* *gs-check-words* *gs-check-pictures* *gs-check-far* *gs-pulls*)
          (type u64 *gs-pulls-sent*)
-         (type (simple-array (unsigned-byte 8) (512)) *gs-newer* *gs-older* *gs-want* *gs-sent*))
+         (type (simple-array (unsigned-byte 8) (512)) *gs-newer* *gs-older* *gs-want* *gs-mark*))
 (defparameter *gs-mode* 0)                ; 0 cpu, 1 gpu, 2 check: the --gs in effect (main.lisp)
 (defvar *gs-newer* (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0))
-(defvar *gs-older* (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0)) ; newer on the device
+(defvar *gs-older* (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0)) ; transient mask for gsvk-read-older-pages
 (defvar *gs-want* (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0))  ; pages a read needs
-;; pages a transfer the device took wrote since they last came back (the reference did not store its pixels)
-(defvar *gs-sent* (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0))
+(defvar *gs-mark* (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0))  ; transient mask for gs-own-begin-mask
 (declaim (type u8 *gs-any-newer*))
 (defparameter *gs-any-newer* 1)           ; 0: no page is newer here (GS-SYNC has nothing to look for)
 (defparameter *gs-check-far* 0)           ; of the words that differed, those beyond the float bounds
 (defparameter *gs-pulls* 0)               ; reads back of pages newer on the device (a wait each)
-(defparameter *gs-pulls-sent* 0)          ; of those, the ones that brought back a page of *GS-SENT*
+(defparameter *gs-pulls-sent* 0)          ; of those, the ones that brought back a transfer-tagged (+gs-own-xfer+) page
 (defparameter *gs-image* 0)               ; the device's last picture
 (defparameter *gs-hash-stale* 0)          ; 1: *PIC-HASH* is not the device's last picture's yet
 (defparameter *gs-checks* 0)              ; pictures checked
@@ -85,13 +90,104 @@
 (defparameter *gs-hash-n* 0)
 ;; the run's, not the machine's: a loaded state leaves the --gs in effect, who makes the picture (present.lisp) and
 ;; this run's own image as they are
-(define-run-variables *gs-mode* *pic-cpu* *gs-image*)
+(define-run-variables *gs-mode* *pic-cpu* *gs-image* *gs-mark*)
 
-;;; BY HAND (#4247): which pages of the GS's memory are newer, and where. Wanted: src/core/gfx/gpuown.lisp.
+;;; ---- GS local-memory ownership via core:*gpuown* (512 x 8 KiB pages, page-size = 0) -----------------
+
+(defun gs-own-reset ()
+  "configure and reset core:*gpuown* for the GS's 512 8 KiB local-memory pages"
+  (core:gpuown-configure core:*gpuown* +gs-page-shift+ 1200 120 0)
+  (core:gpuown-reset core:*gpuown*)
+  nil)
+
+(defun gs-page-xfer-p (o p)
+  "return 1 if GS page P is currently card-owned with +GS-OWN-XFER+, else 0"
+  (declare (type core:gpuown o) (type u32 p))
+  (let ((s (core:gpuown-lookup o (ash (wrap 64 p) +gs-page-shift+) +gs-page-bytes+)))
+    (declare (type u32 s))
+    (if (and (< s core:+gpuown-max+) (= (aref (core:go-tag o) s) +gs-own-xfer+))
+        1
+        0)))
+
+(defun gs-own-begin-mask (mask tag)
+  "register contiguous runs of 8 KiB GS pages marked in MASK as card-owned in core:*gpuown*;
+   draw tags (+GS-OWN-DRAW+) preserve existing transfer tags (+GS-OWN-XFER+) and coalesce
+   fragmented draw runs while skipping spans already wholly contained in one +GS-OWN-DRAW+ entry"
+  (declare (type (simple-array (unsigned-byte 8) (512)) mask) (type u32 tag))
+  (let ((o core:*gpuown*) (p 0))
+    (declare (type u32 p))
+    (when (/= (core:go-granule-shift o) +gs-page-shift+)
+      (core:gpuown-configure o +gs-page-shift+ 1200 120 0))
+    (loop while (< p 512) do
+      (if (or (= (aref mask p) 0)
+              (and (= tag +gs-own-draw+) (= (gs-page-xfer-p o p) 1)))
+          (setq p (+ p 1))
+          (let ((q (+ p 1)))
+            (declare (type u32 q))
+            (loop while (and (< q 512) (= (aref mask q) 1)
+                             (or (/= tag +gs-own-draw+) (= (gs-page-xfer-p o q) 0)))
+                  do (setq q (+ q 1)))
+            (let* ((a0 (ash (wrap 64 p) +gs-page-shift+))
+                   (size (ash (wrap 64 (- q p)) +gs-page-shift+))
+                   (s (if (= tag +gs-own-draw+) (core:gpuown-lookup o a0 +gs-page-bytes+) core:+gpuown-max+))
+                   (covered (if (and (< s core:+gpuown-max+)
+                                     (= (aref (core:go-tag o) s) +gs-own-draw+)
+                                     (<= (aref (core:go-base o) s) a0)
+                                     (>= (+ (aref (core:go-base o) s) (aref (core:go-size o) s)) (+ a0 size)))
+                                1
+                                0)))
+              (declare (type u64 a0 size) (type u32 s) (type u8 covered))
+              (when (= covered 0)
+                (core:gpuown-begin o a0 size +gs-own-res+ tag 0)))
+            (setq p q)))))
+  nil)
+
+(defun gs-own-land-run (p0 p1)
+  "mark pulled GS pages [P0, P1) as CPU-owned via core:gpuown-touch while preserving any un-pulled tail pages"
+  (declare (type u32 p0 p1))
+  (let* ((o core:*gpuown*)
+         (a0 (ash (wrap 64 p0) +gs-page-shift+))
+         (a1 (ash (wrap 64 p1) +gs-page-shift+))
+         (lc (core:gpuown-touch o a0 (- a1 a0) 0)))
+    (declare (type u64 a0 a1) (type u32 lc))
+    (dotimes (k lc)
+      (when (= (aref (core:go-land-kind o) k) core:+gpuown-kind-owner+)
+        (let* ((eb (aref (core:go-land-base o) k))
+               (ee (+ eb (aref (core:go-land-size o) k)))
+               (etag (aref (core:go-land-tag o) k)))
+          (declare (type u64 eb ee) (type u32 etag))
+          (when (< eb a0)
+            (core:gpuown-begin o eb (- a0 eb) +gs-own-res+ etag 0))
+          (when (> ee a1)
+            (core:gpuown-begin o a1 (- ee a1) +gs-own-res+ etag 0))))))
+  nil)
+
+(defun gs-own-drop-page (p)
+  "drop card ownership of a single 8 KiB GS page P from core:*gpuown*, preserving adjacent pages of any split run"
+  (declare (type u32 p))
+  (let ((o core:*gpuown*))
+    (when (> (core:go-owners-active o) 0)
+      (let* ((a0 (ash (wrap 64 p) +gs-page-shift+))
+             (a1 (+ a0 +gs-page-bytes+))
+             (s (core:gpuown-lookup o a0 +gs-page-bytes+)))
+        (declare (type u64 a0 a1) (type u32 s))
+        (when (< s core:+gpuown-max+)
+          (let* ((eb (aref (core:go-base o) s))
+                 (ee (+ eb (aref (core:go-size o) s)))
+                 (etag (aref (core:go-tag o) s)))
+            (declare (type u64 eb ee) (type u32 etag))
+            (core:gpuown-invalidate o a0 +gs-page-bytes+)
+            (when (< eb a0)
+              (core:gpuown-begin o eb (- a0 eb) +gs-own-res+ etag 0))
+            (when (> ee a1)
+              (core:gpuown-begin o a1 (- ee a1) +gs-own-res+ etag 0)))))))
+  nil)
+
 (defun gs-loaded ()
   "a save state was loaded: mark all GS pages newer on the CPU so they re-upload to the device"
   (unless (= *gs-mode* 0)
-    (dotimes (p 512) (setf (aref *gs-newer* p) 1 (aref *gs-older* p) 0 (aref *gs-sent* p) 0))
+    (dotimes (p 512) (setf (aref *gs-newer* p) 1 (aref *gs-older* p) 0))
+    (gs-own-reset)
     (setq *gs-any-newer* 1)
     ;; a transfer the state was saved in the middle of: the reference stores the rest of its pixels
     (setf (gsm-xfer-there *gsm*) 0)
@@ -104,6 +200,7 @@
     (when (= r 0)
       ;; the device's memory starts as the machine's: all of it goes up before the first read; its CLUT too
       (dotimes (p 512) (setf (aref *gs-newer* p) 1))
+      (gs-own-reset)
       (setq *gs-any-newer* 1)
       (gsvk:gsvk-clut-put *gsm*)
       (setq *pic-cpu* (if (= *gs-mode* 2) 1 0)))
@@ -123,8 +220,12 @@
           (let ((p (logand (+ base (* py across) px) 511)))
             (setf (aref *gs-newer* p) 1)
             (setq *gs-any-newer* 1)
+            (gs-own-drop-page p)
             ;; a buffer that starts within a page reaches into the next one
-            (when two (setf (aref *gs-newer* (logand (+ p 1) 511)) 1)))))))
+            (when two
+              (let ((p2 (logand (+ p 1) 511)))
+                (setf (aref *gs-newer* p2) 1)
+                (gs-own-drop-page p2))))))))
   nil)
 
 (defun gs-sync ()
@@ -149,26 +250,49 @@
 ;;; ---- pages newer on the device: back before the reference reads them ------------------------------------
 
 (defun gs-pull ()
-  "the pages *GS-WANT* marks that are newer on the device into the machine's copy, in one read back"
-  (let ((lo 512) (hi 0) (sent 0))
-    (declare (type u32 lo hi) (type u8 sent))
-    (dotimes (p 512)
-      (when (and (= (aref *gs-want* p) 1) (= (aref *gs-older* p) 1))
-        (setq lo (min lo p) hi (max hi p))
-        (when (= (aref *gs-sent* p) 1) (setq sent 1))))
-    (when (<= lo hi)
-      (setq *gs-pulls* (+ *gs-pulls* 1) *gs-pulls-sent* (+ *gs-pulls-sent* sent))
-      (if (/= (gsvk:gsvk-read-older-pages *gsm* *gs-want* *gs-older*) 0)
-          (say 0 "gs: pages " (udec lo) " to " (udec hi) " were not read back from the device: the reference reads "
-               "older words there")
-          (progn
-            (dotimes (p 512)
-              (when (and (= (aref *gs-want* p) 1) (= (aref *gs-older* p) 0))
-                (setf (aref *gs-sent* p) 0)))
-            ;; a transfer the device takes still going on: its pixels still to come are the device's alone
-            (when (and (= (gsm-xfer-there *gsm*) 1) (= (gsm-xfer-dir *gsm*) 0))
-              (gsvk:gsvk-xfer-pages *gs-older* 1)
-              (gsvk:gsvk-xfer-pages *gs-sent* 1))))))
+  "the pages *GS-WANT* marks that are card-owned in core:*gpuown* into the machine's copy, in one read back"
+  (let ((o core:*gpuown*))
+    (when (= (core:go-owners-active o) 0)
+      (return-from gs-pull nil))
+    (dotimes (p 512) (setf (aref *gs-older* p) 0))
+    (let ((lo 512) (hi 0) (sent 0))
+      (declare (type u32 lo hi) (type u8 sent))
+      (dotimes (k (core:go-active-count o))
+        (let ((s (aref (core:go-active o) k)))
+          (declare (type u32 s))
+          (when (= (aref (core:go-kind o) s) core:+gpuown-kind-owner+)
+            (let* ((p0 (wrap 32 (ash (aref (core:go-base o) s) (- +gs-page-shift+))))
+                   (p1 (min 512 (+ p0 (wrap 32 (ash (aref (core:go-size o) s) (- +gs-page-shift+))))))
+                   (is-sent (= (aref (core:go-tag o) s) +gs-own-xfer+)))
+              (declare (type u32 p0 p1))
+              (loop for p of-type u32 from p0 below p1 do
+                (setf (aref *gs-older* p) 1)
+                (when (= (aref *gs-want* p) 1)
+                  (when (< p lo) (setq lo p))
+                  (when (> p hi) (setq hi p))
+                  (when is-sent (setq sent 1))))))))
+      (when (<= lo hi)
+        (setq *gs-pulls* (+ *gs-pulls* 1) *gs-pulls-sent* (+ *gs-pulls-sent* sent))
+        (if (/= (gsvk:gsvk-read-older-pages *gsm* *gs-want* *gs-older*) 0)
+            (say 0 "gs: pages " (udec lo) " to " (udec hi) " were not read back from the device: the reference reads "
+                 "older words there")
+            (progn
+              (let ((p lo))
+                (declare (type u32 p))
+                (loop while (<= p hi) do
+                  (if (and (= (aref *gs-want* p) 1) (= (aref *gs-older* p) 0))
+                      (let ((q (+ p 1)))
+                        (declare (type u32 q))
+                        (loop while (and (<= q hi) (= (aref *gs-want* q) 1) (= (aref *gs-older* q) 0))
+                              do (setq q (+ q 1)))
+                        (gs-own-land-run p q)
+                        (setq p q))
+                      (setq p (+ p 1)))))
+              ;; a transfer the device takes still going on: its pixels still to come are the device's alone
+              (when (and (= (gsm-xfer-there *gsm*) 1) (= (gsm-xfer-dir *gsm*) 0))
+                (dotimes (p 512) (setf (aref *gs-mark* p) 0))
+                (gsvk:gsvk-xfer-pages *gs-mark* 1)
+                (gs-own-begin-mask *gs-mark* +gs-own-xfer+)))))))
   nil)
 
 (defun gs-want-all ()
@@ -197,11 +321,13 @@
               (when (and (= *gs-mode* 1) (<= (gsvk:gsvk-drawn-x0) (gsvk:gsvk-drawn-x1)))
                 (let ((x0 (gsvk:gsvk-drawn-x0)) (y0 (gsvk:gsvk-drawn-y0)) (x1 (gsvk:gsvk-drawn-x1))
                       (y1 (gsvk:gsvk-drawn-y1)))
-                  (gsvk:gsvk-pages-of *gs-older* (gsvk:gsvk-drawn-fbp) (gsvk:gsvk-drawn-fbw) (gsvk:gsvk-drawn-fpsm)
+                  (dotimes (p 512) (setf (aref *gs-mark* p) 0))
+                  (gsvk:gsvk-pages-of *gs-mark* (gsvk:gsvk-drawn-fbp) (gsvk:gsvk-drawn-fbw) (gsvk:gsvk-drawn-fpsm)
                                       x0 y0 x1 y1 1)
                   (when (= (gsvk:gsvk-drawn-z) 1)
-                    (gsvk:gsvk-pages-of *gs-older* (gsvk:gsvk-drawn-zbp) (gsvk:gsvk-drawn-fbw) (gsvk:gsvk-drawn-zpsm)
-                                        x0 y0 x1 y1 1))))
+                    (gsvk:gsvk-pages-of *gs-mark* (gsvk:gsvk-drawn-zbp) (gsvk:gsvk-drawn-fbw) (gsvk:gsvk-drawn-zpsm)
+                                        x0 y0 x1 y1 1))
+                  (gs-own-begin-mask *gs-mark* +gs-own-draw+)))
               (if (= *gs-mode* 1) 1 2))
             ;; declined: the reference draws it, over the device's newest pages of what it reads and writes
             (progn
@@ -248,8 +374,9 @@
       (if (= (gsvk:gsvk-xfer-begin bb pos reg) 0)
           (when (and (= *gs-mode* 1) (gsvk:gsvk-xfer-active-p))
             (setf (gsm-xfer-there g) 1)
-            (gsvk:gsvk-xfer-pages *gs-older* 1)
-            (gsvk:gsvk-xfer-pages *gs-sent* 1))
+            (dotimes (p 512) (setf (aref *gs-mark* p) 0))
+            (gsvk:gsvk-xfer-pages *gs-mark* 1)
+            (gs-own-begin-mask *gs-mark* +gs-own-xfer+))
         (progn
           (when (= *gs-mode* 1)
             (gs-want-all)
@@ -310,6 +437,7 @@
            ", the machine's " (hex *pic-hash* 16)))
     ;; each picture's differences its own: the device starts the next from the machine's memory and CLUT
     (dotimes (p 512) (setf (aref *gs-newer* p) 1))
+    (gs-own-reset)
     (setq *gs-any-newer* 1)
     (gsvk:gsvk-clut-put *gsm*))
   nil)
@@ -365,6 +493,7 @@
         ;; the queued primitives before the frame ends (the picture drew them first when there was one)
         (gsvk:gsvk-flush)
         (present:present-frame-end present:*present* *gs-image*)
+        (core:gpuown-advance-present core:*gpuown*)
         ;; the deferred pictures whose frames the device has run since
         (gs-hashes-say)))
   nil)
