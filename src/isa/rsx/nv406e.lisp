@@ -47,18 +47,20 @@
     (rsx-with-label (rsx (mreg NV406E_SET_CONTEXT_DMA_SEMAPHORE) (mreg NV406E_SEMAPHORE_OFFSET) addr)
       (cond ((= (mem-read 32 addr) value)
              (order-accesses :ll :ls)   ; what the PPU wrote before it is there to see
+             (rsx-acquired rsx)
              (rsx-stream-note-wait rsx +rsx-q-sync+ addr value))
             (t (setf (rsx-status rsx) +rsx-blocked+))))))
 
 (defmethod-rsx NV406E_SEMAPHORE_RELEASE #x006C (value)
   (let ((addr (rsx-semaphore-406e rsx)))
     (rsx-with-label (rsx (mreg NV406E_SET_CONTEXT_DMA_SEMAPHORE) (mreg NV406E_SEMAPHORE_OFFSET) addr)
-      (let* ((display (and (= value 0) (rsx-display-label-p rsx addr)))
-             (word (if display 1 value)))
-        (when (and display (< (rsx-display-waits rsx) 2))
-          (setf (rsx-display-waits rsx) (+ (rsx-display-waits rsx) 1)))
-        (rsx-tell addr word)
-        (rsx-stream-note-signal rsx +rsx-q-sync+ addr word)))))
+      (rsx-when-due (rsx)
+        (let* ((display (and (= value 0) (rsx-display-label-p rsx addr)))
+               (word (if display 1 value)))
+          (when (and display (< (rsx-display-waits rsx) 2))
+            (setf (rsx-display-waits rsx) (+ (rsx-display-waits rsx) 1)))
+          (rsx-tell addr word)
+          (rsx-stream-note-signal rsx +rsx-q-sync+ addr word))))))
 
 ;;; ---- the GCM driver's methods (the hypervisor's, in the real system) --------------------------------
 

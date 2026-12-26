@@ -1,0 +1,7 @@
+before the label: blocked 1, report 0, label 0
+no SPU: blocked 0, report 1, label 7
+an SPU, no step since: blocked 1, report 0, label 0
+one instruction short: blocked 1, report 0, label 0
+the lead: blocked 0, report 1, label 7
+stands still: the bound was kept 1, gave up 1
+deterministic: blocked 0, report 1, label 7

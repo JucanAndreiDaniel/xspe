@@ -480,6 +480,43 @@
                    (or (/= (isa.spu::spu-chcnt cpu (isa.spu:spu-wait-ch cpu)) 0)
                        (isa.spu:spu-interrupt-pending cpu))))))))
 
+;;; ---- the RSX's signals and SPUs on host threads -------------------------------------------------------
+;;;; An SPU that wrote the label an acquire of the RSX's waited for may have more to do before the RSX's next signal
+;;;; comes: a SPURS task signal is one bit, and one given before the last was taken is lost, on a console too. There
+;;;; the RSX's work takes longer than that; here a report follows in a millisecond or two, and an SPU's host thread
+;;;; stands still for longer (it waits for the machine lock, or has no CPU). So after an acquire the RSX signals once
+;;;; each SPU with code to run has run RSX-SPU-LEAD instructions more. An SPU that slept then and was woken counts too.
+(defconstant rsx-spu-lead 20000)
+(defconstant rsx-spu-wait-max 50000) ; microseconds: an SPU that stands still for longer holds the RSX no more
+(declaim (type (simple-array (unsigned-byte 64) (16)) *rsx-spu-count*) (type (unsigned-byte 64) *rsx-spu-since* *rsx-spu-gaveup*)
+         (type (unsigned-byte 1) *rsx-spu-owed*))
+(defparameter *rsx-spu-count* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0)
+  "each SPU's instruction count at the last acquire")
+(defparameter *rsx-spu-since* 0 "when that was")
+(defparameter *rsx-spu-owed* 0 "1 from an acquire until the RSX may signal again")
+(defparameter *rsx-spu-gaveup* 0 "how many times RSX-SPU-WAIT-MAX ended the wait")
+;; the run's, not the machine's: a load finds them as they are, and the wait they stand for ends by itself
+(define-run-variables *rsx-spu-count* *rsx-spu-since* *rsx-spu-owed* *rsx-spu-gaveup*)
+
+(defun isa.rsx::rsx-acquired (rsx)
+  (declare (type rsx rsx) (ignore rsx))
+  (when (sched-host-mode-p)
+    (setq *rsx-spu-owed* 1 *rsx-spu-since* (clock-now))
+    (dotimes (i spu-max) (setf (aref *rsx-spu-count* i) (isa.spu:spu-insn-count (spu-cpu i)))))
+  nil)
+
+(defun isa.rsx::rsx-signal-due-p (rsx)
+  (declare (type rsx rsx) (ignore rsx))
+  (when (= *rsx-spu-owed* 1)
+    (when (dotimes (i spu-max t)
+            (when (and (spu-runnable-p i)
+                       (< (wrap 64 (- (isa.spu:spu-insn-count (spu-cpu i)) (aref *rsx-spu-count* i))) rsx-spu-lead))
+              (return nil)))
+      (setq *rsx-spu-owed* 0))
+    (when (and (= *rsx-spu-owed* 1) (>= (- (clock-now) *rsx-spu-since*) rsx-spu-wait-max))
+      (setq *rsx-spu-owed* 0 *rsx-spu-gaveup* (+ *rsx-spu-gaveup* 1))))
+  (= *rsx-spu-owed* 0))
+
 (defun spu-recheck-usec (slot)
   "SLOT's SPU waits on a channel: when it is SPU_RdEventStat, or the SPU
    has its interrupts enabled, a lost reservation or the decrementer can

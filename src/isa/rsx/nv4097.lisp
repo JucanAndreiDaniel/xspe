@@ -1012,18 +1012,20 @@
   "once the textures read so far are fetched: the value at the semaphore"
   (let ((addr (rsx-semaphore-4097 rsx)))
     (rsx-with-label (rsx (mreg NV4097_SET_CONTEXT_DMA_SEMAPHORE) (mreg NV4097_SET_SEMAPHORE_OFFSET) addr)
-      (rsx-tell addr value)
-      (rsx-stream-note-signal rsx +rsx-q-3d+ addr value))))
+      (rsx-when-due (rsx)
+        (rsx-tell addr value)
+        (rsx-stream-note-signal rsx +rsx-q-3d+ addr value)))))
 
 (defmethod-rsx NV4097_BACK_END_WRITE_SEMAPHORE_RELEASE #x1D70 (value)
   "once everything before is written: the value, bytes 0 and 2 swapped, at the semaphore"
   (let ((addr (rsx-semaphore-4097 rsx))
         (swapped (logior (logand value #xFF00FF00) (ash (ldb (byte 8 0) value) 16) (ldb (byte 8 16) value))))
-    (setf (rsx-sync-addr rsx) 0 (rsx-sync-rows rsx) 0)
-    (rsx-event rsx +rsx-event-sync+)
-    (rsx-with-label (rsx (mreg NV4097_SET_CONTEXT_DMA_SEMAPHORE) (mreg NV4097_SET_SEMAPHORE_OFFSET) addr)
-      (rsx-tell addr swapped)
-      (rsx-stream-note-signal rsx +rsx-q-3d+ addr swapped))))
+    (rsx-when-due (rsx)
+      (setf (rsx-sync-addr rsx) 0 (rsx-sync-rows rsx) 0)
+      (rsx-event rsx +rsx-event-sync+)
+      (rsx-with-label (rsx (mreg NV4097_SET_CONTEXT_DMA_SEMAPHORE) (mreg NV4097_SET_SEMAPHORE_OFFSET) addr)
+        (rsx-tell addr swapped)
+        (rsx-stream-note-signal rsx +rsx-q-3d+ addr swapped)))))
 
 ;;; ---- reports ------------------------------------------------------------------------------------
 ;;;; GET_REPORT writes a 16-byte report: the time (u64), the value (u32), 0
@@ -1049,6 +1051,7 @@
   (let ((a (rsx-address rsx (mreg NV4097_SET_CONTEXT_DMA_REPORT) (ldb (byte 24 0) value)))
         (kind (ldb (byte 8 24) value)))
     (unless (= a 0)
+     (rsx-when-due (rsx)
       (mem-write 64 a (rsx-commands rsx))
       (mem-write 32 (+ a 8)
                  (cond ((= kind rsx-report-zpass)
@@ -1060,7 +1063,7 @@
                                 0)))
                        ((/= (mreg NV4097_SET_ZCULL_STATS_ENABLE) 0) (rsx-report-zcull rsx))
                        (t 0)))
-      (mem-write 32 (+ a 12) 0))))
+      (mem-write 32 (+ a 12) 0)))))
 
 (defmethod-rsx NV4097_SET_RENDER_ENABLE #x1E98 (value)
   "conditional rendering: mode (bits 24..31) 1 unconditional (CELL_GCM_TRUE), 2 conditional (CELL_GCM_CONDITIONAL) iff report at offset (0..23) is non-zero"

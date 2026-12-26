@@ -305,6 +305,21 @@
    read and wrote before it keeps before it for the PPU's thread (core's order.lisp)"
   `(progn (order-accesses :ls :ss) (mem-write 32 ,address ,value)))
 
+;; The RSX's own signals (a report, a semaphore it releases) end work that a console's RSX needs time for, while the
+;; processors run on. Here that work may need none, and a processor's host thread may stand still meanwhile: a system
+;; whose processors run on host threads says when a signal may follow the last acquire (sys/ps3/lv2/spu.lisp)
+(declaim (notinline rsx-acquired rsx-signal-due-p))
+(defun rsx-acquired (rsx)
+  "an acquire of RSX's found its value just now"
+  (declare (type rsx rsx) (ignore rsx))
+  nil)
+(defun rsx-signal-due-p (rsx)
+  "may RSX signal now? If not, its command waits as an acquire does"
+  (declare (type rsx rsx) (ignore rsx))
+  t)
+(defmacro rsx-when-due ((rsx) &body body)
+  `(if (rsx-signal-due-p ,rsx) (progn ,@body) (setf (rsx-status ,rsx) +rsx-blocked+)))
+
 (defun rsx-io (rsx offset)
   "the effective address of IO offset OFFSET (0 if it is not mapped)"
   (declare (type rsx rsx) (type u32 offset))

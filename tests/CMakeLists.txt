@@ -2617,6 +2617,9 @@ add_test(NAME lower_dump_host
         -P ${CMAKE_CURRENT_SOURCE_DIR}/sched/dumphost.cmake)
 set_tests_properties(lower_dump_host PROPERTIES TIMEOUT 300)
 xspe_lower_test(gcm ${XSPE_CORE} ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2} ${CMAKE_CURRENT_SOURCE_DIR}/lower/gcm.lisp)
+# the RSX's signal after an acquire waits for the SPUs that have code to run, on host threads
+xspe_lower_test(rsxlead ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostmode.lisp ${XSPE_LIB} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX} ${XSPE_LV2}
+    ${CMAKE_CURRENT_SOURCE_DIR}/lower/rsxlead.lisp)
 # cellJpgDec over the media layer on FFmpeg, in a build that has it (cmake/ffmpeg.cmake)
 if(TARGET FFmpeg::avcodec)
     set(xspe_lower_media -DCTIL_MEDIA_FFMPEG "-I$<TARGET_PROPERTY:FFmpeg::avutil,INTERFACE_INCLUDE_DIRECTORIES>"

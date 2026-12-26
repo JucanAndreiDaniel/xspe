@@ -259,6 +259,7 @@
         (aref *hle-match-table-kept* 0) (aref *hle-match-table* 0)
         (aref *hle-match-table-kept* 1) (aref *hle-match-table* 1)
         (aref *hle-match-table* 0) 0 (aref *hle-match-table* 1) 0)
+  (setq *rsx-spu-owed* 0)                ; counted on the clock and the SPUs that go (spu.lisp)
   nil)
 
 (defun hle-state-list-check ()
