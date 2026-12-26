@@ -15,6 +15,8 @@ set(XSPE_GUESTS m68k z80 mdvdp)
 set(XSPE_MACHINE_PIXELS mdvdp:mode5)
 xspe_machine_models(m68k m68000 REQUIRE m68000)
 set(XSPE_MACHINE_REC m68k)
+# block-table cap for M68000 code space (up to 4 MiB ROM) (2^15 slots, 2^14 blocks; host limit stays upper bound)
+set(XSPE_MACHINE_REC_SLOT_BITS 15)
 set(XSPE_M68K_BUS ON)
 # the PSG inside its VDP and the YM2612 FM synthesizer: shared devices
 set(XSPE_MACHINE_BASE dev/audio/sn76489 dev/audio/ym2612)

@@ -366,6 +366,7 @@ foreach(h ${xspe_cpu_hosts})
 endforeach()
 # and why a mode of the machine has none at all
 unset(XSPE_MACHINE_NO_REC_WHY)
+unset(XSPE_MACHINE_REC_SLOT_BITS)
 # a family's models of the build (cmake/models.cmake): a machine's machine.cmake sets its list's default, and
 # every ISA's files.cmake reads it
 include(${PROJECT_SOURCE_DIR}/cmake/models.cmake)

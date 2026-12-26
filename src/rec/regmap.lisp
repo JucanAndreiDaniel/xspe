@@ -563,7 +563,14 @@
 (defmacro rec-word-bytes () (floor (rec-limb-bits (rec-host-key)) 8))
 (defmacro rec-gpr-bits () (regmap-value :gpr-bits 64))
 (defmacro rec-slot-shift () (regmap-value :slot-shift 2))
-(defmacro rec-slot-bits () (if (build-has :rec-small) 16 (regmap-value :slot-bits 20)))
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun rec-slot-bits-value ()
+    "log2 of block table slot count: the machine's :rec-slot-bits capped by the host's (:slot-bits, 16 with REC-SMALL)"
+    (let* ((m (find-model 'build nil))
+           (host (if (member :rec-small (getf m :features)) 16 (regmap-value :slot-bits 20)))
+           (guest (getf m :rec-slot-bits)))
+      (if (and (integerp guest) (< guest host)) guest host))))
+(defmacro rec-slot-bits () (rec-slot-bits-value))
 (defmacro rec-pc-bits () (regmap-value :pc-bits 64))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)

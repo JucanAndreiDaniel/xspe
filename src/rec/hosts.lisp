@@ -197,9 +197,13 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun rec-code-links ()
-    "number of link cells in the table: 2^20 on IA-32, 2^22 on 64-bit hosts (2-way cells and local instances), 2^16
-     with REC-SMALL"
-    (cond ((build-has :rec-small) (ash 1 16)) ((rec-i386-p) (ash 1 20)) (t (ash 1 22)))))
+    "number of link cells in the table: at most 4 per block-table slot (2-way cells and local instances), capped by
+     the host's link table (2^16 with REC-SMALL, 2^20 on IA-32, 2^22 on 64-bit hosts)"
+    (let ((host (cond ((member :rec-small (getf (find-model 'build nil) :features)) (ash 1 16))
+                      ((rec-i386-p) (ash 1 20))
+                      (t (ash 1 22))))
+          (want (ash 1 (+ (rec-slot-bits-value) 2))))
+      (min host want))))
 
 (defconstant +code-links+ (rec-code-links))
 

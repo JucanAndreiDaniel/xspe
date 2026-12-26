@@ -44,7 +44,8 @@
 ;;;; table's size: a guest that drops every block when its code is written (z80.lisp, m68k.lisp) pays per
 ;;;; block. A block put in takes the first tombstone on its key's way (rec-slot), so the slots that are not empty
 ;;;; follow the most blocks alive at one time and not the number of drops: a block that the guest writes and runs
-;;;; over and over keeps one slot. The table's size is the host's (:slot-bits), no more than twice a small guest's
+;;;; over and over keeps one slot. The table's size is the smaller of the machine's (:rec-slot-bits,
+;;;; XSPE_MACHINE_REC_SLOT_BITS) and the host's (:slot-bits, 16 with REC-SMALL), no more than twice a small guest's
 ;;;; instruction starts (regmap.lisp, rec-derived-keys).
 ;;;;
 ;;;; Several host threads may run blocks at once (hosts.lisp): a lookup reads
@@ -85,8 +86,9 @@
 ;; Every block in the region stays in the table, so each is translated once
 ;; per region: a game runs hundreds of thousands of block addresses, which
 ;; a table indexed by address bits cannot keep apart. The slot count is the
-;; host's (the register map's :slot-bits): 2^20 slots take 21 MiB, which a
-;; 16 MiB i486 does not have.
+;; smaller of the machine's (:rec-slot-bits, XSPE_MACHINE_REC_SLOT_BITS) and
+;; the host's (the register map's :slot-bits, 16 with REC-SMALL): 2^20 slots
+;; take 21 MiB, which a 16 MiB i486 or a small guest does not need.
 (defconstant +rec-slot-bits+ (rec-slot-bits))
 (defconstant +rec-slots+ (ash 1 +rec-slot-bits+))
 ;; at most half full, where a hit takes 1.5 probes on average; a full table

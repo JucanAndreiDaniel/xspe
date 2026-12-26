@@ -13,6 +13,8 @@ set(XSPE_GUESTS ppc gx gcdsp)
 # the guest whose recompiler runs the Gekko (cmake/switch.cmake): the PowerPC's (src/rec/ppc<host>.lisp), its
 # plans searched for the build's model
 set(XSPE_MACHINE_REC ppc)
+# block-table cap for 24 MiB main RAM (2^17 slots, 2^16 blocks; host limit stays upper bound)
+set(XSPE_MACHINE_REC_SLOT_BITS 17)
 # the CPU model, unless the user's -DXSPE_PPC_MODEL says otherwise
 if(NOT DEFINED CACHE{XSPE_PPC_MODEL})
     set(XSPE_PPC_MODEL gekko CACHE STRING "PowerPC CPU model: src/isa/ppc/model/<model>.lisp")

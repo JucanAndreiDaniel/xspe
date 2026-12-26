@@ -18,6 +18,8 @@ set(XSPE_GUESTS mips rdp)
 xspe_machine_models(mips vr4300 rsp REQUIRE vr4300 rsp)
 # the guest whose recompiler runs the VR4300 (cmake/switch.cmake): src/rec/mips<host>.lisp
 set(XSPE_MACHINE_REC mips)
+# block-table cap for 4-8 MiB RDRAM (2^16 slots, 2^15 blocks; host limit stays upper bound)
+set(XSPE_MACHINE_REC_SLOT_BITS 16)
 # hle (the default): the boot ROM skipped, the cartridge's IPL3 run from
 # DMEM; lle: also what only the boot ROM and test programs see, and --pif
 # (src/sys/n64/README.md, "HLE and LLE"). The HLE's own area: the graphics

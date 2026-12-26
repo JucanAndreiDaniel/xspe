@@ -16,6 +16,8 @@ set(XSPE_MACHINE_KIND home)
 set(XSPE_GUESTS mips psxgpu)
 # the guest whose recompiler runs the R3000A (cmake/switch.cmake, cmake/recpairs.cmake)
 set(XSPE_MACHINE_REC mips)
+# block-table cap for 2 MiB RAM + 512 KiB BIOS (2^16 slots, 2^15 blocks; host limit stays upper bound)
+set(XSPE_MACHINE_REC_SLOT_BITS 16)
 # high-level emulated only: its BIOS is HLE (cmake/switch.cmake)
 set(XSPE_MACHINE_MODES hle)
 # the main CPU's model, which a window's title names after the machine (cmake/switch.cmake): the R3000A

@@ -14,6 +14,8 @@ set(XSPE_GUESTS arm pica)
 set(XSPE_ARM_MODES a32)
 # the guest whose recompiler runs the CPU (cmake/switch.cmake): A32's, src/rec/a32<host>.lisp
 set(XSPE_MACHINE_REC a32)
+# block-table cap for 128 MiB FCRAM (2^18 slots, 2^17 blocks; host limit stays upper bound)
+set(XSPE_MACHINE_REC_SLOT_BITS 18)
 # onto PowerPC the interpreter is the default, and why (cmake/switch.cmake)
 set(XSPE_MACHINE_REC_ON_REQUEST_ppc "it has not run on a PowerPC machine yet")
 set(XSPE_MACHINE_MODES hle lle)

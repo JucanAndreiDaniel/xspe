@@ -2025,6 +2025,16 @@ elseif(XSPE_PLATFORM STREQUAL "horizon")
     math(EXPR xspe_code_size_lisp "${XSPE_HORIZON_CODE_MIB} * 1048576")
     set(xspe_code_size_lisp " :code-size ${xspe_code_size_lisp}")
 endif()
+# :rec-slot-bits, the machine's upper bound on the recompiler block table's slot count (2^N slots, 2^(N-1) blocks;
+# src/rec/regmap.lisp, src/rec/block.lisp): from its machine.cmake (XSPE_MACHINE_REC_SLOT_BITS), optional (nil:
+# the host's limit alone). The host's limit (:slot-bits, and 16 with rec-small) stays the upper bound.
+set(xspe_rec_slot_bits_lisp)
+if(XSPE_MACHINE_REC_SLOT_BITS)
+    if(NOT XSPE_MACHINE_REC_SLOT_BITS MATCHES "^[0-9]+$" OR XSPE_MACHINE_REC_SLOT_BITS LESS 10 OR XSPE_MACHINE_REC_SLOT_BITS GREATER 20)
+        message(FATAL_ERROR "XSPE_MACHINE_REC_SLOT_BITS=${XSPE_MACHINE_REC_SLOT_BITS}: an integer from 10 to 20")
+    endif()
+    set(xspe_rec_slot_bits_lisp " :rec-slot-bits ${XSPE_MACHINE_REC_SLOT_BITS}")
+endif()
 # :net-sockets, the number of sockets of the network state (src/lib/net.lisp): the machine's, from its
 # machine.cmake (XSPE_MACHINE_NET_SOCKETS), else 32
 if(NOT XSPE_MACHINE_NET_SOCKETS)
@@ -2382,7 +2392,7 @@ string(CONCAT xspe_build_text
     "${xspe_doc}"
     "\n(in-package :core)\n\n"
     "(defmodel build :family build :role :build :machine :${xspe_machine_id}${xspe_cpu_lisp} :mode :${XSPE_MODE} :modes (${xspe_modes_lisp})\n"
-    "  :rec (${xspe_rec_lisp}) :rec-host :${XSPE_HOST}${xspe_rec_also_lisp}\n"
+    "  :rec (${xspe_rec_lisp}) :rec-host :${XSPE_HOST}${xspe_rec_also_lisp}${xspe_rec_slot_bits_lisp}\n"
     "  :host-map ${xspe_host_map_lisp} :mem-size ${xspe_mem_size} :mem-regions ${xspe_mem_regions_lisp}${xspe_host_space_lisp}${xspe_code_size_lisp}\n"
     "  :net-sockets ${XSPE_MACHINE_NET_SOCKETS} :rt-targets ${XSPE_MACHINE_RT_TARGETS} :display-fourcc ${xspe_display_fourcc}\n"
     "  :present-views ${XSPE_MACHINE_PRESENT_VIEWS} :present-samplers ${XSPE_MACHINE_PRESENT_SAMPLERS} :present-snaps ${XSPE_MACHINE_PRESENT_SNAPS} :gfx-wins ${XSPE_MACHINE_GFX_WINS}\n"
