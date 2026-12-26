@@ -9,6 +9,7 @@ gc-mftb:  tot=10000 insns=10000 skip=0 tmr=9994 td=0 dev=0 ram=0 wrk=6 smax=9994
 gc-vi-vct:  tot=10000 insns=10000 skip=0 tmr=9992 td=0 dev=0 ram=0 wrk=8 smax=9992
 gc-pi-intsr:  tot=10000 insns=10000 skip=0 tmr=0 td=0 dev=9992 ram=0 wrk=8 smax=9992
 gc-dsp-mail-lo:  tot=10000 insns=10000 skip=0 tmr=0 td=0 dev=9992 ram=0 wrk=8 smax=0
+gc-dspcr-init:  tot=1000 insns=1000 skip=0 tmr=0 td=0 dev=992 ram=0 wrk=8 smax=0
 gc-timer-dev:  tot=10000 insns=10000 skip=0 tmr=0 td=9990 dev=0 ram=0 wrk=10 smax=9990
 gc-work:  tot=2000 insns=2000 skip=0 tmr=0 td=0 dev=0 ram=0 wrk=2000 smax=0
 gc-halted: h=3500 q=3500 smax=2500

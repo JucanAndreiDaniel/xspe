@@ -170,7 +170,8 @@
 
 ;; Guest profiler MMIO read classification (zero code when XSPE_GUEST_PROFILE=OFF):
 ;; timers (:timer) and side-effect-free status/IRQ registers (:dev :until 1); everything else
-;; (including EFB, DSP MAIL_OUT_LO which pops the FIFO, and unmodelled regs) stays non-quiet :dev.
+;; (including EFB, DSP MAIL_OUT_LO which pops the FIFO, DSPCR while DSPInitCode is set,
+;; HW_PPCIRQFLAG which checks HW_ALARM, and unmodelled regs) stays non-quiet :dev.
 (define-guest-prof-reads gc-io-prof-read (a)
   ;; Timers: VI_VCT/VI_HCT (2C..2F), AI_AISCNT (GC 0C006C08 / Wii 0D006C08), HW_TIMER (Wii 0D000010 / 0D800010)
   (#x0C00202C 4 :kind :timer)
@@ -185,7 +186,7 @@
   (#x0C003000 8 :kind :dev :until 1)
   (#x0C00401C 4 :kind :dev :until 1)
   (#x0C005000 6 :kind :dev :until 1)
-  (#x0C00500A 2 :kind :dev :until 1)
+  (#x0C00500A 2 :kind :dev :until (if (logbitp 10 *dspcr*) 0 1))
   (#x0C005028 4 :kind :dev :until 1)
   (#x0C005036 2 :kind :dev :until 1)
   (#x0C00503A 2 :kind :dev :until 1)
@@ -198,7 +199,7 @@
   (#x0D00680C 4 :count 3 :stride #x14 :kind :dev :until 1)
   (#x0C006C00 4 :count 2 :stride #x1000000 :kind :dev :until 1)
   (#x0D000004 4 :count 2 :stride #x800000 :kind :dev :until 1)
-  (#x0D000030 8 :count 2 :stride #x800000 :kind :dev :until 1))
+  (#x0D000034 4 :count 2 :stride #x800000 :kind :dev :until 1))
 
 (with-guest-prof-busmap (:io-reads ((efb  . (guest-prof-note-dev-read a 0))
                                     (cp   . (gc-io-prof-read a))

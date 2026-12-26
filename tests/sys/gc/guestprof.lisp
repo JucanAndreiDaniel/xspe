@@ -6,10 +6,12 @@
 ;;;;     total == *INSNS* on every run),
 ;;;;   - :ram-loop wrapped in an mfmsr/mtmsr critical section,
 ;;;;   - :timer-poll via MFTB (PPU-TIMEBASE) and via VI_VCT (0CC00202Ch),
-;;;;   - :dev-poll quiet (PI_INTSR 0CC003000h) and non-quiet (DSP_MAIL_OUT_LO 0CC005006h, FIFO pop),
+;;;;   - :dev-poll quiet (PI_INTSR 0CC003000h) and non-quiet (DSP_MAIL_OUT_LO 0CC005006h, FIFO pop;
+;;;;     DSP_CONTROL 0CC00500Ah while DSPInitCode bit 10 is set),
 ;;;;   - :timer-dev (MFTB + PI_INTSR),
 ;;;;   - :work (moving-address RAM checksum, MTSPR DEC write, and countdown delay loop),
-;;;;   - Wii-only Hollywood cases when +GC-WII+ = 1 (HW_TIMER 0CD000010h, HW_IPC_PPCCTRL 0CD000004h),
+;;;;   - Wii-only Hollywood cases when +GC-WII+ = 1 (HW_TIMER 0CD000010h, HW_IPC_PPCCTRL 0CD000004h,
+;;;;     non-quiet HW_PPCIRQFLAG 0CD000030h with armed HW_ALARM),
 ;;;;   - :halted credit and recompiled-incomplete report notice.
 
 (in-package :sys.gc)
@@ -118,6 +120,20 @@
    (b poll))
   #x80004000)
 
+;; Case 10: Non-quiet MMIO read loop via DSP_CONTROL (0xCC00500A) while DSPInitCode (bit 10) is set
+(def-gp-words *gp-prog-dspcr*
+  ((lis 4 #xCC00) (ori 4 4 #x500A)
+   poll (lhz 3 0 4) (cmpwi 3 #x1234) (bne poll)
+   (b poll))
+  #x80004000)
+
+;; Case 11 (Wii): Non-quiet MMIO read loop via HW_PPCIRQFLAG (0xCD000030) with armed HW_ALARM
+(def-gp-words *gp-prog-hw-irqflag*
+  ((lis 4 #xCD00) (ori 4 4 #x0030)
+   poll (lwz 3 0 4) (cmpwi 3 #x1234) (bne poll)
+   (b poll))
+  #x80004000)
+
 (defun gp-run-case (which skip limit)
   (declare (type u8 which skip) (type u64 limit))
   (gc-reset)
@@ -133,9 +149,13 @@
     (6 (load-gp-words *gp-prog-timer-dev* #x4000))
     (7 (load-gp-words *gp-prog-work* #x4000))
     (8 (load-gp-words *gp-prog-hw-timer* #x4000))
-    (t (load-gp-words *gp-prog-hw-ipc* #x4000)))
+    (9 (load-gp-words *gp-prog-hw-ipc* #x4000))
+    (10 (load-gp-words *gp-prog-dspcr* #x4000))
+    (t (load-gp-words *gp-prog-hw-irqflag* #x4000)))
   (setq *dol-entry* #x80004000)
   (dol-boot)
+  (when (= which 10) (gc-write16 #x0C00500A #x0005))
+  (when (= which 11) (gc-write32 #x0D000014 10))
   (setq *fmt-verbose* 0 *cpi* 1 *frame-limit* 0 *insn-limit* limit *idle-skip* skip)
   (gc-run)
   (guest-prof-flush gekko)
@@ -214,6 +234,14 @@
   (gp-expect 162 (if (> (guest-prof-insns gekko :dev-poll) 9900) 1 0))
   (gp-expect 163 (if (= (guest-prof-stretch-max gekko) 0) 1 0))
 
+  ;; 6b: :dev-poll non-quiet via DSP_CONTROL while DSPInitCode (bit 10) is set
+  (gp-run-case 10 1 1000)
+  (host-write-string "gc-dspcr-init:") (say-gc-line)
+  (gp-expect 164 (if (= (gc-prof-exec-total) *insns*) 1 0))
+  (gp-expect 165 (if (> (guest-prof-insns gekko :dev-poll) 900) 1 0))
+  (gp-expect 166 (if (= (guest-prof-stretch-max gekko) 0) 1 0))
+  (gp-expect 167 (if (logbitp 10 *dspcr*) 1 0))
+
   ;; 7: :timer-dev via mftb + PI_INTSR
   (gp-run-case 6 1 10000)
   (host-write-string "gc-timer-dev:") (say-gc-line)
@@ -240,7 +268,14 @@
     (host-write-string "wii-hw-ipc:") (say-gc-line)
     (gp-expect 194 (if (= (gc-prof-exec-total) *insns*) 1 0))
     (gp-expect 195 (if (> (guest-prof-insns gekko :dev-poll) 9900) 1 0))
-    (gp-expect 196 (if (> (guest-prof-stretch-max gekko) 9900) 1 0)))
+    (gp-expect 196 (if (> (guest-prof-stretch-max gekko) 9900) 1 0))
+
+    (gp-run-case 11 1 10000)
+    (host-write-string "wii-hw-irqflag:") (say-gc-line)
+    (gp-expect 197 (if (= (gc-prof-exec-total) *insns*) 1 0))
+    (gp-expect 198 (if (> (guest-prof-insns gekko :dev-poll) 9900) 1 0))
+    (gp-expect 199 (if (= (guest-prof-stretch-max gekko) 0) 1 0))
+    (gp-expect 200 (if (/= (logand (gc-read32 #x0D000030) 1) 0) 1 0)))
 
   ;; 10: :halted accounting and stretch split across external change
   (guest-prof-reset gekko)

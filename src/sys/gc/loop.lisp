@@ -18,8 +18,9 @@
 (in-package :sys.gc)
 
 ;; Other-CPU quiet predicate for guest profiling (1 on GC / Wii HLE; Wii LLE overrides when Starlet runs)
-(declaim (notinline gc-other-cpu-quiet-p))
-(defun gc-other-cpu-quiet-p () 1)
+(when-guest-profile
+  (declaim (notinline gc-other-cpu-quiet-p))
+  (defun gc-other-cpu-quiet-p () 1))
 
 (defmacro define-gc-guest-prof ()
   `(define-guest-prof-cpu gekko

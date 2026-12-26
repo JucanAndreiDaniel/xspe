@@ -112,9 +112,10 @@
       (setq *starlet-insns* (+ *starlet-insns* 1))))
   nil)
 
-(defun sys.gc::gc-other-cpu-quiet-p ()
-  "1 when Starlet is not running beside Broadway"
-  (if (= *starlet-program* 0) 1 0))
+(when-guest-profile
+  (defun sys.gc::gc-other-cpu-quiet-p ()
+    "1 when Starlet is not running beside Broadway"
+    (if (= *starlet-program* 0) 1 0)))
 
 (defun broadway-slice (cpu until)
   "Broadway up to the cycle UNTIL, or only the time where it is held in reset"
@@ -123,10 +124,12 @@
   (loop while (and (< sys.gc::*now* until) (= sys.gc::*gc-stop* 0))
         do (progn
              (cond ((sys.gc::hw-ppc-in-reset-p)
-                    (let ((next (min until (max (+ sys.gc::*now* 1) sys.gc::*next-event*))))
-                      (declare (type u64 next))
-                      (guest-prof-halt gekko (floor (- next sys.gc::*now*) sys.gc::*cpi*))
-                      (setq sys.gc::*now* next)))
+                    (if-guest-profile
+                      (let ((next (min until (max (+ sys.gc::*now* 1) sys.gc::*next-event*))))
+                        (declare (type u64 next))
+                        (guest-prof-halt gekko (floor (- next sys.gc::*now*) sys.gc::*cpi*))
+                        (setq sys.gc::*now* next))
+                      (setq sys.gc::*now* (min until (max (+ sys.gc::*now* 1) sys.gc::*next-event*)))))
                    ((= (sys.gc::take-interrupt cpu) 0) (sys.gc::gc-steps cpu sys.gc::*cpi*))
                    (t (setq sys.gc::*now* (+ sys.gc::*now* sys.gc::*cpi*))))
              (when (and (= sys.gc::*gc-stop* 0) (>= sys.gc::*now* sys.gc::*next-event*)) (sys.gc::run-events))))
