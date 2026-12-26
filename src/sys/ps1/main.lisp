@@ -69,7 +69,7 @@
         sys.ps1::*video-aspect* (wrap 8 *opt-video-aspect*) sys.ps1::*cd-read-speed* (wrap 8 *opt-cd-read-speed*))
   (build-case (:threads-host
                (sched:sched-conc-set-deterministic (if (= *opt-deterministic* 1) 1 0))
-               (sched:sched-host-set (if (= *opt-deterministic* 1) 0 1))))
+               (sched:sched-host-set (if (machine-deterministic-p) 0 1))))
   (unless (= *opt-cd-read-speed* 0)
     (if (= *opt-cd-read-speed* 4)
         (say 1 "run: --cd-read-speed max, not the console's 1: a program that consumes its data a frame at a time can stop (docs/run.md)")
@@ -81,6 +81,13 @@
   (floor (* *now* 10000) 338688))
 
 ;;; ---- the run interface's hooks (src/run/machine.lisp) ----------------------------------------
+
+(defun machine-deterministic-p ()
+  "T when PS1 runs completely on the main thread (--deterministic, no host threads, or both PS1-GPU and PS1-SPU inline)"
+  (or (= *opt-deterministic* 1)
+      (not (build-has :threads-host))
+      (and (= sys.ps1::*ps1-gpu-apart* 0) (= sys.ps1::*ps1-spu-apart* 0)
+           (= sys.ps1::*ps1-gpu-thread* 0) (= sys.ps1::*ps1-spu-thread* 0))))
 
 (defun machine-size () (+ 640 (* 65536 480)))
 (define-machine-counters :frames *frames* :insns *insns* :clock (virtual-usec))
@@ -125,7 +132,8 @@
       (setq r (card-open 0))
       (when (= r 0) (setq r (card-open 1))))
     (when (= r 0)
-      (setq sys.ps1::*ps1-gpu-apart* (if (= *opt-raster* 1) 0 1))
+      ;; Both PS1 :stream units stay inline by default until batched DMA/ring work pays (#5288).
+      (setq sys.ps1::*ps1-gpu-apart* 0 sys.ps1::*ps1-spu-apart* 0)
       (sys.ps1::ps1-units-start))
     r))
 
@@ -135,11 +143,9 @@
     (let ((v (sys.ps1::ps1-raster-open)))
       (unless (= v 0)
         (say 0 "run: no rasterizer on the GPU host (" (dec v) "): VRAM is drawn in software only"))))
-  (let ((want (if (= sys.ps1::*vk-raster* 1) 0 1)))
-    (declare (type u8 want))
-    (unless (= sys.ps1::*ps1-gpu-apart* want)
-      (setq sys.ps1::*ps1-gpu-apart* want)
-      (sys.ps1::ps1-gpu-thread-start)))
+  (when (and (= sys.ps1::*vk-raster* 1) (/= sys.ps1::*ps1-gpu-apart* 0))
+    (setq sys.ps1::*ps1-gpu-apart* 0)
+    (sys.ps1::ps1-gpu-thread-start))
   0)
 
 (defun machine-run (until)
@@ -176,7 +182,7 @@
   (when (= sys.ps1::*vk-raster* 1)
     (sys.ps1::ps1-vram-own-reset)
     (sys.ps1::raster-upload 0 0 1024 512))
-  (setq sys.ps1::*ps1-gpu-apart* (if (= sys.ps1::*vk-raster* 1) 0 1))
+  (setq sys.ps1::*ps1-gpu-apart* 0 sys.ps1::*ps1-spu-apart* 0)
   (sys.ps1::ps1-units-start)
   nil)
 
